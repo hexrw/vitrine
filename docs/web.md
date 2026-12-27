@@ -219,7 +219,7 @@ A session through the Agent SDK has no Terminal among them (next section).
 The Overview, top to bottom:
 
 1. The title with its icon, state and facts (the switch is in the header).
-2. **The answer block** (`features/session/overview.tsx`): the summary; one line with the verdict (the Verified block's own line, `lib/verified.ts`), the tickets and pull request with their state, and the cost at list price with the working time (`sessionSpendQuery`; the cost follows `usageShowCost`); what the session asks of the owner (its waiting request, open questions and action items). Beside it the newest video, else the newest picture (`heroProof`, `lib/overview.ts`), which opens as it does on its row.
+2. **The answer block** (`features/session/overview.tsx`): its newest goal in one line and the summary, its points drawn as a list (`summaryParts`, `lib/overview.ts`); one line with the verdict (the Verified block's own line, `lib/verified.ts`), how many criteria are met (it and the goal open Goal and acceptance criteria), the tickets and pull request with their state, and the cost at list price with the working time (`sessionSpendQuery`; the cost follows `usageShowCost`); what the session asks of the owner (its waiting request, open questions and action items). Beside it the newest video, else the newest picture (`heroProof`, `lib/overview.ts`), which opens as it does on its row.
 3. The wake-ups it set, and for a session Vitrine does not host, its Terminal section.
 4. **The story** with **the index** beside it (`features/session/session-rows.tsx`).
 

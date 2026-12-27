@@ -1,5 +1,6 @@
-// The top of a session's page: the one summary it shows, the same way for every session.
-import type { ActivityFacts, Item } from '@shared/types';
+// The top of a session's page: its goal and the one summary it shows, the same way for every
+// session.
+import type { ActivityFacts, Item, WorkRecord } from '@shared/types';
 import { plainText } from './timeline';
 
 /** Where the summary came from: the session's own words, Claude Code's recap, its report, the ask. */
@@ -27,6 +28,56 @@ export function overviewSummary(
   const prompt = facts?.firstPrompt?.trim();
   if (prompt) return { text: prompt, source: 'prompt' };
   return null;
+}
+
+/** A run of a summary's lines: words as written, or the points of a list. `at`: its line's number. */
+export interface SummaryPart {
+  kind: 'text' | 'list';
+  lines: { at: number; text: string }[];
+}
+
+/** A line that only names a link, "Pull request: https://…", or is one. */
+const LINK_LINE = /^(?:[^\s:]+(?:\s[^\s:]+){0,3}:\s*)?https?:\/\/\S+$/;
+/** The same at the end of a line of words, for the link reports end with. */
+const LINK_END = /(?<=[.!?])\s+(?:pull request|merge request|PR|MR):\s*https?:\/\/\S+$/i;
+const POINT = /^\s*[•*-]\s+/;
+
+/**
+ * A summary's text in the parts it is drawn in: its points as lists, the rest as written. The pull
+ * request's address at its end is left out, as the answer block's line has the pull request itself.
+ */
+export function summaryParts(text: string): SummaryPart[] {
+  const lines = text.trimEnd().split('\n');
+  const last = lines.length - 1;
+  if (last > 0 && LINK_LINE.test((lines[last] ?? '').replace(POINT, '').trim())) lines.pop();
+  else lines[last] = (lines[last] ?? '').replace(LINK_END, '');
+  const parts: SummaryPart[] = [];
+  let open: SummaryPart | null = null;
+  for (const [at, line] of lines.entries()) {
+    const point = POINT.test(line);
+    if (!line.trim()) {
+      // A blank line ends a paragraph; between two points it is only the list's own air.
+      if (open?.kind === 'text') open = null;
+      continue;
+    }
+    const kind = point ? 'list' : 'text';
+    if (open?.kind !== kind) {
+      open = { kind, lines: [] };
+      parts.push(open);
+    }
+    open.lines.push({ at, text: point ? line.replace(POINT, '') : line });
+  }
+  return parts;
+}
+
+/** What the session is for: its newest goal that still stands; null when it recorded none. */
+export function overviewGoal(records: readonly WorkRecord[]): string | null {
+  const goals = records.filter((r) => r.kind === 'goal' && r.state !== 'dropped');
+  const newest = goals.reduce<WorkRecord | null>(
+    (best, r) => (!best || r.createdAt >= best.createdAt ? r : best),
+    null,
+  );
+  return newest?.text.trim() || null;
 }
 
 /**

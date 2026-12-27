@@ -46,6 +46,16 @@ test('the Overview: the answer block, the story in time order, the index, no vie
   await expect(line.locator('[data-answer-verdict]')).toContainText('Verified:');
   await expect(line.locator('[data-answer-verdict]')).toContainText('1 ran, 1 seen');
   await expect(line).toContainText(`#${PULL_REQUESTS.cart.number}`);
+  // What the session is for, over its summary, and how much of it is met, both on the first
+  // screen; the summary's points are a list, without the pull request's address at its end.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const goal = main.locator('[data-answer-goal]');
+  await expect(goal).toContainText(CART_GOAL);
+  const met = line.getByRole('button', { name: '1 of 2 criteria met', exact: true });
+  for (const part of [goal, met]) expect((await part.boundingBox())?.y).toBeLessThan(400);
+  const told = main.locator('[data-answer-summary]');
+  await expect(told.getByRole('listitem')).toHaveCount(3);
+  await expect(told).not.toContainText('Pull request:');
   const hero = main.locator('[data-hero-proof]');
   await expect(hero.locator('[data-kind="video"]')).toBeVisible();
   await expect(hero).toContainText(CART_ITEMS.video);
@@ -112,6 +122,18 @@ test('the Overview: the answer block, the story in time order, the index, no vie
   await expect(entry(page, 'Story')).toHaveAttribute('aria-selected', 'true');
   await expect(story).toBeVisible();
   await expect(verified).toHaveCount(0);
+
+  // The criteria and the goal lead to their row, open.
+  const criteria = main.getByRole('region', { name: 'Goal and acceptance criteria', exact: true });
+  for (const link of [met, goal.getByRole('button')]) {
+    await entry(page, 'Story').click();
+    await expect(criteria).toHaveCount(0);
+    await link.click();
+    await expect(entry(page, 'Work')).toHaveAttribute('aria-selected', 'true');
+    await expect(
+      criteria.getByRole('button', { name: /^Goal and acceptance criteria/ }),
+    ).toHaveAttribute('aria-expanded', 'true');
+  }
 
   // A link to a row picks the entry that holds it.
   await page.goto(`/s/${SESSIONS.cart.id}#changes`);

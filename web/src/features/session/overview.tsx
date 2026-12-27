@@ -35,7 +35,14 @@ import { ARCHIVED, NEEDS_YOU, SUMMARY, SUMMARY_FROM } from '@/lib/glossary';
 import { CHECK_LABEL, DID_NOT_PASS, NOTHING_CHECKED, VERIFIED } from '@/lib/glossary-checks';
 import { ANSWER } from '@/lib/glossary-story';
 import { displayTitle, lastActive } from '@/lib/names';
-import { heroProof, type OverviewSummary, overviewSummary } from '@/lib/overview';
+import {
+  heroProof,
+  type OverviewSummary,
+  overviewGoal,
+  overviewSummary,
+  summaryParts,
+} from '@/lib/overview';
+import { criteriaMet } from '@/lib/rows';
 import { duration, sessionStart } from '@/lib/timeline';
 import { money } from '@/lib/usage-history';
 import { cn } from '@/lib/utils';
@@ -63,7 +70,7 @@ const ROW_LINK =
 function Summary({ summary }: { summary: OverviewSummary }) {
   const [all, setAll] = useState(false);
   const [cut, setCut] = useState(false);
-  const ref = useRef<HTMLParagraphElement>(null);
+  const ref = useRef<HTMLDivElement>(null);
   // Whether those lines hide anything, measured as the width changes.
   useLayoutEffect(() => {
     const el = ref.current;
@@ -100,18 +107,49 @@ function Summary({ summary }: { summary: OverviewSummary }) {
           )
         )}
       </h2>
-      <p
+      <div
         ref={ref}
+        data-answer-summary=""
         className={cn(
-          'max-w-[80ch] whitespace-pre-line break-words text-[0.9375rem] leading-6',
+          'max-w-[80ch] whitespace-pre-line break-words text-[0.9375rem] leading-6 [&>*+*]:mt-1',
           // Six lines at a desk: its last point says that it works. A phone's first screen has room
           // for four.
           !all && 'line-clamp-6 phone:line-clamp-4',
         )}
       >
-        {summary.text}
-      </p>
+        {summaryParts(summary.text).map((part) =>
+          part.kind === 'list' ? (
+            <ul key={part.lines[0]?.at} className="list-disc pl-5">
+              {part.lines.map((line) => (
+                <li key={line.at}>{line.text}</li>
+              ))}
+            </ul>
+          ) : (
+            <p key={part.lines[0]?.at}>{part.lines.map((line) => line.text).join('\n')}</p>
+          ),
+        )}
+      </div>
     </div>
+  );
+}
+
+/** What the session is for, in one line over its summary; its goal and criteria are a press away. */
+function Goal({ text }: { text: string }) {
+  return (
+    <p
+      data-answer-goal=""
+      className="mb-2 flex min-w-0 max-w-[80ch] items-baseline gap-x-1.5 text-sm"
+    >
+      <span className="shrink-0 text-muted-foreground">{ANSWER.goal}:</span>
+      <button
+        type="button"
+        title={text}
+        onClick={openRow('goal')}
+        className={cn(ROW_LINK, 'min-w-0 truncate font-medium pointer-coarse:py-3')}
+      >
+        {text}
+      </button>
+    </p>
   );
 }
 
@@ -195,6 +233,7 @@ function AnswerLine({
   const verdict = view
     ? stateLine(view, { label: CHECK_LABEL, didNotPass: DID_NOT_PASS, none: NOTHING_CHECKED })
     : NOTHING_CHECKED;
+  const criteria = criteriaMet(work?.records ?? []);
   const spend = useQuery({ ...sessionSpendQuery(session.id), retry: false }).data;
   const showCost =
     useQuery({ ...settingsQuery, select: (r) => r.settings.usageShowCost ?? true }).data ?? true;
@@ -218,6 +257,16 @@ function AnswerLine({
         <ShieldCheck aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
         <span className="text-muted-foreground">{VERIFIED}:</span> {verdict}
       </span>
+      {criteria && (
+        <button
+          type="button"
+          data-answer-criteria=""
+          onClick={openRow('goal')}
+          className={cn(ROW_LINK, 'pointer-coarse:py-3')}
+        >
+          {criteria}
+        </button>
+      )}
       <WorkChips items={work?.workItems ?? []} prs={work?.pullRequests ?? []} />
       {cost && (
         <span
@@ -244,8 +293,8 @@ function HeroProof({ item }: { item: Item }) {
 
 /**
  * The top of a session's Overview, the same blocks in the same order for every session: its name
- * and ticket with the three views, its state, then the answer block: one summary, one line with
- * the verdict, the tickets and pull request and the cost, and what waits on the owner (what a
+ * and ticket with the three views, its state, then the answer block: its goal, one summary, one
+ * line with the verdict, how many criteria are met, the tickets and pull request and the cost, and what waits on the owner (what a
  * waiting session asks, its open questions and action items); beside it the newest video, else
  * the newest picture. The story and the index follow (session-rows.tsx).
  */
@@ -303,6 +352,7 @@ export function Overview({
   const actions = open.filter((r) => r.kind === 'action').length;
   const reminders = todo?.reminders.length ?? 0;
   const summary = overviewSummary(session.summary, activity?.facts ?? null);
+  const goal = overviewGoal(work?.records ?? []);
   const hero = heroProof(items);
   const archiveAfterDays = useQuery(settingsQuery).data?.settings.sessionArchiveAfterDays ?? 30;
   // Archived: a quiet line with Bring back. Opening the page leaves it archived.
@@ -388,6 +438,7 @@ export function Overview({
         )}
       >
         <div className="min-w-0">
+          {goal && <Goal text={goal} />}
           {summary ? (
             <Summary key={summary.source} summary={summary} />
           ) : !activity ? (

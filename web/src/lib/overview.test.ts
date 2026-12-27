@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import type { ActivityFacts, Item, ItemKind } from '@shared/types';
-import { heroProof, overviewSummary } from './overview';
+import type { ActivityFacts, Item, ItemKind, WorkRecord } from '@shared/types';
+import { heroProof, overviewGoal, overviewSummary, summaryParts } from './overview';
 
 const facts = (fields: Partial<ActivityFacts>) => ({
   firstPrompt: null,
@@ -36,6 +36,43 @@ describe('overviewSummary', () => {
   test('nothing to say: null, also while the transcript is not read', () => {
     expect(overviewSummary(null, facts({}))).toBeNull();
     expect(overviewSummary(null, null)).toBeNull();
+  });
+});
+
+describe('summaryParts', () => {
+  const drawn = (text: string) =>
+    summaryParts(text).map((p) => [p.kind, ...p.lines.map((l) => l.text)]);
+
+  test('points are a list, the words around them paragraphs', () => {
+    expect(drawn('Done.\nAll of it.\n\n• The bug\n• The fix\n\nNext: the docs.')).toEqual([
+      ['text', 'Done.', 'All of it.'],
+      ['list', 'The bug', 'The fix'],
+      ['text', 'Next: the docs.'],
+    ]);
+    expect(drawn('- one\n\n- two')).toEqual([['list', 'one', 'two']]);
+    expect(drawn('One line')).toEqual([['text', 'One line']]);
+  });
+
+  test('the pull request’s address at the end is left out, any other words stay', () => {
+    const url = 'https://github.com/example/shop/pull/7';
+    expect(drawn(`Done.\n\nPull request: ${url}`)).toEqual([['text', 'Done.']]);
+    expect(drawn(`Done.\n${url}`)).toEqual([['text', 'Done.']]);
+    expect(drawn(`• The fix\n• Checked. Pull request: ${url}`)).toEqual([
+      ['list', 'The fix', 'Checked.'],
+    ]);
+    expect(drawn(`Read more at ${url}`)).toEqual([['text', `Read more at ${url}`]]);
+    expect(drawn(url)).toEqual([['text', url]]);
+  });
+});
+
+describe('overviewGoal', () => {
+  const goal = (text: string, createdAt: number, state = 'active') =>
+    ({ id: text, kind: 'goal', text, state, createdAt }) as unknown as WorkRecord;
+
+  test('the newest goal that was not dropped', () => {
+    expect(overviewGoal([goal('First', 1), goal('Second', 2)])).toBe('Second');
+    expect(overviewGoal([goal('First', 1), goal('Second', 2, 'dropped')])).toBe('First');
+    expect(overviewGoal([])).toBeNull();
   });
 });
 

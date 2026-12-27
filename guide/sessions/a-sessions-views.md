@@ -10,7 +10,7 @@ A session has three views in one switch at the top of its pane: **Overview**, **
 
 | View | Shows | Key |
 |---|---|---|
-| **Overview** | The session's own page: its summary and verdict, its ticket and pull request, what it cost, what it asks of you, then its story with an index: the videos, screenshots, files and records it published | V |
+| **Overview** | The session's own page: its goal, summary and verdict, its ticket and pull request, what it cost, what it asks of you, then its story with an index: the videos, screenshots, files and records it published | V |
 | **Chat** | The conversation, with a box to write in ([Send a message](../chat/send-a-message.md)) | T switches |
 | **Terminal** | Claude Code itself, as in a terminal window ([The terminal view](../terminal/the-terminal-view.md)) | T switches |
 
