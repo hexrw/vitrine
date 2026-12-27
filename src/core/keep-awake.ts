@@ -80,11 +80,16 @@ export function parsePmsetBatt(text: string): PowerSource {
   return 'unknown';
 }
 
-/** One entry of Linux's /sys/class/power_supply: its `type`, `online` and `status` files. */
+/**
+ * One entry of Linux's /sys/class/power_supply: its `type`, `online`, `status`, `scope` (Device for
+ * a peripheral's battery) and `capacity` files.
+ */
 export interface PowerSupply {
   type: string;
   online?: string | null;
   status?: string | null;
+  scope?: string | null;
+  capacity?: string | null;
 }
 
 /**

@@ -666,6 +666,23 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
       'A session resumed after a forced restart that was cut off while working gets a short prompt to continue, without waiting for Continue.',
     default: false,
   },
+  // What this computer is (docs/machine.md): agents hear of it through `vitrine presence`. Mac-only,
+  // never the helper's or the master's: it changes what every session is told.
+  thisComputer: {
+    group: 'sessions',
+    section: 'Where Vitrine runs',
+    type: 'choice',
+    label: 'This computer',
+    description:
+      'What agents are told of this computer when they ask with vitrine presence: a computer you use yourself, where a window or a sound can disturb you, or a server nobody sits at. Decided by itself, a computer with a battery, a lid or a person logged in at its screen is your own.',
+    default: 'auto',
+    options: [
+      { value: 'auto', label: 'Decide by itself' },
+      { value: 'own', label: 'My own computer' },
+      { value: 'server', label: 'A server' },
+    ],
+    helper: 'never',
+  },
   // Keep this Mac awake (docs/remote.md, "While the Mac sleeps"): the machine's idle sleep, held
   // off by the web server (src/server/awake/). Not a session's Keep awake. Mac-only, never the
   // helper's or the master's.

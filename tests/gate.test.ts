@@ -820,6 +820,9 @@ describe('the Mac-only list', () => {
     expect(routeAnswer('GET', '/api/slot/config')).toBe('device');
     // Keep this Mac awake: a device reads what it does; its settings are Mac-only.
     expect(routeAnswer('GET', '/api/settings/keep-awake')).toBe('device');
+    // What this computer is: a device reads it; the setting is Mac-only.
+    expect(routeAnswer('GET', '/api/machine')).toBe('device');
+    expect(MAC_ONLY_SETTINGS.has('thisComputer')).toBe(true);
     // The terminal's unsent text: a device reads it, so its box says that both are sent together.
     expect(routeAnswer('GET', '/api/hosted-sessions/:id/chat/draft')).toBe('device');
     expect(macOnlyRoute('GET', '/api/hosted-sessions/h1/chat/draft')).toBe(false);
