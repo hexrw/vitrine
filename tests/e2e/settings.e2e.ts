@@ -937,7 +937,9 @@ test('This computer says what was detected under it, and a server is nobody’s'
     'A server',
   ]);
   await page.getByRole('option', { name: 'A server', exact: true }).click();
-  await expect(line).toHaveText('Detected: your own computer. Nobody sits at it.');
+  await expect(line).toHaveText(
+    'Set to a server, so nobody is taken to sit at it. Detected: your own computer.',
+  );
   expect(await read()).toMatchObject({ choice: 'server', kind: 'server', word: 'nobody' });
   // On a phone's width the line wraps inside the page.
   await page.setViewportSize({ width: 390, height: 844 });

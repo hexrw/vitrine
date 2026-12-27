@@ -133,6 +133,11 @@ export const KEEP_MAC_AWAKE = {
 /** This computer's line on the Settings page: what was detected, and whether you are at it. */
 export const THIS_COMPUTER = {
   detected: { own: 'Detected: your own computer.', server: 'Detected: a server.' },
+  /** Before it, when the setting says which it is rather than Vitrine by itself. */
+  set: {
+    own: 'Set to your own computer.',
+    server: 'Set to a server, so nobody is taken to sit at it.',
+  },
   /** It could not be told, so it counts as your own. */
   undetected: 'Not detected, so it counts as your own computer.',
   here: 'You are here',
