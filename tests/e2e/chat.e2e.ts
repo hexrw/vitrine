@@ -2047,7 +2047,7 @@ test.describe('a paired device in another zone than the Mac', () => {
       await page.goto(`${DEVICE_ORIGIN}/sessions/${hosted.session.id}?pane=chat`);
       const wakeUp = page.locator('[data-chat-wake-up]');
       await expect(wakeUp).toContainText('Check the deploy');
-      await expect(wakeUp).toContainText(/asked for at (08:02\sPM|20:02), due (10:00\sPM|22:00)/);
+      await expect(wakeUp).toContainText(/asked for at (8:02\sPM|20:02), due (10:00\sPM|22:00)/);
     } finally {
       await hosted.remove();
     }
