@@ -158,6 +158,8 @@ export const SHORTCUT_FIELD = {
   /** While the field has the focus. */
   recording:
     'Press the new combination. Escape keeps this one, Backspace goes back to the default.',
+  /** Under the field at rest: the rule takes pairs other programs use, such as Ctrl+Shift+C. */
+  free: 'Pick a combination no other program uses: while the app runs, only the panel gets it.',
   /** Keys held, and more to come. */
   held: (keys: string) => `${keys}+…`,
   refused: (why: string) => `Not saved: ${why}.`,

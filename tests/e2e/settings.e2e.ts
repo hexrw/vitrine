@@ -458,6 +458,7 @@ test('the shortcut for the needs-you panel is the combination pressed in its fie
     ((await (await page.request.get('/api/settings')).json()) as SettingsResponse).settings
       .panelShortcut;
   await expect(field).toHaveValue('');
+  await expect(field).toHaveAccessibleDescription(/^Pick a combination no other program uses/);
   await expect(reset).toHaveCount(0);
   await field.focus();
   await page.keyboard.press('Control+Shift+F9');
