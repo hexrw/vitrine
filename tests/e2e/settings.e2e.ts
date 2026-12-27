@@ -384,6 +384,40 @@ test('every group of the registry shows; the helper’s settings change here', a
   expect((await read()).helper).toBe(false);
 });
 
+test('the shortcut for the needs-you panel is the combination pressed in its field', async ({
+  page,
+}) => {
+  await page.goto('/settings?group=desktop');
+  const group = page.getByRole('region', { name: 'Desktop app', exact: true });
+  await expect(group.getByText('Used by Vitrine’s own app on this computer')).toBeVisible();
+  const field = group.getByRole('textbox', { name: 'Shortcut for the needs-you panel' });
+  const reset = group.getByRole('button', { name: /^Reset to Ctrl/ });
+  const kept = async () =>
+    ((await (await page.request.get('/api/settings')).json()) as SettingsResponse).settings
+      .panelShortcut;
+  await expect(field).toHaveValue('');
+  await expect(reset).toHaveCount(0);
+  await field.focus();
+  await page.keyboard.press('Control+Shift+F9');
+  await expect(field).toHaveValue('Ctrl+Shift+F9');
+  await expect.poll(kept).toBe('Ctrl+Shift+F9');
+  // One that is none says why, and it, like Escape, leaves the one there.
+  await page.keyboard.press('Shift+F9');
+  await expect(group.getByRole('alert')).toContainText('Not saved: add Ctrl, Option or Command');
+  await page.keyboard.press('Escape');
+  await expect(group.getByRole('alert')).toHaveCount(0);
+  expect(await kept()).toBe('Ctrl+Shift+F9');
+  await page.keyboard.press('Backspace');
+  await expect(field).toHaveValue('');
+  await expect.poll(kept).toBe('');
+  await page.keyboard.press('Control+Shift+F9');
+  await reset.click();
+  await expect.poll(kept).toBe('');
+  // The server holds to the same rule.
+  const refused = await page.request.patch('/api/settings', { data: { panelShortcut: 'Shift+K' } });
+  expect(refused.status()).toBe(400);
+});
+
 test('the classifier’s and the vault’s switches show; the last group ends with Uninstall', async ({
   page,
 }) => {

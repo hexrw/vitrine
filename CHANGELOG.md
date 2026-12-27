@@ -5,6 +5,8 @@ What changed in Vitrine, for the person who installs or updates it. How to updat
 ## Unreleased
 
 - Agents can ask whether you are at the computer before they show a window, take the keyboard or load the machine: `vitrine presence`. **This computer** in Settings, Sessions, says whether it is your own or a server; by default Vitrine decides by itself and shows what it found. It is read when asked and never recorded. The next install adds one line about it to Vitrine's block in your CLAUDE.md.
+- The keys that open the needs-you panel from any program are yours to choose: Settings, **Desktop app**, **Shortcut for the needs-you panel**. The desktop app's menu says when another program has taken them.
+- In the desktop app, New session has **Choose…** beside another folder's path: it opens the system's own folder dialog.
 
 ## 0.3.0
 

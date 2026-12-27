@@ -6,6 +6,7 @@
 // its settings drawn by their type, so a new group shows without a change here.
 import { NEVER_ACCEPT } from '@shared/never-accept';
 import { LANGUAGE_PATTERN, SETTINGS as REGISTRY, SETTING_GROUPS } from '@shared/settings-registry';
+import { shortcutWords } from '@shared/shortcut';
 import { FOLDER_PATTERN, START_OPTION_SETTINGS } from '@shared/start-options';
 import type {
   AppSettings,
@@ -89,6 +90,7 @@ import { sidebarOrder } from '@/lib/sidebar';
 import { startNote } from '@/lib/start-options';
 import { cn } from '@/lib/utils';
 import { OWN_MODE_WORDS, OwnModeRow } from '../mode/own-mode-row';
+import { onMac } from '../shortcuts/keys-view';
 import { CHAT_HOOKS_WORDS, ChatHooksSection } from './chat-hooks-section';
 import { ComposioEntry } from './composio-entry';
 import { type Choice, ChoiceSelect, NumberField, Segmented, TextField } from './controls';
@@ -99,6 +101,7 @@ import { AppearancePreview, TerminalPreview } from './previews';
 import { PROVIDERS_TITLE, PROVIDERS_WORDS, ProvidersSection } from './providers-section';
 import { RemoteSection } from './remote-section';
 import { Group, GroupSections, Row, type RowReset } from './settings-group';
+import { ShortcutField } from './shortcut-field';
 import { SidebarEditor } from './sidebar-editor';
 import { SLOT_WORDS, SlotSection } from './slot-section';
 import { UNINSTALL_WORDS, UninstallRow } from './uninstall-row';
@@ -229,6 +232,7 @@ function Setting({
   disabled,
   title,
   description,
+  ownReset = false,
   children,
 }: {
   ctx: Ctx;
@@ -237,6 +241,8 @@ function Setting({
   disabled?: boolean;
   title?: string;
   description?: ReactNode;
+  /** Its control has a reset of its own. */
+  ownReset?: boolean;
   children?: (id: string) => ReactNode;
 }) {
   const id = useId();
@@ -323,7 +329,7 @@ function Setting({
       title={title ?? def.label}
       description={description ?? def.description}
       htmlFor={labelled && !macOnly ? id : undefined}
-      reset={macOnly ? null : reset}
+      reset={macOnly || ownReset ? null : reset}
       match={ctx.query !== '' && matches(def, ctx.query)}
       query={ctx.query}
     >
@@ -465,6 +471,7 @@ const PLACED = new Set<string>([
   'compactRemindEvery',
   'compactContinue',
   'compactHandoffDir',
+  'panelShortcut',
 ]);
 
 /**
@@ -946,6 +953,7 @@ function Groups({
   const projectsDef = defOf('hiddenProjects');
   const mutedDef = defOf('inboxMuted');
   const neverDef = defOf('autoAcceptNever');
+  const shortcutLabel = defOf('panelShortcut').label;
   const checkInTimesDef = defOf('masterCheckInTimes');
   const checkInTime = new RegExp(
     checkInTimesDef.type === 'list' && checkInTimesDef.pattern ? checkInTimesDef.pattern : '.',
@@ -1408,6 +1416,25 @@ function Groups({
         <Setting ctx={ctx} setting="videoRetentionDays" />
         <Setting ctx={ctx} setting="todoExpiryDays" />
         <Setting ctx={ctx} setting="skillsTrashDays" />
+      </RegistryGroup>
+    ),
+    desktop: (
+      <RegistryGroup ctx={ctx} id="desktop">
+        <Setting ctx={ctx} setting="panelShortcut" ownReset>
+          {(id) => (
+            <ShortcutField
+              id={id}
+              value={settings.panelShortcut ?? ''}
+              onSave={(next) =>
+                ctx.save(
+                  { panelShortcut: next },
+                  SETTINGS.saved(shortcutLabel, shortcutWords(next, onMac())),
+                )
+              }
+              onReset={() => ctx.reset(['panelShortcut'], SETTINGS.resetDone(shortcutLabel))}
+            />
+          )}
+        </Setting>
       </RegistryGroup>
     ),
   };

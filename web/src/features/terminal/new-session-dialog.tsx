@@ -116,6 +116,7 @@ import { usePhoneLayout } from '@/hooks/use-phone';
 import { useSettled } from '@/hooks/use-settled';
 import { useStayInView } from '@/hooks/use-stay-in-view';
 import { modEnter } from '@/lib/composing';
+import { chooseFolder, desktopBridge } from '@/lib/desktop-app';
 import { ago } from '@/lib/format';
 import { TERMINAL } from '@/lib/glossary-terminal';
 import { folderName, hostedTitle, shortPath } from '@/lib/hosted';
@@ -2389,6 +2390,7 @@ function FolderField({
   // Before a path is typed: where sessions last ran, and the projects' folders, those still there.
   const recent = useQuery({ ...recentFoldersQuery, enabled: !asking }).data?.folders ?? [];
   const input = useRef<HTMLInputElement>(null);
+  const choose = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const choices = asking ? (listed.data?.folders ?? []) : recent;
   // Only for a folder that is there (the server's word): a path that is not names no project.
@@ -2412,8 +2414,17 @@ function FolderField({
   // The focus going on to anything but the field and its folders.
   const leave = (next: EventTarget | null) => {
     const stays =
-      next instanceof Node && (next === input.current || !!list.current?.contains(next));
+      next instanceof Node &&
+      (next === input.current || next === choose.current || !!list.current?.contains(next));
     if (!stays) setLeft(true);
+  };
+  // As if the path had been typed; none chosen changes nothing.
+  const fromDialog = async () => {
+    const path = await chooseFolder(window);
+    if (path === null) return;
+    setLeft(false);
+    onChange(path);
+    input.current?.focus();
   };
 
   return (
@@ -2421,29 +2432,36 @@ function FolderField({
       <Label htmlFor={id} className="sr-only">
         {TERMINAL.folder}
       </Label>
-      <Input
-        ref={input}
-        id={id}
-        autoFocus
-        autoComplete="off"
-        spellCheck={false}
-        value={value}
-        placeholder={TERMINAL.folderPlaceholder}
-        aria-invalid={shownProblem ? true : undefined}
-        aria-describedby={`${id}-hint`}
-        onChange={(event) => {
-          setLeft(false);
-          onChange(event.target.value);
-        }}
-        onBlur={(event) => leave(event.relatedTarget)}
-        onKeyDown={(event) => {
-          if (event.key === 'ArrowDown') {
-            event.preventDefault();
-            list.current?.querySelector('button')?.focus();
-          }
-        }}
-        className={TEXT_FIELD}
-      />
+      <div className="flex min-w-0 items-center gap-2">
+        <Input
+          ref={input}
+          id={id}
+          autoFocus
+          autoComplete="off"
+          spellCheck={false}
+          value={value}
+          placeholder={TERMINAL.folderPlaceholder}
+          aria-invalid={shownProblem ? true : undefined}
+          aria-describedby={`${id}-hint`}
+          onChange={(event) => {
+            setLeft(false);
+            onChange(event.target.value);
+          }}
+          onBlur={(event) => leave(event.relatedTarget)}
+          onKeyDown={(event) => {
+            if (event.key === 'ArrowDown') {
+              event.preventDefault();
+              list.current?.querySelector('button')?.focus();
+            }
+          }}
+          className={TEXT_FIELD}
+        />
+        {desktopBridge(window) && (
+          <Button ref={choose} type="button" variant="outline" onClick={fromDialog}>
+            {TERMINAL.chooseInDialog}
+          </Button>
+        )}
+      </div>
       <p
         id={`${id}-hint`}
         role={shownProblem ? 'alert' : undefined}

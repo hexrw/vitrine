@@ -3,6 +3,7 @@
 // fills in defaults and ignores stored values that no longer fit.
 import { inArray } from 'drizzle-orm';
 import { SETTINGS, settingOf } from '../shared/settings-registry.ts';
+import { readShortcut } from '../shared/shortcut.ts';
 import type { AppSettings, SettingDefinition, SettingsPatch } from '../shared/types.ts';
 import { atomic, type Db } from './db.ts';
 import * as t from './schema.ts';
@@ -64,6 +65,11 @@ export function checkSetting(def: SettingDefinition, value: unknown, lenient = f
       return typeof value === 'boolean' ? value : fail(def);
     case 'text':
       if (typeof value !== 'string' || value.length > def.maxLength) return fail(def);
+      if (def.format === 'shortcut' && value !== '') {
+        const read = readShortcut(value);
+        if ('refused' in read) throw new SettingsError(`${def.key}: ${read.refused}`);
+        return read.shortcut;
+      }
       return value === '' || new RegExp(def.pattern).test(value) ? value : fail(def);
     case 'number': {
       if (value === null) return def.nullable === undefined ? fail(def) : null;

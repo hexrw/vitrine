@@ -479,6 +479,8 @@ export const SETTINGS_GROUPS: Table<SettingGroupId | SettingsSection> = {
   improvements: 'advanced',
   slot: 'advanced',
   providers: 'advanced',
+  // Whoever added the app looks here for its keys.
+  desktop: 'both',
 };
 
 /** Parts of pages the simple mode shows that it leaves out (each reads this, not the mode). */
