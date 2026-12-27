@@ -388,6 +388,14 @@ test('the chat view: switch and keys, a streamed reply, send, queue, interrupt, 
     expect(Math.abs(bubble.right - prose.right)).toBeLessThanOrEqual(24);
     expect([bubble.size, bubble.line]).toEqual(['15px', '24px']);
     expect([prose.size, prose.line]).toEqual(['15px', '24px']);
+    // A reply's more button stands there too, beside its first line, not at the column's edge.
+    const more = await chat
+      .locator('[data-chat-rows] > li', { has: page.locator('[data-chat-text]') })
+      .first()
+      .locator('[data-row-more]')
+      .evaluate((el) => el.getBoundingClientRect().left);
+    expect(more - prose.right).toBeGreaterThanOrEqual(0);
+    expect(more - prose.right).toBeLessThanOrEqual(24);
     await views.getByRole('radio', { name: 'Terminal' }).click();
     await shows(page, 'reply: hello chat');
     expect((await screen(page)).split('reply: hello chat').length - 1).toBe(1);

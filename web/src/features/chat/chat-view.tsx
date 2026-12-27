@@ -728,6 +728,10 @@ export default function ChatView({
   // No transcript yet. Without a terminal what is said comes ahead of it: with rows to show, no note.
   const unwritten = held?.missing === true && (kind.terminal || rows.length === 0);
   const working = busy && status === 'busy' && !drawing;
+  // On a touch screen a reply's more button stands in the gap under it, but for the last one's.
+  const lastReply = rows.findLast((r) => r.kind === 'item' && r.item.kind === 'text')?.key;
+  const gapHolds = (row: DrawnRow | undefined): boolean =>
+    row?.kind === 'item' && row.item.kind === 'text' && row.key !== lastReply && hasMenu(row.item);
   const spacing = (row: DrawnRow, prev: DrawnRow | undefined) => {
     const call = (r: DrawnRow | undefined) =>
       r?.kind === 'fold' || (r?.kind === 'item' && r.item.kind === 'call');
@@ -907,6 +911,7 @@ export default function ChatView({
                 className={cn(
                   'min-w-0 [contain-intrinsic-size:auto_4rem] [content-visibility:auto]',
                   spacing(row, shown[i - 1]),
+                  gapHolds(shown[i - 1]) && 'pointer-coarse:mt-0',
                   // Under the line of its fold, from where that line's words start.
                   row.kind !== 'fold' && row.inFold && 'pl-6 [--chat-in:1.5rem]',
                 )}
@@ -917,7 +922,10 @@ export default function ChatView({
                   {...(row.kind === 'item' && hasMenu(row.item)
                     ? messageTriggers(messageMenu, row.item)
                     : {})}
-                  className="group/message relative min-w-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-4 focus-visible:ring-offset-card"
+                  className={cn(
+                    'group/message relative min-w-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-4 focus-visible:ring-offset-card',
+                    gapHolds(row) && 'pointer-coarse:pb-5',
+                  )}
                 >
                   {row.kind === 'item' && sessionId ? (
                     <ItemRow
@@ -925,6 +933,7 @@ export default function ChatView({
                       sessionId={sessionId}
                       cwd={cwd}
                       now={now}
+                      last={row.key === lastReply}
                       more={
                         hasMenu(row.item) && (
                           <MessageMore

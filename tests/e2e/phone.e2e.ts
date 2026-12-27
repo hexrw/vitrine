@@ -1722,6 +1722,19 @@ test.describe('what waits on the owner, in the chat on a phone', () => {
       expect(more.height).toBeGreaterThanOrEqual(44);
       expect(more.top).toBeGreaterThanOrEqual((await bottomOf(words)).bottom - 12);
       expect(more.right).toBeLessThanOrEqual(393);
+
+      // Under an earlier answer it takes no row: its dots stand in the gap to the next message.
+      const earlier = page.locator('[data-chat-rows] > li', { hasText: 'Loaf 21' });
+      const said = await bottomOf(earlier.locator('[data-chat-text]'));
+      const button = await bottomOf(earlier.locator('[data-row-more]'));
+      const dots = await bottomOf(earlier.locator('[data-row-more] svg'));
+      const next = await bottomOf(
+        page.locator('[data-chat-rows] > li', { hasText: 'What about loaf 22?' }),
+      );
+      expect(next.top - said.bottom).toBeLessThanOrEqual(24);
+      expect(dots.top).toBeGreaterThanOrEqual(said.bottom - 1);
+      expect(dots.bottom).toBeLessThanOrEqual(next.top);
+      expect(button.height).toBeGreaterThanOrEqual(44);
     } finally {
       await chat.remove();
     }

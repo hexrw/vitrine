@@ -868,6 +868,7 @@ export function ItemRow({
   open,
   onToggle,
   more = null,
+  last = false,
 }: {
   item: ChatItem;
   sessionId: string;
@@ -875,6 +876,8 @@ export function ItemRow({
   now: number;
   /** A prompt's or a reply's menu button. */
   more?: ReactNode;
+  /** The conversation's last reply: on a touch screen its button has a row of its own. */
+  last?: boolean;
   open?: boolean;
   onToggle?: (open: boolean) => void;
 }) {
@@ -888,9 +891,18 @@ export function ItemRow({
             {item.cut && <EndNote text={CHAT.cut} className="mt-1" />}
           </ReplyBlock>
           {more && (
-            // On a touch screen the button is always there: under the last line, as a prompt's, so
-            // the text keeps the whole width.
-            <span className="absolute -top-0.5 right-0 flex rounded-lg pointer-coarse:static pointer-coarse:-mt-2 pointer-coarse:justify-end">
+            // At a desk beside the first line, where the prose ends (74ch, as chat-measure). On a
+            // touch screen the button is always there: under the last line, as a prompt's, so the
+            // text keeps the whole width; its dots stand in the gap to the next message, which the
+            // row holds for it (gapHolds), and it reaches up over the text's end for a finger.
+            <span
+              className={cn(
+                'absolute -top-0.5 left-[min(calc(100%-1.75rem),calc(74ch+0.25rem))] flex rounded-lg text-[15px]',
+                last
+                  ? 'pointer-coarse:static pointer-coarse:-mt-2 pointer-coarse:justify-end'
+                  : 'pointer-coarse:top-auto pointer-coarse:right-0 pointer-coarse:bottom-0 pointer-coarse:left-auto pointer-coarse:[&>button]:items-end pointer-coarse:[&>button]:pb-0.5',
+              )}
+            >
               {more}
             </span>
           )}
