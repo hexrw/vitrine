@@ -53,20 +53,21 @@ export function summaryParts(text: string): SummaryPart[] {
   if (last > 0 && LINK_LINE.test((lines[last] ?? '').replace(POINT, '').trim())) lines.pop();
   else lines[last] = (lines[last] ?? '').replace(LINK_END, '');
   const parts: SummaryPart[] = [];
-  let open: SummaryPart | null = null;
+  let ended = false;
   for (const [at, line] of lines.entries()) {
-    const point = POINT.test(line);
+    const kind = POINT.test(line) ? 'list' : 'text';
+    let part = parts.at(-1);
     if (!line.trim()) {
       // A blank line ends a paragraph; between two points it is only the list's own air.
-      if (open?.kind === 'text') open = null;
+      ended = part?.kind === 'text';
       continue;
     }
-    const kind = point ? 'list' : 'text';
-    if (open?.kind !== kind) {
-      open = { kind, lines: [] };
-      parts.push(open);
+    if (ended || part?.kind !== kind) {
+      part = { kind, lines: [] };
+      parts.push(part);
     }
-    open.lines.push({ at, text: point ? line.replace(POINT, '') : line });
+    ended = false;
+    part.lines.push({ at, text: kind === 'list' ? line.replace(POINT, '') : line });
   }
   return parts;
 }
