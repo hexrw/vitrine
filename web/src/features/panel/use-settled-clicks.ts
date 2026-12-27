@@ -22,7 +22,7 @@ export function useSettledClicks(root: RefObject<HTMLElement | null>) {
     const at = root.current;
     if (!at) return;
     const look = (scrolled = false) => {
-      const now = Date.now();
+      const now = performance.now();
       for (const el of at.querySelectorAll(PRESSABLE)) seen.current(el, now, scrolled);
     };
     look();
@@ -45,7 +45,7 @@ export function useSettledClicks(root: RefObject<HTMLElement | null>) {
     const el = event.target.closest(PRESSABLE);
     // The whole plan's dialog is not in the panel: the person has just opened it.
     if (!el || !root.current?.contains(el)) return;
-    const now = Date.now();
+    const now = performance.now();
     if (takesClick(see(el, now), now)) return;
     event.preventDefault();
     event.stopPropagation();
