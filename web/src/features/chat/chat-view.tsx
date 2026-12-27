@@ -732,6 +732,14 @@ export default function ChatView({
   const lastReply = rows.findLast((r) => r.kind === 'item' && r.item.kind === 'text')?.key;
   const gapHolds = (row: DrawnRow | undefined): boolean =>
     row?.kind === 'item' && row.item.kind === 'text' && row.key !== lastReply && hasMenu(row.item);
+  // Under a prompt its own button's area is the gap already: an answer stands as near to its prompt
+  // as the next prompt to it.
+  const underPrompt = (row: DrawnRow, prev: DrawnRow | undefined): boolean =>
+    row.kind === 'item' &&
+    row.item.kind === 'text' &&
+    prev?.kind === 'item' &&
+    prev.item.kind === 'prompt' &&
+    hasMenu(prev.item);
   const spacing = (row: DrawnRow, prev: DrawnRow | undefined) => {
     const call = (r: DrawnRow | undefined) =>
       r?.kind === 'fold' || (r?.kind === 'item' && r.item.kind === 'call');
@@ -918,7 +926,8 @@ export default function ChatView({
                 className={cn(
                   'min-w-0 [contain-intrinsic-size:auto_4rem] [content-visibility:auto]',
                   spacing(row, shown[i - 1]),
-                  gapHolds(shown[i - 1]) && 'pointer-coarse:mt-0',
+                  (gapHolds(shown[i - 1]) || underPrompt(row, shown[i - 1])) &&
+                    'pointer-coarse:mt-0',
                   // Under the line of its fold, from where that line's words start.
                   row.kind !== 'fold' && row.inFold && 'pl-6 [--chat-in:1.5rem]',
                 )}
