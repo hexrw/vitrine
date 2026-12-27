@@ -1532,6 +1532,37 @@ test.describe('the chat’s prompt row on a phone', () => {
       expect(Math.abs(seven.height - six.height)).toBeLessThanOrEqual(1);
       await input.fill('');
 
+      // A second line: the text has the whole width, the three buttons a row under it.
+      const boxes = async () => {
+        const [field, plus, speak, send] = await Promise.all([
+          input.boundingBox(),
+          row.locator('[data-phone-plus]').boundingBox(),
+          row.getByRole('button', { name: /^Speak/ }).boundingBox(),
+          row.getByRole('button', { name: 'Send' }).boundingBox(),
+        ]);
+        if (!field || !plus || !send) throw new Error('the row is not whole');
+        return { field, plus, speak, send };
+      };
+      await input.fill('Lay out the cart');
+      const beside = await boxes();
+      expect(beside.field.height).toBeLessThanOrEqual(48);
+      expect(Math.abs(beside.plus.y - beside.field.y)).toBeLessThanOrEqual(2);
+      await input.focus();
+      await input.fill('Lay out the cart again with the totals at its right');
+      const under = await boxes();
+      const whole = await row.boundingBox();
+      expect(Math.abs(under.field.width - (whole?.width ?? 0))).toBeLessThanOrEqual(1);
+      for (const button of [under.plus, under.speak, under.send]) {
+        if (!button) continue;
+        expect(button.y).toBeGreaterThanOrEqual(under.field.y + under.field.height);
+        expect(Math.abs(button.y - under.send.y)).toBeLessThanOrEqual(1);
+        expect(button.height).toBeGreaterThanOrEqual(44);
+      }
+      await expect(input).toBeFocused();
+      await input.fill('Lay out');
+      expect((await boxes()).field).toEqual(beside.field);
+      await input.fill('');
+
       // + opens the sheet: the desk's buttons as entries; Set aside disabled with nothing written.
       await row.locator('[data-phone-plus]').tap();
       const sheet = page.locator('[data-sheet-menu]');

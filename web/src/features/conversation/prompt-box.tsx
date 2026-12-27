@@ -31,7 +31,9 @@
 // same names), the text box taking the rest of the width, and Send, or Interrupt while Claude works
 // and nothing is written. One state line above it (`phoneLine`, else the page's word while it
 // works) carries Interrupt once something is written; attached files and the prepared prompts'
-// count share one strip that scrolls sideways. At a desk the row is as it was.
+// count share one strip that scrolls sideways. What is written goes past one line: the text takes
+// the whole width and the buttons stand in a row under it (`useTall`). At a desk the row is as it
+// was.
 import { imagesRefusal } from '@shared/sdk-control';
 import type { KeptDraft, ProjectRef } from '@shared/types';
 import {
@@ -109,6 +111,8 @@ import { type BoxState, canSend, historyStep } from '@/lib/conversation';
 import { BOX, CHAT, PREPARED, SAVED } from '@/lib/glossary-chat';
 import {
   deskPlusEntries,
+  goesTall,
+  lineRoom,
   type PlusId,
   phonePlaceholder,
   plusEntries,
@@ -424,6 +428,51 @@ function toPage(from: HTMLElement): void {
   if (document.activeElement === from) from.blur();
 }
 
+/** Over the field's first and last 8 px, clear of its corners, in the field's own colour. */
+const BOX_EDGE =
+  'pointer-events-none absolute inset-x-4 h-2 bg-card dark:bg-linear-to-b dark:from-input/30 dark:to-input/30';
+
+let ruler: CanvasRenderingContext2D | null = null;
+/** How wide a line of text stands in this field (px). */
+function widthIn(field: HTMLElement, text: string): number {
+  ruler ??= document.createElement('canvas').getContext('2d');
+  if (!ruler) return 0;
+  const { font, letterSpacing } = getComputedStyle(field);
+  ruler.font = font;
+  return ruler.measureText(text).width + text.length * (Number.parseFloat(letterSpacing) || 0);
+}
+
+/** On a phone: what is written goes past one line, so the buttons stand under it (goesTall). */
+function useTall(
+  field: RefObject<HTMLTextAreaElement | null>,
+  row: RefObject<HTMLDivElement | null>,
+  text: string,
+  phone: boolean,
+): boolean {
+  const [tall, setTall] = useState(false);
+  const was = useRef(false);
+  useLayoutEffect(() => {
+    if (!phone) return;
+    const look = () => {
+      const el = field.current;
+      if (!el || !row.current) return;
+      const plus = row.current.querySelector('[data-phone-plus]') !== null;
+      was.current = goesTall(was.current, {
+        text,
+        height: el.scrollHeight,
+        // Longer than any line of a phone: nothing to measure.
+        width: text.length > 120 ? Number.POSITIVE_INFINITY : widthIn(el, text),
+        room: lineRoom(row.current.clientWidth, plus),
+      });
+      setTall(was.current);
+    };
+    look();
+    window.addEventListener('resize', look);
+    return () => window.removeEventListener('resize', look);
+  }, [field, row, text, phone]);
+  return phone && tall;
+}
+
 export function PromptBox({
   box,
   state,
@@ -515,6 +564,7 @@ export function PromptBox({
   const hint = useId();
   // The phone's row (lib/phone-box.ts) and its "+" sheet.
   const phone = usePhoneLayout();
+  const phoneRowRef = useRef<HTMLDivElement>(null);
   const [plusOpen, setPlusOpen] = useState(false);
   /** An entry of the desk's "+" menu was chosen: the menu closes onto the message. */
   const plusRan = useRef(false);
@@ -884,6 +934,8 @@ export function PromptBox({
         }
       : null,
   );
+
+  const tall = useTall(own, phoneRowRef, text, phone);
 
   // Not in Vitrine: the chat says why in the box's place (features/chat/cannot-type.tsx).
   if (state === 'not-hosted') return null;
@@ -1319,18 +1371,29 @@ export function PromptBox({
       }}
       className={
         phone
-          ? 'max-h-[164px] min-h-11 resize-none rounded-[22px] bg-card py-[9px] pr-10 pl-4 leading-6'
+          ? cn(
+              'max-h-[164px] min-h-11 resize-none rounded-[22px] bg-card py-[9px] pl-4 leading-6',
+              tall ? 'pr-4' : 'pr-10',
+            )
           : 'max-h-48 min-h-10 resize-none rounded-xl bg-card py-2.5 text-[0.9375rem] md:text-[0.9375rem]'
       }
     />
   );
-  // Speak into the box: beside it at a desk, at its end inside it on a phone.
+  // Speak into the box: beside it at a desk, at its end inside it on a phone, and beside Send while
+  // the buttons stand under it (44 px and the row's gap below the field).
   const voice = (
     <VoiceButton
       field={own}
       text={text}
       disabled={state === 'trust'}
-      className={phone ? 'absolute right-0 bottom-0 size-11 rounded-full' : 'size-10 rounded-xl'}
+      className={
+        phone
+          ? cn(
+              'absolute size-11 rounded-full',
+              tall ? 'right-13 -bottom-[50px]' : 'right-0 bottom-0',
+            )
+          : 'size-10 rounded-xl'
+      }
     />
   );
   const fileInput = [
@@ -1453,7 +1516,14 @@ export function PromptBox({
   );
   // The row: "+", the text box, and Send or Interrupt; 44 px each.
   const phoneRow = (
-    <div data-phone-row="" className="flex items-end gap-2">
+    <div
+      ref={phoneRowRef}
+      data-phone-row=""
+      data-tall={tall ? '' : undefined}
+      // The same elements in both forms, moved by their order alone: the field keeps the focus and
+      // the caret, and words being spoken go on.
+      className={cn('flex items-end gap-x-2 gap-y-1.5', tall && 'flex-wrap')}
+    >
       {plus.length > 0 && (
         <Button
           variant="secondary"
@@ -1470,14 +1540,21 @@ export function PromptBox({
           <Plus aria-hidden="true" className="size-5" />
         </Button>
       )}
-      <div className="relative min-w-0 flex-1">
+      <div className={cn('relative min-w-0', tall ? 'order-first basis-full' : 'flex-1')}>
         {input}
+        {/* Past six lines the text scrolls: it ends this far from the box's edges, not at them. */}
+        {tall && (
+          <>
+            <span aria-hidden="true" className={cn(BOX_EDGE, 'top-px')} />
+            <span aria-hidden="true" className={cn(BOX_EDGE, 'bottom-px')} />
+          </>
+        )}
         {voice}
       </div>
       {rightControl(row) === 'stop' ? (
         <Button
           size="icon"
-          className="size-11 shrink-0 rounded-full bg-foreground text-background hover:bg-foreground/90"
+          className="ml-auto size-11 shrink-0 rounded-full bg-foreground text-background hover:bg-foreground/90"
           aria-label={stopWord}
           title={stopHint}
           data-chat-interrupt=""
@@ -1490,7 +1567,7 @@ export function PromptBox({
         <Button
           ref={box.cold === 'send' ? cold.sendRef : undefined}
           size="icon"
-          className="size-11 shrink-0 rounded-full"
+          className="ml-auto size-11 shrink-0 rounded-full"
           aria-label={(box.cold === 'send' && cold.send?.label) || BOX.send}
           title={(box.cold === 'send' && cold.send?.title) || BOX.send}
           disabled={empty || adding || !sendable}

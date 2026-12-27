@@ -1,7 +1,8 @@
 // The prompt row on a phone (docs/web.md, "On a phone"; features/conversation/prompt-box.tsx):
 // three controls in one row, each 44 px high: "+" opening a bottom sheet of what sits beside the
 // desk's box, the text box taking the rest of the width, and one button at the right, Send or
-// Interrupt. One state line above the row; placeholders short enough for one line. The desk's row
+// Interrupt. What is written goes past one line: the text takes the whole width and the three stand
+// under it. One state line above the row; placeholders short enough for one line. The desk's row
 // has the same three with Speak beside the box, its "+" a menu. Plain data.
 import type { ChatStrip } from './chat-strips';
 import type { BoxState } from './conversation';
@@ -172,4 +173,26 @@ export function deskPlusEntries(
   return plusEntries({ ...box, images: false }, { ...s, pick: null }).map((entry) =>
     entry.id === 'attach' && box.images ? { ...entry, note: BOX.attach.hintImages } : entry,
   );
+}
+
+/** The field's height with one line in it (px); a second line adds 24. */
+const ONE_LINE = 46;
+
+/** The text's width in the row of one line: less "+" and Send with their gaps, and the paddings. */
+export const lineRoom = (row: number, plus: boolean): number =>
+  row - (plus ? 52 : 0) - 52 - /* the field's edges, its start, the microphone */ 58;
+
+/**
+ * Whether the buttons stand under the text. They go there as the text wraps beside them, and come
+ * back once it would fit there again: measured by its own width (`width`), since under the buttons'
+ * full width it wraps later. A little less than `room`, so that one letter does not turn it to and
+ * fro.
+ */
+export function goesTall(
+  was: boolean,
+  m: { text: string; height: number; width: number; room: number },
+): boolean {
+  if (m.text === '') return false;
+  if (!was) return m.height > ONE_LINE;
+  return m.text.includes('\n') || m.width > m.room - 8;
 }

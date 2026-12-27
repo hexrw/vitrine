@@ -4,6 +4,8 @@ import { MASTER_TEXT } from './glossary-master';
 import { LIFECYCLE } from './glossary-terminal';
 import {
   deskPlusEntries,
+  goesTall,
+  lineRoom,
   PHONE_PLACEHOLDER_MAX,
   phonePlaceholder,
   phoneStateLine,
@@ -14,6 +16,33 @@ import {
 } from './phone-box';
 import { masterBox, sessionBox } from './prompt-box';
 import { kindOffer } from './session-kind';
+
+describe('what is written goes past one line', () => {
+  const room = lineRoom(369, true);
+  const m = { text: 'Lay out the cart', height: 42, width: 120, room };
+
+  test('the room beside the buttons, on a phone 393 px wide', () => {
+    expect(room).toBe(207);
+    expect(lineRoom(369, false)).toBe(259);
+  });
+
+  test('one line stays beside them; the second puts them under it', () => {
+    expect(goesTall(false, m)).toBe(false);
+    expect(goesTall(false, { ...m, height: 66, width: 210 })).toBe(true);
+  });
+
+  test('under it, one line at the full width is not one beside them: nothing turns to and fro', () => {
+    const wide = { ...m, height: 42, width: 210 };
+    expect(goesTall(true, wide)).toBe(true);
+    expect(goesTall(true, { ...wide, width: room - 4 })).toBe(true);
+    expect(goesTall(true, { ...wide, width: room - 9 })).toBe(false);
+    expect(goesTall(true, { ...m, text: 'a\nb', width: 20 })).toBe(true);
+  });
+
+  test('sent or cleared, the row is as it was', () => {
+    expect(goesTall(true, { ...m, text: '', height: 164, width: 0 })).toBe(false);
+  });
+});
 
 describe('the right-hand control and where Interrupt is', () => {
   test('working with an empty box: the right button is Interrupt, and the line has none', () => {
