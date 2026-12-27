@@ -127,6 +127,18 @@ export const KEEP_MAC_AWAKE = {
   reading: 'Reading what it does now…',
 } as const;
 
+/** The field that records the shortcut for the needs-you panel (the setting panelShortcut). */
+export const SHORTCUT_FIELD = {
+  /** While the field has the focus. */
+  recording:
+    'Press the new combination. Escape keeps this one, Backspace goes back to the default.',
+  /** Keys held, and more to come. */
+  held: (keys: string) => `${keys}+…`,
+  refused: (why: string) => `Not saved: ${why}.`,
+  reset: 'Reset',
+  resetLabel: (shortcut: string) => `Reset to ${shortcut}`,
+} as const;
+
 export const TERMINAL_SAMPLE = {
   prompt: '~/shop',
   command: 'bun test cart',

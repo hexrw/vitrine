@@ -113,6 +113,12 @@ export const SETTING_GROUPS: SettingGroup[] = [
       'Apps other than GitHub, GitLab and Jira, through Composio, a hosted service. Every call a session makes to a connected app, with its data, passes through Composio’s servers, and Composio keeps the connected apps’ logins.',
   },
   {
+    id: 'desktop',
+    label: 'Desktop app',
+    description:
+      'Used by Vitrine’s own app on this computer (its window, its menu bar item and the needs-you panel), wherever you change them.',
+  },
+  {
     id: 'improvements',
     label: 'Improvements',
     description:
@@ -1952,6 +1958,24 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     max: 100000,
     step: 1,
     unit: 'calls',
+    helper: 'never',
+  },
+
+  // -------------------------------------------------------------- desktop app
+  // Registered by the app on this computer (docs/desktop.md, "The shortcut"). Mac-only, never the
+  // helper's or a session's: these keys are taken from every program here.
+  panelShortcut: {
+    group: 'desktop',
+    type: 'text',
+    label: 'Shortcut for the needs-you panel',
+    description:
+      'Shows and hides the panel from any program while the desktop app runs. Click the field and press the new combination: Ctrl, Option (Alt) or Command (Super), with or without Shift, and one key.',
+    default: '',
+    pattern: '^[A-Za-z0-9 ]+(\\+[A-Za-z0-9 ]+)+$',
+    maxLength: 64,
+    hint: 'a combination of keys, such as Ctrl+Option+Space',
+    format: 'shortcut',
+    empty: 'Ctrl+Option+Space (Ctrl+Alt+Space on Linux)',
     helper: 'never',
   },
 };

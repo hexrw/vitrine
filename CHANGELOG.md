@@ -2,6 +2,10 @@
 
 What changed in Vitrine, for the person who installs or updates it. How to update: [Update](README.md#update). Which version you have: `vitrine --version`.
 
+## Unreleased
+
+- The keys that open the needs-you panel from any program are yours to choose: Settings, **Desktop app**, **Shortcut for the needs-you panel**. The desktop app's menu says when another program has taken them.
+
 ## 0.3.0
 
 26 December 2026. The first version meant for other people to install.

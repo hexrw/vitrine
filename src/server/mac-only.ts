@@ -252,6 +252,8 @@ export const MAC_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof A
   // Calls of the owner's connected apps: nothing else holds them.
   'composioCallsPerHour',
   'composioCallsPerDay',
+  // Keys the desktop app takes from every program on this computer.
+  'panelShortcut',
 ]);
 
 /**

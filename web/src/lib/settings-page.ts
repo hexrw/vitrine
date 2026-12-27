@@ -43,7 +43,7 @@ export function valueText(
       if (value === null) return def.nullable ?? words.none;
       return def.unit ? `${String(value)} ${def.unit}` : String(value);
     case 'text':
-      return value === '' ? words.none : String(value);
+      return value === '' ? (def.empty ?? words.none) : String(value);
     case 'list': {
       const items = Array.isArray(value) ? value : [];
       if (items.length === 0) return words.none;

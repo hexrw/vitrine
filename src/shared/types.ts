@@ -2022,6 +2022,11 @@ export interface AppSettings {
    * it says true, so an existing install keeps the full app.
    */
   advancedMode?: boolean;
+  /**
+   * The shortcut the desktop app shows the needs-you panel by, as src/shared/shortcut.ts spells it
+   * (`Ctrl+Option+K`); empty (the default): Ctrl+Option+Space. Mac-only, never the helper's.
+   */
+  panelShortcut?: string;
 }
 
 export type TimeFormat = 'auto' | '24h' | '12h';
@@ -2166,7 +2171,8 @@ export type SettingGroupId =
   | 'scheduling'
   | 'improvements'
   | 'vault'
-  | 'composio';
+  | 'composio'
+  | 'desktop';
 
 export interface SettingGroup {
   id: SettingGroupId;
@@ -2234,6 +2240,10 @@ export interface TextSettingDefinition extends SettingBase {
   maxLength: number;
   /** What it takes, in words. */
   hint: string;
+  /** shortcut: a combination of keys, checked and spelled by `readShortcut` (src/shared/shortcut.ts). */
+  format?: 'shortcut';
+  /** What the empty string stands for, where that is not nothing. */
+  empty?: string;
 }
 
 export interface ListSettingDefinition extends SettingBase {
@@ -10577,8 +10587,8 @@ export interface DraftEvent {
 
 /**
  * GET /api/desktop/status: what the desktop app asks before it opens its window, and again every
- * few seconds for its menu bar item (docs/desktop.md). The last three are left out by an older
- * server, and for a caller from outside: they hold what sessions ask.
+ * few seconds for its menu bar item (docs/desktop.md). All but the first two are left out by an
+ * older server, and for a caller from outside: they hold what sessions ask.
  */
 export interface DesktopStatusResponse {
   /** This Vitrine's version (package.json). */
@@ -10591,6 +10601,8 @@ export interface DesktopStatusResponse {
   asking?: DesktopAsking[];
   /** The sessions at work: how many, and the latest active of them (at most 10). */
   working?: { total: number; sessions: DesktopSession[] };
+  /** The shortcut for the needs-you panel (the setting panelShortcut); null for the app's own. */
+  panelShortcut?: string | null;
 }
 
 /** A session in the desktop app's menu. */
