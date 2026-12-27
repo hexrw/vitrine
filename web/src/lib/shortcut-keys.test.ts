@@ -23,15 +23,17 @@ describe('recordKey', () => {
   });
 
   test('a full one, by the key’s place whatever Option makes it type on a Mac', () => {
-    expect(recordKey(press('˚', 'KeyK', { altKey: true }), true)).toEqual(full('Option+K'));
+    expect(recordKey(press('˚', 'KeyK', { ctrlKey: true, altKey: true }), true)).toEqual(
+      full('Ctrl+Option+K'),
+    );
     expect(recordKey(press(' ', 'Space', { ctrlKey: true, altKey: true }), true)).toEqual(
       full('Ctrl+Option+Space'),
     );
     expect(recordKey(press('!', 'Digit1', { metaKey: true, shiftKey: true }), true)).toEqual(
       full('Shift+Command+1'),
     );
-    expect(recordKey(press('ArrowUp', 'ArrowUp', { ctrlKey: true }), true)).toEqual(
-      full('Ctrl+Up'),
+    expect(recordKey(press('ArrowUp', 'ArrowUp', { ctrlKey: true, metaKey: true }), true)).toEqual(
+      full('Ctrl+Command+Up'),
     );
     expect(recordKey(press('F5', 'F5', { ctrlKey: true }), false)).toEqual(full('Ctrl+F5'));
   });
@@ -48,10 +50,13 @@ describe('recordKey', () => {
     expect(recordKey(press('Tab', 'Tab', { shiftKey: true }), true)).toEqual({ kind: 'pass' });
   });
 
-  test('a key alone, with Shift only, or outside the list is refused with why', () => {
-    const alone = { kind: 'refused' as const, why: SHORTCUT_REFUSED.alone };
-    expect(recordKey(press('k', 'KeyK'), true)).toEqual(alone);
-    expect(recordKey(press('K', 'KeyK', { shiftKey: true }), true)).toEqual(alone);
+  test('a key alone, with one modifier, or outside the list is refused with why', () => {
+    const few = { kind: 'refused' as const, why: SHORTCUT_REFUSED.few };
+    expect(recordKey(press('k', 'KeyK'), true)).toEqual(few);
+    expect(recordKey(press('K', 'KeyK', { shiftKey: true }), true)).toEqual(few);
+    expect(recordKey(press('c', 'KeyC', { metaKey: true }), true)).toEqual(few);
+    expect(recordKey(press('v', 'KeyV', { ctrlKey: true }), false)).toEqual(few);
+    expect(recordKey(press('F5', 'F5', { shiftKey: true }), true)).toEqual(few);
     const key = { kind: 'refused' as const, why: SHORTCUT_REFUSED.key };
     expect(recordKey(press(',', 'Comma', { metaKey: true }), true)).toEqual(key);
     expect(recordKey(press('Backspace', 'Backspace', { ctrlKey: true }), true)).toEqual(key);

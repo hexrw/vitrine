@@ -446,8 +446,13 @@ test('the shortcut for the needs-you panel is the combination pressed in its fie
   await expect(field).toHaveValue('Ctrl+Shift+F9');
   await expect.poll(kept).toBe('Ctrl+Shift+F9');
   // One that is none says why, and it, like Escape, leaves the one there.
-  await page.keyboard.press('Shift+F9');
-  await expect(group.getByRole('alert')).toContainText('Not saved: add Ctrl, Option or Command');
+  for (const everyday of ['Shift+F9', 'Control+c']) {
+    await page.keyboard.press(everyday);
+    await expect(group.getByRole('alert')).toContainText(
+      'Not saved: hold two of Ctrl, Option, Shift and Command',
+    );
+    await expect(field).toHaveValue('Ctrl+Shift+F9');
+  }
   await page.keyboard.press('Escape');
   await expect(group.getByRole('alert')).toHaveCount(0);
   expect(await kept()).toBe('Ctrl+Shift+F9');
@@ -458,7 +463,9 @@ test('the shortcut for the needs-you panel is the combination pressed in its fie
   await reset.click();
   await expect.poll(kept).toBe('');
   // The server holds to the same rule.
-  const refused = await page.request.patch('/api/settings', { data: { panelShortcut: 'Shift+K' } });
+  const refused = await page.request.patch('/api/settings', {
+    data: { panelShortcut: 'Command+C' },
+  });
   expect(refused.status()).toBe(400);
 });
 

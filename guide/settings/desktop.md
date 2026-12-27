@@ -8,6 +8,6 @@ keywords: [desktop app, settings, preferences, options, shortcut for the needs-y
 
 Open **Settings** (at the foot of the sidebar), choose **Desktop app**, or type a setting's name in **Search settings**. From a terminal: `vitrine settings set <key> <value>`.
 
-- **Shortcut for the needs-you panel** (`panelShortcut`): Shows and hides the panel from any program while the desktop app runs. Click the field and press the new combination: Ctrl, Option (Alt) or Command (Super), with or without Shift, and one key. Escape keeps the one there; Backspace or **Reset** goes back to the default. Default: Ctrl+Option+Space (Ctrl+Alt+Space on Linux). Takes a letter, a digit, F1 to F12, Space, Enter, an arrow key, Home, End, PageUp or PageDown as its key. Only on the Mac. Only you change it.
+- **Shortcut for the needs-you panel** (`panelShortcut`): Shows and hides the panel from any program while the desktop app runs. Click the field and press the new combination: two or more of Ctrl, Option (Alt), Shift and Command (Super), and one key. For F1 to F12, one of them other than Shift is enough. Escape keeps the one there; Backspace or **Reset** goes back to the default. Default: Ctrl+Option+Space (Ctrl+Alt+Space on Linux). Takes a letter, a digit, F1 to F12, Space, Enter, an arrow key, Home, End, PageUp or PageDown as its key. Only on the Mac. Only you change it.
 
 Related: [Open Vitrine in its own window](../start/the-desktop-app.md).

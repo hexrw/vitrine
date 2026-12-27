@@ -1986,7 +1986,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     type: 'text',
     label: 'Shortcut for the needs-you panel',
     description:
-      'Shows and hides the panel from any program while the desktop app runs. Click the field and press the new combination: Ctrl, Option (Alt) or Command (Super), with or without Shift, and one key.',
+      'Shows and hides the panel from any program while the desktop app runs. Click the field and press the new combination: two or more of Ctrl, Option (Alt), Shift and Command (Super), and one key. For F1 to F12, one of them other than Shift is enough.',
     default: '',
     pattern: '^[A-Za-z0-9 ]+(\\+[A-Za-z0-9 ]+)+$',
     maxLength: 64,

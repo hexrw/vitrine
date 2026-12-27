@@ -1,8 +1,8 @@
 // The combination that shows the needs-you panel from any program, as the setting `panelShortcut`
-// keeps it and the desktop app registers it (docs/desktop.md, "The shortcut"): one to four
-// modifiers, then one key, joined by +, always in the same order and spelling. The one place that
-// says what counts: the server checks a write with it, the Settings page what was pressed. The app
-// reads the same form (`shortcut` in desktop/src-tauri/src/rules.rs).
+// keeps it and the desktop app registers it (docs/desktop.md, "The shortcut"): two to four
+// modifiers, or one before F1 to F12, then one key, joined by +, always in the same order and
+// spelling. The one place that says what counts: the server checks a write with it, the Settings
+// page what was pressed. The app reads the same form (`shortcut` in desktop/src-tauri/src/rules.rs).
 
 /** What the app registers while the setting is empty. */
 export const PANEL_SHORTCUT = 'Ctrl+Option+Space';
@@ -43,7 +43,7 @@ const NAMES: ReadonlyMap<string, string> = new Map([
 export const SHORTCUT_REFUSED = {
   key: 'the last part must be a letter, a digit, F1 to F12, Space, Enter, Up, Down, Left, Right, Home, End, PageUp or PageDown',
   modifiers: 'before the key come only Ctrl, Option (Alt), Shift and Command (Super), each once',
-  alone: 'add Ctrl, Option or Command, as a key alone or with Shift is needed for typing',
+  few: 'hold two of Ctrl, Option, Shift and Command, since other programs use a key with only one; for F1 to F12, Ctrl, Option or Command is enough',
 } as const;
 
 /** A combination in its one spelling, or why it is none. */
@@ -56,7 +56,9 @@ export function readShortcut(text: string): ShortcutRead {
   const held = SHORTCUT_MODIFIERS.filter((modifier) => names.includes(modifier));
   // One that is unknown, a second key or the same modifier twice leaves fewer than were named.
   if (held.length !== names.length) return { refused: SHORTCUT_REFUSED.modifiers };
-  if (!held.some((modifier) => modifier !== 'Shift')) return { refused: SHORTCUT_REFUSED.alone };
+  // With one modifier a key is what every program uses (Command+C, Ctrl+V); the function keys are not.
+  const enough = /^F\d/.test(key) ? held.some((name) => name !== 'Shift') : held.length > 1;
+  if (!enough) return { refused: SHORTCUT_REFUSED.few };
   return { shortcut: [...held, key].join('+') };
 }
 

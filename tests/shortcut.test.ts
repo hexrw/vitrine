@@ -32,7 +32,27 @@ describe('a combination', () => {
 
   test('takes every key of the list, and is read again as it was spelled', () => {
     expect(SHORTCUT_KEYS).toHaveLength(26 + 10 + 12 + 10);
-    for (const key of SHORTCUT_KEYS) expect(spelled(`Option+${key}`)).toBe(`Option+${key}`);
+    for (const key of SHORTCUT_KEYS)
+      expect(spelled(`Ctrl+Option+${key}`)).toBe(`Ctrl+Option+${key}`);
+  });
+
+  test('holds two modifiers, but F1 to F12 one that is not Shift', () => {
+    for (const taken of [
+      'Ctrl+Shift+C',
+      'Shift+Command+V',
+      'Ctrl+F1',
+      'Option+F5',
+      'Command+F12',
+    ]) {
+      expect(spelled(taken)).toBe(taken);
+    }
+    // What a person presses in every program stays theirs.
+    for (const everyday of ['Command+C', 'Ctrl+V', 'Option+Space', 'Command+1', 'Ctrl+Up']) {
+      expect([everyday, readShortcut(everyday)]).toEqual([
+        everyday,
+        { refused: SHORTCUT_REFUSED.few },
+      ]);
+    }
   });
 
   test('is refused with why', () => {
@@ -49,8 +69,10 @@ describe('a combination', () => {
       ['Ctrl+Control+A', SHORTCUT_REFUSED.modifiers],
       ['Hyper+A', SHORTCUT_REFUSED.modifiers],
       ['+A', SHORTCUT_REFUSED.modifiers],
-      ['K', SHORTCUT_REFUSED.alone],
-      ['Shift+K', SHORTCUT_REFUSED.alone],
+      ['K', SHORTCUT_REFUSED.few],
+      ['Shift+K', SHORTCUT_REFUSED.few],
+      ['F5', SHORTCUT_REFUSED.few],
+      ['Shift+F5', SHORTCUT_REFUSED.few],
     ] as const) {
       expect([given, readShortcut(given)]).toEqual([given, { refused }]);
     }
@@ -72,11 +94,11 @@ describe('the setting', () => {
   });
 
   test('refuses anything else in a sentence that names it', () => {
-    for (const value of ['Shift+P', 'P', 'Ctrl+Escape', 7, null, 'Ctrl+'.repeat(20)]) {
+    for (const value of ['Command+C', 'Shift+P', 'P', 'Ctrl+Escape', 7, null, 'Ctrl+'.repeat(20)]) {
       expect(() => parseSettingsPatch({ panelShortcut: value })).toThrow(SettingsError);
     }
-    expect(() => parseSettingsPatch({ panelShortcut: 'Shift+P' })).toThrow(
-      `panelShortcut: ${SHORTCUT_REFUSED.alone}`,
+    expect(() => parseSettingsPatch({ panelShortcut: 'Command+C' })).toThrow(
+      `panelShortcut: ${SHORTCUT_REFUSED.few}`,
     );
   });
 
