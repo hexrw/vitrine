@@ -114,6 +114,7 @@ Allow rules in `permissions.allow`, so a session does these without a permission
 | `Bash(vitrine vault get *)` | Print one value of an entry, recorded as a reveal |
 | `Bash(vitrine vault add *)` | Store a login it made; your Inbox says so |
 | `Bash(vitrine access *)` | Look for a login, a code, a token or a tool in Vitrine before saying it is missing ([docs/access.md](docs/access.md)) |
+| `Bash(vitrine presence *)` | Ask whether you are at this computer before it does something you would see; it reads and changes nothing ([docs/machine.md](docs/machine.md)) |
 | `Bash(vitrine mail *)` | Read a code, a sign-in or reset link or a mail from a mailbox you added, read-only, each read recorded; only while Mailboxes is on (Settings, Vault), and switching it off takes the rule out ([docs/mail.md](docs/mail.md)) |
 | `mcp__vitrine__app_read_*` | Call a reading tool of an app you connected through Composio, each call recorded without its arguments or its result; only while Composio is on (Settings, Composio), and switching it off takes the rule out ([docs/composio.md](docs/composio.md)) |
 

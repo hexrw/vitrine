@@ -64,7 +64,7 @@ Whether Vitrine keeps the computer awake is Keep this Mac awake's own state ([re
 
 ## Asking
 
-- `vitrine presence`: what this computer is and how that is known, the word with the last input, the lid, screen and power, the advice. `--word` prints the word alone, `--json` one object (`MachineState` in `src/shared/types.ts`). It exits 0 whatever the answer, works with the server down, and inside a session. It has no allow rule, so a session that asks before every command asks for this one too.
+- `vitrine presence`: what this computer is and how that is known, the word with the last input, the lid, screen and power, the advice. `--word` prints the word alone, `--json` one object (`MachineState` in `src/shared/types.ts`). It exits 0 whatever the answer, works with the server down, and inside a session. An install adds the allow rule `Bash(vitrine presence *)`, so a session runs it without a permission prompt in any mode.
 - `vitrine doctor`: the same facts on the line `computer`.
 - `GET /api/machine`: `{machine: MachineState}`. A plain read: a session and a paired device may make it, and a caller from outside as it may the settings.
 
