@@ -302,9 +302,10 @@ function HeroProof({ item }: { item: Item }) {
 /**
  * The top of a session's Overview, the same blocks in the same order for every session: its name
  * and ticket with the three views, its state, then the answer block: its goal, one summary, one
- * line with the verdict, how many criteria are met, the tickets and pull request and the cost, and what waits on the owner (what a
- * waiting session asks, its open questions and action items); beside it the newest video, else
- * the newest picture. The story and the index follow (session-rows.tsx).
+ * line with the verdict, how many criteria are met, the tickets and pull request and the cost, and
+ * what waits on the owner (what a waiting session asks, its open questions and action items);
+ * beside it the newest video, else the newest picture. The story and the index follow
+ * (session-rows.tsx).
  */
 export function Overview({
   session,
