@@ -204,6 +204,8 @@ Tests of Ask: `tests/ask.test.ts`, `web/src/lib/ask.test.ts`, the hooks in `test
 
 In a thread the session that went on stands in the place of the one before (`withThreads`): that one's branches are its own, and what it was branched from too. The conversations before are in `rewoundFrom`, drawn under the thread's first session as "before rewind"; the page of one says when it was rewound and where it continued (`rewoundTo`).
 
+**In the chat of a branch** a line stands between what was copied and its own messages: "Branched here from" and the original's title, a link (`features/chat/branched-here.tsx`). The server marks the items whose lines were copied (`ChatItem.copied`, `copiedLine` in `src/core/lineage.ts`), and the line stands under the last of them the page holds (`lastCopied` in `web/src/lib/call-fold.ts`); in a session that went on after a rewind, which was copied whole once more, under the last from before the branch was made.
+
 `POST /api/hosted-sessions/:id/restore-files` types `/rewind` under the same refusals, in a running terminal only: Claude Code's own menu restores files. A copy has no file checkpoints from before it.
 
 A paired device may use both, as it may send a prompt. Tests: `tests/rewind.test.ts`, `tests/session-links.test.ts`, `web/src/lib/branch.test.ts`, `web/src/lib/threads.test.ts`, `tests/e2e/groups.e2e.ts`.

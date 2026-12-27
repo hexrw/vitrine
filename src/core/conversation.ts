@@ -42,6 +42,7 @@ import type {
   ConversationResponse,
   ToolCallState,
 } from '../shared/types.ts';
+import { copiedLine } from './lineage.ts';
 import { LivePath, type PathLine, pathLine, type Rewound } from './live-path.ts';
 import { claudeDir } from './paths.ts';
 import { clip, redact } from './redact.ts';
@@ -604,6 +605,8 @@ class Builder {
     readonly keepOrphans: boolean,
     /** The live path of the session read as it grows: told of every line that may be on it. */
     readonly path: LivePath | null = null,
+    /** The session whose transcript it is: its copied lines are marked. Null: none is. */
+    readonly sessionId: string | null = null,
   ) {}
 
   put(item: ChatItem): void {
@@ -659,7 +662,13 @@ class Builder {
     const parsed = lineOf(rec);
     if (!parsed) return;
     if (parsed.sidechain && !this.agent) return;
-    const base = (sub: number) => ({ pos: offset, sub, at: parsed.at });
+    const copied = this.sessionId !== null && copiedLine(rec, this.sessionId);
+    const base = (sub: number) => ({
+      pos: offset,
+      sub,
+      at: parsed.at,
+      ...(copied ? { copied } : {}),
+    });
     const uuid = str(rec.uuid) ?? `p${offset}`;
     // A prompt of images alone (sent to a session through the Agent SDK) has no words to be told by.
     const images = rec.type === 'user' && rec.isMeta !== true ? promptImages(rec) : 0;
@@ -730,6 +739,7 @@ class Builder {
           if (this.calls.has(r.id)) break;
           const item = callItem(r.id, r.name, r.input, { ...base(sub), cwd: parsed.cwd });
           if (this.agent) item.inAgent = true;
+          if (copied) item.copied = true;
           this.calls.set(r.id, item);
           this.put(item);
           break;
@@ -969,7 +979,7 @@ class Reading {
 
   constructor(path: string, agent: boolean, start: number) {
     this.path = agent ? null : new LivePath(start);
-    this.builder = new Builder(agent, true, this.path);
+    this.builder = new Builder(agent, true, this.path, agent ? null : basename(path, '.jsonl'));
     this.cursor = { path, size: 0, head: '', offset: start, skipping: false };
     this.from = start;
   }
@@ -1088,8 +1098,9 @@ function pageBefore(
   fd: number,
   path: LivePath | null,
   before: number,
+  sessionId: string | null,
 ): { builder: Builder; from: number; partial: boolean } {
-  const builder = new Builder(false, false);
+  const builder = new Builder(false, false, null, sessionId);
   let end = before;
   for (;;) {
     if (path) {
@@ -1140,7 +1151,7 @@ function open(path: string, agent: boolean): Reading | null {
     leaveOut(fd, reading);
     // Most of what was read may have been rewound: enough of what is before it for a page.
     if (reading.hidden.length > 0 && reading.from > 0 && reading.builder.items.size < MIN_ITEMS) {
-      const older = pageBefore(fd, reading.path, reading.from);
+      const older = pageBefore(fd, reading.path, reading.from, reading.builder.sessionId);
       reading.builder.adopt(older.builder);
       reading.from = older.from;
       reading.hidden = [...(reading.path?.ranges ?? [])];
@@ -1275,7 +1286,7 @@ export function olderConversation(
   try {
     const size = fstatSync(fd).size;
     const end = Math.min(before, size);
-    const { builder, from } = pageBefore(fd, live, end);
+    const { builder, from } = pageBefore(fd, live, end, sessionId);
     // Calls still without a result: theirs may come a little later in the file.
     const pending = [...builder.calls.values()].filter((c) => c.state === 'running');
     if (pending.length > 0 && end < size) {

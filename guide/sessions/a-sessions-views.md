@@ -20,7 +20,7 @@ A session that runs through the Agent SDK has no Terminal view ([Run a session w
 
 A session Vitrine does not run has only its Overview, with **Continue in Vitrine** to go on with it here once it has ended where it ran ([What you can do with a session, by where it runs](resume-a-session.md)).
 
-Under the facts at the top of the Overview, a branch says **Branched from** and the session it was copied from, and a session with branches lists them under **Branches** ([Threads](the-sessions-page.md)).
+In the Chat of a branch, a line between the copied messages and its own says **Branched here from** and names that session, a link to it. Under the facts at the top of the Overview, a branch says **Branched from** and the session it was copied from, and a session with branches lists them under **Branches** ([Threads](the-sessions-page.md)).
 
 ## How its work was confirmed
 

@@ -73,6 +73,11 @@ export function lineMark(line: string, sessionId: string): Mark | null {
   return { is: 'own', at: Number.isFinite(at) ? at : 0 };
 }
 
+/** Whether a transcript's line, parsed, was copied into `sessionId` from another session. */
+export const copiedLine = (rec: Json, sessionId: string): boolean =>
+  otherSession(record(rec.forkedFrom)?.sessionId, sessionId) !== null ||
+  (rec.type === 'assistant' && otherSession(rec.requestSessionId, sessionId) !== null);
+
 /** Reads the head of `path`, the transcript of `sessionId`, for what it was branched from. */
 export function readLineage(path: string, sessionId: string, maxBytes = MAX_BYTES): HeadRead {
   let fd: number;

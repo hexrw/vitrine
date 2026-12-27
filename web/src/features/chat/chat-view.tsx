@@ -51,7 +51,7 @@ import { InlineError } from '@/features/errors/error-box';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { usePhoneLayout } from '@/hooks/use-phone';
 import { withImages } from '@/lib/attachments';
-import { type DrawnRow, foldCalls, rowHolds, withOpened } from '@/lib/call-fold';
+import { type DrawnRow, foldCalls, lastCopied, rowHolds, withOpened } from '@/lib/call-fold';
 import { requestWaits } from '@/lib/card-sheet';
 import { type CardKeySays, cardKeyLine, cardState } from '@/lib/chat-cards';
 import { withLines } from '@/lib/chat-lines';
@@ -81,6 +81,7 @@ import { commandOf, FROM_HERE_MS, screenNotice } from '@/lib/screen-notice';
 import { InFlight, newSendId, promptSendKey } from '@/lib/send-once';
 import { asleepLine, kindOffer } from '@/lib/session-kind';
 import { cn } from '@/lib/utils';
+import { BranchedHere } from './branched-here';
 import { CannotType } from './cannot-type';
 import { cardKeyShown } from './card-keys';
 import { ChatFind } from './chat-find';
@@ -288,6 +289,11 @@ export default function ChatView({
     opened,
     foldKeys.current,
   );
+  // In a branch, the row its own messages start under.
+  const copyEnd = lastCopied(rows, {
+    branchedAt: hosted?.branchedAt ?? null,
+    rewound: (hosted?.rewoundFrom?.length ?? 0) > 0,
+  });
   /** The person is in this row: a call there does not fold away from under them. */
   const touched = (target: EventTarget) => {
     const key = (target as Element).closest<HTMLElement>('[data-chat-rows] > li')?.dataset.rowKey;
@@ -926,6 +932,9 @@ export default function ChatView({
                     <SystemLine line={row.line} now={now} />
                   ) : null}
                 </article>
+                {row.key === copyEnd && sessionId && (
+                  <BranchedHere sessionId={sessionId} hosted={hosted} />
+                )}
               </li>
             ))}
           </ol>

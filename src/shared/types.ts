@@ -8004,6 +8004,11 @@ interface ChatItemBase {
   pos: number;
   sub: number;
   at: number | null;
+  /**
+   * Its line was copied from another session (a branch, a rewind). The command line's branches mark
+   * the replies only, so what stands before a marked item was copied too. Absent from older servers.
+   */
+  copied?: boolean;
 }
 
 /** Something the owner sent: typed, queued while Claude worked, or a slash command. */
