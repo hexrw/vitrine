@@ -479,7 +479,9 @@ export function TerminalsPage({
   const arrive = useArrivalFocus({
     id,
     onPage: !listOnly,
-    chat: finger ? false : paneKnown ? chat : null,
+    // Until the session is known, neither is its view: one through the Agent SDK has no terminal,
+    // whatever this browser shows for the others.
+    chat: finger ? false : paneKnown && current ? chat : null,
     box: chatInput,
   });
   // Fit to this phone, offered by the terminal on a paired device (phone-fit-store.ts).
