@@ -2,14 +2,40 @@
 // the registry (src/shared/settings-registry.ts); every write is checked against it. Reading
 // fills in defaults and ignores stored values that no longer fit.
 import { inArray } from 'drizzle-orm';
-import { SETTINGS, settingOf } from '../shared/settings-registry.ts';
+import { type ComputerWord, sayComputer } from '../shared/computer-word.ts';
+import { SETTING_GROUPS, SETTINGS, settingOf } from '../shared/settings-registry.ts';
 import { readShortcut } from '../shared/shortcut.ts';
-import type { AppSettings, SettingDefinition, SettingsPatch } from '../shared/types.ts';
+import type {
+  AppSettings,
+  SettingDefinition,
+  SettingGroup,
+  SettingsPatch,
+} from '../shared/types.ts';
 import { atomic, type Db } from './db.ts';
+import { COMPUTER_WORD } from './say.ts';
 import * as t from './schema.ts';
 
 /** Bad input: the message names the setting and what it takes. */
 export class SettingsError extends Error {}
+
+/**
+ * The registry's names and descriptions in the word for this computer, in place: as the pages' build
+ * has them (docs/web.md, "The word for this computer"). A link to a setting searches the page for
+ * its name, so the two are the same.
+ */
+export function sayRegistry(
+  word: ComputerWord,
+  groups: SettingGroup[] = SETTING_GROUPS,
+  settings: SettingDefinition[] = SETTINGS,
+): void {
+  if (word === 'Mac') return;
+  for (const said of [...groups, ...settings]) {
+    said.label = sayComputer(said.label);
+    said.description = sayComputer(said.description);
+  }
+  for (const def of settings) if (def.section) def.section = sayComputer(def.section);
+}
+sayRegistry(COMPUTER_WORD);
 
 const KEYS = SETTINGS.map((s) => s.key);
 

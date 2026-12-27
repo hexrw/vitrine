@@ -1,5 +1,6 @@
 // The vitrine command: every command but the heavy slot's hooks (main.ts loads this module).
 import { versionLine } from '../core/bun-version.ts';
+import { sayHere, sayOutput } from '../core/say.ts';
 import { ASK_ENV } from '../hooks/ask-guard.ts';
 import { accessCommands } from './access.ts';
 import { ACTIONS } from './actions.ts';
@@ -71,10 +72,17 @@ function lookup(name: string, rest: string[]): { spec: CommandSpec | undefined; 
   return { spec: COMMANDS.find((c) => c.name === name), args: rest };
 }
 
+/**
+ * The commands whose output is Vitrine's own words alone, said with the word for this computer
+ * (src/core/say.ts), as every command's help and failures are. The others print what a person or a
+ * session wrote, a value or JSON, and print it as it is; `guide` reads pages already said so.
+ */
+const OWN_WORDS = new Set(['doctor', 'presence']);
+
 async function main(argv: string[]): Promise<void> {
   const [name, ...rest] = argv;
   if (!name || name === '-h' || name === '--help') {
-    console.log(mainHelp(COMMANDS));
+    console.log(sayHere(mainHelp(COMMANDS)));
     return;
   }
   if (name === '--version' || name === '-V') {
@@ -83,13 +91,13 @@ async function main(argv: string[]): Promise<void> {
   }
   if (name === 'help') {
     const { spec } = lookup(rest[0] ?? '', rest.slice(1));
-    if (!spec && rest[0] === 'mail' && rest.length === 1) console.log(mailHelp());
-    else console.log(spec ? commandHelp(spec) : mainHelp(COMMANDS));
+    if (!spec && rest[0] === 'mail' && rest.length === 1) console.log(sayHere(mailHelp()));
+    else console.log(sayHere(spec ? commandHelp(spec) : mainHelp(COMMANDS)));
     return;
   }
   // `vitrine mail --help`, `-h` or `help`: its own help, whatever the settings.
   if (name === 'mail' && asksMailHelp(rest)) {
-    console.log(mailHelp());
+    console.log(sayHere(mailHelp()));
     return;
   }
   // `vitrine slot` and `vitrine master` alone: their status.
@@ -105,7 +113,7 @@ async function main(argv: string[]): Promise<void> {
     name === 'vault' ||
     name === 'mail';
   if (!spec && grouped && (!rest[0] || rest[0] === '-h' || rest[0] === '--help')) {
-    console.log(mainHelp(COMMANDS));
+    console.log(sayHere(mainHelp(COMMANDS)));
     return;
   }
   if (!spec) {
@@ -114,7 +122,7 @@ async function main(argv: string[]): Promise<void> {
   }
   const input = parse(spec, args);
   if (input === 'help') {
-    console.log(commandHelp(spec));
+    console.log(sayHere(commandHelp(spec)));
     return;
   }
   // The copy of a session that answers an Ask (src/server/ask.ts) records and changes nothing:
@@ -122,6 +130,7 @@ async function main(argv: string[]): Promise<void> {
   if (process.env[ASK_ENV] && spec.name !== 'hook' && spec.name !== 'mcp') {
     throw new CliError('not available while a question is asked of a copy of a session', 2, null);
   }
+  if (OWN_WORDS.has(spec.name) && !input.flag('json')) sayOutput();
   await spec.run(input);
 }
 
@@ -136,12 +145,12 @@ export async function runMain(argv: string[]): Promise<void> {
     await main(argv);
   } catch (error) {
     if (error instanceof CliError) {
-      if (error.usage) process.stderr.write(`${error.usage}\n`);
-      process.stderr.write(`vitrine: ${error.message}\n`);
+      if (error.usage) process.stderr.write(`${sayHere(error.usage)}\n`);
+      process.stderr.write(`vitrine: ${sayHere(error.message)}\n`);
       process.exitCode = error.code;
     } else {
       const message = error instanceof Error ? error.message : String(error);
-      process.stderr.write(`vitrine: ${message}\n`);
+      process.stderr.write(`vitrine: ${sayHere(message)}\n`);
       if (process.env.VITRINE_DEBUG && error instanceof Error) {
         process.stderr.write(`${error.stack}\n`);
       }

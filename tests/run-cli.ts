@@ -117,7 +117,8 @@ export function makeCli(prefix: string, sid: string): Cli {
     for (const [key, value] of Object.entries(process.env)) {
       if (
         value !== undefined &&
-        !key.startsWith('VITRINE_') &&
+        // The word the tests expect stays as the run has it (docs/testing.md).
+        (!key.startsWith('VITRINE_') || key === 'VITRINE_COMPUTER_WORD') &&
         !key.startsWith('CLAUDE') &&
         key !== 'CLAUDECODE'
       ) {

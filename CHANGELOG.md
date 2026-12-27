@@ -12,6 +12,7 @@ What changed in Vitrine, for the person who installs or updates it. How to updat
 - A setting you change stays as you set it. Before, the old value could show again for a moment.
 - The first install says that it starts Vitrine's services, and warns that running sessions end only when their service is running. On Linux it names a service file that was there as rewritten.
 - `./install.sh` builds on a computer without Node also when another account there has installed Vitrine or run Bun before.
+- On Linux, the pages, the `vitrine` command and the guide say "computer" where they said "Mac".
 - For Ansible, `vitrine_xdg_config_home` names the folder the systemd units go to ([ansible/README.md](ansible/README.md)).
 
 ## 0.3.0

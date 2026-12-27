@@ -56,6 +56,7 @@ import {
   WAITING_NOTE_MS,
 } from '../core/routines.ts';
 import { runCommand } from '../core/run.ts';
+import { sayHere } from '../core/say.ts';
 import { MINUTE, type ScheduleWhy } from '../core/schedule.ts';
 import { gapAround, moveEntry, noteWhy, type ScheduleRow } from '../core/schedule-store.ts';
 import * as t from '../core/schema.ts';
@@ -106,7 +107,10 @@ const WHY_OF: Record<StartRefusal['why'], ScheduleWhy> = {
   'at-once': 'at-once',
 };
 
-const LATE_WORDS = { asleep: 'the Mac was asleep', down: 'Vitrine was not running' } as const;
+const LATE_WORDS = {
+  asleep: sayHere('the Mac was asleep'),
+  down: 'Vitrine was not running',
+} as const;
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const money = (usd: number) => `$${usd.toFixed(2)}`;
 

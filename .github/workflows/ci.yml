@@ -13,6 +13,11 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# The tests expect the words of a Mac, which these Linux machines would say as "computer"
+# (docs/web.md, "The word for this computer").
+env:
+  VITRINE_COMPUTER_WORD: Mac
+
 jobs:
   server:
     runs-on: ${{ vars.CI_RUNNER || 'build-pool' }}

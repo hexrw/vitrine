@@ -14,6 +14,7 @@
 // itself is noticed at once (`changed`) and started again at the next evaluation, at most once a
 // minute; three failures in ten minutes and the hold gives up, with the reason, until `reset()`.
 import { existsSync } from 'node:fs';
+import { sayHere } from '../../core/say.ts';
 
 /** The child as the hold sees it: its pid, its end, a way to stop it. */
 export interface HoldChild {
@@ -102,7 +103,7 @@ export function holdProgram({
         inhibit,
         '--what=idle',
         '--who=Vitrine',
-        '--why=Keep this Mac awake is on in Vitrine',
+        `--why=${sayHere('Keep this Mac awake is on in Vitrine')}`,
         '/bin/sh',
         '-c',
         LINUX_WATCH,

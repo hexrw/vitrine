@@ -38,6 +38,7 @@ since: 2026-12
 - Steps are numbered, one action each, with the exact label and where it is: "In **Settings**, open **Remote access** and press **Pair a device**".
 - Say what the person sees afterwards, and what can go wrong with what to do, in the app's own words where it has them.
 - Short. No implementation detail, file path, route or internal name unless a person types it (a command, a setting's key for `vitrine settings`).
+- Write "the Mac" for the computer Vitrine runs on: on Linux every page says "computer" there by itself. A sentence that names Linux or macOS, or says "on a Mac", is shown as written (`docs/web.md`, "The word for this computer").
 - Invented names only: `mac.example.ts.net`, a project called Shop.
 - Never say something exists that the code does not have. When `docs/` and the code disagree, the code wins.
 - A change a person can see updates its page here, in the same pull request.

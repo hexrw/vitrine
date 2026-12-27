@@ -15,6 +15,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { homeDir } from '../../core/paths.ts';
+import { sayHere } from '../../core/say.ts';
 import { timed } from '../../core/timed.ts';
 import { writePrivate } from '../../daemon/paths.ts';
 import type { RemoteRefusal, RemoteStatusResponse } from '../../shared/types.ts';
@@ -218,7 +219,8 @@ export class RemoteAccess {
   }
 
   /** Stops what is served under this server's port, its own, and keeps and tells the reason. */
-  async #offByItself(serving: Serving, reason: string): Promise<void> {
+  async #offByItself(serving: Serving, why: string): Promise<void> {
+    const reason = sayHere(why);
     this.#gate.off();
     this.#save({ ...this.#stored, on: false, since: null, offReason: reason });
     this.#changed(false);

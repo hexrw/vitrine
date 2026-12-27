@@ -41,6 +41,7 @@ import { locateTranscript } from '../core/indexer.ts';
 import { markSlept } from '../core/lifecycle.ts';
 import { homeDir } from '../core/paths.ts';
 import { fireReminders, type Raised, timePrefs } from '../core/reminders.ts';
+import { sayHere } from '../core/say.ts';
 import {
   clockGap,
   coldCost,
@@ -222,7 +223,9 @@ const startOfDay = (now: number) => {
 /** Words for why a wake-up was held, for the Inbox. */
 const HELD: Partial<Record<ScheduleWhy, string>> = {
   off: 'Scheduling is turned off (Settings, Scheduling).',
-  missed: 'It came due more than a week ago, while this Mac slept or Vitrine was not running.',
+  missed: sayHere(
+    'It came due more than a week ago, while this Mac slept or Vitrine was not running.',
+  ),
   elsewhere: 'The session runs in another terminal, so Vitrine cannot type into it.',
   'day-spend': 'Scheduled work reached its spend for today (Settings, Scheduling).',
   'wake-spend':
