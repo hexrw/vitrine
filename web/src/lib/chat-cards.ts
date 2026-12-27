@@ -2,8 +2,14 @@
 // the answers a question card sends, an "always" choice and what became of a request in words,
 // and which card a page shows (the held request, one lost to a restart, or how the last ended).
 import { remoteAnswerRefusal } from '@shared/sdk-control';
-import type { AskedQuestion, ChatRequest, ChatRequestEnd, ChatSuggestion } from '@shared/types';
-import { BOX, CARD } from './glossary-chat';
+import type {
+  AskedQuestion,
+  ChatRequest,
+  ChatRequestEdit,
+  ChatRequestEnd,
+  ChatSuggestion,
+} from '@shared/types';
+import { BOX, CARD, CHAT } from './glossary-chat';
 
 /** What the owner chose for one question: options, and their own words. */
 export interface AnswerDraft {
@@ -183,6 +189,25 @@ export function shellFacts(r: Pick<ChatRequest, 'shell'>): string[] {
     ...(timeoutMs ? [CARD.shell.upTo(limitWords(timeoutMs))] : []),
   ];
 }
+
+/** What a permission card shows of a call, in the order it is read. */
+export type AskedPart = 'target' | 'edit' | 'detail';
+
+export const askedParts = (r: Pick<ChatRequest, AskedPart>): AskedPart[] =>
+  (['target', 'edit', 'detail'] as const).filter((part) => Boolean(r[part]));
+
+/**
+ * The first part whose end was not in view yet (`read`: those that were), null once all were: a
+ * long command, a diff and a long input alike keep the card's key from allowing.
+ */
+export const unreadPart = (
+  r: Pick<ChatRequest, AskedPart>,
+  read: Readonly<Record<AskedPart, boolean>>,
+): AskedPart | null => askedParts(r).find((part) => !read[part]) ?? null;
+
+/** The line over a file edit's diff: a file written whole has nothing known to be removed. */
+export const editLine = (edit: ChatRequestEdit): string =>
+  edit.whole ? CARD.edit.whole(edit.added) : CHAT.call.changes(edit.added, edit.removed);
 
 /**
  * What the card's key (card-key.ts) does for a permission prompt:

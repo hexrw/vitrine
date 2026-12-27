@@ -3,6 +3,7 @@ import type { AskedQuestion, ChatRequest, ChatRequestEnd } from '@shared/types';
 import {
   answeredWords,
   answersOf,
+  askedParts,
   autoSecondsLeft,
   cardFoot,
   cardHeading,
@@ -10,6 +11,7 @@ import {
   cardKeyLine,
   cardNotes,
   cardState,
+  editLine,
   endedAnswered,
   endWords,
   goneWords,
@@ -24,6 +26,7 @@ import {
   planModes,
   shellFacts,
   suggestionWords,
+  unreadPart,
 } from './chat-cards';
 import { CARD } from './glossary-chat';
 
@@ -211,6 +214,29 @@ describe('which card shows', () => {
     });
     expect(cardState(request('r1'), { request: null, ended: null }, false)).toBeNull();
     expect(cardState(null, null, true)).toBeNull();
+  });
+});
+
+describe('what is read before the key allows', () => {
+  const edit = { diff: '@@ -1,1 +1,1 @@\n-a\n+b', added: 1, removed: 1 };
+  const none = { target: false, edit: false, detail: false };
+
+  test('a command, a diff and an input by one rule: each to its end, in the order they stand', () => {
+    const card = { ...request('r1'), edit, detail: '{ "dry": true }' };
+    expect(askedParts(card)).toEqual(['target', 'edit', 'detail']);
+    expect(unreadPart(card, none)).toBe('target');
+    expect(unreadPart(card, { ...none, target: true })).toBe('edit');
+    expect(unreadPart(card, { ...none, target: true, edit: true })).toBe('detail');
+    expect(unreadPart(card, { target: true, edit: true, detail: true })).toBeNull();
+    // Without an edit (another tool, an older server) nothing waits for one.
+    expect(askedParts(request('r1'))).toEqual(['target']);
+    expect(unreadPart(request('r1'), { ...none, target: true })).toBeNull();
+  });
+
+  test('the line over the diff: a file written whole claims nothing removed', () => {
+    expect(editLine(edit)).toBe('1 added, 1 removed');
+    expect(editLine({ ...edit, removed: 0, whole: true })).toBe('The whole file, 1 line');
+    expect(editLine({ ...edit, added: 12, whole: true })).toBe('The whole file, 12 lines');
   });
 });
 

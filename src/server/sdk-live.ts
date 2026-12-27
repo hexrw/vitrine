@@ -802,18 +802,6 @@ export function sdkVerdict(
   return verdict;
 }
 
-/**
- * A permission card's heading when the SDK gives no `title`, which it seldom does: the tool and
- * what it is about ("Write: denied.txt"), in the SDK's words or else in those of the hook's cards.
- * None for questions and a plan, whose cards have headings of their own.
- */
-function headingOf(asked: SdkRequest, card: ReturnType<typeof cardOf>): string | null {
-  if (card.kind !== 'permission') return null;
-  const name = asked.displayName || asked.tool;
-  const what = asked.description || card.target;
-  return words(what ? `${name}: ${what}` : name, TARGET_CHARS);
-}
-
 /** Holds a request until it is answered; one held already (told again) changes nothing. */
 export function holdSdkRequest(
   state: SdkLive,
@@ -842,7 +830,8 @@ export function holdSdkRequest(
     until: NO_EXPIRY,
     source: 'sdk',
     arrivedAt: asked.arrivedAt,
-    title: said(asked.title) ?? headingOf(asked, card),
+    // Seldom given: the card then has the heading of a hook's (cardHeading in lib/chat-cards.ts).
+    title: said(asked.title),
     displayName: said(asked.displayName),
     description: said(asked.description),
     blockedPath: said(asked.blockedPath),

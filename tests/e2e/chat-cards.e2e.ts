@@ -198,6 +198,36 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
     await allowOnce.click();
     expect(await decision(answer)).toEqual({ behavior: 'allow' });
 
+    // An edit: a diff, no JSON, the path once. Longer than its box, the key first reads it on.
+    const file = join(shop, 'total.ts');
+    const lines = (word: string) =>
+      Array.from({ length: 30 }, (_, i) => `const ${word}${i} = ${i};`).join('\n');
+    answer = ask({
+      tool_name: 'Edit',
+      tool_input: { file_path: file, old_string: lines('was'), new_string: lines('now') },
+    });
+    const diff = card.locator('[data-asked="edit"]');
+    await expect(diff.locator('.diff-tailwindcss-wrapper')).toContainText('const now29 = 29;');
+    await expect(card).toContainText('Claude wants to edit a file');
+    await expect(card).toContainText('30 added, 30 removed');
+    await expect(card).not.toContainText('old_string');
+    expect(((await card.textContent()) ?? '').split('total.ts').length - 1).toBe(1);
+    const diffBox = await diff.boundingBox();
+    expect(diffBox?.height ?? 0).toBeLessThanOrEqual(900 * 0.4 + 1);
+    await expect(allowOnce).toBeInViewport({ ratio: 1 });
+    await expect(allowOnce.locator('kbd')).toHaveCount(0);
+    const more = card.getByRole('button', { name: 'Read on' });
+    await expect(more).toBeVisible();
+    await page.waitForTimeout(600);
+    for (let i = 0; i < 30 && (await more.count()) > 0; i++) {
+      await page.keyboard.press('ControlOrMeta+Enter');
+      await page.waitForTimeout(50);
+    }
+    await expect(allowOnce.locator('kbd')).toBeVisible();
+    await page.waitForTimeout(600);
+    await page.keyboard.press('ControlOrMeta+Enter');
+    expect(await decision(answer)).toEqual({ behavior: 'allow' });
+
     // Always: Claude Code's own suggestion, sent back as it came, with where it is saved.
     answer = bash('npm test cart', [SUGGESTION]);
     const always = card.getByRole('button', { name: /Always allow Bash\(npm test \*\)/ });

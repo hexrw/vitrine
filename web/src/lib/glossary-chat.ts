@@ -445,6 +445,11 @@ export const CARD = {
   moreBelow: 'There is more below.',
   /** The card holds only the start of a very long command, input or plan. */
   cut: 'Too long to show whole here: read the rest in the session before you answer.',
+  /** A file edit, drawn as a diff: the line over it, and what the diff does not show. */
+  edit: {
+    whole: (lines: number) => `The whole file, ${plural(lines, 'line', 'lines')}`,
+    all: 'Replaces every match in the file',
+  },
   /** What a shell command asks for beside its text. */
   shell: {
     unsandboxed: 'Runs outside the sandbox',

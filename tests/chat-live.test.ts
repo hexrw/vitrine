@@ -134,8 +134,97 @@ describe('what a card holds of a call', () => {
     const content = `${'line\n'.repeat(2000)}end`;
     const write = cardOf('Write', { file_path: '/Users/me/a.txt', content }, []);
     expect(write.target).toBe('/Users/me/a.txt');
-    expect(JSON.parse(write.detail ?? '')).toEqual({ content });
+    expect(write.detail).toBeNull();
+    expect(write.edit).toMatchObject({ added: 2001, removed: 0, whole: true });
+    expect(write.edit?.diff).toEndWith('\n+line\n+end');
     expect(write.cut).toBeUndefined();
+  });
+
+  describe('a file edit, as a diff', () => {
+    const file_path = '/Users/me/shop/total.ts';
+    const head = `diff --git a/${file_path} b/${file_path}\n--- a/${file_path}\n+++ b/${file_path}\n`;
+
+    test('Edit: what goes and what comes, and no JSON', () => {
+      const card = cardOf(
+        'Edit',
+        { file_path, old_string: 'a\nb', new_string: 'c', replace_all: false },
+        [],
+      );
+      expect(card).toMatchObject({ target: file_path, detail: null });
+      expect(card.edit).toEqual({
+        diff: `${head}@@ -1,2 +1,1 @@\n-a\n-b\n+c`,
+        added: 1,
+        removed: 2,
+      });
+      expect(card.cut).toBeUndefined();
+      const all = cardOf(
+        'Edit',
+        { file_path, old_string: 'a', new_string: '', replace_all: true },
+        [],
+      );
+      expect(all.edit).toEqual({
+        diff: `${head}@@ -1,1 +0,0 @@\n-a`,
+        added: 0,
+        removed: 1,
+        all: true,
+      });
+    });
+
+    test('Write: every line comes, the end of the last one is no line', () => {
+      expect(cardOf('Write', { file_path, content: 'a\n\nb\n' }, []).edit).toEqual({
+        diff: `${head}@@ -0,0 +1,3 @@\n+a\n+\n+b`,
+        added: 3,
+        removed: 0,
+        whole: true,
+      });
+    });
+
+    test('MultiEdit: its changes one after the other, none over another', () => {
+      const edits = [
+        { old_string: 'a', new_string: 'b\nc' },
+        { old_string: '', new_string: 'd' },
+        { old_string: 'e', new_string: 'f' },
+      ];
+      const card = cardOf('MultiEdit', { file_path, edits }, []);
+      expect(card.detail).toBeNull();
+      expect(card.edit?.diff.split('\n').filter((l) => l.startsWith('@@'))).toEqual([
+        '@@ -1,1 +1,2 @@',
+        '@@ -2,0 +4,1 @@',
+        '@@ -4,1 +6,1 @@',
+      ]);
+      expect(card.edit).toMatchObject({ added: 4, removed: 2 });
+    });
+
+    test('what the diff does not say stays beside it; an input it cannot read stays as it is', () => {
+      const more = cardOf('Edit', { file_path, old_string: 'a', new_string: 'b', dry: true }, []);
+      expect(JSON.parse(more.detail ?? '')).toEqual({ dry: true });
+      for (const [tool, input] of [
+        ['Edit', { file_path, old_string: 'a' }],
+        ['Edit', { file_path, old_string: '', new_string: '' }],
+        ['MultiEdit', { file_path, edits: [{ old_string: 'a' }] }],
+        ['NotebookEdit', { notebook_path: '/Users/me/a.ipynb', new_source: 'x = 1' }],
+      ] as const) {
+        const card = cardOf(tool, input, []);
+        expect(card.edit).toBeUndefined();
+        expect(card.detail).not.toBeNull();
+      }
+    });
+
+    test('too long for the card: its start, the lines of the whole, and marked cut', () => {
+      const long = 'word word\n'.repeat(CARD_CHARS / 5);
+      const card = cardOf('Edit', { file_path, old_string: long, new_string: 'x' }, []);
+      expect(card.cut).toBe(true);
+      expect(card.edit).toMatchObject({ added: 1, removed: CARD_CHARS / 5 + 1 });
+      expect(card.edit?.diff.length).toBeLessThan(CARD_CHARS * 1.3);
+      // Many short lines are cut by their number.
+      expect(cardOf('Write', { file_path, content: 'a\n'.repeat(5000) }, []).cut).toBe(true);
+    });
+
+    test('a secret in it is not shown', () => {
+      const content = `key = "ghp_${'a1B2c3D4e5'.repeat(4).slice(0, 36)}"`;
+      const card = cardOf('Write', { file_path, content }, []);
+      expect(card.edit?.diff).not.toContain('ghp_a1B2');
+    });
   });
 
   test('a shell command’s options that change what Allow means, whoever asks', () => {

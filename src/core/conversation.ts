@@ -34,6 +34,7 @@ import type {
   ChatFound,
   ChatItem,
   ChatNoteItem,
+  ChatRequestEdit,
   ChatResultItem,
   ChatTodo,
   ChatTool,
@@ -88,6 +89,8 @@ const PLAN_CHARS = 20_000;
 const INPUT_CHARS = 3000;
 const OUTPUT_CHARS = 6000;
 const DIFF_LINES = 400;
+/** Lines of the change a permission card asks about. */
+const ASKED_LINES = 4000;
 const TODO_ITEMS = 60;
 const ASK = { question: 500, label: 120, description: 300 };
 /** An image is served only as one of these types. */
@@ -326,6 +329,79 @@ function plainHunks(edits: { old: string; new: string }[]): Hunk[] {
       lines: [...old.map((l) => `-${l}`), ...now.map((l) => `+${l}`)],
     };
   });
+}
+
+/** The lines of a text in an edit; none for an empty one. */
+const linesOf = (text: string): string[] => (text === '' ? [] : text.split('\n'));
+
+/**
+ * What a call to Edit, MultiEdit or Write asks to change, for the card that asks the owner
+ * (ChatRequest.edit), and `rest`: the input the diff does not say. `max`: characters of the diff's
+ * lines; `cut`: it holds only the start. Null for another tool, and for an input that is not what
+ * the tool takes, which its card then shows as it is.
+ */
+export function askedEdit(
+  tool: string,
+  input: Obj,
+  max: number,
+): { edit: ChatRequestEdit; cut: boolean; rest: Obj } | null {
+  const text = (value: unknown): value is string => typeof value === 'string';
+  const rest = { ...input };
+  let edits: { old: string; new: string }[];
+  let all = false;
+  if (tool === 'Write') {
+    const content = input.content;
+    if (!text(content)) return null;
+    // A file's last line ends: that is no line of its own.
+    edits = [{ old: '', new: content.replace(/\n$/, '') }];
+    delete rest.content;
+  } else if (tool === 'Edit' || tool === 'MultiEdit') {
+    const asked = tool === 'Edit' ? [input] : arr(input.edits).map((e) => obj(e) ?? {});
+    if (!asked.every((e) => text(e.old_string) && text(e.new_string))) return null;
+    edits = asked.map((e) => ({ old: str(e.old_string) ?? '', new: str(e.new_string) ?? '' }));
+    all = asked.some((e) => e.replace_all === true || e.replace_all === 'true');
+    for (const key of tool === 'Edit' ? ['old_string', 'new_string', 'replace_all'] : ['edits']) {
+      delete rest[key];
+    }
+  } else return null;
+
+  const path = (str(input.file_path) ?? 'file').replace(/[\r\n]+/g, ' ');
+  const out = [`diff --git a/${path} b/${path}`, `--- a/${path}`, `+++ b/${path}`];
+  let [added, removed, left, lines, cut] = [0, 0, max, ASKED_LINES, false];
+  /** The start of a text that still fits, as lines of the diff. */
+  const take = (whole: string, sign: '-' | '+'): string[] => {
+    // A little more than is shown is redacted, so a secret cut at the edge is still caught.
+    const shown = redact(whole.slice(0, left * 2));
+    const fits = linesOf(shown.slice(0, left)).slice(0, lines);
+    if (whole.length > left * 2 || fits.join('\n').length < shown.length) cut = true;
+    left -= Math.min(shown.length, left);
+    lines -= fits.length;
+    return fits.map((line) => `${sign}${line}`);
+  };
+  // One after the other: two that began at the same line would be drawn over each other.
+  let [oldAt, newAt] = [1, 1];
+  /** A side of a hunk's line; with no lines it names the one before, as git does. */
+  const side = (at: number, count: number) => `${count === 0 ? at - 1 : at},${count}`;
+  for (const edit of edits) {
+    removed += linesOf(edit.old).length;
+    added += linesOf(edit.new).length;
+    const minus = take(edit.old, '-');
+    const plus = take(edit.new, '+');
+    if (minus.length + plus.length === 0) continue;
+    const head = `@@ -${side(oldAt, minus.length)} +${side(newAt, plus.length)} @@`;
+    out.push(head, ...minus, ...plus);
+    oldAt += minus.length + 1;
+    newAt += plus.length + 1;
+  }
+  if (added + removed === 0) return null;
+  const edit: ChatRequestEdit = {
+    diff: out.join('\n'),
+    added,
+    removed,
+    ...(tool === 'Write' ? { whole: true } : {}),
+    ...(all ? { all: true } : {}),
+  };
+  return { edit, cut, rest };
 }
 
 function editsOf(name: string, input: Obj): { old: string; new: string }[] {
