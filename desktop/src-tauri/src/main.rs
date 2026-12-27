@@ -23,7 +23,7 @@ use tauri_plugin_deep_link::DeepLinkExt;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tauri_plugin_window_state::StateFlags;
 
-use rules::{By, Link, NewWindow, Shown, Switches};
+use rules::{By, Keys, Link, NewWindow, Shown, Switches};
 use service::Account;
 use waiting::{Act, Row, Seen};
 
@@ -55,8 +55,8 @@ struct Desk {
     nudge: Sender<()>,
     /// Whether the item is there: without one a closed window could not be brought back on Linux.
     item: AtomicBool,
-    /// Whether the panel's shortcut is this app's.
-    keys: AtomicBool,
+    /// How the panel's shortcut is with this app.
+    keys: Mutex<Keys>,
     panel: panel::State,
     /// A debug build under test (rules::switches).
     test: bool,
@@ -67,8 +67,8 @@ impl Desk {
         self.board.lock().unwrap().shown
     }
 
-    fn keys(&self) -> bool {
-        self.keys.load(Ordering::SeqCst)
+    fn keys(&self) -> Keys {
+        self.keys.lock().unwrap().clone()
     }
 
     fn look_now(&self) {
@@ -186,7 +186,7 @@ fn set_up(app: &AppHandle, switches: Switches) -> tauri::Result<()> {
         count: Mutex::new(None),
         nudge,
         item: AtomicBool::new(false),
-        keys: AtomicBool::new(false),
+        keys: Mutex::new(Keys::default()),
         panel: panel::State::new(),
         test: switches.test,
     };
@@ -203,8 +203,10 @@ fn set_up(app: &AppHandle, switches: Switches) -> tauri::Result<()> {
     } else {
         wait_for_server(app);
     }
-    take_shortcut(app);
     let desk = app.state::<Desk>();
+    // Until a server that is down says otherwise, the app's own.
+    let wanted = waiting::shortcut(&desk.seen.lock().unwrap()).map(String::from);
+    take_shortcut(app, Some(wanted.as_deref().unwrap_or(rules::SHORTCUT)));
     match menubar::make(app) {
         Ok(()) => desk.item.store(true, Ordering::SeqCst),
         // The window works without it.
@@ -219,23 +221,44 @@ fn set_up(app: &AppHandle, switches: Switches) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Registers the panel's shortcut, when the desktop gives a program one. Another program may have
-/// it: then the menu shows none.
-fn take_shortcut(app: &AppHandle) {
+/// Registers the panel's shortcut in place of the one the app has, when another is wanted
+/// (rules::registers) and the desktop gives a program one. Another program may have it: then the app
+/// has none, and the menu says so.
+fn take_shortcut(app: &AppHandle, wanted: Option<&str>) {
     let desk = app.state::<Desk>();
-    let var = |name: &str| std::env::var_os(name).map(|value| value.to_string_lossy().into_owned());
-    if !rules::has_shortcuts(var) {
-        return desk.say(format_args!("shortcut none: Wayland"));
+    let before = desk.keys();
+    if !rules::registers(wanted, &before) {
+        return;
     }
-    let taken = app
-        .global_shortcut()
-        .on_shortcut(rules::SHORTCUT, |app, _keys, event| {
+    let Some((wanted, keys)) = wanted.and_then(|text| Some((text, rules::shortcut(text)?))) else {
+        return;
+    };
+    let var = |name: &str| std::env::var_os(name).map(|value| value.to_string_lossy().into_owned());
+    // The system's own calls wait for the main thread, which may want the lock on `keys`: so none
+    // is held here.
+    let (now, how): (Keys, String) = if !rules::has_shortcuts(var) {
+        (Keys::Never, "never: Wayland".into())
+    } else {
+        let shortcuts = app.global_shortcut();
+        if let Some(old) = before.ours().and_then(rules::shortcut) {
+            if let Err(error) = shortcuts.unregister(old) {
+                desk.say(format_args!("shortcut not let go: {error}"));
+            }
+        }
+        let taken = shortcuts.on_shortcut(keys, |app, _keys, event| {
             if event.state == ShortcutState::Pressed {
                 panel::ask(app, By::Shortcut);
             }
         });
-    desk.keys.store(taken.is_ok(), Ordering::SeqCst);
-    desk.say(format_args!("shortcut {} {taken:?}", rules::SHORTCUT));
+        match taken {
+            Ok(()) => (Keys::Ours(wanted.into()), "registered".into()),
+            Err(error) => (Keys::Taken(wanted.into()), format!("refused: {error}")),
+        }
+    };
+    if now != before {
+        desk.say(format_args!("shortcut wanted {wanted}, {how}"));
+        *desk.keys.lock().unwrap() = now;
+    }
 }
 
 /// Follows the links other programs open, and the one this launch was started with.

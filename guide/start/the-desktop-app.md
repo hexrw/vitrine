@@ -43,7 +43,7 @@ If your Linux desktop shows no tray icons (GNOME needs its AppIndicator extensio
 2. Answer it there.
 3. Press the same keys again or Escape, or click elsewhere, to hide the panel. The program you came from has the keyboard again.
 
-To use other keys, open **Settings**, **Desktop app**, click the field of **Shortcut for the needs-you panel** and press the new combination. The app takes it over within a few seconds. **Reset** goes back to the usual one.
+To use other keys, open **Settings**, **Desktop app**, click the field of **Shortcut for the needs-you panel** and press the new combination. The app takes it over within 15 seconds. **Reset** goes back to the usual one.
 
 The panel opens only when you ask for it. If another program already uses the keys, the menu shows none beside "Needs you panel" and says so in the line under it. Choose other keys, or open the panel from the menu.
 

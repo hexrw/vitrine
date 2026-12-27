@@ -1,11 +1,12 @@
 //! The app's rules, as plain functions of what they are given: which address it opens, which page may
 //! load in its windows, where a link goes, what a `vitrine://` link may ask, when the panel shows and
-//! where, and when the app refuses to start. No window, no file and no process here, so the tests
+//! where, which shortcut shows it, and when the app refuses to start. No window, no file and no process here, so the tests
 //! below need none. What the menu bar item says is in waiting.rs.
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use tauri::Url;
+use tauri_plugin_global_shortcut::{Code, Modifiers, Shortcut};
 
 /// Where an install answers unless it was told otherwise (install.sh).
 const DEFAULT_ADDRESS: &str = "http://localhost:4747";
@@ -243,8 +244,134 @@ pub fn panel_origin(address: &Url) -> String {
         .replace("[::1]", r"[\:\:1]")
 }
 
-/// The shortcut that shows and hides the panel, from any program: Ctrl+Option+Space on a Mac.
-pub const SHORTCUT: &str = "Ctrl+Alt+Space";
+/// The shortcut that shows and hides the panel, from any program, until the owner sets another
+/// (`panelShortcut` in Settings). Spelled as the server spells one (src/shared/shortcut.ts).
+pub const SHORTCUT: &str = "Ctrl+Option+Space";
+
+/// A combination in the server's spelling, for the system: one to four modifiers, each once and not
+/// Shift alone, then one key. None for any other text.
+pub fn shortcut(text: &str) -> Option<Shortcut> {
+    let (held, key) = text.rsplit_once('+')?;
+    let mut modifiers = Modifiers::empty();
+    for name in held.split('+') {
+        let modifier = match name {
+            "Ctrl" => Modifiers::CONTROL,
+            "Option" => Modifiers::ALT,
+            "Shift" => Modifiers::SHIFT,
+            "Command" => Modifiers::SUPER,
+            _ => return None,
+        };
+        if modifiers.contains(modifier) {
+            return None;
+        }
+        modifiers.insert(modifier);
+    }
+    if modifiers == Modifiers::SHIFT {
+        return None;
+    }
+    Some(Shortcut::new(Some(modifiers), key_code(key)?))
+}
+
+/// A key by its name in a combination.
+fn key_code(name: &str) -> Option<Code> {
+    Some(match name {
+        "A" => Code::KeyA,
+        "B" => Code::KeyB,
+        "C" => Code::KeyC,
+        "D" => Code::KeyD,
+        "E" => Code::KeyE,
+        "F" => Code::KeyF,
+        "G" => Code::KeyG,
+        "H" => Code::KeyH,
+        "I" => Code::KeyI,
+        "J" => Code::KeyJ,
+        "K" => Code::KeyK,
+        "L" => Code::KeyL,
+        "M" => Code::KeyM,
+        "N" => Code::KeyN,
+        "O" => Code::KeyO,
+        "P" => Code::KeyP,
+        "Q" => Code::KeyQ,
+        "R" => Code::KeyR,
+        "S" => Code::KeyS,
+        "T" => Code::KeyT,
+        "U" => Code::KeyU,
+        "V" => Code::KeyV,
+        "W" => Code::KeyW,
+        "X" => Code::KeyX,
+        "Y" => Code::KeyY,
+        "Z" => Code::KeyZ,
+        "0" => Code::Digit0,
+        "1" => Code::Digit1,
+        "2" => Code::Digit2,
+        "3" => Code::Digit3,
+        "4" => Code::Digit4,
+        "5" => Code::Digit5,
+        "6" => Code::Digit6,
+        "7" => Code::Digit7,
+        "8" => Code::Digit8,
+        "9" => Code::Digit9,
+        "F1" => Code::F1,
+        "F2" => Code::F2,
+        "F3" => Code::F3,
+        "F4" => Code::F4,
+        "F5" => Code::F5,
+        "F6" => Code::F6,
+        "F7" => Code::F7,
+        "F8" => Code::F8,
+        "F9" => Code::F9,
+        "F10" => Code::F10,
+        "F11" => Code::F11,
+        "F12" => Code::F12,
+        "Space" => Code::Space,
+        "Enter" => Code::Enter,
+        "Up" => Code::ArrowUp,
+        "Down" => Code::ArrowDown,
+        "Left" => Code::ArrowLeft,
+        "Right" => Code::ArrowRight,
+        "Home" => Code::Home,
+        "End" => Code::End,
+        "PageUp" => Code::PageUp,
+        "PageDown" => Code::PageDown,
+        _ => return None,
+    })
+}
+
+/// A combination in words for a Linux desktop, whose keys have other names.
+pub fn shortcut_words(text: &str) -> String {
+    text.replace("Option", "Alt").replace("Command", "Super")
+}
+
+/// How the panel's shortcut is with this app.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Keys {
+    /// Not asked for yet.
+    #[default]
+    Unasked,
+    /// The app's, as the server spells it.
+    Ours(String),
+    /// The system did not give this one: another program has it.
+    Taken(String),
+    /// The desktop gives a program none (Wayland).
+    Never,
+}
+
+impl Keys {
+    /// The one the app has.
+    pub fn ours(&self) -> Option<&str> {
+        match self {
+            Keys::Ours(text) => Some(text),
+            _ => None,
+        }
+    }
+}
+
+/// Whether to register `wanted` now, the one the app has going first. One that was taken is asked
+/// for again at each look, since the program that has it may quit. None wanted (the server is down)
+/// leaves things as they are.
+pub fn registers(wanted: Option<&str>, keys: &Keys) -> bool {
+    wanted.is_some() && *keys != Keys::Never && keys.ours() != wanted
+}
 
 /// Whether the desktop hands a program its global shortcut. Wayland gives none, and an X11 program
 /// under it would hold one that fires only over other X11 programs: worse than none.
@@ -760,6 +887,95 @@ mod tests {
             "XDG_SESSION_TYPE",
             "wayland"
         )])));
+    }
+
+    #[test]
+    fn a_combination_is_read_with_every_modifier() {
+        let space = |modifiers| Some(Shortcut::new(Some(modifiers), Code::Space));
+        assert_eq!(
+            shortcut(SHORTCUT),
+            space(Modifiers::CONTROL | Modifiers::ALT)
+        );
+        assert_eq!(shortcut("Ctrl+Space"), space(Modifiers::CONTROL));
+        assert_eq!(shortcut("Option+Space"), space(Modifiers::ALT));
+        assert_eq!(shortcut("Command+Space"), space(Modifiers::SUPER));
+        assert_eq!(
+            shortcut("Ctrl+Option+Shift+Command+Space"),
+            space(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SHIFT | Modifiers::SUPER)
+        );
+    }
+
+    /// The keys of `SHORTCUT_KEYS` in src/shared/shortcut.ts.
+    fn keys_of_the_list() -> Vec<String> {
+        let letters = ('A'..='Z').chain('0'..='9').map(String::from);
+        let numbered = (1..=12).map(|n| format!("F{n}"));
+        let named = [
+            "Space", "Enter", "Up", "Down", "Left", "Right", "Home", "End", "PageUp", "PageDown",
+        ];
+        letters
+            .chain(numbered)
+            .chain(named.map(String::from))
+            .collect()
+    }
+
+    #[test]
+    fn a_combination_is_read_with_every_key_of_the_list() {
+        let keys = keys_of_the_list();
+        let mut ids: Vec<u32> = keys
+            .iter()
+            .map(|key| {
+                let text = format!("Ctrl+{key}");
+                let read = shortcut(&text).unwrap_or_else(|| panic!("{text}"));
+                // The menu is given the text itself and reads it as this does.
+                assert_eq!(text.parse::<Shortcut>().ok(), Some(read), "{text}");
+                read.id()
+            })
+            .collect();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), keys.len());
+    }
+
+    #[test]
+    fn anything_else_is_no_combination() {
+        for text in [
+            "",
+            "+",
+            "K",
+            "Ctrl",
+            "Ctrl+",
+            "+K",
+            "Shift+K",
+            "Ctrl+Ctrl+K",
+            "Ctrl+K+J",
+            "ctrl+k",
+            "Alt+K",
+            "Ctrl+F13",
+            "Ctrl+Escape",
+            "Ctrl + K",
+        ] {
+            assert_eq!(shortcut(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_linux_desktop_names_the_keys_its_own_way() {
+        assert_eq!(shortcut_words(SHORTCUT), "Ctrl+Alt+Space");
+        assert_eq!(shortcut_words("Shift+Command+K"), "Shift+Super+K");
+    }
+
+    #[test]
+    fn a_shortcut_is_registered_when_another_one_is_wanted() {
+        let ours = Keys::Ours("Ctrl+K".into());
+        assert!(!registers(Some("Ctrl+K"), &ours));
+        assert!(registers(Some("Ctrl+J"), &ours));
+        assert!(registers(Some("Ctrl+K"), &Keys::Unasked));
+        // Taken: at each look again.
+        assert!(registers(Some("Ctrl+K"), &Keys::Taken("Ctrl+K".into())));
+        // The server is down: the last one stays.
+        assert!(!registers(None, &ours));
+        assert!(!registers(None, &Keys::Unasked));
+        assert!(!registers(Some("Ctrl+K"), &Keys::Never));
     }
 
     #[test]
