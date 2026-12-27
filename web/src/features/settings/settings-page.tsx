@@ -1298,6 +1298,34 @@ function Groups({
         }}
       />
     ),
+    usage: (
+      <RegistryGroup
+        ctx={ctx}
+        id="usage"
+        rows={{
+          planLimitsAccountsFile: (
+            <Setting
+              ctx={ctx}
+              setting="planLimitsAccountsFile"
+              placeholder={SETTINGS.accountsFilePlaceholder}
+              description={
+                <>
+                  {defOf('planLimitsAccountsFile').description}{' '}
+                  <Link
+                    to="/guide"
+                    search={{ page: SETTINGS.accountsFilePage }}
+                    data-touch=""
+                    className="text-link"
+                  >
+                    {SETTINGS.accountsFileHolds}
+                  </Link>
+                </>
+              }
+            />
+          ),
+        }}
+      />
+    ),
     remote: (
       <div hidden={!sectionShown(ctx, 'remote')}>
         <RemoteSection anchor={anchorOf('remote')} query={query} />

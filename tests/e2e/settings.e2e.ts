@@ -446,6 +446,56 @@ test('each setting of the registry stands on the page once, in its own group', a
   expect(rows.sort()).toEqual(SETTINGS.map((s) => `settings-${s.group} ${s.key}`).sort());
 });
 
+test('Usage: the plan’s limits under a heading, the accounts file short with a way to the guide', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/settings?group=usage');
+  const group = page.getByRole('main').getByRole('region', { name: 'Usage', exact: true });
+  await expect(group.getByRole('heading', { level: 3 })).toHaveText([
+    'Heavy use and cost',
+    'How long it is kept',
+    'Plan limits',
+  ]);
+  const file = group.locator('[data-setting="planLimitsAccountsFile"]');
+  await expect(file.getByRole('textbox', { name: 'Accounts file' })).toHaveAttribute(
+    'placeholder',
+    '/Users/me/switcher/usage.json',
+  );
+  await file.getByRole('link', { name: 'What the file must hold' }).click();
+  await expect(page.getByRole('main').getByText('five_hour').first()).toBeVisible();
+});
+
+test('two settings changed at once both stand, though the first answer knows only its own', async ({
+  page,
+}) => {
+  await page.goto('/settings?group=appearance');
+  const main = page.getByRole('main');
+  const pick = (setting: string, option: string) =>
+    main
+      .getByRole('radiogroup', { name: setting, exact: true })
+      .getByRole('radio', { name: option, exact: true });
+  // The first write's answer comes once the second is under way; the second's a while later.
+  let writes = 0;
+  await page.route('**/api/settings', async (route) => {
+    if (route.request().method() !== 'PATCH') return route.continue();
+    writes += 1;
+    const nth = writes;
+    const headers = { ...route.request().headers(), 'sec-fetch-site': 'same-origin' };
+    if (nth === 2) await new Promise((done) => setTimeout(done, 1200));
+    const response = await route.fetch({ headers });
+    if (nth === 1) await new Promise((done) => setTimeout(done, 400));
+    await route.fulfill({ response });
+  });
+  await pick('Theme', 'Dark').click();
+  await pick('Density', 'Compact').click();
+  await expect.poll(() => writes).toBe(2);
+  // Past the first answer, before the second: neither choice has gone back.
+  await page.waitForTimeout(700);
+  await expect(pick('Theme', 'Dark')).toBeChecked();
+  await expect(pick('Density', 'Compact')).toBeChecked();
+});
+
 test('the shortcut for the needs-you panel is the combination pressed in its field', async ({
   page,
 }) => {

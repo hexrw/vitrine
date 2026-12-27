@@ -348,3 +348,21 @@ test('a session removed for good: its short id with no link, and its part in one
   await expect(part.getByText(/could not be loaded/)).toHaveCount(0);
   expect(problems).toEqual([]);
 });
+
+test('the usage cannot be loaded: said once, in words that do not contradict, with Try again', async ({
+  page,
+}) => {
+  let away = true;
+  await page.route(/\/api\/usage\/?(history|\?|$)/, (route) =>
+    away ? route.abort('connectionrefused') : route.continue(),
+  );
+  await page.goto('/usage');
+  const main = page.getByRole('main');
+  const said = main.getByText('The usage could not be loaded', { exact: true });
+  await expect(said).toHaveCount(1, { timeout: 30_000 });
+  await expect(main).not.toContainText('The server said');
+  away = false;
+  await main.getByRole('button', { name: 'Try again' }).click();
+  await expect(said).toHaveCount(0);
+  await expect(main.locator('#usage-chart')).toBeVisible();
+});
