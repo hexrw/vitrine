@@ -2979,12 +2979,14 @@ test('the chat in windows of other sizes leaves the session at its size; the Ter
         // Terminal in this window has the keys and leaves the session as it is; the first key
         // typed sizes it here, and one typed at the desk brings the desk's size back.
         const views = other.getByRole('radiogroup', { name: 'Chat or terminal' });
-        await views.getByRole('radio', { name: 'Terminal' }).click();
-        await expect(other.locator('.xterm-helper-textarea')).toBeFocused();
-        // The palette opened from it and closed again gives the keys back.
+        // The palette, closed without a choice, gives the focus back to what had it.
+        const written = other.getByRole('textbox', { name: 'Message Claude' });
+        await written.focus();
         await other.keyboard.press('ControlOrMeta+k');
         await expect(other.getByRole('dialog').getByRole('combobox')).toBeFocused();
         await other.keyboard.press('Escape');
+        await expect(written).toBeFocused();
+        await views.getByRole('radio', { name: 'Terminal' }).click();
         await expect(other.locator('.xterm-helper-textarea')).toBeFocused();
         await expect(other.getByRole('button', { name: /Fit to this window/ })).toBeVisible();
         expect(await size()).toBe(desk);
