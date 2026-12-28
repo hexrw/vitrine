@@ -29,7 +29,7 @@ The `vitrine` role installs Vitrine for one user per host: the same install `./i
 
 | Step | Done by |
 |---|---|
-| Bun (into `~/.bun` when none is found), the checkout at `vitrine_version` on other hosts, the data folder, `secrets.env`, the tailnet address and `tailscale serve` | The role |
+| Bun (into `~/.bun` when none is found), the checkout at `vitrine_version` on other hosts, the data folder, `secrets.env`, the tailnet address and `tailscale serve`, the kind of computer (`vitrine_kind`) | The role |
 | Build (only when the sources changed), the `vitrine` link, skills, the `CLAUDE.md` block, the hooks in `settings.json`, `config.json`, the launchd or systemd services (server and session daemon) | `install.sh --yes`, run by the role (`--yes`: it asks nothing before changing the person's setup). Each `changed:` line it prints makes the task changed; under `--check` it runs with `--dry-run` |
 
 A second run with nothing new reports `changed=0`.
@@ -42,6 +42,7 @@ Role variables, set per host in `inventory.yml` or for all in `group_vars/all/va
 |---|---|---|
 | `vitrine_state` | `present` | `absent` runs `install.sh --uninstall`; data is kept |
 | `vitrine_user_home` | the user's `$HOME` | Set it when the role runs through `become_user` |
+| `vitrine_kind` | `own` | `server` sets Vitrine's setting This computer to A server (`vitrine settings set thisComputer server`): agents hear from `vitrine presence` that nobody sits at it. `own` leaves the setting alone, also one that an earlier run set: `vitrine settings set thisComputer auto` puts it back. Vitrine refuses the change inside a Claude Code session, so a deploy of the computer itself with `server` is run from your own terminal |
 | `vitrine_clone` | `true` | Clone or update the checkout; `false` leaves `vitrine_dir` as it is |
 | `vitrine_repo` | `https://github.com/hexrw/vitrine.git` | Private: the host needs read access |
 | `vitrine_version` | `main` | Branch, tag or commit; pin a tag or commit for a fixed version |

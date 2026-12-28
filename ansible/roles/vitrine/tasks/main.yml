@@ -6,6 +6,12 @@
   ansible.builtin.set_fact:
     vitrine_dry_run: "{{ ansible_check_mode }}"
 
+- name: The kind of computer is one Vitrine knows
+  ansible.builtin.assert:
+    that: vitrine_kind in ['own', 'server']
+    fail_msg: "vitrine_kind is own or server, not {{ vitrine_kind }}"
+    quiet: true
+
 - name: Bun
   ansible.builtin.command: bun --version
   environment: { PATH: "{{ vitrine_path }}" }
@@ -108,6 +114,24 @@
   ansible.builtin.debug:
     msg: "{{ vitrine_install.stdout_lines | select('match', '(changed|would change): ') | list }}"
   when: vitrine_install is changed
+
+# Vitrine's own command, from the user's shell as they would type it. After install.sh, so it opens
+# the store with the build that is installed; not in a dry run, where it could be another one.
+- name: What kind of computer Vitrine takes this for (the setting This computer)
+  ansible.builtin.command:
+    argv: ["{{ vitrine_dir }}/dist/vitrine", settings, get, thisComputer]
+  environment: "{{ vitrine_install_env }}"
+  register: vitrine_kind_set
+  changed_when: false
+  when: vitrine_kind == 'server' and vitrine_state == 'present' and not vitrine_dry_run
+
+- name: This computer is a server
+  ansible.builtin.command:
+    argv: ["{{ vitrine_dir }}/dist/vitrine", settings, set, thisComputer, server]
+  environment: "{{ vitrine_install_env }}"
+  when:
+    - vitrine_kind == 'server' and vitrine_state == 'present' and not vitrine_dry_run
+    - vitrine_kind_set.stdout | trim != 'server'
 
 - name: Tailscale serve status
   ansible.builtin.command: tailscale serve status --json

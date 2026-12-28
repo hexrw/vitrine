@@ -16,7 +16,7 @@ The system is read when somebody asks: the command, the doctor, or the route (th
 
 ## What this computer is
 
-The setting **This computer** (`thisComputer`, Settings, Sessions): Decide by itself (`auto`, the default), My own computer (`own`), A server (`server`). Only the owner changes it, on this machine: `vitrine settings set thisComputer server`.
+The setting **This computer** (`thisComputer`, Settings, Sessions): Decide by itself (`auto`, the default), My own computer (`own`), A server (`server`). Only the owner changes it, on this machine: `vitrine settings set thisComputer server`. The Ansible role runs that command where `vitrine_kind` is `server` ([ansible/README.md](../ansible/README.md)).
 
 Decided by itself (`detectComputer`), the first that holds:
 

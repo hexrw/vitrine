@@ -3,6 +3,9 @@
 
 vitrine_state: present # absent: install.sh --uninstall (links, Claude instructions, server); data is kept
 vitrine_user_home: "{{ ansible_facts.env.HOME }}" # set it when the role runs through become_user
+# What kind of computer this is: "server" sets Vitrine's setting This computer to A server (nobody
+# sits at it, whatever it looks like); "own" leaves the setting as the person has it.
+vitrine_kind: own
 
 # The checkout
 vitrine_clone: true # false: vitrine_dir is a checkout the role leaves as it is (the inventory's "local")
