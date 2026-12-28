@@ -39,6 +39,7 @@ import {
   findRoutine,
   getRoutine,
   LIMIT_TEXT,
+  NEWS_RULE,
   type NewRoutine,
   outputTail,
   pauseRoutine,
@@ -49,11 +50,13 @@ import {
   routineEntries,
   routineMarks,
   routineProblem,
+  routineSessionPrompt,
   routineView,
   runsOf,
   runView,
   saidResult,
   scriptEnv,
+  toldWhenDone,
 } from '../src/core/routines.ts';
 import { MINUTE } from '../src/core/schedule.ts';
 import * as schema from '../src/core/schema.ts';
@@ -475,6 +478,111 @@ describe('what a run said', () => {
       console.error = error;
     }
     expect(runsOf(db, r.id)[0]).toMatchObject({ outcome: 'done', output: null });
+  });
+});
+
+describe('told when there is something to say', () => {
+  test('a session is asked for the Result line only then', () => {
+    expect(routineSessionPrompt('Look.', 'news')).toEndWith(`\n\n${NEWS_RULE}`);
+    for (const notify of ['always', 'failure', 'never'] as const)
+      expect(routineSessionPrompt('Look.', notify)).toBe(routineSessionPrompt('Look.'));
+    expect(routineSessionPrompt('Look.')).not.toContain('Result:');
+  });
+
+  test('which done runs are told, by what they said or printed', () => {
+    for (const [notify, action, output, told] of [
+      // A session: nothing to report, something, no such line (told, never swallowed), no reply.
+      ['news', 'start', 'Looked at both.\n\nResult: nothing to report', false],
+      ['news', 'start', '**Result:** Nothing to report.', false],
+      ['news', 'start', 'Result: one is stale', true],
+      ['news', 'start', 'Nothing to report on the first. The second fails.', true],
+      ['news', 'start', 'Nothing to report', true],
+      ['news', 'start', 'Result: nothing to report but one failure', true],
+      ['news', 'start', null, true],
+      // A command: whether it printed anything.
+      ['news', 'run', '3 files', true],
+      ['news', 'run', 'Result: nothing to report', true],
+      ['news', 'run', null, false],
+      ['always', 'start', 'Result: nothing to report', true],
+      ['always', 'run', null, true],
+      ['failure', 'start', 'Result: one is stale', false],
+      ['never', 'run', '3 files', false],
+      // A value of another build reads as always.
+      ['weekly', 'start', null, true],
+    ] as const)
+      expect([notify, action, output, toldWhenDone({ notify, action }, { output })]).toEqual([
+        notify,
+        action,
+        output,
+        told,
+      ]);
+  });
+
+  test('a quiet run raises nothing and still says so; its limit and its failure are told', async () => {
+    const r = createRoutine(
+      db,
+      daily({ notify: 'news', when: { kind: 'demand' }, maxWorkMinutes: 30 }),
+      T0,
+    );
+    const s = scheduler();
+    const start = async () => {
+      await s.routines.runNow(r.id);
+      return runsOf(db, r.id)[0];
+    };
+    const quiet = await start();
+    expect(daemon.created[0]?.prompt).toEndWith(NEWS_RULE);
+    says(quiet?.sessionId as string, [clock.now + 1000, 'Result: nothing to report.']);
+    await finish(s, quiet?.hostedId as string);
+    expect(routineView(db, r, {}, clock.now).lastRun).toMatchObject({
+      outcome: 'done',
+      result: 'nothing to report.',
+    });
+    expect(kinds()).toEqual([]);
+    const news = await start();
+    says(news?.sessionId as string, [clock.now + 1000, 'Result: one is stale']);
+    await finish(s, news?.hostedId as string);
+    expect(bodies('routine-finished')).toEqual(['Result: one is stale']);
+    await start();
+    await advance(s, 31 * MINUTE);
+    expect(kinds()).toContain('routine-failed: Daily review reached its time limit');
+  });
+
+  test('a value of another build: read as always, told as always', async () => {
+    const r = createRoutine(db, daily({ when: { kind: 'demand' } }), T0);
+    db.sqlite.query("UPDATE routines SET notify = 'weekly' WHERE id = ?").run(r.id);
+    expect(routineView(db, getRoutine(db, r.id) ?? r, {}, T0).notify).toBe('always');
+    const s = scheduler();
+    await s.routines.runNow(r.id);
+    await finish(s, runsOf(db, r.id)[0]?.hostedId as string);
+    expect(kinds()).toEqual(['routine-finished: Daily review finished, 2 min, $0.00']);
+  });
+
+  test('a command: silent when it printed nothing, told when it did or failed', async () => {
+    const s = scheduler();
+    for (const [name, command] of [
+      ['Quiet', 'true'],
+      ['Prints', 'echo 3 files'],
+      ['Fails', 'exit 2'],
+    ] as const) {
+      const r = createRoutine(
+        db,
+        daily({
+          name,
+          action: 'run',
+          prompt: null,
+          command,
+          notify: 'news',
+          when: { kind: 'demand' },
+        }),
+        T0,
+      );
+      await s.routines.runNow(r.id);
+      await s.settle();
+    }
+    expect(kinds().sort()).toEqual([
+      'routine-failed: Fails failed',
+      'routine-finished: Prints finished, 1 min',
+    ]);
   });
 });
 

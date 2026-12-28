@@ -21,6 +21,7 @@ import {
   findRoutine,
   listRoutines,
   type NewRoutine,
+  NOTIFY,
   openRoutineRuns,
   pauseRoutine,
   proposalRefusal,
@@ -152,8 +153,8 @@ async function fieldsOf(
   if (missed !== undefined && !['late-once', 'skip', 'ask'].includes(missed))
     die('--missed: late-once, skip or ask', 1);
   const notify = input.str('notify');
-  if (notify !== undefined && !['always', 'failure', 'never'].includes(notify))
-    die('--notify: always, failure or never', 1);
+  if (notify !== undefined && !NOTIFY.some((n) => n === notify))
+    die('--notify: always, news, failure or never', 1);
   return {
     ...(command !== undefined ? { action: 'run' as const, command } : {}),
     ...(command === undefined ? { prompt: await promptOf(input, promptRequired) } : {}),
@@ -441,7 +442,7 @@ export const ROUTINE: CommandSpec[] = [
         name: 'notify',
         type: 'string',
         metavar: 'WHEN',
-        help: 'tell the Inbox of a run’s end: always, failure, never',
+        help: 'tell the Inbox of a run’s end: always, news (only when it has something to say), failure, never',
       },
       {
         name: 'max-minutes',

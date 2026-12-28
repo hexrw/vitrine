@@ -22,6 +22,7 @@ import {
   getRoutine,
   listRoutines,
   type NewRoutine,
+  NOTIFY,
   pauseRoutine,
   type RoutineResult,
   resumeRoutine,
@@ -104,7 +105,7 @@ function fieldsOf(b: Record<string, unknown>): Partial<RoutineCreate> {
   const sessionMode =
     b.sessionMode === 'fresh' || b.sessionMode === 'continued' ? b.sessionMode : undefined;
   const missed = (['late-once', 'skip', 'ask'] as const).find((m) => m === b.missed);
-  const notify = (['always', 'failure', 'never'] as const).find((n) => n === b.notify);
+  const notify = NOTIFY.find((n) => n === b.notify);
   return {
     name: str(b.name),
     action,

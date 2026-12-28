@@ -36,6 +36,7 @@ import {
   getRoutineRun,
   LIMIT_TEXT,
   limitsOf,
+  notifyOf,
   openRoutineRuns,
   outputTail,
   pauseRoutine,
@@ -56,6 +57,7 @@ import {
   scriptArgv,
   scriptEnv,
   startRefusal,
+  toldWhenDone,
   updateRoutineRun,
   WAITING_NOTE_MS,
 } from '../core/routines.ts';
@@ -385,7 +387,10 @@ export class RoutineRunner {
     const prefs = timePrefs(getSettings(this.#db));
     const last =
       runsOf(this.#db, r.id, 5).find((x) => x.id !== run.id && x.startedAt !== null) ?? null;
-    const text = routineSessionPrompt(fillPrompt(r.prompt ?? '', this.#now(), last, prefs));
+    const text = routineSessionPrompt(
+      fillPrompt(r.prompt ?? '', this.#now(), last, prefs),
+      notifyOf(r),
+    );
     try {
       if (r.sessionMode === 'continued' && r.continueHostedId) {
         const row = getHosted(this.#db, r.continueHostedId);
@@ -586,7 +591,7 @@ export class RoutineRunner {
       // Interrupted (Escape), then told to write down where it is and stop.
       await this.#daemon.send(row.id, '\x1b').catch(() => undefined);
       await this.#daemon.prompt(row.id, LIMIT_TEXT).catch((error: unknown) => console.error(error));
-      if (r.notify !== 'never') {
+      if (notifyOf(r) !== 'never') {
         this.#raise(
           'routine-failed',
           `${r.name} ${byTime ? 'reached its time limit' : 'reached its spend limit'}`,
@@ -684,7 +689,7 @@ export class RoutineRunner {
     const cost = spend !== null && r.action === 'start' ? `, ${money(spend)}` : '';
     if (outcome === 'done') {
       this.#db.update(t.routines).set({ failures: 0 }).where(eq(t.routines.id, r.id)).run();
-      if (r.notify === 'always') {
+      if (toldWhenDone(r, ended)) {
         const tail = ended.output ? `\n\n${ended.output.split('\n').slice(-5).join('\n')}` : '';
         this.#raise(
           'routine-finished',
@@ -699,7 +704,7 @@ export class RoutineRunner {
       return;
     }
     if (!count) {
-      if (r.notify !== 'never')
+      if (notifyOf(r) !== 'never')
         this.#raise(
           'routine-failed',
           `${r.name} could not start`,
@@ -711,7 +716,7 @@ export class RoutineRunner {
     }
     const failures = (getRoutine(this.#db, r.id)?.failures ?? r.failures) + 1;
     this.#db.update(t.routines).set({ failures }).where(eq(t.routines.id, r.id)).run();
-    if (r.notify !== 'never' && !(outcome === 'limit' && ended.limitedAt !== null)) {
+    if (notifyOf(r) !== 'never' && !(outcome === 'limit' && ended.limitedAt !== null)) {
       const tail = ended.output ? `\n\n${ended.output.split('\n').slice(-10).join('\n')}` : '';
       this.#raise(
         'routine-failed',

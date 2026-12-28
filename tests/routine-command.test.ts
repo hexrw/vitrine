@@ -58,8 +58,14 @@ describe('vitrine routine', () => {
       'daily',
       '--command',
       `sh ${file}`,
+      '--notify',
+      'news',
     ]);
     expect(b.code).toBe(0);
+    expect(findRoutine(db, 'Nightly backup')).toMatchObject({ notify: 'news' });
+    expect((await asOwner(['edit', 'Nightly backup', '--notify', 'weekly'])).err).toContain(
+      '--notify: always, news, failure or never',
+    );
     expect(rows()).toEqual([
       expect.objectContaining({
         name: 'Daily review',

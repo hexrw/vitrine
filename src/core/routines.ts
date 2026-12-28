@@ -214,7 +214,10 @@ export interface NewRoutine {
 
 const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
 const MISSED: readonly RoutineMissed[] = ['late-once', 'skip', 'ask'];
-const NOTIFY: readonly RoutineNotify[] = ['always', 'failure', 'never'];
+export const NOTIFY: readonly RoutineNotify[] = ['always', 'news', 'failure', 'never'];
+/** When a routine tells of a run's end; a value this build does not know reads as always. */
+export const notifyOf = (r: Pick<RoutineRow, 'notify'>): RoutineNotify =>
+  NOTIFY.find((n) => n === r.notify) ?? 'always';
 const positive = (v: number | null | undefined) =>
   v === null || v === undefined || (Number.isFinite(v) && v > 0);
 
@@ -247,7 +250,7 @@ export function routineProblem(r: NewRoutine, now: number): string | null {
   if (r.missed !== undefined && !MISSED.includes(r.missed))
     return 'When missed: late-once, skip or ask.';
   if (r.notify !== undefined && !NOTIFY.includes(r.notify))
-    return 'Notify: always, failure or never.';
+    return 'Notify: always, news, failure or never.';
   if (r.sessionMode !== undefined && r.sessionMode !== 'fresh' && r.sessionMode !== 'continued')
     return 'A session routine is fresh each run or continued.';
   for (const v of [
@@ -362,7 +365,7 @@ function asNew(r: RoutineRow): NewRoutine {
     maxSpendUsd: r.maxSpendUsd,
     maxRunsPerDay: r.maxRunsPerDay,
     timeoutMinutes: r.timeoutMinutes,
-    notify: NOTIFY.find((n) => n === r.notify) ?? 'always',
+    notify: notifyOf(r),
     keepRuns: r.keepRuns,
     createdBy: r.createdBy === 'session' || r.createdBy === 'helper' ? r.createdBy : 'owner',
     createdByRef: r.createdByRef,
@@ -790,12 +793,18 @@ export function fillPrompt(
   return prompt.replaceAll('{date}', isoDay(now, localZone())).replaceAll('{last_run}', lastRun);
 }
 
+/** What a run told only when it has something to say is asked for (toldWhenDone reads it). */
+export const NEWS_RULE =
+  'End your last message with a line starting `Result:`. When there is nothing I need to know, write exactly `Result: nothing to report`.';
+
 /**
  * What a run's session is sent: the routine's prompt, filled, then Vitrine's rule on what is
- * missing (src/core/access.ts), since nobody watches the run to point it at `vitrine access`.
+ * missing (src/core/access.ts), since nobody watches the run to point it at `vitrine access`; and,
+ * for notify `news`, how to say that there is nothing to tell.
  */
-export function routineSessionPrompt(filled: string): string {
-  return `${filled}\n\nVitrine's rule for this run: ${ACCESS_RULE}`;
+export function routineSessionPrompt(filled: string, notify: RoutineNotify = 'always'): string {
+  const prompt = `${filled}\n\nVitrine's rule for this run: ${ACCESS_RULE}`;
+  return notify === 'news' ? `${prompt}\n\n${NEWS_RULE}` : prompt;
 }
 
 /** A run's session title: "Daily review · Thu 17 Dec 09:00". */
@@ -846,6 +855,21 @@ export function replyKept(text: string): string | null {
 /** What a session run found, in one line; null for a command's, and when no reply was kept. */
 export const runResult = (run: Pick<RoutineRunRow, 'hostedId' | 'output'>): string | null =>
   run.hostedId && run.output ? resultLine(run.output) : null;
+
+/**
+ * Whether the Inbox is told of a done run. With `news`: a command's when it printed anything, a
+ * session's unless its Result line says, in the words it was given, that there is nothing to
+ * report. One that forgot the line, or whose reply was not read, is told.
+ */
+export function toldWhenDone(
+  r: Pick<RoutineRow, 'notify' | 'action'>,
+  run: Pick<RoutineRunRow, 'output'>,
+): boolean {
+  const notify = notifyOf(r);
+  if (notify !== 'news') return notify === 'always';
+  if (r.action === 'run') return !!run.output?.trim();
+  return !/^nothing to report\.?$/i.test(saidResult(run.output ?? '') ?? '');
+}
 
 /** A finished run's reply as its notice shows it: the line that sums it up, then its beginning. */
 export function replyNotice(reply: string): string {
@@ -954,7 +978,7 @@ export function routineView(
     whenText: whenWords(r, prefs, now),
     missed: MISSED.find((m) => m === r.missed) ?? 'ask',
     ...own,
-    notify: NOTIFY.find((n) => n === r.notify) ?? 'always',
+    notify: notifyOf(r),
     keepRuns: r.keepRuns,
     state:
       (['proposed', 'active', 'paused', 'dismissed', 'deleted'] as const).find(
