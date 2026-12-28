@@ -109,11 +109,18 @@ export function devicesResponse(db: Db, now = Date.now()): RemoteDevicesResponse
 /**
  * The Inbox's warning that this Mac can be reached from elsewhere, or by one device more (kind
  * remote-access): every open page toasts it, and only the owner clears it, in the Inbox here.
+ * `page`: the group of Settings where it is undone.
  */
-export function warnOwner(db: Db, title: string, body: string, notify?: () => void): void {
+export function warnOwner(
+  db: Db,
+  title: string,
+  body: string,
+  notify?: () => void,
+  page: 'remote-access' | 'computers' = 'remote-access',
+): void {
   raiseQuietly(
     db,
-    { kind: 'remote-access', title, body, about: { type: 'page', id: 'remote-access' } },
+    { kind: 'remote-access', title, body, about: { type: 'page', id: page } },
     {},
     notify ? () => notify() : undefined,
   );
@@ -242,7 +249,8 @@ export function openRemoteApp({
     const id = caller.kind === 'device' ? caller.device : null;
     const device = id === null ? undefined : listDevices(db).find((d) => d.id === id);
     const body: RemoteWhoamiResponse = {
-      caller: caller.kind,
+      // A linked computer never gets here (computer-may.ts); the type says it might.
+      caller: caller.kind === 'computer' ? 'outside' : caller.kind,
       device: device ? { id: device.id, name: device.name, pairedAt: device.pairedAt } : null,
       // An unpaired caller learns that it is unpaired, and nothing more.
       macOnlySettings: caller.kind === 'device' ? [...MAC_ONLY_SETTINGS] : [],

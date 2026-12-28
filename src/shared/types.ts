@@ -4244,7 +4244,8 @@ export interface DataQueryResponse {
 /**
  * The gate's checks that refuse, by the reason code its log and count name (src/server/gate.ts,
  * docs/architecture.md "How a request is checked"): host (1), funnel (2), proxy (3), remote (4),
- * login (5), origin (6), device (7), mac-only (8), token (9).
+ * login (5), origin (6), device (7), mac-only (8), token (9); and computer, the check of a linked
+ * computer's key, between 2 and 3.
  */
 export type GateCheckName =
   | 'host'
@@ -4255,7 +4256,8 @@ export type GateCheckName =
   | 'origin'
   | 'device'
   | 'mac-only'
-  | 'token';
+  | 'token'
+  | 'computer';
 
 /** One name the gate refused: a Host or Origin value, counted per check and status. */
 export interface GateRefusedName {
@@ -7996,6 +7998,7 @@ export type InboxPage =
   | 'settings'
   | 'herdr-import'
   | 'remote-access'
+  | 'computers'
   | 'agenda'
   | 'routines'
   | 'improvements'
@@ -10957,4 +10960,200 @@ export interface DesktopAsking extends DesktopSession {
   text: string;
   /** Since when it waits; null when unknown. */
   since: number | null;
+}
+
+// ------------------------------------------------------------ linked computers (docs/computers.md)
+
+/** What a linked computer may do on the one it calls, set there; `look` is the only one given yet. */
+export type ComputerLevel = 'look' | 'work' | 'host';
+
+/** A computer as it tells the computers linked with it about itself. */
+export interface Computer {
+  /** Its own id, made once (src/core/computer.ts); two computers may share a name. */
+  id: string;
+  name: string;
+  /** The person's own, or a server (MachineKind). */
+  kind: MachineKind;
+  /** Where the others reach it: its remote access's address; null while that is off. */
+  url: string | null;
+  /** Its Vitrine's version. */
+  vitrine: string;
+  /** The version of what is said on the link; its messages only grow. */
+  link: 1;
+}
+
+/** One request that crossed the link; the reads of one visit are one. */
+export interface ComputerAction {
+  at: number;
+  /** `in`: the other computer asked this one; `out`: this one asked it. */
+  direction: 'in' | 'out';
+  method: string;
+  path: string;
+  /** The session it was about, on the computer that was asked. */
+  sessionId: string | null;
+  /** The answer's status; null when none came. */
+  status: number | null;
+}
+
+// On the link, `Authorization: Vitrine-Computer <the caller's id>.<its key>` (src/server/link/):
+//
+//   POST /api/link/pair     LinkPairRequest -> LinkPairResponse; the code instead of a key
+//   GET  /api/link/board    -> LinkBoard (ETag, gzip)
+//   GET  /api/link/events   server-sent: `change` (LinkChange) when the board should be asked again,
+//                           `ping` ({}) every 15 s; 35 s of silence: it cannot be reached
+//   POST /api/link/forget   -> { ok: true }: the caller ended the link
+//
+// A field another version does not know is ignored; none is ever renamed or removed.
+
+export interface LinkPairRequest {
+  /** The code the called computer shows. */
+  code: string;
+  /** The computer that asks. */
+  computer: Computer;
+  /** The key the called computer may call this one with; null when it cannot be reached. */
+  keyForYou: string | null;
+}
+
+export interface LinkPairResponse {
+  /** The computer that was called. */
+  computer: Computer;
+  /** The key the caller calls it with from now on; said once. */
+  key: string;
+  level: ComputerLevel;
+  /** It reached the caller at its address with `keyForYou`, and keeps that key. */
+  twoWay: boolean;
+}
+
+export interface LinkBoard {
+  computer: Computer;
+  /** That computer's clock as it answered. */
+  now: number;
+  /** Whether its session daemon runs. */
+  daemon: boolean;
+  /** The latest first (src/server/link/board.ts says which). */
+  sessions: LinkedSession[];
+}
+
+/** A session as a linked computer is told of it: a name, a place, a state and what waits. */
+export interface LinkedSession {
+  /** Its own on that computer: `h:` and the hosted session's id, or `s:` and the Claude session's. */
+  key: string;
+  /** The hosted session (Sessions page) that runs it; null when Vitrine does not run it. */
+  hostedId: string | null;
+  /** The Claude session's id; null while Claude has not started. */
+  sessionId: string | null;
+  title: string;
+  /** The project's name there. */
+  project: string | null;
+  /** The project's remote, `github.com/owner/repo`: the same on every computer. */
+  remote: string | null;
+  branch: string | null;
+  ticket: string | null;
+  /**
+   * `running`, `sleeping` or `exited` as Vitrine runs it (HostedState); `elsewhere`: it runs there
+   * outside Vitrine; `ended`. A later version may send another word.
+   */
+  state: string;
+  /** Claude's own status (SessionStatus), while known. */
+  status: string | null;
+  waitingFor: string | null;
+  /** Something of it waits for the person: a dialog, a question, an action item, a check. */
+  needsYou: boolean;
+  statusAt: number | null;
+  updatedAt: number;
+  /** When its prompt cache expires. */
+  cacheUntil: number | null;
+  /** Its page on that computer: `/sessions/<id>` or `/s/<id>`. */
+  path: string;
+}
+
+/** `change` on the link: the sessions concerned, null for anything. */
+export interface LinkChange {
+  at: number;
+  sessions: string[] | null;
+}
+
+// For this computer's own page (src/server/computer-routes.ts), on the terminal bridge:
+//
+//   GET  /api/computers              -> ComputersResponse; asked again on `only: ['computers']`
+//   POST /api/computers/code         -> ComputerCodeResponse: a code by which another one links
+//   POST /api/computers              ComputerLinkRequest -> ComputerLinkResponse
+//   POST /api/computers/:id/revoke   -> ComputerRevokeResponse; a paired device may, too
+
+/**
+ * live        its rows are as it has them now
+ * connecting  being asked for the first time since a page was opened
+ * away        it cannot be reached: its rows are those of `seenAt`
+ * refused     it answers and does not let this computer in: `why`
+ * inward      it sees this computer, which cannot reach it: no rows
+ */
+export type LinkedComputerState = 'live' | 'connecting' | 'away' | 'refused' | 'inward';
+
+export interface LinkedComputer {
+  id: string;
+  name: string;
+  kind: MachineKind;
+  /** Its address: a row opens at `url` + `path`, in a new tab. Null when it cannot be reached. */
+  url: string | null;
+  /** What it may do on this computer. */
+  level: ComputerLevel;
+  /** It may ask this computer too: it sees the sessions here. */
+  callsHere: boolean;
+  pairedAt: number;
+  /** When it last asked this computer; null when it never did. */
+  lastSeenAt: number | null;
+  /** Until when it is let in here unless it asks again (30 days); null when it is not. */
+  keyUntil: number | null;
+  state: LinkedComputerState;
+  /** `away`, `refused`, `connecting`: until when its rows were right, null when never; else null. */
+  seenAt: number | null;
+  /** Why it is refused or cannot be reached, in a sentence, when there is more to say. */
+  why: string | null;
+  /** Its session daemon runs, as last heard. */
+  daemon: boolean;
+  /** The latest first; the last ones heard while it is away. */
+  sessions: LinkedSession[];
+  /** The last 20 requests on the link, newest first; empty for a paired device. */
+  actions: ComputerAction[];
+}
+
+export interface ComputersResponse {
+  /** This computer: its id once it was linked, and its address while another one can reach it. */
+  self: { id: string | null; name: string; url: string | null };
+  /** The last code made here, never the code itself; null when none. */
+  code: RemoteCodeState | null;
+  /** The first linked first. */
+  computers: LinkedComputer[];
+  now: number;
+}
+
+export interface ComputerCodeResponse {
+  /** Eight characters without look-alikes; shown as two groups of four. */
+  code: string;
+  expiresAt: number;
+  /** What a computer that links by it may do here. */
+  level: ComputerLevel;
+  /** The address to type on the other computer. */
+  url: string | null;
+  now: number;
+}
+
+export interface ComputerLinkRequest {
+  /** The other computer's address, with or without `https://`. */
+  url: string;
+  /** The code it shows, in any case, with or without spaces. */
+  code: string;
+}
+
+/** 400, 429 or 502 with `{ error }`, in words for the page, when linking did not go through. */
+export interface ComputerLinkResponse extends ComputersResponse {
+  /** The computer linked now. */
+  id: string;
+  /** It sees the sessions here too; false: it cannot reach this computer. */
+  twoWay: boolean;
+}
+
+export interface ComputerRevokeResponse extends ComputersResponse {
+  /** The other computer knows. False: it could not be told, and is to be ended there too. */
+  told: boolean;
 }

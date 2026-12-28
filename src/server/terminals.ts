@@ -129,6 +129,7 @@ import { chatBridgeRoutes } from './chat-routes.ts';
 import { claudeHere } from './claude-here.ts';
 import { CLONES_PATH, cloneRoutes } from './clone-routes.ts';
 import { COMPOSIO_AGENT_PREFIX, composioAgentRoutes } from './composio-agent-routes.ts';
+import { COMPUTERS_PREFIX, type ComputerRoutesOptions, computerRoutes } from './computer-routes.ts';
 import {
   CONNECTIONS_PREFIX,
   type ConnectionOptions,
@@ -248,6 +249,8 @@ export interface TerminalBridgeOptions {
   whenReader?: WhenReader;
   /** The Ticket field's search (src/core/ticket-search.ts); one is made when not given. */
   tickets?: TicketSearch;
+  /** The linked computers (src/server/link/); their page's routes are not there without. */
+  computers?: ComputerRoutesOptions;
   /**
    * How Settings' Jira connections check a login (tests hand their own fetch, DNS and log), and
    * where gh's and glab's logins are asked (Connections and `vitrine access`; tests hand their own).
@@ -408,6 +411,12 @@ export class TerminalBridge {
     if (path === CONNECTIONS_PREFIX || path.startsWith(`${CONNECTIONS_PREFIX}/`)) return true;
     if (path === VAULT_PREFIX || path.startsWith(`${VAULT_PREFIX}/`)) return true;
     if (path === ACCESS_PREFIX) return true;
+    if (
+      this.#options.computers !== undefined &&
+      (path === COMPUTERS_PREFIX || path.startsWith(`${COMPUTERS_PREFIX}/`))
+    ) {
+      return true;
+    }
     if (path === COMPOSIO_AGENT_PREFIX || path.startsWith(`${COMPOSIO_AGENT_PREFIX}/`)) return true;
     if (path === MAIL_PREFIX || path.startsWith(`${MAIL_PREFIX}/`)) return true;
     if (
@@ -940,6 +949,8 @@ export class TerminalBridge {
         notify: () => this.#options.hub?.notify(),
       });
     }
+    // The linked computers for this computer's page (src/server/computer-routes.ts).
+    if (this.#options.computers) computerRoutes(app, this.#options.computers);
     // The vault's page routes: owner-only on top of these checks (src/server/vault-routes.ts).
     vaultRoutes(app, db, this.#vault, { imap: this.#options.mailImap, warden: this.#warden });
     // The vault's routes for `vitrine vault`: a command on this machine, never a page.

@@ -8,11 +8,14 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { computerId } from '../src/core/computer.ts';
+import { keyHeader, makeKey, saveComputer } from '../src/core/computers.ts';
 import { open } from '../src/core/db.ts';
 import { createDevice } from '../src/core/devices.ts';
 import { allowedNames, extraHostNames, parseHost } from '../src/core/host-names.ts';
 import { terminalToken } from '../src/daemon/paths.ts';
 import { HOOK_HEADER, hookSecret } from '../src/hooks/chat-hooks.ts';
+import { COMPUTER_MAY, computerMay, LINK_PAIR } from '../src/server/computer-may.ts';
 import {
   answerWhileOn,
   callersLine,
@@ -55,7 +58,7 @@ import {
 } from '../src/server/owner-table.ts';
 import { type Running, serve } from '../src/server/serve.ts';
 import { SETTINGS } from '../src/shared/settings-registry.ts';
-import type { KeepAwakeResponse } from '../src/shared/types.ts';
+import type { ComputerLevel, KeepAwakeResponse } from '../src/shared/types.ts';
 import {
   DECIDE_ALL,
   DECIDE_DEVICE,
@@ -76,6 +79,7 @@ const BOARD = 'board-token-marker-5c1e';
 const STEPS: GateStep[] = [
   'host',
   'funnel',
+  'computer',
   'proxy',
   'remote',
   'login',
@@ -122,7 +126,11 @@ const GATE_TEXTS = [
 /** A page whose own name was re-pointed at 127.0.0.1 (DNS rebinding) sends its own name. */
 const REBOUND = 'rebound.example';
 /** What an unpaired remote caller reaches besides the shell (the gate's check 7). */
-const PAIRING_OPEN = ['POST /api/remote/pair', 'GET /api/remote/whoami'];
+const PAIRING_OPEN = ['POST /api/remote/pair', 'GET /api/remote/whoami', 'POST /api/link/pair'];
+/** Two linked computers' ids, and the keys they call with. */
+const LINKED = '22222222-2222-4222-8222-222222222222';
+const STRANGER = '33333333-3333-4333-8333-333333333333';
+const LINK_KEY = makeKey();
 
 describe('the allowlist', () => {
   const names = allowedNames({
@@ -411,10 +419,19 @@ describe('the ten checks, one request each', () => {
           : null,
     seen: () => {},
   };
+  /** One linked computer; its level is a test's to change. */
+  let level: ComputerLevel | null = 'look';
+  const seen: string[] = [];
+  const computers = {
+    find: (id: string, key: string) =>
+      id === LINKED && key === LINK_KEY ? { id: LINKED, level } : null,
+    seen: (id: string) => void seen.push(id),
+  };
   const context: GateContext = {
     names,
     remote: new RemoteSwitch({ name: TAILNET, login: OWNER }),
     devices: book,
+    computers,
     bridge: {
       needsToken: (p) => p.startsWith('/api/hosted-sessions') && p !== '/api/hosted-sessions/token',
       token: () => 'terminal-token',
@@ -470,6 +487,164 @@ describe('the ten checks, one request each', () => {
   test('2 funnel: anything Tailscale Funnel brought in, even from a paired device', () => {
     expect(by(remote('/api/sessions', { 'Tailscale-Funnel-Request': '?1' }))).toBe('403 funnel');
     expect(by(remote('/'))).toBe('device');
+  });
+
+  describe("computer: a link's key makes a request a linked computer's, and never more", () => {
+    const board = '/api/link/board';
+    const key = keyHeader(LINKED, LINK_KEY);
+    /** As the other computer's Vitrine sends it, through its proxy: no page's header. */
+    const linked = (
+      path: string,
+      change: Record<string, string | null> = {},
+      method = 'GET',
+    ): Verdict =>
+      remote(path, { Cookie: null, Origin: null, Authorization: key, ...change }, method);
+
+    test('its key alone lets it in: a tagged machine sends no login, another person’s is refused', () => {
+      const let_in = { kind: 'computer', computer: LINKED, level: 'look', direct: false } as const;
+      expect(linked(board)).toEqual(let_in);
+      expect(linked(board, { 'Tailscale-User-Login': null })).toEqual(let_in);
+      expect(linked('/api/link/forget', {}, 'POST')).toEqual(let_in);
+      expect(by(linked(board, { 'Tailscale-User-Login': 'someone@example.com' }))).toBe(
+        '403 login',
+      );
+    });
+
+    test('over loopback it is the computer, not this machine', () => {
+      expect(local(board, { Authorization: key })).toEqual({
+        kind: 'computer',
+        computer: LINKED,
+        level: 'look',
+        direct: true,
+      });
+      for (const path of ['/', '/api/sessions', '/api/hosted-sessions/token', '/api/backup']) {
+        expect(by(local(path, { Authorization: key }))).toBe('403 computer');
+      }
+      expect(by(local('/api/settings', { Authorization: key }, 'PATCH'))).toBe('403 computer');
+    });
+
+    test('an unknown, a revoked or a broken key is nobody: never this machine, never a device', () => {
+      for (const wrong of [
+        keyHeader(LINKED, makeKey()),
+        keyHeader(STRANGER, LINK_KEY),
+        'Vitrine-Computer',
+        `vitrine-computer ${LINKED}.${LINK_KEY}x`,
+      ]) {
+        expect(by(local(board, { Authorization: wrong }))).toBe('401 computer');
+        expect(by(local('/api/sessions', { Authorization: wrong }))).toBe('401 computer');
+        expect(by(linked(board, { Authorization: wrong }))).toBe('401 computer');
+      }
+    });
+
+    test('nothing a browser sends goes with it', () => {
+      for (const [name, value] of [
+        ['Origin', `https://${TAILNET}`],
+        ['Cookie', `${DEVICE_COOKIE}=paired-token`],
+        ['Sec-Fetch-Site', 'same-origin'],
+        ['Sec-Fetch-Mode', 'cors'],
+      ] as const) {
+        expect(`${name} ${by(linked(board, { [name]: value }))}`).toBe(`${name} 403 computer`);
+      }
+      expect(by(local(board, { Authorization: key, Origin: 'http://localhost:4747' }))).toBe(
+        '403 computer',
+      );
+      expect(by(linked(board, { Upgrade: 'websocket' }))).toBe('403 computer');
+    });
+
+    test('the table refuses by default: another spelling, method or level, and linking anew', () => {
+      for (const [method, path] of [
+        ['HEAD', board],
+        ['POST', board],
+        ['GET', '/api/link/forget'],
+        ['GET', '/api//link/board'],
+        ['GET', '/api/link/board/'],
+        ['GET', '/api/link/%62oard'],
+        ['GET', '/api/computers'],
+        ['POST', LINK_PAIR],
+      ] as const) {
+        expect(`${method} ${path} ${by(linked(path, {}, method))}`).toBe(
+          `${method} ${path} 403 computer`,
+        );
+      }
+      level = null;
+      expect(by(linked(board))).toBe('403 computer');
+      level = 'look';
+      expect(computerMay('host', 'GET', board)).toBe(true);
+      expect(computerMay('look', 'DELETE', board)).toBe(false);
+    });
+
+    test('the other checks hold for it: the name, Funnel, the proxy’s shape', () => {
+      expect(by(linked(board, { Host: REBOUND, 'X-Forwarded-Host': REBOUND }))).toBe('421 host');
+      expect(by(linked(board, { 'Tailscale-Funnel-Request': '?1' }))).toBe('403 funnel');
+      expect(by(linked(board, { 'X-Forwarded-Proto': 'http' }))).toBe('403 remote');
+      expect(by(local(board, { Authorization: key, Host: TAILNET }))).toBe('403 proxy');
+    });
+
+    test('while remote access is off it is reached over loopback alone', () => {
+      const off = { ...context, remote: new RemoteSwitch() };
+      const asked = (headers: Record<string, string>) =>
+        by(
+          decide(
+            new Request(`http://localhost:4747${board}`, {
+              headers: { Host: 'localhost:4747', Authorization: key, ...headers },
+            }),
+            off,
+            '127.0.0.1',
+          ),
+        );
+      expect(asked({ 'X-Forwarded-For': '100.64.0.9' })).toBe('403 computer');
+      expect(asked({})).toBe('computer');
+    });
+
+    test('only one let in counts as seen', () => {
+      seen.length = 0;
+      linked(board, { 'Tailscale-User-Login': 'someone@example.com' });
+      linked(board, { Authorization: keyHeader(LINKED, makeKey()) });
+      linked('/api/sessions');
+      expect(seen).toEqual([]);
+      linked(board);
+      expect(seen).toEqual([LINKED]);
+    });
+
+    test('its first request carries the code and no key: let through as an unpaired caller', () => {
+      const first = { Cookie: null, Origin: null };
+      expect(by(remote(LINK_PAIR, first, 'POST'))).toBe('unpaired');
+      expect(by(remote(LINK_PAIR, { ...first, 'Tailscale-User-Login': null }, 'POST'))).toBe(
+        '403 login',
+      );
+      expect(by(remote(LINK_PAIR, first))).toBe('401 device');
+      expect(by(remote('/api/link/board', first))).toBe('401 device');
+      expect(by(remote('/api/link/forget', first, 'POST'))).toBe('403 origin');
+    });
+
+    test('its refusals name the check, never the key', () => {
+      const lines: string[] = [];
+      const log = new GateLog({ write: (line) => lines.push(line) });
+      const headers = { Host: 'localhost:4747', Authorization: keyHeader(STRANGER, LINK_KEY) };
+      const res = gate(
+        new Request(`http://localhost:4747${board}`, { headers }),
+        { ...context, log },
+        '127.0.0.1',
+      );
+      expect(res?.status).toBe(401);
+      expect(lines).toEqual(['vitrine: gate refused GET /api/link/board: 401 computer (none)']);
+      expect(refusalSummary(log.summary())).toContain('linked computer (1)');
+    });
+
+    test('what it holds open ends with its link; Off ends what came through the proxy alone', () => {
+      const held = new RemoteSwitch({ name: TAILNET, login: OWNER });
+      const ended: string[] = [];
+      held.hold(LINKED, () => ended.push('proxy'));
+      held.hold(LINKED, () => ended.push('loopback'), { direct: true });
+      held.off();
+      expect(ended).toEqual(['proxy']);
+      held.hold(LINKED, () => ended.push('late'), { direct: true });
+      held.endDevice(LINKED);
+      expect(ended).toEqual(['proxy', 'loopback', 'late']);
+      held.letBack(LINKED);
+      held.hold(LINKED, () => ended.push('anew'), { direct: true });
+      expect(ended).toHaveLength(3);
+    });
   });
 
   test('3 proxy: through the proxy naming localhost; from this machine naming the remote name', () => {
@@ -896,6 +1071,17 @@ describe('the Mac-only list', () => {
   });
 });
 
+/** What turns a device's request into one from this machine, with its terminal token. */
+const LOOPBACK: Record<string, string | null> = {
+  Host: 'localhost',
+  'X-Forwarded-For': null,
+  'X-Forwarded-Host': null,
+  'X-Forwarded-Proto': null,
+  'Tailscale-User-Login': null,
+  Cookie: null,
+  Origin: null,
+};
+
 /** A JSON answer over 1 kB on an empty store: every setting with its value. */
 const LONG_ANSWER = '/api/settings';
 
@@ -909,6 +1095,8 @@ describe('the server with remote access on (test only)', () => {
   let base = '';
   let token = '';
   let terminal = '';
+  /** The key of a linked computer, and its id. */
+  let linkKey = '';
   let tracedAccounts = 0;
 
   beforeAll(() => {
@@ -940,6 +1128,12 @@ describe('the server with remote access on (test only)', () => {
     base = `http://127.0.0.1:${running.server.port}`;
     const db = open();
     token = createDevice(db, { name: 'Test phone', login: OWNER }).token;
+    linkKey = makeKey();
+    saveComputer(db, {
+      computer: { id: LINKED, name: 'Second', kind: 'server', url: null },
+      selfId: computerId(),
+      key: linkKey,
+    });
     db.sqlite.close();
     terminal = terminalToken();
   });
@@ -1121,6 +1315,28 @@ describe('the server with remote access on (test only)', () => {
     expect(leaked).toEqual([]);
     // Whose process carries it is not even asked (src/server/account.ts).
     expect(tracedAccounts).toBe(0);
+  }, 60_000);
+
+  test('may a linked computer? No, on every route but those its table names', async () => {
+    const wrong: string[] = [];
+    const allowed = COMPUTER_MAY.map(([, method, path]) => `${method} ${path}`);
+    for (const { method, path } of inventory()) {
+      if (allowed.includes(`${method} ${path}`)) continue;
+      const ways = {
+        proxy: { Cookie: null, Origin: null, Authorization: keyHeader(LINKED, linkKey) },
+        loopback: { ...LOOPBACK, Authorization: keyHeader(LINKED, linkKey) },
+      };
+      for (const [way, headers] of Object.entries(ways)) {
+        const res = await device(method, path, headers);
+        const text = await res.text();
+        if (res.status !== 403 || text !== 'Forbidden.\n') wrong.push(`${way} ${method} ${path}`);
+      }
+    }
+    expect(wrong).toEqual([]);
+    // Each row names a route that exists; linking itself takes the code instead of the key.
+    const registered = own().map(named);
+    expect([...allowed, `POST ${LINK_PAIR}`].filter((r) => !registered.includes(r))).toEqual([]);
+    expect(own().filter((r) => r.path.startsWith('/api/link')).length).toBe(allowed.length + 1);
   }, 60_000);
 
   test("a device's stored file answers a Range request in part, through the held body", async () => {

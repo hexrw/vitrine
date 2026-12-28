@@ -2208,3 +2208,46 @@ export const chatDrafts = sqliteTable('chat_drafts', {
   /** A JSON array of the sessions picked with @ on the Master page. */
   picks: text('picks').notNull().default('[]'),
 });
+
+// ------------------------------------------------------------------------------- linked computers
+// The computers this one was linked with (src/core/computers.ts; docs/computers.md): the gate finds
+// a computer's request by its id and the hash of its key; the key itself is never stored.
+export const computers = sqliteTable('computers', {
+  /** The other computer's own id (Computer.id). */
+  id: text('id').primaryKey(),
+  /** This computer's id when they were linked: under another one the link counts as revoked. */
+  selfId: text('self_id').notNull().default(''),
+  name: text('name').notNull().default(''),
+  /** `own` or `server` (MachineKind). */
+  kind: text('kind').notNull().default('own'),
+  /** Where this computer reaches it; null when it cannot. */
+  url: text('url'),
+  /** SHA-256 of the key it calls this computer with, hex; null when it may not call. */
+  keyHash: text('key_hash'),
+  /** What it may do here (ComputerLevel). */
+  level: text('level').notNull().default('look'),
+  pairedAt: integer('paired_at').notNull().default(0),
+  /** When it last called this computer, written at most once a minute. */
+  lastSeenAt: integer('last_seen_at'),
+  revokedAt: integer('revoked_at'),
+});
+
+// What crossed the link with a computer: `in`, it asked this one; `out`, this one asked it.
+export const computerActions = sqliteTable(
+  'computer_actions',
+  {
+    id: text('id').primaryKey(),
+    computerId: text('computer_id')
+      .notNull()
+      .references(() => computers.id),
+    at: integer('at').notNull().default(0),
+    direction: text('direction').notNull().default('in'),
+    method: text('method').notNull().default(''),
+    /** The path without its query. */
+    path: text('path').notNull().default(''),
+    /** The session it was about, on the computer that was asked. */
+    sessionId: text('session_id'),
+    status: integer('status'),
+  },
+  (table) => [index('computer_actions_computer').on(table.computerId, table.at)],
+);

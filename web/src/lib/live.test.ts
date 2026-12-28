@@ -61,6 +61,14 @@ describe('isStale', () => {
     expect(isStale(['settings', 'keep-awake'], ['a'])).toBe(true);
   });
 
+  test('the linked computers: their own signal asks their list again, a session’s change here does not', () => {
+    expect(isStale(['computers'], null, ['computers'])).toBe(true);
+    expect(isStale(['hosted-sessions'], null, ['computers'])).toBe(false);
+    expect(isStale(['computers'], ['a'])).toBe(false);
+    // After a gap, or a change nobody can name, it is asked with everything else.
+    expect(isStale(['computers'], null)).toBe(true);
+  });
+
   test('a change of the slot alone asks the slot again and nothing else', () => {
     expect(isStale(['slot'], null, ['slot'])).toBe(true);
     for (const key of LIVE_KEYS.filter((k) => k !== 'slot')) {

@@ -76,7 +76,8 @@ Every request to the web server meets the gate first (`gate` in `src/server/gate
 |---|---|
 | `local` | This machine: a loopback peer and no proxy header (`Forwarded`, `X-Forwarded-For`, `-Host`, `-Proto`, `X-Real-IP` or any `Tailscale-*`), not found to be another account's (below). Every request today, unless something stands in front of the server |
 | `device` | A paired device through the remote proxy, by its id: checks 3 to 8 passed |
-| `unpaired` | A remote caller without a paired device: only the app's shell (the built UI's files, which hold no data) and pairing's two routes (`GET /api/remote/whoami`, `POST /api/remote/pair`) answer it |
+| `computer` | A linked computer, by the key it sends, whatever way it came: only what its level names in `src/server/computer-may.ts` answers it ([computers.md](computers.md)) |
+| `unpaired` | A remote caller without a paired device: only the app's shell (the built UI's files, which hold no data), pairing's two routes (`GET /api/remote/whoami`, `POST /api/remote/pair`) and the one that links a computer by a code (`POST /api/link/pair`) answer it |
 | `outside` | Beyond this machine while remote access is off: through a proxy of the install's own, or a listen address beyond loopback; and another account of this machine. Without the board access token it only reads: every request that is no read is refused before its route (`outsideRefusal`), and so are the bridge, the data and the backup. With the token (`X-Vitrine-Board-Token`, or `Authorization: Bearer`) the routes keep their rules from before the gate, and those that need this machine refuse it |
 
 or refused. The checks run in order, and the first refusal answers with a status and one plain line saying why, never more than the status says and nothing about the install:
@@ -85,9 +86,10 @@ or refused. The checks run in order, and the first refusal answers with a status
 |---|---|---|
 | 1 `host` | Host names this server: `localhost`, `127.0.0.1`, `[::1]`, the address it listens on, the host of `VITRINE_URL`, and the extra names in `VITRINE_ALLOWED_HOSTS` or `allowedHosts` in `config.json` (none by default), and the remote name while remote access is on. Case, one trailing dot and the port do not count | 400 when Host is missing (only HTTP/1.0 can omit it), given twice or not one host name; 421 for a name this server does not answer to |
 | 2 `funnel` | Nothing Tailscale Funnel brought in from the internet (`Tailscale-Funnel-Request`), whatever else is on | 403 |
+| `computer` | `Authorization: Vitrine-Computer <id>.<key>` is a linked computer's, and the request never anybody else's: a live key, none of a browser's headers (`Origin`, `Cookie`, `Sec-Fetch-*`), a route its level names, and remote access on unless it came over loopback. Checks 3 to 5 then hold for it too | 401 for no such key, 403 for the rest |
 | 3 `proxy` | Local, or through the remote proxy on this machine (a loopback peer with `X-Forwarded-For`) under the remote name; a request from this machine never names the remote name. While remote access is off, a request that is not local is `outside` | 403 |
 | 4 `remote` | Through the proxy: `X-Forwarded-Proto: https`, and `X-Forwarded-Host` equals Host | 403 |
-| 5 `login` | Through the proxy: `Tailscale-User-Login` is the owner's login, recorded as remote access was turned on | 403 |
+| 5 `login` | Through the proxy: `Tailscale-User-Login` is the owner's login, recorded as remote access was turned on; a linked computer may send none (a tagged machine) | 403 |
 | 6 `origin` | Origin, when sent, is this server's own (the same host and port as Host), on reads as on writes; a WebSocket upgrade must carry one. Through the proxy a write must carry one, over `https`, and `Sec-Fetch-Site` must not name another site but on a navigation to a page of the app (never to `/api` or `/files`). A browser sends no Origin on a same-origin GET, an event stream included, so a read without one goes on | 403 |
 | 7 `device` | Through the proxy: the `__Host-vitrine-device` cookie of a paired, unrevoked device used in the last 30 days and paired in the last 90, paired under the same login (`src/core/devices.ts`). Only the app's shell loads without one; `/api` and `/files` in any spelling need it | 401 |
 | 8 `mac-only` | A paired device never reaches a route on the Mac-only list (below), in any spelling of its path | 403 |
@@ -176,6 +178,9 @@ A Claude Code session has a shell and the `vitrine` command, and may be steered 
 | `search.db` | The full-text index. A cache: rebuilt when its version changes, never migrated, safe to delete |
 | `config.json` | Host, port, URL, extra host names (`allowedHosts`) and classifier model, written by `install.sh` |
 | `remote.json` | Remote access's switch: on or off, the remote name and the owner's login recorded as it was turned on, and why it went off by itself (0600; [remote.md](remote.md)) |
+| `computer.json` | This computer's id, for the computers linked with it (0600; [computers.md](computers.md)). In no backup |
+| `links.json` | The keys this computer calls its linked computers with (0600). In no backup |
+| `links/<id>.json` | The sessions last heard of from a linked computer. A cache: safe to delete |
 | `secrets.env` | Provider tokens and the board access token, mode 0600, written by the Ansible role |
 | `terminals/` | The daemon's socket, pid file, terminal token, SSH agent link and saved screens (see [sessions.md](sessions.md)) |
 | `hooks/<session-id>/` | What the hooks remember per session; `hooks/errors.log` |

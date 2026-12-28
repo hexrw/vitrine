@@ -23,7 +23,7 @@ import {
   traceUntold,
 } from '../core/vault/caller.ts';
 import { peerAddress, type TakenBy, verdictOf } from './gate.ts';
-import { sessionRefusal, TERMINAL_PATH, toPage } from './owner-table.ts';
+import { isRead, sessionRefusal, TERMINAL_PATH, toPage } from './owner-table.ts';
 import {
   CALLER_GONE,
   CALLER_GONE_STATUS,
@@ -37,13 +37,15 @@ import { tracedFrom } from './remote/own-page.ts';
  * Routes whose caller is looked at each time, whatever is known of its connection: they loosen a
  * check or clear what tells the owner of it, and no page asks for them each second. A terminal too:
  * a page opens its WebSocket over a connection of its own, so what is known of the port is of
- * whoever had it before.
+ * whoever had it before. A plain read of one of these paths is no such request.
  */
 const EACH_TIME: ReadonlySet<string> = new Set([
   '/api/settings',
   '/api/settings/reset',
   '/api/remote/on',
   '/api/remote/pair-code',
+  '/api/computers',
+  '/api/computers/code',
   '/api/inbox/read',
   '/api/inbox/dismiss',
   '/api/inbox/restore',
@@ -102,7 +104,8 @@ export function ownerGuard(
     if (why === null) return null;
     const peer = peerAddress(req, server);
     if (verdictOf(req, () => peer?.address ?? null).kind === 'device') return null;
-    const find = EACH_TIME.has(path) ? findSession : remembered;
+    const eachTime = EACH_TIME.has(path) && (path === TERMINAL_PATH || !isRead(method));
+    const find = eachTime ? findSession : remembered;
     /** Who asks; `untold` when that failed: no answer, or one that says a caller still here is gone. */
     const look = async (at: PeerAddress | null) => {
       const seen: { said?: Awaited<ReturnType<FindSession>> } = {};

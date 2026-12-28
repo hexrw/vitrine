@@ -178,8 +178,10 @@ type Told = (name: string, data: unknown) => void;
  */
 export class ChangeHub {
   readonly #listeners = new Set<Listener>();
+  /** Those of them that are no page here but a linked computer's (src/server/link/routes.ts). */
+  readonly #linked = new Set<Listener>();
   readonly #told = new Set<Told>();
-  readonly #watchers = new Set<(clients: number) => void>();
+  readonly #watchers = new Set<(clients: number, pages: number) => void>();
   #timer: ReturnType<typeof setTimeout> | null = null;
   /** The sessions of the notifications waiting; null once one named none. */
   #pending: Set<string> | null = new Set();
@@ -190,8 +192,14 @@ export class ChangeHub {
 
   constructor(readonly delayMs = 200) {}
 
+  /** Who listens: the open pages, and the linked computers that show this one's sessions. */
   get clients(): number {
     return this.#listeners.size;
+  }
+
+  /** The pages alone: what goes out to others, or is fetched for a person who looks, asks this. */
+  get pages(): number {
+    return this.#listeners.size - this.#linked.size;
   }
 
   /**
@@ -223,10 +231,13 @@ export class ChangeHub {
     }, this.delayMs);
   }
 
-  subscribe(listener: Listener): () => void {
+  /** `linked`: it is a linked computer that listens, not a page. */
+  subscribe(listener: Listener, { linked = false }: { linked?: boolean } = {}): () => void {
     this.#listeners.add(listener);
+    if (linked) this.#linked.add(listener);
     this.#announce();
     return () => {
+      this.#linked.delete(listener);
       if (this.#listeners.delete(listener)) this.#announce();
     };
   }
@@ -245,8 +256,8 @@ export class ChangeHub {
     return () => this.#told.delete(fn);
   }
 
-  /** Calls `fn` with the number of listeners whenever it changes. */
-  onClients(fn: (clients: number) => void): () => void {
+  /** Calls `fn` with the number of listeners, and of pages among them, whenever it changes. */
+  onClients(fn: (clients: number, pages: number) => void): () => void {
     this.#watchers.add(fn);
     return () => this.#watchers.delete(fn);
   }
@@ -257,7 +268,7 @@ export class ChangeHub {
   }
 
   #announce(): void {
-    for (const fn of this.#watchers) fn(this.#listeners.size);
+    for (const fn of this.#watchers) fn(this.clients, this.pages);
   }
 }
 

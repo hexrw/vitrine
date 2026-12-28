@@ -161,6 +161,7 @@ export const SESSION_COLUMNS: Readonly<Record<string, ColumnRule>> = {
   'composio_calls.session_id': { how: 'keep', why: AUDIT },
   'composio_calls.hosted_id': { how: 'keep', why: AUDIT },
   'device_actions.session_id': { how: 'keep', why: AUDIT },
+  'computer_actions.session_id': { how: 'keep', why: AUDIT },
   // Not a board session's id.
   'composio_sessions.session_id': { how: 'other', why: 'Composio’s own session id' },
   'helper_conversations.claude_session_id': { how: 'other', why: 'the helper’s own session' },
