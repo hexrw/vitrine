@@ -154,12 +154,10 @@ test('a session in a browser terminal: start, type, reload, copy, paste, stop, r
   await expect(page.locator('[data-guide-page="start/start-here"]')).toBeVisible();
   await page.goto('/sessions');
 
-  // herdr is not on this machine: nothing names it or offers its import, here or in Settings. The
-  // page with every session's work is a link, by its own name (Advanced mode).
+  // herdr is not on this machine: nothing names it or offers its import, here or in Settings.
   await expect(page.getByRole('button', { name: 'Import from herdr' })).toHaveCount(0);
   const list = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
-  await expect(list).toContainText('Sessions you start or resume show here');
-  await expect(list.getByRole('link', { name: 'Everything', exact: true })).toBeVisible();
+  await expect(list).toContainText('No sessions yet');
   await expect(list).not.toContainText(/herdr|board/);
   await expect(page.getByRole('main')).not.toContainText(/herdr|board/);
   await expectHerdrInSettings(page, false);

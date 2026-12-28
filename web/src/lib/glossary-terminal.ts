@@ -165,9 +165,8 @@ export const TERMINAL = {
   /** Under it, a link to the guide's first page. */
   noneGuide: 'New to Vitrine? Read Start here in the guide',
   noneOpen: 'No session open',
-  /** The list, empty: what will be in it. */
-  noneList: (herdr: boolean) =>
-    `Sessions you ${herdr ? 'start, resume or bring over from herdr' : 'start or resume'} show here, each in its terminal.`,
+  /** The list, empty. */
+  noneList: 'No sessions yet',
   pickOne: 'Choose one on the left to work in it, or start a new one.',
   /** After either, where the page Everything shows (Advanced mode); its name follows, a link. */
   everySession: 'Every session’s work, here or not, is in',
@@ -1046,6 +1045,9 @@ export const AUTO = {
  * (lib/session-groups.ts). "Group" is the one word for them, as for the list's headings: both fold.
  */
 export const GROUPS = {
+  /** The heading over another computer's sessions, and what a row there does. */
+  onComputer: (name: string) => `On ${name}`,
+  newTab: 'opens in a new tab',
   /** A new group's name until the owner types one. */
   newName: 'New group',
   /** The row's menu: into one of its project's groups (a submenu), a new one, out of its group. */

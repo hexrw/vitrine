@@ -1414,11 +1414,14 @@ export function TerminalsPage({
               {introWords}
             </EmptyState>
           ) : (
-            <div className="grid gap-3 px-3 py-3 text-sm">
-              <p className="text-muted-foreground">
-                {TERMINAL.noneList(herdrHere)}
-                {everySession}
-              </p>
+            // One line. Its New session is filled where no first screen beside it has one.
+            <div className="grid justify-items-start gap-2 px-3 py-3 text-sm">
+              <p className="text-muted-foreground">{TERMINAL.noneList}</p>
+              {listOnly && (
+                <Button size="sm" onClick={(event) => openNewSession({}, event.currentTarget)}>
+                  <Plus aria-hidden="true" /> {TERMINAL.newSession}
+                </Button>
+              )}
             </div>
           )
         ) : sorted.length === 0 ? (

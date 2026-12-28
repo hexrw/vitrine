@@ -64,6 +64,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import type { PaneView } from '@/features/chat/pane-switch';
 import { openIconPicker } from '@/features/icons/picker-host';
 import { useNow } from '@/hooks/use-now';
+import type { ComputerGroup as ComputerRowsGroup } from '@/lib/computer-rows';
 import { CONTEXT_INK, contextFigure, contextMeaning } from '@/lib/context';
 import { stamp } from '@/lib/format';
 import { CONTEXT } from '@/lib/glossary-context';
@@ -106,6 +107,7 @@ import {
 } from '@/lib/threads';
 import { cn } from '@/lib/utils';
 import { pullRequestSentence } from '@/lib/work-status';
+import { ComputerGroup } from './computer-group';
 import { useRemindAt } from './context-meter';
 import { RenameField } from './rename-field';
 import { SelfControlLine } from './self-control-mark';
@@ -195,6 +197,11 @@ export interface SessionListActions {
 
 export interface SessionListProps {
   groups: readonly TerminalGroup[];
+  /**
+   * Other computers' sessions, after this one's groups (lib/computer-rows.ts computerGroups); a fold
+   * goes through `onToggleGroup` with the group's key, as any other's.
+   */
+  computers?: readonly ComputerRowsGroup[];
   /** Every session's id in the owner's order: what a drag rewrites. */
   allIds: readonly string[];
   /**
@@ -255,7 +262,7 @@ export interface GroupActions {
 
 /** The list is one Tab stop: Tab enters at the open session's row, ↑ ↓ move, → its menu button. */
 const LIST_KEYS = oneTabStop({
-  items: '[data-session-link], [data-group-heading], [data-thread-fold]',
+  items: '[data-session-link], [data-group-heading], [data-thread-fold], [data-computer-link]',
   current: ['[data-session-link][data-active="true"]', '[data-session-link]'],
   across: {
     row: '[data-session-row], [data-group-row]',
@@ -514,6 +521,13 @@ export function SessionList({ groups, ...props }: SessionListProps) {
             </section>
           );
         })}
+        {props.computers?.map((group) => (
+          <ComputerGroup
+            key={group.key}
+            group={group}
+            onToggle={() => props.onToggleGroup(group.key)}
+          />
+        ))}
       </div>
       {/* Over the page, so no box of the list clips or offsets it. */}
       {createPortal(
@@ -812,6 +826,7 @@ function Rows({
 }: Omit<
   SessionListProps,
   | 'groups'
+  | 'computers'
   | 'onToggleGroup'
   | 'openView'
   | 'paneView'
