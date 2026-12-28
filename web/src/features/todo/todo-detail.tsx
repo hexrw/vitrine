@@ -179,9 +179,9 @@ function Parts({
     }
     case 'dialog':
       return (
-        // The card stands on the page, so it is a quiet block of it: one line round it.
+        // The card is the chat's own: it floats, with the waiting mark in its gutter.
         <>
-          <div className="max-w-3xl [&_[data-card]]:rounded-md [&_[data-card]]:border [&_[data-card]]:bg-(--code-bg) [&_[data-card]]:shadow-none">
+          <div className="max-w-3xl">
             <WaitingDialogBox dialog={line.ask.dialog} />
           </div>
           {/* Without a held request the box offers the way to the session itself. */}
