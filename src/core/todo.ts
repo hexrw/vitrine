@@ -3,23 +3,29 @@
 // changed them for the owner's `todoExpiryDays`, and purged once closed for the trash's
 // retention. The hooks read what changed for a session from here too.
 import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, or } from 'drizzle-orm';
+import { clockText } from '../shared/time-format.ts';
 import type {
   ActionRecord,
   HostedState,
   QuestionRecord,
   RecordAuthor,
   SessionStatus,
+  TodoAutomation,
+  TodoCounts,
   TodoItem,
   TodoResponse,
   TodoSession,
   TodoView,
   WorkRecord,
 } from '../shared/types.ts';
+import { heldWords } from './after-sleep.ts';
+import { carryOnPayload, getCarryOn, heldCarryOns } from './after-sleep-store.ts';
 import { goneSessions, undeliveredAnswers, waitingCounts } from './answers.ts';
 import { FRESH_WINDOW_MS, sessionCaches } from './cache.ts';
 import { refOf } from './card.ts';
 import { atomic, type Db } from './db.ts';
 import { givenTitles } from './given-titles.ts';
+import { getHosted } from './hosted.ts';
 import {
   createRecord,
   findByKey,
@@ -29,10 +35,25 @@ import {
   versionCounts,
   type WriteOptions,
 } from './records.ts';
-import { dueReminders } from './reminders.ts';
+import { clip } from './redact.ts';
+import { dueReminders, timePrefs } from './reminders.ts';
+import {
+  entryPayload,
+  getRoutine,
+  getRoutineRun,
+  listRoutines,
+  type RoutineRow,
+  routineEntries,
+  runsOf,
+  updateRoutineRun,
+  whenWords,
+} from './routines.ts';
+import { wakeHeldWords } from './schedule.ts';
+import { cancelEntry, openWakes, type ScheduleRow, wakePayload } from './schedule-store.ts';
 import * as t from './schema.ts';
 import { readLive } from './sessions.ts';
 import { getSettings } from './settings.ts';
+import { getSession } from './store.ts';
 import { todoImprovements } from './suggestion-decide.ts';
 
 export const DAY_MS = 86_400_000;
@@ -214,10 +235,144 @@ export function listTodo(db: Db, view: TodoView, now = Date.now()): TodoResponse
           waitingGone,
           reminders: dueReminders(db),
           improvements: todoImprovements(db),
+          automation: automationWaiting(db, now),
         }
       : {}),
     ...times,
     now,
+  };
+}
+
+// ------------------------------------------------------------------ what Vitrine does by itself
+
+/** How long a routine's missed run asks for a Run now, from when it was found missed. */
+export const MISSED_SHOWN_MS = 3 * DAY_MS;
+/** How much of a wake-up's note its row shows. */
+const NOTE_SHOWN = 200;
+
+/**
+ * What a routine waits on the owner for: a proposal to accept; one paused by its failures; its
+ * newest run missed, while no Run now of it is on its way. Null for one that waits for nothing.
+ */
+function routineWaiting(
+  db: Db,
+  r: RoutineRow,
+  prefs: ReturnType<typeof timePrefs>,
+  now: number,
+): TodoAutomation | null {
+  const of = { title: r.name, routineId: r.id };
+  if (r.state === 'proposed') {
+    const by = r.createdBy === 'session' ? 'A session' : 'The helper';
+    return {
+      ...of,
+      key: `proposed:${r.id}`,
+      kind: 'proposed',
+      why: `${by} proposed it. ${whenWords(r, prefs, now)}, in ${r.cwd}.`,
+      at: r.createdAt,
+      ...(r.createdBy === 'session' && r.createdByRef ? { sessionId: r.createdByRef } : {}),
+    };
+  }
+  if (r.state === 'paused' && r.pausedWhy === 'failures') {
+    const last = runsOf(db, r.id, 10).find((x) => x.outcome === 'failed' || x.outcome === 'limit');
+    return {
+      ...of,
+      key: `paused:${r.id}`,
+      kind: 'paused',
+      why: last?.why ?? 'Its last runs failed.',
+      at: r.pausedAt ?? r.updatedAt,
+      ...(last ? { runId: last.id } : {}),
+    };
+  }
+  if (r.state !== 'active') return null;
+  const [last] = runsOf(db, r.id, 1);
+  if (last?.outcome !== 'missed' || now - (last.endedAt ?? last.dueAt) >= MISSED_SHOWN_MS) {
+    return null;
+  }
+  if (routineEntries(db, r.id, ['active']).some((e) => entryPayload(e).trigger === 'now')) {
+    return null;
+  }
+  return {
+    ...of,
+    key: `missed:${last.id}`,
+    kind: 'missed',
+    why: last.why ?? '',
+    at: last.dueAt,
+    runId: last.id,
+  };
+}
+
+/**
+ * What Vitrine does by itself and that waits for the owner, newest first: routines
+ * (routineWaiting), wake-ups held and carry-ons held. Read from what is stored; each leaves once it
+ * is acted on, here, on its own page or from the command.
+ */
+export function automationWaiting(db: Db, now = Date.now()): TodoAutomation[] {
+  const prefs = timePrefs(getSettings(db));
+  const held = (entry: ScheduleRow) => ({
+    title:
+      (entry.targetId ? getHosted(db, entry.targetId)?.title : null) ??
+      (entry.sessionId ? getSession(db, entry.sessionId)?.name : null) ??
+      'A session',
+    at: entry.updatedAt,
+    scheduleId: entry.id,
+    ...(entry.targetId ? { hostedId: entry.targetId } : {}),
+    ...(entry.sessionId ? { sessionId: entry.sessionId } : {}),
+  });
+  const wakes = openWakes(db, null).filter((e) => e.state === 'held' && e.action === 'wake');
+  return [
+    ...listRoutines(db).flatMap((r) => routineWaiting(db, r, prefs, now) ?? []),
+    ...wakes.map((e): TodoAutomation => {
+      const why = wakeHeldWords(e.why, wakePayload(e).as === 'branch');
+      const note = e.note ? `Its note: ${clip(e.note, NOTE_SHOWN)}` : '';
+      return {
+        ...held(e),
+        key: `wake-held:${e.id}`,
+        kind: 'wake-held',
+        why: [why, note].filter(Boolean).join(' '),
+      };
+    }),
+    ...heldCarryOns(db).map((e): TodoAutomation => {
+      const p = carryOnPayload(e);
+      const facts = { stoppedAt: p.stopAt, tokens: p.tokens, coldUsd: p.coldUsd };
+      return {
+        ...held(e),
+        key: `carry-on:${e.id}`,
+        kind: 'carry-on',
+        why: heldWords(e.why, facts, (ms) => clockText(ms, prefs)),
+      };
+    }),
+  ].sort((a, b) => b.at - a.at || (a.key < b.key ? -1 : 1));
+}
+
+/**
+ * The owner's Leave it, by the entry's key: a missed run becomes skipped, a held carry-on is
+ * cancelled. False when nothing of that key waits, and for a kind whose own acts end it (Decline,
+ * Resume, a wake-up's Cancel).
+ */
+export function leaveAutomation(db: Db, key: string, now = Date.now()): boolean {
+  const [kind, id] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)];
+  return atomic(db, () => {
+    if (kind === 'missed') {
+      const run = getRoutineRun(db, id);
+      const state = run ? getRoutine(db, run.routineId)?.state : null;
+      if (run?.outcome !== 'missed' || state === 'deleted' || state === 'dismissed') return false;
+      updateRoutineRun(db, id, { outcome: 'skipped', why: 'you left it' });
+      return true;
+    }
+    if (kind === 'carry-on' && getCarryOn(db, id)?.state === 'held') {
+      return cancelEntry(db, id, 'owner', 'owner', now);
+    }
+    return false;
+  });
+}
+
+/** How many of each the open view lists beside the sessions' own items (BoardResponse.todo). */
+export function todoCounts(db: Db, now = Date.now()): TodoCounts {
+  return {
+    reminders: dueReminders(db).length,
+    automation: automationWaiting(db, now).length,
+    improvements: todoImprovements(db).length,
+    later: 0,
   };
 }
 

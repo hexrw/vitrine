@@ -68,7 +68,14 @@ import {
   sourcePlan,
 } from '../core/ticket-sources.ts';
 import { inParts, part } from '../core/timed.ts';
-import { closeOlder, closeTodo, listTodo, reopenTodo } from '../core/todo.ts';
+import {
+  closeOlder,
+  closeTodo,
+  leaveAutomation,
+  listTodo,
+  reopenTodo,
+  todoCounts,
+} from '../core/todo.ts';
 import { sessionUsage, USAGE_ROWS_MAX, usageRollup } from '../core/usage.ts';
 import { type FindSession, traceOverAt } from '../core/vault/caller.ts';
 import { whereSoon } from '../core/where-running.ts';
@@ -117,6 +124,7 @@ import type {
   SlotConfigResponse,
   StorageResponse,
   TodoCloseResponse,
+  TodoLeaveResponse,
   TodoReopenResponse,
   TodoResponse,
   TrashResponse,
@@ -592,6 +600,7 @@ export function createApp({
               sessions: brief ? cards.map(briefCard) : cards,
               projects: part('projects', () => allProjectRefs(db)),
               inbox,
+              todo: part('to do', () => todoCounts(db)),
             } satisfies Omit<BoardResponse, 'now'>,
             // A notification leaves the recent ones with time alone.
             until: Math.min(...inbox.recent.map((n) => n.latestAt + TOAST_WINDOW_MS)),
@@ -973,6 +982,20 @@ export function createApp({
     const result = reopenTodo(db, ids);
     if (result.sessions.length > 0) hub.notify(result.sessions);
     return c.json(result satisfies TodoReopenResponse);
+  });
+
+  // The owner's Leave it for what Vitrine did not do by itself: a missed run, a held carry-on.
+  app.post('/api/todo/leave', async (c) => {
+    const body = await readBody(c);
+    const key = body?.key;
+    if (typeof key !== 'string' || !/^[\w-]{1,20}:[\w-]{1,64}$/.test(key)) {
+      return c.json({ error: 'expected { key: the entry’s key }' }, 400);
+    }
+    if (!leaveAutomation(db, key)) {
+      return c.json({ error: 'nothing of that key waits to be left' }, 404);
+    }
+    hub.notify();
+    return c.json({ ok: true } satisfies TodoLeaveResponse);
   });
 
   app.post('/api/todo/close-older', async (c) => {

@@ -280,6 +280,7 @@ export const DEVICE_WRITES: readonly string[] = [
   'POST /api/todo/close',
   'POST /api/todo/close-older',
   'POST /api/todo/reopen',
+  'POST /api/todo/leave',
   'PATCH /api/records/:id',
   'POST /api/records/:id/close',
   'PATCH /api/items/:id',

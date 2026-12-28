@@ -15,6 +15,7 @@ import { createRecord } from '../src/core/records.ts';
 import * as t from '../src/core/schema.ts';
 import { parseSettingsPatch, resetSettings, setSettings } from '../src/core/settings.ts';
 import { ensureSession, listSessions } from '../src/core/store.ts';
+import { todoCounts } from '../src/core/todo.ts';
 import { FrameReader, jsonFrame, parseMessage } from '../src/daemon/protocol.ts';
 import { desktopRoutes } from '../src/server/desktop-routes.ts';
 import { needsYou } from '../src/shared/needs-you.ts';
@@ -155,7 +156,7 @@ describe('what waits and what works', () => {
     expect(line.length).toBeLessThanOrEqual(80);
     // Two ask, one left a question: what the pages count from the board's cards.
     expect(said.count).toBe(3);
-    expect(said.count).toBe(needsYou(listSessions(db), []).count);
+    expect(said.count).toBe(needsYou(listSessions(db), [], todoCounts(db)).count);
   });
 
   test('a session that asks on its own screen counts, by the daemon’s word', async () => {

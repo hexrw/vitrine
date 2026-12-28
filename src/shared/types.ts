@@ -1605,6 +1605,7 @@ export interface ErrorResponse {
 //   POST   /api/todo/close              TodoClose                     -> TodoCloseResponse
 //   POST   /api/todo/close-older        TodoCloseOlder                -> TodoCloseResponse
 //   POST   /api/todo/reopen             TodoReopen                    -> TodoReopenResponse
+//   POST   /api/todo/leave              TodoLeave                     -> TodoLeaveResponse
 
 export interface ViewedResponse {
   ok: true;
@@ -3372,6 +3373,7 @@ export interface RecordVersion {
 //   POST /api/todo/close        TodoClose      -> TodoCloseResponse
 //   POST /api/todo/close-older  TodoCloseOlder -> TodoCloseResponse
 //   POST /api/todo/reopen       TodoReopen     -> TodoReopenResponse
+//   POST /api/todo/leave        TodoLeave      -> TodoLeaveResponse (404: nothing of that key)
 
 export type TodoView = 'open' | 'closed';
 
@@ -3554,6 +3556,15 @@ export interface TodoReopenResponse {
   ids: string[];
   /** Their sessions. */
   sessions: string[];
+}
+
+/** Leaves a missed run (it becomes skipped) or a held carry-on (cancelled), by TodoAutomation.key. */
+export interface TodoLeave {
+  key: string;
+}
+
+export interface TodoLeaveResponse {
+  ok: true;
 }
 
 // ------------------------------------------------------------------ answers

@@ -97,6 +97,7 @@ const OWNER_RECORDS: Refused = [
   ['POST', '/api/todo/close', NO_SESSION_RECORDS],
   ['POST', '/api/todo/close-older', NO_SESSION_RECORDS],
   ['POST', '/api/todo/reopen', NO_SESSION_RECORDS],
+  ['POST', '/api/todo/leave', NO_SESSION_RECORDS],
   ['DELETE', '/api/suggestions/:id', NO_SESSION_DELETES],
 ];
 

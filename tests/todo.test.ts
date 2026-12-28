@@ -1,12 +1,14 @@
 // Action items and the To do list: the record kind, its versions, keys, closing by the agent
 // and by the owner, expiry and purge on a clock the test sets, what the hooks are told, and
 // the API the To do page reads.
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { oldItemsNews, ownerNote, staleNote, TODO_NOTE_MAX } from '../src/cli/hook.ts';
+import { createCarryOn } from '../src/core/after-sleep-store.ts';
 import { type Db, open } from '../src/core/db.ts';
+import { createHosted } from '../src/core/hosted.ts';
 import {
   closeRecord,
   createRecord,
@@ -16,26 +18,44 @@ import {
   RecordError,
   updateRecord,
 } from '../src/core/records.ts';
+import { createReminder, doneReminder, fireReminders } from '../src/core/reminders.ts';
+import {
+  acceptProposal,
+  addRoutineRun,
+  createRoutine,
+  dismissProposal,
+  getRoutineRun,
+  type NewRoutine,
+  pauseRoutine,
+  queueRunNow,
+  resumeRoutine,
+} from '../src/core/routines.ts';
+import { cancelEntry, createWake, moveEntry } from '../src/core/schedule-store.ts';
 import { setSettings } from '../src/core/settings.ts';
 import * as store from '../src/core/store.ts';
 import {
+  automationWaiting,
   closeOlder,
   closeTodo,
   DAY_MS,
   expiringSoon,
+  leaveAutomation,
   listTodo,
   ownerChanges,
   reopenTodo,
   staleOf,
   sweepTodo,
+  todoCounts,
   upsertAction,
 } from '../src/core/todo.ts';
 import { ChangeHub, createApp } from '../src/server/app.ts';
+import { needsYou } from '../src/shared/needs-you.ts';
 import type {
   ActionRecord,
   BoardResponse,
   RecordVersionsResponse,
   TodoCloseResponse,
+  TodoLeaveResponse,
   TodoReopenResponse,
   TodoResponse,
   WorkRecord,
@@ -422,6 +442,247 @@ describe('what the hooks tell the session', () => {
   });
 });
 
+describe('what Vitrine does by itself and waits for the owner', () => {
+  const NOW = Date.now();
+  const HOUR = 3_600_000;
+  const routine = (name: string, more: Partial<NewRoutine> = {}) =>
+    createRoutine(
+      db,
+      {
+        name,
+        action: 'start',
+        prompt: 'Read the open pull requests.',
+        cwd: '/srv/shop',
+        when: { kind: 'demand' },
+        createdBy: 'owner',
+        createdVia: 'page',
+        ...more,
+      },
+      NOW - 5 * HOUR,
+    );
+  const proposal = (name: string) =>
+    routine(name, {
+      state: 'proposed',
+      createdBy: 'session',
+      createdByRef: 'one',
+      createdVia: 'command',
+    });
+  const missed = (name: string, foundAt: number, dueAt = foundAt) => {
+    const r = routine(name);
+    const run = addRoutineRun(db, {
+      routineId: r.id,
+      trigger: 'schedule',
+      dueAt,
+      endedAt: foundAt,
+      outcome: 'missed',
+      why: 'missed its time (the Mac was asleep)',
+    });
+    return { r, run };
+  };
+  const hosted = (title: string) =>
+    createHosted(db, { cwd: '/srv/shop', title, state: 'sleeping', origin: 'new' });
+  const heldWake = (id: string, note: string, heldAt: number) => {
+    const h = hosted(`Session of ${id}`);
+    createWake(
+      db,
+      {
+        id,
+        action: 'wake',
+        hostedId: h.id,
+        sessionId: 'one',
+        at: heldAt - HOUR,
+        note,
+        chain: 1,
+        payload: null,
+      },
+      heldAt - 2 * HOUR,
+    );
+    moveEntry(db, id, ['active'], 'held', { why: 'day-spend' }, heldAt);
+    return h;
+  };
+  const heldCarryOn = (key: string, at: number) => {
+    const h = hosted('Stopped by the sleep');
+    const entry = createCarryOn(
+      db,
+      {
+        hostedId: h.id,
+        sessionId: null,
+        state: 'held',
+        why: 'cache-gone',
+        payload: {
+          stopKey: key,
+          stopAt: at,
+          apiError: null,
+          tokens: 412_000,
+          coldUsd: 2.5,
+          model: null,
+        },
+      },
+      at,
+    );
+    if (!entry) throw new Error('no carry-on');
+    return entry;
+  };
+  const kinds = () => automationWaiting(db, NOW).map((a) => a.kind);
+  const clear = () =>
+    db.sqlite.exec(
+      'DELETE FROM routine_runs; DELETE FROM routines; DELETE FROM schedule_runs; DELETE FROM schedules; DELETE FROM reminders;',
+    );
+  beforeEach(clear);
+  afterAll(clear);
+
+  test('one of each, newest first, with why and what its acts name; the count is its rows', () => {
+    const offered = proposal('Morning triage');
+    const failing = routine('Nightly report');
+    const failed = addRoutineRun(db, {
+      routineId: failing.id,
+      trigger: 'schedule',
+      dueAt: NOW - 3 * HOUR,
+      outcome: 'failed',
+      why: 'the folder is gone',
+    });
+    pauseRoutine(db, failing.id, 'failures', NOW - 3 * HOUR);
+    const late = missed('Weekly review', NOW - HOUR, NOW - 4 * HOUR);
+    const woken = heldWake('w-0000000a', 'Check the deploy', NOW - 2 * HOUR);
+    const stopped = heldCarryOn('stop-1', NOW - HOUR);
+    // What waits for nobody: one at work, one the owner paused, a miss of long ago.
+    routine('Fine');
+    pauseRoutine(db, missed('Paused by hand', NOW - HOUR).r.id, 'owner', NOW);
+    missed('Forgotten', NOW - 3 * DAY_MS);
+
+    expect(automationWaiting(db, NOW)).toEqual([
+      {
+        key: `carry-on:${stopped.id}`,
+        kind: 'carry-on',
+        title: 'Stopped by the sleep',
+        why: expect.stringContaining('Its cache has expired: carrying on reads about 412k tokens'),
+        at: NOW - HOUR,
+        scheduleId: stopped.id,
+        hostedId: stopped.targetId as string,
+      },
+      {
+        key: 'wake-held:w-0000000a',
+        kind: 'wake-held',
+        title: 'Session of w-0000000a',
+        why: 'Scheduled work reached its spend for today (Settings, Scheduling). Its note: Check the deploy',
+        at: NOW - 2 * HOUR,
+        scheduleId: 'w-0000000a',
+        hostedId: woken.id,
+        sessionId: 'one',
+      },
+      {
+        key: `paused:${failing.id}`,
+        kind: 'paused',
+        title: 'Nightly report',
+        why: 'the folder is gone',
+        at: NOW - 3 * HOUR,
+        routineId: failing.id,
+        runId: failed.id,
+      },
+      {
+        key: `missed:${late.run.id}`,
+        kind: 'missed',
+        title: 'Weekly review',
+        why: 'missed its time (the Mac was asleep)',
+        at: NOW - 4 * HOUR,
+        routineId: late.r.id,
+        runId: late.run.id,
+      },
+      {
+        key: `proposed:${offered.id}`,
+        kind: 'proposed',
+        title: 'Morning triage',
+        why: 'A session proposed it. On demand, in /srv/shop.',
+        at: NOW - 5 * HOUR,
+        routineId: offered.id,
+        sessionId: 'one',
+      },
+    ]);
+
+    const due = createReminder(
+      db,
+      {
+        kind: 'reminder',
+        title: 'Water the plants',
+        at: NOW - HOUR,
+        createdBy: 'owner',
+        createdVia: 'page',
+      },
+      NOW - 2 * HOUR,
+    );
+    fireReminders(db, NOW, true, () => {});
+    createRecord(db, 'one', { kind: 'question', text: 'Which colour?' }, 'agent');
+    const rows = () => {
+      const list = listTodo(db, 'open', NOW);
+      return (
+        list.items.length +
+        (list.reminders?.length ?? 0) +
+        (list.automation?.length ?? 0) +
+        (list.improvements?.length ?? 0)
+      );
+    };
+    const counted = () => {
+      const needs = needsYou(store.listSessions(db), [], todoCounts(db, NOW));
+      return needs.count - needs.asking - needs.checks;
+    };
+    expect(todoCounts(db, NOW)).toMatchObject({ reminders: 1, automation: 5, improvements: 0 });
+    expect(counted()).toBe(rows());
+    const before = counted();
+    doneReminder(db, due.id, NOW);
+    expect(counted()).toBe(before - 1);
+    expect(counted()).toBe(rows());
+  });
+
+  test('each leaves the list once it is acted on', () => {
+    const accepted = proposal('Accepted');
+    const declined = proposal('Declined');
+    expect(kinds()).toEqual(['proposed', 'proposed']);
+    acceptProposal(db, accepted.id, NOW);
+    dismissProposal(db, declined.id, NOW);
+    expect(kinds()).toEqual([]);
+
+    const failing = routine('Failing');
+    pauseRoutine(db, failing.id, 'failures', NOW - HOUR);
+    expect(automationWaiting(db, NOW)[0]?.why).toBe('Its last runs failed.');
+    resumeRoutine(db, failing.id, NOW);
+    expect(kinds()).toEqual([]);
+
+    const late = missed('Late', NOW - HOUR);
+    expect(kinds()).toEqual(['missed']);
+    queueRunNow(db, late.r, NOW);
+    expect(kinds()).toEqual([]);
+
+    heldWake('w-0000000b', 'Look again', NOW - HOUR);
+    expect(kinds()).toEqual(['wake-held']);
+    cancelEntry(db, 'w-0000000b', 'session', 'session', NOW);
+    expect(kinds()).toEqual([]);
+  });
+
+  test('Leave it: a missed run is skipped, a held carry-on cancelled, nothing else is left', () => {
+    const { r, run } = missed('Left', NOW - HOUR);
+    const stopped = heldCarryOn('stop-2', NOW - HOUR);
+    expect(leaveAutomation(db, `missed:${run.id}`, NOW)).toBe(true);
+    expect(getRoutineRun(db, run.id)).toMatchObject({ outcome: 'skipped', why: 'you left it' });
+    expect(leaveAutomation(db, `missed:${run.id}`, NOW)).toBe(false);
+    expect(leaveAutomation(db, `carry-on:${stopped.id}`, NOW)).toBe(true);
+    expect(kinds()).toEqual([]);
+
+    const offered = proposal('Still offered');
+    heldWake('w-0000000c', 'Wait', NOW - HOUR);
+    for (const key of [
+      `proposed:${offered.id}`,
+      `paused:${r.id}`,
+      'wake-held:w-0000000c',
+      'carry-on:w-0000000c',
+      'missed:nope',
+      'nothing',
+    ]) {
+      expect(leaveAutomation(db, key, NOW)).toBe(false);
+    }
+    expect(kinds()).toHaveLength(2);
+  });
+});
+
 describe('the API', () => {
   let app: ReturnType<typeof createApp>;
   let hub: ChangeHub;
@@ -522,5 +783,39 @@ describe('the API', () => {
     }
     const many = Array.from({ length: 1001 }, () => a.id);
     expect((await post('/api/todo/reopen', { ids: many })).status).toBe(400);
+  });
+
+  test('routines and wake-ups: on the open list, counted on the board, left by their key', async () => {
+    const r = createRoutine(db, {
+      name: 'Weekly review',
+      action: 'start',
+      prompt: 'Look back at the week.',
+      cwd: '/srv/shop',
+      when: { kind: 'demand' },
+      createdBy: 'owner',
+      createdVia: 'page',
+    });
+    const now = Date.now();
+    const run = addRoutineRun(db, {
+      routineId: r.id,
+      trigger: 'schedule',
+      dueAt: now,
+      endedAt: now,
+      outcome: 'missed',
+    });
+    const key = `missed:${run.id}`;
+    expect((await get<TodoResponse>('/api/todo')).body.automation).toMatchObject([{ key }]);
+    expect((await get<TodoResponse>('/api/todo?view=closed')).body.automation).toBeUndefined();
+    for (const path of ['/api/sessions', '/api/sessions?brief=1']) {
+      expect((await get<BoardResponse>(path)).body.todo).toMatchObject({ automation: 1 });
+    }
+    expect((await post('/api/todo/leave', { key: 'no key' })).status).toBe(400);
+    expect((await post('/api/todo/leave', { key: 'missed:none' })).status).toBe(404);
+    expect(await post<TodoLeaveResponse>('/api/todo/leave', { key })).toEqual({
+      status: 200,
+      body: { ok: true },
+    });
+    expect((await get<TodoResponse>('/api/todo')).body.automation).toEqual([]);
+    expect((await get<BoardResponse>('/api/sessions')).body.todo).toMatchObject({ automation: 0 });
   });
 });
