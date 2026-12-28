@@ -139,6 +139,29 @@ test('a hidden page opened by its address works, with one line and the switch', 
   expect(await installSetting(page.request)).toBe(false);
 });
 
+test('Settings’ search names the group only Advanced mode has, and shows it once that is on', async ({
+  page,
+}) => {
+  await page.goto('/settings');
+  const main = page.getByRole('main');
+  const search = main.getByRole('searchbox');
+  await search.fill('github');
+  const line = main.locator('[data-hidden-matches]');
+  await expect(line).toContainText('Found in Advanced mode: ');
+  await expect(line).toContainText('Pull requests and tickets');
+  await expect(main.getByText('No setting matches')).toHaveCount(0);
+  await search.fill('zzz nothing');
+  await expect(main.getByText('No setting matches “zzz nothing”.')).toBeVisible();
+  await expect(line).toHaveCount(0);
+  await search.fill('github');
+  await line.getByRole('button', { name: 'Turn on Advanced mode' }).click();
+  await expect(
+    main.getByRole('heading', { level: 2, name: 'Pull requests and tickets', exact: true }),
+  ).toBeVisible();
+  await expect(line).toHaveCount(0);
+  await expect(search).toBeFocused();
+});
+
 test('the switch: the column’s foot for this browser, Settings for the install', async ({
   page,
 }) => {

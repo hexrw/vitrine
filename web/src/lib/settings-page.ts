@@ -92,6 +92,27 @@ export interface PageGroup {
 }
 
 /**
+ * What a search leaves of the groups: those this mode shows, and, by name, those that only Advanced
+ * mode has. The page says the second, so that a setting that exists is never "no match".
+ */
+export function searchedGroups<G extends PageGroup>(
+  groups: readonly G[],
+  query: string,
+  has: {
+    /** The search finds something in the group. */
+    finds: (id: string) => boolean;
+    here: (id: string) => boolean;
+    advanced: (id: string) => boolean;
+  },
+): { shown: G[]; hidden: G[] } {
+  const found = groups.filter((g) => has.finds(g.id));
+  return {
+    shown: found.filter((g) => has.here(g.id)),
+    hidden: query ? found.filter((g) => !has.here(g.id) && has.advanced(g.id)) : [],
+  };
+}
+
+/**
  * The page's groups in order: those it lays out itself (`laidOut`: registry ids and its own
  * sections, whose labels are in `own`), then every other group of the registry in the registry's
  * order, so a group added there shows on the page and in its index with no change to either.

@@ -54,7 +54,7 @@ import { toastFailure } from '@/features/errors/toast-failure';
 import { InboxKindsEditor } from '@/features/inbox/inbox-kinds-editor';
 import { useRightAwaySwitch } from '@/features/master/right-away-switch';
 import { useOfferActions } from '@/features/palette/page-actions';
-import { macOnlyHere, onlyOnMac } from '@/features/remote/caller';
+import { isPairedDevice, macOnlyHere, onlyOnMac } from '@/features/remote/caller';
 import { OnMac } from '@/features/remote/on-mac';
 import { useShortcuts } from '@/features/shortcuts/registry';
 import { onPageScroll, pageAtEnd } from '@/hooks/page-scroll';
@@ -65,6 +65,7 @@ import { COMPOSIO_PALETTE } from '@/lib/composio';
 import { GROUP_BY, GROUP_LABEL, LAYOUT_LABEL } from '@/lib/glossary';
 import { HOOKS } from '@/lib/glossary-chat';
 import { COMPOSIO, COMPOSIO_APPS } from '@/lib/glossary-composio';
+import { MODE } from '@/lib/glossary-mode';
 import { REMOTE, REMOTE_WORDS } from '@/lib/glossary-remote';
 import { KEEP_MAC_AWAKE, SETTINGS, SETTINGS_PAGE, THIS_COMPUTER } from '@/lib/glossary-settings';
 import { SLOT } from '@/lib/glossary-terminal';
@@ -83,6 +84,7 @@ import {
   matchesRow,
   matchesText,
   pageGroups,
+  searchedGroups,
   sectionsOf,
   sectionTitles,
   settingValue,
@@ -490,12 +492,10 @@ const EXTRA: Partial<Record<string, readonly string[]>> = {
 if (LAST) EXTRA[LAST] = [...(EXTRA[LAST] ?? []), UNINSTALL_WORDS];
 
 /**
- * Whether a group is on the page: the mode shows it, and the search leaves it, which wants all of
- * its words in one row or in the group's own name and description; `extra`: the words of rows not
- * always shown.
+ * Whether a search leaves a group, which wants all of its words in one row or in the group's own
+ * name and description; `extra`: the words of rows not always shown.
  */
-function groupShown(id: string, query: string, modes: ModeContext, extra = EXTRA): boolean {
-  if (!settingsGroupShows(id, modes)) return false;
+function groupFound(id: string, query: string, extra = EXTRA): boolean {
   const own = OWN[id];
   if (own) return matchesRow(own.words, query);
   const group = groupOf(id as SettingGroupId);
@@ -505,6 +505,10 @@ function groupShown(id: string, query: string, modes: ModeContext, extra = EXTRA
     matchesRow(extra[id] ?? [], query)
   );
 }
+
+/** Whether a group is on the page: the mode shows it, and the search leaves it. */
+const groupShown = (id: string, query: string, modes: ModeContext, extra = EXTRA): boolean =>
+  settingsGroupShows(id, modes) && groupFound(id, query, extra);
 
 /** Whether a group's section shows: every one the search finds, else the one the page is at. */
 const sectionShown = (ctx: Ctx, id: string): boolean =>
@@ -655,8 +659,12 @@ export function SettingsPage({
   };
   // The group index: the groups the search leaves, the one the page is at, a jump to one.
   const modes = useMode();
-  const shown = GROUPS.filter((g) => groupShown(g.id, query, modes.ctx, extra));
-  const anything = !query || shown.length > 0;
+  const { shown, hidden } = searchedGroups(GROUPS, query, {
+    finds: (id) => groupFound(id, query, extra),
+    here: (id) => settingsGroupShows(id, modes.ctx),
+    advanced: (id) => settingsGroupShows(id, { ...modes.ctx, mode: 'advanced' }),
+  });
+  const anything = !query || shown.length > 0 || hidden.length > 0;
   // One group at a time; a search shows the rows it finds in every group, and the index follows
   // the scroll.
   const phone = usePhoneLayout();
@@ -820,6 +828,30 @@ export function SettingsPage({
               {!anything && (
                 <p role="status" className="py-6 text-muted-foreground">
                   {SETTINGS.noMatch(query)}
+                </p>
+              )}
+              {hidden.length > 0 && (
+                <p
+                  role="status"
+                  data-hidden-matches=""
+                  className="flex flex-wrap items-center gap-x-2 text-muted-foreground"
+                >
+                  <span>{SETTINGS.inAdvanced(hidden.map((g) => g.label))}</span>
+                  {modes.phone ? (
+                    <span>{isPairedDevice() ? MODE.device : MODE.phone}</span>
+                  ) : (
+                    <Button
+                      variant="link"
+                      className="h-auto p-0 pointer-coarse:h-11"
+                      onClick={() => {
+                        modes.turn(true);
+                        // The button goes with the line: the search keeps the focus.
+                        document.getElementById(searchId)?.focus();
+                      }}
+                    >
+                      {MODE.showAll}
+                    </Button>
+                  )}
                 </p>
               )}
               <SearchedFor.Provider value={query}>

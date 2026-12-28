@@ -63,6 +63,8 @@ export const SETTINGS = {
   wholeGroup: 'Show the whole group',
   wholeGroupLabel: (group: string) => `Show the whole group: ${group}`,
   noMatch: (query: string) => `No setting matches “${query}”.`,
+  /** The groups a search finds that the simple mode leaves out; the mode's switch follows. */
+  inAdvanced: (groups: readonly string[]) => `Found in Advanced mode: ${groups.join(', ')}.`,
   reset: 'Reset',
   resetTo: (value: string) => `Reset to ${value}`,
   /** The same for a setting that is a list, whose items are in the button's tooltip. */
