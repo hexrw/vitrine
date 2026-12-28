@@ -24,6 +24,7 @@ import {
 } from './records.ts';
 import * as t from './schema.ts';
 import { addItem, getSession, guessMime, kindFor } from './store.ts';
+import { endPutOff } from './todo-later.ts';
 
 /** How long a call waits by default, and at most: under Claude Code's two-minute move to the background. */
 export const WAIT_DEFAULT_S = 75;
@@ -284,6 +285,8 @@ function hold(db: Db, ids: readonly string[], until: number, now: number): void 
         .onConflictDoUpdate({ target: t.questionWaits.recordId, set: { until, startedAt: now } })
         .run();
     }
+    // One the owner put off is asked now.
+    endPutOff(db, ids, 'session', now);
   });
 }
 

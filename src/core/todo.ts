@@ -3,23 +3,29 @@
 // changed them for the owner's `todoExpiryDays`, and purged once closed for the trash's
 // retention. The hooks read what changed for a session from here too.
 import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, or } from 'drizzle-orm';
+import { clockText } from '../shared/time-format.ts';
 import type {
   ActionRecord,
   HostedState,
   QuestionRecord,
   RecordAuthor,
   SessionStatus,
+  TodoAutomation,
+  TodoCounts,
   TodoItem,
   TodoResponse,
   TodoSession,
   TodoView,
   WorkRecord,
 } from '../shared/types.ts';
-import { goneSessions, undeliveredAnswers, waitingCounts } from './answers.ts';
+import { heldWords } from './after-sleep.ts';
+import { carryOnPayload, getCarryOn, heldCarryOns } from './after-sleep-store.ts';
+import { goneSessions, isHeld, undeliveredAnswers, waitingCounts } from './answers.ts';
 import { FRESH_WINDOW_MS, sessionCaches } from './cache.ts';
 import { refOf } from './card.ts';
 import { atomic, type Db } from './db.ts';
 import { givenTitles } from './given-titles.ts';
+import { getHosted } from './hosted.ts';
 import {
   createRecord,
   findByKey,
@@ -29,11 +35,34 @@ import {
   versionCounts,
   type WriteOptions,
 } from './records.ts';
-import { dueReminders } from './reminders.ts';
+import { clip } from './redact.ts';
+import { createReminder, dueReminders, timePrefs } from './reminders.ts';
+import {
+  entryPayload,
+  getRoutine,
+  getRoutineRun,
+  listRoutines,
+  type RoutineRow,
+  routineEntries,
+  runsOf,
+  updateRoutineRun,
+  whenWords,
+} from './routines.ts';
+import { wakeHeldWords } from './schedule.ts';
+import { cancelEntry, openWakes, type ScheduleRow, wakePayload } from './schedule-store.ts';
 import * as t from './schema.ts';
 import { readLive } from './sessions.ts';
 import { getSettings } from './settings.ts';
+import { getSession } from './store.ts';
 import { todoImprovements } from './suggestion-decide.ts';
+import {
+  endPutOff,
+  LATER_GRACE_MS,
+  LATER_VIA,
+  movePutOff,
+  type PutOff,
+  putOffs,
+} from './todo-later.ts';
 
 export const DAY_MS = 86_400_000;
 /** The kinds the To do list holds. */
@@ -64,9 +93,11 @@ export function todoTimes(db: Db): TodoTimes {
   };
 }
 
-/** When an open item expires unless changed. */
-export const expiresAt = (r: WorkRecord, times: TodoTimes) =>
-  r.updatedAt + times.expiryDays * DAY_MS;
+/** When an open item expires unless changed: one put off (`off`) not before it was back a while. */
+export function expiresAt(r: WorkRecord, times: TodoTimes, off?: PutOff | null): number {
+  const at = r.updatedAt + times.expiryDays * DAY_MS;
+  return off ? Math.max(at, (off.until ?? off.endedAt ?? 0) + LATER_GRACE_MS) : at;
+}
 
 /** When a closed item goes for good: closed actions and expired questions; null for the rest. */
 export function purgeAt(r: WorkRecord, times: TodoTimes): number | null {
@@ -204,20 +235,157 @@ export function listTodo(db: Db, view: TodoView, now = Date.now()): TodoResponse
     times,
     now,
   ).map((item) => ({ ...item, session: { ...item.session, gone: gone.get(item.session.id) } }));
-  const items = todoItems(db, records, times, now);
+  const all = todoItems(db, records, times, now);
   return {
     view,
-    items,
+    items: all.filter((i) => i.laterUntil == null),
     ...(view === 'open'
       ? {
+          later: all
+            .filter((i) => i.laterUntil != null)
+            .sort((a, b) => (a.laterUntil ?? 0) - (b.laterUntil ?? 0)),
           waiting: todoItems(db, waiting, times, now),
           waitingGone,
           reminders: dueReminders(db),
           improvements: todoImprovements(db),
+          automation: automationWaiting(db, now),
         }
       : {}),
     ...times,
     now,
+  };
+}
+
+// ------------------------------------------------------------------ what Vitrine does by itself
+
+/** How long a routine's missed run asks for a Run now, from when it was found missed. */
+export const MISSED_SHOWN_MS = 3 * DAY_MS;
+/** How much of a wake-up's note its row shows. */
+const NOTE_SHOWN = 200;
+
+/**
+ * What a routine waits on the owner for: a proposal to accept; one paused by its failures; its
+ * newest run missed, while no Run now of it is on its way. Null for one that waits for nothing.
+ */
+function routineWaiting(
+  db: Db,
+  r: RoutineRow,
+  prefs: ReturnType<typeof timePrefs>,
+  now: number,
+): TodoAutomation | null {
+  const of = { title: r.name, routineId: r.id };
+  if (r.state === 'proposed') {
+    const by = r.createdBy === 'session' ? 'A session' : 'The helper';
+    return {
+      ...of,
+      key: `proposed:${r.id}`,
+      kind: 'proposed',
+      why: `${by} proposed it. ${whenWords(r, prefs, now)}, in ${r.cwd}.`,
+      at: r.createdAt,
+      ...(r.createdBy === 'session' && r.createdByRef ? { sessionId: r.createdByRef } : {}),
+    };
+  }
+  if (r.state === 'paused' && r.pausedWhy === 'failures') {
+    const last = runsOf(db, r.id, 10).find((x) => x.outcome === 'failed' || x.outcome === 'limit');
+    return {
+      ...of,
+      key: `paused:${r.id}`,
+      kind: 'paused',
+      why: last?.why ?? 'Its last runs failed.',
+      at: r.pausedAt ?? r.updatedAt,
+      ...(last ? { runId: last.id } : {}),
+    };
+  }
+  if (r.state !== 'active') return null;
+  const [last] = runsOf(db, r.id, 1);
+  if (last?.outcome !== 'missed' || now - (last.endedAt ?? last.dueAt) >= MISSED_SHOWN_MS) {
+    return null;
+  }
+  if (routineEntries(db, r.id, ['active']).some((e) => entryPayload(e).trigger === 'now')) {
+    return null;
+  }
+  return {
+    ...of,
+    key: `missed:${last.id}`,
+    kind: 'missed',
+    why: last.why ?? '',
+    at: last.dueAt,
+    runId: last.id,
+  };
+}
+
+/**
+ * What Vitrine does by itself and that waits for the owner, newest first: routines
+ * (routineWaiting), wake-ups held and carry-ons held. Read from what is stored; each leaves once it
+ * is acted on, here, on its own page or from the command.
+ */
+export function automationWaiting(db: Db, now = Date.now()): TodoAutomation[] {
+  const prefs = timePrefs(getSettings(db));
+  const held = (entry: ScheduleRow) => ({
+    title:
+      (entry.targetId ? getHosted(db, entry.targetId)?.title : null) ??
+      (entry.sessionId ? getSession(db, entry.sessionId)?.name : null) ??
+      'A session',
+    at: entry.updatedAt,
+    scheduleId: entry.id,
+    ...(entry.targetId ? { hostedId: entry.targetId } : {}),
+    ...(entry.sessionId ? { sessionId: entry.sessionId } : {}),
+  });
+  const wakes = openWakes(db, null).filter((e) => e.state === 'held' && e.action === 'wake');
+  return [
+    ...listRoutines(db).flatMap((r) => routineWaiting(db, r, prefs, now) ?? []),
+    ...wakes.map((e): TodoAutomation => {
+      const why = wakeHeldWords(e.why, wakePayload(e).as === 'branch');
+      const note = e.note ? `Its note: ${clip(e.note, NOTE_SHOWN)}` : '';
+      return {
+        ...held(e),
+        key: `wake-held:${e.id}`,
+        kind: 'wake-held',
+        why: [why, note].filter(Boolean).join(' '),
+      };
+    }),
+    ...heldCarryOns(db).map((e): TodoAutomation => {
+      const p = carryOnPayload(e);
+      const facts = { stoppedAt: p.stopAt, tokens: p.tokens, coldUsd: p.coldUsd };
+      return {
+        ...held(e),
+        key: `carry-on:${e.id}`,
+        kind: 'carry-on',
+        why: heldWords(e.why, facts, (ms) => clockText(ms, prefs)),
+      };
+    }),
+  ].sort((a, b) => b.at - a.at || (a.key < b.key ? -1 : 1));
+}
+
+/**
+ * The owner's Leave it, by the entry's key: a missed run becomes skipped, a held carry-on is
+ * cancelled. False when nothing of that key waits, and for a kind whose own acts end it (Decline,
+ * Resume, a wake-up's Cancel).
+ */
+export function leaveAutomation(db: Db, key: string, now = Date.now()): boolean {
+  const [kind, id] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)];
+  return atomic(db, () => {
+    if (kind === 'missed') {
+      const run = getRoutineRun(db, id);
+      const state = run ? getRoutine(db, run.routineId)?.state : null;
+      if (run?.outcome !== 'missed' || state === 'deleted' || state === 'dismissed') return false;
+      updateRoutineRun(db, id, { outcome: 'skipped', why: 'you left it' });
+      return true;
+    }
+    if (kind === 'carry-on' && getCarryOn(db, id)?.state === 'held') {
+      return cancelEntry(db, id, 'owner', 'owner', now);
+    }
+    return false;
+  });
+}
+
+/** How many of each the open view lists beside the sessions' own items (BoardResponse.todo). */
+export function todoCounts(db: Db, now = Date.now()): TodoCounts {
+  return {
+    reminders: dueReminders(db).length,
+    automation: automationWaiting(db, now).length,
+    improvements: todoImprovements(db).length,
+    later: [...putOffs(db).values()].filter((off) => off.until !== null).length,
   };
 }
 
@@ -233,17 +401,23 @@ export function todoItems(
     db,
     records.map((r) => r.id),
   );
+  const offs = putOffs(db);
   return records.flatMap((record): TodoItem[] => {
     const session = sessions.get(record.sessionId);
     if (!session) return [];
+    const off = offs.get(record.id);
+    // Back since then, until somebody changes it.
+    const back = off?.backAt != null && off.backAt >= record.updatedAt ? off.backAt : null;
     return [
       {
         record,
         ref: refOf(record),
         versions: versions.get(record.id) ?? 1,
         session,
-        expiresAt: record.closedAt === null ? expiresAt(record, times) : null,
+        expiresAt: record.closedAt === null ? expiresAt(record, times, off) : null,
         purgeAt: purgeAt(record, times),
+        ...(off?.until != null ? { laterUntil: off.until } : {}),
+        ...(back !== null ? { backAt: back } : {}),
       },
     ];
   });
@@ -256,6 +430,8 @@ export function closingState(kind: TodoRecord['kind'], verb: 'done' | 'dropped')
 
 export interface Closed {
   closed: number;
+  /** The items this closed, for Undo (reopenTodo); one already closed is not among them. */
+  ids: string[];
   /** The sessions whose records changed. */
   sessions: string[];
 }
@@ -270,18 +446,90 @@ export function closeTodo(
 ): Closed {
   return atomic(db, () => {
     const sessions = new Set<string>();
-    let closed = 0;
+    const closed: string[] = [];
     for (const record of todoRecords(db, [...new Set(ids)])) {
       if (record.closedAt !== null) continue;
       updateRecord(db, record.id, { state: closingState(record.kind, verb) }, by, options);
       sessions.add(record.sessionId);
-      closed++;
+      closed.push(record.id);
     }
-    return { closed, sessions: [...sessions] };
+    return { closed: closed.length, ids: closed, sessions: [...sessions] };
   });
 }
 
-/** Drops every open item nobody changed in the last `days` days, as the owner. */
+export interface Reopened {
+  reopened: number;
+  /** The items this opened again; those open already and ids of anything else are not among them. */
+  ids: string[];
+  /** The sessions whose records changed. */
+  sessions: string[];
+}
+
+/** Opens closed To do items again as the owner, all or none: the Undo of a close, one or many. */
+export function reopenTodo(db: Db, ids: readonly string[], options: WriteOptions = {}): Reopened {
+  return atomic(db, () => {
+    const sessions = new Set<string>();
+    const reopened: string[] = [];
+    for (const record of todoRecords(db, [...new Set(ids)])) {
+      if (record.closedAt === null) continue;
+      updateRecord(db, record.id, { state: 'open' }, 'owner', options);
+      sessions.add(record.sessionId);
+      reopened.push(record.id);
+    }
+    return { reopened: reopened.length, ids: reopened, sessions: [...sessions] };
+  });
+}
+
+export interface Moved {
+  /** The items this moved; the others were skipped. */
+  ids: string[];
+  /** Their sessions. */
+  sessions: string[];
+}
+
+/**
+ * Puts open items off until a time, or gives those that are away another one: each is on the list
+ * again when its reminder fires. Skipped: closed ones, and a question a call waits on now, whose
+ * session stands still.
+ */
+export function putOffTodo(db: Db, ids: readonly string[], until: number, now = Date.now()): Moved {
+  return atomic(db, () => {
+    const offs = putOffs(db);
+    const moved = todoRecords(db, [...new Set(ids)]).filter(
+      (r) => r.closedAt === null && !isHeld(db, r.id, now),
+    );
+    for (const { id } of moved) {
+      const off = offs.get(id);
+      if (off?.until != null) movePutOff(db, off, until, now);
+      else {
+        // Its title says nothing of the item: a session removed for good leaves this row behind.
+        createReminder(
+          db,
+          {
+            kind: 'reminder',
+            title: 'A To do item, put off',
+            at: until,
+            todoId: id,
+            createdBy: 'owner',
+            createdVia: LATER_VIA,
+          },
+          now,
+        );
+      }
+    }
+    return { ids: moved.map((r) => r.id), sessions: [...new Set(moved.map((r) => r.sessionId))] };
+  });
+}
+
+/** Brings items that are away back now, as the owner. */
+export function bringBackTodo(db: Db, ids: readonly string[], now = Date.now()): Moved {
+  return atomic(db, () => {
+    const back = todoRecords(db, endPutOff(db, [...new Set(ids)], 'owner', now));
+    return { ids: back.map((r) => r.id), sessions: [...new Set(back.map((r) => r.sessionId))] };
+  });
+}
+
+/** Drops every open item nobody changed in the last `days` days, as the owner; not those away. */
 export function closeOlder(db: Db, days: number, now = Date.now()): Closed {
   const ids = db
     .select({ id: t.workRecords.id })
@@ -295,7 +543,9 @@ export function closeOlder(db: Db, days: number, now = Date.now()): Closed {
     )
     .all()
     .map((r) => r.id);
-  return closeTodo(db, ids, 'dropped', 'owner', { now });
+  const offs = putOffs(db);
+  const listed = ids.filter((id) => offs.get(id)?.until == null);
+  return closeTodo(db, listed, 'dropped', 'owner', { now });
 }
 
 export interface Swept {
@@ -309,7 +559,8 @@ export interface Swept {
 
 /**
  * The cleanup: open items nobody changed for `todoExpiryDays` expire (written by Vitrine, a
- * version like any change); closed action items and expired questions go for good once
+ * version like any change), but for those put off, or back for less than LATER_GRACE_MS;
+ * closed action items and expired questions go for good once
  * closed longer than the trash's retention. Records of fact (decisions, checks, what the
  * owner did, changes outside version control) are never touched.
  */
@@ -328,7 +579,11 @@ export function sweepTodo(db: Db, now = Date.now()): Swept {
       )
       .all()
       .map((r) => r.id);
+    const offs = putOffs(db);
+    const kept = (off?: PutOff) =>
+      off !== undefined && (off.endedAt === null || off.endedAt + LATER_GRACE_MS > now);
     const expired = stale
+      .filter((id) => !kept(offs.get(id)))
       .map((id) => updateRecord(db, id, { state: 'expired' }, 'system', { now }))
       .filter(isTodo);
     const cutoff = now - times.retentionDays * DAY_MS;
@@ -503,10 +758,14 @@ export function ownerChanges(
   return out;
 }
 
-/** This session's open items that expire within EXPIRY_WARNING_MS. */
+/** This session's open items that expire within EXPIRY_WARNING_MS; not those put off. */
 export function expiringSoon(db: Db, sessionId: string, now = Date.now()): TodoRecord[] {
   const times = todoTimes(db);
-  return openOf(db, sessionId).filter((r) => expiresAt(r, times) - now <= EXPIRY_WARNING_MS);
+  const offs = putOffs(db);
+  return openOf(db, sessionId).filter((r) => {
+    const off = offs.get(r.id);
+    return off?.until == null && expiresAt(r, times, off) - now <= EXPIRY_WARNING_MS;
+  });
 }
 
 /** This session's open items nobody changed for a week. */

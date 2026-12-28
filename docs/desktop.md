@@ -43,7 +43,7 @@ On a Mac the app goes to `/Applications/Vitrine.app` (`~/Applications` when the 
 
 **The server is down.** The app shows its own page. **Start Vitrine** asks the service manager to start what is down of the server and the session daemon: `launchctl kickstart` (`bootstrap` when launchd does not know the service), or `systemctl --user start`. What runs is left alone, never restarted. When no service is installed the page shows the two install commands to copy. The app looks again after 3, 6 and 12 seconds, then every 20, and opens Vitrine as soon as it answers.
 
-**The menu bar item** (a tray icon on Linux). The number beside it is the pages' own "Needs you" (`src/shared/needs-you.ts`): the sessions that ask now, the open questions and action items, and the sessions that wait for a check. A Mac shows it on the Dock's icon too. The menu lists, in this order:
+**The menu bar item** (a tray icon on Linux). The number beside it is the pages' own "Needs you" (`src/shared/needs-you.ts`): the sessions that ask now, the open questions and action items, the sessions that wait for a check, and what To do lists beside them (reminders due, routines and held wake-ups, improvements to decide). A Mac shows it on the Dock's icon too. The menu lists, in this order:
 
 | Row | A click |
 |---|---|
