@@ -205,12 +205,20 @@ const idOf = (dir: string, file: string) =>
 const cache = new Map<string, { stamp: string; index: GuideIndex }>();
 
 /**
+ * What Vitrine's iPhone app says on its screens and in the phone's Settings (ios/), where a page
+ * quotes it: in bold or in quotes. One app serves every Vitrine, and its word is "Mac".
+ */
+const IPHONE_APP_SAYS =
+  /\*\*(?:Cannot reach your Mac|Your Mac's address)\*\*|"(?:Mac's address|Only an https address works\. Type the address the Mac shows\.|The address has no Mac name in it\.|The Mac did not answer in time\.|The Mac is awake\.|Remote access is on in the Mac's Settings\.)"/g;
+
+/**
  * A page said with the word for this computer (docs/web.md): its title, summary and body, and the
- * links to a heading that names it. Its keywords stay: a person may still search for "Mac".
+ * links to a heading that names it. Its keywords stay: a person may still search for "Mac". So do
+ * the iPhone app's own words.
  */
 function pageSaid(page: GuidePage, word: ComputerWord): GuidePage {
   if (word === 'Mac') return page;
-  const body = sayComputer(page.body).replace(
+  const body = sayComputer(page.body, IPHONE_APP_SAYS).replace(
     /(\]\([^()\s#]*#)([^()\s]+)(?=\))/g,
     (_, link: string, anchor: string) =>
       link + anchor.replace(/(?<![^-])mac(s?)(?![^-])/g, 'computer$1'),
