@@ -307,7 +307,7 @@ The owner's settings (Settings; every one is described in `src/shared/settings-r
 | `glass` | `data-glass` | `--glass`, `--glass-thick`, `--glass-form` (a dialog that holds a form), `--glass-sheet`, `--glass-blur*` |
 | `uiDensity` | `data-density` | Tailwind's `--spacing` (4 px, 3.5 px when compact); icons keep 4 px |
 | `textSize` | `data-text-size` | the root font size, a share of the browser's own |
-| `chatWidth` | `data-chat-width` | `--chat-width`, the chat's column: 46rem, 64rem (default), 84rem or the pane's width |
+| `chatWidth` | `data-chat-width` | `--chat-width`, the chat's column: 660 px, 820 px (default), 1080 px (in rem) or the pane's width |
 | `sessionsDensity` | `data-list-density` | the Sessions list's rows (`--list-row-h`): compact (the default) gives a second line to a row that has something to say, comfortable gives every row one and its 46 px; a row stays 44 px tall on a coarse pointer |
 | `reduceMotion` | `data-motion` | the reduced-motion rules, on or off whatever the system says |
 | `terminalTheme` | `data-term-theme` | the `--term-*` colours |

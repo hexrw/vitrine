@@ -402,20 +402,28 @@
 
 /*
  * Chat width: how wide the chat's column may grow (the chat view on the Sessions page and on a
- * session's page). Its prose keeps a reading measure inside it (.chat-prose); code, output,
- * diffs and tables take the column's whole width.
+ * session's page): 820 px, or 660, 1080 and the whole pane. It stands in the middle of its pane.
+ * Every row starts with the gutter, which holds a call's mark, the prompt's sign or nothing; prose
+ * keeps a reading measure after it (.chat-prose); code, output, diffs and tables take the width.
  */
 :root {
-  --chat-width: 64rem;
+  --chat-width: 51.25rem;
+  --chat-gutter: 1.75rem;
+  --chat-prose: 41.25rem;
+  --chat-leading: 1.375rem;
 }
 :root[data-chat-width="narrow"] {
-  --chat-width: 46rem;
+  --chat-width: 41.25rem;
 }
 :root[data-chat-width="wider"] {
-  --chat-width: 84rem;
+  --chat-width: 67.5rem;
 }
 :root[data-chat-width="full"] {
   --chat-width: 100%;
+}
+:root[data-phone] {
+  --chat-gutter: 1.25rem;
+  --chat-leading: 1.5rem;
 }
 
 @theme inline {
@@ -1227,10 +1235,6 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
-/* A subagent's step in the chat view: the same reading, smaller. */
-.prose-report.chat-prose-small {
-  font-size: var(--text-sm);
-}
 .prose-report > :first-child {
   margin-top: 0;
 }
@@ -1335,18 +1339,21 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
  */
 .prose-report.chat-prose {
   max-width: none;
+  line-height: var(--chat-leading);
 }
 .prose-report.chat-prose > :is(p, ul, ol, blockquote, h1, h2, h3, h4, h5, h6, dl) {
-  max-width: 74ch;
+  max-width: var(--chat-prose);
 }
-/*
- * The person's bubbles and a call's line end where the prose does, in the prose's own size (a ch is
- * of the font it stands in); --chat-in: how far in from the column's edge the line starts.
- */
+/* A subagent's step in the chat view: the same reading, smaller. */
+.prose-report.chat-prose-small {
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+}
+/* What ends where the prose does, in its size: the gutter and the measure after it. */
 .chat-measure {
-  max-width: calc(74ch - var(--chat-in, 0px));
+  max-width: calc(var(--chat-gutter) + var(--chat-prose));
   font-size: var(--text-base);
-  line-height: 1.6;
+  line-height: var(--chat-leading);
 }
 
 /*

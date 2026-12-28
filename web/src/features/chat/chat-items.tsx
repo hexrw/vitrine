@@ -407,7 +407,7 @@ export function NoteLine({ item }: { item: ChatNoteItem }) {
   return (
     <p
       data-chat-note={item.note}
-      className="px-6 text-center text-muted-foreground text-xs leading-5"
+      className="pl-(--chat-gutter) text-muted-foreground text-xs leading-5"
     >
       {words}
       {item.at !== null && <span className="tabular-nums"> · {clock(item.at)}</span>}
@@ -427,7 +427,7 @@ export function SystemLine({ line, now }: { line: ChatLiveLine; now: number }) {
     <p
       data-chat-line={line.about}
       className={cn(
-        'px-6 text-center text-xs leading-5',
+        'pl-(--chat-gutter) text-xs leading-5',
         // A command's answer keeps its own lines (a report's rows).
         line.about === 'command' && 'whitespace-pre-wrap break-words',
         LINE_TONES[line.level],
@@ -891,13 +891,13 @@ export function ItemRow({
             {item.cut && <EndNote text={CHAT.cut} className="mt-1" />}
           </ReplyBlock>
           {more && (
-            // At a desk beside the first line, where the prose ends (74ch, as chat-measure). On a
+            // At a desk beside the first line, where the prose ends (as chat-measure). On a
             // touch screen the button is always there: under the last line, as a prompt's, so the
             // text keeps the whole width; its dots stand in the gap to the next message, which the
             // row holds for it (gapHolds), and it reaches up over the text's end for a finger.
             <span
               className={cn(
-                'absolute -top-0.5 left-[min(calc(100%-1.75rem),calc(74ch+0.25rem))] flex rounded-lg text-[0.9375rem]',
+                'absolute -top-0.5 left-[min(calc(100%-1.75rem),calc(var(--chat-gutter)+var(--chat-prose)+0.25rem))] flex',
                 last
                   ? 'pointer-coarse:static pointer-coarse:-mt-2 pointer-coarse:justify-end'
                   : 'pointer-coarse:top-auto pointer-coarse:right-0 pointer-coarse:bottom-0 pointer-coarse:left-auto pointer-coarse:[&>button]:items-end pointer-coarse:[&>button]:pb-0.5',

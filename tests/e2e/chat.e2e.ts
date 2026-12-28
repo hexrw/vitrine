@@ -390,8 +390,8 @@ test('the chat view: switch and keys, a streamed reply, send, queue, interrupt, 
       .first()
       .evaluate(measured);
     expect(Math.abs(bubble.right - prose.right)).toBeLessThanOrEqual(24);
-    expect([bubble.size, bubble.line]).toEqual(['15px', '24px']);
-    expect([prose.size, prose.line]).toEqual(['15px', '24px']);
+    expect([bubble.size, bubble.line]).toEqual(['14px', '22px']);
+    expect([prose.size, prose.line]).toEqual(['14px', '22px']);
     // A reply's more button stands there too, beside its first line, not at the column's edge.
     const more = await chat
       .locator('[data-chat-rows] > li', { has: page.locator('[data-chat-text]') })
@@ -934,9 +934,24 @@ test('code in the chat: colours by language, Copy by mouse and keys, markup kept
     // and what the session's start wrote may have taken the round just before.
     const round = { timeout: 15_000 };
     expect((await set('narrow')).ok()).toBe(true);
-    await expect.poll(column, round).toBe(688);
+    await expect.poll(column, round).toBe(660);
     expect((await set('wide')).ok()).toBe(true);
-    await expect.poll(column, round).toBeGreaterThan(900);
+    await expect.poll(column, round).toBe(820);
+    // In the middle of its pane, its edges the message box's.
+    const edges = await chat.evaluate((el) => {
+      const at = (selector: string) => {
+        const { left, right } = (el.querySelector(selector) as Element).getBoundingClientRect();
+        return { left, right };
+      };
+      const pane = el.getBoundingClientRect();
+      const rows = at('[data-chat-rows]');
+      return {
+        off: Math.abs((rows.left + rows.right) / 2 - (pane.left + pane.right) / 2),
+        box: Math.abs(at('[data-prompt-box]').left - rows.left),
+      };
+    });
+    expect(edges.off).toBeLessThanOrEqual(4);
+    expect(edges.box).toBeLessThanOrEqual(1);
     const wide = await column();
     expect((await set('full')).ok()).toBe(true);
     await expect.poll(column, round).toBeGreaterThan(wide);
@@ -944,7 +959,7 @@ test('code in the chat: colours by language, Copy by mouse and keys, markup kept
       .locator('[data-chat-text] .prose-report > p')
       .first()
       .evaluate((el) => el.getBoundingClientRect().width);
-    expect(prose).toBeLessThan(800);
+    expect(prose).toBeLessThanOrEqual(660);
     expect(await pageScroll()).toBeLessThanOrEqual(0);
     await page.setViewportSize({ width: 390, height: 844 });
     expect(await pageScroll()).toBeLessThanOrEqual(0);

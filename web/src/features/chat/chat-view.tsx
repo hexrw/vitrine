@@ -39,6 +39,7 @@ import { ApiError } from '@/api/client';
 import { settingsQuery } from '@/api/queries';
 import { sendWithImages } from '@/api/sdk';
 import { oneTabStop } from '@/components/one-tab-stop';
+import { StateShape } from '@/components/state-shape';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { SessionDialogBox } from '@/features/answers/dialog-box';
@@ -743,10 +744,10 @@ export default function ChatView({
   const spacing = (row: DrawnRow, prev: DrawnRow | undefined) => {
     const call = (r: DrawnRow | undefined) =>
       r?.kind === 'fold' || (r?.kind === 'item' && r.item.kind === 'call');
-    if (!prev) return '';
-    if (call(row) && call(prev)) return 'mt-0.5';
-    if (call(row) || call(prev)) return 'mt-2.5';
-    return 'mt-5';
+    // Calls touch: a run of them is one block, with 10 px around it. A prompt starts a turn.
+    if (!prev || (call(row) && call(prev))) return '';
+    const starts = row.kind === 'sent' || (row.kind === 'item' && row.item.kind === 'prompt');
+    return starts ? 'mt-4' : 'mt-2.5';
   };
 
   // What waits on the owner: cards above the box; on a phone they wait in a sheet over the
@@ -839,11 +840,12 @@ export default function ChatView({
           touched(event.target);
         }}
         data-code-root=""
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain [overflow-anchor:none]"
+        // Room for a scrollbar at both sides: the column stays in the middle, over the box's own.
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 [overflow-anchor:none] sm:px-6 sm:[scrollbar-gutter:stable_both-edges]"
       >
         <ConversationColumn
           className={cn(
-            'px-4 pt-4 pb-6 sm:px-6',
+            'pt-3 pb-4',
             // Nothing said yet: at a desk where to write is said just over the box, not a screen away.
             !phone &&
               'has-[[data-chat-empty]]:flex has-[[data-chat-empty]]:min-h-full has-[[data-chat-empty]]:flex-col has-[[data-chat-empty]]:justify-end',
@@ -869,7 +871,7 @@ export default function ChatView({
             </Button>
           )}
           {held && held.from === null && start === 0 && held.items.length > 0 && (
-            <p className="pb-4 text-center text-muted-foreground text-xs">{CHAT.start}</p>
+            <p className="pb-3 pl-(--chat-gutter) text-muted-foreground text-xs">{CHAT.start}</p>
           )}
           {conversation.isPending && sessionId && !first ? (
             <p role="status" className="flex items-center gap-2 text-muted-foreground text-sm">
@@ -928,8 +930,6 @@ export default function ChatView({
                   spacing(row, shown[i - 1]),
                   (gapHolds(shown[i - 1]) || underPrompt(row, shown[i - 1])) &&
                     'pointer-coarse:mt-0',
-                  // Under the line of its fold, from where that line's words start.
-                  row.kind !== 'fold' && row.inFold && 'pl-6 [--chat-in:1.5rem]',
                 )}
               >
                 <article
@@ -939,7 +939,8 @@ export default function ChatView({
                     ? messageTriggers(messageMenu, row.item)
                     : {})}
                   className={cn(
-                    'group/message relative min-w-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-4 focus-visible:ring-offset-card',
+                    // The ring is drawn inside: the row clips what leaves it, and calls touch.
+                    'group/message relative min-w-0 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
                     // The gap is this alone, not the last paragraph's margin over it too.
                     gapHolds(row) &&
                       'pointer-coarse:pb-5 pointer-coarse:[&_.chat-prose>:last-child]:mb-0!',
@@ -1016,9 +1017,9 @@ export default function ChatView({
             <p
               role="status"
               data-chat-working=""
-              className="mt-4 flex min-w-0 items-center gap-2 text-muted-foreground text-sm"
+              className="mt-2.5 grid min-h-6 min-w-0 grid-cols-[var(--chat-gutter)_minmax(0,1fr)] items-center text-muted-foreground text-sm"
             >
-              <Spinner className="size-3.5 shrink-0 text-mark-busy" aria-hidden="true" />
+              <StateShape shape="working" className="justify-self-center" />
               <span className="min-w-0 truncate">
                 {doing ? CHAT.workingOn(doing) : CHAT.working}
               </span>
@@ -1029,7 +1030,7 @@ export default function ChatView({
           {phone && <div aria-hidden="true" className="h-[var(--card-room,0px)]" />}
         </ConversationColumn>
       </div>
-      <div className="relative border-t bg-card px-3 pt-2.5 pb-3 sm:px-4">
+      <div className="relative bg-card px-3 pt-2 pb-3 sm:px-6">
         {/* The way back to the end floats above what stands at the box, out of its row: at a desk
             over the middle of the box, clear of the calls' durations, on a phone at the right. */}
         {showJump && (
@@ -1042,7 +1043,7 @@ export default function ChatView({
             }
           />
         )}
-        <ConversationColumn className="grid gap-2.5">
+        <ConversationColumn className="grid gap-2">
           {shownStrips.length > 0 && (
             <ul aria-label={CHAT.strips.label} className="grid gap-0.5" data-chat-strips="">
               {shownStrips.map((strip) => {

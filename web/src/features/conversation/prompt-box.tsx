@@ -1589,6 +1589,7 @@ export function PromptBox({
         'relative grid gap-1.5 rounded-xl',
         dragging && 'ring-2 ring-ring/50 ring-offset-4 ring-offset-card',
       )}
+      data-prompt-box=""
       data-dropping={dragging ? '' : undefined}
       onDragOver={(event) => {
         if (!box.attach || !hostedId || !hasFiles([...event.dataTransfer.types])) return;
