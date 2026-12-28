@@ -13,7 +13,7 @@ import { ago } from '@/lib/format';
 import { EMPTY } from '@/lib/glossary';
 import { cn } from '@/lib/utils';
 
-const NUM = 'px-3 py-2.5 text-right tabular-nums whitespace-nowrap';
+const NUM = 'px-3 text-right font-mono text-xs tabular-nums whitespace-nowrap';
 
 /** Where the project lives: owner/repo on its forge, or the folder it is in. */
 export function projectPlace(p: Pick<ProjectSummary, 'repoPath' | 'forgeHost' | 'roots'>): string {
@@ -30,59 +30,60 @@ export function ProjectsPage() {
   const hidden = new Set(useQuery(settingsQuery).data?.settings.hiddenProjects ?? []);
   const projects = data?.projects ?? [];
   return (
-    <PageFrame crumb="Projects" underBoard={false}>
+    <PageFrame
+      crumb="Projects"
+      underBoard={false}
+      count={projects.length > 0 ? projects.length : undefined}
+    >
       <PageTitle>Projects</PageTitle>
-      <p className="mt-1 text-muted-foreground">
-        Each repository or folder sessions ran in, with what they worked on.
-      </p>
       {!data ? (
-        <div
-          role="status"
-          aria-label="Loading the projects"
-          className="mt-6 grid gap-px overflow-hidden rounded-2xl"
-        >
+        <div role="status" aria-label="Loading the projects" className="grid gap-1">
           {[0, 1, 2, 3].map((i) => (
-            <Skeleton key={i} className="h-12 rounded-none" />
+            <Skeleton key={i} className="h-(--row-two-h)" />
           ))}
         </div>
       ) : projects.length === 0 ? (
-        <EmptyLine icon={FolderKanban} className="mt-6">
-          {EMPTY.projects}
-        </EmptyLine>
+        <EmptyLine icon={FolderKanban}>{EMPTY.projects}</EmptyLine>
       ) : (
-        <div className="card mt-6 overflow-x-auto">
+        <div className="overflow-x-auto">
           <table className="w-full min-w-[40rem] text-sm">
             <caption className="sr-only">Projects</caption>
             <thead>
-              <tr className="text-muted-foreground text-xs">
-                <th scope="col" className="w-2/5 px-4 pt-3 pb-2 text-left font-normal">
+              <tr className="h-7 border-b text-muted-foreground text-xs">
+                <th scope="col" className="w-2/5 px-1 text-left font-normal">
                   Project
                 </th>
-                <th scope="col" className="px-3 pt-3 pb-2 text-right font-normal">
+                <th scope="col" className="px-3 text-right font-normal">
                   Sessions
                 </th>
-                <th scope="col" className="px-3 pt-3 pb-2 text-right font-normal">
+                <th scope="col" className="px-3 text-right font-normal">
                   Not ended
                 </th>
-                <th scope="col" className="px-3 pt-3 pb-2 text-right font-normal">
+                <th scope="col" className="px-3 text-right font-normal">
                   Tickets
                 </th>
-                <th scope="col" className="px-3 pt-3 pb-2 text-right font-normal">
+                <th scope="col" className="px-3 text-right font-normal">
                   Pull requests
                 </th>
-                <th scope="col" className="px-4 pt-3 pb-2 text-right font-normal">
+                <th scope="col" className="px-1 text-right font-normal">
                   Active
                 </th>
               </tr>
             </thead>
             <tbody>
               {projects.map((p) => (
-                <tr key={p.id} className={cn('border-t', hidden.has(p.id) && 'opacity-60')}>
-                  <th scope="row" className="max-w-0 px-4 py-2.5 text-left font-normal">
+                <tr
+                  key={p.id}
+                  className={cn(
+                    'h-(--row-two-h) hover:bg-fill',
+                    hidden.has(p.id) && 'text-muted-foreground',
+                  )}
+                >
+                  <th scope="row" className="max-w-0 px-1 text-left font-normal">
                     <Link
                       to="/p/$id"
                       params={{ id: p.id }}
-                      className="inline-flex max-w-full items-center gap-2 font-medium text-foreground no-underline hover:underline"
+                      className="inline-flex max-w-full items-center gap-2 text-inherit no-underline hover:underline"
                     >
                       <IconMark icon={p.icon} label={p.name} seed={p.name} size="xs" />
                       <span className="truncate">{p.name}</span>
@@ -95,17 +96,14 @@ export function ProjectsPage() {
                   <td className={NUM}>{p.sessions}</td>
                   <td className={NUM}>
                     {p.liveSessions > 0 ? (
-                      <span className="inline-flex items-center gap-1.5">
-                        <span aria-hidden="true" className="size-1.5 rounded-full bg-busy" />
-                        {p.liveSessions}
-                      </span>
+                      p.liveSessions
                     ) : (
                       <span className="text-muted-foreground">0</span>
                     )}
                   </td>
                   <td className={NUM}>{p.workItems}</td>
                   <td className={NUM}>{p.pullRequests}</td>
-                  <td className="whitespace-nowrap px-4 py-2.5 text-right text-muted-foreground">
+                  <td className="fact whitespace-nowrap px-1 text-right">
                     {p.lastActiveAt ? ago(p.lastActiveAt, now) : '–'}
                   </td>
                 </tr>

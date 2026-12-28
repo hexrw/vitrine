@@ -26,7 +26,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -76,7 +75,7 @@ import { cn } from '@/lib/utils';
 const Markdown = lazy(loadMarkdown);
 
 const HEADING = 'type-section';
-const LIST = 'card divide-y overflow-hidden';
+const LIST = 'border-t pt-1';
 /** The part's anchor on the project page: /p/<id>#sections, and #section-<id> for one. */
 export const SECTIONS_ANCHOR = 'sections';
 export const sectionAnchor = (id: string) => `section-${id}`;
@@ -165,7 +164,7 @@ export function ProjectSectionsPart({ project, name }: { project: string; name: 
           onTryAgain={() => void query.refetch()}
         />
       ) : !data ? (
-        <Skeleton className="h-16 rounded-2xl" />
+        <Skeleton className="h-(--row-two-h)" />
       ) : sections.length === 0 ? (
         <EmptyLine>{SECTIONS.empty}</EmptyLine>
       ) : (
@@ -291,20 +290,20 @@ function SectionRow({
     <li
       id={sectionAnchor(section.id)}
       data-section-row={section.title}
-      className="flex min-h-14 scroll-mt-24 items-center gap-2 py-2.5 pr-2 pl-4"
+      className="flex min-h-(--row-two-h) scroll-mt-14 items-center gap-2 rounded-sm px-1 hover:bg-fill"
     >
       <div className="min-w-0 flex-1">
         <p className="flex min-w-0 items-center gap-2">
-          <span className={cn('truncate font-medium', !section.enabled && 'text-muted-foreground')}>
+          <span className={cn('truncate', !section.enabled && 'text-muted-foreground')}>
             {section.title}
           </span>
           {!section.enabled && (
-            <Badge variant="secondary" title={SECTIONS.offNote}>
+            <span className="shrink-0 text-muted-foreground text-xs" title={SECTIONS.offNote}>
               {SECTIONS.off}
-            </Badge>
+            </span>
           )}
         </p>
-        <p className="text-muted-foreground text-sm sm:truncate">{sectionLine(section)}</p>
+        <p className="text-muted-foreground text-xs sm:truncate">{sectionLine(section)}</p>
         {section.missing && (
           <p className="mt-0.5 flex items-center gap-1.5 text-destructive text-xs">
             <CircleAlert aria-hidden="true" className="size-3.5 shrink-0" />
@@ -312,11 +311,7 @@ function SectionRow({
           </p>
         )}
       </div>
-      {filled > 0 && (
-        <span className="shrink-0 text-muted-foreground text-xs tabular-nums max-sm:hidden">
-          {SECTIONS.filled(filled)}
-        </span>
-      )}
+      {filled > 0 && <span className="fact shrink-0 max-sm:hidden">{SECTIONS.filled(filled)}</span>}
       <OnMac quiet>
         <Button
           variant="ghost"
@@ -479,7 +474,7 @@ function SectionForm({
       {stale && (
         <p
           role="alert"
-          className="flex items-start gap-2 rounded-lg bg-muted px-3 py-2 text-foreground text-sm"
+          className="flex items-start gap-2 rounded-md bg-fill px-3 py-2 text-foreground text-sm"
         >
           <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
           {SECTIONS.form.changedOnDisk}
@@ -580,7 +575,7 @@ function SectionForm({
         </p>
       </div>
 
-      <div className="grid gap-3 rounded-xl bg-muted/50 p-3">
+      <div className="grid gap-3 border-l pl-3">
         <SwitchRow
           id={`${id}-summary`}
           label={SECTIONS.form.summary}

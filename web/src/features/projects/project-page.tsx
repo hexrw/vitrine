@@ -34,8 +34,8 @@ import { ProjectSectionsPart } from './project-sections';
 import { projectPlace } from './projects-page';
 import { TicketSourcesSection } from './ticket-sources';
 
-const LIST = 'card divide-y overflow-hidden';
-const HEADING = 'mb-3 type-section';
+const LIST = 'border-t pt-1';
+const HEADING = 'mb-1 px-1 type-section';
 const SESSIONS_SHOWN = 10;
 const ROWS_SHOWN = 8;
 
@@ -67,9 +67,9 @@ function NewestEvidence({ project }: { project: ProjectResponse }) {
             <Link
               to="/s/$id"
               params={{ id: session.id }}
-              className="press grid gap-1.5 rounded-xl text-foreground no-underline outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              className="grid gap-1 rounded-md text-foreground no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <span className="block aspect-[16/10] overflow-hidden rounded-xl bg-muted ring-1 ring-card-edge">
+              <span className="block aspect-[16/10] overflow-hidden rounded-md bg-muted ring-1 ring-card-edge">
                 <img
                   src={fileUrl(key)}
                   alt=""
@@ -78,7 +78,7 @@ function NewestEvidence({ project }: { project: ProjectResponse }) {
                   className="size-full object-cover object-top"
                 />
               </span>
-              <span className="truncate text-[0.8125rem]">{sessionName(session)}</span>
+              <span className="truncate text-xs">{sessionName(session)}</span>
             </Link>
           </li>
         ))}
@@ -94,19 +94,16 @@ function WorkItemRow({ item, now }: { item: WorkItemSummary; now: number }) {
         <Link
           to="/w/$id"
           params={{ id: item.id }}
-          className="flex min-h-11 items-center gap-3 px-4 py-2 text-foreground no-underline outline-none hover:bg-accent/60 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset"
+          className="flex min-h-(--row-h) items-center gap-3 rounded-sm px-1 text-foreground text-sm no-underline outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:min-h-11"
         >
-          <span className="shrink-0 font-medium tabular-nums">{item.key}</span>
-          <RecordTitle
-            title={item.title}
-            className="min-w-0 flex-1 truncate text-muted-foreground"
-          />
+          <span className="shrink-0 font-mono text-xs">{item.key}</span>
+          <RecordTitle title={item.title} className="min-w-0 flex-1 truncate" />
           <SyncWarning error={item.syncError} />
           <WorkItemChips item={item} className="flex-nowrap max-sm:hidden" />
-          <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
+          <span className="fact shrink-0">
             {item.sessions} {item.sessions === 1 ? 'session' : 'sessions'}
           </span>
-          <span className="w-16 shrink-0 text-right text-muted-foreground text-xs max-sm:hidden">
+          <span className="fact w-20 shrink-0 text-right max-sm:hidden">
             {item.lastActiveAt ? ago(item.lastActiveAt, now) : '–'}
           </span>
         </Link>
@@ -117,7 +114,7 @@ function WorkItemRow({ item, now }: { item: WorkItemSummary; now: number }) {
 
 function PullRequestRow({ pr }: { pr: PullRequestSummary }) {
   return (
-    <li className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2">
+    <li className="flex min-h-(--row-h) flex-wrap items-center gap-x-3 gap-y-1 rounded-sm px-1 text-sm hover:bg-fill pointer-coarse:min-h-11">
       <GitPullRequest aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
       <PullRequestHover pr={pr}>
         <a
@@ -126,16 +123,13 @@ function PullRequestRow({ pr }: { pr: PullRequestSummary }) {
           rel="noopener noreferrer"
           className="min-w-0 flex-1 truncate text-foreground no-underline hover:underline"
         >
-          <span className="font-medium tabular-nums">{prNumber(pr)}</span>{' '}
-          <RecordTitle title={pr.title} />
+          <span className="font-mono text-xs">{prNumber(pr)}</span> <RecordTitle title={pr.title} />
         </a>
       </PullRequestHover>
       <SyncWarning error={pr.syncError} />
       <PullRequestChips pr={pr} />
       {pr.workItems.length > 0 && (
-        <span className="shrink-0 text-muted-foreground text-xs">
-          {pr.workItems.map((w) => w.key).join(', ')}
-        </span>
+        <span className="fact shrink-0">{pr.workItems.map((w) => w.key).join(', ')}</span>
       )}
     </li>
   );
@@ -253,29 +247,24 @@ export function ProjectPage({ id }: { id: string }) {
       }
     >
       <IconPickerHost />
-      <div className="flex items-center gap-3">
+      <PageTitle>{project.name}</PageTitle>
+      <div className="flex items-center gap-2">
         <ChangeIconButton target={iconTarget} />
-        <PageTitle className="min-w-0">{project.name}</PageTitle>
-      </div>
-      <p className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground text-sm">
-        <span className="break-all">{projectPlace(project)}</span>
-        <span className="font-medium text-foreground">
-          {data.sessions.length === 1 ? '1 session' : `${data.sessions.length} sessions`}
-        </span>
-        {live.length > 0 && (
-          <span className="inline-flex items-center gap-1.5">
-            <span aria-hidden="true" className="size-1.5 rounded-full bg-busy" />
-            {live.length} not ended
+        <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground text-xs">
+          <span className="break-all font-mono">{projectPlace(project)}</span>
+          <span>
+            {data.sessions.length === 1 ? '1 session' : `${data.sessions.length} sessions`}
           </span>
-        )}
-        {project.roots.length > 1 && <span>{project.roots.length} folders and worktrees</span>}
-      </p>
+          {live.length > 0 && <span>{live.length} not ended</span>}
+          {project.roots.length > 1 && <span>{project.roots.length} folders and worktrees</span>}
+        </p>
+      </div>
 
       <NewestEvidence project={data} />
 
       <section aria-labelledby="project-sessions" className="mt-6">
         <h2 id="project-sessions" className={HEADING}>
-          Sessions <span className="font-normal text-muted-foreground">{data.sessions.length}</span>
+          Sessions <span className="fact font-normal">{data.sessions.length}</span>
         </h2>
         {sessions.length === 0 ? (
           <EmptyLine>{EMPTY.projectSessions}</EmptyLine>
@@ -300,11 +289,10 @@ export function ProjectPage({ id }: { id: string }) {
         )}
       </section>
 
-      <div className="mt-8 grid items-start gap-6 xl:grid-cols-2">
+      <div className="mt-6 grid items-start gap-x-8 gap-y-6 xl:grid-cols-2">
         <section aria-labelledby="project-tickets" className="min-w-0">
           <h2 id="project-tickets" className={HEADING}>
-            Tickets{' '}
-            <span className="font-normal text-muted-foreground">{data.workItems.length}</span>
+            Tickets <span className="fact font-normal">{data.workItems.length}</span>
           </h2>
           {data.workItems.length > 0 ? (
             <Capped
@@ -318,8 +306,7 @@ export function ProjectPage({ id }: { id: string }) {
         </section>
         <section aria-labelledby="project-prs" className="min-w-0">
           <h2 id="project-prs" className={HEADING}>
-            Pull requests{' '}
-            <span className="font-normal text-muted-foreground">{data.pullRequests.length}</span>
+            Pull requests <span className="fact font-normal">{data.pullRequests.length}</span>
           </h2>
           {data.pullRequests.length > 0 ? (
             <Capped
