@@ -7,7 +7,7 @@ import { settingOf } from '@shared/settings-registry';
 import { clockText } from '@shared/time-format';
 import type { RoutineView } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useNavigate, useSearch } from '@tanstack/react-router';
+import { Link, useNavigate, useRouter, useSearch } from '@tanstack/react-router';
 import { ListFilter, Plus, Repeat } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -145,17 +145,28 @@ export function RoutinesPage() {
         replace: true,
       });
   };
+  /** On a phone: the detail was opened from the list, a step in the browser's history. */
+  const pushed = useRef(false);
+  const router = useRouter();
   /** Shows a routine's detail. On a phone it is a page of its own, which Back leaves. */
   const choose = (id: string | undefined, replace = true) =>
     void navigate({ search: (prev) => ({ ...prev, runs: id }), replace });
+  const showDetail = (id: string) => {
+    const asPage = phone && !chosen;
+    if (asPage) pushed.current = true;
+    choose(id, !asPage);
+  };
   const leaveDetail = () => {
     const id = current?.id;
-    choose(undefined);
+    // Opened from the list, it is one step back; by its address, the list takes its place.
+    if (pushed.current) router.history.back();
+    else choose(undefined);
+    pushed.current = false;
     if (id) soon(() => lineOf(id)?.focus());
   };
   /** A line was pressed; by a key, the focus goes on into its detail. */
   const open = (r: RoutineView, by: 'pointer' | 'key') => {
-    choose(r.id, !(phone && !chosen));
+    showDetail(r.id);
     if (by === 'key' || phone) focusTitle();
   };
   const step = (by: 1 | -1) => {
@@ -230,7 +241,7 @@ export function RoutinesPage() {
       );
     }
     if (action === 'history') {
-      choose(r.id, !(phone && !chosen));
+      showDetail(r.id);
       return soon(() => {
         const runs = document.getElementById('routine-runs');
         runs?.scrollIntoView({ block: 'start' });
