@@ -1,30 +1,21 @@
-// The Routines page (docs/scheduling.md, "Routines"; docs/web.md, routes): every routine, the
-// ones that need the owner first, each with its kind, state, next run and last outcome; its
-// actions as buttons and in its menu; New routine and Edit in a dialog; a routine's runs in a
-// side sheet; today's use of the caps, and why nothing runs by itself when the switch is off.
+// The Routines page (docs/scheduling.md, "Routines"; docs/web.md, routes): every routine as a line,
+// the ones that need the owner first, and the chosen one's detail beside them (lib/routines.ts);
+// its actions as buttons there and in its menu; New routine and Edit in a dialog; in the bar
+// today's use of the caps, and under it why nothing runs by itself when the switch is off. The
+// frame and its keys are those of every list with a detail (components/list-detail.tsx).
 import { settingOf } from '@shared/settings-registry';
 import { clockText } from '@shared/time-format';
 import type { RoutineView } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
-import {
-  Check,
-  History,
-  Pause,
-  Pencil,
-  Play,
-  Plus,
-  Repeat,
-  RotateCcw,
-  Trash2,
-  X,
-} from 'lucide-react';
-import { useState } from 'react';
+import { ListFilter, Plus, Repeat } from 'lucide-react';
+import { type ReactNode, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { type RoutineCall, routinesQuery, useRoutineCall } from '@/api/routines';
+import { AppHeader } from '@/components/app-header';
 import { EmptyLine } from '@/components/empty-state';
-import { PageFrame, PageTitle } from '@/components/page-frame';
-import { MenuEntries, MoreButton, RowMenu, useRowMenu } from '@/components/row-menu';
+import { ListDetail } from '@/components/list-detail';
+import { MenuEntries, RowMenu, useRowMenu } from '@/components/row-menu';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -35,12 +26,15 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Skeleton } from '@/components/ui/skeleton';
 import { toastFailure } from '@/features/errors/toast-failure';
+import { useOfferActions } from '@/features/palette/page-actions';
 import { useShortcuts } from '@/features/shortcuts/registry';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
+import { usePhoneLayout } from '@/hooks/use-phone';
 import { language, timePrefsNow } from '@/lib/format';
 import { whenLabel } from '@/lib/format-when';
 import { ROW_MENU } from '@/lib/glossary-menus';
@@ -52,32 +46,27 @@ import {
   type RoutineMenuAction,
 } from '@/lib/glossary-routines';
 import {
-  badOutcome,
+  filterRoutines,
   type RoutineFormat,
+  routineGroups,
   routineMenu,
-  routineRow,
+  sessionBehind,
   sortRoutines,
+  stepLine,
   usd,
+  usdCap,
 } from '@/lib/routines';
+import { focusAfter, keyHint } from '@/lib/row-menu';
 import { cn } from '@/lib/utils';
+import { DETAIL_TITLE, RoutineDetail } from './routine-detail';
 import { RoutineDialog } from './routine-dialog';
-import { RoutineRuns } from './routine-runs';
+import { ROUTINE_ICONS } from './routine-icons';
+import { lineOf, RoutineList } from './routine-list';
 
 const FMT: RoutineFormat = {
   when: (ms) => whenLabel(ms, Date.now()),
   clock: (ms) => clockText(ms, timePrefsNow(), language()),
 };
-
-const ICONS = {
-  run: Play,
-  pause: Pause,
-  resume: RotateCcw,
-  accept: Check,
-  decline: X,
-  history: History,
-  edit: Pencil,
-  delete: Trash2,
-} satisfies Record<RoutineMenuAction, unknown>;
 
 /** The route each action calls, for those that call one. */
 const CALLS: Partial<Record<RoutineMenuAction, RoutineCall>> = {
@@ -96,9 +85,19 @@ const TOASTS: Partial<Record<RoutineMenuAction, (name: string) => string>> = {
   decline: ROUTINES.toast.declined,
 };
 
+const onMac = () => /Mac|iPhone|iPad/.test(navigator.userAgent);
+const inDetail = () => document.activeElement?.closest('[data-routine-detail]') != null;
+/** Something of its own that Enter presses has the focus. */
+const onControl = () =>
+  document.activeElement?.closest('a, button, summary, [role="button"]') != null;
+/** Once the page has drawn what was asked for. */
+const soon = (then: () => void) => requestAnimationFrame(() => requestAnimationFrame(then));
+const focusTitle = () => soon(() => document.getElementById(DETAIL_TITLE)?.focus());
+
 export function RoutinesPage() {
   useDocumentTitle(ROUTINES_PAGE);
   const now = useNow();
+  const phone = usePhoneLayout();
   const navigate = useNavigate({ from: '/routines' });
   const search = useSearch({ from: '/routines' });
   const { data, isPending, error } = useQuery(routinesQuery);
@@ -107,10 +106,17 @@ export function RoutinesPage() {
   const [editing, setEditing] = useState<RoutineView | null>(null);
   const [editOpen, setEditOpen] = useState(false);
   const [deleting, setDeleting] = useState<RoutineView | null>(null);
+  const [query, setQuery] = useState('');
+  const [filtering, setFiltering] = useState(false);
+  const filterField = useRef<HTMLInputElement>(null);
 
-  const routines = sortRoutines(data?.routines ?? []);
+  const all = sortRoutines(data?.routines ?? []);
+  const groups = routineGroups(filterRoutines(all, query));
+  const ids = groups.flatMap((g) => g.routines.map((r) => r.id));
+  const chosen = all.find((r) => r.id === search.runs) ?? null;
+  // The first line is current on arrival; its detail shows where there is room beside the list.
+  const current = chosen ?? all.find((r) => r.id === ids[0]) ?? null;
   const dialogOpen = editOpen || search.new === true;
-  const runsOf = routines.find((r) => r.id === search.runs) ?? null;
 
   const openNew = () => {
     setEditing(null);
@@ -121,13 +127,48 @@ export function RoutinesPage() {
     if (search.new)
       void navigate({ search: (prev) => ({ ...prev, new: undefined }), replace: true });
   };
-  const showRuns = (id: string | undefined) =>
-    void navigate({ search: (prev) => ({ ...prev, runs: id }) });
-
-  useShortcuts('routines', { 'routines.new': openNew });
+  /** Shows a routine's detail. On a phone it is a page of its own, which Back leaves. */
+  const choose = (id: string | undefined, replace = true) =>
+    void navigate({ search: (prev) => ({ ...prev, runs: id }), replace });
+  const leaveDetail = () => {
+    const id = current?.id;
+    choose(undefined);
+    if (id) soon(() => lineOf(id)?.focus());
+  };
+  /** A line was pressed; by a key, the focus goes on into its detail. */
+  const open = (r: RoutineView, by: 'pointer' | 'key') => {
+    choose(r.id, !(phone && !chosen));
+    if (by === 'key' || phone) focusTitle();
+  };
+  const step = (by: 1 | -1) => {
+    const next = stepLine(ids, current?.id ?? null, by);
+    if (!next) return false;
+    const within = document.activeElement?.closest('[data-routine-line]') != null;
+    choose(next);
+    soon(() => {
+      const line = lineOf(next);
+      if (within) line?.focus();
+      line?.scrollIntoView({ block: 'nearest' });
+    });
+  };
+  /** Its line is gone: the next one is current, and takes the focus the one that went had. */
+  const goOn = (gone: string) => {
+    const next = focusAfter(ids, [gone]);
+    if (chosen?.id === gone) choose(phone ? undefined : (next ?? undefined));
+    soon(() => {
+      if (next && document.activeElement === document.body) lineOf(next)?.focus();
+    });
+  };
 
   const act = (r: RoutineView, action: RoutineMenuAction) => {
-    if (action === 'history') return showRuns(search.runs === r.id ? undefined : r.id);
+    if (action === 'history') {
+      choose(r.id, !(phone && !chosen));
+      return soon(() => {
+        const runs = document.getElementById('routine-runs');
+        runs?.scrollIntoView({ block: 'start' });
+        runs?.focus({ preventScroll: true });
+      });
+    }
     if (action === 'edit') {
       setEditing(r);
       setEditOpen(true);
@@ -139,7 +180,10 @@ export function RoutinesPage() {
     call.mutate(
       { id: r.id, call: route },
       {
-        onSuccess: () => toast.success(TOASTS[action]?.(r.name) ?? r.name),
+        onSuccess: () => {
+          toast.success(TOASTS[action]?.(r.name) ?? r.name);
+          if (action === 'decline') goOn(r.id);
+        },
         onError: (e) => toastFailure(ROUTINES.failed.action(ROUTINE_ACTIONS[action]), e),
       },
     );
@@ -151,160 +195,252 @@ export function RoutinesPage() {
       {
         onSuccess: () => {
           toast.success(ROUTINES.toast.deleted(r.name));
-          if (search.runs === r.id) showRuns(undefined);
+          goOn(r.id);
         },
         onError: (e) => toastFailure(ROUTINES.failed.action(ROUTINE_DELETE.confirm), e),
       },
     );
 
+  const openSession = () => {
+    const behind = current && sessionBehind(current);
+    if (!behind) return false;
+    if ('hosted' in behind)
+      void navigate({ to: '/sessions/{-$id}', params: { id: behind.hosted } });
+    else void navigate({ to: '/s/$id', params: { id: behind.claude } });
+  };
+  const openFilter = () => {
+    if (all.length === 0) return false;
+    if (phone && chosen) return false;
+    setFiltering(true);
+    soon(() => {
+      filterField.current?.focus();
+      filterField.current?.select();
+    });
+  };
+  const leaveFilter = () => {
+    setFiltering(false);
+    if (current) soon(() => lineOf(current.id)?.focus());
+  };
+
+  useShortcuts('routines', {
+    'routines.new': openNew,
+    // The arrows scroll a detail that has the focus.
+    'routines.next': (e) => (e.key === 'ArrowDown' && inDetail() ? false : step(1)),
+    'routines.prev': (e) => (e.key === 'ArrowUp' && inDetail() ? false : step(-1)),
+    'routines.open': () => (onControl() || !current ? false : open(current, 'key')),
+    'routines.session': openSession,
+    'routines.dismiss': () =>
+      current?.state === 'proposed' && !call.isPending ? act(current, 'decline') : false,
+    'routines.search': openFilter,
+    'routines.menu': () => {
+      const button =
+        current &&
+        document.querySelector<HTMLElement>(
+          `[data-routine="${CSS.escape(current.id)}"] [data-row-more], [data-routine-detail="${CSS.escape(current.id)}"] [data-row-more]`,
+        );
+      if (!current || !button) return false;
+      menu.openAt(current, button, 'button');
+    },
+  });
+  // The palette has the current routine's actions, as its menu has them.
+  useOfferActions(
+    current && {
+      title: current.name,
+      actions: routineMenu(current).map((e) => ({
+        id: `routine-${e.id}`,
+        label: e.label,
+        hint: keyHint(e, onMac()),
+        disabled: e.disabled ?? null,
+        note: e.note,
+        run: () => act(current, e.id),
+      })),
+    },
+  );
+
   const today = data?.today;
   const switchName = settingOf('schedulerRuns')?.label ?? '';
+  const detail = (under: boolean): ReactNode =>
+    current && (
+      <RoutineDetail
+        key={current.id}
+        r={current}
+        now={now}
+        fmt={FMT}
+        act={act}
+        busy={call.isPending}
+        menu={menu}
+        onBack={leaveDetail}
+        under={under}
+      />
+    );
 
-  return (
-    <PageFrame
-      crumb={ROUTINES_PAGE}
-      underBoard={false}
-      actions={
-        <Button size="sm" variant="outline" onClick={openNew}>
-          <Plus aria-hidden="true" />
-          {ROUTINES.newRoutine}
-        </Button>
-      }
+  const list = (under: boolean) => (
+    <nav
+      aria-label={ROUTINES.list}
+      data-routines=""
+      className="flex min-h-0 w-full min-w-0 flex-col"
     >
-      <PageTitle>{ROUTINES_PAGE}</PageTitle>
-      <p className="mt-1 max-w-[70ch] text-muted-foreground">{ROUTINES.description}</p>
-      {today && (
-        <p className="mt-2 text-muted-foreground text-sm" data-routines-today="">
-          {ROUTINES.today(today.runs, today.runsMax, usd(today.spendUsd), usd(today.spendMaxUsd))}
-        </p>
+      {filtering && (
+        <div className="shrink-0 px-2 pt-2">
+          <Input
+            ref={filterField}
+            type="search"
+            aria-label={ROUTINES.filterField}
+            placeholder={ROUTINES.filterPlaceholder}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onBlur={() => query === '' && setFiltering(false)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                if (query) setQuery('');
+                else leaveFilter();
+              } else if ((e.key === 'Enter' || e.key === 'ArrowDown') && ids[0]) {
+                e.preventDefault();
+                choose(ids[0]);
+                soon(() => lineOf(ids[0] ?? '')?.focus());
+              }
+            }}
+            className="h-7 text-sm pointer-coarse:h-11 [&::-webkit-search-cancel-button]:hidden"
+          />
+        </div>
       )}
-      {today && !today.on && (
-        <p
-          className="mt-3 max-w-[70ch] rounded-md border border-waiting-ink/40 bg-tint/30 px-3 py-2 text-sm"
-          data-routines-off=""
+      <div className="@container/routines min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-2 pb-2">
+        {error ? (
+          <p className="px-1 py-3 text-destructive text-sm" role="alert">
+            {ROUTINES.failed.load}: {error.message}
+          </p>
+        ) : isPending ? (
+          <div role="status" aria-label={ROUTINES.loading} className="grid gap-1 py-2">
+            {[0, 1, 2, 3].map((i) => (
+              <Skeleton key={i} className="h-8 rounded-sm" />
+            ))}
+          </div>
+        ) : ids.length === 0 ? (
+          <EmptyLine
+            bare
+            role="status"
+            action={
+              <Button variant="outline" size="sm" onClick={() => setQuery('')}>
+                {ROUTINES.clearFilter}
+              </Button>
+            }
+          >
+            {ROUTINES.noMatch}
+          </EmptyLine>
+        ) : (
+          <RoutineList
+            groups={groups}
+            // On a phone no detail shows beside the list, so no line is marked as open.
+            current={(phone ? chosen : current)?.id ?? null}
+            now={now}
+            fmt={FMT}
+            phone={phone}
+            menu={menu}
+            onOpen={(r, by) => (under && chosen?.id === r.id ? choose(undefined) : open(r, by))}
+            under={under && chosen ? detail(true) : null}
+          />
+        )}
+      </div>
+    </nav>
+  );
+
+  const none = !error && !isPending && all.length === 0;
+  return (
+    // On a phone the bar at the bottom takes its part of the height (--phone-bar, app.css).
+    <div className="flex h-dvh min-h-0 flex-col phone:h-[calc(100dvh-var(--phone-bar))]">
+      <AppHeader
+        actions={
+          <>
+            {all.length > 0 && (
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="ghost"
+                aria-label={ROUTINES.filterField}
+                aria-keyshortcuts="/"
+                title={`${ROUTINES.filter} (/)`}
+                onClick={openFilter}
+                className={cn(
+                  'relative size-7 text-muted-foreground pointer-coarse:size-11',
+                  phone && chosen && 'hidden',
+                )}
+              >
+                <ListFilter aria-hidden="true" />
+                {query && <span className="absolute top-1 right-1 size-1.5 rounded-full bg-link" />}
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="outline"
+              title={`${ROUTINES.newRoutine} (C)`}
+              onClick={openNew}
+            >
+              <Plus aria-hidden="true" />
+              <span className="max-sm:sr-only">{ROUTINES.newRoutine}</span>
+            </Button>
+          </>
+        }
+      >
+        <h1
+          data-page-name=""
+          tabIndex={-1}
+          className="min-w-0 shrink-0 truncate font-semibold text-sm outline-none"
         >
+          {ROUTINES_PAGE}
+        </h1>
+        {today && (
+          <span className="fact truncate" data-routines-today="" title={ROUTINES.todayAbout}>
+            {ROUTINES.todayRuns(today.runs, today.runsMax)}
+            <span className="max-sm:hidden">
+              {' · '}
+              {ROUTINES.todaySpend(usd(today.spendUsd), usdCap(today.spendMaxUsd))}
+            </span>
+          </span>
+        )}
+      </AppHeader>
+      {today && !today.on && (
+        <p className="border-b px-3 py-2 text-sm" data-routines-off="">
           {ROUTINES.off(switchName)}{' '}
-          <Link to="/settings" search={{ q: switchName }} className="underline underline-offset-2">
+          <Link to="/settings" search={{ q: switchName }} className="text-link">
             {ROUTINES.openSettings}
           </Link>
         </p>
       )}
-      {error ? (
-        <p className="mt-6 text-destructive text-sm" role="alert">
-          {ROUTINES.failed.load}: {error.message}
-        </p>
-      ) : isPending ? null : routines.length === 0 ? (
-        <EmptyLine
-          icon={Repeat}
-          className="mt-5"
-          action={
-            <Button variant="outline" size="sm" onClick={openNew}>
-              <Plus aria-hidden="true" />
-              {ROUTINES.newRoutine}
-            </Button>
-          }
-        >
-          {ROUTINES.empty}
-        </EmptyLine>
-      ) : (
-        <ul className="mt-5 grid gap-2" aria-label={ROUTINES.list} data-routines="">
-          {routines.map((r) => {
-            const row = routineRow(r, now, FMT);
-            return (
-              <li
-                key={r.id}
-                data-routine={r.id}
-                data-needs-owner={row.needsOwner ? '' : undefined}
-                aria-labelledby={`routine-${r.id}-name`}
-                className={cn(
-                  'card group/row grid gap-1.5 card-pad-compact',
-                  row.needsOwner && 'border-waiting/60 dark:border-waiting/60',
-                )}
-                {...menu.triggers(r)}
-              >
-                <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
-                  <div className="min-w-0 flex-1">
-                    <h2 id={`routine-${r.id}-name`} className="type-card-title">
-                      {row.name}
-                    </h2>
-                    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground text-sm">
-                      <span>{row.kind}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{row.rule}</span>
-                    </p>
-                  </div>
-                  <Badge
-                    variant={
-                      row.needsOwner ? 'waiting' : r.state === 'active' ? 'secondary' : 'outline'
-                    }
-                    data-routine-state={r.state}
-                  >
-                    {row.state}
-                  </Badge>
-                  <div className="flex items-center gap-1.5">
-                    {row.buttons.map((action) => {
-                      const Icon = ICONS[action];
-                      return (
-                        <Button
-                          key={action}
-                          size="sm"
-                          variant={action === 'decline' ? 'ghost' : 'outline'}
-                          disabled={call.isPending}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            act(r, action);
-                          }}
-                        >
-                          <Icon aria-hidden="true" />
-                          {ROUTINE_ACTIONS[action]}
-                        </Button>
-                      );
-                    })}
-                    <MoreButton
-                      name={r.name}
-                      expanded={menu.isOpenFor(r)}
-                      onOpen={(button) => menu.openAt(r, button, 'button')}
-                      className="pointer-coarse:size-11"
-                    />
-                  </div>
-                </div>
-                <p className="flex flex-wrap gap-x-3 gap-y-1 text-sm">
-                  <span>{row.next}</span>
-                  {r.state !== 'proposed' && (
-                    <Button
-                      variant="link"
-                      size="sm"
-                      className={cn(
-                        'h-auto p-0',
-                        row.lastOutcome && badOutcome(row.lastOutcome)
-                          ? 'text-destructive'
-                          : 'text-muted-foreground',
-                      )}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        act(r, 'history');
-                      }}
-                    >
-                      {row.last}
-                    </Button>
-                  )}
-                </p>
-                {r.state === 'proposed' && (r.prompt || r.command) && (
-                  <p className="line-clamp-3 whitespace-pre-wrap text-muted-foreground text-sm">
-                    {r.prompt ?? r.command}
-                  </p>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
+      <div id="main" tabIndex={-1} className="flex min-h-0 flex-1 outline-none">
+        {none ? (
+          <div className="min-w-0 flex-1 overflow-y-auto px-3 pt-2 pb-10">
+            <p className="max-w-[70ch] px-1 py-2 text-muted-foreground text-sm">
+              {ROUTINES.description}
+            </p>
+            <EmptyLine
+              icon={Repeat}
+              action={
+                <Button variant="outline" size="sm" onClick={openNew}>
+                  <Plus aria-hidden="true" />
+                  {ROUTINES.newRoutine}
+                </Button>
+              }
+            >
+              {ROUTINES.empty}
+            </EmptyLine>
+          </div>
+        ) : (
+          <ListDetail
+            list={list}
+            detail={detail(false)}
+            open={chosen !== null}
+            keep="vitrine.routines.listWidth"
+            under
+          />
+        )}
+      </div>
       <RowMenu menu={menu} label={(r) => ROW_MENU.menuFor(r.name)}>
         {(r) => (
           <MenuEntries<RoutineMenuAction>
-            entries={routineMenu(r, { history: search.runs === r.id })}
+            entries={routineMenu(r)}
             run={(action) => act(r, action)}
-            icons={ICONS}
+            icons={ROUTINE_ICONS}
           />
         )}
       </RowMenu>
@@ -312,15 +448,9 @@ export function RoutinesPage() {
         open={dialogOpen}
         editing={editOpen ? editing : null}
         fmt={FMT}
-        onOpenChange={(open) => (open ? undefined : closeDialog())}
+        onOpenChange={(isOpen) => (isOpen ? undefined : closeDialog())}
       />
-      <RoutineRuns
-        id={runsOf?.id ?? null}
-        name={runsOf?.name ?? ''}
-        fmt={FMT}
-        onClose={() => showRuns(undefined)}
-      />
-      <AlertDialog open={deleting !== null} onOpenChange={(open) => !open && setDeleting(null)}>
+      <AlertDialog open={deleting !== null} onOpenChange={(isOpen) => !isOpen && setDeleting(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{ROUTINE_DELETE.title(deleting?.name ?? '')}</AlertDialogTitle>
@@ -340,6 +470,6 @@ export function RoutinesPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </PageFrame>
+    </div>
   );
 }

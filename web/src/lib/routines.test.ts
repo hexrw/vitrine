@@ -1,20 +1,28 @@
 import { describe, expect, test } from 'bun:test';
 import type { RoutineRunView, RoutineView } from '@shared/types';
+import { bindingsFor } from './keymap';
 import {
+  detailButtons,
   EMPTY_FORM,
+  filterRoutines,
   formOf,
   formProblem,
+  monthWords,
   nextWords,
   projectFolders,
   type RoutineForm,
   readWhen,
   routineCreate,
   routineEdit,
+  routineFacts,
+  routineGroups,
   routineMenu,
   routineRow,
   runLine,
+  sessionBehind,
   sortRoutines,
   stateWord,
+  stepLine,
   whenWords,
 } from './routines';
 
@@ -102,9 +110,11 @@ describe('a row', () => {
       next: 'Next run in 3 h, @17 15:00',
       state: 'Active',
       last: 'Last run: Done, 2 h ago',
-      lastOutcome: 'done',
+      mark: { shape: 'done', label: 'Done' },
+      said: 'Done, 2 h ago',
+      second: null,
+      nextShort: 'in 3 h',
       needsOwner: false,
-      buttons: ['run'],
     });
   });
 
@@ -124,7 +134,10 @@ describe('a row', () => {
     expect(row.next).toBe('No runs while paused');
     expect(row.last).toBe('Last run: Failed, 2 h ago');
     expect(row.needsOwner).toBe(true);
-    expect(row.buttons).toEqual(['resume']);
+    expect(row.mark).toEqual({ shape: 'waiting', label: 'Paused itself after 3 failed runs' });
+    expect(row.second).toEqual({ text: 'Paused itself after 3 failed runs', tone: 'waiting' });
+    expect(row.nextShort).toBeNull();
+    expect(detailButtons(r)[0]).toEqual({ action: 'resume', main: true });
   });
 
   test('a proposal: who proposed it, Accept and Decline, no runs until accepted', () => {
@@ -134,7 +147,13 @@ describe('a row', () => {
     expect(stateWord({ ...p, createdBy: 'helper' })).toBe('Proposed by the helper');
     expect(row.next).toBe('Runs once you accept it');
     expect(row.last).toBe('Not run yet');
-    expect(row.buttons).toEqual(['accept', 'decline']);
+    expect(row.second).toEqual({ text: 'Proposed by a session', tone: 'waiting' });
+    // Edit is reached before Accept, which is the one filled button.
+    expect(detailButtons(p)).toEqual([
+      { action: 'edit' },
+      { action: 'accept', main: true },
+      { action: 'decline' },
+    ]);
   });
 
   test('on demand, paused by the owner, and a once that has run', () => {
@@ -281,6 +300,111 @@ describe('what is sent', () => {
   });
 });
 
+describe('the list and its keys', () => {
+  const list = sortRoutines([
+    routine({ id: 'off', name: 'Off', state: 'paused', pausedWhy: 'owner', nextAt: null }),
+    routine({ id: 'on', name: 'Daily review' }),
+    routine({
+      id: 'broken',
+      name: 'Backup',
+      command: './scripts/backup.sh',
+      state: 'paused',
+      pausedWhy: 'failures',
+      nextAt: null,
+    }),
+    routine({ id: 'new', name: 'Dependencies', state: 'proposed', nextAt: null }),
+  ]);
+
+  test('the groups, what waits first; one with none is left out', () => {
+    expect(routineGroups(list).map((g) => [g.label, g.routines.map((r) => r.id)])).toEqual([
+      ['Proposed', ['new']],
+      ['Paused by failures', ['broken']],
+      ['On', ['on']],
+      ['Paused', ['off']],
+    ]);
+    expect(routineGroups(list.filter((r) => r.id === 'on')).map((g) => g.key)).toEqual(['on']);
+  });
+
+  test('the filter: every word, in the name, what it runs, the folder or the rule', () => {
+    const found = (q: string) => filterRoutines(list, q).map((r) => r.id);
+    expect(found('  ')).toHaveLength(4);
+    expect(found('BACKUP')).toEqual(['broken']);
+    expect(found('daily shop')).toEqual(['on']);
+    expect(found('daily nothing')).toEqual([]);
+  });
+
+  test('a step stops at both ends; from nowhere it is the first line', () => {
+    const ids = ['a', 'b', 'c'];
+    expect(stepLine(ids, 'a', 1)).toBe('b');
+    expect(stepLine(ids, 'c', 1)).toBe('c');
+    expect(stepLine(ids, 'a', -1)).toBe('a');
+    expect(stepLine(ids, 'gone', 1)).toBe('a');
+    expect(stepLine([], null, 1)).toBeNull();
+  });
+
+  test('the keys every list with a detail has, on this page', () => {
+    const keys = bindingsFor(['everywhere', 'routines']);
+    expect(
+      ['j', 'ArrowDown', 'k', 'ArrowUp', 'Enter', 'o', 'e', '/', '.'].map((k) => keys.get(k)),
+    ).toEqual([
+      'routines.next',
+      'routines.next',
+      'routines.prev',
+      'routines.prev',
+      'routines.open',
+      'routines.session',
+      'routines.dismiss',
+      'routines.search',
+      'routines.menu',
+    ]);
+  });
+
+  test('the session behind it: its last run’s, else the one that proposed it', () => {
+    expect(sessionBehind(routine())).toEqual({ hosted: 'h1' });
+    const proposal = { lastRun: null, createdBy: 'session' as const, createdByRef: 's-9' };
+    expect(sessionBehind(proposal)).toEqual({ claude: 's-9' });
+    expect(sessionBehind(routine({ lastRun: null }))).toBeNull();
+  });
+});
+
+describe('the detail', () => {
+  const values = (r: RoutineView) => routineFacts(r).map((f) => [f.key, f.value]);
+
+  test('by which rules a session routine runs', () => {
+    expect(values(routine())).toEqual([
+      ['when', 'Every day at 15:00'],
+      ['folder', '/Users/me/Work/shop'],
+      ['session', 'A fresh session each run'],
+      ['missed', 'Ask me'],
+      ['notify', 'Always'],
+      ['limits', '60 min, $5, 24 runs a day'],
+    ]);
+  });
+
+  test('a command on demand: no session, no missed time, its time limit', () => {
+    const keys = values(
+      routine({ action: 'run', when: { kind: 'demand' }, whenText: 'On demand' }),
+    );
+    expect(keys.map(([key]) => key)).toEqual(['when', 'folder', 'notify', 'limits']);
+    expect(keys.at(-1)?.[1]).toBe('10 min');
+  });
+
+  test('its last 30 days: runs, failures and spend; older runs do not count', () => {
+    const old = run({ startedAt: NOW - 31 * 24 * HOUR, dueAt: NOW - 31 * 24 * HOUR });
+    expect(monthWords([run(), run({ outcome: 'failed', spendUsd: null }), old], NOW)).toBe(
+      'Last 30 days: 2 runs, 1 failed, $0.42',
+    );
+    expect(monthWords([old], NOW)).toBeNull();
+    // As many as the server sends, all young: there may be more, so it speaks of those.
+    expect(
+      monthWords(
+        Array.from({ length: 100 }, () => run({ spendUsd: 0.1 })),
+        NOW,
+      ),
+    ).toBe('Last 100 runs: $10.00');
+  });
+});
+
 describe('a run’s line in the history', () => {
   test('when, outcome, why, how it started, the session and what it cost', () => {
     expect(runLine(run({ trigger: 'now' }), fmt)).toEqual({
@@ -288,9 +412,12 @@ describe('a run’s line in the history', () => {
       when: '@17 10:00',
       outcome: 'Done',
       outcomeId: 'done',
+      shape: 'done',
       why: null,
       trigger: 'Run now',
-      facts: ['14 min of work', '$0.42 spent'],
+      duration: '14 min',
+      cost: '$0.42',
+      exit: null,
       hostedId: 'h1',
       output: null,
     });
@@ -312,7 +439,10 @@ describe('a run’s line in the history', () => {
     );
     expect(line.outcome).toBe('Failed');
     expect(line.why).toBe('The command exited with 1.');
-    expect(line.facts).toEqual(['exit code 1']);
+    expect(line.shape).toBe('failed');
+    expect(line.exit).toBe('exit code 1');
+    expect(line.duration).toBe('60 min');
+    expect(line.cost).toBeNull();
     expect(line.output).toBe('rsync: connection refused');
     expect(line.trigger).toBe('At its time, late');
   });

@@ -1,10 +1,10 @@
 // The Routines page (docs/scheduling.md, "Routines") against the e2e server's seeded routines: the
-// list puts what needs the owner first; New routine by keys alone makes one; Pause then Resume
-// change the state's word; a routine's runs open in a side sheet with their outcome and why;
-// Accept turns a session's proposal into a routine; words the When box's reader refuses are read
-// by the small model (the e2e server's stand-in, tests/e2e/helper-sdk.ts) and read back before
-// saving. Nothing here starts a session (Run now is covered by the lib test and the server's
-// tests/routines.test.ts).
+// list puts what needs the owner first, a line each, and the detail beside it follows the keys;
+// New routine by keys alone makes one; Pause then Resume move it between the groups; a routine's
+// runs stand in its detail with their outcome and why; Accept turns a session's proposal into a
+// routine; words the When box's reader refuses are read by the small model (the e2e server's
+// stand-in, tests/e2e/helper-sdk.ts) and read back before saving. Nothing here starts a session
+// (Run now is covered by the lib test and the server's tests/routines.test.ts).
 import { expect, type Page, test } from '@playwright/test';
 import type { ProjectsResponse, RoutinesResponse } from '../../src/shared/types.ts';
 import { ROUTINES_SEED } from './fixture.ts';
@@ -42,33 +42,96 @@ test.afterEach(async ({ page }) => {
   expect(await sessionIds(page)).toEqual(before.sessions);
 });
 
-test('the order, New routine by keys, Pause and Resume, the runs, Accept', async ({ page }) => {
-  test.setTimeout(120_000);
-  const problems: string[] = [];
-  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+/** The lines, by the group they stand in, and the detail beside them. */
+const parts = (page: Page) => {
+  const lines = page.locator('[data-routine]');
+  return {
+    lines,
+    names: page.locator('[data-routine-name]'),
+    line: (name: string) =>
+      lines.filter({ has: page.locator('[data-routine-name]', { hasText: name }) }),
+    group: (key: string) => page.locator(`[data-routine-group="${key}"] [data-routine-name]`),
+    detail: page.locator('[data-routine-detail]'),
+    title: page.locator('[data-routine-detail] h2'),
+    state: page.locator('[data-routine-detail] [data-routine-state]'),
+    dialog: page.locator('[data-routine-dialog]'),
+  };
+};
+
+const shopFolder = async (page: Page) => {
   const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
   const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
   if (!shop) throw new Error('no folder for shop');
+  return shop;
+};
 
+test('the list and its detail by keys: move, filter, open, the runs', async ({ page }) => {
   await page.goto('/routines');
-  const rows = page.locator('[data-routine]');
-  const row = (name: string) => rows.filter({ has: page.getByRole('heading', { name }) });
+  const { lines, names, line, group, detail, title, state } = parts(page);
 
   // The proposal, then the script that paused itself, then the routine that runs next.
-  await expect(rows.getByRole('heading')).toHaveText([proposal.name, backup.name, review.name]);
-  await expect(row(proposal.name).locator('[data-routine-state]')).toHaveText(
-    'Proposed by a session',
-  );
-  await expect(row(backup.name).locator('[data-routine-state]')).toHaveText(
-    'Paused itself after 3 failed runs',
-  );
-  await expect(row(review.name)).toContainText(/Next run in (19|20) h/);
+  await expect(names).toHaveText([proposal.name, backup.name, review.name]);
+  await expect(group('proposed')).toHaveText([proposal.name]);
+  await expect(group('failures')).toHaveText([backup.name]);
+  await expect(line(review.name).locator('[data-routine-next]')).toHaveText(/in (19|20) h/);
+  await expect(line(review.name).locator('[data-routine-said]')).toContainText('2 h ago');
+  await expect(line(backup.name)).toContainText('Paused itself after 3 failed runs');
+
+  // The first line stands near the bar; a line that waits for nobody is 32 px.
+  const first = await lines.first().boundingBox();
+  expect(first?.y).toBeGreaterThanOrEqual(48);
+  expect(first?.y).toBeLessThanOrEqual(80);
+  expect((await line(review.name).boundingBox())?.height).toBeCloseTo(32, 0);
+
+  // The first line is current on arrival; j and k change the detail at once.
+  await expect(title).toHaveText(proposal.name);
+  await expect(state).toHaveText('Proposed by a session');
+  await page.keyboard.press('j');
+  await expect(title).toHaveText(backup.name);
+  await expect(state).toHaveText('Paused itself after 3 failed runs');
+  await expect(detail).toContainText(backup.command);
+  await page.keyboard.press('j');
+  await expect(title).toHaveText(review.name);
+  await expect(detail).toContainText(/Next run in (19|20) h/);
+
+  // Its runs, newest first; the newest is open.
+  const runs = page.locator('[data-routine-runs] [data-run]');
+  await expect(runs).toHaveCount(2);
+  await expect(runs.first().locator('[data-outcome]')).toHaveText('Stopped at its limit');
+  await expect(runs.first()).toContainText('Stopped at 60 minutes of work.');
+  await expect(runs.nth(1).locator('[data-outcome]')).toHaveText('Done');
+  await page.keyboard.press('k');
+  await expect(title).toHaveText(backup.name);
+
+  // Enter goes on into the detail, "." opens the line's menu, / filters and Esc gives it back.
+  await page.keyboard.press('Enter');
+  await expect(title).toBeFocused();
+  await page.keyboard.press('.');
+  await expect(page.getByRole('menuitem', { name: 'Resume' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('/');
+  const filter = page.getByRole('searchbox', { name: 'Filter the routines' });
+  await expect(filter).toBeFocused();
+  await page.keyboard.type('review');
+  await expect(names).toHaveText([review.name]);
+  await page.keyboard.press('Escape');
+  await expect(names).toHaveCount(3);
+  await page.keyboard.press('Escape');
+  await expect(filter).toHaveCount(0);
+});
+
+test('New routine by keys, Pause and Resume, Accept, words read by the model', async ({ page }) => {
+  test.setTimeout(120_000);
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  const shop = await shopFolder(page);
+  await page.goto('/routines');
+  const { names, line, group, detail, title, state, dialog } = parts(page);
+  await expect(names).toHaveCount(3);
 
   // New routine with the keys alone: c opens the dialog with the focus in Name; Enter makes it.
   await page.locator('body').press('c');
-  const dialog = page.locator('[data-routine-dialog]');
-  const name = dialog.getByLabel('Name');
-  await expect(name).toBeFocused();
+  await expect(dialog.getByLabel('Name')).toBeFocused();
   await page.keyboard.type('Release notes');
   await page.keyboard.press('Tab');
   await expect(dialog.getByLabel('Prompt')).toBeFocused();
@@ -78,34 +141,28 @@ test('the order, New routine by keys, Pause and Resume, the runs, Accept', async
   await page.keyboard.type(shop);
   await page.keyboard.press('Enter');
   await expect(dialog).toBeHidden();
-  await expect(row('Release notes')).toContainText('Runs only on Run now');
-  await expect(row('Release notes').locator('[data-routine-state]')).toHaveText('Active');
+  await expect(line('Release notes').locator('[data-routine-next]')).toHaveText('on demand');
+  await expect(group('on')).toHaveText([review.name, 'Release notes']);
 
-  // Pause from the row's menu, then Resume from its button: the state's word follows.
-  const daily = row(review.name);
-  await daily.getByRole('button', { name: `${review.name}: more` }).click();
+  // Pause from the line's menu, then Resume from the detail's button.
+  await line(review.name).locator('[data-routine-line]').click();
+  await expect(title).toHaveText(review.name);
+  await line(review.name)
+    .getByRole('button', { name: `${review.name}: more` })
+    .click();
   await page.getByRole('menuitem', { name: 'Pause' }).click();
-  await expect(daily.locator('[data-routine-state]')).toHaveText('Paused');
-  await expect(daily).toContainText('No runs while paused');
-  await daily.getByRole('button', { name: 'Resume' }).click();
-  await expect(daily.locator('[data-routine-state]')).toHaveText('Active');
-
-  // Its runs: the last one's outcome and why, newest first, in the side sheet.
-  await daily.getByRole('button', { name: /^Last run: Stopped at its limit/ }).click();
-  const sheet = page.locator('[data-routine-runs]');
-  await expect(sheet.getByRole('heading', { name: `${review.name}: runs` })).toBeVisible();
-  const runs = sheet.locator('[data-run]');
-  await expect(runs).toHaveCount(2);
-  await expect(runs.first().locator('[data-outcome]')).toHaveText('Stopped at its limit');
-  await expect(runs.first()).toContainText('Stopped at 60 minutes of work.');
-  await expect(runs.nth(1).locator('[data-outcome]')).toHaveText('Done');
-  await page.keyboard.press('Escape');
-  await expect(sheet).toBeHidden();
+  await expect(group('paused')).toHaveText([review.name]);
+  await expect(state).toHaveText('Paused');
+  await expect(detail).toContainText('No runs while paused');
+  await detail.getByRole('button', { name: 'Resume' }).click();
+  await expect(state).toHaveText('Active');
+  await expect(group('paused')).toHaveCount(0);
 
   // Accept: the proposal becomes an active routine, no longer first.
-  await row(proposal.name).getByRole('button', { name: 'Accept' }).click();
-  await expect(row(proposal.name).locator('[data-routine-state]')).toHaveText('Active');
-  await expect(rows.getByRole('heading').first()).toHaveText(backup.name);
+  await line(proposal.name).locator('[data-routine-line]').click();
+  await detail.getByRole('button', { name: 'Accept' }).click();
+  await expect(state).toHaveText('Active');
+  await expect(names.first()).toHaveText(backup.name);
 
   // The When box: words its reader refuses go to the small model a moment after typing stops;
   // the box keeps them as typed, reads back the schedule, and Make routine saves that schedule.
@@ -123,7 +180,7 @@ test('the order, New routine by keys, Pause and Resume, the runs, Accept', async
   await expect(when).toHaveValue('workdays at half past eight');
   await dialog.getByRole('button', { name: 'Make routine' }).click();
   await expect(dialog).toBeHidden();
-  await expect(row('Standup notes').locator('[data-routine-state]')).toHaveText('Active');
+  await expect(group('on').filter({ hasText: 'Standup notes' })).toHaveCount(1);
 
   expect(problems).toEqual([]);
 });

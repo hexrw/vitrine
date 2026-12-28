@@ -1,7 +1,7 @@
-// Routines as the Routines page shows them (docs/scheduling.md, "Routines"): what a row says
-// (kind, state, when it next runs, its last run), the order (what needs the owner first), the
-// New routine form's checks and body, a run's line in the history, and a row's menu. Plain data,
-// no DOM. Words: glossary-routines.ts.
+// Routines as the Routines page shows them (docs/scheduling.md, "Routines"): what a line says (its
+// last run, when it next runs, what waits), the groups and their order (what needs the owner
+// first), the filter, the New routine form's checks and body, a run's line, and a routine's menu.
+// Plain data, no DOM. Words: glossary-routines.ts.
 import { type Repeat, repeatWords } from '@shared/repeat';
 import { readTypedWhen } from '@shared/routine-when';
 import type {
@@ -13,9 +13,12 @@ import type {
   RoutineView,
   RoutineWhen,
 } from '@shared/types';
+import type { Shape } from '@/components/state-shape';
 import {
   ROUTINE_ACTIONS,
+  ROUTINE_DETAIL,
   ROUTINE_DIALOG,
+  ROUTINE_HISTORY,
   ROUTINE_PROBLEMS,
   ROUTINES,
   type RoutineMenuAction,
@@ -59,6 +62,8 @@ export function agoWords(at: number, now: number): string {
 
 /** $0.42; under a cent "<$0.01". */
 export const usd = (n: number): string => (n > 0 && n < 0.01 ? '<$0.01' : `$${n.toFixed(2)}`);
+/** A cap as one says it: $25, $2.50. */
+export const usdCap = (n: number): string => (Number.isInteger(n) ? `$${n}` : usd(n));
 
 // ------------------------------------------------------------------ a row
 
@@ -97,7 +102,48 @@ export function lastRunWords(r: Pick<RoutineView, 'lastRun'>, now: number): stri
   return ROUTINES.last.run(ROUTINES.outcomes[run.outcome], agoWords(runAt(run), now));
 }
 
-/** What a row shows. */
+type RunOutcome = RoutineRunView['outcome'];
+
+/** The shape a run's outcome is drawn with. */
+export function runShape(outcome: RunOutcome): Shape {
+  if (outcome === 'done') return 'done';
+  if (outcome === 'running') return 'working';
+  if (outcome === 'waiting') return 'waiting';
+  return outcome === 'skipped' ? 'asleep' : 'failed';
+}
+
+/** A line's mark: a diamond while the routine waits on the owner, else how its last run ended. */
+function lineMark(r: RoutineView): { shape: Shape; label: string } {
+  if (needsOwner(r)) return { shape: 'waiting', label: stateWord(r) };
+  if (r.lastRun)
+    return { shape: runShape(r.lastRun.outcome), label: ROUTINES.outcomes[r.lastRun.outcome] };
+  return { shape: r.state === 'paused' ? 'asleep' : 'idle', label: ROUTINES.last.never };
+}
+
+/** What its last run did, short, for its line: "Done, 2 h ago", "Running, started 4 min ago". */
+export function saidWords(r: Pick<RoutineView, 'lastRun'>, now: number): string {
+  const run = r.lastRun;
+  if (!run) return ROUTINES.last.never;
+  const ago = agoWords(runAt(run), now);
+  if (run.outcome === 'running') return ROUTINES.last.working(ago);
+  return ROUTINES.last.line(ROUTINES.outcomes[run.outcome], ago);
+}
+
+/** A line's second one, only for what waits on the owner. */
+function secondWords(r: RoutineView): RoutineRow['second'] {
+  if (needsOwner(r)) return { text: stateWord(r), tone: 'waiting' };
+  if (r.lastRun?.outcome === 'waiting') return { text: ROUTINES.last.waits, tone: 'waiting' };
+  return null;
+}
+
+/** When it next runs, for the line's right edge: "in 9 h", "on demand"; null when it will not. */
+function nextShort(r: RowFacts, now: number): string | null {
+  if (r.state !== 'active') return null;
+  if (r.nextAt !== null) return inWords(r.nextAt, now);
+  return r.when.kind === 'demand' ? ROUTINES.nextShort.demand : null;
+}
+
+/** What a line shows, and the head of its detail. */
 export interface RoutineRow {
   id: string;
   name: string;
@@ -106,11 +152,13 @@ export interface RoutineRow {
   next: string;
   state: string;
   last: string;
-  /** The last run's outcome, for its mark; null before the first run. */
-  lastOutcome: RoutineRunView['outcome'] | null;
+  /** Its mark, in the gutter, and the mark's word. */
+  mark: { shape: Shape; label: string };
+  /** What its last run did, beside its name. */
+  said: string;
+  second: { text: string; tone: 'waiting' | 'plain' } | null;
+  nextShort: string | null;
   needsOwner: boolean;
-  /** The actions shown as buttons on the row; the rest are in its menu. */
-  buttons: RoutineMenuAction[];
 }
 
 export function routineRow(r: RoutineView, now: number, fmt: RoutineFormat): RoutineRow {
@@ -122,17 +170,34 @@ export function routineRow(r: RoutineView, now: number, fmt: RoutineFormat): Rou
     next: nextWords(r, now, fmt),
     state: stateWord(r),
     last: lastRunWords(r, now),
-    lastOutcome: r.lastRun?.outcome ?? null,
+    mark: lineMark(r),
+    said: saidWords(r, now),
+    second: secondWords(r),
+    nextShort: nextShort(r, now),
     needsOwner: needsOwner(r),
-    buttons: rowButtons(r),
   };
 }
 
-/** The row's visible buttons: Accept and Decline on a proposal, Resume when paused, else Run now. */
-export function rowButtons(r: Pick<RoutineView, 'state'>): RoutineMenuAction[] {
-  if (r.state === 'proposed') return ['accept', 'decline'];
-  if (r.state === 'paused') return ['resume'];
-  return ['run'];
+/** A button of the detail; `main` is the one filled, only where the routine waits on the owner. */
+export interface DetailButton {
+  action: RoutineMenuAction;
+  main?: true;
+}
+
+/**
+ * The detail's buttons; the rest is in its menu. A proposal's Edit comes before its Accept: what it
+ * would run with can be changed first.
+ */
+export function detailButtons(r: Pick<RoutineView, 'state' | 'pausedWhy'>): DetailButton[] {
+  if (r.state === 'proposed')
+    return [{ action: 'edit' }, { action: 'accept', main: true }, { action: 'decline' }];
+  if (r.state === 'paused')
+    return [
+      needsOwner(r) ? { action: 'resume', main: true } : { action: 'resume' },
+      { action: 'run' },
+      { action: 'edit' },
+    ];
+  return [{ action: 'run' }, { action: 'edit' }, { action: 'pause' }];
 }
 
 const rank = (r: RowFacts): number => {
@@ -157,16 +222,108 @@ export function sortRoutines<T extends RowFacts>(list: readonly T[]): T[] {
   );
 }
 
+export type RoutineGroupKey = 'proposed' | 'failures' | 'on' | 'paused';
+
+export interface RoutineGroup<T> {
+  key: RoutineGroupKey;
+  label: string;
+  routines: T[];
+}
+
+function groupOf(r: Pick<RoutineView, 'state' | 'pausedWhy'>): RoutineGroupKey {
+  if (r.state === 'proposed') return 'proposed';
+  if (needsOwner(r)) return 'failures';
+  return r.state === 'paused' ? 'paused' : 'on';
+}
+
+/** The routines, sorted (sortRoutines), under their headings; a group with none is left out. */
+export function routineGroups<T extends RowFacts>(sorted: readonly T[]): RoutineGroup<T>[] {
+  return (['proposed', 'failures', 'on', 'paused'] as const).flatMap((key) => {
+    const routines = sorted.filter((r) => groupOf(r) === key);
+    return routines.length > 0 ? [{ key, label: ROUTINES.groups[key], routines }] : [];
+  });
+}
+
+/** Those whose name, prompt or command, folder or rule holds every word typed. */
+export function filterRoutines<
+  T extends Pick<RoutineView, 'name' | 'prompt' | 'command' | 'cwd' | 'whenText'>,
+>(list: readonly T[], query: string): T[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [...list];
+  return list.filter((r) => {
+    const text = [r.name, r.prompt, r.command, r.cwd, r.whenText].join('\n').toLowerCase();
+    return words.every((w) => text.includes(w));
+  });
+}
+
+/** The line `by` steps from `id` in the order shown, held at both ends; the first when none is. */
+export function stepLine(ids: readonly string[], id: string | null, by: 1 | -1): string | null {
+  const at = id === null ? -1 : ids.indexOf(id);
+  if (at < 0) return ids[0] ?? null;
+  return ids[Math.min(ids.length - 1, Math.max(0, at + by))] ?? null;
+}
+
+// ------------------------------------------------------------------ the detail
+
+/** One fact of a routine: what it is called and what it is; `mono` for what a machine reads. */
+export interface RoutineFact {
+  key: string;
+  label: string;
+  value: string;
+  mono?: true;
+}
+
+/** By which rules it runs, in the order its detail lists them. */
+export function routineFacts(r: RoutineView): RoutineFact[] {
+  const facts: (RoutineFact | null)[] = [
+    { key: 'when', label: ROUTINE_DETAIL.when, value: r.whenText },
+    { key: 'folder', label: ROUTINE_DETAIL.folder, value: r.cwd, mono: true },
+    r.action === 'start'
+      ? {
+          key: 'session',
+          label: ROUTINE_DETAIL.session,
+          value: ROUTINE_DIALOG.sessionModes[r.sessionMode],
+        }
+      : null,
+    r.when.kind === 'demand'
+      ? null
+      : {
+          key: 'missed',
+          label: ROUTINE_DETAIL.missed,
+          value: ROUTINE_DIALOG.missedChoices[r.missed],
+        },
+    {
+      key: 'notify',
+      label: ROUTINE_DETAIL.notify,
+      value: ROUTINE_DIALOG.notifyChoices[r.notify === 'news' ? 'always' : r.notify],
+    },
+    {
+      key: 'limits',
+      label: ROUTINE_DETAIL.limits,
+      value:
+        r.action === 'start'
+          ? ROUTINE_DETAIL.startLimits(r.maxWorkMinutes, usdCap(r.maxSpendUsd), r.maxRunsPerDay)
+          : ROUTINE_DETAIL.runLimits(r.timeoutMinutes),
+    },
+  ];
+  return facts.filter((f): f is RoutineFact => f !== null);
+}
+
+/** The session `o` opens: its last run's, else the Claude session that proposed or made it. */
+export function sessionBehind(
+  r: Pick<RoutineView, 'lastRun' | 'createdBy' | 'createdByRef'>,
+): { hosted: string } | { claude: string } | null {
+  if (r.lastRun?.hostedId) return { hosted: r.lastRun.hostedId };
+  return r.createdBy === 'session' && r.createdByRef ? { claude: r.createdByRef } : null;
+}
+
 // ------------------------------------------------------------------ the menu
 
 /**
  * A row's menu: every action it takes now, each under the one name its button and the palette
  * use. Run now on a paused routine says why it waits; Delete is last.
  */
-export function routineMenu(
-  r: Pick<RoutineView, 'state'>,
-  ctx: { history: boolean } = { history: false },
-): MenuEntry<RoutineMenuAction>[] {
+export function routineMenu(r: Pick<RoutineView, 'state'>): MenuEntry<RoutineMenuAction>[] {
   const entry = (
     id: RoutineMenuAction,
     group: MenuEntry['group'],
@@ -175,12 +332,12 @@ export function routineMenu(
   if (r.state === 'proposed')
     return [
       entry('accept', 'state'),
-      entry('decline', 'state'),
+      entry('decline', 'state', { shortcut: 'routines.dismiss' }),
       entry('edit', 'organise'),
       entry('delete', 'danger'),
     ];
   return [
-    entry('history', 'open', { checked: ctx.history }),
+    entry('history', 'open'),
     entry('run', 'state'),
     r.state === 'paused' ? entry('resume', 'state') : entry('pause', 'state'),
     entry('edit', 'organise'),
@@ -438,6 +595,42 @@ export function routineEdit(
 export const runAt = (run: Pick<RoutineRunView, 'startedAt' | 'dueAt'>): number =>
   run.startedAt ?? run.dueAt;
 
+/** How long a run took: "14 min", "40 s"; null while it runs and when it never started. */
+function runLength(run: RoutineRunView): string | null {
+  const ms =
+    run.workMinutes > 0
+      ? run.workMinutes * 60_000
+      : run.hostedId === null && run.startedAt !== null && run.endedAt !== null
+        ? run.endedAt - run.startedAt
+        : 0;
+  if (ms <= 0) return null;
+  return ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60_000)} min`;
+}
+
+const MONTH = 30 * 86_400_000;
+/** The most runs GET /api/routines/:id sends. */
+const RUNS_SENT = 100;
+
+/**
+ * Its last 30 days in one line: "Last 30 days: 22 runs, 2 failed, $9.40". Where all the runs the
+ * server sent are younger, older ones may be missing: then it speaks of those runs. Null with none.
+ */
+export function monthWords(runs: readonly RoutineRunView[], now: number): string | null {
+  const recent = runs.filter((r) => r.startedAt !== null && now - r.startedAt <= MONTH);
+  if (recent.length === 0) return null;
+  const H = ROUTINE_HISTORY;
+  const failed = recent.filter((r) => badOutcome(r.outcome)).length;
+  const spend = recent.reduce((sum, r) => sum + (r.spendUsd ?? 0), 0);
+  const capped = runs.length >= RUNS_SENT && runs.every((r) => now - runAt(r) <= MONTH);
+  const parts = [
+    capped ? null : H.runs(recent.length),
+    failed > 0 ? H.failed(failed) : null,
+    spend > 0 ? usd(spend) : null,
+  ].filter(Boolean);
+  const head = capped ? H.lastRuns(recent.length) : H.month;
+  return parts.length > 0 ? `${head}: ${parts.join(', ')}` : head;
+}
+
 /** A run's line in the history. */
 export interface RunLine {
   id: string;
@@ -446,10 +639,15 @@ export interface RunLine {
   outcomeId: RoutineRunView['outcome'];
   /** Why it ended this way, in words; null when it says nothing more. */
   why: string | null;
+  shape: Shape;
   /** Run now, Retry, or at its time (late). */
   trigger: string;
-  /** "14 min of work", "$0.42 spent", "exit code 1": what is known. */
-  facts: string[];
+  /** "14 min": worked, not counting waiting on the owner; a command's, from start to end. */
+  duration: string | null;
+  /** "$0.42" */
+  cost: string | null;
+  /** "exit code 1" */
+  exit: string | null;
   /** The session it started, to link to. */
   hostedId: string | null;
   /** A script's last lines of output. */
@@ -457,19 +655,18 @@ export interface RunLine {
 }
 
 export function runLine(run: RoutineRunView, fmt: RoutineFormat): RunLine {
-  const facts: string[] = [];
-  if (run.workMinutes > 0) facts.push(`${Math.round(run.workMinutes)} min of work`);
-  if (run.spendUsd !== null && run.spendUsd > 0) facts.push(`${usd(run.spendUsd)} spent`);
-  if (run.exitCode !== null) facts.push(`exit code ${run.exitCode}`);
   const trigger = ROUTINES.triggers[run.trigger];
   return {
     id: run.id,
     when: fmt.when(runAt(run)),
     outcome: ROUTINES.outcomes[run.outcome],
     outcomeId: run.outcome,
+    shape: runShape(run.outcome),
     why: run.why?.trim() || null,
     trigger: run.late ? `${trigger}, ${ROUTINES.late}` : trigger,
-    facts,
+    duration: runLength(run),
+    cost: run.spendUsd !== null && run.spendUsd > 0 ? usd(run.spendUsd) : null,
+    exit: run.exitCode === null ? null : ROUTINE_HISTORY.exitCode(run.exitCode),
     hostedId: run.hostedId,
     output: run.output?.trim() || null,
   };

@@ -1,97 +1,110 @@
-// A routine's history in a side sheet (docs/scheduling.md, "Routines"): its runs, newest first,
-// each with when, how it started, its outcome and why, the session as a link, a script's exit code
-// and the last lines of its output, and what it cost.
-import { useQuery } from '@tanstack/react-query';
+// A routine's runs in its detail (docs/scheduling.md, "Routines"), newest first, a line each: how it
+// ended in the gutter, when, what came of it, how long it took and what it cost. One is open, the
+// newest until another is chosen: how it started and why it ended so, its session as a link, and a
+// command's exit code and the last lines of its output.
+import type { RoutineResponse } from '@shared/types';
 import { Link } from '@tanstack/react-router';
-import { routineQuery } from '@/api/routines';
-import { Badge } from '@/components/ui/badge';
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from '@/components/ui/sheet';
+import { useState } from 'react';
+import { CodeBlock } from '@/components/code-block';
+import { Line, lineClass } from '@/components/line';
+import { StateShape } from '@/components/state-shape';
 import { ROUTINE_HISTORY as H } from '@/lib/glossary-routines';
-import { badOutcome, type RoutineFormat, runLine } from '@/lib/routines';
+import { monthWords, type RoutineFormat, type RunLine, runLine } from '@/lib/routines';
+import { cn } from '@/lib/utils';
 
 export function RoutineRuns({
-  id,
   name,
+  runs,
+  now,
   fmt,
-  onClose,
 }: {
-  /** The routine whose runs are shown; null closes the sheet. */
-  id: string | null;
   name: string;
+  /** Undefined while they load. */
+  runs: RoutineResponse['runs'] | undefined;
+  now: number;
   fmt: RoutineFormat;
-  onClose: () => void;
 }) {
+  // Undefined: the newest is open; null: the owner closed the one that was.
+  const [chosen, setChosen] = useState<string | null | undefined>(undefined);
+  const open = chosen === undefined ? (runs?.[0]?.id ?? null) : chosen;
+  const month = runs ? monthWords(runs, now) : null;
   return (
-    <Sheet open={id !== null} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent className="w-full gap-0 sm:max-w-lg" data-routine-runs="">
-        <SheetHeader>
-          <SheetTitle>{H.title(name)}</SheetTitle>
-          <SheetDescription>{H.description}</SheetDescription>
-        </SheetHeader>
-        {id && <RunList id={id} fmt={fmt} />}
-      </SheetContent>
-    </Sheet>
+    <section aria-labelledby="routine-runs" data-routine-runs="" className="grid gap-1">
+      <div className="flex flex-wrap items-baseline gap-x-3">
+        <h3 id="routine-runs" tabIndex={-1} className="type-section outline-none">
+          <span className="sr-only">{H.of(name)}</span>
+          {H.heading}
+        </h3>
+        {month && <p className="fact">{month}</p>}
+      </div>
+      {!runs ? (
+        <p className="text-muted-foreground text-sm">{H.loading}</p>
+      ) : runs.length === 0 ? (
+        <p className="text-muted-foreground text-sm">{H.empty}</p>
+      ) : (
+        <ol className="-mx-1">
+          {runs.map((run) => {
+            const line = runLine(run, fmt);
+            const shown = line.id === open;
+            return (
+              <li key={line.id} data-run={line.id}>
+                <button
+                  type="button"
+                  aria-expanded={shown}
+                  onClick={() => setChosen(shown ? null : line.id)}
+                  className={cn(lineClass({ open: shown }))}
+                >
+                  <Line
+                    mark={<StateShape shape={line.shape} label={line.outcome} />}
+                    facts={
+                      <>
+                        {line.duration && <span>{line.duration}</span>}
+                        {line.cost && <span className="min-w-12 text-right">{line.cost}</span>}
+                      </>
+                    }
+                  >
+                    <span className="flex min-w-0 items-baseline gap-2">
+                      <span className="fact min-w-32 shrink-0">{line.when}</span>
+                      <span className="min-w-0 truncate">
+                        <span data-outcome={line.outcomeId}>{line.outcome}</span>
+                        {line.why && <span className="text-muted-foreground">. {line.why}</span>}
+                      </span>
+                    </span>
+                  </Line>
+                </button>
+                {shown && <RunBody line={line} />}
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </section>
   );
 }
 
-function RunList({ id, fmt }: { id: string; fmt: RoutineFormat }) {
-  const { data, isPending } = useQuery(routineQuery(id));
-  if (isPending) return <p className="px-4 text-muted-foreground text-sm">{H.loading}</p>;
-  const runs = data?.runs ?? [];
-  if (runs.length === 0) return <p className="px-4 text-muted-foreground text-sm">{H.empty}</p>;
+/** The open run, under its line, from where the line's words start. */
+function RunBody({ line }: { line: RunLine }) {
   return (
-    <ol
-      className="grid gap-0 overflow-y-auto px-4 pb-4"
-      aria-label={H.title(data?.routine.name ?? '')}
-    >
-      {runs.map((run) => {
-        const line = runLine(run, fmt);
-        return (
-          <li key={line.id} className="grid gap-1 border-b py-3 last:border-b-0" data-run={line.id}>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-medium text-sm">{line.when}</span>
-              <Badge
-                variant={badOutcome(line.outcomeId) ? 'destructive' : 'secondary'}
-                data-outcome={line.outcomeId}
-              >
-                {line.outcome}
-              </Badge>
-              <span className="text-muted-foreground text-xs">{line.trigger}</span>
-            </div>
-            {line.why && <p className="text-sm">{line.why}</p>}
-            {(line.facts.length > 0 || line.hostedId) && (
-              <p className="flex flex-wrap gap-x-3 text-muted-foreground text-xs">
-                {line.facts.map((fact) => (
-                  <span key={fact}>{fact}</span>
-                ))}
-                {line.hostedId && (
-                  <Link
-                    to="/sessions/{-$id}"
-                    params={{ id: line.hostedId }}
-                    className="text-foreground underline underline-offset-2"
-                  >
-                    {H.session}
-                  </Link>
-                )}
-              </p>
-            )}
-            {line.output && (
-              <details className="text-xs">
-                <summary className="cursor-pointer text-muted-foreground">{H.output}</summary>
-                <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap rounded-md bg-muted p-2 font-mono">
-                  {line.output}
-                </pre>
-              </details>
-            )}
-          </li>
-        );
-      })}
-    </ol>
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-2 pt-1 pr-2 pb-3 pl-7">
+      {line.why && <p className="text-sm [overflow-wrap:anywhere]">{line.why}</p>}
+      <p className="flex flex-wrap items-baseline gap-x-3 text-muted-foreground text-xs">
+        <span>{line.trigger}</span>
+        {line.exit && <span className="fact">{line.exit}</span>}
+        {line.hostedId && (
+          <Link to="/sessions/{-$id}" params={{ id: line.hostedId }} className="text-link">
+            {H.session}
+          </Link>
+        )}
+      </p>
+      {line.output && (
+        <CodeBlock
+          code={line.output}
+          language={null}
+          label={H.output}
+          copies={H.copiesOutput}
+          scrollClassName="max-h-80"
+        />
+      )}
+    </div>
   );
 }
