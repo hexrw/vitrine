@@ -3,7 +3,7 @@ title: Open Vitrine in its own window
 summary: Add the desktop app, a window of its own for Vitrine, with what waits on you in the menu bar, a panel you open from any program with a shortcut, notifications you can answer, and a session's folder in your own editor or terminal.
 section: Start here
 order: 120
-keywords: [desktop app, native app, mac app, linux app, own window, dock, launcher, without a browser, vitrine is not running, start vitrine, close window, quit, menu bar, tray icon, badge, number, needs you panel, floating panel, shortcut, hotkey, global shortcut, wayland, vitrine link, deep link, notifications, notify, allow, deny, turn on notifications, system settings, focus, open in editor, open in vs code, open in zed, open in terminal, show in finder, reveal, file manager, open folder, drag and drop, drop a file, path of a file, start at login, autostart]
+keywords: [desktop app, native app, mac app, linux app, own window, dock, launcher, without a browser, vitrine is not running, start vitrine, close window, quit, menu bar, tray icon, badge, number, needs you panel, floating panel, shortcut, hotkey, global shortcut, wayland, vitrine link, deep link, notifications, notify, allow, deny, turn on notifications, system settings, focus, open in editor, open in vs code, open in zed, open in terminal, show in finder, reveal, file manager, open folder, drag and drop, drop a file, path of a file, start at login, autostart, session opens a page, open url, open browser, allow list, let a session open, vitrine system]
 since: 2026-12
 ---
 
@@ -59,6 +59,7 @@ While the app runs, it tells you when a session Vitrine runs needs you, or finis
 Then:
 
 - Click a notification to open the session.
+- When a session asks to open something on your screen, "Allow" is for this once.
 - One about a permission has "Allow", "Deny" and "Open" when all it asks fits in it: a command, an address or a file to read. "Allow" and "Deny" answer the session, and you stay in the program you are in. On a locked Mac, "Allow" asks you to unlock it first.
 - A change to a file has no buttons, as the notification cannot show the change. Neither has a longer command, one that cannot be taken back (such as deleting a folder), a question or a plan. Click it and answer on the session's page.
 - If the session asks something else by the time you press, nothing is answered, and its page opens.
@@ -83,6 +84,20 @@ A session's page also lists the files it changed. Open one there to see its chan
 The app finds the editors and terminals you have. To choose another one, open **Settings**, **Desktop app** and set **Editor** or **Terminal**.
 
 In a browser and on a phone there are none of these.
+
+## Let a session open something for you
+
+A session can ask to open a page in your browser, its own folder, or a file of that folder. Nothing opens until you say so.
+
+1. The question shows in the needs-you panel, on **To do**, in the session's chat and as a notification. It has the whole address or path, and the session's own reason.
+2. Press **Allow once**, or **Don’t allow**. To stop being asked, press **Allow in this session** or **Allow in this project**: that counts for the same site, or for opening the folder in the same place, and nothing else.
+3. The app opens it behind the program you are in, so you can go on typing.
+
+A question nobody answers goes after 12 hours, or when the session ends. While you are at the computer, a session you allowed opens one thing a minute; more than that waits for you with **Open**.
+
+**Settings**, **Desktop app** lists **What sessions may do here**. **Remove** takes a line away, and the session asks again. A line you have not needed for 30 days goes by itself. **What sessions asked for** under it is the whole list, with what became of each.
+
+A session cannot ask to type or click in your programs, to read your screen, clipboard or passwords, or to open Vitrine itself. On a phone you see that something waits, and answer at the computer.
 
 ## Drop a file on a session
 

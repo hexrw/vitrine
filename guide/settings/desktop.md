@@ -16,4 +16,6 @@ Open **Settings** (at the foot of the sidebar), choose **Desktop app**, or type 
 - **Terminal** (`terminalProgram`): What it opens a session's folder in with "Open in terminal". Default: the system's own. Only on the Mac. Only you change it.
 - **Start at login** (`openAtLogin`): The desktop app starts when you log in, with its number in the menu bar and no window. It has to run once after you change this. Default: off. Only on the Mac. Only you change it.
 
+Under them, **What sessions may do here** lists what you let sessions open on this computer without asking, each with **Remove**, and **What sessions asked for** shows everything they asked for ([Let a session open something for you](../start/the-desktop-app.md)).
+
 Related: [Open Vitrine in its own window](../start/the-desktop-app.md).

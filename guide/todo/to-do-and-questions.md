@@ -13,6 +13,7 @@ On a phone a session's title is one line over its items, with their number when 
 ## What it lists
 
 - **Claude Code asks**, first on the page: dialogs and permission prompts a session is stopped at until you answer. A session that asks before Claude has started, such as whether to trust its folder, has a row there with **Open**: you answer it in its terminal. **Answer one by one** at the top of the page shows them one at a time ([Answer what waits, one by one](answer-one-by-one.md)); it is off while no session waits on an answer.
+- **Asks to open something here**: a page, its folder or a file a session wants on your screen, with **Allow once**, **Allow in this session**, **Allow in this project** and **Don’t allow** ([Let a session open something for you](../start/the-desktop-app.md)). Answer it at the computer.
 - **Questions** a session asked you, with its suggested answers.
 - **Action items**: things to do outside the conversation, such as **Post a comment**, **Send a message**, **Review or approve**, **Provide something** or something **By hand**. Each shows the exact text to use with a copy button, where it goes as a link, its session and its age.
 - Reminders that came due ([Reminders](../scheduling/reminders.md)).
