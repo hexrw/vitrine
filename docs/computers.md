@@ -19,6 +19,11 @@ Nothing here runs while no computer is linked: no timer, no request, no file (`t
 | `src/server/link/wire.ts` | One request to another computer |
 | `src/server/link/self.ts` | What this computer says of itself |
 | `src/server/computer-routes.ts` | The routes for this computer's own page |
+| `web/src/api/computers.ts` | The page's calls to them |
+| `web/src/lib/computers.ts` | The sentence for each state, the rows, the filter by computer, what a shown code has come to |
+| `web/src/lib/glossary-computers.ts` | The words, the palette's entries and what Settings' search finds |
+| `web/src/features/settings/computers-section.tsx` | Settings, Computers |
+| `web/src/features/computers/` | One computer's sessions as rows (`computer-sessions.tsx`), and the same rows for a list (`use-computer-rows.ts`) |
 
 ## Linking
 
@@ -26,7 +31,7 @@ Nothing here runs while no computer is linked: no timer, no request, no file (`t
 2. On the other one, its page is given that computer's address and the code (`POST /api/computers`).
 3. It sends `POST /api/link/pair { code, computer, keyForYou }`. The code is checked as a device's is (`src/server/remote/pairing.ts`: hashed whole, compared in constant time, five tries without a wait, then waits, twelve wrong ones at most), but it is of its own kind: a device's code links no computer, and this one pairs no device.
 4. The called computer tries the address it was given with `keyForYou`. If the caller answers there as itself, the link goes both ways; otherwise the caller sees the called one and not the reverse (its remote access is off, say). The try is answered without a session in it, and the key counts for nothing afterwards unless it was kept.
-5. Both sides raise the Inbox warning of the kind `remote-access`.
+5. Both sides raise the Inbox warning of the kind `remote-access`, which opens Settings, Computers.
 
 Trust is given at the computer that gives it. Making a code and typing one are this board's own page's on that computer alone: refused to a paired device (`MAC_ONLY`), to a command (no `Sec-Fetch-Site`), and to a request made below a Claude Code session, whatever headers it wrote (`owner-only.ts`).
 
@@ -88,6 +93,14 @@ On the terminal bridge (the terminal token).
 | `POST /api/computers` `{url, code}` | the same | `ComputerLinkResponse`; 400, 429 or 502 with `{error}` in words |
 | `POST /api/computers/:id/revoke` | the same, and a paired device | `ComputerRevokeResponse`; 404 for no such link |
 
+## On the pages
+
+**Settings, Computers** (group `computers`, after Remote access, in both modes): what the others see of this computer, Let another computer in, Link a computer, and the linked ones with their state, what each may do here, its sessions, what crossed the link and End the link. It loads with Settings, which asks `GET /api/computers` once as it opens; the list is asked again on `only: ['computers']`, on a change that names no session, and every 3 seconds while a code is shown, since a wrong try sends no event. A refusal (400, 409, 429, 502) is shown in the server's own sentence, any other failure in the page's (`refusalWords`). A paired device sees the linked ones and End the link alone, without the record. The palette has Computers, and on this computer Link a computer and Let another computer in.
+
+**The rows.** `rowsOf` and `computerRows` turn the answer into rows: an id unique over every computer, the state as the Sessions page words it (a session that runs outside Vitrine there counts as running), the address it opens at, and `lastSeenAt` while its computer is away or refuses. The address is the one typed at linking plus a path of the shape `/sessions/<id>` or `/s/<id>`; anything else gives no link. Two computers of one name are told apart by their address.
+
+**A list of this computer's sessions** takes them from `useComputerRows(ready)`, with the choices of a filter by computer; both are empty while none is linked. `ready` is true once the list's own sessions stand, so the first load asks nothing of it.
+
 ## Two on one machine
 
 For a test, or a look: two data folders, two Claude Code folders, two ports, and `VITRINE_LINK_LOOPBACK=1` on both, which lets a link go over plain http to `127.0.0.1` and lets a code be made with remote access off. No install sets it.
@@ -99,7 +112,7 @@ VITRINE_LINK_LOOPBACK=1 VITRINE_COMPUTER_NAME=Second VITRINE_HOME=/tmp/second \
 
 ## Tests
 
-`tests/computer.test.ts`, `tests/computers.test.ts` (the id, the keys, the record), `tests/gate.test.ts` (the check, every route), `tests/link-pairing.test.ts` (linking and ending, both sides in one process), `tests/link-board.test.ts` (the rows), `tests/link-client.test.ts` (the lines), `tests/computer-routes.test.ts` (the page's routes), `tests/link.test.ts` (two processes), `tests/e2e/computers.e2e.ts` (two servers, two browsers).
+`tests/computer.test.ts`, `tests/computers.test.ts` (the id, the keys, the record), `tests/gate.test.ts` (the check, every route), `tests/link-pairing.test.ts` (linking and ending, both sides in one process), `tests/link-board.test.ts` (the rows), `tests/link-client.test.ts` (the lines), `tests/computer-routes.test.ts` (the page's routes), `tests/link.test.ts` (two processes), `tests/e2e/computers.e2e.ts` (two servers, two browsers; the second case through Settings), `web/src/lib/computers.test.ts` (the states, the rows, the filter, a shown code).
 
 ## Not built yet
 

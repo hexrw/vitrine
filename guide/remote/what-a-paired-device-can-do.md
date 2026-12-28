@@ -20,6 +20,7 @@ A paired device works on your sessions as if it sat at the Mac, with your rights
 ## It cannot
 
 - Turn remote access on or off, pair a device or revoke one.
+- Link two computers. It sees the linked ones in **Settings**, **Computers**, and may end a link ([A server and this computer](link-two-computers.md)).
 - Open the vault or the Data page, download a backup, or install the hooks.
 - Change skills, plugins, a project's sections, the heavy slot's setup or the logins in Connections. It shows them, except Composio's.
 - Apply approved improvements or undo them, open their rules, or have the master check in now.
