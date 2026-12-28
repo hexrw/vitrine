@@ -93,16 +93,15 @@ test('new session from GitHub: a repository cloned into the folder confirmed, th
     await expect(dialog.getByRole('combobox', { name: 'Project' })).toContainText(
       'mira-okafor/pantry',
     );
-    await expect(dialog.getByRole('radio', { name: 'Folder' })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    );
-    await expect(dialog.getByRole('checkbox', { name: 'Trust this folder' })).toBeChecked();
+    await expect(dialog.locator('[data-where-fact]')).toHaveAccessibleName('Where: Folder');
     expect(readFileSync(join(pantry, 'README.md'), 'utf8')).toBe('# pantry\n');
     expect(hidden()).toEqual([]);
     // Cloned, the focus goes to what Claude starts on.
     await expect(dialog.getByRole('textbox', { name: 'First prompt' })).toBeFocused();
+    // Trusted, so nothing is asked: the box is among the start options, ticked.
+    await expect(dialog.getByRole('checkbox', { name: 'Trust this folder' })).toHaveCount(0);
     await dialog.getByTestId('start-options').click();
+    await expect(dialog.getByRole('checkbox', { name: 'Trust this folder' })).toBeChecked();
     await dialog.getByRole('textbox', { name: 'Title' }).fill('Pantry setup');
     await dialog.getByRole('button', { name: 'Start session' }).click();
     await expect(dialog).toHaveCount(0);

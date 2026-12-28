@@ -220,6 +220,8 @@ export function TicketField({
       selected={selected}
       first={first}
       wide
+      fact
+      label={TERMINAL.ticket}
       onEnter={onEnter}
       onClear={() => onPick(null)}
       clearLabel={TERMINAL.clearTheTicket}

@@ -17,7 +17,7 @@ import type {
   ProjectsResponse,
 } from '../../src/shared/types.ts';
 import { openListFilters, showInList } from './column.ts';
-import { eachTestFromNoSessions } from './hosted.ts';
+import { eachTestFromNoSessions, openWhere } from './hosted.ts';
 import { resetState } from './reset.ts';
 import { wholeAnswer } from './whole-answer.ts';
 
@@ -168,6 +168,7 @@ test('a session in a browser terminal: start, type, reload, copy, paste, stop, r
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('combobox', { name: 'Project' }).click();
   await page.getByRole('option', { name: /^shop/ }).click();
+  await openWhere(dialog);
   await expect(dialog.getByRole('radio', { name: 'Folder' })).toHaveAttribute(
     'aria-checked',
     'true',

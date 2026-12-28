@@ -365,10 +365,10 @@ export const TERMINAL = {
   newDescription: 'A Claude Code session that Vitrine keeps running.',
   /** What Enter does there, said after it at a desk: a phone starts it with the button. */
   newEnter: (does: NewAction | 'resume' | 'reopen' | 'clone') => ENTER_DOES[does],
-  /** Said after it where the first prompt shows, whose own Enter is a new line. */
+  /** Said after it where the first prompt shows: how a line is added there. */
   newFromPrompt: (does: NewAction | 'resume' | 'reopen' | 'clone') =>
     does === 'start' || does === 'new-worktree' || does === 'another'
-      ? 'In the first prompt ⌘Enter does.'
+      ? 'Shift+Enter adds a line to the prompt.'
       : null,
   newTab: 'New',
   resumeTab: 'Resume',
@@ -517,7 +517,8 @@ export const TERMINAL = {
   /** The Title field left empty for a ticket with a title: the session takes both. */
   titleFromTicket: 'The ticket’s key and title',
   firstPrompt: 'First prompt',
-  firstPromptPlaceholder: 'What Claude starts on (optional)',
+  /** In the field, which has no label over it. */
+  firstPromptPlaceholder: 'First prompt: what Claude starts on (optional)',
   /** Under the First prompt holding a ticket's prompt: the session starts on it at once. */
   ticketStarts: 'Starts on the ticket right away. Clear the words to have it wait, or',
   /** The link that ends it, to the setting that holds the words. */
@@ -538,6 +539,12 @@ export const TERMINAL = {
   startRunsIn: 'Runs in',
   /** The row of the model, for either kind; its choices are SESSION_MODELS. */
   startModel: 'Model',
+  /** On the buttons under the first prompt, while nothing is chosen there. */
+  defaultModel: 'Default model',
+  defaultMode: 'Default permissions',
+  /** That line of buttons, named for a screen reader. */
+  startFacts: 'Where and how it starts',
+  whereIs: (where: string) => `Where: ${where}`,
   startModelAbout:
     'For this start only (claude --model): once it has slept, it wakes on Claude Code’s own default.',
   startOptionsFolder: '/Users/me/other-folder',

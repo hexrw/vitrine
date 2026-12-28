@@ -1084,7 +1084,7 @@ test('New session: Runs in and the start options, whole at 393 px; the kind take
   }
 });
 
-test('New session opened on a ticket: the start options open, the focused Ticket field on screen at 393 px', async ({
+test('New session opened on a ticket: the focused Ticket button on screen at 393 px', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 393, height: 852 });
@@ -1097,7 +1097,6 @@ test('New session opened on a ticket: the start options open, the focused Ticket
   const field = dialog.getByRole('combobox', { name: 'Ticket' });
   await expect(field).toBeFocused();
   await expect(field).toContainText(key);
-  await expect(dialog.getByTestId('start-options')).toHaveAttribute('aria-expanded', 'true');
   // Settled: opened, its actions at the foot, its form filled.
   await expect(dialog.getByRole('button', { name: 'Start session' })).toBeEnabled();
   await dialog.evaluate(async (el) => {
