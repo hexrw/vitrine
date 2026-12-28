@@ -17,7 +17,6 @@ import type {
 import { asDevice, DEVICE_ORIGIN } from './device.ts';
 import { ACTIONS, SESSIONS, SKILLS_SEED } from './fixture.ts';
 import { resetState } from './reset.ts';
-import { wholeAnswer } from './whole-answer.ts';
 
 test.beforeAll(resetState);
 
@@ -45,17 +44,27 @@ test('Remote access in Settings: off, the way in refusal and what to do, nothing
 test('without Tailscale: three numbered steps, the phone’s among them, and the guide’s page', async ({
   page,
 }) => {
-  await page.route(/\/api\/remote$/, async (route) => {
-    if (route.request().method() !== 'GET') return route.continue();
-    const response = await wholeAnswer(route);
-    const real = (await response.json()) as RemoteStatusResponse;
-    const refusal: RemoteStatusResponse['refusal'] = {
+  // Written out: the server answers its status to a page alone, not to a request a spec makes.
+  const status: RemoteStatusResponse = {
+    on: false,
+    address: null,
+    name: null,
+    login: null,
+    since: null,
+    way: 'Tailscale',
+    ready: false,
+    refusal: {
       code: 'not-installed',
       words: 'Tailscale is not installed on this Mac.',
       todo: 'Install Tailscale from tailscale.com, sign in, and try again.',
-    };
-    await route.fulfill({ response, json: { ...real, on: false, ready: false, refusal } });
-  });
+    },
+    offReason: null,
+    warnCertificates: true,
+    offByHand: 'tailscale serve --https=443 off',
+  };
+  await page.route(/\/api\/remote$/, (route) =>
+    route.request().method() === 'GET' ? route.fulfill({ json: status }) : route.continue(),
+  );
   await page.goto(`/settings?q=${encodeURIComponent('Remote access')}`);
   await expect(page.locator('[data-remote-way="not-installed"]')).toHaveText(
     'Tailscale is not installed on this Mac.',
