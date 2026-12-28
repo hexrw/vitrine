@@ -10904,3 +10904,16 @@ export interface Computer {
   /** The version of what is said on the link; its messages only grow. */
   link: 1;
 }
+
+/** One request that crossed the link; the reads of one visit are one. */
+export interface ComputerAction {
+  at: number;
+  /** `in`: the other computer asked this one; `out`: this one asked it. */
+  direction: 'in' | 'out';
+  method: string;
+  path: string;
+  /** The session it was about, on the computer that was asked. */
+  sessionId: string | null;
+  /** The answer's status; null when none came. */
+  status: number | null;
+}

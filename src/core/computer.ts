@@ -79,3 +79,59 @@ export const thisComputer = (kind: Computer['kind'], url: string | null): Comput
   vitrine: packageJson.version,
   link: 1,
 });
+
+/** Test only (two Vitrines on one machine): a link may go over plain http to 127.0.0.1. */
+export const loopbackLinks = (): boolean => process.env.VITRINE_LINK_LOOPBACK === '1';
+
+/**
+ * The address of a computer to link with, as typed or as it gave it: `https://<name>`, or null. What
+ * crosses the network goes under a certificate that proves the name, so no plain http, no bare IP
+ * address and none of this machine's own names; an address of more than a host is no such address.
+ */
+export function linkAddress(given: string): string | null {
+  const text = given.trim();
+  if (text === '' || text.length > 300) return null;
+  let url: URL;
+  try {
+    url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `https://${text}`);
+  } catch {
+    return null;
+  }
+  if (url.username || url.password || url.search || url.hash || url.pathname !== '/') return null;
+  const name = url.hostname.toLowerCase().replace(/\.$/, '');
+  if (url.protocol === 'http:') {
+    return loopbackLinks() && name === '127.0.0.1' && url.port !== '' ? url.origin : null;
+  }
+  // A public certificate names a host with a dot in it; one of digits alone at its end is an address.
+  if (url.protocol !== 'https:' || !/^[a-z0-9_-]+(\.[a-z0-9_-]+)+$/.test(name)) return null;
+  if (/\.\d+$/.test(name) || name.endsWith('.localhost')) return null;
+  return `https://${name}${url.port === '' ? '' : `:${url.port}`}`;
+}
+
+/** Another computer's words as shown here: one line, no control or format characters, clipped. */
+export function plainText(value: unknown, max: number): string {
+  if (typeof value !== 'string') return '';
+  const line = value
+    .slice(0, max * 8)
+    .replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ')
+    .replace(/\p{Cf}/gu, '')
+    .replace(/ {2,}/g, ' ')
+    .trim();
+  const chars = [...line];
+  return chars.length > max ? `${chars.slice(0, max - 1).join('')}…` : line;
+}
+
+/** What another computer says of itself, checked; null when it is not one. */
+export function readComputer(value: unknown): Computer | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const v = value as Record<string, unknown>;
+  if (!isComputerId(v.id) || typeof v.link !== 'number' || v.link < 1) return null;
+  return {
+    id: v.id,
+    name: plainText(v.name, 80) || 'Computer',
+    kind: v.kind === 'server' ? 'server' : 'own',
+    url: typeof v.url === 'string' ? linkAddress(v.url) : null,
+    vitrine: plainText(v.vitrine, 40),
+    link: 1,
+  };
+}

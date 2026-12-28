@@ -1783,6 +1783,50 @@ describe("upgrading to the gate's paired devices", () => {
   });
 });
 
+describe('upgrading to linked computers', () => {
+  const STEP = MIGRATIONS.findIndex((m) =>
+    String(m).includes('CREATE TABLE IF NOT EXISTS computers'),
+  );
+
+  test('the step makes only computers and computer_actions', () => {
+    const step = String(MIGRATIONS[STEP]);
+    expect(step).toContain('CREATE TABLE IF NOT EXISTS computer_actions');
+    expect(step).not.toMatch(/ALTER|DROP|hosted_sessions/);
+  });
+
+  test('a store gains both empty tables, keeps the rest, and a second run changes nothing', () => {
+    const path = join(HOME, 'before-computers.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `DROP TABLE computer_actions;
+       DROP TABLE computers;
+       INSERT INTO settings (key, value, updated_at) VALUES ('theme', '"dark"', 1);
+       PRAGMA user_version = ${STEP};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(up.sqlite.query('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION });
+    expect(describeDb(up.sqlite, 'computers')).toEqual(describeSchema(schema.computers));
+    expect(describeDb(up.sqlite, 'computer_actions')).toEqual(
+      describeSchema(schema.computerActions),
+    );
+    expect(up.sqlite.query('SELECT count(*) AS n FROM computers').get()).toEqual({ n: 0 });
+    expect(up.sqlite.query("SELECT value FROM settings WHERE key = 'theme'").get()).toEqual({
+      value: '"dark"',
+    });
+    up.sqlite.exec(
+      `INSERT INTO computers (id, name) VALUES ('c1', 'Second');
+       PRAGMA user_version = ${STEP};`,
+    );
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query('SELECT id, level, key_hash FROM computers').all()).toEqual([
+      { id: 'c1', level: 'look', key_hash: null },
+    ]);
+    again.sqlite.close();
+  });
+});
+
 describe("upgrading to Composio's relay", () => {
   // The step that makes the scopes' sessions and the record of calls, found by its content.
   const RELAY_STEP = MIGRATIONS.findIndex((m) =>

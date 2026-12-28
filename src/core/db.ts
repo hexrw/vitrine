@@ -803,6 +803,22 @@ export const MIGRATIONS: readonly Migration[] = [
   // does not know are kept. One nullable column on routines, added when missing; nothing the
   // daemon reads changes.
   (db) => addRoutineOptions(db.sqlite),
+  // Linked computers (src/core/computers.ts; docs/computers.md): one row for each computer this one
+  // was linked with, by the id it gave, and the id this computer had then (`self_id`: a store
+  // restored on another one links nothing). Of the key it calls with only the SHA-256; the key this
+  // computer calls it with is in `links.json`, never here. computer_actions records what crossed the
+  // link, both ways. Tables of their own; nothing the daemon reads changes.
+  `CREATE TABLE IF NOT EXISTS computers (
+     id TEXT PRIMARY KEY, self_id TEXT NOT NULL DEFAULT '', name TEXT NOT NULL DEFAULT '',
+     kind TEXT NOT NULL DEFAULT 'own', url TEXT, key_hash TEXT,
+     level TEXT NOT NULL DEFAULT 'look', paired_at INTEGER NOT NULL DEFAULT 0,
+     last_seen_at INTEGER, revoked_at INTEGER);
+   CREATE TABLE IF NOT EXISTS computer_actions (
+     id TEXT PRIMARY KEY, computer_id TEXT NOT NULL REFERENCES computers (id),
+     at INTEGER NOT NULL DEFAULT 0, direction TEXT NOT NULL DEFAULT 'in',
+     method TEXT NOT NULL DEFAULT '', path TEXT NOT NULL DEFAULT '', session_id TEXT,
+     status INTEGER);
+   CREATE INDEX IF NOT EXISTS computer_actions_computer ON computer_actions (computer_id, at);`,
 ];
 
 /** routines' column of its run options, added when missing. */
