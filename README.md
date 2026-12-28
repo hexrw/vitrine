@@ -1,11 +1,22 @@
 # Vitrine
 
-Vitrine is a local web page for your Claude Code sessions. It shows what each session produced (videos, screenshots, diagrams, files and links), so you look at the result in a browser instead of reading a report. It can also run Claude Code sessions itself, each in its own terminal.
+Vitrine is a page on your own computer for your Claude Code sessions: it runs them, each in its own terminal that keeps going when you close the browser, and it shows what each one did. You look at the result (videos, screenshots, diagrams, files and links) and answer its questions there, in place of reading a report in a terminal.
 
-- It is for one person, on their own Mac or Linux machine, with their own Claude Code.
-- Installing adds a command, skills, instructions, hooks, allow rules, a tool and two background services. The install shows the list and asks first: [What it changes on your machine](#what-it-changes-on-your-machine).
-- It uses a little of your Claude plan: a small model reads the first prompts of each new session. Everything that runs without being asked, with its cap: [What runs by itself](#what-runs-by-itself).
-- The page has no password, so it is not safe yet on a computer you share: [Read this before you install](#read-this-before-you-install).
+**You need** a Mac or a Linux machine that you alone use, Bun 1.3 or newer, git, and Claude Code 2.1.326 or newer, logged in ([how to check each](#before-you-start)).
+
+Three things to know before you install:
+
+- **It writes into Claude Code's own files:** instructions, skills, hooks, allow rules and a tool, besides a command and two background services. The install prints the list with your real paths and asks before it writes any of it; `./install.sh --uninstall` takes it out again ([the list](#what-it-changes-on-your-machine)).
+- **It uses a little of your Claude plan:** a small model reads the first prompts of each new session ([what runs by itself](#what-runs-by-itself)).
+- **The page has no password,** and it holds what your sessions did, any secret on their screens too. Install it only on a computer that you alone use ([read this before you install](#read-this-before-you-install)).
+
+Then, in a terminal:
+
+```bash
+git clone https://github.com/hexrw/vitrine && cd vitrine && ./install.sh
+```
+
+`vitrine open` opens the page. Your first ten minutes there, step by step: [Start here](guide/start/start-here.md). The install in detail, with its flags: [Install on a machine](#install-on-a-machine).
 
 ## Read this before you install
 
@@ -42,12 +53,13 @@ git clone https://github.com/hexrw/vitrine && cd vitrine
 ./install.sh
 ```
 
-The install builds first, inside this folder (the first build takes a while). Then it lists everything it will write outside the folder, with your real paths (the next section), and asks `Continue? [y/N]`. Nothing outside the folder is written before you answer yes. Without a terminal (a script, a provisioning tool) it stops with exit 2 unless you pass `--yes`. At the end it waits up to 15 seconds for the server to answer: when it does not, the install says so, with the commonest causes (another program on the port, what the server's log says) and exit status 3. Then it prints the board's address (`http://localhost:4747` by default), `vitrine doctor` to check the install, and three commands to try first:
+The install builds first, inside this folder (the first build takes a while). Then it lists everything it will write outside the folder, with your real paths (the next section), and asks `Continue? [y/N]`. Nothing outside the folder is written before you answer yes. Without a terminal (a script, a provisioning tool) it stops with exit 2 unless you pass `--yes`. At the end it waits up to 15 seconds for the server to answer: when it does not, the install says so, with the commonest causes (another program on the port, what the server's log says) and exit status 3. Then it prints the page's address (`http://localhost:4747` by default), the first step there, and the commands to try:
 
 ```bash
-vitrine open                # the board in your browser
-vitrine setup-browser       # once: Vitrine's own Playwright and Chromium, for record and shot
+vitrine open                # the page in your browser
 vitrine import-history      # optional: add the last 30 days of sessions
+vitrine setup-browser       # once: Vitrine's own Playwright and Chromium, for record and shot
+vitrine doctor              # checks the install
 ```
 
 | Flag | Does |
@@ -61,7 +73,7 @@ vitrine import-history      # optional: add the last 30 days of sessions
 | `--no-instructions` | No Vitrine block in `~/.claude/CLAUDE.md`, now and after updates: turns the setting **Instructions for Claude** off, and takes out a block that is there. With `--uninstall` it leaves that block |
 | `--no-hooks` | Leaves `~/.claude/settings.json` and the `ask_owner` entry alone: no Vitrine hooks or rules added, updated or removed |
 | `--desktop` | Also builds the desktop app, a window of its own for the page ([docs/desktop.md](docs/desktop.md)); needs Rust. Remembered for the next updates |
-| `--dry-run` | Changes nothing and asks nothing; prints a `would change:` line for each change |
+| `--dry-run` | Changes nothing and asks nothing; prints a `would change:` line for each change, and how to go on |
 | `--uninstall` | Removes what the install wrote outside this folder (below). Keeps your data |
 
 It prints a `changed:` line for each change and is safe to run again: it changes only what differs. `./install.sh --help` lists the flags and the settings it reads from the environment ([Settings](#settings)). `setup-browser` runs `bun install` here and downloads the Chromium of the Playwright version pinned in `package.json`, unless it is already cached; without it, the Playwright of the project the command runs from is tried, with the installed Google Chrome as the browser.
