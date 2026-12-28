@@ -133,6 +133,7 @@ export function PluginControls({
                 <Button
                   variant="secondary"
                   size="icon-sm"
+                  data-page-filters=""
                   aria-label={SKILLS.filtersCount(on)}
                   className={cn(
                     'relative bg-fill pointer-coarse:size-11',

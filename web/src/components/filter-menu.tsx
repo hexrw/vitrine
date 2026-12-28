@@ -36,6 +36,8 @@ export function FilterMenu({
         <Button
           variant="secondary"
           size="sm"
+          // `f` presses it on a page without an `f` of its own (features/shortcuts/line-menu.ts).
+          data-page-filters=""
           aria-label={FILTERS.count(on)}
           title={filtersText(groups, switches) || undefined}
           className={cn('h-7 bg-fill px-3', on > 0 && 'bg-tint text-tint-ink', className)}
