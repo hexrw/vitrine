@@ -22,12 +22,15 @@ import {
 import { secret } from '../core/secrets.ts';
 import { OWNER_KINDS } from '../shared/inbox-kinds.ts';
 import type {
+  InboxAct,
   InboxChangeResponse,
+  InboxNotification,
   InboxResponse,
   InboxSend,
   InboxSendResponse,
 } from '../shared/types.ts';
 import { callerOf } from './gate.ts';
+import { macOnlyRoute } from './mac-only.ts';
 import { fromOwnPage } from './remote/own-page.ts';
 import { writeRefused } from './settings-routes.ts';
 
@@ -41,6 +44,30 @@ export interface InboxRouteOptions {
 /** Why a mark on a notice of a kind only the owner clears is refused. */
 export const OWNER_MARKS =
   'Remote access’s own notices are cleared only by you, in the Inbox on the Mac.';
+
+/** The route each act's button calls (POST), each with its own checks. */
+export const ACT_ROUTES: Record<InboxAct['act'], (id: string) => string> = {
+  run: (id) => `/api/routines/${id}/run`,
+  resume: (id) => `/api/routines/${id}/resume`,
+  accept: (id) => `/api/routines/${id}/accept`,
+  decline: (id) => `/api/routines/${id}/dismiss`,
+  wake: (id) => `/api/hosted-sessions/wake-ups/${id}/now`,
+  carryOn: (id) => `/api/hosted-sessions/after-sleep/${id}/carry-on`,
+};
+
+/**
+ * A notification as a paired device gets it: only the acts whose route it may use. With none left
+ * it has no `acts` at all, since an empty list says that the matter is settled.
+ */
+export function forDevice(
+  n: InboxNotification,
+  refused: (method: string, path: string) => boolean = macOnlyRoute,
+): InboxNotification {
+  if (!n.acts?.length) return n;
+  const { acts: all, ...rest } = n;
+  const acts = all.filter((a) => !refused('POST', ACT_ROUTES[a.act](a.id)));
+  return acts.length > 0 ? { ...rest, acts } : rest;
+}
 
 const SESSION_ID = /^[\w.-]{1,128}$/;
 const ID = /^[\w-]{1,64}$/;
@@ -121,7 +148,12 @@ export function inboxRoutes(
     if (session !== undefined && !SESSION_ID.test(session)) {
       return c.json({ error: 'session: a session id' }, 400);
     }
-    return c.json(listInbox(db, session ?? null) satisfies InboxResponse);
+    const list = listInbox(db, session ?? null);
+    const notifications =
+      callerOf(c).kind === 'device'
+        ? list.notifications.map((n) => forDevice(n))
+        : list.notifications;
+    return c.json({ ...list, notifications } satisfies InboxResponse);
   });
 
   app.post('/api/inbox', async (c) => {

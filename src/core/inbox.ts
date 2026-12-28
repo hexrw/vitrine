@@ -11,7 +11,8 @@
 // Text from a session or from outside is untrusted: it is stored as plain text, one line for the
 // title, capped, without control characters, and never rendered as HTML or Markdown. What a
 // notification is about is stored as a type and an id the server looked up; its link is built
-// here when it is read, never taken from the request.
+// here when it is read, never taken from the request. What the owner may do about it is read from
+// the state of its matter at the same moment (actsOf), so none is offered once that is settled.
 import {
   and,
   asc,
@@ -43,6 +44,7 @@ import { settingOf } from '../shared/settings-registry.ts';
 import type {
   InboxAbout,
   InboxAboutType,
+  InboxAct,
   InboxMember,
   InboxNotification,
   InboxResponse,
@@ -168,6 +170,8 @@ const routineRow = (db: Db, id: string) =>
       name: t.routines.name,
       state: t.routines.state,
       createdByRef: t.routines.createdByRef,
+      pausedAt: t.routines.pausedAt,
+      pausedWhy: t.routines.pausedWhy,
     })
     .from(t.routines)
     .where(eq(t.routines.id, id))
@@ -680,9 +684,108 @@ export function sendNotification(
   });
 }
 
-// --------------------------------------------------------------------- read
+// --------------------------------------------------------------------- acts
 
 type Row = typeof t.notifications.$inferSelect;
+
+const entryRow = (db: Db, id: string) =>
+  db
+    .select({
+      state: t.schedules.state,
+      action: t.schedules.action,
+      targetId: t.schedules.targetId,
+    })
+    .from(t.schedules)
+    .where(eq(t.schedules.id, id))
+    .get();
+
+const runRow = (db: Db, id: string) =>
+  db
+    .select({ routineId: t.routineRuns.routineId, outcome: t.routineRuns.outcome })
+    .from(t.routineRuns)
+    .where(eq(t.routineRuns.id, id))
+    .get();
+
+/** The routine whose run of this entry was missed, while that is still its newest run. */
+function missedStill(db: Db, entryId: string): string | null {
+  const missed = db
+    .select({ id: t.routineRuns.id, routineId: t.routineRuns.routineId })
+    .from(t.routineRuns)
+    .where(and(eq(t.routineRuns.scheduleId, entryId), eq(t.routineRuns.outcome, 'missed')))
+    .get();
+  if (!missed) return null;
+  const newest = db
+    .select({ id: t.routineRuns.id })
+    .from(t.routineRuns)
+    .where(eq(t.routineRuns.routineId, missed.routineId))
+    .orderBy(desc(t.routineRuns.dueAt), desc(t.routineRuns.id))
+    .limit(1)
+    .get();
+  const state = routineRow(db, missed.routineId)?.state;
+  const runs = state === 'active' || state === 'paused';
+  return runs && newest?.id === missed.id ? missed.routineId : null;
+}
+
+/**
+ * What the owner can do about a notification as things stand now, the main one first; empty once
+ * its matter is settled, undefined for a kind with nothing to do and for one that stands for
+ * several (each has its own). The run, the entry or the routine is read from its key, which only
+ * Vitrine writes for these kinds.
+ */
+export function actsOf(db: Db, row: Pick<Row, 'kind' | 'key'>): InboxAct[] | undefined {
+  const key = row.key ?? '';
+  if (key.startsWith(TOGETHER_KEY)) return undefined;
+  const id = key.slice(key.indexOf(':') + 1);
+  const only = (act: InboxAct['act'], of: string | null | undefined): InboxAct[] =>
+    of ? [{ act, id: of }] : [];
+  switch (row.kind) {
+    case 'routine-missed':
+      return only('run', missedStill(db, id));
+    case 'routine-failed': {
+      const of = runRow(db, id)?.routineId;
+      return only('run', of && routineRow(db, of)?.state === 'active' ? of : null);
+    }
+    case 'routine-paused': {
+      // `<routine>:<when>`: one that was resumed and paused itself again has a newer notice.
+      const [of = '', at] = id.split(':');
+      const r = routineRow(db, of);
+      const still =
+        r?.state === 'paused' && r.pausedWhy === 'failures' && r.pausedAt === Number(at);
+      return only('resume', still ? of : null);
+    }
+    case 'routine-proposed':
+      return routineRow(db, id)?.state === 'proposed'
+        ? [
+            { act: 'accept', id },
+            { act: 'decline', id },
+          ]
+        : [];
+    case 'wake-held': {
+      const e = entryRow(db, id);
+      return only('wake', e?.state === 'held' && e.action === 'wake' && e.targetId ? id : null);
+    }
+    case 'after-sleep': {
+      const held = db
+        .select({ id: t.schedules.id })
+        .from(t.schedules)
+        .where(
+          and(
+            eq(t.schedules.kind, 'after-sleep'),
+            eq(t.schedules.targetId, id),
+            eq(t.schedules.state, 'held'),
+          ),
+        )
+        .orderBy(desc(t.schedules.createdAt))
+        .limit(1)
+        .get();
+      return only('carryOn', held?.id);
+    }
+    default:
+      return undefined;
+  }
+}
+
+// --------------------------------------------------------------------- read
 
 /**
  * What a folded notice names, each with its own page, however different those are: the notices
@@ -718,6 +821,7 @@ function membersOf(db: Db, row: Row): InboxMember[] | undefined {
 
 function toNotification(db: Db, row: Row): InboxNotification {
   const members = membersOf(db, row);
+  const acts = actsOf(db, row);
   const from = row.raisedBy === 'session' || row.raisedBy === 'outside' ? row.raisedBy : 'vitrine';
   const sender = row.fromSessionId ? sessionRow(db, row.fromSessionId) : undefined;
   return {
@@ -735,6 +839,7 @@ function toNotification(db: Db, row: Row): InboxNotification {
     latestAt: row.latestAt,
     readAt: row.readAt,
     ...(members ? { members } : {}),
+    ...(acts ? { acts } : {}),
   };
 }
 

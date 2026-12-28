@@ -6,7 +6,7 @@ What happened and is worth knowing, as notifications the owner reads, dismisses 
 |---|---|
 | `src/core/inbox.ts` | The notification: raising (`raiseNotification`, `raiseQuietly`), what sessions and the API send (`sendNotification`), the list, the counts, the marks, the hourly expiry |
 | `src/shared/inbox-kinds.ts` | Every kind: its label, default severity, on or off by default, who raises it; the pages a notification may point at |
-| `src/server/inbox-routes.ts` | `/api/inbox`: the list, sending from outside, read and dismiss |
+| `src/server/inbox-routes.ts` | `/api/inbox`: the list, sending from outside, read and dismiss; which acts a paired device gets |
 | `src/server/inbox-events.ts` | What the web server notices itself (a new schema, the daemon started anew, a session resumed, the life cycle sweep, plugins behind, caches running out, sessions in herdr to import) |
 | `src/cli/notify.ts` | `vitrine notify` |
 | `web/src/features/inbox/`, `web/src/lib/inbox.ts`, `web/src/lib/glossary-inbox.ts`, `web/src/api/inbox.ts` | The page, the mark on sessions, the notice strip, the toasts, the kinds in Settings; the list as plain data; their words; the owner's marks |
@@ -30,12 +30,25 @@ Stored in `notifications` (migration 19):
 | `kind` | One of `INBOX_KINDS`; a kind this build does not know shows as a note |
 | `title`, `body` | One line of at most 120 characters; short plain text of at most 1,000 |
 | `severity` | `info`, `notice` or `warning`: a warning toasts once on an open page and shows in the strip on its session's page; info and notices never toast |
-| `about_type`, `about_id` | What it is about: `session`, `project`, `setting`, `plugin`, `todo` (an action item or question) or `page` (a page by name, `INBOX_PAGES`); checked against the store when raised |
+| `about_type`, `about_id` | What it is about: `session`, `project`, `setting`, `plugin`, `todo` (an action item or question), `routine` or `page` (a page by name, `INBOX_PAGES`); checked against the store when raised |
 | `session_id` | The session it is about, directly or through its To do item: the mark on that session's card and row |
 | `raised_by`, `from_session_id` | `vitrine`, `session` or `outside`; the session that sent it |
 | `key` | Folds repeats (below) |
 | `count`, `created_at`, `latest_at` | How many raises folded into it, the first and the latest |
 | `read_at`, `dismissed_at` | The owner's marks; dismissing also reads |
+
+**What can be done about it.** The answer's `acts` (`InboxAct`, `actsOf` in `src/core/inbox.ts`) are read from the state of the matter when the list is read, never stored: an empty list means that it is settled, and a kind with nothing to do has none at all.
+
+| Kind | Acts | While |
+|---|---|---|
+| `routine-missed` | `run` | That routine's newest run is still the missed one |
+| `routine-failed` | `run` | The routine is active |
+| `routine-paused` | `resume` | It is paused by the failures this one tells of |
+| `routine-proposed` | `accept`, `decline` | It is still proposed |
+| `wake-held` | `wake` | The wake-up is held, and Vitrine runs its session |
+| `after-sleep` | `carryOn` | A stop of that session is held; the newest one's id |
+
+Each is a route of its own with its own checks (`ACT_ROUTES` in `src/server/inbox-routes.ts`), which refuses what is settled meanwhile. A paired device gets only the acts whose route it may use; with none left there is no `acts`, since an empty list would say settled. One that stands for several has none: each of those has its own. No permission, plan or question is answered from the Inbox.
 
 **Folding.** A raise with a key that is stored already updates that row: the count grows, `latest_at` moves on, the title, body, severity and what it is about become the new raise's, and it is unread and not dismissed again. So a repeated event is one row however often it happens. `once: true` instead leaves a row with the key as it is (an event that stays true, such as a plugin behind its marketplace, is raised once per version, not every hour). A session's keys are stored as `s:<session>:<key>` and those sent from outside as `o:<key>`, so a sender folds only into its own notifications and never into Vitrine's.
 
@@ -126,6 +139,14 @@ The body is an `InboxSend` (`title`, `body`, `kind`, `severity`, `key`, `about`,
 | `event-start` | Event | notice | yes | The scheduler: an event starts, or its notice ahead came; once per occurrence (`event-start:<entry>`), pointing at its session or the agenda |
 | `session-sent` | Session to session | notice | yes | The commands that type into a session (`src/cli/sent-by.ts`): another session, not the one that started it, sent it a prompt or keys, or stopped, archived, renamed, woke or brought it back; folded per sender and target (`session-sent:<sender>:<target>`, with `:stop`, `:archive`, `:rename`, `:wake` or `:unarchive` after it for those), about the target, with the sender as `from_session_id` ([sessions.md](sessions.md), "Sent by command"); or it took the hooks out of Claude Code or stopped the session daemon (`tellOwnerOfAct`, `session-act:<sender>:<act>`) |
 | `prompt-audit` | Prompt audit | notice | yes | The monthly prompt audit (`#tell` in `src/server/improve/audit.ts`): it filed new findings, or did not finish; once per audit (`prompt-audit-<audit>`), pointing at the Improvements page ([improvements.md](improvements.md), "The prompt audit") |
+| `routine-finished`, `routine-failed`, `routine-waiting`, `routine-paused` | Routine finished, Routine failed, Routine waits for you, Routine paused itself | info, the rest notice | yes | The routines' runner (`#raise` in `src/server/routine-runner.ts`): how a run ended (`routine-finished:<run>`, `routine-failed:<run>`, `routine-limit:<run>`; refused by a cap: `routine-refused:<run>`), one that has waited an hour (`routine-waiting:<run>`), a routine that paused itself after three failures (`routine-paused:<routine>:<when>`); about the run's session, else the setting that refused it, else the routine ([scheduling.md](scheduling.md), "Routines") |
+| `routine-missed` | Routine missed its time | notice | yes | The same: a time missed while the clock had stopped, of a routine set to ask (`routine-missed:<entry>`), about the routine |
+| `routine-proposed` | Routine proposed | notice | yes | `vitrine routine propose` (`src/cli/routine.ts`), once per proposal (`routine-proposed:<routine>`), about the routine and on its session |
+| `master-limit` | Master limit | notice | yes | The master: the day's `masterDailyBudgetUsd` used up, once a day |
+| `auto-accepted` | Accepted by itself | info | yes | `tellAccepted` in `src/core/auto-accept.ts`: a permission prompt was accepted by itself; one a day per session, counting them |
+| `improve-applied` | Improvements applied | notice | yes | `src/server/improve/apply.ts`: approved improvements were written to their files; once per batch |
+| `improve-prune` | Prune batch waiting | notice | yes | The reviewer (`src/server/improve/service.ts`): a prune batch waits to be decided; once per run |
+| `vault` | Vault | notice | yes | `src/server/vault-agent-routes.ts`: a session asked while the vault was locked (one, folded), or added a login |
 | `remote-access` | Remote access | warning | always | `warnOwner` in `src/server/remote/routes.ts`: remote access was turned on, a device was paired, or it went off by itself; only the owner clears it |
 | `remote-device` | Paired devices | notice | yes | `tell` in `src/server/remote/routes.ts`: a device was revoked, from Settings or by itself |
 | `heavy-use` | Heavy use | notice at the first step, warning above | yes | `checkHeavy` in `src/core/heavy.ts`: a session working now, or one of its subagents, reached a step of its usual cost ([usage.md](usage.md)); one per session and day (`heavy-use:<session>:<day>`), raised again on each sweep that passes a step and rewritten from every flag of the session, its own first; only while a page is open, every minute. Its test is in `tests/heavy.test.ts` |
@@ -183,7 +204,7 @@ A system notification through the browser's Notification permission is worth off
 
 ## Tests
 
-- `tests/inbox.test.ts`: raising, folding (count, latest time, unread and back from dismissed), `once`, muted kinds, what it is about looked up and its link, expiry on a set clock; what sessions and the outside send (kinds, scoped keys, untrusted text capped, `about`, the rate limit); the marks and the counts on the board; each first kind raised once by its event; the API's checks; `vitrine notify` inside a session and outside.
+- `tests/inbox.test.ts`: raising, folding (count, latest time, unread and back from dismissed), `once`, muted kinds, what it is about looked up and its link, expiry on a set clock; what sessions and the outside send (kinds, scoped keys, untrusted text capped, `about`, the rate limit); the marks and the counts on the board; what can be done about each kind, as its matter stands; each first kind raised once by its event; the API's checks; `vitrine notify` inside a session and outside.
 - `tests/helper.test.ts`: `list_inbox`, `mark_inbox` and its Undo; the helper's daily limit raised once.
 - `tests/model.test.ts`: migration 19 on an older store.
 - `web/src/lib/inbox.test.ts`: filters, counts, days, keys, the strip's rule, which warnings toast, app paths only.

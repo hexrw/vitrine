@@ -7,6 +7,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
+import { createCarryOn } from '../src/core/after-sleep-store.ts';
 import { giveAnswer, sendFailed } from '../src/core/answers.ts';
 import { type Db, open } from '../src/core/db.ts';
 import {
@@ -28,7 +29,16 @@ import {
   TITLE_MAX,
 } from '../src/core/inbox.ts';
 import { createRecord } from '../src/core/records.ts';
-import { createRoutine } from '../src/core/routines.ts';
+import {
+  acceptProposal,
+  addRoutineRun,
+  createRoutine,
+  deleteRoutine,
+  dismissProposal,
+  pauseRoutine,
+  resumeRoutine,
+} from '../src/core/routines.ts';
+import { cancelEntry, createWake, moveEntry } from '../src/core/schedule-store.ts';
 import * as t from '../src/core/schema.ts';
 import {
   getSettings,
@@ -47,6 +57,8 @@ import {
   noteResumed,
   noteSchema,
 } from '../src/server/inbox-events.ts';
+import { ACT_ROUTES, forDevice } from '../src/server/inbox-routes.ts';
+import { routeAnswer } from '../src/server/mac-only.ts';
 import { NO_SESSION_MARKS, NO_SESSION_SETS, toPage } from '../src/server/owner-table.ts';
 import type {
   BoardResponse,
@@ -301,23 +313,176 @@ describe('raising', () => {
   });
 });
 
-describe('about a routine', () => {
-  const routine = (name: string, proposedBy: string | null = null) =>
-    createRoutine(
-      db,
-      {
-        name,
-        action: 'start',
-        prompt: 'Review what merged',
-        cwd: '/Users/me/shop',
-        when: { kind: 'demand' },
-        createdBy: proposedBy ? 'session' : 'owner',
-        createdByRef: proposedBy,
-        createdVia: 'command',
-        state: proposedBy ? 'proposed' : 'active',
-      },
-      T0,
+const routine = (name: string, proposedBy: string | null = null) =>
+  createRoutine(
+    db,
+    {
+      name,
+      action: 'start',
+      prompt: 'Review what merged',
+      cwd: '/Users/me/shop',
+      when: { kind: 'demand' },
+      createdBy: proposedBy ? 'session' : 'owner',
+      createdByRef: proposedBy,
+      createdVia: 'command',
+      state: proposedBy ? 'proposed' : 'active',
+    },
+    T0,
+  );
+
+/** A run of a routine, `minutes` after T0. */
+const ran = (routineId: string, outcome: string, minutes = 0, scheduleId?: string) =>
+  addRoutineRun(db, {
+    routineId,
+    scheduleId: scheduleId ?? null,
+    trigger: 'schedule',
+    dueAt: T0 + minutes * 60_000,
+    outcome,
+  });
+
+/** A held wake-up of a session Vitrine runs, or a held carry-on after the Mac slept. */
+let made = 0;
+const heldWake = (hostedId: string | null = 'h1') => {
+  const id = `w-${String(++made).padStart(8, '0')}`;
+  const action = hostedId ? 'wake' : 'notify';
+  createWake(
+    db,
+    { id, action, hostedId, sessionId: 'cart', at: T0, note: 'x', chain: 0, payload: null },
+    T0,
+  );
+  moveEntry(db, id, ['active'], 'held', { why: 'missed' }, T0);
+  return id;
+};
+const heldCarryOn = (hostedId: string, stopKey: string, at = T0) => {
+  const payload = { stopKey, stopAt: at, apiError: null, tokens: null, coldUsd: null, model: null };
+  const row = createCarryOn(
+    db,
+    { hostedId, sessionId: 'cart', state: 'held', why: 'missed', payload },
+    at,
+  );
+  return row?.id ?? '';
+};
+
+/** Raises one of a kind under its own key; its id. */
+const keyed = (kind: string, key: string, more: object = {}, now = T0) =>
+  raiseNotification(db, { kind, title: `${kind} ${key}`, key, ...more }, { now }).id ?? '';
+
+describe('what can be done about one', () => {
+  const acts = (id: string) => getNotification(db, id)?.acts;
+
+  test('missed: Run now while the missed run is still the newest', () => {
+    clear();
+    const r = routine('Nightly');
+    ran(r.id, 'missed', 0, `${r.id}:1`);
+    const id = keyed('routine-missed', `routine-missed:${r.id}:1`);
+    expect(acts(id)).toEqual([{ act: 'run', id: r.id }]);
+    // The next one was missed too: its own notice has the button.
+    ran(r.id, 'missed', 60, `${r.id}:2`);
+    const next = keyed('routine-missed', `routine-missed:${r.id}:2`);
+    expect(acts(id)).toEqual([]);
+    expect(acts(next)).toEqual([{ act: 'run', id: r.id }]);
+    ran(r.id, 'done', 61);
+    expect(acts(next)).toEqual([]);
+    const gone = routine('Gone');
+    ran(gone.id, 'missed', 0, `${gone.id}:1`);
+    const last = keyed('routine-missed', `routine-missed:${gone.id}:1`);
+    deleteRoutine(db, gone.id, T0);
+    expect(acts(last)).toEqual([]);
+  });
+
+  test('paused by failures: Resume, until it is resumed; a later pause has its own notice', () => {
+    clear();
+    const r = routine('Weekly');
+    pauseRoutine(db, r.id, 'failures', T0);
+    const id = keyed('routine-paused', `routine-paused:${r.id}:${T0}`);
+    expect(acts(id)).toEqual([{ act: 'resume', id: r.id }]);
+    resumeRoutine(db, r.id, T0 + 1);
+    expect(acts(id)).toEqual([]);
+    pauseRoutine(db, r.id, 'owner', T0 + 2);
+    expect(acts(id)).toEqual([]);
+    resumeRoutine(db, r.id, T0 + 3);
+    pauseRoutine(db, r.id, 'failures', T0 + 4);
+    expect(acts(id)).toEqual([]);
+    expect(acts(keyed('routine-paused', `routine-paused:${r.id}:${T0 + 4}`))).toHaveLength(1);
+  });
+
+  test('proposed: Accept then Decline, until either is done', () => {
+    for (const settle of [acceptProposal, dismissProposal]) {
+      clear();
+      const r = routine('Proposed', 'docs');
+      const id = keyed('routine-proposed', `routine-proposed:${r.id}`);
+      expect(acts(id)).toEqual([
+        { act: 'accept', id: r.id },
+        { act: 'decline', id: r.id },
+      ]);
+      settle(db, r.id, T0 + 1);
+      expect(acts(id)).toEqual([]);
+    }
+  });
+
+  test('failed, refused or stopped at a limit: Run now while the routine is active', () => {
+    clear();
+    const r = routine('Hourly');
+    const ids = ['routine-failed', 'routine-limit', 'routine-refused'].map((word) =>
+      keyed('routine-failed', `${word}:${ran(r.id, 'failed').id}`),
     );
+    expect(ids.map(acts)).toEqual(ids.map(() => [{ act: 'run', id: r.id }]));
+    pauseRoutine(db, r.id, 'owner', T0);
+    expect(ids.map(acts)).toEqual([[], [], []]);
+  });
+
+  test('a held wake-up: Wake now; a held carry-on: Carry on; none once it is held no more', () => {
+    clear();
+    const wake = heldWake();
+    const id = keyed('wake-held', `wake-held:${wake}`);
+    expect(acts(id)).toEqual([{ act: 'wake', id: wake }]);
+    cancelEntry(db, wake, 'owner', 'owner', T0 + 1);
+    expect(acts(id)).toEqual([]);
+    // One for a session Vitrine does not run cannot be woken from here.
+    expect(acts(keyed('wake-held', `wake-held:${heldWake(null)}`))).toEqual([]);
+
+    // Its notice is the session's: the newest stop still held is the one to carry on.
+    heldCarryOn('h2', 'one');
+    const newest = heldCarryOn('h2', 'two', T0 + 5);
+    const carry = keyed('after-sleep', 'after-sleep:h2');
+    expect(acts(carry)).toEqual([{ act: 'carryOn', id: newest }]);
+    db.delete(t.schedules).run();
+    expect(acts(carry)).toEqual([]);
+  });
+
+  test('no other kind has any, nor one that stands for several', () => {
+    clear();
+    expect(getNotification(db, keyed('store', 'store:18'))).not.toHaveProperty('acts');
+    foldTogether(db, 'acts', T0 + 60_000);
+    keyed('wake-held', `wake-held:${heldWake()}`);
+    const folded = keyed('wake-held', `wake-held:${heldWake()}`);
+    foldTogether(db, 'over', 0);
+    expect(getNotification(db, folded)?.count).toBe(2);
+    expect(getNotification(db, folded)).not.toHaveProperty('acts');
+    db.delete(t.schedules).run();
+  });
+
+  test('a paired device gets the acts whose routes it may use', async () => {
+    clear();
+    const r = routine('Phone', 'docs');
+    const id = keyed('routine-proposed', `routine-proposed:${r.id}`);
+    const res = await app.fetch(deviceRequest('/api/inbox'), LOOPBACK);
+    const [n] = ((await res.json()) as InboxResponse).notifications;
+    expect(n).toMatchObject({ id, acts: [{ act: 'accept' }, { act: 'decline' }] });
+    // Every act calls a route that has an answer for a device.
+    for (const path of Object.values(ACT_ROUTES)) {
+      expect(routeAnswer('POST', path('x-1'))).not.toBeNull();
+    }
+    if (!n) throw new Error('no notification');
+    const noAccept = forDevice(n, (_method, path) => path.endsWith('/accept'));
+    expect(noAccept.acts).toEqual([{ act: 'decline', id: r.id }]);
+    // None left is not a settled matter.
+    expect(forDevice(n, () => true)).not.toHaveProperty('acts');
+    expect(forDevice({ ...n, acts: [] }, () => true).acts).toEqual([]);
+  });
+});
+
+describe('about a routine', () => {
   const raise = (kind: string, id: string, at = T0) =>
     raiseNotification(
       db,
