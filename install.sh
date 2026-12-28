@@ -939,11 +939,18 @@ if [ -n "$BUILD" ]; then
       # build output goes to stderr, so stdout keeps only the lines about changes
       {
         (cd / && PATH=$build_path "$BUN" install --cwd "$ROOT" --frozen-lockfile)
+        # Bun runs a package's script once: after an install that stopped in the one that links the
+        # pinned Bun, a plain install finds nothing to do and leaves it missing.
+        "$ROOT/scripts/pinned-bun" --path >/dev/null 2>&1 ||
+          (cd / && PATH=$build_path "$BUN" install --cwd "$ROOT" --frozen-lockfile --force)
         (cd / && PATH=$build_path "$BUN" install --cwd "$ROOT/web" --frozen-lockfile)
       } >&2
       keep_store "$ROOT/scripts/pinned-bun" "$ROOT/src/cli/main.ts"
       # The build's `node` is the Bun that builds: the pinned one, there since the install above.
-      [ -z "$NODE_DIR" ] || ln -sfn "$("$ROOT/scripts/pinned-bun" --path)" "$NODE_DIR/node"
+      if [ -n "$NODE_DIR" ]; then
+        pinned=$("$ROOT/scripts/pinned-bun" --path)
+        ln -sfn "$pinned" "$NODE_DIR/node"
+      fi
       (cd "$ROOT" && PATH=$build_path scripts/pinned-bun run build) >&2
       printf '%s\n' "$want" > "$STAMP"
       if [ -n "$NODE_DIR" ]; then
