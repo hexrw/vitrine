@@ -691,8 +691,9 @@ export class RoutineRunner {
   }
 
   /**
-   * Ends a run: its outcome, why, spend, and what its session said; a done one clears the routine's failures, a failed or
-   * limited one counts (unless `count` is false: a retry follows), and three in a row pause it.
+   * Ends a run: its outcome, why, spend, and what its session said; a done one clears the
+   * routine's failures, a failed or limited one counts (unless `count` is false: a retry follows),
+   * and three in a row pause it.
    */
   #end(
     r: RoutineRow,
