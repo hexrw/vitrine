@@ -16,6 +16,7 @@ import { LINK_PAIR, LINK_PREFIX } from '../computer-may.ts';
 import { callerOf } from '../gate.ts';
 import type { LinkBoard } from './board.ts';
 import { isPending, type LinkPairing } from './pair.ts';
+import { LEVEL_HEADER } from './paths.ts';
 
 /** How often a quiet stream says it is there; the other side takes 35 s of silence for the end. */
 export const PING_MS = 15_000;
@@ -83,13 +84,17 @@ export function linkApp({
 
   app.post(LINK_PAIR, (c) => pairing.answer(c));
 
-  app.get(`${LINK_PREFIX}/board`, (c) => {
+  app.get(`${LINK_PREFIX}/board`, async (c) => {
     const caller = callerOf(c);
     if (caller.kind === 'computer' && isPending(caller.computer)) return board.empty(c);
     const computer = linked(c);
     if (computer === null) return refused(c);
     visit(computer, c.req.path);
-    return board.respond(c);
+    const answer = await board.respond(c);
+    // What it may do here, for its page to offer no more; beside the answer, whose version is one
+    // for every computer.
+    if (caller.kind === 'computer') answer.headers.set(LEVEL_HEADER, caller.level);
+    return answer;
   });
 
   app.get(`${LINK_PREFIX}/events`, (c) => {

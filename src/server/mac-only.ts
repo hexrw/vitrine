@@ -115,9 +115,11 @@ export const DEVICE_MAY: readonly RouteRule[] = [
   ['POST', '/api/remote/pair'],
   ['GET', '/api/remote/whoami'],
   ['POST', '/api/remote/forget'],
-  // The linked computers and their sessions; ending a link, which only takes away: with the laptop
-  // gone and nobody at the server, the phone must be able to.
+  // The linked computers and their sessions; ending a link, or letting one do less here (the route
+  // refuses more), which only take away: with the laptop gone and nobody at the server, the phone
+  // must be able to.
   ['GET', '/api/computers'],
+  ['POST', '/api/computers/:id/level'],
   ['POST', '/api/computers/:id/revoke'],
   // Sessions: the board, a session's pages, its chat, terminal, answers, life cycle, New session.
   // Branch (POST .../:id/branch) starts a session as New session does, for a device never looser than
@@ -512,6 +514,10 @@ export function pathForms(path: string): string[] {
   }
   return [...forms];
 }
+
+/** Whether a rule names a path in this one spelling, as registered or as sent. */
+export const matches = ([methods, rule]: RouteRule, method: string, path: string): boolean =>
+  methodMatches(methods, method) && pattern(rule).test(path);
 
 /** Whether a request (its method and its path as sent) reaches a route of these, in any form. */
 export function reachesOne(rules: readonly RouteRule[], method: string, path: string): boolean {

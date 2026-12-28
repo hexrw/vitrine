@@ -318,6 +318,7 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     ['GET', '/api/computers'],
     ['POST', '/api/computers'],
     ['POST', '/api/computers/code'],
+    ['POST', '/api/computers/:id/level'],
     ['POST', '/api/computers/:id/revoke'],
   ),
   ...owner(NO_SESSION_LOGINS, ['writes', '/api/vault/*'], ['writes', '/api/connections/*']),

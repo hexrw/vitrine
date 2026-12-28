@@ -46,6 +46,7 @@ const EACH_TIME: ReadonlySet<string> = new Set([
   '/api/remote/pair-code',
   '/api/computers',
   '/api/computers/code',
+  '/api/computers/:id/level',
   '/api/inbox/read',
   '/api/inbox/dismiss',
   '/api/inbox/restore',

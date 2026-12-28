@@ -19,14 +19,17 @@ import {
   computerBook,
   dropLinkKey,
   isKey,
+  isLevel,
   keyHeader,
   linkedComputers,
   linkKey,
   makeKey,
+  raises,
   recordComputerAction,
   revokeComputer,
   saveComputer,
   saveLinkKey,
+  setComputerLevel,
 } from '../../core/computers.ts';
 import type { Db } from '../../core/db.ts';
 import { tokenHash } from '../../core/devices.ts';
@@ -51,8 +54,8 @@ export const PAIR_MS = 20_000;
 /** How long the try of the address given may take. */
 export const TRY_MS = 8_000;
 export const FORGET_MS = 5_000;
-/** What a computer linked now may do: the only level given yet. */
-const LEVEL: ComputerLevel = 'look';
+/** What a computer may do that was given nothing more. */
+const LEAST: ComputerLevel = 'look';
 /** The id the gate gives a key that is being tried: no linked computer's. */
 const PENDING = 'pending:';
 export const isPending = (computer: string): boolean => computer.startsWith(PENDING);
@@ -94,6 +97,8 @@ export class LinkPairing {
   readonly #now: () => number;
   /** The code that links a computer: never the one that pairs a device. */
   readonly code: Pairing;
+  /** What the computer that links by the last code may do here: chosen as the code was made. */
+  #codeLevel: ComputerLevel = LEAST;
   /** Hashes of the keys sent to a computer that has not answered yet. */
   readonly #pending = new Set<Buffer>();
 
@@ -108,6 +113,12 @@ export class LinkPairing {
     return this.#options.self.url() !== null;
   }
 
+  /** A code by which a computer links that may then do this here. */
+  issueCode(level: ComputerLevel = LEAST): { code: string; expiresAt: number } {
+    this.#codeLevel = level;
+    return this.code.issue();
+  }
+
   /** The linked computers, and the keys being tried, as the gate looks them up. */
   book(): ComputerBook {
     const book = computerBook(this.#options.db, this.#now);
@@ -117,7 +128,7 @@ export class LinkPairing {
         const given = Buffer.from(tokenHash(key), 'hex');
         let tried = false;
         for (const hash of this.#pending) tried = timingSafeEqual(hash, given) || tried;
-        return linked ?? (tried ? { id: `${PENDING}${id}`, level: LEVEL } : null);
+        return linked ?? (tried ? { id: `${PENDING}${id}`, level: LEAST } : null);
       },
       seen: (id) => {
         if (!isPending(id)) book.seen(id);
@@ -174,6 +185,7 @@ export class LinkPairing {
     if (this.code.redeem(code, who) !== 'ok' || !this.reachable) {
       return this.#refuse(c, 403, 'code', WRONG_CODE);
     }
+    const level = this.#codeLevel;
     if (other === null) return this.#refuse(c, 400, 'malformed', MALFORMED);
     const me = await self.computer();
     if (other.id === me.id) return this.#refuse(c, 409, 'self', ITSELF);
@@ -181,7 +193,10 @@ export class LinkPairing {
     const back = isKey(body?.keyForYou) ? body.keyForYou : null;
     const twoWay = back !== null && other.url !== null && (await this.#reaches(me.id, other, back));
     const key = makeKey();
-    this.#keep({ ...other, url: twoWay ? other.url : null }, me.id, key, twoWay ? back : null);
+    this.#keep(
+      { ...other, url: twoWay ? other.url : null },
+      { selfId: me.id, theirKey: key, myKey: twoWay ? back : null, level },
+    );
     recordComputerAction(db, {
       computerId: other.id,
       at: this.#now(),
@@ -195,9 +210,9 @@ export class LinkPairing {
     const where = /^[\da-f.:]{2,45}$/i.test(from) ? `From ${from} through ${way}` : 'From here';
     this.#warn(
       other,
-      `${where}, ${sayHere('with a code from Settings on this Mac')}. ${mayLook()} If that was not you, end the link in Settings, Computers.`,
+      `${where}, ${sayHere('with a code from Settings on this Mac')}. ${mayDo(level)} If that was not you, end the link in Settings, Computers.`,
     );
-    return c.json({ computer: me, key, level: LEVEL, twoWay } satisfies LinkPairResponse, 200, {
+    return c.json({ computer: me, key, level, twoWay } satisfies LinkPairResponse, 200, {
       ...NO_STORE,
     });
   }
@@ -218,14 +233,22 @@ export class LinkPairing {
   }
 
   /** The link as this computer keeps it: the key it calls with first, then the row. */
-  #keep(other: Computer, selfId: string, theirKey: string | null, myKey: string | null): void {
+  #keep(
+    other: Computer,
+    {
+      selfId,
+      theirKey,
+      myKey,
+      level,
+    }: { selfId: string; theirKey: string | null; myKey: string | null; level: ComputerLevel },
+  ): void {
     if (myKey === null) dropLinkKey(other.id);
     else saveLinkKey(other.id, myKey);
     saveComputer(this.#options.db, {
       computer: other,
       selfId,
       key: theirKey,
-      level: LEVEL,
+      level,
       now: this.#now(),
     });
   }
@@ -258,7 +281,11 @@ export class LinkPairing {
     }
     const other = said.computer;
     if (other.id === me.id) throw new LinkError(400, ITSELF);
-    this.#keep({ ...other, url }, me.id, said.twoWay ? keyForYou : null, said.key);
+    // What it may do here is this computer's own to say, on its page: nothing more than the least.
+    this.#keep(
+      { ...other, url },
+      { selfId: me.id, theirKey: said.twoWay ? keyForYou : null, myKey: said.key, level: LEAST },
+    );
     recordComputerAction(db, {
       computerId: other.id,
       at: this.#now(),
@@ -271,7 +298,7 @@ export class LinkPairing {
     changed?.();
     this.#warn(
       other,
-      `At ${host}, ${sayHere('from Settings on this Mac')}. ${said.twoWay ? mayLook() : 'It cannot reach this computer.'} If that was not you, end the link in Settings, Computers.`,
+      `At ${host}, ${sayHere('from Settings on this Mac')}. ${said.twoWay ? mayDo(LEAST) : 'It cannot reach this computer.'} If that was not you, end the link in Settings, Computers.`,
     );
     return { id: other.id, twoWay: said.twoWay };
   }
@@ -309,9 +336,38 @@ export class LinkPairing {
     return {
       computer,
       key: answer.key,
-      level: LEVEL,
+      level: isLevel(answer.level) ? answer.level : LEAST,
       twoWay: answer.twoWay === true && body.keyForYou !== null,
     };
+  }
+
+  // ---------------------------------------------------------------- what it may do here
+
+  /**
+   * What a linked computer may do here from now on; false when no such computer is linked. Given
+   * less, what it holds open ends at once; given more, the Inbox says so. Who may ask for which is
+   * the route's to check (computer-routes.ts).
+   */
+  setLevel(id: string, level: ComputerLevel): boolean {
+    const { db, gate, changed, notify } = this.#options;
+    const row = linkedComputers(db).find((one) => one.id === id);
+    if (!row || !setComputerLevel(db, id, level)) return false;
+    if (row.level === level) return true;
+    if (raises(row.level, level)) {
+      warnOwner(
+        db,
+        `A linked computer may do more here: ${row.name}`,
+        `${mayDo(level)} If that was not you, end the link in Settings, Computers.`,
+        notify,
+        'computers',
+      );
+    } else {
+      gate.endDevice(id);
+      gate.letBack(id);
+      notify?.();
+    }
+    changed?.();
+    return true;
   }
 
   // ---------------------------------------------------------------- ending a link
@@ -397,7 +453,12 @@ export class LinkPairing {
 
 // ------------------------------------------------------------------ the words
 
-const mayLook = () => sayHere('It may look at the sessions on this Mac: titles and states.');
+const MAY_DO: Readonly<Record<ComputerLevel, string>> = {
+  look: 'It may look at the sessions on this Mac: titles and states.',
+  work: 'It may work with the sessions on this Mac: read them, prompt and stop them, use their terminals. That is close to a shell on it.',
+  host: 'It may work with the sessions on this Mac and start new ones. That is close to a shell on it.',
+};
+const mayDo = (level: ComputerLevel): string => sayHere(MAY_DO[level]);
 const NOT_THIS_WAY = 'Linking is for a computer that reaches this one through remote access.';
 const MALFORMED = 'The request to link does not say which computer it is.';
 export const ITSELF = 'That is this same computer.';

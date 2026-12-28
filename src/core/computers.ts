@@ -32,6 +32,11 @@ const DAY = 86_400_000;
 
 /** Each level holds what the ones before it do. */
 export const LEVELS: readonly ComputerLevel[] = ['look', 'work', 'host'];
+export const isLevel = (value: unknown): value is ComputerLevel =>
+  (LEVELS as readonly unknown[]).includes(value);
+/** Whether `to` lets a computer do more than `from` (null: a level this build does not know). */
+export const raises = (from: ComputerLevel | null, to: ComputerLevel): boolean =>
+  from === null || LEVELS.indexOf(to) > LEVELS.indexOf(from);
 
 export interface LinkedRow {
   /** Its own id. */
@@ -56,7 +61,7 @@ const toLinked = (row: Row): LinkedRow => ({
   name: row.name,
   kind: row.kind === 'server' ? 'server' : 'own',
   url: row.url,
-  level: LEVELS.find((level) => level === row.level) ?? null,
+  level: isLevel(row.level) ? row.level : null,
   callsHere: row.keyHash !== null,
   pairedAt: row.pairedAt,
   lastSeenAt: row.lastSeenAt,
@@ -187,6 +192,24 @@ export function updateComputer(
   if (!row || (row.name === name && row.kind === kind)) return false;
   db.update(t.computers).set({ name, kind }).where(eq(t.computers.id, id)).run();
   return true;
+}
+
+/** What a linked computer may do here from now on; false when no such computer is linked. */
+export function setComputerLevel(
+  db: Db,
+  id: string,
+  level: ComputerLevel,
+  selfId = knownComputerId(),
+): boolean {
+  if (selfId === null) return false;
+  const done = db
+    .update(t.computers)
+    .set({ level })
+    .where(
+      and(eq(t.computers.id, id), eq(t.computers.selfId, selfId), isNull(t.computers.revokedAt)),
+    )
+    .run();
+  return done.changes > 0;
 }
 
 /** Ends a link here: its key lets nobody in, and this computer's key to it is gone. */

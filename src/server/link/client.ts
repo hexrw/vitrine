@@ -11,6 +11,7 @@
 
 import { knownComputerId } from '../../core/computer.ts';
 import {
+  isLevel,
   keyHeader,
   linkedComputers,
   linkKey,
@@ -18,10 +19,11 @@ import {
   updateComputer,
 } from '../../core/computers.ts';
 import type { Db } from '../../core/db.ts';
-import type { LinkedComputerState, LinkedSession } from '../../shared/types.ts';
+import type { ComputerLevel, LinkedComputerState, LinkedSession } from '../../shared/types.ts';
 import type { ChangeHub } from '../app.ts';
 import { LINK_PREFIX } from '../computer-may.ts';
 import { dropKept, type Kept, readBoard, readKept, writeKept } from './heard.ts';
+import { LEVEL_HEADER } from './paths.ts';
 import { askOther, type LinkFetch, NoAnswer, readJson } from './wire.ts';
 
 /** How long after a line ended it is opened again, by how often that was tried. */
@@ -48,6 +50,8 @@ export interface LinkView {
   why: string | null;
   daemon: boolean;
   sessions: LinkedSession[];
+  /** What this computer may do there, as it last said; null when it did not (an older one, or none). */
+  levelThere: ComputerLevel | null;
 }
 
 export interface LinkClientOptions {
@@ -74,6 +78,8 @@ interface Line {
   /** The same, or when it was last opened: silence counts from here. */
   quietFrom: number;
   board: Omit<Kept, 'at'> | null;
+  /** What this computer may do there. */
+  level: ComputerLevel | null;
   etag: string | null;
   /** The rows differ from the file's, or are newer. */
   dirty: boolean;
@@ -166,6 +172,7 @@ export class LinkClient {
         why: line.why,
         daemon: line.board?.daemon ?? false,
         sessions: line.board?.sessions ?? [],
+        levelThere: line.level,
       };
     }
     const kept = readKept(id);
@@ -176,6 +183,7 @@ export class LinkClient {
       why: keyless ? NO_KEY : null,
       daemon: kept?.daemon ?? false,
       sessions: kept?.sessions ?? [],
+      levelThere: null,
     };
   }
 
@@ -229,6 +237,7 @@ export class LinkClient {
       heardAt: kept?.at ?? null,
       quietFrom: this.#now(),
       board: kept && { daemon: kept.daemon, sessions: kept.sessions },
+      level: null,
       etag: null,
       dirty: false,
       ending: null,
@@ -403,6 +412,13 @@ export class LinkClient {
     });
   }
 
+  #levelSaid(line: Line, said: string | null): void {
+    const level = isLevel(said) ? said : null;
+    if (line.over || line.level === level) return;
+    line.level = level;
+    this.#tell();
+  }
+
   /** One line in the record for each time the links are opened. */
   #record(line: Line, status: number): void {
     if (line.recorded || line.over) return;
@@ -472,6 +488,7 @@ export class LinkClient {
     line.askedAt = this.#now();
     try {
       const res = await this.#ask(line, 'board', BOARD_MS, signal, line.etag);
+      if (res.ok || res.status === 304) this.#levelSaid(line, res.headers.get(LEVEL_HEADER));
       if (res.status === 304) {
         this.#heard(line);
         return;

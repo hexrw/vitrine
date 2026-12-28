@@ -10890,7 +10890,13 @@ export interface DesktopAsking extends DesktopSession {
 
 // ------------------------------------------------------------ linked computers (docs/computers.md)
 
-/** What a linked computer may do on the one it calls, set there; `look` is the only one given yet. */
+/**
+ * What a linked computer may do on the one it calls, set there (src/server/computer-may.ts):
+ *
+ *   look   titles, states and what waits
+ *   work   read, prompt, answer, stop and wake its sessions, and use their terminals: close to a shell
+ *   host   start sessions and routines there, too
+ */
 export type ComputerLevel = 'look' | 'work' | 'host';
 
 /** A computer as it tells the computers linked with it about itself. */
@@ -10924,7 +10930,8 @@ export interface ComputerAction {
 // On the link, `Authorization: Vitrine-Computer <the caller's id>.<its key>` (src/server/link/):
 //
 //   POST /api/link/pair     LinkPairRequest -> LinkPairResponse; the code instead of a key
-//   GET  /api/link/board    -> LinkBoard (ETag, gzip)
+//   GET  /api/link/board    -> LinkBoard (ETag, gzip); the header X-Vitrine-Level says what the
+//                           caller may do there
 //   GET  /api/link/events   server-sent: `change` (LinkChange) when the board should be asked again,
 //                           `ping` ({}) every 15 s; 35 s of silence: it cannot be reached
 //   POST /api/link/forget   -> { ok: true }: the caller ended the link
@@ -11002,8 +11009,11 @@ export interface LinkChange {
 // For this computer's own page (src/server/computer-routes.ts), on the terminal bridge:
 //
 //   GET  /api/computers              -> ComputersResponse; asked again on `only: ['computers']`
-//   POST /api/computers/code         -> ComputerCodeResponse: a code by which another one links
+//   POST /api/computers/code         ComputerCodeRequest -> ComputerCodeResponse: a code by which
+//                                    another one links
 //   POST /api/computers              ComputerLinkRequest -> ComputerLinkResponse
+//   POST /api/computers/:id/level    ComputerLevelRequest -> ComputersResponse; a paired device may
+//                                    give less, never more
 //   POST /api/computers/:id/revoke   -> ComputerRevokeResponse; a paired device may, too
 
 /**
@@ -11023,6 +11033,11 @@ export interface LinkedComputer {
   url: string | null;
   /** What it may do on this computer. */
   level: ComputerLevel;
+  /**
+   * What this computer may do there, as that one last said on an open line; null (or absent, an
+   * older server) while it has not. Its own page changes it.
+   */
+  levelThere?: ComputerLevel | null;
   /** It may ask this computer too: it sees the sessions here. */
   callsHere: boolean;
   pairedAt: number;
@@ -11051,6 +11066,15 @@ export interface ComputersResponse {
   /** The first linked first. */
   computers: LinkedComputer[];
   now: number;
+}
+
+/** What the computer that links by the code may do here; none: `look`. */
+export interface ComputerCodeRequest {
+  level?: ComputerLevel;
+}
+
+export interface ComputerLevelRequest {
+  level: ComputerLevel;
 }
 
 export interface ComputerCodeResponse {
