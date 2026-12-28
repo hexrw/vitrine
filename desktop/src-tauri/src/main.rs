@@ -2,8 +2,9 @@
 //! menu bar that says what waits (menubar.rs), and the "needs you" panel (panel.rs). The page in the
 //! window is the server's own, as a browser shows it, and can ask the app for a folder the person
 //! chooses (folder.rs), whether the system lets it notify (notifying.rs), and to open a session's
-//! folder or file for the person (system/), and nothing else. The app starts no server or daemon of
+//! folder or file for the person (system/), and what was dropped on it (drops.rs), and nothing else. The app starts no server or daemon of
 //! its own and stops none (docs/desktop.md).
+mod drops;
 mod folder;
 #[cfg(target_os = "macos")]
 mod front;
@@ -76,6 +77,7 @@ struct Desk {
     folder: folder::State,
     notifying: notifying::State,
     system: system::State,
+    drops: drops::State,
     /// A debug build under test (rules::switches).
     test: bool,
 }
@@ -147,7 +149,9 @@ fn main() {
             notifying::ask_notices,
             system::programs,
             system::open_session_folder,
-            system::show_session_file
+            system::show_session_file,
+            drops::dropped_files,
+            drops::read_dropped
         ])
         .on_window_event(|window, event| {
             if window.label() == PANEL {
@@ -163,6 +167,7 @@ fn main() {
                     hide(window);
                 }
                 WindowEvent::Focused(true) => desk.look_now(),
+                WindowEvent::DragDrop(event) => drops::on_drag(window.app_handle(), event),
                 _ => {}
             }
         })
@@ -215,6 +220,7 @@ fn set_up(app: &AppHandle, switches: Switches) -> tauri::Result<()> {
         folder: folder::State::default(),
         notifying: notifying::State::default(),
         system: system::State::default(),
+        drops: drops::State::default(),
         test: switches.test,
     };
     desk.say(format_args!("address {}", desk.address));
@@ -226,6 +232,7 @@ fn set_up(app: &AppHandle, switches: Switches) -> tauri::Result<()> {
     panel::allow_hiding(app)?;
     folder::allow(app)?;
     system::start(app)?;
+    drops::allow(app)?;
     // Before the app is done starting: a click on a notice may be what started it.
     notifying::start(app)?;
     open_window(app, shown)?;
@@ -358,6 +365,7 @@ fn take_orders(app: &AppHandle) {
                     let call = format!("showSessionFile({session:?}, {file}, {place:?})");
                     page_calls(&app, &call, "opened");
                 }
+                Some(Order::Drop { x, y, file }) => drops::dropped(&app, vec![file], (x, y)),
                 Some(Order::Notices) => page_calls(&app, "askNotices()", "notices"),
                 Some(Order::Press(press)) => {
                     let last = desk.notifying.last.lock().unwrap().clone();
@@ -459,8 +467,6 @@ fn open_window(app: &AppHandle, shown: Shown) -> tauri::Result<()> {
         .title("Vitrine")
         .inner_size(1280.0, 860.0)
         .min_inner_size(420.0, 480.0)
-        // Tauri's own handler would keep a dropped file from the page.
-        .disable_drag_drop_handler()
         .initialization_script(start_script(app, false)?)
         .on_navigation(move |url| {
             let desk = loads.state::<Desk>();

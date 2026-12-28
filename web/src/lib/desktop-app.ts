@@ -20,6 +20,10 @@ interface DesktopBridge {
   openSessionFolder: (session: string, place: OpenPlace) => Promise<unknown>;
   /** Opens a file of a session's folder, or shows it there: its path from that folder. */
   showSessionFile: (session: string, file: string, place: FilePlace) => Promise<unknown>;
+  /** What was dropped on the window last, once. */
+  droppedFiles: () => Promise<unknown>;
+  /** The content of the nth file of that drop. */
+  readDropped: (drop: number, n: number) => Promise<unknown>;
 }
 
 /** Where a session's folder can be opened, and where a file of it. */
@@ -135,3 +139,74 @@ export const openFile = (
   place: FilePlace,
   refused: string,
 ) => outcome(bridgeOf(page)?.showSessionFile?.(session, file, place), refused);
+
+/**
+ * Said by the app on the page's window, as a CustomEvent whose detail is a place on the page: files
+ * are dragged there now (null: no more), and something was dropped there.
+ */
+export const DRAGGING = 'vitrine-dragging';
+export const DROPPED = 'vitrine-dropped';
+
+export interface DroppedFile {
+  /** Its number in the drop, by which its content is asked for. */
+  n: number;
+  name: string;
+  /** Its whole path on this computer. */
+  path: string;
+  size: number;
+  folder: boolean;
+}
+
+export interface Dropped {
+  drop: number;
+  files: DroppedFile[];
+}
+
+/** Whether the app takes the drops on this page: then the browser's own never come. */
+export const takesDrops = (page: object): boolean =>
+  typeof bridgeOf(page)?.droppedFiles === 'function' &&
+  typeof bridgeOf(page)?.readDropped === 'function';
+
+/** The place in one of the two events; null for none. */
+export function placeIn(event: Event): { x: number; y: number } | null {
+  const at = (event as CustomEvent<{ x?: unknown; y?: unknown } | null>).detail;
+  return typeof at?.x === 'number' && typeof at.y === 'number' ? { x: at.x, y: at.y } : null;
+}
+
+const isDropped = (f: Partial<DroppedFile> | null): f is DroppedFile =>
+  typeof f?.n === 'number' &&
+  typeof f.name === 'string' &&
+  typeof f.path === 'string' &&
+  f.path.startsWith('/') &&
+  typeof f.size === 'number';
+
+/** What was dropped last; null when nothing was, or it has been asked for. */
+export async function droppedFiles(page: object): Promise<Dropped | null> {
+  if (!takesDrops(page)) return null;
+  try {
+    const said = (await bridgeOf(page)?.droppedFiles?.()) as Partial<Dropped> | null;
+    if (typeof said?.drop !== 'number' || !Array.isArray(said.files)) return null;
+    const files = said.files.filter(isDropped).map((f) => ({ ...f, folder: f.folder === true }));
+    return files.length > 0 ? { drop: said.drop, files } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A dropped file's content; throws the app's sentence when it cannot be had. */
+export async function readDropped(
+  page: object,
+  drop: number,
+  n: number,
+): Promise<Uint8Array<ArrayBuffer>> {
+  let said: unknown;
+  try {
+    said = await bridgeOf(page)?.readDropped?.(drop, n);
+  } catch (error) {
+    throw new Error(typeof error === 'string' ? error : 'The file cannot be read');
+  }
+  // Bytes, or a list of them where the web view hands no bytes over.
+  if (said instanceof ArrayBuffer) return new Uint8Array(said);
+  if (Array.isArray(said)) return Uint8Array.from(said as number[]);
+  throw new Error('The file cannot be read');
+}

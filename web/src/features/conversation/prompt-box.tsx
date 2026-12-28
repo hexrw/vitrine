@@ -82,6 +82,7 @@ import { useColdConfirm } from '@/features/chat/cold-confirm';
 import { ComposerMenu, type MenuChoice, useMenuChoices } from '@/features/chat/composer-menu';
 import { dialogOpen } from '@/features/shortcuts/registry';
 import { VoiceButton } from '@/features/voice/voice-button';
+import { useAppDrop } from '@/hooks/use-app-drop';
 import { usePhoneLayout } from '@/hooks/use-phone';
 import { readStored, writeStored } from '@/hooks/use-stored';
 import { loadSavedPrompts } from '@/lazy';
@@ -108,6 +109,8 @@ import {
 import { defaultActive, insertToken, menuFor, menuPick, tokenAt } from '@/lib/composer';
 import { composing } from '@/lib/composing';
 import { type BoxState, canSend, historyStep } from '@/lib/conversation';
+import { type Dropped, type DroppedFile, readDropped } from '@/lib/desktop-app';
+import { canCopy, pathWords, spaced, taken, typeOf, without } from '@/lib/drops';
 import { BOX, CHAT, PREPARED, SAVED } from '@/lib/glossary-chat';
 import {
   deskPlusEntries,
@@ -625,12 +628,15 @@ export function PromptBox({
       },
     );
   };
-  const attach = (list: readonly File[]) => {
-    if (!hostedId) return;
+  /** Attaches them; the keys of their chips. */
+  const attach = (list: readonly File[]): number[] => {
+    if (!hostedId) return [];
+    const keys: number[] = [];
     // Where images go to Claude as images, what one message takes counts those here already.
     const images = box.images ? imageSizes(files) : null;
     for (const file of list) {
       const key = ++attachCounter;
+      keys.push(key);
       const preview = file.type.startsWith('image/') ? URL.createObjectURL(file) : null;
       const entry: Attached = {
         key,
@@ -648,6 +654,7 @@ export function PromptBox({
       setFiles((now) => [...now, entry]);
       upload(hostedId, { key, preview }, file, images);
     }
+    return keys;
   };
   const tryAgain = (chip: Attached) => {
     const file = chip.again;
@@ -732,6 +739,79 @@ export function PromptBox({
     own.current.setSelectionRange(at, at);
     setCaret(at);
   });
+
+  // Files dropped on the box in the desktop app, which knows their paths (lib/drops.ts): each a path
+  // in the message or a copy attached, with a button that makes it the other. That button, and a
+  // copy read a moment later, act on the box as it is then.
+  const dropBox = useRef<HTMLDivElement>(null);
+  const writePaths = (dropped: readonly DroppedFile[]): string => {
+    const words = pathWords(dropped, cwd);
+    const from = own.current?.selectionStart ?? text.length;
+    const to = own.current?.selectionEnd ?? from;
+    const next = insertAtCaret(text, spaced(text, words, from, to), from, to);
+    setText(next.text);
+    placeCaret.current = next.caret;
+    own.current?.focus();
+    return words;
+  };
+  const dropActions = useRef({
+    attach,
+    writePaths,
+    toCopies: (_words: string) => {},
+    unattach: (_keys: readonly number[]) => {},
+  });
+  dropActions.current = {
+    attach,
+    writePaths,
+    toCopies: (words) => setText(without(text, words)),
+    unattach: (keys) => {
+      for (const chip of files) if (keys.includes(chip.key)) removeFile(chip);
+    },
+  };
+  /** Attaches copies of them, read from the app; the chips' keys. */
+  const copyDropped = async (drop: number, dropped: readonly DroppedFile[]) => {
+    const read: File[] = [];
+    for (const { n, name } of dropped) {
+      try {
+        read.push(new File([await readDropped(window, drop, n)], name, { type: typeOf(name) }));
+      } catch (error) {
+        toast.error(`${name}: ${error instanceof Error ? error.message : BOX.attach.failed}`);
+      }
+    }
+    return dropActions.current.attach(read);
+  };
+  const takeDrop = ({ drop, files: dropped }: Dropped) => {
+    const { paths, copies } = taken(dropped, cwd);
+    if (paths.length > 0) {
+      const words = writePaths(paths);
+      const n = paths.length;
+      toast(BOX.attach.droppedPath(n), {
+        action: paths.every(canCopy)
+          ? {
+              label: BOX.attach.makeCopy(n),
+              onClick: () => {
+                dropActions.current.toCopies(words);
+                void copyDropped(drop, paths);
+              },
+            }
+          : undefined,
+      });
+    }
+    if (copies.length === 0) return;
+    void copyDropped(drop, copies).then((keys) => {
+      if (keys.length === 0) return;
+      toast(BOX.attach.droppedCopy(keys.length), {
+        action: {
+          label: BOX.attach.makePath(copies.length),
+          onClick: () => {
+            dropActions.current.unattach(keys);
+            dropActions.current.writePaths(copies);
+          },
+        },
+      });
+    });
+  };
+  useAppDrop(dropBox, box.attach && hostedId ? takeDrop : null, setDragging);
 
   // A session after @ (the Master page): picked, it leaves the text and shows as a chip.
   const mention = focused && sessions ? mentionAt(text, caret) : null;
@@ -1585,6 +1665,7 @@ export function PromptBox({
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: files dropped on the box are attached (Attach a file does it by keys)
     <div
+      ref={dropBox}
       className={cn(
         'relative grid gap-1.5 rounded-xl',
         dragging && 'ring-2 ring-ring/50 ring-offset-4 ring-offset-card',

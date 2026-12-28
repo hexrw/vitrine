@@ -580,6 +580,12 @@ pub enum Order {
         place: String,
         file: String,
     },
+    /// `drop 400 600 /Users/me/notes.txt`: a file dropped on the main window, there on its page.
+    Drop {
+        x: f64,
+        y: f64,
+        file: PathBuf,
+    },
     /// `press allow`, `press deny`, `press open` or `press away`: on the last notice.
     Press(Press),
     /// `close`: the main window's close button.
@@ -610,6 +616,12 @@ pub fn order(line: &str) -> Option<Order> {
                 place: place.into(),
                 file: file.into(),
             })
+        }
+        ("drop", rest) => {
+            let mut words = rest.splitn(3, ' ');
+            let (x, y) = (words.next()?.parse().ok()?, words.next()?.parse().ok()?);
+            let file = words.next().map(String::from).and_then(whole)?;
+            Some(Order::Drop { x, y, file })
         }
         ("press", press) => Press::of(press).map(Order::Press),
         ("close", "") => Some(Order::Close),
@@ -1202,6 +1214,14 @@ mod tests {
         assert_eq!(order("press"), None);
         assert_eq!(order("press always"), None);
         assert_eq!(order("programs"), Some(Order::Programs));
+        let file = "/Users/me/my notes.txt".into();
+        let (x, y) = (400.0, 600.0);
+        assert_eq!(
+            order("drop 400 600 /Users/me/my notes.txt"),
+            Some(Order::Drop { x, y, file })
+        );
+        assert_eq!(order("drop 400 600 notes.txt"), None);
+        assert_eq!(order("drop /Users/me/notes.txt"), None);
         let (session, place) = ("s1".to_string(), "editor".to_string());
         assert_eq!(
             order("open editor s1"),

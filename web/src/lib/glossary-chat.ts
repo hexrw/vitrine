@@ -282,6 +282,11 @@ export const BOX = {
     againFor: (name: string) => `Try again: ${name}`,
     tooBig: 'Larger than 10 MB',
     drop: 'Drop to attach',
+    /** What the desktop app made of files dropped on the box, and the button that changes it. */
+    droppedPath: (n: number) => (n === 1 ? 'Added as its path' : `Added as ${n} paths`),
+    droppedCopy: (n: number) => (n === 1 ? 'Attached as a copy' : `Attached as ${n} copies`),
+    makeCopy: (n: number) => (n === 1 ? 'Attach a copy' : 'Attach copies'),
+    makePath: (n: number) => (n === 1 ? 'Use its path' : 'Use their paths'),
     file: (name: string) => `Attached: ${name}`,
     image: (name: string) => `Attached image ${name}`,
     list: 'Attached to this message',

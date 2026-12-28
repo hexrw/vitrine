@@ -64,7 +64,9 @@ function page(mac: boolean, { panel = false } = {}) {
           | 'askNotices'
           | 'programs'
           | 'openSessionFolder'
-          | 'showSessionFile',
+          | 'showSessionFile'
+          | 'droppedFiles'
+          | 'readDropped',
           (...given: unknown[]) => Promise<unknown>
         >
       | undefined,
@@ -172,7 +174,17 @@ describe('the desktop app’s start script', () => {
       'programs',
       'openSessionFolder',
       'showSessionFile',
+      'droppedFiles',
+      'readDropped',
     ]);
+  });
+
+  test('it may ask what was dropped, and for a file of that by two numbers', async () => {
+    const main = page(true);
+    await main.bridge?.droppedFiles('/etc');
+    await main.bridge?.readDropped(1, 0, '/etc/hosts');
+    expect(main.called).toEqual(['dropped_files', 'read_dropped']);
+    expect(main.passed).toEqual([[], [{ drop: 1, n: 0 }]]);
   });
 
   test('the page’s word on Escape hides the panel, and the main window knows no such word', () => {
