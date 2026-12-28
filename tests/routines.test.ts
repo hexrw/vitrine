@@ -860,6 +860,101 @@ describe('a session routine', () => {
   });
 });
 
+describe('how a session routine’s session starts', () => {
+  const start = async (over: Partial<NewRoutine>) => {
+    const r = createRoutine(db, daily({ when: { kind: 'demand' }, ...over }), T0);
+    const s = scheduler();
+    await s.routines.runNow(r.id);
+    return { r, s, run: runsOf(db, r.id)[0], asked: daemon.created[0] };
+  };
+
+  test('what create receives: nothing, one or both, over the defaults for every new session', async () => {
+    expect((await start({})).asked).not.toHaveProperty('startOptions');
+    daemon.created = [];
+    expect((await start({ permissionMode: 'default', effort: null })).asked).not.toHaveProperty(
+      'startOptions',
+    );
+    daemon.created = [];
+    expect((await start({ permissionMode: 'acceptEdits' })).asked?.startOptions).toEqual({
+      permissionMode: 'acceptEdits',
+    });
+    daemon.created = [];
+    setSettings(db, { startPermissionMode: 'manual', startEffort: 'low', scheduledAtOnce: 10 });
+    try {
+      expect((await start({ effort: 'high' })).asked?.startOptions).toEqual({
+        permissionMode: 'manual',
+        effort: 'high',
+      });
+      daemon.created = [];
+      const all = await start({ permissionMode: 'plan', effort: 'max', model: 'opus' });
+      expect(all.asked).toMatchObject({
+        model: 'opus',
+        startOptions: { permissionMode: 'plan', effort: 'max' },
+      });
+      expect(routineView(db, all.r, {}, T0)).toMatchObject({
+        permissionMode: 'plan',
+        effort: 'max',
+        model: 'opus',
+      });
+      daemon.created = [];
+      // The routine names none: the daemon fills in the defaults, as for any new session.
+      expect((await start({})).asked).not.toHaveProperty('startOptions');
+    } finally {
+      setSettings(db, { startPermissionMode: 'default', startEffort: 'default' });
+    }
+  });
+
+  test('a daemon that cannot apply them, or a mode of another build: failed, never started without', async () => {
+    daemon.features = ['wake-queue'];
+    const old = await start({ permissionMode: 'plan' });
+    expect(old.asked).toBeUndefined();
+    expect(old.run?.outcome).toBe('failed');
+    expect(old.run?.why).toStartWith(`could not start: ${RESTART_FIRST.slice(0, 120)}`);
+    daemon.features = null;
+    db.sqlite.query("UPDATE routines SET permission_mode = 'bypassPermissions'").run();
+    await old.s.routines.runNow(old.r.id);
+    expect(daemon.created).toEqual([]);
+    expect(runsOf(db, old.r.id).map((x) => x.why)).toContain(
+      'could not start: its permission mode bypassPermissions is not one a routine may have',
+    );
+  });
+
+  test('bypass is never taken, and a session’s proposal names neither', () => {
+    const bypass = 'bypassPermissions' as never;
+    expect(routineProblem(daily({ permissionMode: bypass }), T0)).toContain('nobody watches');
+    expect(routineProblem(daily({ permissionMode: 'loose' as never }), T0)).toBe(
+      'Permissions: default, manual, plan, acceptEdits, auto, dontAsk.',
+    );
+    expect(routineProblem(daily({ effort: 'huge' as never }), T0)).toBe(
+      'Effort: low, medium, high, xhigh, max.',
+    );
+    expect(routineProblem(daily({ permissionMode: 'dontAsk', effort: 'low' }), T0)).toBeNull();
+    const proposal = daily({ createdBy: 'session', createdByRef: 's1', state: 'proposed' });
+    expect(routineProblem(proposal, T0)).toBeNull();
+    for (const own of [{ permissionMode: 'plan' }, { effort: 'low' }] as const)
+      expect(routineProblem({ ...proposal, ...own }, T0)).toContain('Only you choose');
+    // The owner's edit of the proposal does, before accepting it.
+    const p = createRoutine(db, proposal, T0);
+    expect(editRoutine(db, p.id, { permissionMode: 'plan' }, T0)).toMatchObject({
+      routine: { state: 'proposed', permissionMode: 'plan' },
+    });
+  });
+
+  test('an edit of the prompt leaves the mode and the effort; the next clears them, keeping other options', () => {
+    const r = createRoutine(db, daily({ permissionMode: 'plan', effort: 'high' }), T0);
+    db.sqlite.query(`UPDATE routines SET options = '{"effort":"high","later":1}'`).run();
+    expect(editRoutine(db, r.id, { prompt: 'Look again.' }, T0)).toMatchObject({
+      routine: { permissionMode: 'plan', options: '{"effort":"high","later":1}' },
+    });
+    expect(editRoutine(db, r.id, { effort: 'low' }, T0)).toMatchObject({
+      routine: { permissionMode: 'plan', options: '{"effort":"low","later":1}' },
+    });
+    expect(editRoutine(db, r.id, { permissionMode: null, effort: null }, T0)).toMatchObject({
+      routine: { permissionMode: 'default', options: '{"later":1}' },
+    });
+  });
+});
+
 describe('limits', () => {
   test('the switch: a time is refused, naming the setting; Run now still runs', async () => {
     setSettings(db, { schedulerRuns: false });
@@ -1144,6 +1239,41 @@ describe('the routes', () => {
     ).toBe('active');
     expect((await call('DELETE', `/api/routines/${routine.id}`)).status).toBe(200);
     expect((await call('GET', `/api/routines/${routine.id}`)).status).toBe(404);
+  });
+
+  test('permissions and effort: made and edited, bypass refused with its reason', async () => {
+    const { call } = setup();
+    const session = {
+      name: 'Daily review',
+      action: 'start',
+      prompt: 'Look.',
+      cwd: FOLDER,
+      when: { kind: 'demand' },
+    };
+    const refused = await call('POST', '/api/routines', {
+      ...session,
+      permissionMode: 'bypassPermissions',
+    });
+    expect(refused.status).toBe(400);
+    expect(((await refused.json()) as { error: string }).error).toContain(
+      'nobody watches its runs',
+    );
+    const res = await call('POST', '/api/routines', {
+      ...session,
+      permissionMode: 'auto',
+      effort: 'high',
+    });
+    const { routine } = (await res.json()) as { routine: { id: string } };
+    expect(routine).toMatchObject({ permissionMode: 'auto', effort: 'high' });
+    const path = `/api/routines/${routine.id}`;
+    expect((await call('PATCH', path, { permissionMode: 'bypassPermissions' })).status).toBe(400);
+    expect(await (await call('PATCH', path, { prompt: 'Look again.' })).json()).toMatchObject({
+      routine: { permissionMode: 'auto', effort: 'high' },
+    });
+    const cleared = await call('PATCH', path, { permissionMode: 'default', effort: null });
+    expect(await cleared.json()).toMatchObject({
+      routine: { permissionMode: 'default', effort: null },
+    });
   });
 
   test('a proposal: listed, accepted only from the page, dismissed; Run now refused naming the cap', async () => {

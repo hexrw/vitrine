@@ -132,7 +132,28 @@ describe('vitrine routine', () => {
     expect((await asOwner(['history', 'Morning review'])).out).toEndWith(
       '  done session s1  one is stale\n',
     );
+    expect((await asOwner(['show', 'Morning review'])).err).toBe('');
     expect((await asOwner(['show', 'Morning review'])).out).toEndWith(', done: one is stale\n');
+  });
+
+  test('permissions, model and effort: shown, kept over an edit; bypass refused', async () => {
+    const add = (...options: string[]) =>
+      asOwner(['add', 'Tidy', ...options, '--prompt-file', '-'], 'Tidy up.');
+    const bypass = await add('--permissions', 'bypassPermissions');
+    expect(bypass.code).toBe(1);
+    expect(bypass.err).toContain('nobody watches its runs');
+    expect((await add('--permissions', 'plan', '--effort', 'high')).code).toBe(0);
+    expect((await asOwner(['edit', 'Tidy', '--model', 'opus'])).code).toBe(0);
+    expect((await asOwner(['show', 'Tidy'])).out).toContain(
+      '\n  Permissions: Plan only · Effort: High · Model: opus\n',
+    );
+    await asOwner(['edit', 'Tidy', '--permissions', 'default', '--effort', 'default']);
+    expect(findRoutine(db, 'Tidy')).toMatchObject({
+      permissionMode: 'default',
+      options: null,
+      model: 'opus',
+    });
+    db.sqlite.query("DELETE FROM routines WHERE name = 'Tidy'").run();
   });
 
   test('inside a session: list and show work; making, running, pausing and resuming are refused', async () => {
@@ -183,6 +204,15 @@ describe('vitrine routine', () => {
     const script = await asSession(['propose', 'Cleanup', '--command', 'rm -rf build']);
     expect(script.code).toBe(2);
     expect(script.err).toContain('cannot propose a routine that runs a command');
+    for (const own of [
+      ['--permissions', 'auto'],
+      ['--effort', 'high'],
+    ]) {
+      const refused = await asSession(['propose', 'Freer', ...own], 'Do it.');
+      expect(refused.code).toBe(2);
+      expect(refused.err).toContain(`cannot propose a routine’s ${own[0]}`);
+    }
+    expect(findRoutine(db, 'Freer')).toBe('none');
   });
 
   test(

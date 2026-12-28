@@ -26,6 +26,7 @@ import {
   pauseRoutine,
   proposalRefusal,
   queueRunNow,
+  ROUTINE_MODES,
   type RoutineRow,
   resumeRoutine,
   routineProblem,
@@ -36,8 +37,21 @@ import {
 import { getSettings } from '../core/settings.ts';
 import { homeRelative } from '../core/start.ts';
 import { parseRepeat, parseTimePhrase, type Repeat } from '../shared/repeat.ts';
+import {
+  CLAUDE_DEFAULT,
+  EFFORTS,
+  lenientStartOptions,
+  startDefaults,
+  startSummary,
+} from '../shared/start-options.ts';
 import { whenText } from '../shared/time-format.ts';
-import type { RoutineMissed, RoutineNotify, RoutineWhen } from '../shared/types.ts';
+import type {
+  RoutineMissed,
+  RoutineNotify,
+  RoutinePermissionMode,
+  RoutineWhen,
+  StartEffort,
+} from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 import { fileWithin, insideSession } from './common.ts';
 import { readStdin } from './compact.ts';
@@ -131,6 +145,12 @@ async function promptOf(input: Input, required: boolean): Promise<string | undef
   return undefined;
 }
 
+/** A start option as typed: `default` for none; routineProblem checks the rest. */
+const named = <V extends string>(input: Input, name: string): V | null | undefined => {
+  const v = input.str(name);
+  return v === undefined ? undefined : v === CLAUDE_DEFAULT ? null : (v as V);
+};
+
 const num = (input: Input, name: string) => {
   const v = input.str(name);
   if (v === undefined) return undefined;
@@ -160,6 +180,8 @@ async function fieldsOf(
     ...(command === undefined ? { prompt: await promptOf(input, promptRequired) } : {}),
     ...(cwd !== undefined ? { cwd } : {}),
     ...(input.str('model') !== undefined ? { model: input.str('model') } : {}),
+    permissionMode: named<RoutinePermissionMode>(input, 'permissions'),
+    effort: named<StartEffort>(input, 'effort'),
     ...(input.flag('continued') ? { sessionMode: 'continued' as const } : {}),
     ...(input.flag('fresh') ? { sessionMode: 'fresh' as const } : {}),
     when: whenOf(input, now),
@@ -213,6 +235,12 @@ async function routine(input: Input): Promise<void> {
         console.log(
           `  In ${v.cwd}. ${v.whenText}${v.nextAt ? `, next ${whenText(v.nextAt, prefs, now)}` : ''}. When missed: ${v.missed}.`,
         );
+        if (v.action === 'start') {
+          const own = lenientStartOptions({ permissionMode: v.permissionMode, effort: v.effort });
+          console.log(
+            `  ${startSummary({ ...startDefaults(settings), ...own })}${v.model ? ` · Model: ${v.model}` : ''}`,
+          );
+        }
         console.log(
           v.action === 'run'
             ? `  Limits: ${v.timeoutMinutes} min a run, ${v.maxRunsPerDay} runs a day (${v.runsToday} today).`
@@ -284,6 +312,12 @@ async function routine(input: Input): Promise<void> {
             'A session cannot propose a routine that runs a command: only the owner makes those.',
             EXIT_REFUSED,
           );
+        for (const option of ['permissions', 'effort'])
+          if (proposing && input.str(option) !== undefined)
+            die(
+              `A session cannot propose a routine’s --${option}: only the owner chooses it, when they accept the routine.`,
+              EXIT_REFUSED,
+            );
         if (proposing && sid) {
           const refused = proposalRefusal(db, sid, now);
           if (refused) die(refused, EXIT_REFUSED);
@@ -298,6 +332,8 @@ async function routine(input: Input): Promise<void> {
           cwd,
           projectId: projectHolding(db, cwd, now)?.id ?? null,
           model: f.model,
+          permissionMode: f.permissionMode,
+          effort: f.effort,
           sessionMode: f.sessionMode,
           when: f.when ?? { kind: 'demand' },
           missed: f.missed,
@@ -432,6 +468,18 @@ export const ROUTINE: CommandSpec[] = [
       },
       { name: 'fresh', type: 'boolean', help: 'with edit: a fresh session each run again' },
       { name: 'model', type: 'string', metavar: 'MODEL', help: 'the model of a session routine' },
+      {
+        name: 'permissions',
+        type: 'string',
+        metavar: 'MODE',
+        help: `what its session may do without asking: ${ROUTINE_MODES.join(', ')} (owner only)`,
+      },
+      {
+        name: 'effort',
+        type: 'string',
+        metavar: 'LEVEL',
+        help: `how much its session thinks: ${['default', ...EFFORTS.map((e) => e.value)].join(', ')} (owner only)`,
+      },
       {
         name: 'missed',
         type: 'string',

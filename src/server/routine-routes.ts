@@ -35,15 +35,18 @@ import {
   runView,
 } from '../core/routines.ts';
 import { getSettings } from '../core/settings.ts';
+import { CLAUDE_DEFAULT } from '../shared/start-options.ts';
 import type {
   RoutineCalendarResponse,
   RoutineCreate,
+  RoutinePermissionMode,
   RoutineResponse,
   RoutineRunStarted,
   RoutineSaved,
   RoutinesResponse,
   RoutineWhen,
   RoutineWhenRead,
+  StartEffort,
 } from '../shared/types.ts';
 import { WHEN_TEXT_MAX, type WhenReader, zoneKnown } from './routine-when.ts';
 import type { Scheduler } from './scheduler.ts';
@@ -99,6 +102,10 @@ function whenOf(v: unknown): RoutineWhen | undefined {
   return undefined;
 }
 
+/** A start option as named: null, or Claude Code's own default, for none; checked by routineProblem. */
+const named = <V extends string>(v: unknown): V | null | undefined =>
+  v === undefined ? undefined : v === null || v === CLAUDE_DEFAULT ? null : (String(v) as V);
+
 /** The fields a create or an edit gives; undefined where absent. */
 function fieldsOf(b: Record<string, unknown>): Partial<RoutineCreate> {
   const action = b.action === 'start' || b.action === 'run' ? b.action : undefined;
@@ -113,6 +120,8 @@ function fieldsOf(b: Record<string, unknown>): Partial<RoutineCreate> {
     command: b.command === null ? null : str(b.command),
     cwd: str(b.cwd)?.trim(),
     model: b.model === null ? null : str(b.model)?.trim().slice(0, 100),
+    permissionMode: named<RoutinePermissionMode>(b.permissionMode),
+    effort: named<StartEffort>(b.effort),
     sessionMode,
     when: whenOf(b.when),
     missed,
@@ -226,6 +235,8 @@ export function routineRoutes(
       cwd,
       projectId: cwd ? (projectHolding(db, cwd, at)?.id ?? null) : null,
       model: f.model,
+      permissionMode: f.permissionMode,
+      effort: f.effort,
       sessionMode: f.sessionMode,
       when: f.when,
       missed: f.missed,

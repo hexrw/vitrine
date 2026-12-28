@@ -236,12 +236,12 @@ Times are written in one place, `src/shared/time-format.ts`; the web app's `lib/
 
 A **routine** is something Vitrine runs by itself at its times, or on Run now. It does one of two things:
 
-- **Starts a session** (action `start`): a hosted session in the routine's folder, given its prompt, through the daemon's `create` as New session starts one, titled "Daily review · Wed 16 Dec 09:00". **Fresh** (the default) starts a new session each run; **continued** prompts the routine's one hosted session again (a new one is started when it is gone or archived; the run is skipped while it works or waits on the owner). `{date}` and `{last_run}` in the prompt are filled in. Sessions start in the default permission mode of the owner's Claude Code settings.
+- **Starts a session** (action `start`): a hosted session in the routine's folder, given its prompt, through the daemon's `create` as New session starts one, titled "Daily review · Wed 16 Dec 09:00". **Fresh** (the default) starts a new session each run; **continued** prompts the routine's one hosted session again (a new one is started when it is gone or archived; the run is skipped while it works or waits on the owner). `{date}` and `{last_run}` in the prompt are filled in. Its session starts with the defaults for every new session (Settings, Sessions) and, over them, the model, permission mode and effort the routine names ([How its session starts](#how-its-session-starts)).
 - **Runs a command** (action `run`): one command line in its folder through `runCommand`: `/bin/sh -c` without `-l` or `-i`, so no shell profile is read, standard error joined to the output, an environment of `PATH`, `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_ALL`, `LC_CTYPE`, `TMPDIR`, `TZ`, `VITRINE_ROUTINE` and `VITRINE_ROUTINE_RUN` only (no token, no session marker), and a deadline (`routineScriptMinutes`, at most 120 minutes) that stops it and everything it started. No agent, no spend.
 
 | Part | Code | Owns |
 |---|---|---|
-| Store and rules | `src/core/routines.ts`, tables `routines` and `routine_runs` (their own migration) | The routine (name, action, prompt or command, folder and project, model, fresh or continued, when, the missed rule, its limits, notify, state, failures in a row, who made it and how); each run (trigger, due, started, ended, outcome, why, attempt, late, its hosted and Claude session, a command's exit code and its output's last 40 lines, or a session's last reply ([What it said](#what-it-said)), at most 4,000 characters, redacted; spend baselines; time worked); the caps (`startRefusal`), the views, the Calendar's items |
+| Store and rules | `src/core/routines.ts`, tables `routines` and `routine_runs` (their own migration) | The routine (name, action, prompt or command, folder and project, model, permission mode, effort (in `options`, JSON whose unknown keys stay), fresh or continued, when, the missed rule, its limits, notify, state, failures in a row, who made it and how); each run (trigger, due, started, ended, outcome, why, attempt, late, its hosted and Claude session, a command's exit code and its output's last 40 lines, or a session's last reply ([What it said](#what-it-said)), at most 4,000 characters, redacted; spend baselines; time worked); the caps (`startRefusal`), the views, the Calendar's items |
 | Runner | `src/server/routine-runner.ts`, driven by the scheduler's tick | Taking what came due, starting runs, following them to their end, Run now |
 | Routes | `src/server/routine-routes.ts`, on the terminals bridge (its checks) | `GET /api/routines`, `GET /api/routines/calendar?from&to`, `GET /api/routines/:id`, `POST /api/routines`, `PATCH /api/routines/:id`, `POST /api/routines/:id/run`, `.../pause`, `.../resume`, `.../accept`, `.../dismiss`, `DELETE /api/routines/:id`, `POST /api/routines/read-when` ([The When box](#the-when-box)) |
 | Command | `src/cli/routine.ts` | `vitrine routine` |
@@ -263,6 +263,12 @@ vitrine routine edit NAME [--at WHEN] [--repeat RULE] [--on-demand] [--rename NA
 ```
 
 No `--at` is on demand. The prompt comes from `--prompt-file FILE` or standard input; a session's proposal takes a file only from its working folder (`fileWithin` in `src/cli/common.ts`, as `vitrine compact --handoff-file`), since `routine show` prints it and neither asks for permission. Exit status: 0 done, 2 refused (inside a session, a cap), 1 anything else.
+
+### How its session starts
+
+`routines.permission_mode` holds `default` or one of New session's modes (Ask first, Plan only, Accept edits, Auto, Don't ask) and `routines.options.effort` an effort. Bypass permissions is refused everywhere (`routineProblem`), since nobody watches a run. When the routine names one, the runner sends `create` the whole record, the defaults with the routine's over them; when it names none it sends no start options and the daemon applies the defaults. A daemon too old to apply them makes the run `failed` in those words (`startOptionsRefusal`), and so does a stored mode this build does not know (`ownStart`): a run never starts with more freedom than was chosen. A continued routine's session gets them when it is first started. An edit that does not name them leaves them as they are.
+
+Only the owner names them: `--permissions` and `--effort` with `add` and `edit`, or the page. `propose` refuses both (exit 2), so a proposal that needs more is edited by its owner before it is accepted.
 
 ### A run
 
@@ -314,7 +320,7 @@ Every start meets, in order: the switch `schedulerRuns` (scheduled times only; t
 
 ### Not yet
 
-Permission modes other than the default (they need the daemon's `create` to take one), a fresh worktree per run, "start only when the heavy slot is free", the API-error retry (`StopFailure`), the 80% spend note to the session, and archiving runs past the routine's `keepRuns`.
+A fresh worktree per run, "start only when the heavy slot is free", the API-error retry (`StopFailure`), the 80% spend note to the session, and archiving runs past the routine's `keepRuns`.
 
 ## Compatibility
 

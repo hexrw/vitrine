@@ -18,18 +18,22 @@ import {
   repeatWords,
   wallOf,
 } from '../shared/repeat.ts';
+import { EFFORTS, PERMISSION_MODES } from '../shared/start-options.ts';
 import { clockText, type TimePrefs, whenText } from '../shared/time-format.ts';
 import type {
   AppSettings,
   HostedRoutineMark,
+  HostedStartOptions,
   RoutineAction,
   RoutineCalendarItem,
   RoutineMissed,
   RoutineNotify,
   RoutineOutcome,
+  RoutinePermissionMode,
   RoutineRunView,
   RoutineView,
   RoutineWhen,
+  StartEffort,
 } from '../shared/types.ts';
 import { ACCESS_RULE } from './access.ts';
 import { atomic, type Db, newId } from './db.ts';
@@ -196,6 +200,9 @@ export interface NewRoutine {
   cwd: string;
   projectId?: string | null;
   model?: string | null;
+  /** How its session is started; absent, null or default: as any new session is. */
+  permissionMode?: RoutinePermissionMode | null;
+  effort?: StartEffort | null;
   sessionMode?: 'fresh' | 'continued';
   when: RoutineWhen;
   missed?: RoutineMissed;
@@ -218,8 +225,30 @@ export const NOTIFY: readonly RoutineNotify[] = ['always', 'news', 'failure', 'n
 /** When a routine tells of a run's end; a value this build does not know reads as always. */
 export const notifyOf = (r: Pick<RoutineRow, 'notify'>): RoutineNotify =>
   NOTIFY.find((n) => n === r.notify) ?? 'always';
+/** The permission modes a routine may name. */
+export const ROUTINE_MODES: readonly RoutinePermissionMode[] = [
+  'default',
+  ...PERMISSION_MODES.flatMap((m) => (m.value === 'bypassPermissions' ? [] : [m.value])),
+];
 const positive = (v: number | null | undefined) =>
   v === null || v === undefined || (Number.isFinite(v) && v > 0);
+
+/** What is wrong with how a routine's session is to be started, in words, or null. */
+function startProblem(r: NewRoutine): string | null {
+  const mode: string = r.permissionMode ?? 'default';
+  const effort: string | null = r.effort ?? null;
+  if (mode === 'bypassPermissions')
+    return 'A routine never bypasses permissions: nobody watches its runs. Choose another permission mode.';
+  if (!ROUTINE_MODES.some((m) => m === mode)) return `Permissions: ${ROUTINE_MODES.join(', ')}.`;
+  if (effort !== null && !EFFORTS.some((e) => e.value === effort))
+    return `Effort: ${EFFORTS.map((e) => e.value).join(', ')}.`;
+  if (
+    (r.createdBy !== 'owner' || r.state === 'proposed') &&
+    (mode !== 'default' || effort !== null)
+  )
+    return 'Only you choose a routine’s permissions and effort, on the Routines page or in your own terminal.';
+  return null;
+}
 
 /** What is wrong with a routine as given, in words, or null. */
 export function routineProblem(r: NewRoutine, now: number): string | null {
@@ -230,6 +259,8 @@ export function routineProblem(r: NewRoutine, now: number): string | null {
   if (r.action === 'start') {
     if (!r.prompt?.trim()) return 'A routine that starts a session needs its prompt.';
     if (r.prompt.length > PROMPT_MAX) return `A prompt has at most ${PROMPT_MAX} characters.`;
+    const start = startProblem(r);
+    if (start) return start;
   } else {
     if (!r.command?.trim()) return 'A routine that runs a command needs its command line.';
     if (r.command.length > COMMAND_MAX)
@@ -265,6 +296,44 @@ export function routineProblem(r: NewRoutine, now: number): string | null {
   return null;
 }
 
+/** routines.options with this effort; every other key in it, one of another build's too, stays. */
+function withEffort(record: string | null, effort: StartEffort | null): string | null {
+  const { effort: _before, ...rest } = readOptions(record);
+  const next = effort === null ? rest : { effort, ...rest };
+  return Object.keys(next).length > 0 ? JSON.stringify(next) : null;
+}
+
+function readOptions(record: string | null): Record<string, unknown> {
+  try {
+    const value: unknown = JSON.parse(record ?? '{}');
+    return value && typeof value === 'object' && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+const modeOf = (r: Pick<RoutineRow, 'permissionMode'>): RoutinePermissionMode =>
+  ROUTINE_MODES.find((m) => m === r.permissionMode) ?? 'default';
+const effortOf = (r: Pick<RoutineRow, 'options'>): StartEffort | null => {
+  const { effort } = readOptions(r.options);
+  return EFFORTS.find((e) => e.value === effort)?.value ?? null;
+};
+
+/**
+ * The start options a routine names itself; none: its session starts as any new one does. Throws
+ * for a permission mode this build does not know, since without it the run could do more than it
+ * was allowed.
+ */
+export function ownStart(r: Pick<RoutineRow, 'permissionMode' | 'options'>): HostedStartOptions {
+  const mode = modeOf(r);
+  if (mode !== r.permissionMode)
+    throw new Error(`its permission mode ${r.permissionMode} is not one a routine may have`);
+  const effort = effortOf(r);
+  return { ...(mode !== 'default' ? { permissionMode: mode } : {}), ...(effort ? { effort } : {}) };
+}
+
 /** A routine's row from what was given (checked with routineProblem first). */
 function rowOf(r: NewRoutine, id: string, now: number): RoutineRow {
   const w = r.when;
@@ -277,7 +346,7 @@ function rowOf(r: NewRoutine, id: string, now: number): RoutineRow {
     cwd: r.cwd,
     projectId: r.projectId ?? null,
     model: r.action === 'start' ? r.model?.trim() || null : null,
-    permissionMode: 'default',
+    permissionMode: (r.action === 'start' && r.permissionMode) || 'default',
     sessionMode: r.action === 'start' ? (r.sessionMode ?? 'fresh') : 'fresh',
     continueHostedId: null,
     ruleKind: w.kind,
@@ -303,7 +372,7 @@ function rowOf(r: NewRoutine, id: string, now: number): RoutineRow {
     pausedAt: null,
     pausedWhy: null,
     deletedAt: null,
-    options: null,
+    options: withEffort(null, r.action === 'start' ? (r.effort ?? null) : null),
   };
 }
 
@@ -358,6 +427,8 @@ function asNew(r: RoutineRow): NewRoutine {
     cwd: r.cwd,
     projectId: r.projectId,
     model: r.model,
+    permissionMode: modeOf(r),
+    effort: effortOf(r),
     sessionMode: r.sessionMode === 'continued' ? 'continued' : 'fresh',
     when,
     missed: MISSED.find((m) => m === r.missed) ?? 'ask',
@@ -410,7 +481,12 @@ export function editRoutine(
     acceptedAt: before.acceptedAt,
     pausedAt: before.pausedAt,
     pausedWhy: before.pausedWhy,
-    options: before.options,
+    // What the edit does not name stays as it is stored, a value of another build included.
+    permissionMode:
+      patch.permissionMode === undefined && next.action === 'start'
+        ? before.permissionMode
+        : next.permissionMode,
+    options: patch.effort === undefined ? before.options : withEffort(before.options, patch.effort),
     continueHostedId: merged.sessionMode === 'continued' ? before.continueHostedId : null,
   };
   atomic(db, () => {
@@ -996,6 +1072,8 @@ export function routineView(
     nextAt: next?.nextAt ?? null,
     lastRun: last ? runView(last) : null,
     runsToday: runsStartedSince(db, dayStart(now), r.id).length,
+    permissionMode: modeOf(r),
+    effort: effortOf(r),
   };
 }
 

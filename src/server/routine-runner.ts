@@ -39,6 +39,7 @@ import {
   notifyOf,
   openRoutineRuns,
   outputTail,
+  ownStart,
   pauseRoutine,
   RETRY_AFTER_MS,
   type RoutineRow,
@@ -71,8 +72,8 @@ import { getSettings } from '../core/settings.ts';
 import { getSession } from '../core/store.ts';
 import { withLifecycle } from '../daemon/archive.ts';
 import { DaemonUnavailable } from '../daemon/client.ts';
-import { defaultsRefusal } from '../daemon/protocol.ts';
-import { startDefaults } from '../shared/start-options.ts';
+import { defaultsRefusal, startOptionsRefusal } from '../daemon/protocol.ts';
+import { isDefaultStart, startDefaults } from '../shared/start-options.ts';
 import { clockText } from '../shared/time-format.ts';
 import type { AppSettings, HostedSession } from '../shared/types.ts';
 import type { SchedulerDaemon } from './scheduler.ts';
@@ -412,14 +413,20 @@ export class RoutineRunner {
           return;
         }
       }
-      // It starts with the defaults: never through a daemon that would start claude without them.
+      // It starts with the defaults and what the routine names over them: never through a daemon
+      // that would start claude without them.
       const settings = getSettings(this.#db);
       const ask = async () => (this.#daemon.hello ? this.#daemon.hello() : null);
-      const refused = await defaultsRefusal(settings, ask);
+      const own = ownStart(r);
+      const named = !isDefaultStart(own);
+      const options = { ...startDefaults(settings), ...own };
+      const refused = named
+        ? startOptionsRefusal(options, await ask())
+        : await defaultsRefusal(settings, ask);
       if (refused) throw new Error(refused);
       const { backing } = await startKind({
         cwd: r.cwd,
-        options: startDefaults(settings),
+        options,
         settings,
         hello: ask,
       });
@@ -428,6 +435,7 @@ export class RoutineRunner {
         title: runTitle(r, run.dueAt, prefs),
         prompt: text,
         ...(r.model ? { model: r.model } : {}),
+        ...(named ? { startOptions: options } : {}),
         ...(backing === 'chat' ? { backing } : {}),
       });
       updateRoutineRun(this.#db, run.id, {
