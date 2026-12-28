@@ -29,6 +29,7 @@ The chat reads from top to bottom in one column: your prompts, Claude's words, a
 - A file edit shows its change under its line. A long one shows its first lines, with a button for the rest.
 - A command that failed shows the last lines of its output.
 - Press any line to see everything the call did; press it again to close it.
+- `[` and `]` go to the previous and the next of your prompts, with the cursor in no field. While the end is out of view, buttons over the message box do the same and jump to the end.
 - More than eight finished calls in a row are one line, such as "12 calls · 3 files", that opens to them.
 
 ## How its work was confirmed

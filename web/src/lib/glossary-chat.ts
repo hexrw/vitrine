@@ -81,6 +81,9 @@ export const CHAT = {
   openImage: (n: number) => `Open image ${n}`,
   cut: 'Cut here: the text is longer.',
   jumpToEnd: 'Jump to the end',
+  /** Beside it, and the keys [ and ]: to the prompt before or after what is in view. */
+  prevPrompt: 'Previous prompt',
+  nextPrompt: 'Next prompt',
   /**
    * A screen of Claude Code's own in the session's terminal (a slash command's panel, a dialog no
    * card holds), which the chat cannot draw.

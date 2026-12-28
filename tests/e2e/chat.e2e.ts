@@ -378,18 +378,24 @@ test('the chat view: switch and keys, a streamed reply, send, queue, interrupt, 
     await expect(box).toHaveValue('');
     const said = chat.locator('[data-chat-sent]', { hasText: 'hello chat' });
     await expect(said).toBeVisible();
-    // Both voices in one size, and the bubble ends where Claude's prose does.
+    // Both voices in one size, their words from one left edge, the prompt on a band of the column.
     const measured = (el: Element) => ({
+      left: el.getBoundingClientRect().left,
       right: el.getBoundingClientRect().right,
       size: getComputedStyle(el).fontSize,
       line: getComputedStyle(el).lineHeight,
     });
-    const bubble = await said.locator(':scope > div').first().evaluate(measured);
+    const bubble = await said.locator('[data-prompt-words]').evaluate(measured);
+    const band = await said.evaluate((el) => {
+      const rows = el.closest('[data-chat-rows]') as Element;
+      return Math.abs(el.getBoundingClientRect().width - rows.getBoundingClientRect().width);
+    });
+    expect(band).toBeLessThanOrEqual(1);
     const prose = await chat
       .locator('[data-chat-text] .prose-report > p')
       .first()
       .evaluate(measured);
-    expect(Math.abs(bubble.right - prose.right)).toBeLessThanOrEqual(24);
+    expect(Math.abs(bubble.left - prose.left)).toBeLessThanOrEqual(1);
     expect([bubble.size, bubble.line]).toEqual(['14px', '22px']);
     expect([prose.size, prose.line]).toEqual(['14px', '22px']);
     // A reply's more button stands there too, beside its first line, not at the column's edge.
@@ -1030,7 +1036,10 @@ test('opening a call at the end keeps its row where it was; Copy reply says when
       const at = await l.boundingBox();
       return (at?.x ?? 0) + (at?.width ?? 0) / 2;
     };
-    expect(Math.abs((await middle(back)) - (await middle(chat)))).toBeLessThanOrEqual(2);
+    // With the ways to the prompts beside it.
+    const jumps = chat.locator('[data-chat-jumps]');
+    await expect(jumps.getByRole('button')).toHaveCount(3);
+    expect(Math.abs((await middle(jumps)) - (await middle(chat)))).toBeLessThanOrEqual(2);
     // By keys: closing it with Enter leaves the row where it is too.
     await row.focus();
     const focusedTop = await top();
@@ -1212,6 +1221,56 @@ test('keys: Tab lands on the newest row, the arrows move between rows, a skip li
     await skip.focus();
     await page.keyboard.press('Enter');
     await expect(chat.locator('[data-chat-input]')).toBeFocused();
+  } finally {
+    await hosted.remove();
+  }
+  expect(problems).toEqual([]);
+});
+
+test('[ and ] go from prompt to prompt, and past the last one to the end', async ({ page }) => {
+  test.setTimeout(90_000);
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  const asks = ['Mix the dough', 'Shape the loaf', 'Bake it'];
+  const hosted = await hostedWith(page, 'Teff', (base) =>
+    asks
+      .map(
+        (ask, i) =>
+          line({
+            ...base,
+            type: 'user',
+            uuid: `teff-ask-${i}`,
+            timestamp: iso(i * 100),
+            message: { role: 'user', content: ask },
+          }) + commands(base, `teff${i}`, 40),
+      )
+      .join(''),
+  );
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/sessions/${hosted.session.id}`);
+    const chat = await showChat(page);
+    await expect(chat.getByText('echo teff2-0040 | tr a-z A-Z')).toBeVisible();
+    const at = (ask: string) =>
+      chat.locator('[data-chat-rows] > li > article', {
+        has: page.locator('[data-chat-prompt]', { hasText: ask }),
+      });
+    // In the box the keys write: from the page they step.
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('[');
+    await expect(at('Bake it')).toBeFocused();
+    await expect(at('Bake it')).toBeInViewport();
+    await page.keyboard.press('[');
+    await expect(at('Shape the loaf')).toBeFocused();
+    await page.keyboard.press(']');
+    await expect(at('Bake it')).toBeFocused();
+    // The buttons over the box do the same; past the last prompt, the end.
+    await chat.getByRole('button', { name: 'Previous prompt' }).click();
+    await expect(at('Shape the loaf')).toBeFocused();
+    await page.keyboard.press(']');
+    await page.keyboard.press(']');
+    await expect(chat.getByText('echo teff2-0040 | tr a-z A-Z')).toBeInViewport();
+    await expect(chat.locator('[data-chat-jumps]')).toHaveCount(0);
   } finally {
     await hosted.remove();
   }

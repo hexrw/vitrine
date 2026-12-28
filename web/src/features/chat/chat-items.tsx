@@ -1,5 +1,5 @@
-// What a conversation's rows look like (docs/chat.md): the owner's prompts as bubbles on the
-// right, Claude's text as Markdown, tool calls as one quiet line each that opens to what they did
+// What a conversation's rows look like (docs/chat.md): the person's prompts as bands across the
+// column, Claude's text as Markdown, tool calls as one quiet line each that opens to what they did
 // (a command and its output, an edit as a diff, a read's lines, a search's hits, a fetch, a
 // subagent's own steps, a task list, a plan, questions and their answers), quiet notes for
 // compaction, /clear, a mode or model change and a stop. Text from the transcript is untrusted:
@@ -108,11 +108,7 @@ function Images({
 function Attachments({ files }: { files: ReturnType<typeof attachmentsIn>['files'] }) {
   if (files.length === 0) return null;
   return (
-    <ul
-      aria-label={BOX.attach.sent}
-      className="flex flex-wrap justify-end gap-1.5"
-      data-attachments=""
-    >
+    <ul aria-label={BOX.attach.sent} className="flex flex-wrap gap-1.5" data-attachments="">
       {files.map((f) =>
         f.image ? (
           <li key={f.name}>
@@ -215,19 +211,15 @@ export function PromptBubble({
           <p className="sr-only">{CHAT.you}</p>
         )
       }
+      aside={
+        <>
+          {more && <span className="-my-2 flex pointer-coarse:-my-3">{more}</span>}
+          {item.at !== null && clock(item.at)}
+        </>
+      }
     >
       <Attachments files={files} />
       {item.images > 0 && <Images sessionId={sessionId} at={item.pos} count={item.images} />}
-      {(more || item.at !== null) && (
-        <span className="flex items-center gap-1 text-muted-foreground text-xs tabular-nums pointer-coarse:items-start">
-          {/* Taller than the time beside it. On a touch screen it reaches up over the bubble's
-              edge, not its text, and has its room below: the row clips what leaves it. */}
-          {more && (
-            <span className="-my-2 flex pointer-coarse:-mt-3.5 pointer-coarse:mb-0">{more}</span>
-          )}
-          {item.at !== null && clock(item.at)}
-        </span>
-      )}
     </OwnerBubble>
   );
 }
@@ -255,7 +247,7 @@ export function SentBubble({
       <p
         role={failed ? 'alert' : 'status'}
         className={cn(
-          'flex flex-wrap items-center justify-end gap-x-2 text-xs',
+          'flex flex-wrap items-center gap-x-2 text-xs',
           failed ? 'text-destructive' : 'text-muted-foreground',
         )}
       >
@@ -309,7 +301,7 @@ function ContextLine({ text }: { text: string }) {
   if (view.person === null && view.session.length === 0) return null;
   return (
     <div data-chat-context="" className="chat-measure">
-      <div className="grid justify-items-end gap-1 pl-[12%] text-xs">
+      <div className="grid justify-items-start gap-1 pl-(--chat-gutter) text-xs">
         {view.person !== null && <PersonNotes text={view.person} />}
         {view.session.length > 0 && (
           <SessionNotes
@@ -328,8 +320,8 @@ function PersonNotes({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
   const { answers } = contextParts(text);
   return (
-    <div data-hook-note-for="person" className="grid justify-items-end gap-1">
-      <p className="flex flex-wrap items-center justify-end gap-x-2 text-muted-foreground">
+    <div data-hook-note-for="person" className="grid justify-items-start gap-1">
+      <p className="flex flex-wrap items-center gap-x-2 text-muted-foreground">
         <span>{answers.length > 0 ? NEXT.sentWith(answers) : NEXT.added}</span>
         <Button
           size="xs"
@@ -358,7 +350,7 @@ function SessionNotes({
 }) {
   const [open, setOpen] = useState(startOpen);
   return (
-    <div data-hook-notes="" className="grid justify-items-end gap-1">
+    <div data-hook-notes="" className="grid justify-items-start gap-1">
       <Button
         size="xs"
         variant="link"
@@ -382,7 +374,7 @@ function NoteText({ text, hookNote = false }: { text: string; hookNote?: boolean
   return (
     <p
       data-hook-note={hookNote ? '' : undefined}
-      className="max-w-full whitespace-pre-wrap rounded-lg bg-fill px-3 py-2 text-foreground [overflow-wrap:anywhere]"
+      className="max-w-full whitespace-pre-wrap border-l pl-3 text-foreground [overflow-wrap:anywhere]"
     >
       {text}
     </p>
