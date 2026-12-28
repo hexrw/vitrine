@@ -19,6 +19,7 @@ import { type AgentTool, ToolRefusal } from '../../core/agent/driver.ts';
 import type { Db } from '../../core/db.ts';
 import { sectionHash } from '../../core/improve-apply.ts';
 import { closingEvidence } from '../../core/improve-close.ts';
+import { likeness, wordsOf } from '../../core/likeness.ts';
 import { HOST } from '../../core/paths.ts';
 import { listSections } from '../../core/project-sections.ts';
 import * as t from '../../core/schema.ts';
@@ -281,24 +282,6 @@ function sectionRange(lines: string[], heading: string): { from: number; to: num
 
 // ----------------------------------------------------------------- search
 
-const STOP = new Set(
-  'the and for with that this from when what into than then them they their your you are was were not but all any can its has have had will would should must also only each every more most less over such like just been being does did done use used using run runs'.split(
-    ' ',
-  ),
-);
-
-/** The words a text is searched by: lower case, three letters or more, common words left out. */
-export function wordsOf(text: string): string[] {
-  return [
-    ...new Set(
-      text
-        .toLowerCase()
-        .split(/[^a-z0-9]+/)
-        .filter((w) => w.length >= 3 && !STOP.has(w)),
-    ),
-  ];
-}
-
 interface RuleHit {
   where: string;
   line: number;
@@ -436,14 +419,6 @@ function bestSection(text: string, query: string): Excerpt {
     if (score > best.score) best = { from: h.line, to, score };
   });
   return numbered(lines, best.from, best.to, SECTION_CHARS);
-}
-
-/** Overlap of two texts' words (0 to 1). */
-function likeness(a: string[], b: string[]): number {
-  if (a.length === 0 || b.length === 0) return 0;
-  const set = new Set(b);
-  const shared = a.filter((w) => set.has(w)).length;
-  return shared / (a.length + b.length - shared);
 }
 
 function suggestionFacts(ctx: ReviewContext, row: SuggestionRow) {

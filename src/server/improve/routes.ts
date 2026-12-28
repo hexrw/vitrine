@@ -19,6 +19,10 @@
 // and Prune now (POST /api/improve/prune) spends the owner's usage on a prune batch: both for this
 // machine only (the Mac-only list); Prune now only for a browser page's request, refused with a
 // sentence while improvePrune is off or a cap holds.
+//
+// Audit now (POST /api/improve/audit) starts one prompt audit by hand (audit.ts), as Review now
+// starts a batch: only for a browser page's request, a paired device's too, refused while the
+// setting promptAudit is off or an audit goes.
 import type { Context, Hono } from 'hono';
 import { readDecision } from '../../core/suggestion-decide.ts';
 import { REVIEWER_OFF, runView } from '../../core/suggestion-review.ts';
@@ -33,8 +37,10 @@ import type {
   ImproveRunStarted,
   ImproveStatus,
   ImproveUndoResponse,
+  PromptAuditStarted,
 } from '../../shared/types.ts';
 import { callerOf } from '../gate.ts';
+import type { PromptAudit } from './audit.ts';
 import type { Reviewer } from './service.ts';
 
 export const IMPROVE_PREFIX = '/api/improve';
@@ -44,6 +50,9 @@ export const REVIEW_OWNER_ONLY =
 
 export const DECIDE_OWNER_ONLY =
   'A proposed change is approved or rejected by the owner on the Improvements page; a session cannot decide one.';
+
+export const AUDIT_OWNER_ONLY =
+  'A prompt audit is started by the owner on the Improvements page; a session cannot start one.';
 
 export const PRUNE_OWNER_ONLY =
   'A prune batch is started by the owner on the Improvements page of this machine; a session or another device cannot start one.';
@@ -76,9 +85,22 @@ export function readApply(body: unknown): { ids: string[]; agree: string[] } | {
   return { ids, agree };
 }
 
-export function improveRoutes(app: Hono, reviewer: Reviewer): void {
-  // What waits, the last runs, the week's use against the caps and why nothing started.
-  app.get(`${IMPROVE_PREFIX}/status`, (c) => c.json(reviewer.status() satisfies ImproveStatus));
+export function improveRoutes(app: Hono, reviewer: Reviewer, audit?: PromptAudit): void {
+  // What waits, the last runs, the week's use against the caps, why nothing started; the audit.
+  app.get(`${IMPROVE_PREFIX}/status`, (c) =>
+    c.json({ ...reviewer.status(), audit: audit?.status() ?? null } satisfies ImproveStatus),
+  );
+  // Audit now: one prompt audit, by hand.
+  if (audit) {
+    app.post(`${IMPROVE_PREFIX}/audit`, (c) => {
+      if (!fromPage(c.req.header('sec-fetch-site'))) {
+        return c.json({ error: AUDIT_OWNER_ONLY }, 403);
+      }
+      const started = audit.start('owner');
+      if ('error' in started) return c.json({ error: started.error }, started.status);
+      return c.json({ audit: started.audit } satisfies PromptAuditStarted, 202);
+    });
+  }
   app.post(`${IMPROVE_PREFIX}/review`, (c) => {
     if (!reviewer.enabled()) return c.json({ error: REVIEWER_OFF }, 403);
     if (!fromPage(c.req.header('sec-fetch-site'))) {

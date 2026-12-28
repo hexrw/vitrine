@@ -1975,6 +1975,8 @@ export interface AppSettings {
   // Improvements (docs/improvements.md).
   /** Sessions are nudged to suggest improvements, and suggestions are filed. Default true. */
   improvements?: boolean;
+  /** Once a month Claude Code audits its own instruction files and skills here. Default true. */
+  promptAudit?: boolean;
   /** The reviewer may judge batches of suggestions (no file is changed). Default false. */
   improveReviewer?: boolean;
   /** The reviewer's model: 'claude-opus-5-5' (default) or 'claude-sonnet-5-5'. */
@@ -7847,6 +7849,8 @@ export type InboxPage =
   | 'remote-access'
   | 'agenda'
   | 'improvements'
+  | 'improvements-new'
+  | 'improvements-reviewer'
   | 'master';
 
 /** What a notification is about, as the server found it. */
@@ -9087,8 +9091,8 @@ export const SUGGESTION_STATES = [
 ] as const;
 export type SuggestionState = (typeof SUGGESTION_STATES)[number];
 
-/** Who filed a suggestion. */
-export type SuggestionSource = 'session' | 'owner' | 'vitrine';
+/** Who filed a suggestion; `audit`: the monthly prompt audit found it. */
+export type SuggestionSource = 'session' | 'owner' | 'vitrine' | 'audit';
 
 export interface SuggestionEntry {
   /** sg- and eight hex digits. */
@@ -9123,6 +9127,8 @@ export interface SuggestionEntry {
   suspicious?: string[] | null;
   /** The earlier open suggestion from another session with the same target and text. */
   duplicateOf?: string | null;
+  /** The prompt audit's own: how many audits found it, and when the last of them did. */
+  found?: { times: number; lastAt: number } | null;
   state: SuggestionState;
   stateAt?: number | null;
   /** Who moved it last: session, owner, reviewer or vitrine. */
@@ -9312,7 +9318,62 @@ export interface ImproveStatus {
   /** When the hourly sweep last asked, and when it asks next; null before the first. */
   lastSweepAt?: number | null;
   nextSweepAt?: number | null;
+  /** The monthly prompt audit (docs/improvements.md, "The prompt audit"). */
+  audit?: PromptAuditStatus | null;
   now: number;
+}
+
+/**
+ * How a prompt audit, or its part for one folder, ended: `capped`, stopped at its dollars or turns
+ * with what it had found; `limited`, the usage limits; `failed`, with why.
+ */
+export type PromptAuditOutcome = 'running' | 'done' | 'capped' | 'limited' | 'failed';
+
+/** One prompt audit: the person's own instructions, then up to three projects'. */
+export interface PromptAuditRun {
+  /** pa- and eight hex digits. */
+  id: string;
+  /** The calendar month it counts for, 2026-12. */
+  month: string;
+  trigger: 'owner' | 'schedule';
+  startedAt: number;
+  endedAt: number | null;
+  outcome: PromptAuditOutcome;
+  why: string | null;
+  /** List price, every folder's together. */
+  costUsd: number;
+  /** Findings filed as new suggestions, and those an earlier audit had filed. */
+  filed: number;
+  again: number;
+  folders: PromptAuditFolder[];
+}
+
+export interface PromptAuditFolder {
+  /** The project's name, or null for the person's own instructions. */
+  project: string | null;
+  /** The folder, the home folder as ~. */
+  folder: string;
+  outcome: Exclude<PromptAuditOutcome, 'running'>;
+  why: string | null;
+  findings: number;
+  costUsd: number;
+}
+
+export interface PromptAuditStatus {
+  /** The settings improvements and promptAudit, both on. */
+  on: boolean;
+  /** The one going on, and the last that ended. */
+  running: PromptAuditRun | null;
+  last: PromptAuditRun | null;
+  /** Why none started by itself when the server last asked, and when; null when one did. */
+  hold: { why: string; at: number } | null;
+  /** What Audit now may spend at most. */
+  usdCap: number;
+}
+
+/** POST /api/improve/audit: the audit that started. */
+export interface PromptAuditStarted {
+  audit: PromptAuditRun;
 }
 
 /**

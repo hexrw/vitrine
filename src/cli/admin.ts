@@ -45,6 +45,7 @@ import {
   webDir,
 } from '../core/paths.ts';
 import { sectionsDoctor } from '../core/project-sections.ts';
+import { auditDoctor } from '../core/prompt-audit.ts';
 import { commandLine, runCommand } from '../core/run.ts';
 import { secretStatus, secretsFile, secretsFileMode, siteStatus } from '../core/secrets.ts';
 import {
@@ -678,6 +679,7 @@ async function doctor(input: Input): Promise<void> {
   });
   line('improve', applyDoctor(db));
   line('prune', pruneDoctor({ db, claudeDir: claudeDir(), now: Date.now() }));
+  line('audit', auditDoctor(db));
   slotLines().forEach((text, i) => {
     line(i === 0 ? 'heavy slot' : '', text);
   });

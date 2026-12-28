@@ -319,6 +319,15 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     from: 'vitrine',
   },
   {
+    kind: 'prompt-audit',
+    label: 'Prompt audit',
+    description:
+      'The monthly check of what Claude Code is told on this Mac found something new, listed on the Improvements page; or it did not finish, and why.',
+    severity: 'notice',
+    on: true,
+    from: 'vitrine',
+  },
+  {
     kind: 'remote-access',
     label: 'Remote access',
     description:
@@ -408,6 +417,9 @@ export const INBOX_PAGES: Record<InboxPage, { label: string; path: string }> = {
   'herdr-import': { label: 'Import from herdr', path: '/settings?q=herdr' },
   agenda: { label: 'Agenda', path: '/agenda' },
   improvements: { label: 'Improvements', path: '/improvements?view=batches' },
+  /** The suggestions themselves, New first; and the Reviewer view, where the prompt audit is. */
+  'improvements-new': { label: 'Improvements', path: '/improvements' },
+  'improvements-reviewer': { label: 'Improvements', path: '/improvements?view=reviewer' },
   master: { label: 'Master', path: '/master' },
 };
 

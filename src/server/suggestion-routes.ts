@@ -3,15 +3,22 @@
 // `vitrine suggest` (src/core/suggestions.ts).
 import type { Hono } from 'hono';
 import type { Db } from '../core/db.ts';
+import { loadAudits } from '../core/prompt-audit.ts';
 import {
   deleteSuggestion,
   getSuggestion,
   isState,
   listSuggestions,
+  type SuggestionRow,
   suggestionView,
   withdrawSuggestion,
 } from '../core/suggestions.ts';
-import type { SuggestionSaved, SuggestionState, SuggestionsResponse } from '../shared/types.ts';
+import type {
+  SuggestionEntry,
+  SuggestionSaved,
+  SuggestionState,
+  SuggestionsResponse,
+} from '../shared/types.ts';
 
 const ID = /^sg-[0-9a-f]{4,32}$/;
 const SESSION = /^[\w.-]{1,200}$/;
@@ -21,6 +28,16 @@ export function suggestionRoutes(
   db: Db,
   { notify, now = Date.now }: { notify: (sessions?: string[]) => void; now?: () => number },
 ): void {
+  // The prompt audit's own say how many audits found them (src/core/prompt-audit.ts).
+  const view = (row: SuggestionRow): SuggestionEntry => {
+    const known =
+      row.source === 'audit' ? loadAudits().known.find((k) => k.id === row.id) : undefined;
+    return {
+      ...suggestionView(row),
+      ...(known ? { found: { times: known.times, lastAt: known.lastAt } } : {}),
+    };
+  };
+
   app.get('/api/suggestions', (c) => {
     const states: SuggestionState[] = [];
     for (const word of (c.req.query('state') ?? '').split(',')) {
@@ -30,7 +47,7 @@ export function suggestionRoutes(
       states.push(state);
     }
     return c.json({
-      suggestions: listSuggestions(db, { states }).map(suggestionView),
+      suggestions: listSuggestions(db, { states }).map(view),
     } satisfies SuggestionsResponse);
   });
 
