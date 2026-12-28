@@ -8,6 +8,9 @@ use std::time::Duration;
 use tauri::Url;
 use tauri_plugin_global_shortcut::{Code, Modifiers, Shortcut};
 
+#[cfg(debug_assertions)]
+use crate::notices::Press;
+
 /// Where an install answers unless it was told otherwise (install.sh).
 const DEFAULT_ADDRESS: &str = "http://localhost:4747";
 
@@ -523,6 +526,13 @@ pub fn place(
     Some((free.x + beside / 2.0, free.y + below * 0.2))
 }
 
+/// Whether a page may have the app do something the person sees outside the window: only while its
+/// window has the keyboard, so on a press there, and once a second at most. `last`: how long ago it
+/// last did.
+pub fn may_act(focused: bool, last: Option<Duration>) -> bool {
+    focused && last.is_none_or(|ago| ago >= Duration::from_secs(1))
+}
+
 /// What a test writes to a debug build's standard input, a line each: what a person would do with a
 /// key, the menu or a link. A release build does not have this (main.rs reads no input there).
 #[cfg(debug_assertions)]
@@ -539,6 +549,11 @@ pub enum Order {
     Folder(Option<PathBuf>),
     /// `choose`: the main window's page asks for a folder, and has the answer as its title.
     Choose,
+    /// `notices`: the main window's page has the system asked whether the app may notify, which under
+    /// test it may from then on, and has the answer as its title.
+    Notices,
+    /// `press allow`, `press deny`, `press open` or `press away`: on the last notice.
+    Press(Press),
     /// `close`: the main window's close button.
     Close,
     Quit,
@@ -550,6 +565,8 @@ pub fn order(line: &str) -> Option<Order> {
     match (word, rest.trim()) {
         ("panel", "") => Some(Order::Panel),
         ("choose", "") => Some(Order::Choose),
+        ("notices", "") => Some(Order::Notices),
+        ("press", press) => Press::of(press).map(Order::Press),
         ("close", "") => Some(Order::Close),
         ("quit", "") => Some(Order::Quit),
         ("folder", "none") => Some(Order::Folder(None)),
@@ -1100,6 +1117,16 @@ mod tests {
     }
 
     #[test]
+    fn a_page_acts_outside_its_window_only_at_a_press_there_and_not_again_at_once() {
+        let ago = |ms| Some(Duration::from_millis(ms));
+        assert!(may_act(true, None));
+        assert!(may_act(true, ago(1000)));
+        assert!(!may_act(true, ago(999)));
+        assert!(!may_act(false, None));
+        assert!(!may_act(false, ago(60_000)));
+    }
+
+    #[test]
     fn a_test_s_orders() {
         assert_eq!(order("panel\n"), Some(Order::Panel));
         assert_eq!(order("menu 3"), Some(Order::Menu(3)));
@@ -1110,6 +1137,10 @@ mod tests {
         assert_eq!(order("close"), Some(Order::Close));
         assert_eq!(order("quit"), Some(Order::Quit));
         assert_eq!(order("choose"), Some(Order::Choose));
+        assert_eq!(order("notices"), Some(Order::Notices));
+        assert_eq!(order("press allow"), Some(Order::Press(Press::Allow)));
+        assert_eq!(order("press"), None);
+        assert_eq!(order("press always"), None);
         assert_eq!(order("folder none"), Some(Order::Folder(None)));
         assert_eq!(
             order("folder /Users/me/my shop\n"),

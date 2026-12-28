@@ -215,14 +215,11 @@ impl Notices {
                 self.asked.remove(id);
                 continue;
             }
-            let body = match (&asking.request, hide) {
-                (_, true) => String::new(),
-                (Some(request), _) => match &request.whole {
-                    Some(whole) => format!("{}: {whole}", request.tool),
-                    None => asking.text.clone(),
-                },
-                (None, _) => asking.text.clone(),
-            };
+            let whole = asking
+                .request
+                .as_ref()
+                .and_then(|request| Some(format!("{}: {}", request.tool, request.whole.as_ref()?)));
+            let body = whole.unwrap_or_else(|| asking.text.clone());
             let wanted = server.notify.as_ref().is_some_and(|notify| notify.answers) && !hide;
             let answers = asking
                 .request
@@ -237,12 +234,16 @@ impl Notices {
             if is_here(&session, here) || !self.may_send(&session.id, now) {
                 continue;
             }
-            let body = match hide {
-                true => String::new(),
-                false => format!("after {}", how_long(worked)),
-            };
+            let body = format!("after {}", how_long(worked));
             let made = self.make(&session, "finished", body, None, None, now);
             step.show.extend(made);
+        }
+        if hide {
+            // The title alone.
+            for notice in &mut step.show {
+                notice.body.clear();
+                notice.project = None;
+            }
         }
         // A session has one notice at a time.
         for notice in &step.show {
@@ -443,13 +444,12 @@ pub struct Lease(Option<f64>);
 
 impl Lease {
     /// What to tell it now, if anything: that the app notifies, again every 30 seconds, and once
-    /// that it no longer does.
+    /// that it no longer does. What it did not take by the time the last word lapsed needs no saying.
     pub fn due(&self, notifies: bool, now: f64) -> Option<bool> {
         match (notifies, self.0) {
             (true, Some(said)) if now - said < millis(LEASE_EVERY) => None,
             (true, _) => Some(true),
-            (false, Some(_)) => Some(false),
-            (false, None) => None,
+            (false, _) => self.holds(now).then_some(false),
         }
     }
 
@@ -716,7 +716,10 @@ mod tests {
         hidden.notify.as_mut().unwrap().hide = true;
         let step = going().look(&Seen::Now(hidden), true, None, T);
         assert_eq!(titles(&step), ["Bake a needs you"]);
-        assert_eq!(step.show[0].body, "");
+        assert_eq!(
+            (step.show[0].body.as_str(), &step.show[0].project),
+            ("", &None)
+        );
         assert!(!step.show[0].answers);
     }
 
@@ -814,6 +817,7 @@ mod tests {
         assert_eq!(lease.due(true, T + 35.0 * S), Some(true));
         assert!(!lease.holds(T + 80.0 * S));
         assert_eq!(lease.due(false, T + 36.0 * S), Some(false));
+        assert_eq!(lease.due(false, T + 80.0 * S), None);
         lease.told(false, T + 36.0 * S);
         assert_eq!(lease.due(false, T + 90.0 * S), None);
         lease.told(true, T + 90.0 * S);

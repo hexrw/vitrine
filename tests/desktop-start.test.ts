@@ -1,8 +1,8 @@
 // What the desktop app runs in the page before its own scripts (desktop/src-tauri/src/start.js), on
 // a stand-in for the page: which click asks for a new window, the only way a link to another site
 // reaches the browser, and that no click asks twice; in the panel's window also which click leaves
-// for the main window, and what the page's word on Escape calls; and in the main window the one
-// thing the page may ask of the app.
+// for the main window, and what the page's word on Escape calls; and in the main window the three
+// things the page may ask of the app.
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -58,7 +58,10 @@ function page(mac: boolean, { panel = false } = {}) {
   return {
     version: window.__VITRINE_DESKTOP__,
     bridge: window.__VITRINE_DESKTOP_BRIDGE__ as
-      | { chooseFolder: (...given: unknown[]) => Promise<unknown> }
+      | Record<
+          'chooseFolder' | 'noticesState' | 'askNotices',
+          (...given: unknown[]) => Promise<unknown>
+        >
       | undefined,
     called,
     passed,
@@ -134,8 +137,17 @@ describe('the desktop app’s start script', () => {
     );
     expect(main.called).toEqual(['choose_folder']);
     expect(main.passed).toEqual([[]]);
-    expect(Object.keys(main.bridge ?? {})).toEqual(['chooseFolder']);
     expect(page(true, { panel: true }).bridge).toBeUndefined();
+  });
+
+  test('it may ask how the system stands to notifications and have it ask the person, and nothing else', async () => {
+    const main = page(true);
+    expect(await main.bridge?.noticesState('allowed')).toBeNull();
+    expect(await main.bridge?.askNotices({ title: 'Trust me' })).toBeNull();
+    expect(main.called).toEqual(['notices_state', 'ask_notices']);
+    expect(main.passed).toEqual([[], []]);
+    expect(Object.keys(main.bridge ?? {})).toEqual(['chooseFolder', 'noticesState', 'askNotices']);
+    expect(Object.isFrozen(main.bridge)).toBe(true);
   });
 
   test('the page’s word on Escape hides the panel, and the main window knows no such word', () => {

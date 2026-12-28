@@ -1,13 +1,19 @@
 //! Vitrine's desktop app: a window onto the server that already runs on this computer, an item in the
 //! menu bar that says what waits (menubar.rs), and the "needs you" panel (panel.rs). The page in the
 //! window is the server's own, as a browser shows it, and can ask the app for a folder the person
-//! chooses (folder.rs) and nothing else. The app starts no server or daemon of its own and stops none
-//! (docs/desktop.md).
+//! chooses (folder.rs) and whether the system lets it notify (notifying.rs), and nothing else. The
+//! app starts no server or daemon of its own and stops none (docs/desktop.md).
 mod folder;
 #[cfg(target_os = "macos")]
 mod front;
 mod menubar;
 mod notices;
+// Compiled for a Mac's tests too, which run it against a stand-in for the desktop's side.
+#[cfg(any(target_os = "linux", test))]
+mod notices_linux;
+#[cfg(target_os = "macos")]
+mod notices_mac;
+mod notifying;
 mod panel;
 mod rules;
 mod service;
@@ -62,6 +68,7 @@ struct Desk {
     keys: Mutex<Keys>,
     panel: panel::State,
     folder: folder::State,
+    notifying: notifying::State,
     /// A debug build under test (rules::switches).
     test: bool,
 }
@@ -128,7 +135,9 @@ fn main() {
             start_service,
             retry,
             panel::hide_panel,
-            folder::choose_folder
+            folder::choose_folder,
+            notifying::notices_state,
+            notifying::ask_notices
         ])
         .on_window_event(|window, event| {
             if window.label() == PANEL {
@@ -150,13 +159,11 @@ fn main() {
         .setup(move |app| Ok(set_up(app.handle(), switches)?))
         .build(context)
         .expect("the app could not start");
-    app.run(|app, event| {
+    app.run(|app, event| match event {
         #[cfg(target_os = "macos")]
-        if let tauri::RunEvent::Reopen { .. } = event {
-            show(app);
-        }
-        #[cfg(not(target_os = "macos"))]
-        let _ = (app, event);
+        tauri::RunEvent::Reopen { .. } => show(app),
+        tauri::RunEvent::Exit => notifying::stop(app),
+        _ => {}
     });
 }
 
@@ -195,6 +202,7 @@ fn set_up(app: &AppHandle, switches: Switches) -> tauri::Result<()> {
         keys: Mutex::new(Keys::default()),
         panel: panel::State::new(),
         folder: folder::State::default(),
+        notifying: notifying::State::default(),
         test: switches.test,
     };
     desk.say(format_args!("address {}", desk.address));
@@ -205,6 +213,8 @@ fn set_up(app: &AppHandle, switches: Switches) -> tauri::Result<()> {
     menu(app)?;
     panel::allow_hiding(app)?;
     folder::allow(app)?;
+    // Before the app is done starting: a click on a notice may be what started it.
+    notifying::start(app)?;
     open_window(app, shown)?;
     if shown == Shown::Server {
         panel::make(app)?;
@@ -320,14 +330,13 @@ fn take_orders(app: &AppHandle) {
                 }
                 Some(Order::Link(link)) => follow(&app, &link),
                 Some(Order::Folder(path)) => *desk.folder.said.lock().unwrap() = path,
-                Some(Order::Choose) => {
-                    if let Some(window) = app.get_webview_window(MAIN) {
-                        let _ = window.eval(
-                            "window.__VITRINE_DESKTOP_BRIDGE__.chooseFolder().then(
-                                (path) => { document.title = `chose ${path}`; },
-                                (error) => { document.title = `refused: ${error}`; },
-                            )",
-                        );
+                Some(Order::Choose) => page_calls(&app, "chooseFolder", "chose"),
+                Some(Order::Notices) => page_calls(&app, "askNotices", "notices"),
+                Some(Order::Press(press)) => {
+                    let last = desk.notifying.last.lock().unwrap().clone();
+                    match last {
+                        Some(key) => notifying::pressed(&app, key, press),
+                        None => desk.say(format_args!("no notice to press")),
                     }
                 }
                 Some(Order::Close) => {
@@ -341,6 +350,19 @@ fn take_orders(app: &AppHandle) {
             }
         }
     });
+}
+
+/// The main window's page calls this of the app's, and has the answer as its title.
+#[cfg(debug_assertions)]
+fn page_calls(app: &AppHandle, what: &str, answered: &str) {
+    if let Some(window) = app.get_webview_window(MAIN) {
+        let _ = window.eval(format!(
+            "window.__VITRINE_DESKTOP_BRIDGE__.{what}().then(
+                (answer) => {{ document.title = `{answered} ${{answer}}`; }},
+                (error) => {{ document.title = `refused: ${{error}}`; }},
+            )"
+        ));
+    }
 }
 
 /// start.js with what it needs to know: the app's version, as JSON, the platform and the window.
@@ -530,6 +552,11 @@ fn take_keyboard(window: &WebviewWindow) {
         let on_x11 = window
             .window()
             .and_then(|window| window.downcast::<gdkx11::X11Window>().ok());
+        // A desktop that lets no program come forward by itself takes the last press on a notice for
+        // the person's word.
+        if let Some(token) = notices_linux::token() {
+            window.set_startup_id(&token);
+        }
         // 0 is GTK's own choice, all there is under Wayland.
         window.present_with_time(on_x11.map_or(0, |it| gdkx11::x11_get_server_time(&it)));
     };
@@ -538,6 +565,13 @@ fn take_keyboard(window: &WebviewWindow) {
     let _ = window.run_on_main_thread(move || {
         gtk::glib::idle_add_local_once(ask);
     });
+}
+
+/// Whether this is the main window with a page of this install in it: the only page that may ask the
+/// app for anything there. A capability says the same of each command, which looks once more.
+fn is_main_page(window: &WebviewWindow) -> bool {
+    let address = &window.state::<Desk>().address;
+    window.label() == MAIN && window.url().is_ok_and(|at| rules::is_install(&at, address))
 }
 
 /// Whether the main window is on the screen now.
