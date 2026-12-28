@@ -16,7 +16,7 @@ The **Inbox** (G N, its unread count beside it) holds what happened and is worth
 - The mark says what it is: a cross for a failure, a diamond for a warning, a tick for finished work, a ring for the rest. An unread title is bold.
 - **Dismiss** one, or **Dismiss read** for every read one. **Mark all read** marks read every one the filters list. Each offers **Undo** for a few seconds, or press z.
 - On a phone, swipe a line to the left to dismiss it, or use its menu.
-- **Mute** a kind so it no longer comes in; **Muted kinds** in Settings, **Inbox** brings it back.
+- **Keep quiet** a kind you do not want counted: new ones arrive read, and a warning still counts. **Mute** a kind so it no longer comes in. **Kinds of notification** in Settings, **Inbox** has the choice for each: **Counted**, **Quiet** or **Off**.
 - Show **All** or **Unread**; **Filters** holds **Kind** and **Severity** and counts what is on.
 - Once read, Vitrine's own housekeeping, such as **Archived**, folds into one line at the end of its day, "14 quiet": press it to list each of them.
 
@@ -29,6 +29,7 @@ The **Inbox** (G N, its unread count beside it) holds what happened and is worth
 | r | Read or unread |
 | e | Dismiss |
 | z | Undo |
+| q | Keep this kind quiet |
 | m | Mute this kind |
 | . | Its menu |
 | v | The next view |

@@ -2,11 +2,13 @@ import { describe, expect, test } from 'bun:test';
 import type { InboxNotification, InboxToast } from '@shared/types';
 import {
   appPath,
+  chooseKind,
   filterInbox,
   finishedParts,
   foldQuiet,
   groupByDay,
   inboxCounts,
+  kindChoice,
   kindsOf,
   lineIds,
   namedLines,
@@ -262,6 +264,36 @@ describe('foldQuiet: a group’s quiet notices as one line', () => {
     const fold = 'fold:today';
     expect(lineIds(lines, new Set())).toEqual(['n1', 'fresh', 'r1', fold]);
     expect(lineIds(lines, new Set([fold]))).toEqual(['n1', 'fresh', 'r1', fold, 'a1', 'a2', 'p1']);
+  });
+});
+
+describe('what becomes of a kind: counted, quiet or off', () => {
+  const lists = { inboxMuted: ['slept', 'cache'], inboxQuiet: ['slept', 'archived'] };
+
+  test('read from the two lists; in both it is off', () => {
+    const of = (kind: string) => kindChoice(kind, lists);
+    expect([of('note'), of('archived'), of('cache'), of('slept')]).toEqual([
+      'counted',
+      'quiet',
+      'off',
+      'off',
+    ]);
+  });
+
+  test('chosen, it is in one list at most and the others stay as they were', () => {
+    expect(chooseKind('slept', 'quiet', lists)).toEqual({
+      inboxMuted: ['cache'],
+      inboxQuiet: ['archived', 'slept'],
+    });
+    expect(chooseKind('slept', 'off', lists)).toEqual({
+      inboxMuted: ['cache', 'slept'],
+      inboxQuiet: ['archived'],
+    });
+    expect(chooseKind('archived', 'counted', lists)).toEqual({
+      inboxMuted: ['slept', 'cache'],
+      inboxQuiet: ['slept'],
+    });
+    expect(kindChoice('note', chooseKind('note', 'quiet', lists))).toBe('quiet');
   });
 });
 

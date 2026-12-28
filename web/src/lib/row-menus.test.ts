@@ -103,9 +103,28 @@ describe('an Inbox row’s menu', () => {
     expect(offered()).toEqual([]);
   });
 
-  test('remote access’s own notices cannot be muted', () => {
+  test('a kind is kept quiet, or counted again; not offered where the server knows none', () => {
+    const quiet = (on?: boolean) =>
+      find(
+        inboxMenu(
+          { kind: 'note', readAt: null, about },
+          { open: false, path: null, kind: 'Note', quiet: on },
+        ),
+        'quiet',
+      )?.label;
+    expect(quiet(false)).toBe('Keep “Note” quiet');
+    expect(quiet(true)).toBe('Count “Note” again');
+    expect(quiet()).toBeUndefined();
+  });
+
+  test('remote access’s own notices cannot be muted or made quiet', () => {
     const n = { kind: 'remote-access', readAt: null, about };
-    const menu = inboxMenu(n, { open: false, path: '/s/c1', kind: 'Remote access' });
+    const menu = inboxMenu(n, {
+      open: false,
+      path: '/s/c1',
+      kind: 'Remote access',
+      quiet: false,
+    });
     expect(ids(menu)).toEqual(['open', 'go', 'read', 'dismiss', 'copy']);
   });
 

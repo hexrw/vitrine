@@ -84,7 +84,14 @@ export const INBOX = {
   mute: (kind: string) => `Mute “${kind}”`,
   muteName: 'Mute',
   muteHint: 'Notifications of this kind stop coming in. Settings, Inbox turns them back on.',
+  quiet: (kind: string) => `Keep “${kind}” quiet`,
+  quietName: 'Keep quiet',
+  quietHint: 'New ones arrive read and are not counted. A warning always counts.',
+  loud: (kind: string) => `Count “${kind}” again`,
+  loudHint: 'New ones arrive unread again.',
   // toasts after an action
+  madeQuiet: (kind: string) => `Kept “${kind}” quiet`,
+  madeLoud: (kind: string) => `“${kind}” counts again`,
   dismissed: 'Dismissed',
   dismissedMany: (n: number) => `Dismissed ${n} read ${n === 1 ? 'notification' : 'notifications'}`,
   dismissedQuiet: (n: number) => `Dismissed ${n} quiet notifications`,
@@ -114,3 +121,11 @@ export const INBOX = {
 
 /** A kind's name; a kind this build does not know reads as a note. */
 export const kindLabel = (kind: string): string => inboxKind(kind)?.label ?? 'Note';
+
+/** Settings, Inbox: what becomes of each kind. */
+export const INBOX_KIND_CHOICE = {
+  title: 'Kinds of notification',
+  about:
+    'Counted arrives unread. Quiet is kept, arrives read and is not counted, except a warning, which always counts. Off is not kept at all.',
+  words: { counted: 'Counted', quiet: 'Quiet', off: 'Off' },
+} as const;

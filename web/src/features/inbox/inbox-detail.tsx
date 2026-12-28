@@ -4,7 +4,7 @@
 import type { InboxAct, InboxNotification } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { BellOff, Mail, MailOpen, SquareArrowOutUpRight, X } from 'lucide-react';
+import { BellOff, Mail, MailOpen, SquareArrowOutUpRight, VolumeX, X } from 'lucide-react';
 import { Fragment, type ReactNode, useId } from 'react';
 import { routineQuery } from '@/api/routines';
 import { Button } from '@/components/ui/button';
@@ -33,6 +33,9 @@ export interface DetailActions {
   /** Marks it read (true) or unread again (false). */
   read: (n: InboxNotification, read: boolean) => void;
   dismiss: (n: InboxNotification) => void;
+  /** Keeps its kind quiet, or counts it again; absent where the server knows no quiet kinds. */
+  quiet?: (n: InboxNotification) => void;
+  isQuiet: (n: InboxNotification) => boolean;
   mute: (n: InboxNotification) => void;
 }
 
@@ -161,6 +164,7 @@ export function NoticeDetail({
   const path = appPath(n.about?.path);
   const sender = senderOfNotice(n);
   const kind = kindLabel(n.kind);
+  const quietLabel = actions.isQuiet(n) ? INBOX.loud(kind) : INBOX.quiet(kind);
   const acts = actsOf(n);
   const main = keyAct(n);
   // A proposal is read before it is accepted: no Accept until all of it stands here.
@@ -221,6 +225,18 @@ export function NoticeDetail({
             {n.readAt ? <Mail aria-hidden="true" /> : <MailOpen aria-hidden="true" />}
             {n.readAt ? INBOX.markUnread : INBOX.markRead}
           </Button>
+          {canMute(n.kind) && actions.quiet && (
+            <Button
+              size="sm"
+              variant="ghost"
+              className={TOUCH}
+              title={withKey(quietLabel, 'inbox.quiet')}
+              onClick={() => actions.quiet?.(n)}
+            >
+              <VolumeX aria-hidden="true" />
+              {actions.isQuiet(n) ? quietLabel : INBOX.quietName}
+            </Button>
+          )}
           {canMute(n.kind) && (
             <Button
               size="sm"

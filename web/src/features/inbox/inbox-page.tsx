@@ -20,6 +20,7 @@ import {
   PanelTopOpen,
   Play,
   SquareArrowOutUpRight,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
@@ -55,12 +56,16 @@ import { ROW_MENU } from '@/lib/glossary-menus';
 import { REMOTE } from '@/lib/glossary-remote';
 import {
   appPath,
+  chooseKind,
   filterInbox,
   foldQuiet,
   groupByDay,
   type InboxLine,
   type InboxSearch,
   inboxCounts,
+  type KindChoice,
+  type KindLists,
+  kindChoice,
   lineIds,
   nextView,
   READ_AFTER_MS,
@@ -141,6 +146,9 @@ function InboxRowMenu({
       case 'copy':
         copyText([n.title, n.body].filter(Boolean).join('\n\n'), ROW_MENU.what.text);
         return;
+      case 'quiet':
+        actions.quiet?.(n);
+        return;
       case 'mute':
         actions.mute(n);
         return;
@@ -155,6 +163,7 @@ function InboxRowMenu({
               open: isOpen(n),
               path: appPath(n.about?.path),
               kind: kindLabel(n.kind),
+              quiet: actions.quiet && actions.isQuiet(n),
               away: isPairedDevice(),
             }),
             'inbox',
@@ -173,6 +182,7 @@ function InboxRowMenu({
             read: n.readAt ? Mail : MailOpen,
             dismiss: X,
             copy: Copy,
+            quiet: VolumeX,
             mute: BellOff,
           }}
         />
@@ -432,6 +442,25 @@ export function InboxPage() {
     },
   });
   const doAct = (n: InboxNotification, act: InboxAct) => void acts.run(n, act);
+  const kinds: KindLists = { inboxMuted: settings?.inboxMuted ?? [], inboxQuiet: [...quiet] };
+  /** Both lists in one change, so a kind is never in both; Undo puts them back. */
+  const setKind = (kind: string, choice: KindChoice, title: string, hint: string) => {
+    if (!settings) return;
+    // A server that knows no quiet kinds is sent the one list it has.
+    const known = ({ inboxMuted, inboxQuiet }: KindLists) =>
+      settings.inboxQuiet ? { inboxMuted, inboxQuiet } : { inboxMuted };
+    patchSettings.mutate(known(chooseKind(kind, choice, kinds)), {
+      onError: failed,
+      onSuccess: () => said(title, () => saveSetting(known(kinds)), hint),
+    });
+  };
+  const keepQuiet = (n: InboxNotification) => {
+    if (!canMute(n.kind)) return;
+    const label = kindLabel(n.kind);
+    if (kindChoice(n.kind, kinds) === 'quiet') {
+      setKind(n.kind, 'counted', INBOX.madeLoud(label), INBOX.loudHint);
+    } else setKind(n.kind, 'quiet', INBOX.madeQuiet(label), INBOX.quietHint);
+  };
   const actions: PageActions = {
     pick,
     show,
@@ -444,21 +473,11 @@ export function InboxPage() {
     goTo,
     read,
     dismiss: dismissOne,
+    isQuiet: (n) => kindChoice(n.kind, kinds) === 'quiet',
+    quiet: settings?.inboxQuiet && keepQuiet,
     mute: (n) => {
-      const before = settings?.inboxMuted ?? [];
-      if (before.includes(n.kind) || !canMute(n.kind)) return;
-      patchSettings.mutate(
-        { inboxMuted: [...before, n.kind] },
-        {
-          onError: failed,
-          onSuccess: () =>
-            said(
-              INBOX.muted(kindLabel(n.kind)),
-              () => saveSetting({ inboxMuted: before }),
-              INBOX.muteHint,
-            ),
-        },
-      );
+      if (!canMute(n.kind) || kinds.inboxMuted.includes(n.kind)) return;
+      setKind(n.kind, 'off', INBOX.muted(kindLabel(n.kind)), INBOX.muteHint);
     },
   };
 
@@ -550,6 +569,7 @@ export function InboxPage() {
     },
     'inbox.dismissRead': dismissRead,
     'inbox.readAll': readAll,
+    'inbox.quiet': withLine((n) => actions.quiet?.(n)),
     'inbox.mute': withLine(actions.mute),
     'inbox.unread': () => setView(view === 'unread' ? 'all' : 'unread'),
     'inbox.view': () => setView(nextView(view)),

@@ -215,6 +215,8 @@ The title is "<session> finished, 34 min", the time worked. The body is the line
 
 **Undo.** The toast of a dismiss (one, a folded line's, every read one), of Mark all read and of a mute has Undo, for ten seconds at a desk, also on `z` while it shows: `POST /api/inbox/restore` puts each one's read and dismissed marks back as the page had them (`restoreMarks` in `src/core/inbox.ts`, as the helper's Undo does), and the first of them is current again.
 
+**A kind is counted, quiet or off.** The menu and the detail keep a kind quiet, count it again, or mute it, each with Undo; Settings has one choice of three per kind (`inbox-kinds-editor.tsx`). Both write `inboxMuted` and `inboxQuiet` in one PATCH, the kind in one of them at most (`chooseKind`); a kind in both, as `slept` is by default, is off (`kindChoice`). Remote access's own kinds offer neither.
+
 **Quiet kinds fold.** In each group two or more read notices of the kinds kept quiet (`inboxQuiet`) stand as one line, the group's last, with their number and kinds (`foldQuiet`). A warning never folds, nor one still unread. Opened, each is a line of its own; its Dismiss dismisses them all, with Undo. That is the page's drawing only: the store, the read marks and every count stay per notice, and with one kind chosen in Filters nothing is folded.
 
 | Key | |
@@ -226,6 +228,7 @@ The title is "<session> finished, 34 min", the time worked. The body is the line
 | `r` | Read or unread |
 | `e` | Dismiss, or every one of a folded line; the next line is current |
 | `z` | Undo the last change, while its toast shows |
+| `q` | Keep its kind quiet, or count it again |
 | `m` | Mute its kind |
 | `.` | Its menu |
 | `v`, `u` | The next view; only unread, or everything |

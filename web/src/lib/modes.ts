@@ -362,6 +362,7 @@ export const MENUS: {
     read: 'both',
     dismiss: 'both',
     copy: 'both',
+    quiet: 'both',
     mute: 'both',
   },
   // The Inbox's own menu, in its bar. Everything, where unread sessions are listed, is Advanced's.

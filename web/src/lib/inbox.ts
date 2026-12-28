@@ -77,6 +77,32 @@ export interface InboxDay {
   items: InboxNotification[];
 }
 
+/** What becomes of a kind's notices: counted as unread, kept but arriving read, or not kept. */
+export const KIND_CHOICES = ['counted', 'quiet', 'off'] as const;
+export type KindChoice = (typeof KIND_CHOICES)[number];
+
+/** The two settings that say so. */
+export interface KindLists {
+  inboxMuted: string[];
+  inboxQuiet: string[];
+}
+
+/** A kind in both lists is off: nothing of it is stored, so nothing can arrive read. */
+export const kindChoice = (kind: string, lists: KindLists): KindChoice =>
+  lists.inboxMuted.includes(kind) ? 'off' : lists.inboxQuiet.includes(kind) ? 'quiet' : 'counted';
+
+/** Both lists with this kind in the one it belongs to, or in neither. */
+export function chooseKind(kind: string, choice: KindChoice, lists: KindLists): KindLists {
+  const put = (list: readonly string[], on: boolean) => [
+    ...list.filter((k) => k !== kind),
+    ...(on ? [kind] : []),
+  ];
+  return {
+    inboxMuted: put(lists.inboxMuted, choice === 'off'),
+    inboxQuiet: put(lists.inboxQuiet, choice === 'quiet'),
+  };
+}
+
 /** The state a notice's mark shows (components/state-shape.tsx). */
 export type NoticeMark = 'waiting' | 'failed' | 'done' | 'idle';
 

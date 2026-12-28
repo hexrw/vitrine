@@ -254,7 +254,7 @@ const MENU_ENTRIES: Record<MenuName, string[]> = {
           id: 'r1',
         })),
       },
-      { open: false, path: '/s/c1', kind: 'Note' },
+      { open: false, path: '/s/c1', kind: 'Note', quiet: false },
     ),
   ),
   inboxPage: withSubs(inboxPageMenu({ unread: 1, read: 1, sessions: 1 })),

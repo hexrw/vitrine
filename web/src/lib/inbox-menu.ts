@@ -7,7 +7,7 @@ import { ROW_MENU } from './glossary-menus';
 import { ACTS, type ActName, actsOf, keyAct } from './inbox-acts';
 import type { MenuEntry } from './row-menu';
 
-export type InboxAction = ActName | 'open' | 'go' | 'read' | 'dismiss' | 'copy' | 'mute';
+export type InboxAction = ActName | 'open' | 'go' | 'read' | 'dismiss' | 'copy' | 'quiet' | 'mute';
 
 export interface InboxMenuContext {
   /** Its text shows. */
@@ -16,6 +16,8 @@ export interface InboxMenuContext {
   path: string | null;
   /** Its kind's name. */
   kind: string;
+  /** Its kind arrives read already; absent where the server knows no quiet kinds. */
+  quiet?: boolean;
   /** This page is a paired device's. */
   away?: boolean;
 }
@@ -74,6 +76,16 @@ export function inboxMenu(
       ? { id: 'dismiss', label: INBOX.dismiss, group: 'organise', shortcut: 'inbox.dismiss' }
       : null,
     { id: 'copy', label: ROW_MENU.copyText, group: 'copy' },
+    canMute(n.kind) && ctx.quiet !== undefined
+      ? {
+          id: 'quiet',
+          label: ctx.quiet ? INBOX.loud(ctx.kind) : INBOX.quiet(ctx.kind),
+          name: INBOX.quietName,
+          note: ctx.quiet ? INBOX.loudHint : INBOX.quietHint,
+          group: 'other',
+          shortcut: 'inbox.quiet',
+        }
+      : null,
     canMute(n.kind)
       ? {
           id: 'mute',

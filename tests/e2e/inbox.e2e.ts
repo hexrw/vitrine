@@ -23,7 +23,9 @@ async function empty(request: APIRequestContext) {
   const ids = list.notifications.map((n) => n.id);
   if (ids.length > 0) await request.post('/api/inbox/read', { data: { ids, read: true } });
   await request.post('/api/inbox/dismiss', { data: { read: true } });
-  await request.post('/api/settings/reset', { data: { keys: ['inboxMuted', 'inboxToasts'] } });
+  await request.post('/api/settings/reset', {
+    data: { keys: ['inboxMuted', 'inboxQuiet', 'inboxMutedSessions', 'inboxToasts'] },
+  });
 }
 
 /** The count beside Inbox in the sidebar. */
@@ -627,4 +629,39 @@ test('finished work reads without opening the session: its last words in full, w
   await expect(detail(page).locator('[data-inbox-picture] img')).toBeVisible();
   // Shown on arrival, it is read once the person comes to it.
   await expect(row(page, 'Fix the cart finished, 34 min')).toHaveAttribute('data-unread', '');
+});
+
+test('a kind kept quiet: from the menu, new ones arrive read and a warning still counts; Settings has the three choices', async ({
+  page,
+  request,
+}) => {
+  await empty(request);
+  await send(request, { title: 'Deployed the docs', kind: 'done', key: 'docs' });
+  await page.goto('/inbox');
+  await expect(badge(page)).toHaveText('Unread in Inbox: 1');
+  await row(page, 'Deployed the docs')
+    .getByRole('button', { name: /: more$/ })
+    .click();
+  await page.getByRole('menuitem', { name: 'Keep “Done” quiet' }).click();
+  await expect(page.getByText('Kept “Done” quiet')).toBeVisible();
+  await send(request, { title: 'Deployed the shop', kind: 'done', key: 'shop' });
+  await expect(row(page, 'Deployed the shop')).toBeVisible();
+  await expect(row(page, 'Deployed the shop')).not.toHaveAttribute('data-unread', '');
+  await expect(badge(page)).toHaveText('Unread in Inbox: 1');
+  await send(request, { title: 'The deploy failed', kind: 'done', severity: 'warning' });
+  await expect(badge(page)).toHaveText('Unread in Inbox: 2');
+
+  await page.goto('/settings?group=inbox');
+  const kind = page.getByRole('radiogroup', { name: 'Done', exact: true });
+  await expect(kind.getByRole('radio', { name: 'Quiet' })).toBeChecked();
+  await kind.getByRole('radio', { name: 'Off' }).click();
+  await expect(kind.getByRole('radio', { name: 'Off' })).toBeChecked();
+  // In one list at most.
+  await expect
+    .poll(async () => {
+      const { settings } = await (await request.get('/api/settings')).json();
+      return [settings.inboxMuted.includes('done'), settings.inboxQuiet.includes('done')];
+    })
+    .toEqual([true, false]);
+  await empty(request);
 });
