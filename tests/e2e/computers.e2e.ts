@@ -98,6 +98,8 @@ test('two computers are linked by a code; a change there is here; a row opens th
     });
     expect(linked.twoWay).toBe(true);
     await expect.poll(async () => (await other(page))?.state).toBe('live');
+    // The one that was reached opens its own line back, with its page open since the code was made.
+    await expect.poll(async () => (await other(there))?.state, { timeout: 10_000 }).toBe('live');
     expect((await other(there))?.name).toBe('First');
     const row = (await other(page))?.sessions.find((s) => s.sessionId === second.session);
     expect(row?.title).toBe('Tidy the second computer');
@@ -188,7 +190,9 @@ test('Settings, Computers: a refusal in words, linked by its form, its sessions 
     await expect(row).toHaveAttribute('rel', /noopener/);
     // The other page says who used the code, and lists it.
     await expect(groupOn(there)).toContainText('The code was used: First is linked.');
-    await expect(groupOn(there).locator('[data-computer]')).toHaveCount(1);
+    const back = groupOn(there).locator('[data-computer]');
+    await expect(back).toHaveCount(1);
+    await expect(back).toHaveAttribute('data-computer-state', 'live', { timeout: 10_000 });
 
     await item.getByRole('button', { name: 'End the link' }).click();
     const asked = page.getByRole('alertdialog', { name: 'End the link with Second?' });

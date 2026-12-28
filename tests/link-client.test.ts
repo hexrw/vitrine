@@ -284,6 +284,16 @@ describe('a line', () => {
     await until('live after a sleep', () => state() === 'live');
   });
 
+  test('one that does not count the key yet, as the two are being linked, is asked again soon', async () => {
+    other.status = 425;
+    linkIt();
+    page();
+    await until('asked twice', () => other.times('events') >= 2);
+    expect(client.view(OTHER)).toMatchObject({ state: 'connecting', why: null });
+    other.status = 200;
+    await until('live', () => state() === 'live');
+  });
+
   test('one that refuses the key is refused, in words, and not asked over and over', async () => {
     linkIt();
     other.status = 401;

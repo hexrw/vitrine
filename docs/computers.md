@@ -69,7 +69,7 @@ A computer is told of its peer's own sessions alone: what this one knows of a th
 |---|---|
 | `POST /api/link/pair` | `LinkPairResponse`; refused with `{ error, reason }`, of which only `reason` is read: the page's words are its own side's |
 | `GET /api/link/board` | `LinkBoard`: every session Vitrine runs that is not archived; of the others those that run, need the person, or did something in the last 14 days; at most 500. A name, a place, a state and what waits: no path, no conversation. A session with no title yet goes by its folder's name, never by its first prompt. With an ETag, compressed, held while nothing changed (`KeptAnswer`) |
-| `GET /api/link/events` | Server-sent: `change` when the board should be asked again, `ping` every 15 seconds |
+| `GET /api/link/events` | Server-sent: `change` when the board should be asked again, `ping` every 15 seconds. 425 to a key that is still being tried: the computer that was reached opens its line before the other one has heard that they are linked, and asks again after a second |
 | `POST /api/link/forget` | `{ ok: true }` |
 
 What comes back is another computer's word, and that one may be the one that was broken into. `heard.ts` reads it field by field: words on one line, clipped, without control characters; a path only to a session's page; an address never taken from it, since the key would follow.

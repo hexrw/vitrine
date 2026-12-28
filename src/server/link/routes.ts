@@ -27,6 +27,8 @@ export const isLinkPath = (path: string): boolean =>
 export const isLinkStream = (path: string): boolean => path === `${LINK_PREFIX}/events`;
 
 const NOT_LINKED = 'Only a linked computer asks for this, with its key.';
+/** Its key is only being tried: the other computer has linked, and this one has not heard so yet. */
+export const NOT_YET = 425;
 
 export interface LinkRoutesOptions {
   db: Db;
@@ -93,6 +95,10 @@ export function linkApp({
   });
 
   app.get(`${LINK_PREFIX}/events`, (c) => {
+    const caller = callerOf(c);
+    if (caller.kind === 'computer' && isPending(caller.computer)) {
+      return c.json({ error: 'The two are still being linked: ask again.' }, NOT_YET);
+    }
     const computer = linked(c);
     if (computer === null) return refused(c);
     const seen = visit(computer, c.req.path);

@@ -22,6 +22,7 @@ import type { LinkedComputerState, LinkedSession } from '../../shared/types.ts';
 import type { ChangeHub } from '../app.ts';
 import { LINK_PREFIX } from '../computer-may.ts';
 import { dropKept, type Kept, readBoard, readKept, writeKept } from './heard.ts';
+import { NOT_YET } from './routes.ts';
 import { askOther, type LinkFetch, NoAnswer, readJson } from './wire.ts';
 
 /** How long after a line ended it is opened again, by how often that was tried. */
@@ -109,6 +110,8 @@ const AWAY: Readonly<Record<NoAnswer['why'], string | null>> = {
 
 /** What ended a line that the other computer, or this one, will not take up by itself. */
 class Refused extends Error {}
+/** The two are being linked: the other one does not count the key yet, and will in a moment. */
+class NotYet extends Error {}
 
 export class LinkClient {
   readonly #options: LinkClientOptions;
@@ -328,8 +331,8 @@ export class LinkClient {
         if (error instanceof Refused) {
           this.#say(line, 'refused', error.message);
           wait = REFUSED_AGAIN_MS;
-        } else if (error instanceof NoAnswer) {
-          this.#say(line, 'away', AWAY[error.why]);
+        } else if (error instanceof NoAnswer || error instanceof NotYet) {
+          if (error instanceof NoAnswer) this.#say(line, 'away', AWAY[error.why]);
           wait = again[Math.min(tries, again.length - 1)] ?? 0;
           tries++;
         } else throw error;
@@ -355,6 +358,10 @@ export class LinkClient {
     let live = false;
     try {
       const res = await this.#ask(line, 'events', CONNECT_MS, ending.signal);
+      if (res.status === NOT_YET) {
+        await res.body?.cancel().catch(() => {});
+        throw new NotYet();
+      }
       this.#record(line, res.status);
       if (!res.ok) {
         await res.body?.cancel().catch(() => {});

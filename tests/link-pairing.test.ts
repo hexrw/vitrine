@@ -79,10 +79,15 @@ let a: One;
 let b: One;
 /** What the proxy in front of a computer does to a request; a test changes it. */
 let proxy: (host: string, headers: Headers) => void = () => {};
+/** Run once, before the next board is asked for: what else a computer asks in the middle. */
+let before: ((url: string, init: RequestInit) => Promise<void>) | null = null;
 
 /** Carries a request to the computer its address names, as its remote proxy would. */
 const carry: LinkFetch = async (url, init) => {
   const { host, pathname } = new URL(url);
+  const first = pathname.endsWith('/board') ? before : null;
+  if (first) before = null;
+  await first?.(url, init);
   const to = [a, b].find((one) => one.remote.on?.name === host);
   if (!to) throw Object.assign(new Error('no route'), { code: 'ConnectionRefused' });
   const headers = new Headers(init.headers);
@@ -236,6 +241,18 @@ describe('linking', () => {
     expect(pair?.headers.get('authorization')).toBeNull();
     expect(pair?.headers.get('origin')).toBeNull();
     expect(a.asked.map((x) => `${x.method} ${x.path}`)).toEqual(['GET /api/link/board']);
+  });
+
+  test('the key tried opens no line yet: the other one is told to ask again', async () => {
+    let early = 0;
+    before = async (url, init) => {
+      early = (await carry(url.replace(/board$/, 'events'), init)).status;
+    };
+    await link();
+    expect(early).toBe(425);
+    const line = await asks(b, a, '/api/link/events');
+    expect(line.status).toBe(200);
+    await line.body?.cancel();
     // The key tried counts for nothing once linking is over without it.
     const key = makeKey();
     expect((await asks(b, a, '/api/link/board', 'GET', key)).status).toBe(401);
