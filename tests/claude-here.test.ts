@@ -108,7 +108,7 @@ describe('GET /api/hosted-sessions with no session', () => {
       bridge.close();
       server.stop(true);
       daemon.stop(true);
-      db.close();
+      db.sqlite.close();
     }
   });
 });
