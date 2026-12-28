@@ -40,6 +40,8 @@ test.afterAll(async ({ request }) => {
 
 test('with no session yet, the empty chat offers a newcomer’s questions', async ({ page }) => {
   await page.goto('/usage');
+  // The page listens for the key once it is drawn.
+  await expect(page.getByRole('button', { name: 'Ask the helper' })).toBeVisible();
   await open(page);
   const usual = panel(page).getByRole('button', { name: 'Which sessions need me?' });
   const first = panel(page).getByRole('button', { name: 'How do I start a session?' });
