@@ -23,7 +23,7 @@ import { PANEL } from './glossary-panel';
 import { NEW_ROUTINE, ROUTINE_ACTIONS, ROUTINES_PAGE } from './glossary-routines';
 import { AFTER_SLEEP, CAN, PHONE_FIT, TERMINAL } from './glossary-terminal';
 import { CONNECTIONS } from './glossary-tickets';
-import { DROP, MARK_ANSWERED, MARK_DONE, OPEN_WHERE, REOPEN } from './glossary-todo';
+import { DEFAULTS, DROP, MARK_ANSWERED, MARK_DONE, OPEN_WHERE, REOPEN } from './glossary-todo';
 import {
   ADD_MAILBOX,
   ENTRY_ACTIONS,
@@ -53,7 +53,14 @@ import {
 import { viewEntries } from './session-views';
 import { matchesText } from './settings-page';
 import { findShortcuts, SHORTCUT_GROUPS } from './shortcuts';
-import { todoMain, todoMenu, todoPaletteEntries, todoViewOf } from './todo-menu';
+import {
+  closedToast,
+  reopenedToast,
+  todoMain,
+  todoMenu,
+  todoPaletteEntries,
+  todoViewOf,
+} from './todo-menu';
 import { entryButtons, entryMenu } from './vault';
 
 /** The screens whose rows have menus. */
@@ -61,6 +68,7 @@ const ROW_SCOPES: readonly ShortcutScope[] = [
   'terminals',
   'board',
   'inbox',
+  'todo',
   'skills',
   'improvements',
   'vault',
@@ -105,6 +113,15 @@ const NOT_IN_MENUS: Partial<Record<ShortcutId, string>> = {
   'inbox.filters': 'the Filters button in the header',
   'inbox.menu': 'opens the menu itself: the row’s “more” button',
   'inbox.undo': 'Undo in the toast',
+  'todo.next': 'moves the current line: a click on a line',
+  'todo.prev': 'moves the current line: a click on a line',
+  'todo.choose': 'the options of the question shown, which are buttons',
+  'todo.undo': 'Undo in the toast',
+  'todo.view': 'the views over the list',
+  'todo.find': 'the search button in the bar',
+  'todo.filters': 'the Filters button in the bar',
+  'todo.menu': 'the line’s "more" button',
+  'todo.leave': 'a click on the line',
   'improvements.next': 'moves the focus: the rows themselves',
   'improvements.prev': 'moves the focus: the rows themselves',
   'vault.new': 'the New entry button in the header',
@@ -241,6 +258,21 @@ function shownIn(scope: ShortcutScope): MenuEntry[] {
           quiet: false,
           sessionMuted: false,
         },
+      );
+    case 'todo':
+      return [
+        { kind: 'action', where: 'https://example.com/pull/7', draft: 'Thanks' },
+        { kind: 'question', defaultAction: 'keep it' },
+      ].flatMap((record) =>
+        (['h1', null] as const).flatMap((hostedId) =>
+          todoMenu(
+            {
+              record: { id: 'a1', state: 'open', text: 'Post it', ...record },
+              session: { hostedId },
+            } as unknown as TodoItem,
+            { view: 'open', selected: false, history: false, busy: false },
+          ),
+        ),
       );
     case 'improvements':
       return [
@@ -445,7 +477,7 @@ describe('the needs-you panel: its buttons, its keys and the palette under one n
 
   test('To do leads to it and the palette does too, both to one address', () => {
     const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
-    expect(read('../features/todo/todo-page.tsx')).toMatch(
+    expect(read('../features/todo/todo-bar.tsx')).toMatch(
       /<Link\s+to="\/panel"(?:(?!<\/Link>)[\s\S])*PANEL\.from/,
     );
     expect(read('../features/palette/command-palette.tsx')).toMatch(
@@ -695,6 +727,10 @@ describe('an action item or question: To do and its session’s page offer the s
     };
   };
 
+  /** To do's entries show its keys, which no other page answers. */
+  const keyless = (entries: readonly MenuEntry[]) =>
+    entries.map(({ shortcut: _key, name: _name, ...entry }) => entry);
+
   test('the swipe on a phone does the menu’s own first change, by its name', () => {
     const now = 1_000;
     const ended = (it: TodoItem) =>
@@ -720,12 +756,41 @@ describe('an action item or question: To do and its session’s page offer the s
     expect(todoMain(item({ state: 'done' }), now)).toBeNull();
   });
 
+  test('the toast after closing: one, six, and six with one its session has heard', () => {
+    const now = 1_000;
+    const six = [1, 2, 3, 4, 5, 6].map((n) => item({ id: `a${n}`, text: `Item ${n}` }));
+    const ids = six.map((i) => i.record.id);
+    expect(closedToast([six[0] as TodoItem], ['a1'], 'done', now)).toEqual({
+      words: 'Done: Item 1',
+      note: undefined,
+      undo: ['a1'],
+    });
+    expect(closedToast(six, ids, 'dropped', now)).toEqual({
+      words: 'Dropped: 6 items',
+      note: undefined,
+      undo: ids,
+    });
+    const waits = item({ id: 'a6', kind: 'question', text: 'Which?', waitingUntil: now + 1 });
+    const heard = closedToast([...six.slice(0, 5), waits], ids, 'done', now);
+    expect(heard.note).toBe('1 was already heard by its session');
+    expect(heard.undo).toEqual(ids.slice(0, 5));
+    // Alone, nothing is left to take back, and it says why.
+    const alone = closedToast([waits], ['a6'], 'done', now);
+    expect(alone.undo).toEqual([]);
+    expect(alone.note).toContain('cannot be taken back');
+    // Only what the server closed counts: one had left the list before.
+    expect(closedToast(six, ids.slice(1), 'done', now).undo).toEqual(ids.slice(1));
+    expect(reopenedToast(six, ids)).toBe('Reopened: 6 items');
+    expect(reopenedToast(six, ['a2'])).toBe('Reopened: Item 2');
+  });
+
   test('the session’s page leaves out its own page and Select; every other entry is the same', () => {
     const { todo, session } = both(item({}));
     expect(session.map((e) => e.id)).toEqual(
       todo.filter((e) => e.id !== 'session' && e.id !== 'select').map((e) => e.id),
     );
-    for (const entry of session) expect(todo).toContainEqual(entry);
+    expect(session.every((e) => e.shortcut === undefined)).toBe(true);
+    for (const entry of session) expect(keyless(todo)).toContainEqual(entry);
     expect(session.find((e) => e.id === 'close')?.label).toBe(MARK_DONE);
     expect(session.find((e) => e.id === 'link')?.label).toBe(OPEN_WHERE);
   });
@@ -736,7 +801,7 @@ describe('an action item or question: To do and its session’s page offer the s
     const todo = todoMenu(it, { ...base, place: 'todo' });
     const home = todoMenu(it, { ...base, place: 'home' });
     expect(home.map((e) => e.id)).toEqual(todo.filter((e) => e.id !== 'select').map((e) => e.id));
-    for (const entry of home) expect(todo).toContainEqual(entry);
+    for (const entry of home) expect(keyless(todo)).toContainEqual(entry);
     expect(home.map((e) => e.id)).toContain('session');
   });
 
@@ -756,6 +821,25 @@ describe('an action item or question: To do and its session’s page offer the s
       session: { id: 'c1', hostedId: 'h1', status: 'ended', hostedState: 'sleeping' },
     } as unknown as TodoItem;
     expect(ids(asleep)).toEqual(['close', 'drop']);
+  });
+
+  test('Go with its default on an open question that has one, its words under it', () => {
+    const entry = (it: TodoItem) => both(it).todo.find((e) => e.id === 'default');
+    const asks = { kind: 'question', defaultAction: 'keep it' };
+    expect(entry(item(asks))).toMatchObject({ label: DEFAULTS.go, note: 'keep it' });
+    expect(entry(item({ ...asks, defaultAction: null }))).toBeUndefined();
+    expect(entry(item({ ...asks, state: 'answered' }))).toBeUndefined();
+  });
+
+  test('Later on what can wait, Bring back on what was put off', () => {
+    const ids = (it: TodoItem) => both(it).todo.map((e) => e.id);
+    expect(ids(item({}))).toContain('later');
+    expect(ids(item({}))).not.toContain('back');
+    expect(ids({ ...item({}), laterUntil: 5 })).toContain('back');
+    // A session stands still for this one, and a closed one is done with.
+    const waits = item({ kind: 'question', waitingUntil: Date.now() + 60_000 });
+    expect(ids(waits)).not.toContain('later');
+    expect(ids(item({ state: 'done' }))).not.toContain('later');
   });
 
   test('Open the link only for a web address; closed, Reopen in both', () => {
@@ -778,9 +862,13 @@ describe('an action item or question: To do and its session’s page offer the s
       place: 'session',
     });
     const palette = todoPaletteEntries([it], null);
-    expect(palette.map((p) => p.entry)).toEqual(menu);
+    // Later's times are an entry each there.
+    expect(palette.map((p) => p.entry)).toEqual(menu.flatMap((e) => e.sub ?? [e]));
     expect(menu.map((e) => e.id)).not.toContain('history');
-    for (const p of palette) expect(p.label).toBe(`${p.entry.label}: Post the release note`);
+    for (const p of palette) {
+      const said = p.entry.id === 'later' ? `Later, ${p.entry.label}` : p.entry.label;
+      expect(p.label).toBe(`${said}: Post the release note`);
+    }
     // Busy: closing says why it waits, in the menu and the palette alike.
     expect(
       todoPaletteEntries([it], 'a1').find((p) => p.entry.id === 'close')?.entry.disabled,

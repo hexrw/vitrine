@@ -7,7 +7,7 @@
 // on the fake claude. It runs last (files run in name order): it adds sessions to the board.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { expect, type Locator, type Page, test } from '@playwright/test';
+import { expect, type Locator, test } from '@playwright/test';
 import type {
   HostedSession,
   HostedSessionResponse,
@@ -17,6 +17,7 @@ import type {
 } from '../../src/shared/types.ts';
 import { SESSIONS } from './fixture.ts';
 import { resetState } from './reset.ts';
+import { openLine, openTodo, todoLine } from './todo-frame.ts';
 
 test.beforeAll(resetState);
 
@@ -64,9 +65,6 @@ function transcript(id: string, cwd: string, sentAt: number): string {
   return lines.map((l) => `${JSON.stringify(l)}\n`).join('');
 }
 
-/** An open question on To do, by its text. */
-const row = (page: Page, text: string): Locator =>
-  page.locator('li[data-todo]').filter({ has: page.getByRole('heading', { name: text }) });
 const box = (scope: Locator) => scope.locator('[data-answer-box]');
 
 test('answering questions from To do and from a session page, each way', async ({ page }) => {
@@ -136,25 +134,31 @@ test('answering questions from To do and from a session page, each way', async (
 
     // A warm cache: Answer, the default, and the next prompt beside it. The suggested answer
     // fills the field; Enter sends it now.
-    const warmRow = row(page, 'Which port should the preview use?');
+    const PORT = 'Which port should the preview use?';
+    await expect(todoLine(page, PORT)).toBeVisible({ timeout: 30_000 });
+    const warmRow = await openTodo(page, PORT);
     await expect(box(warmRow).getByRole('button', { name: /^Answer/ })).toBeVisible({
       timeout: 30_000,
     });
     await expect(
       box(warmRow).getByRole('button', { name: /^Send with the next prompt/ }),
     ).toBeVisible();
-    await expect(box(warmRow).getByRole('button').last()).toHaveAccessibleName(
-      /^Send with the next prompt/,
-    );
+    // Its two ways of sending stand first in the row, the default before the other.
+    await expect(
+      box(warmRow)
+        .getByRole('button', { name: /^(Answer|Send)/ })
+        .last(),
+    ).toHaveAccessibleName(/^Send with the next prompt/);
     await box(warmRow).getByRole('button', { name: '8080' }).click();
     await expect(box(warmRow).getByRole('textbox')).toHaveValue('8080');
     await box(warmRow).getByRole('textbox').press('Enter');
     await expect(page.getByText('Sending your answer to the session')).toBeVisible();
-    await expect(warmRow).toHaveCount(0);
+    await expect(todoLine(page, PORT)).toHaveCount(0);
     await expect.poll(() => delivery(port), { timeout: 20_000 }).toMatch(/sent|delivered/);
 
     // An expired cache: the next prompt by default, now and wake beside it, with what it costs.
-    const regionRow = row(page, 'Which region hosts the coupon service?');
+    const REGION = 'Which region hosts the coupon service?';
+    const regionRow = await openTodo(page, REGION);
     await expect(box(regionRow)).toContainText(
       'Cache expired: all 412k tokens will be read again.',
     );
@@ -168,14 +172,15 @@ test('answering questions from To do and from a session page, each way', async (
       hasText: 'Answer kept for the next prompt',
     });
     await toast.getByRole('button', { name: 'Undo' }).click();
-    await expect(box(regionRow).getByRole('textbox')).toBeVisible();
     await expect.poll(() => delivery(region)).toBeNull();
+    await openTodo(page, REGION);
     await box(regionRow).getByRole('textbox').fill('eu-west-1');
     await box(regionRow)
       .getByRole('button', { name: /^Send with the next prompt/ })
       .click();
 
     // It waits on the list of answers on their way: edited, then sent now, with the warning.
+    await openLine(page, page.locator(`[data-todo-answers="${cold}"]`));
     const line = page.locator(`[data-waiting-answer="${region}"]`);
     const waiting = page.locator('[data-waiting-answers]').filter({ has: line });
     await expect(waiting).toContainText('1 answer waiting to be sent with the next prompt');
@@ -189,22 +194,25 @@ test('answering questions from To do and from a session page, each way', async (
     await expect.poll(() => delivery(region), { timeout: 20_000 }).toMatch(/sent|delivered/);
 
     // Send now and wake, straight from the box.
-    const flagRow = row(page, 'Turn the coupon flag on for everyone?');
+    const FLAG = 'Turn the coupon flag on for everyone?';
+    const flagRow = await openTodo(page, FLAG);
     await box(flagRow).getByRole('textbox').fill('Not yet');
     await box(flagRow)
       .getByRole('button', { name: /^Send now and wake/ })
       .click();
-    await expect(flagRow).toHaveCount(0);
+    await expect(todoLine(page, FLAG)).toHaveCount(0);
     await expect.poll(() => delivery(flag), { timeout: 20_000 }).toMatch(/sent|delivered/);
 
     // A session Vitrine does not run: the next prompt only, and why; withdrawn, it is open again.
-    const plainRow = row(page, 'Show the gift message on the receipt?');
+    const PLAIN = 'Show the gift message on the receipt?';
+    const plainRow = await openTodo(page, PLAIN);
     await expect(box(plainRow)).toContainText('Vitrine does not run this session');
     // One way to answer, beside Speak.
     await expect(box(plainRow).getByRole('button', { name: 'Speak', exact: true })).toBeVisible();
-    await expect(box(plainRow).getByRole('button')).toHaveCount(2);
+    await expect(box(plainRow).getByRole('button', { name: /^(Answer|Send)/ })).toHaveCount(1);
     await box(plainRow).getByRole('textbox').fill('Yes, under the total');
     await box(plainRow).getByRole('textbox').press('Enter');
+    await openLine(page, page.locator(`[data-todo-answers="${SESSIONS.checkout.id}"]`));
     const plainLine = page.locator(`[data-waiting-answer="${plain}"]`);
     await expect(plainLine).toContainText('Waits for your next prompt');
     await expect(
@@ -216,10 +224,11 @@ test('answering questions from To do and from a session page, each way', async (
         }),
     ).toHaveCount(0);
     await plainLine.getByRole('button', { name: 'Withdraw' }).click();
-    await expect(box(plainRow).getByRole('textbox')).toBeVisible();
 
-    // At 390 px the box fits and the page does not scroll sideways.
+    // At 390 px the box fits under its line and the page does not scroll sideways.
     await page.setViewportSize({ width: 390, height: 844 });
+    await openTodo(page, PLAIN);
+    await expect(box(plainRow).getByRole('textbox')).toBeVisible();
     await expect(
       box(plainRow).getByRole('button', { name: /^Send with the next prompt/ }),
     ).toBeInViewport({
@@ -229,7 +238,7 @@ test('answering questions from To do and from a session page, each way', async (
       390,
     );
     await plainRow.getByRole('button', { name: 'Drop' }).click();
-    await expect(plainRow).toHaveCount(0);
+    await expect(todoLine(page, PLAIN)).toHaveCount(0);
 
     // The session's page: the same box, and the waiting line with Send now.
     await page.setViewportSize({ width: 1440, height: 900 });

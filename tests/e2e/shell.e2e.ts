@@ -251,7 +251,8 @@ test('every page icon goes to its page, by a click and by its key', async ({ pag
   // Search, last: its field takes the keys.
   await column(page).getByRole('link', { name: 'Search everything', exact: true }).click();
   await expect.poll(() => path(page)).toBe('/search');
-  await page.goto('/todo');
+  // From a page without a list of its own to filter.
+  await page.goto('/usage');
   await blur(page);
   await page.keyboard.press('/');
   await expect.poll(() => path(page)).toBe('/search');

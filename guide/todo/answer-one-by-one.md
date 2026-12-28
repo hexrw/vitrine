@@ -11,7 +11,7 @@ The **Needs you panel** shows one waiting session at a time: a permission prompt
 
 ## Open it
 
-- On the **To do** page, press **Answer one by one**.
+- On the **To do** page, choose **Answer one by one** in the page's menu.
 - Or press ⌘K and choose **Needs you panel**.
 - The desktop app opens it from any program with a shortcut, in a small window of its own. Change the keys in **Settings**, **Desktop app**, **Shortcut for the needs-you panel**.
 

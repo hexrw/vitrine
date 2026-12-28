@@ -13,14 +13,15 @@ import type {
 import { isoDay } from './days';
 import { WAITING_FOR_CHECK } from './glossary';
 import { HOME } from './glossary-home';
-import { ACTION_KIND } from './glossary-todo';
+import { REMINDERS } from './glossary-reminders';
+import { ACTION_KIND, AUTOMATION, IMPROVE_TODO } from './glossary-todo';
 import { screenAsk } from './hosted';
 import { isArchived } from './lifecycle';
 import { lastActive } from './names';
 import { asksOnScreen } from './needs-you';
 import { checkStateWords } from './owners-word';
 import { asksNow } from './session-row';
-import { filterTodo, sessionsToCheck } from './todo';
+import { automationKey, filterTodo, improvementKey, reminderKey, sessionsToCheck } from './todo';
 import { stateWords, wakeUpsOf } from './wake-ups';
 
 const DAY = 86_400_000;
@@ -69,6 +70,11 @@ export interface HomeLine {
   hosted: HostedSession | null;
   /** The session whose checks wait for a look, for a line that leads to them. */
   check: SessionCard | null;
+  /**
+   * A line decided on To do (a routine, a wake-up held, a reminder, a batch of improvements): its
+   * key there, which the address takes, and the name of a block no session names.
+   */
+  todo?: { key: string; title: string };
 }
 
 const hostedKey = (s: HostedSession): string => s.claudeSessionId ?? s.id;
@@ -124,16 +130,63 @@ const hostedLine = (
   check: null,
 });
 
+/** What To do lists beside the sessions' own items. */
+export type HomeTodo = Pick<TodoResponse, 'automation' | 'reminders' | 'improvements'>;
+
+/** Lines that are decided on To do, each with the way to its line there. */
+function todoLines(todo: HomeTodo, kinds: 'first' | 'last'): HomeLine[] {
+  const line = (
+    key: string,
+    title: string,
+    over: Pick<HomeLine, 'what' | 'text' | 'at'> & { session?: string },
+  ): HomeLine => ({
+    key,
+    session: key,
+    card: null,
+    hosted: null,
+    check: null,
+    todo: { key, title },
+    ...over,
+  });
+  if (kinds === 'last') {
+    return (todo.improvements ?? []).map((e) =>
+      line(improvementKey(e), IMPROVE_TODO.section, {
+        what: IMPROVE_TODO.line(e.waiting, e.global),
+        text: null,
+        at: e.at,
+      }),
+    );
+  }
+  return [
+    ...(todo.automation ?? []).map((a) =>
+      line(automationKey(a), a.title, {
+        what: AUTOMATION.kinds[a.kind].what,
+        text: a.why || null,
+        at: a.at,
+        // A wake-up or a carry-on held is its session's; a routine stands under its own name.
+        ...(a.kind === 'wake-held' || a.kind === 'carry-on'
+          ? { session: a.sessionId ?? automationKey(a) }
+          : {}),
+      }),
+    ),
+    ...(todo.reminders ?? []).map((e) =>
+      line(reminderKey(e), e.title, { what: REMINDERS.kinds[e.kind], text: e.notes, at: e.at }),
+    ),
+  ];
+}
+
 /**
  * What "Needs you" lists, the most urgent first: Claude Code's own dialogs, the sessions Vitrine
- * runs that ask on their own screen before Claude has a status, the open items in To do's order
- * (`needsCards`), and the sessions that wait for the owner's check, newest first. As many lines as
- * `needsYou` (lib/needs-you.ts) counts from the same sessions.
+ * runs that ask on their own screen before Claude has a status, the routines and held wake-ups and
+ * the reminders that came due, the open items (`needsCards`), the sessions that wait for the
+ * owner's check, newest first, and the improvements to decide. As many lines as `needsYou`
+ * (lib/needs-you.ts) counts from the same answers.
  */
 export function needsLines(
   cards: readonly NeedsCard[],
   sessions: readonly SessionCard[],
   hosted: readonly HostedSession[],
+  todo: HomeTodo = {},
 ): HomeLine[] {
   const asked = new Set(cards.flatMap((c) => (c.kind === 'dialog' ? [c.dialog.session.id] : [])));
   const screens = asksOnScreen(hosted, asked).map((s) =>
@@ -158,8 +211,10 @@ export function needsLines(
   return [
     ...cards.flatMap((c) => (c.kind === 'dialog' ? [dialogLine(c)] : [])),
     ...screens,
+    ...todoLines(todo, 'first'),
     ...cards.flatMap((c) => (c.kind === 'item' ? [itemLine(c)] : [])),
     ...checks,
+    ...todoLines(todo, 'last'),
   ];
 }
 
@@ -169,9 +224,14 @@ const STOPPED_FOR = DAY;
 /**
  * What stopped or came due without asking anything, so it is not counted under "Needs you": the
  * sessions Vitrine ran that stopped with an error in the last day (newest first), then the
- * wake-ups that are due or held (soonest first). An archived session has no line.
+ * wake-ups that are due or held (soonest first). An archived session has no line, nor has a wake-up
+ * "Needs you" lists already (`listed`: its id).
  */
-export function stoppedOrDue(hosted: readonly HostedSession[], now: number): HomeLine[] {
+export function stoppedOrDue(
+  hosted: readonly HostedSession[],
+  now: number,
+  listed: ReadonlySet<string> = new Set(),
+): HomeLine[] {
   const live = hosted.filter((s) => !isArchived(s));
   const stopped = live
     .filter(
@@ -188,7 +248,9 @@ export function stoppedOrDue(hosted: readonly HostedSession[], now: number): Hom
     );
   const wakes = live
     .flatMap((s) => {
-      const due = wakeUpsOf(s).find((w) => w.state === 'held' || w.at <= now);
+      const due = wakeUpsOf(s).find(
+        (w) => (w.state === 'held' || w.at <= now) && !listed.has(w.id),
+      );
       return due ? [{ s, due }] : [];
     })
     .sort((a, b) => a.due.at - b.due.at)

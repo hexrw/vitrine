@@ -23,12 +23,13 @@ const QUESTION = 'Show the gift message on the receipt as well?';
 
 const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** What needs the owner, as To do lists it: Claude Code's dialogs, the open items, the checks. */
+/** What needs the owner, as To do lists it: every line of its open view. */
 async function needsCount(page: Page): Promise<number> {
   const todo = (await (await page.request.get('/api/todo?view=open')).json()) as TodoResponse;
   const board = (await (await page.request.get('/api/sessions')).json()) as BoardResponse;
   const checks = board.sessions.filter((s) => s.checks?.waiting && !s.archived);
-  return todo.items.length + (todo.dialogs?.length ?? 0) + checks.length;
+  const beside = [todo.dialogs, todo.automation, todo.reminders, todo.improvements];
+  return beside.reduce((n, list) => n + (list?.length ?? 0), todo.items.length + checks.length);
 }
 
 test('the home pane: Needs you, what works, what is new, Mark all seen, and a session in its place', async ({

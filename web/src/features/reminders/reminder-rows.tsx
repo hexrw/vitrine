@@ -11,7 +11,7 @@ import {
   SquareArrowOutUpRight,
   X,
 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useReminderAction } from '@/api/reminders';
 import { DatePicker } from '@/components/date-picker';
@@ -52,8 +52,8 @@ import { reminderButtons, reminderMenu, SNOOZE_PICK } from '@/lib/reminder-menu'
 import { cn } from '@/lib/utils';
 import { openRemind } from './remind-store';
 
-/** The line under a row's title: when, its state, its repeat, why it came late, who made it. */
-function facts(e: ReminderEntry, now: number): string {
+/** The line under a reminder's title: when, its state, its repeat, why it came late, who made it. */
+export function reminderFacts(e: ReminderEntry, now: number): string {
   const when = e.allDay
     ? `${whenLabel(e.at, now).replace(/ \S+$/, '')}, ${REMINDERS.allDay}`
     : `${whenLabel(e.at, now)}${e.end ? `–${clockTime(e.end)}` : ''}`;
@@ -75,35 +75,37 @@ function facts(e: ReminderEntry, now: number): string {
   return parts.join(' · ');
 }
 
-/** Snooze until a picked date and time. */
-function PickTime({ entry, onClose }: { entry: ReminderEntry; onClose: () => void }) {
+/** Asks for a date and a time ahead: Snooze's, and To do's Later. */
+export function PickTime({
+  title,
+  save,
+  busy = false,
+  onPick,
+  onClose,
+}: {
+  title: string;
+  /** The button that takes it. */
+  save: string;
+  busy?: boolean;
+  onPick: (until: number) => void;
+  onClose: () => void;
+}) {
   const start = toFields(Date.now() + 3_600_000);
   const [date, setDate] = useState(start.date);
   const [time, setTime] = useState(start.time);
-  const act = useReminderAction();
   const D = REMINDERS.dialog;
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-sm">
         <DialogHeader>
-          <DialogTitle>{D.pickTitle}</DialogTitle>
+          <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
         <form
           className="grid gap-3"
           onSubmit={(event) => {
             event.preventDefault();
             const until = fromFields(date, clockField(time) ?? '');
-            if (until === null) return;
-            act.mutate(
-              { id: entry.id, action: 'snooze', snooze: { choice: 'pick', until } },
-              {
-                onSuccess: () => {
-                  toast.success(REMINDERS.toast.snoozed(whenLabel(until, Date.now())));
-                  onClose();
-                },
-                onError: (error) => toastFailure(REMINDERS.actions.snooze, error),
-              },
-            );
+            if (until !== null) onPick(until);
           }}
         >
           <div className="grid grid-cols-2 gap-3">
@@ -126,8 +128,8 @@ function PickTime({ entry, onClose }: { entry: ReminderEntry; onClose: () => voi
             </div>
           </div>
           <DialogFooter>
-            <Button type="submit" disabled={act.isPending}>
-              {D.pickSave}
+            <Button type="submit" disabled={busy}>
+              {save}
             </Button>
           </DialogFooter>
         </form>
@@ -136,7 +138,7 @@ function PickTime({ entry, onClose }: { entry: ReminderEntry; onClose: () => voi
   );
 }
 
-const ICONS: Partial<Record<ReminderAction, LucideIcon>> = {
+export const REMINDER_ICONS: Partial<Record<ReminderAction, LucideIcon>> = {
   done: Check,
   snooze: AlarmClock,
   open: SquareArrowOutUpRight,
@@ -144,23 +146,12 @@ const ICONS: Partial<Record<ReminderAction, LucideIcon>> = {
   cancel: X,
 };
 
-/**
- * One occurrence: Snooze as a button, Done beside it once it is due, every action in its menu (a
- * right-click, the menu key, Shift+F10, a long press or its "more" button) and behind keys on the
- * focused row (D, S, E, Delete).
- */
-export function ReminderRow({ entry: e, now }: { entry: ReminderEntry; now: number }) {
+/** What an occurrence's buttons, menu and keys do, wherever it shows, with their toasts. */
+export function useReminderActs() {
   const act = useReminderAction();
   const navigate = useNavigate();
-  const modes = useMode();
-  const [snoozeOpen, setSnoozeOpen] = useState(false);
-  const [picking, setPicking] = useState(false);
-  const actions = reminderActions(e);
-  const buttons = reminderButtons(e);
-  const row = useRef<HTMLLIElement>(null);
-  const menu = useRowMenu<ReminderEntry>((a, b) => a.id === b.id);
-  const triggers = menu.triggers(e);
-  const run = (action: 'done' | 'cancel' | 'snooze', snooze?: ReminderSnooze) =>
+  const [picking, setPicking] = useState<ReminderEntry | null>(null);
+  const run = (e: ReminderEntry, action: 'done' | 'cancel' | 'snooze', snooze?: ReminderSnooze) =>
     act.mutate(
       { id: e.id, action, snooze },
       {
@@ -170,36 +161,114 @@ export function ReminderRow({ entry: e, now }: { entry: ReminderEntry; now: numb
               ? REMINDERS.toast.done
               : action === 'cancel'
                 ? REMINDERS.toast.cancelled
-                : REMINDERS.toast.snoozed(whenLabel(r.reminder?.snoozedUntil ?? now, Date.now())),
+                : REMINDERS.toast.snoozed(
+                    whenLabel(r.reminder?.snoozedUntil ?? Date.now(), Date.now()),
+                  ),
           ),
         onError: (error) => toastFailure(REMINDERS.actions[action], error),
       },
     );
-  const open = () => {
+  const open = (e: ReminderEntry) => {
     const { hostedId, sessionId, url } = e.links;
     if (hostedId) void navigate({ to: '/sessions/{-$id}', params: { id: hostedId } });
     else if (sessionId) void navigate({ to: '/s/$id', params: { id: sessionId } });
     else if (url) openLink(url);
   };
-  const choose = (id: ReminderAction, arg?: string) => {
-    if (id === 'open') open();
+  /** Runs a menu's entry; `arg`: which snooze. */
+  const choose = (e: ReminderEntry, id: ReminderAction, arg?: string) => {
+    if (id === 'open') open(e);
     else if (id === 'edit') openRemind({ edit: e });
-    else if (id !== 'snooze') run(id);
-    else if (arg === SNOOZE_PICK) setPicking(true);
+    else if (id !== 'snooze') run(e, id);
+    else if (arg === SNOOZE_PICK) setPicking(e);
     else {
       const choice = SNOOZE_CHOICES.find((c) => c === arg);
-      if (choice) run('snooze', { choice });
+      if (choice) run(e, 'snooze', { choice });
     }
   };
+  return {
+    choose,
+    busy: act.isPending,
+    /** The date and time of "Pick a time…", while it is asked; drawn beside the list. */
+    dialog: picking && (
+      <PickTime
+        title={REMINDERS.dialog.pickTitle}
+        save={REMINDERS.dialog.pickSave}
+        busy={act.isPending}
+        onPick={(until) => {
+          run(picking, 'snooze', { choice: 'pick', until });
+          setPicking(null);
+        }}
+        onClose={() => setPicking(null)}
+      />
+    ),
+  };
+}
+
+export type ReminderActs = ReturnType<typeof useReminderActs>;
+
+/** Snooze as a button with its choices under it; a key of the row or the page opens it too. */
+export function SnoozeButton({
+  entry: e,
+  acts,
+  open,
+  onOpenChange,
+  shortcut,
+}: {
+  entry: ReminderEntry;
+  acts: ReminderActs;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** Its key, drawn after its word. */
+  shortcut?: ReactNode;
+}) {
+  return (
+    <DropdownMenu open={open} onOpenChange={onOpenChange}>
+      <DropdownMenuTrigger asChild>
+        <Button size="sm" variant="outline" data-act="later" disabled={acts.busy}>
+          {REMINDERS.actions.snooze}
+          {shortcut}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {SNOOZE_CHOICES.map((choice) =>
+          snoozeUntil(choice, Date.now()) === null ? null : (
+            <DropdownMenuItem key={choice} onSelect={() => acts.choose(e, 'snooze', choice)}>
+              {REMINDERS.snooze[choice]}
+            </DropdownMenuItem>
+          ),
+        )}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => acts.choose(e, 'snooze', SNOOZE_PICK)}>
+          {REMINDERS.snooze.pick}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/**
+ * One occurrence: Snooze as a button, Done beside it once it is due, every action in its menu (a
+ * right-click, the menu key, Shift+F10, a long press or its "more" button) and behind keys on the
+ * focused row (D, S, E, Delete).
+ */
+export function ReminderRow({ entry: e, now }: { entry: ReminderEntry; now: number }) {
+  const acts = useReminderActs();
+  const modes = useMode();
+  const [snoozeOpen, setSnoozeOpen] = useState(false);
+  const actions = reminderActions(e);
+  const buttons = reminderButtons(e);
+  const row = useRef<HTMLLIElement>(null);
+  const menu = useRowMenu<ReminderEntry>((a, b) => a.id === b.id);
+  const triggers = menu.triggers(e);
   const onKey = (event: React.KeyboardEvent<HTMLElement>) => {
     triggers.onKeyDown(event);
     if (event.defaultPrevented || event.target !== row.current) return;
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     const key = event.key.toLowerCase();
-    if (key === 'd' && actions.includes('done')) run('done');
+    if (key === 'd' && actions.includes('done')) acts.choose(e, 'done');
     else if (key === 's' && actions.includes('snooze')) setSnoozeOpen(true);
     else if (key === 'e') openRemind({ edit: e });
-    else if (key === 'delete' || key === 'backspace') run('cancel');
+    else if (key === 'delete' || key === 'backspace') acts.choose(e, 'cancel');
     else return;
     event.preventDefault();
   };
@@ -221,7 +290,7 @@ export function ReminderRow({ entry: e, now }: { entry: ReminderEntry; now: numb
           aria-hidden
           className={cn(
             'size-4 shrink-0',
-            e.state === 'due' ? 'text-destructive' : 'text-muted-foreground',
+            e.state === 'due' ? 'text-waiting-ink' : 'text-muted-foreground',
           )}
         />
         {/* A basis, so that where the actions do not fit beside it they go under it (a phone). */}
@@ -230,10 +299,10 @@ export function ReminderRow({ entry: e, now }: { entry: ReminderEntry; now: numb
           <p
             className={cn(
               'text-sm',
-              e.state === 'due' ? 'text-destructive' : 'text-muted-foreground',
+              e.state === 'due' ? 'text-waiting-ink' : 'text-muted-foreground',
             )}
           >
-            {facts(e, now)}
+            {reminderFacts(e, now)}
           </p>
           {e.notes && <p className="mt-1 break-words text-muted-foreground text-sm">{e.notes}</p>}
         </div>
@@ -242,33 +311,14 @@ export function ReminderRow({ entry: e, now }: { entry: ReminderEntry; now: numb
             <Button
               size="sm"
               variant="secondary"
-              disabled={act.isPending}
-              onClick={() => run('done')}
+              disabled={acts.busy}
+              onClick={() => acts.choose(e, 'done')}
             >
               {REMINDERS.actions.done}
             </Button>
           )}
           {buttons.includes('snooze') && (
-            <DropdownMenu open={snoozeOpen} onOpenChange={setSnoozeOpen}>
-              <DropdownMenuTrigger asChild>
-                <Button size="sm" variant="outline" disabled={act.isPending}>
-                  {REMINDERS.actions.snooze}
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                {SNOOZE_CHOICES.map((choice) =>
-                  snoozeUntil(choice, Date.now()) === null ? null : (
-                    <DropdownMenuItem key={choice} onSelect={() => run('snooze', { choice })}>
-                      {REMINDERS.snooze[choice]}
-                    </DropdownMenuItem>
-                  ),
-                )}
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onSelect={() => setPicking(true)}>
-                  {REMINDERS.snooze.pick}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            <SnoozeButton entry={e} acts={acts} open={snoozeOpen} onOpenChange={setSnoozeOpen} />
           )}
           <MoreButton
             name={e.title}
@@ -283,12 +333,12 @@ export function ReminderRow({ entry: e, now }: { entry: ReminderEntry; now: numb
         {() => (
           <MenuEntries<ReminderAction>
             entries={menuIn(reminderMenu(e, Date.now()), 'reminder', modes.ctx)}
-            run={choose}
-            icons={ICONS}
+            run={(id, arg) => acts.choose(e, id, arg)}
+            icons={REMINDER_ICONS}
           />
         )}
       </RowMenu>
-      {picking && <PickTime entry={e} onClose={() => setPicking(false)} />}
+      {acts.dialog}
     </>
   );
 }
@@ -303,7 +353,7 @@ export function ReminderList({
   now: number;
   label: string;
   /** Beside the heading: To do's link to the Calendar. */
-  link?: React.ReactNode;
+  link?: ReactNode;
 }) {
   return (
     <section aria-label={label} className="grid gap-2">

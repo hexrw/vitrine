@@ -29,6 +29,10 @@ const GROUP: Record<ShortcutScope, { title: string; note?: string }> = {
   },
   skills: { title: 'Skills' },
   inbox: { title: 'Inbox' },
+  todo: {
+    title: 'To do',
+    note: 'While you write in a field, the keys write. No key answers a permission or a plan.',
+  },
   panel: { title: PANEL.title },
   calendar: {
     title: 'Calendar',
@@ -173,6 +177,27 @@ const LABEL: Record<ShortcutId, string> = {
   'inbox.filters': 'Filters',
   'inbox.menu': 'Its menu',
   'inbox.undo': 'Undo the last change, while its message shows',
+  'todo.next': 'Next line: its detail shows at once',
+  'todo.prev': 'Previous line',
+  'todo.open':
+    'Open the link of an action item, else go to its text; on a question, into its answer box',
+  'todo.choose': 'Choose that option of the question shown; nothing is sent',
+  'todo.close': 'Mark done, or Mark answered; with several selected, all of them',
+  'todo.drop': 'Drop: no longer needed; with several selected, all of them',
+  'todo.later':
+    'Later: put it off until a time you choose next (a reminder: Snooze); with several selected, all of them',
+  'todo.default':
+    'Go with its default: tell the session to do what it said it would; with several selected, their list first',
+  'todo.copy': 'Copy the draft',
+  'todo.session': 'Open the session behind it',
+  'todo.select': 'Select it, or leave it out: the next key acts on all of them',
+  'todo.undo': 'Undo what the toast says was just done, while it shows',
+  'todo.view': 'The next view: Open, Later or Closed',
+  'todo.find': 'Find in this list',
+  'todo.filters': 'Filters: kinds, and how the list is grouped',
+  'todo.menu': 'The line’s menu',
+  'todo.leave':
+    'From an answer or the field back to the list; in the list, clears what is found, then what is selected',
   'calendar.today': 'Today',
   'calendar.prev': 'The previous month, week or day',
   'calendar.next': 'The next month, week or day',

@@ -254,9 +254,13 @@ export function RecordList({
   const now = useNow();
   const menu = useRowMenu<TodoRunItem>((a, b) => a.record.id === b.record.id);
   const modes = useMode();
+  // An open item as To do lists it, which says how its session can be answered.
   const owned = (record: WorkRecord): TodoRunItem | null =>
     todo && (record.kind === 'action' || record.kind === 'question')
-      ? { record, session: { id: todo.sessionId, hostedId: todo.hostedId ?? null } }
+      ? (todo.items.find((i) => i.record.id === record.id) ?? {
+          record,
+          session: { id: todo.sessionId, hostedId: todo.hostedId ?? null },
+        })
       : null;
   const entries = (item: TodoRunItem) =>
     menuIn(
@@ -345,7 +349,7 @@ export function RecordList({
           {(item) => (
             <MenuEntries
               entries={entries(item)}
-              run={(id) => todo.run(item, id)}
+              run={(id, arg) => todo.run(item, id, arg)}
               icons={TODO_ICONS}
             />
           )}

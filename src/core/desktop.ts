@@ -21,6 +21,7 @@ import { openCounts, openQuestionCounts } from './records.ts';
 import { clip } from './redact.ts';
 import * as t from './schema.ts';
 import { getSettings } from './settings.ts';
+import { todoCounts } from './todo.ts';
 
 /** The longest line of what a session asks. */
 const LINE = 80;
@@ -145,9 +146,7 @@ export function desktopNow(
     })),
   );
   return {
-    // As the pages count it: they do not hand over the board's `todo` yet, and once they do, this
-    // takes `todoCounts` (todo.ts) as well.
-    count: needsYou(cards, hosted).count,
+    count: needsYou(cards, hosted, todoCounts(db)).count,
     asking: [
       ...waiting
         .map((row): DesktopAsking => {

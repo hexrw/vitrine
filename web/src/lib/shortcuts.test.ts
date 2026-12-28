@@ -17,6 +17,7 @@ describe('the catalogue', () => {
       'terminals',
       'skills',
       'inbox',
+      'todo',
       'panel',
       'calendar',
       'routines',
@@ -37,6 +38,32 @@ describe('the catalogue', () => {
 });
 
 describe('bindingsFor', () => {
+  test('To do: g i from anywhere; on its page the keys of a list with its detail', () => {
+    const page = bindingsFor(['everywhere', 'todo']);
+    expect(page.get('g i')).toBe('goTodo');
+    for (const [key, id] of [
+      ['j', 'todo.next'],
+      ['k', 'todo.prev'],
+      ['Enter', 'todo.open'],
+      ['e', 'todo.close'],
+      ['d', 'todo.drop'],
+      ['l', 'todo.later'],
+      ['y', 'todo.default'],
+      ['o', 'todo.session'],
+      ['x', 'todo.select'],
+      ['z', 'todo.undo'],
+      ['v', 'todo.view'],
+      ['/', 'todo.find'],
+      ['f', 'todo.filters'],
+      ['.', 'todo.menu'],
+    ] as const) {
+      expect([key, page.get(key)]).toEqual([key, id]);
+    }
+    // The page answers the digits itself; elsewhere / searches everything.
+    expect(page.get('1')).toBeUndefined();
+    expect(bindingsFor(['everywhere']).get('/')).toBe('search');
+  });
+
   test('Routines: g r from anywhere; on its page c makes a new one', () => {
     const page = bindingsFor(['everywhere', 'routines']);
     expect(page.get('g r')).toBe('goRoutines');
@@ -152,12 +179,20 @@ describe('bindingsFor', () => {
   });
 
   test('w, . and f work on every page, where the letter is not the page’s own', () => {
-    for (const scope of ['board', 'session', 'inbox', 'settings', 'skills'] as const) {
+    for (const scope of ['board', 'session', 'settings', 'skills'] as const) {
       const page = bindingsFor(['everywhere', scope]);
       expect(page.get('w')).toBe('nextNeeds');
       expect(page.get('.')).toBe('lineMenu');
       expect(page.get('f')).toBe('filters');
     }
+    // The lists with a detail answer both themselves: the line's menu, the filters of their bar.
+    for (const scope of ['inbox', 'todo'] as const) {
+      const page = bindingsFor(['everywhere', scope]);
+      expect(page.get('w')).toBe('nextNeeds');
+      expect(page.get('.')).toBe(`${scope}.menu`);
+      expect(page.get('f')).toBe(`${scope}.filters`);
+    }
+    expect(bindingsFor(['everywhere', 'routines']).get('.')).toBe('routines.menu');
     expect(bindingsFor(['everywhere', 'terminals']).get('f')).toBe('terminals.full');
     expect(bindingsFor(['everywhere', 'calendar']).get('w')).toBe('calendar.week');
     expect(bindingsFor(['everywhere', 'improvements']).get('w')).toBe('improvements.withdraw');

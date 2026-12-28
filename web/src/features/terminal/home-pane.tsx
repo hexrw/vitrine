@@ -121,8 +121,10 @@ export default function HomePane({ intro }: { intro?: ReactNode }) {
   const run = hosted.data?.sessions ?? [];
   const items = newItems(days.data?.days ?? [], since);
   const all = board.data?.sessions ?? [];
-  const needs = needsYou(all, run).count;
-  const lines = needsLines(needsCards(todo.data), all, run);
+  const needs = needsYou(all, run, board.data?.todo).count;
+  const lines = needsLines(needsCards(todo.data), all, run, todo.data);
+  // A held wake-up that "Needs you" lists is not said twice.
+  const held = new Set((todo.data?.automation ?? []).flatMap((a) => a.scheduleId ?? []));
   const sessions = new Map(all.map((s): [string, SessionCard] => [s.id, s]));
 
   // The palette offers Mark all seen while the pane shows (docs/web.md, "Where an action lives").
@@ -146,7 +148,7 @@ export default function HomePane({ intro }: { intro?: ReactNode }) {
         {intro}
         <NeedsYou lines={lines} count={needs} loading={todo.data === undefined} now={now} />
         <WorkingNow sessions={workingNow(all)} hosted={run} now={now} />
-        <StoppedOrDue lines={stoppedOrDue(run, now)} now={now} />
+        <StoppedOrDue lines={stoppedOrDue(run, now, held)} now={now} />
         <Wall
           items={items}
           since={seen}
@@ -314,7 +316,9 @@ function NeedsYou({
 }
 
 /** Whose line it is, and where it opens: its terminal here when it has one, else its page. */
-function sourceOf(line: HomeLine): { name: string; hosted: string | null; page: string } {
+function sourceOf(line: HomeLine): { name: string; to: 'terminal' | 'page' | 'todo'; id: string } {
+  // A routine, a held wake-up, a reminder and a batch of improvements are decided on To do.
+  if (line.todo) return { name: line.todo.title, to: 'todo', id: line.todo.key };
   const from =
     line.card?.kind === 'dialog' ? line.card.dialog.session : (line.card?.item.session ?? null);
   const words = from
@@ -324,17 +328,18 @@ function sourceOf(line: HomeLine): { name: string; hosted: string | null; page: 
       : line.hosted
         ? rowTitle(line.hosted)
         : { ticket: null, name: '' };
-  return {
-    name: [words.ticket, words.name].filter(Boolean).join(' '),
-    hosted: line.hosted?.id ?? from?.hostedId ?? null,
-    page: line.check?.id ?? from?.id ?? line.session,
-  };
+  const name = [words.ticket, words.name].filter(Boolean).join(' ');
+  const hosted = line.hosted?.id ?? from?.hostedId ?? null;
+  return hosted
+    ? { name, to: 'terminal', id: hosted }
+    : { name, to: 'page', id: line.check?.id ?? from?.id ?? line.session };
 }
 
 /**
  * One line: what it asks, since when, whose it is, and its one action, which unfolds the card under
- * it (Answer, Details) or goes where it is answered (Open: the session; its checks). The button
- * covers the line, so a click anywhere on it acts; the session's name is a link of its own.
+ * it (Answer, Details) or goes where it is answered (Open: the session; its checks; Details: its
+ * line on To do). The button covers the line, so a click anywhere on it acts; the session's name is
+ * a link of its own.
  */
 function NeedsLine({
   line,
@@ -386,6 +391,16 @@ function NeedsLine({
             {HOME.checks}
           </Link>
         </Button>
+      ) : line.todo ? (
+        <Button asChild size="sm" variant="outline" className={look}>
+          <Link
+            to="/todo"
+            search={{ item: line.todo.key }}
+            aria-label={HOME.actionOn(HOME.details, line.todo.title)}
+          >
+            {HOME.details}
+          </Link>
+        </Button>
       ) : (
         hosted && (
           <Button asChild size="sm" variant="outline" className={look}>
@@ -404,12 +419,16 @@ function NeedsLine({
           mark={<StateShape shape={holdsUp(line) ? 'waiting' : 'idle'} label={line.what} />}
           facts={line.at !== null && <time>{shortAgo(line.at, now)}</time>}
           second={
-            source.hosted ? (
-              <Link to="/sessions/{-$id}" params={{ id: source.hosted }} className={SOURCE_LINK}>
+            source.to === 'todo' ? (
+              <Link to="/todo" search={{ item: source.id }} className={SOURCE_LINK}>
+                {source.name}
+              </Link>
+            ) : source.to === 'terminal' ? (
+              <Link to="/sessions/{-$id}" params={{ id: source.id }} className={SOURCE_LINK}>
                 {source.name}
               </Link>
             ) : (
-              <Link to="/s/$id" params={{ id: source.page }} className={SOURCE_LINK}>
+              <Link to="/s/$id" params={{ id: source.id }} className={SOURCE_LINK}>
                 {source.name}
               </Link>
             )

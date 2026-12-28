@@ -81,10 +81,17 @@ describe('the To do page’s address', () => {
       kind: 'comment',
       group: 'ticket',
     });
+    expect(parseTodoSearch({ view: 'later' })).toEqual({ view: 'later' });
     // Newest first is a choice of its own on the open list, which starts grouped by session.
     expect(parseTodoSearch({ group: 'none' })).toEqual({ group: 'none' });
     expect(parseTodoSearch({ group: 'session' })).toEqual({ group: 'session' });
     expect(parseTodoSearch({ view: 'all', kind: 'phone', group: 'person', x: 1 })).toEqual({});
+  });
+
+  test('keeps the line whose detail shows, by its key', () => {
+    expect(parseTodoSearch({ item: 'dialog-0a1b-2c' })).toEqual({ item: 'dialog-0a1b-2c' });
+    expect(parseTodoSearch({ item: 'a b"]' })).toEqual({});
+    expect(parseTodoSearch({ item: 7 })).toEqual({});
   });
 });
 

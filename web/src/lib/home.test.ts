@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { HostedSession, Milestone, SessionCard, TodoDialog, TodoItem } from '@shared/types';
 import {
+  type HomeTodo,
   holdsUp,
   homeShows,
   lineTitle,
@@ -191,6 +192,40 @@ describe('what waits, one line each', () => {
   test('as many lines as "Needs you" counts everywhere else', () => {
     const lines = needsLines(CARDS, BOARD, RUN);
     expect(needsYou(BOARD, RUN)).toEqual({ asking: 2, items: 1, checks: 2, count: lines.length });
+  });
+
+  test('what Vitrine does by itself, reminders and improvements are lines too, and counted', () => {
+    const todo = {
+      automation: [
+        { key: 'missed:r1', kind: 'missed', title: 'Morning brief', why: 'Asleep', at: NOW },
+        { key: 'wake-held:w', kind: 'wake-held', title: 'w', why: '', at: NOW, scheduleId: 'w1' },
+      ],
+      reminders: [{ id: 'e1', kind: 'reminder', title: 'Check the deploy', notes: null, at: NOW }],
+      improvements: [{ runId: 'b1', waiting: 2, global: 0, at: NOW }],
+    } as unknown as HomeTodo;
+    const lines = needsLines(CARDS, BOARD, RUN, todo);
+    expect(lines.map((l) => l.key)).toEqual([
+      'dialog-s1',
+      'screen-t',
+      'automation-missed:r1',
+      'automation-wake-held:w',
+      'reminder-e1',
+      'r1',
+      'check-s4',
+      'check-s3',
+      'improvement-b1',
+    ]);
+    expect(lines[2]).toMatchObject({
+      what: 'Missed run',
+      todo: { key: 'automation-missed:r1', title: 'Morning brief' },
+    });
+    // One item is put off: the board's cards still hold it, To do's list does not.
+    const board = [...BOARD, card('s5', { openActions: 1 })];
+    const counts = { automation: 2, reminders: 1, improvements: 1, later: 1 };
+    expect(needsYou(board, RUN, counts).count).toBe(lines.length);
+    // A held wake-up is said once.
+    const held = hosted('w', { wakeUps: [{ id: 'w1', at: NOW, state: 'held', why: null }] });
+    expect(stoppedOrDue([held], NOW, new Set(['w1']))).toEqual([]);
   });
 
   test('what stopped or came due is not among them: crashed first, then the wake-ups', () => {

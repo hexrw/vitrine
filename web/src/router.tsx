@@ -167,14 +167,16 @@ const settingsRoute = createRoute({
 
 /**
  * What sessions need the owner to do outside the chat, and their open questions: `/todo`,
- * `?view=closed` for what was closed or expired, with its filter and grouping in the address.
+ * `?view=later` for what was put off, `?view=closed` for what was closed or expired, with its filter and grouping in the address.
  */
 const todoRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/todo',
   validateSearch: parseTodoSearch,
   loaderDeps: ({ search }) => ({ view: search.view ?? 'open' }),
-  loader: ({ context, deps }) => context.queryClient.prefetchQuery(todoQuery(deps.view)),
+  // What was put off comes with the open list.
+  loader: ({ context, deps }) =>
+    context.queryClient.prefetchQuery(todoQuery(deps.view === 'closed' ? 'closed' : 'open')),
   component: lazyRouteComponent(
     chunk(() => import('@/routes/todo-route')),
     'TodoRoute',

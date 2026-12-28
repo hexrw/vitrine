@@ -18,6 +18,7 @@ import type {
 import { asDevice, DEVICE_ORIGIN } from './device.ts';
 import { SESSIONS } from './fixture.ts';
 import { resetState } from './reset.ts';
+import { openLine } from './todo-frame.ts';
 
 test.beforeAll(resetState);
 
@@ -440,7 +441,9 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
     await expect.poll(async () => (await hosted())?.status).toBe('waiting');
     answer = bash('git push');
     await page.goto('/todo');
-    const listed = page.locator(`[data-native-dialog="${sid}"] [data-request-card]`);
+    const listed = (await openLine(page, page.locator(`li[data-native-dialog="${sid}"]`))).locator(
+      '[data-request-card]',
+    );
     await expect(listed).toContainText('git push');
     await listed.getByRole('button', { name: 'Allow once' }).click();
     expect(await decision(answer)).toEqual({ behavior: 'allow' });
@@ -451,7 +454,9 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
     await asDevice(device, baseURL);
     await device.setViewportSize({ width: 1440, height: 900 });
     await device.goto(`${DEVICE_ORIGIN}/todo`);
-    const there = device.locator(`[data-native-dialog="${sid}"] [data-request-card]`);
+    const there = (
+      await openLine(device, device.locator(`li[data-native-dialog="${sid}"]`))
+    ).locator('[data-request-card]');
     await expect(there).toContainText('Auto and accept edits are chosen at the Mac.');
     await expect(there.getByRole('radio')).toHaveCount(1);
     await expect(there.getByRole('radio', { name: 'ask before edits' })).toBeChecked();
@@ -539,7 +544,8 @@ test('the needs-you panel: what waits one at a time, by its keys alone, at 420 p
   await expect(listed).toHaveCount(before + 2);
 
   // From To do, in the same tab, without the column; the header counts what To do lists.
-  await page.getByRole('link', { name: 'Answer one by one' }).click();
+  await page.getByRole('button', { name: 'More for To do' }).click();
+  await page.getByRole('menuitem', { name: 'Answer one by one' }).click();
   await expect(page).toHaveURL(/\/panel$/);
   const panel = page.locator('[data-panel]');
   await expect(panel.getByRole('heading', { level: 1 })).toHaveText(`1 of ${before + 2} waiting`);

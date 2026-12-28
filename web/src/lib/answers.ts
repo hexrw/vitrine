@@ -108,20 +108,6 @@ export function waitingBySession(
   }));
 }
 
-/**
- * The answers on their way as To do shows them: per session, how many in all, and whether they
- * fold into one line. One stands as its row; more fold, or they push the items off the screen.
- */
-export function answersOnTheirWay(items: readonly TodoItem[]): {
-  groups: { sessionId: string; items: TodoItem[] }[];
-  total: number;
-  folds: boolean;
-} {
-  const groups = waitingBySession(items);
-  const total = groups.reduce((n, g) => n + g.items.length, 0);
-  return { groups, total, folds: total > 1 };
-}
-
 /** An answer still waits for the next prompt (not being sent): it can be edited, sent or withdrawn. */
 export const canChange = (item: TodoItem): boolean =>
   item.record.kind === 'question' && item.record.delivery?.state === 'waiting';
