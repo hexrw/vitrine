@@ -1646,6 +1646,17 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
   }
 }
 
+/* A waiting card inside another (a session's request in the Overview's "Needs you"): one frame. */
+[data-card-tone="waiting"] [data-card-tone="waiting"] {
+  border: 0;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+[data-card-tone="waiting"] [data-card-tone="waiting"] > [data-card-mark] {
+  display: none;
+}
+
 /* A row the chat's find went to: ringed for a moment in the accent's tint. */
 [data-chat-rows] article[data-flash] {
   box-shadow:

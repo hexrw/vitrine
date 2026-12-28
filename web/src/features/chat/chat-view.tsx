@@ -104,6 +104,7 @@ import { hasMenu, MessageMenu, MessageMore, messageTriggers, useMessageMenu } fr
 import { NextPrompt } from './next-prompt';
 import { PhoneCards } from './phone-cards';
 import { QueuedMessages } from './queued-messages';
+import { RecentPrompts } from './recent-prompts';
 import { EndedNote, RequestCard } from './request-card';
 import { ScreenNoticeCard } from './screen-notice';
 import { TrustNote } from './trust-note';
@@ -940,7 +941,18 @@ export default function ChatView({
             trustNote
           ) : first ? null : (unwritten || rows.length === 0) && canType ? (
             // A new session: nothing written yet, and where to write.
-            <EmptyState data-chat-empty="" text={CHAT.emptyHere} />
+            <EmptyState
+              data-chat-empty=""
+              text={CHAT.emptyHere}
+              className="gap-1.5 [&>p]:pl-(--chat-gutter)"
+            >
+              {hosted?.project && (
+                <RecentPrompts
+                  project={hosted.project.id}
+                  onTake={(text) => setRestore({ text, key: Date.now(), note: BOX.taken })}
+                />
+              )}
+            </EmptyState>
           ) : unwritten || (!sessionId && (kind.terminal || rows.length === 0)) ? (
             <EmptyState text={CHAT.missing} />
           ) : rows.length === 0 ? (

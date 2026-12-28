@@ -266,6 +266,8 @@ export const BOX = {
     'Interrupted before Claude answered: your message is back here, to change or send again.',
   /** A waiting message taken back with Withdraw (QUEUE): it is here again. */
   withdrawn: 'Taken back before Claude read it: your message is here, to change or send again.',
+  /** An earlier session's prompt taken from an empty chat's lines. */
+  taken: 'An earlier session was started with this: change it, or send it.',
   sendFailed: 'Could not send',
   /** Another device changed this session's draft while a text is being written here. */
   elsewhere: {
