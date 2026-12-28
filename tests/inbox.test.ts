@@ -2,7 +2,7 @@
 // what a session or the outside may send (kinds, keys scoped to the sender, the rate limit,
 // untrusted text capped and kept as text, what it is about looked up), the owner's marks, the
 // counts the board carries, the API's checks, and `vitrine notify` inside a session and outside.
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,6 +10,7 @@ import { eq } from 'drizzle-orm';
 import { createCarryOn } from '../src/core/after-sleep-store.ts';
 import { giveAnswer, sendFailed } from '../src/core/answers.ts';
 import { type Db, open } from '../src/core/db.ts';
+import { toHosted } from '../src/core/hosted.ts';
 import {
   BODY_MAX,
   DAY_MS,
@@ -53,6 +54,7 @@ import * as store from '../src/core/store.ts';
 import { ChangeHub, createApp } from '../src/server/app.ts';
 import {
   CacheWatch,
+  FinishedWatch,
   InboxEvents,
   noteDaemon,
   noteHerdr,
@@ -66,6 +68,8 @@ import { routeAnswer } from '../src/server/mac-only.ts';
 import { NO_SESSION_MARKS, NO_SESSION_SETS, toPage } from '../src/server/owner-table.ts';
 import type {
   BoardResponse,
+  ChatRequest,
+  HostedSession,
   InboxChangeResponse,
   InboxResponse,
   InboxSendResponse,
@@ -1202,6 +1206,266 @@ describe('the first kinds, each raised once by its event', () => {
       count: 1,
       about: { type: 'todo', path: '/todo?view=closed' },
     });
+  });
+});
+
+describe('finished work', () => {
+  const MIN = 60_000;
+  type Reply = { at: number | null; text: string } | null;
+  let reply: Reply = null;
+  let watch = new FinishedWatch(() => reply);
+  let requests: ChatRequest[] = [];
+
+  /** The hosted session of `cart` as the daemon lists it, in a status since `at`. */
+  const listed = (status: HostedSession['status'], at: number): HostedSession => {
+    // The board's mirror of its status, as syncLive writes it.
+    db.update(t.sessions).set({ status, statusAt: at }).where(eq(t.sessions.id, 'cart')).run();
+    const row = db.select().from(t.hostedSessions).where(eq(t.hostedSessions.id, 'h-cart')).get();
+    if (!row) throw new Error('no hosted session');
+    return toHosted(row, { status });
+  };
+  const look = (status: HostedSession['status'], at: number, now = at) =>
+    watch.look(db, [listed(status, at)], { requests }, now);
+  /** A turn of `minutes` from `from`, looked at as it begins, as it ends and two minutes later. */
+  const turn = (minutes: number, from = T0) => {
+    look('busy', from);
+    const end = from + minutes * MIN;
+    look('idle', end);
+    return look('idle', end, end + 2 * MIN);
+  };
+  const told = () => listInbox(db).notifications.filter((n) => n.kind === 'work-finished');
+
+  beforeEach(() => {
+    clear();
+    watch = new FinishedWatch(() => reply);
+    reply = null;
+    requests = [];
+    db.update(t.sessions).set({ viewedAt: null }).run();
+    db.delete(t.hostedSessions).run();
+    db.insert(t.hostedSessions)
+      .values({
+        id: 'h-cart',
+        cwd: '/work/cart',
+        claudeSessionId: 'cart',
+        state: 'running',
+        origin: 'new',
+        createdAt: 1,
+        updatedAt: 1,
+      })
+      .run();
+  });
+  afterAll(() => {
+    db.delete(t.hostedSessions).run();
+    db.update(t.sessions).set({ status: null, statusAt: null }).run();
+  });
+
+  test('eleven minutes of work are told, nine are not; the setting moves the line, 0 is off', () => {
+    expect(turn(9)).toEqual([]);
+    expect(turn(11, T0 + 60 * MIN)).toEqual(['cart']);
+    expect(told()).toHaveLength(1);
+    expect(told()[0]).toMatchObject({
+      title: 'Fix the cart total finished, 11 min',
+      body: null,
+      severity: 'info',
+      readAt: null,
+      about: { path: '/s/cart' },
+      sessionId: 'cart',
+    });
+    clear();
+    setSettings(db, { inboxFinishedAfterMinutes: 30 });
+    expect(turn(29, T0 + 120 * MIN)).toEqual([]);
+    expect(turn(125, T0 + 180 * MIN)).toEqual(['cart']);
+    expect(told()[0]?.title).toBe('Fix the cart total finished, 2 h 5 min');
+    setSettings(db, { inboxFinishedAfterMinutes: 0 });
+    expect(turn(500, T0 + 400 * MIN)).toEqual([]);
+    resetSettings(db, ['inboxFinishedAfterMinutes']);
+  });
+
+  test('told after two idle minutes, once; not when prompted again in between', () => {
+    look('busy', T0);
+    const end = T0 + 20 * MIN;
+    look('idle', end);
+    expect(look('idle', end, end + 2 * MIN - 1)).toEqual([]);
+    expect(look('idle', end, end + 2 * MIN)).toEqual(['cart']);
+    expect(look('idle', end, end + 10 * MIN)).toEqual([]);
+    clear();
+    look('busy', end + 20 * MIN);
+    look('idle', end + 40 * MIN);
+    look('busy', end + 41 * MIN);
+    expect(look('busy', end + 41 * MIN, end + 45 * MIN)).toEqual([]);
+    // That turn is short: what counts is the work since the last prompt.
+    look('idle', end + 46 * MIN);
+    expect(look('idle', end + 46 * MIN, end + 50 * MIN)).toEqual([]);
+    // A prompt answered whole between two looks: the owner was there.
+    look('busy', end + 60 * MIN);
+    look('idle', end + 80 * MIN);
+    expect(look('idle', end + 81 * MIN, end + 81 * MIN)).toEqual([]);
+    expect(look('idle', end + 81 * MIN, end + 90 * MIN)).toEqual([]);
+    expect(told()).toEqual([]);
+  });
+
+  test('time waiting on the owner is not work; a turn that goes on after it is one', () => {
+    look('busy', T0);
+    look('waiting', T0 + 6 * MIN);
+    look('busy', T0 + 60 * MIN);
+    const end = T0 + 66 * MIN;
+    look('idle', end);
+    expect(look('idle', end, end + 2 * MIN)).toEqual(['cart']);
+    expect(told()[0]?.title).toBe('Fix the cart total finished, 12 min');
+  });
+
+  test('a turn that ended before the first look is never told; one under way then is', () => {
+    expect(look('idle', T0, T0 + 5 * MIN)).toEqual([]);
+    expect(look('idle', T0, T0 + 30 * MIN)).toEqual([]);
+    watch = new FinishedWatch(() => reply);
+    expect(look('busy', T0 + 40 * MIN, T0 + 60 * MIN)).toEqual([]);
+    look('idle', T0 + 61 * MIN);
+    expect(look('idle', T0 + 61 * MIN, T0 + 63 * MIN)).toEqual(['cart']);
+    expect(told()[0]?.title).toBe('Fix the cart total finished, 21 min');
+  });
+
+  test('a status whose time is not known, or is an older one’s, begins as it is seen', () => {
+    look('busy', T0);
+    // Idle by the daemon's word, with the time of an idle from before this turn.
+    look('idle', T0 - 60 * MIN, T0 + 15 * MIN);
+    expect(look('idle', T0 - 60 * MIN, T0 + 17 * MIN)).toEqual(['cart']);
+    expect(told()[0]?.title).toBe('Fix the cart total finished, 15 min');
+    // The board still mirrors the status before: its time is not taken.
+    clear();
+    const behind = (status: 'busy' | 'idle', now: number) => {
+      const h = listed(status, 0);
+      db.update(t.sessions).set({ status: 'waiting', statusAt: T0 }).run();
+      return watch.look(db, [h], { requests }, now);
+    };
+    behind('busy', T0 + 60 * MIN);
+    behind('idle', T0 + 72 * MIN);
+    expect(behind('idle', T0 + 74 * MIN)).toEqual(['cart']);
+    expect(told()[0]?.title).toBe('Fix the cart total finished, 12 min');
+  });
+
+  test('not when somebody looked since it ended', () => {
+    const viewed = (at: number) =>
+      db.update(t.sessions).set({ viewedAt: at }).where(eq(t.sessions.id, 'cart')).run();
+    viewed(T0 + 20 * MIN);
+    expect(turn(20)).toEqual([]);
+    // Looked at while it worked: how it ended is news.
+    viewed(T0 + 40 * MIN);
+    expect(turn(20, T0 + 30 * MIN)).toEqual(['cart']);
+    clear();
+    db.insert(t.readMarks)
+      .values({ hostedId: 'h-cart', seenAt: T0 + 121 * MIN })
+      .run();
+    expect(turn(20, T0 + 100 * MIN)).toEqual([]);
+    db.delete(t.readMarks).run();
+  });
+
+  test('not with a question, a held request or a draft waiting', () => {
+    const q = createRecord(db, 'cart', { kind: 'question', text: 'Which one?' }, 'agent');
+    expect(turn(20)).toEqual([]);
+    giveAnswer(db, q?.id ?? '', 'The first', 'later');
+    requests = [{ id: 'r1', sessionId: 'cart' } as ChatRequest];
+    expect(turn(20, T0 + 60 * MIN)).toEqual([]);
+    requests = [{ id: 'r1', sessionId: 'docs' } as ChatRequest];
+    db.insert(t.chatDrafts).values({ hostedId: 'h-cart', text: 'And then', textAt: T0 }).run();
+    expect(turn(20, T0 + 120 * MIN)).toEqual([]);
+    db.delete(t.chatDrafts).run();
+    expect(turn(20, T0 + 180 * MIN)).toEqual(['cart']);
+  });
+
+  test('not a routine’s run nor a branch; the owner’s own turn after the run is told', () => {
+    const run = ran(routine('Runs in it').id, 'running');
+    updateRoutineRun(db, run.id, { hostedId: 'h-cart', startedAt: T0 });
+    expect(turn(20)).toEqual([]);
+    updateRoutineRun(db, run.id, { outcome: 'done', endedAt: T0 + 21 * MIN });
+    expect(turn(20, T0 + 60 * MIN)).toEqual(['cart']);
+    clear();
+    const link = (kind: string) =>
+      db
+        .insert(t.sessionLinks)
+        .values({ sessionId: 'cart', parentId: 'docs', rootId: 'docs', kind })
+        .onConflictDoUpdate({ target: t.sessionLinks.sessionId, set: { kind } })
+        .run();
+    link('branch');
+    expect(turn(20, T0 + 120 * MIN)).toEqual([]);
+    link('rewind');
+    expect(turn(20, T0 + 180 * MIN)).toEqual(['cart']);
+    db.delete(t.sessionLinks).run();
+    db.delete(t.routineRuns).run();
+  });
+
+  test('its last words, then what it made since the prompt; two turns are one row', () => {
+    const made = (kind: string, at: number, trashedAt: number | null = null) =>
+      db.insert(t.items).values({ sessionId: 'cart', kind, createdAt: at, trashedAt }).run();
+    made('image', T0 - 1);
+    for (const at of [1, 2, 3]) made('image', T0 + at);
+    made('image', T0 + 4, T0 + 5);
+    made('video', T0 + 6);
+    made('pdf', T0 + 7);
+    for (const [number, at, created] of [
+      [11, T0 - 1, true],
+      [12, T0 + 8, true],
+      [13, T0 + 9, false],
+    ] as const) {
+      const id = `pr-${number}`;
+      db.insert(t.pullRequests)
+        .values({
+          id,
+          forge: 'github',
+          host: 'github.com',
+          repoPath: 'acme/shop',
+          number,
+          url: `https://github.com/acme/shop/pull/${number}`,
+          createdAt: at,
+          updatedAt: at,
+        })
+        .run();
+      db.insert(t.sessionPullRequests)
+        .values({ sessionId: 'cart', pullRequestId: id, created, source: 'x', createdAt: at })
+        .run();
+    }
+    reply = { at: T0 + 19 * MIN, text: 'I looked at it.\n\n**Result:** the total is right again.' };
+    expect(turn(20)).toEqual(['cart']);
+    expect(told()[0]?.body).toBe('the total is right again.\n3 pictures, 1 video, 1 file, PR #12');
+    const id = told()[0]?.id ?? '';
+    dismiss(db, [id], T0 + 30 * MIN);
+    // The next turn made nothing, and wrote nothing the transcript shows yet.
+    expect(turn(15, T0 + 60 * MIN)).toEqual(['cart']);
+    expect(told()).toHaveLength(1);
+    expect(told()[0]).toMatchObject({
+      id,
+      count: 2,
+      title: 'Fix the cart total finished, 15 min',
+      body: null,
+      readAt: null,
+    });
+    db.delete(t.items).run();
+    db.delete(t.pullRequests).run();
+  });
+
+  test('the server asks the daemon only while it is on, and waits out one that is down', async () => {
+    let asked = 0;
+    const events = new InboxEvents(db, {
+      schema: 1,
+      plugins: () => [],
+      daemonStart: async () => null,
+      notify: () => {},
+      onClients: () => () => {},
+      clients: () => 0,
+      hosted: async () => {
+        asked++;
+        throw new Error('the daemon is not running');
+      },
+      finishedMs: 3_600_000,
+      settleMs: 3_600_000,
+    });
+    await events.finished();
+    expect(asked).toBe(1);
+    setSettings(db, { inboxFinishedAfterMinutes: 0 });
+    await events.finished();
+    expect(asked).toBe(1);
+    events.stop();
+    resetSettings(db, ['inboxFinishedAfterMinutes']);
+    db.delete(t.settings).where(eq(t.settings.key, 'inboxSchemaSeen')).run();
   });
 });
 

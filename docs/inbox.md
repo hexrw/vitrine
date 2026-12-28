@@ -7,7 +7,7 @@ What happened and is worth knowing, as notifications the owner reads, dismisses 
 | `src/core/inbox.ts` | The notification: raising (`raiseNotification`, `raiseQuietly`), what sessions and the API send (`sendNotification`), the list, the counts, the marks, the hourly expiry |
 | `src/shared/inbox-kinds.ts` | Every kind: its label, default severity, on or off by default, who raises it; the pages a notification may point at |
 | `src/server/inbox-routes.ts` | `/api/inbox`: the list, sending from outside, read and dismiss; which acts a paired device gets |
-| `src/server/inbox-events.ts` | What the web server notices itself (a new schema, the daemon started anew, a session resumed, the life cycle sweep, plugins behind, caches running out, sessions in herdr to import), and the pass that marks what is settled read |
+| `src/server/inbox-events.ts` | What the web server notices itself (a new schema, the daemon started anew, a session resumed, the life cycle sweep, plugins behind, caches running out, work that finished with nobody looking, sessions in herdr to import), and the pass that marks what is settled read |
 | `src/cli/notify.ts` | `vitrine notify` |
 | `web/src/features/inbox/`, `web/src/lib/inbox.ts`, `web/src/lib/glossary-inbox.ts`, `web/src/api/inbox.ts` | The page, the mark on sessions, the notice strip, the toasts, the kinds in Settings; the list as plain data; their words; the owner's marks |
 
@@ -141,6 +141,7 @@ The body is an `InboxSend` (`title`, `body`, `kind`, `severity`, `key`, `about`,
 | `resumed` | Resumed after a restart | notice; warning when a turn was cut off | yes | `noteResumed`: hosted sessions the daemon resumed by itself in the last day (`restart_resumed_at`), once each; at server start and after every life cycle sweep |
 | `slept` | Slept when idle | info | no | `noteLifecycle`: one per sweep that put sessions to sleep |
 | `archived` | Archived | info | yes | `noteLifecycle`: one per sweep that archived sessions, untouched or with their folder gone; `noteSelfArchived`: one per session that archived itself, about that session, with its why |
+| `work-finished` | Work finished | info | yes | `FinishedWatch`: a hosted session worked long and ended its turn with nobody looking (below, "Finished work"); one per session (`work-finished:<session>`) |
 | `helper-limit` | Helper limit | notice | yes | The helper (`#noteCap`): the day's `helperDailyBudgetUsd` used up, once a day |
 | `master-checkin` | Check-in | info | yes | The master (`#checkInEnd` in `src/server/master/service.ts`): a check-in was posted in its chat; one key (`master-checkin`), so a newer one replaces it ([master.md](master.md), "Check-ins") |
 | `plugin-update` | Plugin update | info | yes | `notePluginUpdates`: an installed plugin behind its marketplace, once per plugin and version, several new ones as one; at start and hourly |
@@ -168,6 +169,17 @@ The body is an `InboxSend` (`title`, `body`, `kind`, `severity`, `key`, `about`,
 | `remote-device` | Paired devices | notice | yes | `tell` in `src/server/remote/routes.ts`: a device was revoked, from Settings or by itself |
 | `heavy-use` | Heavy use | notice at the first step, warning above | yes | `checkHeavy` in `src/core/heavy.ts`: a session working now, or one of its subagents, reached a step of its usual cost ([usage.md](usage.md)); one per session and day (`heavy-use:<session>:<day>`), raised again on each sweep that passes a step and rewritten from every flag of the session, its own first; only while a page is open, every minute. Its test is in `tests/heavy.test.ts` |
 | `plan-limit` | Plan limit | warning | yes | `src/server/limits.ts`: a window of the plan's limits reached `planLimitsWarnAt`, or Claude Code warned or refused on a run Vitrine made ([usage.md](usage.md), "Plan limits"); once per account, window and reset (`plan-limit:<account>:<window>:<reset>`); a refusal after the warning folds into it. Its test is in `tests/limits.test.ts` |
+
+### Finished work
+
+Every 15 seconds the server compares the hosted sessions, as the daemon lists them, with the look before (`FinishedWatch` in `src/server/inbox-events.ts`; `turnEndedAt` is the rule the master's check-ins use for a finished turn too). A session that went from working to idle is told of when all of these hold two minutes later:
+
+- it worked at least `inboxFinishedAfterMinutes` since its last prompt, not counting the time it waited on the owner, and it is still idle: a prompt in between starts anew;
+- nobody looked at it since its turn ended: its page, its mark on the Sessions page, its terminal attached or typed into;
+- it has no open question, no held request and no draft kept in its chat;
+- it is no routine's run (the routine tells of those), no branch (a rewind carries the session itself on), not archived, and not in a folder of Vitrine's own agents.
+
+The title is "<session> finished, 34 min", the time worked. The body is the line that sums up the last reply (`resultLine` in `src/core/replies.ts`, redacted), then what the session made since the prompt: "3 pictures, 1 video, PR #12". No model is asked. The turns and the wait are kept in memory: a turn that ended before the server started is never told, one under way then is, from the time its status began.
 
 ### Adding a kind
 
@@ -221,7 +233,7 @@ A system notification through the browser's Notification permission is worth off
 
 ## Tests
 
-- `tests/inbox.test.ts`: raising, folding (count, latest time, unread and back from dismissed), `once`, muted kinds, what it is about looked up and its link, expiry on a set clock; quiet kinds and muted sessions; what sessions and the outside send (kinds, scoped keys, untrusted text capped, `about`, the rate limit); the marks and the counts on the board; what can be done about each kind, as its matter stands; what is settled marked read, kind by kind; each first kind raised once by its event; the API's checks; `vitrine notify` inside a session and outside.
+- `tests/inbox.test.ts`: raising, folding (count, latest time, unread and back from dismissed), `once`, muted kinds, what it is about looked up and its link, expiry on a set clock; quiet kinds and muted sessions; what sessions and the outside send (kinds, scoped keys, untrusted text capped, `about`, the rate limit); the marks and the counts on the board; what can be done about each kind, as its matter stands; what is settled marked read, kind by kind; finished work on a moved clock; each first kind raised once by its event; the API's checks; `vitrine notify` inside a session and outside.
 - `tests/helper.test.ts`: `list_inbox`, `mark_inbox` and its Undo; the helper's daily limit raised once.
 - `tests/model.test.ts`: migration 19 on an older store.
 - `web/src/lib/inbox.test.ts`: filters, counts, days, keys, the strip's rule, which warnings toast, app paths only.

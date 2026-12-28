@@ -15,30 +15,49 @@
 //   herdr         at start and hourly: herdr runs Claude sessions that could be imported, the first
 //                 time Vitrine sees them and never again (`inboxHerdrOffered`)
 //
+//   work-finished every 15 seconds: a session worked long since its last prompt, ended its turn, and
+//                 nobody looked at it for two minutes; one row per session (FinishedWatch)
+//
 // Every five seconds, when the store changed since: the notices whose matter is over are marked read
 // (settleInbox in src/core/inbox.ts).
 //
 // The answer kind is raised where an answer fails (src/core/answers.ts), the helper's limit in
 // the helper (src/server/helper/service.ts).
-import { and, eq, gte, inArray, isNotNull } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNotNull, isNull, or } from 'drizzle-orm';
 import { sessionCaches } from '../core/cache.ts';
 import { type Db, storeVersion } from '../core/db.ts';
 import { givenTitles } from '../core/given-titles.ts';
 import { Baselines, checkHeavy, DEFAULT_FLOOR_USD } from '../core/heavy.ts';
+import { hasTerminal, withSdkStatus } from '../core/hosted.ts';
 import {
   dayKey,
+  isMuted,
+  lookedAt,
+  oneLine,
   type RaiseResult,
   raiseNotification,
   raiseTogether,
   settleInbox,
 } from '../core/inbox.ts';
+import { keptDraft } from '../core/kept-drafts.ts';
+import { redact } from '../core/redact.ts';
+import { hostedReplies, resultLine } from '../core/replies.ts';
 import * as t from '../core/schema.ts';
+import { isVitrineFolder } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
 import { timed } from '../core/timed.ts';
+import { openOf } from '../core/todo.ts';
 import { sessionTitle, titleGiven } from '../shared/session-title.ts';
-import type { ArchivedWhy, PluginSummary } from '../shared/types.ts';
+import type {
+  ArchivedWhy,
+  ChatRequest,
+  HostedSession,
+  ItemKind,
+  PluginSummary,
+} from '../shared/types.ts';
 
 const DAY_MS = 86_400_000;
+const MINUTE = 60_000;
 /** A cache with less than this left, on a session waiting on the owner, is about to expire. */
 export const CACHE_SOON_MS = 10 * 60_000;
 /** The plugins' files are read again for an unread update's notice at most this often. */
@@ -457,6 +476,242 @@ export class CacheWatch {
   }
 }
 
+// ------------------------------------------------------------------ finished work
+
+/** After a turn ends this long passes before it is told: the owner may be there and prompt again. */
+export const FINISHED_WAIT_MS = 2 * MINUTE;
+
+/**
+ * When a running session's turn ended, by Claude Code's own status: idle since then (0 when that
+ * is not known); null while it works, waits on the owner or does not run. The master's check-ins
+ * read it too.
+ */
+export const turnEndedAt = (
+  h: Pick<HostedSession, 'state' | 'status' | 'statusAt'>,
+): number | null => (h.state === 'running' && h.status === 'idle' ? (h.statusAt ?? 0) : null);
+
+/** The work since a session's last prompt, as the looks saw it. */
+interface Turn {
+  startedAt: number;
+  /** Time worked, not counting time waiting on the owner. */
+  workedMs: number;
+  busySince: number | null;
+  endedAt: number | null;
+}
+
+/** What a look reads besides the sessions and the store. */
+export interface FinishedFacts {
+  /** The requests held for the owner now (permissions, plans, question dialogs). */
+  requests: readonly ChatRequest[];
+}
+
+/** A hosted session's newest reply, from its transcript. */
+export type LastReply = (db: Db, hostedId: string) => { at: number | null; text: string } | null;
+
+/** "34 min", "2 h", "2 h 5 min". */
+function workedFor(ms: number): string {
+  const minutes = Math.max(1, Math.round(ms / MINUTE));
+  if (minutes < 60) return `${minutes} min`;
+  const rest = minutes % 60;
+  return `${Math.floor(minutes / 60)} h${rest > 0 ? ` ${rest} min` : ''}`;
+}
+
+/** What a session's page got, as a notice counts it: one word for several kinds of file. */
+const MADE: readonly (readonly [string, readonly ItemKind[]])[] = [
+  ['picture', ['image']],
+  ['video', ['video']],
+  ['diagram', ['diagram']],
+  ['file', ['pdf', 'html', 'text', 'file']],
+  ['link', ['link']],
+  ['note', ['note']],
+];
+
+/** "3 pictures, 1 video, PR #12": what a session published and opened since `since`; '' for none. */
+export function madeSince(db: Db, sessionId: string, since: number): string {
+  const kinds = db
+    .select({ kind: t.items.kind })
+    .from(t.items)
+    .where(
+      and(
+        eq(t.items.sessionId, sessionId),
+        isNull(t.items.trashedAt),
+        gte(t.items.createdAt, since),
+      ),
+    )
+    .all()
+    .map((r) => r.kind);
+  const counted = MADE.flatMap(([word, of]) => {
+    const n = kinds.filter((k) => (of as readonly string[]).includes(k)).length;
+    return n > 0 ? [`${n} ${word}${n === 1 ? '' : 's'}`] : [];
+  });
+  const opened = db
+    .select({ forge: t.pullRequests.forge, number: t.pullRequests.number })
+    .from(t.sessionPullRequests)
+    .innerJoin(t.pullRequests, eq(t.pullRequests.id, t.sessionPullRequests.pullRequestId))
+    .where(
+      and(
+        eq(t.sessionPullRequests.sessionId, sessionId),
+        eq(t.sessionPullRequests.created, true),
+        gte(t.sessionPullRequests.createdAt, since),
+      ),
+    )
+    .orderBy(t.pullRequests.number)
+    .all()
+    .map((p) => (p.forge === 'gitlab' ? `MR !${p.number}` : `PR #${p.number}`));
+  return [...counted, ...opened].join(', ');
+}
+
+/**
+ * Sessions that worked long and ended their turn with nobody looking: one notice per session, the
+ * newest text on it. A look compares each session with the look before, so a turn that ended before
+ * the first look is never told; the turns and the wait after one are kept in memory only.
+ */
+export class FinishedWatch {
+  readonly #turns = new Map<string, Turn>();
+
+  constructor(
+    readonly lastReply: LastReply = (db, id) => hostedReplies(db, id, 1).replies[0] ?? null,
+  ) {}
+
+  /** Whether finished work is told at all: `inboxFinishedAfterMinutes` over 0, the kind not muted. */
+  on(db: Db): boolean {
+    const on = this.#afterMs(db) > 0 && !isMuted(db, 'work-finished');
+    if (!on) this.#turns.clear();
+    return on;
+  }
+
+  #afterMs(db: Db): number {
+    return (getSettings(db).inboxFinishedAfterMinutes ?? 10) * MINUTE;
+  }
+
+  /** One look at the hosted sessions; returns the Claude sessions told of. */
+  look(db: Db, hosted: readonly HostedSession[], facts: FinishedFacts, now = Date.now()): string[] {
+    if (!this.on(db)) return [];
+    const mirrored = this.#statuses(db, hosted);
+    const out: string[] = [];
+    for (const raw of hosted) {
+      const h = withSdkStatus(raw);
+      const mirror = h.claudeSessionId ? mirrored.get(h.claudeSessionId) : undefined;
+      // The board's time is of the status it mirrors: another one's says nothing of this.
+      const known = mirror && mirror.status === h.status ? mirror.statusAt : null;
+      const since = known !== null && known <= now ? known : null;
+      const turn = this.#follow(h, since, now);
+      if (!turn || turn.endedAt === null || now - turn.endedAt < FINISHED_WAIT_MS) continue;
+      // Decided once, whatever comes of it.
+      this.#turns.delete(h.id);
+      if (this.#tell(db, h, turn, facts, now) && h.claudeSessionId) out.push(h.claudeSessionId);
+    }
+    const there = new Set(hosted.map((h) => h.id));
+    for (const id of this.#turns.keys()) if (!there.has(id)) this.#turns.delete(id);
+    return out;
+  }
+
+  #statuses(db: Db, hosted: readonly HostedSession[]) {
+    const ids = hosted.flatMap((h) => (h.claudeSessionId ? [h.claudeSessionId] : []));
+    return new Map(
+      db
+        .select({ id: t.sessions.id, status: t.sessions.status, statusAt: t.sessions.statusAt })
+        .from(t.sessions)
+        .where(inArray(t.sessions.id, ids))
+        .all()
+        .map((r) => [r.id, r]),
+    );
+  }
+
+  /** The session's turn after this look; undefined when none is known. */
+  #follow(h: HostedSession, since: number | null, now: number): Turn | undefined {
+    if (h.state !== 'running') {
+      this.#turns.delete(h.id);
+      return undefined;
+    }
+    const turn = this.#turns.get(h.id);
+    // A time from before what is known of the turn is an earlier status's: now is nearer.
+    const known = turn ? (turn.busySince ?? turn.endedAt ?? turn.startedAt) : 0;
+    const at = since !== null && since >= known ? since : now;
+    const pause = () => {
+      if (!turn || turn.busySince === null) return;
+      turn.workedMs += Math.max(0, at - turn.busySince);
+      turn.busySince = null;
+    };
+    if (h.status === 'busy') {
+      // Working again after its turn ended: a new prompt.
+      if (!turn || turn.endedAt !== null) {
+        this.#turns.set(h.id, { startedAt: at, workedMs: 0, busySince: at, endedAt: null });
+      } else turn.busySince ??= at;
+    } else if (h.status === 'waiting') {
+      pause();
+      if (turn) turn.endedAt = null;
+    } else if (turn && turnEndedAt(h) !== null) {
+      if (turn.endedAt === null) {
+        pause();
+        turn.endedAt = at;
+      } else if (since !== null && since > turn.endedAt) {
+        // A whole turn between two looks: the owner was there.
+        this.#turns.delete(h.id);
+      }
+    }
+    return this.#turns.get(h.id);
+  }
+
+  /** Raises a turn's notice when every condition holds. */
+  #tell(db: Db, h: HostedSession, turn: Turn, facts: FinishedFacts, now: number): boolean {
+    const sid = h.claudeSessionId;
+    const ended = turn.endedAt ?? now;
+    if (!sid || turn.workedMs < this.#afterMs(db)) return false;
+    if (h.archivedAt != null || isVitrineFolder(h.cwd)) return false;
+    const attached = hasTerminal(h) ? (h.lastAttachedAt ?? 0) : 0;
+    if (Math.max(lookedAt(db, sid), attached, h.inputAt ?? 0) >= ended) return false;
+    if (facts.requests.some((r) => r.sessionId === sid)) return false;
+    if (keptDraft(db, h.id) || openOf(db, sid).some((r) => r.kind === 'question')) return false;
+    if (ofRoutine(db, h.id, turn.startedAt) || isBranch(db, sid)) return false;
+    if (!sessionKnown(db, sid)) return false;
+    const reply = this.lastReply(db, h.id);
+    const said = reply && (reply.at ?? 0) >= turn.startedAt ? resultLine(redact(reply.text)) : null;
+    const result = raise(
+      db,
+      {
+        kind: 'work-finished',
+        title: `${oneLine(namesOf(db, [h.id])[0] ?? 'A session', 80)} finished, ${workedFor(turn.workedMs)}`,
+        body: [said, madeSince(db, sid, turn.startedAt)].filter(Boolean).join('\n'),
+        about: { type: 'session', id: sid },
+        key: `work-finished:${sid}`,
+      },
+      { now },
+    );
+    return raised(result);
+  }
+}
+
+const sessionKnown = (db: Db, id: string): boolean =>
+  db.select({ id: t.sessions.id }).from(t.sessions).where(eq(t.sessions.id, id)).get() !==
+  undefined;
+
+/** Whether a routine's run was under way in the session since then: the routine tells of its runs. */
+const ofRoutine = (db: Db, hostedId: string, since: number): boolean =>
+  db
+    .select({ id: t.routineRuns.id })
+    .from(t.routineRuns)
+    .where(
+      and(
+        eq(t.routineRuns.hostedId, hostedId),
+        or(isNull(t.routineRuns.endedAt), gte(t.routineRuns.endedAt, since)),
+      ),
+    )
+    .get() !== undefined;
+
+/** Whether the session is a copy made beside another; a rewind carries the session itself on. */
+const isBranch = (db: Db, sessionId: string): boolean =>
+  db
+    .select({ id: t.sessionLinks.sessionId })
+    .from(t.sessionLinks)
+    .where(
+      and(
+        eq(t.sessionLinks.sessionId, sessionId),
+        inArray(t.sessionLinks.kind, ['branch', 'wake', 'base-run']),
+      ),
+    )
+    .get() !== undefined;
+
 // ------------------------------------------------------------------ in the server
 
 export interface InboxEventsOptions {
@@ -473,6 +728,12 @@ export interface InboxEventsOptions {
   clients: () => number;
   /** How often the cache is looked at while a page is open. */
   cacheMs?: number;
+  /** The sessions the daemon holds, as it lists them; throws when it does not answer. Absent: finished work is not told. */
+  hosted?: () => Promise<readonly HostedSession[]>;
+  /** The requests held for the owner now. */
+  requests?: () => readonly ChatRequest[];
+  /** How often the sessions are looked at for finished work. */
+  finishedMs?: number;
   /** How often the store is asked whether it changed, to mark what is settled read. */
   settleMs?: number;
   /**
@@ -485,6 +746,9 @@ export interface InboxEventsOptions {
 /** The checks the server runs for the Inbox: at start, hourly, after each life cycle sweep. */
 export class InboxEvents {
   readonly #cache = new CacheWatch();
+  readonly #finished = new FinishedWatch();
+  readonly #finishing: ReturnType<typeof setInterval>;
+  #looking = false;
   #baselines: Baselines | null = null;
   #timer: ReturnType<typeof setInterval> | null = null;
   readonly #settling: ReturnType<typeof setInterval>;
@@ -520,6 +784,24 @@ export class InboxEvents {
     this.#settling = setInterval(() => {
       timed('inbox settle', () => this.settle());
     }, options.settleMs ?? 5000);
+    this.#finishing = setInterval(() => void this.finished(), options.finishedMs ?? 15_000);
+  }
+
+  /** Sessions that finished their work with nobody looking. */
+  async finished(): Promise<void> {
+    const { hosted, requests } = this.options;
+    if (!hosted || this.#looking || !this.#finished.on(this.db)) return;
+    this.#looking = true;
+    try {
+      const sessions = await hosted();
+      this.#guard(
+        () => this.#finished.look(this.db, sessions, { requests: requests?.() ?? [] }).length,
+      );
+    } catch {
+      // The daemon does not answer: the next look asks again.
+    } finally {
+      this.#looking = false;
+    }
   }
 
   /** Marks read what is settled, when the store changed since the last time. */
@@ -604,6 +886,7 @@ export class InboxEvents {
 
   stop(): void {
     clearInterval(this.#settling);
+    clearInterval(this.#finishing);
     if (this.#timer) clearInterval(this.#timer);
     this.#timer = null;
     this.#stopWatching();
