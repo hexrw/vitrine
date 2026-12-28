@@ -32,7 +32,7 @@
 #                                added, updated or removed)
 #   ./install.sh --desktop       the desktop app too: a window of its own for the page, built here
 #                                with Rust (docs/desktop.md); kept for the next updates, which build
-#                                it again only when desktop/ changed
+#                                it again only when desktop/ or the version changed
 #   ./install.sh --dry-run       change nothing, print what would change (asks nothing)
 #   ./install.sh --yes           go ahead without asking (also VITRINE_INSTALL_YES=1)
 #   ./install.sh --uninstall     remove the links, the instructions, the hooks, the ask_owner

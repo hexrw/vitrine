@@ -2,6 +2,11 @@
 
 What changed in Vitrine, for the person who installs or updates it. How to update: [Update](README.md#update). Which version you have: `vitrine --version`.
 
+## Unreleased
+
+- What the `vitrine` command prints reaches a program that reads it through a pipe whole. Before, output past 64 KB could be cut, so `vitrine settings --json | jq` sometimes failed.
+- An update that changes only the version builds the desktop app again. Before, the app kept the old version until something under `desktop/` changed.
+
 ## 0.3.1
 
 28 December 2026. The known limits are those of 0.3.0.

@@ -48,8 +48,11 @@ export interface CliOptions {
   stdin?: string;
   env?: Record<string, string>;
   cwd?: string;
-  /** Through a /bin/sh that stays the command's parent, as Claude Code runs hooks. */
-  shell?: boolean;
+  /**
+   * Through a /bin/sh that stays the command's parent, as Claude Code runs hooks; or the line that
+   * shell runs, where `"$0" "$@"` is the command.
+   */
+  shell?: boolean | string;
   /** How long it may take (CHILD_DEADLINE_MS by default). */
   deadlineMs?: number;
 }
@@ -146,7 +149,8 @@ export function makeCli(prefix: string, sid: string): Cli {
       opts.env,
     );
     for (const key of Object.keys(env)) if (env[key] === '') delete env[key];
-    const via = opts.shell ? ['/bin/sh', '-c', '"$0" "$@"; exit $?'] : [];
+    const line = typeof opts.shell === 'string' ? opts.shell : '"$0" "$@"; exit $?';
+    const via = opts.shell ? ['/bin/sh', '-c', line] : [];
     return {
       cmd: [...via, process.execPath, MAIN, ...args],
       cwd: opts.cwd ?? home,
