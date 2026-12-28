@@ -1,12 +1,23 @@
 ---
 title: Start here
-summary: What Vitrine is, its pages, and the simple view against Advanced mode.
+summary: Your first ten minutes step by step, what Vitrine is, its pages, and the simple view against Advanced mode.
 section: Start here
 order: 100
-keywords: [what is vitrine, overview, introduction, getting started, pages, simple view, advanced mode, hidden pages, missing page, where is, sidebar, menu]
+keywords: [begin, first steps, first ten minutes, new here, beginner, tutorial, what is vitrine, overview, introduction, getting started, pages, simple view, advanced mode, hidden pages, missing page, where is, sidebar, menu]
 ---
 
 Vitrine is an app on your own Mac (or Linux machine) for your Claude Code sessions. It runs sessions for you, each in its own terminal that keeps going when you close the browser, and it shows what each session did: its conversation, what it changed, the videos and screenshots it published, the questions it has for you. You open it in a browser, usually at `http://localhost:4747`. To install it, bring it up to date or take it off: [Install, update or remove Vitrine](install-update-remove.md).
+
+## Your first ten minutes
+
+New to Vitrine? Begin with these steps, in this order.
+
+1. Start a session. On the Sessions page press **New session**. Under **Project** choose **Another folder…** and type the path of a folder of yours, such as `~/Work/shop`. Under **First prompt** write what Claude should do there, then press **Start session** ([Start a session](../sessions/start-a-session.md)).
+2. Answer the trust question. Claude Code asks once whether you trust a folder it has not seen, and waits. Tick **Trust this folder** before you start, or press **Show the terminal** in the session's chat and answer there ([A folder Claude Code has not seen](../sessions/start-a-session.md#a-folder-claude-code-has-not-seen)).
+3. Read what it does. **Chat** is the conversation, where you also write to it; **Overview** is what came of it ([A session's three views](../sessions/a-sessions-views.md)).
+4. Look at **To do** and the **Inbox**. To do holds what a session needs from you, such as a question; the Inbox tells you what happened, such as work that finished ([To do and questions](../todo/to-do-and-questions.md), [The Inbox and notifications](../todo/the-inbox.md)).
+5. Bring in older sessions. In a terminal, run `vitrine import-history`: it adds the Claude Code sessions of your last 30 days, and **Search** finds them ([Bring in older sessions](install-update-remove.md#bring-in-older-sessions)).
+6. Use it on your phone. Turn on remote access, then pair the phone ([Turn on remote access](../remote/turn-on-remote-access.md), [Pair a phone or another device](../remote/pair-a-device.md)).
 
 ## The pages
 

@@ -21,7 +21,11 @@ You need Bun 1.3 or newer, git, and Claude Code 2.1.326 or newer. Run `claude` o
 
 If the terminal does not know `vitrine`, add `~/.local/bin` to your PATH and open a new terminal. The install prints the line to add.
 
-To see your last 30 days of sessions too, run `vitrine import-history`. On Linux, `sudo loginctl enable-linger "$USER"` keeps Vitrine running while you are logged out.
+On Linux, `sudo loginctl enable-linger "$USER"` keeps Vitrine running while you are logged out.
+
+## Bring in older sessions
+
+Vitrine knows the sessions that ran since you installed it. To add those of your last 30 days, run `vitrine import-history` in a terminal; `vitrine import-history --days 90` goes further back. It reads the transcripts Claude Code keeps and changes nothing in them. **Search** then finds these sessions, and in Advanced mode **Everything** lists them. Running it again is safe: what was read before is skipped.
 
 ## Update
 
