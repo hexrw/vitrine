@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { type NeedsHosted, needsYou } from '@shared/needs-you';
 import type {
   ActionRecord,
   QuestionRecord,
@@ -20,6 +21,7 @@ import {
   sessionEnded,
   sessionsToCheck,
   settledText,
+  unlistedAsks,
   versionChanges,
 } from './todo';
 
@@ -290,5 +292,41 @@ describe('how it was settled', () => {
     expect(sessionEnded({ status: 'ended', hostedState: 'sleeping' })).toBe(false);
     expect(sessionEnded({ status: 'idle', hostedState: null })).toBe(false);
     expect(sessionEnded({})).toBe(false);
+  });
+});
+
+describe('sessions that ask before Claude has started', () => {
+  const hosted = (id: string, fields: Partial<NeedsHosted> = {}) => ({
+    id,
+    claudeSessionId: null,
+    state: 'running' as const,
+    status: null,
+    dialog: null,
+    archivedAt: null,
+    ...fields,
+  });
+  const HOSTED = [
+    hosted('trust', { dialog: 'trust' }),
+    hosted('shell', { dialog: 'shell' }),
+    hosted('listed', { claudeSessionId: 's1', dialog: 'trust' }),
+    hosted('works', { claudeSessionId: 's2', status: 'busy' }),
+    hosted('archived', { dialog: 'trust', archivedAt: NOW }),
+  ];
+
+  test('are listed, but for one whose dialog To do lists already', () => {
+    const rows = unlistedAsks(HOSTED, [{ session: { id: 's1' } }]);
+    expect(rows.map((s) => s.id)).toEqual(['trust', 'shell']);
+  });
+
+  test('with the dialogs make as many rows as the count holds as asking', () => {
+    const board = [{ id: 's1', status: 'waiting' }] as unknown as SessionCard[];
+    const dialogs = [{ session: { id: 's1' } }];
+    expect(dialogs.length + unlistedAsks(HOSTED, dialogs).length).toBe(
+      needsYou(board, HOSTED).count,
+    );
+    // The one session of a first install, waiting on the folder's trust.
+    const first = [hosted('trust', { dialog: 'trust' })];
+    expect(unlistedAsks(first, []).length).toBe(needsYou([], first).count);
+    expect(needsYou([], first).count).toBe(1);
   });
 });

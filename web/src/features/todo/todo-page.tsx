@@ -1,4 +1,10 @@
-import type { SessionCard, TodoImprovements, TodoItem, TodoView } from '@shared/types';
+import type {
+  HostedSession,
+  SessionCard,
+  TodoImprovements,
+  TodoItem,
+  TodoView,
+} from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import {
@@ -16,6 +22,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { toast } from 'sonner';
+import { hostedSessionsQuery } from '@/api/hosted';
 import { boardQuery, settingsQuery, todoQuery } from '@/api/queries';
 import { useCloseOlder } from '@/api/todo';
 import { EmptyLine } from '@/components/empty-state';
@@ -50,6 +57,7 @@ import { useNow } from '@/hooks/use-now';
 import { answersOnTheirWay, waitingBySession } from '@/lib/answers';
 import { ago } from '@/lib/format';
 import { TODO_PAGE, WAITING_FOR_CHECK } from '@/lib/glossary';
+import { HOME } from '@/lib/glossary-home';
 import { PANEL } from '@/lib/glossary-panel';
 import { REMINDERS } from '@/lib/glossary-reminders';
 import {
@@ -64,6 +72,7 @@ import {
   TODO_FILTER,
   TODO_VIEW,
 } from '@/lib/glossary-todo';
+import { hostedTitle, screenAsk } from '@/lib/hosted';
 import { displayTitle } from '@/lib/names';
 import { checkStateWords } from '@/lib/owners-word';
 import { type Ask, asksNow } from '@/lib/panel';
@@ -82,6 +91,7 @@ import {
   settledText,
   TODO_GROUPS,
   type TodoGroupBy,
+  unlistedAsks,
 } from '@/lib/todo';
 import { cn } from '@/lib/utils';
 import { WaitingDialogBox } from '../answers/waiting-dialog';
@@ -281,12 +291,21 @@ function AnswersLeftBehind({ items }: { items: readonly TodoItem[] }) {
  * Claude Code's own dialogs that sessions wait on now: a question dialog with its answer box
  * (answered in the session's terminal after a check of its screen), a permission prompt or
  * anything else with a way to the session. The needs-you panel shows the same ones, one at a time.
+ * `screens`: the sessions that ask before Claude has started (the folder's trust, the login
+ * shell), answered in their terminal: what they ask, and Open.
  */
-function NativeDialogs({ asks }: { asks: readonly Ask[] }) {
+function NativeDialogs({
+  asks,
+  screens,
+}: {
+  asks: readonly Ask[];
+  screens: readonly HostedSession[];
+}) {
   return (
     <section aria-label={ANSWER.dialogs} className="grid gap-2">
       <h2 className="text-muted-foreground type-section">
-        {ANSWER.dialogs} <span className="font-normal tabular-nums">{asks.length}</span>
+        {ANSWER.dialogs}{' '}
+        <span className="font-normal tabular-nums">{asks.length + screens.length}</span>
       </h2>
       <ul className="card divide-y overflow-hidden">
         {asks.map(({ dialog: d }) => (
@@ -300,6 +319,28 @@ function NativeDialogs({ asks }: { asks: readonly Ask[] }) {
             </p>
             {/* A held request's card (the chat view's), else the dialog read from the screen. */}
             <WaitingDialogBox dialog={d} className="max-w-3xl" />
+          </li>
+        ))}
+        {screens.map((s) => (
+          <li
+            key={s.id}
+            data-screen-ask={s.id}
+            className="flex min-w-0 items-center gap-3 px-4 py-3.5 sm:px-5"
+          >
+            <div className="grid min-w-0 flex-1 gap-0.5">
+              <p className="truncate text-muted-foreground text-xs">{hostedTitle(s)}</p>
+              <p className="text-sm break-words">{screenAsk(s)}</p>
+            </div>
+            <Button asChild size="sm" variant="outline" className="pointer-coarse:h-11">
+              <Link
+                to="/sessions/{-$id}"
+                params={{ id: s.id }}
+                aria-label={HOME.actionOn(HOME.open, hostedTitle(s))}
+                className="text-foreground no-underline"
+              >
+                {HOME.open}
+              </Link>
+            </Button>
           </li>
         ))}
       </ul>
@@ -516,6 +557,15 @@ export function TodoPage() {
   // What the needs-you panel counts too (lib/panel.ts).
   const waiting = useWaiting(view === 'open');
   const asks = view === 'open' && data ? asksNow(waiting.from) : [];
+  const hosted = useQuery({ ...hostedSessionsQuery, enabled: view === 'open' }).data?.sessions;
+  const screens =
+    view === 'open' && data
+      ? unlistedAsks(
+          hosted ?? [],
+          asks.map((a) => a.dialog),
+        )
+      : [];
+  const asking = asks.length + screens.length;
   const showChecks = view === 'open' && filter === 'all' && toCheck.length > 0;
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
 
@@ -647,9 +697,9 @@ export function TodoPage() {
       </div>
 
       {/* First: each of these sessions stands still until its dialog is answered. */}
-      {asks.length > 0 && (
+      {asking > 0 && (
         <div className="mt-4">
-          <NativeDialogs asks={asks} />
+          <NativeDialogs asks={asks} screens={screens} />
         </div>
       )}
 
@@ -763,7 +813,7 @@ export function TodoPage() {
             <Skeleton key={i} className="h-28 rounded-none" />
           ))}
         </div>
-      ) : items.length === 0 && showChecks ? null : items.length === 0 ? (
+      ) : items.length === 0 && (showChecks || asking > 0) ? null : items.length === 0 ? (
         <EmptyLine icon={ListChecks} className="mt-6">
           {TODO_EMPTY[view]}
         </EmptyLine>

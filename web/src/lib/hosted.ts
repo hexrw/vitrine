@@ -130,6 +130,14 @@ export interface HostedLook {
 // Asking on its own screen before Claude has a status: the same rule as the count's.
 export { asksTrust };
 
+/**
+ * What a session asks on its own screen before Claude has a status, in the same words wherever it
+ * is listed: the folder's trust, or the login shell's question as it stands there.
+ */
+export const screenAsk = (
+  s: Pick<HostedSession, 'state' | 'status' | 'dialog' | 'dialogText'>,
+): string => (asksTrust(s) ? TERMINAL.asksTrust : (s.dialogText ?? TERMINAL.waitsInShell));
+
 /** How a record's state reads: Claude's own status while it runs, sleeping (or waking) after. */
 export function hostedLook(s: HostedSession): HostedLook {
   if (s.state === 'running') {
