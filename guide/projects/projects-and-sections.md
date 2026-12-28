@@ -21,7 +21,7 @@ A project can ask every session of it to fill sections on its page, such as rele
 5. Choose what it needs: **Ask for a summary** (with **Its length, in characters**) and **Ask for at least one item**.
 6. Press **Save**.
 
-Every session of the project is told the sections and your instructions when it starts and after a compaction, and fills them. Each shows on the session's page as a block of its own, collapsed to one line: **Empty**, **Filled** or **Does not apply**.
+Every session of the project is told the sections and your instructions when it starts and after a compaction, and fills them. Each shows on the session's page as a block of its own, chosen in the list beside the story; its line says **Empty**, **Filled** or **Does not apply**.
 
 Each section has **Edit**, **Move up**, **Move down**, **Turn off** (sessions are not told about it) and **Remove…**.
 

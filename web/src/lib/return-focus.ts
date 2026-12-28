@@ -15,3 +15,17 @@ export function takeFocus(): HTMLElement | null {
   handed = null;
   return element?.isConnected ? element : null;
 }
+
+let menuOn: HTMLElement | null = null;
+
+/** A row's menu opened (components/row-menu.tsx): what it was opened on. */
+export function menuOpenedOn(element: HTMLElement | null): void {
+  menuOn = element;
+}
+
+/**
+ * What the row's menu an entry is being chosen in was opened on (a message, a row), for a dialog
+ * the entry opens to give the focus back to; null when nothing in a row's menu has the focus.
+ */
+export const rowOfMenu = (): HTMLElement | null =>
+  document.activeElement?.closest('[data-row-menu]') ? menuOn : null;

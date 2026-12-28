@@ -1,6 +1,6 @@
 // Branch on the pages (docs/sessions.md, "Branch"): which message of the chat a copy can end at,
 // the menu each message has, and what the dialog says before a copy is made: where it ends and
-// what its first turn reads again. Rewind to here and Restore files (docs/sessions.md) are in the same
+// what its first turn reads again. Rewind to before this and Restore files (docs/sessions.md) are in the same
 // menu, on the owner's prompts of a session Vitrine runs. features/branch/ draws them.
 import { type ColdRule, coldSend, DEFAULT_COLD_RULE } from '@shared/cold-send';
 import { rewindBlock } from '@shared/rewind-now';

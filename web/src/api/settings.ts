@@ -9,7 +9,8 @@ import type {
 } from '@shared/types';
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, jsonBody } from './client';
-import { settingsQuery, settingsWrites } from './queries';
+import { putSettings } from './mutations';
+import { settingKeys, settingsQuery, settingsWrites } from './queries';
 
 /**
  * What Keep this Mac awake does now (GET /api/settings/keep-awake): under the settings' key, so a
@@ -51,16 +52,18 @@ export function useResetSettings() {
     onMutate: async (reset) => {
       await queryClient.cancelQueries({ queryKey: settingsQuery.queryKey });
       const before = queryClient.getQueryData(settingsQuery.queryKey);
+      const keys = reset.keys ?? SETTINGS.map((def) => def.key);
+      const write = settingKeys.start(keys);
       if (before) {
         queryClient.setQueryData(settingsQuery.queryKey, {
           settings: withDefaults(before.settings, reset.keys),
         });
       }
-      return { before };
+      return { before, keys, write };
     },
     onError: (_error, _reset, context) => {
-      if (context?.before) queryClient.setQueryData(settingsQuery.queryKey, context.before);
+      if (context?.before) putSettings(queryClient, context.before, context);
     },
-    onSuccess: (data) => queryClient.setQueryData(settingsQuery.queryKey, data),
+    onSuccess: (data, _reset, context) => putSettings(queryClient, data, context),
   });
 }

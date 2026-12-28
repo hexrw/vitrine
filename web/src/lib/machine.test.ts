@@ -44,7 +44,10 @@ describe('the line under This computer', () => {
       'Detected: a server. Nobody sits at it.',
     );
     expect(line({ choice: 'server', kind: 'server', word: 'nobody' })).toBe(
-      'Detected: your own computer. Nobody sits at it.',
+      'Set to a server, so nobody is taken to sit at it. Detected: your own computer.',
+    );
+    expect(line({ choice: 'own', kind: 'own', detected: 'server', why: 'none' })).toBe(
+      'Set to your own computer. Detected: a server. You are here, last input 12 s ago.',
     );
     expect(line({ why: 'unread', word: 'unknown', idleSeconds: null })).toBe(
       'Not detected, so it counts as your own computer. Whether you are here cannot be read.',

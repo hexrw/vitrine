@@ -116,6 +116,13 @@ test('a session through the Agent SDK: its chat, its cards, Send now, and never 
     await expect(page.locator('[data-terminal]')).toHaveCount(0);
     await expect(page.locator('[data-pane-switch]').getByText('Terminal')).toHaveCount(0);
 
+    // Nothing said yet: the line that says where to write stands just over the box.
+    const empty = await chat.locator('[data-chat-empty]').boundingBox();
+    const field = await box.boundingBox();
+    if (!empty || !field) throw new Error('no first screen');
+    expect(field.y - (empty.y + empty.height)).toBeGreaterThan(0);
+    expect(field.y - (empty.y + empty.height)).toBeLessThan(80);
+
     // A message, and the reply as it comes.
     await box.fill('hello there');
     await box.press('Enter');
@@ -270,7 +277,12 @@ async function onOwnSession(
     expect(made.status()).toBe(201);
     id = ((await made.json()) as HostedSessionResponse).session.id;
     await page.goto(`/sessions/${id}`);
-    await expect(page.locator('[data-chat-view] [data-chat-input]')).toBeVisible();
+    const message = page.locator('[data-chat-view] [data-chat-input]');
+    await expect(message).toBeVisible();
+    // Arrived at a desk, the keys are in the message box: it has no terminal to take them. Where a
+    // finger points, nothing takes the focus: the keyboard would come up over the chat.
+    const finger = await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches);
+    if (!finger) await expect(message).toBeFocused();
     await run({ id, headers });
   } finally {
     if (id) await page.request.delete(`/api/hosted-sessions/${id}`, { headers });
@@ -313,6 +325,15 @@ test('its header names the permission mode and the model, and changes them', asy
       .poll(async () => (await hostedSessions(page)).find((s) => s.id === id)?.sdk?.mode)
       .toBe('plan');
     await expect(mode).toHaveText('Plan only');
+    // The bar's menu leaves out what that button does.
+    await page.keyboard.press('Escape');
+    await page
+      .locator('[data-terminal-bar]')
+      .getByRole('button', { name: /: more$/ })
+      .click();
+    await expect(menu.getByRole('menuitem', { name: 'Rename' })).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: 'Permission mode' })).toHaveCount(0);
+    await expect(menu.getByRole('menuitem', { name: 'Model', exact: true })).toHaveCount(0);
   });
 });
 

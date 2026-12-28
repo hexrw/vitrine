@@ -124,7 +124,8 @@ export const USAGE = {
   timeCaption: (by: string) => `Working time and turns ${by}; the column headers sort it`,
   timeAll: 'All',
   timePages: 'Pages of the table',
-  failed: (message: string) => `The usage could not be loaded. The server said: ${message}`,
+  /** Over why (features/errors/error-box.tsx), with Try again. */
+  failed: 'The usage could not be loaded',
   // The Activity panel's Context group.
   soFar: 'Usage so far',
   soFarValue: (figure: string, tokens: string) => `${figure} · ${tokens} tokens`,

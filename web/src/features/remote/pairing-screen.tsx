@@ -2,7 +2,7 @@
 // (docs/remote.md, "Pairing"): the app's shell with one form, the code the Mac shows and a name
 // for the device. Nothing of the app's data loads before it: the gate answers an unpaired caller
 // only the shell, "who am I" and this form's POST /api/remote/pair. Its own chunk (main.tsx).
-import { type FormEvent, useId, useState } from 'react';
+import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { Wordmark } from '@/components/brand';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -16,7 +16,7 @@ export function NoAnswerScreen() {
   return (
     <main className="flex min-h-dvh items-start justify-center px-4 py-12">
       <Card className="w-full max-w-sm" data-no-answer-screen>
-        <CardHeader className="items-center text-center">
+        <CardHeader className="justify-items-center text-center">
           <Wordmark />
           <CardTitle className="mt-4 text-lg">{REMOTE.noAnswerTitle}</CardTitle>
           <CardDescription>{REMOTE.pairOffline}</CardDescription>
@@ -31,6 +31,9 @@ export function NoAnswerScreen() {
 
 export function PairingScreen() {
   const codeId = useId();
+  // The one thing to do here: the code's field has the focus as the screen opens.
+  const codeField = useRef<HTMLInputElement>(null);
+  useEffect(() => codeField.current?.focus(), []);
   const nameId = useId();
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
@@ -64,7 +67,7 @@ export function PairingScreen() {
   return (
     <main className="flex min-h-dvh items-start justify-center px-4 py-12">
       <Card className="w-full max-w-sm" data-pairing-screen>
-        <CardHeader className="items-center text-center">
+        <CardHeader className="justify-items-center text-center">
           <Wordmark />
           <CardTitle className="mt-4 text-lg">{REMOTE.pairTitle}</CardTitle>
           <CardDescription>{REMOTE.pairHow}</CardDescription>
@@ -75,6 +78,7 @@ export function PairingScreen() {
               <Label htmlFor={codeId}>{REMOTE.codeLabel}</Label>
               <Input
                 id={codeId}
+                ref={codeField}
                 value={code}
                 onChange={(e) => setCode(typedCode(e.target.value))}
                 autoComplete="one-time-code"
@@ -83,7 +87,7 @@ export function PairingScreen() {
                 spellCheck={false}
                 inputMode="text"
                 placeholder="____-____"
-                className="text-center font-mono text-lg tracking-widest"
+                className="h-11 text-center font-mono text-lg tracking-widest"
                 required
               />
             </div>
@@ -95,6 +99,7 @@ export function PairingScreen() {
                 onChange={(e) => setName(e.target.value.slice(0, 80))}
                 placeholder={REMOTE.namePlaceholder}
                 autoComplete="off"
+                className="h-11"
               />
             </div>
             {problem && (
@@ -102,7 +107,11 @@ export function PairingScreen() {
                 {problem}
               </p>
             )}
-            <Button type="submit" disabled={busy || code.replace('-', '').length !== 8}>
+            <Button
+              type="submit"
+              className="h-11"
+              disabled={busy || code.replace('-', '').length !== 8}
+            >
               {busy ? REMOTE.pairing : REMOTE.pairButton}
             </Button>
             <p className="text-center text-muted-foreground text-sm">{REMOTE.pairNote}</p>

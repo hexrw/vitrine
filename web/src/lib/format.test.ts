@@ -137,15 +137,15 @@ describe("the pages' dates and times under automatic", () => {
     (d: Date, l?: string) => string,
   ][] = [
     [
-      'the chat find results: month, day, two-digit hour and minute',
-      (ms, locale) => formatDateTime(ms, { year: 'never', twoDigitHour: true, locale }),
+      'the chat find results: month, day, hour and minute',
+      (ms, locale) => formatDateTime(ms, { year: 'never', locale }),
       (d, l) =>
-        d.toLocaleString(l, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }),
+        d.toLocaleString(l, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }),
     ],
     [
-      'the chat items: two-digit hour and minute',
-      (ms, locale) => formatClock(ms, { twoDigitHour: true, locale }),
-      (d, l) => d.toLocaleTimeString(l, { hour: '2-digit', minute: '2-digit' }),
+      'the chat items, as every page’s clock: hour and minute',
+      (ms, locale) => clockTime(ms, locale),
+      (d, l) => d.toLocaleTimeString(l, { hour: 'numeric', minute: '2-digit' }),
     ],
     [
       'the Activity panel: two-digit hour, minute and second',

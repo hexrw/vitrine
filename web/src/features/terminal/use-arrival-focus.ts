@@ -2,7 +2,7 @@
 // The page opened or reloaded on a session, one just started, or the views' switch from its
 // Overview: the focus was on the page's hidden heading or on nothing. Whatever the person has put
 // the focus on meanwhile keeps it (a row of the list, a field, a dialog). A phone's keyboard would
-// come up over the chat, so nothing takes the focus there.
+// come up over the chat, so nothing takes the focus there. The Master page arrives the same way.
 import { type RefObject, useCallback, useEffect, useState } from 'react';
 import { dialogOpen } from '@/features/shortcuts/registry';
 
@@ -11,7 +11,7 @@ const EVERY_MS = 50;
 const WITHIN_MS = 5000;
 
 /** Nobody's: the page itself, its heading (where a navigation puts it) or its content's frame. */
-function focusIsFree(): boolean {
+export function focusIsFree(): boolean {
   const el = document.activeElement;
   return !el || el === document.body || el.id === 'main' || el.tagName === 'H1';
 }

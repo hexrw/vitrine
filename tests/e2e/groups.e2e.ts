@@ -302,12 +302,45 @@ test('a thread: branches fold under their session, by click and keys; in another
       await row(page, WIDE).locator('[data-session-link]').click();
       await expect(page).toHaveURL(new RegExp(`/sessions/${thread.branches[0]?.hosted}`));
       const bar = page.getByRole('toolbar', { name: 'Session bar' });
+      // In its chat, a line between what was copied and its own messages names the original.
+      await page.goto(`/sessions/${thread.branches[0]?.hosted}?pane=chat`);
+      const line = page.locator('[data-chat-view] [data-branched-here]');
+      await expect(line).toHaveText(`Branched here from ${HEAD}`);
+      await expect(line.getByRole('link', { name: HEAD })).toHaveAttribute(
+        'href',
+        new RegExp(`/sessions/${thread.head.hosted}`),
+      );
+      const around = await line.evaluate((el) => {
+        const row = el.closest('[data-chat-rows] > li');
+        return [row?.textContent ?? '', row?.nextElementSibling?.textContent ?? ''];
+      });
+      expect(around[0]).toContain('Laid out.');
+      expect(around[1]).toContain('Try another way');
       await bar.getByRole('button', { name: `Branched from ${HEAD}` }).click();
+      // The other branch of the same session is one press away too.
+      await expect(page.getByText('Also branched from it', { exact: true })).toBeVisible();
+      await expect(page.getByRole('menuitem', { name: NARROW })).toBeVisible();
       await page.getByRole('menuitem', { name: HEAD }).click();
       await expect(page).toHaveURL(new RegExp(`/sessions/${thread.head.hosted}`));
       await bar.getByRole('button', { name: '2 branches' }).click();
       await expect(page.getByRole('menuitem', { name: NARROW })).toBeVisible();
       await page.keyboard.press('Escape');
+    });
+
+    await test.step('a branch opened by its address has its marked row, its thread folded by hand', async () => {
+      await page.goto('/sessions');
+      // Opened by hand above, so one press folds it for good.
+      await expect(fold('2 branches')).toHaveAttribute('aria-expanded', 'true');
+      await fold('2 branches').click();
+      await expect(row(page, WIDE)).toHaveCount(0);
+      await page.goto(`/sessions/${thread.branches[0]?.hosted}`);
+      await expect(fold('2 branches')).toHaveAttribute('aria-expanded', 'true');
+      const link = row(page, WIDE).locator('[data-session-link]');
+      await expect(link).toHaveAttribute('aria-current', 'page');
+      await expect(link).toBeInViewport();
+      // Folded while it is open, it stays folded.
+      await fold('2 branches').click();
+      await expect(fold('2 branches')).toHaveAttribute('aria-expanded', 'false');
     });
 
     await test.step('a branch in another group stays there and says what it came from', async () => {
@@ -379,6 +412,15 @@ test('Branch: from the row’s menu the copy opens under its session; from a mes
       await asked.getByRole('button', { name: 'Lay out the cart: more' }).click();
       await page.getByRole('menuitem', { name: 'Branch from here' }).click();
       await expect(dialog.locator('[data-branch-end]')).toHaveText('Up to: Lay out the cart');
+      // Escape gives the focus back to the message the menu was opened on.
+      await page.keyboard.press('Escape');
+      await expect(dialog).toHaveCount(0);
+      await expect
+        .poll(() => page.evaluate(() => document.activeElement?.closest('article')?.textContent))
+        .toContain('Lay out the cart');
+      await asked.hover();
+      await asked.getByRole('button', { name: 'Lay out the cart: more' }).click();
+      await page.getByRole('menuitem', { name: 'Branch from here' }).click();
       await expect(dialog.locator('[data-branch-cost]')).toBeVisible();
       await dialog.getByLabel('Name').fill('Another layout');
       await dialog.getByRole('button', { name: 'Branch', exact: true }).click();
@@ -456,7 +498,7 @@ test('Ask: a side panel answers from a copy, is stopped, and keeps what was aske
   }
 });
 
-test('Rewind to here: the prompt comes back to the box, and the conversation before is kept', async ({
+test('Rewind to before this: the prompt comes back to the box, and the conversation before is kept', async ({
   page,
 }) => {
   const HEAD = 'Thread epsilon the checkout';
@@ -474,7 +516,7 @@ test('Rewind to here: the prompt comes back to the box, and the conversation bef
     await test.step('it asks once more, with Cancel in focus, and Cancel changes nothing', async () => {
       await asked.hover();
       await asked.getByRole('button', { name: 'Try another way: more' }).click();
-      await page.getByRole('menuitem', { name: 'Rewind to here' }).click();
+      await page.getByRole('menuitem', { name: 'Rewind to before this' }).click();
       await expect(ask).toContainText('just before “Try another way”');
       await expect(ask).toContainText('files are not changed');
       await expect(ask.getByRole('button', { name: 'Cancel' })).toBeFocused();
@@ -486,7 +528,7 @@ test('Rewind to here: the prompt comes back to the box, and the conversation bef
     await test.step('the session goes on from before it, the prompt in the box', async () => {
       await asked.hover();
       await asked.getByRole('button', { name: 'Try another way: more' }).click();
-      await page.getByRole('menuitem', { name: 'Rewind to here' }).click();
+      await page.getByRole('menuitem', { name: 'Rewind to before this' }).click();
       await ask.getByRole('button', { name: 'Rewind', exact: true }).click();
       await expect(ask).toHaveCount(0, { timeout: 30_000 });
       await expect(page).toHaveURL(new RegExp(`/sessions/${second.hosted}`));

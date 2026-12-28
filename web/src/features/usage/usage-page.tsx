@@ -4,18 +4,18 @@
 // expensive sessions and subagents, and (?session=) one session's part. Below, working time and
 // turns as a table. With cost turned off in Settings, every figure is tokens.
 import type { SpendGroup, TopAgent, TopSession, UsageHistoryResponse } from '@shared/types';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
-import { ArrowDownRight, ArrowUpRight, ChartColumn, Minus } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, Minus } from 'lucide-react';
 import { lazy, type ReactNode, Suspense, useEffect, useId, useState } from 'react';
 import { settingsQuery, usageHistoryQuery } from '@/api/queries';
 import { DatePicker } from '@/components/date-picker';
-import { EmptyState } from '@/components/empty-state';
 import { HeavyMark } from '@/components/heavy-mark';
 import { PageFrame, PageTitle } from '@/components/page-frame';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
+import { InlineError } from '@/features/errors/error-box';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { loadSpendChart } from '@/lazy';
@@ -391,7 +391,8 @@ export function UsagePage() {
   const range = rangeOf({ range: asked, from: search.from, to: search.to }, today);
   const cost = useShowCost();
   const split: UsageSplit = search.split ?? 'project';
-  const { data, error } = useQuery({
+  const queryClient = useQueryClient();
+  const { data, error, refetch, isFetching } = useQuery({
     ...usageHistoryQuery(range.from, range.to),
     placeholderData: keepPreviousData,
   });
@@ -461,7 +462,17 @@ export function UsagePage() {
 
       {!data ? (
         error ? (
-          <EmptyState icon={ChartColumn} title={USAGE.failed(error.message)} />
+          <InlineError
+            error={error}
+            title={USAGE.failed}
+            onTryAgain={() => {
+              void refetch();
+              // The table's, which says nothing while this box does.
+              void queryClient.refetchQueries({ queryKey: ['usage-rollup'], type: 'active' });
+            }}
+            retrying={isFetching}
+            className="mt-6 max-w-3xl"
+          />
         ) : (
           <div role="status" aria-label={USAGE.loading} className="mt-6 grid gap-4">
             <Skeleton className="h-16 w-full max-w-3xl rounded-2xl" />
@@ -529,7 +540,12 @@ export function UsagePage() {
         </>
       )}
 
-      <TimeSection from={range.from} to={range.to} days={range.days} />
+      <TimeSection
+        from={range.from}
+        to={range.to}
+        days={range.days}
+        failedAbove={!data && error !== null}
+      />
     </PageFrame>
   );
 }

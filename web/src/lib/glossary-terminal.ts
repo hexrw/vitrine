@@ -4,7 +4,12 @@
 // only pages loaded on demand show them (the Sessions page, the palette, a session's terminal,
 // the settings), so the board's first load does not carry them. The same rule holds: one label
 // per concept, taken from here.
-import { CLAUDE_MISSING, COMMAND_NOT_FOUND } from '@shared/claude-missing';
+import {
+  CLAUDE_MISSING,
+  CLAUDE_NOT_FOUND,
+  COMMAND_NOT_FOUND,
+  GET_CLAUDE,
+} from '@shared/claude-missing';
 import type { RewindBlock } from '@shared/rewind-now';
 import type { HostedResumableHeld, HostedResumableSource, HostedState } from '@shared/types';
 import {
@@ -1044,10 +1049,14 @@ export const THREADS = {
   wokenFrom: 'Woken as a branch of',
   /** On the original's page, after the title of a branch its own wake-up made. */
   woken: 'woken as a branch',
+  /** In a branch's bar, under the session it was copied from: that one's other branches. */
+  siblings: 'Also branched from it',
   /** On a session's page and bar: those copied from it. */
   branches: 'Branches',
   unknown: NO_PARENT,
-  /** After Rewind to here: the conversation as it was, under the session that went on. */
+  /** Under it in a phone's sheet: why it opens nothing. */
+  unknownWhy: 'Made on another computer, or removed',
+  /** After Rewind to before this: the conversation as it was, under the session that went on. */
   before: 'before rewind',
   beforeCount: (n: number) => `${n} before rewind`,
   /** The same on a page and in the bar, before its title. */
@@ -1122,12 +1131,21 @@ export const ASK = {
   listFailed: 'Could not read what it was asked before',
 } as const;
 
+/** Under the last screen of a session that found no Claude Code to run: why, and the way out. */
+export const NO_CLAUDE = {
+  cause: CLAUDE_NOT_FOUND,
+  link: 'How to install',
+  how: `${GET_CLAUDE}.`,
+  /** The guide's page the link opens. */
+  page: 'troubleshooting/a-session-will-not-start',
+} as const;
+
 /**
- * Rewind to here (docs/sessions.md): a session goes on from just before one of the owner's prompts,
+ * Rewind to before this (docs/sessions.md): a session goes on from just before one of the owner's prompts,
  * in a copy. Restore files is Claude Code's own menu, in the terminal.
  */
 export const REWIND = {
-  action: 'Rewind to here',
+  action: 'Rewind to before this',
   title: 'Rewind to before this prompt?',
   body: (words: string) =>
     `The session goes on in a copy of the conversation that ends just before “${words}”, and the prompt comes back to the box to change and send again. The conversation as it is now stays under the session as “${THREADS.before}”, and files are not changed.`,

@@ -6,7 +6,7 @@ import { REFUSAL, SKILLS } from './glossary-skills';
 import { inboxMenu } from './inbox-menu';
 import { focusAfter, grouped, keyHint, type MenuEntry } from './row-menu';
 import { skillMenu } from './skill-menu';
-import { todoMenu, whereLink } from './todo-menu';
+import { todoMenu, whereLink, whereWords } from './todo-menu';
 
 const ids = (entries: readonly MenuEntry[]) => entries.map((e) => e.id);
 const find = (entries: readonly MenuEntry[], id: string) => entries.find((e) => e.id === id);
@@ -211,6 +211,20 @@ describe('an action item’s where as a link', () => {
     expect(whereLink('https://example.com see there')).toBeNull();
     expect(whereLink(null)).toBeNull();
     expect(whereLink(undefined)).toBeNull();
+  });
+
+  test('a link reads as what it opens', () => {
+    expect(whereWords('https://github.com/example/shop/pull/7')).toBe('example/shop #7');
+    expect(whereWords('https://github.com/example/shop/pull/7/files#diff-1')).toBe(
+      'example/shop #7',
+    );
+    expect(whereWords('https://github.com/example/shop/issues/12')).toBe('example/shop #12');
+    expect(whereWords('https://gitlab.example.com/team/web/api/-/merge_requests/9')).toBe(
+      'team/web/api !9',
+    );
+    expect(whereWords('https://example.atlassian.net/browse/PRJ-123')).toBe('PRJ-123');
+    expect(whereWords('http://localhost:4000/checkout/')).toBe('localhost:4000/checkout');
+    expect(whereWords('https://example.com/shop/pull/12')).toBe('example.com/shop/pull/12');
   });
 });
 

@@ -19,5 +19,14 @@ function presenceWords(s: MachineState): string {
   return `${parts.join(', ')}.`;
 }
 
-/** The line: "Detected: your own computer. You are here, last input 12 s ago." */
-export const machineLine = (s: MachineState): string => `${detectedWords(s)} ${presenceWords(s)}`;
+/**
+ * The line: "Detected: your own computer. You are here, last input 12 s ago." Set by hand, what the
+ * setting says comes first ("Set to a server, so nobody is taken to sit at it. Detected: your own
+ * computer."), so the two halves never seem to contradict each other.
+ */
+export function machineLine(s: MachineState): string {
+  if (s.choice === 'auto') return `${detectedWords(s)} ${presenceWords(s)}`;
+  const set = `${W.set[s.choice]} ${detectedWords(s)}`;
+  // The setting's own words say that nobody is at it.
+  return s.word === 'nobody' ? set : `${set} ${presenceWords(s)}`;
+}

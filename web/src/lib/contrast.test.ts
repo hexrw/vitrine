@@ -75,6 +75,16 @@ describe('the muted ink on a grey fill: 4.5:1', () => {
   });
 });
 
+describe('the muted ink on a draft in what waits on the owner: 4.5:1', () => {
+  test('the word over it, on the grey fill on the wash, in both themes', () => {
+    for (const t of [LIGHT, DARK]) {
+      const fill = parseColour(t['--fill'] ?? '');
+      const under = over(fill.rgb, fill.alpha, at(t, '--waiting-wash'));
+      expect(contrast(at(t, '--muted-foreground'), under)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+});
+
 describe('a control’s edge and its icon: 3:1', () => {
   test('an empty checkbox, in both themes', () => {
     expect(APP_CSS).toMatch(/\[data-slot="checkbox"\] \{\s*--input: var\(--mark-quiet\);/);

@@ -18,15 +18,13 @@ import { REMOTE } from '@/lib/glossary-remote';
 import { matchesText } from '@/lib/settings-page';
 import { Group, Row } from './settings-group';
 
-/** Every word the section shows, for the Settings page's search. */
-export const CHAT_HOOKS_WORDS = [
-  HOOKS.title,
-  HOOKS.about,
+/** The words of each of the section's rows, for the Settings page's search. */
+export const CHAT_HOOKS_WORDS: readonly string[] = [
+  `${HOOKS.title} ${HOOKS.about} MessageDisplay PermissionRequest hooks install line by line`,
   HOOKS.install,
   ...Object.values(HOOKS.events),
   HOOKS.stillWhole,
-  'MessageDisplay PermissionRequest hooks install line by line',
-].join(' ');
+];
 
 export function ChatHooksSection({ anchor, query = '' }: { anchor?: string; query?: string }) {
   const found = (...words: string[]) => query !== '' && matchesText(words.join(' '), query);

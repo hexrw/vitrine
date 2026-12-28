@@ -118,17 +118,11 @@ export const REMOTE_PALETTE = {
   },
 } as const;
 
-export const REMOTE_WORDS = [
-  REMOTE.title,
-  REMOTE.about,
+export const REMOTE_WORDS: readonly string[] = [
+  `${REMOTE.title} ${REMOTE.about} phone network pairing paired devices iPhone remote`,
   REMOTE.address,
-  REMOTE.pair,
-  REMOTE.pairHint,
-  REMOTE.devices,
-  REMOTE.devicesHint,
-  REMOTE.revoke,
+  `${REMOTE.pair} ${REMOTE.pairHint}`,
+  `${REMOTE.devices} ${REMOTE.devicesHint} ${REMOTE.revoke}`,
   REMOTE.offByHand,
-  REMOTE.thisDevice,
-  REMOTE.forget,
-  'phone network pairing paired devices iPhone remote',
-].join(' ');
+  `${REMOTE.thisDevice} ${REMOTE.forget}`,
+];

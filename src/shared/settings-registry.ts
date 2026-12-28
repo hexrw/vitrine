@@ -1252,6 +1252,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   // ----------------------------------------------------------------------- usage
   usageFlag: {
     group: 'usage',
+    section: 'Heavy use and cost',
     type: 'choice',
     label: 'Flag heavy use',
     description:
@@ -1266,6 +1267,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   usageFlagFloorUsd: {
     group: 'usage',
+    section: 'Heavy use and cost',
     type: 'number',
     label: 'Never flag below',
     description:
@@ -1278,6 +1280,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   usageShowCost: {
     group: 'usage',
+    section: 'Heavy use and cost',
     type: 'boolean',
     label: 'Show cost',
     description:
@@ -1286,6 +1289,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   usageSessionKeepDays: {
     group: 'usage',
+    section: 'How long it is kept',
     type: 'number',
     label: 'Keep each session’s usage for',
     description:
@@ -1299,6 +1303,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   usageDayKeepDays: {
     group: 'usage',
+    section: 'How long it is kept',
     type: 'number',
     label: 'Keep daily totals for',
     description: 'The usage added up per day, project, model and kind of subagent.',
@@ -1312,6 +1317,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   planLimits: {
     group: 'usage',
+    section: 'Plan limits',
     type: 'boolean',
     label: 'Read plan limits',
     description:
@@ -1320,6 +1326,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   planLimitsRefresh: {
     group: 'usage',
+    section: 'Plan limits',
     type: 'boolean',
     label: 'Refresh plan limits by themselves',
     description:
@@ -1328,6 +1335,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   planLimitsWarnAt: {
     group: 'usage',
+    section: 'Plan limits',
     type: 'number',
     label: 'Warn about a plan limit at',
     description:
@@ -1340,10 +1348,11 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   planLimitsAccountsFile: {
     group: 'usage',
+    section: 'Plan limits',
     type: 'text',
     label: 'Accounts file',
     description:
-      'For people who switch between several Claude accounts with a tool that keeps every account’s limits in a file: that file, read-only, at most once a minute, so the Usage page shows each account. A JSON file with accounts, each with its email, fetchedAt (when it was read) and lastGood, which holds five_hour and seven_day, each a pct (0 to 100) and a resets_at. Example: /Users/me/switcher/usage.json. Empty: off.',
+      'The file in which a tool that switches between several Claude accounts keeps every account’s limits, so the Usage page shows each. Read-only, at most once a minute. Empty: off.',
     default: '',
     pattern: '^(~|/)[^\\u0000-\\u001f]*$',
     maxLength: 512,

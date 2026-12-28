@@ -1,7 +1,8 @@
 // What waits on the owner in a session's chat, on a phone (docs/web.md, "On a phone"): a sheet over
 // the conversation with the card that waits, and one line above the message box while it is put
 // away. It takes any card as it is (`cards`) and knows nothing of what a card asks; a card's
-// CardActions stand in the sheet's footer (features/conversation/card-frame.tsx). When it opens by
+// title stands in the sheet's head beside Later, its CardActions in the footer
+// (features/conversation/card-frame.tsx). When it opens by
 // itself, what is remembered and the words are lib/card-sheet.ts's. Not modal: the conversation
 // above it still scrolls. Putting it away never answers anything.
 import { ChevronLeft, ChevronRight, ChevronUp, MessageCircleQuestion } from 'lucide-react';
@@ -16,7 +17,7 @@ import {
 import { flushSync } from 'react-dom';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
-import { CardFooter } from '@/features/conversation/card-frame';
+import { CardFooter, CardHead } from '@/features/conversation/card-frame';
 import { useKeyboardInset, useVisibleHeight } from '@/hooks/use-visible-page';
 import {
   dragEnd,
@@ -79,7 +80,16 @@ function useClock(fast: boolean): number {
 }
 
 /** One card: its material scrolls, its actions stay under it. Kept while another shows, with what was written. */
-function CardPane({ card, shown }: { card: WaitingCard; shown: boolean }) {
+function CardPane({
+  card,
+  shown,
+  head,
+}: {
+  card: WaitingCard;
+  shown: boolean;
+  /** Where the sheet's head takes the title of the card it shows. */
+  head: HTMLElement | null;
+}) {
   const [footer, setFooter] = useState<HTMLElement | null>(null);
   return (
     <div data-card-pane="" hidden={!shown} className="flex min-h-0 flex-initial flex-col">
@@ -87,7 +97,11 @@ function CardPane({ card, shown }: { card: WaitingCard; shown: boolean }) {
         data-card-scroll=""
         className="min-h-0 flex-initial overflow-y-auto overflow-x-hidden overscroll-contain px-4 pt-1 pb-3"
       >
-        {footer && <CardFooter value={footer}>{card.card}</CardFooter>}
+        {footer && (
+          <CardHead value={shown ? head : null}>
+            <CardFooter value={footer}>{card.card}</CardFooter>
+          </CardHead>
+        )}
       </div>
       <div
         ref={setFooter}
@@ -133,6 +147,7 @@ export function CardSheet({
   );
   const current = drawn[at];
   const now = useClock(cards.some((c) => Boolean(c.ends)));
+  const [head, setHead] = useState<HTMLElement | null>(null);
   const when = current ? whenWords(current, now) : null;
 
   // Which card has stood long enough to take a press (SETTLE_MS); none while the sheet is away.
@@ -377,19 +392,23 @@ export function CardSheet({
                   </Button>
                 </div>
               )}
-              <p
-                data-card-when=""
-                className="min-w-0 flex-1 text-muted-foreground text-xs tabular-nums"
-              >
-                {when}
-              </p>
+              <div className="min-w-0 flex-1">
+                <div
+                  ref={setHead}
+                  data-card-title=""
+                  className="text-[0.875rem] leading-5 [overflow-wrap:anywhere] empty:hidden"
+                />
+                <p data-card-when="" className="text-muted-foreground text-xs tabular-nums">
+                  {when}
+                </p>
+              </div>
               <Button variant="ghost" title={CARD_SHEET.laterHint} onClick={putAway}>
                 {CARD_SHEET.later}
               </Button>
             </div>
           </div>
           {drawn.map((card, i) => (
-            <CardPane key={card.id} card={card} shown={i === at} />
+            <CardPane key={card.id} card={card} shown={i === at} head={head} />
           ))}
         </SheetContent>
       </Sheet>

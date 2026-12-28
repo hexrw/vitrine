@@ -39,7 +39,7 @@ import { type BranchTarget, branched, closeBranch, useBranch } from './branch-st
 const TOAST_MS = 10_000;
 
 export function BranchDialog() {
-  const { open, seq, target } = useBranch();
+  const { open, seq, target, from } = useBranch();
   const phone = usePhoneLayout();
   const onOpenChange = (next: boolean) => {
     if (!next) closeBranch();
@@ -53,7 +53,16 @@ export function BranchDialog() {
     </PhoneSheet>
   ) : (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent data-branch-dialog="" className="sm:max-w-md">
+      <DialogContent
+        data-branch-dialog=""
+        className="sm:max-w-md"
+        onCloseAutoFocus={(event) => {
+          // The menu it was opened from is gone; what that was opened on is not.
+          if (!from?.isConnected) return;
+          event.preventDefault();
+          from.focus();
+        }}
+      >
         <DialogHeader>
           <DialogTitle className="break-words pr-6">{title}</DialogTitle>
           <DialogDescription>{BRANCH.body}</DialogDescription>
@@ -123,7 +132,7 @@ function BranchForm({ target }: { target: BranchTarget }) {
       },
       {
         onSuccess: (made) => {
-          closeBranch();
+          closeBranch(true);
           branched(made, target);
           void navigate({ to: '/sessions/{-$id}', params: { id: made.session.id } });
           toast.success(BRANCH.made(target.title), {

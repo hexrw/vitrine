@@ -8,6 +8,7 @@
 // The view follows the end while it is there.
 import type {
   ChatRequest,
+  ChatRequestEnd,
   HostedRewindResponse,
   HostedSession,
   LiveWhere,
@@ -51,9 +52,16 @@ import { InlineError } from '@/features/errors/error-box';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { usePhoneLayout } from '@/hooks/use-phone';
 import { withImages } from '@/lib/attachments';
-import { type DrawnRow, foldCalls, rowHolds, withOpened } from '@/lib/call-fold';
+import { type DrawnRow, foldCalls, lastCopied, rowHolds, withOpened } from '@/lib/call-fold';
 import { requestWaits } from '@/lib/card-sheet';
-import { type CardKeySays, cardKeyLine, cardState } from '@/lib/chat-cards';
+import {
+  type CardKeySays,
+  cardKeyLine,
+  cardState,
+  NOTE_MS,
+  noteSince,
+  noteStays,
+} from '@/lib/chat-cards';
 import { withLines } from '@/lib/chat-lines';
 import { outsideQueue, queueView, type Withdrawal, withoutWithdrawn } from '@/lib/chat-queue';
 import { chatStrips } from '@/lib/chat-strips';
@@ -81,6 +89,7 @@ import { commandOf, FROM_HERE_MS, screenNotice } from '@/lib/screen-notice';
 import { InFlight, newSendId, promptSendKey } from '@/lib/send-once';
 import { asleepLine, kindOffer } from '@/lib/session-kind';
 import { cn } from '@/lib/utils';
+import { BranchedHere } from './branched-here';
 import { CannotType } from './cannot-type';
 import { cardKeyShown } from './card-keys';
 import { ChatFind } from './chat-find';
@@ -165,6 +174,31 @@ const ROWS = oneTabStop({
   itemsTakeFocus: true,
 });
 const CURRENT = 'data-chat-current';
+
+/**
+ * How the last request ended, while the line over the box still says so (noteStays in
+ * lib/chat-cards.ts); null once it has said it.
+ */
+function useEndedNote(
+  ended: ChatRequestEnd | null,
+  prompts: { sentAt: number | null; promptAt: number | null },
+): ChatRequestEnd | null {
+  const [heard, setHeard] = useState<{ id: string; since: number } | null>(null);
+  if (ended && heard?.id !== ended.id) {
+    setHeard({ id: ended.id, since: noteSince(ended, Date.now()) });
+  }
+  // Drawn again once its time is up.
+  const [, setOver] = useState<string | null>(null);
+  useEffect(() => {
+    if (!heard) return;
+    const left = heard.since + NOTE_MS - Date.now();
+    if (left <= 0) return;
+    const timer = window.setTimeout(() => setOver(heard.id), left + 20);
+    return () => window.clearTimeout(timer);
+  }, [heard]);
+  if (!ended || heard?.id !== ended.id) return null;
+  return noteStays(ended, { since: heard.since, now: Date.now(), ...prompts }) ? ended : null;
+}
 
 export default function ChatView({
   sessionId,
@@ -288,6 +322,11 @@ export default function ChatView({
     opened,
     foldKeys.current,
   );
+  // In a branch, the row its own messages start under.
+  const copyEnd = lastCopied(rows, {
+    branchedAt: hosted?.branchedAt ?? null,
+    rewound: (hosted?.rewoundFrom?.length ?? 0) > 0,
+  });
   /** The person is in this row: a call there does not fold away from under them. */
   const touched = (target: EventTarget) => {
     const key = (target as Element).closest<HTMLElement>('[data-chat-rows] > li')?.dataset.rowKey;
@@ -313,6 +352,10 @@ export default function ChatView({
   if (liveRequest && liveRequest.id !== shownRequest?.id) setShownRequest(liveRequest);
   if (!liveRequest && shownRequest && status !== 'waiting') setShownRequest(null);
   const card = cardState(shownRequest, live, status === 'waiting');
+  const endedNote = useEndedNote(card?.kind === 'ended' ? card.ended : null, {
+    sentAt: sent.at(-1)?.at ?? null,
+    promptAt: items.findLast((i) => i.kind === 'prompt')?.at ?? null,
+  });
   /** What ⌘Enter presses on the card now, from the message box too while nothing is written. */
   const [cardKey, setCardKey] = useState<CardKeySays | null>(null);
 
@@ -614,7 +657,7 @@ export default function ChatView({
         taking.current = false;
       });
   };
-  // Rewind to here: the prompt comes back to the box. On a session's own page that conversation is
+  // Rewind to before this: the prompt comes back to the box. On a session's own page that conversation is
   // the one before now, so the session opens on the Sessions page, the prompt in its box's draft.
   const rewound = (done: HostedRewindResponse) => {
     const note = done.images > 0 ? REWIND.backImages : REWIND.back;
@@ -685,6 +728,18 @@ export default function ChatView({
   // No transcript yet. Without a terminal what is said comes ahead of it: with rows to show, no note.
   const unwritten = held?.missing === true && (kind.terminal || rows.length === 0);
   const working = busy && status === 'busy' && !drawing;
+  // On a touch screen a reply's more button stands in the gap under it, but for the last one's.
+  const lastReply = rows.findLast((r) => r.kind === 'item' && r.item.kind === 'text')?.key;
+  const gapHolds = (row: DrawnRow | undefined): boolean =>
+    row?.kind === 'item' && row.item.kind === 'text' && row.key !== lastReply && hasMenu(row.item);
+  // Under a prompt its own button's area is the gap already: an answer stands as near to its prompt
+  // as the next prompt to it.
+  const underPrompt = (row: DrawnRow, prev: DrawnRow | undefined): boolean =>
+    row.kind === 'item' &&
+    row.item.kind === 'text' &&
+    prev?.kind === 'item' &&
+    prev.item.kind === 'prompt' &&
+    hasMenu(prev.item);
   const spacing = (row: DrawnRow, prev: DrawnRow | undefined) => {
     const call = (r: DrawnRow | undefined) =>
       r?.kind === 'fold' || (r?.kind === 'item' && r.item.kind === 'call');
@@ -786,7 +841,14 @@ export default function ChatView({
         data-code-root=""
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain [overflow-anchor:none]"
       >
-        <ConversationColumn className="px-4 pt-4 pb-6 sm:px-6">
+        <ConversationColumn
+          className={cn(
+            'px-4 pt-4 pb-6 sm:px-6',
+            // Nothing said yet: at a desk where to write is said just over the box, not a screen away.
+            !phone &&
+              'has-[[data-chat-empty]]:flex has-[[data-chat-empty]]:min-h-full has-[[data-chat-empty]]:flex-col has-[[data-chat-empty]]:justify-end',
+          )}
+        >
           <div ref={top} aria-hidden="true" />
           {older === 'reading' && (
             <p role="status" className="flex items-center gap-2 pb-3 text-muted-foreground text-xs">
@@ -864,6 +926,8 @@ export default function ChatView({
                 className={cn(
                   'min-w-0 [contain-intrinsic-size:auto_4rem] [content-visibility:auto]',
                   spacing(row, shown[i - 1]),
+                  (gapHolds(shown[i - 1]) || underPrompt(row, shown[i - 1])) &&
+                    'pointer-coarse:mt-0',
                   // Under the line of its fold, from where that line's words start.
                   row.kind !== 'fold' && row.inFold && 'pl-6 [--chat-in:1.5rem]',
                 )}
@@ -874,7 +938,12 @@ export default function ChatView({
                   {...(row.kind === 'item' && hasMenu(row.item)
                     ? messageTriggers(messageMenu, row.item)
                     : {})}
-                  className="group/message relative min-w-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-4 focus-visible:ring-offset-card"
+                  className={cn(
+                    'group/message relative min-w-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-4 focus-visible:ring-offset-card',
+                    // The gap is this alone, not the last paragraph's margin over it too.
+                    gapHolds(row) &&
+                      'pointer-coarse:pb-5 pointer-coarse:[&_.chat-prose>:last-child]:mb-0!',
+                  )}
                 >
                   {row.kind === 'item' && sessionId ? (
                     <ItemRow
@@ -882,6 +951,7 @@ export default function ChatView({
                       sessionId={sessionId}
                       cwd={cwd}
                       now={now}
+                      last={row.key === lastReply}
                       more={
                         hasMenu(row.item) && (
                           <MessageMore
@@ -926,6 +996,9 @@ export default function ChatView({
                     <SystemLine line={row.line} now={now} />
                   ) : null}
                 </article>
+                {row.key === copyEnd && sessionId && (
+                  <BranchedHere sessionId={sessionId} hosted={hosted} />
+                )}
               </li>
             ))}
           </ol>
@@ -1009,7 +1082,7 @@ export default function ChatView({
             />
           )}
           {!inSheet && lostCard}
-          {card?.kind === 'ended' && <EndedNote ended={card.ended} />}
+          {endedNote && <EndedNote ended={endedNote} />}
           {!(inSheet && notice?.question) && noticeCard}
           {rows.length > 0 && trustNote}
           {sessionId && !inSheet && <ChatQuestions sessionId={sessionId} />}

@@ -54,7 +54,7 @@ import {
   settledText,
   todoSessionTitle,
 } from '@/lib/todo';
-import { type TodoAction, todoMain, todoMenu, whereLink } from '@/lib/todo-menu';
+import { type TodoAction, todoMain, todoMenu, whereLink, whereWords } from '@/lib/todo-menu';
 import { cn } from '@/lib/utils';
 import { TodoHistory } from './todo-history';
 import type { TodoRunner } from './todo-run';
@@ -87,13 +87,17 @@ export function Source({ session, inMenu = false }: { session: TodoSession; inMe
       <Link
         to="/s/$id"
         params={{ id: session.id }}
+        data-touch={inMenu ? undefined : ''}
         className={cn(
-          'min-w-0 truncate text-foreground no-underline hover:underline',
+          'min-w-0 text-foreground no-underline hover:underline',
           inMenu && 'phone:leading-11',
         )}
       >
-        {title.ticket && <span className="mr-1 font-medium">{title.ticket}</span>}
-        {title.name}
+        {/* Cut inside the link: its touch area is wider than its words. */}
+        <span className="block truncate">
+          {title.ticket && <span className="mr-1 font-medium">{title.ticket}</span>}
+          {title.name}
+        </span>
       </Link>
       {session.hostedId && (
         <Link
@@ -119,11 +123,12 @@ function Where({ where }: { where: string }) {
   return url ? (
     <OutLink
       url={url}
+      title={url}
       className="inline-flex min-w-0 max-w-full items-center gap-1"
       linkClassName="text-link no-underline hover:underline"
       icon={<ExternalLink aria-hidden="true" className="size-3.5 shrink-0" />}
     >
-      <span className="truncate">{url}</span>
+      <span className="truncate">{whereWords(url)}</span>
     </OutLink>
   ) : (
     <span className="break-words">{where}</span>

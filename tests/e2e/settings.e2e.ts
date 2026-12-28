@@ -7,7 +7,7 @@
 // helper's with its owner-only settings; the page at 390 px. Every test starts and
 // ends with every setting at its default, so the specs after this one see the seeded store.
 import { type APIRequestContext, expect, type Page, test } from '@playwright/test';
-import { SETTING_GROUPS } from '../../src/shared/settings-registry.ts';
+import { SETTING_GROUPS, SETTINGS } from '../../src/shared/settings-registry.ts';
 import { SDK_OFF } from '../../src/shared/start-options.ts';
 import type {
   HostedSessionResponse,
@@ -428,6 +428,78 @@ test('every group of the registry shows; the helper’s settings change here', a
   expect((await read()).helper).toBe(false);
 });
 
+test('each setting of the registry stands on the page once, in its own group', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/settings');
+  await expect(page.getByRole('main').locator('[data-setting]').first()).toBeAttached();
+  // Every group is drawn, all but the chosen one hidden: count each key's rows, and their group.
+  const rows = await page
+    .getByRole('main')
+    .locator('[data-setting]')
+    .evaluateAll((all) =>
+      all.flatMap((row) =>
+        (row.getAttribute('data-setting') ?? '')
+          .split(' ')
+          .map((key) => `${row.closest('[data-group]')?.id ?? 'no group'} ${key}`),
+      ),
+    );
+  expect(rows.sort()).toEqual(SETTINGS.map((s) => `settings-${s.group} ${s.key}`).sort());
+});
+
+test('Usage: the plan’s limits under a heading, the accounts file short with a way to the guide', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/settings?group=usage');
+  const group = page.getByRole('main').getByRole('region', { name: 'Usage', exact: true });
+  await expect(group.getByRole('heading', { level: 3 })).toHaveText([
+    'Heavy use and cost',
+    'How long it is kept',
+    'Plan limits',
+  ]);
+  const file = group.locator('[data-setting="planLimitsAccountsFile"]');
+  await expect(file.getByRole('textbox', { name: 'Accounts file' })).toHaveAttribute(
+    'placeholder',
+    '/Users/me/switcher/usage.json',
+  );
+  await file.getByRole('link', { name: 'What the file must hold' }).click();
+  await expect(page.getByRole('main').getByText('five_hour').first()).toBeVisible();
+});
+
+test('two settings changed at once both stand, though the first answer knows only its own', async ({
+  page,
+}) => {
+  await page.goto('/settings?group=appearance');
+  const main = page.getByRole('main');
+  const pick = (setting: string, option: string) =>
+    main
+      .getByRole('radiogroup', { name: setting, exact: true })
+      .getByRole('radio', { name: option, exact: true });
+  // The first write's answer comes once the second is under way; the second's a while later.
+  let writes = 0;
+  await page.route('**/api/settings', async (route) => {
+    if (route.request().method() !== 'PATCH') return route.continue();
+    writes += 1;
+    const nth = writes;
+    const headers = { ...route.request().headers(), 'sec-fetch-site': 'same-origin' };
+    if (nth === 2) await new Promise((done) => setTimeout(done, 1200));
+    const response = await route.fetch({ headers });
+    if (nth === 1) await new Promise((done) => setTimeout(done, 400));
+    await route.fulfill({ response });
+  });
+  await pick('Theme', 'Dark').click();
+  await pick('Density', 'Compact').click();
+  await expect.poll(() => writes).toBe(2);
+  // Past the first answer, before the second: neither choice has gone back.
+  await page.waitForTimeout(700);
+  await expect(pick('Theme', 'Dark')).toBeChecked();
+  await expect(pick('Density', 'Compact')).toBeChecked();
+  // The second answer, too: it holds both.
+  await page.unrouteAll({ behavior: 'wait' });
+  await expect(pick('Theme', 'Dark')).toBeChecked();
+  await expect(pick('Density', 'Compact')).toBeChecked();
+});
+
 test('the shortcut for the needs-you panel is the combination pressed in its field', async ({
   page,
 }) => {
@@ -440,6 +512,7 @@ test('the shortcut for the needs-you panel is the combination pressed in its fie
     ((await (await page.request.get('/api/settings')).json()) as SettingsResponse).settings
       .panelShortcut;
   await expect(field).toHaveValue('');
+  await expect(field).toHaveAccessibleDescription(/^Pick a combination no other program uses/);
   await expect(reset).toHaveCount(0);
   await field.focus();
   await page.keyboard.press('Control+Shift+F9');
@@ -563,7 +636,7 @@ test('the group index: every group, a jump by mouse and by key lands in the grou
   await expect(chooser).toHaveText(before);
 });
 
-test('the search shows a matching group whole, its matches marked; one clear button', async ({
+test('the search shows the matching rows alone, then the whole group; one clear button', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -571,20 +644,30 @@ test('the search shows a matching group whole, its matches marked; one clear but
   const search = page.getByRole('searchbox', {
     name: 'Search the settings by name or description',
   });
-  await search.fill('permission');
+  await search.fill('wait first');
   const main = page.getByRole('main');
   const group = main.getByRole('region', { name: 'Permission prompts' });
-  // The whole group, together: every setting of it, not only the ones whose words match.
-  for (const label of [
-    'Accept by themselves',
-    'Wait first',
-    'For which sessions',
-    'Never accept',
-  ]) {
+  // The row it finds under its group's name, its words marked; the group's others are left out.
+  await expect(group.getByText('Wait first', { exact: true })).toBeVisible();
+  await expect(group.locator('mark').first()).toBeVisible();
+  await expect(group.locator('[data-setting]').filter({ visible: true })).toHaveCount(1);
+  await expect(group.getByText('For which sessions', { exact: true })).toBeHidden();
+  // The rest of the group is one press away, and the focus goes to the group's name.
+  await group.getByRole('button', { name: 'Show the whole group: Permission prompts' }).click();
+  for (const label of ['Accept by themselves', 'For which sessions', 'Never accept']) {
     await expect(group.getByText(label, { exact: true })).toBeVisible();
   }
-  await expect(group.locator('mark').first()).toBeVisible();
-  await expect(group.locator('[data-match]').first()).toBeVisible();
+  await expect(group.getByRole('heading', { level: 2 })).toBeFocused();
+  await expect(group.getByRole('button', { name: /^Show the whole group/ })).toHaveCount(0);
+  // A search in two words is short: both words in one setting, and no whole groups around it.
+  await search.fill('permission mode');
+  await expect(main.locator('[data-setting~="startPermissionMode"]')).toBeVisible();
+  await expect(group).toBeHidden();
+  const tall = () => page.locator('[data-settings]').evaluate((e) => e.scrollHeight);
+  expect(await tall()).toBeLessThan(900);
+  // A group's own name shows all of it.
+  await search.fill('Permission prompts');
+  await expect(group.getByText('For which sessions', { exact: true })).toBeVisible();
   // Groups the search does not find are left out, in the page and in its index.
   await expect(main.getByRole('heading', { level: 2, name: 'Appearance' })).toBeHidden();
   const index = page.getByRole('navigation', { name: 'Groups of settings' });
@@ -751,13 +834,13 @@ test('carry on after the Mac slept: three choices in Scheduling, the cache’s o
   expect((await read()).afterSleep).toBe('cache');
 });
 
-test('a long group stands in titled sections; their names at its top jump to each', async ({
+test('a long group stands in titled sections; their names in the index jump to each', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/settings?group=sessions');
   const main = page.getByRole('main');
-  const links = main.getByRole('navigation', { name: 'Sections of Sessions' });
+  const links = main.getByRole('list', { name: 'Sections of Sessions' });
   await expect(links.getByRole('link').first()).toBeVisible();
   // The list names every section, in the page's order.
   const titles = await main.locator('[data-group="settings-sessions"] h3').allTextContents();
@@ -769,7 +852,7 @@ test('a long group stands in titled sections; their names at its top jump to eac
   await expect(sleep).toBeInViewport();
   await expect(sleep).toBeFocused();
   await expect(main.getByText('Sleep when idle for', { exact: true })).toBeInViewport();
-  // A search shows the group whole in its sections, without the list of them.
+  // A search shows the rows it finds, without the list of the sections.
   await main
     .getByRole('searchbox', { name: 'Search the settings by name or description' })
     .fill('Task-type classifier');
@@ -777,6 +860,11 @@ test('a long group stands in titled sections; their names at its top jump to eac
   await expect(
     main.getByRole('switch', { name: 'Task-type classifier', exact: true }),
   ).toBeVisible();
+  // The index fits the window, however long the group's list of sections is.
+  await page.goto('/settings?group=sessions');
+  const index = page.getByRole('navigation', { name: 'Groups of settings' });
+  const at = await index.boundingBox();
+  expect((at?.y ?? 0) + (at?.height ?? 999)).toBeLessThanOrEqual(900);
   // A phone has the headings; the list of them is for a wide window.
   await page.setViewportSize({ width: 393, height: 852 });
   await page.goto('/settings?group=sessions');
@@ -904,7 +992,9 @@ test('This computer says what was detected under it, and a server is nobody’s'
     'A server',
   ]);
   await page.getByRole('option', { name: 'A server', exact: true }).click();
-  await expect(line).toHaveText('Detected: your own computer. Nobody sits at it.');
+  await expect(line).toHaveText(
+    'Set to a server, so nobody is taken to sit at it. Detected: your own computer.',
+  );
   expect(await read()).toMatchObject({ choice: 'server', kind: 'server', word: 'nobody' });
   // On a phone's width the line wraps inside the page.
   await page.setViewportSize({ width: 390, height: 844 });

@@ -1,8 +1,14 @@
 // The cards in the Master page's answers: an act the owner presses (or one done at once, with
 // Undo), a send with its targets ticked, a held request's answer with To do's own card, a start
 // that can open in New session, and a memory with Keep or Undo.
-import type { HostedSession, MasterCard, MasterMessage, MasterState } from '@shared/types';
-import { lazy, Suspense, useId, useRef, useState } from 'react';
+import type {
+  HostedSession,
+  MasterCard,
+  MasterMessage,
+  MasterNote,
+  MasterState,
+} from '@shared/types';
+import { lazy, type ReactNode, Suspense, useId, useRef, useState } from 'react';
 import { useChatRequests } from '@/api/chat';
 import { forgetMemory, masterState, pressCard, undoAct } from '@/api/master';
 import { Button } from '@/components/ui/button';
@@ -25,17 +31,111 @@ import {
   pendingNote,
   pressable,
   sendTicks,
+  sentRows,
+  startWords,
 } from '@/lib/master';
 import { memoryCardWords } from '@/lib/master-memory';
 import type { NewSessionSeed } from '@/lib/new-session';
 import { cn } from '@/lib/utils';
-import { NoteBody } from './master-note';
+import { NoteLine, NoteReply } from './master-note';
 
 const NewSessionDialog = lazy(() =>
   loadNewSessionDialog().then((m) => ({ default: m.NewSessionDialog })),
 );
 
 const NO_CONTEXT = { current: null, filterKeys: [] };
+
+/** A session's name as the way to it; a modified press opens it as links do. */
+function SessionLink({
+  hosted,
+  go,
+  className,
+  children,
+}: {
+  hosted: string;
+  go: (path: string) => void;
+  className?: string;
+  children: ReactNode;
+}) {
+  const path = `/sessions/${hosted}`;
+  return (
+    <a
+      href={path}
+      onClick={(event) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+        event.preventDefault();
+        go(path);
+      }}
+      className={cn('underline-offset-2 hover:underline', className)}
+    >
+      {children}
+    </a>
+  );
+}
+
+/** Whether one of them can be answered: Reply shows then. */
+const answerable = (notes: readonly MasterNote[]) => notes.some((n) => n.kind !== 'ended');
+
+/**
+ * A send card once it was pressed: the exact text, then a row a session: its name as the way to
+ * it, what became of the message, Reply, and what came back. `named`: the card's title names the
+ * one session it went to already.
+ */
+function SentBody({
+  card,
+  notes,
+  named,
+  go,
+  onReply,
+}: {
+  card: MasterCard;
+  notes: readonly MasterNote[];
+  named: boolean;
+  go: (path: string) => void;
+  onReply: (hosted: string) => void;
+}) {
+  if (!card.send) return null;
+  return (
+    <>
+      <figure className="min-w-0">
+        <figcaption className="sr-only">{CARD.sendText}</figcaption>
+        <pre className="max-h-48 min-w-0 overflow-auto whitespace-pre-wrap rounded-lg bg-foreground/[0.04] px-2.5 py-2 font-mono text-xs [overflow-wrap:anywhere]">
+          {card.send.text}
+        </pre>
+      </figure>
+      <ul aria-label={CARD.targets} className="grid gap-1.5">
+        {sentRows(card, notes).map((row) => (
+          <li key={row.target.hosted} className="min-w-0" data-send-target={row.target.hosted}>
+            <div className="flex min-h-7 min-w-0 items-center gap-2 text-sm">
+              {!named && (
+                <SessionLink
+                  hosted={row.target.hosted}
+                  go={go}
+                  className="min-w-0 truncate font-medium"
+                >
+                  {row.target.title}
+                </SessionLink>
+              )}
+              {row.said && (
+                <span className="min-w-0 shrink text-muted-foreground text-xs">{row.said}</span>
+              )}
+              {answerable(row.notes) && (
+                <NoteReply
+                  title={row.target.title}
+                  onReply={() => onReply(row.target.hosted)}
+                  className="ml-auto shrink-0"
+                />
+              )}
+            </div>
+            {row.notes.map((note) => (
+              <NoteLine key={`${note.kind}-${note.at}`} note={note} />
+            ))}
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
 
 /** A send card's body: the exact text, and each target with its tick and what became of it. */
 function SendBody({
@@ -150,7 +250,8 @@ export function DoneLineCard({
   const [busy, setBusy] = useState(false);
   const line = doneLine(card);
   if (!line) return null;
-  const path = line.session ? `/sessions/${line.session}` : null;
+  const { session } = line;
+  const notes = replies.flatMap((m) => (m.note ? [m.note] : []));
   return (
     <CardFrame
       className="gap-1 px-3 py-2 text-sm"
@@ -162,18 +263,10 @@ export function DoneLineCard({
       <div className="flex flex-wrap items-center gap-2">
         <p className="min-w-0 grow basis-48 break-words">
           {line.verb}{' '}
-          {path ? (
-            <a
-              href={path}
-              onClick={(event) => {
-                if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
-                event.preventDefault();
-                go(path);
-              }}
-              className="font-medium underline-offset-2 hover:underline"
-            >
+          {session ? (
+            <SessionLink hosted={session} go={go} className="font-medium">
               {line.title}
-            </a>
+            </SessionLink>
           ) : (
             <span className="font-medium">{line.title}</span>
           )}
@@ -201,16 +294,19 @@ export function DoneLineCard({
           {line.field[1]}
         </p>
       )}
-      {replies.length > 0 && (
-        <ul aria-label={CARD.repliesUnder} className="grid gap-2 border-t pt-2">
-          {replies.map((m) =>
-            m.note ? (
-              <li key={m.id} className="grid gap-1.5" data-master-note={m.note.kind}>
-                <NoteBody note={m.note} go={go} onReply={onReply} />
+      {session && notes.length > 0 && (
+        <div className="flex items-start gap-2 border-t pt-2">
+          <ul aria-label={CARD.repliesUnder} className="grid min-w-0 grow gap-1.5">
+            {notes.map((note) => (
+              <li key={`${note.kind}-${note.at}`}>
+                <NoteLine note={note} />
               </li>
-            ) : null,
+            ))}
+          </ul>
+          {answerable(notes) && (
+            <NoteReply title={line.title} onReply={() => onReply(session)} className="shrink-0" />
           )}
-        </ul>
+        </div>
       )}
     </CardFrame>
   );
@@ -344,6 +440,8 @@ export function Card({
     setBusy(false);
   };
   const lines = cardLines(card);
+  const start = startWords(card);
+  const notes = replies.flatMap((m) => (m.note ? [m.note] : []));
   const open = pressable(card);
   const target = card.target;
   // A recorded question goes now, with the next prompt, or wakes its session: To do's choices.
@@ -371,22 +469,28 @@ export function Card({
       data-state={card.state}
       title={
         target ? (
-          <a
-            href={`/sessions/${target.hosted}`}
-            onClick={(event) => {
-              if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
-              event.preventDefault();
-              go(`/sessions/${target.hosted}`);
-            }}
-            className="underline-offset-2 hover:underline"
-          >
+          <SessionLink hosted={target.hosted} go={go}>
             {cardTitle(card)}
-          </a>
+          </SessionLink>
         ) : (
           cardTitle(card)
         )
       }
     >
+      {/* What the press approves comes first: the words a new session starts with. */}
+      {start?.message && (
+        <figure className="grid gap-0.5" data-start-message="">
+          <figcaption className="text-muted-foreground text-xs">{CARD.prompt}</figcaption>
+          <p className="max-h-48 overflow-auto whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">
+            {start.message}
+          </p>
+        </figure>
+      )}
+      {start && (
+        <p className="text-muted-foreground text-xs [overflow-wrap:anywhere]" data-start-line="">
+          {start.line}
+        </p>
+      )}
       {lines.length > 0 && (
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
           {lines.map(([key, value]) => (
@@ -397,8 +501,17 @@ export function Card({
           ))}
         </dl>
       )}
-      {card.kind === 'send' && (
+      {card.kind === 'send' && open && (
         <SendBody card={card} open={open} ticks={ticks} setTicks={setTicks} />
+      )}
+      {card.kind === 'send' && !open && (
+        <SentBody
+          card={card}
+          notes={notes}
+          named={target !== null && card.send?.targets.length === 1}
+          go={go}
+          onReply={onReply}
+        />
       )}
       {open && card.answer?.request && <HeldAnswer card={card} run={run} />}
       <div className="flex flex-wrap items-center gap-2">
@@ -499,15 +612,13 @@ export function Card({
         </span>
       </div>
       {ways?.note && open && <p className="text-waiting-ink text-xs">{ways.note}</p>}
-      {replies.length > 0 && (
+      {card.kind !== 'send' && notes.length > 0 && (
         <ul aria-label={CARD.repliesUnder} className="grid gap-2 border-t pt-2">
-          {replies.map((m) =>
-            m.note ? (
-              <li key={m.id} className="grid gap-1.5" data-master-note={m.note.kind}>
-                <NoteBody note={m.note} go={go} onReply={onReply} />
-              </li>
-            ) : null,
-          )}
+          {notes.map((note) => (
+            <li key={`${note.kind}-${note.at}`}>
+              <NoteLine note={note} />
+            </li>
+          ))}
         </ul>
       )}
       {wanted && (

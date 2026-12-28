@@ -22,6 +22,24 @@ export interface CallFold {
 /** A row as it is drawn: a call under its open fold is marked. */
 export type DrawnRow = (ChatRow & { inFold?: boolean }) | CallFold;
 
+/**
+ * The key of the last row that was copied into a branch: its own messages start under it. Null
+ * where none of the rows held is (the copy's end not read yet, or an older server). A session that
+ * went on after a rewind was copied whole once more: `branchedAt` then tells the two apart.
+ */
+export function lastCopied(
+  rows: readonly DrawnRow[],
+  { branchedAt, rewound }: { branchedAt: number | null; rewound: boolean },
+): string | null {
+  const was = (item: { copied?: boolean; at: number | null }): boolean =>
+    item.copied === true &&
+    (!rewound || (item.at !== null && branchedAt !== null && item.at <= branchedAt));
+  const last = rows.findLast((row) =>
+    row.kind === 'item' ? was(row.item) : row.kind === 'fold' && row.calls.some(was),
+  );
+  return last?.key ?? null;
+}
+
 const folds = (row: ChatRow): ChatCallItem | null =>
   row.kind === 'item' &&
   row.item.kind === 'call' &&

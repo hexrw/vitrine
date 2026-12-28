@@ -22,6 +22,10 @@ export const SETTINGS = {
     `“${word}” is not a time of day: write hours and minutes from 00:00 to 23:59, such as 09:00 or 17:30.`,
   /** New sessions' other folders: one absolute folder to add. */
   folderPlaceholder: 'Such as /Users/me/shared-docs',
+  /** The accounts file: an example of its path, and the link to the guide's page on what it holds. */
+  accountsFilePlaceholder: '/Users/me/switcher/usage.json',
+  accountsFileHolds: 'What the file must hold',
+  accountsFilePage: 'usage/plan-limits',
   /** A folder the field cannot take. */
   folderRefused: (word: string) => `“${word}” is not an absolute folder path: start it with /.`,
   /** A list of words already as long as it may be. */
@@ -48,13 +52,16 @@ export const SETTINGS = {
   /** The group index: the groups beside the page (a chooser at its top on a narrow screen). */
   groups: 'Groups',
   groupsLabel: 'Groups of settings',
-  /** The list of a long group's sections, at its top on a wide screen. */
+  /** The list of a long group's sections, under its name in the index. */
   sectionsLabel: (group: string) => `Sections of ${group}`,
   /** On a phone, over one group: back to the list of them. */
   allGroups: 'All groups',
   goToGroup: (group: string) => `Go to ${group}`,
   nextGroup: 'Next group',
   prevGroup: 'Previous group',
+  /** Under the rows a search found in a group: its other settings too. */
+  wholeGroup: 'Show the whole group',
+  wholeGroupLabel: (group: string) => `Show the whole group: ${group}`,
   noMatch: (query: string) => `No setting matches “${query}”.`,
   reset: 'Reset',
   resetTo: (value: string) => `Reset to ${value}`,
@@ -130,6 +137,11 @@ export const KEEP_MAC_AWAKE = {
 /** This computer's line on the Settings page: what was detected, and whether you are at it. */
 export const THIS_COMPUTER = {
   detected: { own: 'Detected: your own computer.', server: 'Detected: a server.' },
+  /** Before it, when the setting says which it is rather than Vitrine by itself. */
+  set: {
+    own: 'Set to your own computer.',
+    server: 'Set to a server, so nobody is taken to sit at it.',
+  },
   /** It could not be told, so it counts as your own. */
   undetected: 'Not detected, so it counts as your own computer.',
   here: 'You are here',
@@ -150,6 +162,8 @@ export const SHORTCUT_FIELD = {
   /** While the field has the focus. */
   recording:
     'Press the new combination. Escape keeps this one, Backspace goes back to the default.',
+  /** Under the field at rest: the rule takes pairs other programs use, such as Ctrl+Shift+C. */
+  free: 'Pick a combination no other program uses: while the app runs, only the panel gets it.',
   /** Keys held, and more to come. */
   held: (keys: string) => `${keys}+…`,
   refused: (why: string) => `Not saved: ${why}.`,

@@ -71,6 +71,19 @@ export function matchesText(text: string, query: string): boolean {
   return words.every((w) => haystack.includes(w));
 }
 
+/** The same for several rows, each given as its words: all of the search's words in one of them. */
+export function matchesRow(rows: readonly string[], query: string): boolean {
+  return rows.some((row) => matchesText(row, query));
+}
+
+/**
+ * Whether a search is a group's own name ("Remote access"): that group is then drawn whole, as any
+ * other shows only the rows the search found.
+ */
+export function namesGroup(label: string, query: string): boolean {
+  return label.trim().toLowerCase() === query.trim().toLowerCase();
+}
+
 /** A group as the Settings page shows it and lists it in its index. */
 export interface PageGroup {
   /** A group of the registry, or one of the page's own sections ("slot", "providers"). */
@@ -141,6 +154,10 @@ export function sectionsOf(defs: readonly SettingDefinition[]): PageSection[] {
   const sections: PageSection[] = [...named].map(([title, of]) => ({ title, defs: of }));
   return rest.length > 0 ? [...sections, { title: null, defs: rest }] : sections;
 }
+
+/** The names of a group's sections, in order, for the index; none for a group with one card. */
+export const sectionTitles = (defs: readonly SettingDefinition[]): string[] =>
+  sectionsOf(defs).flatMap((s) => (s.title === null ? [] : [s.title]));
 
 /** A section's id in the page: "section-sessions-sleep-and-archive". */
 export const sectionAnchor = (group: string, title: string): string =>
