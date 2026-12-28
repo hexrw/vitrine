@@ -1,9 +1,9 @@
 ---
 title: Open Vitrine in its own window
-summary: Add the desktop app, a window of its own for Vitrine, with what waits on you in the menu bar and a panel you open from any program with a shortcut.
+summary: Add the desktop app, a window of its own for Vitrine, with what waits on you in the menu bar, a panel you open from any program with a shortcut, and notifications you can answer.
 section: Start here
 order: 120
-keywords: [desktop app, native app, mac app, linux app, own window, dock, launcher, without a browser, vitrine is not running, start vitrine, close window, quit, menu bar, tray icon, badge, number, needs you panel, floating panel, shortcut, hotkey, global shortcut, wayland, vitrine link, deep link]
+keywords: [desktop app, native app, mac app, linux app, own window, dock, launcher, without a browser, vitrine is not running, start vitrine, close window, quit, menu bar, tray icon, badge, number, needs you panel, floating panel, shortcut, hotkey, global shortcut, wayland, vitrine link, deep link, notifications, notify, allow, deny, turn on notifications, system settings, focus]
 since: 2026-12
 ---
 
@@ -48,6 +48,27 @@ To use other keys, open **Settings**, **Desktop app**, click the field of **Shor
 The panel opens only when you ask for it. If another program already uses the keys, the menu shows none beside "Needs you panel" and says so in the line under it. Choose other keys, or open the panel from the menu.
 
 On Linux with Wayland no app can have a shortcut of its own. In your desktop's keyboard settings, add one that runs `xdg-open vitrine://panel`.
+
+## Get notifications you can answer
+
+While the app runs, it tells you when a session Vitrine runs needs you, or finishes a turn after working a while.
+
+1. In the app's window, open **Settings**, **Desktop app**. Under **Notifications from the desktop app**, press **Turn on**.
+2. On a Mac, allow Vitrine's notifications when the system asks. On Linux nothing asks: they are on as soon as the app runs.
+
+Then:
+
+- Click a notification to open the session.
+- One about a permission has "Allow", "Deny" and "Open" when the whole command, file or address fits in it. "Allow" and "Deny" answer the session, and you stay in the program you are in. On a locked Mac, "Allow" asks you to unlock it first.
+- A longer command, one that cannot be taken back (such as deleting a folder), a question or a plan has no buttons. Click it and answer on the session's page.
+- If the session asks something else by the time you press, nothing is answered, and its page opens.
+- You get none for a session whose page is in front of you, at most one per session in 30 seconds, and at most six a minute. When you answer elsewhere, the notification goes away.
+
+When you quit the app, or never turn its notifications on, the ones you had before go on: they come from Vitrine itself, without the buttons.
+
+If others can see your screen, turn on **Hide what a session asks** there: a notification then names the session alone. To get none at all, turn off **System notifications** in **Settings**, **Sessions**.
+
+If you pressed "Don't Allow", Vitrine cannot ask again. On a Mac, open System Settings, Notifications, choose Vitrine and turn them on there.
 
 ## Open Vitrine with a link
 

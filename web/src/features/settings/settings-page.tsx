@@ -99,6 +99,7 @@ import { onMac } from '../shortcuts/keys-view';
 import { CHAT_HOOKS_WORDS, ChatHooksSection } from './chat-hooks-section';
 import { ComposioEntry } from './composio-entry';
 import { type Choice, ChoiceSelect, NumberField, Segmented, TextField } from './controls';
+import { DesktopNoticesLine } from './desktop-notices';
 import { focusGroup, GroupIndex, GroupList, jumpToGroup, showMatch } from './group-index';
 import { HERDR_WORDS, HerdrImportRow, useHerdrInstalled } from './herdr-row';
 import { BROWSER_NOTIFICATIONS_WORDS, BrowserNotificationsRow } from './notifications-section';
@@ -1010,6 +1011,8 @@ function Groups({
   const mutedDef = defOf('inboxMuted');
   const neverDef = defOf('autoAcceptNever');
   const shortcutLabel = defOf('panelShortcut').label;
+  const appNotifies =
+    settings.systemNotifications !== false && settings.desktopNotifications !== false;
   const checkInTimesDef = defOf('masterCheckInTimes');
   const checkInTime = new RegExp(
     checkInTimesDef.type === 'list' && checkInTimesDef.pattern ? checkInTimesDef.pattern : '.',
@@ -1534,6 +1537,26 @@ function Groups({
                 />
               )}
             </Setting>
+          ),
+          desktopNotifications: (
+            <div className="divide-y">
+              <Setting
+                ctx={ctx}
+                setting="desktopNotifications"
+                disabled={settings.systemNotifications === false}
+              />
+              <DesktopNoticesLine />
+            </div>
+          ),
+          notificationAnswers: (
+            <Setting
+              ctx={ctx}
+              setting="notificationAnswers"
+              disabled={!appNotifies || settings.notificationsHide === true}
+            />
+          ),
+          notificationsHide: (
+            <Setting ctx={ctx} setting="notificationsHide" disabled={!appNotifies} />
           ),
         }}
       />

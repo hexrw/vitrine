@@ -543,6 +543,42 @@ test('the shortcut for the needs-you panel is the combination pressed in its fie
   expect(refused.status()).toBe(400);
 });
 
+test('the desktop app’s notifications: Turn on has the system ask, once; a browser has no such line', async ({
+  page,
+}) => {
+  await page.goto('/settings?group=desktop');
+  const group = page.getByRole('region', { name: 'Desktop app', exact: true });
+  const switchOf = (name: string) => group.getByRole('switch', { name, exact: true });
+  await expect(switchOf('Notifications from the desktop app')).toBeChecked();
+  await expect(switchOf('Allow and Deny in a notification')).toBeEnabled();
+  await expect(group.locator('[data-desktop-notices]')).toHaveCount(0);
+  // In the app: its bridge, as its start script puts it in the page (desktop/src-tauri/src/start.js).
+  await page.addInitScript(() => {
+    let state = 'not-asked';
+    Object.assign(window, {
+      __VITRINE_DESKTOP_BRIDGE__: {
+        noticesState: async () => state,
+        askNotices: async () => {
+          state = 'allowed';
+          return state;
+        },
+      },
+    });
+  });
+  await page.reload();
+  await expect(group.getByText('Not on yet. The system asks you once')).toBeVisible();
+  await group.getByRole('button', { name: 'Turn on', exact: true }).click();
+  await expect(group.getByText('On: the system lets Vitrine’s app notify.')).toBeVisible();
+  await expect(group.getByRole('button', { name: 'Turn on', exact: true })).toHaveCount(0);
+  // Hidden, a notification has no buttons to choose.
+  const hide = switchOf('Hide what a session asks');
+  await hide.click();
+  await expect(hide).toBeChecked();
+  await expect(switchOf('Allow and Deny in a notification')).toBeDisabled();
+  await hide.click();
+  await expect(switchOf('Allow and Deny in a notification')).toBeEnabled();
+});
+
 test('the classifier’s and the vault’s switches show; the last group ends with Uninstall', async ({
   page,
 }) => {
