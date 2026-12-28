@@ -138,6 +138,30 @@ test('what Claude Code asks comes first, in the first screen', async ({ page }) 
   }
 });
 
+test('before a first item the page says how it fills, and offers nothing to answer', async ({
+  page,
+}) => {
+  const none = { items: [], dialogs: [], waiting: [], waitingGone: [] };
+  const empty = { ...none, reminders: [], improvements: [] };
+  await page.route(/\/api\/todo\?/, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), ...empty } });
+  });
+  await page.route('**/api/sessions', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), sessions: [] } });
+  });
+  await page.goto('/todo');
+  const main = page.getByRole('main');
+  await expect(main.getByText('Nothing waits on you yet.')).toBeVisible();
+  await expect(main.getByText('expires.')).toHaveCount(0);
+  const oneByOne = main.getByRole('link', { name: 'Answer one by one' });
+  await expect(oneByOne).toHaveAttribute('aria-disabled', 'true');
+  await oneByOne.focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/todo$/);
+});
+
 test('a session that asks to trust its folder: counted and listed, with Open to where it is answered', async ({
   page,
 }) => {

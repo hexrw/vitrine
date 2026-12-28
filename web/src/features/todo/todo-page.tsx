@@ -65,11 +65,13 @@ import {
   DROP,
   IMPROVE_TODO,
   MARK_DONE,
+  NOTHING_TO_ANSWER,
   OPEN_CHECKS,
   REOPEN,
   SHOW_MORE_CLOSED,
   TODO_EMPTY,
   TODO_FILTER,
+  TODO_FIRST,
   TODO_VIEW,
 } from '@/lib/glossary-todo';
 import { hostedTitle, screenAsk } from '@/lib/hosted';
@@ -615,7 +617,19 @@ export function TodoPage() {
       return next;
     });
   const allChosen = items.length > 0 && chosen.length === items.length;
-  const expires = (
+  // Nothing listed, and nothing closed either: how the page fills is said, not yet how it empties.
+  const nothing =
+    view === 'open' &&
+    data !== undefined &&
+    all.length === 0 &&
+    asking === 0 &&
+    toCheck.length === 0 &&
+    [data.waiting, data.waitingGone, data.reminders, data.improvements].every((l) => !l?.length);
+  const closed = useQuery({ ...todoQuery('closed'), enabled: nothing }).data;
+  const first = nothing && closed?.items.length === 0;
+  // The panel shows what Claude Code asks, one at a time (asksNow).
+  const noneToAnswer = data !== undefined && asks.length === 0;
+  const expires = !first && (
     <>
       {expiryDays
         ? `An open item nobody changes for ${expiryDays} days expires.`
@@ -634,8 +648,20 @@ export function TodoPage() {
         // On a phone the two show their icons only, so the header fits 390 px beside Close older.
         <div className="flex items-center gap-1.5">
           {view === 'open' && (
-            <Button size="sm" variant="outline" className="phone:hidden" asChild>
-              <Link to="/panel">
+            <Button
+              size="sm"
+              variant="outline"
+              className="aria-disabled:opacity-50 phone:hidden"
+              asChild
+            >
+              <Link
+                to="/panel"
+                aria-disabled={noneToAnswer || undefined}
+                title={noneToAnswer ? NOTHING_TO_ANSWER : undefined}
+                onClick={(event) => {
+                  if (noneToAnswer) event.preventDefault();
+                }}
+              >
                 <MessageCircleQuestion aria-hidden="true" className="sm:hidden" />
                 <span className="max-sm:sr-only">{PANEL.from}</span>
               </Link>
@@ -815,7 +841,7 @@ export function TodoPage() {
         </div>
       ) : items.length === 0 && (showChecks || asking > 0) ? null : items.length === 0 ? (
         <EmptyLine icon={ListChecks} className="mt-6">
-          {TODO_EMPTY[view]}
+          {first ? TODO_FIRST : TODO_EMPTY[view]}
         </EmptyLine>
       ) : (
         <div
@@ -890,7 +916,7 @@ export function TodoPage() {
         </Button>
       )}
       {/* At a phone's width it stands here, so that the first item is in the first screen. */}
-      <p className="mt-4 text-muted-foreground sm:hidden">{expires}</p>
+      {expires && <p className="mt-4 text-muted-foreground sm:hidden">{expires}</p>}
     </PageFrame>
   );
 }

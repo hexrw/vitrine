@@ -1238,7 +1238,7 @@ export function TerminalsPage({
     <Button
       variant="outline"
       aria-disabled={looking}
-      className="pointer-coarse:h-11"
+      className="aria-disabled:opacity-50 pointer-coarse:h-11"
       onClick={lookAgain}
     >
       {looking ? <Spinner /> : <RotateCw aria-hidden="true" />}
