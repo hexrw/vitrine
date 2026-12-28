@@ -22,6 +22,15 @@ A session Vitrine does not run has only its Overview, with **Continue in Vitrine
 
 In the Chat of a branch, a line between the copied messages and its own says **Branched here from** and names that session, a link to it. Under the facts at the top of the Overview, a branch says **Branched from** and the session it was copied from, and a session with branches lists them under **Branches** ([Threads](the-sessions-page.md)).
 
+## Reading the chat
+
+The chat reads from top to bottom in one column: your prompts, Claude's words, and between them a line for each tool call, with what it did, on which file or command, and at the right what came of it (lines added and removed, tests passed, how long it took). The mark before a line says how the call stands: a green dot while it runs, a tick once it is done, a red cross when it failed.
+
+- A file edit shows its change under its line. A long one shows its first lines, with a button for the rest.
+- A command that failed shows the last lines of its output.
+- Press any line to see everything the call did; press it again to close it.
+- More than eight finished calls in a row are one line, such as "12 calls · 3 files", that opens to them.
+
 ## How its work was confirmed
 
 The story tells what the session did, day by day. Pick an entry of the index beside it:

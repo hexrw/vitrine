@@ -995,7 +995,8 @@ test('opening a call at the end keeps its row where it was; Copy reply says when
     // At the end: a call whose row is in the top third of the view.
     const id = await box.evaluate((el) => {
       const view = el.getBoundingClientRect();
-      const rows = [...el.querySelectorAll('[data-chat-call] button[aria-expanded]')];
+      // One that failed stands open already.
+      const rows = [...el.querySelectorAll('[data-chat-call] button[aria-expanded="false"]')];
       const row = rows.find((b) => {
         const top = b.getBoundingClientRect().top - view.top;
         return top > 40 && top < view.height / 3;
@@ -1230,10 +1231,10 @@ test('finished calls in a row are one line that opens in place, and find opens i
     const chat = await showChat(page);
     const calls = chat.locator('[data-chat-call]');
     const fold = chat.locator('[data-chat-fold="24"]');
-    const line = fold.getByRole('button', { name: '24 steps: 24 commands' });
+    const line = fold.getByRole('button', { name: '24 calls: 24 commands' });
     await expect(line).toHaveAttribute('aria-expanded', 'false');
     await expect(calls).toHaveCount(0);
-    expect((await fold.boundingBox())?.height ?? 99).toBeLessThan(40);
+    expect(Math.abs(((await fold.boundingBox())?.height ?? 99) - 24)).toBeLessThanOrEqual(1);
     // It opens in place, by mouse and by keys, and closes again.
     await line.click();
     await expect(calls).toHaveCount(24);
@@ -1343,17 +1344,22 @@ test('reading: a call shows it opens, JSON laid out, a diff with Copy in the cod
     expect(await json.locator('code').evaluate((el) => el.textContent)).toContain(
       '"owner": {\n    "name": "Ada"\n  }',
     );
-    // A diff: Copy on its line, and the code theme's colours.
-    await chat.getByRole('button', { name: /^Show details: Edited/ }).click();
+    // An edit's diff stands open: Copy in its corner, one column of numbers, the code theme's
+    // colours.
+    const edited = chat.getByRole('button', { name: /^Show details: Edited/ });
+    await expect(edited).toHaveAttribute('aria-expanded', 'true');
     const diff = chat.locator('[data-diff]');
-    await expect(diff.locator('.hljs-keyword').first()).toBeVisible({ timeout: 15_000 });
+    await expect(diff.locator('.tok-keyword').first()).toBeVisible({ timeout: 15_000 });
     const keyword = await diff.evaluate((el) => {
       const probe = document.createElement('span');
       probe.className = 'tok-keyword';
       el.append(probe);
       const want = getComputedStyle(probe).color;
       probe.remove();
-      return { want, got: getComputedStyle(el.querySelector('.hljs-keyword') as Element).color };
+      return {
+        want,
+        got: getComputedStyle(el.querySelector('.diff-line .tok-keyword') as Element).color,
+      };
     });
     expect(keyword.got).toBe(keyword.want);
     await diff.hover();

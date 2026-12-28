@@ -29,11 +29,8 @@ import {
   SquareCheck,
 } from 'lucide-react';
 import {
-  type ComponentProps,
   createContext,
-  lazy,
   type ReactNode,
-  Suspense,
   useCallback,
   useContext,
   useEffect,
@@ -44,6 +41,7 @@ import {
 } from 'react';
 import { toast } from 'sonner';
 import { answerRequest, chatRequestsQuery, keepRequest } from '@/api/chat';
+import { DiffLines } from '@/components/diff-lines';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -57,7 +55,6 @@ import { isPairedDevice } from '@/features/remote/caller';
 import Markdown from '@/features/session/insights/markdown';
 import { VoiceButton } from '@/features/voice/voice-button';
 import { usePhoneLayout } from '@/hooks/use-phone';
-import { loadDiffViewer } from '@/lazy';
 import {
   type AnswerDraft,
   type AskedPart,
@@ -88,6 +85,7 @@ import {
   suggestionWords,
   unreadPart,
 } from '@/lib/chat-cards';
+import { diffLines } from '@/lib/diff-lines';
 import { CARD } from '@/lib/glossary-chat';
 import { cn } from '@/lib/utils';
 import { CardKeyed, CardKeyHint, useCardKey, useCardKeyName, useFocusAfter } from './card-keys';
@@ -457,23 +455,6 @@ function Asked({
   );
 }
 
-type ViewerProps = ComponentProps<Awaited<ReturnType<typeof loadDiffViewer>>['default']>;
-
-/** The change as plain lines: while the viewer loads, and where it cannot be had. */
-function PlainDiff({ text, onDrawn }: Pick<ViewerProps, 'text' | 'onDrawn'>): ReactNode {
-  useEffect(() => onDrawn?.(), [onDrawn]);
-  return (
-    <div className="whitespace-pre-wrap px-3 pb-2 font-mono text-[0.75rem] leading-[1.5] [overflow-wrap:anywhere]">
-      {/* Without the three lines that name the file, which the card says over it. */}
-      {text.split('\n').slice(3).join('\n')}
-    </div>
-  );
-}
-
-const DiffViewer = lazy<(props: ViewerProps) => ReactNode>(() =>
-  loadDiffViewer().catch(() => ({ default: PlainDiff })),
-);
-
 /**
  * The change a file edit asks to make, drawn as the chat draws an edit, its long lines wrapped so
  * that none goes on out of view. It is read as a long command is: to its end, before the card's key
@@ -514,16 +495,14 @@ function AskedEdit({
             )}
           >
             <div>
-              <Suspense fallback={<PlainDiff text={edit.diff} />}>
-                <DiffViewer
-                  text={edit.diff}
-                  path={path}
-                  oldPath={null}
-                  mode="unified"
-                  wrap
-                  onDrawn={onDrawn}
-                />
-              </Suspense>
+              {/* Only a file written whole knows its line numbers before it is asked. */}
+              <DiffLines
+                lines={diffLines(edit.diff)}
+                path={path}
+                wrap
+                numbers={edit.whole === true}
+                onDrawn={onDrawn}
+              />
             </div>
           </div>
           {more && <Fade className="from-(--code-bg)" />}

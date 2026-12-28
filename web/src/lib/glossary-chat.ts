@@ -5,7 +5,7 @@
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-/** A tool call by its kind, one and several (ChatTool), in a folded run's line. */
+/** A tool call by its kind, one and several (ChatTool), in a folded run's name. */
 const FOLD_KINDS: Record<string, readonly [string, string]> = {
   bash: ['command', 'commands'],
   edit: ['edit', 'edits'],
@@ -105,7 +105,10 @@ export const CHAT = {
   },
   /** Finished tool calls in a row, in one line that opens to them (lib/call-fold.ts). */
   fold: {
-    steps: (n: number) => `${n} steps:`,
+    calls: (n: number) => plural(n, 'call', 'calls'),
+    files: (n: number) => plural(n, 'file', 'files'),
+    /** The line's name and tooltip: how many of each kind. */
+    label: (n: number, kinds: string) => `${plural(n, 'call', 'calls')}: ${kinds}`,
     kinds: (tool: string, n: number) => {
       const [one, many] = FOLD_KINDS[tool] ?? FOLD_OTHER;
       return plural(n, one, many);
@@ -181,6 +184,12 @@ export const CHAT = {
     noOutput: 'No output',
     showAll: (n: number) => `Show all ${n} lines`,
     showLess: 'Show less',
+    /** Under a diff's first lines: how many more it has. */
+    showMore: (n: number) => `Show ${n} more`,
+    /** At a call's line: the lines read or written, a test run's count. */
+    lineCount: (n: number) => plural(n, 'line', 'lines'),
+    passed: (n: number) => `${n} pass`,
+    failed: (n: number) => `${n} fail`,
     lines: (from: number, count: number | null) =>
       count === null ? `from line ${from}` : `lines ${from} to ${from + count - 1}`,
     added: (n: number) => `+${n}`,

@@ -210,7 +210,7 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
       },
     });
     await expect(card).toContainText('1 added, 1 removed');
-    await expect(card.locator('.diff-tailwindcss-wrapper')).toContainText('const b = 3;');
+    await expect(card.locator('[data-diff-lines]')).toContainText('const b = 3;');
     await card.getByRole('button', { name: 'Allow once' }).click();
     expect(await decision(answer)).toEqual({ behavior: 'allow' });
     // One that changes nothing says so, and has no diff.
@@ -233,7 +233,7 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
       tool_input: { file_path: file, old_string: lines('was'), new_string: lines('now') },
     });
     const diff = card.locator('[data-asked="edit"]');
-    await expect(diff.locator('.diff-tailwindcss-wrapper')).toContainText('const now29 = 29;');
+    await expect(diff.locator('[data-diff-lines]')).toContainText('const now29 = 29;');
     await expect(card).toContainText('Claude wants to edit a file');
     await expect(card).toContainText('30 added, 30 removed');
     await expect(card).not.toContainText('old_string');
