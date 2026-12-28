@@ -247,10 +247,11 @@ export function recovered(state: AuditState, now: number): AuditState | null {
   if (!state.runs.some((r) => r.outcome === 'running')) return null;
   return {
     ...state,
-    runs: state.runs.map((r) =>
-      r.outcome === 'running'
-        ? { ...r, outcome: 'failed', why: 'Vitrine stopped while it ran', endedAt: now }
-        : r,
+    runs: state.runs.map(
+      (r): PromptAuditRun =>
+        r.outcome === 'running'
+          ? { ...r, outcome: 'failed', why: 'Vitrine stopped while it ran', endedAt: now }
+          : r,
     ),
   };
 }

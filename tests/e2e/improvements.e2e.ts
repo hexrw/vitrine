@@ -309,8 +309,9 @@ test('Improvements: Audit now from the palette, the last audit’s line, and its
   // The palette's entry opens the same confirm, which names the most it may spend.
   await page.goto('/everything');
   await page.keyboard.press('ControlOrMeta+k');
-  await page.getByRole('combobox').fill('audit now');
-  await page.getByRole('option', { name: 'Audit now' }).click();
+  const palette = page.getByRole('dialog');
+  await palette.getByRole('combobox').fill('audit now');
+  await palette.getByRole('option', { name: 'Audit now' }).click();
   await expect(page).toHaveURL(/\/improvements\?.*view=reviewer/);
   const ask = page.getByRole('alertdialog', { name: 'Start a prompt audit now?' });
   await expect(ask).toContainText('$5.00 at most');
