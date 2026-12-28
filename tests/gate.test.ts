@@ -126,7 +126,7 @@ const GATE_TEXTS = [
 /** A page whose own name was re-pointed at 127.0.0.1 (DNS rebinding) sends its own name. */
 const REBOUND = 'rebound.example';
 /** What an unpaired remote caller reaches besides the shell (the gate's check 7). */
-const PAIRING_OPEN = ['POST /api/remote/pair', 'GET /api/remote/whoami'];
+const PAIRING_OPEN = ['POST /api/remote/pair', 'GET /api/remote/whoami', 'POST /api/link/pair'];
 /** Two linked computers' ids, and the keys they call with. */
 const LINKED = '22222222-2222-4222-8222-222222222222';
 const STRANGER = '33333333-3333-4333-8333-333333333333';
@@ -1319,9 +1319,9 @@ describe('the server with remote access on (test only)', () => {
 
   test('may a linked computer? No, on every route but those its table names', async () => {
     const wrong: string[] = [];
-    const named = COMPUTER_MAY.map(([, method, path]) => `${method} ${path}`);
+    const allowed = COMPUTER_MAY.map(([, method, path]) => `${method} ${path}`);
     for (const { method, path } of inventory()) {
-      if (named.includes(`${method} ${path}`)) continue;
+      if (allowed.includes(`${method} ${path}`)) continue;
       const ways = {
         proxy: { Cookie: null, Origin: null, Authorization: keyHeader(LINKED, linkKey) },
         loopback: { ...LOOPBACK, Authorization: keyHeader(LINKED, linkKey) },
@@ -1333,6 +1333,10 @@ describe('the server with remote access on (test only)', () => {
       }
     }
     expect(wrong).toEqual([]);
+    // Each row names a route that exists; linking itself takes the code instead of the key.
+    const registered = own().map(named);
+    expect([...allowed, `POST ${LINK_PAIR}`].filter((r) => !registered.includes(r))).toEqual([]);
+    expect(own().filter((r) => r.path.startsWith('/api/link')).length).toBe(allowed.length + 1);
   }, 60_000);
 
   test("a device's stored file answers a Range request in part, through the held body", async () => {

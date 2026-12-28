@@ -136,8 +136,10 @@ export const SESSION_READS: readonly string[] = [
   `${ONE}/replies`,
   `${ONE}/chat/screen`,
   `${ONE}/chat/draft`,
-  // Those with a proof of their own: the vault's page and its command, `vitrine mail`, `vitrine
-  // access`, Composio's relay.
+  // Those with a proof of their own: a linked computer's key, the vault's page and its command,
+  // `vitrine mail`, `vitrine access`, Composio's relay.
+  '/api/link/board',
+  '/api/link/events',
   '/api/vault',
   '/api/vault/vaults',
   '/api/vault/entries',

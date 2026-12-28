@@ -10919,3 +10919,81 @@ export interface ComputerAction {
   /** The answer's status; null when none came. */
   status: number | null;
 }
+
+// On the link, `Authorization: Vitrine-Computer <the caller's id>.<its key>` (src/server/link/):
+//
+//   POST /api/link/pair     LinkPairRequest -> LinkPairResponse; the code instead of a key
+//   GET  /api/link/board    -> LinkBoard (ETag, gzip)
+//   GET  /api/link/events   server-sent: `change` (LinkChange) when the board should be asked again,
+//                           `ping` ({}) every 15 s; 35 s of silence: it cannot be reached
+//   POST /api/link/forget   -> { ok: true }: the caller ended the link
+//
+// A field another version does not know is ignored; none is ever renamed or removed.
+
+export interface LinkPairRequest {
+  /** The code the called computer shows. */
+  code: string;
+  /** The computer that asks. */
+  computer: Computer;
+  /** The key the called computer may call this one with; null when it cannot be reached. */
+  keyForYou: string | null;
+}
+
+export interface LinkPairResponse {
+  /** The computer that was called. */
+  computer: Computer;
+  /** The key the caller calls it with from now on; said once. */
+  key: string;
+  level: ComputerLevel;
+  /** It reached the caller at its address with `keyForYou`, and keeps that key. */
+  twoWay: boolean;
+}
+
+export interface LinkBoard {
+  computer: Computer;
+  /** That computer's clock as it answered. */
+  now: number;
+  /** Whether its session daemon runs. */
+  daemon: boolean;
+  /** The latest first (src/server/link/board.ts says which). */
+  sessions: LinkedSession[];
+}
+
+/** A session as a linked computer is told of it: a name, a place, a state and what waits. */
+export interface LinkedSession {
+  /** Its own on that computer: `h:` and the hosted session's id, or `s:` and the Claude session's. */
+  key: string;
+  /** The hosted session (Sessions page) that runs it; null when Vitrine does not run it. */
+  hostedId: string | null;
+  /** The Claude session's id; null while Claude has not started. */
+  sessionId: string | null;
+  title: string;
+  /** The project's name there. */
+  project: string | null;
+  /** The project's remote, `github.com/owner/repo`: the same on every computer. */
+  remote: string | null;
+  branch: string | null;
+  ticket: string | null;
+  /**
+   * `running`, `sleeping` or `exited` as Vitrine runs it (HostedState); `elsewhere`: it runs there
+   * outside Vitrine; `ended`. A later version may send another word.
+   */
+  state: string;
+  /** Claude's own status (SessionStatus), while known. */
+  status: string | null;
+  waitingFor: string | null;
+  /** Something of it waits for the person: a dialog, a question, an action item, a check. */
+  needsYou: boolean;
+  statusAt: number | null;
+  updatedAt: number;
+  /** When its prompt cache expires. */
+  cacheUntil: number | null;
+  /** Its page on that computer: `/sessions/<id>` or `/s/<id>`. */
+  path: string;
+}
+
+/** `change` on the link: the sessions concerned, null for anything. */
+export interface LinkChange {
+  at: number;
+  sessions: string[] | null;
+}

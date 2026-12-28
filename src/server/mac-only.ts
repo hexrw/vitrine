@@ -29,6 +29,8 @@ export const MAC_ONLY: readonly RouteRule[] = [
   ['all', '/api/remote/pair-code'],
   ['all', '/api/remote/devices'],
   ['all', '/api/remote/devices/*'],
+  // What a linked computer asks for (docs/computers.md): by its key, never a device's cookie.
+  ['all', '/api/link/*'],
   // The whole store in one request: the SQL page and its data routes, and the backup.
   ['all', '/api/data/*'],
   ['all', '/api/backup'],

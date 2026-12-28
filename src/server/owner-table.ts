@@ -177,6 +177,8 @@ export const SESSION_TABLE: readonly SessionRow[] = [
   ...secret('Claude Code’s hooks, with the hook secret', ['POST', '/api/hooks/:event']),
   ...secret('a device that pairs, with the code shown on the Mac', ['POST', '/api/remote/pair']),
   ...secret('a paired device that forgets itself, by its cookie', ['POST', '/api/remote/forget']),
+  ...secret('a computer that links, with the code shown here', ['POST', '/api/link/pair']),
+  ...secret('a linked computer that ends the link, by its key', ['POST', '/api/link/forget']),
 
   // ------------------------------------------------------------------------ a session's own page
   ...owner(

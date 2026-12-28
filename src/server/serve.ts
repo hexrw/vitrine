@@ -15,7 +15,6 @@ import { watchTurns } from '../core/agent/driver.ts';
 import { sweepAttachments } from '../core/attachments.ts';
 import { policyOf, switchedOn, tellAccepted, verdictFor } from '../core/auto-accept.ts';
 import { sweepTemporary } from '../core/backup.ts';
-import { computerBook } from '../core/computers.ts';
 import { tightenDataFolder } from '../core/data-folder.ts';
 import { type Db, dataVersion, open, SCHEMA_VERSION } from '../core/db.ts';
 import {
@@ -81,6 +80,10 @@ import { Reviewer, type ReviewerOptions } from './improve/service.ts';
 import { InboxEvents } from './inbox-events.ts';
 import { lifecycleSweep } from './lifecycle.ts';
 import { PlanLimitsService, readAlone } from './limits.ts';
+import { LinkBoard } from './link/board.ts';
+import { LinkPairing } from './link/pair.ts';
+import { isLinkPath, isLinkStream, linkApp } from './link/routes.ts';
+import { Self } from './link/self.ts';
 import { LoadLog } from './load-log.ts';
 import { serverAnswers } from './master/acts.ts';
 import { Master, type MasterOptions, masterFolder } from './master/service.ts';
@@ -211,9 +214,10 @@ export function watchChanges({
       hub.notify(undefined, ['slot']);
     }
   };
-  const onClients = (clients: number) => {
+  const onClients = (clients: number, pages: number) => {
     indexer?.setClients(clients);
-    providers?.setClients(clients);
+    // A linked computer shows nothing the providers know.
+    providers?.setClients(pages);
     if (clients > 0 && !poll) {
       seen = dataVersion(db);
       poll = setInterval(() => timed('change poll', check), pollMs);
@@ -223,7 +227,7 @@ export function watchChanges({
     }
   };
   const stopWatchingClients = hub.onClients(onClients);
-  onClients(hub.clients);
+  onClients(hub.clients, hub.pages);
   const stopWhere = onWhereChange(() => hub.notify());
 
   return () => {
@@ -356,8 +360,8 @@ export function serve({
   const planLimits = new PlanLimitsService({
     db,
     notify: () => hub.notify(),
-    onClients: (fn) => hub.onClients(fn),
-    clients: () => hub.clients,
+    onClients: (fn) => hub.onClients((_, pages) => fn(pages)),
+    clients: () => hub.pages,
     readAlone: () => readAlone({ ...helperOptions, folder: helperFolder() }),
   });
   watchTurns(planLimits.watcher());
@@ -509,7 +513,10 @@ export function serve({
     gate: remote,
     port: () => Number(server.port ?? port),
     changed: (on) => {
-      if (!on) pairing.forget();
+      if (!on) {
+        pairing.forget();
+        linking.code.forget();
+      }
       void awake.evaluate();
     },
     wentOff: (reason) =>
@@ -523,6 +530,17 @@ export function serve({
     way: wayIn.label,
     notify: () => hub.notify(),
   });
+  // Linked computers (src/server/link/, docs/computers.md): linking by a code of its own, and what
+  // a linked one asks of this one. Nothing runs for it while none is linked.
+  const self = new Self({ db, gate: remote, port: () => Number(server.port ?? port) });
+  const linking: LinkPairing = new LinkPairing({
+    db,
+    self,
+    gate: remote,
+    way: wayIn.label,
+    notify: () => hub.notify(),
+  });
+  const links = linkApp({ db, hub, board: new LinkBoard({ db, self }), pairing: linking });
   const terminals: TerminalBridge = new TerminalBridge({
     db,
     host,
@@ -553,7 +571,7 @@ export function serve({
     log: gateLog,
     remote,
     devices: deviceBook(db),
-    computers: computerBook(db),
+    computers: linking.book(),
     bridge: {
       needsToken: (path: string) => terminals.needsToken(path),
       token: () => terminals.token(),
@@ -613,6 +631,18 @@ export function serve({
       }
     }
   };
+  /** A linked computer's answer, ended with its link, or with remote access when it came that way. */
+  const forComputer = async (
+    { computer, direct }: { computer: string; direct: boolean },
+    req: Request,
+    answer: Response | undefined | Promise<Response | undefined>,
+  ) => {
+    // The answer to the request that ends the link is the last one it gets.
+    if (req.method === 'POST') return answer;
+    const res = await answerWhileOn(remote, computer, answer, { direct });
+    if (res === null) return endedAnswer();
+    return res && heldAnswer(remote, computer, res, { direct });
+  };
   const compress = compressor();
   // Another account of this machine is no owner (src/server/account.ts).
   const checkAccount = accountCheck({ find: findAccount, serverPort: () => server.port ?? port });
@@ -641,6 +671,7 @@ export function serve({
     // Beyond this machine what is sent is made smaller first, so that forDevice still holds the
     // body that goes out.
     const sent = compress(req, answer);
+    if (caller.kind === 'computer') return forComputer(caller, req, sent);
     return caller.kind === 'device' ? forDevice(caller.device, req, sent) : sent;
   }
   /** Where a request the gate let in goes. */
@@ -652,6 +683,15 @@ export function serve({
     // record, a model's read): a slow one is a line in the log (src/server/load-log.ts).
     if (isOpenRemotePath(path))
       return loadLog.request(req.method, path, () => openRemote.fetch(req, srv));
+    if (isLinkStream(path)) {
+      srv.timeout(req, 0);
+      return links.fetch(req, srv);
+    }
+    if (isLinkPath(path)) {
+      // Linking waits while the other computer's address is tried.
+      srv.timeout(req, 30);
+      return loadLog.request(req.method, path, () => links.fetch(req, srv));
+    }
     if (terminals.handles(path))
       return loadLog.request(req.method, path, () => terminals.fetch(req, srv));
     if (path === '/api/events' || longRequest(path)) srv.timeout(req, 0);
@@ -662,7 +702,12 @@ export function serve({
     else return loadLog.request(req.method, path, () => app.fetch(req, srv));
     return app.fetch(req, srv);
   }
-  const routes = [...routesOf(app), ...terminals.routes, ...routesOf(openRemote)];
+  const routes = [
+    ...routesOf(app),
+    ...terminals.routes,
+    ...routesOf(openRemote),
+    ...routesOf(links),
+  ];
   loadLog.nameRoutes(routes);
   // VITRINE_PROVIDER_SYNC=off: no background refresh (tests, demos); a manual sync still runs.
   const background = process.env.VITRINE_PROVIDER_SYNC !== 'off';
@@ -681,8 +726,8 @@ export function serve({
     plugins: () => readPlugins(skillPlaces(db)).plugins,
     daemonStart: async () => (await hello())?.startedAt ?? null,
     notify: () => hub.notify(),
-    onClients: (fn) => hub.onClients(fn),
-    clients: () => hub.clients,
+    onClients: (fn) => hub.onClients((_, pages) => fn(pages)),
+    clients: () => hub.pages,
     // herdr's Claude panes, read-only, for the first notice that some could be imported; only
     // where herdr is on the machine and the terminals are on.
     herdr: async () =>

@@ -349,7 +349,7 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     kind: 'remote-access',
     label: 'Remote access',
     description:
-      'Remote access was turned on, or a device was paired with this Mac, and from where; or it went off by itself.',
+      'Remote access was turned on, or a device was paired or a computer linked with this Mac, and from where; or it went off by itself.',
     severity: 'warning',
     on: true,
     from: 'vitrine',
@@ -358,7 +358,8 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
   {
     kind: 'remote-device',
     label: 'Paired devices',
-    description: 'A paired device was revoked, from Settings or by itself.',
+    description:
+      'A paired device was revoked, or a link with a computer ended, from Settings or by itself.',
     severity: 'notice',
     on: true,
     from: 'vitrine',
