@@ -15,7 +15,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { draftOf } from '@/features/answers/answer-drafts';
 import { useAnswerQuestion } from '@/features/answers/use-answer-question';
-import { useOfferActions } from '@/features/palette/page-actions';
+import { type PageAction, useOfferActions } from '@/features/palette/page-actions';
 import { useWaiting } from '@/features/panel/use-waiting';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
@@ -423,40 +423,40 @@ export function TodoPage() {
   });
   const closeOlder = open && all.length > 0;
   const offered = line?.kind === 'item' ? line : null;
-  useOfferActions({
-    title: offered ? lineText(offered) : TODO_PAGE,
-    actions: [
-      ...(offered
-        ? todoMenu(offered.item, {
-            view,
-            selected: selected.has(offered.key),
-            history: history === offered.key,
-            busy: change.busy === offered.key,
-            pick: true,
-          }).flatMap((entry) =>
-            (entry.sub ?? [entry]).map((one) => ({
-              id: `todo-${one.id}${one.arg ?? ''}`,
-              label: one === entry ? entry.label : `${entry.label}, ${one.label}`,
-              hint: one === entry ? keyHint(entry) : null,
-              disabled: entry.disabled ?? null,
-              checked: entry.checked,
-              run: () => act(offered, one.id, one.arg),
-            })),
-          )
-        : []),
-      ...(closeOlder
-        ? [
-            {
-              id: 'todo-older',
-              label: TODO_PAGE_WORDS.closeOlder,
-              hint: null,
-              disabled: null,
-              run: () => setOlder(true),
-            },
-          ]
-        : []),
-    ],
-  });
+  const offers: PageAction[] = [
+    ...(offered
+      ? todoMenu(offered.item, {
+          view,
+          selected: selected.has(offered.key),
+          history: history === offered.key,
+          busy: change.busy === offered.key,
+          pick: true,
+        }).flatMap((entry) =>
+          (entry.sub ?? [entry]).map((one) => ({
+            id: `todo-${one.id}${one.arg ?? ''}`,
+            label: one === entry ? entry.label : `${entry.label}, ${one.label}`,
+            hint: one === entry ? keyHint(entry) : null,
+            disabled: entry.disabled ?? null,
+            checked: entry.checked,
+            run: () => act(offered, one.id, one.arg),
+          })),
+        )
+      : []),
+    ...(closeOlder
+      ? [
+          {
+            id: 'todo-older',
+            label: TODO_PAGE_WORDS.closeOlder,
+            hint: null,
+            disabled: null,
+            run: () => setOlder(true),
+          },
+        ]
+      : []),
+  ];
+  useOfferActions(
+    offers.length > 0 ? { title: offered ? lineText(offered) : TODO_PAGE, actions: offers } : null,
+  );
 
   // ---------------------------------------------------------------- drawn
   const acts: ListActs = { pick, look: setCurrent, select, item: act };

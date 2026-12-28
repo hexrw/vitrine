@@ -2,10 +2,9 @@
 // block of its Overview) and on the Sessions page's home pane. To do itself shows a line and its
 // detail (todo-list.tsx, todo-detail.tsx) from the same parts and the same functions.
 import type { TodoItem, TodoView } from '@shared/types';
-import { Check, MessageCircleQuestion, RotateCcw, X } from 'lucide-react';
+import { Check, RotateCcw, X } from 'lucide-react';
 import { type ReactNode, useId, useState } from 'react';
 import { MenuEntries, MoreButton, RowMenu, useRowMenu } from '@/components/row-menu';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { viewer } from '@/features/remote/caller';
 import { useMode } from '@/hooks/use-mode';
@@ -130,12 +129,7 @@ export function TodoRow({
           <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
             <div className="grid min-w-0 flex-[1_1_18rem] gap-1">
               <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground text-xs">
-                <Badge variant="secondary" className="gap-1">
-                  {r.kind === 'question' && (
-                    <MessageCircleQuestion aria-hidden="true" className="size-3" />
-                  )}
-                  {r.kind === 'action' ? ACTION_KIND[r.actionKind] : QUESTION}
-                </Badge>
+                <span>{r.kind === 'action' ? ACTION_KIND[r.actionKind] : QUESTION}</span>
                 {r.kind === 'action' && r.to && <span>to {r.to}</span>}
                 {settled && r.closedAt !== null && (
                   <span className="font-medium text-foreground">

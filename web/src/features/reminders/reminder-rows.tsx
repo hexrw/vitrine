@@ -290,7 +290,7 @@ export function ReminderRow({ entry: e, now }: { entry: ReminderEntry; now: numb
           aria-hidden
           className={cn(
             'size-4 shrink-0',
-            e.state === 'due' ? 'text-destructive' : 'text-muted-foreground',
+            e.state === 'due' ? 'text-waiting-ink' : 'text-muted-foreground',
           )}
         />
         {/* A basis, so that where the actions do not fit beside it they go under it (a phone). */}
@@ -299,7 +299,7 @@ export function ReminderRow({ entry: e, now }: { entry: ReminderEntry; now: numb
           <p
             className={cn(
               'text-sm',
-              e.state === 'due' ? 'text-destructive' : 'text-muted-foreground',
+              e.state === 'due' ? 'text-waiting-ink' : 'text-muted-foreground',
             )}
           >
             {reminderFacts(e, now)}

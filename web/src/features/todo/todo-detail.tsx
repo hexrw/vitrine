@@ -380,7 +380,7 @@ export function TodoDetail({
       hidden={hidden}
       tabIndex={-1}
       className={cn(
-        'min-w-0 outline-none',
+        'min-w-0 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
         inline ? 'pt-1 pr-2 pb-4 pl-(--gutter-w)' : 'flex-1 overflow-y-auto p-6 phone:p-4',
       )}
     >

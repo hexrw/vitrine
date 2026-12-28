@@ -70,6 +70,16 @@ export interface AnswerComposerProps {
 const OPTION_BUTTON =
   'h-auto min-h-8 whitespace-normal py-1 text-left aria-pressed:border-ring aria-pressed:bg-tint aria-pressed:text-tint-ink phone:w-full phone:shrink phone:justify-start phone:py-2.5 phone:[overflow-wrap:anywhere]';
 
+/** The digit that chooses an option, where the page answers it (To do's detail). */
+function Digit({ n, keyed }: { n: number; keyed: boolean }) {
+  if (!keyed || n > 8) return null;
+  return (
+    <Kbd aria-hidden="true" className="-ml-1 bg-fill pointer-coarse:hidden">
+      {n + 1}
+    </Kbd>
+  );
+}
+
 /** An option with its tooltip (hover and focus), its explanation one press away. */
 function ChoiceRow({
   choice,
@@ -183,7 +193,7 @@ export function AnswerComposer({
             {multiple ? QUESTION_CARD.pickSeveral : fills ? ANSWER.options : QUESTION_CARD.pickOne}
           </legend>
           <ul className="grid min-w-0 gap-1.5">
-            {rows.map((choice) => (
+            {rows.map((choice, n) => (
               <ChoiceRow
                 key={choice.label}
                 choice={choice}
@@ -204,6 +214,7 @@ export function AnswerComposer({
                           )
                         }
                       />
+                      <Digit n={n} keyed={more !== undefined} />
                       {choice.label}
                     </Label>
                   ) : (
@@ -223,6 +234,7 @@ export function AnswerComposer({
                       }}
                       className={OPTION_BUTTON}
                     >
+                      <Digit n={n} keyed={more !== undefined} />
                       {choice.label}
                     </Button>
                   )
@@ -235,7 +247,7 @@ export function AnswerComposer({
       {!rows && options.length > 0 && (
         <fieldset className="flex flex-wrap gap-1.5">
           <legend className="sr-only">{ANSWER.options}</legend>
-          {options.map((option) => (
+          {options.map((option, n) => (
             <Button
               key={option}
               type="button"
@@ -247,6 +259,7 @@ export function AnswerComposer({
               onClick={() => fill(option)}
               className={OPTION_BUTTON}
             >
+              <Digit n={n} keyed={more !== undefined} />
               {option}
             </Button>
           ))}
