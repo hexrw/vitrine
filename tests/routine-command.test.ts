@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type Db, open } from '../src/core/db.ts';
+import { addRoutineRun, findRoutine } from '../src/core/routines.ts';
 import { forRuns, makeCli } from './run-cli.ts';
 
 const SID = 'routine-session-0001';
@@ -110,6 +111,22 @@ describe('vitrine routine', () => {
       'Morning review has not run yet.\n',
     );
     expect((await asOwner(['show', 'nothing'])).code).toBe(1);
+    const ran = findRoutine(db, 'Morning review');
+    if (typeof ran === 'string') throw new Error(ran);
+    addRoutineRun(db, {
+      routineId: ran.id,
+      trigger: 'now',
+      dueAt: Date.now(),
+      startedAt: Date.now(),
+      outcome: 'done',
+      hostedId: 'h1',
+      sessionId: 's1',
+      output: 'Looked at both.\n\nResult: one is stale',
+    });
+    expect((await asOwner(['history', 'Morning review'])).out).toEndWith(
+      '  done session s1  one is stale\n',
+    );
+    expect((await asOwner(['show', 'Morning review'])).out).toEndWith(', done: one is stale\n');
   });
 
   test('inside a session: list and show work; making, running, pausing and resuming are refused', async () => {

@@ -29,16 +29,21 @@ import {
 } from '../src/core/hosted.ts';
 import { withBoardFacts } from '../src/core/hosted-rows.ts';
 import { listInbox } from '../src/core/inbox.ts';
+import { resultLine } from '../src/core/replies.ts';
 import {
   acceptProposal,
+  addRoutineRun,
   createRoutine,
   editRoutine,
+  fillPrompt,
   findRoutine,
   getRoutine,
   LIMIT_TEXT,
   type NewRoutine,
   outputTail,
   pauseRoutine,
+  replyKept,
+  replyNotice,
   resumeRoutine,
   routineCalendar,
   routineEntries,
@@ -46,6 +51,8 @@ import {
   routineProblem,
   routineView,
   runsOf,
+  runView,
+  saidResult,
   scriptEnv,
 } from '../src/core/routines.ts';
 import { MINUTE } from '../src/core/schedule.ts';
@@ -187,6 +194,20 @@ async function finish(s: Scheduler, hostedId: string) {
   await tick(s);
 }
 
+/** What Claude wrote in a session, as its transcript: each reply with when. */
+const TRANSCRIPTS = join(HOME, 'claude', 'projects', 'shop');
+function says(sid: string, ...replies: [at: number, text: string][]) {
+  mkdirSync(TRANSCRIPTS, { recursive: true });
+  const lines = replies.map(([at, text], i) =>
+    JSON.stringify({
+      type: 'assistant',
+      timestamp: new Date(at).toISOString(),
+      message: { id: `msg_${i}`, role: 'assistant', content: [{ type: 'text', text }] },
+    }),
+  );
+  writeFileSync(join(TRANSCRIPTS, `${sid}.jsonl`), `${lines.join('\n')}\n`);
+}
+
 const daily = (over: Partial<NewRoutine> = {}): NewRoutine => ({
   name: 'Daily review',
   action: 'start',
@@ -198,6 +219,11 @@ const daily = (over: Partial<NewRoutine> = {}): NewRoutine => ({
   ...over,
 });
 
+/** The words of the notices of a kind, newest first. */
+const bodies = (kind: string) =>
+  listInbox(db)
+    .notifications.filter((x) => x.kind === kind)
+    .map((x) => x.body);
 const kinds = () => listInbox(db).notifications.map((x) => `${x.kind}: ${x.title}`);
 /** Where the notices of a kind lead. */
 const leads = (kind: string) =>
@@ -330,6 +356,125 @@ describe('the store', () => {
       VITRINE_ROUTINE: 'r-1',
       VITRINE_ROUTINE_RUN: 'run-1',
     });
+  });
+});
+
+describe('what a run said', () => {
+  test('what is kept of a reply: redacted, its first 4,000 characters, and the Result line of a longer one', () => {
+    expect(replyKept(' \n')).toBeNull();
+    expect(replyKept('Two merged.\r\n\r\nResult: two merged\n')).toBe(
+      'Two merged.\n\nResult: two merged',
+    );
+    expect(replyKept('Set API_TOKEN=abcd1234efgh5678 and it passes.')).not.toContain('abcd1234');
+    const long = `Looked at 40 branches.\n${'word '.repeat(2000)}`;
+    for (const [reply, line] of [
+      [long, 'Looked at 40 branches.'],
+      [`${long}\n\n**Result:** three are stale`, 'three are stale'],
+      [`Result: early\n${long}\nResult: nothing to report`, 'nothing to report'],
+    ] as const) {
+      const kept = replyKept(reply) ?? '';
+      expect(kept.length).toBeLessThanOrEqual(4000);
+      expect(kept).toStartWith(reply.slice(0, 100));
+      expect(resultLine(kept)).toBe(line);
+    }
+    // Cut in the middle of a character: never half of it.
+    expect(replyKept('🙂'.repeat(4000))).toMatch(/^(?:🙂)+…$/u);
+  });
+
+  test('the Result line: the last one, or null when no line is one', () => {
+    for (const [reply, line] of [
+      ['Result: nothing to report', 'nothing to report'],
+      ['All good.\n- result: two merged\n\nBye.', 'two merged'],
+      ['Nothing to report.', null],
+      ['The result: is below', null],
+      ['', null],
+    ] as const)
+      expect([reply, saidResult(reply)]).toEqual([reply, line]);
+  });
+
+  test('the notice: the line first, then the reply’s first 600 characters; never the line twice', () => {
+    expect(replyNotice('Looked at both.\n\nResult: one is stale')).toBe(
+      'one is stale\n\nLooked at both.\n\nResult: one is stale',
+    );
+    expect(replyNotice('Both are fine.\nMore below.')).toBe('Both are fine.\nMore below.');
+    expect(replyNotice('Result: fine')).toBe('Result: fine');
+    expect(replyNotice(`Start.\n${'x'.repeat(900)}\nResult: done`).length).toBe(
+      'done\n\n'.length + 600,
+    );
+  });
+
+  test('{last_run} says what the last one found; a command’s output is no result', () => {
+    const r = createRoutine(db, daily(), T0);
+    const ran = { routineId: r.id, trigger: 'schedule', dueAt: T0, startedAt: T0 } as const;
+    const said = addRoutineRun(db, {
+      ...ran,
+      outcome: 'done',
+      hostedId: 'h1',
+      sessionId: 's1',
+      output: 'Looked.\nResult: two merged',
+    });
+    expect(fillPrompt('{last_run}', NINE, said)).toEndWith(
+      ' 08:00, done, session s1, result: two merged',
+    );
+    expect(runView(said).result).toBe('two merged');
+    const script = addRoutineRun(db, { ...ran, outcome: 'done', output: 'Result: 3 files' });
+    expect(runView(script).result).toBeNull();
+    expect(fillPrompt('{last_run}', NINE, script)).toEndWith(' 08:00, done');
+  });
+
+  test('a done run keeps its session’s last reply, masked; the notice and the view say what it found', async () => {
+    const r = createRoutine(db, daily(), T0);
+    const s = scheduler();
+    clock.now = NINE + 1000;
+    await tick(s);
+    const run = runsOf(db, r.id)[0];
+    says(
+      run?.sessionId as string,
+      [NINE + 20_000, 'Let me look.'],
+      [NINE + 50_000, 'Two merged with API_TOKEN=abcd1234efgh5678.\n\nResult: two merged'],
+    );
+    await finish(s, run?.hostedId as string);
+    const ended = runsOf(db, r.id)[0];
+    expect(ended).toMatchObject({ outcome: 'done' });
+    expect(ended?.output).toStartWith('Two merged with API_TOKEN=');
+    expect(ended?.output).not.toContain('abcd1234efgh5678');
+    expect(routineView(db, r, {}, clock.now).lastRun).toMatchObject({ result: 'two merged' });
+    expect(bodies('routine-finished')).toEqual([`two merged\n\n${ended?.output}`]);
+  });
+
+  test('a continued session’s older reply is not this run’s; its next one says the last result', async () => {
+    const r = createRoutine(db, daily({ sessionMode: 'continued' }), T0);
+    const s = scheduler();
+    clock.now = NINE + 1000;
+    await tick(s);
+    const first = runsOf(db, r.id)[0];
+    says(first?.sessionId as string, [NINE + 20_000, 'Result: one merged']);
+    await finish(s, first?.hostedId as string);
+    await jump(s, NINE + 24 * HOUR + 1000);
+    expect(daemon.typed[0]?.text).toContain(', result: one merged');
+    await finish(s, first?.hostedId as string);
+    const [second, before] = runsOf(db, r.id);
+    expect(before).toMatchObject({ outcome: 'done', output: 'Result: one merged' });
+    expect(second).toMatchObject({ outcome: 'done', output: null });
+    expect(bodies('routine-finished')[0]).toBe('Its run of 09:00 ended.');
+  });
+
+  test('a transcript that cannot be read: the run still ends done, with nothing kept', async () => {
+    const r = createRoutine(db, daily(), T0);
+    const s = scheduler();
+    clock.now = NINE + 1000;
+    await tick(s);
+    const run = runsOf(db, r.id)[0];
+    // A folder where the file should be: opening it works, reading it fails.
+    mkdirSync(join(TRANSCRIPTS, `${run?.sessionId}.jsonl`), { recursive: true });
+    const { error } = console;
+    console.error = () => {};
+    try {
+      await finish(s, run?.hostedId as string);
+    } finally {
+      console.error = error;
+    }
+    expect(runsOf(db, r.id)[0]).toMatchObject({ outcome: 'done', output: null });
   });
 });
 

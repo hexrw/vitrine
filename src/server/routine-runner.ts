@@ -6,7 +6,8 @@
 //   (continued). Its run ends when the turn ends (idle after working); a question or a permission
 //   prompt makes it wait on the owner, which stops its time and, after an hour, tells the Inbox;
 //   past its time or spend it is interrupted, told to write down where it is and stop, and put to
-//   sleep once that turn ends. One that could not start is tried again after 5 and 30 minutes.
+//   sleep once that turn ends. Its last reply is kept on the run, and is what the Inbox is told.
+//   One that could not start is tried again after 5 and 30 minutes.
 // - A script routine (action run) runs its command line in its folder through runCommand: /bin/sh
 //   with no profile, a clean environment, a deadline that stops it and its process group; its exit
 //   code and its output's last lines (redacted) stay on the run. No agent, no spend.
@@ -24,6 +25,7 @@ import { getHosted, hasTerminal, liveRecordOf } from '../core/hosted.ts';
 import { type AboutRef, raiseNotification } from '../core/inbox.ts';
 import { markSlept } from '../core/lifecycle.ts';
 import { timePrefs } from '../core/reminders.ts';
+import { hostedReplies } from '../core/replies.ts';
 import {
   addRoutineRun,
   dayStart,
@@ -40,6 +42,8 @@ import {
   RETRY_AFTER_MS,
   type RoutineRow,
   type RoutineRunRow,
+  replyKept,
+  replyNotice,
   routineLimits,
   routineSessionPrompt,
   runSpend,
@@ -630,7 +634,22 @@ export class RoutineRunner {
   // ---------------------------------------------------------------- a run's end
 
   /**
-   * Ends a run: its outcome, why, spend; a done one clears the routine's failures, a failed or
+   * What a run's session said last, as it is kept; null when it said nothing since the run began
+   * (a continued session's older reply is not this run's) or its transcript cannot be read.
+   */
+  #said(run: RoutineRunRow): string | null {
+    if (!run.hostedId || run.startedAt === null) return null;
+    try {
+      const reply = hostedReplies(this.#db, run.hostedId, 1).replies[0];
+      return reply && reply.at !== null && reply.at >= run.startedAt ? replyKept(reply.text) : null;
+    } catch (error) {
+      console.error(error);
+      return null;
+    }
+  }
+
+  /**
+   * Ends a run: its outcome, why, spend, and what its session said; a done one clears the routine's failures, a failed or
    * limited one counts (unless `count` is false: a retry follows), and three in a row pause it.
    */
   #end(
@@ -645,7 +664,16 @@ export class RoutineRunner {
     const sid = patch.sessionId ?? run.sessionId;
     const base = patch.spendBase ?? run.spendBase;
     const spendEnd = sid && base !== null ? this.#spendSafe(sid) : null;
-    updateRoutineRun(this.#db, run.id, { ...patch, outcome, why, endedAt: now, spendEnd });
+    const said =
+      r.action === 'start' && (outcome === 'done' || outcome === 'limit') ? this.#said(run) : null;
+    updateRoutineRun(this.#db, run.id, {
+      ...patch,
+      ...(said !== null ? { output: said } : {}),
+      outcome,
+      why,
+      endedAt: now,
+      spendEnd,
+    });
     const ended = getRoutineRun(this.#db, run.id) ?? run;
     if (outcome === 'skipped') return;
     const minutes = Math.max(
@@ -661,9 +689,11 @@ export class RoutineRunner {
         this.#raise(
           'routine-finished',
           `${r.name} finished, ${minutes} min${cost}`,
-          `Its run of ${this.#clock(ended.dueAt)} ended${ended.exitCode !== null ? ` with exit code ${ended.exitCode}` : ''}.${tail}`,
+          said !== null
+            ? replyNotice(said)
+            : `Its run of ${this.#clock(ended.dueAt)} ended${ended.exitCode !== null ? ` with exit code ${ended.exitCode}` : ''}.${tail}`,
           `routine-finished:${run.id}`,
-          { sessionId: sid },
+          { sessionId: sid, routineId: r.id },
         );
       }
       return;

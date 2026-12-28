@@ -220,6 +220,11 @@ async function routine(input: Input): Promise<void> {
         console.log(
           `  Made by ${v.createdBy}${v.createdByRef ? ` ${v.createdByRef}` : ''} (${v.createdVia}).`,
         );
+        const last = v.lastRun;
+        if (last)
+          console.log(
+            `  Last run: ${whenText(last.startedAt ?? last.dueAt, prefs, now)}, ${last.outcome}${last.result ? `: ${last.result}` : ''}`,
+          );
         return;
       }
       case 'history': {
@@ -235,7 +240,7 @@ async function routine(input: Input): Promise<void> {
                 ? ` session ${x.sessionId}`
                 : '';
           console.log(
-            `${whenText(x.startedAt ?? x.dueAt, prefs, now)}  ${x.outcome}${what}${x.why ? `  ${x.why}` : ''}`,
+            `${whenText(x.startedAt ?? x.dueAt, prefs, now)}  ${x.outcome}${what}${x.why ? `  ${x.why}` : ''}${x.result ? `  ${x.result}` : ''}`,
           );
         }
         return;

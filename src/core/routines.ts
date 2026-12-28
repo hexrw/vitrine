@@ -34,6 +34,7 @@ import type {
 import { ACCESS_RULE } from './access.ts';
 import { atomic, type Db, newId } from './db.ts';
 import { redact } from './redact.ts';
+import { resultLine } from './replies.ts';
 import { MINUTE, type ScheduleWhy } from './schedule.ts';
 import { cancelEntry, type ScheduleRow } from './schedule-store.ts';
 import * as t from './schema.ts';
@@ -52,7 +53,10 @@ export const PROMPT_MAX = 20_000;
 export const COMMAND_MAX = 2000;
 /** What is kept of a command's output: its last lines, at most this many characters. */
 export const OUTPUT_LINES = 40;
+/** Of a session's last reply, its first characters: as many. */
 export const OUTPUT_MAX = 4000;
+/** What the finished notice shows of a reply. */
+const NOTICE_REPLY_CHARS = 600;
 /** Failed or limited runs in a row that pause a routine. */
 export const FAILURES_TO_PAUSE = 3;
 /** A routine's own runs a day when it sets none. */
@@ -769,15 +773,19 @@ const isoDay = (ms: number, tz: string) => {
   return `${w.y}-${String(w.m + 1).padStart(2, '0')}-${String(w.d).padStart(2, '0')}`;
 };
 
-/** The routine's prompt with `{date}` (YYYY-MM-DD) and `{last_run}` (its previous run in a line). */
+/**
+ * The routine's prompt with `{date}` (YYYY-MM-DD) and `{last_run}` (its previous run in a line, with
+ * what a session's one found).
+ */
 export function fillPrompt(
   prompt: string,
   now: number,
   last: RoutineRunRow | null,
   prefs: TimePrefs = {},
 ): string {
+  const found = last ? runResult(last) : null;
   const lastRun = last
-    ? `${whenText(last.startedAt ?? last.dueAt, prefs)}, ${last.outcome}${last.why ? ` (${last.why})` : ''}${last.sessionId ? `, session ${last.sessionId}` : ''}`
+    ? `${whenText(last.startedAt ?? last.dueAt, prefs)}, ${last.outcome}${last.why ? ` (${last.why})` : ''}${last.sessionId ? `, session ${last.sessionId}` : ''}${found ? `, result: ${found}` : ''}`
     : 'none yet';
   return prompt.replaceAll('{date}', isoDay(now, localZone())).replaceAll('{last_run}', lastRun);
 }
@@ -800,6 +808,53 @@ export function outputTail(text: string): string {
   const lines = redact(text.replace(/\r\n?/g, '\n')).replace(/\n+$/, '').split('\n');
   const tail = lines.slice(-OUTPUT_LINES).join('\n');
   return tail.length > OUTPUT_MAX ? `…${tail.slice(-(OUTPUT_MAX - 1))}` : tail;
+}
+
+// ------------------------------------------------------------------ what a run said
+
+/** At most `max` characters, never half of one. */
+const clipped = (text: string, max: number): string =>
+  text.length > max
+    ? `${text
+        .slice(0, max - 1)
+        .replace(/[\ud800-\udbff]$/, '')
+        .trimEnd()}…`
+    : text;
+
+/** What a reply says after its last "Result:", in one line; null when no line of it starts so. */
+export function saidResult(text: string): string | null {
+  // Where no line says "Result:", resultLine takes the first one with words: this one.
+  const none = 'No such line';
+  const line = resultLine(`${none}\n${text}`);
+  return line === none ? null : line;
+}
+
+/**
+ * What is kept of a session run's last reply: redacted, its first OUTPUT_MAX characters. The
+ * "Result:" line of a longer one ends what is kept, since a reply says it last.
+ */
+export function replyKept(text: string): string | null {
+  const all = redact(text.replace(/\r\n?/g, '\n')).trim();
+  if (all.length <= OUTPUT_MAX) return all || null;
+  const said = saidResult(all);
+  const head = clipped(all, OUTPUT_MAX);
+  if (said === null || saidResult(head) === said) return head;
+  const end = `\n\nResult: ${said}`;
+  return `${clipped(all, OUTPUT_MAX - end.length)}${end}`;
+}
+
+/** What a session run found, in one line; null for a command's, and when no reply was kept. */
+export const runResult = (run: Pick<RoutineRunRow, 'hostedId' | 'output'>): string | null =>
+  run.hostedId && run.output ? resultLine(run.output) : null;
+
+/** A finished run's reply as its notice shows it: the line that sums it up, then its beginning. */
+export function replyNotice(reply: string): string {
+  const line = resultLine(reply);
+  const text = clipped(reply, NOTICE_REPLY_CHARS);
+  // A reply that opens with that line does not say it twice.
+  return line === null || resultLine(text.split('\n')[0] ?? '') === line
+    ? text
+    : `${line}\n\n${text}`;
 }
 
 /** What a command run gets of the server's environment: nothing that names a login or a session. */
@@ -869,6 +924,7 @@ export function runView(run: RoutineRunRow, spendNow: number | null = null): Rou
     sessionId: run.sessionId,
     exitCode: run.exitCode,
     output: run.output,
+    result: runResult(run),
     spendUsd: runSpend(run, spendNow),
     workMinutes: Math.round(run.workMs / MINUTE),
   };

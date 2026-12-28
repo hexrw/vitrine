@@ -241,7 +241,7 @@ A **routine** is something Vitrine runs by itself at its times, or on Run now. I
 
 | Part | Code | Owns |
 |---|---|---|
-| Store and rules | `src/core/routines.ts`, tables `routines` and `routine_runs` (their own migration) | The routine (name, action, prompt or command, folder and project, model, fresh or continued, when, the missed rule, its limits, notify, state, failures in a row, who made it and how); each run (trigger, due, started, ended, outcome, why, attempt, late, its hosted and Claude session, a command's exit code and its output's last 40 lines, at most 4,000 characters, redacted; spend baselines; time worked); the caps (`startRefusal`), the views, the Calendar's items |
+| Store and rules | `src/core/routines.ts`, tables `routines` and `routine_runs` (their own migration) | The routine (name, action, prompt or command, folder and project, model, fresh or continued, when, the missed rule, its limits, notify, state, failures in a row, who made it and how); each run (trigger, due, started, ended, outcome, why, attempt, late, its hosted and Claude session, a command's exit code and its output's last 40 lines, or a session's last reply ([What it said](#what-it-said)), at most 4,000 characters, redacted; spend baselines; time worked); the caps (`startRefusal`), the views, the Calendar's items |
 | Runner | `src/server/routine-runner.ts`, driven by the scheduler's tick | Taking what came due, starting runs, following them to their end, Run now |
 | Routes | `src/server/routine-routes.ts`, on the terminals bridge (its checks) | `GET /api/routines`, `GET /api/routines/calendar?from&to`, `GET /api/routines/:id`, `POST /api/routines`, `PATCH /api/routines/:id`, `POST /api/routines/:id/run`, `.../pause`, `.../resume`, `.../accept`, `.../dismiss`, `DELETE /api/routines/:id`, `POST /api/routines/read-when` ([The When box](#the-when-box)) |
 | Command | `src/cli/routine.ts` | `vitrine routine` |
@@ -280,6 +280,10 @@ No `--at` is on demand. The prompt comes from `--prompt-file FILE` or standard i
 | Refused by a cap or the switch | `refused`, its words naming the cap and its setting; `routine-failed` |
 
 Three failed or limited runs in a row pause the routine (`pausedWhy: failures`) and raise `routine-paused`; times while paused are not runs. A run's end raises `routine-finished` ("Daily review finished, 14 min, $0.85") when the routine's notify is `always`; a failure raises `routine-failed` unless it is `never`. A notice leads to the run's session; one without a session (missed, paused, a proposal, a run that could not start) to the routine's runs, `/routines?runs=<id>`, and a refused run to the setting that refused it. Work time counts only between steady ticks, never across a gap.
+
+#### What it said
+
+A session's run that ends `done` or `limit` keeps the session's last reply in `routine_runs.output` (`hostedReplies`, then `replyKept`): redacted as a command's output is, its first 4,000 characters, and for a longer one its last `Result:` line at the end. Only a reply written since the run started is this run's: a continued session's older one is not. A transcript that cannot be read leaves it empty and never fails the run. No model sums it up: `resultLine` (`src/core/replies.ts`) takes the last line that starts `Result:`, else the first with words, and that line is what the run found: `RoutineRunView.result`, the end of `{last_run}` in the next run's prompt, `vitrine routine history` and `show`, and the start of the `routine-finished` notice, before the reply's first 600 characters.
 
 **In a session without a terminal** (a run starts the kind `startBacking` names, and a continued routine keeps its session's own): a held request is the question that makes the run wait, and the interruption is the lone Esc the daemon takes as one. The daemon calls the session busy from the prompt on, so one that is idle a minute after it had its turn, however short: such a run never fails as "never started working".
 
