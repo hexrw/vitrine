@@ -30,7 +30,6 @@ import {
 } from 'lucide-react';
 import {
   lazy,
-  type ReactNode,
   Suspense,
   useDeferredValue,
   useEffect,
@@ -144,7 +143,6 @@ import {
   automaticTitle,
   hostedLook,
   hostedTitle,
-  rowTitle,
   sawSession,
   sawSessions,
   shortName,
@@ -1563,37 +1561,36 @@ export function TerminalsPage({
       className={cn(
         // A container: the bar fits what it shows to the pane's width (the list beside it takes
         // a part of the window). Clipped, not hidden: a control taking the focus never scrolls it.
+        // Flush with the bar's edges and the window's: no margin, no frame, no corners.
         '@container/pane flex min-h-0 min-w-0 flex-1 flex-col overflow-clip',
-        // The home pane's blocks are cards of their own, on the page as on To do.
-        !home && 'card',
         !id && !home && 'max-md:hidden',
         // On a phone the Sessions page is the list, full width: no home pane over it.
         !id && 'phone:hidden',
         home && 'max-md:order-first max-md:max-h-[60%] max-md:flex-none',
         full &&
-          'fixed inset-0 z-50 rounded-none border-0 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]',
+          'fixed inset-0 z-50 bg-background pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]',
       )}
     >
       {id && current && look ? (
         <>
-          {/* The bar is the page's header while a session is open (docs/web.md, "The header"): one
-              row, never wrapped, a toolbar and one Tab stop. What a person reaches for all day is in it;
-              copying, Full window and Stop are in its menu and the palette. Its labels and the
-              context's figures show as the pane's width allows (container queries, never the focus or a hover), the marks that
-              may go wrap out of sight. The title takes the room its text needs first: the context's
-              share and those marks give way before it is cut with an ellipsis (`shrink-[9999]`,
-              then 100, then the title's 1). On a narrow window
-              the buttons whose actions its "more" menu offers fold into it (lib/header.ts). */}
+          {/* The bar is the page's while a session is open (docs/web.md, "The header"): one row, in
+              line with the list's, never wrapped, a toolbar and one Tab stop. What a person reaches for
+              all day is in it; copying, Full window and Stop are in its menu and the palette. Its
+              labels and the context's figures show as the pane's width allows (container queries, never
+              the focus or a hover), the marks that may go wrap out of sight. The title takes the room
+              its text needs first: the facts after it take only what is left, then the marks and the
+              context's share give way before it is cut with an ellipsis. On a narrow window the
+              buttons whose actions its "more" menu offers fold into it (lib/header.ts). */}
           <div
             data-terminal-bar=""
             role="toolbar"
             aria-label={TERMINAL.bar}
             {...BAR_KEYS}
-            className="flex h-10 shrink-0 flex-nowrap items-center gap-x-2 border-b px-2 pointer-coarse:h-12 @xl/pane:pr-[5px] @xl/pane:pl-3 @xl/pane:pointer-coarse:pr-3"
+            className="bar gap-x-1.5 px-1.5 phone:px-1"
           >
             {!full && (
               // On a phone, Back leads to the page whose header has it.
-              <HeaderToggle className="-ml-0.5 size-8 shrink-0 text-muted-foreground max-md:hidden pointer-coarse:size-11" />
+              <HeaderToggle className="size-7 shrink-0 text-glass-ink-soft hover:text-glass-ink max-md:hidden pointer-coarse:size-11" />
             )}
             <Button
               variant="ghost"
@@ -1605,7 +1602,7 @@ export function TerminalsPage({
             >
               <ChevronLeft aria-hidden="true" />
             </Button>
-            <StateMark state={stateOf(current)} label={look.label} className="ml-1" />
+            <StateMark state={stateOf(current)} label={look.label} className="mx-1" />
             {/* On a phone the bar keeps Back, this and its one menu (app.css). */}
             <div data-phone-keep="" className="contents">
               {barRenaming === current.id ? (
@@ -1621,34 +1618,23 @@ export function TerminalsPage({
                   }}
                 />
               ) : (
-                <BarTitle
-                  switcher={switcherInBar}
-                  current={{
-                    title: hostedTitle(current),
-                    icon: current.icon,
-                    seed: current.claudeSessionId ?? current.id,
-                  }}
-                  mark={
-                    <IconMark
-                      icon={current.icon}
-                      label={rowTitle(current).name}
-                      seed={current.claudeSessionId ?? current.id}
-                    />
-                  }
-                >
-                  <span data-terminal-title="" className="block truncate font-semibold text-sm">
-                    {hostedTitle(current)}
-                  </span>
-                  {/* While the terminal has the focus, its line names the key that leaves it, in
-                    place of the details: the same box, so nothing in the bar moves as the focus
-                    comes and goes (a click that blurs the terminal lands where it was aimed). */}
+                <>
+                  <BarTitle
+                    switcher={switcherInBar}
+                    title={hostedTitle(current)}
+                    icon={current.icon}
+                    seed={current.claudeSessionId ?? current.id}
+                  />
+                  {/* While the terminal has the focus, this names the key that leaves it, in place of
+                      the details: the same box, so nothing in the bar moves as the focus comes and
+                      goes (a click that blurs the terminal lands where it was aimed). */}
                   <span
                     data-terminal-line=""
                     title={barCan?.place === 'elsewhere' ? (barCan.type ?? undefined) : undefined}
                     className={cn(
-                      // Its length asks for no room: the title's alone does (BarTitle).
-                      'block h-4 truncate text-xs leading-4 contain-inline-size [&_kbd]:h-4 [&_kbd]:bg-fill',
-                      look.needsYou ? 'text-waiting-ink' : 'text-muted-foreground',
+                      // Its length asks for no room: it takes what the title and the rest leave.
+                      'fact min-w-0 flex-1 truncate pl-1 contain-inline-size [&_kbd]:h-4 [&_kbd]:bg-fill',
+                      look.needsYou && 'text-waiting-ink',
                     )}
                   >
                     <span
@@ -1657,7 +1643,7 @@ export function TerminalsPage({
                       className={cn(
                         current.state === 'running' &&
                           current.status === 'busy' &&
-                          'font-medium text-(--icon-green)',
+                          'text-(--icon-green)',
                       )}
                     >
                       {barCan?.place === 'elsewhere'
@@ -1676,7 +1662,7 @@ export function TerminalsPage({
                       barDetails
                     )}
                   </span>
-                </BarTitle>
+                </>
               )}
               {/* At a desk the button that opens its panel says what it runs in. */}
               <KindMark session={current} className="hidden phone:inline-flex" />
@@ -2227,11 +2213,7 @@ export function TerminalsPage({
       <div
         id="main"
         tabIndex={-1}
-        className={cn(
-          'flex min-h-0 flex-1 gap-3 px-2 pb-2 outline-none sm:px-3 sm:pb-3 md:gap-0',
-          barOpen ? 'pt-2' : 'pt-3',
-          listInPage && home && 'max-md:flex-col',
-        )}
+        className={cn('flex min-h-0 flex-1 outline-none', listInPage && home && 'max-md:flex-col')}
       >
         {listInPage && nav}
         {box}
@@ -2244,42 +2226,46 @@ export function TerminalsPage({
 }
 
 /**
- * The bar's title: the session's icon and its two lines (the title, then its state and details).
- * While the header shows the session switcher (the column's list out of sight), the title is the
- * switcher's button, so the row holds one title (docs/web.md, "The header").
+ * The bar's title, the page's h1: the icon the owner chose, if any, and the session's title. While
+ * the column's list is out of sight it is the session switcher's button, so the row holds one title
+ * (docs/web.md, "The header").
  */
 function BarTitle({
   switcher,
-  current,
-  mark,
-  children,
+  title,
+  icon,
+  seed,
 }: {
   switcher: boolean;
-  current: SwitcherCurrent;
-  mark: ReactNode;
-  children: ReactNode;
+  title: string;
+  icon: SwitcherCurrent['icon'];
+  seed: string;
 }) {
+  const mark = icon ? (
+    <IconMark icon={icon} label={title} seed={seed} className="size-[0.875rem]" />
+  ) : null;
+  const words = 'min-w-0 truncate font-semibold text-sm';
   if (!switcher) {
     return (
       <>
         {mark}
-        <div className="grid min-w-0 flex-auto leading-tight">{children}</div>
+        <h1 data-terminal-title="" title={title} className={cn(words, 'phone:flex-1')}>
+          {title}
+        </h1>
       </>
     );
   }
   return (
-    <SessionSwitcher
-      current={current}
-      // Under 640 px its padding gives the title the room it had before it was a button.
-      className="h-auto min-w-0 flex-auto rounded-lg py-0.5 font-normal text-foreground hover:text-foreground max-sm:has-[>svg]:px-1"
-    >
-      {/* The pointer passes through to the button: the line under the title changes as the
-          terminal's focus comes and goes, and a press that blurs the terminal must still click
-          the button rather than a part that was swapped out under it. */}
-      <span className="pointer-events-none flex min-w-0 flex-1 items-center gap-1.5">
+    <h1 className="flex min-w-0 phone:flex-1">
+      <SessionSwitcher
+        current={{ title, icon, seed }}
+        className="h-7 min-w-0 gap-1.5 px-1.5 text-foreground hover:text-foreground"
+      >
         {mark}
-        <span className="grid min-w-0 flex-1 text-left leading-tight">{children}</span>
-      </span>
-    </SessionSwitcher>
+        <span data-terminal-title="" className={words}>
+          {title}
+        </span>
+      </SessionSwitcher>
+    </h1>
   );
 }
