@@ -224,6 +224,8 @@ const ASKED: [query: string, page: string][] = [
   ['update vitrine', 'start/install-update-remove'],
   ['how do I uninstall vitrine', 'start/install-update-remove'],
   ['first steps', 'start/start-here'],
+  ['how do I bring in older sessions', 'start/install-update-remove'],
+  ['import history', 'start/install-update-remove'],
 ];
 
 describe('search and read', () => {
