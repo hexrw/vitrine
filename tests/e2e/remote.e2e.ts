@@ -41,6 +41,35 @@ test('Remote access in Settings: off, the way in refusal and what to do, nothing
   expect(errors).toEqual([]);
 });
 
+test('without Tailscale: three numbered steps, the phone’s among them, and the guide’s page', async ({
+  page,
+}) => {
+  await page.route(/\/api\/remote$/, async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const response = await route.fetch();
+    const real = (await response.json()) as RemoteStatusResponse;
+    const refusal: RemoteStatusResponse['refusal'] = {
+      code: 'not-installed',
+      words: 'Tailscale is not installed on this Mac.',
+      todo: 'Install Tailscale from tailscale.com, sign in, and try again.',
+    };
+    await route.fulfill({ response, json: { ...real, on: false, ready: false, refusal } });
+  });
+  await page.goto(`/settings?q=${encodeURIComponent('Remote access')}`);
+  await expect(page.locator('[data-remote-way="not-installed"]')).toHaveText(
+    'Tailscale is not installed on this Mac.',
+  );
+  const setup = page.locator('[data-remote-setup]');
+  const steps = setup.getByRole('listitem');
+  await expect(steps).toHaveCount(3);
+  await expect(steps.nth(0)).toContainText('tailscale.com');
+  await expect(steps.nth(1)).toContainText('On your phone');
+  await expect(steps.nth(1)).toContainText('the same login');
+  await expect(steps.nth(2)).toContainText('Pair a device');
+  await setup.getByRole('link', { name: 'Turn on remote access, in the guide' }).click();
+  await expect(page.locator('[data-guide-page="remote/turn-on-remote-access"]')).toBeVisible();
+});
+
 test('On with the way in ready: the warning once, the address, a code and its countdown; Off', async ({
   page,
 }) => {
