@@ -270,6 +270,19 @@ describe('raising', () => {
     expect(getNotification(db, ids[0] ?? '')?.sessionId).toBe('cart');
   });
 
+  test('an Inbox nothing ever came to says so; one with every notice dismissed does not', () => {
+    clear();
+    expect(listInbox(db)).toMatchObject({ notifications: [], unread: 0, nothingYet: true });
+    raiseNotification(db, { kind: 'note', title: 'one' }, { now: T0 });
+    expect(listInbox(db).nothingYet).toBeUndefined();
+    // About one session with none: the Inbox itself is not new.
+    expect(listInbox(db, 'quiet')).toMatchObject({ notifications: [] });
+    expect(listInbox(db, 'quiet').nothingYet).toBeUndefined();
+    db.update(t.notifications).set({ dismissedAt: T0 }).run();
+    expect(listInbox(db).notifications).toEqual([]);
+    expect(listInbox(db).nothingYet).toBeUndefined();
+  });
+
   test('the sweep removes what was last raised longer ago than the days kept', () => {
     clear();
     setSettings(db, { inboxKeepDays: 7 });

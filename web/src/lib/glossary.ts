@@ -17,6 +17,9 @@ export const BOARD = 'Board';
  */
 export const EVERYTHING = 'Everything';
 
+/** Everything with no session in it: when one comes (one that waits to be trusted is not in yet). */
+export const NO_SESSIONS_YET = 'A session appears here once it has started working.';
+
 /** A picture in a session's Markdown that this Vitrine does not keep: named, never loaded. */
 export const PICTURE = {
   /** One with no words of its own. */

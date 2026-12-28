@@ -37,6 +37,33 @@ test.afterAll(async ({ request }) => {
   );
 });
 
+test('with no session yet, the empty chat offers a newcomer’s questions', async ({ page }) => {
+  await page.goto('/usage');
+  await open(page);
+  const usual = panel(page).getByRole('button', { name: 'Which sessions need me?' });
+  const first = panel(page).getByRole('button', { name: 'How do I start a session?' });
+  await expect(usual).toBeVisible();
+  await expect(first).toHaveCount(0);
+
+  await page.route(/\/api\/sessions(\?|$)/, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), sessions: [] } });
+  });
+  await page.route(/\/api\/hosted-sessions$/, async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), sessions: [] } });
+  });
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Ask the helper' })).toBeVisible();
+  if (!(await panel(page).isVisible())) await open(page);
+  await expect(first).toBeVisible();
+  await expect(
+    panel(page).getByRole('button', { name: 'How do I bring in older sessions?' }),
+  ).toBeVisible();
+  await expect(usual).toHaveCount(0);
+});
+
 test('the helper: ask, open what it found, change and undo, a proposal, a reload, a phone', async ({
   page,
 }) => {

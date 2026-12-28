@@ -23,7 +23,10 @@ describe('claudeReport', () => {
   test('the minimum and newer are fine; older, missing and silent ones say what to do', () => {
     const path = '/Users/me/.local/bin/claude';
     expect(claudeReport(path, MIN_CLAUDE, true)).toMatchObject({ ok: true });
-    expect(claudeReport(path, '99.0.0', true).text).toContain(`Claude Code 99.0.0 (${path})`);
+    // Said as good news, never as if a newer one were still wanted.
+    expect(claudeReport(path, '99.0.0', true).text).toBe(
+      `Claude Code 99.0.0: new enough (${MIN_CLAUDE} or newer), at ${path}`,
+    );
     const old = claudeReport(path, '2.0.1', true);
     expect(old.ok).toBe(false);
     expect(old.text).toContain('2.0.1 is too old');
@@ -83,7 +86,11 @@ describe('vitrine doctor --claude', () => {
       env: { VITRINE_CLAUDE_BIN: join(dir, 'claude'), VITRINE_PORT: '9' },
     });
     expect(run.code).toBe(0);
-    const said = run.out.split('\n').find((l) => l.startsWith('claude code '));
+    const lines = run.out.split('\n');
+    const said = lines.find((l) => l.startsWith('claude code '));
     expect(said).toContain(`Claude Code ${MIN_CLAUDE}`);
+    // The verdict comes first: no server answers here, and Claude Code is fine.
+    expect(lines[0]).toMatch(/^Vitrine does not work as it should\. \d things? to fix: server/);
+    expect(lines[0]).not.toContain('claude code');
   }, 30_000);
 });

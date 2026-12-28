@@ -1,7 +1,13 @@
 // The Usage page's logic over the usage history (GET /api/usage/history): its ranges, the
 // comparison with the period before, days or weeks for the chart, what drives cost, and the
 // heavy-use mark and notice in words. Plain data only; the words come from glossary-usage.ts.
-import type { SessionSpendResponse, SpendDay, SpendReason, SpendTotals } from '@shared/types';
+import type {
+  SessionSpendResponse,
+  SpendDay,
+  SpendReason,
+  SpendTotals,
+  UsageHistoryResponse,
+} from '@shared/types';
 import { addDays } from './days';
 import { USAGE } from './glossary-usage';
 import { heavyText } from './heavy-mark';
@@ -27,12 +33,13 @@ export interface Change {
   text: string;
 }
 
-/** The change from `before` to `now`, with a few percent either way read as the same. */
-export function changeOf(now: number, before: number): Change {
+/**
+ * The change from `before` to `now`, with a few percent either way read as the same; null when
+ * there was nothing in either, as nothing is not worth comparing with nothing.
+ */
+export function changeOf(now: number, before: number): Change | null {
   if (before <= 0) {
-    return now > 0
-      ? { ratio: null, direction: 'new', text: USAGE.nothingBefore }
-      : { ratio: null, direction: 'same', text: USAGE.same };
+    return now > 0 ? { ratio: null, direction: 'new', text: USAGE.nothingBefore } : null;
   }
   const ratio = now / before - 1;
   if (Math.abs(ratio) < 0.03) return { ratio, direction: 'same', text: USAGE.same };
@@ -40,6 +47,14 @@ export function changeOf(now: number, before: number): Change {
   return ratio > 0
     ? { ratio, direction: 'up', text: USAGE.more(pct) }
     : { ratio, direction: 'down', text: USAGE.less(pct) };
+}
+
+/**
+ * What stands for a list of sessions or subagents with none in it. Only a range that reaches back
+ * past the days sessions are kept for (`sessions` null) may have lost some to the retention.
+ */
+export function noRowsText(history: Pick<UsageHistoryResponse, 'sessions'>): string {
+  return history.sessions === null ? USAGE.noSessions : USAGE.nothing;
 }
 
 /** One bar of the chart: a day, or a week (Monday first) for long ranges. */

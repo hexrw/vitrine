@@ -12,6 +12,17 @@ import type {
 import { stamp } from './format';
 import { HELPER_STEP, HELPER_TEXT } from './glossary-helper';
 
+/**
+ * The questions an empty chat offers: a newcomer's while Vitrine knows no session and runs none;
+ * the usual ones otherwise, and until both lists are read (`undefined`).
+ */
+export function suggestionsFor(
+  known: number | undefined,
+  hosted: number | undefined,
+): readonly string[] {
+  return known === 0 && hosted === 0 ? HELPER_TEXT.firstSuggestions : HELPER_TEXT.suggestions;
+}
+
 /** How far the panel stands from the window's bottom, in px, with nothing under it to keep free. */
 export const HELPER_CORNER = 16;
 

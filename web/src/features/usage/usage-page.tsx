@@ -10,6 +10,7 @@ import { ArrowDownRight, ArrowUpRight, Minus } from 'lucide-react';
 import { lazy, type ReactNode, Suspense, useEffect, useId, useState } from 'react';
 import { settingsQuery, usageHistoryQuery } from '@/api/queries';
 import { DatePicker } from '@/components/date-picker';
+import { EmptyLine } from '@/components/empty-state';
 import { HeavyMark } from '@/components/heavy-mark';
 import { PageFrame, PageTitle } from '@/components/page-frame';
 import { Button } from '@/components/ui/button';
@@ -35,6 +36,7 @@ import {
   MAX_RANGE_DAYS,
   measure,
   money,
+  noRowsText,
   percentOf,
   RANGE_KEYS,
   type RangeKey,
@@ -64,7 +66,8 @@ function useShowCost(): boolean {
   );
 }
 
-function ChangeLine({ change, days }: { change: Change; days: number }) {
+function ChangeLine({ change, days }: { change: Change | null; days: number }) {
+  if (!change) return null;
   const Icon =
     change.direction === 'up' ? ArrowUpRight : change.direction === 'down' ? ArrowDownRight : Minus;
   return (
@@ -236,14 +239,23 @@ function Split({
   );
 }
 
-function TopSessions({ rows, cost }: { rows: readonly TopSession[]; cost: boolean }) {
+function TopSessions({
+  rows,
+  cost,
+  none,
+}: {
+  rows: readonly TopSession[];
+  cost: boolean;
+  /** Said when there is none (noRowsText). */
+  none: string;
+}) {
   return (
     <section aria-labelledby="usage-top-sessions" className={cn(CARD, 'card-pad-compact')}>
       <h2 id="usage-top-sessions" className={cn(H2, 'mb-3')}>
         {cost ? USAGE.topSessions : USAGE.topSessionsTokens}
       </h2>
       {rows.length === 0 ? (
-        <p className="text-muted-foreground text-sm">{USAGE.noSessions}</p>
+        <p className="text-muted-foreground text-sm">{none}</p>
       ) : (
         <ol className="grid gap-2.5">
           {rows.map((s) => {
@@ -285,14 +297,23 @@ function TopSessions({ rows, cost }: { rows: readonly TopSession[]; cost: boolea
   );
 }
 
-function TopAgents({ rows, cost }: { rows: readonly TopAgent[]; cost: boolean }) {
+function TopAgents({
+  rows,
+  cost,
+  none,
+}: {
+  rows: readonly TopAgent[];
+  cost: boolean;
+  /** Said when there is none (noRowsText). */
+  none: string;
+}) {
   return (
     <section aria-labelledby="usage-top-agents" className={cn(CARD, 'card-pad-compact')}>
       <h2 id="usage-top-agents" className={cn(H2, 'mb-3')}>
         {cost ? USAGE.topAgents : USAGE.topAgentsTokens}
       </h2>
       {rows.length === 0 ? (
-        <p className="text-muted-foreground text-sm">{USAGE.noSessions}</p>
+        <p className="text-muted-foreground text-sm">{none}</p>
       ) : (
         <ol className="grid gap-2.5">
           {rows.map((a) => {
@@ -479,6 +500,8 @@ export function UsagePage() {
             <Skeleton className="h-64 w-full rounded-2xl" />
           </div>
         )
+      ) : data.nothingYet ? (
+        <EmptyLine className="mt-6">{USAGE.nothingYet}</EmptyLine>
       ) : (
         <>
           <Headline data={data} cost={cost} days={range.days} />
@@ -509,7 +532,7 @@ export function UsagePage() {
       {/* The spend first; how much of the plan is left under it, whether the spend could be read or not. */}
       <PlanLimits className="mt-6" />
 
-      {data && (
+      {data && !data.nothingYet && (
         <>
           <div className="mt-6 grid items-start gap-6 lg:grid-cols-2">
             {cost && (
@@ -526,8 +549,8 @@ export function UsagePage() {
               cost={cost}
               onSplit={(s) => set({ split: s === 'project' ? undefined : s })}
             />
-            <TopSessions rows={data.topSessions} cost={cost} />
-            <TopAgents rows={data.topAgents} cost={cost} />
+            <TopSessions rows={data.topSessions} cost={cost} none={noRowsText(data)} />
+            <TopAgents rows={data.topAgents} cost={cost} none={noRowsText(data)} />
           </div>
 
           <div className="mt-4 grid max-w-3xl gap-1 text-muted-foreground text-xs">
@@ -545,6 +568,7 @@ export function UsagePage() {
         to={range.to}
         days={range.days}
         failedAbove={!data && error !== null}
+        unused={data?.nothingYet === true}
       />
     </PageFrame>
   );

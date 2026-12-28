@@ -1631,15 +1631,17 @@ describe('the server', () => {
   test('the vitrine command reaches the server; doctor names the extra host names', async () => {
     const cli = makeCli('vitrine-gate-cli-', 'gate-cli');
     try {
-      const ran = await cli.run(['doctor'], {
-        env: {
-          VITRINE_HOST: '127.0.0.1',
-          VITRINE_PORT: String(port),
-          VITRINE_URL: '',
-          VITRINE_ALLOWED_HOSTS: 'proxy.example,Bad/Entry',
-        },
-        deadlineMs: 30_000,
-      });
+      const env = {
+        VITRINE_HOST: '127.0.0.1',
+        VITRINE_PORT: String(port),
+        VITRINE_URL: '',
+        VITRINE_ALLOWED_HOSTS: 'proxy.example,Bad/Entry',
+      };
+      const plain = await cli.run(['doctor'], { env, deadlineMs: 30_000 });
+      // The timings are asked for; without the flag their line says how.
+      expect(plain.out).not.toMatch(/^(busiest|parts) /m);
+      expect(plain.out).toMatch(/^load .*; what took longest: vitrine doctor --timings$/m);
+      const ran = await cli.run(['doctor', '--timings'], { env, deadlineMs: 30_000 });
       expect(ran.out).toContain(`up at http://localhost:${port}`);
       expect(ran.out).toMatch(
         /host names +localhost, 127\.0\.0\.1, \[::1\]; extra: proxy\.example/,

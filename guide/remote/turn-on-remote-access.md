@@ -11,6 +11,7 @@ Remote access is off until you turn it on, and only on the Mac. It uses Tailscal
 ## Before you start
 
 - Tailscale is installed on the Mac, running, connected and signed in as you (not a tagged machine).
+- The phone has the Tailscale app too, signed in with the same login.
 - In the Tailscale admin console, under DNS, MagicDNS is on and HTTPS Certificates are enabled.
 
 ## Turn it on
@@ -36,7 +37,7 @@ Next: [Pair a phone or another device](pair-a-device.md).
 
 | Vitrine says | What to do |
 |---|---|
-| "Tailscale is not installed on this Mac." | Install Tailscale from tailscale.com, sign in, and try again |
+| "Tailscale is not installed on this Mac." | Follow the numbered steps under it: Tailscale here, the Tailscale app on the phone with the same login, then the switch and **Pair a device** |
 | "Tailscale is not running or not connected on this Mac." | Open the Tailscale app and connect, then try again |
 | "Tailscale is not signed in on this Mac." | Sign in from the Tailscale app, then try again |
 | "This Mac has no name on your tailnet: MagicDNS is off." | Turn on MagicDNS in the Tailscale admin console (DNS) |

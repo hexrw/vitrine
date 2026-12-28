@@ -8,6 +8,8 @@ keywords: [helper, assistant, ask, chat, quick help, command+j, find session, ch
 
 The helper is a small chat on every page: ⌘J (Ctrl+J), **Ask the helper** at the foot of the sidebar, or the palette.
 
+An empty chat offers a few questions to press; before your first session they are a newcomer's, such as "How do I start a session?".
+
 ## What to ask
 
 - How to do something: "how do I pair my phone?" It answers from this guide, with the steps, and names the page.

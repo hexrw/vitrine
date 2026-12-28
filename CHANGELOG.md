@@ -11,6 +11,9 @@ What changed in Vitrine, for the person who installs or updates it. How to updat
 - **Show the terminal**, the views' switch and T give the terminal the keys at once, so Claude Code's question about trusting a folder can be answered from the keyboard. Ctrl+\ gives them back to the page.
 - To do lists the sessions that ask before Claude has started, which its count already held, and says how it fills before a first item.
 - In the simple view, **Search settings** names the groups only Advanced mode has, and **Sessions** shows the few settings a newcomer looks for, the rest behind **More in Advanced mode**.
+- For a first visit: the guide's Start here opens with your first ten minutes in six steps, the README's top is the requirements, what changes on your machine and one command, and an install, or a dry run of it, ends with the way on.
+- `vitrine doctor` starts with a verdict: whether Vitrine works, and which of its lines to look at. The timings it printed are behind `--timings`. `vitrine --help` starts with the commands a person runs first.
+- Usage, the Inbox, Everything and the helper say on a new install what will show there, or offer a newcomer's questions. While Tailscale is missing, Settings, Remote access, numbers every step to your phone.
 
 ## 0.3.1
 

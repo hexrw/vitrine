@@ -9,6 +9,7 @@ import {
   heavyLabel,
   heavyText,
   money,
+  noRowsText,
   noticeOf,
   rangeOf,
   tokensShort,
@@ -90,7 +91,16 @@ describe('comparisons', () => {
     expect(changeOf(5, 10)).toMatchObject({ direction: 'down', text: '50% less' });
     expect(changeOf(10.2, 10)).toMatchObject({ direction: 'same', text: 'about the same' });
     expect(changeOf(3, 0)).toMatchObject({ direction: 'new', ratio: null, text: 'nothing before' });
-    expect(changeOf(0, 0).direction).toBe('same');
+  });
+
+  test('nothing against nothing is no comparison', () => {
+    expect(changeOf(0, 0)).toBeNull();
+    expect(changeOf(0, 4)).toMatchObject({ direction: 'down', text: '100% less' });
+  });
+
+  test('an empty list speaks of the retention only where the range reaches past it', () => {
+    expect(noRowsText({ sessions: 0 })).toBe('Nothing used in these days.');
+    expect(noRowsText({ sessions: null })).toContain('retention');
   });
 });
 

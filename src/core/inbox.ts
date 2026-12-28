@@ -726,7 +726,15 @@ export function listInbox(db: Db, sessionId?: string | null, now = Date.now()): 
     .limit(LIST_MAX)
     .all();
   const notifications = rows.map((row) => toNotification(db, row));
-  return { notifications, unread: notifications.filter((n) => n.readAt === null).length, now };
+  // A dismissed one is still kept: then the list is tidied, not new.
+  const kept =
+    rows.length > 0 || db.select({ id: t.notifications.id }).from(t.notifications).limit(1).get();
+  return {
+    notifications,
+    unread: notifications.filter((n) => n.readAt === null).length,
+    now,
+    ...(kept ? {} : { nothingYet: true }),
+  };
 }
 
 const unreadShown = and(isNull(t.notifications.readAt), isNull(t.notifications.dismissedAt));

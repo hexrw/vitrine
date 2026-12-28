@@ -976,7 +976,7 @@ if [ -n "$DRY" ] && [ -n "$KEPT" ] && [ -x "$BINARY" ] &&
   BEHIND=1
 fi
 [ -f "$ROOT/web/dist/index.html" ] || [ -n "$BUILT" ] ||
-  echo "note: the UI is not built (web/dist); the board shows a notice until it is" >&2
+  echo "note: the UI is not built (web/dist); the page shows a notice until it is" >&2
 
 # settings: environment first, then what was saved last time, then defaults. config <dry>: prints
 # "<host>:<port> <url or -> <classifier model or -> same|noted|changed desktop|-", and writes
@@ -1077,7 +1077,7 @@ SERVICE_PATH=$(service_path)
 if [ -z "$SERVICE" ]; then
   echo "no server installed (--no-service). Run it with: vitrine serve"
 elif [ "$(uname)" = Darwin ]; then
-  what="the server: launchd agent $PLIST, started now and at login; the board at $OPEN (listening on $LISTEN)"
+  what="the server: launchd agent $PLIST, started now and at login; its page at $OPEN (listening on $LISTEN)"
   if [ -f "$PLIST" ]; then
     what="the server's launchd agent $PLIST rewritten, and the server started again with it"
     # An agent written before the server ran at normal priority.
@@ -1097,7 +1097,7 @@ elif [ "$(uname)" = Darwin ]; then
   fi
 elif [ "$MANAGER" = systemd ]; then
   old_unit vitrine.service
-  what="the server: systemd user unit $UNIT, started now; the board at $OPEN (listening on $LISTEN)"
+  what="the server: systemd user unit $UNIT, started now; its page at $OPEN (listening on $LISTEN)"
   [ ! -f "$UNIT" ] || what="the server's systemd user unit $UNIT rewritten, and the server started again with it"
   if write_file "$UNIT" "$(unit "$SERVICE_PATH")" "$what"; then
     RESTART=1
@@ -1258,15 +1258,18 @@ server_answers
 if [ -n "$FRESH" ] && [ -z "$DRY" ]; then
   echo
   if [ -n "$SERVICE" ] && [ "$MANAGER" != none ]; then
-    echo "Vitrine is installed. Open the board: $OPEN"
+    echo "Vitrine is installed. Open Vitrine: $OPEN (or run vitrine open)"
   else
-    echo "Vitrine is installed. Start the server with vitrine serve, then open the board: $OPEN"
+    echo "Vitrine is installed. Start the server with vitrine serve, then open Vitrine: $OPEN"
   fi
-  echo "Check the install: vitrine doctor"
-  echo "Try these first:"
-  echo "  vitrine open             the board in your browser"
+  echo "The first step there: press New session and choose a folder of yours."
+  echo "The next ones: Start here, the first page of the Guide."
+  echo "Then, in this terminal:"
+  echo "  vitrine import-history   adds your last 30 days of Claude Code sessions"
   echo "  vitrine setup-browser    once: the browser vitrine record and vitrine shot use"
-  echo "  vitrine import-history   your last 30 days of Claude Code sessions, on the board"
+  echo "  vitrine doctor           checks the install"
+elif [ -n "$FRESH" ]; then
+  echo "it would listen on $LISTEN and keep its data in $DATA"
 else
   echo "listening on $LISTEN, data in $DATA"
   echo "for record and shot, run once: vitrine setup-browser"
@@ -1282,3 +1285,11 @@ case ":$PATH:" in
     echo "  bash: echo 'export PATH=\"$BIN_DIR:\$PATH\"' >> ~/.bashrc"
     ;;
 esac
+# A dry run ends with the way on.
+if [ -n "$DRY" ] && [ "$CHANGES" -gt 0 ]; then
+  if [ -n "$FRESH" ]; then
+    echo "Nothing was changed. To install: ./install.sh"
+  else
+    echo "Nothing was changed. To make these changes: ./install.sh"
+  fi
+fi
