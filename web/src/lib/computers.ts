@@ -197,9 +197,12 @@ export function sessionHref(url: string | null, path: string): string | null {
   return `${url.replace(/\/$/, '')}${path}`;
 }
 
-/** Whether a computer's rows are those of an earlier time: it cannot be reached, or refuses. */
-const isGone = (computer: Pick<LinkedComputer, 'state'>): boolean =>
-  computer.state === 'away' || computer.state === 'refused';
+/**
+ * When a computer's rows were right last, while it cannot be reached or refuses; null while they
+ * are right, and while it was never seen.
+ */
+export const lastSeenOf = (computer: Pick<LinkedComputer, 'state' | 'seenAt'>): number | null =>
+  computer.state === 'away' || computer.state === 'refused' ? computer.seenAt : null;
 
 /** One linked computer's sessions as rows, in its own order: the latest first. */
 export function rowsOf(
@@ -220,7 +223,7 @@ export function rowsOf(
       needsYou: session.needsYou || state === 'needs',
       waitingFor: session.waitingFor,
       href: sessionHref(computer.url, session.path),
-      lastSeenAt: isGone(computer) ? computer.seenAt : null,
+      lastSeenAt: lastSeenOf(computer),
       updatedAt: session.updatedAt,
       session,
     };
@@ -230,6 +233,20 @@ export function rowsOf(
 /** Every linked computer's sessions as rows, each computer's together; none while none is linked. */
 export const computerRows = (list: ComputersResponse | undefined): ComputerRow[] =>
   list ? list.computers.flatMap((computer) => rowsOf(computer, list)) : [];
+
+/** How many of a computer's sessions stand before "Show all". */
+const FIRST = 5;
+
+/**
+ * The first few rows of a short list: what waits for the person, then what runs, then the rest,
+ * each in the order given. One row over the limit stands too, in place of the button for it.
+ */
+export function firstRows(rows: readonly ComputerRow[]): readonly ComputerRow[] {
+  if (rows.length <= FIRST + 1) return rows;
+  const rank = (row: ComputerRow) =>
+    row.needsYou ? 0 : row.state === 'working' || row.state === 'idle' ? 1 : 2;
+  return [...rows].sort((a, b) => rank(a) - rank(b)).slice(0, FIRST);
+}
 
 // ------------------------------------------------------------------ the filter by computer
 

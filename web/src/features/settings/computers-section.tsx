@@ -1,7 +1,7 @@
 // Settings: Computers (docs/computers.md). On the Mac: what the others see of it, Let another
 // computer in with its code and countdown, Link a computer by the other one's address and code, and
-// the linked ones, each with its state, what it may do here, what crossed the link and End the
-// link. On a paired device the linked ones alone: trust is given on the Mac, and a link may be ended
+// the linked ones, each with its state, what it may do here, its sessions, what crossed the link and
+// End the link. On a paired device the linked ones alone: trust is given on the Mac, and a link may be ended
 // from anywhere, as when the laptop is gone.
 import type {
   ComputerCodeResponse,
@@ -38,6 +38,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
+import { ComputerSessions } from '@/features/computers/computer-sessions';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { errorView } from '@/features/errors/view';
 import { isPairedDevice } from '@/features/remote/caller';
@@ -370,6 +371,7 @@ function LinkedRow({
               <ComputerItem
                 key={computer.id}
                 computer={computer}
+                list={list}
                 name={computerLabel(computer, list)}
                 when={when}
                 ending={end.isPending}
@@ -385,12 +387,14 @@ function LinkedRow({
 
 function ComputerItem({
   computer,
+  list,
   name,
   when,
   ending,
   onEnd,
 }: {
   computer: LinkedComputer;
+  list: ComputersResponse;
   name: string;
   when: (ms: number) => string;
   ending: boolean;
@@ -438,6 +442,7 @@ function ComputerItem({
           </AlertDialogContent>
         </AlertDialog>
       </div>
+      <ComputerSessions computer={computer} list={list} when={when} />
       {/* The record is told on the Mac alone. */}
       {!isPairedDevice() && (
         <Records title={COMPUTERS.records} none={COMPUTERS.noRecords} mono>

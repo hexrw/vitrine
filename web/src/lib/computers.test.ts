@@ -7,6 +7,7 @@ import {
   computerRows,
   endBody,
   filterNow,
+  firstRows,
   linkedLine,
   mayLine,
   passesComputer,
@@ -227,6 +228,27 @@ describe('its sessions as rows', () => {
     expect(rows.map((r) => r.id)).toEqual(['b/h:one', 'c/h:one']);
     expect(computerRows(list())).toEqual([]);
     expect(computerRows(undefined)).toEqual([]);
+  });
+
+  test('a short list keeps what waits, then what runs; six rows need no button', () => {
+    const many = (n: number) =>
+      computerRows(
+        list(
+          computer({
+            sessions: Array.from({ length: n }, (_, i) =>
+              session({ key: `h:${i}`, state: 'sleeping', status: null }),
+            ).with(-1, session({ key: 'h:waits', status: 'waiting' })),
+          }),
+        ),
+      );
+    expect(firstRows(many(6))).toHaveLength(6);
+    expect(firstRows(many(9)).map((r) => r.id)).toEqual([
+      'b/h:waits',
+      'b/h:0',
+      'b/h:1',
+      'b/h:2',
+      'b/h:3',
+    ]);
   });
 
   test('a link goes to a session’s page on the address that was typed, and nowhere else', () => {

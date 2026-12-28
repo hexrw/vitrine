@@ -144,3 +144,59 @@ test('two computers are linked by a code; a change there is here; a row opens th
     await context.close();
   }
 });
+
+test('Settings, Computers: a refusal in words, linked by its form, its sessions there, ended', async ({
+  page,
+  browser,
+}) => {
+  const context = await browser.newContext({ baseURL: second.url });
+  const there = await context.newPage();
+  const groupOn = (on: Page) => on.getByRole('region', { name: 'Computers', exact: true });
+  try {
+    await there.goto('/settings?group=computers');
+    await groupOn(there).getByRole('button', { name: 'Make a code' }).click();
+    const shown = there.locator('[data-computer-code]');
+    await expect(shown).toContainText('It may: Look at the sessions here.');
+    const code = (await shown.locator('code').first().textContent()) ?? '';
+    expect(code).toMatch(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+
+    // Found by the words a person types.
+    await page.goto('/settings?q=pair+server');
+    const group = groupOn(page);
+    await expect(group).toBeVisible();
+    await page.goto('/settings?group=computers');
+    await expect(group.getByText('No computer is linked.')).toBeVisible();
+
+    // A wrong code: the server's sentence, beside the form, until something is typed.
+    const typed = group.getByRole('textbox', { name: 'Code' });
+    await group.getByRole('textbox', { name: 'Address' }).fill(second.url);
+    await typed.fill('aaaa aaaa');
+    await group.getByRole('button', { name: 'Link', exact: true }).click();
+    await expect(group.getByRole('alert')).toContainText('That code does not work');
+    await typed.fill(code);
+    await expect(group.getByRole('alert')).toHaveCount(0);
+    await typed.press('Enter');
+    await expect(
+      page.locator('[data-sonner-toast]').filter({ hasText: 'Linked with Second' }),
+    ).toContainText('You see its sessions here, and it sees yours.');
+
+    const item = group.locator('[data-computer]');
+    await expect(item).toHaveAttribute('data-computer-state', 'live');
+    const row = item.locator(`a[href="${second.url}/s/${second.session}"]`);
+    await expect(row).toBeVisible();
+    await expect(row).toHaveAttribute('target', '_blank');
+    await expect(row).toHaveAttribute('rel', /noopener/);
+    // The other page says who used the code, and lists it.
+    await expect(groupOn(there)).toContainText('The code was used: First is linked.');
+    await expect(groupOn(there).locator('[data-computer]')).toHaveCount(1);
+
+    await item.getByRole('button', { name: 'End the link' }).click();
+    const asked = page.getByRole('alertdialog', { name: 'End the link with Second?' });
+    await expect(asked).toContainText('No session stops, on either computer.');
+    await asked.getByRole('button', { name: 'End the link' }).click();
+    await expect(group.getByText('No computer is linked.')).toBeVisible();
+    await expect(groupOn(there).getByText('No computer is linked.')).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
