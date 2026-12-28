@@ -432,7 +432,9 @@ describe('the needs-you panel: its buttons, its keys and the palette under one n
 
   test('To do leads to it and the palette does too, both to one address', () => {
     const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
-    expect(read('../features/todo/todo-page.tsx')).toMatch(/to="\/panel"[\s\S]{0,200}PANEL\.from/);
+    expect(read('../features/todo/todo-page.tsx')).toMatch(
+      /<Link\s+to="\/panel"(?:(?!<\/Link>)[\s\S])*PANEL\.from/,
+    );
     expect(read('../features/palette/command-palette.tsx')).toMatch(
       /label: PANEL\.title,[\s\S]{0,250}to: '\/panel'/,
     );
