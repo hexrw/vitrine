@@ -118,16 +118,18 @@ export const TERMINAL = {
   importHerdr: 'Import from herdr',
   list: 'Sessions running in Vitrine',
   noneTitle: 'No session runs in Vitrine yet',
-  noneBody:
-    'Start Claude Code in a folder, resume one of the board’s sessions, or bring the sessions over from herdr.',
+  /** herdr is named only where it is installed, as the button beside it shows only there. */
+  noneBody: (herdr: boolean) =>
+    `Start Claude Code in a folder of yours${herdr ? ', or bring your sessions over from herdr' : ''}. Each session keeps running here when you close the browser.`,
   /** Under it, a link to the guide's first page. */
   noneGuide: 'New to Vitrine? Read Start here in the guide',
   noneOpen: 'No session open',
-  /** The list, empty: what will be in it, told apart from the board. */
-  noneList:
-    'Sessions you start, resume or bring over from herdr show here, each in its terminal. Every session’s work, here or not, is on the board.',
-  pickOne:
-    'Choose one on the left to work in it, or start a new one. Every session’s work, here or not, is on the board.',
+  /** The list, empty: what will be in it. */
+  noneList: (herdr: boolean) =>
+    `Sessions you ${herdr ? 'start, resume or bring over from herdr' : 'start or resume'} show here, each in its terminal.`,
+  pickOne: 'Choose one on the left to work in it, or start a new one.',
+  /** After either, where the page Everything shows (Advanced mode); its name follows, a link. */
+  everySession: 'Every session’s work, here or not, is in',
   shown: (n: number, of: number) => `${n} of ${of}`,
   // the quick filter over the list
   quickLabel: 'Show',

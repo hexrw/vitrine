@@ -119,7 +119,7 @@ import { useStored } from '@/hooks/use-stored';
 import { loadChatView, loadHomePane } from '@/lazy';
 import { canChange } from '@/lib/answers';
 import { listView } from '@/lib/column';
-import { PHONE, REMOVE_FOR_GOOD, SESSIONS_PAGE } from '@/lib/glossary';
+import { EVERYTHING, PHONE, REMOVE_FOR_GOOD, SESSIONS_PAGE } from '@/lib/glossary';
 import { PANEL } from '@/lib/glossary-activity';
 import { BOX, CHAT } from '@/lib/glossary-chat';
 import { ERRORS } from '@/lib/glossary-errors';
@@ -159,7 +159,7 @@ import {
   type LifecycleLimits,
   restartWords,
 } from '@/lib/lifecycle';
-import { partShows } from '@/lib/modes';
+import { pageShows, partShows } from '@/lib/modes';
 import type { NewSessionSeed } from '@/lib/new-session';
 import { removalTargets } from '@/lib/remove-for-good';
 import { type CopyFormat, plainText } from '@/lib/reply-pieces';
@@ -236,6 +236,9 @@ const HomePane = lazy(loadHomePane);
 
 /** Where the list and the terminal sit side by side (Tailwind's md). */
 const WIDE = '(min-width: 48rem)';
+/** A link inside a sentence. */
+const INLINE_LINK =
+  'rounded-sm text-link underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/50';
 
 /** The bar is one Tab stop: ← → Home End move between its buttons, Tab leaves it. */
 const BAR_KEYS = oneTabStop({
@@ -1197,6 +1200,18 @@ export function TerminalsPage({
     !id &&
     !refused &&
     homeShows(list.data ? sessions.length : null, noneHosted ? needsCards(todo).length : 0);
+  const herdrHere = herdr.data?.installed === true;
+  // The page with every session's work, named only in the mode that shows it (lib/modes.ts).
+  const everySession = pageShows('/everything', modes.ctx) ? (
+    <>
+      {' '}
+      {TERMINAL.everySession}{' '}
+      <Link to="/everything" className={INLINE_LINK}>
+        {EVERYTHING}
+      </Link>
+      .
+    </>
+  ) : null;
   // The empty state: why nothing lists, or how to start a first session (with herdr's import).
   const intro = (
     <EmptyState
@@ -1216,7 +1231,7 @@ export function TerminalsPage({
               <Plus aria-hidden="true" /> {TERMINAL.newSession}
             </Button>
             {/* A first start where herdr is on the machine: its import, here as in Settings. */}
-            {list.data && sessions.length === 0 && herdr.data?.installed && (
+            {list.data && sessions.length === 0 && herdrHere && (
               <Button variant="outline" onClick={() => setHerdrOpen(true)}>
                 <ArrowDownToLine aria-hidden="true" /> {TERMINAL.importHerdr}
               </Button>
@@ -1226,11 +1241,16 @@ export function TerminalsPage({
       }
     >
       <p>
-        {refused
-          ? list.error?.message
-          : list.data && sessions.length === 0
-            ? TERMINAL.noneBody
-            : TERMINAL.pickOne}
+        {refused ? (
+          list.error?.message
+        ) : list.data && sessions.length === 0 ? (
+          TERMINAL.noneBody(herdrHere)
+        ) : (
+          <>
+            {TERMINAL.pickOne}
+            {everySession}
+          </>
+        )}
       </p>
       {!refused && list.data && sessions.length === 0 && (
         <p>
@@ -1319,7 +1339,10 @@ export function TerminalsPage({
           <p className="px-3 py-2 text-muted-foreground text-sm">{list.error?.message}</p>
         ) : sessions.length === 0 ? (
           <div className="grid gap-3 px-3 py-3 text-sm">
-            <p className="text-muted-foreground">{TERMINAL.noneList}</p>
+            <p className="text-muted-foreground">
+              {TERMINAL.noneList(herdrHere)}
+              {everySession}
+            </p>
           </div>
         ) : sorted.length === 0 ? (
           <div role="status" className="grid justify-items-start gap-2 px-3 py-3 text-sm">

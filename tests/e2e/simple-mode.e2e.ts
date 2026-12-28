@@ -83,6 +83,11 @@ test('a new install opens simple: the column’s pages, and Everything offered n
   const toggle = column(page).locator('[data-mode-switch]');
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
 
+  // The first screen names no page this mode hides.
+  const list = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
+  await expect(list).toContainText('Sessions you start or resume show here');
+  await expect(list).not.toContainText(/board|Everything/);
+
   // The palette: no Everything, but the switch.
   await page.keyboard.press('ControlOrMeta+k');
   const palette = page.getByRole('dialog');
