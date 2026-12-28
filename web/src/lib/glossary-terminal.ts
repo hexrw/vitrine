@@ -479,6 +479,10 @@ export const TERMINAL = {
   ticketStartsWhere: 'change them in Settings',
   trust: 'Trust this folder',
   trustAbout: 'What trusting the folder answers',
+  /** Under the box, unticked, for a folder no session of Vitrine's has been in. */
+  trustUnticked: 'Unticked, Claude Code asks first and waits for your answer in its terminal.',
+  /** Beside Start session while no project is chosen and no path is typed. */
+  chooseFirst: 'Choose a folder first',
   trustHint:
     'If Claude Code asks “Is this a project you created or one you trust?”, chooses “Yes, I trust this folder”. Nothing else is answered.',
   // Start options: how claude starts for this session (src/shared/start-options.ts has each

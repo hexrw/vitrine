@@ -902,10 +902,19 @@ test('a path typed in the Project list is taken as the folder, and the ways on s
   const dialog = page.getByRole('dialog', { name: 'New session' });
   const option = (name: string | RegExp) => page.getByRole('option', { name });
   try {
+    // As on a new install: no project known, so none is chosen.
+    await page.route('**/api/projects', async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...(await response.json()), projects: [] } });
+    });
     await page.goto('/sessions');
     await page.locator('[data-new-session]').click();
+    // No project chosen: the dialog opens on that field, and says what Start session waits for.
     const projectBox = dialog.getByRole('combobox', { name: 'Project' });
-    await projectBox.focus();
+    await expect(projectBox).toBeFocused();
+    const start = dialog.getByRole('button', { name: 'Start session' });
+    await expect(start).toBeDisabled();
+    await expect(start).toHaveAccessibleDescription('Choose a folder first');
     await page.keyboard.type('no-such-name');
     await expect(page.getByText('No project matches.')).toBeVisible();
     await expect(option('Another folder…')).toBeVisible();
@@ -920,7 +929,15 @@ test('a path typed in the Project list is taken as the folder, and the ways on s
     const field = dialog.getByRole('textbox', { name: 'Folder' });
     await expect(field).toHaveValue(folder);
     await expect(field).toBeFocused();
-    await expect(dialog.getByRole('button', { name: 'Start session' })).toBeEnabled();
+    await expect(start).toBeEnabled();
+    await expect(dialog.getByText('Choose a folder first')).toHaveCount(0);
+    // A folder no project holds: what leaving the box unticked means stands under it.
+    const trust = dialog.getByRole('checkbox', { name: 'Trust this folder' });
+    const hint = dialog.getByText('Unticked, Claude Code asks first');
+    await expect(trust).not.toBeChecked();
+    await expect(hint).toBeVisible();
+    await trust.click();
+    await expect(hint).toHaveCount(0);
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }

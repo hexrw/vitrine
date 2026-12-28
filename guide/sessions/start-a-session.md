@@ -17,7 +17,7 @@ Vitrine runs each session in its own terminal, which keeps running when you clos
 5. **Start options**, closed under the fields, hold two more, both optional:
    - **Ticket**: type a key or words to find one in the project's ticket sources ([Tickets and connections](../projects/tickets-and-connections.md)).
    - **Title**: the folder's name, or the ticket's key and title, until you change it.
-6. Press **Start session**, or Enter; in the first prompt, where Enter starts a new line, ⌘Enter.
+6. Press **Start session** (off until a folder is chosen), or Enter; in the first prompt, where Enter starts a new line, ⌘Enter.
 
 Opened from a ticket, the dialog shows the ticket and stands on it: Enter starts.
 
@@ -37,7 +37,7 @@ The first of them, **Runs in**, shows only while **Sessions through the Agent SD
 
 ## A folder Claude Code has not seen
 
-Claude Code asks whether to trust a new folder. Tick **Trust this folder** to answer yes for you; otherwise the session waits, its row saying **Asks to trust this folder**, until you answer in its terminal. Its chat says the same, with **Show the terminal**; nothing can be sent before you have answered.
+Claude Code asks whether to trust a new folder. Tick **Trust this folder** to answer yes for you, as the line under it says for a folder new to Vitrine; otherwise the session waits, its row saying **Asks to trust this folder**, until you answer in its terminal. Its chat says the same, with **Show the terminal**; nothing can be sent before you have answered.
 
 ## From a terminal
 

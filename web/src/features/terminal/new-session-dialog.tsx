@@ -128,6 +128,7 @@ import {
   keyPrefixOf,
   type NewAction,
   type NewSessionSeed,
+  needsPlace,
   newAction,
   orderWorktrees,
   projectFolders,
@@ -364,7 +365,14 @@ function NewSessionForm({ onDoes, ...props }: FormProps & { onDoes: (does: Does)
       className="min-w-0 gap-4"
     >
       {/* The project governs both tabs: a new session starts in it, Resume lists its sessions. */}
-      <ProjectPart tab={tab} known={known} choice={choice} onEnter={enter} />
+      <ProjectPart
+        tab={tab}
+        known={known}
+        choice={choice}
+        // A dialog opened on a ticket, or to resume, stands on that.
+        opensHere={!props.seed.ticket && !props.seed.resume}
+        onEnter={enter}
+      />
       <TabsList className="w-full sm:w-fit pointer-coarse:group-data-[orientation=horizontal]/tabs:h-auto">
         <TabsTrigger value="new" className="px-4 pointer-coarse:h-11">
           {TERMINAL.newTab}
@@ -541,11 +549,14 @@ function ProjectPart({
   tab,
   known,
   choice,
+  opensHere,
   onEnter,
 }: {
   tab: Tab;
   known: ReturnType<typeof useProjects>;
   choice: ProjectChoice;
+  /** The dialog may open on this field: it does while no project is chosen. */
+  opensHere: boolean;
   onEnter: () => void;
 }) {
   const ids = { project: useId(), path: useId(), repository: useId(), destination: useId() };
@@ -553,6 +564,20 @@ function ProjectPart({
   const resume = tab === 'resume';
   const placeNow = choice.placeNow;
   const repositoryProblem = placeNow?.repositoryProblem ?? null;
+  const starts =
+    opensHere && mode === 'project' && needsPlace(mode, !!choice.project, choice.otherPath);
+  // The projects read after the dialog opened: it stood on the first prompt meanwhile, and goes on
+  // to this field unless something is written there or the person has gone elsewhere.
+  const read = !!known.projectsData;
+  const waited = useRef(!read);
+  useEffect(() => {
+    if (!read || !waited.current) return;
+    waited.current = false;
+    const at = document.activeElement;
+    const untouched =
+      at instanceof HTMLTextAreaElement && at.hasAttribute('data-first-focus') && !at.value;
+    if (starts && untouched) document.getElementById(ids.project)?.focus();
+  }, [read, starts, ids.project]);
   return (
     // Enter in a field of its own (the folder typed) does what Enter does on the tab.
     <form
@@ -580,6 +605,7 @@ function ProjectPart({
             onAll={resume ? choice.onAll : null}
             pathField={ids.path}
             githubField={ids.repository}
+            firstFocus={starts}
           />
         )}
         {mode === 'github' && (
@@ -646,6 +672,7 @@ function NewTab({
     title: useId(),
     prompt: useId(),
     trust: useId(),
+    place: useId(),
   };
   const promptBox = useRef<HTMLTextAreaElement>(null);
   const { host, hosted, projectsData } = known;
@@ -653,6 +680,8 @@ function NewTab({
   const { projectChosen, projectId, project, otherPath, placeNow, placePath, cloned } = choice;
   const clonedHere = choice.clonedHere;
   const github = choice.github;
+  // Not before the projects are read: one of them may be the one it opens on.
+  const noPlace = !!projectsData && needsPlace(mode, !!project, otherPath);
 
   const info = useQuery({
     ...startQuery(projectId ?? ''),
@@ -789,13 +818,13 @@ function NewTab({
             : name && !nameProblem && !nameTaken && where.folder
               ? worktreePath(where.folder, name)
               : null;
-  const trust =
-    trustChosen ??
-    (mode === 'project'
+  const trustDefault =
+    mode === 'project'
       ? !!project
       : clonedHere
         ? clonedHere.trust
-        : trustByDefault(placePath ?? (otherPath || null), projectsData?.projects ?? [], host));
+        : trustByDefault(placePath ?? (otherPath || null), projectsData?.projects ?? [], host);
+  const trust = trustChosen ?? trustDefault;
 
   // Once cloned, the person goes on at what the session starts on.
   useEffect(() => {
@@ -1120,7 +1149,14 @@ function NewTab({
           Opening the session already there takes none of them but the ticket, which chose it. */}
       {mode !== 'github' && (
         <div className="grid min-w-0 gap-3.5">
-          {!opening && <Trust id={ids.trust} checked={trust} onChange={setTrust} />}
+          {!opening && (
+            <Trust
+              id={ids.trust}
+              checked={trust}
+              asks={mode === 'other' && !!placePath && !trustDefault}
+              onChange={setTrust}
+            />
+          )}
           <StartOptionsPart
             state={startOptions}
             refusal={refusal ?? folderWhy}
@@ -1170,6 +1206,15 @@ function NewTab({
       )}
 
       <Footer>
+        {/* Why Start session is off: left of the buttons, over them where they are stacked. */}
+        {noPlace && !opening && (
+          <p
+            id={ids.place}
+            className="text-muted-foreground text-sm max-sm:order-last max-sm:text-center sm:mr-auto"
+          >
+            {TERMINAL.chooseFirst}
+          </p>
+        )}
         <Button type="button" variant="outline" className="pointer-coarse:h-11" onClick={onCancel}>
           {TERMINAL.cancel}
         </Button>
@@ -1227,7 +1272,13 @@ function NewTab({
                 {TERMINAL.openIt}
               </Button>
             )}
-            <Button type="submit" form={formId} disabled={!ready} className="pointer-coarse:h-11">
+            <Button
+              type="submit"
+              form={formId}
+              disabled={!ready}
+              aria-describedby={noPlace ? ids.place : undefined}
+              className="pointer-coarse:h-11"
+            >
               {busy ? <Spinner /> : null}
               {createWorktree.isPending
                 ? TERMINAL.makingWorktree
@@ -2011,18 +2062,23 @@ function Part({
 function Trust({
   id,
   checked,
+  asks,
   onChange,
 }: {
   id: string;
   checked: boolean;
+  /** Left unticked, Claude Code asks: no known project holds the folder. */
+  asks: boolean;
   onChange: (checked: boolean) => void;
 }) {
+  const hint = asks && !checked;
   // What it answers, on demand: a click (or a tap) on the sign beside it.
-  return (
+  const row = (
     <div className="flex items-center gap-3">
       <Checkbox
         id={id}
         checked={checked}
+        aria-describedby={hint ? `${id}-hint` : undefined}
         onCheckedChange={(next) => onChange(next === true)}
         // 44 px to a finger: the box stays 16 px, what takes the touch grows around it.
         className="relative pointer-coarse:after:absolute pointer-coarse:after:-inset-3.5"
@@ -2055,6 +2111,17 @@ function Trust({
       </div>
     </div>
   );
+  // What happens else, under it: its words start under the label's.
+  return (
+    <div className="grid gap-1">
+      {row}
+      {hint && (
+        <p id={`${id}-hint`} className="pl-7 text-muted-foreground text-xs">
+          {TERMINAL.trustUnticked}
+        </p>
+      )}
+    </div>
+  );
 }
 
 // ---------------------------------------------------------- comboboxes
@@ -2073,6 +2140,7 @@ function ProjectCombo({
   onEnter,
   pathField,
   githubField,
+  firstFocus,
 }: {
   id: string;
   projects: ProjectSummary[];
@@ -2093,12 +2161,15 @@ function ProjectCombo({
   pathField: string;
   /** The repository field's id: choosing From GitHub moves the focus there (once it shows). */
   githubField: string;
+  /** The field the dialog opens on. */
+  firstFocus: boolean;
 }) {
   const pathOf = (p: ProjectSummary) => projectFolders(p, host)[0] ?? '';
   const other = mode === 'other';
   return (
     <Combo
       id={id}
+      firstFocus={firstFocus}
       display={
         mode === 'github' ? (
           <>
