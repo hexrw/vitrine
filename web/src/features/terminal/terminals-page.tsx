@@ -456,9 +456,13 @@ export function TerminalsPage({
     auto: boolean;
   } | null>(null);
   const screenAsked = useRef<number | null>(null);
+  // The session whose terminal the person asked for (Show the terminal, the views' switch, T): it
+  // takes the keys as it shows. Under a finger they come with a tap, and the keyboard with them.
+  const terminalAsked = useRef<string | null>(null);
   const setPaneView = (next: PaneView) => {
     setScreenFor(null);
     setStoredPane(next);
+    terminalAsked.current = next === 'terminal' && chat && !finger ? id : null;
   };
   const forScreen = screenFor !== null && screenFor.id === id;
   // What the session runs in decides what its page offers (lib/session-kind.ts): one through the
@@ -485,6 +489,12 @@ export function TerminalsPage({
     // whatever this browser shows for the others.
     chat: finger ? false : paneKnown && current ? chat : null,
     box: chatInput,
+  });
+  useEffect(() => {
+    if (chat || terminalAsked.current === null) return;
+    const here = terminalAsked.current === id;
+    terminalAsked.current = null;
+    if (here) terminal.current?.ask();
   });
   // Fit to this phone, offered by the terminal on a paired device (phone-fit-store.ts).
   const phoneFit = usePhoneFit(current?.id);
@@ -590,6 +600,7 @@ export function TerminalsPage({
     // Known to have no terminal, its panel shows and the pane's stored choice stays.
     if (pane === 'terminal') setSdkPanel(id);
     if (kind.terminal) setPaneView(pane);
+    if (pane === 'terminal' && kind.terminal && !finger) terminalAsked.current = id;
     void navigate({
       to: '/sessions/{-$id}',
       params: { id: id ?? undefined },

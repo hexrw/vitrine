@@ -282,6 +282,10 @@ test('the chat view: switch and keys, a streamed reply, send, queue, interrupt, 
     );
     await expect(chat).toHaveCount(0);
     await shows(page, /fake claude \S+ ready/);
+    // Asked for, the terminal takes the keys: Ctrl+\ gives them back to the page before T.
+    await expect(page.locator('.xterm-helper-textarea')).toBeFocused();
+    await page.keyboard.press('Control+\\');
+    await expect(page.locator('.xterm-helper-textarea')).not.toBeFocused();
     await page.keyboard.press('t');
     await expect(views.getByRole('radio', { name: 'Chat' })).toHaveAttribute(
       'aria-checked',
@@ -479,6 +483,9 @@ test('the chat view: switch and keys, a streamed reply, send, queue, interrupt, 
       'aria-checked',
       'true',
     );
+    // Asked for, the terminal has the keys; the closing menu does not take them back.
+    await expect(page.getByRole('menu')).toHaveCount(0);
+    await expect(page.locator('.xterm-helper-textarea')).toBeFocused();
     // By keys alone: Enter opens the menu, the arrows reach the entry, Enter runs it. The menu
     // moves the focus a moment after each arrow (a timer of its own), later still while the page
     // is busy, so each arrow waits for the focus to move before the next is pressed.
@@ -1409,7 +1416,8 @@ test('a folder Claude Code asks to trust: the chat says so with the way to the t
     // The button is the switch's Terminal; the answer is given there, by the owner.
     await note.getByRole('button', { name: 'Show the terminal' }).click();
     await shows(page, /Trust this folder\?/);
-    await page.locator('.xterm').click();
+    // The terminal has the keys at once, with no click in it.
+    await expect(page.locator('.xterm-helper-textarea')).toBeFocused();
     await page.keyboard.press('ArrowDown');
     await shows(page, /❯ Yes, I trust this folder/);
     await page.keyboard.press('Enter');

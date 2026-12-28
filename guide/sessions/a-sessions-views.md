@@ -14,7 +14,7 @@ A session has three views in one switch at the top of its pane: **Overview**, **
 | **Chat** | The conversation, with a box to write in ([Send a message](../chat/send-a-message.md)) | T switches |
 | **Terminal** | Claude Code itself, as in a terminal window ([The terminal view](../terminal/the-terminal-view.md)) | T switches |
 
-The three stand beside the menu at the top right, in the same place in every view. Chat and Terminal are two views of the same running Claude Code: switching never stops it. When a chat opens on a computer, you can write in its box at once. Which one a session opens on is the setting **Open a session on**; afterwards your browser remembers the last one. The menus have **Show the chat** and **Show the terminal**.
+The three stand beside the menu at the top right, in the same place in every view. Chat and Terminal are two views of the same running Claude Code: switching never stops it. When a chat opens on a computer, you can write in its box at once; when you switch to the terminal, your keys go to Claude Code at once, and Ctrl+\ gives them back to the page. Which one a session opens on is the setting **Open a session on**; afterwards your browser remembers the last one. The menus have **Show the chat** and **Show the terminal**.
 
 A session that runs through the Agent SDK has no Terminal view ([Run a session without a terminal](run-without-a-terminal.md)).
 
