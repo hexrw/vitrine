@@ -1,0 +1,669 @@
+// What a session may ask the desktop app to do on this computer, and who lets it (docs/desktop.md,
+// "What a session may ask for"): three named actions with typed arguments, checked here; a request
+// that waits for the owner, or that a rule of the allow list covers; what the owner's presence
+// changes; and the work as the app takes it, once. Nothing here opens anything: the app does, in its
+// own process, after it checked the same again.
+//
+// Every request is a row and stays one, the refused ones and those a rule let through included. A
+// rule is matched on whole values, never on a prefix, and only the owner's routes write one
+// (src/server/system-routes.ts).
+import { realpathSync, statSync } from 'node:fs';
+import { isAbsolute, join, relative, sep } from 'node:path';
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
+import type {
+  DesktopWork,
+  PresenceWord,
+  SystemAction,
+  SystemOutcome,
+  SystemPlace,
+  SystemReach,
+  SystemRequest,
+  SystemRule,
+} from '../shared/types.ts';
+import { atomic, type Db, newId } from './db.ts';
+import { clip, redact } from './redact.ts';
+import * as t from './schema.ts';
+
+/** A request nobody decided lapses after this long, or when its session ends. */
+export const LAPSES_MS = 12 * 60 * 60_000;
+/** A rule goes when it was not used for this long. */
+export const RULE_UNUSED_MS = 30 * 24 * 60 * 60_000;
+/** With the owner at the computer a rule lets one thing a session open in this long. */
+export const PACE_MS = 60_000;
+/** What the app took and said nothing of for this long has failed; it is never handed out again. */
+export const SILENT_MS = 2 * 60_000;
+/** How many requests of one session may wait at once. */
+export const WAITING_MAX = 5;
+/** How many rows of requests that are over are kept. */
+const RECORD_MAX = 2000;
+const ADDRESS_MAX = 2000;
+const WHY_MAX = 200;
+/** What an action answered is cut to this in the record. */
+const SAY_MAX = 200;
+
+export const NO_SCREEN =
+  'This computer is a server: nobody is at its screen. Give the person the link in your reply.';
+export const NO_APP =
+  'The Vitrine desktop app is not installed on this computer, so nothing can be opened from here. Give the person the link or the path in your reply.';
+export const APP_CLOSED = 'The desktop app is not open.';
+export const TOO_MANY = `${WAITING_MAX} requests of this session wait for the person already. Wait for one, or take one back with vitrine system cancel <id>.`;
+const NO_ANSWER = 'The desktop app took it and never said what came of it.';
+const LAPSED = 'Nobody decided in time.';
+
+type Row = typeof t.systemRequests.$inferSelect;
+type Rule = typeof t.systemRules.$inferSelect;
+
+// ------------------------------------------------------------------ the actions
+
+export const ACTIONS: readonly SystemAction[] = ['open-url', 'open-folder', 'show-file'];
+const PLACES: Readonly<Record<SystemAction, readonly SystemPlace[]>> = {
+  'open-url': [],
+  'open-folder': ['editor', 'terminal', 'files'],
+  'show-file': ['editor', 'files'],
+};
+
+/** A request with its arguments checked. */
+export interface Checked {
+  action: SystemAction;
+  place: SystemPlace | null;
+  target: string;
+  folder: string;
+  fixed: string;
+}
+
+/** This Vitrine's own addresses, which no session may have opened: a page there is the owner's. */
+export interface OwnAddress {
+  port: number;
+  /** Other names it answers to, such as remote access's. */
+  names: readonly string[];
+}
+
+/** Line ends, control characters and those that hide or turn text around. */
+const UNSEEN = /[\p{C}\p{Zl}\p{Zp}]/u;
+
+/** An address's host and port, which a rule fixes: `localhost:5173`, `github.com` for https. */
+export const hostOf = (url: URL): string =>
+  url.port === '' && url.protocol === 'http:' ? `${url.hostname}:80` : url.host;
+
+/** The address as it will be opened, or why it is not. */
+export function checkAddress(text: string, own: OwnAddress): URL | string {
+  if (text.length > ADDRESS_MAX) return `An address has at most ${ADDRESS_MAX} characters.`;
+  if (UNSEEN.test(text)) return 'The address holds characters that cannot be seen.';
+  const url = URL.canParse(text) ? new URL(text) : null;
+  if (!url || (url.protocol !== 'http:' && url.protocol !== 'https:') || !url.hostname) {
+    return 'Only a whole http or https address can be opened.';
+  }
+  if (url.username || url.password)
+    return 'An address with a user name or a password is not opened.';
+  // Whatever the name: any name can lead to this computer.
+  const port = Number(url.port || (url.protocol === 'https:' ? 443 : 80));
+  const name = url.hostname.replace(/\.$/, '').toLowerCase();
+  if (port === own.port || own.names.some((one) => one.toLowerCase() === name)) {
+    return 'Vitrine’s own address is not opened for a session. End your reply with the view: link instead.';
+  }
+  return url;
+}
+
+/** A file's path from the folder, with every link followed, or null for one that is not inside. */
+export function fileInside(folder: string, file: string): string | null {
+  try {
+    const root = realpathSync(folder);
+    const whole = realpathSync(isAbsolute(file) ? file : join(root, file));
+    const from = relative(root, whole);
+    if (!from || from === '..' || from.startsWith(`..${sep}`) || isAbsolute(from)) return null;
+    return statSync(whole).isFile() ? from : null;
+  } catch {
+    return null;
+  }
+}
+
+/** What is asked for, checked; a text is why it is refused. */
+export function check(
+  asked: { action: SystemAction; place?: unknown; target?: unknown },
+  folder: string | null,
+  own: OwnAddress,
+): Checked | string {
+  const { action } = asked;
+  const target = typeof asked.target === 'string' ? asked.target.trim() : '';
+  if (action === 'open-url') {
+    const url = checkAddress(target, own);
+    if (typeof url === 'string') return url;
+    return { action, place: null, target: url.href, folder: '', fixed: hostOf(url) };
+  }
+  const wanted = asked.place ?? (action === 'show-file' ? 'files' : 'editor');
+  const place = PLACES[action].find((one) => one === wanted);
+  if (!place) return `${action} opens in one of: ${PLACES[action].join(', ')}.`;
+  if (!folder) return 'This session has no folder Vitrine knows of.';
+  if (UNSEEN.test(folder)) return 'The folder’s name holds characters that cannot be seen.';
+  if (action === 'open-folder') {
+    if (target) return 'open-folder takes no path: it opens this session’s own folder.';
+    return { action, place, target: '', folder, fixed: place };
+  }
+  if (!target) return 'show-file needs a file of this session’s folder.';
+  const file = fileInside(folder, target);
+  if (file === null) return 'That is no file of this session’s folder.';
+  if (UNSEEN.test(file)) return 'The file’s name holds characters that cannot be seen.';
+  return { action, place, target: file, folder, fixed: place };
+}
+
+// ----------------------------------------------------------------- the presence
+
+/**
+ * What an action does, as far as presence cares: it opens something; it reads the screen or another
+ * program; it runs an action the owner saved.
+ */
+export type ActionClass = 'opens' | 'reads' | 'saved';
+/**
+ * do: at once, without the keyboard. pace: as do, one a minute for a session. ask: the owner
+ * decides, however long that takes. refuse: nobody is there to see it.
+ */
+export type Presence = 'do' | 'pace' | 'ask' | 'refuse';
+
+/**
+ * What the owner's presence makes of a request. `covered`: a rule of the allow list covers it.
+ * `whileAway`: the owner lets this saved action run while they are away.
+ */
+export function mayDo(
+  word: PresenceWord,
+  what: ActionClass,
+  { covered = false, whileAway = false }: { covered?: boolean; whileAway?: boolean } = {},
+): Presence {
+  if (word === 'nobody') return 'refuse';
+  // Asked each time, and never done unseen.
+  if (what === 'reads' || !covered) return 'ask';
+  if (word === 'away') return what === 'opens' || whileAway ? 'do' : 'ask';
+  return what === 'opens' ? 'pace' : 'do';
+}
+
+// ------------------------------------------------------------------- the record
+
+/** The sessions of these that run on: a request of any other has lapsed. */
+const notEnded = (db: Db) =>
+  db.select({ id: t.sessions.id }).from(t.sessions).where(ne(t.sessions.status, 'ended'));
+
+/** Still to be decided or done: young enough, and its session has not ended. */
+const alive = (db: Db, now: number) =>
+  and(
+    isNull(t.systemRequests.claimedAt),
+    gt(t.systemRequests.createdAt, now - LAPSES_MS),
+    inArray(t.systemRequests.sessionId, notEnded(db)),
+  );
+
+const isWaiting = (db: Db, now: number) =>
+  and(eq(t.systemRequests.state, 'waiting'), alive(db, now));
+const isWork = (db: Db, now: number) => and(eq(t.systemRequests.state, 'allowed'), alive(db, now));
+
+/** Those that wait for the owner, the oldest first. */
+export const waitingRequests = (db: Db, now = Date.now()): SystemRequest[] =>
+  db
+    .select()
+    .from(t.systemRequests)
+    .where(isWaiting(db, now))
+    .orderBy(asc(t.systemRequests.createdAt), asc(t.systemRequests.id))
+    .all()
+    .map(requestOf);
+
+/** How many wait, by session. */
+export function systemAskCounts(db: Db, now = Date.now()): Map<string, number> {
+  const rows = db
+    .select({ id: t.systemRequests.sessionId, n: sql<number>`count(*)` })
+    .from(t.systemRequests)
+    .where(isWaiting(db, now))
+    .groupBy(t.systemRequests.sessionId)
+    .all();
+  return new Map(rows.map((row) => [row.id, row.n]));
+}
+
+/** How many allowed ones the app has not taken. */
+export const workCount = (db: Db, now = Date.now()): number =>
+  db.select({ n: sql<number>`count(*)` }).from(t.systemRequests).where(isWork(db, now)).get()?.n ??
+  0;
+
+/** The newest requests, of one session or of all; `over`: without those that wait. */
+export const latestRequests = (
+  db: Db,
+  { session, over = false, limit }: { session?: string; over?: boolean; limit: number },
+): SystemRequest[] =>
+  db
+    .select()
+    .from(t.systemRequests)
+    .where(
+      and(
+        session === undefined ? undefined : eq(t.systemRequests.sessionId, session),
+        over ? ne(t.systemRequests.state, 'waiting') : undefined,
+      ),
+    )
+    .orderBy(desc(t.systemRequests.createdAt), desc(t.systemRequests.id))
+    .limit(limit)
+    .all()
+    .map(requestOf);
+
+const rowOf = (db: Db, id: string): Row | undefined =>
+  db.select().from(t.systemRequests).where(eq(t.systemRequests.id, id)).get();
+
+export function requestById(db: Db, id: string): SystemRequest | null {
+  const row = rowOf(db, id);
+  return row ? requestOf(row) : null;
+}
+
+const requestOf = (row: Row): SystemRequest => ({
+  id: row.id,
+  sessionId: row.sessionId,
+  action: row.action as SystemAction,
+  place: row.place as SystemPlace | null,
+  target: row.target,
+  folder: row.folder,
+  fixed: row.fixed,
+  why: row.why,
+  state: row.state as SystemRequest['state'],
+  ready: row.ready === 1,
+  decidedBy: row.decidedBy as SystemRequest['decidedBy'],
+  reach: row.reach as SystemReach | null,
+  outcome: row.outcome as SystemOutcome | null,
+  say: row.say,
+  createdAt: row.createdAt,
+  decidedAt: row.decidedAt,
+  endedAt: row.endedAt,
+  lapsesAt: row.createdAt + LAPSES_MS,
+});
+
+const set = (db: Db, id: string, fields: Partial<Row>): void =>
+  void db.update(t.systemRequests).set(fields).where(eq(t.systemRequests.id, id)).run();
+
+/**
+ * Writes down what time has decided: requests that lapsed, work the app took and said nothing of,
+ * rules not used for long, and the oldest rows over the limit. True when a page shows it. Reads do
+ * without it (`alive`), so a GET changes nothing.
+ */
+export function settle(db: Db, now = Date.now()): boolean {
+  return atomic(db, () => {
+    const over = db
+      .update(t.systemRequests)
+      .set({ state: 'lapsed', say: LAPSED, decidedBy: 'vitrine', ready: 0, endedAt: now })
+      .where(
+        and(
+          inArray(t.systemRequests.state, ['waiting', 'allowed']),
+          isNull(t.systemRequests.claimedAt),
+          sql`NOT (${alive(db, now)})`,
+        ),
+      )
+      .run().changes;
+    const silent = db
+      .update(t.systemRequests)
+      .set({ outcome: 'failed', say: NO_ANSWER, endedAt: now })
+      .where(
+        and(
+          isNotNull(t.systemRequests.claimedAt),
+          isNull(t.systemRequests.outcome),
+          sql`${t.systemRequests.claimedAt} <= ${now - SILENT_MS}`,
+        ),
+      )
+      .run().changes;
+    const unused = db
+      .delete(t.systemRules)
+      .where(
+        sql`coalesce(${t.systemRules.usedAt}, ${t.systemRules.createdAt}) <= ${now - RULE_UNUSED_MS}`,
+      )
+      .run().changes;
+    db.run(sql`DELETE FROM system_requests WHERE ended_at IS NOT NULL AND id NOT IN
+      (SELECT id FROM system_requests ORDER BY created_at DESC, id DESC LIMIT ${RECORD_MAX})`);
+    return over + silent + unused > 0;
+  });
+}
+
+// --------------------------------------------------------------- the allow list
+
+/** Whom a request is from, for a rule: its session, and its project when it has one. */
+interface From {
+  sessionId: string;
+  projectId: string | null;
+}
+
+/** The rule that covers this action on exactly this for this session; the session's own first. */
+export function ruleFor(
+  db: Db,
+  { sessionId, projectId }: From,
+  { action, fixed }: Pick<Checked, 'action' | 'fixed'>,
+  now = Date.now(),
+): Rule | null {
+  const found = db
+    .select()
+    .from(t.systemRules)
+    .where(
+      and(
+        eq(t.systemRules.action, action),
+        eq(t.systemRules.fixed, fixed),
+        or(
+          eq(t.systemRules.sessionId, sessionId),
+          projectId === null ? undefined : eq(t.systemRules.projectId, projectId),
+        ),
+        sql`coalesce(${t.systemRules.usedAt}, ${t.systemRules.createdAt}) > ${now - RULE_UNUSED_MS}`,
+      ),
+    )
+    .all();
+  return found.find((rule) => rule.sessionId === sessionId) ?? found[0] ?? null;
+}
+
+const reachOf = (rule: Rule): 'session' | 'project' => (rule.sessionId ? 'session' : 'project');
+
+/** The allow list, the newest first, without what has expired. */
+export const listRules = (
+  db: Db,
+  nameOf: (rule: { sessionId: string | null; projectId: string | null }) => string | null,
+  now = Date.now(),
+): SystemRule[] =>
+  db
+    .select()
+    .from(t.systemRules)
+    .orderBy(desc(t.systemRules.createdAt), desc(t.systemRules.id))
+    .all()
+    .map((rule) => ({
+      id: rule.id,
+      action: rule.action as SystemAction,
+      fixed: rule.fixed,
+      reach: reachOf(rule),
+      name: nameOf(rule),
+      sessionId: rule.sessionId,
+      createdAt: rule.createdAt,
+      usedAt: rule.usedAt,
+      uses: rule.uses,
+      expiresAt: (rule.usedAt ?? rule.createdAt) + RULE_UNUSED_MS,
+    }))
+    .filter((rule) => rule.expiresAt > now);
+
+/** Takes a rule off the list; false when it was not there. What it let through stays on record. */
+export const revokeRule = (db: Db, id: string): boolean =>
+  db.delete(t.systemRules).where(eq(t.systemRules.id, id)).run().changes > 0;
+
+const used = (db: Db, rule: Rule, now: number): void =>
+  void db
+    .update(t.systemRules)
+    .set({ uses: sql`${t.systemRules.uses} + 1`, usedAt: now })
+    .where(eq(t.systemRules.id, rule.id))
+    .run();
+
+/**
+ * Whether a rule had something of this session opened within the pace; `taken`: only what the app
+ * took counts, not what it is still to take.
+ */
+const openedLately = (db: Db, sessionId: string, now: number, taken = false): boolean =>
+  db
+    .select({ id: t.systemRequests.id })
+    .from(t.systemRequests)
+    .where(
+      and(
+        eq(t.systemRequests.sessionId, sessionId),
+        eq(t.systemRequests.decidedBy, 'rule'),
+        eq(t.systemRequests.state, 'allowed'),
+        or(
+          gt(t.systemRequests.claimedAt, now - PACE_MS),
+          taken
+            ? undefined
+            : and(
+                isNull(t.systemRequests.claimedAt),
+                gt(t.systemRequests.decidedAt, now - PACE_MS),
+              ),
+        ),
+      ),
+    )
+    .get() !== undefined;
+
+// -------------------------------------------------------------------- a request
+
+/** Words that came from outside, for a line of the record: no secret, nothing unseen, cut. */
+const said = (words: unknown, max: number): string =>
+  typeof words === 'string'
+    ? clip(redact(words.slice(0, max * 4).replace(/[\p{C}\p{Z}]+/gu, ' ')).trim(), max)
+    : '';
+
+export interface AskContext {
+  word: PresenceWord;
+  /** Whether the desktop app is on this computer. */
+  installed: boolean;
+  own: OwnAddress;
+  folder: string | null;
+  now?: number;
+}
+
+/**
+ * A session's request: refused, let through by a rule, or waiting. The same thing asked while it
+ * waits is that request again. Null when too many of the session's wait.
+ */
+export function askSystem(
+  db: Db,
+  from: From,
+  asked: { action: SystemAction; place?: unknown; target?: unknown; why?: unknown },
+  { word, installed, own, folder, now = Date.now() }: AskContext,
+): SystemRequest | null {
+  const checked = check(asked, folder, own);
+  return atomic(db, () => {
+    const add = (fields: Partial<Row>): SystemRequest => {
+      const row = {
+        id: newId(),
+        ...from,
+        action: asked.action,
+        why: said(asked.why, WHY_MAX),
+        createdAt: now,
+        ...fields,
+      };
+      db.insert(t.systemRequests).values(row).run();
+      return requestById(db, row.id) as SystemRequest;
+    };
+    const refuse = (say: string, fields: Partial<Row> = {}) =>
+      add({ ...fields, state: 'refused', decidedBy: 'vitrine', say, decidedAt: now, endedAt: now });
+    if (typeof checked === 'string') {
+      return refuse(checked, { target: said(asked.target, SAY_MAX) });
+    }
+    if (word === 'nobody') return refuse(NO_SCREEN, checked);
+    if (!installed) return refuse(NO_APP, checked);
+    const mine = db
+      .select()
+      .from(t.systemRequests)
+      .where(and(isWaiting(db, now), eq(t.systemRequests.sessionId, from.sessionId)))
+      .all();
+    const same = mine.find(
+      (row) =>
+        row.action === checked.action &&
+        row.place === checked.place &&
+        row.target === checked.target &&
+        row.folder === checked.folder,
+    );
+    if (same) return requestOf(same);
+    const rule = ruleFor(db, from, checked, now);
+    const verdict = mayDo(word, 'opens', { covered: rule !== null });
+    if (
+      rule &&
+      (verdict === 'do' || (verdict === 'pace' && !openedLately(db, from.sessionId, now)))
+    ) {
+      used(db, rule, now);
+      return add({
+        ...checked,
+        state: 'allowed',
+        decidedBy: 'rule',
+        reach: reachOf(rule),
+        ruleId: rule.id,
+        decidedAt: now,
+      });
+    }
+    if (mine.length >= WAITING_MAX) return null;
+    return add({ ...checked, ready: rule ? 1 : 0 });
+  });
+}
+
+/** Why an answer was not taken. */
+export type NotTaken = 'gone' | 'no-project';
+
+/** The owner's answer to one that waits; only their routes come here. */
+export function answerRequest(
+  db: Db,
+  id: string,
+  { allow, remember = 'once' }: { allow: boolean; remember?: SystemReach },
+  now = Date.now(),
+): SystemRequest | NotTaken {
+  return atomic(db, () => {
+    const row = db
+      .select()
+      .from(t.systemRequests)
+      .where(and(eq(t.systemRequests.id, id), isWaiting(db, now)))
+      .get();
+    if (!row) return 'gone';
+    if (!allow) {
+      set(db, id, { state: 'denied', decidedBy: 'owner', ready: 0, decidedAt: now, endedAt: now });
+      return requestById(db, id) as SystemRequest;
+    }
+    if (remember === 'project' && row.projectId === null) return 'no-project';
+    const ruleId = remember === 'once' ? null : keepRule(db, row, remember, now);
+    set(db, id, {
+      state: 'allowed',
+      decidedBy: 'owner',
+      reach: remember,
+      ruleId,
+      ready: 0,
+      decidedAt: now,
+    });
+    return requestById(db, id) as SystemRequest;
+  });
+}
+
+/** The rule a yes leaves behind; one that says the same already is used once more. */
+function keepRule(db: Db, row: Row, reach: 'session' | 'project', now: number): string {
+  const whom =
+    reach === 'session'
+      ? { sessionId: row.sessionId, projectId: null }
+      : { sessionId: null, projectId: row.projectId };
+  const same = db
+    .select()
+    .from(t.systemRules)
+    .where(
+      and(
+        eq(t.systemRules.action, row.action),
+        eq(t.systemRules.fixed, row.fixed),
+        reach === 'session'
+          ? eq(t.systemRules.sessionId, row.sessionId)
+          : eq(t.systemRules.projectId, row.projectId ?? ''),
+      ),
+    )
+    .get();
+  if (same) {
+    used(db, same, now);
+    return same.id;
+  }
+  const id = newId();
+  db.insert(t.systemRules)
+    .values({
+      id,
+      action: row.action,
+      fixed: row.fixed,
+      ...whom,
+      uses: 1,
+      createdAt: now,
+      usedAt: now,
+    })
+    .run();
+  return id;
+}
+
+/** The session takes back what still waits; null when it is not its own or no longer waits. */
+export function cancelRequest(
+  db: Db,
+  id: string,
+  sessionId: string,
+  now = Date.now(),
+): SystemRequest | null {
+  return atomic(db, () => {
+    const changed = db
+      .update(t.systemRequests)
+      .set({ state: 'cancelled', ready: 0, endedAt: now })
+      .where(
+        and(
+          eq(t.systemRequests.id, id),
+          eq(t.systemRequests.sessionId, sessionId),
+          isWaiting(db, now),
+        ),
+      )
+      .run().changes;
+    return changed > 0 ? requestById(db, id) : null;
+  });
+}
+
+// --------------------------------------------------------------------- the work
+
+/**
+ * The oldest allowed request, taken: it is never handed out again. One a rule let through is held
+ * against the rule and the owner's presence once more, since it may have waited for the app: it
+ * goes back to waiting when the rule is gone or the session had something opened just now.
+ */
+export function claimWork(
+  db: Db,
+  word: PresenceWord,
+  programs: { editor: string; terminal: string },
+  now = Date.now(),
+): DesktopWork | null {
+  return atomic(db, () => {
+    const rows = db
+      .select()
+      .from(t.systemRequests)
+      .where(isWork(db, now))
+      .orderBy(asc(t.systemRequests.decidedAt), asc(t.systemRequests.id))
+      .all();
+    for (const row of rows) {
+      if (word === 'nobody') {
+        set(db, row.id, { state: 'refused', decidedBy: 'vitrine', say: NO_SCREEN, endedAt: now });
+        continue;
+      }
+      if (row.decidedBy === 'rule') {
+        const { action, fixed } = row as Checked;
+        const rule = ruleFor(db, row, { action, fixed }, now);
+        const verdict = mayDo(word, 'opens', { covered: rule !== null });
+        const waits =
+          verdict === 'ask' || (verdict === 'pace' && openedLately(db, row.sessionId, now, true));
+        if (waits) {
+          set(db, row.id, {
+            state: 'waiting',
+            ready: rule ? 1 : 0,
+            decidedBy: null,
+            reach: null,
+            ruleId: null,
+            decidedAt: null,
+          });
+          continue;
+        }
+      }
+      set(db, row.id, { claimedAt: now });
+      return workOf(row, programs);
+    }
+    return null;
+  });
+}
+
+function workOf(row: Row, programs: { editor: string; terminal: string }): DesktopWork {
+  const { id, target, folder } = row;
+  if (row.action === 'open-url') return { id, action: 'open-url', address: target };
+  const place = row.place as SystemPlace;
+  if (row.action === 'show-file' && place !== 'terminal') {
+    return { id, action: 'show-file', place, file: target, folder, ...programs };
+  }
+  return { id, action: 'open-folder', place, folder, ...programs };
+}
+
+/** What the app says came of the work it took; false for one it did not take, or said already. */
+export function endWork(
+  db: Db,
+  id: string,
+  { outcome, say }: { outcome: SystemOutcome; say?: string | null },
+  now = Date.now(),
+): boolean {
+  return (
+    db
+      .update(t.systemRequests)
+      .set({ outcome, say: outcome === 'done' ? null : said(say, SAY_MAX) || null, endedAt: now })
+      .where(
+        and(
+          eq(t.systemRequests.id, id),
+          isNotNull(t.systemRequests.claimedAt),
+          isNull(t.systemRequests.outcome),
+        ),
+      )
+      .run().changes > 0
+  );
+}

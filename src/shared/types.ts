@@ -237,6 +237,8 @@ export interface SessionCard extends Session {
   openQuestions?: number;
   /** Action items the session left for the owner that are still open. Always sent; optional for old fixtures. */
   openActions?: number;
+  /** What it asks the desktop app to do that waits for the owner's word. Absent from older servers. */
+  systemAsks?: number;
   /** Answers to its questions kept for its next prompt (see AnswerDelivery). Absent from older servers. */
   answersWaiting?: number;
   /**
@@ -10902,6 +10904,8 @@ export interface DesktopStatusResponse {
   openAtLogin?: boolean;
   /** What the owner wants of the app's notifications; an older server leaves it out: send none. */
   notify?: DesktopNotify;
+  /** How many allowed requests of sessions wait to be done: the app then claims them, one by one. */
+  work?: number;
 }
 
 /** The settings behind the desktop app's notifications. */
@@ -10945,10 +10949,12 @@ export interface DesktopRequest {
 
 /**
  * POST /api/desktop/lease, every 30 seconds while the app runs: whether it sends the system
- * notifications. Said true, the session daemon sends none for the next 75 seconds. Answers 204.
+ * notifications. Said true, the session daemon sends none for the next 75 seconds. Said at all, the
+ * app counts as open that long, unless it is `closing`. Answers 204.
  */
 export interface DesktopLeaseRequest {
   notifying: boolean;
+  closing?: boolean;
 }
 
 /**
@@ -10990,4 +10996,134 @@ export interface DesktopAsking extends DesktopSession {
   text: string;
   /** Since when it waits; null when unknown. */
   since: number | null;
+}
+
+// ------------------------------------------- what a session asks the desktop app to do
+
+/** The named actions a session may ask for (docs/desktop.md, "What a session may ask for"). */
+export type SystemAction = 'open-url' | 'open-folder' | 'show-file';
+export type SystemPlace = 'editor' | 'terminal' | 'files';
+/** `allowed`: by the owner or a rule; `refused`: by Vitrine, before anyone was asked. */
+export type SystemState = 'waiting' | 'allowed' | 'denied' | 'lapsed' | 'refused' | 'cancelled';
+/** How far a yes reaches: this once, the session, or every session of its project. */
+export type SystemReach = 'once' | 'session' | 'project';
+export type SystemOutcome = 'done' | 'failed' | 'not-here';
+
+/** One request of a session. */
+export interface SystemRequest {
+  id: string;
+  /** The Claude session that asked. */
+  sessionId: string;
+  action: SystemAction;
+  /** Null for an address. */
+  place: SystemPlace | null;
+  /** The whole address, or the file's path from the session's folder; '' for the folder itself. */
+  target: string;
+  /** The session's folder; '' for an address. */
+  folder: string;
+  /** What remembering it would fix: an address's host and port, else the place. */
+  fixed: string;
+  /** The session's own line; never Vitrine's word. */
+  why: string;
+  state: SystemState;
+  /** A rule covers it: it waits only because the session had something opened just now. */
+  ready: boolean;
+  decidedBy: 'owner' | 'rule' | 'vitrine' | null;
+  reach: SystemReach | null;
+  /** Null until the app said what came of it. */
+  outcome: SystemOutcome | null;
+  /** Why it was refused or failed. */
+  say: string | null;
+  createdAt: number;
+  decidedAt: number | null;
+  endedAt: number | null;
+  /** When it lapses if nobody decides. */
+  lapsesAt: number;
+}
+
+/** A request as the owner's pages list it. */
+export interface SystemAsk extends SystemRequest {
+  session: DesktopSession;
+}
+
+/** GET /api/system/requests: those that wait, oldest first, and the newest that no longer do. */
+export interface SystemRequestsResponse {
+  waiting: SystemAsk[];
+  /** Newest first, at most 100; of one session with `?session=`. */
+  record: SystemAsk[];
+  /** Whether the desktop app runs now: without it what is allowed waits. */
+  appOpen: boolean;
+}
+
+/** POST /api/system/requests/:id/answer. */
+export interface SystemAnswerRequest {
+  allow: boolean;
+  /** With `allow`; once when left out. */
+  remember?: SystemReach;
+}
+
+export interface SystemAnswerResponse {
+  request: SystemRequest;
+}
+
+/** A line of the allow list. */
+export interface SystemRule {
+  id: string;
+  action: SystemAction;
+  fixed: string;
+  /** Who it is for: one session, or every session of a project. */
+  reach: 'session' | 'project';
+  /** The session's title or the project's name; null when Vitrine no longer has it. */
+  name: string | null;
+  sessionId: string | null;
+  createdAt: number;
+  usedAt: number | null;
+  uses: number;
+  /** When it goes by itself if it is not used before. */
+  expiresAt: number;
+}
+
+/** GET /api/system/rules. */
+export interface SystemRulesResponse {
+  rules: SystemRule[];
+}
+
+/** POST /api/system/agent/request, by `vitrine system`. */
+export interface SystemAgentRequest {
+  action: SystemAction;
+  place?: SystemPlace;
+  target?: string;
+  why?: string;
+}
+
+/** What the agent's routes answer: its own request, and what to know while it waits. */
+export interface SystemAgentResponse {
+  request: SystemRequest;
+  /** "The desktop app is not open." and the like. */
+  note?: string | null;
+}
+
+export interface SystemAgentListResponse {
+  requests: SystemRequest[];
+}
+
+/** What the desktop app does next, in the words of its own enum (desktop/src-tauri/src/work.rs). */
+export type DesktopWork = { id: string } & (
+  | { action: 'open-url'; address: string }
+  | ({ action: 'open-folder'; place: SystemPlace } & DesktopFolderResponse)
+  | ({ action: 'show-file'; place: 'editor' | 'files'; file: string } & DesktopFolderResponse)
+);
+
+/**
+ * POST /api/desktop/work/claim, with a proof as the folder: the oldest allowed request, which is
+ * handed out once and never again; null for none.
+ */
+export interface DesktopWorkResponse {
+  work: DesktopWork | null;
+}
+
+/** POST /api/desktop/work/:id/outcome. Answers 204. */
+export interface DesktopOutcomeRequest {
+  outcome: SystemOutcome;
+  say?: string;
 }

@@ -44,6 +44,7 @@ import { applyVideoRetention } from '../core/storage.ts';
 import { purgeExpiredTrash } from '../core/store.ts';
 import { fileVitrineSuggestions } from '../core/suggestion-signals.ts';
 import { ProviderSync } from '../core/sync.ts';
+import { settle } from '../core/system-requests.ts';
 import { TicketSearch } from '../core/ticket-search.ts';
 import { setPartSink, setTaskSink, timed } from '../core/timed.ts';
 import { sweepTodo } from '../core/todo.ts';
@@ -95,12 +96,15 @@ import { Scheduler } from './scheduler.ts';
 import { SdkSessions } from './sdk-sessions.ts';
 import { SelfControl } from './self-control.ts';
 import { ServerSlot } from './slot-routes.ts';
+import { ownNames } from './system-routes.ts';
 import { type BridgeSocket, TerminalBridge } from './terminals.ts';
 
 /** How long after a start several notices of one kind are one (src/core/inbox.ts foldTogether). */
 const START_NOTICES_MS = 60_000;
 /** Between two steps of the hourly purge. */
 const PURGE_PAUSE_MS = 100;
+/** How often what sessions asked the desktop app to do is looked through for what lapsed. */
+const LAPSING_MS = 60_000;
 
 export interface WatchOptions {
   db: Db;
@@ -372,6 +376,10 @@ export function serve({
     sync,
     chat,
     lease,
+    own: () => ({
+      port: server.port ?? port,
+      names: [...ownNames(), ...(remote.on ? [remote.on.name] : [])],
+    }),
     gateLog,
     loadLog,
     planLimits,
@@ -460,6 +468,14 @@ export function serve({
       console.error(error);
     }
   }, AUDIT_UP_MS);
+  // What sessions asked the desktop app to do and nobody decided lapses (system-requests.ts).
+  const lapsing = setInterval(() => {
+    try {
+      if (settle(db)) hub.notify();
+    } catch (error) {
+      console.error(error);
+    }
+  }, LAPSING_MS);
   // The scheduler's clock (src/server/scheduler.ts): sessions' wake-ups, delivered through the
   // session daemon's calls; every 15 s (VITRINE_SCHEDULER_TICK_MS for tests) and once at start.
   // Carrying on a session the Mac's sleep stopped mid-response (src/server/after-sleep.ts), on the
@@ -828,6 +844,7 @@ export function serve({
       remoteAccess.stop();
       clearInterval(purging);
       clearInterval(auditing);
+      clearInterval(lapsing);
       purgeOver = true;
       stopLoopWatch();
       setTaskSink(null);

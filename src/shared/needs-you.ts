@@ -9,7 +9,7 @@ import type { HostedSession, SessionCard } from './types.ts';
 export interface NeedsYou {
   /** Sessions asking now: Claude Code's own dialogs, and those that ask on their own screen. */
   asking: number;
-  /** Open questions and action items. */
+  /** Open questions, action items and what sessions ask the desktop app to do. */
   items: number;
   /** Sessions reported done that wait for the owner's check. */
   checks: number;
@@ -20,7 +20,7 @@ export interface NeedsYou {
 /** What the rule reads of a board card. */
 export type NeedsCard = Pick<
   SessionCard,
-  'id' | 'status' | 'archived' | 'openQuestions' | 'openActions' | 'checks'
+  'id' | 'status' | 'archived' | 'openQuestions' | 'openActions' | 'systemAsks' | 'checks'
 >;
 
 /** What it reads of a session Vitrine runs. */
@@ -75,7 +75,10 @@ export const sessionsToCheck = <S extends NeedsCard>(sessions: readonly S[]): S[
 export function needsYou(sessions: readonly NeedsCard[], hosted: readonly NeedsHosted[]): NeedsYou {
   const waiting = askingCards(sessions);
   const asking = waiting.length + asksOnScreen(hosted, new Set(waiting.map((s) => s.id))).length;
-  const items = sessions.reduce((n, s) => n + (s.openQuestions ?? 0) + (s.openActions ?? 0), 0);
+  const items = sessions.reduce(
+    (n, s) => n + (s.openQuestions ?? 0) + (s.openActions ?? 0) + (s.systemAsks ?? 0),
+    0,
+  );
   const checks = sessionsToCheck(sessions).length;
   return { asking, items, checks, count: asking + items + checks };
 }

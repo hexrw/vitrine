@@ -149,6 +149,8 @@ export const SESSION_READS: readonly string[] = [
   '/api/mail/agent',
   '/api/mail/agent/counts',
   '/api/access',
+  '/api/system/agent/requests',
+  '/api/system/agent/requests/:id',
   '/api/composio/agent/version',
   '/api/composio/agent/tools',
 ];
@@ -171,6 +173,9 @@ export const SESSION_NEVER_READS: readonly string[] = [
   // What the desktop app opens on the owner's screen, and whether it starts at their login.
   '/api/desktop/sessions/:id/folder',
   '/api/desktop/login',
+  // What every session asks this computer to do, and what the owner lets them.
+  '/api/system/requests',
+  '/api/system/rules',
   // A terminal's WebSocket.
   `${ONE}/terminal`,
 ];

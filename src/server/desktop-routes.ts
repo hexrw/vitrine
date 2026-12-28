@@ -1,10 +1,11 @@
 // What the desktop app asks (docs/desktop.md): before it opens its window, whether a Vitrine is
 // here, which one, and whether its session daemon answers; then every few seconds, for its menu bar
 // item and its notifications, what waits on the owner and what is at work (src/core/desktop.ts). The
-// app waits two seconds in all, so a daemon that does not answer in one counts as down. The two
-// things it says: that it sends the system notifications (desktop-lease.ts), and the button pressed
-// on one. And what it acts on, with a proof that this server said it (desktop-key.ts): a session's
-// folder, to open it for the person, and whether to start at login.
+// app waits two seconds in all, so a daemon that does not answer in one counts as down. The four
+// things it says: whether it sends the system notifications (desktop-lease.ts), the button pressed on
+// one, that it takes a piece of work a session asked for (src/core/system-requests.ts), and what came
+// of it. And what it acts on, with a proof that this server said it (desktop-key.ts): a session's
+// folder, to open it for the person, that work, and whether to start at login.
 //
 // Who may: any process of the owner's on this computer, a session's too, as the session list
 // (`GET /api/sessions`) says the same of each session. A paired device has no use for it
@@ -17,10 +18,12 @@ import { eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import packageJson from '../../package.json' with { type: 'json' };
 import type { Db } from '../core/db.ts';
-import { desktopNow, wholeOf } from '../core/desktop.ts';
+import { desktopNow, wholeOf, wholeOfSystem } from '../core/desktop.ts';
 import { getHosted, listHosted, toHosted, withSdkStatus } from '../core/hosted.ts';
+import { MachineReader } from '../core/machine-reads.ts';
 import * as t from '../core/schema.ts';
 import { getSettings } from '../core/settings.ts';
+import { answerRequest, claimWork, endWork, requestById, settle } from '../core/system-requests.ts';
 import { withLifecycle } from '../daemon/archive.ts';
 import { call } from '../daemon/client.ts';
 import { FIRST_FOUND } from '../shared/desktop-programs.ts';
@@ -29,12 +32,15 @@ import type {
   DesktopFolderResponse,
   DesktopLoginResponse,
   DesktopStatusResponse,
+  DesktopWorkResponse,
   HostedSession,
+  SystemOutcome,
 } from '../shared/types.ts';
 import { ChatAnswerError, type ChatLive } from './chat-live.ts';
-import { proven } from './desktop-key.ts';
+import { proven, unprovable } from './desktop-key.ts';
 import type { DesktopLease } from './desktop-lease.ts';
 import { callerOf } from './gate.ts';
+import { presenceNow } from './system-routes.ts';
 
 const DAEMON_MS = 1000;
 
@@ -58,12 +64,17 @@ const folderOf = (db: Db, id: string): string | null =>
   db.select({ cwd: t.sessions.cwd }).from(t.sessions).where(eq(t.sessions.id, id)).get()?.cwd ??
   null;
 
+const OUTCOMES: readonly SystemOutcome[] = ['done', 'failed', 'not-here'];
 const CHANGED = 'That is no longer what is asked: answer it on its page.';
 
 export interface DesktopRouteOptions {
   /** The requests held for an answer (chat-live.ts), and the way an answer takes. */
   live: Pick<ChatLive, 'requests' | 'respond'>;
-  lease: Pick<DesktopLease, 'take'>;
+  lease: Pick<DesktopLease, 'take' | 'closed'>;
+  /** Reads whether the owner is at this computer, as work is handed out. */
+  machine?: MachineReader;
+  /** Tells open pages which sessions changed. */
+  notify?: (sessions?: readonly string[]) => void;
   /** The session daemon's, this install's when not given. */
   socket?: string;
 }
@@ -71,11 +82,19 @@ export interface DesktopRouteOptions {
 export function desktopRoutes(
   app: Hono,
   db: Db,
-  { live, lease, socket }: DesktopRouteOptions,
+  { live, lease, machine = new MachineReader(), notify, socket }: DesktopRouteOptions,
 ): void {
   const FOLDER = '/api/desktop/sessions/:id/folder';
   const LOGIN = '/api/desktop/login';
-  for (const path of ['/api/desktop/lease', '/api/desktop/answer', FOLDER, LOGIN]) {
+  const OUTCOME = '/api/desktop/work/:id/outcome';
+  for (const path of [
+    '/api/desktop/lease',
+    '/api/desktop/answer',
+    FOLDER,
+    LOGIN,
+    '/api/desktop/work/claim',
+    OUTCOME,
+  ]) {
     app.use(path, async (c, next) => {
       if (callerOf(c).kind !== 'local') {
         return c.json({ error: 'Only the desktop app on this computer asks this.' }, 403);
@@ -85,11 +104,14 @@ export function desktopRoutes(
   }
 
   app.post('/api/desktop/lease', async (c) => {
-    const said: { notifying?: unknown } | null = await c.req.json().catch(() => null);
+    const said: { notifying?: unknown; closing?: unknown } | null = await c.req
+      .json()
+      .catch(() => null);
     if (typeof said?.notifying !== 'boolean') {
       return c.json({ error: 'expected { notifying: boolean }' }, 400);
     }
     lease.take(said.notifying);
+    if (said.closing === true) lease.closed();
     return c.body(null, 204);
   });
 
@@ -106,6 +128,15 @@ export function desktopRoutes(
       typeof whole !== 'string'
     ) {
       return c.json({ error: 'expected { request, answer: allow or deny, whole }' }, 400);
+    }
+    // What a session asks this app to do: once, never remembered from here.
+    const system = requestById(db, request);
+    if (system) {
+      if (wholeOfSystem(system, getSettings(db)) !== whole) return c.json({ error: CHANGED }, 409);
+      const done = answerRequest(db, request, { allow: answer === 'allow' });
+      if (typeof done === 'string') return c.json({ error: CHANGED }, 409);
+      notify?.([done.sessionId]);
+      return c.json({ outcome: 'answered' } satisfies ChatAnswerResponse);
     }
     const asked = live.requests().find((r) => r.id === request);
     if (!asked || wholeOf(asked, getSettings(db)) !== whole) return c.json({ error: CHANGED }, 409);
@@ -135,6 +166,35 @@ export function desktopRoutes(
   app.get(LOGIN, (c) =>
     proven(c, { open: getSettings(db).openAtLogin === true } satisfies DesktopLoginResponse),
   );
+
+  // An allowed request of a session, handed out once: whether it may be done is decided here, as it
+  // is taken, and what it comes to is the app's to say.
+  app.post('/api/desktop/work/claim', async (c) => {
+    // First: what is taken here is not handed out again.
+    const refused = unprovable(c);
+    if (refused) return refused;
+    const word = await presenceNow(db, machine);
+    settle(db);
+    const { editorProgram, terminalProgram } = getSettings(db);
+    const work = claimWork(db, word, {
+      editor: editorProgram ?? FIRST_FOUND,
+      terminal: terminalProgram ?? FIRST_FOUND,
+    });
+    notify?.();
+    return proven(c, { work } satisfies DesktopWorkResponse);
+  });
+
+  app.post(OUTCOME, async (c) => {
+    const said: { outcome?: unknown; say?: unknown } | null = await c.req.json().catch(() => null);
+    const outcome = OUTCOMES.find((one) => one === said?.outcome);
+    if (!outcome) return c.json({ error: `expected { outcome: ${OUTCOMES.join(', ')} }` }, 400);
+    const say = typeof said?.say === 'string' ? said.say : null;
+    if (!endWork(db, c.req.param('id'), { outcome, say })) {
+      return c.json({ error: 'That is no work the app took, or it was said already.' }, 409);
+    }
+    notify?.();
+    return c.body(null, 204);
+  });
 
   app.get('/api/desktop/status', async (c) => {
     const { daemon, hosted } = await askDaemon(db, socket);

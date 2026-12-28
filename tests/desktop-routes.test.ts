@@ -45,13 +45,18 @@ const chat = new ChatLive();
 afterAll(() => chat.close());
 /** What the app said of its notifications, in order. */
 const leases: boolean[] = [];
+/** After how many words it said that it quits. */
+const closings: number[] = [];
 // As the server gives it: a caller on this computer (peerOf in src/server/gate.ts).
 const env = { requestIP: () => ({ address: '127.0.0.1' }) };
 const appOn = (socket: string) => {
   const app = new Hono();
   desktopRoutes(app, db, {
     live: chat,
-    lease: { take: (notifying) => void leases.push(notifying) },
+    lease: {
+      take: (notifying) => void leases.push(notifying),
+      closed: () => void closings.push(leases.length),
+    },
     socket,
   });
   return app;
@@ -71,6 +76,7 @@ const NOTHING = {
   panelShortcut: null,
   openAtLogin: false,
   notify: { on: true, answers: true, hide: false },
+  work: 0,
 };
 
 /** A daemon on a socket of its own, with these sessions; null: it says nothing. */

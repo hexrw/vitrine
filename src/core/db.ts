@@ -810,6 +810,22 @@ export const MIGRATIONS: readonly Migration[] = [
   `INSERT OR IGNORE INTO settings (key, value, updated_at)
      SELECT 'systemNotifications', value, updated_at FROM settings
      WHERE key = 'sessionNotifications';`,
+  // What sessions ask the desktop app to do on this computer (src/core/system-requests.ts;
+  // docs/desktop.md, "What a session may ask for"): each request with who decided it and what came
+  // of it, and the owner's allow list. Tables of their own; nothing the daemon reads changes.
+  `CREATE TABLE IF NOT EXISTS system_requests (
+     id TEXT PRIMARY KEY, session_id TEXT NOT NULL DEFAULT '', project_id TEXT,
+     action TEXT NOT NULL DEFAULT '', place TEXT, target TEXT NOT NULL DEFAULT '',
+     folder TEXT NOT NULL DEFAULT '', fixed TEXT NOT NULL DEFAULT '', why TEXT NOT NULL DEFAULT '',
+     state TEXT NOT NULL DEFAULT 'waiting', ready INTEGER NOT NULL DEFAULT 0, decided_by TEXT,
+     reach TEXT, rule_id TEXT, outcome TEXT, say TEXT, created_at INTEGER NOT NULL DEFAULT 0,
+     decided_at INTEGER, claimed_at INTEGER, ended_at INTEGER);
+   CREATE INDEX IF NOT EXISTS system_requests_state ON system_requests (state);
+   CREATE INDEX IF NOT EXISTS system_requests_session ON system_requests (session_id, created_at);
+   CREATE TABLE IF NOT EXISTS system_rules (
+     id TEXT PRIMARY KEY, action TEXT NOT NULL DEFAULT '', fixed TEXT NOT NULL DEFAULT '',
+     session_id TEXT, project_id TEXT, uses INTEGER NOT NULL DEFAULT 0,
+     created_at INTEGER NOT NULL DEFAULT 0, used_at INTEGER);`,
 ];
 
 /** routines' column of its run options, added when missing. */

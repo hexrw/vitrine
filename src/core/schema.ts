@@ -2207,3 +2207,64 @@ export const chatDrafts = sqliteTable('chat_drafts', {
   /** A JSON array of the sessions picked with @ on the Master page. */
   picks: text('picks').notNull().default('[]'),
 });
+
+// What sessions ask the desktop app to do on this computer (src/core/system-requests.ts).
+
+/** Every request a session made, those refused and those a rule let through included. */
+export const systemRequests = sqliteTable(
+  'system_requests',
+  {
+    id: text('id').primaryKey(),
+    /** The Claude session that asked, as the server traced it. */
+    sessionId: text('session_id').notNull().default(''),
+    projectId: text('project_id'),
+    /** One of the named actions (SystemAction in src/shared/types.ts). */
+    action: text('action').notNull().default(''),
+    /** Where a folder or a file opens: editor, terminal or files; null for an address. */
+    place: text('place'),
+    /** The whole address, or the file's path from the session's folder; '' for the folder itself. */
+    target: text('target').notNull().default(''),
+    /** The session's folder as it asked; '' for an address. */
+    folder: text('folder').notNull().default(''),
+    /** What a rule for it fixes: an address's host and port, else the place. */
+    fixed: text('fixed').notNull().default(''),
+    why: text('why').notNull().default(''),
+    /** waiting, allowed, denied, lapsed, refused or cancelled. */
+    state: text('state').notNull().default('waiting'),
+    /** 1: a rule covers it, and it waits only because the session had something opened just now. */
+    ready: integer('ready').notNull().default(0),
+    /** owner, rule or vitrine; null while it waits. */
+    decidedBy: text('decided_by'),
+    /** once, session or project: how far the owner's word reached, or the rule's reach. */
+    reach: text('reach'),
+    ruleId: text('rule_id'),
+    /** done, failed or not-here; null until the app said. */
+    outcome: text('outcome'),
+    /** Why it was refused or failed, in words. */
+    say: text('say'),
+    createdAt: integer('created_at').notNull().default(0),
+    decidedAt: integer('decided_at'),
+    /** When the app took it to do, which happens once. */
+    claimedAt: integer('claimed_at'),
+    endedAt: integer('ended_at'),
+  },
+  (table) => [
+    index('system_requests_state').on(table.state),
+    index('system_requests_session').on(table.sessionId, table.createdAt),
+  ],
+);
+
+/** The allow list: what sessions may have done here without being asked about it again. */
+export const systemRules = sqliteTable('system_rules', {
+  id: text('id').primaryKey(),
+  action: text('action').notNull().default(''),
+  /** The whole value a request has to have: an address's host and port, else the place. */
+  fixed: text('fixed').notNull().default(''),
+  /** For this session alone; null for a project's. */
+  sessionId: text('session_id'),
+  /** For every session of this project; null for one session's. */
+  projectId: text('project_id'),
+  uses: integer('uses').notNull().default(0),
+  createdAt: integer('created_at').notNull().default(0),
+  usedAt: integer('used_at'),
+});

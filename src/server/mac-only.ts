@@ -81,6 +81,14 @@ export const MAC_ONLY: readonly RouteRule[] = [
   ['GET', '/api/desktop/login'],
   ['POST', '/api/desktop/lease'],
   ['POST', '/api/desktop/answer'],
+  ['POST', '/api/desktop/work/claim'],
+  ['POST', '/api/desktop/work/:id/outcome'],
+  // What a session asks this computer to do is decided at it, and so is the allow list; a device
+  // reads only that something waits (GET /api/system/requests, system-routes.ts).
+  ['all', '/api/system/agent/*'],
+  ['POST', '/api/system/requests/:id/answer'],
+  ['all', '/api/system/rules'],
+  ['all', '/api/system/rules/*'],
   // Applying approved improvements writes Claude Code's instructions and skills here, and Undo
   // puts them back (src/server/improve/routes.ts).
   ['all', '/api/improve/apply'],
@@ -169,6 +177,8 @@ export const DEVICE_MAY: readonly RouteRule[] = [
   // What this computer is and whether its person is at it (docs/machine.md): a read; the setting
   // This computer is Mac-only (below).
   ['GET', '/api/machine'],
+  // That a session waits for the owner's word on this computer, as To do shows it: a read.
+  ['GET', '/api/system/requests'],
   // Reads: usage, days, search, storage, the user guide, icons, Skills, logins' list, the slot's configuration.
   ['all', '/api/usage'],
   ['all', '/api/usage/*'],

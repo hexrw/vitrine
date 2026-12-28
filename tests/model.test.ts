@@ -2308,3 +2308,45 @@ describe('upgrading to what follows the owner', () => {
     }
   });
 });
+
+describe('upgrading to what sessions ask the desktop app to do', () => {
+  // The requests and the allow list (src/core/system-requests.ts), one step of new tables alone.
+  const STEP = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('system_requests'));
+  const TABLES = [
+    ['system_requests', schema.systemRequests],
+    ['system_rules', schema.systemRules],
+  ] as const;
+
+  test('the step is schema 57 and makes only its two tables', () => {
+    expect(STEP).toBe(56);
+    const step = String(MIGRATIONS[STEP]);
+    for (const [name] of TABLES) expect(step).toContain(`CREATE TABLE IF NOT EXISTS ${name}`);
+    expect(step.match(/CREATE TABLE/g)).toHaveLength(2);
+    expect(step).not.toMatch(/ALTER|DROP|RENAME|hosted_sessions/);
+  });
+
+  test('a store from before it gains them, and a second run keeps what they hold', () => {
+    const path = join(HOME, 'before-system.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `DROP TABLE system_requests; DROP TABLE system_rules; PRAGMA user_version = ${STEP};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    for (const [name, table] of TABLES) {
+      expect(describeDb(up.sqlite, name)).toEqual(describeSchema(table));
+    }
+    up.sqlite.exec(`INSERT INTO system_requests (id) VALUES ('sys-kept');
+       INSERT INTO system_rules (id) VALUES ('rule-kept');
+       PRAGMA user_version = ${STEP};`);
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query('SELECT id, state FROM system_requests').all()).toEqual([
+      { id: 'sys-kept', state: 'waiting' },
+    ]);
+    expect(again.sqlite.query('SELECT id, uses FROM system_rules').all()).toEqual([
+      { id: 'rule-kept', uses: 0 },
+    ]);
+    again.sqlite.close();
+  });
+});

@@ -31,7 +31,7 @@ import { getHosted } from '../core/hosted.ts';
 import { IconSource } from '../core/icon-source.ts';
 import { inboxSummary, TOAST_WINDOW_MS } from '../core/inbox.ts';
 import { Indexer, locateTranscript } from '../core/indexer.ts';
-import type { MachineReader } from '../core/machine-reads.ts';
+import { MachineReader } from '../core/machine-reads.ts';
 import { claudeDir, HOST, homeDir, webDir } from '../core/paths.ts';
 import { sessionPlan } from '../core/plan.ts';
 import { sessionSections } from '../core/project-sections.ts';
@@ -147,6 +147,7 @@ import { sectionRoutes } from './section-routes.ts';
 import { type SettingsRouteOptions, settingsRoutes, writeRefused } from './settings-routes.ts';
 import { skillRoutes } from './skill-routes.ts';
 import { suggestionRoutes } from './suggestion-routes.ts';
+import { appInstalled, type SystemRouteOptions, systemRoutes } from './system-routes.ts';
 import { usageRoutes } from './usage-routes.ts';
 
 /**
@@ -282,6 +283,10 @@ export interface AppOptions {
   lease?: DesktopLease;
   /** What reads this computer for GET /api/machine; the system's when not given (tests). */
   machine?: MachineReader;
+  /** Whether the desktop app is on this computer; its settings' folder tells when not given. */
+  desktopInstalled?: () => boolean;
+  /** Where this Vitrine answers itself, remote access's name too (system-routes.ts). */
+  own?: SystemRouteOptions['own'];
   /** Where icons' drawings come from (src/core/icon-source.ts); one is made when not given. */
   icons?: IconSource;
 }
@@ -543,8 +548,10 @@ export function createApp({
   credentials,
   planLimits,
   awake,
-  machine,
+  machine = new MachineReader(),
   lease = new DesktopLease(db),
+  desktopInstalled = appInstalled,
+  own,
 }: AppOptions) {
   const app = new Hono();
   let githubCredentials: Credentials | undefined = credentials;
@@ -1363,8 +1370,21 @@ export function createApp({
   callRoutes(app, db);
   guideRoutes(app); // the Guide page
   machineRoutes(app, db, { reader: machine, awake });
+  // What a session asks the desktop app to do, and the owner's answer.
+  systemRoutes(app, db, {
+    findSession,
+    machine,
+    app: { open: () => lease.open(), installed: desktopInstalled },
+    own,
+    notify: (sessions) => hub.notify(sessions),
+  });
   // What the desktop app asks for its window, its menu bar item and its notifications.
-  desktopRoutes(app, db, { live: chat, lease });
+  desktopRoutes(app, db, {
+    live: chat,
+    lease,
+    machine,
+    notify: (sessions) => hub.notify(sessions),
+  });
   chatRoutes(app, db, chat, { secret: hookSecret }); // the chat view and its hooks (chat-routes.ts)
 
   // ------------------------------------------------------------------ skills
