@@ -7902,6 +7902,8 @@ export interface InboxResponse {
   /** Unread among them. */
   unread: number;
   now: number;
+  /** Nothing is kept, dismissed or not: a new install (or a tidy one long after); absent otherwise. */
+  nothingYet?: boolean;
 }
 
 /** A new warning, for the toast a page shows once. */
