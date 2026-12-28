@@ -5,7 +5,7 @@
 // strip on its page, and an info never toasts; 390 px. It leaves the Inbox empty and every
 // setting at its default.
 import { type APIRequestContext, expect, type Page, test } from '@playwright/test';
-import type { InboxResponse, InboxSend } from '../../src/shared/types.ts';
+import type { HostedSession, InboxResponse, InboxSend } from '../../src/shared/types.ts';
 import { SESSIONS } from './fixture.ts';
 import { resetState } from './reset.ts';
 
@@ -534,4 +534,97 @@ test('acting in place: Y runs a missed routine and the notice is read and settle
   expect(calls).toHaveLength(1);
   await detail(page).getByRole('button', { name: 'Accept', exact: true }).click();
   await expect.poll(() => calls).toEqual(['/api/routines/r-1/run', '/api/routines/r-2/accept']);
+});
+
+test('finished work reads without opening the session: its last words in full, what it made, its newest picture', async ({
+  page,
+}) => {
+  // The rule that raises it is the server's own test's: the page's answers are the test's own.
+  const now = Date.now();
+  const finished: InboxResponse['notifications'][number] = {
+    id: 'finished-one',
+    kind: 'work-finished',
+    title: 'Fix the cart finished, 34 min',
+    body: 'The total is right again.\n1 picture, PR #12',
+    severity: 'info',
+    about: {
+      type: 'session',
+      id: SESSIONS.cart.id,
+      label: 'Fix the cart',
+      path: `/s/${SESSIONS.cart.id}`,
+    },
+    sessionId: SESSIONS.cart.id,
+    from: 'vitrine',
+    fromSession: null,
+    count: 1,
+    createdAt: now,
+    latestAt: now,
+    readAt: null,
+  };
+  await page.route(/\/api\/inbox$/, (route) =>
+    route.fulfill({
+      json: { notifications: [finished], unread: 1, now } satisfies InboxResponse,
+    }),
+  );
+  await page.route(/\/api\/hosted-sessions$/, async (route) => {
+    const answer = await route.fetch();
+    const list = await answer.json();
+    const one: HostedSession = {
+      id: 'h-cart',
+      title: 'Fix the cart',
+      cwd: '/Users/me/Work/shop',
+      claudeSessionId: SESSIONS.cart.id,
+      backing: 'terminal',
+      state: 'sleeping',
+      position: 0,
+      origin: 'new',
+      originRef: null,
+      pid: null,
+      exitCode: null,
+      cols: 80,
+      rows: 24,
+      createdAt: now,
+      updatedAt: now,
+      startedAt: now,
+      exitedAt: now,
+      lastAttachedAt: null,
+      status: null,
+      waitingFor: null,
+      viewers: 0,
+      project: null,
+    };
+    await route.fulfill({
+      response: answer,
+      json: { ...list, sessions: [one, ...(list.sessions ?? [])] },
+    });
+  });
+  await page.route('**/api/hosted-sessions/h-cart/replies', (route) =>
+    route.fulfill({
+      json: {
+        id: 'h-cart',
+        claudeSessionId: SESSIONS.cart.id,
+        replies: [
+          { id: 'm2', at: now + 60_000, text: 'Written since.', prompt: null },
+          {
+            id: 'm1',
+            at: now - 60_000,
+            text: 'Result: The total is right again.\n\nThe coupon was taken off **twice**.',
+            prompt: null,
+          },
+        ],
+        more: false,
+      },
+    }),
+  );
+  await page.goto('/inbox');
+  await expect(row(page, 'Fix the cart finished, 34 min')).toContainText(
+    'The total is right again.',
+  );
+  const words = detail(page).locator('[data-inbox-reply]');
+  await expect(words).toContainText('The coupon was taken off twice.');
+  await expect(words).not.toContainText('Written since');
+  await expect(detail(page)).toContainText('Made: 1 picture, PR #12');
+  await expect(detail(page).locator('[data-inbox-picture] img')).toBeVisible();
+  // Shown on arrival, it is read once the person comes to it.
+  await expect(row(page, 'Fix the cart finished, 34 min')).toHaveAttribute('data-unread', '');
 });

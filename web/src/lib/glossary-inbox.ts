@@ -67,6 +67,10 @@ export const INBOX = {
   proposalFailed: 'Could not load the proposal; its own page has it.',
   nextTimes: 'Next times',
   permissions: 'Permissions',
+  /** Finished work: the session's newest picture, and what it made since its prompt. */
+  newestPicture: 'Its newest picture',
+  newestVideo: 'Its newest video',
+  made: 'Made',
   thePrompt: 'the prompt',
   theCommand: 'the command',
   markRead: 'Mark read',

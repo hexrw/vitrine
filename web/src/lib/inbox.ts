@@ -2,7 +2,13 @@
 // list grouped by day, each line's mark and words, moving through it by keys, the notice strip's
 // rule and which new warnings toast. No DOM here; the page is features/inbox/.
 import { INBOX_KINDS } from '@shared/inbox-kinds';
-import type { InboxNotification, InboxSeverity, InboxToast } from '@shared/types';
+import type {
+  HostedReply,
+  InboxNotification,
+  InboxSeverity,
+  InboxToast,
+  Item,
+} from '@shared/types';
 import { dayTitle, isoDay } from './days';
 
 import type { InboxSearch } from './route-search';
@@ -100,10 +106,57 @@ export function noticeSecond(
   n: Pick<InboxNotification, 'kind' | 'title' | 'body' | 'about'>,
   kind: string,
 ): string {
-  const said = n.kind === 'work-finished' ? n.body?.split('\n')[0]?.trim() : null;
-  if (said) return said;
+  if (n.kind === 'work-finished') {
+    const { said, made } = finishedParts(n.body);
+    return said ?? made ?? kind;
+  }
   const { about } = n;
   return about?.type === 'session' && !n.title.includes(about.label) ? about.label : kind;
+}
+
+/** What a session published or opened, as the server counts it: "3 pictures, 1 video, PR #12". */
+const MADE = /^(?:\d+ (?:picture|video|diagram|file|link|note)s?|PR #\d+|MR !\d+)(?:, |$)/;
+
+/** A finished-work notice's two lines apart: what the session said last, and what it made. */
+export function finishedParts(body: string | null): { said: string | null; made: string | null } {
+  const lines = (body ?? '').split('\n').filter((line) => line.trim() !== '');
+  const made = MADE.test(lines.at(-1) ?? '') ? (lines.pop() ?? null) : null;
+  return { said: lines.join('\n') || null, made };
+}
+
+/**
+ * The reply a finished-work notice is about, whole: the newest written before the notice came in.
+ * The session may have gone on since. Null when it is no longer among those read.
+ */
+export function replyBy(
+  replies: readonly Pick<HostedReply, 'at' | 'text'>[],
+  latestAt: number,
+): string | null {
+  return replies.find((r) => r.at !== null && r.at <= latestAt)?.text ?? null;
+}
+
+type Shown = Pick<
+  Item,
+  'id' | 'kind' | 'title' | 'createdAt' | 'thumbKey' | 'posterKey' | 'objectKey'
+>;
+
+/** The newest picture, or video with a still of it, the session had published by then. */
+export function pictureBy<T extends Shown>(
+  items: readonly T[],
+  latestAt: number,
+): { item: T; key: string } | null {
+  let newest: { item: T; key: string } | null = null;
+  for (const item of items) {
+    const key =
+      item.kind === 'image'
+        ? (item.thumbKey ?? item.objectKey)
+        : item.kind === 'video'
+          ? (item.posterKey ?? item.thumbKey)
+          : null;
+    if (!key || item.createdAt > latestAt) continue;
+    if (!newest || item.createdAt > newest.item.createdAt) newest = { item, key };
+  }
+  return newest;
 }
 
 /** A line of the list: a notice, or a group's quiet ones as one. */

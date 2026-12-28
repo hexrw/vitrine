@@ -18,6 +18,7 @@ import { canDismiss, canMute } from '@/lib/inbox-menu';
 import type { ShortcutId } from '@/lib/keymap';
 import { keyHint } from '@/lib/row-menu';
 import { cn } from '@/lib/utils';
+import { Finished } from './finished';
 import { Proposal } from './proposal';
 
 /** What the detail's buttons do; the menu's entries and the keys run the same functions. */
@@ -120,6 +121,9 @@ const TEXT = 'max-w-[70ch] whitespace-pre-wrap break-words text-base';
 /** A notice's text; one that several folded into names each, with a link to its own page. */
 function Body({ n, actions }: { n: InboxNotification; actions: DetailActions }) {
   const lines = namedLines(n);
+  if (n.kind === 'work-finished' && n.sessionId) {
+    return <Finished n={n} sessionId={n.sessionId} goTo={(path) => actions.goTo(n, path)} />;
+  }
   if (!lines) return n.body && <p className={TEXT}>{n.body}</p>;
   return (
     <div className={TEXT}>

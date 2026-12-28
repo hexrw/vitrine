@@ -11,6 +11,7 @@ The **Inbox** (G N, its unread count beside it) holds what happened and is worth
 ## Read and tidy
 
 - Newest first, by day. The chosen line's whole text stands beside the list, with what it is about and what you can do; on a phone it opens on a page of its own.
+- A session that worked ten minutes or more and ended while nobody looked says so here: its last words in full, what it made and its newest picture, read without opening it. **Tell of finished work after** in Settings, **Inbox** changes the ten minutes.
 - What can be settled is settled there: **Run now** for a routine that missed its time or failed, **Resume** for one that paused itself, **Wake now with its note**, **Carry on**. A proposed routine shows its whole prompt, folder and times over **Accept** and **Decline**. Once nothing is left to do, the line says Settled.
 - The mark says what it is: a cross for a failure, a diamond for a warning, a tick for finished work, a ring for the rest. An unread title is bold.
 - **Dismiss** one, or **Dismiss read** for every read one. **Mark all read** marks read every one the filters list. Each offers **Undo** for a few seconds, or press z.

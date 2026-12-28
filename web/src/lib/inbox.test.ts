@@ -3,6 +3,7 @@ import type { InboxNotification, InboxToast } from '@shared/types';
 import {
   appPath,
   filterInbox,
+  finishedParts,
   foldQuiet,
   groupByDay,
   inboxCounts,
@@ -13,6 +14,8 @@ import {
   noticeMark,
   noticeSecond,
   parseInboxSearch,
+  pictureBy,
+  replyBy,
   senderOfNotice,
   stepTo,
   stripNotices,
@@ -151,7 +154,58 @@ describe('a line’s mark and second line', () => {
     expect(second('The total is right again.\n3 pictures, PR #12')).toBe(
       'The total is right again.',
     );
+    expect(second('3 pictures, PR #12')).toBe('3 pictures, PR #12');
     expect(second(null)).toBe('Done');
+  });
+});
+
+describe('finished work, read without opening the session', () => {
+  test('its body: what was said, and what was made', () => {
+    expect(finishedParts('The total is right.\n3 pictures, 1 video, PR #12')).toEqual({
+      said: 'The total is right.',
+      made: '3 pictures, 1 video, PR #12',
+    });
+    expect(finishedParts('MR !7')).toEqual({ said: null, made: 'MR !7' });
+    expect(finishedParts('3 pictures show the bug')).toEqual({
+      said: '3 pictures show the bug',
+      made: null,
+    });
+    expect(finishedParts(null)).toEqual({ said: null, made: null });
+  });
+
+  test('the reply it is about, not one written since', () => {
+    const replies = [
+      { at: 300, text: 'later' },
+      { at: 200, text: 'then' },
+      { at: 100, text: 'before' },
+    ];
+    expect(replyBy(replies, 250)).toBe('then');
+    expect(replyBy(replies, 50)).toBeNull();
+    expect(replyBy([{ at: null, text: 'undated' }], 50)).toBeNull();
+  });
+
+  test('the newest picture by then, or a video that has a still', () => {
+    const item = (id: number, kind: 'image' | 'video' | 'note', createdAt: number, keys = {}) => ({
+      id,
+      kind,
+      title: null,
+      createdAt,
+      thumbKey: null,
+      posterKey: null,
+      objectKey: `s/${id}`,
+      ...keys,
+    });
+    const items = [
+      item(1, 'image', 10, { thumbKey: 's/1-thumb.jpg' }),
+      item(2, 'video', 30),
+      item(3, 'note', 40),
+      item(4, 'video', 20, { posterKey: 's/4.jpg' }),
+      item(5, 'image', 90),
+    ];
+    expect(pictureBy(items, 50)).toMatchObject({ item: { id: 4 }, key: 's/4.jpg' });
+    expect(pictureBy(items, 15)?.key).toBe('s/1-thumb.jpg');
+    expect(pictureBy(items, 100)).toMatchObject({ item: { id: 5 }, key: 's/5' });
+    expect(pictureBy([], 50)).toBeNull();
   });
 });
 
