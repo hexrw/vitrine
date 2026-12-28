@@ -161,6 +161,18 @@ const sessionRow = (db: Db, id: string) =>
     .where(eq(t.sessions.id, id))
     .get();
 
+/** A routine's row, which stays once it is deleted. */
+const routineRow = (db: Db, id: string) =>
+  db
+    .select({
+      name: t.routines.name,
+      state: t.routines.state,
+      createdByRef: t.routines.createdByRef,
+    })
+    .from(t.routines)
+    .where(eq(t.routines.id, id))
+    .get();
+
 /** Checks what a raise is about against the store; InboxError when it is not there. */
 function place(db: Db, about: AboutRef | null | undefined): Placed {
   if (!about) return { aboutType: null, aboutId: null, sessionId: null };
@@ -196,6 +208,13 @@ function place(db: Db, about: AboutRef | null | undefined): Placed {
         throw new InboxError(`no action item or question ${id}`, 404);
       }
       return found(r.sessionId);
+    }
+    case 'routine': {
+      const r = routineRow(db, id);
+      if (!r) throw new InboxError(`no routine ${id}`, 404);
+      // A proposal shows on the session that made it, too.
+      const by = r.state === 'proposed' ? r.createdByRef : null;
+      return found(by && sessionRow(db, by) ? by : null);
     }
     case 'page':
       if (!isInboxPage(id)) {
@@ -267,6 +286,17 @@ function aboutOf(db: Db, type: string | null, id: string | null): InboxAbout | n
         id,
         label: oneLine(r.text, 80),
         path: r.closedAt === null ? '/todo' : '/todo?view=closed',
+      };
+    }
+    case 'routine': {
+      const r = routineRow(db, id);
+      // The page lists neither a deleted routine nor a proposal that was declined.
+      const listed = r && r.state !== 'deleted' && r.state !== 'dismissed';
+      return {
+        type,
+        id,
+        label: r ? oneLine(r.name, 80) : 'A routine',
+        path: listed ? `/routines?runs=${encodeURIComponent(id)}` : null,
       };
     }
     case 'page':
@@ -417,6 +447,8 @@ function pageOf(row: Pick<Row, 'aboutType' | 'aboutId'>): string | null {
       return 'settings';
     case 'todo':
       return 'todo';
+    case 'routine':
+      return 'routines';
     default:
       return null;
   }

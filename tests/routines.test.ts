@@ -199,6 +199,11 @@ const daily = (over: Partial<NewRoutine> = {}): NewRoutine => ({
 });
 
 const kinds = () => listInbox(db).notifications.map((x) => `${x.kind}: ${x.title}`);
+/** Where the notices of a kind lead. */
+const leads = (kind: string) =>
+  listInbox(db)
+    .notifications.filter((x) => x.kind === kind)
+    .map((x) => x.about?.path);
 
 beforeEach(() => {
   for (const table of [
@@ -597,6 +602,7 @@ describe('a session routine', () => {
       failures: 3,
     });
     expect(kinds()).toContain('routine-paused: Daily review paused itself');
+    expect(leads('routine-paused')).toEqual([`/routines?runs=${r.id}`]);
     expect(await s.routines.runNow(r.id)).toMatchObject({ run: { outcome: 'running' } });
   });
 });
@@ -614,6 +620,8 @@ describe('limits', () => {
       'Settings, Scheduling: Let Vitrine wake and start sessions by itself',
     );
     expect(kinds()).toContain('routine-failed: Daily review did not run at 09:00');
+    // Refused by a setting: it leads to that one.
+    expect(leads('routine-failed')).toEqual([expect.stringMatching(/^\/settings\?q=/)]);
     expect(await s.routines.runNow(r.id)).toMatchObject({ run: { trigger: 'now' } });
   });
 
@@ -669,6 +677,7 @@ describe('limits', () => {
     });
     expect(runsOf(db, skip.id)[0]).toMatchObject({ outcome: 'skipped' });
     expect(kinds()).toContain('routine-missed: Ask missed its 09:00 run');
+    expect(leads('routine-missed')).toEqual([`/routines?runs=${ask.id}`]);
     expect(daemon.created).toHaveLength(1);
     for (const r of [ask, late, skip])
       expect(routineEntries(db, r.id, ['active']).map((e) => e.nextAt)).toEqual([NINE + 24 * HOUR]);

@@ -150,8 +150,13 @@ describe('vitrine routine', () => {
         .get(),
     ).toEqual({ n: 0 });
     expect(
-      db.sqlite.query("SELECT kind FROM notifications WHERE kind = 'routine-proposed'").all(),
-    ).toEqual([{ kind: 'routine-proposed' }]);
+      db.sqlite
+        .query(
+          `SELECT n.about_type, r.name FROM notifications n JOIN routines r ON r.id = n.about_id
+           WHERE n.kind = 'routine-proposed'`,
+        )
+        .all(),
+    ).toEqual([{ about_type: 'routine', name: 'Weekly dependency check' }]);
     const script = await asSession(['propose', 'Cleanup', '--command', 'rm -rf build']);
     expect(script.code).toBe(2);
     expect(script.err).toContain('cannot propose a routine that runs a command');

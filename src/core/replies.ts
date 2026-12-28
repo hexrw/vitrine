@@ -102,6 +102,56 @@ export function readReplies(path: string, tailBytes = TAIL_BYTES): RepliesRead {
   }
 }
 
+/** The line that sums a reply up is at most this many characters. */
+export const RESULT_CHARS = 200;
+
+/** One line of Markdown as plain text: no quote, heading, list or emphasis marks; a link as its text. */
+function plainLine(line: string): string {
+  // Code keeps the marks inside it: set aside, and put back once the rest is plain.
+  const code: string[] = [];
+  return line
+    .replace(/^\s*(?:>\s*)*(?:#{1,6}\s+)?(?:(?:[-*+]|\d{1,3}[.)])\s+)?(?:\[[ xX]\]\s+)?/, '')
+    .replace(
+      /(`+)(.+?)\1(?!`)/g,
+      (_m, _ticks, inner: string) => `\uE000${code.push(inner) - 1}\uE001`,
+    )
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/(\*\*|~~)(?=\S)(.*?\S)\1/g, '$2')
+    .replace(/(^|[^\w])__(?=\S)(.*?\S)__(?!\w)/g, '$1$2')
+    .replace(/(^|[^\w*])\*(?=[^\s*])([^*]*?[^\s*])\*(?![\w*])/g, '$1$2')
+    .replace(/(^|[^\w])_(?=[^\s_])([^_]*?[^\s_])_(?!\w)/g, '$1$2')
+    .replace(/\\([\\`*_{}[\]()#+\-.!|>~])/g, '$1')
+    .replace(/\uE000(\d+)\uE001/g, (_m, at: string) => code[Number(at)] ?? '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * The line that sums a reply up: the last one that starts "Result:", without that word, else the
+ * first with words in it. Plain text of at most RESULT_CHARS characters; null when the reply holds
+ * no words.
+ */
+export function resultLine(text: string): string | null {
+  const lines = text
+    .split('\n')
+    // A code block's fence names a language, which says nothing.
+    .filter((line) => !/^\s*(?:>\s*)*(?:`{3,}|~{3,})/.test(line))
+    .map(plainLine)
+    .filter((line) => /[\p{L}\p{N}]/u.test(line));
+  const results = lines
+    .map((line) => /^result:\s*(.*)$/i.exec(line)?.[1] ?? '')
+    .filter((rest) => rest !== '');
+  const line = results.at(-1) ?? lines[0];
+  if (line === undefined) return null;
+  const chars = [...line];
+  return chars.length > RESULT_CHARS
+    ? `${chars
+        .slice(0, RESULT_CHARS - 1)
+        .join('')
+        .trimEnd()}…`
+    : line;
+}
+
 /** A hosted session's latest replies, from the Claude session its terminal runs now. */
 export function hostedReplies(db: Db, ref: string, limit = DEFAULT_REPLIES): HostedRepliesResponse {
   const row = findHosted(db, ref);

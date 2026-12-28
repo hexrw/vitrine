@@ -439,6 +439,7 @@ export const INBOX_PAGES: Record<InboxPage, { label: string; path: string }> = {
   /** The import's row in Settings (Sessions), found by its search. */
   'herdr-import': { label: 'Import from herdr', path: '/settings?q=herdr' },
   agenda: { label: 'Agenda', path: '/agenda' },
+  routines: { label: 'Routines', path: '/routines' },
   improvements: { label: 'Improvements', path: '/improvements?view=batches' },
   /** The suggestions themselves, New first; and the Reviewer view, where the prompt audit is. */
   'improvements-new': { label: 'Improvements', path: '/improvements' },

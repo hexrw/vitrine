@@ -750,7 +750,7 @@ export const notifications = sqliteTable(
     body: text('body'),
     /** info, notice or warning. */
     severity: text('severity').notNull().default('info'),
-    /** session, project, setting, plugin, todo or page; null when about nothing. */
+    /** session, project, setting, plugin, todo, page or routine; null when about nothing. */
     aboutType: text('about_type'),
     aboutId: text('about_id'),
     sessionId: text('session_id').references(() => sessions.id, { onDelete: 'cascade' }),

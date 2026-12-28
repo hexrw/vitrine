@@ -7903,7 +7903,14 @@ export interface MasterActionRecord {
 export type InboxSeverity = 'info' | 'notice' | 'warning';
 
 /** What a notification may be about. */
-export type InboxAboutType = 'session' | 'project' | 'setting' | 'plugin' | 'todo' | 'page';
+export type InboxAboutType =
+  | 'session'
+  | 'project'
+  | 'setting'
+  | 'plugin'
+  | 'todo'
+  | 'page'
+  | 'routine';
 
 /** A page a notification may point at by name (src/shared/inbox-kinds.ts has their paths). */
 export type InboxPage =
@@ -7923,6 +7930,7 @@ export type InboxPage =
   | 'herdr-import'
   | 'remote-access'
   | 'agenda'
+  | 'routines'
   | 'improvements'
   | 'improvements-new'
   | 'improvements-reviewer'
@@ -7931,7 +7939,7 @@ export type InboxPage =
 /** What a notification is about, as the server found it. */
 export interface InboxAbout {
   type: InboxAboutType;
-  /** Session, project or record id, setting key, plugin id or page name. */
+  /** Session, project, record or routine id, setting key, plugin id or page name. */
   id: string;
   /** Its name now (a session's title, a setting's label); untrusted when a session wrote it. */
   label: string;
@@ -7946,6 +7954,15 @@ export interface InboxMember {
   path: string | null;
 }
 
+/**
+ * What the owner may do about a notification without leaving the Inbox. run, resume, accept and
+ * decline: a routine, by its id; wake and carryOn: a held entry (`schedules`), by its id.
+ */
+export interface InboxAct {
+  act: 'run' | 'resume' | 'accept' | 'decline' | 'wake' | 'carryOn';
+  id: string;
+}
+
 export interface InboxNotification {
   id: string;
   /** One of INBOX_KINDS; a kind this build does not know shows as a note. */
@@ -7955,7 +7972,7 @@ export interface InboxNotification {
   body: string | null;
   severity: InboxSeverity;
   about: InboxAbout | null;
-  /** The session it is about, directly or through its To do item: its marks show there. */
+  /** The session it is about, directly or through its To do item or proposal: its marks show there. */
   sessionId: string | null;
   /** Who raised it. */
   from: 'vitrine' | 'session' | 'outside';
@@ -7972,6 +7989,11 @@ export interface InboxNotification {
    * body's last line may count the rest). Absent on every other, and from an older server.
    */
   members?: InboxMember[];
+  /**
+   * What can be done about it as things stand now, the main one first; empty once the matter is
+   * settled. Absent on a kind that never has any, and from an older server.
+   */
+  acts?: InboxAct[];
 }
 
 export interface InboxResponse {
@@ -7981,6 +8003,8 @@ export interface InboxResponse {
   now: number;
   /** Nothing is kept, dismissed or not: a new install (or a tidy one long after); absent otherwise. */
   nothingYet?: boolean;
+  /** The list was cut: older ones follow. Absent when it was not, and from an older server. */
+  more?: boolean;
 }
 
 /** A new warning, for the toast a page shows once. */
