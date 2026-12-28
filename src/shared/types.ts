@@ -5378,6 +5378,12 @@ export interface HostedSessionsResponse {
   groups?: SessionGroup[];
   /** Up to when the owner read each session, on any device. Absent from older servers. */
   readMarks?: ReadMarks;
+  /**
+   * False when this computer has no Claude Code a session could start, true when it has. Told only
+   * while there is no session, for the first screen; null when it could not be told. Absent
+   * otherwise, and from older servers.
+   */
+  claudeFound?: boolean | null;
 }
 
 export interface HostedSessionResponse {

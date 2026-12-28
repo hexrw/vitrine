@@ -1145,8 +1145,11 @@ export const ASK = {
   listFailed: 'Could not read what it was asked before',
 } as const;
 
-/** Under the last screen of a session that found no Claude Code to run: why, and the way out. */
+/** Where no Claude Code was found: under a session's last screen, and on the first screen. */
 export const NO_CLAUDE = {
+  /** The first screen, in place of its line, before anything is started. */
+  first: 'Claude Code was not found on this Mac, and a session cannot start without it.',
+  again: 'Check again',
   cause: CLAUDE_NOT_FOUND,
   link: 'How to install',
   how: `${GET_CLAUDE}.`,

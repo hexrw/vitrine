@@ -108,6 +108,31 @@ test('the first screen while Vitrine knows no session: the older ones offered, g
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('vitrine import-history');
 });
 
+test('the first screen says that Claude Code is missing before anything is started, until Check again finds it', async ({
+  page,
+}) => {
+  let found = false;
+  await page.route('**/api/hosted-sessions', async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), claudeFound: found },
+    });
+  });
+  await page.goto('/sessions');
+  const main = page.getByRole('main');
+  const missing = main.locator('[data-no-claude]');
+  await expect(missing).toContainText('Claude Code was not found on this');
+  await expect(missing).toContainText('https://claude.com/claude-code');
+  await expect(main.getByRole('button', { name: 'New session' })).toBeVisible();
+  found = true;
+  await main.getByRole('button', { name: 'Check again' }).click();
+  await expect(missing).toHaveCount(0);
+  await expect(main.getByText('Start Claude Code in a folder of yours')).toBeVisible();
+  await expect(main.getByRole('button', { name: 'New session' })).toBeFocused();
+});
+
 test('a session in a browser terminal: start, type, reload, copy, paste, stop, resume, remove', async ({
   page,
 }) => {

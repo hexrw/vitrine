@@ -20,6 +20,7 @@ import {
   Minimize2,
   Play,
   Plus,
+  RotateCw,
   Search,
   SearchX,
   ServerOff,
@@ -98,6 +99,7 @@ import {
 import { Kbd } from '@/components/ui/kbd';
 import { useSidebar } from '@/components/ui/sidebar';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Spinner } from '@/components/ui/spinner';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { AnswersMark, sendWaitingNow } from '@/features/answers/waiting-answers';
 import { onBranched } from '@/features/branch/branch-store';
@@ -130,6 +132,7 @@ import {
   COPY,
   GROUPS,
   LIFECYCLE,
+  NO_CLAUDE,
   RUNS_IN,
   SELF_CONTROL,
   TERMINAL,
@@ -1205,6 +1208,19 @@ export function TerminalsPage({
   // Whether Vitrine knows a session at all, run here or not; undefined until the board is read.
   const noSessionKnown =
     useQuery({ ...boardQuery, select: (board) => board.sessions.length === 0 }).data === true;
+  // Said before anything is started; null and absent claim nothing (HostedSessionsResponse).
+  const noClaude = list.data?.claudeFound === false && sessions.length === 0;
+  const [looking, setLooking] = useState(false);
+  const introNew = useRef<HTMLButtonElement>(null);
+  const lookAgain = () => {
+    if (looking) return;
+    setLooking(true);
+    void list.refetch().then(({ data }) => {
+      setLooking(false);
+      // Found: the button goes, and the focus with it to what comes next.
+      if (data?.claudeFound !== false) introNew.current?.focus();
+    });
+  };
   // The page with every session's work, named only in the mode that shows it (lib/modes.ts).
   const everySession = pageShows('/everything', modes.ctx) ? (
     <>
@@ -1231,9 +1247,15 @@ export function TerminalsPage({
       action={
         refused ? undefined : (
           <>
-            <Button onClick={(event) => openNewSession({}, event.currentTarget)}>
+            <Button ref={introNew} onClick={(event) => openNewSession({}, event.currentTarget)}>
               <Plus aria-hidden="true" /> {TERMINAL.newSession}
             </Button>
+            {noClaude && (
+              <Button variant="outline" aria-disabled={looking} onClick={lookAgain}>
+                {looking ? <Spinner /> : <RotateCw aria-hidden="true" />}
+                {NO_CLAUDE.again}
+              </Button>
+            )}
             {/* A first start where herdr is on the machine: its import, here as in Settings. */}
             {list.data && sessions.length === 0 && herdrHere && (
               <Button variant="outline" onClick={() => setHerdrOpen(true)}>
@@ -1247,6 +1269,13 @@ export function TerminalsPage({
       <p>
         {refused ? (
           list.error?.message
+        ) : noClaude ? (
+          <span data-no-claude="">
+            {NO_CLAUDE.first} {NO_CLAUDE.how}{' '}
+            <Link to="/guide" search={{ page: NO_CLAUDE.page }} className={INLINE_LINK}>
+              {NO_CLAUDE.link}
+            </Link>
+          </span>
         ) : list.data && sessions.length === 0 ? (
           TERMINAL.noneBody(herdrHere)
         ) : (

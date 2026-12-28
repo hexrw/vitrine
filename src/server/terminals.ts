@@ -126,6 +126,7 @@ import { listAsks, startAsk, stopAsk, stopAsks } from './ask.ts';
 import { branchSession } from './branch.ts';
 import type { ChatLive } from './chat-live.ts';
 import { chatBridgeRoutes } from './chat-routes.ts';
+import { claudeHere } from './claude-here.ts';
 import { CLONES_PATH, cloneRoutes } from './clone-routes.ts';
 import { COMPOSIO_AGENT_PREFIX, composioAgentRoutes } from './composio-agent-routes.ts';
 import {
@@ -212,6 +213,8 @@ export interface TerminalBridgeOptions {
   token?: () => string;
   /** The pages' change stream (/api/events): told when a starting session's dialog comes or goes. */
   hub?: ChangeStream;
+  /** For tests: whether Claude Code is on this computer. */
+  claudeHere?: () => Promise<boolean | null>;
   /** How often the list is read while a session starts up and pages listen (StartupWatch). */
   startupPollMs?: number;
   /** GitHub for the New session dialog's clones (src/core/repositories.ts); one is made when not given. */
@@ -634,6 +637,13 @@ export class TerminalBridge {
       const sessions = () =>
         given ? withLifecycle(db, given) : listHosted(db).map((row) => toHosted(row));
       const list = given ? JSON.stringify(given) : 'no daemon';
+      // The first screen says it before anything is started; a session's own page says it after.
+      const claudeFound =
+        given?.length === 0
+          ? await inParts('hosted-sessions', () =>
+              part('claude looked for', () => (this.#options.claudeHere ?? claudeHere)()),
+            )
+          : undefined;
       return inParts('hosted-sessions', () =>
         listed.respond(c, {
           key: [
@@ -641,6 +651,7 @@ export class TerminalBridge {
             whereVersion(),
             part('live files looked at', liveSignature),
             list,
+            String(claudeFound),
           ].join('\n'),
           files: () => boardFactsFiles(db, sessions()),
           build: () => ({
@@ -649,6 +660,7 @@ export class TerminalBridge {
               daemon: given !== null,
               groups: listGroups(db),
               readMarks: listReadMarks(db),
+              ...(claudeFound === undefined ? {} : { claudeFound }),
             } satisfies HostedSessionsResponse,
           }),
         }),
