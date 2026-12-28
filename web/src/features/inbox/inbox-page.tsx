@@ -430,6 +430,11 @@ export function InboxPage() {
         : {}),
     });
   };
+  /** A line in the toasts' place that offers nothing: what the last one undid is no longer offered. */
+  const tell = (words: string) => {
+    lastUndo.current = null;
+    toast(words, { id: 'inbox' });
+  };
   /** Their marks put back as they were, read or not, and the first of them current again. */
   const putBack = (gone: readonly InboxNotification[], pickFirst = true) => {
     if (pickFirst) setPicked(gone[0]?.id ?? null);
@@ -450,7 +455,8 @@ export function InboxPage() {
       gone.map((n) => n.id),
       { onError: failed, onSuccess: () => said(title, () => putBack(gone), what) },
     );
-    if (current !== null && from.includes(current)) {
+    // A phone's page may show one the filters no longer list.
+    if (from.includes(page ?? current ?? '')) {
       setPicked(after);
       setStay(null);
       setMoved(after);
@@ -465,7 +471,7 @@ export function InboxPage() {
   };
   const dismissOne = (n: InboxNotification) => {
     if (!canDismiss(n.kind, isPairedDevice())) {
-      toast(REMOTE.dismissOnMac, { id: 'inbox' });
+      tell(REMOTE.dismissOnMac);
       return;
     }
     dismissThese([n], { from: [n.id], title: INBOX.dismissed, what: n.title });
@@ -479,7 +485,7 @@ export function InboxPage() {
       });
     const before = { id: n.id, readAt: n.readAt, dismissedAt: n.dismissedAt ?? null };
     mark(broughtBack(n), () => said(INBOX.broughtBack, () => mark(before), n.title));
-    if (find?.view !== 'dismissed' || n.id !== current) return;
+    if (find?.view !== 'dismissed' || n.id !== (page ?? current)) return;
     const after = focusAfter(ids, [n.id]);
     setPicked(after);
     if (page !== null) back();
@@ -617,7 +623,7 @@ export function InboxPage() {
 
   const dismissRead = () => {
     if (readCount === 0) {
-      toast(INBOX.nothingRead, { id: 'inbox' });
+      tell(INBOX.nothingRead);
       return;
     }
     // Those the server leaves on a paired device are not brought back either.
@@ -631,7 +637,7 @@ export function InboxPage() {
   const readAll = () => {
     const fresh = unreadShown;
     if (fresh.length === 0) {
-      toast(INBOX.nothingUnread, { id: 'inbox' });
+      tell(INBOX.nothingUnread);
       return;
     }
     setMoved(null);
@@ -669,7 +675,10 @@ export function InboxPage() {
     if (!n) return false;
     fn(n);
   };
-  const step = (by: number) => {
+  const step = (by: number, event: KeyboardEvent) => {
+    // The arrows scroll the text while it has the focus.
+    const inText = document.activeElement?.closest('[data-inbox-detail]');
+    if (inText && event.key.startsWith('Arrow')) return false;
     const to = stepTo(ids, current, by);
     if (to === null) return false;
     moveTo(to);
@@ -689,8 +698,8 @@ export function InboxPage() {
   const view = search.show ?? 'all';
   const setView = (to: typeof view | 'all') => set({ show: to === 'all' ? undefined : to });
   useShortcuts('inbox', {
-    'inbox.next': () => step(1),
-    'inbox.prev': () => step(-1),
+    'inbox.next': (event) => step(1, event),
+    'inbox.prev': (event) => step(-1, event),
     // On a control that has the focus, a line's own button among them, Enter is the control's.
     'inbox.open': () => {
       if (current === null || document.activeElement?.closest('a, button, [tabindex="0"]')) {

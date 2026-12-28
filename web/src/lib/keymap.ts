@@ -306,8 +306,8 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'skills.toggleGroup', keys: ['o'] },
   ],
   inbox: [
-    { id: 'inbox.next', keys: ['j'] },
-    { id: 'inbox.prev', keys: ['k'] },
+    { id: 'inbox.next', keys: ['j', 'ArrowDown'] },
+    { id: 'inbox.prev', keys: ['k', 'ArrowUp'] },
     { id: 'inbox.open', keys: ['Enter'] },
     { id: 'inbox.go', keys: ['o'] },
     // The main thing to do about it; never a proposal's Accept.

@@ -225,7 +225,7 @@ The title is "<session> finished, 34 min", the time worked. The body is the line
 
 | Key | |
 |---|---|
-| `j`, `k` | Next, previous line; its detail shows at once |
+| `j`, `k`, `↓`, `↑` | Next, previous line; its detail shows at once (the arrows scroll the detail while it has the focus) |
 | `Enter` | Show its text and mark it read; open or close a folded line |
 | `o` | Open what it is about, marking it read |
 | `y` | The main thing to do about it (Run now, Resume, Wake now, Carry on); never a proposal's Accept |

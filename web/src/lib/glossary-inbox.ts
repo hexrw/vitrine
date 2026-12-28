@@ -13,8 +13,7 @@ export const INBOX = {
   pageMenu: 'Inbox options',
   aboutPage: 'About this page',
   kindsLink: 'Which kinds come in',
-  /** The list, and what its chosen line leads to. */
-  list: 'Notifications',
+  /** A phone's page of one notice: the way back, and what stands there once it is gone. */
   back: 'Back to the list',
   notHere: 'This notification is no longer in the Inbox.',
   kept: (days: number) => `A notification goes ${days} days after it last came in.`,
@@ -126,10 +125,8 @@ export const INBOX = {
   dismissedQuiet: (n: number) => `Dismissed ${n} quiet notifications`,
   nothingRead: 'Nothing read to dismiss',
   muted: (kind: string) => `Muted “${kind}”`,
-  unmute: 'Undo',
   /** The toast's way back after a dismiss. */
   undo: 'Undo',
-  undoKey: 'Undo the last change',
   restoreFailed: 'Could not bring it back',
   failed: 'Could not change it',
   // empty and loading

@@ -86,6 +86,8 @@ describe('bindingsFor', () => {
     expect(page.get('g n')).toBe('goInbox');
     expect(page.get('j')).toBe('inbox.next');
     expect(page.get('k')).toBe('inbox.prev');
+    expect(page.get('ArrowDown')).toBe('inbox.next');
+    expect(page.get('ArrowUp')).toBe('inbox.prev');
     expect(page.get('r')).toBe('inbox.read');
     expect(page.get('e')).toBe('inbox.dismiss');
     expect(page.get('c')).toBe('inbox.dismissRead');
