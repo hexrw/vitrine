@@ -173,6 +173,7 @@ export const PALETTE = {
   agenda: 'advanced',
   improvements: 'advanced',
   'improve-review-now': 'advanced',
+  'improve-audit-now': 'advanced',
   'improve-approve-rest': 'advanced',
   'improve-apply-all': 'mac',
   'improve-prune-now': 'mac',
