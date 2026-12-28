@@ -250,7 +250,7 @@ board.example.com {
 }
 ```
 
-`tailscale serve` cannot add a header, so by itself it shows the board and changes nothing.
+`tailscale serve` cannot add a header, so by itself it shows the board and changes nothing. To work on the server from your own devices, leave that command out and turn on [Remote access](#remote-access) instead, which serves the same port itself and lets in only the devices you pair; `ansible/README.md`, ["A server beside your own computer"](ansible/README.md#a-server-beside-your-own-computer), has the steps for a server without a browser.
 
 The systemd user unit restarts the server when it fails (`Restart=on-failure`, after 5 s) and gets a `PATH` of its own, built at install time: the folders `bun`, `node`, `ffmpeg`, `gh`, `glab` and `claude` were found in, those of snap, Linuxbrew, `~/.local/bin`, `~/.cargo/bin` and `~/.bun/bin` that exist, and the system's. A folder everybody may write to is left out. `vitrine doctor` lists which of these tools the server finds; after installing one somewhere new, run `./install.sh` again.
 

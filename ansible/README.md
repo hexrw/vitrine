@@ -42,7 +42,7 @@ Role variables, set per host in `inventory.yml` or for all in `group_vars/all/va
 |---|---|---|
 | `vitrine_state` | `present` | `absent` runs `install.sh --uninstall`; data is kept |
 | `vitrine_user_home` | the user's `$HOME` | Set it when the role runs through `become_user` |
-| `vitrine_kind` | `own` | `server` sets Vitrine's setting This computer to A server (`vitrine settings set thisComputer server`): agents hear from `vitrine presence` that nobody sits at it. `own` leaves the setting alone, also one that an earlier run set: `vitrine settings set thisComputer auto` puts it back. Vitrine refuses the change inside a Claude Code session, so a deploy of the computer itself with `server` is run from your own terminal |
+| `vitrine_kind` | `own` | `server` sets Vitrine's setting This computer to A server (`vitrine settings set thisComputer server`): agents hear from `vitrine presence` that nobody sits at it. A `--check` run does not show this step. `own` leaves the setting alone, also one that an earlier run set: `vitrine settings set thisComputer auto` puts it back. Vitrine refuses the change inside a Claude Code session, so a deploy of the computer itself with `server` is run from your own terminal |
 | `vitrine_clone` | `true` | Clone or update the checkout; `false` leaves `vitrine_dir` as it is |
 | `vitrine_repo` | `https://github.com/hexrw/vitrine.git` | Private: the host needs read access |
 | `vitrine_version` | `main` | Branch, tag or commit; pin a tag or commit for a fixed version |
@@ -163,6 +163,25 @@ all:
 ```
 
 `ansible-playbook server.yml` installs and updates it, and `ansible-playbook --check --diff server.yml` shows what would change.
+
+### The first time, from a shell
+
+The server needs no browser and nobody logged in at it. In this order:
+
+1. **Tailscale on the server:** installed and signed in as you, not as a tagged machine, with MagicDNS and HTTPS certificates on in its admin console. Then once `sudo tailscale set --operator="$USER"` there, so that Vitrine, which runs as you, may serve its page.
+2. **What needs root**, from the folder above: `ansible-playbook -K ../vitrine/ansible/system.yml -e vitrine_chromium_deps=false` installs ffmpeg and turns lingering on, so your services run with nobody logged in. Chromium is only for screenshots and recordings made on the server: leave the `-e` out where Node is installed and you want them, and run `vitrine setup-browser` there afterwards.
+3. **Claude Code on the server:** install it, then sign in over SSH: `ssh -t me@server.example`, then `claude`. It prints an address; open it in your own computer's browser, sign in, and paste the code it shows back into the terminal. Never copy a login over from another computer. Without a sign-in there, `claude setup-token` on your own computer makes a long-lived token: export it as `CLAUDE_CODE_OAUTH_TOKEN` in a file your login shell on the server reads and only you may read. The sessions get it that way; the helper and the master, which the web server runs itself, do not, so signing in is the better way.
+4. **Vitrine:** `ansible-playbook server.yml`. A second run reports `changed=0`.
+5. **Its page, once, through SSH:** on your own computer run `ssh -N -L 4848:127.0.0.1:4747 me@server.example` and open `http://localhost:4848`. (4848, because 4747 is your own computer's Vitrine.) What comes through your own SSH counts as the server's own, so this page may change everything, which a page reached over the tailnet may not.
+6. **Remote access, in that page:** Settings, Remote access, turn it on. It shows the server's address, `https://server.example.ts.net`. Press Pair a device, open the address in your own computer's browser and type the code there; the same for a phone. The forward can then be closed. It is needed again for what only the server itself may do, such as pairing another device.
+7. **The links agents print:** put that address in `vitrine_url` and run step 4 again. Without it they say `http://localhost:4747`, which on your own computer is its own Vitrine.
+8. **Check:** `ssh me@server.example '~/.local/bin/vitrine doctor'` says "a server" on the line `computer` and "on" on the line `lingering`. After `sudo reboot`, the address answers again before anyone logs in.
+
+To have both computers' sessions on one page, see the page on linked computers.
+
+### The nightly backup
+
+`systemctl --user list-timers vitrine-backup.timer` says when it runs next, `systemctl --user start vitrine-backup.service` makes one now, and `journalctl --user -u vitrine-backup.service` says how the last ones went. Nothing in Vitrine tells of one that failed, so look now and then, and copy the folder to another machine: it is on the same disk as the store. Putting one back: [docs/releasing.md](../docs/releasing.md#rolling-back).
 
 ## From another playbook
 
