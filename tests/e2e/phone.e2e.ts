@@ -1895,7 +1895,7 @@ test.describe('what waits on the owner, in the chat on a phone', () => {
       await expect(input).toBeFocused();
       answer = chat.ask('bake rye');
       await expect(line(page)).toBeVisible({ timeout: 15_000 });
-      await expect(line(page)).toContainText('Claude wants to run a command');
+      await expect(line(page)).toContainText('Run a command?');
       await expect(up(page)).toHaveCount(0);
       await expect(input).toBeFocused();
       await line(page).tap();

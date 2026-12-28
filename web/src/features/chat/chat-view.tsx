@@ -756,9 +756,9 @@ export default function ChatView({
   const inSheet = phone && sessionId !== null;
   const lostCard = card?.kind === 'lost' && (
     <CardFrame tone="waiting" role="status" data-request-lost="" className="text-sm">
-      <p className="text-waiting-ink">{CARD.lost}</p>
+      <p>{CARD.lost}</p>
       {card.request.kind === 'question' && hosted && sessionId && (
-        <SessionDialogBox sessionId={sessionId} className="text-[0.8125rem]" />
+        <SessionDialogBox sessionId={sessionId} />
       )}
       {onTerminal && (
         <Button variant="outline" size="sm" className="w-fit" onClick={() => onTerminal()}>
@@ -1045,7 +1045,7 @@ export default function ChatView({
         )}
         <ConversationColumn className="grid gap-2">
           {shownStrips.length > 0 && (
-            <ul aria-label={CHAT.strips.label} className="grid gap-0.5" data-chat-strips="">
+            <ul aria-label={CHAT.strips.label} className="grid" data-chat-strips="">
               {shownStrips.map((strip) => {
                 const what = strip.labels.join(', ');
                 const words =
@@ -1065,9 +1065,9 @@ export default function ChatView({
                     key={strip.kind}
                     data-chat-strip={strip.kind}
                     title={words}
-                    className="flex min-w-0 items-center gap-2 px-1 text-muted-foreground text-xs leading-5"
+                    className="grid min-w-0 grid-cols-[var(--chat-gutter)_minmax(0,1fr)] items-center text-muted-foreground text-xs leading-5"
                   >
-                    <Icon aria-hidden="true" className="size-3.5 shrink-0" />
+                    <Icon aria-hidden="true" className="size-3.5 justify-self-center" />
                     <span className="min-w-0 truncate">{words}</span>
                   </li>
                 );

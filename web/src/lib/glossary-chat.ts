@@ -440,19 +440,19 @@ export const MODE_WORDS: Record<string, string> = {
 
 /** What a tool asks to do, as the card's first line. */
 const ASKS: Record<string, string> = {
-  Bash: 'Claude wants to run a command',
-  Edit: 'Claude wants to edit a file',
-  MultiEdit: 'Claude wants to edit a file',
-  Write: 'Claude wants to write a file',
-  NotebookEdit: 'Claude wants to edit a notebook',
-  Read: 'Claude wants to read a file',
-  WebFetch: 'Claude wants to fetch a page',
-  WebSearch: 'Claude wants to search the web',
+  Bash: 'Run a command?',
+  Edit: 'Edit a file?',
+  MultiEdit: 'Edit a file?',
+  Write: 'Write a file?',
+  NotebookEdit: 'Edit a notebook?',
+  Read: 'Read a file?',
+  WebFetch: 'Fetch a page?',
+  WebSearch: 'Search the web?',
 };
 
 /** The cards for what Claude Code asks the owner (a held PermissionRequest). */
 export const CARD = {
-  asks: (tool: string) => ASKS[tool] ?? `Claude wants to use ${tool}`,
+  asks: (tool: string) => ASKS[tool] ?? `Use ${tool}?`,
   questions: (n: number) => (n === 1 ? 'Claude asks you' : `Claude asks you ${n} questions`),
   plan: 'Claude has a plan for you to approve',
   allowOnce: 'Allow once',

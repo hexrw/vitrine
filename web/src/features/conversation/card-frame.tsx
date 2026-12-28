@@ -1,6 +1,7 @@
 // The frame a card sits in inside a conversation: a request Claude waits on, one lost to a restart,
-// and the Master page's cards (an act to press, a send, an answer, a memory) and notes. Plain cards
-// lie on the card colour; a card that waits on the owner is washed in the waiting colour.
+// and the Master page's cards (an act to press, a send, an answer, a memory) and notes. A plain card
+// lies on the page inside its line; one that waits on the owner floats over it, in ink, with the
+// waiting mark in its gutter: the one lifted thing in the conversation, and no field of colour.
 //
 // On a phone the chat draws the card that waits in a sheet (features/chat/card-sheet.tsx). A card
 // need not know: it is drawn there as it is, scrolling inside the sheet. Its actions, put in
@@ -8,11 +9,13 @@
 // on the line of Later.
 import { createContext, type HTMLAttributes, type ReactNode, useContext } from 'react';
 import { createPortal } from 'react-dom';
+import { StateShape } from '@/components/state-shape';
 import { cn } from '@/lib/utils';
 
 const TONE = {
-  plain: 'bg-card shadow-card',
-  waiting: 'bg-waiting-wash',
+  plain: 'border-card-edge bg-card px-3',
+  waiting:
+    'relative border-input bg-popover pr-3 pl-(--chat-gutter) text-popover-foreground shadow-(--lift-shadow)',
 } as const;
 
 export function CardFrame({
@@ -30,15 +33,22 @@ export function CardFrame({
   children?: ReactNode;
 } & Omit<HTMLAttributes<HTMLElement>, 'title'>) {
   const head = useContext(Head);
-  const heading = title && (
-    <p className={tone === 'waiting' ? 'font-semibold text-waiting-ink' : 'font-medium'}>{title}</p>
-  );
+  const heading = title && <p className="font-semibold">{title}</p>;
   return (
     <Tag
-      className={cn('grid min-w-0 gap-2 rounded-xl px-3.5 py-3', TONE[tone], className)}
+      className={cn('grid min-w-0 gap-2 rounded-lg border py-2.5', TONE[tone], className)}
       data-card=""
+      data-card-tone={tone}
       {...rest}
     >
+      {tone === 'waiting' && (
+        <span
+          data-card-mark=""
+          className="absolute top-2.5 left-0 grid h-5 w-(--chat-gutter) place-items-center"
+        >
+          <StateShape shape="waiting" />
+        </span>
+      )}
       {head && heading ? createPortal(heading, head) : heading}
       {children}
     </Tag>

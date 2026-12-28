@@ -2000,10 +2000,14 @@ html[data-phone]
   :is([data-card], [data-screen-notice]):not([data-card] [data-card]) {
   max-height: none;
   overflow: visible;
+  border: 0;
   padding: 0;
   background: none;
   border-radius: 0;
   box-shadow: none;
+}
+html[data-phone] [data-card-sheet] [data-card-mark] {
+  display: none;
 }
 /* The card's actions, in the footer: one to a row, the first the full width of the sheet; side by
    side where the page is low (the keyboard up, the phone on its side). */
