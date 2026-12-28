@@ -42,6 +42,7 @@ import {
   getRoutine,
   getRoutineRun,
   listRoutines,
+  newestRun,
   type RoutineRow,
   routineEntries,
   runsOf,
@@ -297,7 +298,7 @@ function routineWaiting(
     };
   }
   if (r.state !== 'active') return null;
-  const [last] = runsOf(db, r.id, 1);
+  const last = newestRun(db, r.id, now);
   if (last?.outcome !== 'missed' || now - (last.endedAt ?? last.dueAt) >= MISSED_SHOWN_MS) {
     return null;
   }

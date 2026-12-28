@@ -782,6 +782,12 @@ function skipsAhead(db: Db, routineId: string, now: number): RoutineRunRow[] {
     .all();
 }
 
+/** Its newest run; null before the first. A time the owner skipped ahead is no run yet. */
+export function newestRun(db: Db, id: string, now: number): RoutineRunRow | null {
+  const ahead = skipsAhead(db, id, now).length;
+  return runsOf(db, id, ahead + 1)[ahead] ?? null;
+}
+
 /** The next times after `after` its rule gives, soonest first, without those the owner skipped. */
 export function nextTimes(
   db: Db,
@@ -1172,9 +1178,7 @@ export function routineView(
 ): RoutineView {
   const own = limitsOf(r, routineLimits(settings));
   const next = routineEntries(db, r.id, ['active']).find((e) => entryPayload(e).trigger !== 'now');
-  // A time the owner skipped ahead is no run yet.
-  const skips = skipsAhead(db, r.id, now);
-  const last = runsOf(db, r.id, skips.length + 1)[skips.length] ?? null;
+  const last = newestRun(db, r.id, now);
   return {
     id: r.id,
     name: r.name,
@@ -1209,7 +1213,7 @@ export function routineView(
     runsToday: runsStartedSince(db, dayStart(now), r.id).length,
     permissionMode: modeOf(r),
     effort: effortOf(r),
-    skippedAt: r.state === 'active' ? (skips.at(-1)?.dueAt ?? null) : null,
+    skippedAt: r.state === 'active' ? (skipsAhead(db, r.id, now).at(-1)?.dueAt ?? null) : null,
   };
 }
 

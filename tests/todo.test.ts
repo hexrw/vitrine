@@ -29,6 +29,7 @@ import {
   pauseRoutine,
   queueRunNow,
   resumeRoutine,
+  skipNext,
 } from '../src/core/routines.ts';
 import { cancelEntry, createWake, moveEntry } from '../src/core/schedule-store.ts';
 import { setSettings } from '../src/core/settings.ts';
@@ -54,6 +55,7 @@ import type {
   ActionRecord,
   BoardResponse,
   RecordVersionsResponse,
+  RoutineWhen,
   TodoBackResponse,
   TodoCloseResponse,
   TodoLaterResponse,
@@ -469,8 +471,8 @@ describe('what Vitrine does by itself and waits for the owner', () => {
       createdByRef: 'one',
       createdVia: 'command',
     });
-  const missed = (name: string, foundAt: number, dueAt = foundAt) => {
-    const r = routine(name);
+  const missed = (name: string, foundAt: number, dueAt = foundAt, when?: RoutineWhen) => {
+    const r = routine(name, when ? { when } : {});
     const run = addRoutineRun(db, {
       routineId: r.id,
       trigger: 'schedule',
@@ -649,7 +651,14 @@ describe('what Vitrine does by itself and waits for the owner', () => {
     resumeRoutine(db, failing.id, NOW);
     expect(kinds()).toEqual([]);
 
-    const late = missed('Late', NOW - HOUR);
+    const late = missed('Late', NOW - HOUR, NOW - HOUR, {
+      kind: 'repeat',
+      first: NOW + HOUR,
+      repeat: { unit: 'day', n: 1 },
+    });
+    expect(kinds()).toEqual(['missed']);
+    // The owner skips its next time: the missed one still asks.
+    expect(skipNext(db, late.r.id, NOW)).toHaveProperty('routine');
     expect(kinds()).toEqual(['missed']);
     queueRunNow(db, late.r, NOW);
     expect(kinds()).toEqual([]);

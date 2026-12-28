@@ -27,6 +27,7 @@ import {
   lte,
   ne,
   notInArray,
+  or,
   type SQL,
   sql,
 } from 'drizzle-orm';
@@ -739,8 +740,11 @@ const runRow = (db: Db, id: string) =>
     .where(eq(t.routineRuns.id, id))
     .get();
 
-/** The routine whose run of this entry was missed, while that is still its newest run. */
-function missedStill(db: Db, entryId: string): string | null {
+/**
+ * The routine whose run of this entry was missed, while that is still its newest run. A time the
+ * owner skipped ahead is kept as a run too, and is none until it comes.
+ */
+function missedStill(db: Db, entryId: string, now: number): string | null {
   const missed = db
     .select({ id: t.routineRuns.id, routineId: t.routineRuns.routineId })
     .from(t.routineRuns)
@@ -750,7 +754,12 @@ function missedStill(db: Db, entryId: string): string | null {
   const newest = db
     .select({ id: t.routineRuns.id })
     .from(t.routineRuns)
-    .where(eq(t.routineRuns.routineId, missed.routineId))
+    .where(
+      and(
+        eq(t.routineRuns.routineId, missed.routineId),
+        or(ne(t.routineRuns.outcome, 'skipped'), lte(t.routineRuns.dueAt, now)),
+      ),
+    )
     .orderBy(desc(t.routineRuns.dueAt), desc(t.routineRuns.id))
     .limit(1)
     .get();
@@ -765,7 +774,11 @@ function missedStill(db: Db, entryId: string): string | null {
  * several (each has its own). The run, the entry or the routine is read from its key, which only
  * Vitrine writes for these kinds.
  */
-export function actsOf(db: Db, row: Pick<Row, 'kind' | 'key'>): InboxAct[] | undefined {
+export function actsOf(
+  db: Db,
+  row: Pick<Row, 'kind' | 'key'>,
+  now = Date.now(),
+): InboxAct[] | undefined {
   const key = row.key ?? '';
   if (key.startsWith(TOGETHER_KEY)) return undefined;
   const id = key.slice(key.indexOf(':') + 1);
@@ -773,7 +786,7 @@ export function actsOf(db: Db, row: Pick<Row, 'kind' | 'key'>): InboxAct[] | und
     of ? [{ act, id: of }] : [];
   switch (row.kind) {
     case 'routine-missed':
-      return only('run', missedStill(db, id));
+      return only('run', missedStill(db, id, now));
     case 'routine-failed': {
       const of = runRow(db, id)?.routineId;
       return only('run', of && routineRow(db, of)?.state === 'active' ? of : null);
@@ -1204,11 +1217,11 @@ export function lookedAt(db: Db, sessionId: string): number {
 }
 
 /** Whether what a notification tells of is over. `behind`: the plugins with an update now. */
-function isSettled(db: Db, row: Row, behind: () => ReadonlySet<string>): boolean {
+function isSettled(db: Db, row: Row, behind: () => ReadonlySet<string>, now: number): boolean {
   const key = row.key ?? '';
   if (key.startsWith(TOGETHER_KEY)) {
     const folded = foldedInto(db, row);
-    return folded.length >= row.count && folded.every((f) => isSettled(db, f, behind));
+    return folded.length >= row.count && folded.every((f) => isSettled(db, f, behind, now));
   }
   const id = key.slice(key.indexOf(':') + 1);
   switch (row.kind) {
@@ -1219,7 +1232,7 @@ function isSettled(db: Db, row: Row, behind: () => ReadonlySet<string>): boolean
     case 'routine-paused':
     case 'routine-missed':
     case 'after-sleep':
-      return actsOf(db, row)?.length === 0;
+      return actsOf(db, row, now)?.length === 0;
     case 'routine-waiting':
       return runRow(db, id)?.outcome !== 'waiting';
     case 'plugin-update':
@@ -1256,7 +1269,7 @@ export function settleInbox(
       ),
     )
     .all()
-    .filter((row) => isSettled(db, row, behind ?? (() => new Set())))
+    .filter((row) => isSettled(db, row, behind ?? (() => new Set()), now))
     .map((row) => row.id);
   return markRead(db, over, true, now);
 }

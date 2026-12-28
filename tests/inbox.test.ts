@@ -43,6 +43,7 @@ import {
   dismissProposal,
   pauseRoutine,
   resumeRoutine,
+  skipNext,
   updateRoutineRun,
 } from '../src/core/routines.ts';
 import { cancelEntry, createWake, moveEntry } from '../src/core/schedule-store.ts';
@@ -76,6 +77,7 @@ import type {
   InboxChangeResponse,
   InboxResponse,
   InboxSendResponse,
+  RoutineWhen,
 } from '../src/shared/types.ts';
 import { deviceRequest, LOOPBACK } from './device-request.ts';
 import { makeCli } from './run-cli.ts';
@@ -324,7 +326,11 @@ describe('raising', () => {
   });
 });
 
-const routine = (name: string, proposedBy: string | null = null) =>
+const routine = (
+  name: string,
+  proposedBy: string | null = null,
+  when: RoutineWhen = { kind: 'demand' },
+) =>
   createRoutine(
     db,
     {
@@ -332,7 +338,7 @@ const routine = (name: string, proposedBy: string | null = null) =>
       action: 'start',
       prompt: 'Review what merged',
       cwd: '/Users/me/shop',
-      when: { kind: 'demand' },
+      when,
       createdBy: proposedBy ? 'session' : 'owner',
       createdByRef: proposedBy,
       createdVia: 'command',
@@ -682,6 +688,20 @@ describe('settled is read', () => {
   const viewed = (id: string, at: number | null) =>
     db.update(t.sessions).set({ viewedAt: at }).where(eq(t.sessions.id, id)).run();
   const cart = { about: { type: 'session', id: 'cart' } };
+
+  test('a missed run is not over while a time skipped after it is still ahead', () => {
+    clear();
+    const r = routine('Settle: skipped next', null, {
+      kind: 'repeat',
+      first: T0 + DAY_MS,
+      repeat: { unit: 'day', n: 1 },
+    });
+    ran(r.id, 'missed', 0, `${r.id}:1`);
+    keyed('routine-missed', `routine-missed:${r.id}:1`);
+    expect(skipNext(db, r.id, T0)).toHaveProperty('routine');
+    expect([settle(), unread()]).toEqual([0, ['routine-missed']]);
+    expect([settle(T0 + DAY_MS), unread()]).toEqual([1, []]);
+  });
 
   test('a routine’s: proposed, paused, missed and waiting, each once it is over', () => {
     clear();
