@@ -6,6 +6,11 @@ What changed in Vitrine, for the person who installs or updates it. How to updat
 
 - What the `vitrine` command prints reaches a program that reads it through a pipe whole. Before, output past 64 KB could be cut, so `vitrine settings --json | jq` sometimes failed.
 - An update that changes only the version builds the desktop app again. Before, the app kept the old version until something under `desktop/` changed.
+- The first screen speaks to somebody new: it names herdr only where it is installed, offers your last 30 days of sessions (`vitrine import-history`), says when Claude Code is missing before you start anything, and shows on a phone too.
+- New session takes a folder's path typed right into the **Project** list, opens on that field while no project is chosen, and says what **Start session** waits for.
+- **Show the terminal**, the views' switch and T give the terminal the keys at once, so Claude Code's question about trusting a folder can be answered from the keyboard. Ctrl+\ gives them back to the page.
+- To do lists the sessions that ask before Claude has started, which its count already held, and says how it fills before a first item.
+- In the simple view, **Search settings** names the groups only Advanced mode has, and **Sessions** shows the few settings a newcomer looks for, the rest behind **More in Advanced mode**.
 
 ## 0.3.1
 
