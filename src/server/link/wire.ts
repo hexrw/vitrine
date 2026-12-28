@@ -44,8 +44,9 @@ export async function askOther(url: string, options: AskOptions): Promise<Respon
     late = true;
     end();
   }, timeoutMs);
+  let res: Response;
   try {
-    return await ask(url, {
+    res = await ask(url, {
       method,
       headers: {
         ...(key === undefined ? {} : { Authorization: key }),
@@ -53,8 +54,9 @@ export async function askOther(url: string, options: AskOptions): Promise<Respon
         ...(etag ? { 'If-None-Match': etag } : {}),
       },
       body,
-      // The key goes to the address it was given for, never to where an answer points.
-      redirect: 'error',
+      // The key goes to the address it was given for, never to where an answer points. Not 'error',
+      // which in Bun makes one of a 304 too.
+      redirect: 'manual',
       signal: ending.signal,
       // Whatever the environment says of certificates.
       tls: { rejectUnauthorized: true },
@@ -65,6 +67,11 @@ export async function askOther(url: string, options: AskOptions): Promise<Respon
   } finally {
     clearTimeout(timer);
   }
+  if (res.status >= 300 && res.status < 400 && res.status !== 304) {
+    await res.body?.cancel().catch(() => {});
+    throw new NoAnswer('network');
+  }
+  return res;
 }
 
 /** An answer's body as JSON, within `max` bytes and `timeoutMs`; null when it is none. */

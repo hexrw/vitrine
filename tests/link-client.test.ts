@@ -20,7 +20,7 @@ import { type Db, open } from '../src/core/db.ts';
 import { ChangeHub } from '../src/server/app.ts';
 import { LinkClient, SILENCE_MS } from '../src/server/link/client.ts';
 import { linksFolder, readBoard, readKept, readRow } from '../src/server/link/heard.ts';
-import type { LinkFetch } from '../src/server/link/wire.ts';
+import { askOther, type LinkFetch } from '../src/server/link/wire.ts';
 import type { LinkedSession } from '../src/shared/types.ts';
 
 const ROOT = mkdtempSync(join(tmpdir(), 'vitrine-link-client-'));
@@ -223,8 +223,8 @@ describe('a line', () => {
       expect(isKeyHeader(headers.get('authorization'))).toBe(true);
       expect([...headers.keys()].filter((n) => /origin|cookie|sec-fetch/.test(n))).toEqual([]);
     }
-    // An answer that points elsewhere is an error: the key would go along.
-    expect(new Set(other.redirects)).toEqual(new Set(['error']));
+    // An answer that points elsewhere is not followed: the key would go along.
+    expect(new Set(other.redirects)).toEqual(new Set(['manual']));
     expect(computerActions(db, OTHER).map((x) => `${x.direction} ${x.path} ${x.status}`)).toEqual([
       'out /api/link/events 200',
     ]);
@@ -387,5 +387,31 @@ describe('what it says is checked', () => {
       1,
     );
     expect(readBoard({ sessions: [] })).toBeNull();
+  });
+});
+
+describe('one request, to a server of its own', () => {
+  test('a board that did not change is a 304; an answer that points elsewhere is none', async () => {
+    const paths: string[] = [];
+    const server = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      fetch: (req) => {
+        const { pathname } = new URL(req.url);
+        paths.push(pathname);
+        return pathname === '/board'
+          ? new Response(null, { status: req.headers.get('if-none-match') === '"1"' ? 304 : 200 })
+          : new Response(null, { status: 302, headers: { Location: '/board' } });
+      },
+    });
+    try {
+      const at = `http://127.0.0.1:${server.port}`;
+      const ask = (path: string) => askOther(`${at}${path}`, { etag: '"1"', timeoutMs: 5000 });
+      expect((await ask('/board')).status).toBe(304);
+      await expect(ask('/moved')).rejects.toThrow('no answer: network');
+      expect(paths).toEqual(['/board', '/moved']);
+    } finally {
+      await server.stop(true);
+    }
   });
 });
