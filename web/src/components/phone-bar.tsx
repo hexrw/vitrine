@@ -85,7 +85,7 @@ const ACTION: Record<Exclude<MoreAction, 'theme'>, { label: string; icon: Lucide
 
 // Beside the icon's top corner, on the bar's own ground, so it never lies on a line of the drawing.
 const COUNT =
-  'pointer-events-none absolute -top-1 right-auto left-4 h-4 min-w-4 rounded-sm px-1 font-mono font-normal text-[0.6875rem] leading-4';
+  'pointer-events-none absolute -top-1.5 right-auto left-[1.125rem] h-4 min-w-4 rounded-sm px-1 font-mono font-normal text-[0.6875rem] leading-4';
 
 /** Whether the on-screen keyboard is up, as the visual viewport says. */
 function useKeyboardUp(): boolean {

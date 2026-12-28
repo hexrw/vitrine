@@ -91,7 +91,7 @@ import { ADVANCED_MODE, MODE } from '@/lib/glossary-mode';
 import { CALENDAR_PAGE } from '@/lib/glossary-reminders';
 import { ROUTINES_PAGE } from '@/lib/glossary-routine-mark';
 import { columnShows, partShows } from '@/lib/modes';
-import { sidebarLayout } from '@/lib/sidebar';
+import { ownOrder, sidebarLayout } from '@/lib/sidebar';
 import { cn } from '@/lib/utils';
 import { oneTabStop } from './one-tab-stop';
 
@@ -205,7 +205,7 @@ const RAIL_MAIN = 'h-[2.75rem] w-[3rem] flex-col gap-0.5 text-[0.6875rem] leadin
 const SIZE = { main: 44, other: 32, coarse: 44, gap: 4, top: 8 };
 /** A count on an icon's corner: a fact, on the frame's own ground. */
 const COUNT =
-  'top-0.5 right-0.5 h-4 min-w-4 rounded-sm px-0.5 font-mono font-normal text-[0.6875rem] leading-none group-data-[collapsible=icon]:flex';
+  'top-0.5 right-0 h-4 min-w-4 rounded-sm px-0.5 font-mono font-normal text-[0.6875rem] leading-none group-data-[collapsible=icon]:flex';
 
 interface LinkBits {
   className?: string;
@@ -287,8 +287,10 @@ function useHeight(): [(el: HTMLElement | null) => void, number] {
 
 /** An icon with its tooltip: the page's name, what it is about, its key. */
 function Tip({ text, children }: { text: string; children: ReactNode }) {
+  // Not in the drawer, which opens with the focus on the page in view: it would lie over the list.
+  const { isMobile } = useSidebar();
   return (
-    <Tooltip>
+    <Tooltip open={isMobile ? false : undefined}>
       <TooltipTrigger asChild>{children}</TooltipTrigger>
       <TooltipContent side="right">{text}</TooltipContent>
     </Tooltip>
@@ -539,7 +541,7 @@ export function AppSidebar({
         (vault || id !== 'vault') &&
         columnShows(id, modes.ctx),
     ),
-    (settings?.sidebarOrder?.length ?? 0) > 0,
+    ownOrder(settings?.sidebarOrder),
   );
   const system = layout.system.filter((id) => columnShows(id, modes.ctx));
   const master = settings?.master !== false && columnShows('master', modes.ctx);

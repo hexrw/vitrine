@@ -26,7 +26,7 @@ export interface SwitcherCurrent {
   icon?: IconChoice | null;
   /** What its icon's default colour comes from. */
   seed: string;
-  /** Its state mark, drawn after the title. */
+  /** Its state mark, drawn before the title. */
   mark?: ReactNode;
 }
 
@@ -69,11 +69,18 @@ export function SessionSwitcher({
               {children ??
                 (current ? (
                   <>
-                    <IconMark icon={current.icon} label={current.title} seed={current.seed} />
-                    <span data-switcher-title="" className="min-w-0 truncate font-medium">
+                    {current.mark}
+                    {current.icon && (
+                      <IconMark
+                        icon={current.icon}
+                        label={current.title}
+                        seed={current.seed}
+                        className="size-[0.875rem]"
+                      />
+                    )}
+                    <span data-switcher-title="" className="min-w-0 truncate font-semibold">
                       {current.title}
                     </span>
-                    {current.mark}
                   </>
                 ) : (
                   <>

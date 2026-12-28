@@ -892,8 +892,8 @@
 }
 
 /*
- * One radius for a control, whatever its call site asks: a button, a chip and a toggle are never
- * capsules. A dot, a count, a switch, a radio and a person stay round.
+ * One radius for a control, whatever its call site asks: a button, a field, a chip and a toggle are
+ * never capsules. A dot, a count, a switch, a radio and a person stay round.
  */
 [data-variant][data-size]:not(
   [data-slot="badge"],
@@ -901,6 +901,7 @@
   [data-slot^="toggle-group"]
 ),
 [data-slot="toggle"],
+[data-slot="input"],
 .chip {
   border-radius: 0.375rem;
 }

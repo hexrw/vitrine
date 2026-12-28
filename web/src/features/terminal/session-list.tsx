@@ -1241,8 +1241,8 @@ function Row({
             }}
             className={cn(
               LINE_GRID,
-              'flex-1 rounded-(--list-radius) text-foreground no-underline outline-none [-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:min-h-11 pointer-coarse:pr-12',
-              second ? 'min-h-(--row-two-h)' : 'min-h-(--list-row-h)',
+              'flex-1 rounded-(--list-radius) text-foreground no-underline outline-none [-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:pr-12',
+              second ? 'min-h-(--row-two-h)' : 'min-h-(--list-row-h) pointer-coarse:min-h-11',
               active && 'py-1',
             )}
           >
@@ -1302,7 +1302,7 @@ function Row({
                     icon={session.icon}
                     label={name}
                     seed={session.claudeSessionId ?? session.id}
-                    className="mr-1 inline-grid size-[0.875rem] align-[-0.125rem]"
+                    className="mr-1 inline-grid size-[0.875rem] align-middle"
                   />
                 )}
                 {/* A real space after the key, so the row reads "PRJ-123 Coupon rounding" to a

@@ -354,7 +354,7 @@ export function MasterPage(): ReactNode {
           )}
         </ol>
 
-        <div className="sticky bottom-0 -mx-1 mt-auto grid gap-2 rounded-2xl bg-background/90 p-1 pb-3 backdrop-blur">
+        <div className="sticky bottom-0 -mx-1 mt-auto grid gap-2 bg-background p-1 pb-3">
           {follow.showJump && (
             <JumpToEnd onJump={follow.jump} className="absolute right-1 -top-11" />
           )}

@@ -184,6 +184,8 @@ import {
   noneShown,
   parseView,
   projectKey,
+  projectLabel,
+  rowPlace,
   sleepFacts,
   sortSessions,
   stateOf,
@@ -1177,13 +1179,16 @@ export function TerminalsPage({
   const doingOf = (s: HostedSession) =>
     s.state === 'running' ? doingFrom(nowData, s.claudeSessionId) : null;
   const doing = current ? doingOf(current) : null;
-  // The bar's second line after the state: what it waits on, what it does now, or its folder.
+  // The bar's facts after the state: what it waits on, what it does now, or where it runs, its
+  // project and its folder where that says more (the whole path is the tooltip's).
   const barDetails = current
     ? (look?.needsYou && waitingWords(current)) ||
       restart?.words ||
       doing?.words ||
-      shortPath(current.cwd)
+      [projectLabel(current), rowPlace(current, true)].filter(Boolean).join(' · ')
     : '';
+  // Idle is what the mark says: in words only for a screen reader.
+  const barIdle = current ? stateOf(current) === 'idle' : false;
 
   // The list draws in the app's column (components/column-slot.ts); on a phone with no session
   // open, where the column is a drawer, in the page as before.
@@ -1320,7 +1325,11 @@ export function TerminalsPage({
   );
 
   const nav = (
-    <nav aria-label={TERMINAL.list} className="flex h-full min-h-0 w-full flex-col">
+    <nav
+      aria-label={TERMINAL.list}
+      // The frame's ground wherever it stands, as its sticky headings have; the page's on a phone.
+      className="flex h-full min-h-0 w-full flex-col bg-sidebar phone:bg-background"
+    >
       <ListControls
         ready={list.data !== undefined}
         heading={headInList ? 'h1' : 'h2'}
@@ -1630,37 +1639,48 @@ export function TerminalsPage({
                       goes (a click that blurs the terminal lands where it was aimed). */}
                   <span
                     data-terminal-line=""
-                    title={barCan?.place === 'elsewhere' ? (barCan.type ?? undefined) : undefined}
-                    className={cn(
-                      // Its length asks for no room: it takes what the title and the rest leave.
-                      'fact min-w-0 flex-1 truncate pl-1 contain-inline-size [&_kbd]:h-4 [&_kbd]:bg-fill',
-                      look.needsYou && 'text-waiting-ink',
-                    )}
+                    title={
+                      barCan?.place === 'elsewhere'
+                        ? (barCan.type ?? undefined)
+                        : shortPath(current.cwd)
+                    }
+                    // Its length asks for no room: it takes what the title and the rest leave, and
+                    // shows only where that is enough to read. The empty first item holds the line
+                    // it wraps out of sight from.
+                    className="flex h-4 min-w-0 flex-1 flex-wrap overflow-hidden pl-1 contain-inline-size before:h-4 before:w-0"
                   >
                     <span
-                      data-terminal-state=""
-                      // Working, in the green that holds as text; idle stays as grey as the rest.
                       className={cn(
-                        current.state === 'running' &&
-                          current.status === 'busy' &&
-                          'text-(--icon-green)',
+                        'fact min-w-[8rem] flex-1 truncate [&_kbd]:h-4 [&_kbd]:bg-fill',
+                        look.needsYou && 'text-waiting-ink',
                       )}
                     >
-                      {barCan?.place === 'elsewhere'
-                        ? barCan.short
-                        : barState(current, now, limits)}
+                      <span
+                        data-terminal-state=""
+                        // Working, in the green that holds as text.
+                        className={cn(
+                          barIdle && 'sr-only',
+                          current.state === 'running' &&
+                            current.status === 'busy' &&
+                            'text-(--icon-green)',
+                        )}
+                      >
+                        {barCan?.place === 'elsewhere'
+                          ? barCan.short
+                          : barState(current, now, limits)}
+                        {' · '}
+                      </span>
+                      {focused && !screenless && kind.terminal ? (
+                        <>
+                          <span className="pointer-coarse:hidden">
+                            <Keys keys={['Control+\\']} mac={mac} /> {TERMINAL.leaveKey}
+                          </span>
+                          <span className="pointer-fine:hidden">{barDetails}</span>
+                        </>
+                      ) : (
+                        barDetails
+                      )}
                     </span>
-                    {' · '}
-                    {focused && !screenless && kind.terminal ? (
-                      <>
-                        <span className="pointer-coarse:hidden">
-                          <Keys keys={['Control+\\']} mac={mac} /> {TERMINAL.leaveKey}
-                        </span>
-                        <span className="pointer-fine:hidden">{barDetails}</span>
-                      </>
-                    ) : (
-                      barDetails
-                    )}
                   </span>
                 </>
               )}

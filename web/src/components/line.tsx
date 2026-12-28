@@ -28,8 +28,9 @@ export function lineClass({
 } = {}): string {
   return cn(
     LINE_GRID,
-    'group/line w-full rounded-sm text-foreground no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:min-h-11',
-    two ? 'min-h-(--row-two-h)' : 'min-h-(--row-h)',
+    'group/line w-full rounded-sm text-foreground no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
+    // A finger gets 44 px; two lines are taller already.
+    two ? 'min-h-(--row-two-h)' : 'min-h-(--row-h) pointer-coarse:min-h-11',
     open ? 'bg-fill-strong' : cn('hover:bg-fill', current && 'bg-fill'),
   );
 }

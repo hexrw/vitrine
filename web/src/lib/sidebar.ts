@@ -31,6 +31,10 @@ export function sidebarOrder(stored: readonly unknown[] | null | undefined): Sid
   return order;
 }
 
+/** Whether the owner set an order of their own: the settings give the usual one where none is. */
+export const ownOrder = (stored: readonly unknown[] | null | undefined): boolean =>
+  sidebarOrder(stored).some((item, i) => item !== SIDEBAR_ITEMS[i]);
+
 /**
  * The pages the sidebar shows: its main list and its system pages, each in the owner's order, and
  * at its foot, always in view, Settings.
