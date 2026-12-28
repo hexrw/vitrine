@@ -1490,6 +1490,23 @@ export interface BoardResponse {
   projects?: ProjectRef[];
   /** The Inbox's unread count and its newest warnings, for the sidebar and the toasts. Optional. */
   inbox?: InboxSummary | null;
+  /**
+   * What To do lists beside the sessions' own items, for the count of what needs the owner.
+   * Absent from older servers.
+   */
+  todo?: TodoCounts;
+}
+
+/** How many of each To do's open view holds (BoardResponse.todo). */
+export interface TodoCounts {
+  /** Reminders that came due and are not done. */
+  reminders: number;
+  /** TodoResponse.automation. */
+  automation: number;
+  /** Reviewer batches with changes to decide. */
+  improvements: number;
+  /** Items put off to a later time, which the sessions' own counts still hold. */
+  later: number;
 }
 
 export interface SessionResponse {
@@ -3393,6 +3410,35 @@ export interface TodoItem {
   expiresAt: number | null;
   /** Closed: when it goes for good; null when it stays (an answered or dropped question). */
   purgeAt: number | null;
+  /** Put off by the owner until this time (TodoResponse.later). */
+  laterUntil?: number | null;
+  /** Put off before, and back since this time. */
+  backAt?: number | null;
+}
+
+/**
+ * Something Vitrine does by itself that waits for the owner. proposed: a routine a session
+ * proposed; paused: a routine that paused itself; missed: a routine's time that passed while
+ * nothing ran; wake-held and carry-on: a session's wake-up, or its carrying on after a sleep of
+ * the machine, that was held back.
+ */
+export type TodoAutomationKind = 'proposed' | 'paused' | 'missed' | 'wake-held' | 'carry-on';
+
+export interface TodoAutomation {
+  /** Its own in the list, the same from one answer to the next. */
+  key: string;
+  kind: TodoAutomationKind;
+  title: string;
+  /** Why it waits, in words; untrusted where a session wrote it. */
+  why: string;
+  /** Since when. */
+  at: number;
+  /** What it is about and what its acts name: those of its kind, the others absent. */
+  routineId?: string;
+  runId?: string;
+  scheduleId?: string;
+  hostedId?: string;
+  sessionId?: string;
 }
 
 /**
@@ -3445,6 +3491,16 @@ export interface TodoResponse {
    * servers and the closed view.
    */
   improvements?: TodoImprovements[];
+  /**
+   * The open view: items the owner put off, soonest back first; they are not in `items`. Absent
+   * from older servers and the closed view.
+   */
+  later?: TodoItem[];
+  /**
+   * The open view: routines and held wake-ups that wait for the owner, newest first. Absent from
+   * older servers and the closed view.
+   */
+  automation?: TodoAutomation[];
   expiryDays: number;
   retentionDays: number;
   now: number;
@@ -3472,6 +3528,8 @@ export interface TodoCloseOlder {
 
 export interface TodoCloseResponse {
   closed: number;
+  /** The items closed, for Undo. Absent from older servers. */
+  ids?: string[];
 }
 
 // ------------------------------------------------------------------ answers
@@ -8847,7 +8905,13 @@ export interface ReminderSaved {
 export type RoutineAction = 'start' | 'run';
 export type RoutineState = 'proposed' | 'active' | 'paused' | 'dismissed' | 'deleted';
 export type RoutineMissed = 'late-once' | 'skip' | 'ask';
-export type RoutineNotify = 'always' | 'failure' | 'never';
+/** When a run's end is told in the Inbox. news: when it has something to say, and on failure. */
+export type RoutineNotify = 'always' | 'news' | 'failure' | 'never';
+/**
+ * How a start routine's session asks for permission: `default` is Claude Code's own (no flag).
+ * Bypass is never offered for a run nobody watches.
+ */
+export type RoutinePermissionMode = 'default' | Exclude<StartPermissionMode, 'bypassPermissions'>;
 /**
  * A run's outcome: running (started, working or idle before its turn ends), waiting (on the
  * owner: a question, a permission prompt), done, failed, limit (stopped at its time, spend or
@@ -8922,6 +8986,14 @@ export interface RoutineView {
   lastRun: RoutineRunView | null;
   /** Its runs today, against its own cap. */
   runsToday: number;
+  /** Absent from older servers. */
+  permissionMode?: RoutinePermissionMode;
+  /** null: Claude Code's own default. Absent from older servers. */
+  effort?: StartEffort | null;
+  /** The next times its rule gives, soonest first, at most five (GET /api/routines/:id). */
+  nextTimes?: number[];
+  /** The time ahead the owner skipped, while it can be put back; null when none is. */
+  skippedAt?: number | null;
 }
 
 export interface RoutineRunView {
@@ -8946,6 +9018,11 @@ export interface RoutineRunView {
   spendUsd: number | null;
   /** Minutes worked, not counting waiting on the owner. */
   workMinutes: number;
+  /**
+   * What it found, in one line (`resultLine`, src/core/replies.ts); null when its last reply
+   * was not read. Absent from older servers.
+   */
+  result?: string | null;
 }
 
 /** Today's use of the routines' caps, for the head of the Routines page. */
@@ -8988,6 +9065,9 @@ export interface RoutineCreate {
   timeoutMinutes?: number | null;
   notify?: RoutineNotify;
   keepRuns?: number;
+  /** For start; null or absent on create: Claude Code's own default. */
+  permissionMode?: RoutinePermissionMode | null;
+  effort?: StartEffort | null;
 }
 
 /** PATCH /api/routines/:id (the page only): any of the fields. */

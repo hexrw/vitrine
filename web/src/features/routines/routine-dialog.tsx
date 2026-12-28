@@ -345,7 +345,7 @@ function RoutineDialogBody({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {(Object.keys(D.notifyChoices) as RoutineForm['notify'][]).map((k) => (
+                {(Object.keys(D.notifyChoices) as (keyof typeof D.notifyChoices)[]).map((k) => (
                   <SelectItem key={k} value={k}>
                     {D.notifyChoices[k]}
                   </SelectItem>
