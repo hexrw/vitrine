@@ -14,6 +14,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   writeSync,
 } from 'node:fs';
 import { join } from 'node:path';
@@ -315,3 +316,59 @@ export const computerBook = (db: Db, now: () => number = Date.now) => ({
   find: (id: string, key: string) => findComputer(db, id, key, { now: now() }),
   seen: (id: string) => touchComputer(db, id, now()),
 });
+
+// ------------------------------------------------------------------ vitrine doctor
+
+const agoText = (ms: number): string => {
+  const minutes = Math.max(0, Math.round(ms / 60_000));
+  if (minutes < 90) return minutes === 0 ? 'just now' : `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  return hours < 48 ? `${hours} h ago` : `${Math.round(hours / 24)} days ago`;
+};
+
+/**
+ * `vitrine doctor`'s lines on linked computers, the first under `computers`: each with whether this
+ * one reaches it and when it last asked here; then what makes a link count for nothing, and a file
+ * of keys that others can read.
+ */
+export function computersDoctor(db: Db, now = Date.now(), home?: string): string[] {
+  const selfId = knownComputerId(home);
+  const linked = linkedComputers(db, selfId);
+  const lines = linked.map((row) => {
+    const reached =
+      row.url === null
+        ? 'sees this computer, not seen from here'
+        : linkKey(row.id, home) === null
+          ? `${row.url}, NOT reached: its key is gone, link the two again`
+          : row.url;
+    const asked = !row.callsHere
+      ? 'does not see this computer'
+      : now > keyExpiresAt(row)
+        ? `let in no more: it did not ask for ${KEY_IDLE_DAYS} days`
+        : row.lastSeenAt === null
+          ? 'has not asked here yet'
+          : `asked here ${agoText(now - row.lastSeenAt)}`;
+    return `${row.name}: ${reached}; ${asked}`;
+  });
+  const others = linksOfAnother(db, selfId);
+  if (others > 0) {
+    lines.push(
+      `${others} ${others === 1 ? 'link was' : 'links were'} made by another computer, whose store this was: NOT used, link them again`,
+    );
+  }
+  const mode = linksFileMode(home);
+  if (mode !== null && (mode & 0o077) !== 0) {
+    lines.push(
+      `${linksFile(home)} can be read by other accounts (mode ${mode.toString(8)}): chmod 600 it`,
+    );
+  }
+  return lines.length > 0 ? lines : ['none linked'];
+}
+
+function linksFileMode(home?: string): number | null {
+  try {
+    return statSync(linksFile(home)).mode & 0o777;
+  } catch {
+    return null;
+  }
+}

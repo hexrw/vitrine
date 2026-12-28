@@ -15,6 +15,7 @@ import { classifierModel, classifierOff, claudeBinary } from '../core/classify.t
 import { connectedApps } from '../core/composio/apps.ts';
 import { composioDoctorLine, composioOn } from '../core/composio/login.ts';
 import { relayDoctorLine } from '../core/composio/relay.ts';
+import { computersDoctor } from '../core/computers.ts';
 import { allLogins, variablesOf, whereText } from '../core/connection-list.ts';
 import { composioLogin, connectionsFile, connectionsFileMode } from '../core/connections.ts';
 import { checkStatement, QUERY_ROWS_DEFAULT, QUERY_ROWS_MAX } from '../core/data.ts';
@@ -605,6 +606,9 @@ async function doctorLines(
       }),
     ),
   );
+  computersDoctor(db).forEach((text, i) => {
+    line(i === 0 ? 'computers' : '', text);
+  });
   const beyond = listenWarning(listenHost());
   if (beyond) line('listens', beyond);
   hostNameLines().forEach((text, i) => {

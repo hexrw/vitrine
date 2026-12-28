@@ -2,13 +2,14 @@
 // key this computer calls with in a private file of its own, who a key lets in and until when, and
 // the record of what crossed the link. Then what another computer says of itself, checked.
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { writeBackup } from '../src/core/backup.ts';
-import { linkAddress, plainText, readComputer } from '../src/core/computer.ts';
+import { computerId, linkAddress, plainText, readComputer } from '../src/core/computer.ts';
 import {
   computerActions,
+  computersDoctor,
   dropLinkKey,
   findComputer,
   isKey,
@@ -192,6 +193,38 @@ describe('what crossed the link', () => {
       'out POST null',
     ]);
     expect(computerActions(db, OTHER)).toHaveLength(20);
+  });
+});
+
+describe('the doctor', () => {
+  test('says none, or each with how it is reached and when it asked; and what counts for nothing', () => {
+    expect(computersDoctor(db, NOW)).toEqual(['none linked']);
+    const self = computerId();
+    saveComputer(db, { computer: other, selfId: self, key: makeKey(), now: NOW });
+    saveComputer(db, {
+      computer: { id: THIRD, name: 'Third', kind: 'own', url: null },
+      selfId: self,
+      key: makeKey(),
+      now: NOW + 1,
+    });
+    touchComputer(db, THIRD, NOW);
+    expect(computersDoctor(db, NOW + 5 * 60_000)).toEqual([
+      'Second: https://second.example, NOT reached: its key is gone, link the two again; has not asked here yet',
+      'Third: sees this computer, not seen from here; asked here 5 min ago',
+    ]);
+    saveLinkKey(OTHER, makeKey());
+    chmodSync(linksFile(), 0o644);
+    expect(computersDoctor(db, NOW + 31 * DAY)).toEqual([
+      'Second: https://second.example; let in no more: it did not ask for 30 days',
+      'Third: sees this computer, not seen from here; let in no more: it did not ask for 30 days',
+      `${linksFile()} can be read by other accounts (mode 644): chmod 600 it`,
+    ]);
+    // A store that came from another computer.
+    db.sqlite.exec(`UPDATE computers SET self_id = '${SELF}'`);
+    rmSync(linksFile());
+    expect(computersDoctor(db, NOW)).toEqual([
+      '2 links were made by another computer, whose store this was: NOT used, link them again',
+    ]);
   });
 });
 
