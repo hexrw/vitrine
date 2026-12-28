@@ -14,7 +14,7 @@ A routine starts a Claude Code session with a prompt, or runs a command, at its 
 2. Give it a **Name**.
 3. Under **What it does**, choose to start a session (give its **Prompt**) or run a **Command**.
 4. Pick the **Project** or type the **Folder** it runs in.
-5. **When**, in words: "every weekday 9:00", "tomorrow 14:00", or empty for **On demand**. It shows how it read them (**Understood:**) before you save.
+5. **When**, in words: "every weekday 9:00", "tomorrow 14:00", or empty for **On demand**. It shows how it read them (**Understood:**) and the first times that gives before you save.
 6. For a session, optionally: **Permissions**, **Model** and **Effort**. Left as they are, a run starts as any new session does. A run that asks for permission waits for you on **To do**, so a run at night does more with **Accept edits** or **Auto**. **Bypass permissions** is not offered here.
 7. Optionally: **When a time is missed** (**Run late once**, **Skip** or **Ask me**; a new routine runs late once), **Notify me** (**Always**, **When there is something to say**, **Only on failure**, **Never**) and its **Limits**.
 8. Press **Make routine**.
@@ -24,6 +24,8 @@ A routine starts a Claude Code session with a prompt, or runs a command, at its 
 A routine's details have **Run now**, **Edit…** and **Pause** (or **Resume**), its prompt or command, how it runs, and its **Runs**: when, how each ended and why, its session, a command's output, what it cost. **Delete…** is in its menu (right-click, or the three dots).
 
 By keys: J and K move, Enter goes into the details, O opens the session of the last run, `.` opens the menu, `/` filters the list, C makes a routine.
+
+Its **Next times** are the five that come. **Skip the next one**, there or in the menu, misses one time without pausing: the toast offers **Undo** (Z), and **Put it back** works until that time comes.
 
 A routine that failed three runs in a row pauses itself and waits for you.
 

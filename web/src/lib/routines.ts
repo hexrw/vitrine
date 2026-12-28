@@ -2,7 +2,7 @@
 // last run, when it next runs, what waits), the groups and their order (what needs the owner
 // first), the filter, the New routine form's checks and body, a run's line, and a routine's menu.
 // Plain data, no DOM. Words: glossary-routines.ts.
-import { type Repeat, repeatWords } from '@shared/repeat';
+import { localZone, nextOccurrence, type Repeat, repeatWords } from '@shared/repeat';
 import { readTypedWhen } from '@shared/routine-when';
 import { SESSION_MODELS } from '@shared/sdk-control';
 import { CLAUDE_DEFAULT, EFFORT_OPTION, PERMISSION_OPTION } from '@shared/start-options';
@@ -74,7 +74,7 @@ export const usdCap = (n: number): string => (Number.isInteger(n) ? `$${n}` : us
 
 type RowFacts = Pick<
   RoutineView,
-  'state' | 'pausedWhy' | 'failures' | 'createdBy' | 'when' | 'nextAt' | 'name'
+  'state' | 'pausedWhy' | 'failures' | 'createdBy' | 'when' | 'nextAt' | 'name' | 'skippedAt'
 >;
 
 /** Whether it waits on the owner: a proposal, or a routine that paused itself after failures. */
@@ -92,12 +92,42 @@ export function stateWord(r: Pick<RowFacts, 'state' | 'pausedWhy' | 'failures' |
   return ROUTINES.states.active;
 }
 
-/** When it next runs, in words: "Next run in 3 h, Thu 18 Dec 09:00", "Runs only on Run now". */
+/**
+ * When it next runs, in words: "Next run in 3 h, Thu 18 Dec 09:00", "Runs only on Run now"; with
+ * the time the owner skipped, while that is ahead.
+ */
 export function nextWords(r: RowFacts, now: number, fmt: RoutineFormat): string {
   if (r.state === 'proposed') return ROUTINES.next.proposed;
   if (r.state === 'paused') return ROUTINES.next.paused;
-  if (r.nextAt !== null) return ROUTINES.next.at(inWords(r.nextAt, now), fmt.when(r.nextAt));
-  return r.when.kind === 'demand' ? ROUTINES.next.demand : ROUTINES.next.none;
+  const next =
+    r.nextAt !== null
+      ? ROUTINES.next.at(inWords(r.nextAt, now), fmt.when(r.nextAt))
+      : r.when.kind === 'demand'
+        ? ROUTINES.next.demand
+        : ROUTINES.next.none;
+  return r.skippedAt ? ROUTINES.next.skipped(next, fmt.when(r.skippedAt)) : next;
+}
+
+/** Why its next run cannot be skipped, in words; null when it can. */
+export function skipProblem(r: Pick<RoutineView, 'state' | 'when' | 'nextAt'>): string | null {
+  if (r.state !== 'active') return ROUTINES.noSkip.paused;
+  if (r.when.kind === 'demand') return ROUTINES.noSkip.demand;
+  return r.nextAt === null ? ROUTINES.noSkip.none : null;
+}
+
+/** The first times a schedule gives after `now`, at most `n`, soonest first. */
+export function comingTimes(when: RoutineWhen, now: number, n = 3): number[] {
+  if (when.kind === 'demand') return [];
+  if (when.kind === 'once') return when.at > now ? [when.at] : [];
+  const out: number[] = [];
+  let after = now;
+  while (out.length < n) {
+    const at = nextOccurrence(when.repeat as Repeat, when.first, after, when.tz ?? localZone());
+    if (at === null) break;
+    out.push(at);
+    after = at;
+  }
+  return out;
 }
 
 /** The last run's outcome, in words: "Last run: Done, 2 h ago", "Not run yet". */
@@ -134,10 +164,12 @@ export function saidWords(r: Pick<RoutineView, 'lastRun'>, now: number): string 
   return ROUTINES.last.line(ROUTINES.outcomes[run.outcome], ago);
 }
 
-/** A line's second one, only for what waits on the owner. */
-function secondWords(r: RoutineView): RoutineRow['second'] {
+/** A line's second one, only for what waits on the owner and for a run they skipped. */
+function secondWords(r: RoutineView, fmt: RoutineFormat): RoutineRow['second'] {
   if (needsOwner(r)) return { text: stateWord(r), tone: 'waiting' };
   if (r.lastRun?.outcome === 'waiting') return { text: ROUTINES.last.waits, tone: 'waiting' };
+  if (r.state === 'active' && r.skippedAt)
+    return { text: ROUTINES.skippedLine(fmt.when(r.skippedAt)), tone: 'plain' };
   return null;
 }
 
@@ -188,7 +220,7 @@ export function routineRow(r: RoutineView, now: number, fmt: RoutineFormat): Rou
     last: lastRunWords(r, now),
     mark: lineMark(r),
     said: saidWords(r, now),
-    second: secondWords(r),
+    second: secondWords(r, fmt),
     nextShort: nextShort(r, now),
     mode: aloneMode(r),
     needsOwner: needsOwner(r),
@@ -380,7 +412,9 @@ export function sessionBehind(
  * A row's menu: every action it takes now, each under the one name its button and the palette
  * use. Run now on a paused routine says why it waits; Delete is last.
  */
-export function routineMenu(r: Pick<RoutineView, 'state'>): MenuEntry<RoutineMenuAction>[] {
+export function routineMenu(
+  r: Pick<RoutineView, 'state' | 'when' | 'nextAt'>,
+): MenuEntry<RoutineMenuAction>[] {
   const entry = (
     id: RoutineMenuAction,
     group: MenuEntry['group'],
@@ -396,6 +430,7 @@ export function routineMenu(r: Pick<RoutineView, 'state'>): MenuEntry<RoutineMen
   return [
     entry('history', 'open'),
     entry('run', 'state'),
+    entry('skip', 'state', { disabled: skipProblem(r) }),
     r.state === 'paused' ? entry('resume', 'state') : entry('pause', 'state'),
     entry('edit', 'organise'),
     entry('delete', 'danger'),
@@ -765,6 +800,10 @@ export function monthWords(runs: readonly RoutineRunView[], now: number): string
   const head = capped ? H.lastRuns(recent.length) : H.month;
   return parts.length > 0 ? `${head}: ${parts.join(', ')}` : head;
 }
+
+/** The run open on arrival: the newest whose time has come, not one skipped ahead. */
+export const newestRunId = (runs: readonly RoutineRunView[], now: number): string | null =>
+  (runs.find((r) => runAt(r) <= now) ?? runs[0])?.id ?? null;
 
 /** A run's line in the history. */
 export interface RunLine {

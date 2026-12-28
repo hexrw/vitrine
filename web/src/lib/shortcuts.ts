@@ -186,6 +186,7 @@ const LABEL: Record<ShortcutId, string> = {
   'routines.dismiss': 'Decline the proposal',
   'routines.search': 'Filter the routines; Esc clears, then leaves',
   'routines.menu': 'The routine’s menu',
+  'routines.undo': 'Undo the last change that offers it',
   'routines.new': 'New routine: a session started with a prompt, or a command, on a schedule',
   'vault.new': 'New entry: a login, its password and its 2FA secret',
   'vault.newMailbox':

@@ -137,6 +137,7 @@ export function RoutineDetail({
             className={WRAPS}
           />
         )}
+        <NextTimes r={data?.routine ?? r} fmt={fmt} act={(action) => act(r, action)} busy={busy} />
         <section aria-labelledby="routine-facts" className="grid gap-1.5">
           <h3 id="routine-facts" className="type-section">
             {D.facts}
@@ -156,6 +157,67 @@ export function RoutineDetail({
           <RoutineRuns name={r.name} runs={data?.runs} now={now} fmt={fmt} />
         )}
       </div>
+    </section>
+  );
+}
+
+/** Its next five times, the first with Skip; a time skipped stays, with the way to put it back. */
+function NextTimes({
+  r,
+  fmt,
+  act,
+  busy,
+}: {
+  /** As GET /api/routines/:id answers: the list's answer has no `nextTimes`. */
+  r: RoutineView;
+  fmt: RoutineFormat;
+  act: (action: RoutineMenuAction) => void;
+  busy: boolean;
+}) {
+  const times = r.nextTimes ?? [];
+  const skipped = r.state === 'active' ? (r.skippedAt ?? null) : null;
+  if (times.length === 0 && skipped === null) return null;
+  const once = r.state === 'paused' || r.state === 'proposed' ? D.timesOnce[r.state] : null;
+  const lines = [
+    ...times.map((at) => ({ at, action: null as 'skip' | 'unskip' | null })),
+    ...(skipped === null ? [] : [{ at: skipped, action: 'unskip' as const }]),
+  ].sort((a, b) => a.at - b.at);
+  // Only a time that is scheduled can be skipped: not those of a paused routine or a proposal.
+  const next = r.state === 'active' ? times[0] : undefined;
+  return (
+    <section aria-labelledby="routine-times" data-routine-times="" className="grid gap-1.5">
+      <h3 id="routine-times" className="type-section">
+        {D.times}
+        {once && <span className="font-normal text-muted-foreground">, {once}</span>}
+      </h3>
+      <ol>
+        {lines.map(({ at, action: put }) => {
+          const action = put ?? (at === next ? ('skip' as const) : null);
+          return (
+            <li key={at} className="flex min-h-7 items-center gap-3 pointer-coarse:min-h-11">
+              <time
+                dateTime={new Date(at).toISOString()}
+                className={cn('fact min-w-32', put && 'line-through')}
+              >
+                {fmt.when(at)}
+              </time>
+              {put && <span className="text-muted-foreground text-xs">{D.skipped}</span>}
+              {action && (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() => act(action)}
+                  className="text-muted-foreground pointer-coarse:h-11"
+                >
+                  {ROUTINE_ACTIONS[action]}
+                </Button>
+              )}
+            </li>
+          );
+        })}
+      </ol>
     </section>
   );
 }

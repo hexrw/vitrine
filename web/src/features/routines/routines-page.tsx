@@ -85,6 +85,9 @@ const TOASTS: Partial<Record<RoutineMenuAction, (name: string) => string>> = {
   decline: ROUTINES.toast.declined,
 };
 
+/** How long a toast offers Undo, and `z` with it. */
+const UNDO_MS = 10_000;
+
 const onMac = () => /Mac|iPhone|iPad/.test(navigator.userAgent);
 const inDetail = () => document.activeElement?.closest('[data-routine-detail]') != null;
 /** Something of its own that Enter presses has the focus. */
@@ -109,6 +112,8 @@ export function RoutinesPage() {
   const [query, setQuery] = useState('');
   const [filtering, setFiltering] = useState(false);
   const filterField = useRef<HTMLInputElement>(null);
+  /** What `z` takes back: the last change whose toast offers Undo, while it does. */
+  const undoable = useRef<{ undo: () => void; until: number; toast: string | number } | null>(null);
 
   const all = sortRoutines(data?.routines ?? []);
   const groups = routineGroups(filterRoutines(all, query));
@@ -160,7 +165,49 @@ export function RoutinesPage() {
     });
   };
 
+  /** Says what was done, with Undo: the toast's button and `z` for as long. */
+  const saidWithUndo = (words: string, undo: () => Promise<unknown>, undone: string) => {
+    const run = () => {
+      const shown = undoable.current?.toast;
+      undoable.current = null;
+      if (shown !== undefined) toast.dismiss(shown);
+      undo().then(
+        () => toast.success(undone),
+        (e) => toastFailure(ROUTINES.failed.action(ROUTINES.undo), e),
+      );
+    };
+    const id = toast.success(words, {
+      duration: UNDO_MS,
+      action: { label: ROUTINES.undo, onClick: run },
+    });
+    undoable.current = { undo: run, until: Date.now() + UNDO_MS, toast: id };
+  };
+  const putBack = (r: RoutineView, dueAt: number) =>
+    call.mutateAsync({ id: r.id, call: 'unskip', dueAt });
+  const failed = (action: RoutineMenuAction) => (e: Error) =>
+    toastFailure(ROUTINES.failed.action(ROUTINE_ACTIONS[action]), e);
+
   const act = (r: RoutineView, action: RoutineMenuAction) => {
+    if (action === 'skip')
+      return call.mutate(
+        { id: r.id, call: 'skip-next' },
+        {
+          onSuccess: (saved) => {
+            const dueAt = 'routine' in saved ? saved.routine.skippedAt : null;
+            const words = ROUTINES.toast.skipped(r.name);
+            if (!dueAt) return void toast.success(words);
+            saidWithUndo(words, () => putBack(r, dueAt), ROUTINES.toast.unskipped(r.name));
+          },
+          onError: failed(action),
+        },
+      );
+    if (action === 'unskip') {
+      if (!r.skippedAt) return;
+      return void putBack(r, r.skippedAt).then(
+        () => toast.success(ROUTINES.toast.unskipped(r.name)),
+        failed(action),
+      );
+    }
     if (action === 'history') {
       choose(r.id, !(phone && !chosen));
       return soon(() => {
@@ -184,7 +231,7 @@ export function RoutinesPage() {
           toast.success(TOASTS[action]?.(r.name) ?? r.name);
           if (action === 'decline') goOn(r.id);
         },
-        onError: (e) => toastFailure(ROUTINES.failed.action(ROUTINE_ACTIONS[action]), e),
+        onError: failed(action),
       },
     );
   };
@@ -232,6 +279,11 @@ export function RoutinesPage() {
     'routines.dismiss': () =>
       current?.state === 'proposed' && !call.isPending ? act(current, 'decline') : false,
     'routines.search': openFilter,
+    'routines.undo': () => {
+      const last = undoable.current;
+      if (!last || Date.now() > last.until) return false;
+      last.undo();
+    },
     'routines.menu': () => {
       const button =
         current &&

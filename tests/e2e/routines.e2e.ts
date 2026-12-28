@@ -184,3 +184,32 @@ test('New routine by keys, Pause and Resume, Accept, words read by the model', a
 
   expect(problems).toEqual([]);
 });
+
+test('Skip the next one, then Undo from the toast, by z and in its times', async ({ page }) => {
+  await page.goto('/routines');
+  const { line, detail, title } = parts(page);
+  const skipped = line(review.name).locator('[data-line-second]');
+  const next = line(review.name).locator('[data-routine-next]');
+  await line(review.name).locator('[data-routine-line]').click();
+  await expect(title).toHaveText(review.name);
+  const times = detail.locator('[data-routine-times] li');
+  await expect(times).toHaveCount(5);
+
+  await page.keyboard.press('.');
+  await page.getByRole('menuitem', { name: 'Skip the next one' }).click();
+  await expect(skipped).toHaveText(/^Skipped /);
+  await expect(next).toHaveText(/in (43|44) h/);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(skipped).toHaveCount(0);
+  await expect(next).toHaveText(/in (19|20) h/);
+
+  await detail.getByRole('button', { name: 'Skip the next one' }).click();
+  await expect(skipped).toHaveText(/^Skipped /);
+  await expect(times.first()).toContainText('skipped');
+  await page.locator('body').press('z');
+  await expect(skipped).toHaveCount(0);
+
+  await detail.getByRole('button', { name: 'Skip the next one' }).click();
+  await detail.getByRole('button', { name: 'Put it back' }).click();
+  await expect(next).toHaveText(/in (19|20) h/);
+});

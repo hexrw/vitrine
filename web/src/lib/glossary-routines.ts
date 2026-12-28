@@ -18,6 +18,8 @@ export const ROUTINE_PALETTE_WORDS = {
 /** What a row's menu, its buttons and the palette call each action. */
 export type RoutineMenuAction =
   | 'run'
+  | 'skip'
+  | 'unskip'
   | 'pause'
   | 'resume'
   | 'accept'
@@ -28,6 +30,8 @@ export type RoutineMenuAction =
 
 export const ROUTINE_ACTIONS: Record<RoutineMenuAction, string> = {
   run: 'Run now',
+  skip: 'Skip the next one',
+  unskip: 'Put it back',
   pause: 'Pause',
   resume: 'Resume',
   accept: 'Accept',
@@ -84,7 +88,18 @@ export const ROUTINES = {
     proposed: 'Runs once you accept it',
     paused: 'No runs while paused',
     none: 'No more runs',
+    /** After the next run's words, while a skipped time is ahead. */
+    skipped: (next: string, when: string) => `${next}. ${when} skipped`,
   },
+  /** On its line, while a skipped time is ahead. */
+  skippedLine: (when: string) => `Skipped ${when}`,
+  /** Why there is nothing to skip. */
+  noSkip: {
+    paused: 'It is paused: no run comes.',
+    demand: 'It runs only on Run now.',
+    none: 'It has no next run.',
+  },
+  undo: 'Undo',
   /** The time of its next run on its line, where there is none by a rule. */
   nextShort: { demand: 'on demand' },
   last: {
@@ -107,6 +122,8 @@ export const ROUTINES = {
     accepted: (name: string) => `${name} accepted`,
     declined: (name: string) => `${name} declined`,
     deleted: (name: string) => `${name} deleted`,
+    skipped: (name: string) => `${name}: the next run is skipped`,
+    unskipped: (name: string) => `${name}: the skipped run is back`,
   },
   failed: {
     save: 'Could not save the routine',
@@ -145,6 +162,8 @@ export const ROUTINE_DIALOG = {
   demand: 'On demand',
   once: (when: string) => `Once, ${when}`,
   repeat: (rule: string, clock: string, first: string) => `${rule} at ${clock}, first ${first}`,
+  /** Before the first times of a repeat. */
+  nextTimes: 'Next times:',
   sessionMode: 'Session',
   sessionModes: { fresh: 'A fresh session each run', continued: 'One continued session' },
   missed: 'When a time is missed',
@@ -203,6 +222,13 @@ export const ROUTINE_DETAIL = {
   copiesPrompt: 'the prompt',
   command: 'Command',
   copiesCommand: 'the command',
+  times: 'Next times',
+  timesOnce: {
+    active: null,
+    paused: 'once resumed',
+    proposed: 'once accepted',
+  },
+  skipped: 'skipped',
   facts: 'How it runs',
   when: 'When',
   folder: 'Folder',

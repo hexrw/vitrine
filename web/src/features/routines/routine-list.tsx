@@ -89,7 +89,14 @@ function RoutineLine({
   children?: ReactNode;
 }) {
   const row = routineRow(r, now, fmt);
-  const second = row.second ?? (phone ? { text: row.said, tone: 'plain' as const } : null);
+  // What the last run did stands beside the name, unless the line says what waits; a phone has no
+  // room there, so it goes under it.
+  const waits = row.second?.tone === 'waiting';
+  const second =
+    phone && !waits
+      ? { text: [row.said, row.second?.text].filter(Boolean).join(' · '), tone: 'plain' as const }
+      : row.second;
+  const beside = !phone && !waits;
   return (
     <li data-routine={r.id} data-needs-owner={row.needsOwner ? '' : undefined}>
       <div
@@ -133,11 +140,11 @@ function RoutineLine({
             <span className="flex min-w-0 items-baseline gap-2">
               <span
                 data-routine-name=""
-                className={cn('truncate', second ? 'min-w-0' : 'w-2/5 shrink-0')}
+                className={cn('truncate', beside ? 'w-2/5 shrink-0' : 'min-w-0')}
               >
                 {row.name}
               </span>
-              {!second && (
+              {beside && (
                 <span
                   data-routine-said=""
                   className="min-w-0 truncate text-muted-foreground text-xs"

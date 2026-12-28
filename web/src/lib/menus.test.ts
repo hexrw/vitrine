@@ -475,7 +475,7 @@ describe('Routines: a routine’s buttons are in its menu, under one name', () =
 
   test('every button its detail shows is in its menu, with the same words', () => {
     for (const state of states) {
-      const entries = routineMenu({ state });
+      const entries = routineMenu({ state, when: { kind: 'demand' }, nextAt: null });
       for (const { action } of detailButtons({ state, pausedWhy: null })) {
         expect(entries.find((e) => e.id === action)?.label).toBe(ROUTINE_ACTIONS[action]);
       }

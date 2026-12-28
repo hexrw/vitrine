@@ -34,6 +34,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { ROUTINE_DIALOG as D, ROUTINES } from '@/lib/glossary-routines';
 import {
+  comingTimes,
   EMPTY_FORM,
   effortChoices,
   type FieldChoice,
@@ -130,6 +131,16 @@ function RoutineDialogBody({
   const modelRead = reading && 'error' in reading ? readFor(f.when, read) : null;
   const modelPhrase = modelRead?.state === 'understood' ? modelRead.phrase : null;
   const modelWhen = modelPhrase === null ? null : readWhen(modelPhrase, now);
+  // The first times of the schedule read back; words left as they were, those of its rule.
+  const understood =
+    reading === null
+      ? (editing?.when ?? null)
+      : 'when' in reading
+        ? reading.when
+        : modelWhen && 'when' in modelWhen
+          ? modelWhen.when
+          : null;
+  const coming = understood ? comingTimes(understood, now) : [];
   const busy = create.isPending || edit.isPending;
   const id = (field: string) => `routine-${field}`;
   const errorOf = (field: FormField) =>
@@ -322,6 +333,11 @@ function RoutineDialogBody({
               <span className="text-muted-foreground">{reading.error}</span>
             ) : null}
           </p>
+          {coming.length > 1 && (
+            <p className="text-muted-foreground text-xs" data-routine-coming="">
+              {D.nextTimes} <span className="fact">{coming.map(fmt.when).join(', ')}</span>
+            </p>
+          )}
           {hint('when')}
         </div>
         {f.action === 'start' && (

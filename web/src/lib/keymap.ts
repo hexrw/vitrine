@@ -133,6 +133,7 @@ export type ShortcutId =
   | 'routines.dismiss'
   | 'routines.search'
   | 'routines.menu'
+  | 'routines.undo'
   | 'vault.new'
   | 'vault.newMailbox'
   | 'vault.lock'
@@ -349,6 +350,7 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'routines.dismiss', keys: ['e'] },
     { id: 'routines.search', keys: ['/'] },
     { id: 'routines.menu', keys: ['.'] },
+    { id: 'routines.undo', keys: ['z'] },
     { id: 'routines.new', keys: ['c'] },
   ],
   vault: [

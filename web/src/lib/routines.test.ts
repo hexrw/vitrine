@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { RoutineRunView, RoutineView } from '@shared/types';
 import { bindingsFor } from './keymap';
 import {
+  comingTimes,
   detailButtons,
   EMPTY_FORM,
   effortChoices,
@@ -12,6 +13,7 @@ import {
   modeChoices,
   modelChoices,
   monthWords,
+  newestRunId,
   nextWords,
   projectFolders,
   type RoutineForm,
@@ -305,6 +307,53 @@ describe('what is sent', () => {
   });
 });
 
+describe('the next times', () => {
+  const skipOf = (over: Partial<RoutineView>) =>
+    routineMenu(routine(over)).find((e) => e.id === 'skip')?.disabled;
+
+  test('Skip the next one is in the menu, and says why when there is none', () => {
+    expect(skipOf({})).toBeNull();
+    expect(skipOf({ state: 'paused', nextAt: null })).toBe('It is paused: no run comes.');
+    expect(skipOf({ when: { kind: 'demand' }, nextAt: null })).toBe('It runs only on Run now.');
+    expect(skipOf({ when: { kind: 'once', at: NOW - HOUR }, nextAt: null })).toBe(
+      'It has no next run.',
+    );
+  });
+
+  test('a skipped time is said while it is ahead, on the line and in the detail', () => {
+    const r = routine({ nextAt: NOW + 27 * HOUR, skippedAt: NOW + 3 * HOUR });
+    expect(nextWords(r, NOW, fmt)).toBe('Next run in 27 h, @18 15:00. @17 15:00 skipped');
+    const row = routineRow(r, NOW, fmt);
+    expect(row.second).toEqual({ text: 'Skipped @17 15:00', tone: 'plain' });
+    expect(row.said).toBe('Done, 2 h ago');
+    expect(routineRow(routine({ skippedAt: null }), NOW, fmt).second).toBeNull();
+  });
+
+  test('the first three times a schedule gives, at the same clock across a change of time', () => {
+    // 9:00 in Prague, where summer time starts on 28 March 2027.
+    const daily = {
+      kind: 'repeat' as const,
+      first: Date.UTC(2027, 2, 20, 8),
+      repeat: { unit: 'day' as const, n: 1 },
+      tz: 'Europe/Prague',
+    };
+    const times = comingTimes(daily, Date.UTC(2027, 2, 26, 12));
+    expect(times.map((ms) => new Date(ms).toISOString())).toEqual([
+      '2027-03-27T08:00:00.000Z',
+      '2027-03-28T07:00:00.000Z',
+      '2027-03-29T07:00:00.000Z',
+    ]);
+    expect(comingTimes({ kind: 'demand' }, NOW)).toEqual([]);
+    expect(comingTimes({ kind: 'once', at: NOW + HOUR }, NOW)).toEqual([NOW + HOUR]);
+  });
+
+  test('the run open on arrival is the newest that came, not one skipped ahead', () => {
+    const ahead = run({ id: 'ahead', outcome: 'skipped', startedAt: null, dueAt: NOW + HOUR });
+    expect(newestRunId([ahead, run()], NOW)).toBe('run-1');
+    expect(newestRunId([], NOW)).toBeNull();
+  });
+});
+
 describe('permissions, model and effort', () => {
   test('Bypass is not offered; none of its own says what new sessions start with', () => {
     const modes = modeChoices('manual');
@@ -544,6 +593,7 @@ describe('a row’s menu', () => {
     expect(routineMenu(routine()).map((e) => e.label)).toEqual([
       'History',
       'Run now',
+      'Skip the next one',
       'Pause',
       'Edit…',
       'Delete…',

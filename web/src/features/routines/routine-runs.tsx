@@ -9,7 +9,7 @@ import { CodeBlock } from '@/components/code-block';
 import { Line, lineClass } from '@/components/line';
 import { StateShape } from '@/components/state-shape';
 import { ROUTINE_HISTORY as H } from '@/lib/glossary-routines';
-import { monthWords, type RoutineFormat, type RunLine, runLine } from '@/lib/routines';
+import { monthWords, newestRunId, type RoutineFormat, type RunLine, runLine } from '@/lib/routines';
 import { cn } from '@/lib/utils';
 
 export function RoutineRuns({
@@ -26,7 +26,7 @@ export function RoutineRuns({
 }) {
   // Undefined: the newest is open; null: the owner closed the one that was.
   const [chosen, setChosen] = useState<string | null | undefined>(undefined);
-  const open = chosen === undefined ? (runs?.[0]?.id ?? null) : chosen;
+  const open = chosen === undefined ? newestRunId(runs ?? [], now) : chosen;
   const month = runs ? monthWords(runs, now) : null;
   return (
     <section aria-labelledby="routine-runs" data-routine-runs="" className="grid gap-1">
