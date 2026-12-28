@@ -48,8 +48,11 @@ vitrine_bun_version: "{{ (lookup('ansible.builtin.file', playbook_dir ~ '/../pac
 vitrine_path: >-
   {{ ansible_facts.env.PATH }}:{{ vitrine_user_home }}/.bun/bin:{{ vitrine_user_home }}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin
 
-# The board on the tailnet over HTTPS (tailscale serve). The user needs to be Tailscale's operator
-# (sudo tailscale set --operator=USER) or tailscale serve must be run by root.
+# The board on the tailnet over HTTPS (tailscale serve). Leave it off on a computer whose board is
+# reached with Vitrine's own Remote access (Settings; docs/remote.md), which serves port 443 itself
+# and refuses to turn on while that port serves anything. This one only shows the board: without a
+# proxy that sends the board token, nothing can be changed through it. The user needs to be
+# Tailscale's operator (sudo tailscale set --operator=USER) or tailscale serve must be run by root.
 vitrine_tailscale_serve: false
 vitrine_tailscale_https_port: 443 # one per user on a shared machine
 
