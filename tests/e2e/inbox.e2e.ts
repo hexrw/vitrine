@@ -665,3 +665,52 @@ test('a kind kept quiet: from the menu, new ones arrive read and a warning still
     .toEqual([true, false]);
   await empty(request);
 });
+
+test('a dismissed notice is found again: by its words, in Dismissed, and brought back as it was', async ({
+  page,
+  request,
+}) => {
+  await empty(request);
+  await send(request, { title: 'The mirror of the archive ended', kind: 'done', key: 'mirror' });
+  await send(request, { title: 'The oven was cleaned', kind: 'done', key: 'oven' });
+  await page.goto('/inbox');
+  await expect(row(page, 'The mirror of the archive ended')).toHaveAttribute('data-unread', '');
+  await row(page, 'The mirror of the archive ended').hover();
+  await page.getByRole('button', { name: 'Dismiss: The mirror of the archive ended' }).click();
+  await expect(row(page, 'The mirror of the archive ended')).toHaveCount(0);
+
+  // The search reads dismissed ones too, and says which are; its words are in the address.
+  await page.keyboard.press('/');
+  const field = page.getByRole('searchbox', { name: 'Search the Inbox' });
+  await expect(field).toBeFocused();
+  await field.fill('archive mirror');
+  await expect(row(page, 'The mirror of the archive ended')).toContainText('Dismissed');
+  await expect(row(page, 'The oven was cleaned')).toHaveCount(0);
+  await expect(page).toHaveURL(/q=archive/);
+  // Enter goes to the lines; E brings the dismissed one back, unread as it was.
+  await field.press('Enter');
+  await expect(
+    row(page, 'The mirror of the archive ended').locator('[data-inbox-row]'),
+  ).toBeFocused();
+  await page.keyboard.press('e');
+  await expect(row(page, 'The mirror of the archive ended')).not.toContainText('Dismissed');
+  await expect(row(page, 'The mirror of the archive ended')).toHaveAttribute('data-unread', '');
+  await field.focus();
+  await page.keyboard.press('Escape');
+  await expect(field).toHaveValue('');
+  await page.keyboard.press('Escape');
+  await expect(field).toHaveCount(0);
+  await expect(page.locator('li[data-notification]')).toHaveCount(2);
+
+  // The view of what was dismissed, its first action Bring back.
+  await row(page, 'The oven was cleaned').hover();
+  await page.getByRole('button', { name: 'Dismiss: The oven was cleaned' }).click();
+  await page.getByRole('radio', { name: 'Dismissed' }).click();
+  await expect(page).toHaveURL(/show=dismissed/);
+  await row(page, 'The oven was cleaned').locator('[data-inbox-row]').click();
+  await detail(page).getByRole('button', { name: 'Bring back' }).click();
+  await expect(row(page, 'The oven was cleaned')).toHaveCount(0);
+  await page.goto('/inbox');
+  await expect(row(page, 'The oven was cleaned')).toBeVisible();
+  await empty(request);
+});

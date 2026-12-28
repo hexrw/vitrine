@@ -95,6 +95,8 @@ describe('bindingsFor', () => {
     expect(page.get('u')).toBe('inbox.unread');
     expect(page.get('v')).toBe('inbox.view');
     expect(page.get('f')).toBe('inbox.filters');
+    // Before the search page's own.
+    expect(page.get('/')).toBe('inbox.search');
     expect(page.get('.')).toBe('inbox.menu');
     expect(page.get('z')).toBe('inbox.undo');
     expect(page.get('y')).toBe('inbox.act');

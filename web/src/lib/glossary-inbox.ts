@@ -25,6 +25,16 @@ export const INBOX = {
   show: 'Show',
   all: 'All',
   unread: 'Unread',
+  dismissedView: 'Dismissed',
+  search: 'Search the Inbox',
+  /** The search field's hint; its words are found in dismissed ones too. */
+  searchHint: 'Search, dismissed ones too',
+  leaveSearch: 'Close the search',
+  finding: 'Searching the Inbox',
+  findFailed: 'Could not search the Inbox.',
+  showMore: 'Show more',
+  bringBack: 'Bring back',
+  broughtBack: 'Brought back',
   kind: 'Kind',
   anyKind: 'Every kind',
   severity: 'Severity',
@@ -109,6 +119,11 @@ export const INBOX = {
   /** While nothing ever came: what the page is for. */
   nothingYet: 'Finished work, problems and limits show here as sessions report them.',
   emptyFiltered: 'Nothing matches these filters.',
+  emptyFound: (words: string) => `Nothing matches “${words}”.`,
+  emptyDismissed: (days: number) => `Nothing dismissed in the last ${days} days.`,
+  dismissedLately: (n: number, more: boolean) =>
+    `${n}${more ? ' or more' : ''} dismissed in the last seven days.`,
+  dismissedLink: 'Show them',
   showAll: 'Show everything',
   // the notice strip on a session's page and terminal bar
   strip: 'Warnings about this session',

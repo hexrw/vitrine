@@ -7,7 +7,16 @@ import { ROW_MENU } from './glossary-menus';
 import { ACTS, type ActName, actsOf, keyAct } from './inbox-acts';
 import type { MenuEntry } from './row-menu';
 
-export type InboxAction = ActName | 'open' | 'go' | 'read' | 'dismiss' | 'copy' | 'quiet' | 'mute';
+export type InboxAction =
+  | ActName
+  | 'open'
+  | 'go'
+  | 'read'
+  | 'dismiss'
+  | 'restore'
+  | 'copy'
+  | 'quiet'
+  | 'mute';
 
 export interface InboxMenuContext {
   /** Its text shows. */
@@ -33,7 +42,7 @@ export const canDismiss = (kind: string, away: boolean): boolean =>
   !away || !OWNER_KINDS.includes(kind);
 
 export function inboxMenu(
-  n: Pick<InboxNotification, 'readAt' | 'about' | 'kind' | 'acts'>,
+  n: Pick<InboxNotification, 'readAt' | 'about' | 'kind' | 'acts' | 'dismissedAt'>,
   ctx: InboxMenuContext,
 ): MenuEntry<InboxAction>[] {
   const main = keyAct(n)?.act;
@@ -65,14 +74,22 @@ export function inboxMenu(
           shortcut: 'inbox.go',
         }
       : null,
-    {
-      id: 'read',
-      label: n.readAt === null ? INBOX.markRead : INBOX.markUnread,
-      name: INBOX.markRead,
-      group: 'organise',
-      shortcut: 'inbox.read',
-    },
-    canDismiss(n.kind, ctx.away === true)
+    n.dismissedAt
+      ? {
+          id: 'restore',
+          label: INBOX.bringBack,
+          name: INBOX.dismiss,
+          group: 'organise',
+          shortcut: 'inbox.dismiss',
+        }
+      : {
+          id: 'read',
+          label: n.readAt === null ? INBOX.markRead : INBOX.markUnread,
+          name: INBOX.markRead,
+          group: 'organise',
+          shortcut: 'inbox.read',
+        },
+    !n.dismissedAt && canDismiss(n.kind, ctx.away === true)
       ? { id: 'dismiss', label: INBOX.dismiss, group: 'organise', shortcut: 'inbox.dismiss' }
       : null,
     { id: 'copy', label: ROW_MENU.copyText, group: 'copy' },

@@ -26,6 +26,11 @@ describe('acting on a notice', () => {
     expect(actsOf(later).map((a) => a.act)).toEqual(['run']);
   });
 
+  test('a dismissed one is brought back before anything is done about it', () => {
+    expect(actsOf({ ...having('run'), dismissedAt: 5 })).toEqual([]);
+    expect(keyAct({ ...having('run'), dismissedAt: 5 })).toBeNull();
+  });
+
   test('a proposal is told by its Accept', () => {
     expect(proposalOf(having('accept', 'decline'))).toBe('r1');
     expect(proposalOf(having('run'))).toBeNull();

@@ -4,7 +4,7 @@
 import type { InboxAct, InboxNotification } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { BellOff, Mail, MailOpen, SquareArrowOutUpRight, VolumeX, X } from 'lucide-react';
+import { BellOff, Mail, MailOpen, SquareArrowOutUpRight, Undo2, VolumeX, X } from 'lucide-react';
 import { Fragment, type ReactNode, useId } from 'react';
 import { routineQuery } from '@/api/routines';
 import { Button } from '@/components/ui/button';
@@ -33,6 +33,8 @@ export interface DetailActions {
   /** Marks it read (true) or unread again (false). */
   read: (n: InboxNotification, read: boolean) => void;
   dismiss: (n: InboxNotification) => void;
+  /** Brings a dismissed one back. */
+  restore: (n: InboxNotification) => void;
   /** Keeps its kind quiet, or counts it again; absent where the server knows no quiet kinds. */
   quiet?: (n: InboxNotification) => void;
   isQuiet: (n: InboxNotification) => boolean;
@@ -165,6 +167,7 @@ export function NoticeDetail({
   const sender = senderOfNotice(n);
   const kind = kindLabel(n.kind);
   const quietLabel = actions.isQuiet(n) ? INBOX.loud(kind) : INBOX.quiet(kind);
+  const gone = !!n.dismissedAt;
   const acts = actsOf(n);
   const main = keyAct(n);
   // A proposal is read before it is accepted: no Accept until all of it stands here.
@@ -177,6 +180,17 @@ export function NoticeDetail({
       data-inbox-detail={n.id}
       buttons={
         <>
+          {gone && (
+            <Button
+              size="sm"
+              className={TOUCH}
+              title={withKey(INBOX.bringBack, 'inbox.dismiss')}
+              onClick={() => actions.restore(n)}
+            >
+              <Undo2 aria-hidden="true" />
+              {INBOX.bringBack}
+            </Button>
+          )}
           {acts.map((a, i) => (
             <Button
               key={a.act}
@@ -194,7 +208,7 @@ export function NoticeDetail({
           {path && n.about && (
             <Button
               size="sm"
-              variant={acts.length > 0 ? 'outline' : 'default'}
+              variant={gone || acts.length > 0 ? 'outline' : 'default'}
               className={TOUCH}
               title={withKey(INBOX.goTo(n.about.label), 'inbox.go')}
               onClick={() => actions.go(n)}
@@ -203,7 +217,7 @@ export function NoticeDetail({
               <span className="max-w-[16rem] truncate">{INBOX.goTo(n.about.label)}</span>
             </Button>
           )}
-          {canDismiss(n.kind, isPairedDevice()) && (
+          {!gone && canDismiss(n.kind, isPairedDevice()) && (
             <Button
               size="sm"
               variant="outline"
@@ -215,16 +229,18 @@ export function NoticeDetail({
               {INBOX.dismiss}
             </Button>
           )}
-          <Button
-            size="sm"
-            variant="ghost"
-            className={TOUCH}
-            title={withKey(n.readAt ? INBOX.markUnread : INBOX.markRead, 'inbox.read')}
-            onClick={() => actions.read(n, n.readAt === null)}
-          >
-            {n.readAt ? <Mail aria-hidden="true" /> : <MailOpen aria-hidden="true" />}
-            {n.readAt ? INBOX.markUnread : INBOX.markRead}
-          </Button>
+          {!gone && (
+            <Button
+              size="sm"
+              variant="ghost"
+              className={TOUCH}
+              title={withKey(n.readAt ? INBOX.markUnread : INBOX.markRead, 'inbox.read')}
+              onClick={() => actions.read(n, n.readAt === null)}
+            >
+              {n.readAt ? <Mail aria-hidden="true" /> : <MailOpen aria-hidden="true" />}
+              {n.readAt ? INBOX.markUnread : INBOX.markRead}
+            </Button>
+          )}
           {canMute(n.kind) && actions.quiet && (
             <Button
               size="sm"
@@ -287,6 +303,11 @@ export function NoticeDetail({
           <Skeleton role="status" aria-label={INBOX.proposalLoading} className="h-24 rounded-md" />
         ))}
       <p className={FACTS}>
+        {n.dismissedAt && (
+          <span>
+            {INBOX.dismissed} {stamp(n.dismissedAt, now)}
+          </span>
+        )}
         {settled(n) && <span>{INBOX.settled}</span>}
         <span>
           {INBOX.lastAt(stamp(n.latestAt, now))}

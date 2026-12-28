@@ -3,7 +3,7 @@
 // say what a glance needs; what it leads to is beside the list, or under its line in a narrow pane
 // (inbox-detail.tsx). Text a session sent is shown as text only.
 import type { InboxNotification } from '@shared/types';
-import { ChevronDown, X } from 'lucide-react';
+import { ChevronDown, Undo2, X } from 'lucide-react';
 import { type FocusEvent, type ReactNode, useId } from 'react';
 import { Line, lineClass } from '@/components/line';
 import { oneTabStop } from '@/components/one-tab-stop';
@@ -27,6 +27,8 @@ export interface LineActions {
   /** The arrows moved the focus to it. */
   look: (id: string) => void;
   dismiss: (n: InboxNotification) => void;
+  /** Brings a dismissed one back. */
+  restore: (n: InboxNotification) => void;
   dismissFold: (line: Extract<InboxLine, { fold: string }>) => void;
 }
 
@@ -60,6 +62,8 @@ export interface ListView {
   when: (at: number) => string;
   actions: LineActions;
   menu: RowMenuControl<InboxNotification>;
+  /** Dismissed ones stand among the others: each says so. */
+  among: boolean;
 }
 
 function NoticeLine({ n, view }: { n: InboxNotification; view: ListView }) {
@@ -71,11 +75,16 @@ function NoticeLine({ n, view }: { n: InboxNotification; view: ListView }) {
   const mark = noticeMark(n);
   const word = mark === 'idle' ? null : INBOX.markWord[mark];
   // On a phone a swipe to the left dismisses it; the toast's Undo brings it back.
-  const dismissible = canDismiss(n.kind, isPairedDevice());
+  const gone = !!n.dismissedAt;
+  const main = gone
+    ? { label: INBOX.bringBack, icon: Undo2, run: () => actions.restore(n) }
+    : canDismiss(n.kind, isPairedDevice())
+      ? { label: INBOX.dismiss, icon: X, run: () => actions.dismiss(n) }
+      : null;
+  const MainIcon = main?.icon;
   const swipe = useRowSwipe(
-    dismissible
-      ? { label: INBOX.dismiss, icon: X, acts: true, run: () => actions.dismiss(n) }
-      : null,
+    // Where it stays in the list, a swipe shows its button instead of sweeping it away.
+    main && { ...main, acts: !view.among },
     menu.triggers(n),
   );
   const under = current && view.inline ? view.under : null;
@@ -103,6 +112,7 @@ function NoticeLine({ n, view }: { n: InboxNotification; view: ListView }) {
           unread={unread}
           second={
             <span data-inbox-second="" className={CUT}>
+              {gone && view.among && `${INBOX.dismissedView} · `}
               {settled(n) && `${INBOX.settled} · `}
               {noticeSecond(n, kind)}
             </span>
@@ -132,17 +142,17 @@ function NoticeLine({ n, view }: { n: InboxNotification; view: ListView }) {
         </Line>
       </button>
       <div className={TOOLS}>
-        {dismissible && (
+        {main && MainIcon && (
           <Button
             variant="ghost"
             size="icon-xs"
             className="text-muted-foreground pointer-coarse:hidden"
-            aria-label={`${INBOX.dismiss}: ${n.title}`}
-            title={INBOX.dismiss}
+            aria-label={`${main.label}: ${n.title}`}
+            title={main.label}
             tabIndex={-1}
-            onClick={() => actions.dismiss(n)}
+            onClick={main.run}
           >
-            <X aria-hidden="true" />
+            <MainIcon aria-hidden="true" />
           </Button>
         )}
         <MoreButton

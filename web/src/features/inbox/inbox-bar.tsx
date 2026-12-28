@@ -7,12 +7,15 @@ import {
   CircleDot,
   Ellipsis,
   MailOpen,
+  Search,
   SlidersHorizontal,
+  X,
 } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { FilterMenu } from '@/components/filter-menu';
 import { MenuEntries, RowMenu, useRowMenu } from '@/components/row-menu';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Chips } from '@/features/session/insights/parts';
 import { useMode } from '@/hooks/use-mode';
 import { type FilterGroup, filtersOn } from '@/lib/filter-menu';
@@ -32,7 +35,8 @@ export function Views({
   className,
 }: {
   view: InboxView;
-  counts: Record<InboxView, number>;
+  /** null: not known until it is asked for. */
+  counts: Record<InboxView, number | null>;
   onChange: (view: InboxView) => void;
   className?: string;
 }) {
@@ -41,7 +45,7 @@ export function Views({
     title: withKey(words, 'inbox.view'),
     label: (
       <>
-        {words} <span className="fact">{counts[value]}</span>
+        {words} {counts[value] !== null && <span className="fact">{counts[value]}</span>}
       </>
     ),
   });
@@ -49,7 +53,11 @@ export function Views({
     <Chips
       label={INBOX.show}
       value={view}
-      options={[option('all', INBOX.all), option('unread', INBOX.unread)]}
+      options={[
+        option('all', INBOX.all),
+        option('unread', INBOX.unread),
+        option('dismissed', INBOX.dismissedView),
+      ]}
       onChange={onChange}
       className={cn('flex-nowrap', className)}
     />
@@ -86,18 +94,100 @@ export function openFilters(): boolean {
   );
 }
 
-/** The page's name and how many are unread, at the bar's left. */
-export function BarName({ unread, children }: { unread: number; children?: ReactNode }) {
+/** How long after the last letter the words are asked for (ms). */
+const TYPED_MS = 200;
+
+/**
+ * The search, in the name's place in the bar while it is open. Esc clears it, then leaves it; Enter
+ * and ↓ go to the lines it found.
+ */
+export function SearchField({
+  q,
+  onChange,
+  onLines,
+  onLeave,
+}: {
+  q: string;
+  onChange: (q: string) => void;
+  onLines: () => void;
+  onLeave: () => void;
+}) {
+  const [text, setText] = useState(q);
+  const typed = text.trim();
+  const change = useRef(onChange);
+  useEffect(() => {
+    change.current = onChange;
+  });
+  useEffect(() => {
+    if (typed === q) return;
+    const timer = window.setTimeout(() => change.current(typed), TYPED_MS);
+    return () => window.clearTimeout(timer);
+  }, [typed, q]);
+  return (
+    <div className="flex min-w-0 flex-1 items-center gap-1.5 pl-1.5">
+      <Search aria-hidden="true" className="size-4 shrink-0 text-glass-ink-soft" />
+      <Input
+        type="search"
+        data-inbox-search=""
+        aria-label={INBOX.search}
+        placeholder={INBOX.searchHint}
+        value={text}
+        maxLength={100}
+        autoComplete="off"
+        spellCheck={false}
+        onChange={(event) => setText(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            if (text) setText('');
+            else onLeave();
+          } else if (event.key === 'Enter' || event.key === 'ArrowDown') {
+            event.preventDefault();
+            if (typed !== q) onChange(typed);
+            onLines();
+          }
+        }}
+        className="h-7 min-w-0 flex-1 border-0 bg-transparent px-0 text-sm shadow-none focus-visible:ring-0 md:text-sm dark:bg-transparent pointer-coarse:h-11 [&::-webkit-search-cancel-button]:hidden"
+      />
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label={INBOX.leaveSearch}
+        title={`${INBOX.leaveSearch} (Esc)`}
+        className={ICON}
+        onClick={onLeave}
+      >
+        <X aria-hidden="true" />
+      </Button>
+    </div>
+  );
+}
+
+/** The page's name and how many are unread, at the bar's left; or the search in their place. */
+export function BarName({
+  unread,
+  search,
+  children,
+}: {
+  unread: number;
+  search?: ReactNode;
+  children?: ReactNode;
+}) {
   return (
     <>
       <h1
         data-page-name=""
         tabIndex={-1}
-        className="min-w-0 truncate font-semibold text-sm outline-none"
+        className={cn(
+          'min-w-0 truncate font-semibold text-sm outline-none',
+          search !== undefined && 'sr-only',
+        )}
       >
         {INBOX_PAGE}
       </h1>
-      {unread > 0 && (
+      {search}
+      {unread > 0 && search === undefined && (
         <span className="fact shrink-0">
           <span className="sr-only">{INBOX.unread}: </span>
           {unread}
@@ -114,6 +204,7 @@ export function BarActions({
   unread,
   read,
   sessions,
+  onSearch,
   run,
 }: {
   groups: readonly FilterGroup[];
@@ -123,12 +214,27 @@ export function BarActions({
   read: number;
   /** Sessions with something new, on Everything. */
   sessions: number;
+  /** Opens the search; absent while it is open. */
+  onSearch?: () => void;
   run: (id: InboxPageAction) => void;
 }) {
   const modes = useMode();
   const menu = useRowMenu<'page'>(() => true);
   return (
     <>
+      {onSearch && (
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={INBOX.search}
+          title={withKey(INBOX.search, 'inbox.search')}
+          aria-keyshortcuts="/"
+          className={ICON}
+          onClick={onSearch}
+        >
+          <Search aria-hidden="true" />
+        </Button>
+      )}
       <Filters groups={groups} />
       {unread > 0 && (
         <Button

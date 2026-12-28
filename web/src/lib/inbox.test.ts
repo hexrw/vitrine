@@ -2,12 +2,15 @@ import { describe, expect, test } from 'bun:test';
 import type { InboxNotification, InboxToast } from '@shared/types';
 import {
   appPath,
+  broughtBack,
   chooseKind,
+  dismissedSince,
   filterInbox,
   finishedParts,
   foldQuiet,
   groupByDay,
   inboxCounts,
+  inboxFind,
   kindChoice,
   kindsOf,
   lineIds,
@@ -85,7 +88,45 @@ describe('the filters', () => {
 
   test('the views follow each other, the first after the last', () => {
     expect(nextView('all')).toBe('unread');
-    expect(nextView('unread')).toBe('all');
+    expect(nextView('unread')).toBe('dismissed');
+    expect(nextView('dismissed')).toBe('all');
+  });
+
+  test('the server is asked for dismissed ones and for words of two characters or more', () => {
+    expect(inboxFind({})).toBeNull();
+    expect(inboxFind({ show: 'unread', kind: 'done' })).toBeNull();
+    expect(inboxFind({ q: 'c' })).toBeNull();
+    expect(inboxFind({ show: 'dismissed' })).toEqual({ view: 'dismissed', q: '' });
+    // Words alone find dismissed ones too; with a view, that view's.
+    expect(inboxFind({ q: 'cart' })).toEqual({ view: 'any', q: 'cart' });
+    expect(inboxFind({ show: 'dismissed', q: 'cart' })).toEqual({ view: 'dismissed', q: 'cart' });
+    expect(inboxFind({ show: 'unread', q: 'cart' })).toEqual({ view: 'all', q: 'cart' });
+  });
+
+  test('the words in the address: trimmed, a number too, at most what the server takes', () => {
+    expect(parseInboxSearch({ show: 'dismissed', q: ' cart ' })).toEqual({
+      show: 'dismissed',
+      q: 'cart',
+    });
+    expect(parseInboxSearch({ q: 42 })).toEqual({ q: '42' });
+    expect(parseInboxSearch({ q: '  ' })).toEqual({});
+    expect(parseInboxSearch({ q: 'x'.repeat(300) }).q).toHaveLength(100);
+  });
+
+  test('brought back as it was: unread when it was unread until dismissed', () => {
+    const back = (readAt: number, dismissedAt: number) =>
+      broughtBack({ id: 'a', readAt, dismissedAt });
+    expect(back(5, 5)).toEqual({ id: 'a', readAt: null, dismissedAt: null });
+    expect(back(3, 5)).toEqual({ id: 'a', readAt: 3, dismissedAt: null });
+  });
+
+  test('how many were dismissed since then', () => {
+    const list = [
+      note('x', 1, { dismissedAt: 50 }),
+      note('y', 1, { dismissedAt: 10 }),
+      note('z', 1),
+    ];
+    expect(dismissedSince(list, 20)).toBe(1);
   });
 
   test('the notice open on a phone is in the address; what is no id is left out', () => {

@@ -361,6 +361,7 @@ export const MENUS: {
     go: 'both',
     read: 'both',
     dismiss: 'both',
+    restore: 'both',
     copy: 'both',
     quiet: 'both',
     mute: 'both',

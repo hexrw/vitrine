@@ -118,6 +118,7 @@ export type ShortcutId =
   | 'inbox.mute'
   | 'inbox.unread'
   | 'inbox.view'
+  | 'inbox.search'
   | 'inbox.filters'
   | 'inbox.menu'
   | 'inbox.undo'
@@ -318,6 +319,7 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'inbox.mute', keys: ['m'] },
     { id: 'inbox.unread', keys: ['u'] },
     { id: 'inbox.view', keys: ['v'] },
+    { id: 'inbox.search', keys: ['/'] },
     { id: 'inbox.filters', keys: ['f'] },
     { id: 'inbox.menu', keys: ['.'] },
     // While the toast that offers it shows.

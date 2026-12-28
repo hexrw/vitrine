@@ -17,7 +17,8 @@ The **Inbox** (G N, its unread count beside it) holds what happened and is worth
 - **Dismiss** one, or **Dismiss read** for every read one. **Mark all read** marks read every one the filters list. Each offers **Undo** for a few seconds, or press z.
 - On a phone, swipe a line to the left to dismiss it, or use its menu.
 - **Keep quiet** a kind you do not want counted: new ones arrive read, and a warning still counts. **Mute** a kind so it no longer comes in. **Kinds of notification** in Settings, **Inbox** has the choice for each: **Counted**, **Quiet** or **Off**.
-- Show **All** or **Unread**; **Filters** holds **Kind** and **Severity** and counts what is on.
+- Look for one you saw before with the search (/): it reads dismissed ones too. **Dismissed** lists those alone, and **Bring back** returns one as it was.
+- Show **All**, **Unread** or **Dismissed**; **Filters** holds **Kind** and **Severity** and counts what is on.
 - Once read, Vitrine's own housekeeping, such as **Archived**, folds into one line at the end of its day, "14 quiet": press it to list each of them.
 
 | Key | Does |
@@ -27,13 +28,14 @@ The **Inbox** (G N, its unread count beside it) holds what happened and is worth
 | o | Go to what it is about |
 | y | Do what its first button says (never Accept) |
 | r | Read or unread |
-| e | Dismiss |
+| e | Dismiss, or bring back |
 | z | Undo |
 | q | Keep this kind quiet |
 | m | Mute this kind |
 | . | Its menu |
 | v | The next view |
 | u | Only unread |
+| / | Search |
 | f | Filters |
 | a | Mark all read |
 | c | Dismiss read |

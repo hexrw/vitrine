@@ -209,9 +209,11 @@ The title is "<session> finished, 34 min", the time worked. The body is the line
 
 **Finished work** (`finished.tsx`) reads without opening the session: the whole of its last reply (`GET /api/hosted-sessions/:id/replies`, the newest written before the notice came in, `replyBy`), what it made, and the newest picture, or video with a still, it had published by then (`pictureBy`), a link to its place on the session's page. The notice's own line stands until the reply has come, and where the session's record or its transcript is gone.
 
+**Finding one again.** All and Unread come from the list the server sends by itself; what goes beyond it is asked for as the page needs it (`inboxFind`, `inboxFindQuery` in `web/src/api/inbox.ts`, 100 at a time). The search asks from two characters on: with All it reads dismissed ones too, each marked "Dismissed", with Unread or Dismissed that view's. A dismissed notice offers Bring back first, in the detail, in its menu and on `e`: back as it was, unread if it was unread until then (`broughtBack`), with Undo; nothing else is done about its matter before that. Every list that was cut ends in Show more, the one of 500 included. The empty Inbox says how many were dismissed in the last seven days, with the way to them. What has expired is gone.
+
 **Acting in place.** A notice whose matter can be settled carries `acts` (above, from the state of the matter now); `web/src/lib/inbox-acts.ts` is the one table from an act to its page's word and what the toast says, `use-inbox-acts.ts` calls the route that page calls. The acts are the detail's first buttons and the menu's first entries; `y` runs the main one while its text shows. A proposed routine is the exception: its whole prompt or command, folder, times and permissions stand in the detail (`proposal.tsx`), Accept waits until they do, the menu's Accept opens them, and no key accepts or declines; Decline has Undo. Once done the notice is read; refused, the list is asked again. With no acts left the line says "Settled". A permission, a plan or a question is never answered here.
 
-**The bar** holds the unread count, the views All and Unread, Filters (Kind and Severity), Mark all read, Dismiss read and the page's menu (`inboxPageMenu`: the same two, the unread sessions on Everything, which kinds come in, the Guide's page). In a narrow pane the views stand over the list and Dismiss read is in the menu alone. In the address: `show=unread`, `kind`, `severity=notice|warning`.
+**The bar** holds the unread count, the views All, Unread and Dismissed, the search (`/`), Filters (Kind and Severity), Mark all read, Dismiss read and the page's menu (`inboxPageMenu`: the same two, the unread sessions on Everything, which kinds come in, the Guide's page). In a narrow pane the views stand over the list and Dismiss read is in the menu alone. In the address: `show=unread|dismissed`, `q`, `kind`, `severity=notice|warning`.
 
 **Undo.** The toast of a dismiss (one, a folded line's, every read one), of Mark all read and of a mute has Undo, for ten seconds at a desk, also on `z` while it shows: `POST /api/inbox/restore` puts each one's read and dismissed marks back as the page had them (`restoreMarks` in `src/core/inbox.ts`, as the helper's Undo does), and the first of them is current again.
 
@@ -226,12 +228,13 @@ The title is "<session> finished, 34 min", the time worked. The body is the line
 | `o` | Open what it is about, marking it read |
 | `y` | The main thing to do about it (Run now, Resume, Wake now, Carry on); never a proposal's Accept |
 | `r` | Read or unread |
-| `e` | Dismiss, or every one of a folded line; the next line is current |
+| `e` | Dismiss, or every one of a folded line; the next line is current. On a dismissed one, bring it back |
 | `z` | Undo the last change, while its toast shows |
 | `q` | Keep its kind quiet, or count it again |
 | `m` | Mute its kind |
 | `.` | Its menu |
 | `v`, `u` | The next view; only unread, or everything |
+| `/` | Search; `Esc` clears it, then leaves it |
 | `f` | Filters |
 | `a` | Mark every one listed read |
 | `c` | Dismiss every read one |

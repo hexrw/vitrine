@@ -5,8 +5,8 @@
 // detail and an entry in the line's menu, and runs one function here.
 
 import { QUIET_BY_DEFAULT } from '@shared/inbox-kinds';
-import type { InboxAct, InboxNotification } from '@shared/types';
-import { useQuery } from '@tanstack/react-query';
+import type { InboxAct, InboxNotification, InboxRestore } from '@shared/types';
+import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useRouter, useSearch } from '@tanstack/react-router';
 import {
   AlarmClock,
@@ -20,12 +20,13 @@ import {
   PanelTopOpen,
   Play,
   SquareArrowOutUpRight,
+  Undo2,
   VolumeX,
   X,
 } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { useDismiss, useMarkRead, useRestoreInbox } from '@/api/inbox';
+import { inboxFindQuery, useDismiss, useMarkRead, useRestoreInbox } from '@/api/inbox';
 import { usePatchSettings } from '@/api/mutations';
 import { boardQuery, inboxQuery, settingsQuery } from '@/api/queries';
 import { AppHeader } from '@/components/app-header';
@@ -56,13 +57,17 @@ import { ROW_MENU } from '@/lib/glossary-menus';
 import { REMOTE } from '@/lib/glossary-remote';
 import {
   appPath,
+  broughtBack,
   chooseKind,
+  dismissedSince,
   filterInbox,
   foldQuiet,
   groupByDay,
+  type InboxFind,
   type InboxLine,
   type InboxSearch,
   inboxCounts,
+  inboxFind,
   type KindChoice,
   type KindLists,
   kindChoice,
@@ -83,13 +88,15 @@ import {
 import { menuIn, pageShows } from '@/lib/modes';
 import { focusAfter } from '@/lib/row-menu';
 import { UNDO_TOAST_MS } from '@/lib/swipe';
-import { BarActions, BarName, openFilters, Views } from './inbox-bar';
+import { BarActions, BarName, openFilters, SearchField, Views } from './inbox-bar';
 import { type DetailActions, FoldDetail, NoticeDetail } from './inbox-detail';
 import { InboxList, type LineActions, type ListGroup, type ListView } from './inbox-list';
 import { useInboxActs } from './use-inbox-acts';
 
 const ALL_KINDS = '*';
 const GUIDE_PAGE = 'todo/the-inbox';
+const WEEK_MS = 7 * 86_400_000;
+const EVERY: InboxFind = { view: 'all', q: '' };
 
 const lineOf = (id: string) =>
   document.querySelector<HTMLElement>(`[data-inbox-row="${CSS.escape(id)}"]`);
@@ -143,6 +150,9 @@ function InboxRowMenu({
       case 'dismiss':
         actions.dismiss(n);
         return;
+      case 'restore':
+        actions.restore(n);
+        return;
       case 'copy':
         copyText([n.title, n.body].filter(Boolean).join('\n\n'), ROW_MENU.what.text);
         return;
@@ -181,6 +191,7 @@ function InboxRowMenu({
             go: SquareArrowOutUpRight,
             read: n.readAt ? Mail : MailOpen,
             dismiss: X,
+            restore: Undo2,
             copy: Copy,
             quiet: VolumeX,
             mute: BellOff,
@@ -188,6 +199,22 @@ function InboxRowMenu({
         />
       )}
     </RowMenu>
+  );
+}
+
+/** The empty Inbox's way to what left it: how many the last week's were. */
+function LatelyDismissed({ now, onShow }: { now: number; onShow: () => void }) {
+  const found = useInfiniteQuery(inboxFindQuery({ view: 'dismissed', q: '' }));
+  const list = found.data?.pages.flatMap((p) => p.notifications) ?? [];
+  const n = dismissedSince(list, now - WEEK_MS);
+  if (n === 0) return null;
+  return (
+    <p>
+      {INBOX.dismissedLately(n, found.hasNextPage)}{' '}
+      <Button variant="link" size="sm" className="h-auto p-0 text-link" onClick={onShow}>
+        {INBOX.dismissedLink}
+      </Button>
+    </p>
   );
 }
 
@@ -220,29 +247,53 @@ export function InboxPage() {
   const [folds, setFolds] = useState<ReadonlySet<string>>(new Set());
   /** In a narrow pane: whether the current line's detail stands open under it. */
   const [under, setUnder] = useState(false);
+  /** The list the server cut goes on: the older ones are asked for. */
+  const [older, setOlder] = useState(false);
+  /** The search field stands in the bar. */
+  const [searching, setSearching] = useState(search.q !== undefined);
   /** Read on this page while it is current: it keeps its place in the list until they move on. */
   const [stay, setStay] = useState<string | null>(null);
   /** The line they moved to with a key, which counts as read once it has shown for a moment. */
   const [moved, setMoved] = useState<string | null>(null);
 
-  const all = data?.notifications ?? [];
-  const counts = inboxCounts(all);
+  const base = data?.notifications ?? [];
+  const counts = inboxCounts(base);
+  // Dismissed ones, words, and what follows a list that was cut are asked for on their own.
+  const find = inboxFind(search);
+  const cut = data?.more ? (base.at(-1)?.latestAt ?? null) : null;
+  const asked: InboxFind | null =
+    find ?? (older && cut !== null ? { view: 'all', q: '', before: cut } : null);
+  const found = useInfiniteQuery({
+    ...inboxFindQuery(asked ?? EVERY),
+    enabled: asked !== null,
+    placeholderData: find ? keepPreviousData : undefined,
+  });
+  const pages = asked === null ? [] : (found.data?.pages ?? []).flatMap((p) => p.notifications);
+  const all = find ? pages : [...base, ...pages];
+  /** Every one not dismissed that is known here, whatever is searched. */
+  const kept = find ? base : all;
+  const more = asked === null ? cut !== null : found.hasNextPage || found.isPending;
+  const showMore = () => {
+    if (asked === null) setOlder(true);
+    else void found.fetchNextPage();
+  };
+  const listedKinds = find ? inboxCounts(all).kinds : counts.kinds;
   const shown = filterInbox(all, search, stay);
   const quiet = settings?.inboxQuiet ?? QUIET_BY_DEFAULT;
   const groups: ListGroup[] = groupByDay(shown, now).map((day) => ({
     key: day.day,
     title: day.title,
     count: day.items.length,
-    // One kind chosen in Filters: every notice of it, none folded.
-    lines: foldQuiet(day.day, day.items, search.kind ? [] : quiet, stay),
+    // One kind chosen in Filters, or something searched: every notice of it, none folded.
+    lines: foldQuiet(day.day, day.items, search.kind || find ? [] : quiet, stay),
   }));
   const lines = groups.flatMap((g) => g.lines);
   const ids = lineIds(lines, folds);
   const current =
     picked !== null && ids.includes(picked) ? picked : phone ? null : (ids[0] ?? null);
-  const readCount = all.filter((n) => n.readAt !== null).length;
+  const readCount = kept.filter((n) => n.readAt !== null).length;
   const unreadShown = shown.filter((n) => n.readAt === null);
-  const byId = (id: string | null) => all.find((n) => n.id === id);
+  const byId = (id: string | null) => all.find((n) => n.id === id) ?? base.find((n) => n.id === id);
   const foldOf = (id: string | null) =>
     lines.find((l): l is Extract<InboxLine, { fold: string }> => l.fold !== null && l.fold === id);
   // On a phone the notice is a page of its own, in the address, so Back leads to the list.
@@ -255,6 +306,7 @@ export function InboxPage() {
         const next = { ...prev, ...patch };
         return {
           show: next.show || undefined,
+          q: next.q || undefined,
           kind: next.kind || undefined,
           severity: next.severity || undefined,
         };
@@ -266,7 +318,7 @@ export function InboxPage() {
 
   // A kind filter on a kind no longer listed shows everything again.
   useEffect(() => {
-    if (data && search.kind && !counts.kinds.some((k) => k.kind === search.kind)) {
+    if (data && !find && search.kind && !counts.kinds.some((k) => k.kind === search.kind)) {
       set({ kind: undefined });
     }
   });
@@ -390,6 +442,21 @@ export function InboxPage() {
     }
     dismissThese([n], { from: [n.id], title: INBOX.dismissed, what: n.title });
   };
+  /** A dismissed one back in the Inbox as it was, unread if it was; Undo dismisses it again. */
+  const bringBack = (n: InboxNotification) => {
+    const mark = (back: InboxRestore['marks'][number], onSuccess?: () => void) =>
+      restore.mutate([back], {
+        onSuccess,
+        onError: (error) => toastFailure(INBOX.restoreFailed, error),
+      });
+    const before = { id: n.id, readAt: n.readAt, dismissedAt: n.dismissedAt ?? null };
+    mark(broughtBack(n), () => said(INBOX.broughtBack, () => mark(before), n.title));
+    if (find?.view !== 'dismissed' || n.id !== current) return;
+    const after = focusAfter(ids, [n.id]);
+    setPicked(after);
+    if (page !== null) back();
+    else focusLine(after);
+  };
   const dismissFold: LineActions['dismissFold'] = (line) =>
     dismissThese(line.items, {
       from: [line.fold, ...line.items.map((n) => n.id)],
@@ -473,6 +540,7 @@ export function InboxPage() {
     goTo,
     read,
     dismiss: dismissOne,
+    restore: bringBack,
     isQuiet: (n) => kindChoice(n.kind, kinds) === 'quiet',
     quiet: settings?.inboxQuiet && keepQuiet,
     mute: (n) => {
@@ -487,7 +555,7 @@ export function InboxPage() {
       return;
     }
     // Those the server leaves on a paired device are not brought back either.
-    const gone = all.filter((n) => n.readAt !== null && canDismiss(n.kind, isPairedDevice()));
+    const gone = kept.filter((n) => n.readAt !== null && canDismiss(n.kind, isPairedDevice()));
     dismiss.mutate(null, {
       onError: failed,
       onSuccess: ({ changed }) => said(INBOX.dismissedMany(changed), () => putBack(gone)),
@@ -541,6 +609,17 @@ export function InboxPage() {
     moveTo(to);
     focusLine(to);
   };
+  const openSearch = () => {
+    setSearching(true);
+    requestAnimationFrame(() =>
+      document.querySelector<HTMLInputElement>('[data-inbox-search]')?.focus(),
+    );
+  };
+  const leaveSearch = () => {
+    setSearching(false);
+    if (search.q) set({ q: undefined });
+    focusLine(current);
+  };
   const view = search.show ?? 'all';
   const setView = (to: typeof view | 'all') => set({ show: to === 'all' ? undefined : to });
   useShortcuts('inbox', {
@@ -561,11 +640,13 @@ export function InboxPage() {
       if (!act || (placeNow() === 'under' && !under)) return false;
       doAct(n, act);
     },
-    'inbox.read': withLine((n) => read(n, n.readAt === null)),
+    'inbox.read': withLine((n) => {
+      if (!n.dismissedAt) read(n, n.readAt === null);
+    }),
     'inbox.dismiss': () => {
       const fold = foldOf(current);
       if (fold) return dismissFold(fold);
-      return withLine(actions.dismiss)();
+      return withLine((n) => (n.dismissedAt ? bringBack(n) : dismissOne(n)))();
     },
     'inbox.dismissRead': dismissRead,
     'inbox.readAll': readAll,
@@ -573,6 +654,7 @@ export function InboxPage() {
     'inbox.mute': withLine(actions.mute),
     'inbox.unread': () => setView(view === 'unread' ? 'all' : 'unread'),
     'inbox.view': () => setView(nextView(view)),
+    'inbox.search': openSearch,
     'inbox.filters': openFilters,
     'inbox.menu': withLine((n) => {
       const more = lineOf(n.id)?.parentElement?.querySelector<HTMLElement>('[data-row-more]');
@@ -591,7 +673,7 @@ export function InboxPage() {
       none: ALL_KINDS,
       options: [
         { value: ALL_KINDS, label: INBOX.anyKind },
-        ...counts.kinds.map((k) => ({
+        ...listedKinds.map((k) => ({
           value: k.kind,
           label: kindLabel(k.kind),
           count: k.count,
@@ -636,12 +718,14 @@ export function InboxPage() {
   const views = (className: string) => (
     <Views
       view={view}
-      counts={{ all: counts.all, unread: counts.unread }}
+      counts={{ all: counts.all, unread: counts.unread, dismissed: null }}
       onChange={setView}
       className={className}
     />
   );
-  const filtered = !!(search.show || search.kind || search.severity);
+  const filtered = !!(search.show || search.kind || search.severity || find);
+  // While nothing ever came there is nothing to look through.
+  const tools = data !== undefined && !data.nothingYet;
   const opened = byId(page);
 
   const listOf = (inline: boolean): ReactNode => {
@@ -656,52 +740,82 @@ export function InboxPage() {
           if (!placing.current) moveTo(id);
         },
         dismiss: dismissOne,
+        restore: bringBack,
         dismissFold,
       },
       menu,
+      among: find?.view === 'any',
     };
     return (
       <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-1.5 pb-3">
-        {all.length > 0 && views('hidden pt-2 @max-[36rem]/pane:flex')}
-        <InboxList groups={groups} open={folds} view={listView} />
+        {tools && views('hidden pt-2 @max-[36rem]/pane:flex')}
+        <InboxList groups={groups} open={folds} view={listView}>
+          {more && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="mt-3 ml-1 pointer-coarse:h-11"
+              disabled={found.isFetching}
+              onClick={showMore}
+            >
+              {INBOX.showMore}
+            </Button>
+          )}
+        </InboxList>
       </div>
     );
   };
 
-  /** No line to show: what the page is for, or the way out of the filters that hide them. */
+  const keepDays = settings?.inboxKeepDays ?? 30;
+  const nothing = found.isError
+    ? INBOX.findFailed
+    : find?.q
+      ? INBOX.emptyFound(find.q)
+      : find
+        ? INBOX.emptyDismissed(keepDays)
+        : filtered && base.length > 0
+          ? INBOX.emptyFiltered
+          : data?.nothingYet
+            ? INBOX.nothingYet
+            : INBOX.empty;
+  /** No line to show: what the page is for, or the way out of what hides them. */
   const none = (
     <div className="min-w-0 flex-1 px-3 py-2 phone:px-4">
-      {all.length > 0 && views('hidden pb-2 @max-[36rem]/pane:flex')}
+      {tools && views('hidden pb-2 @max-[36rem]/pane:flex')}
       <EmptyLine
         icon={Inbox}
         action={
-          filtered && all.length > 0 ? (
+          filtered && (find || base.length > 0) ? (
             <Button
               variant="outline"
               size="sm"
-              onClick={() => set({ show: undefined, kind: undefined, severity: undefined })}
+              onClick={() => {
+                setSearching(false);
+                set({ show: undefined, q: undefined, kind: undefined, severity: undefined });
+              }}
             >
               {INBOX.showAll}
             </Button>
           ) : undefined
         }
       >
-        {filtered && all.length > 0
-          ? INBOX.emptyFiltered
-          : data?.nothingYet
-            ? INBOX.nothingYet
-            : INBOX.empty}
+        {nothing}
       </EmptyLine>
-      <p className="mt-1 max-w-[70ch] px-1 text-muted-foreground">
-        {INBOX.intro} {INBOX.kept(settings?.inboxKeepDays ?? 30)}
-      </p>
-      {unreadSessions > 0 && everything && (
-        <p className="mt-3 px-1">
-          {INBOX.unreadSessions(unreadSessions)}.{' '}
-          <Link to="/everything" search={{ unread: true }} data-touch="" className="text-link">
-            {INBOX.unreadSessionsLink}
-          </Link>
-        </p>
+      {!find && base.length === 0 && (
+        <div className="grid max-w-[70ch] gap-2 px-1 text-muted-foreground">
+          {tools && <LatelyDismissed now={now} onShow={() => setView('dismissed')} />}
+          <p>
+            {INBOX.intro} {INBOX.kept(keepDays)}
+          </p>
+          {unreadSessions > 0 && everything && (
+            <p>
+              {INBOX.unreadSessions(unreadSessions)}.{' '}
+              <Link to="/everything" search={{ unread: true }} data-touch="" className="text-link">
+                {INBOX.unreadSessionsLink}
+              </Link>
+            </p>
+          )}
+        </div>
       )}
     </div>
   );
@@ -736,19 +850,32 @@ export function InboxPage() {
       ) : (
         <AppHeader
           actions={
-            all.length > 0 && (
+            tools && (
               <BarActions
                 groups={filterGroups}
                 unread={unreadShown.length}
                 read={readCount}
                 sessions={everything ? unreadSessions : 0}
+                onSearch={searching ? undefined : openSearch}
                 run={runPage}
               />
             )
           }
         >
-          <BarName unread={counts.unread}>
-            {all.length > 0 && views('ml-1 @max-[36rem]/pane:hidden')}
+          <BarName
+            unread={counts.unread}
+            search={
+              searching ? (
+                <SearchField
+                  q={search.q ?? ''}
+                  onChange={(q) => set({ q: q || undefined })}
+                  onLines={() => focusLine(current)}
+                  onLeave={leaveSearch}
+                />
+              ) : undefined
+            }
+          >
+            {tools && views('ml-1 @max-[36rem]/pane:hidden')}
           </BarName>
         </AppHeader>
       )}
@@ -758,10 +885,10 @@ export function InboxPage() {
         actions={actions}
       />
       <div id="main" tabIndex={-1} className="@container/pane flex min-h-0 flex-1 outline-none">
-        {!data ? (
+        {(find ? found.isPending : !data) ? (
           <div
             role="status"
-            aria-label={INBOX.loading}
+            aria-label={find ? INBOX.finding : INBOX.loading}
             className="grid flex-1 content-start gap-1 p-2"
           >
             {[0, 1, 2].map((i) => (

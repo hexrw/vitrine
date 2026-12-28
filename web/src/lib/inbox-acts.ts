@@ -45,11 +45,14 @@ export const ACTS: Record<ActName, ActWords> = {
   },
 };
 
-type Acting = Pick<InboxNotification, 'acts'>;
+type Acting = Pick<InboxNotification, 'acts' | 'dismissedAt'>;
 
-/** The acts this build knows, the main one first; none from an older server. */
+/**
+ * The acts this build knows, the main one first; none from an older server, nor on a dismissed one,
+ * which is brought back first.
+ */
 export const actsOf = (n: Acting): InboxAct[] =>
-  (n.acts ?? []).filter((a) => Object.hasOwn(ACTS, a.act));
+  n.dismissedAt ? [] : (n.acts ?? []).filter((a) => Object.hasOwn(ACTS, a.act));
 
 /** It asked for something once and no longer does. */
 export const settled = (n: Acting): boolean => n.acts?.length === 0;

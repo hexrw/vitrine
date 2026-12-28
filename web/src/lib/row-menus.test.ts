@@ -103,6 +103,15 @@ describe('an Inbox row’s menu', () => {
     expect(offered()).toEqual([]);
   });
 
+  test('a dismissed one is brought back, by the key that dismisses; nothing else is done to it', () => {
+    const menu = inboxMenu(
+      { kind: 'note', readAt: 5, dismissedAt: 5, about, acts: [{ act: 'run', id: 'r1' }] },
+      { open: false, path: '/s/c1', kind: 'Note', quiet: false },
+    );
+    expect(ids(menu)).toEqual(['open', 'go', 'restore', 'copy', 'quiet', 'mute']);
+    expect(find(menu, 'restore')).toMatchObject({ label: 'Bring back', shortcut: 'inbox.dismiss' });
+  });
+
   test('a kind is kept quiet, or counted again; not offered where the server knows none', () => {
     const quiet = (on?: boolean) =>
       find(

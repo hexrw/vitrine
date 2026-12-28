@@ -5,6 +5,7 @@ import { INBOX_KINDS } from '@shared/inbox-kinds';
 import type {
   HostedReply,
   InboxNotification,
+  InboxRestore,
   InboxSeverity,
   InboxToast,
   Item,
@@ -39,12 +40,50 @@ export function filterInbox(
 }
 
 /** The views of the list, in the order the bar shows them. */
-export const INBOX_VIEWS = ['all', 'unread'] as const;
+export const INBOX_VIEWS = ['all', 'unread', 'dismissed'] as const;
 export type InboxView = (typeof INBOX_VIEWS)[number];
 
 /** The view after this one, the first after the last. */
 export const nextView = (view: InboxView): InboxView =>
   INBOX_VIEWS[(INBOX_VIEWS.indexOf(view) + 1) % INBOX_VIEWS.length] ?? 'all';
+
+/** What the server is asked for beyond the list it sends by itself. */
+export interface InboxFind {
+  /** Not dismissed, dismissed, or (words alone) both. */
+  view: 'all' | 'dismissed' | 'any';
+  /** Two characters or more; empty: every one. */
+  q: string;
+  /** Those last raised before then: what follows a list that was cut. */
+  before?: number | null;
+}
+
+/**
+ * What the address asks the server to find; null while the list it sends by itself holds it all.
+ * Only unread ones are kept from the answer by the page (filterInbox), so the one being read stays.
+ */
+export function inboxFind(search: InboxSearch): InboxFind | null {
+  const words = search.q?.trim() ?? '';
+  const q = words.length >= 2 ? words : '';
+  if (search.show === 'dismissed') return { view: 'dismissed', q };
+  if (!q) return null;
+  return { view: search.show === 'unread' ? 'all' : 'any', q };
+}
+
+/**
+ * The marks that bring a dismissed notice back as it was: `readAt` the same moment as
+ * `dismissedAt` says that it was unread until then.
+ */
+export const broughtBack = (
+  n: Pick<InboxNotification, 'id' | 'readAt' | 'dismissedAt'>,
+): InboxRestore['marks'][number] => ({
+  id: n.id,
+  readAt: n.readAt === n.dismissedAt ? null : n.readAt,
+  dismissedAt: null,
+});
+
+/** How many were dismissed since then, for the empty Inbox's way to them. */
+export const dismissedSince = (list: readonly InboxNotification[], since: number): number =>
+  list.filter((n) => (n.dismissedAt ?? 0) >= since).length;
 
 export interface InboxCounts {
   all: number;

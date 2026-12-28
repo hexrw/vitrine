@@ -255,6 +255,11 @@ const MENU_ENTRIES: Record<MenuName, string[]> = {
         })),
       },
       { open: false, path: '/s/c1', kind: 'Note', quiet: false },
+    ).concat(
+      inboxMenu(
+        { kind: 'note', readAt: 5, dismissedAt: 5, about: null },
+        { open: false, path: null, kind: 'Note', quiet: false },
+      ),
     ),
   ),
   inboxPage: withSubs(inboxPageMenu({ unread: 1, read: 1, sessions: 1 })),

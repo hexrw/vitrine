@@ -100,6 +100,7 @@ const NOT_IN_MENUS: Partial<Record<ShortcutId, string>> = {
   'inbox.readAll': 'the Mark all read button in the header',
   'inbox.unread': 'the views in the header',
   'inbox.view': 'the views in the header',
+  'inbox.search': 'the Search button in the header',
   'inbox.filters': 'the Filters button in the header',
   'inbox.menu': 'opens the menu itself: the row’s “more” button',
   'inbox.undo': 'Undo in the toast',
