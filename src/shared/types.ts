@@ -10884,3 +10884,23 @@ export interface DesktopAsking extends DesktopSession {
   /** Since when it waits; null when unknown. */
   since: number | null;
 }
+
+// ------------------------------------------------------------ linked computers (docs/computers.md)
+
+/** What a linked computer may do on the one it calls, set there; `look` is the only one given yet. */
+export type ComputerLevel = 'look' | 'work' | 'host';
+
+/** A computer as it tells the computers linked with it about itself. */
+export interface Computer {
+  /** Its own id, made once (src/core/computer.ts); two computers may share a name. */
+  id: string;
+  name: string;
+  /** The person's own, or a server (MachineKind). */
+  kind: MachineKind;
+  /** Where the others reach it: its remote access's address; null while that is off. */
+  url: string | null;
+  /** Its Vitrine's version. */
+  vitrine: string;
+  /** The version of what is said on the link; its messages only grow. */
+  link: 1;
+}
