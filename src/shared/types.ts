@@ -1867,6 +1867,15 @@ export interface AppSettings {
   masterCheckInTimes?: string[];
   /** Kinds of notification (src/shared/inbox-kinds.ts) not raised at all. Default: the kinds off by default. */
   inboxMuted?: string[];
+  /**
+   * Kinds that arrive read, so they are listed and not counted; a warning still counts. Default:
+   * the kinds marked quiet (src/shared/inbox-kinds.ts).
+   */
+  inboxQuiet?: string[];
+  /** Session ids whose notifications arrive read; a warning still counts. Default []. */
+  inboxMutedSessions?: string[];
+  /** A session that worked this many minutes and ended unseen tells the Inbox; 0: off. Default 10. */
+  inboxFinishedAfterMinutes?: number;
   /** Days a notification is kept after it was last raised, 1 to 365. Default 30. */
   inboxKeepDays?: number;
   /** A new warning shows once as a toast on an open page. Default true. */

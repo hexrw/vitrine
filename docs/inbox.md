@@ -171,6 +171,9 @@ A system notification through the browser's Notification permission is worth off
 | Key | Default | The helper may change it |
 |---|---|---|
 | `inboxMuted` | `slept`, `cache` | no: it decides what the owner hears about |
+| `inboxQuiet` | the kinds marked `quiet`: `resumed`, `slept`, `archived`, `plugin-update`, `store`, `daemon`, `import` | no, as `inboxMuted` |
+| `inboxMutedSessions` | none | no, as `inboxMuted` |
+| `inboxFinishedAfterMinutes` | 10 (0 to 1440; 0 is off) | no, as `inboxMuted` |
 | `inboxToasts` | on | yes |
 | `inboxKeepDays` | 30 (1 to 365) | no: a retention period |
 

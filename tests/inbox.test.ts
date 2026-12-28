@@ -29,7 +29,12 @@ import {
 } from '../src/core/inbox.ts';
 import { createRecord } from '../src/core/records.ts';
 import * as t from '../src/core/schema.ts';
-import { resetSettings, setSettings } from '../src/core/settings.ts';
+import {
+  getSettings,
+  parseSettingsPatch,
+  resetSettings,
+  setSettings,
+} from '../src/core/settings.ts';
 import * as store from '../src/core/store.ts';
 import { ChangeHub, createApp } from '../src/server/app.ts';
 import {
@@ -292,6 +297,22 @@ describe('raising', () => {
     expect(sweepInbox(db, T0 + 8 * DAY_MS)).toBe(1);
     expect(listInbox(db).notifications.map((n) => n.title)).toEqual(['kept']);
     resetSettings(db, ['inboxKeepDays']);
+  });
+});
+
+describe('the settings of what counts', () => {
+  test('housekeeping is quiet by default; a kind only the owner clears cannot be', () => {
+    const { inboxQuiet, inboxMutedSessions, inboxFinishedAfterMinutes } = getSettings(db);
+    expect([...(inboxQuiet ?? [])].sort()).toEqual(
+      ['archived', 'slept', 'resumed', 'plugin-update', 'store', 'daemon', 'import'].sort(),
+    );
+    expect(inboxMutedSessions).toEqual([]);
+    expect(inboxFinishedAfterMinutes).toBe(10);
+    expect(() => parseSettingsPatch({ inboxQuiet: ['remote-access'] })).toThrow(/inboxQuiet/);
+    expect(() => parseSettingsPatch({ inboxMutedSessions: ['a,b'] })).toThrow(/session ids/);
+    expect(parseSettingsPatch({ inboxFinishedAfterMinutes: 0 })).toEqual({
+      inboxFinishedAfterMinutes: 0,
+    });
   });
 });
 
