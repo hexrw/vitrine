@@ -17,6 +17,7 @@ import {
   Inbox,
   Mail,
   MailOpen,
+  MessageSquareOff,
   PanelTopOpen,
   Play,
   SquareArrowOutUpRight,
@@ -51,7 +52,7 @@ import { useNow } from '@/hooks/use-now';
 import { phoneNow, usePhoneLayout } from '@/hooks/use-phone';
 import { useSaveSetting } from '@/hooks/use-save-setting';
 import type { FilterGroup } from '@/lib/filter-menu';
-import { clockTime } from '@/lib/format';
+import { clockTime, stamp } from '@/lib/format';
 import { INBOX, INBOX_PAGE, kindLabel } from '@/lib/glossary-inbox';
 import { ROW_MENU } from '@/lib/glossary-menus';
 import { REMOTE } from '@/lib/glossary-remote';
@@ -63,6 +64,7 @@ import {
   filterInbox,
   foldQuiet,
   groupByDay,
+  groupBySession,
   type InboxFind,
   type InboxLine,
   type InboxSearch,
@@ -74,6 +76,7 @@ import {
   lineIds,
   nextView,
   READ_AFTER_MS,
+  sessionOf,
   stepTo,
   UNDO_MS,
 } from '@/lib/inbox';
@@ -86,6 +89,7 @@ import {
   inboxMenu,
 } from '@/lib/inbox-menu';
 import { menuIn, pageShows } from '@/lib/modes';
+import { titleText } from '@/lib/names';
 import { focusAfter } from '@/lib/row-menu';
 import { UNDO_TOAST_MS } from '@/lib/swipe';
 import { BarActions, BarName, openFilters, SearchField, Views } from './inbox-bar';
@@ -162,6 +166,9 @@ function InboxRowMenu({
       case 'mute':
         actions.mute(n);
         return;
+      case 'muteSession':
+        actions.muteSession(n);
+        return;
     }
   };
   return (
@@ -174,6 +181,7 @@ function InboxRowMenu({
               path: appPath(n.about?.path),
               kind: kindLabel(n.kind),
               quiet: actions.quiet && actions.isQuiet(n),
+              sessionMuted: actions.sessionMuted(n),
               away: isPairedDevice(),
             }),
             'inbox',
@@ -195,6 +203,7 @@ function InboxRowMenu({
             copy: Copy,
             quiet: VolumeX,
             mute: BellOff,
+            muteSession: MessageSquareOff,
           }}
         />
       )}
@@ -229,11 +238,12 @@ export function InboxPage() {
   const navigate = useNavigate({ from: '/inbox' });
   const { data } = useQuery(inboxQuery());
   const settings = useQuery(settingsQuery).data?.settings;
-  const unreadSessions =
-    useQuery({
-      ...boardQuery,
-      select: (board) => board.sessions.filter((s) => s.unread && !s.archived).length,
-    }).data ?? 0;
+  const sessions = useQuery({ ...boardQuery, select: (board) => board.sessions }).data ?? [];
+  const unreadSessions = sessions.filter((s) => s.unread && !s.archived).length;
+  const titleOf = (id: string) => {
+    const session = sessions.find((s) => s.id === id);
+    return session ? titleText(session) : null;
+  };
   const markRead = useMarkRead();
   const dismiss = useDismiss();
   const restore = useRestoreInbox();
@@ -257,12 +267,14 @@ export function InboxPage() {
   const [moved, setMoved] = useState<string | null>(null);
 
   const base = data?.notifications ?? [];
-  const counts = inboxCounts(base);
+  const counts = inboxCounts(filterInbox(base, { session: search.session }));
+  const unread = base.filter((n) => n.readAt === null).length;
   // Dismissed ones, words, and what follows a list that was cut are asked for on their own.
   const find = inboxFind(search);
   const cut = data?.more ? (base.at(-1)?.latestAt ?? null) : null;
   const asked: InboxFind | null =
-    find ?? (older && cut !== null ? { view: 'all', q: '', before: cut } : null);
+    find ??
+    (older && cut !== null ? { view: 'all', q: '', session: search.session, before: cut } : null);
   const found = useInfiniteQuery({
     ...inboxFindQuery(asked ?? EVERY),
     enabled: asked !== null,
@@ -280,13 +292,27 @@ export function InboxPage() {
   const listedKinds = find ? inboxCounts(all).kinds : counts.kinds;
   const shown = filterInbox(all, search, stay);
   const quiet = settings?.inboxQuiet ?? QUIET_BY_DEFAULT;
-  const groups: ListGroup[] = groupByDay(shown, now).map((day) => ({
-    key: day.day,
-    title: day.title,
-    count: day.items.length,
+  const linesOf = (key: string, items: readonly InboxNotification[]) =>
     // One kind chosen in Filters, or something searched: every notice of it, none folded.
-    lines: foldQuiet(day.day, day.items, search.kind || find ? [] : quiet, stay),
-  }));
+    foldQuiet(key, items, search.kind || find ? [] : quiet, stay);
+  const groups: ListGroup[] =
+    search.group === 'session'
+      ? groupBySession(shown, titleOf).map(({ sessionId, title, items }) => {
+          const name = sessionId === null ? INBOX.ofNoSession : (title ?? INBOX.untitled);
+          return {
+            key: sessionId ?? 'none',
+            title: name,
+            count: items.length,
+            lines: linesOf(sessionId ?? 'none', items),
+            onDismiss: search.show === 'dismissed' ? undefined : () => dismissGroup(items, name),
+          };
+        })
+      : groupByDay(shown, now).map(({ day, title, items }) => ({
+          key: day,
+          title,
+          count: items.length,
+          lines: linesOf(day, items),
+        }));
   const lines = groups.flatMap((g) => g.lines);
   const ids = lineIds(lines, folds);
   const current =
@@ -309,6 +335,8 @@ export function InboxPage() {
           q: next.q || undefined,
           kind: next.kind || undefined,
           severity: next.severity || undefined,
+          session: next.session || undefined,
+          group: next.group || undefined,
         };
       },
       replace: true,
@@ -457,6 +485,19 @@ export function InboxPage() {
     if (page !== null) back();
     else focusLine(after);
   };
+  /** A session's all at once; those only this computer clears stay on a paired device. */
+  const dismissGroup = (items: readonly InboxNotification[], name: string) => {
+    const gone = items.filter((n) => !n.dismissedAt && canDismiss(n.kind, isPairedDevice()));
+    if (gone.length === 0) return;
+    const folded = lines.flatMap((l) =>
+      l.fold !== null && l.items.every((n) => gone.includes(n)) ? [l.fold] : [],
+    );
+    dismissThese(gone, {
+      from: [...folded, ...gone.map((n) => n.id)],
+      title: INBOX.dismissedThese(gone.length),
+      what: name,
+    });
+  };
   const dismissFold: LineActions['dismissFold'] = (line) =>
     dismissThese(line.items, {
       from: [line.fold, ...line.items.map((n) => n.id)],
@@ -528,6 +569,26 @@ export function InboxPage() {
       setKind(n.kind, 'counted', INBOX.madeLoud(label), INBOX.loudHint);
     } else setKind(n.kind, 'quiet', INBOX.madeQuiet(label), INBOX.quietHint);
   };
+  const mutedSessions = settings?.inboxMutedSessions;
+  const muteSession = (n: InboxNotification) => {
+    const id = sessionOf(n);
+    if (!id || !mutedSessions) return;
+    const muted = mutedSessions.includes(id);
+    patchSettings.mutate(
+      {
+        inboxMutedSessions: muted ? mutedSessions.filter((s) => s !== id) : [...mutedSessions, id],
+      },
+      {
+        onError: failed,
+        onSuccess: () =>
+          said(
+            muted ? INBOX.unmutedSession : INBOX.mutedSession,
+            () => saveSetting({ inboxMutedSessions: mutedSessions }),
+            muted ? INBOX.unmuteSessionHint : INBOX.muteSessionHint,
+          ),
+      },
+    );
+  };
   const actions: PageActions = {
     pick,
     show,
@@ -541,6 +602,11 @@ export function InboxPage() {
     read,
     dismiss: dismissOne,
     restore: bringBack,
+    muteSession,
+    sessionMuted: (n) => {
+      const id = sessionOf(n);
+      return id && mutedSessions ? mutedSessions.includes(id) : undefined;
+    },
     isQuiet: (n) => kindChoice(n.kind, kinds) === 'quiet',
     quiet: settings?.inboxQuiet && keepQuiet,
     mute: (n) => {
@@ -652,6 +718,7 @@ export function InboxPage() {
     'inbox.readAll': readAll,
     'inbox.quiet': withLine((n) => actions.quiet?.(n)),
     'inbox.mute': withLine(actions.mute),
+    'inbox.muteSession': withLine(actions.muteSession),
     'inbox.unread': () => setView(view === 'unread' ? 'all' : 'unread'),
     'inbox.view': () => setView(nextView(view)),
     'inbox.search': openSearch,
@@ -697,6 +764,17 @@ export function InboxPage() {
     },
   ];
 
+  filterGroups.push({
+    label: INBOX.group,
+    value: search.group ?? 'day',
+    none: 'day',
+    options: [
+      { value: 'day', label: INBOX.byDay },
+      { value: 'session', label: INBOX.bySession },
+    ],
+    onChange: (group) => set({ group: group === 'session' ? group : undefined }),
+  });
+
   /** The detail of the line `id`, a notice's or a folded line's. */
   const detailOf = (id: string | null, inline: boolean): ReactNode => {
     const fold = foldOf(id);
@@ -723,7 +801,23 @@ export function InboxPage() {
       className={className}
     />
   );
-  const filtered = !!(search.show || search.kind || search.severity || find);
+  const filtered = !!(search.show || search.kind || search.severity || search.session || find);
+  /** Which session's alone, and the way out of it. */
+  const only = search.session && (
+    <p data-inbox-only="" className="flex min-h-7 min-w-0 items-center gap-2 px-2 pt-1 text-xs">
+      <span className="min-w-0 truncate">
+        {INBOX.onlySession(titleOf(search.session) ?? INBOX.untitled)}
+      </span>
+      <Button
+        variant="link"
+        size="xs"
+        className="shrink-0 px-0 text-link"
+        onClick={() => set({ session: undefined })}
+      >
+        {INBOX.everySession}
+      </Button>
+    </p>
+  );
   // While nothing ever came there is nothing to look through.
   const tools = data !== undefined && !data.nothingYet;
   const opened = byId(page);
@@ -733,7 +827,7 @@ export function InboxPage() {
       current,
       inline,
       under: inline && under ? detailOf(current, true) : null,
-      when: clockTime,
+      when: search.group === 'session' ? (at) => stamp(at, now) : clockTime,
       actions: {
         pick,
         look: (id) => {
@@ -749,6 +843,7 @@ export function InboxPage() {
     return (
       <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-1.5 pb-3">
         {tools && views('hidden pt-2 @max-[36rem]/pane:flex')}
+        {only}
         <InboxList groups={groups} open={folds} view={listView}>
           {more && (
             <Button
@@ -782,6 +877,7 @@ export function InboxPage() {
   const none = (
     <div className="min-w-0 flex-1 px-3 py-2 phone:px-4">
       {tools && views('hidden pb-2 @max-[36rem]/pane:flex')}
+      {only}
       <EmptyLine
         icon={Inbox}
         action={
@@ -791,7 +887,13 @@ export function InboxPage() {
               size="sm"
               onClick={() => {
                 setSearching(false);
-                set({ show: undefined, q: undefined, kind: undefined, severity: undefined });
+                set({
+                  show: undefined,
+                  q: undefined,
+                  kind: undefined,
+                  severity: undefined,
+                  session: undefined,
+                });
               }}
             >
               {INBOX.showAll}
@@ -863,7 +965,7 @@ export function InboxPage() {
           }
         >
           <BarName
-            unread={counts.unread}
+            unread={unread}
             search={
               searching ? (
                 <SearchField

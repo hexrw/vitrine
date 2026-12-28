@@ -4,7 +4,16 @@
 import type { InboxAct, InboxNotification } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { BellOff, Mail, MailOpen, SquareArrowOutUpRight, Undo2, VolumeX, X } from 'lucide-react';
+import {
+  BellOff,
+  Mail,
+  MailOpen,
+  MessageSquareOff,
+  SquareArrowOutUpRight,
+  Undo2,
+  VolumeX,
+  X,
+} from 'lucide-react';
 import { Fragment, type ReactNode, useId } from 'react';
 import { routineQuery } from '@/api/routines';
 import { Button } from '@/components/ui/button';
@@ -39,6 +48,10 @@ export interface DetailActions {
   quiet?: (n: InboxNotification) => void;
   isQuiet: (n: InboxNotification) => boolean;
   mute: (n: InboxNotification) => void;
+  /** Mutes its session, or counts it again. */
+  muteSession: (n: InboxNotification) => void;
+  /** Whether its session is muted; undefined where it has none, or the server cannot mute one. */
+  sessionMuted: (n: InboxNotification) => boolean | undefined;
 }
 
 /** A label with its key, as a tooltip: "Dismiss (E)". */
@@ -167,6 +180,8 @@ export function NoticeDetail({
   const sender = senderOfNotice(n);
   const kind = kindLabel(n.kind);
   const quietLabel = actions.isQuiet(n) ? INBOX.loud(kind) : INBOX.quiet(kind);
+  const sessionMuted = actions.sessionMuted(n);
+  const sessionLabel = sessionMuted ? INBOX.unmuteSession : INBOX.muteSession;
   const gone = !!n.dismissedAt;
   const acts = actsOf(n);
   const main = keyAct(n);
@@ -263,6 +278,18 @@ export function NoticeDetail({
             >
               <BellOff aria-hidden="true" />
               {INBOX.mute(kind)}
+            </Button>
+          )}
+          {sessionMuted !== undefined && (
+            <Button
+              size="sm"
+              variant="ghost"
+              className={TOUCH}
+              title={withKey(sessionLabel, 'inbox.muteSession')}
+              onClick={() => actions.muteSession(n)}
+            >
+              <MessageSquareOff aria-hidden="true" />
+              {sessionLabel}
             </Button>
           )}
         </>

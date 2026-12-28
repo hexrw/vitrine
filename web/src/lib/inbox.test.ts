@@ -9,6 +9,7 @@ import {
   finishedParts,
   foldQuiet,
   groupByDay,
+  groupBySession,
   inboxCounts,
   inboxFind,
   kindChoice,
@@ -22,6 +23,7 @@ import {
   pictureBy,
   replyBy,
   senderOfNotice,
+  sessionOf,
   stepTo,
   stripNotices,
   toastKey,
@@ -160,6 +162,56 @@ describe('by day', () => {
       ['Yesterday', ['c', 'd']],
       ['Tuesday 1 December', ['e']],
     ]);
+  });
+});
+
+describe('by session', () => {
+  const of = (id: string, latestAt: number, sessionId: string | null, label?: string) =>
+    note(id, latestAt, {
+      sessionId,
+      about: label
+        ? { type: 'session', id: sessionId ?? '', label, path: `/s/${sessionId}` }
+        : null,
+    });
+  const list = [
+    of('own', at(10, 14), null),
+    of('d1', at(9, 9), 'docs'),
+    of('c1', at(10, 12), 'cart', 'Its old title'),
+    of('d2', at(10, 13), 'docs'),
+    of('c2', at(8, 9), 'cart'),
+    of('x1', at(1, 9), 'gone'),
+  ];
+
+  test('the session with the newest notice first, those about none last, order kept in each', () => {
+    const groups = groupBySession(list, (id) => (id === 'docs' ? 'Write the docs' : null));
+    expect(groups.map((g) => [g.sessionId, g.title, g.items.map((n) => n.id)])).toEqual([
+      ['docs', 'Write the docs', ['d2', 'd1']],
+      // Not on the board: the title a notice about it carries, else none.
+      ['cart', 'Its old title', ['c1', 'c2']],
+      ['gone', null, ['x1']],
+      [null, null, ['own']],
+    ]);
+  });
+
+  test('one session’s alone, from the address', () => {
+    expect(parseInboxSearch({ session: 'cart', group: 'session' })).toEqual({
+      session: 'cart',
+      group: 'session',
+    });
+    expect(parseInboxSearch({ session: '../cart', group: 'kind' })).toEqual({});
+    expect(filterInbox(list, { session: 'cart' }).map((n) => n.id)).toEqual(['c1', 'c2']);
+    expect(inboxFind({ session: 'cart' })).toBeNull();
+    expect(inboxFind({ session: 'cart', q: 'total' })).toEqual({
+      view: 'any',
+      q: 'total',
+      session: 'cart',
+    });
+  });
+
+  test('muted with the session it is about, else the one that sent it', () => {
+    expect(sessionOf(note('a', 0, { sessionId: 'cart' }))).toBe('cart');
+    expect(sessionOf(note('b', 0, { fromSession: { id: 'docs', label: 'Docs' } }))).toBe('docs');
+    expect(sessionOf(note('c', 0))).toBeNull();
   });
 });
 

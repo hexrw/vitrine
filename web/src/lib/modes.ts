@@ -240,6 +240,7 @@ export const MENUS: {
     find: 'both',
     openElsewhere: 'both',
     openTab: 'both',
+    notices: 'both',
     // The Activity panel.
     activity: 'advanced',
     full: 'both',
@@ -365,6 +366,7 @@ export const MENUS: {
     copy: 'both',
     quiet: 'both',
     mute: 'both',
+    muteSession: 'both',
   },
   // The Inbox's own menu, in its bar. Everything, where unread sessions are listed, is Advanced's.
   inboxPage: {

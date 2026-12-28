@@ -44,6 +44,10 @@ export interface InboxSearch {
   q?: string;
   kind?: string;
   severity?: 'notice' | 'warning';
+  /** One session's notices, by its Claude session id. */
+  session?: string;
+  /** A heading per session instead of per day. */
+  group?: 'session';
   /** The notice whose page shows (on a phone); beside the list, the one it starts on. */
   open?: string;
 }
@@ -63,6 +67,10 @@ export function parseInboxSearch(search: Record<string, unknown>): InboxSearch {
   if (search.severity === 'notice' || search.severity === 'warning') {
     out.severity = search.severity;
   }
+  if (typeof search.session === 'string' && INBOX_ID.test(search.session)) {
+    out.session = search.session;
+  }
+  if (search.group === 'session') out.group = 'session';
   if (typeof search.open === 'string' && INBOX_ID.test(search.open)) out.open = search.open;
   return out;
 }

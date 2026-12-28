@@ -160,6 +160,7 @@ const LABEL: Record<ShortcutId, string> = {
   'inbox.readAll': 'Mark every notification listed read',
   'inbox.quiet': 'Keep quiet: new ones of its kind arrive read, or count again',
   'inbox.mute': 'Mute its kind',
+  'inbox.muteSession': 'Mute this session, or count it again',
   'inbox.unread': 'Show only unread, or everything',
   'inbox.view': 'The next view of the list',
   'inbox.search': 'Search the Inbox',

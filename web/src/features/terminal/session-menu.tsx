@@ -15,6 +15,7 @@ import {
   ArchiveRestore,
   ArrowDown,
   ArrowUp,
+  Bell,
   BellPlus,
   ChevronsDownUp,
   CircleStop,
@@ -93,6 +94,7 @@ import {
 import { openAsk } from '../ask/ask-store';
 import { openBranch } from '../branch/branch-store';
 import { openIconPicker } from '../icons/picker-host';
+import { useSessionInbox } from '../inbox/inbox-mark';
 import { useOfferActions } from '../palette/page-actions';
 import { openRemind } from '../reminders/remind-store';
 import { isPairedDevice } from '../remote/caller';
@@ -113,6 +115,7 @@ export const SESSION_ICONS: Partial<Record<DrawnAction, LucideIcon>> = {
   showTerminal: SquareTerminal,
   openElsewhere: SquareArrowOutUpRight,
   openTab: SquareArrowOutUpRight,
+  notices: Bell,
   full: Maximize2,
   fitPhone: Smartphone,
   list: PanelLeftClose,
@@ -210,6 +213,10 @@ export function useSessionRunner(
         return;
       case 'showTerminal':
         actions.view(s, 'terminal');
+        return;
+      case 'notices':
+        if (s.claudeSessionId)
+          void navigate({ to: '/inbox', search: { session: s.claudeSessionId } });
         return;
       case 'openTab':
         window.open(`/sessions/${encodeURIComponent(s.id)}`, '_blank', 'noopener');
@@ -390,12 +397,13 @@ function useSendNow(s: HostedSession): true | string | null {
 /** What a session's entries go by for its kind, beside its record. */
 function useKindContext(
   session: HostedSession | null,
-): Pick<SessionMenuContext, 'away' | 'chosenControls' | 'lastModel' | 'sdkOn'> {
+): Pick<SessionMenuContext, 'away' | 'chosenControls' | 'lastModel' | 'notices' | 'sdkOn'> {
   const sdkOn = useQuery(settingsQuery).data?.settings.sdkSessions === true;
   return {
     away: isPairedDevice(),
     chosenControls: useChosenControls(session?.id),
     lastModel: useLastModel(session),
+    notices: useSessionInbox(session?.claudeSessionId)?.unread,
     sdkOn,
   };
 }

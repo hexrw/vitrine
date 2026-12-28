@@ -52,6 +52,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { InboxKindsEditor } from '@/features/inbox/inbox-kinds-editor';
+import { MutedSessions } from '@/features/inbox/muted-sessions';
 import { useRightAwaySwitch } from '@/features/master/right-away-switch';
 import { useOfferActions } from '@/features/palette/page-actions';
 import { isPairedDevice, macOnlyHere, onlyOnMac } from '@/features/remote/caller';
@@ -1353,7 +1354,18 @@ function Groups({
         rows={{
           // One choice of three per kind, in the two lists' one row.
           inboxQuiet: null,
-          inboxMutedSessions: null,
+          inboxMutedSessions: (
+            <Setting ctx={ctx} setting="inboxMutedSessions">
+              {() => (
+                <MutedSessions
+                  ids={settings.inboxMutedSessions ?? []}
+                  onChange={(next, title) =>
+                    ctx.save({ inboxMutedSessions: next }, SETTINGS.wordRemoved(title))
+                  }
+                />
+              )}
+            </Setting>
+          ),
           inboxMuted: (
             <Row
               title={INBOX_KIND_CHOICE.title}

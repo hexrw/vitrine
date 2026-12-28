@@ -714,3 +714,58 @@ test('a dismissed notice is found again: by its words, in Dismissed, and brought
   await expect(row(page, 'The oven was cleaned')).toBeVisible();
   await empty(request);
 });
+
+test('by session: a heading each, dismissed together with Undo; a muted session’s arrive read, its warnings do not; its row leads here', async ({
+  page,
+  request,
+}) => {
+  await empty(request);
+  const cart = SESSIONS.cart.id;
+  await send(request, { title: 'The backup ended', kind: 'done', key: 'backup' });
+  await send(request, { title: 'Cart, step one', key: 'one', session: cart });
+  await send(request, { title: 'Cart, step two', key: 'two', session: cart });
+  await send(request, { title: 'Docs ready', key: 'docs', session: SESSIONS.search.id });
+
+  await page.goto('/inbox');
+  await page.getByRole('button', { name: 'Filters', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'By session', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(/group=session/);
+  // The newest first, those about no session last.
+  const groups = page.getByRole('main').locator('[data-inbox-group]');
+  await expect(groups).toHaveCount(3);
+  await expect(groups.nth(1).locator('li[data-notification]')).toHaveCount(2);
+  await expect(groups.nth(2).getByRole('heading', { level: 2 })).toContainText('Vitrine');
+  await groups
+    .nth(1)
+    .getByRole('button', { name: /^Dismiss these/ })
+    .click();
+  await expect(groups).toHaveCount(2);
+  await expect(page.getByText('Dismissed 2 notifications')).toBeVisible();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(groups).toHaveCount(3);
+
+  // One session's alone, by its address; muted from there.
+  await page.goto(`/inbox?session=${cart}`);
+  await expect(page.locator('li[data-notification]')).toHaveCount(2);
+  await expect(page.locator('[data-inbox-only]')).toContainText(SESSIONS.cart.name);
+  await detail(page).getByRole('button', { name: 'Mute this session' }).click();
+  await expect(page.getByText('Muted this session')).toBeVisible();
+  const before = await badge(page).textContent();
+  await send(request, { title: 'Cart, step three', key: 'three', session: cart });
+  await expect(row(page, 'Cart, step three')).toBeVisible();
+  await expect(row(page, 'Cart, step three')).not.toHaveAttribute('data-unread', '');
+  await expect(badge(page)).toHaveText(before ?? '');
+  await send(request, { title: 'The cart is on fire', kind: 'problem', session: cart });
+  await expect(row(page, 'The cart is on fire')).toHaveAttribute('data-unread', '');
+  await page.getByRole('button', { name: 'Show every session' }).click();
+  await expect(page.locator('[data-inbox-only]')).toHaveCount(0);
+
+  // Settings lists it by its title, with the way out.
+  await page.goto('/settings?group=inbox');
+  const muted = page.locator('[data-muted-sessions]');
+  await expect(muted).toContainText(SESSIONS.cart.name);
+  await muted.getByRole('button', { name: /^Count again/ }).click();
+  await expect(muted).toHaveCount(0);
+  await empty(request);
+});

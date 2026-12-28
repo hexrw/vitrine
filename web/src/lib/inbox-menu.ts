@@ -16,7 +16,8 @@ export type InboxAction =
   | 'restore'
   | 'copy'
   | 'quiet'
-  | 'mute';
+  | 'mute'
+  | 'muteSession';
 
 export interface InboxMenuContext {
   /** Its text shows. */
@@ -27,6 +28,8 @@ export interface InboxMenuContext {
   kind: string;
   /** Its kind arrives read already; absent where the server knows no quiet kinds. */
   quiet?: boolean;
+  /** Its session's arrive read; absent where it has none, or the server cannot mute one. */
+  sessionMuted?: boolean;
   /** This page is a paired device's. */
   away?: boolean;
 }
@@ -111,6 +114,16 @@ export function inboxMenu(
           note: INBOX.muteHint,
           group: 'other',
           shortcut: 'inbox.mute',
+        }
+      : null,
+    ctx.sessionMuted !== undefined
+      ? {
+          id: 'muteSession',
+          label: ctx.sessionMuted ? INBOX.unmuteSession : INBOX.muteSession,
+          name: INBOX.muteSession,
+          note: ctx.sessionMuted ? INBOX.unmuteSessionHint : INBOX.muteSessionHint,
+          group: 'other',
+          shortcut: 'inbox.muteSession',
         }
       : null,
   ];

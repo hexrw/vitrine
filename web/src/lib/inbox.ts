@@ -35,6 +35,7 @@ export function filterInbox(
     (n) =>
       (search.show !== 'unread' || n.readAt === null || n.id === stay) &&
       (!search.kind || n.kind === search.kind) &&
+      (!search.session || n.sessionId === search.session) &&
       (!search.severity || atLeast(n.severity, search.severity)),
   );
 }
@@ -53,6 +54,8 @@ export interface InboxFind {
   view: 'all' | 'dismissed' | 'any';
   /** Two characters or more; empty: every one. */
   q: string;
+  /** One session's alone. */
+  session?: string;
   /** Those last raised before then: what follows a list that was cut. */
   before?: number | null;
 }
@@ -64,9 +67,10 @@ export interface InboxFind {
 export function inboxFind(search: InboxSearch): InboxFind | null {
   const words = search.q?.trim() ?? '';
   const q = words.length >= 2 ? words : '';
-  if (search.show === 'dismissed') return { view: 'dismissed', q };
+  const of = search.session ? { session: search.session } : {};
+  if (search.show === 'dismissed') return { view: 'dismissed', q, ...of };
   if (!q) return null;
-  return { view: search.show === 'unread' ? 'all' : 'any', q };
+  return { view: search.show === 'unread' ? 'all' : 'any', q, ...of };
 }
 
 /**
@@ -289,6 +293,45 @@ export function groupByDay(
   }
   return days;
 }
+
+export interface InboxOfSession {
+  /** Null: about no session. */
+  sessionId: string | null;
+  /** Null when neither the board nor a notice knows one. */
+  title: string | null;
+  items: InboxNotification[];
+}
+
+/**
+ * The list by the session each is about: the session with the newest notice first, those about no
+ * session last. A title is the board's (`titleOf`), else the one a notice about it carries.
+ */
+export function groupBySession(
+  list: readonly InboxNotification[],
+  titleOf: (sessionId: string) => string | null,
+): InboxOfSession[] {
+  const groups = new Map<string | null, InboxNotification[]>();
+  for (const n of [...list].sort((a, b) => b.latestAt - a.latestAt)) {
+    const items = groups.get(n.sessionId);
+    if (items) items.push(n);
+    else groups.set(n.sessionId, [n]);
+  }
+  const named = (id: string, items: readonly InboxNotification[]) =>
+    titleOf(id) ??
+    items.find((n) => n.about?.type === 'session' && n.about.id === id)?.about?.label ??
+    null;
+  return [...groups]
+    .map(([sessionId, items]) => ({
+      sessionId,
+      title: sessionId === null ? null : named(sessionId, items),
+      items,
+    }))
+    .sort((a, b) => Number(a.sessionId === null) - Number(b.sessionId === null));
+}
+
+/** The session a notice can be muted with: the one it is about, else the one that sent it. */
+export const sessionOf = (n: Pick<InboxNotification, 'sessionId' | 'fromSession'>): string | null =>
+  n.sessionId ?? n.fromSession?.id ?? null;
 
 /** The row `by` places from `current` (the first or last when none), held at the ends. */
 export function stepTo(ids: readonly string[], current: string | null, by: number): string | null {

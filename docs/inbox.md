@@ -213,7 +213,9 @@ The title is "<session> finished, 34 min", the time worked. The body is the line
 
 **Acting in place.** A notice whose matter can be settled carries `acts` (above, from the state of the matter now); `web/src/lib/inbox-acts.ts` is the one table from an act to its page's word and what the toast says, `use-inbox-acts.ts` calls the route that page calls. The acts are the detail's first buttons and the menu's first entries; `y` runs the main one while its text shows. A proposed routine is the exception: its whole prompt or command, folder, times and permissions stand in the detail (`proposal.tsx`), Accept waits until they do, the menu's Accept opens them, and no key accepts or declines; Decline has Undo. Once done the notice is read; refused, the list is asked again. With no acts left the line says "Settled". A permission, a plan or a question is never answered here.
 
-**The bar** holds the unread count, the views All, Unread and Dismissed, the search (`/`), Filters (Kind and Severity), Mark all read, Dismiss read and the page's menu (`inboxPageMenu`: the same two, the unread sessions on Everything, which kinds come in, the Guide's page). In a narrow pane the views stand over the list and Dismiss read is in the menu alone. In the address: `show=unread|dismissed`, `q`, `kind`, `severity=notice|warning`.
+**The bar** holds the unread count, the views All, Unread and Dismissed, the search (`/`), Filters (Kind and Severity), Mark all read, Dismiss read and the page's menu (`inboxPageMenu`: the same two, the unread sessions on Everything, which kinds come in, the Guide's page). In a narrow pane the views stand over the list and Dismiss read is in the menu alone. In the address: `show=unread|dismissed`, `q`, `kind`, `severity=notice|warning`, `session=<Claude session id>`, `group=session`.
+
+**By session.** Filters has Group: By day, or By session (`groupBySession`), a heading per session with its number and Dismiss these (with Undo), the session with the newest notice first and those about no session last, under "Vitrine". `?session=` lists one session's, says whose and offers the way out; the strip's "more" and "Its notifications" in the menu of a session's row lead there. Mute this session (the menu, the detail, `s`) puts the session a notice is about, else the one that sent it, in `inboxMutedSessions`, with Undo: from then on its notices arrive read, warnings excepted. Settings lists the muted ones by title, each with a button that counts it again (`muted-sessions.tsx`).
 
 **Undo.** The toast of a dismiss (one, a folded line's, every read one), of Mark all read and of a mute has Undo, for ten seconds at a desk, also on `z` while it shows: `POST /api/inbox/restore` puts each one's read and dismissed marks back as the page had them (`restoreMarks` in `src/core/inbox.ts`, as the helper's Undo does), and the first of them is current again.
 
@@ -232,6 +234,7 @@ The title is "<session> finished, 34 min", the time worked. The body is the line
 | `z` | Undo the last change, while its toast shows |
 | `q` | Keep its kind quiet, or count it again |
 | `m` | Mute its kind |
+| `s` | Mute its session, or count it again |
 | `.` | Its menu |
 | `v`, `u` | The next view; only unread, or everything |
 | `/` | Search; `Esc` clears it, then leaves it |
@@ -246,7 +249,7 @@ The page and its code load on demand. The first load carries only the sidebar's 
 ## Elsewhere
 
 - **A session's card and its Sessions row**: a bell with the count of unread notifications about it, in the warning colour with a ringing bell when one is a warning.
-- **The notice strip** at the top of a session's page and under its terminal's bar: its unread warnings, two at most with a link to the rest, each with Dismiss. It asks for them only when the card says a warning is there.
+- **The notice strip** at the top of a session's page and under its terminal's bar: its unread warnings, two at most with a link to that session's notices, each with Dismiss. It asks for them only when the card says a warning is there.
 - **Toasts**: a warning raised while a page is open shows once, with Open; each raise once across the browser's tabs (`vitrine.inbox.toasted` in `localStorage`), and only those raised since the tab opened. `inboxToasts` turns them off.
 
 A system notification through the browser's Notification permission is worth offering later for warnings only, on the opt-in the Sessions page already has (`vitrine.browserNotifications`, `features/terminal/notifier.tsx`) when the tab is in the background; it is not built.

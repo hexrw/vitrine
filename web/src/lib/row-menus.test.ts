@@ -112,6 +112,20 @@ describe('an Inbox row’s menu', () => {
     expect(find(menu, 'restore')).toMatchObject({ label: 'Bring back', shortcut: 'inbox.dismiss' });
   });
 
+  test('its session is muted, or counted again; not offered on one about no session', () => {
+    const entry = (sessionMuted?: boolean) =>
+      find(
+        inboxMenu(
+          { kind: 'note', readAt: null, about },
+          { open: false, path: null, kind: 'Note', sessionMuted },
+        ),
+        'muteSession',
+      )?.label;
+    expect(entry(false)).toBe('Mute this session');
+    expect(entry(true)).toBe('Count this session again');
+    expect(entry()).toBeUndefined();
+  });
+
   test('a kind is kept quiet, or counted again; not offered where the server knows none', () => {
     const quiet = (on?: boolean) =>
       find(

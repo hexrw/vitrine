@@ -18,7 +18,9 @@ The **Inbox** (G N, its unread count beside it) holds what happened and is worth
 - On a phone, swipe a line to the left to dismiss it, or use its menu.
 - **Keep quiet** a kind you do not want counted: new ones arrive read, and a warning still counts. **Mute** a kind so it no longer comes in. **Kinds of notification** in Settings, **Inbox** has the choice for each: **Counted**, **Quiet** or **Off**.
 - Look for one you saw before with the search (/): it reads dismissed ones too. **Dismissed** lists those alone, and **Bring back** returns one as it was.
-- Show **All**, **Unread** or **Dismissed**; **Filters** holds **Kind** and **Severity** and counts what is on.
+- **Mute this session** hushes one talkative session: its notices arrive read, and its warnings still count. **Muted sessions** in Settings, **Inbox** lists them.
+- **Group** in **Filters** puts a heading over each session's, **By session**, with **Dismiss these**.
+- Show **All**, **Unread** or **Dismissed**; **Filters** holds **Kind**, **Severity** and **Group** and counts what is on.
 - Once read, Vitrine's own housekeeping, such as **Archived**, folds into one line at the end of its day, "14 quiet": press it to list each of them.
 
 | Key | Does |
@@ -32,6 +34,7 @@ The **Inbox** (G N, its unread count beside it) holds what happened and is worth
 | z | Undo |
 | q | Keep this kind quiet |
 | m | Mute this kind |
+| s | Mute this session |
 | . | Its menu |
 | v | The next view |
 | u | Only unread |
@@ -44,7 +47,7 @@ A repeated event folds into one line whose count grows. What Vitrine finds to te
 
 ## On sessions
 
-A session's row counts its unread notices with a bell, while nothing more pressing stands there; its page and terminal show a strip of its unread warnings. A new warning shows once as a toast (**Show new warnings**).
+A session's row counts its unread notices with a bell, while nothing more pressing stands there; The row's menu then has "Its notifications", which opens the Inbox with that session's alone. Its page and terminal show a strip of its unread warnings. A new warning shows once as a toast (**Show new warnings**).
 
 ## System notifications
 

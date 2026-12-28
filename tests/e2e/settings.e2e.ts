@@ -447,10 +447,7 @@ test('each setting of the registry stands on the page once, in its own group', a
           .map((key) => `${row.closest('[data-group]')?.id ?? 'no group'} ${key}`),
       ),
     );
-  // The server keeps to this one already; the page has no row for it yet (settings-page.tsx).
-  const noRowYet = ['inboxMutedSessions'];
-  const drawn = SETTINGS.filter((s) => !noRowYet.includes(s.key));
-  expect(rows.sort()).toEqual(drawn.map((s) => `settings-${s.group} ${s.key}`).sort());
+  expect(rows.sort()).toEqual(SETTINGS.map((s) => `settings-${s.group} ${s.key}`).sort());
 });
 
 test('Usage: the plan’s limits under a heading, the accounts file short with a way to the guide', async ({

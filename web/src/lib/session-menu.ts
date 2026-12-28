@@ -42,6 +42,7 @@ export type SessionAction =
   | 'find'
   | 'openElsewhere'
   | 'openTab'
+  | 'notices'
   | 'activity'
   | 'full'
   | 'list'
@@ -106,6 +107,8 @@ export interface SessionMenuContext {
   chosen: boolean;
   /** Something happened since the owner last looked. */
   unseen: boolean;
+  /** Unread notices about it in the Inbox: the bell on its row, and the way to them. */
+  notices?: number;
   /**
    * Whether its answers can be sent now: null while not known (the entry is offered), else why
    * not ("Vitrine does not run it"), or true.
@@ -187,6 +190,7 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
           shortcut: 'terminals.list',
         }
       : null,
+    ctx.notices ? { id: 'notices', label: ROW_MENU.notices(ctx.notices), group: 'open' } : null,
     {
       id: 'activity',
       label: PANEL.title,

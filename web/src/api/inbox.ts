@@ -27,12 +27,13 @@ import { ROUTINES_KEY } from './routines';
  */
 export const inboxFindQuery = (find: InboxFind) =>
   infiniteQueryOptions({
-    queryKey: ['inbox', 'find', find.view, find.q, find.before ?? null],
+    queryKey: ['inbox', 'find', find.view, find.q, find.session ?? null, find.before ?? null],
     initialPageParam: find.before ?? null,
     queryFn: ({ pageParam, signal }) => {
       const asked = new URLSearchParams();
       if (find.view !== 'any') asked.set('view', find.view);
       if (find.q) asked.set('q', find.q);
+      if (find.session) asked.set('session', find.session);
       if (pageParam !== null) asked.set('before', String(pageParam));
       return api<InboxResponse>(`/api/inbox?${asked}`, { signal });
     },

@@ -150,7 +150,7 @@ const withSubs = (entries: readonly MenuEntry[]) =>
 /** Every entry each menu of the simple mode's pages can show, over a row's states. */
 const MENU_ENTRIES: Record<MenuName, string[]> = {
   session: withSubs([
-    ...sessionMenu(hosted(), ctx()),
+    ...sessionMenu(hosted(), ctx({ notices: 2 })),
     ...sessionMenu(hosted(), ctx({ open: true, list: 'shown' })),
     ...sessionMenu(hosted({ status: 'busy' }), ctx({ open: true, view: 'terminal' })),
     ...sessionMenu(hosted({ backing: 'chat' }), ctx({ open: true, view: 'chat' })),
@@ -254,7 +254,7 @@ const MENU_ENTRIES: Record<MenuName, string[]> = {
           id: 'r1',
         })),
       },
-      { open: false, path: '/s/c1', kind: 'Note', quiet: false },
+      { open: false, path: '/s/c1', kind: 'Note', quiet: false, sessionMuted: false },
     ).concat(
       inboxMenu(
         { kind: 'note', readAt: 5, dismissedAt: 5, about: null },

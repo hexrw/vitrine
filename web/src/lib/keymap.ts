@@ -116,6 +116,7 @@ export type ShortcutId =
   | 'inbox.readAll'
   | 'inbox.quiet'
   | 'inbox.mute'
+  | 'inbox.muteSession'
   | 'inbox.unread'
   | 'inbox.view'
   | 'inbox.search'
@@ -317,6 +318,7 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'inbox.readAll', keys: ['a'] },
     { id: 'inbox.quiet', keys: ['q'] },
     { id: 'inbox.mute', keys: ['m'] },
+    { id: 'inbox.muteSession', keys: ['s'] },
     { id: 'inbox.unread', keys: ['u'] },
     { id: 'inbox.view', keys: ['v'] },
     { id: 'inbox.search', keys: ['/'] },

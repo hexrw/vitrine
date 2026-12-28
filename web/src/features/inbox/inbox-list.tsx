@@ -240,6 +240,8 @@ export interface ListGroup {
   /** Notices in it, folded ones too. */
   count: number;
   lines: InboxLine[];
+  /** Dismisses every one of them, where the group is a session's. */
+  onDismiss?: () => void;
 }
 
 export function InboxList({
@@ -261,13 +263,35 @@ export function InboxList({
       {groups.map((group) => {
         const id = `inbox-group-${group.key}`;
         return (
-          <section key={group.key} aria-labelledby={id} data-inbox-group={group.key}>
-            <h2 id={id} className="mt-2 flex h-7 min-w-0 items-center gap-1.5 px-2 text-xs">
+          <section
+            key={group.key}
+            aria-labelledby={id}
+            data-inbox-group={group.key}
+            className="relative mt-2"
+          >
+            <h2
+              id={id}
+              className={cn(
+                'flex h-7 min-w-0 items-center gap-1.5 px-2 text-xs',
+                group.onDismiss && 'pr-28',
+              )}
+            >
               <span className="truncate font-semibold">{group.title}</span>
               <span aria-hidden="true" className="fact">
                 {group.count}
               </span>
             </h2>
+            {group.onDismiss && (
+              <Button
+                variant="ghost"
+                size="xs"
+                className="absolute top-0.5 right-1 text-muted-foreground pointer-coarse:top-0"
+                aria-label={`${INBOX.dismissThese}: ${group.title}`}
+                onClick={group.onDismiss}
+              >
+                {INBOX.dismissThese}
+              </Button>
+            )}
             <ul>
               {group.lines.map((line) =>
                 line.fold === null ? (

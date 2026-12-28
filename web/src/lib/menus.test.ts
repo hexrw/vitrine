@@ -233,7 +233,13 @@ function shownIn(scope: ShortcutScope): MenuEntry[] {
           about: { type: 'routine', id: 'r1', label: 'Daily review', path: '/routines?runs=r1' },
           acts: [{ act: 'run', id: 'r1' }],
         },
-        { open: false, path: '/routines?runs=r1', kind: 'Routine missed its time', quiet: false },
+        {
+          open: false,
+          path: '/routines?runs=r1',
+          kind: 'Routine missed its time',
+          quiet: false,
+          sessionMuted: false,
+        },
       );
     case 'improvements':
       return [
