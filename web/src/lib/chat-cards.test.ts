@@ -10,6 +10,7 @@ import {
   cardHint,
   cardKeyLine,
   cardNotes,
+  cardReason,
   cardState,
   changesNothing,
   editLine,
@@ -365,10 +366,25 @@ describe('a request of the Agent SDK', () => {
     more: Partial<ChatRequestEnd> = {},
   ): ChatRequestEnd => ({ ...ended('r1', how), source: 'sdk', ...more });
 
+  test('a command’s short reason stands after its heading; an input written out does not', () => {
+    const asked = (detail: string | null, more: object = {}) =>
+      cardReason({ ...request('r1'), detail, ...more });
+    expect(asked('Start the queue and measure 50 uploads')).toBe(
+      'Start the queue and measure 50 uploads',
+    );
+    expect(asked(null)).toBeNull();
+    expect(asked('{ "command": "ls" }')).toBeNull();
+    expect(asked('First\nsecond')).toBeNull();
+    expect(asked('x'.repeat(201))).toBeNull();
+    // Only its start is held, or another tool's input: read in a box of its own.
+    expect(asked('List it', { cut: true })).toBeNull();
+    expect(asked('List it', { tool: 'WebFetch' })).toBeNull();
+  });
+
   test('its heading is the server’s; a hook’s is made from the tool', () => {
     expect(cardHeading(sdk())).toBe('Claude wants to delete the build folder');
-    expect(cardHeading(sdk({ title: null }))).toBe('Claude wants to run a command');
-    expect(cardHeading(request('r1'))).toBe('Claude wants to run a command');
+    expect(cardHeading(sdk({ title: null }))).toBe('Run a command?');
+    expect(cardHeading(request('r1'))).toBe('Run a command?');
     expect(cardHeading({ ...request('r1'), kind: 'plan' })).toBe(
       'Claude has a plan for you to approve',
     );

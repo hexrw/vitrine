@@ -156,12 +156,12 @@ export function ComposerMenu({
           if (el && i === active) el.scrollIntoView({ block: 'nearest' });
         }}
         className={cn(
-          'flex min-w-0 cursor-pointer items-baseline gap-2 rounded-lg px-2 py-1.5 text-[0.8125rem] leading-5 pointer-coarse:py-2.5',
+          'flex min-w-0 cursor-pointer items-baseline gap-2 rounded-lg px-2 py-1.5 text-sm pointer-coarse:py-2.5',
           i === active ? 'bg-fill' : 'hover:bg-fill/50',
         )}
       >
         <Icon aria-hidden="true" className="size-3.5 shrink-0 self-center text-muted-foreground" />
-        <span className="shrink-0 font-mono text-[0.75rem]">{choice.label}</span>
+        <span className="shrink-0 font-mono text-xs">{choice.label}</span>
         {choice.screen && (
           <span
             data-opens-screen=""
@@ -187,7 +187,7 @@ export function ComposerMenu({
       data-composer-menu={token.kind}
       // The app's glass for what floats over content (app.css), as its menus have.
       data-slot="popover-content"
-      className="absolute inset-x-0 bottom-full z-20 mb-2 grid max-h-[min(18rem,50dvh)] grid-rows-[minmax(0,1fr)_auto] overflow-hidden rounded-2xl border bg-popover text-popover-foreground shadow-lg"
+      className="absolute inset-x-0 bottom-full z-20 mb-2 grid max-h-[min(18rem,50dvh)] grid-rows-[minmax(0,1fr)_auto] overflow-hidden rounded-lg border bg-popover text-popover-foreground shadow-lg"
     >
       {choices === null ? (
         <p role="status" className="px-3 py-2 text-muted-foreground text-xs">
@@ -208,7 +208,7 @@ export function ComposerMenu({
                     id={`${id}-${group.kind}`}
                     role="presentation"
                     data-menu-group={group.kind}
-                    className="px-2 pt-2 pb-1 font-medium text-xs text-muted-foreground"
+                    className="px-2 pt-2 pb-1 font-semibold text-xs text-muted-foreground"
                   >
                     {BOX.menu.groups[group.kind]}
                   </div>

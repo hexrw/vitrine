@@ -1897,7 +1897,7 @@ test.describe('what waits on the owner, in the chat on a phone', () => {
       await expect(input).toBeFocused();
       answer = chat.ask('bake rye');
       await expect(line(page)).toBeVisible({ timeout: 15_000 });
-      await expect(line(page)).toContainText('Claude wants to run a command');
+      await expect(line(page)).toContainText('Run a command?');
       await expect(up(page)).toHaveCount(0);
       await expect(input).toBeFocused();
       await line(page).tap();
@@ -1946,7 +1946,7 @@ test.describe('what waits on the owner, in the chat on a phone', () => {
       const corners = await rows.evaluateAll((all) =>
         all.map((el) => getComputedStyle(el).borderRadius),
       );
-      expect(corners).toEqual(['12px', '12px', '12px']);
+      expect(corners).toEqual(['4px', '4px', '4px']);
       // No open field until it is asked for; then 44 px of it, with the caret in it.
       const own = sheet.getByRole('textbox');
       await expect(own).toHaveCount(0);
@@ -2106,7 +2106,14 @@ test.describe('the chat’s prompt row at a desk', () => {
       await expect(page.locator('html')).not.toHaveAttribute('data-phone', '');
       await expect(page.locator('[data-phone-row], [data-phone-plus]')).toHaveCount(0);
       const row = input.locator('xpath=..');
-      // "+", Speak and Send beside the box; Attach, Saved prompts and Set aside behind the "+".
+      // One line of 40 px that holds all of it; with its margins, 60 px under the conversation.
+      expect(Math.round((await row.boundingBox())?.height ?? 0)).toBe(40);
+      const foot = await row.evaluate((el) => {
+        const pane = el.closest('[data-chat-view]') as Element;
+        return pane.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom;
+      });
+      expect(Math.round(foot)).toBe(12);
+      // "+", Speak and Send in the box; Attach, Saved prompts and Set aside behind the "+".
       await expect(row.locator(':scope > button')).toHaveCount(3);
       await row.getByRole('button', { name: 'More for this message' }).click();
       for (const label of ['Attach a file', 'Saved prompts', 'Set aside this prompt']) {

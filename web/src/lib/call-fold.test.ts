@@ -1,6 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 import type { ChatCallItem, ChatTool, ToolCallState } from '@shared/types';
-import { foldCalls, foldWords, lastCopied, rowHolds, withOpened } from './call-fold';
+import {
+  foldCalls,
+  foldFiles,
+  foldTook,
+  foldWords,
+  lastCopied,
+  rowHolds,
+  withOpened,
+} from './call-fold';
 import type { ChatRow } from './conversation';
 
 const call = (id: string, tool: ChatTool = 'bash', state: ToolCallState = 'done'): ChatRow => ({
@@ -35,7 +43,7 @@ describe('where a branch’s own messages start', () => {
   });
 
   test('a fold of copied calls is such a row', () => {
-    const copied = run(1, 4).map((row) =>
+    const copied = run(1, 9).map((row) =>
       row.kind === 'item' ? { ...row, item: { ...row.item, copied: true } } : row,
     );
     expect(lastCopied(fold([...copied, text('t')]), plain)).toBe('fold:c1');
@@ -49,8 +57,13 @@ describe('where a branch’s own messages start', () => {
 });
 
 describe('runs of finished calls', () => {
-  test('four in a row are one line, three stay as they are', () => {
-    expect(keys(fold([text('t'), ...run(1, 3), text('u')]))).toEqual(['t', 'c1', 'c2', 'c3', 'u']);
+  test('more than eight in a row are one line, eight stay as they are', () => {
+    expect(keys(fold([text('t'), ...run(1, 8), text('u')]))).toEqual([
+      't',
+      ...keys(run(1, 8) as ReturnType<typeof foldCalls>),
+      'u',
+    ]);
+    expect(keys(fold(run(1, 9)))).toEqual(['fold:c1']);
     const rows = fold([text('t'), ...run(1, 24), text('u')]);
     expect(keys(rows)).toEqual(['t', 'fold:c1', 'u']);
     expect(rows[1]).toMatchObject({ kind: 'fold', open: false });
@@ -58,40 +71,51 @@ describe('runs of finished calls', () => {
 
   test('one that runs, failed or was stopped never folds, and parts the run', () => {
     for (const state of ['running', 'failed', 'stopped'] as const) {
-      const rows = fold([...run(1, 4), call('odd', 'bash', state), ...run(5, 7)]);
-      expect(keys(rows)).toEqual(['fold:c1', 'odd', 'c5', 'c6', 'c7']);
+      const rows = fold([...run(1, 9), call('odd', 'bash', state), ...run(10, 12)]);
+      expect(keys(rows)).toEqual(['fold:c1', 'odd', 'c10', 'c11', 'c12']);
     }
   });
 
   test('a plan and questions stay in view', () => {
     for (const tool of ['plan', 'question'] as const) {
-      expect(keys(fold([...run(1, 4), call('p', tool)]))).toEqual(['fold:c1', 'p']);
+      expect(keys(fold([...run(1, 9), call('p', tool)]))).toEqual(['fold:c1', 'p']);
     }
   });
 
+  test('an edit stands open with its diff: it parts the run', () => {
+    const edit = call('e', 'edit');
+    const drawn = {
+      ...edit,
+      item: { ...(edit as { item: object }).item, diff: '@@ -1 +1 @@\n-a\n+b' },
+    } as unknown as ChatRow;
+    expect(keys(fold([...run(1, 9), drawn, ...run(10, 18)]))).toEqual(['fold:c1', 'e', 'fold:c10']);
+    // Without one it is a line as any other.
+    expect(keys(fold([...run(1, 8), edit]))).toEqual(['fold:c1']);
+  });
+
   test('open while one of its calls is: its line above them, each a row as before', () => {
-    const rows = fold(run(1, 5), new Set(['c3']));
-    expect(keys(rows)).toEqual(['fold:c1', 'c1', 'c2', 'c3', 'c4', 'c5']);
+    const rows = fold(run(1, 9), new Set(['c3']));
+    expect(keys(rows)).toEqual(['fold:c1', ...Array.from({ length: 9 }, (_, i) => `c${i + 1}`)]);
     expect(rows[0]).toMatchObject({ open: true });
     expect(rows[1]).toMatchObject({ kind: 'item', inFold: true });
   });
 
   test('the same row as it grows at its end and at its start', () => {
     const known = new Map<string, string>();
-    expect(keys(fold(run(5, 9), NONE, known))).toEqual(['fold:c5']);
-    expect(keys(fold(run(5, 12), NONE, known))).toEqual(['fold:c5']);
-    expect(keys(fold([text('t'), ...run(1, 12)], NONE, known))).toEqual(['t', 'fold:c5']);
+    expect(keys(fold(run(5, 13), NONE, known))).toEqual(['fold:c5']);
+    expect(keys(fold(run(5, 22), NONE, known))).toEqual(['fold:c5']);
+    expect(keys(fold([text('t'), ...run(1, 22)], NONE, known))).toEqual(['t', 'fold:c5']);
     // A run parted later: no two rows of one key.
-    const parted = [...run(1, 4), text('u'), ...run(5, 8)];
+    const parted = [...run(1, 9), text('u'), ...run(10, 18)];
     expect(new Set(keys(fold(parted, NONE, known))).size).toBe(3);
   });
 
   test('a call is found in its closed fold, and by itself when it is open', () => {
-    const closed = fold(run(1, 4));
+    const closed = fold(run(1, 9));
     expect(closed.findIndex((r) => rowHolds(r, 'c3'))).toBe(0);
-    const open = fold(run(1, 4), new Set(['c1']));
+    const open = fold(run(1, 9), new Set(['c1']));
     expect(open.findIndex((r) => rowHolds(r, 'c3'))).toBe(3);
-    expect(closed.some((r) => rowHolds(r, 'c9'))).toBe(false);
+    expect(closed.some((r) => rowHolds(r, 'c99'))).toBe(false);
   });
 
   test('opened and closed; the same set when nothing changes', () => {
@@ -110,5 +134,27 @@ describe('runs of finished calls', () => {
       call('s', 'search'),
     ].flatMap((r) => (r.kind === 'item' && r.item.kind === 'call' ? [r.item] : []));
     expect(foldWords(items)).toBe('3 reads, 2 commands, 1 edit, 1 search');
+  });
+
+  test('says how many files and how long, where there are any', () => {
+    const made = (fields: Partial<ChatCallItem>) =>
+      ({
+        kind: 'call',
+        state: 'done',
+        target: null,
+        at: null,
+        endAt: null,
+        ...fields,
+      }) as ChatCallItem;
+    const calls = [
+      made({ tool: 'read', target: 'a.ts', at: 1000, endAt: 21_000 }),
+      made({ tool: 'write', target: 'a.ts', at: 30_000, endAt: 31_000 }),
+      made({ tool: 'read', target: 'b.ts', at: 40_000, endAt: 60_000 }),
+      made({ tool: 'bash', target: 'ls' }),
+    ];
+    expect(foldFiles(calls)).toBe('2 files');
+    expect(foldTook(calls)).toBe('41 s');
+    expect(foldFiles([made({ tool: 'bash', target: 'ls' })])).toBeNull();
+    expect(foldTook([made({ tool: 'bash', at: 5, endAt: 10 })])).toBeNull();
   });
 });

@@ -71,6 +71,7 @@ import { storyOf } from '@/lib/story';
 import { activitySummary } from '@/lib/timeline';
 import { cn } from '@/lib/utils';
 import { verifiedView } from '@/lib/verified';
+import { useWidth } from '../terminal/activity-dock';
 import { ActivityPanel } from './activity-panel';
 import { ItemChip, isChip, Strip, warmThumbnails } from './evidence-strip';
 import { ExhibitContext, type OrderTools } from './exhibit-context';
@@ -86,6 +87,7 @@ import { KindFilter } from './kind-filter';
 import { Lightbox, type Shot } from './lightbox';
 import { ProjectSectionBlock } from './project-section-block';
 import { DecisionList, RecordList } from './record-list';
+import { ROW_BODY, ROW_TRIGGER } from './row-look';
 import type { SessionTodo } from './session-todo';
 import { StoryQuestion, StoryView } from './story-view';
 import { SuggestionsBlock } from './suggestions-block';
@@ -110,6 +112,12 @@ interface IndexEntry {
 const OWN_KINDS: ReadonlySet<string> = new Set(['human', 'changes', 'links', 'usage']);
 const ownEntry = (row: SessionRow): row is InsightRow | ActivityRow =>
   row.type === 'activity' || (row.type === 'insight' && OWN_KINDS.has(row.kind));
+
+/**
+ * The room (px) from which the index stands beside the column: a pane of 1,100 px less its
+ * padding.
+ */
+const INDEX_BESIDE = 1076;
 
 /** Entries an address names by their own name (/s/<id>#evidence). */
 const PLAIN_ENTRIES: readonly string[] = ['story', 'evidence', 'work', 'conversation'];
@@ -203,8 +211,7 @@ function RowHeader({
           className="flex-nowrap gap-x-2.5 text-muted-foreground text-xs max-sm:hidden"
         />
         {row.fresh > 0 && (
-          <span className="inline-flex shrink-0 items-center gap-1 font-medium text-link text-xs">
-            <span aria-hidden="true" className="size-1.5 rounded-full bg-primary" />
+          <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-link text-xs">
             {row.fresh} new
           </span>
         )}
@@ -222,9 +229,7 @@ function RowHeader({
         <span
           className={cn(
             'ml-auto min-w-0 truncate text-xs',
-            row.type !== 'activity' && row.attention
-              ? 'font-medium text-waiting-ink'
-              : 'text-muted-foreground',
+            row.type !== 'activity' && row.attention ? 'text-waiting-ink' : 'text-muted-foreground',
           )}
         >
           {row.summary}
@@ -235,21 +240,21 @@ function RowHeader({
   const count = row.type === 'activity' ? null : row.count;
   const viewLabel = grid ? 'Show as a strip' : 'Show the whole grid';
   return (
-    <div className="flex min-h-11 items-center gap-1 pr-2">
+    <div className="flex min-h-(--row-h) items-center gap-1">
       <h3 className="min-w-0 flex-1">
         <CollapsibleTrigger
           data-row-trigger=""
           onPointerEnter={onWarm}
           onFocus={onWarm}
-          className="group/row flex min-h-11 w-full min-w-0 items-center gap-3 rounded-xl py-1.5 pr-2 pl-3 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset"
+          className={ROW_TRIGGER}
         >
           <ChevronRight
             aria-hidden="true"
-            className="size-4 shrink-0 text-muted-foreground transition-transform duration-[var(--duration-ui)] ease-spring group-aria-expanded/row:rotate-90"
+            className="size-3 shrink-0 text-muted-foreground group-aria-expanded/row:rotate-90"
           />
           <span className="min-w-0 truncate type-section">{row.label}</span>
           {count !== null && (
-            <span className="shrink-0 text-muted-foreground text-sm tabular-nums">
+            <span className="fact shrink-0">
               {count}
               <span className="sr-only">{count === 1 ? ' item' : ' items'}</span>
             </span>
@@ -334,7 +339,7 @@ function EvidenceBody({ row, grid }: { row: EvidenceRow; grid: boolean }) {
         part.items.length === 0 ? null : (
           <div key={part.label} className="wall-host min-w-0">
             {pair && (
-              <h4 className="mb-2 font-medium text-muted-foreground text-sm">{part.label}</h4>
+              <h4 className="mb-2 font-semibold text-muted-foreground text-sm">{part.label}</h4>
             )}
             {grid ? (
               <Wall items={part.items} />
@@ -368,7 +373,7 @@ function InsightBody({
   switch (row.kind) {
     case 'prompt':
       return (
-        <p className="max-w-[80ch] whitespace-pre-line break-words text-[0.9375rem] leading-6">
+        <p className="max-w-[80ch] whitespace-pre-line break-words text-base">
           {activity?.facts?.firstPrompt ?? ''}
         </p>
       );
@@ -509,6 +514,8 @@ export function SessionRows({
       : memory;
   });
   const [arranging, setArranging] = useState<string | null>(null);
+  const [paneRef, paneWidth] = useWidth<HTMLDivElement>();
+  const beside = paneWidth >= INDEX_BESIDE;
   // The index beside the story: which entry shows in its place (the story unless one is picked).
   const [pick, setPick] = useState<string>('story');
   /** The index's entry that holds a row or block, by its anchor. */
@@ -757,7 +764,7 @@ export function SessionRows({
             onArrange={(a) => setArranging(a ? row.key : null)}
             onWarm={warm(row)}
           />
-          <CollapsibleContent className="px-4 pt-1 pb-4 sm:pl-10">
+          <CollapsibleContent className={ROW_BODY}>
             {row.type === 'evidence' ? (
               arrange ? (
                 <Suspense fallback={<EvidenceBody row={row} grid={grid} />}>
@@ -807,7 +814,7 @@ export function SessionRows({
     );
   };
 
-  const list = 'card divide-y overflow-hidden';
+  const list = 'grid min-w-0';
 
   const evidenceBlock = (
     <>
@@ -843,7 +850,7 @@ export function SessionRows({
         {evidence.length > 0 ? (
           evidence.map(renderRow)
         ) : (
-          <p className="px-4 py-3.5 text-muted-foreground">
+          <p className="py-1 text-muted-foreground">
             {items.length > 0 ? (
               'Nothing of this kind.'
             ) : allItems.length > 0 ? (
@@ -988,21 +995,33 @@ export function SessionRows({
 
   return (
     <ExhibitContext value={context}>
-      {top}
       <Tabs
-        orientation="vertical"
+        ref={paneRef}
+        orientation={beside ? 'vertical' : 'horizontal'}
         value={shown}
         onValueChange={choose}
         data-overview=""
-        // On a phone the index is a row of tabs that scrolls inside itself, and the column never
-        // grows past the screen for a wide entry (docs/web.md, "On a phone").
-        className="mt-5 grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_14rem] phone:grid-cols-[minmax(0,1fr)]"
+        // One column of 820 px, in the middle of the pane as the chat's; from INDEX_BESIDE the
+        // index stands at its left, else it is a row of tabs that scrolls inside itself, and the
+        // column never grows past the screen for a wide entry (docs/web.md, "The index").
+        className={cn(
+          'mx-auto grid w-full items-start gap-x-6 gap-y-4',
+          beside
+            ? 'max-w-[calc(12.5rem+1.5rem+51.25rem)] grid-cols-[12.5rem_minmax(0,1fr)]'
+            : 'max-w-[51.25rem] grid-cols-[minmax(0,1fr)]',
+        )}
       >
+        <div className={cn('min-w-0', beside && 'col-start-2 row-start-1')}>{top}</div>
         <TabsList
           variant="line"
           aria-label={INDEX.label}
-          data-overview-index=""
-          className="h-fit w-full items-stretch gap-0.5 lg:sticky lg:top-20 lg:col-start-2 lg:row-start-1 phone:flex-row! phone:justify-start phone:overflow-x-auto phone:overscroll-x-contain"
+          data-overview-index={beside ? 'beside' : 'above'}
+          className={cn(
+            'w-full items-stretch',
+            beside
+              ? 'sticky top-[calc(var(--bar-h)+0.75rem)] col-start-1 row-span-2 row-start-1 h-fit gap-0 p-0'
+              : 'h-8! justify-start gap-0 overflow-x-auto overscroll-x-contain border-b p-0 [scrollbar-width:none] pointer-coarse:h-11!',
+          )}
         >
           {entries.map((entry) => (
             <TabsTrigger
@@ -1010,11 +1029,16 @@ export function SessionRows({
               value={entry.value}
               data-entry={entry.value}
               title={entry.about ? `${entry.label}: ${entry.about}` : undefined}
-              className="min-h-8 justify-between gap-3 pointer-coarse:min-h-11 phone:w-auto! phone:shrink-0"
+              className={cn(
+                'gap-3 text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:min-h-11',
+                beside
+                  ? 'h-7 flex-none justify-between rounded-sm px-2 hover:bg-fill after:hidden data-[state=active]:bg-fill-strong!'
+                  : 'h-full flex-none px-2.5 group-data-[orientation=horizontal]/tabs:after:bottom-0',
+              )}
             >
               <span className="truncate">{entry.label}</span>
               {entry.count && (
-                <span className="ml-auto max-w-[45%] truncate font-normal text-muted-foreground text-xs tabular-nums">
+                <span className={cn('fact truncate', beside && 'ml-auto max-w-[45%]')}>
                   {entry.count}
                 </span>
               )}
@@ -1025,7 +1049,7 @@ export function SessionRows({
           <TabsContent
             key={entry.value}
             value={entry.value}
-            className="min-w-0 lg:col-start-1 lg:row-start-1 [&>section]:mt-0"
+            className={cn('min-w-0 [&>section]:mt-0', beside && 'col-start-2 row-start-2')}
           >
             {entry.render()}
           </TabsContent>

@@ -85,6 +85,8 @@ export interface CodeBlockProps {
   copies: string;
   /** A read's output: its line numbers in a gutter, never copied. */
   numbered?: boolean;
+  /** No line above it: Copy stands in the corner, the label is said to a screen reader alone. */
+  bare?: boolean;
   /** Limits the code's height (it scrolls inside), e.g. `max-h-80`. */
   scrollClassName?: string;
   className?: string;
@@ -96,6 +98,7 @@ export function CodeBlock({
   label,
   copies,
   numbered = false,
+  bare = false,
   scrollClassName,
   className,
 }: CodeBlockProps) {
@@ -138,15 +141,23 @@ export function CodeBlock({
   return (
     <figure
       ref={box}
+      aria-label={bare ? label : undefined}
       className={cn('code-block', className)}
       data-code-block=""
+      data-bare={bare ? '' : undefined}
       data-language={lang ?? undefined}
       data-coloured={lines ? '' : undefined}
     >
-      <figcaption className="code-head">
-        <span>{label}</span>
-        <CopyButton text={text} copies={copies} />
-      </figcaption>
+      {bare ? (
+        <span className="code-corner">
+          <CopyButton text={text} copies={copies} />
+        </span>
+      ) : (
+        <figcaption className="code-head">
+          <span>{label}</span>
+          <CopyButton text={text} copies={copies} />
+        </figcaption>
+      )}
       <div className={cn('code-scroll', scrollClassName)}>
         <div className="code-lines">
           {read && (

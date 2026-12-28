@@ -149,7 +149,7 @@ export function CopyPanel({
               <ChevronLeft aria-hidden="true" />
             </Button>
             <p className="min-w-0 text-sm tabular-nums" aria-live="polite">
-              <span className="font-medium">{index === 0 ? COPY.latest : COPY.back(index)}</span>
+              <span className="font-semibold">{index === 0 ? COPY.latest : COPY.back(index)}</span>
               {reply?.at ? (
                 <span className="text-muted-foreground"> · {ago(reply.at, now)}</span>
               ) : null}
@@ -193,18 +193,18 @@ export function CopyPanel({
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain border-t px-3 py-3">
           {error ? (
             <div role="alert" className="grid gap-1 px-1 py-2 text-sm">
-              <p className="font-medium">{COPY.failed}</p>
+              <p className="font-semibold">{COPY.failed}</p>
               <p className="text-muted-foreground">{error}</p>
             </div>
           ) : replies === undefined ? (
             <div role="status" aria-label="Loading" className="grid gap-2">
               {[0, 1, 2].map((i) => (
-                <Skeleton key={i} className="h-24 rounded-xl" />
+                <Skeleton key={i} className="h-24 rounded-lg" />
               ))}
             </div>
           ) : !reply ? (
             <div className="grid gap-1 px-1 py-2 text-sm">
-              <p className="font-medium">{COPY.none}</p>
+              <p className="font-semibold">{COPY.none}</p>
               <p className="text-muted-foreground">{COPY.noneBody}</p>
             </div>
           ) : (
@@ -218,7 +218,7 @@ export function CopyPanel({
                   <li
                     key={key}
                     data-copied={done || undefined}
-                    className="group/piece rounded-xl bg-card transition-colors data-copied:bg-accent"
+                    className="group/piece rounded-lg bg-card transition-colors data-copied:bg-accent"
                   >
                     <div className="flex items-center gap-2 py-1.5 pr-1.5 pl-3">
                       {i < 9 && (
@@ -227,7 +227,7 @@ export function CopyPanel({
                         </Kbd>
                       )}
                       <p className="min-w-0 flex-1 truncate text-sm">
-                        <span className="font-medium">{label}</span>
+                        <span className="font-semibold">{label}</span>
                         {detail && <span className="text-muted-foreground"> · {detail}</span>}
                       </p>
                       <Button

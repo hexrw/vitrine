@@ -98,11 +98,11 @@ function Line({
       data-next-answer={r.id}
       className="grid gap-1.5 border-border/60 border-t pt-2 first:border-0 first:pt-0"
     >
-      <p className="text-foreground/70 text-xs">
+      <p className="text-muted-foreground text-xs">
         {NEXT.from(item.ref, stamp(r.createdAt, now), stamp(r.delivery?.at ?? r.updatedAt, now))}
         {r.delivery?.state === 'sending' && ` · ${deliveryWord(r.delivery)}`}
       </p>
-      <Folded text={r.text} className="text-foreground/70" />
+      <Folded text={r.text} className="text-muted-foreground" />
       {editing ? (
         <div className="grid gap-1.5">
           <Textarea
@@ -134,7 +134,7 @@ function Line({
           </div>
         </div>
       ) : (
-        <Folded text={r.answer ?? ''} className="font-medium" />
+        <Folded text={r.answer ?? ''} className="font-semibold" />
       )}
       {r.delivery?.failed && r.delivery.state === 'waiting' && (
         <p className="text-waiting-ink text-xs">{ANSWER.failed(r.delivery.failed.reason)}</p>
@@ -192,24 +192,21 @@ export function NextPrompt({ sessionId }: { sessionId: string }) {
     <section
       data-next-prompt=""
       aria-label={title}
-      className="flex max-h-[min(40vh,22rem)] flex-col gap-2 rounded-xl bg-tint px-3.5 py-3 text-sm"
+      className="flex max-h-[min(40vh,22rem)] flex-col gap-2 rounded-lg border bg-(--card-nested) px-3 py-2.5 text-sm"
     >
       <div className="flex shrink-0 items-center gap-2">
-        <p className="mr-auto inline-flex min-w-0 items-center gap-1.5 font-medium">
+        <p className="mr-auto inline-flex min-w-0 items-center gap-1.5 font-semibold">
           <MessageSquareReply aria-hidden="true" className="size-4 shrink-0" />
           {title}
         </p>
         <Button size="xs" variant="ghost" aria-expanded={open} onClick={() => setOpen(!open)}>
-          <ChevronDown
-            aria-hidden="true"
-            className={cn('transition-transform', !open && '-rotate-90')}
-          />
+          <ChevronDown aria-hidden="true" className={cn(!open && '-rotate-90')} />
           {open ? NEXT.hide : NEXT.show}
         </Button>
       </div>
       {open && (
         <>
-          <p className="shrink-0 text-foreground/70 text-xs">{NEXT.how}</p>
+          <p className="shrink-0 text-muted-foreground text-xs">{NEXT.how}</p>
           {plan?.note && <p className="shrink-0 text-waiting-ink text-xs">{plan.note}</p>}
           {/* The answers scroll; what the prompt carries stays in view above them. */}
           <ul className="-mx-1 grid min-h-0 gap-2 overflow-y-auto px-1">

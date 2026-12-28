@@ -50,12 +50,12 @@ export function PlacardWords({
           // One line, however long (agents name shots after their files); the whole title on hover.
           <Tooltip>
             <TooltipTrigger asChild>
-              <div className="truncate font-medium leading-5">{heading}</div>
+              <div className="truncate font-semibold leading-5">{heading}</div>
             </TooltipTrigger>
             <TooltipContent className="max-w-sm break-words">{item.title}</TooltipContent>
           </Tooltip>
         ) : (
-          <div className="break-words font-medium leading-5 [overflow-wrap:anywhere]">
+          <div className="break-words font-semibold leading-5 [overflow-wrap:anywhere]">
             {heading}
           </div>
         ))}
@@ -63,7 +63,7 @@ export function PlacardWords({
         <p
           className={cn(
             'mt-0.5 max-w-[76ch] whitespace-pre-line break-words text-muted-foreground leading-5',
-            compact && 'line-clamp-2 text-[0.8125rem]',
+            compact && 'line-clamp-2 text-sm',
           )}
         >
           {item.caption}

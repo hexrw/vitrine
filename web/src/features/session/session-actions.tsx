@@ -342,7 +342,7 @@ export function SessionMenu({
                 {below ? (
                   <span className="grid min-w-0 max-w-64 flex-1">
                     <span className="truncate">{entry.label}</span>
-                    <span className="text-muted-foreground text-xs leading-4">{below}</span>
+                    <span className="text-muted-foreground text-xs">{below}</span>
                   </span>
                 ) : (
                   entry.label

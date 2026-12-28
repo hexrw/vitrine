@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { BoxState } from './conversation';
-import { boxEscape, boxOffer, MASTER_DRAFT, masterBox, sessionBox } from './prompt-box';
+import { boxEscape, boxFacts, boxOffer, MASTER_DRAFT, masterBox, sessionBox } from './prompt-box';
 import { kindOffer } from './session-kind';
 
 describe('one prompt box, configured per page', () => {
@@ -117,4 +117,13 @@ describe('Esc in the box', () => {
     expect(at({ screen: true })).toBe('screen');
     expect(at({ screen: true, state: 'busy', empty: false })).toBe('screen');
   });
+});
+
+test('the box’s facts: the model, and a mode that is not the usual one', () => {
+  const modes = { model: 'claude-opus-5-6', modelName: 'Opus 5.6', permission: 'default' };
+  expect(boxFacts(modes)).toBe('Opus 5.6');
+  expect(boxFacts({ ...modes, permission: 'plan' })).toBe('Opus 5.6 · plan mode');
+  expect(boxFacts({ ...modes, modelName: null, permission: 'odd' })).toBe('claude-opus-5-6 · odd');
+  expect(boxFacts({ model: null, modelName: null, permission: 'manual' })).toBeNull();
+  expect(boxFacts(null)).toBeNull();
 });

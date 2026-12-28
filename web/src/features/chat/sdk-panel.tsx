@@ -43,7 +43,7 @@ export function SdkPanel({
         className="mt-0.5 size-4 shrink-0 text-muted-foreground"
       />
       <div className="grid min-w-0 flex-1 gap-1">
-        <p className="font-medium">{RUNS_IN.sdk}</p>
+        <p className="font-semibold">{RUNS_IN.sdk}</p>
         <p className="text-muted-foreground">{RUNS_IN.about}</p>
         {here && (
           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">

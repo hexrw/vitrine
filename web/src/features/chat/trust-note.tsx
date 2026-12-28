@@ -4,6 +4,7 @@
 import { Link } from '@tanstack/react-router';
 import { SquareTerminal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { CardFrame } from '@/features/conversation/card-frame';
 import { CHAT } from '@/lib/glossary-chat';
 
 export function TrustNote({
@@ -15,33 +16,30 @@ export function TrustNote({
   onTerminal?: () => void;
 }) {
   return (
-    <section
+    <CardFrame
+      as="section"
+      tone="waiting"
       aria-label={CHAT.trust.title}
       data-chat-trust=""
-      className="grid gap-2 rounded-xl bg-waiting-wash px-3.5 py-3 text-sm"
+      className="text-sm"
     >
-      <div role="status" className="grid gap-0.5 text-waiting-ink">
-        <p className="font-medium">{CHAT.trust.title}</p>
-        <p>{CHAT.trust.why}</p>
+      <div role="status" className="grid gap-0.5">
+        <p className="font-semibold">{CHAT.trust.title}</p>
+        <p className="text-muted-foreground">{CHAT.trust.why}</p>
       </div>
       <div className="flex">
         {onTerminal ? (
-          <Button
-            size="sm"
-            variant="outline"
-            className="bg-card pointer-coarse:h-11"
-            onClick={onTerminal}
-          >
+          <Button size="sm" variant="outline" className="pointer-coarse:h-11" onClick={onTerminal}>
             <SquareTerminal aria-hidden="true" /> {CHAT.showTerminal}
           </Button>
         ) : (
-          <Button asChild size="sm" variant="outline" className="bg-card pointer-coarse:h-11">
+          <Button asChild size="sm" variant="outline" className="pointer-coarse:h-11">
             <Link to="/sessions/{-$id}" params={{ id: hostedId }} search={{ pane: 'terminal' }}>
               <SquareTerminal aria-hidden="true" /> {CHAT.showTerminal}
             </Link>
           </Button>
         )}
       </div>
-    </section>
+    </CardFrame>
   );
 }

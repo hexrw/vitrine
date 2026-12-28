@@ -28,7 +28,7 @@ export function ExhibitFigure({
       // j and k focus exhibits; a ring shows which one Enter and e act on.
       tabIndex={-1}
       className={cn(
-        'm-0 min-w-0 scroll-mt-28 rounded-xl outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-offset-4 focus-visible:ring-offset-background xl:scroll-mt-20',
+        'm-0 min-w-0 scroll-mt-28 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-4 focus-visible:ring-offset-background xl:scroll-mt-20',
         className,
       )}
       style={style}
@@ -43,7 +43,7 @@ export function Glass({ className, children }: { className?: string; children: R
   return (
     <div
       className={cn(
-        'overflow-hidden rounded-xl bg-card shadow-card ring-1 ring-card-edge',
+        'overflow-hidden rounded-lg bg-card shadow-card ring-1 ring-card-edge',
         className,
       )}
     >
@@ -65,7 +65,7 @@ export function ExhibitRow({
   extra?: React.ReactNode;
 }) {
   return (
-    <figcaption className="flex items-start gap-3 rounded-xl bg-card px-4 py-3 shadow-card ring-1 ring-card-edge">
+    <figcaption className="flex items-start gap-3 rounded-lg bg-card px-4 py-3 shadow-card ring-1 ring-card-edge">
       <KindIcon
         group={groupOf(item.kind)}
         className="mt-0.5 size-4 shrink-0 text-muted-foreground"

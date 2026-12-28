@@ -21,7 +21,7 @@ const WHAT = 'w-24 shrink-0 text-muted-foreground text-xs';
 export function PullRequestLine({ pr }: { pr: LinkedPullRequest }) {
   const label = (
     <>
-      <span className="font-medium tabular-nums">{prNumber(pr)}</span>{' '}
+      <span className="font-semibold tabular-nums">{prNumber(pr)}</span>{' '}
       <RecordTitle title={pr.title} className="text-muted-foreground" />
     </>
   );
@@ -63,7 +63,7 @@ export function LinksBody({
     <div className="grid gap-4 lg:grid-cols-2 lg:gap-8">
       {workItems.length > 0 && (
         <section aria-label="Tickets" className="min-w-0">
-          <h4 className="mb-1 font-medium text-muted-foreground text-sm">
+          <h4 className="mb-1 font-semibold text-muted-foreground text-sm">
             Tickets <span className="tabular-nums">{workItems.length}</span>
           </h4>
           <ul className="grid divide-y">
@@ -78,7 +78,7 @@ export function LinksBody({
       )}
       {pullRequests.length > 0 && (
         <section aria-label="Pull requests" className="min-w-0">
-          <h4 className="mb-1 font-medium text-muted-foreground text-sm">
+          <h4 className="mb-1 font-semibold text-muted-foreground text-sm">
             Pull requests <span className="tabular-nums">{pullRequests.length}</span>
           </h4>
           <ul className="grid divide-y">

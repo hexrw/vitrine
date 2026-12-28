@@ -1,6 +1,7 @@
 // The assistant's text in a conversation: Markdown through the sanitising renderer, a line while it
 // is still writing or before its first word, and the quiet note that can end a reply (cut, stopped,
-// failed). A session's chat and the Master page draw it alike.
+// failed). A session's chat and the Master page draw it alike: it starts after the gutter, which
+// says nothing for the assistant's own words.
 import type { HTMLAttributes, ReactNode } from 'react';
 import { Spinner } from '@/components/ui/spinner';
 import { ReplyMarkdown } from '@/features/session/insights/markdown';
@@ -26,7 +27,7 @@ export function ReplyBlock({
   children?: ReactNode;
 } & HTMLAttributes<HTMLDivElement>) {
   return (
-    <div className={cn('min-w-0', className)} {...rest}>
+    <div className={cn('min-w-0 pl-(--chat-gutter)', className)} {...rest}>
       {speaker && <p className="sr-only">{speaker}</p>}
       {text ? (
         <ReplyMarkdown text={text} />
@@ -40,7 +41,7 @@ export function ReplyBlock({
       )}
       {writing && (
         <p className="mt-1 flex items-center gap-1.5 text-muted-foreground text-xs">
-          <span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-mark-busy" />
+          <span aria-hidden="true" className="size-1.5 rounded-full bg-mark-busy" />
           {writing}
         </p>
       )}

@@ -131,7 +131,7 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
 
     // A permission: allowed once.
     let answer = bash('rm -rf build');
-    await expect(card).toContainText('Claude wants to run a command');
+    await expect(card).toContainText('Run a command?');
     await expect(card).toContainText('rm -rf build');
     // That the terminal shows it too is in the heading's tooltip, on no line of the card.
     await expect(card.getByTitle(/^The terminal shows the same question/)).toHaveCount(1);
@@ -150,6 +150,12 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
     answer = bash('ls build');
     const allowOnce = card.getByRole('button', { name: 'Allow once' });
     await expect(allowOnce.locator('kbd')).toBeVisible();
+    // Title, command and one row of actions, on the message box's own edges.
+    const stands = await card.boundingBox();
+    const beside = await chat.locator('[data-prompt-box]').boundingBox();
+    expect(stands?.height ?? 999).toBeLessThanOrEqual(132);
+    expect(Math.abs((stands?.x ?? 0) - (beside?.x ?? 99))).toBeLessThanOrEqual(1);
+    expect(Math.abs((stands?.width ?? 0) - (beside?.width ?? 99))).toBeLessThanOrEqual(1);
     const keyLine = chat.getByText(/presses Allow once while nothing is written$/);
     await expect(keyLine).toBeVisible();
     await message.fill('not yet');
@@ -210,7 +216,7 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
       },
     });
     await expect(card).toContainText('1 added, 1 removed');
-    await expect(card.locator('.diff-tailwindcss-wrapper')).toContainText('const b = 3;');
+    await expect(card.locator('[data-diff-lines]')).toContainText('const b = 3;');
     await card.getByRole('button', { name: 'Allow once' }).click();
     expect(await decision(answer)).toEqual({ behavior: 'allow' });
     // One that changes nothing says so, and has no diff.
@@ -233,8 +239,8 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
       tool_input: { file_path: file, old_string: lines('was'), new_string: lines('now') },
     });
     const diff = card.locator('[data-asked="edit"]');
-    await expect(diff.locator('.diff-tailwindcss-wrapper')).toContainText('const now29 = 29;');
-    await expect(card).toContainText('Claude wants to edit a file');
+    await expect(diff.locator('[data-diff-lines]')).toContainText('const now29 = 29;');
+    await expect(card).toContainText('Edit a file?');
     await expect(card).toContainText('30 added, 30 removed');
     await expect(card).not.toContainText('old_string');
     expect(((await card.textContent()) ?? '').split('total.ts').length - 1).toBe(1);
@@ -295,6 +301,13 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
     await expect(answered).toHaveText('1 of 2 answered, left: Fruits');
     await blue.click();
     await expect(own).toHaveCount(0);
+    // Its number chooses an option, once the focus is in no field and the card has stood half a second.
+    await blue.focus();
+    await page.waitForTimeout(600);
+    await page.keyboard.press('1');
+    await expect(colours.getByRole('radio').first()).toBeChecked();
+    await blue.click();
+    await expect(blue).toBeChecked();
     const fruits = card.getByRole('toolbar', { name: 'Which fruits do you like?' });
     await fruits.getByRole('button', { name: 'Apple' }).click();
     await fruits.getByRole('button', { name: 'Plum' }).click();

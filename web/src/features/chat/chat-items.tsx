@@ -1,5 +1,5 @@
-// What a conversation's rows look like (docs/chat.md): the owner's prompts as bubbles on the
-// right, Claude's text as Markdown, tool calls as one quiet line each that opens to what they did
+// What a conversation's rows look like (docs/chat.md): the person's prompts as bands across the
+// column, Claude's text as Markdown, tool calls as one quiet line each that opens to what they did
 // (a command and its output, an edit as a diff, a read's lines, a search's hits, a fetch, a
 // subagent's own steps, a task list, a plan, questions and their answers), quiet notes for
 // compaction, /clear, a mode or model change and a stop. Text from the transcript is untrusted:
@@ -21,17 +21,17 @@ import {
   Check,
   Circle,
   CircleDot,
-  CircleSlash,
   FileText,
   MessagesSquare,
   MoonStar,
-  X,
 } from 'lucide-react';
-import { lazy, type ReactNode, Suspense, useLayoutEffect, useRef, useState } from 'react';
+import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { attachmentUrl, conversationImageUrl, useConversation } from '@/api/chat';
 import { settingsQuery } from '@/api/queries';
 import { CodeBlock, CopyButton } from '@/components/code-block';
+import { DiffLines } from '@/components/diff-lines';
 import { OutLink } from '@/components/out-link';
+import { type Shape, StateShape } from '@/components/state-shape';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { OwnerBubble } from '@/features/conversation/owner-bubble';
@@ -39,13 +39,14 @@ import { EndNote, ReplyBlock } from '@/features/conversation/reply-block';
 import { StepLine } from '@/features/conversation/step-line';
 import { macZone } from '@/features/remote/caller';
 import Markdown from '@/features/session/insights/markdown';
-import { loadDiffViewer } from '@/lazy';
-import { callLine, took } from '@/lib/activity';
+import { callLine } from '@/lib/activity';
 import { carryOnPrompt } from '@/lib/after-sleep';
 import { attachmentsIn } from '@/lib/attachments';
-import { type CallFold, foldWords, OPEN_TOOLS } from '@/lib/call-fold';
+import { type CallFold, foldFiles, foldTook, foldWords } from '@/lib/call-fold';
+import { callFact, callTook, startsOpen, tailOf } from '@/lib/call-line';
 import { languageOfCall, prettyJson, readParts } from '@/lib/code';
 import type { SentPrompt } from '@/lib/conversation';
+import { diffLines, foldDiff } from '@/lib/diff-lines';
 import { isHttpUrl } from '@/lib/files';
 import { clockTime } from '@/lib/format';
 import { CALL_STATE } from '@/lib/glossary-activity';
@@ -56,8 +57,6 @@ import { contextParts } from '@/lib/next-prompt';
 import { senderLine } from '@/lib/session-sends';
 import { cn } from '@/lib/utils';
 import { wakeUpPrompt, whenWords } from '@/lib/wake-ups';
-
-const DiffViewer = lazy(loadDiffViewer);
 
 /** Output lines shown before "Show all". */
 const FOLD_LINES = 12;
@@ -89,7 +88,7 @@ function Images({
             target="_blank"
             rel="noopener noreferrer"
             aria-label={CHAT.openImage(n + 1)}
-            className="block size-20 overflow-hidden rounded-lg bg-fill outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+            className="block size-20 overflow-hidden rounded-lg bg-fill outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <img
               src={src}
@@ -109,11 +108,7 @@ function Images({
 function Attachments({ files }: { files: ReturnType<typeof attachmentsIn>['files'] }) {
   if (files.length === 0) return null;
   return (
-    <ul
-      aria-label={BOX.attach.sent}
-      className="flex flex-wrap justify-end gap-1.5"
-      data-attachments=""
-    >
+    <ul aria-label={BOX.attach.sent} className="flex flex-wrap gap-1.5" data-attachments="">
       {files.map((f) =>
         f.image ? (
           <li key={f.name}>
@@ -122,7 +117,7 @@ function Attachments({ files }: { files: ReturnType<typeof attachmentsIn>['files
               target="_blank"
               rel="noopener noreferrer"
               aria-label={BOX.attach.image(f.name)}
-              className="block size-20 overflow-hidden rounded-lg bg-fill outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+              className="block size-20 overflow-hidden rounded-lg bg-fill outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <img
                 src={attachmentUrl(f.hosted, f.name)}
@@ -216,19 +211,15 @@ export function PromptBubble({
           <p className="sr-only">{CHAT.you}</p>
         )
       }
+      aside={
+        <>
+          {more && <span className="-my-2 flex pointer-coarse:-my-3">{more}</span>}
+          {item.at !== null && clock(item.at)}
+        </>
+      }
     >
       <Attachments files={files} />
       {item.images > 0 && <Images sessionId={sessionId} at={item.pos} count={item.images} />}
-      {(more || item.at !== null) && (
-        <span className="flex items-center gap-1 text-muted-foreground text-xs tabular-nums pointer-coarse:items-start">
-          {/* Taller than the time beside it. On a touch screen it reaches up over the bubble's
-              edge, not its text, and has its room below: the row clips what leaves it. */}
-          {more && (
-            <span className="-my-2 flex pointer-coarse:-mt-3.5 pointer-coarse:mb-0">{more}</span>
-          )}
-          {item.at !== null && clock(item.at)}
-        </span>
-      )}
     </OwnerBubble>
   );
 }
@@ -256,7 +247,7 @@ export function SentBubble({
       <p
         role={failed ? 'alert' : 'status'}
         className={cn(
-          'flex flex-wrap items-center justify-end gap-x-2 text-xs',
+          'flex flex-wrap items-center gap-x-2 text-xs',
           failed ? 'text-destructive' : 'text-muted-foreground',
         )}
       >
@@ -310,7 +301,7 @@ function ContextLine({ text }: { text: string }) {
   if (view.person === null && view.session.length === 0) return null;
   return (
     <div data-chat-context="" className="chat-measure">
-      <div className="grid justify-items-end gap-1 pl-[12%] text-xs">
+      <div className="grid justify-items-start gap-1 text-xs">
         {view.person !== null && <PersonNotes text={view.person} />}
         {view.session.length > 0 && (
           <SessionNotes
@@ -329,8 +320,8 @@ function PersonNotes({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
   const { answers } = contextParts(text);
   return (
-    <div data-hook-note-for="person" className="grid justify-items-end gap-1">
-      <p className="flex flex-wrap items-center justify-end gap-x-2 text-muted-foreground">
+    <div data-hook-note-for="person" className="grid justify-items-start gap-1">
+      <p className="flex flex-wrap items-center gap-x-2 text-muted-foreground">
         <span>{answers.length > 0 ? NEXT.sentWith(answers) : NEXT.added}</span>
         <Button
           size="xs"
@@ -359,7 +350,7 @@ function SessionNotes({
 }) {
   const [open, setOpen] = useState(startOpen);
   return (
-    <div data-hook-notes="" className="grid justify-items-end gap-1">
+    <div data-hook-notes="" className="grid justify-items-start gap-1">
       <Button
         size="xs"
         variant="link"
@@ -383,7 +374,7 @@ function NoteText({ text, hookNote = false }: { text: string; hookNote?: boolean
   return (
     <p
       data-hook-note={hookNote ? '' : undefined}
-      className="max-w-full whitespace-pre-wrap rounded-lg bg-fill px-3 py-2 text-foreground [overflow-wrap:anywhere]"
+      className="max-w-full whitespace-pre-wrap border-l pl-3 text-foreground [overflow-wrap:anywhere]"
     >
       {text}
     </p>
@@ -407,7 +398,7 @@ export function NoteLine({ item }: { item: ChatNoteItem }) {
   return (
     <p
       data-chat-note={item.note}
-      className="px-6 text-center text-muted-foreground text-xs leading-5"
+      className="pl-(--chat-gutter) text-muted-foreground text-xs leading-5"
     >
       {words}
       {item.at !== null && <span className="tabular-nums"> · {clock(item.at)}</span>}
@@ -427,7 +418,7 @@ export function SystemLine({ line, now }: { line: ChatLiveLine; now: number }) {
     <p
       data-chat-line={line.about}
       className={cn(
-        'px-6 text-center text-xs leading-5',
+        'pl-(--chat-gutter) text-xs leading-5',
         // A command's answer keeps its own lines (a report's rows).
         line.about === 'command' && 'whitespace-pre-wrap break-words',
         LINE_TONES[line.level],
@@ -442,19 +433,18 @@ export function SystemLine({ line, now }: { line: ChatLiveLine; now: number }) {
 
 // -------------------------------------------------------------------- calls
 
+const CALL_SHAPE: Record<ChatCallItem['state'], Shape> = {
+  running: 'working',
+  done: 'done',
+  failed: 'failed',
+  stopped: 'asleep',
+};
+
 function StateMark({ state }: { state: ChatCallItem['state'] }) {
   const label = CALL_STATE[state];
   return (
-    <span data-call-state={state} className="grid size-4 shrink-0 place-items-center" title={label}>
-      {state === 'running' ? (
-        <Spinner aria-hidden="true" role="presentation" className="size-3.5 text-mark-busy" />
-      ) : state === 'done' ? (
-        <Check aria-hidden="true" className="size-3.5 text-muted-foreground" />
-      ) : state === 'failed' ? (
-        <X aria-hidden="true" className="size-3.5 text-destructive" />
-      ) : (
-        <CircleSlash aria-hidden="true" className="size-3.5 text-muted-foreground" />
-      )}
+    <span data-call-state={state} className="grid place-items-center">
+      <StateShape shape={CALL_SHAPE[state]} label={label} />
       <span className="sr-only">{label}</span>
     </span>
   );
@@ -464,16 +454,68 @@ function StateMark({ state }: { state: ChatCallItem['state'] }) {
 const asToolCall = (call: ChatCallItem): ToolCall =>
   ({ ...call, browser: null, input: '', child: null, agent: null, seq: 0 }) as unknown as ToolCall;
 
-function Pre({ text, className }: { text: string; className?: string }) {
+/** An edit's diff, up to its twelfth changed line; the rest behind "Show 48 more". */
+function EditDiff({ item, diff }: { item: ChatCallItem; diff: string }) {
+  const [all, setAll] = useState(false);
+  const lines = diffLines(diff);
+  const { shown, more } = foldDiff(lines);
   return (
-    <pre
-      className={cn(
-        'max-h-80 min-w-0 overflow-auto whitespace-pre-wrap rounded-lg bg-fill px-2.5 py-2 font-mono text-[0.71875rem] leading-[1.45] [overflow-wrap:anywhere]',
-        className,
-      )}
+    <figure
+      className="code-block"
+      data-code-block=""
+      data-bare=""
+      data-diff=""
+      aria-label={CHAT.call.changes(item.added ?? 0, item.removed ?? 0)}
     >
-      {text}
-    </pre>
+      <span className="code-corner">
+        <CopyButton text={diff} copies={CHAT.call.copies.diff} />
+      </span>
+      <div className="code-scroll">
+        <DiffLines lines={all ? lines : shown} path={item.target ?? ''} />
+      </div>
+      {more > 0 && (
+        <Button
+          variant="link"
+          size="xs"
+          aria-expanded={all}
+          className="mx-3 mb-1 h-6 p-0 text-xs pointer-coarse:h-11"
+          onClick={() => setAll((a) => !a)}
+        >
+          {all ? CHAT.call.showLess : CHAT.call.showMore(more)}
+        </Button>
+      )}
+    </figure>
+  );
+}
+
+/** A failed command's last lines, the reason it failed among them; all of them behind a press. */
+function FailedOutput({ item, output }: { item: ChatCallItem; output: string }) {
+  const [all, setAll] = useState(false);
+  const { text, before } = tailOf(output);
+  return (
+    <div className="grid min-w-0 gap-1">
+      {before > 0 && (
+        <Button
+          variant="link"
+          size="xs"
+          aria-expanded={all}
+          className="h-6 justify-self-start p-0 text-xs pointer-coarse:h-11"
+          onClick={() => setAll((a) => !a)}
+        >
+          {all
+            ? CHAT.call.showLess
+            : CHAT.call.showAll(Math.max(item.outputLines, output.split('\n').length))}
+        </Button>
+      )}
+      <CodeBlock
+        bare
+        code={all ? output : text}
+        language={languageOfCall(item, 'output', output)}
+        label={CHAT.call.output}
+        copies={CHAT.call.copies.output}
+        scrollClassName="max-h-80"
+      />
+    </div>
   );
 }
 
@@ -526,7 +568,7 @@ function Output({ item, text: whole, lines }: { item: ChatCallItem; text: string
 
 function Todos({ todos }: { todos: NonNullable<ChatCallItem['todos']> }) {
   return (
-    <ul className="grid gap-1 text-[0.8125rem]">
+    <ul className="grid gap-1 text-sm">
       {todos.map((todo, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: a list as the call set it
         <li key={i} className="flex min-w-0 items-start gap-2">
@@ -557,7 +599,7 @@ function Questions({ questions }: { questions: NonNullable<ChatCallItem['questio
     <dl className="grid gap-2.5">
       {questions.map((q) => (
         <div key={q.question} className="grid gap-0.5">
-          <dt className="font-medium">{q.question}</dt>
+          <dt className="font-semibold">{q.question}</dt>
           <dd className={cn(q.answer ? 'text-foreground' : 'text-muted-foreground')}>
             {q.answer ?? CHAT.call.notAnswered}
             {q.notes && <span className="text-muted-foreground"> · {q.notes}</span>}
@@ -588,14 +630,14 @@ function AgentSteps({
       ) : items.length === 0 ? (
         <p className="text-muted-foreground text-xs">{CHAT.call.noSteps}</p>
       ) : (
-        <ol className="grid min-w-0 gap-0.5 border-fill border-l-2 pl-2 [--chat-in:2.125rem]">
+        <ol className="grid min-w-0 border-l">
           {items.map((item) =>
             item.kind === 'call' ? (
               <li key={item.id}>
                 <CallRow item={item} sessionId={sessionId} cwd={cwd} now={Date.now()} nested />
               </li>
             ) : item.kind === 'text' ? (
-              <li key={item.id} className="py-1 text-[0.8125rem]">
+              <li key={item.id} className="py-1 pl-(--chat-gutter) text-sm">
                 <Markdown text={item.text} className="chat-prose chat-prose-small" />
               </li>
             ) : null,
@@ -619,7 +661,12 @@ function CallDetails({
   command: boolean;
 }) {
   const out =
-    item.output !== null ? (
+    item.output !== null &&
+    item.tool === 'bash' &&
+    item.state === 'failed' &&
+    item.output.trim() ? (
+      <FailedOutput key="out" item={item} output={item.output} />
+    ) : item.output !== null ? (
       <Output key="out" item={item} text={item.output} lines={item.outputLines} />
     ) : null;
   const parts: ReactNode[] = [];
@@ -641,18 +688,7 @@ function CallDetails({
       break;
     case 'edit':
       if (item.diff) {
-        // The diff viewer's own drawing, under a line like a code block's: its name and Copy.
-        parts.push(
-          <figure key="diff" className="code-block" data-code-block="" data-diff="">
-            <figcaption className="code-head">
-              <span>{CHAT.call.changes(item.added ?? 0, item.removed ?? 0)}</span>
-              <CopyButton text={item.diff} copies={CHAT.call.copies.diff} />
-            </figcaption>
-            <Suspense fallback={<Pre text={item.diff} />}>
-              <DiffViewer text={item.diff} path={item.target ?? ''} oldPath={null} mode="unified" />
-            </Suspense>
-          </figure>,
-        );
+        parts.push(<EditDiff key="diff" item={item} diff={item.diff} />);
       }
       if (item.state === 'failed') parts.push(out);
       break;
@@ -677,7 +713,7 @@ function CallDetails({
           <OutLink
             key="url"
             url={item.target}
-            className="justify-self-start text-[0.8125rem] [overflow-wrap:anywhere]"
+            className="justify-self-start text-sm [overflow-wrap:anywhere]"
             linkClassName="underline decoration-foreground/30 underline-offset-2"
           >
             {item.target}
@@ -733,7 +769,7 @@ function CallDetails({
       parts.push(out);
   }
   return (
-    <div className="grid min-w-0 gap-2.5 pt-1 pb-2 pl-2 sm:pl-6">
+    <div className="grid min-w-0 gap-2 pt-0.5 pb-1.5 pl-(--chat-gutter)">
       {item.note && item.tool !== 'agent' && (
         <p className="text-muted-foreground text-xs [overflow-wrap:anywhere]">{item.note}</p>
       )}
@@ -754,12 +790,15 @@ function CallDetails({
 
 /** Finished calls in a row as one line (lib/call-fold.ts); open, they stand under it. */
 export function CallsFold({ fold, onToggle }: { fold: CallFold; onToggle: () => void }) {
+  const files = foldFiles(fold.calls);
   return (
-    <div className="chat-measure min-w-0" data-chat-fold={fold.calls.length}>
+    <div className="min-w-0" data-chat-fold={fold.calls.length}>
       <StepLine
-        verb={CHAT.fold.steps(fold.calls.length)}
-        what={foldWords(fold.calls)}
+        verb={CHAT.fold.calls(fold.calls.length)}
+        what={files && `· ${files}`}
+        label={CHAT.fold.label(fold.calls.length, foldWords(fold.calls))}
         mark={<StateMark state="done" />}
+        trailing={foldTook(fold.calls)}
         open={fold.open}
         onToggle={onToggle}
       />
@@ -784,11 +823,13 @@ export function CallRow({
   open?: boolean;
   onToggle?: (open: boolean) => void;
 }) {
-  const [ownOpen, setOwnOpen] = useState(OPEN_TOOLS.has(item.tool));
-  const open = openProp ?? ownOpen;
+  // Until its line is pressed a call is as it starts: a diff opens as the edit's result comes.
+  const [ownOpen, setOwnOpen] = useState<boolean | null>(null);
+  const open = openProp ?? ownOpen ?? startsOpen(item, nested);
   const toggle = () => (onToggle ? onToggle(!open) : setOwnOpen(!open));
   const line = callLine(asToolCall(item), cwd);
-  const time = took(asToolCall(item), now);
+  const time = callTook(item, now);
+  const fact = callFact(item);
   const full = [line.verb, line.what].filter(Boolean).join(' ');
   // Opened, a command is said again only when its line cut it or it has several lines; else the
   // line has its Copy beside it.
@@ -802,7 +843,7 @@ export function CallRow({
   const command = target !== null && (cut || target.includes('\n'));
   return (
     <div className="min-w-0" data-chat-call={item.id} data-tool={item.tool}>
-      <div ref={words} className="chat-measure flex items-center gap-1">
+      <div ref={words} className="flex items-center gap-1">
         <div className="min-w-0 flex-1">
           <StepLine
             verb={line.verb}
@@ -818,37 +859,26 @@ export function CallRow({
               <>
                 {item.tool === 'edit' && item.added !== null && (
                   <span
-                    className="shrink-0 text-xs tabular-nums"
+                    className="shrink-0"
                     title={CHAT.call.changes(item.added, item.removed ?? 0)}
                   >
-                    <span className="text-[#1c6b33] dark:text-[#7ee2a0]">
-                      {CHAT.call.added(item.added)}
-                    </span>{' '}
-                    <span className="text-destructive">{CHAT.call.removed(item.removed ?? 0)}</span>
+                    <span className="text-(--code-inserted)">{CHAT.call.added(item.added)}</span>{' '}
+                    <span className="text-(--code-deleted)">
+                      {CHAT.call.removed(item.removed ?? 0)}
+                    </span>
                   </span>
                 )}
                 {item.background && (
-                  <span className="shrink-0 text-muted-foreground text-xs">
-                    {CHAT.call.background}
-                  </span>
+                  <span className="shrink-0 font-sans">{CHAT.call.background}</span>
                 )}
-                {time && (
-                  <span
-                    className={cn(
-                      'shrink-0 text-xs tabular-nums',
-                      item.state === 'running'
-                        ? 'font-medium text-mark-busy'
-                        : 'text-muted-foreground',
-                    )}
-                  >
-                    {time}
-                  </span>
+                {(fact || time) && (
+                  <span className="shrink-0">{[fact, time].filter(Boolean).join(' · ')}</span>
                 )}
               </>
             }
           />
         </div>
-        {open && target && !command && (
+        {open && ownOpen !== null && target && !command && (
           <span data-copy-beside="" className="flex shrink-0">
             <CopyButton text={target} copies={CHAT.call.copies.command} />
           </span>
@@ -891,13 +921,13 @@ export function ItemRow({
             {item.cut && <EndNote text={CHAT.cut} className="mt-1" />}
           </ReplyBlock>
           {more && (
-            // At a desk beside the first line, where the prose ends (74ch, as chat-measure). On a
+            // At a desk beside the first line, where the prose ends (as chat-measure). On a
             // touch screen the button is always there: under the last line, as a prompt's, so the
             // text keeps the whole width; its dots stand in the gap to the next message, which the
             // row holds for it (gapHolds), and it reaches up over the text's end for a finger.
             <span
               className={cn(
-                'absolute -top-0.5 left-[min(calc(100%-1.75rem),calc(74ch+0.25rem))] flex rounded-lg text-[0.9375rem]',
+                'absolute -top-0.5 left-[min(calc(100%-1.75rem),calc(var(--chat-gutter)+var(--chat-prose)+0.25rem))] flex',
                 last
                   ? 'pointer-coarse:static pointer-coarse:-mt-2 pointer-coarse:justify-end'
                   : 'pointer-coarse:top-auto pointer-coarse:right-0 pointer-coarse:bottom-0 pointer-coarse:left-auto pointer-coarse:[&>button]:items-end pointer-coarse:[&>button]:pb-0.5',

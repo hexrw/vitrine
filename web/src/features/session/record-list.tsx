@@ -47,10 +47,10 @@ const TONE: Record<string, Tone> = {
 };
 
 export const TONE_CLASS: Record<Tone, string> = {
-  good: 'bg-busy/15 text-[#1c6b33] dark:text-[#7ee2a0]',
-  bad: 'bg-destructive/12 text-destructive',
-  ask: 'bg-waiting-wash text-waiting-ink',
-  plain: 'bg-fill text-muted-foreground',
+  good: 'text-(--icon-green)',
+  bad: 'text-destructive',
+  ask: 'text-waiting-ink',
+  plain: 'text-muted-foreground',
 };
 
 const METHOD: Record<string, string> = {
@@ -76,7 +76,7 @@ function StateChip({ record }: { record: WorkRecord }) {
   return (
     <span
       className={cn(
-        'inline-flex h-5 shrink-0 items-center rounded-full px-2 font-medium text-xs capitalize',
+        'inline-flex h-5 shrink-0 items-center text-xs capitalize',
         TONE_CLASS[toneOf(record)],
       )}
     >
@@ -222,7 +222,7 @@ export function Evidence({
           <button
             type="button"
             onClick={() => openItem(item.id)}
-            className="press inline-flex max-w-64 items-center gap-1 rounded-full bg-fill px-2.5 py-0.5 text-xs outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            className="press inline-flex max-w-64 items-center gap-1 rounded-sm bg-fill px-2 py-0.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
           >
             <span className="text-muted-foreground">{KIND_LABEL[item.kind]}</span>
             <span className="truncate">{item.title ?? `#${item.id}`}</span>
@@ -281,15 +281,15 @@ export function RecordList({
               key={record.id}
               data-record={record.id}
               tabIndex={-1}
-              className="grid scroll-mt-24 gap-1.5 rounded-xl bg-muted/50 px-4 py-3 text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-white/[0.03]"
+              className="grid scroll-mt-24 gap-1.5 rounded-md bg-(--card-nested) px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
               {...(item ? menu.triggers(item) : {})}
             >
               <div className="flex items-start gap-2.5">
                 <StateChip record={record} />
                 <p
                   className={cn(
-                    'min-w-0 flex-1 break-words font-medium leading-5',
-                    record.kind === 'goal' && 'text-[0.9375rem]',
+                    'min-w-0 flex-1 break-words font-semibold leading-5',
+                    record.kind === 'goal' && 'text-base',
                   )}
                 >
                   {record.kind === 'criterion' && <span className="sr-only">Criterion: </span>}
@@ -377,7 +377,7 @@ export function DecisionList({
     <div className="grid gap-5">
       {groups.map((g) => (
         <section key={g.group} aria-label={DECISION_GROUP[g.group]}>
-          <h4 className="mb-2 font-medium text-muted-foreground text-sm">
+          <h4 className="mb-2 font-semibold text-muted-foreground text-sm">
             {DECISION_GROUP[g.group]}
           </h4>
           <RecordList records={g.records} all={all} items={items} />

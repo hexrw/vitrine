@@ -25,7 +25,7 @@ export function TextCard({ item, full = false }: { item: Item; full?: boolean })
         // A scrolling block of text takes focus, so the keyboard can scroll it.
         tabIndex={full ? 0 : undefined}
         className={cn(
-          'overflow-auto whitespace-pre px-4 py-3.5 font-mono text-xs leading-5 outline-none [tab-size:2] focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset',
+          'overflow-auto whitespace-pre px-4 py-3.5 font-mono text-xs leading-5 outline-none [tab-size:2] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
           full ? 'min-h-0 flex-1' : 'max-h-80',
         )}
       >

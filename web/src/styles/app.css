@@ -402,20 +402,28 @@
 
 /*
  * Chat width: how wide the chat's column may grow (the chat view on the Sessions page and on a
- * session's page). Its prose keeps a reading measure inside it (.chat-prose); code, output,
- * diffs and tables take the column's whole width.
+ * session's page): 820 px, or 660, 1080 and the whole pane. It stands in the middle of its pane.
+ * Every row starts with the gutter, which holds a call's mark, the prompt's sign or nothing; prose
+ * keeps a reading measure after it (.chat-prose); code, output, diffs and tables take the width.
  */
 :root {
-  --chat-width: 64rem;
+  --chat-width: 51.25rem;
+  --chat-gutter: 1.75rem;
+  --chat-prose: 41.25rem;
+  --chat-leading: 1.375rem;
 }
 :root[data-chat-width="narrow"] {
-  --chat-width: 46rem;
+  --chat-width: 41.25rem;
 }
 :root[data-chat-width="wider"] {
-  --chat-width: 84rem;
+  --chat-width: 67.5rem;
 }
 :root[data-chat-width="full"] {
   --chat-width: 100%;
+}
+:root[data-phone] {
+  --chat-gutter: 1.25rem;
+  --chat-leading: 1.5rem;
 }
 
 @theme inline {
@@ -1227,10 +1235,6 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
-/* A subagent's step in the chat view: the same reading, smaller. */
-.prose-report.chat-prose-small {
-  font-size: var(--text-sm);
-}
 .prose-report > :first-child {
   margin-top: 0;
 }
@@ -1335,18 +1339,25 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
  */
 .prose-report.chat-prose {
   max-width: none;
+  line-height: var(--chat-leading);
 }
 .prose-report.chat-prose > :is(p, ul, ol, blockquote, h1, h2, h3, h4, h5, h6, dl) {
-  max-width: 74ch;
+  max-width: var(--chat-prose);
+}
+/* A subagent's step in the chat view: the same reading, smaller. */
+.prose-report.chat-prose-small {
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
 }
 /*
- * The person's bubbles and a call's line end where the prose does, in the prose's own size (a ch is
- * of the font it stands in); --chat-in: how far in from the column's edge the line starts.
+ * What stands beside the prose, in its size: from the gutter's end to where the prose ends (a line
+ * under a prompt, the Master's cards).
  */
 .chat-measure {
-  max-width: calc(74ch - var(--chat-in, 0px));
+  padding-left: var(--chat-gutter);
+  max-width: calc(var(--chat-gutter) + var(--chat-prose));
   font-size: var(--text-base);
-  line-height: 1.6;
+  line-height: var(--chat-leading);
 }
 
 /*
@@ -1381,6 +1392,22 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* A block with no line above it: Copy in its corner, over the code only while it shows. */
+.code-block[data-bare] {
+  position: relative;
+}
+.code-corner {
+  position: absolute;
+  top: 0.125rem;
+  right: 0.125rem;
+  z-index: 2;
+}
+.code-corner .code-copy {
+  background: var(--code-bg);
+}
+.code-block[data-bare] pre {
+  padding-block: 0.375rem;
 }
 .code-scroll {
   overflow: auto;
@@ -1478,6 +1505,60 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
   color: var(--code-deleted);
 }
 
+/*
+ * A diff in the chat and on its cards (components/diff-lines.tsx): one column of numbers, the sign,
+ * the code, 18 px a line. The ground of a changed line is told by its sign too. Long lines scroll
+ * inside the block, or go on under themselves where all must be in view (data-wrap).
+ */
+.diff-lines {
+  display: grid;
+  min-width: max-content;
+  padding-block: 0.25rem;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  line-height: 1.125rem;
+  tab-size: 4;
+}
+.diff-line {
+  display: grid;
+  grid-template-columns: calc(var(--diff-digits) * 1ch + 1.25rem) 2ch minmax(0, 1fr);
+  padding-right: 0.75rem;
+  white-space: pre;
+}
+.diff-lines[data-plain] .diff-line {
+  grid-template-columns: 2ch minmax(0, 1fr);
+  padding-left: 0.625rem;
+}
+.diff-line[data-kind="add"] {
+  background: color-mix(in srgb, var(--busy) 13%, transparent);
+}
+.diff-line[data-kind="del"] {
+  background: color-mix(in srgb, var(--destructive) 11%, transparent);
+}
+.diff-line[data-kind="gap"] {
+  color: var(--muted-foreground);
+}
+.diff-n {
+  padding-right: 0.625rem;
+  color: var(--muted-foreground);
+  text-align: right;
+  user-select: none;
+}
+.diff-sign {
+  color: var(--muted-foreground);
+}
+.diff-line code {
+  font: inherit;
+}
+.diff-lines[data-wrap] {
+  min-width: 0;
+}
+.diff-lines[data-wrap] code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 /* The diff viewer on the app's surfaces: the card, the fills and the tint, not its own greys. */
 .diff-host .diff-tailwindcss-wrapper[data-theme] .diff-style-root {
   --diff-border--: var(--border);
@@ -1559,14 +1640,6 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
 .diff-host .diff-tailwindcss-wrapper[data-theme][data-theme] .diff-line-syntax-raw .hljs-deletion {
   color: var(--code-deleted);
 }
-/* In the chat, under a block's line (its name and Copy): on the code's surface. */
-.code-block[data-diff] .diff-host {
-  padding: 0 0.25rem 0.25rem;
-}
-.code-block[data-diff] .diff-host .diff-tailwindcss-wrapper[data-theme] .diff-style-root {
-  --diff-plain-content--: var(--code-bg);
-  --diff-plain-lineNumber--: var(--code-bg);
-}
 
 /* On a touch screen a reply's more button reaches over the end of its last line: a link there is
    still the link's. */
@@ -1575,6 +1648,17 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
     position: relative;
     z-index: 1;
   }
+}
+
+/* A waiting card inside another (a session's request in the Overview's "Needs you"): one frame. */
+[data-card-tone="waiting"] [data-card-tone="waiting"] {
+  border: 0;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+[data-card-tone="waiting"] [data-card-tone="waiting"] > [data-card-mark] {
+  display: none;
 }
 
 /* A row the chat's find went to: ringed for a moment in the accent's tint. */
@@ -1931,10 +2015,14 @@ html[data-phone]
   :is([data-card], [data-screen-notice]):not([data-card] [data-card]) {
   max-height: none;
   overflow: visible;
+  border: 0;
   padding: 0;
   background: none;
   border-radius: 0;
   box-shadow: none;
+}
+html[data-phone] [data-card-sheet] [data-card-mark] {
+  display: none;
 }
 /* The card's actions, in the footer: one to a row, the first the full width of the sheet; side by
    side where the page is low (the keyboard up, the phone on its side). */
