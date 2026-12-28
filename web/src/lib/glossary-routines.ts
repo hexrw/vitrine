@@ -26,6 +26,7 @@ export type RoutineMenuAction =
   | 'decline'
   | 'history'
   | 'edit'
+  | 'duplicate'
   | 'delete';
 
 export const ROUTINE_ACTIONS: Record<RoutineMenuAction, string> = {
@@ -38,6 +39,7 @@ export const ROUTINE_ACTIONS: Record<RoutineMenuAction, string> = {
   decline: 'Decline',
   history: 'History',
   edit: 'Edit…',
+  duplicate: 'Duplicate…',
   delete: 'Delete…',
 };
 
@@ -48,7 +50,8 @@ export const ROUTINES = {
   newRoutineWords: ROUTINE_PALETTE_WORDS.newRoutine,
   description:
     'Saved tasks Vitrine runs at their times or on Run now: a Claude Code session started with a prompt, or a command.',
-  empty: 'No routines yet.',
+  empty: 'No routines yet. Start from one of these, or make your own.',
+  starters: 'Routines to start from',
   /** In the bar, beside the page's name: "1 of 30 today", then "$2.10 of $25". */
   todayRuns: (runs: number, runsMax: number) => `${runs} of ${runsMax} today`,
   todaySpend: (spend: string, spendMax: string) => `${spend} of ${spendMax}`,
@@ -141,6 +144,14 @@ export const ROUTINE_DIALOG = {
   newTitle: NEW_ROUTINE,
   editTitle: (name: string) => `Edit ${name}`,
   description: 'It runs by itself at its times, within the limits below and those in Settings.',
+  /** New routine's first field: a starter fills the rest. */
+  starter: 'Start from',
+  starterPlaceholder: 'An empty form',
+  /** The name a duplicate is offered under. */
+  copyOf: (name: string) => `${name} copy`,
+  /** While New routine is filled in from a session. */
+  readingSession: 'Reading the session…',
+  noSession: 'The session could not be read, so nothing is filled in.',
   kind: 'What it does',
   name: 'Name',
   namePlaceholder: 'Daily review',

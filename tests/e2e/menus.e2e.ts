@@ -247,6 +247,7 @@ test('a row’s menu: Done, Bring back, Keep awake, Shift+F10, the more button, 
     await menu.getByRole('menuitem', { name: 'More', exact: true }).click();
     await expect(page.getByRole('menuitem', { name: 'New session here' })).toBeVisible();
     await expect(page.getByRole('menuitem', { name: 'Remind me…' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Make a routine from this…' })).toBeVisible();
     await expect(page.getByRole('menuitem', { name: 'Choose' })).toHaveAttribute(
       'aria-keyshortcuts',
       'x',

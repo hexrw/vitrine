@@ -272,7 +272,9 @@ export function parseCalendarSearch(raw: Record<string, unknown>): CalendarSearc
 export interface RoutinesSearch {
   /** Open the New routine dialog (the palette's "New routine"). */
   new?: true;
-  /** The routine whose runs the side sheet shows. */
+  /** With `new`: the Claude session it is filled in from (a session's menu). */
+  from?: string;
+  /** The routine whose detail, with its runs, shows. */
   runs?: string;
 }
 
@@ -295,11 +297,14 @@ export function parseVaultSearch(raw: Record<string, unknown>): VaultSearch {
   };
 }
 
-/** The Routines page's address: New routine open, or one routine's runs. */
+/** The Routines page's address: New routine open, by itself or from a session, or one routine. */
 export function parseRoutinesSearch(raw: Record<string, unknown>): RoutinesSearch {
   const runs = text(raw.runs, /^r-[0-9a-f]{8}$/, 10);
+  const isNew = raw.new === true || raw.new === 'true' || raw.new === '1';
+  const from = isNew ? text(raw.from, /^[A-Za-z0-9-]{6,80}$/, 80) : undefined;
   return {
-    ...(raw.new === true || raw.new === 'true' || raw.new === '1' ? { new: true as const } : {}),
+    ...(isNew ? { new: true as const } : {}),
+    ...(from ? { from } : {}),
     ...(runs ? { runs } : {}),
   };
 }

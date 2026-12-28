@@ -12,7 +12,7 @@ import type {
   RoutineRunView,
   RoutinesResponse,
 } from '../../src/shared/types.ts';
-import { ROUTINES_SEED } from './fixture.ts';
+import { ROUTINES_SEED, SESSIONS } from './fixture.ts';
 import { hostedHeaders, hostedSessions } from './hosted.ts';
 import { resetState } from './reset.ts';
 
@@ -252,4 +252,63 @@ test('what a run found: on the line, on the run and as the whole reply', async (
   const run = page.locator('[data-run]').first();
   await expect(run.getByRole('button').first()).toContainText('2 pull requests wait for review');
   await expect(run.locator('[data-run-said] strong')).toHaveText('Two');
+});
+
+test('a starter, a duplicate and a session fill New routine in; nothing is made by it', async ({
+  page,
+}) => {
+  const shop = await shopFolder(page);
+  const { line, dialog } = parts(page);
+  const name = dialog.getByLabel('Name');
+
+  // From a session's page: its title, first prompt and folder, the schedule left to say.
+  await page.goto(`/s/${SESSIONS.cart.id}`);
+  await page.getByRole('button', { name: 'More for this session' }).click();
+  await page.getByRole('menuitem', { name: 'Make a routine from this…' }).click();
+  await expect(page).toHaveURL(new RegExp(`/routines\\?new=true&from=${SESSIONS.cart.id}`));
+  await expect(name).not.toHaveValue('');
+  await expect(dialog.getByLabel('Prompt')).not.toHaveValue('');
+  await expect(dialog.getByLabel('Folder')).toHaveValue(/^\//);
+  await expect(dialog.getByLabel('When', { exact: true })).toHaveValue('');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(page).not.toHaveURL(/from=/);
+
+  // A starter from the form's first field: all but the folder.
+  await page.locator('body').press('c');
+  await dialog.getByLabel('Start from').click();
+  await page.getByRole('option', { name: 'Docs against the code' }).click();
+  await expect(name).toHaveValue('Docs against the code');
+  await expect(dialog.getByLabel('Folder')).toHaveValue('');
+  await expect(dialog.locator('[data-routine-understood]')).toContainText('Every month at');
+  await expect(dialog.getByLabel('Notify me')).toHaveText('When there is something to say');
+  await page.keyboard.press('Escape');
+
+  // Duplicate…: a new routine with the same rule, made only by its button.
+  await line(review.name)
+    .getByRole('button', { name: `${review.name}: more` })
+    .click();
+  await page.getByRole('menuitem', { name: 'Duplicate…' }).click();
+  await expect(name).toHaveValue(`${review.name} copy`);
+  await expect(dialog.getByLabel('Prompt')).toHaveValue(review.prompt);
+  expect(await routineIds(page)).toEqual(before.routines);
+  await dialog.getByRole('button', { name: 'Make routine' }).click();
+  await expect(line(`${review.name} copy`).locator('[data-routine-next]')).toHaveText(
+    /in (19|20) h/,
+  );
+
+  // With no routine at all, the starters stand on the page; one opens the form with the folder next.
+  await page.route('**/api/routines', async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as RoutinesResponse;
+    await route.fulfill({ response, json: { ...body, routines: [] } });
+  });
+  await page.goto('/routines');
+  await expect(page.locator('[data-routine-starter]')).toHaveCount(5);
+  await page.getByRole('button', { name: /^Morning brief/ }).click();
+  await expect(name).toHaveValue('Morning brief');
+  await expect(dialog.getByLabel('Folder')).toBeFocused();
+  await dialog.getByLabel('Folder').fill(shop);
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toBeHidden();
 });

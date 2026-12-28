@@ -263,6 +263,8 @@ export const MENUS: {
     // Carry on after the Mac slept: how a stopped session continues, in both modes.
     carryOn: 'both',
     remind: 'advanced',
+    // Its page, Routines, is Advanced mode's.
+    makeRoutine: 'advanced',
     keepAwake: 'both',
     autoAccept: 'advanced',
     // What an Agent SDK session runs with, which its header shows in both modes.
@@ -332,6 +334,8 @@ export const MENUS: {
     openPr: 'both',
     changeIcon: 'both',
     remind: 'advanced',
+    // Its page, Routines, is Advanced mode's.
+    makeRoutine: 'advanced',
     carryOn: 'both',
     continueHere: 'both',
     archive: 'both',

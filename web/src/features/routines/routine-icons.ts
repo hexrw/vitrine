@@ -1,5 +1,6 @@
 import {
   Check,
+  Copy,
   History,
   type LucideIcon,
   Pause,
@@ -24,5 +25,6 @@ export const ROUTINE_ICONS = {
   decline: X,
   history: History,
   edit: Pencil,
+  duplicate: Copy,
   delete: Trash2,
 } satisfies Record<RoutineMenuAction, LucideIcon>;

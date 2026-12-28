@@ -7,6 +7,8 @@ import { readTypedWhen } from '@shared/routine-when';
 import { SESSION_MODELS } from '@shared/sdk-control';
 import { CLAUDE_DEFAULT, EFFORT_OPTION, PERMISSION_OPTION } from '@shared/start-options';
 import type {
+  ActivityFacts,
+  AppSettings,
   RoutineCreate,
   RoutineEdit,
   RoutineMissed,
@@ -15,6 +17,7 @@ import type {
   RoutineRunView,
   RoutineView,
   RoutineWhen,
+  Session,
   StartEffort,
   StartPermissionMode,
 } from '@shared/types';
@@ -28,6 +31,7 @@ import {
   ROUTINES,
   type RoutineMenuAction,
 } from './glossary-routines';
+import type { RoutineStarter } from './routine-starters';
 import type { MenuEntry } from './row-menu';
 import { readFor, type WhenRead } from './when-reader';
 
@@ -443,6 +447,7 @@ export function routineMenu(
     entry('skip', 'state', { disabled: skipProblem(r) }),
     r.state === 'paused' ? entry('resume', 'state') : entry('pause', 'state'),
     entry('edit', 'organise'),
+    entry('duplicate', 'organise'),
     entry('delete', 'danger'),
   ];
 }
@@ -602,6 +607,102 @@ export function formOf(r: RoutineView): RoutineForm {
   };
 }
 
+/** Words in the When box that stand for a rule as it is, until they are changed. */
+export interface KeptWhen {
+  words: string;
+  when: RoutineWhen;
+}
+
+/** New routine filled in: from a starter, a routine to copy, or a session. */
+export interface RoutinePrefill {
+  form: RoutineForm;
+  kept: KeptWhen | null;
+}
+
+/** A starter's form; the folder stays what it was. Told only when there is something to say. */
+export function starterForm(s: RoutineStarter, now: number, cwd = ''): RoutinePrefill {
+  const form: RoutineForm = {
+    ...EMPTY_FORM,
+    name: s.name,
+    prompt: s.prompt,
+    cwd,
+    when: s.when,
+    notify: 'news',
+  };
+  const read = readWhen(s.when, now);
+  if (!s.onTheFirst || !('when' in read) || read.when.kind !== 'repeat')
+    return { form, kept: null };
+  const day = new Date(read.when.first);
+  const first = (month: number) =>
+    new Date(day.getFullYear(), month, 1, day.getHours(), day.getMinutes()).getTime();
+  const at = first(day.getMonth());
+  const when = { ...read.when, first: at > now ? at : first(day.getMonth() + 1) };
+  return { form, kept: { words: s.when, when } };
+}
+
+const cut = (name: string, max: number): string =>
+  name.length <= max ? name : name.slice(0, max).trimEnd();
+
+/** The settings a routine's limits follow, by the form's field. */
+const LIMIT_SETTINGS = {
+  maxWorkMinutes: 'routineMaxWorkMinutes',
+  maxSpendUsd: 'routineSpendUsd',
+  maxRunsPerDay: 'routineRunsPerDay',
+  timeoutMinutes: 'routineScriptMinutes',
+} as const satisfies Partial<Record<keyof RoutineForm, keyof AppSettings>>;
+
+/**
+ * A new routine's form filled from one there is: "… copy", its rule as it is, and its limits empty
+ * where they equal the settings, so that they go on following those. One whose single time is gone
+ * is on demand.
+ */
+export function duplicateForm(
+  r: RoutineView,
+  now: number,
+  settings?: Partial<AppSettings>,
+): RoutinePrefill {
+  const form = formOf(r);
+  const gone = r.when.kind === 'once' && r.when.at <= now;
+  const room = NAME_MAX - ROUTINE_DIALOG.copyOf('').length;
+  const limits = Object.fromEntries(
+    Object.entries(LIMIT_SETTINGS).flatMap(([field, setting]) =>
+      settings?.[setting] === r[field as keyof typeof LIMIT_SETTINGS] ? [[field, '']] : [],
+    ),
+  );
+  return {
+    form: {
+      ...form,
+      ...limits,
+      name: ROUTINE_DIALOG.copyOf(cut(r.name, room)),
+      when: gone ? '' : form.when,
+    },
+    kept: r.when.kind === 'demand' || gone ? null : { words: form.when, when: r.when },
+  };
+}
+
+/**
+ * A new routine's form filled from a session: its title, first prompt, folder and model; when it
+ * runs is left to say. The transcript's facts have the prompt whole; the board's card its start.
+ */
+export function sessionForm(
+  s: Pick<Session, 'cwd' | 'activity'>,
+  title: string,
+  facts: Pick<ActivityFacts, 'firstPrompt' | 'cwd' | 'model'> | null,
+): RoutinePrefill {
+  const model = facts?.model ?? '';
+  return {
+    form: {
+      ...EMPTY_FORM,
+      name: cut(title.replace(/\s+/g, ' ').trim(), NAME_MAX),
+      prompt: facts?.firstPrompt ?? s.activity?.firstPrompt ?? '',
+      cwd: s.cwd ?? facts?.cwd ?? '',
+      // A transcript names replies no model wrote too ("<synthetic>").
+      model: /^claude-[\w.[\]-]+$/.test(model) ? model : CLAUDE_DEFAULT,
+    },
+    kept: null,
+  };
+}
+
 /** The schedule as typed, read: on demand, once at a time, or a repeat from its first time. */
 export const readWhen = (
   text: string,
@@ -706,9 +807,14 @@ export function withRead(
   return { ...f, when: r.phrase };
 }
 
-/** What New routine sends (check formProblem first). */
-export function routineCreate(f: RoutineForm, now: number, tz?: string): RoutineCreate | null {
-  const when = readWhen(f.when, now, tz);
+/** What New routine sends (check formProblem first); words left as filled in send their rule. */
+export function routineCreate(
+  f: RoutineForm,
+  now: number,
+  tz?: string,
+  kept?: KeptWhen | null,
+): RoutineCreate | null {
+  const when = kept && f.when === kept.words ? { when: kept.when } : readWhen(f.when, now, tz);
   if ('error' in when) return null;
   const common = {
     name: f.name.replace(/\s+/g, ' ').trim(),

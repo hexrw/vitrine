@@ -11,9 +11,11 @@ import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { ListFilter, Plus, Repeat } from 'lucide-react';
 import { type ReactNode, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { settingsQuery } from '@/api/queries';
 import { type RoutineCall, routinesQuery, useRoutineCall } from '@/api/routines';
 import { AppHeader } from '@/components/app-header';
 import { EmptyLine } from '@/components/empty-state';
+import { Line, lineClass } from '@/components/line';
 import { ListDetail } from '@/components/list-detail';
 import { MenuEntries, RowMenu, useRowMenu } from '@/components/row-menu';
 import {
@@ -45,13 +47,17 @@ import {
   ROUTINES_PAGE,
   type RoutineMenuAction,
 } from '@/lib/glossary-routines';
+import { ROUTINE_STARTERS } from '@/lib/routine-starters';
 import {
+  duplicateForm,
   filterRoutines,
   type RoutineFormat,
+  type RoutinePrefill,
   routineGroups,
   routineMenu,
   sessionBehind,
   sortRoutines,
+  starterForm,
   stepLine,
   usd,
   usdCap,
@@ -108,6 +114,9 @@ export function RoutinesPage() {
   const menu = useRowMenu<RoutineView>((a, b) => a.id === b.id);
   const [editing, setEditing] = useState<RoutineView | null>(null);
   const [editOpen, setEditOpen] = useState(false);
+  /** What New routine opens filled in with: a starter, or a routine to copy. */
+  const [prefill, setPrefill] = useState<RoutinePrefill | null>(null);
+  const settings = useQuery(settingsQuery).data?.settings;
   const [deleting, setDeleting] = useState<RoutineView | null>(null);
   const [query, setQuery] = useState('');
   const [filtering, setFiltering] = useState(false);
@@ -123,14 +132,19 @@ export function RoutinesPage() {
   const current = chosen ?? all.find((r) => r.id === ids[0]) ?? null;
   const dialogOpen = editOpen || search.new === true;
 
-  const openNew = () => {
+  const openNew = (filled: RoutinePrefill | null = null) => {
     setEditing(null);
-    void navigate({ search: (prev) => ({ ...prev, new: true }) });
+    setPrefill(filled);
+    void navigate({ search: (prev) => ({ ...prev, new: true, from: undefined }) });
   };
   const closeDialog = () => {
     setEditOpen(false);
+    setPrefill(null);
     if (search.new)
-      void navigate({ search: (prev) => ({ ...prev, new: undefined }), replace: true });
+      void navigate({
+        search: (prev) => ({ ...prev, new: undefined, from: undefined }),
+        replace: true,
+      });
   };
   /** Shows a routine's detail. On a phone it is a page of its own, which Back leaves. */
   const choose = (id: string | undefined, replace = true) =>
@@ -221,6 +235,7 @@ export function RoutinesPage() {
       setEditOpen(true);
       return;
     }
+    if (action === 'duplicate') return openNew(duplicateForm(r, Date.now(), settings));
     if (action === 'delete') return setDeleting(r);
     const route = CALLS[action];
     if (!route) return;
@@ -270,7 +285,7 @@ export function RoutinesPage() {
   };
 
   useShortcuts('routines', {
-    'routines.new': openNew,
+    'routines.new': () => openNew(),
     // The arrows scroll a detail that has the focus.
     'routines.next': (e) => (e.key === 'ArrowDown' && inDetail() ? false : step(1)),
     'routines.prev': (e) => (e.key === 'ArrowUp' && inDetail() ? false : step(-1)),
@@ -426,7 +441,7 @@ export function RoutinesPage() {
               size="sm"
               variant="outline"
               title={`${ROUTINES.newRoutine} (C)`}
-              onClick={openNew}
+              onClick={() => openNew()}
             >
               <Plus aria-hidden="true" />
               <span className="max-sm:sr-only">{ROUTINES.newRoutine}</span>
@@ -468,7 +483,7 @@ export function RoutinesPage() {
             <EmptyLine
               icon={Repeat}
               action={
-                <Button variant="outline" size="sm" onClick={openNew}>
+                <Button variant="outline" size="sm" onClick={() => openNew()}>
                   <Plus aria-hidden="true" />
                   {ROUTINES.newRoutine}
                 </Button>
@@ -476,6 +491,22 @@ export function RoutinesPage() {
             >
               {ROUTINES.empty}
             </EmptyLine>
+            <ul aria-label={ROUTINES.starters} data-routine-starters="" className="max-w-3xl">
+              {ROUTINE_STARTERS.map((s) => (
+                <li key={s.id}>
+                  <button
+                    type="button"
+                    data-routine-starter={s.id}
+                    onClick={() => openNew(starterForm(s, Date.now()))}
+                    className={lineClass({ two: true })}
+                  >
+                    <Line second={s.brings} facts={s.when}>
+                      {s.name}
+                    </Line>
+                  </button>
+                </li>
+              ))}
+            </ul>
           </div>
         ) : (
           <ListDetail
@@ -499,6 +530,8 @@ export function RoutinesPage() {
       <RoutineDialog
         open={dialogOpen}
         editing={editOpen ? editing : null}
+        prefill={prefill}
+        from={search.from ?? null}
         fmt={FMT}
         onOpenChange={(isOpen) => (isOpen ? undefined : closeDialog())}
       />

@@ -1,9 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import type { RoutineRunView, RoutineView } from '@shared/types';
 import { bindingsFor } from './keymap';
+import { ROUTINE_STARTERS } from './routine-starters';
 import {
   comingTimes,
   detailButtons,
+  duplicateForm,
   EMPTY_FORM,
   effortChoices,
   filterRoutines,
@@ -26,7 +28,9 @@ import {
   routineRow,
   runLine,
   sessionBehind,
+  sessionForm,
   sortRoutines,
+  starterForm,
   stateWord,
   stepLine,
   whenWords,
@@ -304,6 +308,94 @@ describe('what is sent', () => {
     expect(same && 'maxWorkMinutes' in same).toBe(false);
     const changed = routineEdit(r, { ...formOf(r), when: '', maxSpendUsd: '2' }, NOW);
     expect(changed).toMatchObject({ when: { kind: 'demand' }, maxSpendUsd: 2 });
+  });
+});
+
+describe('New routine filled in', () => {
+  const FOLDER = '/Users/me/Work/shop';
+
+  test.each(ROUTINE_STARTERS.map((s) => [s.id, s] as const))(
+    '%s: its schedule is read, and only the folder is missing',
+    (_, starter) => {
+      expect(readWhen(starter.when, NOW)).toHaveProperty('when');
+      const { form: f, kept } = starterForm(starter, NOW);
+      expect(formProblem(f, NOW)?.field).toBe('cwd');
+      const filled = starterForm(starter, NOW, FOLDER).form;
+      expect(formProblem(filled, NOW)).toBeNull();
+      expect(routineCreate(filled, NOW, undefined, kept)).toMatchObject({
+        name: starter.name,
+        cwd: FOLDER,
+        notify: 'news',
+        permissionMode: 'default',
+      });
+    },
+  );
+
+  test('the monthly one comes on the 1st, until its words are changed', () => {
+    const monthly = ROUTINE_STARTERS.find((s) => s.onTheFirst);
+    if (!monthly) throw new Error('no monthly starter');
+    const { form: f, kept } = starterForm(monthly, NOW, FOLDER);
+    const body = routineCreate(f, NOW, undefined, kept);
+    if (body?.when.kind !== 'repeat') throw new Error('not a repeat');
+    expect(new Date(body.when.first)).toEqual(new Date(2027, 0, 1, 9, 0));
+    const days = comingTimes(body.when, NOW).map((ms) => new Date(ms).getDate());
+    expect(days).toEqual([1, 1, 1]);
+    expect(routineCreate({ ...f, when: 'every day 9' }, NOW, undefined, kept)?.when).toMatchObject({
+      repeat: { unit: 'day' },
+    });
+  });
+
+  test('a duplicate is a new routine with the same rule, and limits that go on following', () => {
+    const r = routine({ notify: 'news', permissionMode: 'plan', maxWorkMinutes: 30 });
+    const settings = {
+      routineMaxWorkMinutes: 60,
+      routineSpendUsd: 5,
+      routineRunsPerDay: 24,
+      routineScriptMinutes: 10,
+    };
+    const { form: f, kept } = duplicateForm(r, NOW, settings);
+    expect(f.name).toBe('Daily review copy');
+    expect(formProblem(f, NOW, { keptWhen: kept?.words })).toBeNull();
+    const body = routineCreate(f, NOW, undefined, kept);
+    expect(body).toMatchObject({
+      name: 'Daily review copy',
+      when: r.when,
+      notify: 'news',
+      permissionMode: 'plan',
+      maxWorkMinutes: 30,
+      maxSpendUsd: null,
+      maxRunsPerDay: null,
+    });
+    expect(body).not.toHaveProperty('id');
+    expect(duplicateForm(routine({ name: 'x'.repeat(80) }), NOW).form.name).toHaveLength(80);
+  });
+
+  test('a duplicate of a single time gone by is on demand', () => {
+    const once = routine({ when: { kind: 'once', at: NOW - HOUR }, whenText: 'Once, Thu 11:00' });
+    const { form: f, kept } = duplicateForm(once, NOW);
+    expect(kept).toBeNull();
+    expect(routineCreate(f, NOW, undefined, kept)?.when).toEqual({ kind: 'demand' });
+  });
+
+  test('from a session: its title, first prompt, folder and model, no schedule', () => {
+    const facts = { firstPrompt: 'Fix the\ncart total.', cwd: '/other', model: 'claude-opus-4-1' };
+    const s = { cwd: FOLDER, activity: null };
+    expect(sessionForm(s, 'Cart  total', facts)).toEqual({
+      form: {
+        ...EMPTY_FORM,
+        name: 'Cart total',
+        prompt: 'Fix the\ncart total.',
+        cwd: FOLDER,
+        model: 'claude-opus-4-1',
+      },
+      kept: null,
+    });
+    // Its transcript is not read: the card's start of the prompt, and no model claimed.
+    const brief = { firstPrompt: 'Fix the cart total.', prUrl: null, branch: null };
+    const poor = sessionForm({ cwd: null, activity: brief as never }, 'Cart', null).form;
+    expect(poor).toMatchObject({ prompt: 'Fix the cart total.', cwd: '', model: 'default' });
+    const none = sessionForm(s, 'Cart', { ...facts, model: '<synthetic>' }).form;
+    expect(none.model).toBe('default');
   });
 });
 
@@ -626,6 +718,7 @@ describe('a row’s menu', () => {
       'Skip the next one',
       'Pause',
       'Edit…',
+      'Duplicate…',
       'Delete…',
     ]);
     expect(routineMenu(routine({ state: 'paused' })).map((e) => e.id)).toContain('resume');
