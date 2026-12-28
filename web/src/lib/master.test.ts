@@ -1,10 +1,17 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { settingOf } from '@shared/settings-registry';
-import type { MasterAnswer, MasterCard, MasterMessage, MasterState } from '@shared/types';
+import type {
+  HostedSession,
+  MasterAnswer,
+  MasterCard,
+  MasterMessage,
+  MasterState,
+} from '@shared/types';
 import { setTimePrefs } from './format';
 import {
   actsSwitchOn,
   applyEvent,
+  arrivalSessions,
   boxNote,
   cannotSend,
   cardLines,
@@ -700,5 +707,27 @@ describe('send when idle', () => {
     const sent = { ...pending, state: 'done' as const };
     expect(cardTitle(sent)).toBe('Send to Billing');
     expect(pendingNote(sent, until)).toBeNull();
+  });
+});
+
+describe('on arrival', () => {
+  const hosted = (id: string, status: HostedSession['status'], activeAt: number) =>
+    ({ id, state: 'running', status, activeAt, createdAt: 0 }) as HostedSession;
+  test('what waits comes first, the longest wait on top, then what works, the latest first', () => {
+    const { shown, more } = arrivalSessions([
+      hosted('old work', 'busy', 1),
+      hosted('idle', 'idle', 9),
+      hosted('new wait', 'waiting', 8),
+      hosted('new work', 'busy', 5),
+      hosted('old wait', 'waiting', 2),
+    ]);
+    expect(shown.map((s) => s.id)).toEqual(['old wait', 'new wait', 'new work', 'old work']);
+    expect(more).toBe(0);
+  });
+  test('eight of them, and how many more there are', () => {
+    const many = Array.from({ length: 11 }, (_, i) => hosted(String(i), 'busy', i));
+    const { shown, more } = arrivalSessions(many);
+    expect(shown).toHaveLength(8);
+    expect(more).toBe(3);
   });
 });
