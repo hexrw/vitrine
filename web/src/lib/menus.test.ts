@@ -227,11 +227,12 @@ function shownIn(scope: ShortcutScope): MenuEntry[] {
     case 'inbox':
       return inboxMenu(
         {
-          kind: 'note',
+          kind: 'routine-missed',
           readAt: null,
-          about: { type: 'session', id: 'c1', label: 'Notes', path: '/s/c1' },
+          about: { type: 'routine', id: 'r1', label: 'Daily review', path: '/routines?runs=r1' },
+          acts: [{ act: 'run', id: 'r1' }],
         },
-        { open: false, path: '/s/c1', kind: 'Note' },
+        { open: false, path: '/routines?runs=r1', kind: 'Routine missed its time' },
       );
     case 'improvements':
       return [

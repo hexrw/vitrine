@@ -1,22 +1,31 @@
 // What the Inbox's chosen line leads to: the notice's whole text, what it is about, who sent it and
 // what can be done with it, each button's key in its tooltip. Beside the list; under its line in a
 // narrow pane; a page of its own on a phone. The words scroll and the buttons stay in view.
-import type { InboxNotification } from '@shared/types';
+import type { InboxAct, InboxNotification } from '@shared/types';
+import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { BellOff, Mail, MailOpen, SquareArrowOutUpRight, X } from 'lucide-react';
 import { Fragment, type ReactNode, useId } from 'react';
+import { routineQuery } from '@/api/routines';
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import { isPairedDevice } from '@/features/remote/caller';
 import { stamp } from '@/lib/format';
 import { INBOX, kindLabel } from '@/lib/glossary-inbox';
 import { appPath, type InboxLine, kindsOf, namedLines, senderOfNotice } from '@/lib/inbox';
+import { ACTS, actsOf, keyAct, proposalOf, settled } from '@/lib/inbox-acts';
 import { canDismiss, canMute } from '@/lib/inbox-menu';
 import type { ShortcutId } from '@/lib/keymap';
 import { keyHint } from '@/lib/row-menu';
 import { cn } from '@/lib/utils';
+import { Proposal } from './proposal';
 
 /** What the detail's buttons do; the menu's entries and the keys run the same functions. */
 export interface DetailActions {
+  /** Does one of the things that can be done about it. */
+  act: (n: InboxNotification, act: InboxAct) => void;
+  /** One is on its way. */
+  acting: boolean;
   go: (n: InboxNotification) => void;
   /** Opens one of the pages a notice names. */
   goTo: (n: InboxNotification, path: string) => void;
@@ -148,6 +157,11 @@ export function NoticeDetail({
   const path = appPath(n.about?.path);
   const sender = senderOfNotice(n);
   const kind = kindLabel(n.kind);
+  const acts = actsOf(n);
+  const main = keyAct(n);
+  // A proposal is read before it is accepted: no Accept until all of it stands here.
+  const proposed = proposalOf(n);
+  const proposal = useQuery({ ...routineQuery(proposed ?? ''), enabled: proposed !== null });
   return (
     <Frame
       titleId={titleId}
@@ -155,9 +169,24 @@ export function NoticeDetail({
       data-inbox-detail={n.id}
       buttons={
         <>
+          {acts.map((a, i) => (
+            <Button
+              key={a.act}
+              size="sm"
+              variant={i === 0 ? 'default' : 'outline'}
+              data-inbox-act={a.act}
+              className={TOUCH}
+              disabled={actions.acting || (a.act === 'accept' && !proposal.data)}
+              title={a === main ? withKey(ACTS[a.act].label, 'inbox.act') : ACTS[a.act].note}
+              onClick={() => actions.act(n, a)}
+            >
+              {ACTS[a.act].label}
+            </Button>
+          ))}
           {path && n.about && (
             <Button
               size="sm"
+              variant={acts.length > 0 ? 'outline' : 'default'}
               className={TOUCH}
               title={withKey(INBOX.goTo(n.about.label), 'inbox.go')}
               onClick={() => actions.go(n)}
@@ -227,7 +256,18 @@ export function NoticeDetail({
         </h2>
       </header>
       <Body n={n} actions={actions} />
+      {proposed &&
+        (proposal.data ? (
+          <Proposal routine={proposal.data.routine} />
+        ) : proposal.isError ? (
+          <p role="alert" className="text-destructive">
+            {INBOX.proposalFailed}
+          </p>
+        ) : (
+          <Skeleton role="status" aria-label={INBOX.proposalLoading} className="h-24 rounded-md" />
+        ))}
       <p className={FACTS}>
+        {settled(n) && <span>{INBOX.settled}</span>}
         <span>
           {INBOX.lastAt(stamp(n.latestAt, now))}
           {n.count > 1 && `, ${INBOX.firstAt(stamp(n.createdAt, now))}, ${INBOX.times(n.count)}`}

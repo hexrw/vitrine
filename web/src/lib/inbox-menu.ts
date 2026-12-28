@@ -4,9 +4,10 @@ import { OWNER_KINDS } from '@shared/inbox-kinds';
 import type { InboxNotification } from '@shared/types';
 import { INBOX } from './glossary-inbox';
 import { ROW_MENU } from './glossary-menus';
+import { ACTS, type ActName, actsOf, keyAct } from './inbox-acts';
 import type { MenuEntry } from './row-menu';
 
-export type InboxAction = 'open' | 'go' | 'read' | 'dismiss' | 'copy' | 'mute';
+export type InboxAction = ActName | 'open' | 'go' | 'read' | 'dismiss' | 'copy' | 'mute';
 
 export interface InboxMenuContext {
   /** Its text shows. */
@@ -30,10 +31,22 @@ export const canDismiss = (kind: string, away: boolean): boolean =>
   !away || !OWNER_KINDS.includes(kind);
 
 export function inboxMenu(
-  n: Pick<InboxNotification, 'readAt' | 'about' | 'kind'>,
+  n: Pick<InboxNotification, 'readAt' | 'about' | 'kind' | 'acts'>,
   ctx: InboxMenuContext,
 ): MenuEntry<InboxAction>[] {
+  const main = keyAct(n)?.act;
   const entries: (MenuEntry<InboxAction> | null)[] = [
+    ...actsOf(n).map(({ act }): MenuEntry<InboxAction> => {
+      const { label, note } = ACTS[act];
+      return {
+        id: act,
+        // Accepting is done where the proposal stands in full.
+        label: act === 'accept' ? `${label}…` : label,
+        note: act === 'accept' ? INBOX.readFirst : note,
+        group: 'answer',
+        ...(act === main ? { name: INBOX.act, shortcut: 'inbox.act' } : {}),
+      };
+    }),
     {
       id: 'open',
       label: ctx.open ? INBOX.closeIt : INBOX.readHere,

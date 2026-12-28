@@ -350,7 +350,20 @@ export const MENUS: {
     copyText: 'both',
     copyDraft: 'both',
   },
-  inbox: { open: 'both', go: 'both', read: 'both', dismiss: 'both', copy: 'both', mute: 'both' },
+  inbox: {
+    run: 'both',
+    resume: 'both',
+    accept: 'both',
+    decline: 'both',
+    wake: 'both',
+    carryOn: 'both',
+    open: 'both',
+    go: 'both',
+    read: 'both',
+    dismiss: 'both',
+    copy: 'both',
+    mute: 'both',
+  },
   // The Inbox's own menu, in its bar. Everything, where unread sessions are listed, is Advanced's.
   inboxPage: {
     readAll: 'both',

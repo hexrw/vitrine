@@ -1,0 +1,65 @@
+// The Inbox's one way to act on a notice's matter: each act through the function its own page calls
+// (api/routines.ts, api/lifecycle.ts). One at a time. The notice is read once it is done; refused,
+// the list is asked again, so a button the matter has outrun goes.
+import type { InboxAct, InboxNotification } from '@shared/types';
+import { useQueryClient } from '@tanstack/react-query';
+import { useRef, useState } from 'react';
+import { useRestoreRoutine } from '@/api/inbox';
+import { useCarryOn, useWakeUpAction } from '@/api/lifecycle';
+import { useRoutineCall } from '@/api/routines';
+import { toastFailure } from '@/features/errors/toast-failure';
+import { ACTS } from '@/lib/inbox-acts';
+
+export function useInboxActs({
+  read,
+  said,
+}: {
+  read: (n: InboxNotification) => void;
+  /** Says it is done, with Undo when there is one. */
+  said: (title: string, undo: (() => void) | null) => void;
+}) {
+  const client = useQueryClient();
+  const routine = useRoutineCall();
+  const wake = useWakeUpAction();
+  const carryOn = useCarryOn();
+  const restore = useRestoreRoutine();
+  const going = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const call = ({ act, id }: InboxAct): Promise<unknown> => {
+    switch (act) {
+      case 'run':
+      case 'resume':
+      case 'accept':
+        return routine.mutateAsync({ id, call: act });
+      case 'decline':
+        return routine.mutateAsync({ id, call: 'dismiss' });
+      case 'wake':
+        return wake.mutateAsync({ id, action: 'now' });
+      case 'carryOn':
+        return carryOn.mutateAsync(id);
+    }
+  };
+  const run = async (n: InboxNotification, act: InboxAct): Promise<void> => {
+    if (going.current) return;
+    going.current = true;
+    setBusy(true);
+    const words = ACTS[act.act];
+    try {
+      await call(act);
+      // A declined proposal can be proposed again; what the other acts began is under way.
+      const undo =
+        act.act === 'decline'
+          ? () => restore.mutate(act.id, { onError: (error) => toastFailure(words.failed, error) })
+          : null;
+      said(words.done(n.about?.label ?? n.title), undo);
+      read(n);
+    } catch (error) {
+      toastFailure(words.failed, error);
+    } finally {
+      going.current = false;
+      setBusy(false);
+      void client.invalidateQueries({ queryKey: ['inbox'] });
+    }
+  };
+  return { busy, run };
+}

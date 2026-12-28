@@ -11,6 +11,7 @@ The **Inbox** (G N, its unread count beside it) holds what happened and is worth
 ## Read and tidy
 
 - Newest first, by day. The chosen line's whole text stands beside the list, with what it is about and what you can do; on a phone it opens on a page of its own.
+- What can be settled is settled there: **Run now** for a routine that missed its time or failed, **Resume** for one that paused itself, **Wake now with its note**, **Carry on**. A proposed routine shows its whole prompt, folder and times over **Accept** and **Decline**. Once nothing is left to do, the line says Settled.
 - The mark says what it is: a cross for a failure, a diamond for a warning, a tick for finished work, a ring for the rest. An unread title is bold.
 - **Dismiss** one, or **Dismiss read** for every read one. **Mark all read** marks read every one the filters list. Each offers **Undo** for a few seconds, or press z.
 - On a phone, swipe a line to the left to dismiss it, or use its menu.
@@ -23,6 +24,7 @@ The **Inbox** (G N, its unread count beside it) holds what happened and is worth
 | j, k | Next, previous |
 | Enter | Read it, or open a folded line |
 | o | Go to what it is about |
+| y | Do what its first button says (never Accept) |
 | r | Read or unread |
 | e | Dismiss |
 | z | Undo |

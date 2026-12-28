@@ -7,9 +7,12 @@ import type {
   InboxNotification,
   InboxResponse,
   InboxRestore,
+  RoutineSaved,
 } from '@shared/types';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, jsonBody } from './client';
+import { bridgeApi } from './hosted';
+import { ROUTINES_KEY } from './routines';
 
 type Patch = (n: InboxNotification) => InboxNotification | null;
 
@@ -82,6 +85,22 @@ export function useRestoreInbox() {
     onSettled: () =>
       Promise.all(
         ['inbox', 'board'].map((key) => queryClient.invalidateQueries({ queryKey: [key] })),
+      ),
+  });
+}
+
+/** Undo after a proposal was declined from its notice: the routine is proposed again. */
+export function useRestoreRoutine() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      bridgeApi<RoutineSaved>(`/api/routines/${encodeURIComponent(id)}/restore`, {
+        method: 'POST',
+        body: jsonBody({}),
+      }),
+    onSettled: () =>
+      Promise.all(
+        [['inbox'], ROUTINES_KEY].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
       ),
   });
 }

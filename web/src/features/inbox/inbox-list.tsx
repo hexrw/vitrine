@@ -16,6 +16,7 @@ import { isPairedDevice } from '@/features/remote/caller';
 import { formatDateTime } from '@/lib/format';
 import { INBOX, kindLabel } from '@/lib/glossary-inbox';
 import { type InboxLine, kindsOf, noticeMark, noticeSecond } from '@/lib/inbox';
+import { settled } from '@/lib/inbox-acts';
 import { canDismiss } from '@/lib/inbox-menu';
 import { cn } from '@/lib/utils';
 
@@ -102,6 +103,7 @@ function NoticeLine({ n, view }: { n: InboxNotification; view: ListView }) {
           unread={unread}
           second={
             <span data-inbox-second="" className={CUT}>
+              {settled(n) && `${INBOX.settled} · `}
               {noticeSecond(n, kind)}
             </span>
           }

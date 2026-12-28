@@ -3,6 +3,7 @@ import type { SkillSummary, TodoItem } from '@shared/types';
 import type { BoardEntry } from './board';
 import { cardMenu } from './board-menu';
 import { REFUSAL, SKILLS } from './glossary-skills';
+import type { ActName } from './inbox-acts';
 import { inboxMenu } from './inbox-menu';
 import { focusAfter, grouped, keyHint, type MenuEntry } from './row-menu';
 import { skillMenu } from './skill-menu';
@@ -81,6 +82,25 @@ describe('an Inbox row’s menu', () => {
         .at(-1)
         ?.map((e) => e.id),
     ).toEqual(['mute']);
+  });
+
+  test('what can be done about it comes first, by its page’s words; the key is the main one’s, never Accept', () => {
+    const offered = (...acts: ActName[]) =>
+      inboxMenu(
+        { kind: 'note', readAt: null, about, acts: acts.map((act) => ({ act, id: 'r1' })) },
+        { open: false, path: '/s/c1', kind: 'Note' },
+      ).filter((e) => e.group === 'answer');
+    const said = (...acts: ActName[]) => offered(...acts).map((e) => [e.label, e.shortcut]);
+    expect(said('run')).toEqual([['Run now', 'inbox.act']]);
+    expect(said('resume')).toEqual([['Resume', 'inbox.act']]);
+    expect(said('wake')).toEqual([['Wake now with its note', 'inbox.act']]);
+    expect(said('carryOn')).toEqual([['Carry on', 'inbox.act']]);
+    expect(said('accept', 'decline')).toEqual([
+      ['Accept…', undefined],
+      ['Decline', undefined],
+    ]);
+    // Settled, or a kind that never has any.
+    expect(offered()).toEqual([]);
   });
 
   test('remote access’s own notices cannot be muted', () => {

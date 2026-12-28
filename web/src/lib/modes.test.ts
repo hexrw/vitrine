@@ -249,6 +249,10 @@ const MENU_ENTRIES: Record<MenuName, string[]> = {
         kind: 'note',
         readAt: null,
         about: { type: 'session', id: 'c1', label: 'Notes', path: '/s/c1' },
+        acts: (['run', 'resume', 'accept', 'decline', 'wake', 'carryOn'] as const).map((act) => ({
+          act,
+          id: 'r1',
+        })),
       },
       { open: false, path: '/s/c1', kind: 'Note' },
     ),

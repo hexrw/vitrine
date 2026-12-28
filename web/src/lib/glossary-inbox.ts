@@ -57,6 +57,18 @@ export const INBOX = {
   readHere: 'Read it here',
   closeIt: 'Close it',
   gone: 'no longer there',
+  /** What can be done about it here: the key's name, whatever the act of the notice at hand. */
+  act: 'Do it now',
+  /** Its matter is over: nothing is left to do about it. */
+  settled: 'Settled',
+  /** A proposed routine, read before it is accepted. */
+  readFirst: 'Shows its whole prompt, folder and times first',
+  proposalLoading: 'Loading the proposal',
+  proposalFailed: 'Could not load the proposal; its own page has it.',
+  nextTimes: 'Next times',
+  permissions: 'Permissions',
+  thePrompt: 'the prompt',
+  theCommand: 'the command',
   markRead: 'Mark read',
   markUnread: 'Mark unread',
   markAllRead: 'Mark all read',

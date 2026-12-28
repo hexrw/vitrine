@@ -153,6 +153,7 @@ const LABEL: Record<ShortcutId, string> = {
   'inbox.prev': 'Previous notification',
   'inbox.open': 'Read it here: its text shows and it is marked read',
   'inbox.go': 'Open what it is about, marking it read',
+  'inbox.act': 'Do it now: run, resume, wake or carry on, as its button says',
   'inbox.read': 'Mark read, or unread again',
   'inbox.dismiss': 'Dismiss it',
   'inbox.dismissRead': 'Dismiss every read notification',

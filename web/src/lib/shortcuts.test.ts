@@ -97,6 +97,7 @@ describe('bindingsFor', () => {
     expect(page.get('f')).toBe('inbox.filters');
     expect(page.get('.')).toBe('inbox.menu');
     expect(page.get('z')).toBe('inbox.undo');
+    expect(page.get('y')).toBe('inbox.act');
     // The current line's, wherever the focus is; a control with the focus keeps its own.
     expect(page.get('Enter')).toBe('inbox.open');
   });

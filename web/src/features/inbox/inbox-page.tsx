@@ -5,17 +5,20 @@
 // detail and an entry in the line's menu, and runs one function here.
 
 import { QUIET_BY_DEFAULT } from '@shared/inbox-kinds';
-import type { InboxNotification } from '@shared/types';
+import type { InboxAct, InboxNotification } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useRouter, useSearch } from '@tanstack/react-router';
 import {
+  AlarmClock,
   BellOff,
+  Check,
   ChevronLeft,
   Copy,
   Inbox,
   Mail,
   MailOpen,
   PanelTopOpen,
+  Play,
   SquareArrowOutUpRight,
   X,
 } from 'lucide-react';
@@ -64,6 +67,7 @@ import {
   stepTo,
   UNDO_MS,
 } from '@/lib/inbox';
+import { actsOf, keyAct } from '@/lib/inbox-acts';
 import {
   canDismiss,
   canMute,
@@ -77,6 +81,7 @@ import { UNDO_TOAST_MS } from '@/lib/swipe';
 import { BarActions, BarName, openFilters, Views } from './inbox-bar';
 import { type DetailActions, FoldDetail, NoticeDetail } from './inbox-detail';
 import { InboxList, type LineActions, type ListGroup, type ListView } from './inbox-list';
+import { useInboxActs } from './use-inbox-acts';
 
 const ALL_KINDS = '*';
 const GUIDE_PAGE = 'todo/the-inbox';
@@ -88,7 +93,10 @@ const lineOf = (id: string) =>
 const placeNow = () =>
   document.querySelector('[data-list-detail]')?.getAttribute('data-list-detail') ?? null;
 
-type PageActions = DetailActions & Pick<LineActions, 'pick'>;
+interface PageActions extends DetailActions, Pick<LineActions, 'pick'> {
+  /** Its text shows, open already or not. */
+  show: (id: string) => void;
+}
 
 /**
  * The Inbox's menu, for the line it opened on (a right-click, the menu key, Shift+F10, a long
@@ -107,6 +115,17 @@ function InboxRowMenu({
   const modes = useMode();
   const run = (n: InboxNotification, id: InboxAction) => {
     switch (id) {
+      case 'run':
+      case 'resume':
+      case 'accept':
+      case 'decline':
+      case 'wake':
+      case 'carryOn': {
+        const act = actsOf(n).find((a) => a.act === id);
+        if (act?.act === 'accept') actions.show(n.id);
+        else if (act) actions.act(n, act);
+        return;
+      }
       case 'open':
         actions.pick(n.id);
         return;
@@ -143,6 +162,12 @@ function InboxRowMenu({
           )}
           run={(id) => run(n, id)}
           icons={{
+            run: Play,
+            resume: Play,
+            accept: Check,
+            decline: X,
+            wake: AlarmClock,
+            carryOn: Play,
             open: PanelTopOpen,
             go: SquareArrowOutUpRight,
             read: n.readAt ? Mail : MailOpen,
@@ -394,8 +419,24 @@ export function InboxPage() {
       });
     }
   };
+  /** As a press on its line, but one that shows already stays open. */
+  const show = (id: string) => {
+    const shows = id === current && (page !== null || (placeNow() === 'under' && under));
+    if (!shows) pick(id);
+    focusLine(id);
+  };
+  const acts = useInboxActs({
+    said,
+    read: (n) => {
+      if (n.readAt === null) read(n, true);
+    },
+  });
+  const doAct = (n: InboxNotification, act: InboxAct) => void acts.run(n, act);
   const actions: PageActions = {
     pick,
+    show,
+    act: doAct,
+    acting: acts.busy,
     go: (n) => {
       const path = appPath(n.about?.path);
       if (path) goTo(n, path);
@@ -494,6 +535,13 @@ export function InboxPage() {
       pick(current);
     },
     'inbox.go': withLine(actions.go),
+    // Only what is on screen: in a narrow pane the line's text stands open first.
+    'inbox.act': () => {
+      const n = byId(current);
+      const act = n && keyAct(n);
+      if (!act || (placeNow() === 'under' && !under)) return false;
+      doAct(n, act);
+    },
     'inbox.read': withLine((n) => read(n, n.readAt === null)),
     'inbox.dismiss': () => {
       const fold = foldOf(current);

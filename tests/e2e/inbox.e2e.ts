@@ -436,3 +436,102 @@ test('one session typed into another: one notice with a count and the way to bot
   await detail(page).getByRole('link', { name: 'Sent by Fix the checkout' }).click();
   await expect(page).toHaveURL(new RegExp(`/s/${SESSIONS.checkout.id}$`));
 });
+
+test('acting in place: Y runs a missed routine and the notice is read and settled; a proposal is read before it is accepted', async ({
+  page,
+}) => {
+  // The acts come from the matter's state, which the server's own tests check: the page's answers
+  // are the test's own.
+  const now = Date.now();
+  let ran = false;
+  const about = (id: string, label: string) => ({
+    type: 'routine' as const,
+    id,
+    label,
+    path: `/routines?runs=${id}`,
+  });
+  const notices = (): InboxResponse['notifications'] => {
+    const base = {
+      body: null,
+      severity: 'notice' as const,
+      sessionId: null,
+      from: 'vitrine' as const,
+      fromSession: null,
+      count: 1,
+      createdAt: now,
+    };
+    return [
+      {
+        ...base,
+        id: 'missed-one',
+        kind: 'routine-missed',
+        title: 'Daily review missed its time',
+        about: about('r-1', 'Daily review'),
+        latestAt: now,
+        readAt: ran ? now : null,
+        acts: ran ? [] : [{ act: 'run', id: 'r-1' }],
+      },
+      {
+        ...base,
+        id: 'proposed-one',
+        kind: 'routine-proposed',
+        title: 'A session proposed Weekly report',
+        about: about('r-2', 'Weekly report'),
+        latestAt: now - 1,
+        readAt: now,
+        acts: [
+          { act: 'accept', id: 'r-2' },
+          { act: 'decline', id: 'r-2' },
+        ],
+      },
+    ];
+  };
+  const calls: string[] = [];
+  await page.route(/\/api\/inbox$/, (route) =>
+    route.fulfill({
+      json: { notifications: notices(), unread: ran ? 0 : 1, now } satisfies InboxResponse,
+    }),
+  );
+  await page.route('**/api/inbox/read', (route) => route.fulfill({ json: { changed: 1 } }));
+  await page.route(/\/api\/routines\/r-[12](\/\w+)?$/, (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (route.request().method() === 'POST') {
+      calls.push(path);
+      ran = true;
+      return route.fulfill({ json: {} });
+    }
+    return route.fulfill({
+      json: {
+        routine: {
+          id: 'r-2',
+          name: 'Weekly report',
+          action: 'start',
+          prompt: 'Write the report of the week from the merged pull requests.',
+          command: null,
+          cwd: '/Users/me/Work/shop',
+          whenText: 'Every Monday at 09:00',
+        },
+        runs: [],
+      },
+    });
+  });
+  await page.goto('/inbox');
+  await expect(detail(page).getByRole('button', { name: 'Run now' })).toBeVisible();
+  await page.keyboard.press('y');
+  await expect(page.getByText('Daily review started')).toBeVisible();
+  expect(calls).toEqual(['/api/routines/r-1/run']);
+  await expect(detail(page).getByRole('button', { name: 'Run now' })).toHaveCount(0);
+  await expect(row(page, 'Daily review missed its time')).toContainText('Settled');
+
+  // The proposal: what it would do stands over Accept, and the key does nothing.
+  await page.keyboard.press('j');
+  const proposal = detail(page).locator('[data-inbox-proposal]');
+  await expect(proposal).toContainText('Write the report of the week');
+  await expect(proposal).toContainText('/Users/me/Work/shop');
+  await expect(proposal).toContainText('Every Monday at 09:00');
+  await page.keyboard.press('y');
+  await page.waitForTimeout(300);
+  expect(calls).toHaveLength(1);
+  await detail(page).getByRole('button', { name: 'Accept', exact: true }).click();
+  await expect.poll(() => calls).toEqual(['/api/routines/r-1/run', '/api/routines/r-2/accept']);
+});

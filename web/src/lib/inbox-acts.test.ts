@@ -1,0 +1,40 @@
+import { describe, expect, test } from 'bun:test';
+import type { InboxAct } from '@shared/types';
+import { ACTS, type ActName, actsOf, keyAct, proposalOf, settled } from './inbox-acts';
+
+const having = (...acts: ActName[]) => ({ acts: acts.map((act): InboxAct => ({ act, id: 'r1' })) });
+
+describe('acting on a notice', () => {
+  test('the key runs the main act, never a proposal’s', () => {
+    expect(keyAct(having('run'))?.act).toBe('run');
+    expect(keyAct(having('carryOn'))?.act).toBe('carryOn');
+    expect(keyAct(having('accept', 'decline'))).toBeNull();
+    // A device that may not accept is offered the other alone: still no key.
+    expect(keyAct(having('decline'))).toBeNull();
+    expect(keyAct(having())).toBeNull();
+    expect(keyAct({})).toBeNull();
+  });
+
+  test('settled: nothing is left of what there was; a kind that never had any is not', () => {
+    expect(settled(having())).toBe(true);
+    expect(settled({})).toBe(false);
+    expect(settled(having('run'))).toBe(false);
+  });
+
+  test('an act of a later server is left out', () => {
+    const later = { acts: [{ act: 'postpone', id: 'r1' }, ...having('run').acts] as InboxAct[] };
+    expect(actsOf(later).map((a) => a.act)).toEqual(['run']);
+  });
+
+  test('a proposal is told by its Accept', () => {
+    expect(proposalOf(having('accept', 'decline'))).toBe('r1');
+    expect(proposalOf(having('run'))).toBeNull();
+  });
+
+  test('each says what it did', () => {
+    expect(ACTS.run.done('Daily review')).toBe('Daily review started');
+    expect(ACTS.decline.done('Daily review')).toBe('Daily review declined');
+    expect(ACTS.wake.done('Fix the cart')).toBe('Woken with its note');
+    expect(ACTS.resume.failed).toBe('Resume did not work');
+  });
+});

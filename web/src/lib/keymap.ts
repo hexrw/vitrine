@@ -109,6 +109,7 @@ export type ShortcutId =
   | 'inbox.prev'
   | 'inbox.open'
   | 'inbox.go'
+  | 'inbox.act'
   | 'inbox.read'
   | 'inbox.dismiss'
   | 'inbox.dismissRead'
@@ -306,6 +307,8 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'inbox.prev', keys: ['k'] },
     { id: 'inbox.open', keys: ['Enter'] },
     { id: 'inbox.go', keys: ['o'] },
+    // The main thing to do about it; never a proposal's Accept.
+    { id: 'inbox.act', keys: ['y'] },
     { id: 'inbox.read', keys: ['r'] },
     { id: 'inbox.dismiss', keys: ['e'] },
     { id: 'inbox.dismissRead', keys: ['c'] },

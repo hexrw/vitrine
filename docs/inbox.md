@@ -207,6 +207,8 @@ The title is "<session> finished, 34 min", the time worked. The body is the line
 
 **One line is current**, the first on arrival, and its detail shows: the whole text, what it is about as a link, when it first and last came, who sent it, and its actions in one row that never scrolls away. `j`, `k` and the arrows change it at once. A notice chosen with a click or Enter is read; one moved to is read once it has shown for a second (`READ_AFTER_MS`); the first one on arrival stays unread until the person comes to it. A notice read while it is current keeps its place, in the unread view and beside a folded line, until the person moves on (`stay`). In a pane under 860 px the detail opens under its line. On a phone it is a page of its own, `open` in the address, with Back to the line it came from.
 
+**Acting in place.** A notice whose matter can be settled carries `acts` (above, from the state of the matter now); `web/src/lib/inbox-acts.ts` is the one table from an act to its page's word and what the toast says, `use-inbox-acts.ts` calls the route that page calls. The acts are the detail's first buttons and the menu's first entries; `y` runs the main one while its text shows. A proposed routine is the exception: its whole prompt or command, folder, times and permissions stand in the detail (`proposal.tsx`), Accept waits until they do, the menu's Accept opens them, and no key accepts or declines; Decline has Undo. Once done the notice is read; refused, the list is asked again. With no acts left the line says "Settled". A permission, a plan or a question is never answered here.
+
 **The bar** holds the unread count, the views All and Unread, Filters (Kind and Severity), Mark all read, Dismiss read and the page's menu (`inboxPageMenu`: the same two, the unread sessions on Everything, which kinds come in, the Guide's page). In a narrow pane the views stand over the list and Dismiss read is in the menu alone. In the address: `show=unread`, `kind`, `severity=notice|warning`.
 
 **Undo.** The toast of a dismiss (one, a folded line's, every read one), of Mark all read and of a mute has Undo, for ten seconds at a desk, also on `z` while it shows: `POST /api/inbox/restore` puts each one's read and dismissed marks back as the page had them (`restoreMarks` in `src/core/inbox.ts`, as the helper's Undo does), and the first of them is current again.
@@ -218,6 +220,7 @@ The title is "<session> finished, 34 min", the time worked. The body is the line
 | `j`, `k` | Next, previous line; its detail shows at once |
 | `Enter` | Show its text and mark it read; open or close a folded line |
 | `o` | Open what it is about, marking it read |
+| `y` | The main thing to do about it (Run now, Resume, Wake now, Carry on); never a proposal's Accept |
 | `r` | Read or unread |
 | `e` | Dismiss, or every one of a folded line; the next line is current |
 | `z` | Undo the last change, while its toast shows |
@@ -260,5 +263,6 @@ A system notification through the browser's Notification permission is worth off
 - `tests/inbox.test.ts`: raising, folding (count, latest time, unread and back from dismissed), `once`, muted kinds, what it is about looked up and its link, expiry on a set clock; quiet kinds and muted sessions; what sessions and the outside send (kinds, scoped keys, untrusted text capped, `about`, the rate limit); the marks and the counts on the board; what can be done about each kind, as its matter stands; what is settled marked read, kind by kind; finished work on a moved clock; the views, the search and paging; each first kind raised once by its event; the API's checks; `vitrine notify` inside a session and outside.
 - `tests/helper.test.ts`: `list_inbox`, `mark_inbox` and its Undo; the helper's daily limit raised once.
 - `tests/model.test.ts`: migration 19 on an older store.
+- `web/src/lib/inbox-acts.test.ts`: which act the key runs, settled, a later server's act left out, the words.
 - `web/src/lib/inbox.test.ts`: filters, counts, days, a line's mark and second line, quiet ones folded, keys, the strip's rule, which warnings toast, app paths only.
 - `tests/e2e/inbox.e2e.ts`: the count after each action, open, dismiss, dismiss read, mute, the keys to an empty Inbox, a new warning as a toast, on its card and its page, info never toasting, 390 px.
