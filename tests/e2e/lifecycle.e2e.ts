@@ -267,7 +267,11 @@ test('Wake on a machine without Claude Code: the bar says why nothing runs and h
     );
     // Wake is there again once the page has taken the answer in; the words stay.
     await expect(wake.first()).toBeEnabled();
-    await expect(problem).toContainText('https://claude.com/claude-code');
+    await expect(problem).toContainText('Claude Code did not start');
+    await expect(problem.getByRole('link', { name: 'How to install' })).toHaveAttribute(
+      'title',
+      /https:\/\/claude\.com\/claude-code/,
+    );
     await page.unroute(answer);
     // The Chat view says the same above its box, with a Wake of its own.
     const switcher = page.getByRole('radiogroup', { name: /chat or terminal/i });
