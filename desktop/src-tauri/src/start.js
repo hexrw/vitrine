@@ -36,14 +36,22 @@
   // What the main window's page may ask of the app, all of it. New session's folder: the page's
   // Choose… asks for the system's dialog, and gets the path the person chose there or null
   // (folder.rs). The app's notifications: how the system stands to them, and Settings' Turn on, which
-  // has the system ask the person (notifying.rs). None takes an argument, and what the page passes is
-  // not handed on.
+  // has the system ask the person (notifying.rs). These take no argument, and what the page passes is
+  // not handed on. Then the person's Open in … (system/): which editors and terminals are here, and a
+  // session's folder or a file in it opened. The page names the session, one of three places and a
+  // path from the session's folder; which folder and which program is not the page's to say.
   if (!inPanel) {
     const ask = (command) => () => window.__TAURI_INTERNALS__.invoke(command);
+    const tell = (command, given) => window.__TAURI_INTERNALS__.invoke(command, given);
     window.__VITRINE_DESKTOP_BRIDGE__ = Object.freeze({
       chooseFolder: ask('choose_folder'),
       noticesState: ask('notices_state'),
       askNotices: ask('ask_notices'),
+      programs: ask('programs'),
+      openSessionFolder: (session, place) =>
+        tell('open_session_folder', { session: `${session}`, place: `${place}` }),
+      showSessionFile: (session, file, place) =>
+        tell('show_session_file', { session: `${session}`, file: `${file}`, place: `${place}` }),
     });
   }
 

@@ -2077,6 +2077,14 @@ export interface AppSettings {
   notificationAnswers?: boolean;
   /** Its notifications name the session and not what it asks. Default false. */
   notificationsHide?: boolean;
+  /**
+   * The editor the desktop app opens a session's folder or file in, by its id in
+   * src/shared/desktop-programs.ts; `auto` (the default), or one that is not here: the first found.
+   * This and the next: Mac-only, never the helper's or a session's.
+   */
+  editorProgram?: string;
+  /** The terminal it opens a session's folder in; `auto`: the system's own. */
+  terminalProgram?: string;
 }
 
 export type TimeFormat = 'auto' | '24h' | '12h';
@@ -10945,6 +10953,18 @@ export interface DesktopAnswerRequest {
   request: string;
   answer: 'allow' | 'deny';
   whole: string;
+}
+
+/**
+ * GET /api/desktop/sessions/:id/folder, by a hosted session's id or a Claude session's: what the
+ * desktop app opens at the person's press. It takes the app's nonce and answers with a proof
+ * (src/server/desktop-key.ts), without which the app opens nothing.
+ */
+export interface DesktopFolderResponse {
+  folder: string;
+  /** The settings `editorProgram` and `terminalProgram`. */
+  editor: string;
+  terminal: string;
 }
 
 export interface DesktopAsking extends DesktopSession {

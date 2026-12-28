@@ -1,7 +1,7 @@
 //! The two services `install.sh` set up: whether the server answers, whether it is installed, and
 //! asking the service manager to start what is down. The service manager is the parent of what it
 //! starts, so the app's end changes nothing. Nothing here stops or restarts anything. And the two
-//! things the app tells the server (`Word`).
+//! things the app tells the server (`Word`), and how it asks for what it acts on (`ask`).
 use std::ffi::OsString;
 use std::io::{Error, ErrorKind, Read, Result, Write};
 use std::net::{TcpStream, ToSocketAddrs};
@@ -39,6 +39,29 @@ pub fn status(address: &Url) -> Option<Answer> {
         )
     });
     parse(&asked.ok()?)
+}
+
+/// An answer the app acts on, with the proof that came with it (proof.rs).
+pub struct Said {
+    pub code: u16,
+    pub proof: Option<String>,
+    pub body: Vec<u8>,
+}
+
+/// Asks for something the app acts on: the server puts a proof made with the nonce beside it. None
+/// when nothing answers.
+pub fn ask(address: &Url, path: &str, nonce: &str) -> Option<Said> {
+    let said = send(address, LIMIT, |host| {
+        format!(
+            "GET {path} HTTP/1.1\r\nHost: {host}\r\nAccept: application/json\r\nX-Vitrine-Nonce: {nonce}\r\nConnection: close\r\n\r\n"
+        )
+    });
+    let (code, head, body) = read(&said.ok()?)?;
+    let proof = head.lines().find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        (name.eq_ignore_ascii_case("x-vitrine-proof")).then(|| value.trim().to_string())
+    });
+    Some(Said { code, proof, body })
 }
 
 /// What the app tells the server. There is nothing else it writes.
@@ -160,13 +183,14 @@ fn joined(mut chunks: &[u8]) -> Vec<u8> {
     body
 }
 
-fn parse(said: &[u8]) -> Option<Answer> {
+/// An answer's status, its head and its body, whichever way that came.
+fn read(said: &[u8]) -> Option<(u16, String, Vec<u8>)> {
     let split = said.windows(4).position(|four| four == b"\r\n\r\n");
     let (head, body) = match split {
         Some(at) => (&said[..at], &said[at + 4..]),
         None => (said, &said[said.len()..]),
     };
-    let head = String::from_utf8_lossy(head);
+    let head = String::from_utf8_lossy(head).into_owned();
     let code = head
         .strip_prefix("HTTP/1.")?
         .split_whitespace()
@@ -178,6 +202,11 @@ fn parse(said: &[u8]) -> Option<Answer> {
         .lines()
         .any(|line| line.starts_with("transfer-encoding:") && line.contains("chunked"));
     let body = if chunked { joined(body) } else { body.to_vec() };
+    Some((code, head, body))
+}
+
+fn parse(said: &[u8]) -> Option<Answer> {
+    let (code, _, body) = read(said)?;
     let json: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
     Some(Answer {
         code,

@@ -112,11 +112,12 @@ ours() {
 installed() { ours && grep -qF "\"root\": \"$ROOT\"" "$INSTALL" 2>/dev/null; }
 
 # What the app reads when it starts: the server's address, when it is one on this computer over
-# plain http, else localhost at the server's port. `root` is for this script alone.
+# plain http, else localhost at the server's port; and the data folder, where the key is by which it
+# knows that server. `root` is for this script alone.
 install_json() (
   cd /
   # shellcheck disable=SC2016 # JavaScript, not shell
-  CONFIG=$DATA/config.json ROOT=$ROOT "$BUN" -e '
+  DATA=$DATA CONFIG=$DATA/config.json ROOT=$ROOT "$BUN" -e '
     let config = {};
     try {
       config = JSON.parse(require("node:fs").readFileSync(process.env.CONFIG, "utf8")) ?? {};
@@ -126,7 +127,7 @@ install_json() (
       const { protocol, hostname, origin } = new URL(config.url);
       if (protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(hostname)) address = origin;
     } catch {}
-    console.log(JSON.stringify({ address, root: process.env.ROOT }, null, 2));
+    console.log(JSON.stringify({ address, data: process.env.DATA, root: process.env.ROOT }, null, 2));
   '
 )
 

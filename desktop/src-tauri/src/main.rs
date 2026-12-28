@@ -1,8 +1,9 @@
 //! Vitrine's desktop app: a window onto the server that already runs on this computer, an item in the
 //! menu bar that says what waits (menubar.rs), and the "needs you" panel (panel.rs). The page in the
 //! window is the server's own, as a browser shows it, and can ask the app for a folder the person
-//! chooses (folder.rs) and whether the system lets it notify (notifying.rs), and nothing else. The
-//! app starts no server or daemon of its own and stops none (docs/desktop.md).
+//! chooses (folder.rs), whether the system lets it notify (notifying.rs), and to open a session's
+//! folder or file for the person (system/), and nothing else. The app starts no server or daemon of
+//! its own and stops none (docs/desktop.md).
 mod folder;
 #[cfg(target_os = "macos")]
 mod front;
@@ -15,10 +16,13 @@ mod notices_linux;
 mod notices_mac;
 mod notifying;
 mod panel;
+mod proof;
 mod rules;
 mod service;
+mod system;
 mod waiting;
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::Mutex;
@@ -52,6 +56,8 @@ struct Board {
 
 struct Desk {
     address: Url,
+    /// The install's data folder, where the key its server proves itself with is (proof.rs).
+    data: Option<PathBuf>,
     board: Mutex<Board>,
     /// Which wait for the server is the current one; an older one ends.
     wait: AtomicU64,
@@ -69,6 +75,7 @@ struct Desk {
     panel: panel::State,
     folder: folder::State,
     notifying: notifying::State,
+    system: system::State,
     /// A debug build under test (rules::switches).
     test: bool,
 }
@@ -137,7 +144,10 @@ fn main() {
             panel::hide_panel,
             folder::choose_folder,
             notifying::notices_state,
-            notifying::ask_notices
+            notifying::ask_notices,
+            system::programs,
+            system::open_session_folder,
+            system::show_session_file
         ])
         .on_window_event(|window, event| {
             if window.label() == PANEL {
@@ -168,16 +178,16 @@ fn main() {
 }
 
 fn set_up(app: &AppHandle, switches: Switches) -> tauri::Result<()> {
-    let address = switches.address.unwrap_or_else(|| {
-        let install = app
-            .path()
-            .app_config_dir()
-            .map(|folder| folder.join("install.json"));
-        let text = install
-            .ok()
-            .and_then(|file| std::fs::read_to_string(file).ok());
-        rules::install_address(text.as_deref())
-    });
+    let install = app.path().app_config_dir().ok();
+    let install = install.and_then(|at| std::fs::read_to_string(at.join("install.json")).ok());
+    // Another server's address comes with its own data folder, or with none.
+    let (address, data) = match switches.address {
+        Some(address) => (address, switches.data),
+        None => (
+            rules::install_address(install.as_deref()),
+            rules::install_data(install.as_deref()),
+        ),
+    };
     let answer = service::status(&address);
     let said = format!("status {answer:?}");
     let shown = if answer.is_some() {
@@ -188,6 +198,7 @@ fn set_up(app: &AppHandle, switches: Switches) -> tauri::Result<()> {
     let (nudge, nudges) = channel();
     let desk = Desk {
         address,
+        data,
         board: Mutex::new(Board {
             shown,
             ready: false,
@@ -203,6 +214,7 @@ fn set_up(app: &AppHandle, switches: Switches) -> tauri::Result<()> {
         panel: panel::State::new(),
         folder: folder::State::default(),
         notifying: notifying::State::default(),
+        system: system::State::default(),
         test: switches.test,
     };
     desk.say(format_args!("address {}", desk.address));
@@ -213,6 +225,7 @@ fn set_up(app: &AppHandle, switches: Switches) -> tauri::Result<()> {
     menu(app)?;
     panel::allow_hiding(app)?;
     folder::allow(app)?;
+    system::start(app)?;
     // Before the app is done starting: a click on a notice may be what started it.
     notifying::start(app)?;
     open_window(app, shown)?;
@@ -330,8 +343,22 @@ fn take_orders(app: &AppHandle) {
                 }
                 Some(Order::Link(link)) => follow(&app, &link),
                 Some(Order::Folder(path)) => *desk.folder.said.lock().unwrap() = path,
-                Some(Order::Choose) => page_calls(&app, "chooseFolder", "chose"),
-                Some(Order::Notices) => page_calls(&app, "askNotices", "notices"),
+                Some(Order::Choose) => page_calls(&app, "chooseFolder()", "chose"),
+                Some(Order::Programs) => page_calls(&app, "programs()", "programs"),
+                Some(Order::Open { session, place }) => {
+                    let call = format!("openSessionFolder({session:?}, {place:?})");
+                    page_calls(&app, &call, "opened");
+                }
+                Some(Order::Show {
+                    session,
+                    place,
+                    file,
+                }) => {
+                    let file = serde_json::json!(file);
+                    let call = format!("showSessionFile({session:?}, {file}, {place:?})");
+                    page_calls(&app, &call, "opened");
+                }
+                Some(Order::Notices) => page_calls(&app, "askNotices()", "notices"),
                 Some(Order::Press(press)) => {
                     let last = desk.notifying.last.lock().unwrap().clone();
                     match last {
@@ -354,11 +381,14 @@ fn take_orders(app: &AppHandle) {
 
 /// The main window's page calls this of the app's, and has the answer as its title.
 #[cfg(debug_assertions)]
-fn page_calls(app: &AppHandle, what: &str, answered: &str) {
+fn page_calls(app: &AppHandle, call: &str, answered: &str) {
     if let Some(window) = app.get_webview_window(MAIN) {
         let _ = window.eval(format!(
-            "window.__VITRINE_DESKTOP_BRIDGE__.{what}().then(
-                (answer) => {{ document.title = `{answered} ${{answer}}`; }},
+            "window.__VITRINE_DESKTOP_BRIDGE__.{call}.then(
+                (answer) => {{
+                    const said = typeof answer === 'object' ? JSON.stringify(answer) : answer;
+                    document.title = `{answered} ${{said}}`;
+                }},
                 (error) => {{ document.title = `refused: ${{error}}`; }},
             )"
         ));

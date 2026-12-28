@@ -168,6 +168,8 @@ export const SESSION_NEVER_READS: readonly string[] = [
   // What the owner asked a session on the side, and what stands unsent in a box.
   `${ONE}/asks`,
   `${ONE}/chat/kept-draft`,
+  // What the desktop app opens on the owner's screen.
+  '/api/desktop/sessions/:id/folder',
   // A terminal's WebSocket.
   `${ONE}/terminal`,
 ];

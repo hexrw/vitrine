@@ -75,8 +75,9 @@ export const MAC_ONLY: readonly RouteRule[] = [
   ['GET', '/api/gate'],
   ['all', '/api/access'],
   // What the desktop app on this machine asks for its window, its menu bar item and its
-  // notifications, that it sends those, and the button pressed on one.
+  // notifications, that it sends those, the button pressed on one, and the folder it opens here.
   ['GET', '/api/desktop/status'],
+  ['GET', '/api/desktop/sessions/:id/folder'],
   ['POST', '/api/desktop/lease'],
   ['POST', '/api/desktop/answer'],
   // Applying approved improvements writes Claude Code's instructions and skills here, and Undo
@@ -268,6 +269,9 @@ export const MAC_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof A
   'desktopNotifications',
   'notificationAnswers',
   'notificationsHide',
+  // The programs it starts here.
+  'editorProgram',
+  'terminalProgram',
 ]);
 
 /**

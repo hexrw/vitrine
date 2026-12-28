@@ -4,9 +4,10 @@
 // what is at work; the shortcut chosen for the panel; and who hears none of that. Then what its
 // notifications need: the request a prompt is answered by and whether one may answer it, who rests,
 // the settings; the answer a notification's button gives, by the path a card's takes; and that only
-// a caller on this computer says anything.
+// a caller on this computer says anything. And a session's folder, which the app opens, with its
+// proof (src/server/desktop-key.ts).
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
@@ -26,6 +27,7 @@ import {
 import { ensureSession, listSessions } from '../src/core/store.ts';
 import { FrameReader, jsonFrame, parseMessage } from '../src/daemon/protocol.ts';
 import { ChatLive } from '../src/server/chat-live.ts';
+import { desktopKey } from '../src/server/desktop-key.ts';
 import { desktopRoutes } from '../src/server/desktop-routes.ts';
 import { needsYou } from '../src/shared/needs-you.ts';
 import type { DesktopStatusResponse, HostedSession } from '../src/shared/types.ts';
@@ -417,5 +419,58 @@ describe('what the app says', () => {
     expect((await post('/api/desktop/lease', { notifying: true }, outside))[0]).toBe(403);
     expect(leases).toEqual([]);
     expect(chat.state('asks').request?.id).toBe(request.id);
+  });
+});
+
+describe('the folder the app opens for the person', () => {
+  const NONCE = 'a1'.repeat(16);
+  const folder = (id: string, headers: Record<string, string> = { 'X-Vitrine-Nonce': NONCE }) =>
+    appOn(join(dir, 'none.sock')).request(`/api/desktop/sessions/${id}/folder`, { headers }, env);
+
+  test('a session’s, by either id, with the programs chosen and a proof over all of it', async () => {
+    const hosted = createHosted(db, {
+      cwd: '/Users/me/my "shop"',
+      state: 'sleeping',
+      origin: 'new',
+    });
+    ensureSession(db, 'opens-1', { cwd: '/Users/me/other' });
+    setSettings(db, parseSettingsPatch({ editorProgram: 'zed' }));
+    for (const [id, cwd] of [
+      [hosted.id, '/Users/me/my "shop"'],
+      ['opens-1', '/Users/me/other'],
+    ] as const) {
+      const res = await folder(id);
+      expect(res.status).toBe(200);
+      const body = await res.text();
+      expect(JSON.parse(body)).toEqual({ folder: cwd, editor: 'zed', terminal: 'auto' });
+      const key = readFileSync(join(dir, 'data', 'desktop', 'key'), 'utf8').trim();
+      const path = `/api/desktop/sessions/${id}/folder`;
+      const proof = new Bun.CryptoHasher('sha256', Buffer.from(key, 'hex'));
+      proof.update(`${NONCE}\n${path}\n${body}`);
+      expect(res.headers.get('X-Vitrine-Proof')).toBe(proof.digest('hex'));
+    }
+    resetSettings(db, ['editorProgram']);
+  });
+
+  test('with a key for this account alone, kept, and made again when it is none', () => {
+    const file = join(dir, 'data', 'desktop', 'key');
+    const key = desktopKey();
+    expect(key).toMatch(/^[0-9a-f]{64}$/);
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(desktopKey()).toBe(key);
+    writeFileSync(file, 'cut sho');
+    const next = desktopKey();
+    expect(next).toMatch(/^[0-9a-f]{64}$/);
+    expect(next).not.toBe(key);
+  });
+
+  test('none for a session that is not there, without a nonce, or from outside', async () => {
+    expect((await folder('nobody')).status).toBe(404);
+    expect((await folder('opens-1', {})).status).toBe(400);
+    expect((await folder('opens-1', { 'X-Vitrine-Nonce': 'short' })).status).toBe(400);
+    const outside = { 'X-Vitrine-Nonce': NONCE, 'X-Forwarded-For': '100.64.0.9' };
+    const refused = await folder('opens-1', outside);
+    expect(refused.status).toBe(403);
+    expect(await refused.text()).not.toContain('/Users/me/other');
   });
 });

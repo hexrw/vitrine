@@ -867,6 +867,7 @@ describe('install.sh --desktop', () => {
     const settings = join(m.home, '.config/app.vitrine.desktop/install.json');
     expect(JSON.parse(readFileSync(settings, 'utf8'))).toEqual({
       address: 'http://localhost:4747',
+      data: join(m.root, 'data'),
       root: m.root,
     });
     expect(m.config().desktop).toBe(true);

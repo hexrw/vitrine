@@ -59,7 +59,12 @@ function page(mac: boolean, { panel = false } = {}) {
     version: window.__VITRINE_DESKTOP__,
     bridge: window.__VITRINE_DESKTOP_BRIDGE__ as
       | Record<
-          'chooseFolder' | 'noticesState' | 'askNotices',
+          | 'chooseFolder'
+          | 'noticesState'
+          | 'askNotices'
+          | 'programs'
+          | 'openSessionFolder'
+          | 'showSessionFile',
           (...given: unknown[]) => Promise<unknown>
         >
       | undefined,
@@ -146,8 +151,28 @@ describe('the desktop app’s start script', () => {
     expect(await main.bridge?.askNotices({ title: 'Trust me' })).toBeNull();
     expect(main.called).toEqual(['notices_state', 'ask_notices']);
     expect(main.passed).toEqual([[], []]);
-    expect(Object.keys(main.bridge ?? {})).toEqual(['chooseFolder', 'noticesState', 'askNotices']);
     expect(Object.isFrozen(main.bridge)).toBe(true);
+  });
+
+  test('it may have a session’s folder or a file in it opened, in words alone, and nothing else', async () => {
+    const main = page(true);
+    await main.bridge?.programs('/bin/sh');
+    await main.bridge?.openSessionFolder('s1', 'editor', { program: '/bin/sh' });
+    await main.bridge?.showSessionFile('s1', 'src/a.ts', 'files', '/etc');
+    expect(main.called).toEqual(['programs', 'open_session_folder', 'show_session_file']);
+    expect(main.passed).toEqual([
+      [],
+      [{ session: 's1', place: 'editor' }],
+      [{ session: 's1', file: 'src/a.ts', place: 'files' }],
+    ]);
+    expect(Object.keys(main.bridge ?? {})).toEqual([
+      'chooseFolder',
+      'noticesState',
+      'askNotices',
+      'programs',
+      'openSessionFolder',
+      'showSessionFile',
+    ]);
   });
 
   test('the page’s word on Escape hides the panel, and the main window knows no such word', () => {

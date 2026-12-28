@@ -15,7 +15,7 @@ use crate::notices::Press;
 const DEFAULT_ADDRESS: &str = "http://localhost:4747";
 
 /// What Claude Code sets for the programs a session starts.
-const SESSION_MARKS: [&str; 2] = ["CLAUDECODE", "CLAUDE_CODE_SESSION_ID"];
+pub const SESSION_MARKS: [&str; 2] = ["CLAUDECODE", "CLAUDE_CODE_SESSION_ID"];
 
 /// Variables that let another program drive a web view or look into it. Removed before there is one.
 pub const REMOTE_CONTROL: [&str; 2] = ["TAURI_WEBVIEW_AUTOMATION", "WEBKIT_INSPECTOR_SERVER"];
@@ -37,8 +37,10 @@ pub fn started_by_session(var: impl Fn(&str) -> Option<String>) -> bool {
 pub struct Switches {
     /// `VITRINE_DESKTOP_URL`: the address to open instead of the install's; loopback only.
     pub address: Option<Url>,
+    /// `VITRINE_DESKTOP_DATA`: that server's data folder, where its key is (proof.rs).
+    pub data: Option<PathBuf>,
     /// `VITRINE_DESKTOP_TEST=1`: starts inside a session, prints what it does, and neither opens a
-    /// browser, saves a download nor starts a service.
+    /// program, saves a download nor starts a service.
     pub test: bool,
 }
 
@@ -49,8 +51,14 @@ pub fn switches(debug: bool, var: impl Fn(&str) -> Option<String>) -> Switches {
     }
     Switches {
         address: var("VITRINE_DESKTOP_URL").as_deref().and_then(loopback),
+        data: var("VITRINE_DESKTOP_DATA").and_then(whole),
         test: var("VITRINE_DESKTOP_TEST").as_deref() == Some("1"),
     }
+}
+
+/// A path that says where it is by itself.
+fn whole(path: String) -> Option<PathBuf> {
+    Some(PathBuf::from(path)).filter(|path| path.is_absolute())
 }
 
 /// An address the app may open: plain http on this computer. The path and the rest are dropped.
@@ -75,12 +83,18 @@ pub fn install_address(install_json: Option<&str>) -> Url {
         .unwrap_or_else(|| Url::parse(DEFAULT_ADDRESS).expect("the default address is one"))
 }
 
+/// The install's data folder, from the same file; None when an older `desktop/build` wrote it.
+pub fn install_data(install_json: Option<&str>) -> Option<PathBuf> {
+    let install: serde_json::Value = serde_json::from_str(install_json?).ok()?;
+    whole(install.get("data")?.as_str()?.into())
+}
+
 /// Which page the app last put in its window.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Shown {
     /// Its own page, "Vitrine is not running" (ui/), which may ask the app to start the services.
     Own,
-    /// The page the server serves, which may ask the app for a folder (folder.rs) and nothing else.
+    /// The page the server serves, which may ask the app for the few things start.js names.
     Server,
 }
 
@@ -238,8 +252,8 @@ pub fn panel_may_load(url: &Url, address: &Url) -> bool {
     }
 }
 
-/// The origin whose page may call `hide_panel` in the panel and `choose_folder` in the main window,
-/// as the run-time capabilities name it: a URL pattern, in which the colons of `[::1]` would each
+/// The origin whose page may call `hide_panel` in the panel and the commands of the main window, as
+/// the run-time capabilities name it: a URL pattern, in which the colons of `[::1]` would each
 /// start a name.
 pub fn install_origin(address: &Url) -> String {
     address
@@ -552,6 +566,20 @@ pub enum Order {
     /// `notices`: the main window's page has the system asked whether the app may notify, which under
     /// test it may from then on, and has the answer as its title.
     Notices,
+    /// `programs`: the page asks which editors and terminals are here.
+    Programs,
+    /// `open editor <session>`, `open terminal <session>`, `open files <session>`: the page has a
+    /// session's folder opened, which under test is a line; the answer is its title.
+    Open {
+        session: String,
+        place: String,
+    },
+    /// `show editor <session> <file>`, `show files <session> <file>`: the same with a file of it.
+    Show {
+        session: String,
+        place: String,
+        file: String,
+    },
     /// `press allow`, `press deny`, `press open` or `press away`: on the last notice.
     Press(Press),
     /// `close`: the main window's close button.
@@ -566,6 +594,23 @@ pub fn order(line: &str) -> Option<Order> {
         ("panel", "") => Some(Order::Panel),
         ("choose", "") => Some(Order::Choose),
         ("notices", "") => Some(Order::Notices),
+        ("programs", "") => Some(Order::Programs),
+        ("open", rest) => {
+            let (place, session) = rest.split_once(' ')?;
+            is_id(session).then(|| Order::Open {
+                session: session.into(),
+                place: place.into(),
+            })
+        }
+        ("show", rest) => {
+            let mut words = rest.splitn(3, ' ');
+            let (place, session, file) = (words.next()?, words.next()?, words.next()?);
+            is_id(session).then(|| Order::Show {
+                session: session.into(),
+                place: place.into(),
+                file: file.into(),
+            })
+        }
         ("press", press) => Press::of(press).map(Order::Press),
         ("close", "") => Some(Order::Close),
         ("quit", "") => Some(Order::Quit),
@@ -617,15 +662,17 @@ mod tests {
             asked,
             Switches {
                 address: None,
+                data: None,
                 test: false
             }
         );
     }
 
     #[test]
-    fn a_debug_build_reads_both_and_still_opens_this_computer_only() {
+    fn a_debug_build_reads_all_three_and_still_opens_this_computer_only() {
         let held = [
             ("VITRINE_DESKTOP_URL", "http://localhost:4801"),
+            ("VITRINE_DESKTOP_DATA", "/tmp/e2e/data"),
             ("VITRINE_DESKTOP_TEST", "1"),
         ];
         let asked = switches(true, environment(&held));
@@ -633,14 +680,27 @@ mod tests {
             asked,
             Switches {
                 address: Some(url("http://localhost:4801/")),
+                data: Some("/tmp/e2e/data".into()),
                 test: true
             }
         );
         let held = [
             ("VITRINE_DESKTOP_URL", "http://example.com"),
+            ("VITRINE_DESKTOP_DATA", "data"),
             ("VITRINE_DESKTOP_TEST", "yes"),
         ];
         assert_eq!(switches(true, environment(&held)), Switches::default());
+    }
+
+    #[test]
+    fn the_data_folder_is_the_install_s_whole_path_or_none() {
+        let read = |text| install_data(Some(text));
+        let data = r#"{"address":"http://localhost:4747","data":"/Users/me/vitrine/data"}"#;
+        assert_eq!(read(data), Some("/Users/me/vitrine/data".into()));
+        for text in [r#"{"data":"data"}"#, r#"{"data":7}"#, "{}", "", "[]"] {
+            assert_eq!(read(text), None, "{text}");
+        }
+        assert_eq!(install_data(None), None);
     }
 
     #[test]
@@ -1141,6 +1201,26 @@ mod tests {
         assert_eq!(order("press allow"), Some(Order::Press(Press::Allow)));
         assert_eq!(order("press"), None);
         assert_eq!(order("press always"), None);
+        assert_eq!(order("programs"), Some(Order::Programs));
+        let (session, place) = ("s1".to_string(), "editor".to_string());
+        assert_eq!(
+            order("open editor s1"),
+            Some(Order::Open {
+                session: session.clone(),
+                place: place.clone()
+            })
+        );
+        assert_eq!(
+            order("show editor s1 src/my cart.ts"),
+            Some(Order::Show {
+                session,
+                place,
+                file: "src/my cart.ts".into()
+            })
+        );
+        for line in ["open", "open editor", "open editor ../s1", "show files s1"] {
+            assert_eq!(order(line), None, "{line}");
+        }
         assert_eq!(order("folder none"), Some(Order::Folder(None)));
         assert_eq!(
             order("folder /Users/me/my shop\n"),

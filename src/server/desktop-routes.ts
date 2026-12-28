@@ -1,9 +1,10 @@
 // What the desktop app asks (docs/desktop.md): before it opens its window, whether a Vitrine is
 // here, which one, and whether its session daemon answers; then every few seconds, for its menu bar
 // item and its notifications, what waits on the owner and what is at work (src/core/desktop.ts). The
-// app waits two seconds in all, so a daemon that does not answer in one counts as down. And the two
+// app waits two seconds in all, so a daemon that does not answer in one counts as down. The two
 // things it says: that it sends the system notifications (desktop-lease.ts), and the button pressed
-// on one.
+// on one. And what it acts on, with a proof that this server said it (desktop-key.ts): a session's
+// folder, to open it for the person.
 //
 // Who may: any process of the owner's on this computer, a session's too, as the session list
 // (`GET /api/sessions`) says the same of each session. A paired device has no use for it
@@ -11,17 +12,26 @@
 // hears the version and the daemon only: part of the rest is the daemon's list, which such a caller
 // does not get without the board access token either (src/server/terminals.ts). What the app says is
 // the owner's at this computer alone: no session (src/server/owner-table.ts), no paired device, and
-// from outside not with the board access token either.
+// from outside not with the board access token either. So is a session's folder.
+import { eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import packageJson from '../../package.json' with { type: 'json' };
 import type { Db } from '../core/db.ts';
 import { desktopNow, wholeOf } from '../core/desktop.ts';
-import { listHosted, toHosted, withSdkStatus } from '../core/hosted.ts';
+import { getHosted, listHosted, toHosted, withSdkStatus } from '../core/hosted.ts';
+import * as t from '../core/schema.ts';
 import { getSettings } from '../core/settings.ts';
 import { withLifecycle } from '../daemon/archive.ts';
 import { call } from '../daemon/client.ts';
-import type { ChatAnswerResponse, DesktopStatusResponse, HostedSession } from '../shared/types.ts';
+import { FIRST_FOUND } from '../shared/desktop-programs.ts';
+import type {
+  ChatAnswerResponse,
+  DesktopFolderResponse,
+  DesktopStatusResponse,
+  HostedSession,
+} from '../shared/types.ts';
 import { ChatAnswerError, type ChatLive } from './chat-live.ts';
+import { proven } from './desktop-key.ts';
 import type { DesktopLease } from './desktop-lease.ts';
 import { callerOf } from './gate.ts';
 
@@ -41,6 +51,12 @@ async function askDaemon(
     : { daemon: false, hosted: listHosted(db).map((row) => toHosted(row)) };
 }
 
+/** The folder of a session, by its id on the Sessions page or its Claude session's. */
+const folderOf = (db: Db, id: string): string | null =>
+  getHosted(db, id)?.cwd ??
+  db.select({ cwd: t.sessions.cwd }).from(t.sessions).where(eq(t.sessions.id, id)).get()?.cwd ??
+  null;
+
 const CHANGED = 'That is no longer what is asked: answer it on its page.';
 
 export interface DesktopRouteOptions {
@@ -56,10 +72,11 @@ export function desktopRoutes(
   db: Db,
   { live, lease, socket }: DesktopRouteOptions,
 ): void {
-  for (const path of ['/api/desktop/lease', '/api/desktop/answer']) {
+  const FOLDER = '/api/desktop/sessions/:id/folder';
+  for (const path of ['/api/desktop/lease', '/api/desktop/answer', FOLDER]) {
     app.use(path, async (c, next) => {
       if (callerOf(c).kind !== 'local') {
-        return c.json({ error: 'Only the desktop app on this computer says this.' }, 403);
+        return c.json({ error: 'Only the desktop app on this computer asks this.' }, 403);
       }
       await next();
     });
@@ -98,6 +115,19 @@ export function desktopRoutes(
       if (error instanceof ChatAnswerError) return c.json({ error: error.message }, error.status);
       throw error;
     }
+  });
+
+  // Asked at the person's press of Open in …, never by the page: the app takes a session from that,
+  // and the folder and the programs from here.
+  app.get(FOLDER, (c) => {
+    const folder = folderOf(db, c.req.param('id'));
+    if (!folder) return c.json({ error: 'No such session, or none with a folder.' }, 404);
+    const { editorProgram, terminalProgram } = getSettings(db);
+    return proven(c, {
+      folder,
+      editor: editorProgram ?? FIRST_FOUND,
+      terminal: terminalProgram ?? FIRST_FOUND,
+    } satisfies DesktopFolderResponse);
   });
 
   app.get('/api/desktop/status', async (c) => {

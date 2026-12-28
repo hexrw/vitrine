@@ -1,6 +1,6 @@
 {
   "identifier": "local",
-  "description": "What the app's own page (ui/) may call. No \"remote\": what the server's page may call in each window is added at run time (folder.rs, notifying.rs, panel.rs).",
+  "description": "What the app's own page (ui/) may call. No \"remote\": what the server's page may call in each window is added at run time (folder.rs, notifying.rs, panel.rs, system/).",
   "windows": ["main"],
   "local": true,
   "permissions": ["allow-start-service", "allow-retry"]

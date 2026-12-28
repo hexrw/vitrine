@@ -4,6 +4,7 @@
 // rows from it, so a new setting is added here once. The labels and descriptions are the
 // settings' words on every screen (the glossary rule): the page takes them from here.
 import { CHECK_IN_TIME, CHECK_IN_TIMES_MAX } from './check-ins.ts';
+import { type DesktopProgram, EDITORS, FIRST_FOUND, TERMINALS } from './desktop-programs.ts';
 import { INBOX_KINDS, MUTED_BY_DEFAULT, OWNER_KINDS, QUIET_BY_DEFAULT } from './inbox-kinds.ts';
 import { SIDEBAR_ITEMS } from './sidebar-items.ts';
 import {
@@ -194,6 +195,12 @@ const startChoice = (
   ],
   helper: 'never',
 });
+
+/** The programs a setting chooses from, with what leaving it alone means. */
+const programs = (first: string, known: readonly DesktopProgram[]) => [
+  { value: FIRST_FOUND, label: first },
+  ...known.map(({ id, name }) => ({ value: id, label: name })),
+];
 
 /** Every key of AppSettings has one, in the order the Settings page shows them. */
 const DEFINITIONS: {
@@ -2083,6 +2090,27 @@ const DEFINITIONS: {
     description:
       'The desktop app’s notifications name the session alone, for a screen others can see. They then have no Allow and Deny.',
     default: false,
+    helper: 'never',
+  },
+  // What Open in … starts (docs/desktop.md, "Opening a session's folder").
+  editorProgram: {
+    group: 'desktop',
+    type: 'choice',
+    label: 'Editor',
+    description:
+      'What the desktop app opens a session’s folder, or a file it changed, in. One that is not on this computer counts as the first found.',
+    default: FIRST_FOUND,
+    options: programs('The first found', EDITORS),
+    helper: 'never',
+  },
+  terminalProgram: {
+    group: 'desktop',
+    type: 'choice',
+    label: 'Terminal',
+    description:
+      'What the desktop app opens a session’s folder in with Open in terminal. One that is not on this computer counts as the system’s own.',
+    default: FIRST_FOUND,
+    options: programs('The system’s own', TERMINALS),
     helper: 'never',
   },
 };
