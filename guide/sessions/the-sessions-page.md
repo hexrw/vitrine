@@ -12,13 +12,13 @@ The Sessions page lists the sessions Vitrine runs on the left and shows the open
 
 Before your first session, the page says how to begin: **New session**, and `vitrine import-history`, which brings in your last 30 days of sessions ([Install, update or remove Vitrine](../start/install-update-remove.md)).
 
-- **Needs you** comes first, by session: its title, then a line for each thing that waits on you: a permission, a question, something to do by hand, work to check. **Answer** and **Details** unfold it under the line, **Hide** folds it; **Look at the checks** goes there. Past six sessions, a button shows them all.
-- Beside it, **Working now** lists what runs and what it does, and **Stopped or due** the sessions that stopped with an error in the last day and the wake-ups that are due. A title opens its session.
-- Below it, how many sessions work and the pictures and videos made since you last looked. **Mark all seen** empties them. A page that is only open, with nobody moving the pointer, typing, scrolling or touching it, does not count as a look.
+- **Needs you** comes first, a line for each thing that waits on you: a permission, a question, something to do by hand, work to check, with its session's name under it. **Answer** and **Details** unfold it under the line, **Hide** folds it; **Checks** and **Open** go there. Past eight lines, a button shows them all.
+- Under it, **Working now** lists what runs and what it does, and **Stopped or due** the sessions that stopped with an error in the last day and the wake-ups that are due. A line opens its session.
+- Last, **New since you last looked**: one row of the pictures and videos made since. **Mark all seen** empties it. A page that is only open, with nobody moving the pointer, typing, scrolling or touching it, does not count as a look.
 
 ## The list
 
-- **Needs you** is its first group: the sessions that ask you something now, the longest wait on top. The rest is grouped by project. In Advanced mode, **View** over the list groups by **Project**, by state, by ticket or not at all, and orders by **Asking first**, **Latest activity**, **Cache: soonest to expire**, **Name**, **Created** or **By hand** (drag the rows).
+- **Needs you** is its first group: the sessions that ask you something now, the longest wait on top, and beside its name how many ("3 asking now"; To do's count holds more, such as open items and work to check). The rest is grouped by project. In Advanced mode, **View** over the list groups by **Project**, by state, by ticket or not at all, and orders by **Asking first**, **Latest activity**, **Cache: soonest to expire**, **Name**, **Created** or **By hand** (drag the rows).
 - **Filter sessions** narrows by title, folder, ticket or project; it opens from its icon or with /. **View** beside it shows **All**, **Running**, **Asking now** or **Archived**, and its **Filters** pick projects and states. What is on stands under them, each with its way off, and **Clear filters** resets them.
 - **Archived** in **View** lists the archived ones ([Archive and bring back](archive-and-bring-back.md)).
 - In Advanced mode you can make your own groups within a project: **Move to group** in a row's menu, then **New group…**.
@@ -26,9 +26,9 @@ Before your first session, the page says how to begin: **New session**, and `vit
 ## A row
 
 - A mark at its left for its state: an orange diamond for **Asking now**, a green dot for **Working**, a grey ring for **Idle**, a dash when it does not run (**Sleeping**), a red cross when it stopped with an error in the last day, a ring round a dot when it runs elsewhere.
-- The title, its ticket first (until a session has one, the first words of its first prompt); in bold while something happened in it since you last looked on any of your devices. A second line only when there is something to say: what it asks, what it does now, why it stopped.
-- At its right how long ago it was last active, and before it at most two facts that matter now: the prompt cache in its last ten minutes, a context that is getting full, use far above your usual, the heavy slot, answers waiting, the next wake-up.
-- Everything else is one step away (why it sleeps, its folder, its cache and context): hover the row's right end, move to the row with the keyboard, or on a touch screen open the row's menu, which starts with it. The open session's bar shows it too.
+- The title, its ticket first (until a session has one, the first words of its first prompt); in bold while something happened in it since you last looked on any of your devices. A second line only when there is something to say: what it asks, what it does now, why it stopped, where else it runs, a wake-up that is due. With **List density** on **Comfortable** (Settings, Sessions) every row has one.
+- At its right how long ago it was last active, and before it one warning when there is one: the prompt cache in its last ten minutes, a context that is getting full, use far above your usual.
+- Everything else is one step away (why it sleeps, its folder, its cache and context, the heavy slot, answers waiting, the next wake-up): hover the row's right end, move to the row with the keyboard, or on a touch screen open the row's menu, which starts with it. The open session's bar shows it too.
 - The ring is the prompt cache: orange in its last ten minutes, red in its last three. While it is alive the next prompt is cheap; after, the whole conversation is read again at full price. Order by **Cache: soonest to expire** to see it on every row: blue while alive, dashed grey once expired.
 - On a session that sleeps these numbers are grey, since nothing runs: hover one to read what it means. What waking it costs is said when you are about to send.
 - **Running elsewhere: close it there first** when its Claude Code runs in another terminal.
@@ -57,7 +57,9 @@ When a session sends a prompt or keys to another one with a command, the chat sa
 | Key | Does |
 |---|---|
 | j, k | Next, previous session |
-| w | The next session that asks now |
+| w | The next session that asks now, from any page (in the Calendar w is the week) |
+| . | The menu of the line in focus, else the open session's |
+| f | Full window; with no session open, **View** |
 | / | Filter |
 | n | **New session** |
 | l | Hide or show the sidebar |

@@ -109,6 +109,7 @@ import { toastFailure } from '@/features/errors/toast-failure';
 import { IconPickerHost } from '@/features/icons/picker-host';
 import { NoticeStrip } from '@/features/inbox/notice-strip';
 import { isPairedDevice } from '@/features/remote/caller';
+import { press } from '@/features/shortcuts/line-menu';
 import { dialogOpen, useShortcuts } from '@/features/shortcuts/registry';
 import { SessionSwitcher, type SwitcherCurrent } from '@/features/switcher/session-switcher';
 import { HeavyNotice } from '@/features/usage/heavy-notice';
@@ -1107,10 +1108,11 @@ export function TerminalsPage({
     if (!s) return false;
     run(s);
   };
+  // On every page: the list in the app's column answers it on the others.
+  useShortcuts('everywhere', { nextNeeds });
   useShortcuts(listOnly ? null : 'terminals', {
     'terminals.next': () => step(1),
     'terminals.prev': () => step(-1),
-    'terminals.needsYou': nextNeeds,
     'terminals.search': () => {
       filterInput.current?.focus();
       filterInput.current?.select();
@@ -1118,7 +1120,12 @@ export function TerminalsPage({
     'terminals.toggleGroup': foldGroup,
     'terminals.focus': typeHere,
     'terminals.new': () => openNewSession({}),
-    'terminals.full': onTarget((s) => actions.show(s, 'full')),
+    // Full window; with no session to show, what the list shows (its View menu).
+    'terminals.full': () => {
+      const s = keyTarget();
+      if (s) actions.show(s, 'full');
+      else return press(document.querySelector<HTMLElement>('[data-list-view]'));
+    },
     // L, as ⌘B: the column with the list hides or shows (components/app-sidebar.tsx).
     'terminals.list': () => (listState ? sidebar.toggleSidebar() : false),
     'terminals.find': () => (current?.claudeSessionId ? actions.show(current, 'find') : false),
@@ -1414,11 +1421,14 @@ export function TerminalsPage({
               {introWords}
             </EmptyState>
           ) : (
-            <div className="grid gap-3 px-3 py-3 text-sm">
-              <p className="text-muted-foreground">
-                {TERMINAL.noneList(herdrHere)}
-                {everySession}
-              </p>
+            // One line. Its New session is filled where no first screen beside it has one.
+            <div className="grid justify-items-start gap-2 px-3 py-3 text-sm">
+              <p className="text-muted-foreground">{TERMINAL.noneList}</p>
+              {listOnly && (
+                <Button size="sm" onClick={(event) => openNewSession({}, event.currentTarget)}>
+                  <Plus aria-hidden="true" /> {TERMINAL.newSession}
+                </Button>
+              )}
             </div>
           )
         ) : sorted.length === 0 ? (

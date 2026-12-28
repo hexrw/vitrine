@@ -1,17 +1,20 @@
 // The session switcher's list (session-switcher.tsx), a chunk of its own: the column's Sessions list
 // from the same data (the hosted sessions, the view this browser keeps for the list, the owner's
 // groups), filtered, ordered and grouped by the same function (lib/session-switcher.ts listShown),
-// every group open. A row is the column's pure parts: its icon, title and ticket, its state mark,
-// the unread dot and how long ago it was active. Typing narrows it by the column's words, the arrow
-// keys move, Enter opens; New session and All sessions are at its foot.
+// every group open. A row is the column's line (components/line.tsx, use-row-facts.ts): the state's
+// mark in the gutter, ticket and title, semibold while unread, how long ago it was
+// active, and a second line only where it has something to say. Typing narrows it by the
+// column's words, the arrow keys move, Enter opens; New session and All sessions are at its foot.
 import type { HostedSession } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { useLocation, useNavigate } from '@tanstack/react-router';
 import { Check, Plus, SquareTerminal } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { hostedSessionsQuery } from '@/api/hosted';
+import { doingFrom, useNowData } from '@/api/now';
 import { boardQuery, settingsQuery } from '@/api/queries';
 import { IconMark } from '@/components/icon-mark';
+import { LINE_GRID, Line } from '@/components/line';
 import {
   Command,
   CommandEmpty,
@@ -22,12 +25,14 @@ import {
   CommandSeparator,
 } from '@/components/ui/command';
 import { StateMark } from '@/features/terminal/state-mark';
+import { useRowFacts } from '@/features/terminal/use-row-facts';
 import { useReadMarks } from '@/features/terminal/use-seen';
 import { useNow } from '@/hooks/use-now';
 import { useStored } from '@/hooks/use-stored';
 import { NEW_SESSION, SWITCHER } from '@/lib/glossary';
 import { TERMINAL } from '@/lib/glossary-terminal';
 import { hostedLook, rowTitle } from '@/lib/hosted';
+import { rowFailed } from '@/lib/session-row';
 import {
   LIST_VIEW_KEY,
   listShown,
@@ -38,11 +43,13 @@ import {
 import {
   activeAtOf,
   DEFAULT_VIEW,
+  NEEDS_KEY,
   parseView,
   shortAgo,
   stateOf,
   ticketTitles,
 } from '@/lib/terminal-list';
+import { cn } from '@/lib/utils';
 
 export default function SwitcherList({ onDone }: { onDone: () => void }): ReactNode {
   const navigate = useNavigate();
@@ -93,54 +100,17 @@ export default function SwitcherList({ onDone }: { onDone: () => void }): ReactN
         <CommandEmpty>{list.isPending ? SWITCHER.loading : SWITCHER.none}</CommandEmpty>
         {sections.map((section) => (
           <CommandGroup key={section.key} heading={section.label || undefined}>
-            {section.sessions.map((s) => {
-              const look = hostedLook(s);
-              const { ticket, name } = rowTitle(s);
-              const current = isCurrent(s);
-              const unseen = isUnseen(s);
-              const activeAt = activeAtOf(s);
-              return (
-                <CommandItem
-                  key={s.id}
-                  value={s.id}
-                  data-switcher-row={s.id}
-                  data-current={current}
-                  data-needs={look.needsYou}
-                  aria-current={current ? 'page' : undefined}
-                  onSelect={() => open(s)}
-                  className="gap-2 data-[current=true]:font-medium"
-                >
-                  <IconMark icon={s.icon} label={name} seed={s.claudeSessionId ?? s.id} />
-                  <span className="min-w-0 flex-1 truncate">
-                    {ticket && (
-                      <>
-                        <span className="font-semibold tabular-nums">{ticket}</span>{' '}
-                      </>
-                    )}
-                    <span className={unseen ? 'font-semibold' : undefined}>{name}</span>
-                  </span>
-                  {unseen && (
-                    <span className="size-1.5 shrink-0 rounded-full bg-primary">
-                      <span className="sr-only">, {SWITCHER.unseen}</span>
-                    </span>
-                  )}
-                  <StateMark state={stateOf(s)} label={look.label} />
-                  <span className="sr-only">, {look.label}</span>
-                  {current && (
-                    <>
-                      <Check aria-hidden="true" className="size-3.5 text-primary" />
-                      <span className="sr-only">, {SWITCHER.current}</span>
-                    </>
-                  )}
-                  <time
-                    dateTime={new Date(activeAt).toISOString()}
-                    className="min-w-[1.375rem] shrink-0 text-right text-muted-foreground text-xs tabular-nums"
-                  >
-                    {shortAgo(activeAt, now)}
-                  </time>
-                </CommandItem>
-              );
-            })}
+            {section.sessions.map((s) => (
+              <SwitcherRow
+                key={s.id}
+                session={s}
+                current={isCurrent(s)}
+                unseen={isUnseen(s)}
+                byProject={view.group === 'project' && section.key !== NEEDS_KEY}
+                now={now}
+                onOpen={() => open(s)}
+              />
+            ))}
           </CommandGroup>
         ))}
       </CommandList>
@@ -156,5 +126,80 @@ export default function SwitcherList({ onDone }: { onDone: () => void }): ReactN
         </CommandItem>
       </CommandGroup>
     </Command>
+  );
+}
+
+/** A session, as its row in the column draws it; the one on screen has a tick before its time. */
+function SwitcherRow({
+  session: s,
+  current,
+  unseen,
+  byProject,
+  now,
+  onOpen,
+}: {
+  session: HostedSession;
+  current: boolean;
+  unseen: boolean;
+  byProject: boolean;
+  now: number;
+  onOpen: () => void;
+}) {
+  const nowData = useNowData();
+  const doing = s.state === 'running' ? doingFrom(nowData, s.claudeSessionId) : null;
+  const { line, second } = useRowFacts(s, { slot: null, doing, byProject, byCache: false, now });
+  const look = hostedLook(s);
+  const { ticket, name } = rowTitle(s);
+  const activeAt = activeAtOf(s);
+  return (
+    <CommandItem
+      value={s.id}
+      data-switcher-row={s.id}
+      data-current={current}
+      data-needs={look.needsYou}
+      aria-current={current ? 'page' : undefined}
+      onSelect={onOpen}
+      className={cn(
+        LINE_GRID,
+        'gap-y-0 py-0',
+        second ? 'min-h-(--row-two-h)' : 'min-h-(--row-h) pointer-coarse:min-h-11',
+      )}
+    >
+      <Line
+        mark={<StateMark state={stateOf(s)} failed={rowFailed(s, now)} label={look.label} />}
+        unread={unseen}
+        second={second?.text}
+        tone={second?.tone}
+        quiet={line.text}
+        facts={
+          <>
+            {current && (
+              // Over the stock item's size and ink for an icon.
+              <>
+                <Check aria-hidden="true" className="size-3.5! text-link!" />
+                <span className="sr-only">, {SWITCHER.current}</span>
+              </>
+            )}
+            <time dateTime={new Date(activeAt).toISOString()}>{shortAgo(activeAt, now)}</time>
+          </>
+        }
+      >
+        {s.icon && (
+          <IconMark
+            icon={s.icon}
+            label={name}
+            seed={s.claudeSessionId ?? s.id}
+            className="mr-1 inline-grid size-[0.875rem] align-middle"
+          />
+        )}
+        {ticket && (
+          <>
+            <span className="font-mono text-muted-foreground text-xs">{ticket}</span>{' '}
+          </>
+        )}
+        {name}
+        {unseen && <span className="sr-only">, {SWITCHER.unseen}</span>}
+      </Line>
+    </CommandItem>
   );
 }

@@ -74,6 +74,10 @@ const LABEL: Record<ShortcutId, string> = {
   goImprovements: 'Go to Improvements, what sessions suggest the sessions after them be told',
   goVault: 'Go to the Vault, logins and 2FA secrets in one encrypted file',
   search: 'Search everything (on the board and on Sessions: find a session)',
+  nextNeeds:
+    'Next session that needs you: one that asks now (a question, a permission or the trust dialog)',
+  lineMenu: 'Open the menu of the line in focus; in a session, the session’s menu',
+  filters: 'Open the page’s filters',
   'board.next': 'Next card, row by row and on into the next section',
   'board.prev': 'Previous card',
   'board.down': 'Card below, on into the section below',
@@ -105,12 +109,12 @@ const LABEL: Record<ShortcutId, string> = {
   'session.back': 'Back to the board',
   'terminals.next': 'Next session in the list, on into the next group',
   'terminals.prev': 'Previous session in the list',
-  'terminals.needsYou': 'Next session that asks now (a question, a permission or the trust dialog)',
   'terminals.search': 'Filter the sessions',
   'terminals.toggleGroup': 'Collapse or expand the group of the chosen session',
   'terminals.focus': 'Type in the session: the chat’s box, or the terminal',
   'terminals.new': 'Start a new session',
-  'terminals.full': 'Full window: the terminal alone, or the page again',
+  'terminals.full':
+    'Full window: the terminal alone, or the page again (with no session open, what the list shows)',
   'terminals.find':
     'Find in the conversation: the whole transcript, read back from its end (⌘F inside the chat)',
   'terminals.list':
@@ -140,6 +144,8 @@ const LABEL: Record<ShortcutId, string> = {
     'Done: archive the chosen sessions, or the open one, after a look at what they leave open',
   'terminals.rename':
     'Rename the session whose row has the focus, else the open one; an empty name brings back the automatic title',
+  'terminals.prevPrompt': 'Previous prompt in the chat: what you sent before the one in view',
+  'terminals.nextPrompt': 'Next prompt in the chat, on to its end',
   'skills.next': 'Next skill in the list, on into the next group',
   'skills.prev': 'Previous skill in the list',
   'skills.search': 'Filter the skills',

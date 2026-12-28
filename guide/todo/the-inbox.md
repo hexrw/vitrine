@@ -33,7 +33,7 @@ A repeated event folds into one row whose count grows. What Vitrine finds to tel
 
 ## On sessions
 
-A session's row counts its unread notices with a bell, while nothing more pressing stands there; its page and terminal show a strip of its unread warnings. A new warning shows once as a toast (**Show new warnings**).
+A session's row says on hover how many unread notices it has; its page and terminal show a strip of its unread warnings. A new warning shows once as a toast (**Show new warnings**).
 
 ## System notifications
 

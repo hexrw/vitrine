@@ -3,10 +3,15 @@ import type { HeavyMark } from '@shared/types';
 import { HEAVY } from './glossary';
 
 /** "4x usual": one decimal under ten times, whole numbers above. */
-export function heavyText(mark: Pick<HeavyMark, 'factor'>): string {
-  const f = mark.factor;
-  return HEAVY.factor(f >= 10 ? String(Math.round(f)) : String(Math.round(f * 10) / 10));
-}
+export const heavyText = (mark: Pick<HeavyMark, 'factor'>): string =>
+  HEAVY.factor(rounded(mark.factor));
+
+/** The number alone: "4.2x". */
+export const heavyTimes = (mark: Pick<HeavyMark, 'factor'>): string =>
+  HEAVY.times(rounded(mark.factor));
+
+const rounded = (f: number): string =>
+  f >= 10 ? String(Math.round(f)) : String(Math.round(f * 10) / 10);
 
 /** What the mark says on hover and to a screen reader. */
 export function heavyLabel(mark: HeavyMark): string {

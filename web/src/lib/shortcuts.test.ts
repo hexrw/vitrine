@@ -140,6 +140,23 @@ describe('bindingsFor', () => {
     expect(bindingsFor(['everywhere', 'board']).get('/')).toBe('board.search');
   });
 
+  test('w, . and f work on every page, where the letter is not the page’s own', () => {
+    for (const scope of ['board', 'session', 'inbox', 'settings', 'skills'] as const) {
+      const page = bindingsFor(['everywhere', scope]);
+      expect(page.get('w')).toBe('nextNeeds');
+      expect(page.get('.')).toBe('lineMenu');
+      expect(page.get('f')).toBe('filters');
+    }
+    expect(bindingsFor(['everywhere', 'terminals']).get('f')).toBe('terminals.full');
+    expect(bindingsFor(['everywhere', 'calendar']).get('w')).toBe('calendar.week');
+    expect(bindingsFor(['everywhere', 'improvements']).get('w')).toBe('improvements.withdraw');
+    // The filters' key is listed on a page only while it has filters.
+    const filters = SHORTCUT_GROUPS.find((g) => g.scope === 'everywhere')?.shortcuts.find(
+      (s) => s.id === 'filters',
+    );
+    expect(filters?.shownWith).toBe('main [data-page-filters]');
+  });
+
   test('the session page moves between rows and opens them', () => {
     const session = bindingsFor(['session']);
     expect(session.get('j')).toBe('session.nextRow');
@@ -202,9 +219,15 @@ describe('the sessions page', () => {
 
   test('jumps to what needs you, filters the list and folds a group', () => {
     const page = bindingsFor(['everywhere', 'terminals']);
-    expect(page.get('w')).toBe('terminals.needsYou');
+    expect(page.get('w')).toBe('nextNeeds');
     expect(page.get('/')).toBe('terminals.search');
     expect(page.get('o')).toBe('terminals.toggleGroup');
+  });
+
+  test('[ and ] move between the prompts of the chat', () => {
+    const page = bindingsFor(['everywhere', 'terminals']);
+    expect(page.get('[')).toBe('terminals.prevPrompt');
+    expect(page.get(']')).toBe('terminals.nextPrompt');
   });
 
   test('the way out of the message box and the way back into it are listed', () => {

@@ -17,7 +17,7 @@ import type {
   ProjectsResponse,
 } from '../../src/shared/types.ts';
 import { openListFilters, showInList } from './column.ts';
-import { eachTestFromNoSessions } from './hosted.ts';
+import { eachTestFromNoSessions, openWhere } from './hosted.ts';
 import { resetState } from './reset.ts';
 import { wholeAnswer } from './whole-answer.ts';
 
@@ -154,12 +154,10 @@ test('a session in a browser terminal: start, type, reload, copy, paste, stop, r
   await expect(page.locator('[data-guide-page="start/start-here"]')).toBeVisible();
   await page.goto('/sessions');
 
-  // herdr is not on this machine: nothing names it or offers its import, here or in Settings. The
-  // page with every session's work is a link, by its own name (Advanced mode).
+  // herdr is not on this machine: nothing names it or offers its import, here or in Settings.
   await expect(page.getByRole('button', { name: 'Import from herdr' })).toHaveCount(0);
   const list = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
-  await expect(list).toContainText('Sessions you start or resume show here');
-  await expect(list.getByRole('link', { name: 'Everything', exact: true })).toBeVisible();
+  await expect(list).toContainText('No sessions yet');
   await expect(list).not.toContainText(/herdr|board/);
   await expect(page.getByRole('main')).not.toContainText(/herdr|board/);
   await expectHerdrInSettings(page, false);
@@ -170,6 +168,7 @@ test('a session in a browser terminal: start, type, reload, copy, paste, stop, r
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('combobox', { name: 'Project' }).click();
   await page.getByRole('option', { name: /^shop/ }).click();
+  await openWhere(dialog);
   await expect(dialog.getByRole('radio', { name: 'Folder' })).toHaveAttribute(
     'aria-checked',
     'true',
@@ -1026,7 +1025,7 @@ test('a list of sessions: grouped by project, filtered, ordered, folded, and liv
     await expect(row('Vendor import')).toContainText('Asks to trust this folder', {
       timeout: 15_000,
     });
-    await expect(headings.first()).toHaveText(/^Needs you, 1 session$/);
+    await expect(headings.first()).toHaveText(/^Needs you, 1 asking now$/);
 
     // Claude asks a question in a session whose terminal is open in another page only.
     const other = await context.newPage();
@@ -1034,12 +1033,24 @@ test('a list of sessions: grouped by project, filtered, ordered, folded, and liv
     await shows(other, /fake claude \S+ ready/);
     await other.keyboard.type('ask');
     await other.keyboard.press('Enter');
-    await expect(row('Cart totals')).toContainText('Asking now · permission to run Bash');
+    // What it asks: its state's words, or the permission as a question once its call is known.
+    await expect(row('Cart totals')).toContainText(
+      /Asking now · permission to run Bash|(Run|Allow Bash:) .+\?/,
+    );
     // The longest wait first; neither stands again under its project.
-    await expect(headings.first()).toHaveText(/^Needs you, 2 sessions$/);
+    await expect(headings.first()).toHaveText(/^Needs you, 2 asking now$/);
     const needs = nav.locator('section[data-group="needs"] [data-session-link]');
     await expect(needs).toHaveText([/Vendor import/, /Cart totals/]);
     await expect(nav.locator('[data-session-link]')).toHaveCount(4);
+    // From any page, w goes to the next session that asks.
+    await other.goto('/usage');
+    await expect(
+      other
+        .getByRole('navigation', { name: 'Sessions running in Vitrine' })
+        .locator('section[data-group="needs"] [data-session-link]'),
+    ).toHaveCount(2);
+    await other.keyboard.press('w');
+    await expect(other).toHaveURL(/\/sessions\/[0-9a-f-]{36}$/);
     await other.close();
 
     // The keys go back to the page; / filters by text (here a ticket-less title), Esc clears.

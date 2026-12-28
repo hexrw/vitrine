@@ -198,14 +198,14 @@ test('two-line rows: the title alone, the state in words, the context, no pull r
     await expect(title).toHaveAttribute('title', /Pull request #42/);
     await expect(big).not.toContainText('#42');
 
-    // Its state, said for a screen reader where the mark says it; two facts at most beside its age,
-    // here the context with its exact numbers.
+    // Its state, said for a screen reader where the mark says it; one warning at most before its
+    // age, here the context's share with its exact numbers in its name.
     const facts = big.locator('[data-row-facts]');
     await expect(big.locator('[data-row-state]')).toHaveText(/^(Idle|Working|Starting)/);
     const meter = big.getByRole('img', { name: /^Context 571,204 of [\d,]+ tokens, \d+%$/ });
     await expect(meter).toBeVisible();
-    await expect(meter).toHaveText('571k');
-    expect(await facts.locator('> :not(time)').count()).toBeLessThanOrEqual(2);
+    await expect(meter).toHaveText(/^\d+%$/);
+    expect(await facts.locator('> :not(time)').count()).toBe(1);
     // Unknown: nothing, never a zero.
     await expect(row(page, FRESH).locator('[data-context-meter]')).toHaveCount(0);
     // Below the reminder: not on the row, but in its description and its tooltip.

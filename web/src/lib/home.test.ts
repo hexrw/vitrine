@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import type { HostedSession, Milestone, SessionCard, TodoDialog, TodoItem } from '@shared/types';
 import {
-  homeBlocks,
-  homeSentence,
+  holdsUp,
   homeShows,
+  lineTitle,
   type NeedsCard,
   needsCards,
   needsLines,
@@ -13,45 +13,13 @@ import {
   WALL_CAP,
   WALL_DAYS,
   type WallItem,
-  wallLayout,
   wallRange,
+  wallTiles,
 } from './home';
 import { needsYou } from './needs-you';
 
 const DAY = 86_400_000;
 const NOW = new Date(2026, 11, 18, 15, 0).getTime();
-
-describe('the sentence', () => {
-  const none = { needs: 0, working: 0, images: 0, videos: 0 };
-
-  test('every part, in order, with the mark’s time', () => {
-    expect(homeSentence({ needs: 2, working: 3, images: 9, videos: 0 }, '08:40')).toBe(
-      '2 need you. 3 working. 9 new pictures since you last looked, at 08:40.',
-    );
-  });
-
-  test('a part whose count is zero is left out', () => {
-    expect(homeSentence({ ...none, needs: 1 }, '08:40')).toBe('1 needs you.');
-    expect(homeSentence({ ...none, working: 1, videos: 1 }, '08:40')).toBe(
-      '1 working. 1 new video since you last looked, at 08:40.',
-    );
-    expect(homeSentence({ ...none, images: 1 }, '08:40')).toBe(
-      '1 new picture since you last looked, at 08:40.',
-    );
-  });
-
-  test('pictures and videos together; never marked, the last day', () => {
-    expect(homeSentence({ ...none, images: 4, videos: 2 }, null)).toBe(
-      '6 new pictures and videos in the last day.',
-    );
-  });
-
-  test('every count zero: the quiet line', () => {
-    expect(homeSentence(none, '08:40')).toBe(
-      'Nothing needs you, nothing is working and nothing is new since you last looked.',
-    );
-  });
-});
 
 describe('needs you', () => {
   const item = (id: string) => ({ record: { id, state: 'open' } }) as unknown as TodoItem;
@@ -229,22 +197,24 @@ describe('what waits, one line each', () => {
     expect(stoppedOrDue(RUN, NOW).map((l) => l.key)).toEqual(['stopped-c', 'wake-w']);
   });
 
-  test('by session: one block each, where its most urgent line stands, its lines in order', () => {
+  test('a line says the question or the command itself, and its kind only where it must', () => {
     const lines = needsLines(
       [
+        dialog({ kind: 'permission', tool: 'Bash', action: 'docker compose up' }),
+        dialog({ session: { id: 's2' }, kind: 'other', waitingFor: 'input needed' }),
         item({ kind: 'question', text: 'Keep it?' }),
-        { ...item({ kind: 'action', actionKind: 'comment', text: 'Reply' }), key: 'r2' },
-        dialog({ session: { id: 's2' } }),
       ],
-      [card('s3', { checks: { state: 'read', waiting: true, at: NOW } }), card('s2')],
+      [card('s3', { checks: { state: 'read', waiting: true, at: NOW } })],
       [],
     );
-    const blocks = homeBlocks(lines);
-    expect(blocks.map((b) => [b.key, b.lines.map((l) => l.key)])).toEqual([
-      ['s2', ['dialog-s1', 'r1', 'r2']],
-      ['s3', ['check-s3']],
+    expect(lines.map(lineTitle)).toEqual([
+      'Run docker compose up?',
+      'Waits for you: input needed',
+      'Keep it?',
+      'Waiting for your check: Read only',
     ]);
-    expect(homeBlocks([])).toEqual([]);
+    // What a session stands still for wears the diamond, the rest a ring.
+    expect(lines.map(holdsUp)).toEqual([true, true, false, false]);
   });
 });
 
@@ -321,28 +291,18 @@ describe('the wall', () => {
       thumb,
     }));
 
-  test('the newest video first and wide, then the rest by time', () => {
-    const layout = wallLayout(wall('iivivi'));
-    expect(layout.tiles.map((t) => t.itemId)).toEqual([3, 1, 2, 4, 5, 6]);
-    expect(layout.tiles.map((t) => t.wide)).toEqual([true, false, false, false, false, false]);
-    expect(layout).toMatchObject({ more: 0, images: 4, videos: 2, sessions: 3 });
+  test('the newest video first, then the rest by time', () => {
+    expect(wallTiles(wall('iivivi'), 6).map((t) => t.itemId)).toEqual([3, 1, 2, 4, 5, 6]);
+    expect(wallTiles(wall('iii')).map((t) => t.itemId)).toEqual([1, 2, 3]);
   });
 
-  test('no video: by time, none wide', () => {
-    const layout = wallLayout(wall('iii'));
-    expect(layout.tiles.map((t) => t.itemId)).toEqual([1, 2, 3]);
-    expect(layout.tiles.some((t) => t.wide)).toBe(false);
-  });
-
-  test('a cap, and Show more brings the rest', () => {
+  test('one row, and Show all brings the rest', () => {
     const many = wall('i'.repeat(WALL_CAP + 5));
-    expect(wallLayout(many).tiles).toHaveLength(WALL_CAP);
-    expect(wallLayout(many).more).toBe(5);
-    expect(wallLayout(many, 2 * WALL_CAP).tiles).toHaveLength(WALL_CAP + 5);
-    expect(wallLayout(many, 2 * WALL_CAP).more).toBe(0);
+    expect(wallTiles(many)).toHaveLength(WALL_CAP);
+    expect(wallTiles(many, many.length)).toHaveLength(WALL_CAP + 5);
   });
 
   test('nothing new: an empty wall', () => {
-    expect(wallLayout([])).toEqual({ tiles: [], more: 0, images: 0, videos: 0, sessions: 0 });
+    expect(wallTiles([])).toEqual([]);
   });
 });

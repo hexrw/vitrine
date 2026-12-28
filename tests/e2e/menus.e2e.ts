@@ -110,14 +110,14 @@ test('a row’s menu: Done, Bring back, Keep awake, Shift+F10, the more button, 
     await chip.click();
     await expect(rowOf(one.id)).toBeVisible();
 
-    // Keep awake from the menu: the row says so with a mark, and its tooltip what it means.
-    await expect(rowOf(two.id).locator('[data-keep-awake-mark]')).toHaveCount(0);
+    // Keep awake from the menu: the row's description (its tooltip) says so and what it means.
+    const KEPT =
+      /Kept awake: not put to sleep after \d+ h idle.*Keep awake in its menu turns it off\./;
+    await expect(rowOf(two.id)).not.toHaveAccessibleDescription(KEPT);
     await rowOf(two.id).click({ button: 'right' });
     await menu.getByRole('menuitemcheckbox', { name: 'Keep awake' }).click();
     await expect.poll(async () => (await field(two.id))?.keepAwake).toBe(true);
-    await expect(
-      rowOf(two.id).getByRole('img', { name: /^Kept awake: not put to sleep after \d+ h idle/ }),
-    ).toHaveAttribute('title', /Keep awake in its menu turns it off\.$/);
+    await expect(rowOf(two.id)).toHaveAccessibleDescription(KEPT);
 
     // Compact from the menu: a focus, then /compact typed into the idle session.
     await rowOf(two.id).click({ button: 'right' });

@@ -172,13 +172,12 @@ test('a wake-up on the row and the bar, Cancel by mouse and by keys, and a due o
     await page.goto(`/sessions/${made.id}`);
     const nav = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
     const row = nav.locator(`[data-session-link][href$="/${made.id}"]`);
-    // The row: a quiet clock and the time, the rest in its name.
-    const mark = row.locator('[data-wake-up-mark]');
-    await expect(mark).toBeVisible();
-    await expect(mark).toHaveAccessibleName(
-      /^Wakes .+ \(in 2 h\), as it is, with its own note: “Check the deploy of PR 412”\./,
+    // The row says it in its description (its tooltip); its line only once the wake-up is due.
+    const WAKES = /Wakes .+, as it is, with its own note/;
+    await expect(row).toHaveAccessibleDescription(
+      /Wakes .+ \(in 2 h\), as it is, with its own note: “Check the deploy of PR 412”\./,
     );
-    await expect(mark).toHaveAccessibleName(
+    await expect(row).toHaveAccessibleDescription(
       /it re-reads 420k tokens, about \$3\.36 at list price\./,
     );
     // The bar: the time and what it re-reads.
@@ -192,11 +191,11 @@ test('a wake-up on the row and the bar, Cancel by mouse and by keys, and a due o
     await expect(
       page.locator('[data-sonner-toast]', { hasText: 'Wake-up cancelled' }),
     ).toBeVisible();
-    await expect(mark).toHaveCount(0);
+    await expect(row).not.toHaveAccessibleDescription(WAKES);
 
     // Another, cancelled from the keys: Shift+F10 on the row, down to the entry, Enter.
     await wake(['--in', '3h', 'Look at the review']);
-    await expect(mark).toBeVisible();
+    await expect(row).toHaveAccessibleDescription(WAKES);
     await row.focus();
     await page.keyboard.press('Shift+F10');
     await expect(menu).toBeVisible();
@@ -212,11 +211,11 @@ test('a wake-up on the row and the bar, Cancel by mouse and by keys, and a due o
     }
     await expect(cancel).toHaveAttribute('data-highlighted', '');
     await page.keyboard.press('Enter');
-    await expect(mark).toHaveCount(0);
+    await expect(row).not.toHaveAccessibleDescription(WAKES);
 
     // A due one: set ten minutes ahead, then the server's clock moves eleven minutes on.
     await wake(['--in', '10m', 'The deploy should be done: run the smoke check']);
-    await expect(mark).toBeVisible();
+    await expect(row).toHaveAccessibleDescription(WAKES);
     writeFileSync(skew, String(11 * 60_000));
     // The session gets its note as a prompt that begins with the marker (the fake claude echoes it;
     // the terminal wraps it at its width).
@@ -250,7 +249,7 @@ test('a wake-up on the row and the bar, Cancel by mouse and by keys, and a due o
       .toMatch(
         /reply: \[Vitrine wake-up w-[0-9a-f]{8} · asked by this session at \d\d:\d\d · due \d\d:\d\d\] The deploy should be done: run the smoke check/,
       );
-    await expect(mark).toHaveCount(0);
+    await expect(row).not.toHaveAccessibleDescription(WAKES);
     expect(problems).toEqual([]);
   } finally {
     writeFileSync(skew, '0');
@@ -278,15 +277,15 @@ test('a wake-up in a branch: Wake now starts the branch with the note, and each 
     await page.goto('/sessions');
     const nav = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
     const row = nav.locator(`[data-session-link][href$="/${thread.head.hosted}"]`);
-    await expect(row.locator('[data-wake-up-mark]')).toHaveAccessibleName(
-      /^Wakes .+, as a branch, with its own note: “Check the nightly import”\. A branch gets the note; the session itself is not woken\./,
+    await expect(row).toHaveAccessibleDescription(
+      /Wakes .+, as a branch, with its own note: “Check the nightly import”\. A branch gets the note; the session itself is not woken\./,
     );
     await row.click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Wake now with its note' }).click();
     await expect(
       page.locator('[data-sonner-toast]', { hasText: 'A branch started with its note' }),
     ).toBeVisible({ timeout: 30_000 });
-    await expect(row.locator('[data-wake-up-mark]')).toHaveCount(0);
+    await expect(row).not.toHaveAccessibleDescription(/Wakes .+, as a branch/);
     // The server reads whose branch it is, and what made it, from its transcript, a moment later.
     await expect
       .poll(
@@ -388,18 +387,18 @@ test('a session archives itself: shown while its turn runs, Cancel, then archive
     await expect(
       page.locator('[data-sonner-toast]', { hasText: 'It is not archived' }),
     ).toBeVisible();
-    await expect(mark).toHaveCount(0);
+    await expect(row).not.toHaveAccessibleDescription(WAKES);
 
     // Or from the button beside the words, on its row and in its bar.
     await archiveItself();
     const bar = page.getByRole('toolbar', { name: 'Session bar' });
     await expect(bar.getByRole('button', { name: 'Cancel archiving itself' })).toBeVisible();
     await nav.getByRole('button', { name: /^Cancel archiving itself: / }).click();
-    await expect(mark).toHaveCount(0);
+    await expect(row).not.toHaveAccessibleDescription(WAKES);
     await expect(bar.getByRole('button', { name: 'Cancel archiving itself' })).toHaveCount(0);
     await archiveItself();
     await bar.getByRole('button', { name: 'Cancel archiving itself' }).click();
-    await expect(mark).toHaveCount(0);
+    await expect(row).not.toHaveAccessibleDescription(WAKES);
     await ends();
 
     // Asked again, in the next turn: its page says so in the Scheduled block, with the same Cancel.

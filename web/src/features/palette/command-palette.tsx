@@ -1,6 +1,7 @@
 import type { SearchHit, Theme } from '@shared/types';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
+import { useCommandState } from 'cmdk';
 import {
   ArrowDownToLine,
   BellPlus,
@@ -16,7 +17,6 @@ import {
   CircleDot,
   CloudDownload,
   Columns3,
-  CornerDownLeft,
   Database,
   FileText,
   FolderKanban,
@@ -55,7 +55,7 @@ import {
   Upload,
   Vault,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { herdrStatusQuery, hostedSessionsQuery } from '@/api/hosted';
 import { searchQuery } from '@/api/page-queries';
@@ -89,10 +89,8 @@ import { type BoardEntry, filterSessions, toEntries } from '@/lib/board';
 import { COMPOSIO_PALETTE } from '@/lib/composio';
 import { COMPOSIO_CONNECT_PALETTE } from '@/lib/composio-apps';
 import { CONNECTIONS_PALETTE } from '@/lib/connections';
-import { ago } from '@/lib/format';
 import {
   ASK_HELPER,
-  ASKING,
   CHECK_IN_FAILED,
   CHECK_IN_NOW,
   COLUMN,
@@ -105,6 +103,7 @@ import {
   LAYOUT_LABEL,
   MASTER,
   MASTER_MEMORY,
+  NEEDS_YOU,
   PALETTE_NAME,
   SESSIONS_PAGE,
   SKILLS_PAGE,
@@ -141,11 +140,13 @@ import { cardMark, hitMark, type MarkOf, projectMark } from '@/lib/icons';
 import type { ShortcutId } from '@/lib/keymap';
 import { keyShows, paletteShows } from '@/lib/modes';
 import { titleText } from '@/lib/names';
+import { PALETTE, paletteLine, RECENT } from '@/lib/palette';
 import { handFocus } from '@/lib/return-focus';
 import { keyHint } from '@/lib/row-menu';
 import type { BoardSearch } from '@/lib/search';
+import { rowFailed } from '@/lib/session-row';
 import { findShortcuts } from '@/lib/shortcuts';
-import { cn } from '@/lib/utils';
+import { activeAtOf, nextNeedingYou, shortAgo, sortSessions, stateOf } from '@/lib/terminal-list';
 import { entryTitle } from '../board/entry-title';
 import { lastBoardSearch } from '../board/last-search';
 import { setHelperOpen } from '../helper/helper-store';
@@ -155,6 +156,7 @@ import { useCarryOnAction } from '../session/use-carry-on';
 import { setShortcutsOpen } from '../shortcuts/help-store';
 import { Keys, onMac } from '../shortcuts/keys-view';
 import { setSwitcherOpen } from '../switcher/switcher-store';
+import { StateMark } from '../terminal/state-mark';
 import { usePageActions } from './page-actions';
 
 /** The palette's closing, after which it has handed the focus back (as in routes/root.tsx). */
@@ -197,10 +199,55 @@ const label = (entry: BoardEntry) => {
   return title.ticket ? `${title.ticket} ${title.name}` : title.name;
 };
 
+/** Where a session's or a ticket's line leads, for a new tab. */
+const hrefOf = (entry: BoardEntry) =>
+  entry.kind === 'ticket'
+    ? `/t/${encodeURIComponent(entry.ticket)}`
+    : `/s/${encodeURIComponent(entry.session.id)}`;
+
+/** One line: 32 px, 44 under a finger; the gutter with its mark or icon, the words, the key. */
+const LINE = 'h-8 gap-1 rounded-sm py-0 pr-2 pl-1 pointer-coarse:h-11';
+
+/** A line's gutter: a session's state, an action's icon. */
+function Gutter({ children }: { children: ReactNode }) {
+  return (
+    <span className="grid w-(--gutter-w) shrink-0 place-items-center [&_svg]:size-3.5">
+      {children}
+    </span>
+  );
+}
+
+/** What Enter and ⌘Enter do on the line highlighted, and the way to every key. */
+function Foot({ mac }: { mac: boolean }) {
+  const line = paletteLine(useCommandState((state) => state.value) ?? '');
+  const none = useCommandState((state) => state.filtered.count) === 0;
+  return (
+    <p
+      data-palette-foot=""
+      className="flex h-8 items-center gap-4 border-t px-3 text-muted-foreground text-xs max-sm:hidden"
+    >
+      {!none && (
+        <span className="flex items-center gap-1.5">
+          <Keys keys={['Enter']} mac={mac} /> {PALETTE.enter[line]}
+        </span>
+      )}
+      {!none && line === 'opens' && (
+        <span className="flex items-center gap-1.5">
+          <Keys keys={['Mod+Enter']} mac={mac} /> {PALETTE.newTab}
+        </span>
+      )}
+      <span className="ml-auto flex items-center gap-1.5">
+        <Keys keys={['?']} mac={mac} /> {PALETTE.allKeys}
+      </span>
+    </p>
+  );
+}
+
 /**
- * Jump to any session, ticket, page or project, or run an action, by typing
- * part of its name. What waits on you comes first, then the pages and
- * actions, then the most recently active sessions.
+ * Jump to any session, ticket, page or project, or run an action, by typing part of its name. With
+ * nothing typed: what needs you, the sessions used last, then what the page behind offers and the
+ * main pages. Typing puts the pages and actions before the sessions, then what is found in
+ * everything and the keys.
  */
 export default function CommandPalette({
   open,
@@ -265,7 +312,9 @@ export default function CommandPalette({
     )
     .slice(0, LIMIT);
   const waiting = entries.filter((e) => e.status === 'waiting');
-  const rest = entries.filter((e) => e.status !== 'waiting');
+  // With nothing typed only the last few, so that what the page offers stays in reach under them.
+  const others = entries.filter((e) => e.status !== 'waiting');
+  const rest = query.trim() ? others : others.slice(0, RECENT);
   // Shortcuts whose description matches, after the sessions: "zoom", "frame", "hide".
   // Only the keys that answer in this mode (lib/modes.ts).
   const keys =
@@ -317,6 +366,7 @@ export default function CommandPalette({
   const theme = (value: Theme) => then(() => saveSetting({ theme: value }));
   // A page's key, as the key map has it: the palette never says another key than the overlay.
   const hintOf = (id: ShortcutId) => keyHint({ shortcut: id }, mac);
+  const asking = nextNeedingYou(sortSessions(hostedList, 'attention'), null);
   // What the mode shows (lib/modes.ts): the list below is every entry, each answered there.
   const actions: Action[] = [
     {
@@ -395,6 +445,18 @@ export default function CommandPalette({
       icon: Plus,
       run: toNewSession({ new: true }),
     },
+    ...(asking
+      ? [
+          {
+            id: 'next-needs',
+            label: TERMINAL.nextNeeds,
+            words: 'waiting asks asking now question permission trust answer',
+            icon: MessageCircleQuestion,
+            hint: hintOf('nextNeeds'),
+            run: then(() => void navigate({ to: '/sessions/{-$id}', params: { id: asking.id } })),
+          },
+        ]
+      : []),
     ...(herdr
       ? [
           {
@@ -986,6 +1048,15 @@ export default function CommandPalette({
       ]
     : actions.slice(0, 4);
 
+  /** The address openHit goes to, for a new tab. */
+  const hitHref = (hit: SearchHit): string | undefined => {
+    const target = hitTarget(hit);
+    if (!target) return undefined;
+    const page = target.kind === 'workItem' ? 'w' : 's';
+    const hash = target.kind !== 'workItem' && target.hash ? `#${target.hash}` : '';
+    return `/${page}/${encodeURIComponent(target.id)}${hash}`;
+  };
+
   const openHit = (hit: SearchHit) => {
     const target = hitTarget(hit);
     onOpenChange(false);
@@ -1010,23 +1081,29 @@ export default function CommandPalette({
     <CommandItem
       key={entry.key}
       value={entry.key}
+      data-href={hrefOf(entry)}
       onSelect={() => go(entry)}
-      className="group gap-3 px-3 py-2.5"
+      className={LINE}
     >
-      <StatusDot status={entry.status} />
-      {entry.kind === 'session' && <IconMark {...cardMark(entry.session)} size="xs" />}
+      <Gutter>
+        <StatusDot status={entry.status} />
+      </Gutter>
+      {/* An icon the owner chose; never a letter. */}
+      {entry.kind === 'session' && entry.session.icon && (
+        <IconMark {...cardMark(entry.session)} className="size-3.5" />
+      )}
       <span className="min-w-0 flex-1 truncate">
         {entry.kind === 'session' ? titleText(entry.session) : label(entry)}
       </span>
-      <span className="shrink-0 text-muted-foreground text-xs">
-        {entry.kind === 'ticket' ? `${entry.sessions.length} sessions` : (entry.project ?? '')}{' '}
-        {ago(entry.lastActive, now)}
+      <span className="max-w-[40%] shrink-0 truncate text-muted-foreground text-xs">
+        {entry.kind === 'ticket' ? `${entry.sessions.length} sessions` : (entry.project ?? '')}
       </span>
-      <CornerDownLeft
-        aria-hidden="true"
-        className="size-3.5 opacity-0 group-data-[selected=true]:opacity-60"
-      />
+      <time className="fact min-w-8 shrink-0 text-right">{shortAgo(entry.lastActive, now)}</time>
     </CommandItem>
+  );
+
+  const recent = rest.length > 0 && (
+    <CommandGroup heading={PALETTE.recent}>{rest.map(item)}</CommandGroup>
   );
 
   return (
@@ -1052,7 +1129,7 @@ export default function CommandPalette({
             event.preventDefault();
           }
         }}
-        className="top-[18%] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-xl"
+        className="top-[18%] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-[40rem]"
       >
         <DialogHeader className="sr-only">
           <DialogTitle>{PALETTE_NAME}</DialogTitle>
@@ -1063,24 +1140,37 @@ export default function CommandPalette({
         <Command
           loop
           shouldFilter={false}
-          className="bg-transparent **:data-[slot=command-input-wrapper]:h-13 **:data-[slot=command-input-wrapper]:px-4"
+          className="bg-transparent **:data-[slot=command-input-wrapper]:h-10 **:data-[slot=command-input-wrapper]:px-3 pointer-coarse:**:data-[slot=command-input-wrapper]:h-12"
+          onKeyDownCapture={(event) => {
+            // ⌘Enter (Ctrl+Enter): a line with an address opens in a new tab, as such a click does.
+            if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey)) return;
+            const line = event.currentTarget.querySelector<HTMLElement>(
+              '[cmdk-item][data-selected="true"][data-href]',
+            );
+            if (!line?.dataset.href) return;
+            event.preventDefault();
+            event.stopPropagation();
+            window.open(line.dataset.href, '_blank', 'noopener');
+            onOpenChange(false);
+          }}
         >
           <CommandInput
             aria-label="Session, page, action or words to find"
             placeholder="Go to a session or a page, or search everything"
             value={query}
             onValueChange={setQuery}
-            className="text-[0.9375rem]"
+            className="text-base"
           />
-          <CommandList className="max-h-[min(26rem,60dvh)] overscroll-contain p-1.5">
+          <CommandList className="max-h-[min(26rem,60dvh)] overscroll-contain p-1">
             {!data ? (
               <p className="px-3 py-6 text-center text-muted-foreground">Loading the board</p>
             ) : (
               <CommandEmpty>Nothing matches.</CommandEmpty>
             )}
             {waiting.length > 0 && (
-              <CommandGroup heading={ASKING}>{waiting.map(item)}</CommandGroup>
+              <CommandGroup heading={NEEDS_YOU}>{waiting.map(item)}</CommandGroup>
             )}
+            {!query.trim() && recent}
             {page && pageShown.length > 0 && (
               <CommandGroup heading={page.title}>
                 {pageShown.map((action) => (
@@ -1093,9 +1183,11 @@ export default function CommandPalette({
                       onOpenChange(false);
                       action.run();
                     }}
-                    className="group gap-3 px-3 py-2"
+                    className={LINE}
                   >
-                    <MousePointerClick aria-hidden="true" />
+                    <Gutter>
+                      <MousePointerClick aria-hidden="true" />
+                    </Gutter>
                     <span className="min-w-0 flex-1 truncate">
                       {action.label}
                       {action.checked !== undefined && (
@@ -1111,27 +1203,25 @@ export default function CommandPalette({
                         </span>
                       )}
                     </span>
-                    {action.hint && (
-                      <span className="shrink-0 text-muted-foreground text-xs">{action.hint}</span>
-                    )}
+                    {action.hint && <span className="fact shrink-0">{action.hint}</span>}
                   </CommandItem>
                 ))}
               </CommandGroup>
             )}
             {shownActions.length > 0 && (
-              <CommandGroup heading="Pages and actions">
+              <CommandGroup heading={PALETTE.pages}>
                 {shownActions.map((action) => (
                   <CommandItem
                     key={action.id}
                     value={`action:${action.id}`}
                     onSelect={action.run}
-                    className="group gap-3 px-3 py-2"
+                    className={LINE}
                   >
-                    <ActionIcon icon={action.icon} />
+                    <Gutter>
+                      <ActionIcon icon={action.icon} />
+                    </Gutter>
                     <span className="min-w-0 flex-1 truncate">{action.label}</span>
-                    {action.hint && (
-                      <span className="shrink-0 text-muted-foreground text-xs">{action.hint}</span>
-                    )}
+                    {action.hint && <span className="fact shrink-0">{action.hint}</span>}
                   </CommandItem>
                 ))}
               </CommandGroup>
@@ -1147,38 +1237,45 @@ export default function CommandPalette({
                       onSelect={then(
                         () => void navigate({ to: '/sessions/{-$id}', params: { id: h.id } }),
                       )}
-                      className="group gap-3 px-3 py-2.5"
+                      data-href={`/sessions/${encodeURIComponent(h.id)}`}
+                      className={LINE}
                     >
-                      <StatusDot status={hostedLook(h).dot} />
-                      <IconMark
-                        icon={h.icon}
-                        label={name}
-                        seed={h.claudeSessionId ?? h.id}
-                        size="xs"
-                      />
-                      <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
+                      <Gutter>
+                        <StateMark state={stateOf(h)} failed={rowFailed(h, now)} />
+                      </Gutter>
+                      {h.icon && (
+                        <IconMark
+                          icon={h.icon}
+                          label={name}
+                          seed={h.claudeSessionId ?? h.id}
+                          className="size-3.5"
+                        />
+                      )}
+                      <span className="min-w-0 flex-1 truncate">
                         {ticket && (
-                          <span className="shrink-0 font-semibold tabular-nums">{ticket}</span>
+                          <>
+                            <span className="font-mono text-muted-foreground text-xs">
+                              {ticket}
+                            </span>{' '}
+                          </>
                         )}
-                        <span className="min-w-0 truncate">{name}</span>
+                        {name}
+                        <span className="sr-only">, {hostedLook(h).label}</span>
                       </span>
-                      <span className="min-w-0 max-w-[45%] truncate text-muted-foreground text-xs">
-                        {hostedLook(h).label} · {h.project?.name ?? shortPath(h.cwd)}
+                      <span className="max-w-[40%] shrink-0 truncate text-muted-foreground text-xs">
+                        {h.project?.name ?? shortPath(h.cwd)}
                       </span>
-                      <CornerDownLeft
-                        aria-hidden="true"
-                        className="size-3.5 opacity-0 group-data-[selected=true]:opacity-60"
-                      />
+                      <time className="fact min-w-8 shrink-0 text-right">
+                        {shortAgo(activeAtOf(h), now)}
+                      </time>
                     </CommandItem>
                   );
                 })}
               </CommandGroup>
             )}
-            {rest.length > 0 && (
-              <CommandGroup heading="Recently active">{rest.map(item)}</CommandGroup>
-            )}
+            {query.trim() && recent}
             {searching && (hits.length > 0 || finding.data) && (
-              <CommandGroup heading="Found in everything">
+              <CommandGroup heading={PALETTE.found}>
                 {hits.map((hit, i) => {
                   // A hit that is a session shows its mark, as the board draws it.
                   const card = hit.sessionId ? cardsById.get(hit.sessionId) : undefined;
@@ -1188,15 +1285,18 @@ export default function CommandPalette({
                       // biome-ignore lint/suspicious/noArrayIndexKey: hits of one query keep their order
                       key={`hit:${i}`}
                       value={`hit:${i}:${hit.kind}:${hit.sessionId}:${hit.itemId}:${hit.recordId}`}
+                      data-href={hitHref(hit)}
                       onSelect={() => openHit(hit)}
-                      className="grid gap-0.5 px-3 py-2"
+                      className="grid gap-0 rounded-sm py-1.5 pr-2 pl-1"
                     >
-                      <span className="flex min-w-0 items-center gap-2">
-                        {mark ? (
-                          <IconMark {...mark} size="xs" />
-                        ) : (
-                          <FileText aria-hidden="true" className="size-3.5 shrink-0" />
-                        )}
+                      <span className="flex min-w-0 items-center gap-1">
+                        <Gutter>
+                          {mark?.icon ? (
+                            <IconMark {...mark} className="size-3.5" />
+                          ) : (
+                            <FileText aria-hidden="true" />
+                          )}
+                        </Gutter>
                         <span className="min-w-0 flex-1 truncate">{hit.title ?? 'Untitled'}</span>
                         <span className="shrink-0 text-muted-foreground text-xs">
                           {KIND_TITLE[hit.kind]}
@@ -1206,10 +1306,7 @@ export default function CommandPalette({
                         <HitSnippet
                           snippet={hit.snippet}
                           highlights={hit.highlights}
-                          className={cn(
-                            'line-clamp-1 text-muted-foreground text-xs',
-                            mark ? 'pl-6' : 'pl-5.5',
-                          )}
+                          className="line-clamp-1 pl-6 text-muted-foreground text-xs"
                         />
                       )}
                     </CommandItem>
@@ -1220,29 +1317,32 @@ export default function CommandPalette({
                   onSelect={then(
                     () => void navigate({ to: '/search', search: { q: query.trim() } }),
                   )}
-                  className="gap-3 px-3 py-2"
+                  className={LINE}
                 >
-                  <Search aria-hidden="true" />
+                  <Gutter>
+                    <Search aria-hidden="true" />
+                  </Gutter>
                   <span className="min-w-0 flex-1 truncate">
                     {hits.length === 0
                       ? 'Nothing found as you type; search'
                       : 'Search everything for'}{' '}
                     “{query.trim()}”
                   </span>
-                  <CornerDownLeft aria-hidden="true" className="size-3.5 opacity-60" />
                 </CommandItem>
               </CommandGroup>
             )}
             {keys.length > 0 && (
-              <CommandGroup heading="Keyboard shortcuts">
+              <CommandGroup heading={PALETTE.keys}>
                 {keys.map(({ group, shortcut }) => (
                   <CommandItem
                     key={`${group.scope}:${shortcut.id}`}
                     value={`keys:${group.scope}:${shortcut.id}`}
                     onSelect={showShortcuts}
-                    className="gap-3 px-3 py-2"
+                    className={LINE}
                   >
-                    <Keyboard aria-hidden="true" />
+                    <Gutter>
+                      <Keyboard aria-hidden="true" />
+                    </Gutter>
                     <span className="min-w-0 flex-1 truncate">
                       {shortcut.label}
                       <span className="text-muted-foreground"> · {group.title}</span>
@@ -1255,11 +1355,8 @@ export default function CommandPalette({
               </CommandGroup>
             )}
           </CommandList>
+          <Foot mac={mac} />
         </Command>
-        <p className="border-t px-4 py-2 text-muted-foreground text-xs max-sm:hidden">
-          Type what a key does, such as “zoom” or “frame”, to find its shortcut.{' '}
-          <span className="whitespace-nowrap">? lists them all.</span>
-        </p>
       </DialogContent>
     </Dialog>
   );

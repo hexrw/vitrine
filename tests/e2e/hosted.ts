@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 import type {
   HostedSession,
   HostedSessionResponse,
@@ -20,6 +20,14 @@ export async function hostedHeaders(page: Page): Promise<Record<string, string>>
     token: string;
   };
   return { 'X-Vitrine-Token': token };
+}
+
+/** Opens the choices of the New session dialog's Where button: the folder, a worktree, a new one. */
+export async function openWhere(dialog: Locator): Promise<void> {
+  const button = dialog.locator('[data-where-fact]');
+  await expect(button).toBeVisible();
+  if ((await button.getAttribute('aria-expanded')) !== 'true') await button.click();
+  await expect(button).toHaveAttribute('aria-expanded', 'true');
 }
 
 /**

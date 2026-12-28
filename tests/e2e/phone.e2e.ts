@@ -315,12 +315,15 @@ test('a row is 44 px, 56 with a second line, which is cut and never wrapped; its
 }) => {
   const s = await api(page);
   const made = await s.start('Status in full');
-  // Answers kept for its next prompt: a fact beside its age.
+  // A context past the compaction reminder: the one warning before its age.
   await page.route('**/api/hosted-sessions', async (route) => {
     const res = await wholeAnswer(route);
     const body = (await res.json()) as HostedSessionsResponse;
     for (const one of body.sessions) {
-      if (one.id === made.id) Object.assign(one, { answersWaiting: 3, status: 'idle' });
+      if (one.id === made.id) {
+        const context = { tokens: 900_000, window: 1_000_000, at: Date.now() };
+        Object.assign(one, { context, status: 'idle' });
+      }
     }
     await route.fulfill({ response: res, json: body });
   });
@@ -1081,7 +1084,7 @@ test('New session: Runs in and the start options, whole at 393 px; the kind take
   }
 });
 
-test('New session opened on a ticket: the start options open, the focused Ticket field on screen at 393 px', async ({
+test('New session opened on a ticket: the focused Ticket button on screen at 393 px', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 393, height: 852 });
@@ -1094,7 +1097,6 @@ test('New session opened on a ticket: the start options open, the focused Ticket
   const field = dialog.getByRole('combobox', { name: 'Ticket' });
   await expect(field).toBeFocused();
   await expect(field).toContainText(key);
-  await expect(dialog.getByTestId('start-options')).toHaveAttribute('aria-expanded', 'true');
   // Settled: opened, its actions at the foot, its form filled.
   await expect(dialog.getByRole('button', { name: 'Start session' })).toBeEnabled();
   await dialog.evaluate(async (el) => {

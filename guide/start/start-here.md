@@ -12,7 +12,7 @@ Vitrine is an app on your own Mac (or Linux machine) for your Claude Code sessio
 
 New to Vitrine? Begin with these steps, in this order.
 
-1. Start a session. On the Sessions page press **New session**. Under **Project** type the path of a folder of yours, such as `~/Work/shop`, and press Enter. Under **First prompt** write what Claude should do there, then press **Start session** ([Start a session](../sessions/start-a-session.md)).
+1. Start a session. On the Sessions page press **New session**. Write what Claude should do as its **First prompt**, choose **Project** under it and type the path of a folder of yours, such as `~/Work/shop`, then press **Start session** ([Start a session](../sessions/start-a-session.md)).
 2. Answer the trust question. Claude Code asks once whether you trust a folder it has not seen, and waits. Tick **Trust this folder** before you start, or press **Show the terminal** in the session's chat and answer there ([A folder Claude Code has not seen](../sessions/start-a-session.md#a-folder-claude-code-has-not-seen)).
 3. Read what it does. **Chat** is the conversation, where you also write to it; **Overview** is what came of it ([A session's three views](../sessions/a-sessions-views.md)).
 4. Look at **To do** and the **Inbox**. To do holds what a session needs from you, such as a question; the Inbox tells you what happened, such as work that finished ([To do and questions](../todo/to-do-and-questions.md), [The Inbox and notifications](../todo/the-inbox.md)).
@@ -59,7 +59,7 @@ Hidden pages keep working: opened by their address, such a page says "This page 
 
 ## Finding your way
 
-- The palette (⌘K) lists every page and action; type a few letters.
+- The palette (⌘K) lists what needs you, the sessions you used last, and every page and action; type a few letters. Enter opens the line highlighted, ⌘Enter opens a session in a new tab.
 - ? shows the **Keyboard shortcuts**. In a chat's message box a key is text: press Esc first, with nothing written, and the keys work on the page. I goes back to the box.
 - G then a letter goes to a page: G C Sessions, G I To do, G N the Inbox, G Y Usage, G S Settings. **More pages** shows each page's keys beside its name.
 - ⌘B hides and shows the list of sessions; the pages beside it stay. While it is hidden, **Switch session** in the header (⌘O) lists the sessions.

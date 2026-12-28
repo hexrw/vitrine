@@ -61,7 +61,7 @@ export function SessionSwitcher({
               aria-keyshortcuts="Meta+O Control+O"
               aria-label={current ? `${SWITCHER.name}: ${current.title}` : SWITCHER.name}
               className={cn(
-                'h-8 min-w-0 max-w-full justify-start gap-1.5 rounded-full px-2 text-glass-ink hover:text-glass-ink pointer-coarse:h-11',
+                'h-7 min-w-0 max-w-full justify-start gap-1.5 px-2 text-glass-ink hover:text-glass-ink pointer-coarse:h-11',
                 className,
               )}
               {...props}

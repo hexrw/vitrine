@@ -1,8 +1,8 @@
 // The heavy slot on the rail's foot (components/app-sidebar.tsx): its mark and how many are held
 // ("2/2"), only while someone holds it or waits for it; asked for from the rail's More it shows too,
 // its panel open. The panel has the holder, the queue, the last day and the owner's controls; it is
-// a chunk of its own, loaded when it first opens. A mark on a row says that session holds the
-// slot or waits for it.
+// a chunk of its own, loaded when it first opens. A session that holds the slot or waits for it
+// says so in its row's details (lib/session-row.ts).
 import { useQuery } from '@tanstack/react-query';
 import { Weight } from 'lucide-react';
 import { lazy, Suspense, useState } from 'react';
@@ -13,7 +13,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useNow } from '@/hooks/use-now';
 import { loadSlotPanel } from '@/lazy';
 import { SLOT } from '@/lib/glossary-terminal';
-import { type SlotRole, slotCount, slotLook } from '@/lib/slot';
+import { slotCount, slotLook } from '@/lib/slot';
 import { cn } from '@/lib/utils';
 
 const SlotPanel = lazy(() => loadSlotPanel().then((m) => ({ default: m.SlotPanel })));
@@ -88,26 +88,5 @@ export default function RailSlot({
         </PopoverContent>
       </Popover>
     </li>
-  );
-}
-
-/** A row's mark: this session holds the slot, or waits for it (its place in line). */
-export function SlotRowMark({ role }: { role: SlotRole }) {
-  if (!role) return null;
-  const holds = role.role === 'holds';
-  const long = holds ? SLOT.rowHoldsLong : SLOT.rowWaitsLong(role.place);
-  return (
-    <span
-      title={`${long}\n${SLOT.about}`}
-      data-slot-role={role.role}
-      className={cn(
-        'inline-flex h-4 shrink-0 items-center gap-0.5 rounded-full px-1.5 font-semibold text-xs leading-none',
-        holds ? 'bg-fill text-foreground' : 'bg-waiting-wash text-waiting-ink',
-      )}
-    >
-      <Weight aria-hidden="true" className={cn('size-3', holds && 'text-mark-busy')} />
-      <span aria-hidden="true">{holds ? SLOT.rowHolds : SLOT.rowWaits(role.place)}</span>
-      <span className="sr-only">{long}</span>
-    </span>
   );
 }

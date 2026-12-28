@@ -29,6 +29,7 @@ import { publishMode } from '@/features/mode/mode-store';
 import { PaletteHost } from '@/features/palette/palette-host';
 import { RemindHost } from '@/features/reminders/remind-host';
 import { setShortcutsOpen } from '@/features/shortcuts/help-store';
+import { openLineMenu, openPageFilters } from '@/features/shortcuts/line-menu';
 import { useShortcuts } from '@/features/shortcuts/registry';
 import { ShortcutsHost } from '@/features/shortcuts/shortcuts-host';
 import { useSwitcherKey } from '@/features/switcher/switcher-store';
@@ -170,6 +171,8 @@ export function RootLayout(): ReactNode {
     },
     goSkills: () => void navigate({ to: '/skills/{-$id}', params: { id: undefined } }),
     search: () => void navigate({ to: '/search' }),
+    lineMenu: openLineMenu,
+    filters: openPageFilters,
   });
   if (bare) {
     return (

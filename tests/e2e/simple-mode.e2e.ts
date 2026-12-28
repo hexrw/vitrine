@@ -80,7 +80,7 @@ test('a new install opens simple: the column’s pages, and Everything offered n
 
   // The first screen names no page this mode hides.
   const list = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
-  await expect(list).toContainText('Sessions you start or resume show here');
+  await expect(list).toContainText('No sessions yet');
   await expect(list).not.toContainText(/board|Everything/);
 
   // The palette: no Everything, but the switch.
