@@ -188,8 +188,13 @@ export function shellFacts(r: Pick<ChatRequest, 'shell'>): string[] {
 /** What a permission card shows of a call, in the order it is read. */
 export type AskedPart = 'target' | 'edit' | 'detail';
 
+/** An edit whose old and new texts are the same: the card says so, and has no diff to read. */
+export const changesNothing = (edit: ChatRequestEdit): boolean => edit.added + edit.removed === 0;
+
 export const askedParts = (r: Pick<ChatRequest, AskedPart>): AskedPart[] =>
-  (['target', 'edit', 'detail'] as const).filter((part) => Boolean(r[part]));
+  (['target', 'edit', 'detail'] as const).filter(
+    (part) => Boolean(r[part]) && !(part === 'edit' && r.edit && changesNothing(r.edit)),
+  );
 
 /**
  * The first part whose end was not in view yet (`read`: those that were), null once all were: a

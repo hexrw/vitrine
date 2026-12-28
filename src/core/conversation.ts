@@ -42,6 +42,7 @@ import type {
   ConversationResponse,
   ToolCallState,
 } from '../shared/types.ts';
+import { type DiffRow, lineDiff } from './line-diff.ts';
 import { copiedLine } from './lineage.ts';
 import { LivePath, type PathLine, pathLine, type Rewound } from './live-path.ts';
 import { claudeDir } from './paths.ts';
@@ -336,9 +337,21 @@ function plainHunks(edits: { old: string; new: string }[]): Hunk[] {
 const linesOf = (text: string): string[] => (text === '' ? [] : text.split('\n'));
 
 /**
+ * The start of a text in lines, redacted: enough of it for `max` characters of a card. A little
+ * more than is shown is redacted, so a secret cut at the edge is still caught. `cut`: the text goes
+ * on; `joined`: the redaction made one line of several.
+ */
+function shownLines(text: string, max: number): { lines: string[]; cut: boolean; joined: boolean } {
+  const head = text.slice(0, Math.max(max, 0) * 2);
+  const lines = linesOf(redact(head));
+  return { lines, cut: head.length < text.length, joined: lines.length !== linesOf(head).length };
+}
+
+/**
  * What a call to Edit, MultiEdit or Write asks to change, for the card that asks the owner
- * (ChatRequest.edit), and `rest`: the input the diff does not say. `max`: characters of the diff's
- * lines; `cut`: it holds only the start. Null for another tool, and for an input that is not what
+ * (ChatRequest.edit), and `rest`: the input the diff does not say. Lines an edit leaves as they are
+ * stand in the diff as such. `max`: characters of the diff's lines; `cut`: it holds only the start.
+ * Null for another tool, and for an input that is not what
  * the tool takes, which its card then shows as it is.
  */
 export function askedEdit(
@@ -369,34 +382,53 @@ export function askedEdit(
   const path = (str(input.file_path) ?? 'file').replace(/[\r\n]+/g, ' ');
   const out = [`diff --git a/${path} b/${path}`, `--- a/${path}`, `+++ b/${path}`];
   let [added, removed, left, lines, cut] = [0, 0, max, ASKED_LINES, false];
-  /** The start of a text that still fits, as lines of the diff. */
-  const take = (whole: string, sign: '-' | '+'): string[] => {
-    // A little more than is shown is redacted, so a secret cut at the edge is still caught.
-    const shown = redact(whole.slice(0, left * 2));
-    const fits = linesOf(shown.slice(0, left)).slice(0, lines);
-    if (whole.length > left * 2 || fits.join('\n').length < shown.length) cut = true;
-    left -= Math.min(shown.length, left);
-    lines -= fits.length;
-    return fits.map((line) => `${sign}${line}`);
-  };
   // One after the other: two that began at the same line would be drawn over each other.
   let [oldAt, newAt] = [1, 1];
   /** A side of a hunk's line; with no lines it names the one before, as git does. */
   const side = (at: number, count: number) => `${count === 0 ? at - 1 : at},${count}`;
   for (const edit of edits) {
-    removed += linesOf(edit.old).length;
-    added += linesOf(edit.new).length;
-    const minus = take(edit.old, '-');
-    const plus = take(edit.new, '+');
-    if (minus.length + plus.length === 0) continue;
-    const head = `@@ -${side(oldAt, minus.length)} +${side(newAt, plus.length)} @@`;
-    out.push(head, ...minus, ...plus);
-    oldAt += minus.length + 1;
-    newAt += plus.length + 1;
+    // Told apart as they are, so that a changed secret counts as changed; shown redacted.
+    const [old, now] = [shownLines(edit.old, left), shownLines(edit.new, left)];
+    let rows = lineDiff(linesOf(edit.old), linesOf(edit.new));
+    if (rows.every((row) => row.sign === ' ')) continue;
+    if (old.joined || now.joined) {
+      // A secret over several lines is one now: no line has its place any more, so all go and come.
+
+      rows = [
+        ...old.lines.map((_, at): DiffRow => ({ sign: '-', at })),
+        ...now.lines.map((_, at): DiffRow => ({ sign: '+', at })),
+      ];
+      removed += linesOf(edit.old).length;
+      added += linesOf(edit.new).length;
+    } else {
+      removed += rows.filter((row) => row.sign === '-').length;
+      added += rows.filter((row) => row.sign === '+').length;
+    }
+    const body: string[] = [];
+    for (const { sign, at } of rows) {
+      const from = sign === '+' ? now : old;
+      const line = from.lines[at];
+      if (line === undefined || left <= 0 || lines === 0) {
+        cut = true;
+        break;
+      }
+      body.push(`${sign}${line.slice(0, left)}`);
+      if (line.length > left || (from.cut && at === from.lines.length - 1)) cut = true;
+      left -= line.length + 1;
+      lines -= 1;
+    }
+    if (body.length === 0) continue;
+    const olds = body.filter((line) => !line.startsWith('+')).length;
+    const news = body.filter((line) => !line.startsWith('-')).length;
+    out.push(`@@ -${side(oldAt, olds)} +${side(newAt, news)} @@`, ...body);
+    oldAt += olds + 1;
+    newAt += news + 1;
   }
-  if (added + removed === 0) return null;
+  const changed = added + removed > 0;
+  // An empty file written, or an edit of nothing into nothing: its card shows the input as it is.
+  if (!changed && edits.every((e) => e.old === '' && e.new === '')) return null;
   const edit: ChatRequestEdit = {
-    diff: out.join('\n'),
+    diff: changed ? out.join('\n') : '',
     added,
     removed,
     ...(tool === 'Write' ? { whole: true } : {}),

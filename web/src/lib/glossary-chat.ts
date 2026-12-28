@@ -456,6 +456,7 @@ export const CARD = {
   edit: {
     whole: (lines: number) => `The whole file, ${plural(lines, 'line', 'lines')}`,
     all: 'Replaces every match in the file',
+    none: 'Changes nothing: the old and the new text are the same',
   },
   /** What a shell command asks for beside its text. */
   shell: {

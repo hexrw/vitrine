@@ -681,6 +681,17 @@ describe('a request', () => {
     expect(title({ title: 'Claude wants to publish' })).toBe('Claude wants to publish');
   });
 
+  test('an edit’s card counts the lines that change, as a hook’s does', () => {
+    const input = {
+      file_path: '/Users/me/shop/sum.ts',
+      old_string: 'const a = 1;\nreturn a;',
+      new_string: 'const a = 2;\nreturn a;',
+    };
+    const { edit } = hold(bash({ tool: 'Edit', input })).events[0]?.request ?? {};
+    expect(edit).toMatchObject({ added: 1, removed: 1 });
+    expect(edit?.diff).toEndWith('\n-const a = 1;\n+const a = 2;\n return a;');
+  });
+
   test('allowed once: the input goes back with it', () => {
     const { state } = hold(bash());
     const step = answerSdkRequest(state, 'req-1', { kind: 'allow' }, 6000);

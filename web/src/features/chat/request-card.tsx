@@ -69,6 +69,7 @@ import {
   cardHeading,
   cardHint,
   cardNotes,
+  changesNothing,
   editLine,
   endedAnswered,
   endWords,
@@ -607,7 +608,12 @@ function PermissionCard({ request }: { request: ChatRequest }) {
           {facts.join(' · ')}
         </p>
       )}
-      {request.edit && (
+      {request.edit && changesNothing(request.edit) && (
+        <p data-edit-none="" className="text-muted-foreground text-xs">
+          {CARD.edit.none}
+        </p>
+      )}
+      {request.edit && !changesNothing(request.edit) && (
         <AskedEdit
           edit={request.edit}
           path={request.target ?? ''}
@@ -616,7 +622,7 @@ function PermissionCard({ request }: { request: ChatRequest }) {
           onDrawn={onDrawn}
         />
       )}
-      {request.edit?.all && (
+      {request.edit?.all && !changesNothing(request.edit) && (
         <p data-edit-all="" className="text-muted-foreground text-xs">
           {CARD.edit.all}
         </p>

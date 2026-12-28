@@ -200,6 +200,30 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
     await allowOnce.click();
     expect(await decision(answer)).toEqual({ behavior: 'allow' });
 
+    // An edit of one line among three: the other two stay, and the numbers are of what changes.
+    answer = ask({
+      tool_name: 'Edit',
+      tool_input: {
+        file_path: join(shop, 'sum.ts'),
+        old_string: 'const a = 1;\nconst b = 2;\nreturn a;',
+        new_string: 'const a = 1;\nconst b = 3;\nreturn a;',
+      },
+    });
+    await expect(card).toContainText('1 added, 1 removed');
+    await expect(card.locator('.diff-tailwindcss-wrapper')).toContainText('const b = 3;');
+    await card.getByRole('button', { name: 'Allow once' }).click();
+    expect(await decision(answer)).toEqual({ behavior: 'allow' });
+    // One that changes nothing says so, and has no diff.
+    const same = 'return a;';
+    answer = ask({
+      tool_name: 'Edit',
+      tool_input: { file_path: join(shop, 'sum.ts'), old_string: same, new_string: same },
+    });
+    await expect(card).toContainText('Changes nothing: the old and the new text are the same');
+    await expect(card.locator('[data-asked="edit"]')).toHaveCount(0);
+    await card.getByRole('button', { name: 'Allow once' }).click();
+    expect(await decision(answer)).toEqual({ behavior: 'allow' });
+
     // An edit: a diff, no JSON, the path once. Longer than its box, the key first reads it on.
     const file = join(shop, 'total.ts');
     const lines = (word: string) =>

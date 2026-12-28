@@ -8372,7 +8372,11 @@ export interface ChatRequest {
 
 /** What Edit, MultiEdit or Write asks to change, redacted. */
 export interface ChatRequestEdit {
-  /** A unified diff of the one file. An edit's lines count from its own first one, not the file's. */
+  /**
+   * A unified diff of the one file, the lines that stay among those that change. An edit's lines
+   * count from its own first one, not the file's. Empty, with nothing added or removed: the edit's
+   * old and new texts are the same.
+   */
   diff: string;
   /** Lines of the whole change, also when the diff is cut. */
   added: number;

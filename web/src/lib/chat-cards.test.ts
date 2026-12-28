@@ -11,6 +11,7 @@ import {
   cardKeyLine,
   cardNotes,
   cardState,
+  changesNothing,
   editLine,
   endedAnswered,
   endWords,
@@ -258,6 +259,13 @@ describe('what is read before the key allows', () => {
     expect(editLine(edit)).toBe('1 added, 1 removed');
     expect(editLine({ ...edit, removed: 0, whole: true })).toBe('The whole file, 1 line');
     expect(editLine({ ...edit, added: 12, whole: true })).toBe('The whole file, 12 lines');
+  });
+
+  test('an edit that changes nothing has no diff to read, so the key does not wait for one', () => {
+    const same = { diff: '', added: 0, removed: 0 };
+    expect(changesNothing(same)).toBe(true);
+    expect(changesNothing(edit)).toBe(false);
+    expect(askedParts({ ...request('r1'), edit: same })).toEqual(['target']);
   });
 });
 
