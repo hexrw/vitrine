@@ -93,6 +93,7 @@ import {
   type TodoRecord,
   todoTimes,
 } from '../core/todo.ts';
+import { putOffs } from '../core/todo-later.ts';
 import { hookOfAnother } from '../core/vault/caller.ts';
 import { ASK_ENV } from '../hooks/ask-guard.ts';
 import { chatHooksEdit, installedChatHooks } from '../hooks/chat-hooks.ts';
@@ -192,11 +193,12 @@ export function ownerNote(changes: readonly OwnerChange[]): string | null {
 /** This session's items that expire within days. */
 export function expiryNote(records: readonly TodoRecord[], db: Db, now: number): string | null {
   const times = todoTimes(db);
+  const offs = putOffs(db);
   return fit(
     'Vitrine: ',
     records.map(
       (r) =>
-        `${refOf(r)} expires in ${days(expiresAt(r, times) - now)} d unless changed: "${clip(r.text, 50)}"`,
+        `${refOf(r)} expires in ${days(expiresAt(r, times, offs.get(r.id)) - now)} d unless changed: "${clip(r.text, 50)}"`,
     ),
     'Still needed: vitrine action REF open; not: vitrine action REF dropped.',
   );

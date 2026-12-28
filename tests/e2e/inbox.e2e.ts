@@ -254,7 +254,8 @@ test('a new warning: once as a toast, on its session’s card and page; info nev
   await page.unroute('**/api/inbox/dismiss');
   await strip.getByRole('button', { name: 'Dismiss: The staging disk is almost full' }).click();
   await expect(strip).toHaveCount(0);
-  await expect(badge(page)).toHaveText('Unread in Inbox: 1');
+  // The note about the session needs no reading either, now that the session was opened.
+  await expect(badge(page)).toHaveCount(0);
 
   // 390 px: nothing wider than the screen.
   await page.setViewportSize({ width: 390, height: 844 });

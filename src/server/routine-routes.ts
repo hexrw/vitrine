@@ -1,9 +1,10 @@
 // Routines from the Routines page (docs/scheduling.md, "Routines"), on the terminals bridge's app so
 // every one gets its checks, as the routes that start sessions do: the list with today's use of the
 // caps, one routine with its runs, the Calendar's layer, making and editing one, Run now, pause,
-// resume, delete, and accepting or dismissing a session's proposal.
+// resume, skipping its next time and putting that back, delete, accepting or dismissing a session's
+// proposal, and taking a delete or a dismissal back.
 //
-// Making, changing, resuming and accepting are the owner's only: they answer a browser page's
+// Making, changing, resuming, skipping and accepting are the owner's only: they answer a browser page's
 // request (Sec-Fetch-Site: same-origin, which every browser sends and a command does not), and are
 // refused otherwise, so a command a session runs can only propose (`vitrine routine propose`). It
 // is no sandbox: a session has the owner's rights on the Mac; the honest path is the only easy one.
@@ -14,6 +15,7 @@ import { projectHolding } from '../core/hosted-rows.ts';
 import { timePrefs } from '../core/reminders.ts';
 import {
   acceptProposal,
+  archivedAmong,
   createRoutine,
   dayStart,
   deleteRoutine,
@@ -22,8 +24,11 @@ import {
   getRoutine,
   listRoutines,
   type NewRoutine,
+  NOTIFY,
+  nextTimes,
   pauseRoutine,
   type RoutineResult,
+  restoreRoutine,
   resumeRoutine,
   routineCalendar,
   routineLimits,
@@ -32,17 +37,22 @@ import {
   runsOf,
   runsStartedSince,
   runView,
+  skipNext,
+  unskip,
 } from '../core/routines.ts';
 import { getSettings } from '../core/settings.ts';
+import { CLAUDE_DEFAULT } from '../shared/start-options.ts';
 import type {
   RoutineCalendarResponse,
   RoutineCreate,
+  RoutinePermissionMode,
   RoutineResponse,
   RoutineRunStarted,
   RoutineSaved,
   RoutinesResponse,
   RoutineWhen,
   RoutineWhenRead,
+  StartEffort,
 } from '../shared/types.ts';
 import { WHEN_TEXT_MAX, type WhenReader, zoneKnown } from './routine-when.ts';
 import type { Scheduler } from './scheduler.ts';
@@ -98,13 +108,17 @@ function whenOf(v: unknown): RoutineWhen | undefined {
   return undefined;
 }
 
+/** A start option as named: null, or Claude Code's own default, for none; checked by routineProblem. */
+const named = <V extends string>(v: unknown): V | null | undefined =>
+  v === undefined ? undefined : v === null || v === CLAUDE_DEFAULT ? null : (String(v) as V);
+
 /** The fields a create or an edit gives; undefined where absent. */
 function fieldsOf(b: Record<string, unknown>): Partial<RoutineCreate> {
   const action = b.action === 'start' || b.action === 'run' ? b.action : undefined;
   const sessionMode =
     b.sessionMode === 'fresh' || b.sessionMode === 'continued' ? b.sessionMode : undefined;
   const missed = (['late-once', 'skip', 'ask'] as const).find((m) => m === b.missed);
-  const notify = (['always', 'failure', 'never'] as const).find((n) => n === b.notify);
+  const notify = NOTIFY.find((n) => n === b.notify);
   return {
     name: str(b.name),
     action,
@@ -112,6 +126,8 @@ function fieldsOf(b: Record<string, unknown>): Partial<RoutineCreate> {
     command: b.command === null ? null : str(b.command),
     cwd: str(b.cwd)?.trim(),
     model: b.model === null ? null : str(b.model)?.trim().slice(0, 100),
+    permissionMode: named<RoutinePermissionMode>(b.permissionMode),
+    effort: named<StartEffort>(b.effort),
     sessionMode,
     when: whenOf(b.when),
     missed,
@@ -203,9 +219,14 @@ export function routineRoutes(
   app.get(`${ROUTINES_PREFIX}/:id`, (c) => {
     const r = getRoutine(db, c.req.param('id'));
     if (!r || r.state === 'deleted') return c.json({ error: 'No such routine.' }, 404);
+    const runs = runsOf(db, r.id);
+    const archived = archivedAmong(db, runs);
     return c.json({
-      routine: routineView(db, r, getSettings(db), now(), prefs()),
-      runs: runsOf(db, r.id).map((run) => runView(run, scheduler.routines.spendNow(run))),
+      routine: {
+        ...routineView(db, r, getSettings(db), now(), prefs()),
+        nextTimes: nextTimes(db, r, now()),
+      },
+      runs: runs.map((run) => runView(run, scheduler.routines.spendNow(run), archived)),
     } satisfies RoutineResponse);
   });
 
@@ -225,6 +246,8 @@ export function routineRoutes(
       cwd,
       projectId: cwd ? (projectHolding(db, cwd, at)?.id ?? null) : null,
       model: f.model,
+      permissionMode: f.permissionMode,
+      effort: f.effort,
       sessionMode: f.sessionMode,
       when: f.when,
       missed: f.missed,
@@ -271,6 +294,19 @@ export function routineRoutes(
       : c.json({ error: OWNER_ONLY }, 403),
   );
 
+  app.post(`${ROUTINES_PREFIX}/:id/skip-next`, (c) =>
+    fromPage(c)
+      ? answer(c, skipNext(db, c.req.param('id'), now()))
+      : c.json({ error: OWNER_ONLY }, 403),
+  );
+
+  app.post(`${ROUTINES_PREFIX}/:id/unskip`, async (c) => {
+    if (!fromPage(c)) return c.json({ error: OWNER_ONLY }, 403);
+    const dueAt = num((await body(c))?.dueAt);
+    if (dueAt === undefined) return c.json({ error: 'expected { dueAt }, epoch ms' }, 400);
+    return answer(c, unskip(db, c.req.param('id'), dueAt, now()));
+  });
+
   app.post(`${ROUTINES_PREFIX}/:id/accept`, (c) =>
     fromPage(c)
       ? answer(c, acceptProposal(db, c.req.param('id'), now()))
@@ -279,6 +315,12 @@ export function routineRoutes(
 
   app.post(`${ROUTINES_PREFIX}/:id/dismiss`, (c) =>
     answer(c, dismissProposal(db, c.req.param('id'), now())),
+  );
+
+  app.post(`${ROUTINES_PREFIX}/:id/restore`, (c) =>
+    fromPage(c)
+      ? answer(c, restoreRoutine(db, c.req.param('id'), now()))
+      : c.json({ error: OWNER_ONLY }, 403),
   );
 
   app.delete(`${ROUTINES_PREFIX}/:id`, (c) => {

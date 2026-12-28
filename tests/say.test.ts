@@ -23,6 +23,10 @@ afterAll(() => {
 test('a sentence, on a Mac and elsewhere', () => {
   expect(sayHere('Only on the Mac.', 'Mac')).toBe('Only on the Mac.');
   expect(sayHere('Only on the Mac.', 'computer')).toBe('Only on the computer.');
+  // A carry-on's marker, which the chat reads with either word (web/src/lib/after-sleep.ts).
+  expect(sayHere('the Mac slept mid-response at', 'computer')).toBe(
+    'the computer slept mid-response at',
+  );
 });
 
 test('the prompts gain one sentence off a Mac, none on one', () => {
@@ -91,7 +95,7 @@ describe('the guide', () => {
     join(guide, 'remote', 'keep-this-mac-awake.md'),
     page(
       'Keep this Mac awake',
-      'See [it](other.md#cannot-reach-your-mac) on the Mac.\n\n## On the Mac\n\nOpen it.\n\n## Then\n\nOn Linux, not on this Mac.',
+      'See [it](other.md#cannot-reach-your-mac) on the Mac, at `https://mac.example.ts.net`.\n\n## On the Mac\n\nOpen it.\n\n## Then\n\nOn Linux, not on this Mac.',
     ),
   );
 
@@ -105,7 +109,9 @@ describe('the guide', () => {
       keywords: ['Mac asleep', 'mac'],
     });
     expect(found?.headings.map((h) => h.text)).toEqual(['On the computer', 'Then']);
-    expect(found?.body).toContain('[it](other.md#cannot-reach-your-computer) on the computer.');
+    expect(found?.body).toContain(
+      '[it](other.md#cannot-reach-your-computer) on the computer, at `https://computer.example.ts.net`.',
+    );
     expect(found?.body).toContain('On Linux, not on this Mac.');
     const part = readGuide(index, 'remote/keep-this-mac-awake', 'On the computer').text;
     expect(part).toContain('Open it.');
@@ -140,7 +146,9 @@ describe('the guide', () => {
   test('on a Mac the same folder reads as it is written', () => {
     const found = guideIndex(guide, 'Mac').byId.get('remote/keep-this-mac-awake');
     expect(found?.title).toBe('Keep this Mac awake');
-    expect(found?.body).toContain('(other.md#cannot-reach-your-mac) on the Mac.');
+    expect(found?.body).toContain(
+      '(other.md#cannot-reach-your-mac) on the Mac, at `https://mac.example.ts.net`.',
+    );
   });
 });
 

@@ -135,7 +135,7 @@ export const ROUTINE_DIALOG = {
     always: 'Always',
     failure: 'Only on failure',
     never: 'Never',
-  } satisfies Record<RoutineNotify, string>,
+  } satisfies Record<Exclude<RoutineNotify, 'news'>, string>,
   limits: 'Limits',
   limitsNote: (cap: string) => `Empty uses the setting; never above it (${cap}).`,
   maxWorkMinutes: 'Longest run, minutes',

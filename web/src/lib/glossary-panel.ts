@@ -19,6 +19,8 @@ export const PANEL = {
   skipOnly: 'Nothing else waits',
   /** Goes to the session's chat. */
   open: 'Open',
+  /** Under what a session asks before Claude has started, such as whether to trust its folder. */
+  inTerminal: 'Open the session and answer in its terminal.',
   empty: 'Nothing waits on you.',
   working: (n: number) =>
     n === 0 ? 'No session is working.' : `${n} ${n === 1 ? 'session is' : 'sessions are'} working.`,

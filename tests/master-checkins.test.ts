@@ -12,6 +12,7 @@ import { eq } from 'drizzle-orm';
 import type { AgentSdk } from '../src/core/agent/driver.ts';
 import { type Db, open } from '../src/core/db.ts';
 import { encodeCwd } from '../src/core/indexer.ts';
+import { createReminder } from '../src/core/reminders.ts';
 import * as t from '../src/core/schema.ts';
 import { MASTER_FOLDER } from '../src/core/sessions.ts';
 import {
@@ -21,6 +22,7 @@ import {
   SettingsError,
   setSettings,
 } from '../src/core/settings.ts';
+import { LATER_VIA } from '../src/core/todo-later.ts';
 import type { MasterActs } from '../src/server/master/acts.ts';
 import { checkInStatus, HOLD_WHY, recentCheckIns } from '../src/server/master/checkin-log.ts';
 import { oneLine } from '../src/server/master/checkins.ts';
@@ -555,6 +557,17 @@ describe('what a check-in reads and does', () => {
     expect(prompt.split('</vitrine-facts>')).toHaveLength(2);
     expect(checkIns(master.state())[0]?.cards).toEqual([]);
     expect(db.select().from(t.masterCards).all()).toEqual([]);
+  });
+
+  test('the reminders ahead, without a To do item put off until then', async () => {
+    setSettings(db, { masterCheckInTimes: ['09:00', '12:00'] });
+    const later = { kind: 'reminder', createdBy: 'owner', at: on(11) } as const;
+    createReminder(db, { ...later, title: 'Call the printer', createdVia: 'page' }, on(8));
+    createReminder(db, { ...later, title: 'An item, put off', createdVia: LATER_VIA }, on(8));
+    HOSTED = [waits(on(8, 40))];
+    await tick(masterWith(), on(9, 0, 30));
+    expect(runs[0]?.prompt).toContain('Call the printer');
+    expect(runs[0]?.prompt).not.toContain('An item, put off');
   });
 
   test('one line: white space folded, at most the length asked', () => {

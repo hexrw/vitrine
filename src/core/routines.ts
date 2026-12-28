@@ -9,7 +9,7 @@
 // Only the owner makes, changes and resumes a routine (the page, or `vitrine routine add` in their
 // own shell); a session may only propose one, which runs nothing until the owner accepts it. The
 // runner is src/server/routine-runner.ts; this file holds the rows and the plain rules.
-import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, lt } from 'drizzle-orm';
 import {
   localZone,
   nextOccurrence,
@@ -18,22 +18,27 @@ import {
   repeatWords,
   wallOf,
 } from '../shared/repeat.ts';
+import { EFFORTS, PERMISSION_MODES } from '../shared/start-options.ts';
 import { clockText, type TimePrefs, whenText } from '../shared/time-format.ts';
 import type {
   AppSettings,
   HostedRoutineMark,
+  HostedStartOptions,
   RoutineAction,
   RoutineCalendarItem,
   RoutineMissed,
   RoutineNotify,
   RoutineOutcome,
+  RoutinePermissionMode,
   RoutineRunView,
   RoutineView,
   RoutineWhen,
+  StartEffort,
 } from '../shared/types.ts';
 import { ACCESS_RULE } from './access.ts';
 import { atomic, type Db, newId } from './db.ts';
 import { redact } from './redact.ts';
+import { resultLine } from './replies.ts';
 import { MINUTE, type ScheduleWhy } from './schedule.ts';
 import { cancelEntry, type ScheduleRow } from './schedule-store.ts';
 import * as t from './schema.ts';
@@ -52,11 +57,16 @@ export const PROMPT_MAX = 20_000;
 export const COMMAND_MAX = 2000;
 /** What is kept of a command's output: its last lines, at most this many characters. */
 export const OUTPUT_LINES = 40;
+/** Of a session's last reply, its first characters: as many. */
 export const OUTPUT_MAX = 4000;
+/** What the finished notice shows of a reply. */
+const NOTICE_REPLY_CHARS = 600;
 /** Failed or limited runs in a row that pause a routine. */
 export const FAILURES_TO_PAUSE = 3;
 /** A routine's own runs a day when it sets none. */
 export const RUNS_PER_ROUTINE_DAY = 24;
+/** The times to come shown of a routine. */
+const NEXT_TIMES = 5;
 /** Proposals one session may make a day. */
 export const PROPOSALS_PER_SESSION_DAY = 5;
 /** A run waiting on the owner this long raises one Inbox notification. */
@@ -192,6 +202,9 @@ export interface NewRoutine {
   cwd: string;
   projectId?: string | null;
   model?: string | null;
+  /** How its session is started; absent, null or default: as any new session is. */
+  permissionMode?: RoutinePermissionMode | null;
+  effort?: StartEffort | null;
   sessionMode?: 'fresh' | 'continued';
   when: RoutineWhen;
   missed?: RoutineMissed;
@@ -210,9 +223,34 @@ export interface NewRoutine {
 
 const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
 const MISSED: readonly RoutineMissed[] = ['late-once', 'skip', 'ask'];
-const NOTIFY: readonly RoutineNotify[] = ['always', 'failure', 'never'];
+export const NOTIFY: readonly RoutineNotify[] = ['always', 'news', 'failure', 'never'];
+/** When a routine tells of a run's end; a value this build does not know reads as always. */
+export const notifyOf = (r: Pick<RoutineRow, 'notify'>): RoutineNotify =>
+  NOTIFY.find((n) => n === r.notify) ?? 'always';
+/** The permission modes a routine may name. */
+export const ROUTINE_MODES: readonly RoutinePermissionMode[] = [
+  'default',
+  ...PERMISSION_MODES.flatMap((m) => (m.value === 'bypassPermissions' ? [] : [m.value])),
+];
 const positive = (v: number | null | undefined) =>
   v === null || v === undefined || (Number.isFinite(v) && v > 0);
+
+/** What is wrong with how a routine's session is to be started, in words, or null. */
+function startProblem(r: NewRoutine): string | null {
+  const mode: string = r.permissionMode ?? 'default';
+  const effort: string | null = r.effort ?? null;
+  if (mode === 'bypassPermissions')
+    return 'A routine never bypasses permissions: nobody watches its runs. Choose another permission mode.';
+  if (!ROUTINE_MODES.some((m) => m === mode)) return `Permissions: ${ROUTINE_MODES.join(', ')}.`;
+  if (effort !== null && !EFFORTS.some((e) => e.value === effort))
+    return `Effort: ${EFFORTS.map((e) => e.value).join(', ')}.`;
+  if (
+    (r.createdBy !== 'owner' || r.state === 'proposed') &&
+    (mode !== 'default' || effort !== null)
+  )
+    return 'Only you choose a routine’s permissions and effort, on the Routines page or in your own terminal.';
+  return null;
+}
 
 /** What is wrong with a routine as given, in words, or null. */
 export function routineProblem(r: NewRoutine, now: number): string | null {
@@ -223,6 +261,8 @@ export function routineProblem(r: NewRoutine, now: number): string | null {
   if (r.action === 'start') {
     if (!r.prompt?.trim()) return 'A routine that starts a session needs its prompt.';
     if (r.prompt.length > PROMPT_MAX) return `A prompt has at most ${PROMPT_MAX} characters.`;
+    const start = startProblem(r);
+    if (start) return start;
   } else {
     if (!r.command?.trim()) return 'A routine that runs a command needs its command line.';
     if (r.command.length > COMMAND_MAX)
@@ -243,7 +283,7 @@ export function routineProblem(r: NewRoutine, now: number): string | null {
   if (r.missed !== undefined && !MISSED.includes(r.missed))
     return 'When missed: late-once, skip or ask.';
   if (r.notify !== undefined && !NOTIFY.includes(r.notify))
-    return 'Notify: always, failure or never.';
+    return 'Notify: always, news, failure or never.';
   if (r.sessionMode !== undefined && r.sessionMode !== 'fresh' && r.sessionMode !== 'continued')
     return 'A session routine is fresh each run or continued.';
   for (const v of [
@@ -258,6 +298,44 @@ export function routineProblem(r: NewRoutine, now: number): string | null {
   return null;
 }
 
+/** routines.options with this effort; every other key in it, one of another build's too, stays. */
+function withEffort(record: string | null, effort: StartEffort | null): string | null {
+  const { effort: _before, ...rest } = readOptions(record);
+  const next = effort === null ? rest : { effort, ...rest };
+  return Object.keys(next).length > 0 ? JSON.stringify(next) : null;
+}
+
+function readOptions(record: string | null): Record<string, unknown> {
+  try {
+    const value: unknown = JSON.parse(record ?? '{}');
+    return value && typeof value === 'object' && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+const modeOf = (r: Pick<RoutineRow, 'permissionMode'>): RoutinePermissionMode =>
+  ROUTINE_MODES.find((m) => m === r.permissionMode) ?? 'default';
+const effortOf = (r: Pick<RoutineRow, 'options'>): StartEffort | null => {
+  const { effort } = readOptions(r.options);
+  return EFFORTS.find((e) => e.value === effort)?.value ?? null;
+};
+
+/**
+ * The start options a routine names itself; none: its session starts as any new one does. Throws
+ * for a permission mode this build does not know, since without it the run could do more than it
+ * was allowed.
+ */
+export function ownStart(r: Pick<RoutineRow, 'permissionMode' | 'options'>): HostedStartOptions {
+  const mode = modeOf(r);
+  if (mode !== r.permissionMode)
+    throw new Error(`its permission mode ${r.permissionMode} is not one a routine may have`);
+  const effort = effortOf(r);
+  return { ...(mode !== 'default' ? { permissionMode: mode } : {}), ...(effort ? { effort } : {}) };
+}
+
 /** A routine's row from what was given (checked with routineProblem first). */
 function rowOf(r: NewRoutine, id: string, now: number): RoutineRow {
   const w = r.when;
@@ -270,15 +348,15 @@ function rowOf(r: NewRoutine, id: string, now: number): RoutineRow {
     cwd: r.cwd,
     projectId: r.projectId ?? null,
     model: r.action === 'start' ? r.model?.trim() || null : null,
-    permissionMode: 'default',
+    permissionMode: (r.action === 'start' && r.permissionMode) || 'default',
     sessionMode: r.action === 'start' ? (r.sessionMode ?? 'fresh') : 'fresh',
     continueHostedId: null,
     ruleKind: w.kind,
     startAt: w.kind === 'once' ? w.at : w.kind === 'repeat' ? w.first : null,
     repeat: w.kind === 'repeat' ? JSON.stringify(readRepeat(JSON.stringify(w.repeat))) : null,
     tz: w.kind === 'repeat' ? (w.tz ?? null) : null,
-    // Repeats here come a day or more apart: a missed one is left to the owner (design A.11).
-    missed: r.missed ?? (w.kind === 'demand' ? 'skip' : 'ask'),
+    // A laptop sleeps through many of its times: one missed is made up for once, when it wakes.
+    missed: r.missed ?? (w.kind === 'demand' ? 'skip' : 'late-once'),
     maxWorkMinutes: r.maxWorkMinutes ?? null,
     maxSpendUsd: r.maxSpendUsd ?? null,
     maxRunsPerDay: r.maxRunsPerDay ?? null,
@@ -296,6 +374,7 @@ function rowOf(r: NewRoutine, id: string, now: number): RoutineRow {
     pausedAt: null,
     pausedWhy: null,
     deletedAt: null,
+    options: withEffort(null, r.action === 'start' ? (r.effort ?? null) : null),
   };
 }
 
@@ -350,6 +429,8 @@ function asNew(r: RoutineRow): NewRoutine {
     cwd: r.cwd,
     projectId: r.projectId,
     model: r.model,
+    permissionMode: modeOf(r),
+    effort: effortOf(r),
     sessionMode: r.sessionMode === 'continued' ? 'continued' : 'fresh',
     when,
     missed: MISSED.find((m) => m === r.missed) ?? 'ask',
@@ -357,7 +438,7 @@ function asNew(r: RoutineRow): NewRoutine {
     maxSpendUsd: r.maxSpendUsd,
     maxRunsPerDay: r.maxRunsPerDay,
     timeoutMinutes: r.timeoutMinutes,
-    notify: NOTIFY.find((n) => n === r.notify) ?? 'always',
+    notify: notifyOf(r),
     keepRuns: r.keepRuns,
     createdBy: r.createdBy === 'session' || r.createdBy === 'helper' ? r.createdBy : 'owner',
     createdByRef: r.createdByRef,
@@ -402,11 +483,21 @@ export function editRoutine(
     acceptedAt: before.acceptedAt,
     pausedAt: before.pausedAt,
     pausedWhy: before.pausedWhy,
+    // What the edit does not name stays as it is stored, a value of another build included.
+    permissionMode:
+      patch.permissionMode === undefined && next.action === 'start'
+        ? before.permissionMode
+        : next.permissionMode,
+    options: patch.effort === undefined ? before.options : withEffort(before.options, patch.effort),
     continueHostedId: merged.sessionMode === 'continued' ? before.continueHostedId : null,
   };
   atomic(db, () => {
     db.update(t.routines).set(row).where(eq(t.routines.id, id)).run();
     cancelEntries(db, id, 'edited', now, true);
+    // A skip of a time the rule no longer gives is gone with it; a single time set again is meant.
+    for (const run of skipsAhead(db, id, now))
+      if (nextTime(row, run.dueAt - 1) !== run.dueAt || patch.when?.kind === 'once')
+        removeRun(db, run.id);
     if (row.state === 'active') scheduleNext(db, row, now, now);
   });
   return { routine: row };
@@ -485,6 +576,84 @@ export function deleteRoutine(db: Db, id: string, now = Date.now()): RoutineResu
   const row = atomic(db, () => {
     cancelEntries(db, id, 'owner', now, false);
     return setState(db, id, { state: 'deleted', deletedAt: now }, now);
+  });
+  return row ? { routine: row } : { error: 'No such routine.', status: 404 };
+}
+
+/**
+ * The owner skips its next time: that one's entry is cancelled and recorded as a skipped run, and
+ * the time after it is the next. A retry or a Run now that waits is left alone; nothing of it
+ * counts toward a cap or as a failure.
+ */
+export function skipNext(db: Db, id: string, now = Date.now()): RoutineResult {
+  const r = getRoutine(db, id);
+  if (!r || !LIVE_STATES.includes(r.state as (typeof LIVE_STATES)[number]))
+    return { error: 'No such routine.', status: 404 };
+  const entry = scheduledEntry(db, id);
+  const dueAt = entry?.nextAt ?? null;
+  const skipped =
+    entry !== null &&
+    dueAt !== null &&
+    atomic(db, () => {
+      if (!cancelEntry(db, entry.id, 'owner', 'owner', now)) return false;
+      addRoutineRun(db, {
+        routineId: id,
+        scheduleId: entry.id,
+        trigger: 'schedule',
+        dueAt,
+        outcome: 'skipped',
+        why: 'you skipped it',
+        endedAt: now,
+      });
+      scheduleNext(db, r, dueAt, now);
+      return true;
+    });
+  if (skipped) return { routine: r };
+  const why =
+    r.state !== 'active'
+      ? `It is ${r.state}`
+      : r.ruleKind === 'demand'
+        ? 'It runs on demand'
+        : 'It has no time to come';
+  return { error: `${why}: there is no next run to skip.`, status: 409 };
+}
+
+/** Puts a skipped time back while it is ahead: it is the next again unless one comes before it. */
+export function unskip(db: Db, id: string, dueAt: number, now = Date.now()): RoutineResult {
+  const r = getRoutine(db, id);
+  if (!r || !LIVE_STATES.includes(r.state as (typeof LIVE_STATES)[number]))
+    return { error: 'No such routine.', status: 404 };
+  if (r.state !== 'active') return { error: `It is ${r.state}, not active.`, status: 409 };
+  const run = skipsAhead(db, id, now).find((x) => x.dueAt === dueAt);
+  if (!run)
+    return {
+      error: 'That run cannot be put back: its time came, or was not skipped.',
+      status: 409,
+    };
+  atomic(db, () => {
+    const later = scheduledEntry(db, id);
+    if (later && (later.nextAt ?? 0) > dueAt) cancelEntry(db, later.id, 'owner', 'owner', now);
+    removeRun(db, run.id);
+    scheduleNext(db, r, now, now);
+  });
+  return { routine: r };
+}
+
+/**
+ * The owner takes a Delete or a Decline back: the routine is what it was, active with its next time
+ * made from now, paused, or a proposal.
+ */
+export function restoreRoutine(db: Db, id: string, now = Date.now()): RoutineResult {
+  const r = getRoutine(db, id);
+  if (!r) return { error: 'No such routine.', status: 404 };
+  if (r.state !== 'deleted' && r.state !== 'dismissed')
+    return { error: `It is ${r.state}: there is nothing to put back.`, status: 409 };
+  const proposal = r.createdBy !== 'owner' && r.acceptedAt === null;
+  const state = proposal ? 'proposed' : r.pausedAt !== null ? 'paused' : 'active';
+  const row = atomic(db, () => {
+    const after = setState(db, id, { state, deletedAt: null }, now);
+    if (after) scheduleNext(db, after, now, now);
+    return after;
   });
   return row ? { routine: row } : { error: 'No such routine.', status: 404 };
 }
@@ -597,6 +766,48 @@ export function routineEntries(
     .all();
 }
 
+/** The runs the owner skipped whose times are ahead, soonest first: no other run is due later than now. */
+function skipsAhead(db: Db, routineId: string, now: number): RoutineRunRow[] {
+  return db
+    .select()
+    .from(t.routineRuns)
+    .where(
+      and(
+        eq(t.routineRuns.routineId, routineId),
+        eq(t.routineRuns.outcome, 'skipped'),
+        gt(t.routineRuns.dueAt, now),
+      ),
+    )
+    .orderBy(asc(t.routineRuns.dueAt))
+    .all();
+}
+
+/** Its newest run; null before the first. A time the owner skipped ahead is no run yet. */
+export function newestRun(db: Db, id: string, now: number): RoutineRunRow | null {
+  const ahead = skipsAhead(db, id, now).length;
+  return runsOf(db, id, ahead + 1)[ahead] ?? null;
+}
+
+/** The next times after `after` its rule gives, soonest first, without those the owner skipped. */
+export function nextTimes(
+  db: Db,
+  r: RoutineRow,
+  now: number,
+  after = now,
+  count = NEXT_TIMES,
+): number[] {
+  const skipped = new Set(skipsAhead(db, r.id, now).map((run) => run.dueAt));
+  const out: number[] = [];
+  for (let at = nextTime(r, after); at !== null && out.length < count; at = nextTime(r, at))
+    if (!skipped.has(at)) out.push(at);
+  return out;
+}
+
+/** The pending entry of its rule's next time; never a retry or a Run now. */
+const scheduledEntry = (db: Db, routineId: string): ScheduleRow | null =>
+  routineEntries(db, routineId, ['active']).find((e) => entryPayload(e).trigger === 'schedule') ??
+  null;
+
 /** Its next time after `after` as an entry, unless a scheduled one is already pending. */
 export function scheduleNext(
   db: Db,
@@ -605,12 +816,10 @@ export function scheduleNext(
   now: number,
 ): ScheduleRow | null {
   if (r.state !== 'active') return null;
-  const pending = routineEntries(db, r.id, ['active']).find(
-    (e) => entryPayload(e).trigger === 'schedule',
-  );
+  const pending = scheduledEntry(db, r.id);
   if (pending) return pending;
-  const at = nextTime(r, Math.max(after, now - 1));
-  return at === null
+  const [at] = nextTimes(db, r, now, Math.max(after, now - 1), 1);
+  return at === undefined
     ? null
     : addEntry(db, r, `${r.id}:${at}`, at, { trigger: 'schedule', attempt: 1 }, now);
 }
@@ -670,6 +879,10 @@ export function updateRoutineRun(
 ): void {
   db.update(t.routineRuns).set(patch).where(eq(t.routineRuns.id, id)).run();
 }
+
+const removeRun = (db: Db, id: string): void => {
+  db.delete(t.routineRuns).where(eq(t.routineRuns.id, id)).run();
+};
 
 /** Runs still under way (running or waiting on the owner). */
 export function openRoutineRuns(db: Db, routineId?: string): RoutineRunRow[] {
@@ -767,25 +980,41 @@ const isoDay = (ms: number, tz: string) => {
   return `${w.y}-${String(w.m + 1).padStart(2, '0')}-${String(w.d).padStart(2, '0')}`;
 };
 
-/** The routine's prompt with `{date}` (YYYY-MM-DD) and `{last_run}` (its previous run in a line). */
+/**
+ * The routine's prompt with `{date}` (YYYY-MM-DD) and `{last_run}` (its previous run in a line, with
+ * what a session's one found).
+ */
 export function fillPrompt(
   prompt: string,
   now: number,
   last: RoutineRunRow | null,
   prefs: TimePrefs = {},
 ): string {
+  const found = last ? runResult(last) : null;
   const lastRun = last
-    ? `${whenText(last.startedAt ?? last.dueAt, prefs)}, ${last.outcome}${last.why ? ` (${last.why})` : ''}${last.sessionId ? `, session ${last.sessionId}` : ''}`
+    ? `${whenText(last.startedAt ?? last.dueAt, prefs)}, ${last.outcome}${last.why ? ` (${last.why})` : ''}${last.sessionId ? `, session ${last.sessionId}` : ''}${found ? `, result: ${found}` : ''}`
     : 'none yet';
   return prompt.replaceAll('{date}', isoDay(now, localZone())).replaceAll('{last_run}', lastRun);
 }
 
+const RULE_INTRO = "Vitrine's rule for this run: ";
+
+/** Whether a session's prompt is one a run is sent: its own, or the one past a limit. */
+export const isRunPrompt = (text: string): boolean =>
+  text.includes(RULE_INTRO) || text.trim() === LIMIT_TEXT;
+
+/** What a run told only when it has something to say is asked for (toldWhenDone reads it). */
+export const NEWS_RULE =
+  'End your last message with a line starting `Result:`. When there is nothing I need to know, write exactly `Result: nothing to report`.';
+
 /**
  * What a run's session is sent: the routine's prompt, filled, then Vitrine's rule on what is
- * missing (src/core/access.ts), since nobody watches the run to point it at `vitrine access`.
+ * missing (src/core/access.ts), since nobody watches the run to point it at `vitrine access`; and,
+ * for notify `news`, how to say that there is nothing to tell.
  */
-export function routineSessionPrompt(filled: string): string {
-  return `${filled}\n\nVitrine's rule for this run: ${ACCESS_RULE}`;
+export function routineSessionPrompt(filled: string, notify: RoutineNotify = 'always'): string {
+  const prompt = `${filled}\n\n${RULE_INTRO}${ACCESS_RULE}`;
+  return notify === 'news' ? `${prompt}\n\n${NEWS_RULE}` : prompt;
 }
 
 /** A run's session title: "Daily review · Thu 17 Dec 09:00". */
@@ -798,6 +1027,68 @@ export function outputTail(text: string): string {
   const lines = redact(text.replace(/\r\n?/g, '\n')).replace(/\n+$/, '').split('\n');
   const tail = lines.slice(-OUTPUT_LINES).join('\n');
   return tail.length > OUTPUT_MAX ? `…${tail.slice(-(OUTPUT_MAX - 1))}` : tail;
+}
+
+// ------------------------------------------------------------------ what a run said
+
+/** At most `max` characters, never half of one. */
+const clipped = (text: string, max: number): string =>
+  text.length > max
+    ? `${text
+        .slice(0, max - 1)
+        .replace(/[\ud800-\udbff]$/, '')
+        .trimEnd()}…`
+    : text;
+
+/** What a reply says after its last "Result:", in one line; null when no line of it starts so. */
+export function saidResult(text: string): string | null {
+  // Where no line says "Result:", resultLine takes the first one with words: this one.
+  const none = 'No such line';
+  const line = resultLine(`${none}\n${text}`);
+  return line === none ? null : line;
+}
+
+/**
+ * What is kept of a session run's last reply: redacted, its first OUTPUT_MAX characters. The
+ * "Result:" line of a longer one ends what is kept, since a reply says it last.
+ */
+export function replyKept(text: string): string | null {
+  const all = redact(text.replace(/\r\n?/g, '\n')).trim();
+  if (all.length <= OUTPUT_MAX) return all || null;
+  const said = saidResult(all);
+  const head = clipped(all, OUTPUT_MAX);
+  if (said === null || saidResult(head) === said) return head;
+  const end = `\n\nResult: ${said}`;
+  return `${clipped(all, OUTPUT_MAX - end.length)}${end}`;
+}
+
+/** What a session run found, in one line; null for a command's, and when no reply was kept. */
+export const runResult = (run: Pick<RoutineRunRow, 'hostedId' | 'output'>): string | null =>
+  run.hostedId && run.output ? resultLine(run.output) : null;
+
+/**
+ * Whether the Inbox is told of a done run. With `news`: a command's when it printed anything, a
+ * session's unless its Result line says, in the words it was given, that there is nothing to
+ * report. One that forgot the line, or whose reply was not read, is told.
+ */
+export function toldWhenDone(
+  r: Pick<RoutineRow, 'notify' | 'action'>,
+  run: Pick<RoutineRunRow, 'output'>,
+): boolean {
+  const notify = notifyOf(r);
+  if (notify !== 'news') return notify === 'always';
+  if (r.action === 'run') return !!run.output?.trim();
+  return !/^nothing to report\.?$/i.test(saidResult(run.output ?? '') ?? '');
+}
+
+/** A finished run's reply as its notice shows it: the line that sums it up, then its beginning. */
+export function replyNotice(reply: string): string {
+  const line = resultLine(reply);
+  const text = clipped(reply, NOTICE_REPLY_CHARS);
+  // A reply that opens with that line does not say it twice.
+  return line === null || resultLine(text.split('\n')[0] ?? '') === line
+    ? text
+    : `${line}\n\n${text}`;
 }
 
 /** What a command run gets of the server's environment: nothing that names a login or a session. */
@@ -851,7 +1142,11 @@ export function whenWords(r: RoutineRow, prefs: TimePrefs = {}, now?: number): s
   return `${capital(repeatWords(w.repeat as Repeat))} at ${clockText(w.first, prefs)}`;
 }
 
-export function runView(run: RoutineRunRow, spendNow: number | null = null): RoutineRunView {
+export function runView(
+  run: RoutineRunRow,
+  spendNow: number | null = null,
+  archived: ReadonlySet<string> = new Set(),
+): RoutineRunView {
   return {
     id: run.id,
     routineId: run.routineId,
@@ -867,6 +1162,8 @@ export function runView(run: RoutineRunRow, spendNow: number | null = null): Rou
     sessionId: run.sessionId,
     exitCode: run.exitCode,
     output: run.output,
+    result: runResult(run),
+    ...(run.hostedId && archived.has(run.hostedId) ? { archived: true } : {}),
     spendUsd: runSpend(run, spendNow),
     workMinutes: Math.round(run.workMs / MINUTE),
   };
@@ -881,7 +1178,7 @@ export function routineView(
 ): RoutineView {
   const own = limitsOf(r, routineLimits(settings));
   const next = routineEntries(db, r.id, ['active']).find((e) => entryPayload(e).trigger !== 'now');
-  const last = runsOf(db, r.id, 1)[0] ?? null;
+  const last = newestRun(db, r.id, now);
   return {
     id: r.id,
     name: r.name,
@@ -896,7 +1193,7 @@ export function routineView(
     whenText: whenWords(r, prefs, now),
     missed: MISSED.find((m) => m === r.missed) ?? 'ask',
     ...own,
-    notify: NOTIFY.find((n) => n === r.notify) ?? 'always',
+    notify: notifyOf(r),
     keepRuns: r.keepRuns,
     state:
       (['proposed', 'active', 'paused', 'dismissed', 'deleted'] as const).find(
@@ -914,6 +1211,9 @@ export function routineView(
     nextAt: next?.nextAt ?? null,
     lastRun: last ? runView(last) : null,
     runsToday: runsStartedSince(db, dayStart(now), r.id).length,
+    permissionMode: modeOf(r),
+    effort: effortOf(r),
+    skippedAt: r.state === 'active' ? (skipsAhead(db, r.id, now).at(-1)?.dueAt ?? null) : null,
   };
 }
 
@@ -951,6 +1251,12 @@ export function routineCalendar(
       sessionId: run.sessionId,
     });
   }
+  // A time the owner skipped is there as its skipped run.
+  const skipped = new Set(
+    runs
+      .filter((run) => run.outcome === 'skipped' && run.dueAt > now)
+      .map((run) => `${run.routineId}:${run.dueAt}`),
+  );
   for (const r of all) {
     if (r.state !== 'active') continue;
     let after = Math.max(now, from - 1);
@@ -958,6 +1264,7 @@ export function routineCalendar(
       const at = nextTime(r, after);
       if (at === null || at >= to || at <= after) break;
       after = at;
+      if (skipped.has(`${r.id}:${at}`)) continue;
       out.push({
         id: `${r.id}:${at}`,
         routineId: r.id,
@@ -975,20 +1282,77 @@ export function routineCalendar(
   return out.sort((a, b) => a.start - b.start);
 }
 
-/** Runs whose sessions are past the routine's last `keepRuns`, oldest first (to archive). */
+/** Old runs looked at for the first time after one run's end; the next one's takes the rest. */
+const TIDY_AT_ONCE = 20;
+/** Sessions left that are looked at again; an older one waits for the life cycle's own rule. */
+const TIDY_LEFT_MAX = 50;
+
+/** What tidying a routine's old runs remembers, in `options.tidied` (src/server/routine-tidy.ts). */
+interface Tidied {
+  /** Every run past keepRuns due by then was looked at. */
+  upTo: number;
+  /** Of those, the hosted sessions left as they were, to look at again. */
+  left: string[];
+}
+
+function tidiedOf(r: Pick<RoutineRow, 'options'>): Tidied {
+  const { tidied } = readOptions(r.options);
+  const { upTo, left } = (tidied ?? {}) as Partial<Tidied>;
+  return {
+    upTo: typeof upTo === 'number' ? upTo : 0,
+    left: Array.isArray(left) ? left.filter((id) => typeof id === 'string') : [],
+  };
+}
+
+export function noteTidied(db: Db, id: string, upTo: number, left: readonly string[]): void {
+  const r = getRoutine(db, id);
+  if (!r) return;
+  const tidied: Tidied = {
+    upTo: Math.max(upTo, tidiedOf(r).upTo),
+    left: left.slice(-TIDY_LEFT_MAX),
+  };
+  const options = JSON.stringify({ ...readOptions(r.options), tidied });
+  db.update(t.routines).set({ options }).where(eq(t.routines.id, id)).run();
+}
+
+/**
+ * Runs whose sessions are past the routine's last `keepRuns`, to archive: those left as they were,
+ * then the oldest never looked at. A session a kept run, a run under way or the next one of
+ * a continued routine uses is none of them.
+ */
 export function runsPastKeep(db: Db, r: RoutineRow): RoutineRunRow[] {
-  const ended = db
+  const runs = db
     .select()
     .from(t.routineRuns)
-    .where(
-      and(
-        eq(t.routineRuns.routineId, r.id),
-        isNotNull(t.routineRuns.hostedId),
-        isNull(t.routineRuns.waitingSince),
-      ),
-    )
+    .where(and(eq(t.routineRuns.routineId, r.id), isNotNull(t.routineRuns.hostedId)))
     .orderBy(desc(t.routineRuns.dueAt))
-    .all()
-    .filter((run) => !OPEN_OUTCOMES.includes(outcomeOf(run.outcome)));
-  return ended.slice(Math.max(1, r.keepRuns)).reverse();
+    .all();
+  const ended = runs.filter((run) => !OPEN_OUTCOMES.includes(outcomeOf(run.outcome)));
+  const keep = Math.max(1, Math.floor(r.keepRuns));
+  const used = new Set([
+    r.continueHostedId,
+    ...runs.filter((run) => !ended.includes(run)).map((run) => run.hostedId),
+    ...ended.slice(0, keep).map((run) => run.hostedId),
+  ]);
+  const { upTo, left } = tidiedOf(r);
+  const past = ended
+    .slice(keep)
+    .filter((run) => !used.has(run.hostedId))
+    .reverse();
+  return [
+    ...past.filter((run) => run.dueAt <= upTo && left.includes(run.hostedId ?? '')),
+    ...past.filter((run) => run.dueAt > upTo).slice(0, TIDY_AT_ONCE),
+  ];
+}
+
+/** The hosted sessions among these runs' that are archived. */
+export function archivedAmong(db: Db, runs: readonly RoutineRunRow[]): Set<string> {
+  const ids = [...new Set(runs.flatMap((run) => (run.hostedId ? [run.hostedId] : [])))];
+  if (ids.length === 0) return new Set();
+  const rows = db
+    .select({ id: t.hostedSessions.id })
+    .from(t.hostedSessions)
+    .where(and(inArray(t.hostedSessions.id, ids), isNotNull(t.hostedSessions.archivedAt)))
+    .all();
+  return new Set(rows.map((row) => row.id));
 }

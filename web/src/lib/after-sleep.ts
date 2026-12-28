@@ -38,11 +38,14 @@ export function carryOnLine(v: CarryOnView, clock: Clock): string {
 
 /**
  * A prompt that is a carry-on's, as the chat draws it: the time the Mac slept and its words
- * without the marker; null for any other prompt. The marker: src/core/after-sleep.ts.
+ * without the marker; null for any other prompt. The marker, with either word for the computer it
+ * was typed on: src/core/after-sleep.ts.
  */
 export function carryOnPrompt(text: string): { at: string; note: string } | null {
   const found =
-    /^\s*\[Vitrine · the Mac slept mid-response at (\d{2}:\d{2}) · carrying on\]\s*/.exec(text);
+    /^\s*\[Vitrine · the (?:Mac|computer) slept mid-response at (\d{2}:\d{2}) · carrying on\]\s*/.exec(
+      text,
+    );
   if (!found) return null;
   return { at: found[1] ?? '', note: text.slice(found[0].length) };
 }

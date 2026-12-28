@@ -1,6 +1,6 @@
 ---
 title: "Settings: Desktop app"
-summary: Used by Vitrine’s own app on this computer (its window, its menu bar item and the needs-you panel), wherever you change them.
+summary: Used by Vitrine’s own app on this computer (its window, its icon in the menu bar or the tray, and the needs-you panel), wherever you change them.
 section: Settings
 order: 1718
 keywords: [desktop app, settings, preferences, options, shortcut for the needs-you panel, change shortcut, hotkey, keys]

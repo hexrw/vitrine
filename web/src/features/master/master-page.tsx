@@ -40,6 +40,7 @@ import { JumpToEnd, useFollowEnd } from '@/features/conversation/follow-end';
 import { loadDraft, PromptBox } from '@/features/conversation/prompt-box';
 import { useOfferActions } from '@/features/palette/page-actions';
 import { macOnlyHere, onlyOnMac } from '@/features/remote/caller';
+import { onMac } from '@/features/shortcuts/keys-view';
 import { dialogOpen } from '@/features/shortcuts/registry';
 import { focusIsFree, useArrivalFocus } from '@/features/terminal/use-arrival-focus';
 import { useNow } from '@/hooks/use-now';
@@ -373,7 +374,7 @@ export function MasterPage(): ReactNode {
             words={{
               label: MASTER_TEXT.label,
               placeholder: MASTER_TEXT.placeholder,
-              keys: answering ? MASTER_TEXT.keysAnswering : MASTER_TEXT.keys,
+              keys: answering ? MASTER_TEXT.keysAnswering : MASTER_TEXT.keys(onMac()),
               stop: MASTER_TEXT.stop,
               stopHint: MASTER_TEXT.keysAnswering,
               phonePlaceholder: MASTER_TEXT.placeholderShort,

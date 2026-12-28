@@ -145,6 +145,8 @@ export function desktopNow(
     })),
   );
   return {
+    // As the pages count it: they do not hand over the board's `todo` yet, and once they do, this
+    // takes `todoCounts` (todo.ts) as well.
     count: needsYou(cards, hosted).count,
     asking: [
       ...waiting

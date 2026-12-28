@@ -15,6 +15,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  AUDIT_SWEEP_MS,
   AUDIT_TRIES,
   AUDIT_UP_MS,
   type AuditFacts,
@@ -119,6 +120,11 @@ describe('when an audit starts by itself', () => {
     expect(holdOf(facts({ runs: [past({ outcome: 'running' })] }))).toBe('running');
     expect(holdOf(facts({ upMs: AUDIT_UP_MS - 1 }))).toBe('up');
     expect(holdOf(facts({ installed: false }))).toBe('installed');
+  });
+
+  test('the server’s first sweep is let through, also when its timer fires a hair early', () => {
+    expect(holdOf(facts({ upMs: AUDIT_SWEEP_MS }))).toBe('runs');
+    expect(holdOf(facts({ upMs: AUDIT_SWEEP_MS - 1_000 }))).toBe('runs');
   });
 
   test('a failed one again the next day, three times a month at most', () => {

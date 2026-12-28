@@ -148,6 +148,7 @@ export const ARCHIVED = {
     untouchedLong: 'Archived after a long time untouched',
     gone: 'Archived: its temporary folder is gone',
     self: 'Archived itself',
+    routine: 'Archived: older than the runs its routine keeps',
     /** By another session's command (`vitrine session archive`). */
     session: (title: string) => `Archived by the session “${title}”`,
     another: 'Archived by another session',

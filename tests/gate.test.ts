@@ -775,7 +775,15 @@ describe('the Mac-only list', () => {
         expect(`${key} ${DEVICE_MAY_SETTINGS.has(key)}`).toBe(`${key} true`);
       }
     }
-    for (const key of ['voiceInput', 'inboxMuted', 'schedulerRuns', 'wakePerDay'] as const) {
+    for (const key of [
+      'voiceInput',
+      'inboxMuted',
+      'inboxQuiet',
+      'inboxMutedSessions',
+      'inboxFinishedAfterMinutes',
+      'schedulerRuns',
+      'wakePerDay',
+    ] as const) {
       expect(`${key} ${DEVICE_MAY_SETTINGS.has(key)}`).toBe(`${key} true`);
     }
   });

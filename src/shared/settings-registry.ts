@@ -4,7 +4,7 @@
 // rows from it, so a new setting is added here once. The labels and descriptions are the
 // settings' words on every screen (the glossary rule): the page takes them from here.
 import { CHECK_IN_TIME, CHECK_IN_TIMES_MAX } from './check-ins.ts';
-import { INBOX_KINDS, MUTED_BY_DEFAULT, OWNER_KINDS } from './inbox-kinds.ts';
+import { INBOX_KINDS, MUTED_BY_DEFAULT, OWNER_KINDS, QUIET_BY_DEFAULT } from './inbox-kinds.ts';
 import { SIDEBAR_ITEMS } from './sidebar-items.ts';
 import {
   ADD_DIRS_OPTION,
@@ -116,7 +116,7 @@ export const SETTING_GROUPS: SettingGroup[] = [
     id: 'desktop',
     label: 'Desktop app',
     description:
-      'Used by Vitrine’s own app on this computer (its window, its menu bar item and the needs-you panel), wherever you change them.',
+      'Used by Vitrine’s own app on this computer (its window, its icon in the menu bar or the tray, and the needs-you panel), wherever you change them.',
   },
   {
     id: 'improvements',
@@ -1175,6 +1175,47 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     })),
     maxItems: INBOX_KINDS.length - OWNER_KINDS.length,
     // What the owner hears about: a planted instruction must not reach it.
+    helper: 'never',
+  },
+  inboxQuiet: {
+    group: 'inbox',
+    type: 'list',
+    label: 'Quiet kinds',
+    description:
+      'A quiet kind arrives already read: the Inbox lists it and does not count it as unread. A warning always counts.',
+    default: [...QUIET_BY_DEFAULT],
+    ordered: false,
+    options: INBOX_KINDS.filter((k) => !k.ownerOnly).map((k) => ({
+      value: k.kind,
+      label: k.label,
+    })),
+    maxItems: INBOX_KINDS.length - OWNER_KINDS.length,
+    helper: 'never',
+  },
+  inboxMutedSessions: {
+    group: 'inbox',
+    type: 'list',
+    label: 'Muted sessions',
+    description:
+      'Sessions (their ids) whose notifications arrive already read. A warning always counts.',
+    default: [],
+    ordered: false,
+    pattern: '^[\\w-]{1,64}$',
+    itemWords: 'session ids',
+    maxItems: 500,
+    helper: 'never',
+  },
+  inboxFinishedAfterMinutes: {
+    group: 'inbox',
+    type: 'number',
+    label: 'Tell of finished work after',
+    description:
+      'A session that worked at least this long and ended while you were not looking tells the Inbox what it ended with. 0: never.',
+    default: 10,
+    min: 0,
+    max: 1440,
+    step: 1,
+    unit: 'minutes',
     helper: 'never',
   },
   inboxToasts: {

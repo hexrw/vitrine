@@ -1349,6 +1349,10 @@ function Groups({
         ctx={ctx}
         id="inbox"
         rows={{
+          // The server keeps to these; the page has no row for them yet.
+          inboxQuiet: null,
+          inboxMutedSessions: null,
+          inboxFinishedAfterMinutes: null,
           inboxMuted: (
             <Row
               title={mutedDef.label}

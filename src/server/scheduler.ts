@@ -41,7 +41,6 @@ import { locateTranscript } from '../core/indexer.ts';
 import { markSlept } from '../core/lifecycle.ts';
 import { homeDir } from '../core/paths.ts';
 import { fireReminders, type Raised, timePrefs } from '../core/reminders.ts';
-import { sayHere } from '../core/say.ts';
 import {
   clockGap,
   coldCost,
@@ -51,6 +50,7 @@ import {
   type ScheduleWhy,
   type WakePayload,
   WHY_SETTING,
+  wakeHeldWords,
   wakeLimits,
   wakeMarker,
 } from '../core/schedule.ts';
@@ -220,21 +220,6 @@ const startOfDay = (now: number) => {
   const d = new Date(now);
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 };
-/** Words for why a wake-up was held, for the Inbox. */
-const HELD: Partial<Record<ScheduleWhy, string>> = {
-  off: 'Scheduling is turned off (Settings, Scheduling).',
-  missed: sayHere(
-    'It came due more than a week ago, while this Mac slept or Vitrine was not running.',
-  ),
-  elsewhere: 'The session runs in another terminal, so Vitrine cannot type into it.',
-  'day-spend': 'Scheduled work reached its spend for today (Settings, Scheduling).',
-  'wake-spend':
-    'Reading the session’s context again would cost more than a wake-up may spend (Settings, Scheduling).',
-  failed: 'The session daemon could not type the note.',
-};
-/** The same for a wake-up in a branch that could not be made. */
-const BRANCH_FAILED = 'The branch it asked to be woken in could not be made.';
-
 export interface TickReport {
   gap: boolean;
   fired: string[];
@@ -736,7 +721,7 @@ export class Scheduler {
     this.#raise({
       kind: 'wake-held',
       title: `Wake-up held: ${title}`,
-      body: `${HELD[why] ?? why} Due ${this.#clockText(entry.nextAt ?? now)}.${setting ? ` (${setting})` : ''}\n\nIts note: ${entry.note ?? ''}\n\nWake now or Cancel from the session’s menu.`,
+      body: `${wakeHeldWords(why)} Due ${this.#clockText(entry.nextAt ?? now)}.${setting ? ` (${setting})` : ''}\n\nIts note: ${entry.note ?? ''}\n\nWake now or Cancel from the session’s menu.`,
       sessionId: entry.sessionId,
       key: `wake-held:${entry.id}`,
     });
@@ -896,7 +881,7 @@ export class Scheduler {
       this.#raise({
         kind: 'wake-held',
         title: `Wake-up held: ${row.title ?? 'a session'}`,
-        body: `${branch ? BRANCH_FAILED : HELD.failed} ${message.slice(0, branch ? 500 : 200)}\n\nIts note: ${entry.note ?? ''}\n\nWake now or Cancel from the session’s menu.`,
+        body: `${wakeHeldWords('failed', branch)} ${message.slice(0, branch ? 500 : 200)}\n\nIts note: ${entry.note ?? ''}\n\nWake now or Cancel from the session’s menu.`,
         sessionId: sid,
         key: `wake-held:${entry.id}`,
       });
