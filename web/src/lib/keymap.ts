@@ -97,6 +97,8 @@ export type ShortcutId =
   | 'terminals.choose'
   | 'terminals.done'
   | 'terminals.rename'
+  | 'terminals.prevPrompt'
+  | 'terminals.nextPrompt'
   | 'skills.next'
   | 'skills.prev'
   | 'skills.search'
@@ -290,6 +292,9 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'terminals.choose', keys: ['x'] },
     { id: 'terminals.done', keys: ['e'] },
     { id: 'terminals.rename', keys: ['r'] },
+    // In the chat: from one of the person's own prompts to the one before or after it.
+    { id: 'terminals.prevPrompt', keys: ['['] },
+    { id: 'terminals.nextPrompt', keys: [']'] },
   ],
   skills: [
     { id: 'skills.next', keys: ['j'] },

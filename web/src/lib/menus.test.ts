@@ -78,6 +78,8 @@ const NOT_IN_MENUS: Partial<Record<ShortcutId, string>> = {
   'terminals.copy': 'the browser’s Copy',
   'terminals.setAside': 'the + beside the chat’s box (on a phone, a sheet)',
   'terminals.answer': 'the main button of the card that waits in the chat, which shows the key',
+  'terminals.prevPrompt': 'moves through the open chat: its scroll',
+  'terminals.nextPrompt': 'moves through the open chat: its scroll',
   'terminals.savedPrompts': 'the + beside the chat’s box (on a phone, a sheet)',
   'board.next': 'moves the focus: the cards themselves',
   'board.prev': 'moves the focus: the cards themselves',

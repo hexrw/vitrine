@@ -207,6 +207,12 @@ describe('the sessions page', () => {
     expect(page.get('o')).toBe('terminals.toggleGroup');
   });
 
+  test('[ and ] move between the prompts of the chat', () => {
+    const page = bindingsFor(['everywhere', 'terminals']);
+    expect(page.get('[')).toBe('terminals.prevPrompt');
+    expect(page.get(']')).toBe('terminals.nextPrompt');
+  });
+
   test('the way out of the message box and the way back into it are listed', () => {
     const everywhere = SHORTCUT_GROUPS.find((g) => g.scope === 'everywhere');
     const leave = everywhere?.shortcuts.find((s) => s.id === 'leaveBox');

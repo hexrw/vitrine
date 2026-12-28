@@ -140,6 +140,8 @@ const LABEL: Record<ShortcutId, string> = {
     'Done: archive the chosen sessions, or the open one, after a look at what they leave open',
   'terminals.rename':
     'Rename the session whose row has the focus, else the open one; an empty name brings back the automatic title',
+  'terminals.prevPrompt': 'Previous prompt in the chat: what you sent before the one in view',
+  'terminals.nextPrompt': 'Next prompt in the chat, on to its end',
   'skills.next': 'Next skill in the list, on into the next group',
   'skills.prev': 'Previous skill in the list',
   'skills.search': 'Filter the skills',
