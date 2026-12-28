@@ -9,6 +9,7 @@ use tauri::tray::TrayIconBuilder;
 use tauri::{include_image, AppHandle, Manager, Wry};
 
 use crate::rules::{self, By};
+use crate::system::work;
 use crate::waiting::{self, Act, Row, Seen};
 use crate::{login, notifying, open_page, panel, service, show, take_shortcut, Desk};
 
@@ -83,6 +84,7 @@ pub fn watch(app: &AppHandle, nudge: Receiver<()>) {
             tell(&app);
             notifying::step(&app, &seen);
             login::step(&app, &seen);
+            work::step(&app, &seen);
         }
     });
 }

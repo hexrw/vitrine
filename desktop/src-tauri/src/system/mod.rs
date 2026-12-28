@@ -2,13 +2,15 @@
 //! editor, their terminal or the file manager, by commands the main window's page may call
 //! (docs/desktop.md, "Opening a session's folder"). The page names a session and one of three
 //! places. The folder and the programs chosen come from the server, with its proof (proof.rs), and a
-//! program is one of a fixed list (programs.rs). mac.rs and linux.rs carry an action out; under test
+//! program is one of a fixed list (programs.rs). What a session asked for and the person allowed goes
+//! the same way (work.rs). mac.rs and linux.rs carry an action out; under test
 //! it is a line, and nothing opens.
 #[cfg(any(target_os = "linux", test))]
 mod linux;
 #[cfg(target_os = "macos")]
 mod mac;
 mod programs;
+pub mod work;
 
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -16,7 +18,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
 use tauri::ipc::CapabilityBuilder;
-use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri::{AppHandle, Manager, Url, WebviewWindow};
 
 use crate::{is_main_page, proof, rules, Desk, MAIN};
 use programs::{Program, EDITORS, TERMINALS};
@@ -24,6 +26,8 @@ use programs::{Program, EDITORS, TERMINALS};
 /// Everything the app can do out there: one of these, or nothing.
 #[derive(Debug, PartialEq)]
 pub enum Action<'a> {
+    /// An `http` or `https` address, in the person's browser.
+    Visit(&'a Url),
     /// A folder or a file, handed to a program of the list. Never opened by its own type: a
     /// `.command` or an `.app` would run.
     Open { path: &'a Path, with: &'a Program },
@@ -37,8 +41,9 @@ pub enum Action<'a> {
 pub trait System: Send + Sync {
     /// Whether the program is on this computer.
     fn has(&self, program: &Program) -> bool;
-    /// An error is a sentence for the person.
-    fn carry_out(&self, action: &Action) -> Result<(), String>;
+    /// `quietly`: without taking the keyboard, where the system can. An error is a sentence for the
+    /// person.
+    fn carry_out(&self, action: &Action, quietly: bool) -> Result<(), String>;
 }
 
 /// Shows a file in its folder, through the opener plugin's Rust side: NSWorkspace on a Mac,
@@ -56,14 +61,18 @@ impl System for Told {
         ["vscode", "zed", "terminal"].contains(&program.id)
     }
 
-    fn carry_out(&self, action: &Action) -> Result<(), String> {
-        let line = match action {
+    fn carry_out(&self, action: &Action, quietly: bool) -> Result<(), String> {
+        let mut line = match action {
+            Action::Visit(url) => serde_json::json!({ "address": url.as_str() }),
             Action::Open { path, with } => serde_json::json!({ "path": path, "with": with.id }),
             Action::Browse(path) => serde_json::json!({ "path": path, "with": "files" }),
             Action::Reveal(path) => {
                 serde_json::json!({ "path": path, "with": "files", "shown": true })
             }
         };
+        if quietly {
+            line["quietly"] = true.into();
+        }
         self.0
             .state::<Desk>()
             .say(format_args!("would open {line}"));
@@ -77,6 +86,8 @@ pub struct State {
     /// Whether an action is on its way, and when the last began.
     busy: AtomicBool,
     last: Mutex<Option<Instant>>,
+    /// What sessions asked for, as far as this app did it.
+    pub work: work::Done,
 }
 
 /// Finds the system's side, and lets the main window's page call the three commands, on this
@@ -105,7 +116,8 @@ pub fn start(app: &AppHandle) -> tauri::Result<()> {
 }
 
 /// Where the page may ask for something to be opened.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 enum Place {
     Editor,
     Terminal,
@@ -129,6 +141,16 @@ struct Folder {
     folder: PathBuf,
     editor: String,
     terminal: String,
+}
+
+impl Folder {
+    fn of(folder: &Path, editor: &str, terminal: &str) -> Self {
+        Folder {
+            folder: folder.into(),
+            editor: editor.into(),
+            terminal: terminal.into(),
+        }
+    }
 }
 
 /// The program to use: the one chosen in Settings when it is here, else the first of the list that
@@ -161,6 +183,25 @@ fn folder_action<'a>(
             .ok_or("None of the terminals Vitrine knows is on this computer.")?,
     };
     Ok(Action::Open { path, with })
+}
+
+/// The action that opens a file of it in the editor, or shows it in its folder. `path`: from
+/// `inside`.
+fn file_action<'a>(
+    folder: &Folder,
+    path: &'a Path,
+    place: Place,
+    system: &dyn System,
+) -> Result<Action<'a>, String> {
+    match place {
+        Place::Files => Ok(Action::Reveal(path)),
+        Place::Editor => Ok(Action::Open {
+            path,
+            with: chosen(&EDITORS, &folder.editor, system)
+                .ok_or("None of the editors Vitrine knows is on this computer.")?,
+        }),
+        Place::Terminal => Err("Vitrine cannot open it there.".into()),
+    }
 }
 
 /// A file of a session's folder, by its path from there, with every link followed: a file and
@@ -276,7 +317,7 @@ pub fn programs(window: WebviewWindow) -> Option<Programs> {
 pub fn open_session_folder(window: WebviewWindow, session: String, place: String) -> Outcome {
     act(&window, &session, |system, folder| {
         let place = Place::of(&place).ok_or("Vitrine cannot open it there.")?;
-        system.carry_out(&folder_action(&folder, place, system)?)
+        system.carry_out(&folder_action(&folder, place, system)?, false)
     })
 }
 
@@ -292,16 +333,9 @@ pub fn show_session_file(
     act(&window, &session, |system, folder| {
         let path = inside(&folder.folder, &file)
             .ok_or("That file is not in the session's folder any more.")?;
-        let action = match Place::of(&place) {
-            Some(Place::Files) => Action::Reveal(&path),
-            Some(Place::Editor) => Action::Open {
-                path: &path,
-                with: chosen(&EDITORS, &folder.editor, system)
-                    .ok_or("None of the editors Vitrine knows is on this computer.")?,
-            },
-            _ => return Err("Vitrine cannot open it there.".into()),
-        };
-        system.carry_out(&action)
+        let place = Place::of(&place).ok_or("Vitrine cannot open it there.")?;
+        let action = file_action(&folder, &path, place, system)?;
+        system.carry_out(&action, false)
     })
 }
 
@@ -316,7 +350,7 @@ mod tests {
         fn has(&self, program: &Program) -> bool {
             self.0.contains(&program.id)
         }
-        fn carry_out(&self, _action: &Action) -> Result<(), String> {
+        fn carry_out(&self, _action: &Action, _quietly: bool) -> Result<(), String> {
             Ok(())
         }
     }
@@ -340,11 +374,7 @@ mod tests {
     }
 
     fn folder(at: &Path, editor: &str, terminal: &str) -> Folder {
-        Folder {
-            folder: at.into(),
-            editor: editor.into(),
-            terminal: terminal.into(),
-        }
+        Folder::of(at, editor, terminal)
     }
 
     #[test]

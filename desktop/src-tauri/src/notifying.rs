@@ -19,7 +19,7 @@ use crate::service::{self, Word};
 use crate::waiting::Seen;
 use crate::{is_main_page, open_page, rules, Desk, MAIN};
 
-/// How long the app waits, as it quits, for the server to hear that it no longer notifies. What the
+/// How long the app waits, as it quits, for the server to hear that it is gone. What the
 /// server does not hear it finds out within 75 seconds.
 const PARTING: Duration = Duration::from_millis(500);
 
@@ -155,8 +155,10 @@ pub fn step(app: &AppHandle, seen: &Seen) {
     };
     if let Some(notifies) = due {
         if service::tell(&desk.address, Word::Notifies(notifies), service::LIMIT) {
-            state.lease.lock().unwrap().told(notifies, now);
-            desk.say(format_args!("notifies {notifies}"));
+            let news = state.lease.lock().unwrap().told(notifies, now);
+            if news {
+                desk.say(format_args!("notifies {notifies}"));
+            }
         }
     }
     let holds = notifies && state.lease.lock().unwrap().holds(now);
@@ -225,9 +227,7 @@ pub fn stop(app: &AppHandle) {
     let desk = app.state::<Desk>();
     let state = &desk.notifying;
     state.sender().clear();
-    if state.lease.lock().unwrap().due(false, clock()).is_some() {
-        service::tell(&desk.address, Word::Notifies(false), PARTING);
-    }
+    service::tell(&desk.address, Word::Leaves, PARTING);
 }
 
 /// How the system stands to the app's notifications, for the main window's page (Settings, Desktop

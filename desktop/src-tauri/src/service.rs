@@ -1,6 +1,6 @@
 //! The two services `install.sh` set up: whether the server answers, whether it is installed, and
 //! asking the service manager to start what is down. The service manager is the parent of what it
-//! starts, so the app's end changes nothing. Nothing here stops or restarts anything. And the two
+//! starts, so the app's end changes nothing. Nothing here stops or restarts anything. And the few
 //! things the app tells the server (`Word`), and how it asks for what it acts on (`ask`).
 use std::ffi::OsString;
 use std::io::{Error, ErrorKind, Read, Result, Write};
@@ -50,10 +50,15 @@ pub struct Said {
 
 /// Asks for something the app acts on: the server puts a proof made with the nonce beside it. None
 /// when nothing answers.
-pub fn ask(address: &Url, path: &str, nonce: &str) -> Option<Said> {
+pub fn ask(address: &Url, method: &str, path: &str, nonce: &str) -> Option<Said> {
+    let length = if method == "GET" {
+        ""
+    } else {
+        "Content-Length: 0\r\n"
+    };
     let said = send(address, LIMIT, |host| {
         format!(
-            "GET {path} HTTP/1.1\r\nHost: {host}\r\nAccept: application/json\r\nX-Vitrine-Nonce: {nonce}\r\nConnection: close\r\n\r\n"
+            "{method} {path} HTTP/1.1\r\nHost: {host}\r\nAccept: application/json\r\nX-Vitrine-Nonce: {nonce}\r\n{length}Connection: close\r\n\r\n"
         )
     });
     let (code, head, body) = read(&said.ok()?)?;
@@ -64,30 +69,42 @@ pub fn ask(address: &Url, path: &str, nonce: &str) -> Option<Said> {
     Some(Said { code, proof, body })
 }
 
-/// What the app tells the server. There is nothing else it writes.
+/// What the app tells the server. Beside these it takes a piece of work (system/work.rs), and there
+/// is nothing else it writes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Word<'a> {
-    /// That it sends the system notifications, or no longer does.
+    /// Whether it sends the system notifications; said at all, that it runs.
     Notifies(bool),
+    /// That it quits.
+    Leaves,
     /// The button pressed on a notification: the request it was about, and what it showed of it.
     Answers {
         request: &'a str,
         allow: bool,
         whole: &'a str,
     },
+    /// What came of a piece of work it took: `done`, `failed` or `not-here`, and why.
+    Did {
+        id: &'a str,
+        outcome: &'static str,
+        say: Option<&'a str>,
+    },
 }
 
 impl Word<'_> {
-    fn path(&self) -> &'static str {
+    fn path(&self) -> String {
         match self {
-            Word::Notifies(_) => "/api/desktop/lease",
-            Word::Answers { .. } => "/api/desktop/answer",
+            Word::Notifies(_) | Word::Leaves => "/api/desktop/lease".into(),
+            Word::Answers { .. } => "/api/desktop/answer".into(),
+            Word::Did { id, .. } => format!("/api/desktop/work/{id}/outcome"),
         }
     }
 
     fn body(&self) -> String {
         match self {
             Word::Notifies(notifying) => serde_json::json!({ "notifying": notifying }),
+            Word::Leaves => serde_json::json!({ "notifying": false, "closing": true }),
+            Word::Did { outcome, say, .. } => serde_json::json!({ "outcome": outcome, "say": say }),
             Word::Answers {
                 request,
                 allow,
@@ -585,16 +602,36 @@ mod tests {
     }
 
     #[test]
-    fn the_app_says_two_things_and_no_others() {
+    fn the_app_says_four_things_and_no_others() {
         let answers = |allow| Word::Answers {
             request: "r1",
             allow,
             whole: "echo \"é\"",
         };
         // One arm each, so that a third is a decision made here too.
-        for word in [Word::Notifies(true), answers(true), answers(false)] {
+        let did = Word::Did {
+            id: "w1",
+            outcome: "failed",
+            say: Some("No."),
+        };
+        let words = [
+            Word::Notifies(true),
+            Word::Leaves,
+            answers(true),
+            answers(false),
+            did,
+        ];
+        for word in words {
             let (path, body) = match word {
                 Word::Notifies(_) => ("/api/desktop/lease", r#"{"notifying":true}"#),
+                Word::Leaves => (
+                    "/api/desktop/lease",
+                    r#"{"closing":true,"notifying":false}"#,
+                ),
+                Word::Did { .. } => (
+                    "/api/desktop/work/w1/outcome",
+                    r#"{"outcome":"failed","say":"No."}"#,
+                ),
                 Word::Answers { allow: true, .. } => (
                     "/api/desktop/answer",
                     r#"{"answer":"allow","request":"r1","whole":"echo \"é\""}"#,

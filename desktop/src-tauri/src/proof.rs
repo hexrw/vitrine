@@ -82,9 +82,27 @@ pub fn ask<T: serde::de::DeserializeOwned>(
     data: Option<&Path>,
     path: &str,
 ) -> Result<T, No> {
+    proven(address, data, "GET", path)
+}
+
+/// Takes something the app is to do, which the server hands out once.
+pub fn claim<T: serde::de::DeserializeOwned>(
+    address: &Url,
+    data: Option<&Path>,
+    path: &str,
+) -> Result<T, No> {
+    proven(address, data, "POST", path)
+}
+
+fn proven<T: serde::de::DeserializeOwned>(
+    address: &Url,
+    data: Option<&Path>,
+    method: &str,
+    path: &str,
+) -> Result<T, No> {
     let data = data.ok_or(No::NoKey)?;
     let nonce = nonce().ok_or(No::Unproven)?;
-    let said = service::ask(address, path, &nonce).ok_or(No::Down)?;
+    let said = service::ask(address, method, path, &nonce).ok_or(No::Down)?;
     if said.code != 200 {
         return Err(No::Refused);
     }

@@ -438,30 +438,32 @@ fn how_long(time: Duration) -> String {
 const LEASE_EVERY: Duration = Duration::from_secs(30);
 const LEASE_HOLDS: Duration = Duration::from_secs(75);
 
-/// What the server was last told of the app's notifications, and when.
+/// What the server was last told of the app's notifications, and when. Said either way, it tells the
+/// server that the app runs.
 #[derive(Default)]
-pub struct Lease(Option<f64>);
+pub struct Lease(Option<(bool, f64)>);
 
 impl Lease {
-    /// What to tell it now, if anything: that the app notifies, again every 30 seconds, and once
-    /// that it no longer does. What it did not take by the time the last word lapsed needs no saying.
+    /// What to tell it now, if anything: whether the app notifies, at once when that changed and
+    /// again every 30 seconds.
     pub fn due(&self, notifies: bool, now: f64) -> Option<bool> {
-        match (notifies, self.0) {
-            (true, Some(said)) if now - said < millis(LEASE_EVERY) => None,
-            (true, _) => Some(true),
-            (false, _) => self.holds(now).then_some(false),
-        }
+        let fresh = self
+            .0
+            .is_some_and(|(said, at)| said == notifies && now - at < millis(LEASE_EVERY));
+        (!fresh).then_some(notifies)
     }
 
-    /// The server took it.
-    pub fn told(&mut self, notifies: bool, now: f64) {
-        self.0 = notifies.then_some(now);
+    /// The server took it; whether it was news.
+    pub fn told(&mut self, notifies: bool, now: f64) -> bool {
+        let before = self.0.replace((notifies, now));
+        before.is_none_or(|(said, _)| said != notifies)
     }
 
     /// Whether the server takes the app for the one that notifies: until then the session daemon
     /// does, and one of them is enough.
     pub fn holds(&self, now: f64) -> bool {
-        self.0.is_some_and(|said| now - said < millis(LEASE_HOLDS))
+        self.0
+            .is_some_and(|(said, at)| said && now - at < millis(LEASE_HOLDS))
     }
 
     /// The server was down: the one that answers next has heard nothing.
@@ -526,6 +528,7 @@ mod tests {
             }),
             shortcut: None,
             login: None,
+            work: 0,
         }
     }
 
@@ -807,20 +810,23 @@ mod tests {
     #[test]
     fn the_server_hears_every_thirty_seconds_and_once_when_it_ends() {
         let mut lease = Lease::default();
-        assert_eq!(lease.due(false, T), None);
+        assert_eq!(lease.due(false, T), Some(false));
         assert_eq!(lease.due(true, T), Some(true));
         // Not taken yet: said again at the next look, and nothing is shown until it is.
         assert_eq!(lease.due(true, T + 5.0 * S), Some(true));
         assert!(!lease.holds(T + 5.0 * S));
-        lease.told(true, T + 5.0 * S);
+        assert!(lease.told(true, T + 5.0 * S));
         assert!(lease.holds(T + 5.0 * S));
         assert_eq!(lease.due(true, T + 34.0 * S), None);
         assert_eq!(lease.due(true, T + 35.0 * S), Some(true));
-        assert!(!lease.holds(T + 80.0 * S));
+        assert!(!lease.told(true, T + 35.0 * S));
+        assert!(!lease.holds(T + 110.0 * S));
+        // That it no longer does is said at once, and then again: the app still runs.
         assert_eq!(lease.due(false, T + 36.0 * S), Some(false));
-        assert_eq!(lease.due(false, T + 80.0 * S), None);
-        lease.told(false, T + 36.0 * S);
-        assert_eq!(lease.due(false, T + 90.0 * S), None);
+        assert!(lease.told(false, T + 36.0 * S));
+        assert!(!lease.holds(T + 36.0 * S));
+        assert_eq!(lease.due(false, T + 65.0 * S), None);
+        assert_eq!(lease.due(false, T + 66.0 * S), Some(false));
         lease.told(true, T + 90.0 * S);
         lease.forget();
         assert_eq!(lease.due(true, T + 91.0 * S), Some(true));

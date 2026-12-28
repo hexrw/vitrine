@@ -11107,7 +11107,7 @@ export interface SystemAgentListResponse {
   requests: SystemRequest[];
 }
 
-/** What the desktop app does next, in the words of its own enum (desktop/src-tauri/src/work.rs). */
+/** What the desktop app does next, in the words of its own enum (desktop/src-tauri/src/system/work.rs). */
 export type DesktopWork = { id: string } & (
   | { action: 'open-url'; address: string }
   | ({ action: 'open-folder'; place: SystemPlace } & DesktopFolderResponse)

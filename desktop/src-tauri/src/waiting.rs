@@ -78,6 +78,9 @@ pub struct Waiting {
     /// Whether the app is to start at login (login.rs); None from an older server.
     #[serde(rename = "openAtLogin")]
     pub login: Option<bool>,
+    /// How many allowed requests of sessions wait to be done here (system/work.rs).
+    #[serde(default)]
+    pub work: usize,
 }
 
 /// What the last look at the server gave.
@@ -90,9 +93,9 @@ pub enum Seen {
     Now(Waiting),
 }
 
-/// How long until the next look: sooner while a session asks or works.
+/// How long until the next look: sooner while a session asks or works, or has something to do here.
 pub fn next_look(seen: &Seen) -> Duration {
-    let lively = matches!(seen, Seen::Now(now) if !now.asking.is_empty() || now.working.total > 0);
+    let lively = matches!(seen, Seen::Now(now) if !now.asking.is_empty() || now.working.total > 0 || now.work > 0);
     Duration::from_secs(if lively { 5 } else { 15 })
 }
 
