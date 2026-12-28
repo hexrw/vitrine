@@ -2113,6 +2113,16 @@ const DEFINITIONS: {
     options: programs('The system’s own', TERMINALS),
     helper: 'never',
   },
+  // The app writes and removes its own entry (docs/desktop.md, "Starting at login").
+  openAtLogin: {
+    group: 'desktop',
+    type: 'boolean',
+    label: 'Start at login',
+    description:
+      'The desktop app starts when you log in, with its number in the menu bar and no window. It has to run once after you change this.',
+    default: false,
+    helper: 'never',
+  },
 };
 
 export const SETTINGS: SettingDefinition[] = Object.entries(DEFINITIONS).map(

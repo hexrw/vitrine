@@ -230,6 +230,7 @@ export function desktopNow(
       s.state === 'running' && s.status === 'idle' && s.claudeSessionId ? [s.claudeSessionId] : [],
     ),
     panelShortcut: settings.panelShortcut || null,
+    openAtLogin: settings.openAtLogin === true,
     notify: notifyOf(settings),
   };
 }

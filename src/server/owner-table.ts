@@ -128,7 +128,7 @@ export const NO_SESSION_LEASES = refusal(
   'their desktop app does; use vitrine notify to tell them something',
 );
 export const NO_SESSION_OPENS = refusal(
-  'asks for a folder to open on their screen',
+  'asks for what their desktop app opens and starts',
   'their desktop app does; vitrine session list names each session’s folder',
 );
 export const NO_SESSION_QUERIES = refusal(
@@ -300,7 +300,11 @@ export const SESSION_TABLE: readonly SessionRow[] = [
   ...owner(NO_SESSION_NOTIFIES, ['POST', '/api/inbox']),
   ...owner(NO_SESSION_MARKS, ['writes', '/api/inbox/*']),
   ...owner(NO_SESSION_LEASES, ['POST', '/api/desktop/lease']),
-  ...owner(NO_SESSION_OPENS, ['GET', '/api/desktop/sessions/:id/folder']),
+  ...owner(
+    NO_SESSION_OPENS,
+    ['GET', '/api/desktop/sessions/:id/folder'],
+    ['GET', '/api/desktop/login'],
+  ),
   // Reads of the store's rows, the owner's conversations among them; one is a POST for its length.
   ...owner(
     NO_SESSION_QUERIES,

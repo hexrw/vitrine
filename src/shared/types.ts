@@ -2085,6 +2085,11 @@ export interface AppSettings {
   editorProgram?: string;
   /** The terminal it opens a session's folder in; `auto`: the system's own. */
   terminalProgram?: string;
+  /**
+   * The desktop app starts, to the menu bar alone, as the person logs in. Default false. Mac-only,
+   * never the helper's or a session's.
+   */
+  openAtLogin?: boolean;
 }
 
 export type TimeFormat = 'auto' | '24h' | '12h';
@@ -10893,6 +10898,8 @@ export interface DesktopStatusResponse {
   resting?: string[];
   /** The shortcut for the needs-you panel (the setting panelShortcut); null for the app's own. */
   panelShortcut?: string | null;
+  /** The setting openAtLogin; an older server leaves it out: change nothing. */
+  openAtLogin?: boolean;
   /** What the owner wants of the app's notifications; an older server leaves it out: send none. */
   notify?: DesktopNotify;
 }
@@ -10965,6 +10972,14 @@ export interface DesktopFolderResponse {
   /** The settings `editorProgram` and `terminalProgram`. */
   editor: string;
   terminal: string;
+}
+
+/**
+ * GET /api/desktop/login, with a proof as the folder: asked when the status says otherwise than what
+ * the app finds, before it writes its entry for the login or takes it away.
+ */
+export interface DesktopLoginResponse {
+  open: boolean;
 }
 
 export interface DesktopAsking extends DesktopSession {

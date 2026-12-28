@@ -75,6 +75,9 @@ pub struct Waiting {
     /// The shortcut the owner set for the panel; None for the app's own, and from an older server.
     #[serde(rename = "panelShortcut")]
     pub shortcut: Option<String>,
+    /// Whether the app is to start at login (login.rs); None from an older server.
+    #[serde(rename = "openAtLogin")]
+    pub login: Option<bool>,
 }
 
 /// What the last look at the server gave.

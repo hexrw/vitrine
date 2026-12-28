@@ -7,7 +7,7 @@
 #   desktop/build --check        whether it can be built here; what is missing, and exit 1, when not
 #   desktop/build --due          what a run would do, one line each; nothing when all is up to date
 #   desktop/build --installed    where the app of this checkout is installed; exit 1 when it is not
-#   desktop/build --uninstall    remove that app and its settings folder
+#   desktop/build --uninstall    remove that app, its settings folder and its start at login
 #
 # ./install.sh --desktop runs it, and ./install.sh --uninstall the last of these.
 #
@@ -44,6 +44,8 @@ if [ "$(uname)" = Darwin ]; then
   [ -n "${VITRINE_APP_DIR:-}" ] || [ -w "$APPS" ] || APPS=$HOME/Applications
   APP=$APPS/Vitrine.app
   SETTINGS="$HOME/Library/Application Support/$ID"
+  # What the app writes to start at login (src-tauri/src/login.rs).
+  LOGIN=$HOME/Library/LaunchAgents/$ID.plist
 else
   MAC=
   BUILT=$RELEASE/vitrine-desktop
@@ -51,6 +53,7 @@ else
   SHARE=${XDG_DATA_HOME:-$HOME/.local/share}
   CACHE=${XDG_CACHE_HOME:-$HOME/.cache}
   SETTINGS=${XDG_CONFIG_HOME:-$HOME/.config}/$ID
+  LOGIN=${XDG_CONFIG_HOME:-$HOME/.config}/autostart/$ID.desktop
   ENTRY=$SHARE/applications/vitrine-desktop.desktop
   ICON=$SHARE/icons/hicolor/512x512/apps/vitrine-desktop.png
 fi
@@ -194,10 +197,11 @@ learn_entries() {
   update-desktop-database -q "$SHARE/applications" || true
 }
 
-# The app, its settings folder, and what the web view kept for it (the page's own settings, its
-# cache).
+# The app, its settings folder, its entry for the login, and what the web view kept for it (the
+# page's own settings, its cache).
 uninstall_app() {
   rm -rf "${APP:?}" "${SETTINGS:?}"
+  rm -f "${LOGIN:?}"
   if [ -n "$MAC" ]; then
     rm -rf "${HOME:?}/Library/WebKit/${ID:?}" "${HOME:?}/Library/Caches/${ID:?}"
   else

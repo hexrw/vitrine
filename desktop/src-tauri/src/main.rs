@@ -8,6 +8,7 @@ mod drops;
 mod folder;
 #[cfg(target_os = "macos")]
 mod front;
+mod login;
 mod menubar;
 mod notices;
 // Compiled for a Mac's tests too, which run it against a stand-in for the desktop's side.
@@ -114,19 +115,27 @@ fn main() {
         std::process::exit(1);
     }
 
+    let given = std::env::args_os().map(|word| word.to_string_lossy().into_owned());
+    let hidden = login::hidden(&given.collect::<Vec<_>>());
     let mut context = tauri::generate_context!();
     if cfg!(debug_assertions) {
         // Its own lock and settings folder, so it never meets the installed app.
         context.config_mut().identifier.push_str(".debug");
     }
-    let app = tauri::Builder::default()
+    let app = tauri::Builder::default();
+    // Started at login, it takes the keyboard from nobody.
+    #[cfg(target_os = "macos")]
+    let app = app.activate_ignoring_other_apps(!hidden);
+    let app = app
         // First, so that a second launch ends here: it hands over the link it was started with, or
-        // shows the first one's window. Nothing else it was given is looked at.
+        // shows the first one's window, unless it was started at login. Nothing else it was given is
+        // looked at.
         .plugin(tauri_plugin_single_instance::init(
             |app, arguments, _folder| {
                 app.state::<Desk>().say(format_args!("second launch"));
                 match rules::handed_over(&arguments) {
                     Some(link) => follow(app, link),
+                    None if login::hidden(&arguments) => {}
                     None => show(app),
                 }
             },
@@ -171,7 +180,7 @@ fn main() {
                 _ => {}
             }
         })
-        .setup(move |app| Ok(set_up(app.handle(), switches)?))
+        .setup(move |app| Ok(set_up(app.handle(), switches, hidden)?))
         .build(context)
         .expect("the app could not start");
     app.run(|app, event| match event {
@@ -182,7 +191,7 @@ fn main() {
     });
 }
 
-fn set_up(app: &AppHandle, switches: Switches) -> tauri::Result<()> {
+fn set_up(app: &AppHandle, switches: Switches, hidden: bool) -> tauri::Result<()> {
     let install = app.path().app_config_dir().ok();
     let install = install.and_then(|at| std::fs::read_to_string(at.join("install.json")).ok());
     // Another server's address comes with its own data folder, or with none.
@@ -235,7 +244,7 @@ fn set_up(app: &AppHandle, switches: Switches) -> tauri::Result<()> {
     drops::allow(app)?;
     // Before the app is done starting: a click on a notice may be what started it.
     notifying::start(app)?;
-    open_window(app, shown)?;
+    open_window(app, shown, !hidden)?;
     if shown == Shown::Server {
         panel::make(app)?;
     } else {
@@ -247,8 +256,13 @@ fn set_up(app: &AppHandle, switches: Switches) -> tauri::Result<()> {
     take_shortcut(app, Some(wanted.as_deref().unwrap_or(rules::SHORTCUT)));
     match menubar::make(app) {
         Ok(()) => desk.item.store(true, Ordering::SeqCst),
-        // The window works without it.
-        Err(error) => desk.say(format_args!("no item in the menu bar: {error}")),
+        // The window works without it, and is then all there is.
+        Err(error) => {
+            desk.say(format_args!("no item in the menu bar: {error}"));
+            if hidden {
+                show(app);
+            }
+        }
     }
     menubar::watch(app, nudges);
     take_links(app);
@@ -457,7 +471,7 @@ fn downloads(webview: tauri::Webview, event: DownloadEvent<'_>) -> bool {
     true
 }
 
-fn open_window(app: &AppHandle, shown: Shown) -> tauri::Result<()> {
+fn open_window(app: &AppHandle, shown: Shown, visible: bool) -> tauri::Result<()> {
     let page = match shown {
         Shown::Server => WebviewUrl::External(app.state::<Desk>().address.clone()),
         Shown::Own => WebviewUrl::App("index.html".into()),
@@ -465,6 +479,7 @@ fn open_window(app: &AppHandle, shown: Shown) -> tauri::Result<()> {
     let loads = app.clone();
     WebviewWindowBuilder::new(app, MAIN, page)
         .title("Vitrine")
+        .visible(visible)
         .inner_size(1280.0, 860.0)
         .min_inner_size(420.0, 480.0)
         .initialization_script(start_script(app, false)?)

@@ -27,7 +27,7 @@ import {
 import { ensureSession, listSessions } from '../src/core/store.ts';
 import { FrameReader, jsonFrame, parseMessage } from '../src/daemon/protocol.ts';
 import { ChatLive } from '../src/server/chat-live.ts';
-import { desktopKey } from '../src/server/desktop-key.ts';
+import { desktopKey, proofOf } from '../src/server/desktop-key.ts';
 import { desktopRoutes } from '../src/server/desktop-routes.ts';
 import { needsYou } from '../src/shared/needs-you.ts';
 import type { DesktopStatusResponse, HostedSession } from '../src/shared/types.ts';
@@ -69,6 +69,7 @@ const NOTHING = {
   working: { total: 0, sessions: [] },
   resting: [],
   panelShortcut: null,
+  openAtLogin: false,
   notify: { on: true, answers: true, hide: false },
 };
 
@@ -462,6 +463,25 @@ describe('the folder the app opens for the person', () => {
     const next = desktopKey();
     expect(next).toMatch(/^[0-9a-f]{64}$/);
     expect(next).not.toBe(key);
+  });
+
+  test('whether to start at login, in the status and with a proof', async () => {
+    const login = () =>
+      appOn(join(dir, 'none.sock')).request(
+        '/api/desktop/login',
+        { headers: { 'X-Vitrine-Nonce': NONCE } },
+        env,
+      );
+    expect(await (await login()).json()).toEqual({ open: false });
+    setSettings(db, parseSettingsPatch({ openAtLogin: true }));
+    const res = await login();
+    const body = await res.text();
+    expect(JSON.parse(body)).toEqual({ open: true });
+    expect(res.headers.get('X-Vitrine-Proof')).toBe(
+      proofOf(desktopKey(), NONCE, '/api/desktop/login', body),
+    );
+    expect((await ask(join(dir, 'none.sock'))).openAtLogin).toBe(true);
+    resetSettings(db, ['openAtLogin']);
   });
 
   test('none for a session that is not there, without a nonce, or from outside', async () => {

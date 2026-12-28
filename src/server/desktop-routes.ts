@@ -4,7 +4,7 @@
 // app waits two seconds in all, so a daemon that does not answer in one counts as down. The two
 // things it says: that it sends the system notifications (desktop-lease.ts), and the button pressed
 // on one. And what it acts on, with a proof that this server said it (desktop-key.ts): a session's
-// folder, to open it for the person.
+// folder, to open it for the person, and whether to start at login.
 //
 // Who may: any process of the owner's on this computer, a session's too, as the session list
 // (`GET /api/sessions`) says the same of each session. A paired device has no use for it
@@ -12,7 +12,7 @@
 // hears the version and the daemon only: part of the rest is the daemon's list, which such a caller
 // does not get without the board access token either (src/server/terminals.ts). What the app says is
 // the owner's at this computer alone: no session (src/server/owner-table.ts), no paired device, and
-// from outside not with the board access token either. So is a session's folder.
+// from outside not with the board access token either. So is what it acts on.
 import { eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import packageJson from '../../package.json' with { type: 'json' };
@@ -27,6 +27,7 @@ import { FIRST_FOUND } from '../shared/desktop-programs.ts';
 import type {
   ChatAnswerResponse,
   DesktopFolderResponse,
+  DesktopLoginResponse,
   DesktopStatusResponse,
   HostedSession,
 } from '../shared/types.ts';
@@ -73,7 +74,8 @@ export function desktopRoutes(
   { live, lease, socket }: DesktopRouteOptions,
 ): void {
   const FOLDER = '/api/desktop/sessions/:id/folder';
-  for (const path of ['/api/desktop/lease', '/api/desktop/answer', FOLDER]) {
+  const LOGIN = '/api/desktop/login';
+  for (const path of ['/api/desktop/lease', '/api/desktop/answer', FOLDER, LOGIN]) {
     app.use(path, async (c, next) => {
       if (callerOf(c).kind !== 'local') {
         return c.json({ error: 'Only the desktop app on this computer asks this.' }, 403);
@@ -129,6 +131,10 @@ export function desktopRoutes(
       terminal: terminalProgram ?? FIRST_FOUND,
     } satisfies DesktopFolderResponse);
   });
+
+  app.get(LOGIN, (c) =>
+    proven(c, { open: getSettings(db).openAtLogin === true } satisfies DesktopLoginResponse),
+  );
 
   app.get('/api/desktop/status', async (c) => {
     const { daemon, hosted } = await askDaemon(db, socket);

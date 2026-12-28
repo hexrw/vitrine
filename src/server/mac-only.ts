@@ -78,6 +78,7 @@ export const MAC_ONLY: readonly RouteRule[] = [
   // notifications, that it sends those, the button pressed on one, and the folder it opens here.
   ['GET', '/api/desktop/status'],
   ['GET', '/api/desktop/sessions/:id/folder'],
+  ['GET', '/api/desktop/login'],
   ['POST', '/api/desktop/lease'],
   ['POST', '/api/desktop/answer'],
   // Applying approved improvements writes Claude Code's instructions and skills here, and Undo
@@ -272,6 +273,8 @@ export const MAC_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof A
   // The programs it starts here.
   'editorProgram',
   'terminalProgram',
+  // What starts here by itself.
+  'openAtLogin',
 ]);
 
 /**

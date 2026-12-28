@@ -988,9 +988,15 @@ describe('install.sh --desktop', () => {
     expect(readFileSync(info, 'utf8')).toContain('app.vitrine.desktop');
     const settings = join(m.home, 'Library/Application Support/app.vitrine.desktop');
     expect(existsSync(join(settings, 'install.json'))).toBe(true);
+    // What the app wrote to start at login goes with it, and no other agent does.
+    const agents = join(m.home, 'Library/LaunchAgents');
+    mkdirSync(agents, { recursive: true });
+    writeFileSync(join(agents, 'app.vitrine.desktop.plist'), '');
+    writeFileSync(join(agents, 'com.example.other.plist'), '');
 
     expect((await m.install('--uninstall', '--no-service', '--yes')).code).toBe(0);
     expect(existsSync(app)).toBe(false);
+    expect(readdirSync(agents)).toEqual(['com.example.other.plist']);
     expect(existsSync(settings)).toBe(false);
     expect(m.reached()).toBe(false);
   }, 60_000);

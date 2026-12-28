@@ -10,7 +10,7 @@ use tauri::{include_image, AppHandle, Manager, Wry};
 
 use crate::rules::{self, By};
 use crate::waiting::{self, Act, Row, Seen};
-use crate::{notifying, open_page, panel, service, show, take_shortcut, Desk};
+use crate::{login, notifying, open_page, panel, service, show, take_shortcut, Desk};
 
 const TRAY: &str = "tray";
 
@@ -82,6 +82,7 @@ pub fn watch(app: &AppHandle, nudge: Receiver<()>) {
             *desk.seen.lock().unwrap() = seen.clone();
             tell(&app);
             notifying::step(&app, &seen);
+            login::step(&app, &seen);
         }
     });
 }
