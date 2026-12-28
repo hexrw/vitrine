@@ -71,6 +71,12 @@ describe('the To do page’s address', () => {
     expect(parseTodoSearch({ group: 'session' })).toEqual({ group: 'session' });
     expect(parseTodoSearch({ view: 'all', kind: 'phone', group: 'person', x: 1 })).toEqual({});
   });
+
+  test('keeps the line whose detail shows, by its key', () => {
+    expect(parseTodoSearch({ item: 'dialog-0a1b-2c' })).toEqual({ item: 'dialog-0a1b-2c' });
+    expect(parseTodoSearch({ item: 'a b"]' })).toEqual({});
+    expect(parseTodoSearch({ item: 7 })).toEqual({});
+  });
 });
 
 describe('the Settings page’s address', () => {

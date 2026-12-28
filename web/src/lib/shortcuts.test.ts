@@ -17,6 +17,7 @@ describe('the catalogue', () => {
       'terminals',
       'skills',
       'inbox',
+      'todo',
       'panel',
       'calendar',
       'routines',
@@ -37,6 +38,29 @@ describe('the catalogue', () => {
 });
 
 describe('bindingsFor', () => {
+  test('To do: g i from anywhere; on its page the keys of a list with its detail', () => {
+    const page = bindingsFor(['everywhere', 'todo']);
+    expect(page.get('g i')).toBe('goTodo');
+    for (const [key, id] of [
+      ['j', 'todo.next'],
+      ['k', 'todo.prev'],
+      ['Enter', 'todo.open'],
+      ['e', 'todo.close'],
+      ['d', 'todo.drop'],
+      ['o', 'todo.session'],
+      ['x', 'todo.select'],
+      ['v', 'todo.view'],
+      ['/', 'todo.find'],
+      ['f', 'todo.filters'],
+      ['.', 'todo.menu'],
+    ] as const) {
+      expect([key, page.get(key)]).toEqual([key, id]);
+    }
+    // The page answers the digits itself; elsewhere / searches everything.
+    expect(page.get('1')).toBeUndefined();
+    expect(bindingsFor(['everywhere']).get('/')).toBe('search');
+  });
+
   test('Routines: g r from anywhere; on its page c makes a new one', () => {
     const page = bindingsFor(['everywhere', 'routines']);
     expect(page.get('g r')).toBe('goRoutines');

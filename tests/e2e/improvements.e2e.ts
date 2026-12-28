@@ -25,6 +25,7 @@ import {
 } from './fixture.ts';
 import { hostedHeaders } from './hosted.ts';
 import { resetState } from './reset.ts';
+import { openLine } from './todo-frame.ts';
 
 test.beforeAll(resetState);
 
@@ -134,7 +135,7 @@ test('Improvements: a reviewer’s batch from To do, Approve by key, Edit, Rejec
   const entry = page.locator('[data-todo-improvements]');
   await expect(entry).toHaveCount(1);
   await expect(entry).toContainText(BATCH_TODO);
-  await entry.getByRole('link', { name: 'Decide' }).click();
+  await (await openLine(page, entry)).getByRole('link', { name: 'Decide' }).click();
   await expect(page).toHaveURL(/\/improvements\?.*view=batches/);
   await expect(page.getByRole('tab', { name: 'Batches', exact: true })).toHaveAttribute(
     'data-state',

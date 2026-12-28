@@ -239,18 +239,21 @@ export interface TodoSearch {
   kind?: string;
   /** How the list is grouped, where it is not the view's own way (lib/todo.ts defaultGroup). */
   group?: 'session' | 'none' | 'project' | 'ticket';
+  /** The line whose detail shows: on a phone the detail is a page of its own, so Back leaves it. */
+  item?: string;
 }
 
 const TODO_KINDS = ['manual', 'comment', 'message', 'review', 'provide', 'question'];
 const TODO_GROUPS_NAMED = ['session', 'none', 'project', 'ticket'] as const;
 
-/** The To do page's address: the closed view, a kind, a grouping; anything else is dropped. */
+/** The To do page's address: a view, a kind, a grouping, the open line; anything else is dropped. */
 export function parseTodoSearch(raw: Record<string, unknown>): TodoSearch {
   const out: TodoSearch = {};
   if (raw.view === 'closed') out.view = 'closed';
   if (typeof raw.kind === 'string' && TODO_KINDS.includes(raw.kind)) out.kind = raw.kind;
   const group = TODO_GROUPS_NAMED.find((g) => g === raw.group);
   if (group) out.group = group;
+  if (typeof raw.item === 'string' && /^[\w:.-]{1,200}$/.test(raw.item)) out.item = raw.item;
   return out;
 }
 

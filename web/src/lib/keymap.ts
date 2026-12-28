@@ -8,6 +8,7 @@ export type ShortcutScope =
   | 'terminals'
   | 'skills'
   | 'inbox'
+  | 'todo'
   | 'panel'
   | 'calendar'
   | 'routines'
@@ -115,6 +116,20 @@ export type ShortcutId =
   | 'inbox.readAll'
   | 'inbox.mute'
   | 'inbox.unread'
+  | 'todo.next'
+  | 'todo.prev'
+  | 'todo.open'
+  | 'todo.choose'
+  | 'todo.close'
+  | 'todo.drop'
+  | 'todo.copy'
+  | 'todo.session'
+  | 'todo.select'
+  | 'todo.view'
+  | 'todo.find'
+  | 'todo.filters'
+  | 'todo.menu'
+  | 'todo.leave'
   | 'calendar.today'
   | 'calendar.prev'
   | 'calendar.next'
@@ -188,6 +203,7 @@ export const SCOPES: readonly ShortcutScope[] = [
   'terminals',
   'skills',
   'inbox',
+  'todo',
   'panel',
   'calendar',
   'routines',
@@ -308,6 +324,23 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'inbox.readAll', keys: ['a'] },
     { id: 'inbox.mute', keys: ['m'] },
     { id: 'inbox.unread', keys: ['u'] },
+  ],
+  todo: [
+    { id: 'todo.next', keys: ['j'] },
+    { id: 'todo.prev', keys: ['k'] },
+    { id: 'todo.open', keys: ['Enter'] },
+    // The page answers these two itself (features/todo/use-todo-keys.ts).
+    { id: 'todo.choose', keys: ['1–9'], listed: true },
+    { id: 'todo.close', keys: ['e'] },
+    { id: 'todo.drop', keys: ['d'] },
+    { id: 'todo.copy', keys: ['c'] },
+    { id: 'todo.session', keys: ['o'] },
+    { id: 'todo.select', keys: ['x'] },
+    { id: 'todo.view', keys: ['v'] },
+    { id: 'todo.find', keys: ['/'] },
+    { id: 'todo.filters', keys: ['f'] },
+    { id: 'todo.menu', keys: ['.'] },
+    { id: 'todo.leave', keys: ['Escape'], listed: true },
   ],
   panel: [
     // The card's main button, as in the chat (features/chat/card-keys.tsx answers it).

@@ -24,6 +24,7 @@ import {
 } from './fixture.ts';
 import { startThread } from './hosted.ts';
 import { resetState } from './reset.ts';
+import { todoLine } from './todo-frame.ts';
 
 test.beforeAll(resetState);
 
@@ -242,7 +243,7 @@ test('a hosted session: Overview, Chat and Terminal in one switch, by keys', asy
 
 /** The answer block's "Needs you": what the session asks of the owner, answered in place. */
 const needs = (page: Page) => page.getByRole('main').getByRole('region', { name: /^Needs you/ });
-/** A To do row by its title, inside `scope`. */
+/** An item's row on its session's page by its title, inside `scope`. */
 const todoRow = (page: Page, scope: Locator, title: string) =>
   scope.locator('li[data-todo]').filter({ has: page.getByRole('heading', { name: title }) });
 
@@ -346,9 +347,9 @@ test('the Overview answers its questions in place, by click and by keyboard, and
     // Gone from To do's open list.
     await page.goto('/todo');
     await expect(page.getByRole('heading', { level: 1, name: 'To do' })).toBeVisible();
-    await expect(todoRow(page, page.getByRole('main'), OPEN_QUESTION)).toBeVisible();
-    await expect(todoRow(page, page.getByRole('main'), byClick)).toHaveCount(0);
-    await expect(todoRow(page, page.getByRole('main'), byKey)).toHaveCount(0);
+    await expect(todoLine(page, OPEN_QUESTION)).toBeVisible();
+    await expect(todoLine(page, byClick)).toHaveCount(0);
+    await expect(todoLine(page, byKey)).toHaveCount(0);
     expect(errors).toEqual([]);
   } finally {
     // Withdrawn (open again), then dropped: To do's counts in later specs stay as seeded.

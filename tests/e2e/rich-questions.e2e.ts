@@ -13,6 +13,7 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 import type { ProjectsResponse, TodoResponse } from '../../src/shared/types.ts';
 import { hostedHeaders } from './hosted.ts';
 import { resetState } from './reset.ts';
+import { openTodo, todoLine } from './todo-frame.ts';
 
 test.beforeAll(resetState);
 
@@ -111,10 +112,6 @@ async function session(page: Page) {
     );
 }
 
-/** An open question on To do, by its text. */
-const row = (page: Page, text: string): Locator =>
-  page.locator('li[data-todo]').filter({ has: page.getByRole('heading', { name: text }) });
-
 /** The answer the owner gave, once the question is closed. */
 async function answerOf(page: Page, text: string): Promise<string | null> {
   const { items } = (await (
@@ -198,8 +195,7 @@ test('a question with its material on To do and in the chat: tooltips, explanati
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/todo');
-  const card = row(page, Q);
-  await expect(card).toBeVisible();
+  const card = await openTodo(page, Q);
   // The description, folded: Show more opens it.
   const more = card.getByRole('button', { name: 'Show more' });
   await expect(more).toHaveAttribute('aria-expanded', 'false');
@@ -261,9 +257,10 @@ test('a question with its material on To do and in the chat: tooltips, explanati
 
   // Answered by mouse on To do: the option fills the field, the button sends it.
   await page.goto('/todo');
-  await row(page, Q).getByRole('button', { name: 'Sidebar', exact: true }).click();
-  await row(page, Q).getByRole('button', { name: SEND }).click();
-  await expect(row(page, Q)).toHaveCount(0);
+  const again = await openTodo(page, Q);
+  await again.getByRole('button', { name: 'Sidebar', exact: true }).click();
+  await again.getByRole('button', { name: SEND }).click();
+  await expect(todoLine(page, Q)).toHaveCount(0);
   await expect.poll(() => answerOf(page, Q)).toBe('Sidebar');
   expect(problems).toEqual([]);
 });
@@ -284,7 +281,7 @@ test('options only, answered by keys', async ({ page }) => {
     '--options-only',
   ]);
   await page.goto('/todo');
-  const card = row(page, Q);
+  const card = await openTodo(page, Q);
   await expect(card.getByRole('button', { name: 'Yes', exact: true })).toBeVisible();
   await expect(card.getByRole('textbox')).toHaveCount(0);
   await focusInView(card.getByRole('button', { name: 'Yes', exact: true }));
@@ -298,7 +295,7 @@ test('options only, answered by keys', async ({ page }) => {
   await page.keyboard.press('Tab');
   await expect(card.getByRole('button', { name: SEND })).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(row(page, Q)).toHaveCount(0);
+  await expect(todoLine(page, Q)).toHaveCount(0);
   await expect.poll(() => answerOf(page, Q)).toBe('No');
 });
 
@@ -323,7 +320,7 @@ test('several picks with words of their own, at 390 px', async ({ page }) => {
     '--multiple',
   ]);
   await page.goto('/todo');
-  const card = row(page, Q);
+  const card = await openTodo(page, Q);
   await expect(card.getByText('Pick one or more')).toBeVisible();
   await card.getByRole('checkbox', { name: 'Receipt' }).click();
   await card.getByRole('checkbox', { name: 'Cart' }).click();
@@ -339,6 +336,6 @@ test('several picks with words of their own, at 390 px', async ({ page }) => {
   const field = card.getByRole('textbox');
   await field.fill('and on phones');
   await field.press('Enter');
-  await expect(row(page, Q)).toHaveCount(0);
+  await expect(todoLine(page, Q)).toHaveCount(0);
   await expect.poll(() => answerOf(page, Q)).toBe('Cart, Receipt; and on phones');
 });

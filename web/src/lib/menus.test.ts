@@ -61,6 +61,7 @@ const ROW_SCOPES: readonly ShortcutScope[] = [
   'terminals',
   'board',
   'inbox',
+  'todo',
   'skills',
   'improvements',
   'vault',
@@ -99,6 +100,14 @@ const NOT_IN_MENUS: Partial<Record<ShortcutId, string>> = {
   'inbox.dismissRead': 'the Dismiss read button in the header',
   'inbox.readAll': 'the Mark all read button over the list',
   'inbox.unread': 'the Show filter over the list',
+  'todo.next': 'moves the current line: a click on a line',
+  'todo.prev': 'moves the current line: a click on a line',
+  'todo.choose': 'the options of the question shown, which are buttons',
+  'todo.view': 'the views over the list',
+  'todo.find': 'the search button in the bar',
+  'todo.filters': 'the Filters button in the bar',
+  'todo.menu': 'the line’s "more" button',
+  'todo.leave': 'a click on the line',
   'improvements.next': 'moves the focus: the rows themselves',
   'improvements.prev': 'moves the focus: the rows themselves',
   'vault.new': 'the New entry button in the header',
@@ -228,6 +237,21 @@ function shownIn(scope: ShortcutScope): MenuEntry[] {
           about: { type: 'session', id: 'c1', label: 'Notes', path: '/s/c1' },
         },
         { open: false, path: '/s/c1', kind: 'Note' },
+      );
+    case 'todo':
+      return [
+        { kind: 'action', where: 'https://example.com/pull/7', draft: 'Thanks' },
+        { kind: 'question' },
+      ].flatMap((record) =>
+        (['h1', null] as const).flatMap((hostedId) =>
+          todoMenu(
+            {
+              record: { id: 'a1', state: 'open', text: 'Post it', ...record },
+              session: { hostedId },
+            } as unknown as TodoItem,
+            { view: 'open', selected: false, history: false, busy: false },
+          ),
+        ),
       );
     case 'improvements':
       return [
@@ -432,7 +456,7 @@ describe('the needs-you panel: its buttons, its keys and the palette under one n
 
   test('To do leads to it and the palette does too, both to one address', () => {
     const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
-    expect(read('../features/todo/todo-page.tsx')).toMatch(
+    expect(read('../features/todo/todo-bar.tsx')).toMatch(
       /<Link\s+to="\/panel"(?:(?!<\/Link>)[\s\S])*PANEL\.from/,
     );
     expect(read('../features/palette/command-palette.tsx')).toMatch(
@@ -682,6 +706,10 @@ describe('an action item or question: To do and its session’s page offer the s
     };
   };
 
+  /** To do's entries show its keys, which no other page answers. */
+  const keyless = (entries: readonly MenuEntry[]) =>
+    entries.map(({ shortcut: _key, name: _name, ...entry }) => entry);
+
   test('the swipe on a phone does the menu’s own first change, by its name', () => {
     const now = 1_000;
     const ended = (it: TodoItem) =>
@@ -712,7 +740,8 @@ describe('an action item or question: To do and its session’s page offer the s
     expect(session.map((e) => e.id)).toEqual(
       todo.filter((e) => e.id !== 'session' && e.id !== 'select').map((e) => e.id),
     );
-    for (const entry of session) expect(todo).toContainEqual(entry);
+    expect(session.every((e) => e.shortcut === undefined)).toBe(true);
+    for (const entry of session) expect(keyless(todo)).toContainEqual(entry);
     expect(session.find((e) => e.id === 'close')?.label).toBe(MARK_DONE);
     expect(session.find((e) => e.id === 'link')?.label).toBe(OPEN_WHERE);
   });
@@ -723,7 +752,7 @@ describe('an action item or question: To do and its session’s page offer the s
     const todo = todoMenu(it, { ...base, place: 'todo' });
     const home = todoMenu(it, { ...base, place: 'home' });
     expect(home.map((e) => e.id)).toEqual(todo.filter((e) => e.id !== 'select').map((e) => e.id));
-    for (const entry of home) expect(todo).toContainEqual(entry);
+    for (const entry of home) expect(keyless(todo)).toContainEqual(entry);
     expect(home.map((e) => e.id)).toContain('session');
   });
 

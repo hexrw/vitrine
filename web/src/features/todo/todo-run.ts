@@ -29,9 +29,7 @@ export function focusNextTodo(ids: readonly string[], gone: readonly string[]): 
   const next = focusAfter(ids, gone);
   requestAnimationFrame(() =>
     document
-      .querySelector<HTMLElement>(
-        `[data-todo="${CSS.escape(next ?? '')}"] :is(button, a[href], [role="checkbox"])`,
-      )
+      .querySelector<HTMLElement>(`[data-todo="${CSS.escape(next ?? '')}"] :is(button, a[href])`)
       ?.focus(),
   );
 }

@@ -1,6 +1,7 @@
 // The To do page's logic: which items a filter keeps, how they group by session, project or ticket,
 // what the copy button copies, when an item expires, and what changed between two versions
-// of a record. Plain data only.
+// of a record. The order of the open ones is todo-order.ts, the page's lines todo-lines.ts. Plain
+// data only.
 import { asksOnScreen, type NeedsHosted } from '@shared/needs-you';
 import type {
   ActionKind,
@@ -100,8 +101,8 @@ export const todoSessionTitle = (session: TodoSession) =>
   });
 
 /**
- * Groups in the order of their newest item (the list comes newest first), those without a
- * project or ticket last; items keep their order inside a group.
+ * Groups in the order of their first item, those without a project or ticket last; items keep their
+ * order inside a group.
  */
 export function groupTodo(items: readonly TodoItem[], by: TodoGroupBy): TodoGroup[] {
   if (by === 'none')
@@ -153,14 +154,18 @@ export function keepSelected(selected: ReadonlySet<string>, items: readonly Todo
 
 const DAY = 86_400_000;
 
-/** "Expires in 3 days" (to the nearest day), "Expires today", "Expires at the next cleanup". */
-export function expiryText(expiresAt: number, now: number): string {
+/** When an item expires, after the word: "today", "tomorrow", "in 3 days" (to the nearest day). */
+export function expiryIn(expiresAt: number, now: number): string {
   const left = expiresAt - now;
-  if (left <= 0) return 'Expires at the next cleanup';
-  if (left < DAY) return 'Expires today';
+  if (left <= 0) return 'at the next cleanup';
+  if (left < DAY) return 'today';
   const days = Math.round(left / DAY);
-  return `Expires in ${days} ${days === 1 ? 'day' : 'days'}`;
+  return days === 1 ? 'tomorrow' : `in ${days} days`;
 }
+
+/** "Expires in 3 days", "Expires tomorrow", "Expires today", "Expires at the next cleanup". */
+export const expiryText = (expiresAt: number, now: number): string =>
+  `Expires ${expiryIn(expiresAt, now)}`;
 
 /** "Deleted for good in 9 days"; null when it stays (an answered question). */
 export function purgeText(purgeAt: number | null, now: number): string | null {

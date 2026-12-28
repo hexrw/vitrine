@@ -29,6 +29,10 @@ const GROUP: Record<ShortcutScope, { title: string; note?: string }> = {
   },
   skills: { title: 'Skills' },
   inbox: { title: 'Inbox' },
+  todo: {
+    title: 'To do',
+    note: 'While you write in a field, the keys write. No key answers a permission or a plan.',
+  },
   panel: { title: PANEL.title },
   calendar: {
     title: 'Calendar',
@@ -159,6 +163,22 @@ const LABEL: Record<ShortcutId, string> = {
   'inbox.readAll': 'Mark every notification listed read',
   'inbox.mute': 'Mute its kind',
   'inbox.unread': 'Show only unread, or everything',
+  'todo.next': 'Next line: its detail shows at once',
+  'todo.prev': 'Previous line',
+  'todo.open':
+    'Open the link of an action item, else go to its text; on a question, into its answer box',
+  'todo.choose': 'Choose that option of the question shown; nothing is sent',
+  'todo.close': 'Mark done, or Mark answered; with several selected, all of them',
+  'todo.drop': 'Drop: no longer needed; with several selected, all of them',
+  'todo.copy': 'Copy the draft',
+  'todo.session': 'Open the session behind it',
+  'todo.select': 'Select it, or leave it out: the next key acts on all of them',
+  'todo.view': 'The next view: Open or Closed',
+  'todo.find': 'Find in this list',
+  'todo.filters': 'Filters: kinds, and how the list is grouped',
+  'todo.menu': 'The line’s menu',
+  'todo.leave':
+    'From an answer or the field back to the list; in the list, clears what is found, then what is selected',
   'calendar.today': 'Today',
   'calendar.prev': 'The previous month, week or day',
   'calendar.next': 'The next month, week or day',

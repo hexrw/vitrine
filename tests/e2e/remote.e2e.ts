@@ -18,6 +18,7 @@ import { moreEntry } from './column.ts';
 import { asDevice, DEVICE_ORIGIN } from './device.ts';
 import { ACTIONS, SESSIONS, SKILLS_SEED } from './fixture.ts';
 import { resetState } from './reset.ts';
+import { openTodo } from './todo-frame.ts';
 
 test.beforeAll(resetState);
 
@@ -226,15 +227,16 @@ test('On a paired device a link to the Mac’s own Vitrine opens here; a dev ser
     await route.fulfill({ json: answer });
   });
   await page.goto(`${DEVICE_ORIGIN}/todo`);
-  const item = (title: string) => page.locator('li[data-todo]').filter({ hasText: title });
   // An address is shown without its scheme.
   const shown = (url: string) => url.replace('http://', '');
-  await expect(item(ACTIONS.cart.title).getByRole('link', { name: shown(own) })).toHaveAttribute(
+  const cart = await openTodo(page, ACTIONS.cart.title);
+  await expect(cart.getByRole('link', { name: shown(own) })).toHaveAttribute(
     'href',
     `${DEVICE_ORIGIN}/s/${SESSIONS.checkout.id}`,
   );
-  await expect(item(ACTIONS.checkout.title)).toContainText(`${shown(dev)} (on the Mac)`);
-  await expect(item(ACTIONS.checkout.title).getByRole('link', { name: shown(dev) })).toHaveCount(0);
+  const checkout = await openTodo(page, ACTIONS.checkout.title);
+  await expect(checkout).toContainText(`${shown(dev)} (on the Mac)`);
+  await expect(checkout.getByRole('link', { name: shown(dev) })).toHaveCount(0);
 });
 
 test.describe('A paired phone', () => {

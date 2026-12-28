@@ -6,6 +6,7 @@ import { linkFor, type Viewer } from './files';
 import { ROW_MENU } from './glossary-menus';
 import { TERMINAL } from './glossary-terminal';
 import {
+  ANSWER,
   COPY_DRAFT,
   DESELECT,
   DROP,
@@ -16,6 +17,7 @@ import {
   REOPEN,
   SELECT,
 } from './glossary-todo';
+import type { ShortcutId } from './keymap';
 import type { MenuEntry } from './row-menu';
 import { sessionEnded } from './todo';
 
@@ -79,7 +81,7 @@ export function whereWords(url: string): string {
 }
 
 /** Whether an action item's "where" is a link this reader can open. */
-const opensHere = (where: string | null | undefined, viewer?: Viewer): boolean => {
+export const opensHere = (where: string | null | undefined, viewer?: Viewer): boolean => {
   const url = whereLink(where);
   return url !== null && (!viewer || Boolean(linkFor(url, viewer)?.href));
 };
@@ -95,36 +97,61 @@ export function todoMenu(item: TodoMenuItem, ctx: TodoMenuContext): MenuEntry<To
   const onTodo = ctx.place !== 'session';
   // Choosing several is To do's alone: its toolbar acts on them.
   const choosing = (ctx.place ?? 'todo') === 'todo';
+  // Its keys too: another page has its own. `name`: what the key is called, where one key does
+  // what several entries say.
+  const key = (shortcut: ShortcutId, name?: string) =>
+    choosing ? { shortcut, ...(name ? { name } : {}) } : {};
   const close: MenuEntry<TodoAction> | null = open
     ? {
         id: 'close',
         label: r.kind === 'question' ? MARK_ANSWERED : MARK_DONE,
         group: 'state',
         disabled: saving,
+        ...key('todo.close', MARK_DONE),
       }
     : null;
   const drop: MenuEntry<TodoAction> | null = open
-    ? { id: 'drop', label: DROP, group: 'state', disabled: saving }
+    ? { id: 'drop', label: DROP, group: 'state', disabled: saving, ...key('todo.drop') }
     : null;
   const entries: (MenuEntry<TodoAction> | null)[] = [
-    onTodo ? { id: 'session', label: TERMINAL.openSessionPage, group: 'open' } : null,
+    onTodo
+      ? {
+          id: 'session',
+          label: TERMINAL.openSessionPage,
+          group: 'open',
+          ...(item.session.hostedId ? {} : key('todo.session', ANSWER.openSession)),
+        }
+      : null,
     item.session.hostedId
-      ? { id: 'terminal', label: TERMINAL.openInSessions, group: 'open' }
+      ? {
+          id: 'terminal',
+          label: TERMINAL.openInSessions,
+          group: 'open',
+          ...key('todo.session', ANSWER.openSession),
+        }
       : null,
     r.kind === 'action' && opensHere(r.where, ctx.viewer)
-      ? { id: 'link', label: OPEN_WHERE, group: 'open' }
+      ? { id: 'link', label: OPEN_WHERE, group: 'open', ...key('todo.open') }
       : null,
     // An ended session will not settle it: Drop comes first.
     ...(sessionEnded(item.session) ? [drop, close] : [close, drop]),
     open ? null : { id: 'reopen', label: REOPEN, group: 'state', disabled: saving },
     open && choosing
-      ? { id: 'select', label: ctx.selected ? DESELECT : SELECT, name: SELECT, group: 'organise' }
+      ? {
+          id: 'select',
+          label: ctx.selected ? DESELECT : SELECT,
+          name: SELECT,
+          group: 'organise',
+          ...key('todo.select'),
+        }
       : null,
     ctx.history === null
       ? null
       : { id: 'history', label: HISTORY, group: 'organise', checked: ctx.history },
     { id: 'copyText', label: ROW_MENU.copyText, group: 'copy' },
-    r.kind === 'action' && r.draft ? { id: 'copyDraft', label: COPY_DRAFT, group: 'copy' } : null,
+    r.kind === 'action' && r.draft
+      ? { id: 'copyDraft', label: COPY_DRAFT, group: 'copy', ...key('todo.copy') }
+      : null,
   ];
   return entries.filter((e): e is MenuEntry<TodoAction> => e !== null);
 }

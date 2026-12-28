@@ -402,6 +402,7 @@ export const KEY_SCOPES: Table<ShortcutScope> = {
   terminals: 'both',
   skills: 'advanced',
   inbox: 'both',
+  todo: 'both',
   panel: 'both',
   calendar: 'advanced',
   routines: 'advanced',

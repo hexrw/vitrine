@@ -35,6 +35,7 @@ import {
   secondsLeft,
 } from '@/lib/question-card';
 import { cn } from '@/lib/utils';
+import { draftOf, dropDraft, keepDraft } from './answer-drafts';
 
 const QuestionRich = lazy(loadQuestionRich);
 
@@ -58,11 +59,15 @@ export interface AnswerComposerProps {
   freeText?: boolean;
   /** An option's explanation and attachments, drawn under it once opened. */
   explain?: (choice: ChoiceView) => ReactNode;
+  /** What is written and picked is kept under this name when the box goes (answer-drafts.ts). */
+  draftKey?: string;
+  /** What else can be done with the question, in the row of its buttons (To do's detail). */
+  more?: ReactNode;
 }
 
 // On a phone an option is a row the width of the card, its words wrapped.
 const OPTION_BUTTON =
-  'h-auto min-h-8 whitespace-normal py-1 text-left aria-pressed:border-primary aria-pressed:bg-primary/10 phone:w-full phone:shrink phone:justify-start phone:py-2.5 phone:[overflow-wrap:anywhere]';
+  'h-auto min-h-8 whitespace-normal py-1 text-left aria-pressed:border-ring aria-pressed:bg-tint aria-pressed:text-tint-ink phone:w-full phone:shrink phone:justify-start phone:py-2.5 phone:[overflow-wrap:anywhere]';
 
 /** An option with its tooltip (hover and focus), its explanation one press away. */
 function ChoiceRow({
@@ -140,9 +145,14 @@ export function AnswerComposer({
   multiple = false,
   freeText = true,
   explain,
+  draftKey,
+  more,
 }: AnswerComposerProps) {
-  const [text, setText] = useState('');
-  const [picked, setPicked] = useState<string[]>([]);
+  const [text, setText] = useState(() => draftOf(draftKey)?.text ?? '');
+  const [picked, setPicked] = useState<string[]>(() => [...(draftOf(draftKey)?.picked ?? [])]);
+  useEffect(() => {
+    if (draftKey !== undefined) keepDraft(draftKey, { text, picked });
+  }, [draftKey, text, picked]);
   const field = useRef<HTMLTextAreaElement>(null);
   const noteId = useId();
   const keysId = useId();
@@ -181,6 +191,7 @@ export function AnswerComposer({
                   multiple ? (
                     <Label className="min-h-8 w-fit max-w-full cursor-pointer gap-2 font-normal leading-5 phone:min-h-11 phone:w-full phone:rounded-lg phone:border phone:px-3 phone:py-2">
                       <Checkbox
+                        data-option=""
                         checked={picked.includes(choice.label)}
                         disabled={pending}
                         aria-describedby={tip}
@@ -199,6 +210,7 @@ export function AnswerComposer({
                       type="button"
                       variant="outline"
                       size="sm"
+                      data-option=""
                       aria-pressed={
                         fills ? text.trim() === choice.label : picked[0] === choice.label
                       }
@@ -228,6 +240,7 @@ export function AnswerComposer({
               type="button"
               variant="outline"
               size="sm"
+              data-option=""
               aria-pressed={text.trim() === option}
               disabled={pending}
               onClick={() => fill(option)}
@@ -256,9 +269,20 @@ export function AnswerComposer({
           className="max-h-60 min-h-9 resize-none bg-background py-1.5"
         />
       )}
-      <CardActions className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1.5">
+      <CardActions
+        className={cn(
+          'flex flex-wrap items-center gap-y-1.5',
+          more ? 'gap-x-1.5' : 'justify-end gap-x-3',
+        )}
+      >
         {freeText && (
-          <p id={keysId} className="mr-auto text-muted-foreground text-xs pointer-coarse:sr-only">
+          <p
+            id={keysId}
+            className={cn(
+              'mr-auto text-muted-foreground text-xs pointer-coarse:sr-only',
+              more && 'sr-only',
+            )}
+          >
             {ANSWER.keys}
           </p>
         )}
@@ -287,6 +311,7 @@ export function AnswerComposer({
             <span className="sr-only">. {button.hint}</span>
           </Button>
         ))}
+        {more}
       </CardActions>
       {notes.length > 0 && (
         <p id={noteId} className="text-waiting-ink text-xs">
@@ -351,10 +376,13 @@ export function QuestionAnswerBox({
   question,
   target,
   className,
+  more,
 }: {
   question: QuestionRecord;
   target?: AnswerTarget | null;
   className?: string;
+  /** What else can be done with it, in the row of the answer's buttons. */
+  more?: ReactNode;
 }) {
   const view = questionView(question);
   return (
@@ -371,7 +399,7 @@ export function QuestionAnswerBox({
         </p>
       )}
       {target && question.state === 'open' && (
-        <QuestionAnswer question={question} target={target} view={view} />
+        <QuestionAnswer question={question} target={target} view={view} more={more} />
       )}
     </div>
   );
@@ -381,10 +409,12 @@ function QuestionAnswer({
   question,
   target,
   view,
+  more,
 }: {
   question: QuestionRecord;
   target: AnswerTarget;
   view: ReturnType<typeof questionView>;
+  more?: ReactNode;
 }) {
   const now = useNow();
   const give = useGiveAnswer();
@@ -399,12 +429,15 @@ function QuestionAnswer({
       multiple={view.multiple}
       freeText={view.freeText}
       explain={explainChoice}
+      draftKey={question.id}
+      more={more}
       onSend={(text, button) =>
         // mutateAsync: the box goes once the question leaves the list, and its toasts with it
         // would not show with mutate's callbacks.
         give.mutateAsync({ question: question.id, text, via: button.via }).then(
-          () =>
-            button.via === 'next'
+          () => {
+            dropDraft(question.id);
+            return button.via === 'next'
               ? toast.success(ANSWER.keptToast, {
                   description: question.text,
                   action: {
@@ -416,7 +449,8 @@ function QuestionAnswer({
                       ),
                   },
                 })
-              : toast.success(ANSWER.sentToast, { description: question.text }),
+              : toast.success(ANSWER.sentToast, { description: question.text });
+          },
           (error: Error) => toastFailure(ANSWER.sendFailed, error),
         )
       }

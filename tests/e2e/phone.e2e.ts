@@ -24,6 +24,7 @@ import { showInList } from './column.ts';
 import { ACTIONS, OPEN_QUESTION, SESSIONS, WORK_ITEMS } from './fixture.ts';
 import { startThread } from './hosted.ts';
 import { resetState } from './reset.ts';
+import { todoLine } from './todo-frame.ts';
 import { wholeAnswer } from './whole-answer.ts';
 
 test.beforeAll(resetState);
@@ -766,6 +767,9 @@ test('links in rows a finger can press: a To do item’s session, a Usage sessio
   // An item's session is the heading over it, said once.
   const list = page.getByRole('main').locator('[data-page-list]');
   expect(await tall(list.locator('h2 a[href^="/s/"]').first())).toBeGreaterThanOrEqual(44);
+  // A line is taller than a finger needs, and so is what opens its menu.
+  expect((await list.locator('li[data-todo]').first().boundingBox())?.height).toBe(56);
+  expect(await tall(list.locator('[data-row-more]').first())).toBeGreaterThanOrEqual(44);
   // Its terminal is in the row's menu, not a 14 px icon beside the link.
   await expect(list.locator('a[href^="/sessions/"]').filter({ visible: true })).toHaveCount(0);
 
@@ -777,7 +781,7 @@ test('links in rows a finger can press: a To do item’s session, a Usage sessio
   expect(await tall(page.locator('th[aria-sort] button').first())).toBeGreaterThanOrEqual(44);
 });
 
-test('To do: a session’s title over its items is one compact line, so the first item stands higher', async ({
+test('To do: a session’s title over its items is one line that takes a finger, cut at its end', async ({
   page,
 }) => {
   await page.goto('/todo');
@@ -790,12 +794,7 @@ test('To do: a session’s title over its items is one compact line, so the firs
     if (!b) throw new Error('not drawn');
     return b;
   };
-  // The title's line is 24 px, as a line of an item's own title, and 2 px and the card's edge
-  // stand between it and the first item: 27 px. At a finger's height (44 px) it was 47.
-  expect((await box(title)).height).toBeLessThanOrEqual(24.5);
-  const top = (await box(list)).y;
-  expect((await box(list.locator('li[data-todo]').first())).y - top).toBeLessThanOrEqual(30);
-  // One line, its end cut; the link still takes a finger, and opens the session from its lower edge.
+  expect((await box(title)).height).toBe(44);
   const link = title.locator('a[href^="/s/"]');
   const words = link.locator('> span');
   await expect(words).toHaveCSS('text-overflow', 'ellipsis');
@@ -807,58 +806,47 @@ test('To do: a session’s title over its items is one compact line, so the firs
   await expect(page).toHaveURL(new RegExp(`${href}$`));
 });
 
-test('To do: an open item comes in short, and unfolds with every button; a closed one is a line', async ({
+test('To do: a line opens its detail as a page of its own, Back returns to the line; what is written stays', async ({
   page,
 }) => {
   await page.goto('/todo');
   const main = page.getByRole('main');
-  const row = (text: string) => main.locator('li[data-todo]').filter({ hasText: text });
-  const action = row(ACTIONS.cart.title);
-  await expect(action).toBeVisible();
-  await settled(page);
-  const heights = await main
-    .locator('li[data-todo]')
-    .evaluateAll((all) => all.map((li) => li.getBoundingClientRect().height));
-  expect(Math.max(...heights)).toBeLessThanOrEqual(230);
+  const detail = main.locator('[data-todo-detail]');
+  const back = page.getByRole('button', { name: 'Back to the list' });
+  const line = todoLine(page, ACTIONS.cart.title);
+  await expect(line).toBeVisible();
+  await expect(detail).toHaveCount(0);
+  await line.locator('[data-todo-open]').tap();
+  await expect(page).toHaveURL(/item=/);
+  await expect(detail).toBeVisible();
+  await expect(line).toBeHidden();
+  for (const name of ['Mark done', 'Drop', 'Copy the draft']) {
+    const button = detail.getByRole('button', { name });
+    await expect(button).toBeVisible();
+  }
+  expect((await back.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  await back.tap();
+  await expect(page).not.toHaveURL(/item=/);
+  await expect(line).toBeInViewport();
+  await expect(line.locator('[data-todo-open]')).toBeFocused();
 
-  // An action item: Mark done and the rest behind Show more; its draft is not drawn yet.
-  await expect(action.getByRole('button', { name: 'Mark done' })).toBeVisible();
-  await expect(action.getByRole('button', { name: 'Drop' })).toHaveCount(0);
-  await expect(action.getByRole('button', { name: 'Copy the draft' })).toHaveCount(0);
-  const fold = action.locator('[data-todo-fold]');
-  await expect(fold).toHaveAccessibleName('Show more');
-  await expect(fold).toHaveAttribute('aria-expanded', 'false');
-  await fold.tap();
-  await expect(action.getByRole('button', { name: 'Copy the draft' })).toBeVisible();
-  await expect(action.getByRole('button', { name: 'Drop' })).toBeVisible();
-  await expect(fold).toHaveAccessibleName('Show less');
-  await fold.tap();
-  await expect(action.getByRole('button', { name: 'Copy the draft' })).toBeHidden();
-
-  // A question: Answer opens its box; what is written stays when it folds.
-  const question = row(OPEN_QUESTION);
-  await question.getByRole('button', { name: 'Answer', exact: true }).first().tap();
-  const box = question.getByRole('textbox').first();
+  // An answer half written is there when its question is opened again; the browser's own Back too.
+  await todoLine(page, OPEN_QUESTION).locator('[data-todo-open]').tap();
+  const box = detail.getByRole('textbox').first();
   await box.fill('Yes, for one release');
-  await question.locator('[data-todo-fold]').tap();
-  await expect(box).toBeHidden();
-  await question.locator('[data-todo-fold]').tap();
+  await page.goBack();
+  await expect(detail).toHaveCount(0);
+  await todoLine(page, OPEN_QUESTION).locator('[data-todo-open]').tap();
   await expect(box).toHaveValue('Yes, for one release');
   await box.fill('');
   expect(await sideways(page)).toBeLessThanOrEqual(0);
 
-  // Closed: a line each, at least a finger tall; Reopen is in its menu.
+  // Closed: Reopen is in the line's menu and in its detail.
   await page.goto('/todo?view=closed');
-  const line = main.locator('[data-todo-closed]').first();
-  await expect(line).toBeVisible();
-  const height = (await main.locator('li[data-todo]').first().boundingBox())?.height ?? 0;
-  expect(height).toBeGreaterThanOrEqual(44);
-  expect(height).toBeLessThanOrEqual(68);
-  await main
-    .locator('li[data-todo]')
-    .first()
-    .getByRole('button', { name: /: more$/ })
-    .tap();
+  const first = main.locator('li[data-todo]').first();
+  await expect(first).toBeVisible();
+  expect((await first.boundingBox())?.height).toBe(56);
+  await first.getByRole('button', { name: /: more$/ }).tap();
   await expect(
     page.locator('[data-sheet-menu]').getByRole('button', { name: 'Reopen' }),
   ).toBeVisible();
