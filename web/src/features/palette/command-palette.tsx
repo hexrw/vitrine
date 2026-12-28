@@ -146,7 +146,7 @@ import { keyHint } from '@/lib/row-menu';
 import type { BoardSearch } from '@/lib/search';
 import { rowFailed } from '@/lib/session-row';
 import { findShortcuts } from '@/lib/shortcuts';
-import { activeAtOf, shortAgo, stateOf } from '@/lib/terminal-list';
+import { activeAtOf, nextNeedingYou, shortAgo, sortSessions, stateOf } from '@/lib/terminal-list';
 import { entryTitle } from '../board/entry-title';
 import { lastBoardSearch } from '../board/last-search';
 import { setHelperOpen } from '../helper/helper-store';
@@ -366,6 +366,7 @@ export default function CommandPalette({
   const theme = (value: Theme) => then(() => saveSetting({ theme: value }));
   // A page's key, as the key map has it: the palette never says another key than the overlay.
   const hintOf = (id: ShortcutId) => keyHint({ shortcut: id }, mac);
+  const asking = nextNeedingYou(sortSessions(hostedList, 'attention'), null);
   // What the mode shows (lib/modes.ts): the list below is every entry, each answered there.
   const actions: Action[] = [
     {
@@ -444,6 +445,18 @@ export default function CommandPalette({
       icon: Plus,
       run: toNewSession({ new: true }),
     },
+    ...(asking
+      ? [
+          {
+            id: 'next-needs',
+            label: TERMINAL.nextNeeds,
+            words: 'waiting asks asking now question permission trust answer',
+            icon: MessageCircleQuestion,
+            hint: hintOf('nextNeeds'),
+            run: then(() => void navigate({ to: '/sessions/{-$id}', params: { id: asking.id } })),
+          },
+        ]
+      : []),
     ...(herdr
       ? [
           {

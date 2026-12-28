@@ -44,6 +44,9 @@ export type ShortcutId =
   | 'goImprovements'
   | 'goVault'
   | 'search'
+  | 'nextNeeds'
+  | 'lineMenu'
+  | 'filters'
   | 'board.next'
   | 'board.prev'
   | 'board.down'
@@ -73,7 +76,6 @@ export type ShortcutId =
   | 'session.back'
   | 'terminals.next'
   | 'terminals.prev'
-  | 'terminals.needsYou'
   | 'terminals.search'
   | 'terminals.toggleGroup'
   | 'terminals.focus'
@@ -230,6 +232,11 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'goImprovements', keys: ['g v'] },
     { id: 'goVault', keys: ['g e'] },
     { id: 'search', keys: ['/'] },
+    // On every page but those where the letter is the page's own (the Calendar's week, Withdraw).
+    { id: 'nextNeeds', keys: ['w'] },
+    { id: 'lineMenu', keys: ['.'] },
+    // A page's one filters button; in a session f is full window.
+    { id: 'filters', keys: ['f'], shownWith: 'main [data-page-filters]' },
   ],
   board: [
     { id: 'board.next', keys: ['j'] },
@@ -265,7 +272,6 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
   terminals: [
     { id: 'terminals.next', keys: ['j'] },
     { id: 'terminals.prev', keys: ['k'] },
-    { id: 'terminals.needsYou', keys: ['w'] },
     { id: 'terminals.search', keys: ['/'] },
     { id: 'terminals.toggleGroup', keys: ['o'] },
     { id: 'terminals.focus', keys: ['Enter', 'i'] },

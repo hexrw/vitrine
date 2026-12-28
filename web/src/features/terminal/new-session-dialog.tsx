@@ -1057,7 +1057,7 @@ function NewTab({
             <Skeleton className="h-7 w-24 pointer-coarse:h-11" />
           ) : (
             <WhereFact
-              controls={ids.where}
+              controls={`${ids.where}-choices`}
               where={where}
               name={name}
               tree={allWorktrees.find((w) => w.tree.path === where?.worktree)?.tree ?? null}
@@ -1088,7 +1088,7 @@ function NewTab({
       <ProjectSource ids={projectIds} tab="new" known={known} choice={choice} onEnter={enter} />
 
       {hasWhere && whereShown && !(mode === 'project' && info.isPending) && (
-        <fieldset id={ids.where} aria-label={TERMINAL.where} className="min-w-0">
+        <fieldset id={`${ids.where}-choices`} aria-label={TERMINAL.where} className="min-w-0">
           {mode === 'project' && info.error ? (
             <p role="alert" className="text-destructive text-sm">
               {info.error.message}

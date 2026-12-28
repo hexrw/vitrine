@@ -57,7 +57,9 @@ When a session sends a prompt or keys to another one with a command, the chat sa
 | Key | Does |
 |---|---|
 | j, k | Next, previous session |
-| w | The next session that asks now |
+| w | The next session that asks now, from any page (in the Calendar w is the week) |
+| . | The menu of the line in focus, else the open session's |
+| f | Full window; with no session open, **View** |
 | / | Filter |
 | n | **New session** |
 | l | Hide or show the sidebar |

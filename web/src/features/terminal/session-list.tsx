@@ -631,6 +631,7 @@ function GroupHeading({
       <button
         type="button"
         aria-expanded={!group.collapsed}
+        title={group.key === NEEDS_KEY ? TERMINAL.needsTip : undefined}
         data-group-heading={group.key}
         onClick={onToggle}
         className="flex h-(--row-h) min-w-0 flex-1 items-center gap-1 rounded-(--list-radius) pr-2 pl-1 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:h-11"

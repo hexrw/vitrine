@@ -1042,6 +1042,15 @@ test('a list of sessions: grouped by project, filtered, ordered, folded, and liv
     const needs = nav.locator('section[data-group="needs"] [data-session-link]');
     await expect(needs).toHaveText([/Vendor import/, /Cart totals/]);
     await expect(nav.locator('[data-session-link]')).toHaveCount(4);
+    // From any page, w goes to the next session that asks.
+    await other.goto('/usage');
+    await expect(
+      other
+        .getByRole('navigation', { name: 'Sessions running in Vitrine' })
+        .locator('section[data-group="needs"] [data-session-link]'),
+    ).toHaveCount(2);
+    await other.keyboard.press('w');
+    await expect(other).toHaveURL(/\/sessions\/[0-9a-f-]{36}$/);
     await other.close();
 
     // The keys go back to the page; / filters by text (here a ticket-less title), Esc clears.

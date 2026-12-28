@@ -184,6 +184,10 @@ export const TERMINAL = {
   },
   showAll: 'Show all',
   needCount: askingWords,
+  /** On the heading of the sessions that ask now. */
+  needsTip: 'The sessions that ask you something now, the longest wait first. W: the next one',
+  /** The key W, as the palette names it. */
+  nextNeeds: 'Next session that needs you',
   // the list's filters, groups and order
   filterPlaceholder: 'Filter sessions',
   filterLabel: 'Filter by title, folder, ticket or project',
