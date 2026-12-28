@@ -269,7 +269,7 @@ vitrine link https://github.com/org/repo/pull/1 -t "Pull request"   # also sets 
 vitrine summary "What changed and how it ended."
 vitrine ls                   # the items, then what the page and the card still lack
 vitrine edit 12 -c "What to look at."
-vitrine open                 # this session's page, <VITRINE_URL>/s/<session-id>; outside a session, the board
+vitrine open                 # the page; inside a session, its own page, <VITRINE_URL>/s/<session-id>
 vitrine --help               # every command; vitrine <command> --help for its options
 ```
 

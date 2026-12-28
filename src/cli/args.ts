@@ -339,9 +339,18 @@ export function groupHelp(
   ].join('\n');
 }
 
+/**
+ * What a person runs first, in this order, above everything: the groups under it are mostly what
+ * sessions run. Each command is listed once, so these are left out of their own groups.
+ */
+const START_HERE = ['open', 'doctor', 'import-history', 'setup-browser', 'serve'];
+
 const GROUPS: [Group, string][] = [
-  ['publish', "publish to this session's page:"],
-  ['records', "keep this session's card (goal, checks, decisions, changes, questions):"],
+  ['publish', "for sessions: publish to this session's page:"],
+  [
+    'records',
+    "for sessions: keep this session's card (goal, checks, decisions, changes, questions):",
+  ],
   ['look', 'look and tidy up:'],
   ['run', 'run and maintain Vitrine:'],
   [
@@ -356,15 +365,19 @@ export function mainHelp(commands: CommandSpec[]): string {
     'usage: vitrine <command> [options]',
     '',
     ...wrap(
-      'Vitrine: show the user what a session did (videos, screenshots, diagrams, files) on a ' +
-        'local board.',
+      'Vitrine: a page on this computer that runs your Claude Code sessions and shows what each ' +
+        'one did (videos, screenshots, diagrams, files). `vitrine open` opens it; ' +
+        '`vitrine guide <words>` finds how to do something.',
       WIDTH,
     ),
   ];
   const row = (c: CommandSpec): [string, string] => [c.name, c.summary];
   const column = columnFor(commands.map(row));
+  const first = START_HERE.flatMap((name) => commands.filter((c) => c.name === name));
+  parts.push('', 'start here (for you, in a terminal):', ...table(first.map(row), column));
   for (const [group, title] of GROUPS) {
-    parts.push('', title, ...table(commands.filter((c) => c.group === group).map(row), column));
+    const rest = commands.filter((c) => c.group === group && !first.includes(c));
+    parts.push('', title, ...table(rest.map(row), column));
   }
   parts.push(
     '',

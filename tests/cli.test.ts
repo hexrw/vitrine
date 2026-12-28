@@ -139,6 +139,23 @@ describe('help', () => {
     }
   });
 
+  test('vitrine --help opens with what a person runs first, each command once', async () => {
+    const { out } = await cli(['--help']);
+    const lines = out.split('\n');
+    const start = lines.indexOf('start here (for you, in a terminal):');
+    expect(start).toBeGreaterThan(0);
+    expect(start).toBeLessThan(10);
+    const names = lines.slice(start + 1, lines.indexOf('', start)).flatMap((line) => {
+      const name = /^ {2}(\S+)/.exec(line)?.[1];
+      return name ? [name] : [];
+    });
+    expect(names).toEqual(['open', 'doctor', 'import-history', 'setup-browser', 'serve']);
+    for (const name of names) {
+      expect(lines.filter((line) => line.startsWith(`  ${name} `))).toHaveLength(1);
+    }
+    expect(out).not.toContain('local board');
+  });
+
   test('each command explains its arguments, options and defaults', async () => {
     const add = await cli(['add', '--help']);
     expect(add.code).toBe(0);

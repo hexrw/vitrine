@@ -463,7 +463,7 @@ export const PUBLISH: CommandSpec[] = [
   {
     name: 'open',
     group: 'look',
-    summary: "Open this session's page in the browser; outside a session, the board",
+    summary: "Open Vitrine in the browser; inside a session, that session's page",
     details: [
       'Prints the address, then opens it. Without a display (a server over SSH) it only ' +
         'prints it.',
