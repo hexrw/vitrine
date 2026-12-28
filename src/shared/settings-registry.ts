@@ -116,7 +116,7 @@ export const SETTING_GROUPS: SettingGroup[] = [
     id: 'desktop',
     label: 'Desktop app',
     description:
-      'Used by Vitrine’s own app on this computer (its window, its menu bar item and the needs-you panel), wherever you change them.',
+      'Used by Vitrine’s own app on this computer (its window, its icon in the menu bar or the tray, and the needs-you panel), wherever you change them.',
   },
   {
     id: 'improvements',

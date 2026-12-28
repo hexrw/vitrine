@@ -21,7 +21,8 @@ export const MASTER_TEXT = {
   thinking: 'Thinking…',
   newConversation: 'New conversation',
   menu: 'More',
-  keys: 'Enter sends · Shift+Enter adds a line · @ picks a session · ⌥Enter sends as yours',
+  keys: (mac: boolean) =>
+    `Enter sends · Shift+Enter adds a line · @ picks a session · ${mac ? '⌥Enter' : 'Alt+Enter'} sends as yours`,
   keysAnswering: 'Esc stops the answer',
   pick: 'Pick a session',
   pickSearch: 'Find a session…',
