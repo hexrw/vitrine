@@ -2981,6 +2981,11 @@ test('the chat in windows of other sizes leaves the session at its size; the Ter
         const views = other.getByRole('radiogroup', { name: 'Chat or terminal' });
         await views.getByRole('radio', { name: 'Terminal' }).click();
         await expect(other.locator('.xterm-helper-textarea')).toBeFocused();
+        // The palette opened from it and closed again gives the keys back.
+        await other.keyboard.press('ControlOrMeta+k');
+        await expect(other.getByRole('dialog').getByRole('combobox')).toBeFocused();
+        await other.keyboard.press('Escape');
+        await expect(other.locator('.xterm-helper-textarea')).toBeFocused();
         await expect(other.getByRole('button', { name: /Fit to this window/ })).toBeVisible();
         expect(await size()).toBe(desk);
         await other.keyboard.press('ArrowDown');

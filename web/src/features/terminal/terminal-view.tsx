@@ -578,7 +578,6 @@ export function TerminalView({
     screen.addEventListener('pointerdown', usedHere, true);
     const onBlur = () => {
       focusedRef.current = false;
-      sizeWaits.current = false;
       callbacks.current.onFocusChange?.(false);
     };
     textarea?.addEventListener('focus', onFocus);
