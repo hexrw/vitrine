@@ -68,6 +68,8 @@ export const INBOX = {
   // empty and loading
   loading: 'Loading the Inbox',
   empty: 'Nothing new.',
+  /** While nothing ever came: what the page is for. */
+  nothingYet: 'Finished work, problems and limits show here as sessions report them.',
   emptyFiltered: 'Nothing matches these filters.',
   showAll: 'Show everything',
   // the notice strip on a session's page and terminal bar

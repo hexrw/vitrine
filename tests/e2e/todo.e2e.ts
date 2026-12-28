@@ -2,9 +2,14 @@
 // sessions, a draft copied exactly as written, an item's history, marking one done (the
 // sidebar's count and the session follow), and the closed view with an expired item. It runs
 // after app.e2e.ts (files run in name order) because it changes what the board shows.
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { expect, type Locator, type Page, test } from '@playwright/test';
+import type { HostedSessionResponse, ProjectsResponse } from '../../src/shared/types.ts';
 import { ACTIONS, OPEN_QUESTION, SESSIONS } from './fixture.ts';
+import { hostedHeaders } from './hosted.ts';
 import { resetState } from './reset.ts';
+import { wholeAnswer } from './whole-answer.ts';
 
 test.beforeAll(resetState);
 
@@ -131,6 +136,62 @@ test('what Claude Code asks comes first, in the first screen', async ({ page }) 
     // The folded checks stand under it, not over it.
     const checks = await main.getByRole('region', { name: 'Waiting for your check' }).boundingBox();
     expect(checks?.y ?? 0).toBeGreaterThan(dialog?.y ?? size.height);
+  }
+});
+
+test('before a first item the page says how it fills, and offers nothing to answer', async ({
+  page,
+}) => {
+  const none = { items: [], dialogs: [], waiting: [], waitingGone: [] };
+  const empty = { ...none, reminders: [], improvements: [] };
+  await page.route(/\/api\/todo\?/, async (route) => {
+    const response = await wholeAnswer(route);
+    await route.fulfill({ response, json: { ...(await response.json()), ...empty } });
+  });
+  await page.route('**/api/sessions', async (route) => {
+    const response = await wholeAnswer(route);
+    await route.fulfill({ response, json: { ...(await response.json()), sessions: [] } });
+  });
+  await page.goto('/todo');
+  const main = page.getByRole('main');
+  await expect(main.getByText('Nothing waits on you yet.')).toBeVisible();
+  await expect(main.getByText('expires.')).toHaveCount(0);
+  const oneByOne = main.getByRole('link', { name: 'Answer one by one' });
+  await expect(oneByOne).toHaveAttribute('aria-disabled', 'true');
+  await oneByOne.focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/todo$/);
+});
+
+test('a session that asks to trust its folder: counted and listed, with Open to where it is answered', async ({
+  page,
+}) => {
+  await page.goto('/todo');
+  const main = page.getByRole('main');
+  const asks = main.getByRole('region', { name: 'Claude Code asks', exact: true });
+  await expect(asks).toBeVisible();
+  const headers = await hostedHeaders(page);
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  if (!shop) throw new Error('no folder for shop');
+  const folder = join(dirname(shop), 'labels');
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, '.untrusted'), '');
+  const res = await page.request.post('/api/hosted-sessions', {
+    headers,
+    data: { cwd: folder, title: 'Print the labels', cols: 100, rows: 30 },
+  });
+  expect(res.status()).toBe(201);
+  const { session } = (await res.json()) as HostedSessionResponse;
+  try {
+    const row = asks.locator(`li[data-screen-ask="${session.id}"]`);
+    await expect(row).toContainText('Asks to trust this folder', { timeout: 15_000 });
+    await expect(row).toContainText('Print the labels');
+    await row.getByRole('link', { name: 'Open: Print the labels' }).click();
+    await expect(page).toHaveURL(new RegExp(`/sessions/${session.id}$`));
+  } finally {
+    await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
+    rmSync(folder, { recursive: true, force: true });
   }
 });
 

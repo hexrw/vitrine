@@ -8,6 +8,8 @@ keywords: [sessions, settings, preferences, options, sleep, archive, notificatio
 
 Open **Settings** (at the foot of the sidebar), choose **Sessions**, or type a setting's name in **Search settings**. The settings stand in sections (**The list**, **Chat**, **Voice** and so on); on a wide window their names stand under **Sessions** in the list of groups and jump to each. A setting changed from its default shows a way back to it. From a terminal: `vitrine settings set <key> <value>`.
 
+In the simple view the page shows **Open a session on**, **System notifications** and **Sleep when idle for**, with every setting you have changed. **More in Advanced mode** names the sections of the others and turns that mode on; **Search settings** finds each of them in either.
+
 - **Group by** (`sessionsGroup`): The Sessions list’s grouping in a browser that has not chosen its own. Default: "Project". Takes "Project", "State", "Ticket", "None".
 - **Order** (`sessionsOrder`): The Sessions list’s order in a browser that has not chosen its own. Default: "Asking first". Takes "Asking first", "Latest activity", "Cache: soonest to expire", "Name", "Created", "By hand".
 - **List density** (`sessionsDensity`): The size of the Sessions list’s rows, headings and text, wherever the list shows. Compact fits more sessions on a screen. Default: "Compact". Takes "Compact", "Comfortable".

@@ -9,6 +9,7 @@ import { expect, type Page, test } from '@playwright/test';
 import type { HostedSessionResponse, ProjectsResponse } from '../../src/shared/types.ts';
 import { SESSIONS } from './fixture.ts';
 import { resetState } from './reset.ts';
+import { wholeAnswer } from './whole-answer.ts';
 
 test.beforeAll(resetState);
 
@@ -35,6 +36,35 @@ test.afterAll(async ({ request }) => {
   expect((await request.post('/api/settings/reset', { data: { keys: ['theme'] } })).ok()).toBe(
     true,
   );
+});
+
+test('with no session yet, the empty chat offers a newcomer’s questions', async ({ page }) => {
+  await page.goto('/usage');
+  // The page listens for the key once it is drawn.
+  await expect(page.getByRole('button', { name: 'Ask the helper' })).toBeVisible();
+  await open(page);
+  const usual = panel(page).getByRole('button', { name: 'Which sessions need me?' });
+  const first = panel(page).getByRole('button', { name: 'How do I start a session?' });
+  await expect(usual).toBeVisible();
+  await expect(first).toHaveCount(0);
+
+  await page.route(/\/api\/sessions(\?|$)/, async (route) => {
+    const response = await wholeAnswer(route);
+    await route.fulfill({ response, json: { ...(await response.json()), sessions: [] } });
+  });
+  await page.route(/\/api\/hosted-sessions$/, async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const response = await wholeAnswer(route);
+    await route.fulfill({ response, json: { ...(await response.json()), sessions: [] } });
+  });
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Ask the helper' })).toBeVisible();
+  if (!(await panel(page).isVisible())) await open(page);
+  await expect(first).toBeVisible();
+  await expect(
+    panel(page).getByRole('button', { name: 'How do I bring in older sessions?' }),
+  ).toBeVisible();
+  await expect(usual).toHaveCount(0);
 });
 
 test('the helper: ask, open what it found, change and undo, a proposal, a reload, a phone', async ({

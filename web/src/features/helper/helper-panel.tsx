@@ -4,6 +4,7 @@
 // Undo; sessions it proposes are cards whose buttons open New session, or wake or stop one. The
 // conversation belongs to the server, so every tab shows the same one and a reload keeps it.
 import type { HelperCard, HelperMessage, HelperState } from '@shared/types';
+import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation, useRouter } from '@tanstack/react-router';
 import { ArrowUp, BookOpen, History, Square, X } from 'lucide-react';
 import {
@@ -27,7 +28,8 @@ import {
   stopHelper,
   undoHelper,
 } from '@/api/helper';
-import { useHostedAction } from '@/api/hosted';
+import { hostedSessionsQuery, useHostedAction } from '@/api/hosted';
+import { boardQuery } from '@/api/queries';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -59,6 +61,7 @@ import {
   releaseOf,
   stepLabel,
   submitOf,
+  suggestionsFor,
   undoable,
 } from '@/lib/helper';
 import type { NewSessionSeed } from '@/lib/new-session';
@@ -539,11 +542,13 @@ function EarlierMenu({
 }
 
 function Empty({ onAsk, disabled }: { onAsk: (words: string) => void; disabled: boolean }) {
+  const known = useQuery({ ...boardQuery, select: (board) => board.sessions.length }).data;
+  const hosted = useQuery({ ...hostedSessionsQuery, select: (r) => r.sessions.length }).data;
   return (
     <div className="grid h-full content-end gap-3 pb-1">
       <p className="text-muted-foreground">{HELPER_TEXT.empty}</p>
       <div className="flex flex-wrap gap-1.5">
-        {HELPER_TEXT.suggestions.map((s) => (
+        {suggestionsFor(known, hosted).map((s) => (
           <Button
             key={s}
             variant="outline"

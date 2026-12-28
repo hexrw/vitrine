@@ -46,7 +46,9 @@ import {
   deviceLine,
   needsWarning,
   openedLine,
+  setupSteps,
   shownCode,
+  statusEvery,
   switchLine,
   wayLine,
 } from '@/lib/remote';
@@ -64,7 +66,10 @@ export function RemoteSection({ anchor, query = '' }: { anchor?: string; query?:
 
 function OnTheMac({ anchor, query }: { anchor?: string; query: string }) {
   const found = (...words: string[]) => query !== '' && matchesText(words.join(' '), query);
-  const status = useQuery(remoteQuery).data;
+  const status = useQuery({
+    ...remoteQuery,
+    refetchInterval: (query) => statusEvery(query.state.data),
+  }).data;
   return (
     <Group title={REMOTE.title} description={REMOTE.about} anchor={anchor}>
       {!status ? (
@@ -74,6 +79,7 @@ function OnTheMac({ anchor, query }: { anchor?: string; query: string }) {
       ) : (
         <>
           <SwitchRow status={status} match={found(REMOTE.switch)} query={query} />
+          <SetupSteps steps={setupSteps(status)} />
           <MacSleepsLine on={status.on} />
           {status.on && status.address && (
             <Suspense
@@ -120,6 +126,30 @@ function MacSleepsLine({ on }: { on: boolean }) {
         </Link>
       </Button>
     </p>
+  );
+}
+
+/** While Tailscale is not here: every step from nothing to a phone, and the guide's page. */
+function SetupSteps({ steps }: { steps: readonly string[] }) {
+  if (steps.length === 0) return null;
+  return (
+    <div className="grid gap-2 px-5 py-4 text-sm" data-remote-setup>
+      <ol className="grid list-decimal gap-1.5 pl-5" aria-label={REMOTE.setupLabel}>
+        {steps.map((step) => (
+          <li key={step}>{step}</li>
+        ))}
+      </ol>
+      <Button
+        asChild
+        variant="link"
+        size="sm"
+        className="h-auto justify-self-start p-0 text-link text-sm phone:min-h-11"
+      >
+        <Link to="/guide" search={{ page: 'remote/turn-on-remote-access' }}>
+          {REMOTE.setupGuide}
+        </Link>
+      </Button>
+    </div>
   );
 }
 

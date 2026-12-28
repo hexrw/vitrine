@@ -648,6 +648,24 @@ export default function CommandPalette({
                 },
               ]
             : []),
+          // The prompt audit, on the same view.
+          ...(appSettings?.promptAudit === false
+            ? []
+            : [
+                {
+                  id: 'improve-audit-now',
+                  label: IMPROVE_ACTIONS.auditNow,
+                  words: IMPROVE_ACTIONS.auditNowWords,
+                  icon: Lightbulb,
+                  run: then(
+                    () =>
+                      void navigate({
+                        to: '/improvements',
+                        search: { view: 'reviewer', ask: 'audit' },
+                      }),
+                  ),
+                },
+              ]),
           {
             id: 'improve-approve-rest',
             label: IMPROVE_ACTIONS.approveRest,
@@ -1020,7 +1038,14 @@ export default function CommandPalette({
           before.current = document.activeElement;
         }}
         onCloseAutoFocus={(event) => {
-          if (!ranPageAction.current) return;
+          if (!ranPageAction.current) {
+            // It has no trigger to give the focus to: back to what had it, such as the terminal.
+            const from = before.current;
+            const now = document.activeElement;
+            const free = !now || now === document.body || content.current?.contains(now);
+            if (free && from instanceof HTMLElement && from.isConnected) from.focus();
+            return;
+          }
           ranPageAction.current = false;
           const active = document.activeElement;
           if (active && active !== document.body && !content.current?.contains(active)) {

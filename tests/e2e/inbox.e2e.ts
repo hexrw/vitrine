@@ -146,6 +146,30 @@ test('the Inbox: the count, open to read, dismiss, dismiss every read one, mute 
   expect(errors).toEqual([]);
 });
 
+test('an Inbox nothing ever came to says what comes; a tidied one that nothing is new', async ({
+  page,
+}) => {
+  let first = true;
+  await page.route(/\/api\/inbox$/, (route) =>
+    route.fulfill({
+      json: {
+        notifications: [],
+        unread: 0,
+        now: Date.now(),
+        ...(first ? { nothingYet: true } : {}),
+      } satisfies InboxResponse,
+    }),
+  );
+  await page.goto('/inbox');
+  const line = page.getByRole('main').locator('[data-empty-line]');
+  await expect(line).toHaveText(
+    'Finished work, problems and limits show here as sessions report them.',
+  );
+  first = false;
+  await page.reload();
+  await expect(line).toHaveText('Nothing new.');
+});
+
 test('Mark all read takes what the filters list, with Undo; its key is a letter in a field', async ({
   page,
   request,

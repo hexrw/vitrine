@@ -10,6 +10,8 @@ The Sessions page lists the sessions Vitrine runs on the left and shows the open
 
 ## With no session open
 
+Before your first session, the page says how to begin: **New session**, and `vitrine import-history`, which brings in your last 30 days of sessions ([Install, update or remove Vitrine](../start/install-update-remove.md)).
+
 - **Needs you** comes first, by session: its title, then a line for each thing that waits on you: a permission, a question, something to do by hand, work to check. **Answer** and **Details** unfold it under the line, **Hide** folds it; **Look at the checks** goes there. Past six sessions, a button shows them all.
 - Beside it, **Working now** lists what runs and what it does, and **Stopped or due** the sessions that stopped with an error in the last day and the wake-ups that are due. A title opens its session.
 - Below it, how many sessions work and the pictures and videos made since you last looked. **Mark all seen** empties them. A page that is only open, with nobody moving the pointer, typing, scrolling or touching it, does not count as a look.

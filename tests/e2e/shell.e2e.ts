@@ -336,6 +336,25 @@ test('the Guide: its pages, a search, a result opened, a link to another page', 
   await expect(first).toBeVisible();
 });
 
+test('the Guide: "how do I begin" finds Start here first, with its numbered steps', async ({
+  page,
+}) => {
+  await page.goto('/guide?q=how+do+I+begin');
+  const first = page.getByRole('region', { name: 'Pages found' }).getByRole('link').first();
+  await expect(first).toHaveAccessibleName('Start here');
+  await first.click();
+  const article = page.locator('[data-guide-page="start/start-here"]');
+  await expect(
+    article.getByRole('heading', { level: 2, name: 'Your first ten minutes' }),
+  ).toBeVisible();
+  // The steps stand above the pages, each with a link to its page.
+  const steps = article.locator('ol').first().locator(':scope > li');
+  await expect(steps).toHaveCount(6);
+  for (const step of await steps.all()) {
+    await expect(step.getByRole('link').first()).toBeVisible();
+  }
+});
+
 test('⌘B and L fold the column to its strip of icons and back; the pane takes the room', async ({
   page,
 }) => {

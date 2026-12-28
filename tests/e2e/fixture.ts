@@ -300,6 +300,12 @@ export const ROUTINES_SEED = {
   },
 } as const;
 
+/** What the faked prompt audit finds in Claude Code's own CLAUDE.md (tests/e2e/audit-sdk.ts). */
+export const AUDIT_FINDING = {
+  problem: 'Two lines say how to indent, one with tabs and one with spaces.',
+  change: 'Keep the line that asks for spaces and delete the other.',
+};
+
 /**
  * Improvements (docs/improvements.md): the cart session's two new suggestions, the checkout
  * session's repeat of the first (a duplicate of it), the invoices session's withdrawn one and one

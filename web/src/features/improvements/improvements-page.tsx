@@ -360,7 +360,10 @@ export function ImprovementsPage() {
         />
       );
     }
-    if (view === 'reviewer') return <ReviewerPanel now={now} ask={search.ask === 'review'} />;
+    if (view === 'reviewer') {
+      const ask = search.ask === 'review' || search.ask === 'audit' ? search.ask : null;
+      return <ReviewerPanel now={now} ask={ask} />;
+    }
     // The rules' sizes and costs, and Prune now, are read and started on the Mac alone.
     if (view === 'rules')
       return (

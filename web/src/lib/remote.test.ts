@@ -10,7 +10,9 @@ import {
   firstScreen,
   needsWarning,
   openedLine,
+  setupSteps,
   shownCode,
+  statusEvery,
   switchLine,
   typedCode,
   wayLine,
@@ -46,6 +48,26 @@ describe('the state in words', () => {
       refusal: { code: 'no-https', words: 'HTTPS is off.', todo: 'Turn it on.' },
     } satisfies RemoteStatusResponse;
     expect(wayLine(refused)).toBe('HTTPS is off. Turn it on.');
+    expect(setupSteps(refused)).toEqual([]);
+  });
+
+  test('no Tailscale: what is wrong in one line, then the steps, the phone among them', () => {
+    const none = {
+      ...OFF,
+      ready: false,
+      refusal: { code: 'not-installed', words: 'Not installed.', todo: 'Install it.' },
+    } satisfies RemoteStatusResponse;
+    expect(wayLine(none)).toBe('Not installed.');
+    expect(setupSteps(none)).toHaveLength(3);
+    expect(setupSteps(none)[1]).toContain('the same login');
+    expect(setupSteps(none)[2]).toContain(REMOTE.pair);
+    expect(setupSteps({ ...none, on: true })).toEqual([]);
+    expect(setupSteps(OFF)).toEqual([]);
+    // Read again by itself until Tailscale is there; never once it is.
+    expect(statusEvery(none)).toBe(10_000);
+    expect(statusEvery(OFF)).toBe(false);
+    expect(statusEvery(undefined)).toBe(false);
+    expect(statusEvery({ ...OFF, waiting: true })).toBe(5_000);
   });
 
   test('the warning: shown before the first On only; its own refusal is not the way in line', () => {

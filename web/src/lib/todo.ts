@@ -1,6 +1,7 @@
 // The To do page's logic: which items a filter keeps, how they group by session, project or ticket,
 // what the copy button copies, when an item expires, and what changed between two versions
 // of a record. Plain data only.
+import { asksOnScreen, type NeedsHosted } from '@shared/needs-you';
 import type {
   ActionKind,
   RecordAuthor,
@@ -171,6 +172,16 @@ export function purgeText(purgeAt: number | null, now: number): string | null {
 }
 
 export { sessionsToCheck } from '@shared/needs-you';
+
+/**
+ * The sessions Vitrine runs that ask on their own screen (the folder's trust, the login shell),
+ * which no dialog To do lists says already: listed with them, To do has a row for each session its
+ * count holds as asking (`needsYou`, src/shared/needs-you.ts).
+ */
+export const unlistedAsks = <S extends NeedsHosted>(
+  hosted: readonly S[],
+  dialogs: readonly { session: { id: string } }[],
+): S[] => asksOnScreen(hosted, new Set(dialogs.map((d) => d.session.id)));
 
 export const AUTHOR: Record<RecordAuthor, string> = AUTHOR_LABEL;
 

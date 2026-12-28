@@ -12,6 +12,8 @@ keywords: [doctor, vitrine doctor, check install, diagnose, broken, not working,
 vitrine doctor
 ```
 
+The first line is the verdict: "Vitrine works." with the things to look at, or "Vitrine does not work as it should." with what to fix. Each of them is the name of a line below it, and that line says what to do. On a fresh install a missing Node or ffmpeg is such a thing: only screenshots and recordings need them.
+
 ## What it checks
 
 - The version, with the commit it was built from: the line to send when you report a problem.
@@ -23,7 +25,7 @@ vitrine doctor
 - The project sections' files, the logins for GitHub, GitLab and Jira, Composio, the heavy slot, the mailboxes.
 - What this computer is, your own or a server, and whether you are at it now.
 - How many requests the server refused from a foreign address since it started.
-- What kept the server busy: slow requests in the last hour, and on the lines marked busiest the requests and background tasks that took the most time since it started. The lines marked parts say which steps of the session lists that time went to.
+- What kept the server busy: slow requests in the last hour. `vitrine doctor --timings` adds the lines marked busiest, with the requests and background tasks that took the most time since it started, and the lines marked parts, which say which steps of the session lists that time went to.
 
 A line with `NOT` in it is something to fix.
 

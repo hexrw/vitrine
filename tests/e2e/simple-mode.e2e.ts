@@ -10,6 +10,7 @@ import type { SettingsResponse } from '../../src/shared/types.ts';
 import { column } from './column.ts';
 import { SEEDED_SETTINGS } from './fixture.ts';
 import { resetState } from './reset.ts';
+import { wholeAnswer } from './whole-answer.ts';
 
 test.beforeAll(resetState);
 
@@ -83,6 +84,11 @@ test('a new install opens simple: the column’s pages, and Everything offered n
   const toggle = column(page).locator('[data-mode-switch]');
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
 
+  // The first screen names no page this mode hides.
+  const list = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
+  await expect(list).toContainText('Sessions you start or resume show here');
+  await expect(list).not.toContainText(/board|Everything/);
+
   // The palette: no Everything, but the switch.
   await page.keyboard.press('ControlOrMeta+k');
   const palette = page.getByRole('dialog');
@@ -132,6 +138,89 @@ test('a hidden page opened by its address works, with one line and the switch', 
   for (const name of HIDDEN_PAGES) expect(await offered(page, name), name).toBe(true);
   expect(await page.evaluate(() => localStorage.getItem('vitrine.mode'))).toBe('advanced');
   expect(await installSetting(page.request)).toBe(false);
+});
+
+test('the Master page opened by its address opens at its top, its line under the header and in reach', async ({
+  page,
+}) => {
+  const line = page.locator('[data-hidden-page]');
+  for (const size of [
+    { width: 393, height: 852 },
+    { width: 1440, height: 900 },
+  ]) {
+    await page.setViewportSize(size);
+    await page.goto('/master');
+    await expect(line).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    // As tall as the window with the line counted: nothing to scroll past it.
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => document.documentElement.scrollHeight - document.documentElement.clientHeight,
+        ),
+      )
+      .toBeLessThanOrEqual(1);
+    const header = await page.locator('header').first().boundingBox();
+    const at = await line.boundingBox();
+    expect(at?.y ?? 0).toBeGreaterThanOrEqual((header?.y ?? 0) + (header?.height ?? 0) - 1);
+  }
+  await line.getByRole('button', { name: 'Turn on Advanced mode' }).click();
+  await expect(line).toHaveCount(0);
+});
+
+test('Settings, Sessions: what a newcomer looks for, the rest behind More in Advanced mode and in the search', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/settings?group=sessions');
+  const group = page.locator('#settings-sessions');
+  const row = (key: string) => group.locator(`[data-setting~="${key}"]`);
+  await expect(row('sessionDefaultView')).toBeVisible();
+  await expect(row('sessionNotifications')).toBeVisible();
+  await expect(row('sessionSleepAfterHours')).toBeVisible();
+  await expect(row('voiceLanguages')).toHaveCount(0);
+  const height = (await group.boundingBox())?.height ?? 0;
+  expect(height).toBeLessThan(900);
+
+  // The search finds a setting left out, in the simple mode.
+  const search = page.getByRole('main').getByRole('searchbox');
+  await search.fill('Voice languages');
+  await expect(row('voiceLanguages')).toBeVisible();
+  await search.fill('');
+
+  const more = group.locator('[data-more-settings]');
+  await expect(more).toContainText('More in Advanced mode');
+  await expect(more).toContainText('Voice');
+  await more.getByRole('button', { name: 'Turn on Advanced mode' }).click();
+  await expect(row('voiceLanguages')).toBeVisible();
+  await expect(more).toHaveCount(0);
+  await expect(group.getByRole('heading', { level: 2, name: 'Sessions' })).toBeFocused();
+});
+
+test('Settings’ search names the group only Advanced mode has, and shows it once that is on', async ({
+  page,
+}) => {
+  await page.goto('/settings');
+  const main = page.getByRole('main');
+  const search = main.getByRole('searchbox');
+  await search.fill('github');
+  const line = main.locator('[data-hidden-matches]');
+  await expect(line).toContainText('Found in Advanced mode: ');
+  await expect(line).toContainText('Pull requests and tickets');
+  await expect(main.getByText('No setting matches')).toHaveCount(0);
+  // The column of the groups, empty now, does not go to the search.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  expect((await search.boundingBox())?.width).toBeGreaterThan(300);
+  await search.fill('zzz nothing');
+  await expect(main.getByText('No setting matches “zzz nothing”.')).toBeVisible();
+  await expect(line).toHaveCount(0);
+  await search.fill('github');
+  await line.getByRole('button', { name: 'Turn on Advanced mode' }).click();
+  await expect(
+    main.getByRole('heading', { level: 2, name: 'Pull requests and tickets', exact: true }),
+  ).toBeVisible();
+  await expect(line).toHaveCount(0);
+  await expect(search).toBeFocused();
 });
 
 test('the switch: the column’s foot for this browser, Settings for the install', async ({
@@ -188,8 +277,24 @@ test('a phone at 390 px is simple whatever the setting; a narrow desktop window 
   });
   try {
     const tab = await phone.newPage();
+    // As on a new install: nothing waits on the owner yet.
+    await tab.route(/\/api\/todo(\?|$)/, async (route) => {
+      const response = await wholeAnswer(route);
+      await route.fulfill({
+        response,
+        json: { ...(await response.json()), items: [], dialogs: [] },
+      });
+    });
     await tab.goto('/');
     await expect(tab).toHaveURL(/\/sessions/);
+    // No session yet: the first screen's title, its line and the way to the guide stand in the list.
+    const list = tab.getByRole('navigation', { name: 'Sessions running in Vitrine' });
+    await expect(list.getByText('No session runs in Vitrine yet')).toBeVisible();
+    await expect(list.getByText('Start Claude Code in a folder of yours')).toBeVisible();
+    await expect(
+      list.getByRole('link', { name: 'New to Vitrine? Read Start here in the guide' }),
+    ).toBeVisible();
+    await expect(list.getByRole('button', { name: 'New session' })).toHaveCount(1);
     await tab.goto('/days');
     const line = tab.locator('[data-hidden-page]');
     await expect(line).toContainText('This page is part of Advanced mode.');

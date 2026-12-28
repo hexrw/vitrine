@@ -10,7 +10,7 @@
 // keep its own choice, and a phone is always simple, paired or not (lib/device.ts). Loads with the column: types only
 // from the modules it names.
 
-import type { SettingGroupId, SidebarItem } from '@shared/types';
+import type { AppSettings, SettingGroupId, SidebarItem } from '@shared/types';
 import type { ReminderAction } from './agenda';
 import type { MessageAction } from './branch';
 import type { ComposioAppAction } from './composio-apps';
@@ -173,6 +173,7 @@ export const PALETTE = {
   agenda: 'advanced',
   improvements: 'advanced',
   'improve-review-now': 'advanced',
+  'improve-audit-now': 'advanced',
   'improve-approve-rest': 'advanced',
   'improve-apply-all': 'mac',
   'improve-prune-now': 'mac',
@@ -482,6 +483,25 @@ export const SETTINGS_GROUPS: Table<SettingGroupId | SettingsSection> = {
   // Whoever added the app looks here for its keys.
   desktop: 'both',
 };
+
+/**
+ * The settings of a long group that the simple mode shows at a desk: what a newcomer looks for. Its
+ * others stand behind More in Advanced mode, which names their sections. A search finds each of
+ * them, one changed from its default stays on the page, and a phone or a paired device, which may
+ * have no way to Advanced mode, shows them all. A group with no entry shows whole.
+ */
+export const SIMPLE_SETTINGS: Readonly<
+  Partial<Record<SettingGroupId, readonly (keyof AppSettings)[]>>
+> = {
+  sessions: ['sessionDefaultView', 'sessionNotifications', 'sessionSleepAfterHours'],
+};
+
+/** Whether a setting of a group that shows stands on the page here, nothing being searched. */
+export function settingShows(group: string, key: string, ctx: ModeContext): boolean {
+  if (ctx.mode === 'advanced' || ctx.device === true) return true;
+  const kept: readonly string[] | undefined = SIMPLE_SETTINGS[group as SettingGroupId];
+  return kept === undefined || kept.includes(key);
+}
 
 /** Parts of pages the simple mode shows that it leaves out (each reads this, not the mode). */
 export const PARTS: Table<'activity' | 'slot' | 'listView' | 'herdr'> = {

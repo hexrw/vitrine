@@ -17,7 +17,7 @@ import {
 import { CONNECTIONS_PALETTE, CONNECTIONS_WORDS } from './connections';
 import { EVERYTHING, IMPROVE_ACTIONS, ONLY_ON_MAC, SWITCHER } from './glossary';
 import { CHAT } from './glossary-chat';
-import { DECIDE, IMPROVE } from './glossary-improvements';
+import { AUDIT, DECIDE, IMPROVE } from './glossary-improvements';
 import { ROW_MENU } from './glossary-menus';
 import { PANEL } from './glossary-panel';
 import { NEW_ROUTINE, ROUTINE_ACTIONS, ROUTINES_PAGE } from './glossary-routines';
@@ -432,7 +432,9 @@ describe('the needs-you panel: its buttons, its keys and the palette under one n
 
   test('To do leads to it and the palette does too, both to one address', () => {
     const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
-    expect(read('../features/todo/todo-page.tsx')).toMatch(/to="\/panel"[\s\S]{0,200}PANEL\.from/);
+    expect(read('../features/todo/todo-page.tsx')).toMatch(
+      /<Link\s+to="\/panel"(?:(?!<\/Link>)[\s\S])*PANEL\.from/,
+    );
     expect(read('../features/palette/command-palette.tsx')).toMatch(
       /label: PANEL\.title,[\s\S]{0,250}to: '\/panel'/,
     );
@@ -651,9 +653,10 @@ describe('a change card: its menu, its buttons, its keys and the palette under o
     ).toMatchObject({ id: 'undoApply', disabled: ONLY_ON_MAC });
   });
 
-  test('Review now and Approve the rest: the page’s buttons and the palette use one name', () => {
+  test('Review now, Approve the rest and Audit now: the page’s buttons and the palette use one name', () => {
     expect(DECIDE.reviewNow).toBe(IMPROVE_ACTIONS.reviewNow);
     expect(DECIDE.approveRest).toBe(IMPROVE_ACTIONS.approveRest);
+    expect(AUDIT.now).toBe(IMPROVE_ACTIONS.auditNow);
   });
 });
 

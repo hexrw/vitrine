@@ -308,8 +308,8 @@ export interface ImprovementsSearch {
   /** The Batches tab (To do's entry, the palette); `batch` is the run whose batch to show first. */
   view?: 'batches' | 'reviewer' | 'rules';
   batch?: string;
-  /** A confirm the palette opens: Review now (review) or Approve the rest (rest). */
-  ask?: 'review' | 'rest' | 'apply' | 'prune';
+  /** A confirm the palette opens: Review now (review), Approve the rest (rest), Audit now (audit). */
+  ask?: 'review' | 'rest' | 'apply' | 'prune' | 'audit';
 }
 
 /** The Improvements page's address: its Batches or Reviewer tab, and one batch. */
@@ -320,7 +320,11 @@ export function parseImprovementsSearch(raw: Record<string, unknown>): Improveme
       ? { view: raw.view }
       : {}),
     ...(batch ? { batch } : {}),
-    ...(raw.ask === 'review' || raw.ask === 'rest' || raw.ask === 'apply' || raw.ask === 'prune'
+    ...(raw.ask === 'review' ||
+    raw.ask === 'rest' ||
+    raw.ask === 'apply' ||
+    raw.ask === 'prune' ||
+    raw.ask === 'audit'
       ? { ask: raw.ask }
       : {}),
   };

@@ -123,7 +123,8 @@ const LABEL: Record<ShortcutId, string> = {
   'terminals.copyReply': "Copy last reply: Claude's last reply, as Markdown",
   'terminals.copyPieces': 'Copy from a reply: a quote, code block, table or list',
   'terminals.activity': "Activity: show or hide the session's tool calls and its browser",
-  'terminals.view': 'Chat or terminal: switch the view of the session (the same session)',
+  'terminals.view':
+    'Chat or terminal: switch the view of the session (the same session). The terminal takes the keys: Ctrl+\\ before the next T',
   'terminals.overview':
     'Open the session page: its Overview, what the session did, its proof and its story',
   'terminals.interrupt':

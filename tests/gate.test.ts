@@ -806,6 +806,9 @@ describe('the Mac-only list', () => {
     expect(macOnlyRoute('GET', '/api/improve/rules')).toBe(true);
     expect(macOnlyRoute('POST', '/api/improve/prune')).toBe(true);
     expect(MAC_ONLY_SETTINGS.has('improvePrune')).toBe(true);
+    // Audit now is a device's, as Review now is; whether audits run by themselves is not.
+    expect(routeAnswer('POST', '/api/improve/audit')).toBe('device');
+    expect(MAC_ONLY_SETTINGS.has('promptAudit')).toBe(true);
     // The master's check-ins: Check in now and their two settings; the chat itself is a device's.
     expect(routeAnswer('POST', '/api/master/check-in')).toBe('mac-only');
     expect(routeAnswer('GET', '/api/master')).toBe('device');
@@ -924,6 +927,7 @@ describe('the server with remote access on (test only)', () => {
         },
         claude: async () => ({ ok: false, why: 'no claude in this test' }),
       },
+      improve: { claude: async () => ({ ok: false, why: 'no claude in this test' }) },
     });
     base = `http://127.0.0.1:${running.server.port}`;
     const db = open();
@@ -1306,6 +1310,7 @@ describe('the server asked by a Claude Code session', () => {
         },
         claude: async () => ({ ok: false, why: 'no claude in this test' }),
       },
+      improve: { claude: async () => ({ ok: false, why: 'no claude in this test' }) },
     });
     base = `http://127.0.0.1:${running.server.port}`;
   });
@@ -1382,6 +1387,7 @@ describe('the server', () => {
         },
         claude: async () => ({ ok: false, why: 'no claude in this test' }),
       },
+      improve: { claude: async () => ({ ok: false, why: 'no claude in this test' }) },
     });
     port = Number(running.server.port);
     base = `http://127.0.0.1:${port}`;
@@ -1631,15 +1637,17 @@ describe('the server', () => {
   test('the vitrine command reaches the server; doctor names the extra host names', async () => {
     const cli = makeCli('vitrine-gate-cli-', 'gate-cli');
     try {
-      const ran = await cli.run(['doctor'], {
-        env: {
-          VITRINE_HOST: '127.0.0.1',
-          VITRINE_PORT: String(port),
-          VITRINE_URL: '',
-          VITRINE_ALLOWED_HOSTS: 'proxy.example,Bad/Entry',
-        },
-        deadlineMs: 30_000,
-      });
+      const env = {
+        VITRINE_HOST: '127.0.0.1',
+        VITRINE_PORT: String(port),
+        VITRINE_URL: '',
+        VITRINE_ALLOWED_HOSTS: 'proxy.example,Bad/Entry',
+      };
+      const plain = await cli.run(['doctor'], { env, deadlineMs: 30_000 });
+      // The timings are asked for; without the flag their line says how.
+      expect(plain.out).not.toMatch(/^(busiest|parts) /m);
+      expect(plain.out).toMatch(/^load .*; what took longest: vitrine doctor --timings$/m);
+      const ran = await cli.run(['doctor', '--timings'], { env, deadlineMs: 30_000 });
       expect(ran.out).toContain(`up at http://localhost:${port}`);
       expect(ran.out).toMatch(
         /host names +localhost, 127\.0\.0\.1, \[::1\]; extra: proxy\.example/,

@@ -370,6 +370,17 @@ export const trustByDefault = (
   host: string | null,
 ): boolean => folder !== null && projectOfFolder(projects, folder, host) !== null;
 
+/**
+ * Whether the New tab still lacks its one required field, the folder to start in: no project
+ * chosen, or no path typed for another folder. The dialog opens on that field then, and says so
+ * beside Start session.
+ */
+export const needsPlace = (
+  mode: 'project' | 'other' | 'github' | 'all',
+  project: boolean,
+  path: string,
+): boolean => (mode === 'project' ? !project : mode === 'other' && !path.trim());
+
 /** What a ticket's (or work item's) page opens the dialog with: its project when known, the ticket. */
 export function ticketSeed(
   key: string,

@@ -3,7 +3,7 @@ title: Improvements
 summary: Changes sessions suggest to their instructions, skills or settings after hitting something the next sessions would hit too, and how you decide them.
 section: Improvements
 order: 1410
-keywords: [improvements, suggestions, suggest, lessons learned, instructions, CLAUDE.md, reviewer, approve, reject, apply, rules]
+keywords: [improvements, suggestions, suggest, lessons learned, instructions, CLAUDE.md, reviewer, approve, reject, apply, rules, prompt audit, doctor, outdated instructions, contradicting rules]
 ---
 
 A session that hit something the sessions after it would hit too (a correction from you, a repeated failure) suggests a change to their instructions, a skill, a project section or a setting.
@@ -17,6 +17,12 @@ A session's page shows its own in a **Suggestions** block.
 ## The reviewer
 
 With **Review suggestions** on (Settings, **Improvements**; off by default), a reviewer agent judges waiting suggestions in batches and drafts each change. It changes no file. Batches start by themselves when enough wait, within weekly caps on runs and spending.
+
+## The prompt audit
+
+Once a month Claude Code checks what it is told on this Mac: your own instructions and skills, then those of the three projects you use most. It looks for rules that are outdated, contradict each other or point at something that is not there. Each finding becomes a suggestion with **Prompt audit** as its source, the file and its lines, what is wrong and the smallest change. The Inbox tells you when there are new ones. One that comes back next month is counted, not listed again.
+
+It changes nothing, and it uses your Claude usage: usually a dollar or two an audit, never more than **Spend per week** (Settings, **Improvements**). The **Reviewer** view shows when the last one ran, what it found and what it cost. **Audit now** there, or in the palette, starts one by hand. **Prompt audit** in Settings turns it off.
 
 ## Deciding
 

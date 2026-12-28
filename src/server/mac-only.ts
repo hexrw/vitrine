@@ -207,6 +207,8 @@ export const MAC_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof A
   'improveApply',
   // Prune batches spend the owner's usage on proposals to change those files.
   'improvePrune',
+  // The monthly audit reads this machine's instruction files and spends the owner's usage.
+  'promptAudit',
   // The master acting on sessions with no card, and keeping its own instructions with no Keep.
   'masterConfirm',
   'masterOwnRules',

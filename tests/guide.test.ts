@@ -223,6 +223,9 @@ const ASKED: [query: string, page: string][] = [
   ['what is the heavy slot', 'slot/the-heavy-slot'],
   ['update vitrine', 'start/install-update-remove'],
   ['how do I uninstall vitrine', 'start/install-update-remove'],
+  ['first steps', 'start/start-here'],
+  ['how do I bring in older sessions', 'start/install-update-remove'],
+  ['import history', 'start/install-update-remove'],
 ];
 
 describe('search and read', () => {
@@ -230,6 +233,20 @@ describe('search and read', () => {
     for (const query of ['how to pair a device', 'connect my phone', 'link iphone']) {
       expect(searchGuide(index, query)[0]?.id).toBe(PAIRING);
     }
+  });
+
+  test('somebody new finds Start here first, at its numbered steps', () => {
+    for (const query of ['how do I begin', 'beginner', 'first ten minutes']) {
+      expect(searchGuide(index, query)[0]?.id).toBe('start/start-here');
+    }
+    const start = index.byId.get('start/start-here');
+    const steps = start?.headings[0];
+    expect(steps?.text).toBe('Your first ten minutes');
+    const text = start?.body.slice(steps?.start, steps?.end) ?? '';
+    const numbered = text.split('\n').filter((line) => /^\d\. /.test(line));
+    expect(numbered).toHaveLength(6);
+    // Every step leads to its page.
+    for (const step of numbered) expect(step).toMatch(/\]\([^)]+\.md/);
   });
 
   test('what people ask finds its page first or second', () => {

@@ -38,6 +38,8 @@ export const USAGE = {
   subagentsPart: 'Subagents',
   weekOf: (day: string) => `Week of ${day}`,
   nothing: 'Nothing used in these days.',
+  /** In place of every figure while no session has used anything yet. */
+  nothingYet: 'What your sessions use shows here after the first one works.',
   loading: 'Loading the usage',
   // What drives cost.
   driversTitle: 'What the cost went on',
@@ -155,8 +157,7 @@ export const USAGE = {
     lastFailed: 'The last read failed; these are the figures from before it.',
     tones: { normal: 'normal', warning: 'near the limit', critical: 'limit reached' },
     state: {
-      notYet:
-        'Not known yet. Vitrine asks Claude Code the next time it runs the helper, the master agent or the reviewer, or when you press Refresh.',
+      notYet: 'Not known yet. Press Refresh to ask Claude Code.',
       notSubscription:
         'This login is not a Claude subscription (an API key or a cloud provider): there are no plan limits to show.',
       noLogin: 'Claude Code is not logged in on this machine, so it cannot read the plan’s limits.',

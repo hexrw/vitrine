@@ -214,6 +214,9 @@ describe('what waits, one line each', () => {
       'check-s3',
     ]);
     expect(lines[1]?.text).toBe('Update now? [y/n]');
+    // The folder's trust, in the words its row in the list has.
+    const trust = hosted('f', { status: null, dialog: 'trust', startedAt: NOW });
+    expect(needsLines([], [], [trust])[0]?.text).toBe('Asks to trust this folder');
     expect(lines[3]).toMatchObject({ what: 'Waiting for your check', text: 'Read only' });
   });
 

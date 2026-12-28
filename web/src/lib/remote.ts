@@ -54,9 +54,35 @@ export function switchLine(status: RemoteStatusResponse): string {
   return REMOTE.switchOff;
 }
 
-/** The way in's line: ready, serving, or its refusal with what to do. */
+/**
+ * The numbered steps under the switch while Tailscale is not on this Mac: what the phone needs too
+ * is not in the server's sentence. None otherwise, as each other refusal has one thing to do.
+ */
+export function setupSteps(status: RemoteStatusResponse): readonly string[] {
+  return !status.on && status.refusal?.code === 'not-installed' ? REMOTE.setup : [];
+}
+
+/** What the owner changes in another program, of which no event tells this page. */
+const SET_UP_ELSEWHERE: ReadonlySet<string> = new Set([
+  'not-installed',
+  'not-running',
+  'signed-out',
+]);
+
+/**
+ * How often Settings reads the status again while it is open, in ms: soon while the way in is
+ * waited for; now and then while Tailscale is being set up, so the switch comes alive by itself.
+ */
+export function statusEvery(status: RemoteStatusResponse | undefined): number | false {
+  if (status?.waiting) return 5_000;
+  const code = status && !status.on ? status.refusal?.code : undefined;
+  return code && SET_UP_ELSEWHERE.has(code) ? 10_000 : false;
+}
+
+/** The way in's line: ready, serving, or its refusal with what to do (the steps say it if shown). */
 export function wayLine(status: RemoteStatusResponse): string {
   if (status.on) return REMOTE.wayOn(status.way);
+  if (status.refusal && setupSteps(status).length > 0) return status.refusal.words;
   if (status.refusal && status.refusal.code !== 'certificates') {
     return [status.refusal.words, status.refusal.todo].filter(Boolean).join(' ');
   }
