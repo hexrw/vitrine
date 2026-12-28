@@ -27,6 +27,7 @@ import {
 import { hostedLook } from './hosted';
 import { type SwitchAction, switchEntry } from './kind-switch';
 import { isArchived } from './lifecycle';
+import { type OpenAction, type OpenWith, openEntries } from './open-with';
 import type { MenuEntry } from './row-menu';
 import { type ChosenControls, sdkControls } from './sdk-controls';
 import { continueEntry, type SessionCan, sessionCan } from './session-can';
@@ -42,6 +43,7 @@ export type SessionAction =
   | 'find'
   | 'openElsewhere'
   | 'openTab'
+  | OpenAction
   | 'activity'
   | 'full'
   | 'list'
@@ -128,6 +130,8 @@ export interface SessionMenuContext {
   chosenControls?: ChosenControls;
   /** The model of its newest reply, until it says one itself. */
   lastModel?: string | null;
+  /** In the desktop app: the programs its folder can be opened in. */
+  openWith?: OpenWith | null;
 }
 
 /** Brought over and never run here: no screen, no reply to copy, nothing to type into. */
@@ -410,8 +414,9 @@ export function flatEntries<Id extends string>(entries: readonly MenuEntry<Id>[]
 
 /**
  * The places a session opens in other than here, in one submenu (the menu is near the window's
- * height): a new tab, its session page (once its Claude session is known), its project's page and,
- * for one in a terminal, the same Claude session without it (lib/kind-switch.ts).
+ * height): a new tab, its session page (once its Claude session is known), its project's page, in
+ * the desktop app its folder in the person's own programs (lib/open-with.ts) and, for one in a
+ * terminal, the same Claude session without it (lib/kind-switch.ts).
  */
 function openElsewhere(s: HostedSession, ctx: SessionMenuContext): MenuEntry<SessionAction> {
   const sub: (MenuEntry<SessionAction> | null)[] = [
@@ -429,6 +434,7 @@ function openElsewhere(s: HostedSession, ctx: SessionMenuContext): MenuEntry<Ses
     s.project
       ? { id: 'project', label: ROW_MENU.openIn.project, name: ROW_MENU.openProject, group: 'open' }
       : null,
+    ...openEntries(ctx.openWith),
     isArchived(s) || noTerminal(s) || ctx.away ? null : switchEntry(s, ctx),
   ];
   return {
@@ -828,6 +834,7 @@ export function headingMenu(h: HeadingMenuTarget): MenuEntry<HeadingAction>[] {
 }
 
 export type PageAction =
+  | OpenAction
   | 'rename'
   | 'copyResume'
   | 'copyLink'
@@ -842,7 +849,8 @@ export type PageAction =
 /**
  * The session page's menu (/s/$id, its "more" button), in the order it shows: Rename where the
  * page renames the title in place (its R), the resume command where no button beside the menu
- * copies it, its link, its pull request, Change icon…, the row's Remind me…, Carry on while a
+ * copies it, its link, its pull request, in the desktop app its folder in the person's own programs,
+ * Change icon…, the row's Remind me…, Carry on while a
  * carry-on is held after the Mac slept (its Scheduled block's button), Continue in Vitrine for one
  * not in Vitrine (disabled, saying why, while it runs elsewhere), then Archive or Bring back.
  * features/session/session-actions.tsx runs them.
@@ -858,6 +866,8 @@ export function pageMenu(
     cost?: string | null;
     /** This page is a paired device's: what is of use on the Mac only is named so. */
     away?: boolean;
+    /** In the desktop app: the programs its folder can be opened in. */
+    openWith?: OpenWith | null;
   },
 ): MenuEntry<PageAction>[] {
   const entries: (MenuEntry<PageAction> | null)[] = [
@@ -873,6 +883,7 @@ export function pageMenu(
       : null,
     { id: 'copyLink', label: ROW_MENU.copyLink, group: 'copy' },
     isHttpUrl(s.prUrl) ? { id: 'openPr', label: ROW_MENU.openPr, group: 'open' } : null,
+    ...openEntries(offer.openWith),
     { id: 'changeIcon', label: ROW_MENU.changeIcon, group: 'organise' },
     REMIND_ENTRY,
     offer.carryOn

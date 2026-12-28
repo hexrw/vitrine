@@ -1,6 +1,6 @@
 //! The menu bar item, a tray icon on Linux: asks the server every few seconds what waits, shows the
-//! number beside the icon and the rest in the menu (waiting.rs). It reads one route and writes
-//! nothing. Everything is in the menu, as Linux reports no click on the icon.
+//! number beside the icon and the rest in the menu (waiting.rs), and hands each look on to the
+//! notifications (notifying.rs). Everything is in the menu, as Linux reports no click on the icon.
 use std::sync::mpsc::Receiver;
 
 use tauri::image::Image;
@@ -10,7 +10,7 @@ use tauri::{include_image, AppHandle, Manager, Wry};
 
 use crate::rules::{self, By};
 use crate::waiting::{self, Act, Row, Seen};
-use crate::{open_page, panel, service, show, take_shortcut, Desk};
+use crate::{login, notifying, open_page, panel, service, show, take_shortcut, Desk};
 
 const TRAY: &str = "tray";
 
@@ -79,8 +79,10 @@ pub fn watch(app: &AppHandle, nudge: Receiver<()>) {
                 }
             }
             take_shortcut(&app, waiting::shortcut(&seen));
-            *desk.seen.lock().unwrap() = seen;
+            *desk.seen.lock().unwrap() = seen.clone();
             tell(&app);
+            notifying::step(&app, &seen);
+            login::step(&app, &seen);
         }
     });
 }

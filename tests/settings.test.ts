@@ -133,7 +133,9 @@ describe('the registry', () => {
 
   test('a store with nothing in it answers every setting at its default', () => {
     const settings = getSettings(db) as unknown as Record<string, unknown>;
-    expect(Object.keys(settings).sort()).toEqual(SETTINGS.map((s) => s.key).sort());
+    // And beside them whether the session daemon may notify, which is no setting.
+    const keys = [...SETTINGS.map((s): string => s.key), 'sessionNotifications'];
+    expect(Object.keys(settings).sort()).toEqual(keys.sort());
     expect(getSettings(db)).toEqual(DEFAULT_SETTINGS);
     expect(DEFAULT_SETTINGS).toMatchObject({
       theme: 'system',

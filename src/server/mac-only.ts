@@ -80,8 +80,13 @@ export const MAC_ONLY: readonly RouteRule[] = [
   // which answers only a command on this machine (access-routes.ts).
   ['GET', '/api/gate'],
   ['all', '/api/access'],
-  // What the desktop app on this machine asks for its window and its menu bar item.
+  // What the desktop app on this machine asks for its window, its menu bar item and its
+  // notifications, that it sends those, the button pressed on one, and the folder it opens here.
   ['GET', '/api/desktop/status'],
+  ['GET', '/api/desktop/sessions/:id/folder'],
+  ['GET', '/api/desktop/login'],
+  ['POST', '/api/desktop/lease'],
+  ['POST', '/api/desktop/answer'],
   // Applying approved improvements writes Claude Code's instructions and skills here, and Undo
   // puts them back (src/server/improve/routes.ts).
   ['all', '/api/improve/apply'],
@@ -271,6 +276,15 @@ export const MAC_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof A
   'composioCallsPerDay',
   // Keys the desktop app takes from every program on this computer.
   'panelShortcut',
+  // Its notifications: who sends them, whether one can allow a command, what is read over a shoulder.
+  'desktopNotifications',
+  'notificationAnswers',
+  'notificationsHide',
+  // The programs it starts here.
+  'editorProgram',
+  'terminalProgram',
+  // What starts here by itself.
+  'openAtLogin',
 ]);
 
 /**
@@ -328,7 +342,7 @@ const DEVICE_MAY_GROUPS: readonly (readonly [why: string, keys: readonly (keyof 
     [
       'What the owner is told and reminded of; the kinds that warn of a device cannot be muted, nor any warning made quiet.',
       [
-        'sessionNotifications',
+        'systemNotifications',
         'inboxToasts',
         'inboxMuted',
         'inboxQuiet',

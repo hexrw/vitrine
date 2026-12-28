@@ -22,7 +22,7 @@ User-facing behaviour, commands and settings are in `README.md`. How the parts w
 | `scripts/` | `pinned-bun` runs the Bun `package.json` pins; `build-bin` builds `dist/vitrine` with it; `render-icons.mjs` writes the favicon, the app icons and the desktop app's from the mark |
 | `design/logo/` | The logo's candidates and how to switch between them; not built |
 | `ios/` | The iPhone app's shell: `VitrineKit/` (its rules, Foundation only, `swift test`), `App/` (SwiftUI and the web view), `project.yml` (XcodeGen; the project is generated, not tracked) |
-| `desktop/` | The desktop app's shell (Tauri 2): `build` (check, build, install), `ui/` (its own page), `src-tauri/` (`rules.rs`, `waiting.rs` and `service.rs` with their tests, `menubar.rs`, `panel.rs`, `front.rs`, `main.rs`, the capability) |
+| `desktop/` | The desktop app's shell (Tauri 2): `build` (check, build, install), `ui/` (its own page), `src-tauri/` (`rules.rs`, `waiting.rs`, `service.rs` and `notices.rs` with their tests, `menubar.rs`, `panel.rs`, `front.rs`, `folder.rs`, `notifying.rs` with a Mac's and a Linux desktop's notifications, `system/` with what opens a session's folder there, `proof.rs`, `drops.rs`, `login.rs`, `main.rs`, the capability) |
 | `install.sh`, `deploy`, `ansible/` | Install and deploy |
 
 ## Commands
@@ -115,7 +115,7 @@ Each of these has cost a failed pull request or a bug.
 | `docs/computers.md` | Linked computers: linking by a code, the two keys and where each is kept, the id, ending a link, what a linked computer may do and why it is never more, the wire's routes and shapes, when a line is open and what its states mean, the page's routes, two Vitrines on one machine for a test |
 | `docs/machine.md` | What this computer is (the person's own or a server) and whether its person is at it: what is read on each system and why no permission is needed, the words and their thresholds, `vitrine presence`, the route, the setting |
 | `docs/ios.md` | The iPhone app: what the shell is and is not, its layout, the address and navigation rules, Cannot reach your Mac and its retry, changing the address, generating and building the project, the iOS platform component, `Local.xcconfig`, putting it on a phone, signing, what is not built |
-| `docs/desktop.md` | The desktop app: a window onto the installed services, its layout, building it and `install.sh --desktop`, what it does when the server is down, the menu bar item, the panel and its shortcut, `vitrine://` links, where links and files go, the security rules, a debug build's variables and orders, what is not there yet |
+| `docs/desktop.md` | The desktop app: a window onto the installed services, its layout, building it and `install.sh --desktop`, what it does when the server is down, the menu bar item, the panel and its shortcut, its notifications and who sends them, opening a session's folder, dropped files, starting at login, `vitrine://` links, where links and files go, the security rules, a debug build's variables and orders, what is not there yet |
 | `docs/guide.md` | The user guide: the folder and its front matter, the marking rule, the tests that keep it true, the index and the search, the two tools, the guidance in the agents' prompts, how it reaches an install |
 | `docs/icons.md` | Sessions' and projects' icons: the name and palette, where the drawings come from and why, what leaves the machine, the check of a body, the cache, search, the picker, the hook's word, the sets' licences |
 

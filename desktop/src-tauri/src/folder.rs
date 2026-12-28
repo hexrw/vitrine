@@ -1,5 +1,5 @@
-//! New session's folder, chosen in the system's own dialog: the one command the server's page may
-//! call in the main window. It takes nothing from the page, and answers the folder the person chose
+//! New session's folder, chosen in the system's own dialog: a command the server's page may call in
+//! the main window. It takes nothing from the page, and answers the folder the person chose
 //! in that dialog, or nothing (docs/desktop.md, "Choosing a folder").
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -11,7 +11,7 @@ use tauri::plugin::{Plugin, TauriPlugin};
 use tauri::{AppHandle, Manager, WebviewWindow, Wry};
 use tauri_plugin_dialog::DialogExt;
 
-use crate::{rules, Desk, MAIN};
+use crate::{is_main_page, rules, Desk, MAIN};
 
 /// Tauri's dialog plugin with its Rust side alone. As it comes it also answers commands of its own
 /// and runs a script in every page that puts `alert` and `confirm` through them; a page of the
@@ -61,10 +61,9 @@ pub fn allow(app: &AppHandle) -> tauri::Result<()> {
 #[tauri::command(async)]
 pub fn choose_folder(window: WebviewWindow) -> Option<String> {
     let desk = window.state::<Desk>();
-    let at = window.url().ok()?;
     // The capability says the same; this holds without it.
-    if window.label() != MAIN || !rules::is_install(&at, &desk.address) {
-        desk.say(format_args!("no folder for {at}"));
+    if !is_main_page(&window) {
+        desk.say(format_args!("no folder for {}", window.label()));
         return None;
     }
     if desk.folder.open.swap(true, Ordering::SeqCst) {

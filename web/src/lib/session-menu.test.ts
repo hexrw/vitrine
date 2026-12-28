@@ -605,6 +605,17 @@ describe('Open elsewhere: one entry for the places it opens in that are not here
       'Open elsewhere: Continue without a terminal',
     ]);
   });
+
+  test('in the desktop app its folder too, in the person’s own programs', () => {
+    const openWith = { editor: 'Zed', terminal: 'Ghostty', files: 'Finder' };
+    const open = entry(sessionMenu(hosted(), ctx({ openWith })), 'openElsewhere');
+    expect(open?.sub?.map((e) => e.label).slice(3)).toEqual([
+      'Open in Zed',
+      'Open in terminal',
+      'Show in Finder',
+      'Continue without a terminal',
+    ]);
+  });
 });
 
 describe('Copy: one entry, its five ways in a submenu', () => {

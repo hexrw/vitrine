@@ -143,6 +143,7 @@ import type {
 import { callRoutes } from './call-routes.ts';
 import { ChatLive } from './chat-live.ts';
 import { chatRoutes } from './chat-routes.ts';
+import { DesktopLease } from './desktop-lease.ts';
 import { desktopRoutes } from './desktop-routes.ts';
 import { internalError } from './errors.ts';
 import { GateLog, sameOrigin } from './gate.ts';
@@ -302,6 +303,8 @@ export interface AppOptions {
   planLimits?: PlanLimitsService;
   /** Keep this Mac awake's keeper, for the settings' routes (src/server/awake/keeper.ts). */
   awake?: SettingsRouteOptions['awake'];
+  /** Whether the desktop app sends the system notifications (desktop-lease.ts). */
+  lease?: DesktopLease;
   /** What reads this computer for GET /api/machine; the system's when not given (tests). */
   machine?: MachineReader;
   /** Where icons' drawings come from (src/core/icon-source.ts); one is made when not given. */
@@ -566,6 +569,7 @@ export function createApp({
   planLimits,
   awake,
   machine,
+  lease = new DesktopLease(db),
 }: AppOptions) {
   const app = new Hono();
   let githubCredentials: Credentials | undefined = credentials;
@@ -865,7 +869,13 @@ export function createApp({
 
   // ---------------------------------------------------------------- settings
 
-  settingsRoutes(app, db, { notify: () => hub.notify(), ...(awake ? { awake } : {}) });
+  settingsRoutes(app, db, {
+    notify: () => {
+      lease.settle(); // who notifies follows its settings at once
+      hub.notify();
+    },
+    ...(awake ? { awake } : {}),
+  });
   inboxRoutes(app, db, { notify: (sessions) => hub.notify(sessions) });
   reminderRoutes(app, db, { notify: () => hub.notify() });
   suggestionRoutes(app, db, { notify: (sessions) => hub.notify(sessions) });
@@ -1443,7 +1453,8 @@ export function createApp({
   callRoutes(app, db);
   guideRoutes(app); // the Guide page
   machineRoutes(app, db, { reader: machine, awake });
-  desktopRoutes(app, db); // what the desktop app asks for its window and its menu bar item
+  // What the desktop app asks for its window, its menu bar item and its notifications.
+  desktopRoutes(app, db, { live: chat, lease });
   chatRoutes(app, db, chat, { secret: hookSecret }); // the chat view and its hooks (chat-routes.ts)
 
   // ------------------------------------------------------------------ skills

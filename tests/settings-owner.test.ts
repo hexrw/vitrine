@@ -54,7 +54,7 @@ const SESSION_MAY: readonly string[] = [
   'chatHookNotes',
   'voiceLanguages',
   'iconFetch',
-  'sessionNotifications',
+  'systemNotifications',
   'sessionSleepAfterHours',
   'sessionRestartWithinHours',
   'sessionContinueAfterRestart',

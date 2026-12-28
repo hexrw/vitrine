@@ -11,9 +11,12 @@ publish = false
 tauri-build = { version = "=2.8.1", features = [] }
 
 [dependencies]
+# The proof that an answer is this install's server's (proof.rs).
+hmac = "0.13"
 libc = "0.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.11"
 tauri = { version = "=2.13.1", features = ["tray-icon"] }
 tauri-plugin-deep-link = "=2.6.3"
 tauri-plugin-dialog = "=2.9.0"
@@ -22,15 +25,26 @@ tauri-plugin-opener = "=2.7.3"
 tauri-plugin-single-instance = "=2.5.5"
 tauri-plugin-window-state = "=2.5.1"
 
-# Apple's own interface, which Tauri uses too: which program has the keyboard (front.rs).
+# Apple's own interfaces: which program has the keyboard (front.rs) and what opens a folder
+# (system/mac.rs), which Tauri uses too, and the notifications (notices_mac.rs).
 [target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSRunningApplication", "NSWorkspace"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "NSApplication", "NSResponder", "NSRunningApplication", "NSWorkspace"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSBundle", "NSError", "NSObject", "NSSet", "NSString", "NSURL"] }
+objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "bitflags", "block2", "UNNotification", "UNNotificationAction", "UNNotificationCategory", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSettings", "UNNotificationTrigger", "UNUserNotificationCenter"] }
 
 # GTK, which Tauri uses too: a window that comes up with the keyboard (take_keyboard in main.rs).
+# D-Bus, which its plugins use too: the notifications (notices_linux.rs).
 [target.'cfg(target_os = "linux")'.dependencies]
 gdkx11 = "0.19"
 gtk = "0.19"
+zbus = "5"
+
+# The Linux sender is compiled and tested on a Mac too, against a stand-in for the desktop's side
+# over a pair of sockets.
+[dev-dependencies]
+zbus = { version = "5", features = ["p2p"] }
 
 [profile.release]
 opt-level = "s"

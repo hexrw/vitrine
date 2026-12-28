@@ -819,6 +819,13 @@ export const MIGRATIONS: readonly Migration[] = [
      method TEXT NOT NULL DEFAULT '', path TEXT NOT NULL DEFAULT '', session_id TEXT,
      status INTEGER);
    CREATE INDEX IF NOT EXISTS computer_actions_computer ON computer_actions (computer_id, at);`,
+  // System notifications (the systemNotifications setting) takes over what the owner had chosen as
+  // sessionNotifications, once: that row then says whether the session daemon may notify, which the
+  // server writes (src/server/desktop-lease.ts). Data only: a settings row, no table changes, and
+  // the daemon goes on reading the row it always read.
+  `INSERT OR IGNORE INTO settings (key, value, updated_at)
+     SELECT 'systemNotifications', value, updated_at FROM settings
+     WHERE key = 'sessionNotifications';`,
 ];
 
 /** routines' column of its run options, added when missing. */

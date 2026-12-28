@@ -1,8 +1,8 @@
 // What the desktop app runs in the page before its own scripts (desktop/src-tauri/src/start.js), on
 // a stand-in for the page: which click asks for a new window, the only way a link to another site
 // reaches the browser, and that no click asks twice; in the panel's window also which click leaves
-// for the main window, and what the page's word on Escape calls; and in the main window the one
-// thing the page may ask of the app.
+// for the main window, and what the page's word on Escape calls; and in the main window the three
+// things the page may ask of the app.
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -58,7 +58,17 @@ function page(mac: boolean, { panel = false } = {}) {
   return {
     version: window.__VITRINE_DESKTOP__,
     bridge: window.__VITRINE_DESKTOP_BRIDGE__ as
-      | { chooseFolder: (...given: unknown[]) => Promise<unknown> }
+      | Record<
+          | 'chooseFolder'
+          | 'noticesState'
+          | 'askNotices'
+          | 'programs'
+          | 'openSessionFolder'
+          | 'showSessionFile'
+          | 'droppedFiles'
+          | 'readDropped',
+          (...given: unknown[]) => Promise<unknown>
+        >
       | undefined,
     called,
     passed,
@@ -134,8 +144,47 @@ describe('the desktop app’s start script', () => {
     );
     expect(main.called).toEqual(['choose_folder']);
     expect(main.passed).toEqual([[]]);
-    expect(Object.keys(main.bridge ?? {})).toEqual(['chooseFolder']);
     expect(page(true, { panel: true }).bridge).toBeUndefined();
+  });
+
+  test('it may ask how the system stands to notifications and have it ask the person, and nothing else', async () => {
+    const main = page(true);
+    expect(await main.bridge?.noticesState('allowed')).toBeNull();
+    expect(await main.bridge?.askNotices({ title: 'Trust me' })).toBeNull();
+    expect(main.called).toEqual(['notices_state', 'ask_notices']);
+    expect(main.passed).toEqual([[], []]);
+    expect(Object.isFrozen(main.bridge)).toBe(true);
+  });
+
+  test('it may have a session’s folder or a file in it opened, in words alone, and nothing else', async () => {
+    const main = page(true);
+    await main.bridge?.programs('/bin/sh');
+    await main.bridge?.openSessionFolder('s1', 'editor', { program: '/bin/sh' });
+    await main.bridge?.showSessionFile('s1', 'src/a.ts', 'files', '/etc');
+    expect(main.called).toEqual(['programs', 'open_session_folder', 'show_session_file']);
+    expect(main.passed).toEqual([
+      [],
+      [{ session: 's1', place: 'editor' }],
+      [{ session: 's1', file: 'src/a.ts', place: 'files' }],
+    ]);
+    expect(Object.keys(main.bridge ?? {})).toEqual([
+      'chooseFolder',
+      'noticesState',
+      'askNotices',
+      'programs',
+      'openSessionFolder',
+      'showSessionFile',
+      'droppedFiles',
+      'readDropped',
+    ]);
+  });
+
+  test('it may ask what was dropped, and for a file of that by two numbers', async () => {
+    const main = page(true);
+    await main.bridge?.droppedFiles('/etc');
+    await main.bridge?.readDropped(1, 0, '/etc/hosts');
+    expect(main.called).toEqual(['dropped_files', 'read_dropped']);
+    expect(main.passed).toEqual([[], [{ drop: 1, n: 0 }]]);
   });
 
   test('the page’s word on Escape hides the panel, and the main window knows no such word', () => {

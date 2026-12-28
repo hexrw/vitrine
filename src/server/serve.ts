@@ -60,6 +60,7 @@ import { ChatLive } from './chat-live.ts';
 import { isChatStream, longRequest } from './chat-routes.ts';
 import { compressor } from './compress.ts';
 import { COMPUTERS_PREFIX } from './computer-routes.ts';
+import { DesktopLease } from './desktop-lease.ts';
 import { errorsSaid } from './errors.ts';
 import { followsOwner } from './follow-routes.ts';
 import {
@@ -367,12 +368,17 @@ export function serve({
     readAlone: () => readAlone({ ...helperOptions, folder: helperFolder() }),
   });
   watchTurns(planLimits.watcher());
+  // Who sends the system notifications (desktop-lease.ts): right from the start, whatever a server
+  // that was cut off left in the store.
+  const lease = new DesktopLease(db);
+  lease.settle();
   const app = createApp({
     db,
     hub,
     indexer,
     sync,
     chat,
+    lease,
     gateLog,
     loadLog,
     planLimits,
@@ -877,6 +883,8 @@ export function serve({
     async stop() {
       // First: the hold's child goes whatever fails below (it would go with this process anyway).
       awake.stop();
+      // The daemon runs on: it has the owner's own switch again, whatever fails below.
+      lease.stop();
       remoteAccess.stop();
       clearInterval(purging);
       clearInterval(auditing);

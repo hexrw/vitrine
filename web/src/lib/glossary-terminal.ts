@@ -297,6 +297,8 @@ export const TERMINAL = {
   keysHint: 'Ctrl+\\ leaves the terminal; every key here, Tab too, goes to Claude Code',
   /** Ctrl+Z pressed in the terminal: Claude Code would suspend itself for good there. */
   suspendHeld: 'Ctrl+Z not sent: no shell here could bring a suspended Claude back',
+  /** A file dropped on it whose name holds a line's end or another control character. */
+  dropRefused: 'Not typed: its name holds a character a terminal acts on',
   /** The first plain drag a program that takes the mouse got (Claude Code's fullscreen view). */
   dragTaken: (mac: boolean) =>
     `Claude Code takes the mouse here: hold ${mac ? '⌥ or Shift' : 'Shift'} while dragging to select`,

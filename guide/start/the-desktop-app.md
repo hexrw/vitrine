@@ -1,9 +1,9 @@
 ---
 title: Open Vitrine in its own window
-summary: Add the desktop app, a window of its own for Vitrine, with what waits on you in the menu bar and a panel you open from any program with a shortcut.
+summary: Add the desktop app, a window of its own for Vitrine, with what waits on you in the menu bar, a panel you open from any program with a shortcut, notifications you can answer, and a session's folder in your own editor or terminal.
 section: Start here
 order: 120
-keywords: [desktop app, native app, mac app, linux app, own window, dock, launcher, without a browser, vitrine is not running, start vitrine, close window, quit, menu bar, tray icon, badge, number, needs you panel, floating panel, shortcut, hotkey, global shortcut, wayland, vitrine link, deep link]
+keywords: [desktop app, native app, mac app, linux app, own window, dock, launcher, without a browser, vitrine is not running, start vitrine, close window, quit, menu bar, tray icon, badge, number, needs you panel, floating panel, shortcut, hotkey, global shortcut, wayland, vitrine link, deep link, notifications, notify, allow, deny, turn on notifications, system settings, focus, open in editor, open in vs code, open in zed, open in terminal, show in finder, reveal, file manager, open folder, drag and drop, drop a file, path of a file, start at login, autostart]
 since: 2026-12
 ---
 
@@ -49,6 +49,55 @@ The panel opens only when you ask for it. If another program already uses the ke
 
 On Linux with Wayland no app can have a shortcut of its own. In your desktop's keyboard settings, add one that runs `xdg-open vitrine://panel`.
 
+## Get notifications you can answer
+
+While the app runs, it tells you when a session Vitrine runs needs you, or finishes a turn after working a while.
+
+1. In the app's window, open **Settings**, **Desktop app**. Under **Notifications from the desktop app**, press **Turn on**.
+2. On a Mac, allow Vitrine's notifications when the system asks. On Linux nothing asks: they are on as soon as the app runs.
+
+Then:
+
+- Click a notification to open the session.
+- One about a permission has "Allow", "Deny" and "Open" when all it asks fits in it: a command, an address or a file to read. "Allow" and "Deny" answer the session, and you stay in the program you are in. On a locked Mac, "Allow" asks you to unlock it first.
+- A change to a file has no buttons, as the notification cannot show the change. Neither has a longer command, one that cannot be taken back (such as deleting a folder), a question or a plan. Click it and answer on the session's page.
+- If the session asks something else by the time you press, nothing is answered, and its page opens.
+- You get none for a session whose page is in front of you, at most one per session in 30 seconds, and at most six a minute. When you answer elsewhere, the notification goes away.
+
+When you quit the app, or never turn its notifications on, the ones you had before go on: they come from Vitrine itself, without the buttons.
+
+If others can see your screen, turn on **Hide what a session asks** there: a notification then names the session alone. To get none at all, turn off **System notifications** in **Settings**, **Sessions**.
+
+If you pressed "Don't Allow", Vitrine cannot ask again. On a Mac, open System Settings, Notifications, choose Vitrine and turn them on there.
+
+## Open a session's folder in your own programs
+
+In the app, a session's menu (right-click its row, or its "more" button) has these under **Open elsewhere**, and so do the menu on its page and the palette (⌘K):
+
+- "Open in" and your editor's name, such as "Open in Zed".
+- "Open in terminal".
+- "Show in Finder" ("Show in Files" on Linux).
+
+A session's page also lists the files it changed. Open one there to see its changes, and the same buttons open the file in your editor or show it in its folder. They are not there for a session that works in a part of a repository.
+
+The app finds the editors and terminals you have. To choose another one, open **Settings**, **Desktop app** and set **Editor** or **Terminal**.
+
+In a browser and on a phone there are none of these.
+
+## Drop a file on a session
+
+- On the chat's message box, a file from the session's folder is added as its path, since Claude can read it there. A file from elsewhere is attached as a copy, and a picture always is. The note that follows has a button for the other way: "Attach a copy" or "Use its path".
+- A folder, or a file over 10 MB, is always added as its path.
+- On a terminal, the path is typed for you, in quotes if it needs them. Nothing runs until you press Enter.
+
+A picture or a text you drag out of a web page is not a file on this computer, and the app does not take it. Copy and paste it instead.
+
+## Start it when you log in
+
+In **Settings**, **Desktop app**, turn on **Start at login**. The next time you log in, Vitrine is in the menu bar and shows no window. Choose "Open Vitrine" there when you want it.
+
+Vitrine's sessions do not need this: they run whether the app is open or not.
+
 ## Open Vitrine with a link
 
 Other programs, notes and scripts can open these:
@@ -67,6 +116,6 @@ The app does not start from inside a Claude Code session. Open it from the Dock 
 
 ## Remove it
 
-Delete the app as you delete any other; later updates leave it out. `vitrine uninstall` removes it together with the rest.
+Turn off **Start at login** if you had it on, then delete the app as you delete any other; later updates leave it out. `vitrine uninstall` removes it together with the rest.
 
 Related: [Start here](start-here.md).

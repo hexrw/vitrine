@@ -4,6 +4,7 @@
 // that are not settings of the server (this browser's notifications, the heavy slot, the
 // providers). A group of the registry this page does not lay out itself follows the others,
 // its settings drawn by their type, so a new group shows without a change here.
+import type { DesktopProgram } from '@shared/desktop-programs';
 import { NEVER_ACCEPT } from '@shared/never-accept';
 import { LANGUAGE_PATTERN, SETTINGS as REGISTRY, SETTING_GROUPS } from '@shared/settings-registry';
 import { shortcutWords } from '@shared/shortcut';
@@ -56,6 +57,7 @@ import { useRightAwaySwitch } from '@/features/master/right-away-switch';
 import { useOfferActions } from '@/features/palette/page-actions';
 import { isPairedDevice, macOnlyHere, onlyOnMac } from '@/features/remote/caller';
 import { OnMac } from '@/features/remote/on-mac';
+import { useProgramsHere } from '@/features/session/use-open-with';
 import { useShortcuts } from '@/features/shortcuts/registry';
 import { onPageScroll, pageAtEnd } from '@/hooks/page-scroll';
 import { useDocumentTitle } from '@/hooks/use-document-title';
@@ -73,6 +75,7 @@ import { SLOT } from '@/lib/glossary-terminal';
 import { KEEP_MAC_AWAKE_ANCHOR, keepAwakeLine } from '@/lib/keep-awake';
 import { machineLine } from '@/lib/machine';
 import { type ModeContext, partShows, settingShows, settingsGroupShows } from '@/lib/modes';
+import { optionsHere } from '@/lib/open-with';
 import type { SettingsSearch } from '@/lib/route-search';
 import { type BoardView, defaultViewWord, parseDefaultView } from '@/lib/search';
 import {
@@ -101,6 +104,7 @@ import { CHAT_HOOKS_WORDS, ChatHooksSection } from './chat-hooks-section';
 import { ComposioEntry } from './composio-entry';
 import { ComputersSection } from './computers-section';
 import { type Choice, ChoiceSelect, NumberField, Segmented, TextField } from './controls';
+import { DesktopNoticesLine } from './desktop-notices';
 import { focusGroup, GroupIndex, GroupList, jumpToGroup, showMatch } from './group-index';
 import { HERDR_WORDS, HerdrImportRow, useHerdrInstalled } from './herdr-row';
 import { BROWSER_NOTIFICATIONS_WORDS, BrowserNotificationsRow } from './notifications-section';
@@ -224,14 +228,17 @@ function ChoiceControl({
   onChange,
   decor,
   id,
+  here,
 }: {
   def: ChoiceSettingDefinition;
   value: string;
   onChange: (value: string) => void;
   decor?: Decor;
   id: string;
+  /** The programs on this computer, for a setting that chooses one. */
+  here?: readonly DesktopProgram[];
 }) {
-  const options: Choice<string>[] = def.options.map((o) => ({
+  const options: Choice<string>[] = optionsHere(def.options, here, value).map((o) => ({
     value: o.value,
     label: o.label,
     icon: decor?.[o.value]?.icon,
@@ -262,6 +269,7 @@ function Setting({
   description,
   ownReset = false,
   placeholder,
+  here,
   children,
 }: {
   ctx: Ctx;
@@ -274,6 +282,8 @@ function Setting({
   ownReset?: boolean;
   /** An example in a text's empty field. */
   placeholder?: string;
+  /** The programs on this computer, for a setting that chooses one. */
+  here?: readonly DesktopProgram[];
   children?: (id: string) => ReactNode;
 }) {
   const id = useId();
@@ -305,7 +315,14 @@ function Setting({
   } else if (!children) {
     if (def.type === 'choice') {
       control = (
-        <ChoiceControl id={id} def={def} value={String(value)} onChange={change} decor={decor} />
+        <ChoiceControl
+          id={id}
+          def={def}
+          value={String(value)}
+          onChange={change}
+          decor={decor}
+          here={here}
+        />
       );
     } else if (def.type === 'boolean') {
       control = (
@@ -1014,6 +1031,9 @@ function Groups({
   const mutedDef = defOf('inboxMuted');
   const neverDef = defOf('autoAcceptNever');
   const shortcutLabel = defOf('panelShortcut').label;
+  const programs = useProgramsHere();
+  const appNotifies =
+    settings.systemNotifications !== false && settings.desktopNotifications !== false;
   const checkInTimesDef = defOf('masterCheckInTimes');
   const checkInTime = new RegExp(
     checkInTimesDef.type === 'list' && checkInTimesDef.pattern ? checkInTimesDef.pattern : '.',
@@ -1317,9 +1337,9 @@ function Groups({
               disabled={settingValue(ctx.settings, defOf('ticketStartsWork')) === false}
             />
           ),
-          sessionNotifications: (
+          systemNotifications: (
             <>
-              <Setting ctx={ctx} setting="sessionNotifications" />
+              <Setting ctx={ctx} setting="systemNotifications" />
               <BrowserNotificationsRow
                 match={query !== '' && matchesText(BROWSER_NOTIFICATIONS_WORDS, query)}
                 query={query}
@@ -1543,6 +1563,31 @@ function Groups({
                 />
               )}
             </Setting>
+          ),
+          desktopNotifications: (
+            <div className="divide-y">
+              <Setting
+                ctx={ctx}
+                setting="desktopNotifications"
+                disabled={settings.systemNotifications === false}
+              />
+              <DesktopNoticesLine />
+            </div>
+          ),
+          notificationAnswers: (
+            <Setting
+              ctx={ctx}
+              setting="notificationAnswers"
+              disabled={!appNotifies || settings.notificationsHide === true}
+            />
+          ),
+          notificationsHide: (
+            <Setting ctx={ctx} setting="notificationsHide" disabled={!appNotifies} />
+          ),
+          // In the desktop app, those it found here; in a browser, all it knows.
+          editorProgram: <Setting ctx={ctx} setting="editorProgram" here={programs?.editors} />,
+          terminalProgram: (
+            <Setting ctx={ctx} setting="terminalProgram" here={programs?.terminals} />
           ),
         }}
       />

@@ -4,6 +4,7 @@
 // rows from it, so a new setting is added here once. The labels and descriptions are the
 // settings' words on every screen (the glossary rule): the page takes them from here.
 import { CHECK_IN_TIME, CHECK_IN_TIMES_MAX } from './check-ins.ts';
+import { type DesktopProgram, EDITORS, FIRST_FOUND, TERMINALS } from './desktop-programs.ts';
 import { INBOX_KINDS, MUTED_BY_DEFAULT, OWNER_KINDS, QUIET_BY_DEFAULT } from './inbox-kinds.ts';
 import { SIDEBAR_ITEMS } from './sidebar-items.ts';
 import {
@@ -116,7 +117,7 @@ export const SETTING_GROUPS: SettingGroup[] = [
     id: 'desktop',
     label: 'Desktop app',
     description:
-      'Used by Vitrine’s own app on this computer (its window, its icon in the menu bar or the tray, and the needs-you panel), wherever you change them.',
+      'Used by Vitrine’s own app on this computer (its window, its icon in the menu bar or the tray, the needs-you panel, its notifications, the programs it opens a session’s folder in and its start at login), wherever you change them.',
   },
   {
     id: 'improvements',
@@ -195,8 +196,16 @@ const startChoice = (
   helper: 'never',
 });
 
+/** The programs a setting chooses from, with what leaving it alone means. */
+const programs = (first: string, known: readonly DesktopProgram[]) => [
+  { value: FIRST_FOUND, label: first },
+  ...known.map(({ id, name }) => ({ value: id, label: name })),
+];
+
 /** Every key of AppSettings has one, in the order the Settings page shows them. */
-const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
+const DEFINITIONS: {
+  [K in Exclude<keyof AppSettings, 'sessionNotifications'>]-?: Definition;
+} = {
   // ------------------------------------------------------------------------ mode
   advancedMode: {
     group: 'mode',
@@ -614,13 +623,13 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
       'Sessions’ and projects’ icons come from open icon sets: a set is fetched once, by its name alone, from the esm.sh CDN and kept on this computer. Off: only icons already here draw, the rest show their letter.',
     default: true,
   },
-  sessionNotifications: {
+  systemNotifications: {
     group: 'sessions',
     section: 'When a session wants you',
     type: 'boolean',
     label: 'System notifications',
     description:
-      'A notification on the Mac when a session Vitrine runs needs you, or finishes a turn after working a while.',
+      'A notification on the Mac when a session Vitrine runs needs you, or finishes a turn after working a while. The desktop app sends them while it runs, if you let it (Settings, Desktop app).',
     default: true,
   },
   sessionSleepAfterHours: {
@@ -2055,11 +2064,85 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     empty: 'Ctrl+Option+Space (Ctrl+Alt+Space on Linux)',
     helper: 'never',
   },
+  // Who notifies, and what a notification may answer and show (docs/desktop.md, "Notifications").
+  desktopNotifications: {
+    group: 'desktop',
+    type: 'boolean',
+    label: 'Notifications from the desktop app',
+    description:
+      'While the desktop app runs, it sends the system notifications itself: a click opens the session. Counts once the system lets the app send any, and only with System notifications on (Settings, Sessions).',
+    default: true,
+    helper: 'never',
+  },
+  notificationAnswers: {
+    group: 'desktop',
+    type: 'boolean',
+    label: 'Allow and Deny in a notification',
+    description:
+      'A notification about a permission has Allow and Deny when all it asks fits in it: a command, an address or a file to read. A change to a file, anything longer, and what cannot be taken back are answered on its page.',
+    default: true,
+    helper: 'never',
+  },
+  notificationsHide: {
+    group: 'desktop',
+    type: 'boolean',
+    label: 'Hide what a session asks',
+    description:
+      'The desktop app’s notifications name the session alone, for a screen others can see. They then have no Allow and Deny.',
+    default: false,
+    helper: 'never',
+  },
+  // What Open in … starts (docs/desktop.md, "Opening a session's folder").
+  editorProgram: {
+    group: 'desktop',
+    type: 'choice',
+    label: 'Editor',
+    description:
+      'What the desktop app opens a session’s folder, or a file it changed, in. One that is not on this computer counts as the first found.',
+    default: FIRST_FOUND,
+    options: programs('The first found', EDITORS),
+    helper: 'never',
+  },
+  terminalProgram: {
+    group: 'desktop',
+    type: 'choice',
+    label: 'Terminal',
+    description:
+      'What the desktop app opens a session’s folder in with Open in terminal. One that is not on this computer counts as the system’s own.',
+    default: FIRST_FOUND,
+    options: programs('The system’s own', TERMINALS),
+    helper: 'never',
+  },
+  // The app writes and removes its own entry (docs/desktop.md, "Starting at login").
+  openAtLogin: {
+    group: 'desktop',
+    type: 'boolean',
+    label: 'Start at login',
+    description:
+      'The desktop app starts when you log in, with its number in the menu bar and no window. It has to run once after you change this.',
+    default: false,
+    helper: 'never',
+  },
 };
 
 export const SETTINGS: SettingDefinition[] = Object.entries(DEFINITIONS).map(
   ([key, definition]) => ({ ...definition, key }) as SettingDefinition,
 );
+
+/**
+ * Whether the session daemon may notify now: kept beside the settings, where the daemon reads it at
+ * each notice, and no setting. The server writes it (src/server/desktop-lease.ts); no page, command
+ * or reset does.
+ */
+export const DAEMON_NOTIFIES: SettingDefinition = {
+  key: 'sessionNotifications',
+  group: 'sessions',
+  type: 'boolean',
+  label: 'The session daemon notifies',
+  description: 'Off while the desktop app sends the system notifications.',
+  default: true,
+  helper: 'never',
+};
 
 /** One setting's definition, or undefined for a key that is not a setting. */
 export function settingOf(key: string): SettingDefinition | undefined {
