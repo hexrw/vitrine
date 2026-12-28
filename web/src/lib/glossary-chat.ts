@@ -614,6 +614,8 @@ export const HOOKS = {
     'Two hooks in Claude Code’s settings send the chat a reply’s lines as Claude writes them, and its permission prompts and questions as cards. Without them the chat shows a reply once Claude Code has written it to the transcript.',
   howTo: 'How to set up the chat hooks',
   install: 'Install the chat hooks',
+  /** While both are in place, what unfolds the rest: Install, the command and what to check. */
+  more: 'Install them again, or see why a reply still comes a block at a time',
   installHint:
     'Writes the two hooks into Claude Code’s settings.json, posting to this server; everything else in the file stays as it is.',
   installed: 'The chat hooks are installed. Sessions use them from their next reply.',
