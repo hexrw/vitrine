@@ -6,7 +6,7 @@
 // a phone; j and k move through the list, / filters it, o folds a group. A skill is turned off and
 // on from its row or its page, and copied, moved or deleted from its page; deleted skills wait in
 // the Trash (`/skills/trash`), which takes the skill's place beside the list. The header's tabs
-// lead to the Plugins view (plugins-page.tsx), which shares the split (split-view.tsx).
+// lead to the Plugins view (plugins-page.tsx), which shares the split (components/list-detail.tsx).
 import type { SkillSummary } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
@@ -15,6 +15,7 @@ import { useDeferredValue, useEffect, useRef, useState } from 'react';
 import { pluginsQuery, skillSearchQuery, skillsQuery } from '@/api/skills';
 import { AppHeader } from '@/components/app-header';
 import { EmptyLine, EmptyState } from '@/components/empty-state';
+import { ListDetail } from '@/components/list-detail';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useShortcuts } from '@/features/shortcuts/registry';
@@ -42,7 +43,7 @@ import { SkillDetail } from './skill-detail';
 import { SkillList, skillLink } from './skill-list';
 import { SkillOverview, SkillSummaryLine } from './skill-overview';
 import { SkillTrash } from './skill-trash';
-import { SkillsTabs, SplitView } from './split-view';
+import { SkillsTabs } from './skills-tabs';
 
 /** The Trash's place in the route: `/skills/trash`, beside the list like a skill. */
 const TRASH = 'trash';
@@ -140,10 +141,7 @@ export function SkillsPage({ id: param }: { id: string | null }) {
   const showHints = (on: boolean) => setFilters({ ...view.filters, hints: on });
 
   const nav = (
-    <nav
-      aria-label={SKILLS.list}
-      className={cn('card flex h-full min-h-0 w-full flex-col', paneOpen && 'max-md:hidden')}
-    >
+    <nav aria-label={SKILLS.list} className="flex h-full min-h-0 w-full flex-col">
       {list.data && skills.length > 0 && (
         <SkillControls
           view={view}
@@ -212,10 +210,7 @@ export function SkillsPage({ id: param }: { id: string | null }) {
       aria-label={
         trashOpen ? SKILLS.trashTitle : current ? SKILLS.pane(current.name) : SKILLS.overview
       }
-      className={cn(
-        'card flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden',
-        !paneOpen && 'max-md:hidden',
-      )}
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
     >
       {trashOpen ? (
         <SkillTrash now={now} onBack={() => go(null)} onOpen={(to) => go(to)} />
@@ -277,15 +272,17 @@ export function SkillsPage({ id: param }: { id: string | null }) {
           onHints={showHints}
           onTrash={() => go(TRASH)}
           trashOpen={trashOpen}
-          className={cn('px-4 pt-3 sm:px-5', paneOpen && 'max-md:hidden')}
+          className={cn('border-b px-3 py-2 phone:px-4', paneOpen && 'max-md:hidden')}
         />
       )}
-      <div
-        id="main"
-        tabIndex={-1}
-        className="flex min-h-0 flex-1 gap-3 px-2 pt-3 pb-2 outline-none sm:px-3 sm:pb-3 md:gap-0"
-      >
-        <SplitView nav={nav} pane={pane} />
+      <div id="main" tabIndex={-1} className="flex min-h-0 flex-1 outline-none">
+        <ListDetail
+          list={nav}
+          detail={pane}
+          open={paneOpen}
+          keep="vitrine.skills.listWidth"
+          from={620}
+        />
       </div>
     </div>
   );

@@ -13,6 +13,7 @@ import { useDeferredValue, useRef } from 'react';
 import { pluginsQuery } from '@/api/skills';
 import { AppHeader } from '@/components/app-header';
 import { EmptyLine, EmptyState } from '@/components/empty-state';
+import { ListDetail } from '@/components/list-detail';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { onlyOnMac } from '@/features/remote/caller';
@@ -41,7 +42,7 @@ import { cn } from '@/lib/utils';
 import { useMarketplaceRefresh } from './plugin-actions';
 import { PluginDetail } from './plugin-detail';
 import { PluginControls, PluginList, pluginLink } from './plugin-list';
-import { SkillsTabs, SplitView } from './split-view';
+import { SkillsTabs } from './skills-tabs';
 
 /** One line (it wraps on a phone) over the list and the plugin. */
 function PluginSummaryLine({
@@ -243,10 +244,7 @@ export function PluginsPage({ id }: { id: string | null }) {
   const updatesOn = view.filters.states.length === 1 && view.filters.states[0] === 'update';
 
   const nav = (
-    <nav
-      aria-label={PLUGINS.list}
-      className={cn('card flex h-full min-h-0 w-full flex-col', paneOpen && 'max-md:hidden')}
-    >
+    <nav aria-label={PLUGINS.list} className="flex h-full min-h-0 w-full flex-col">
       {list.data && plugins.length > 0 && (
         <PluginControls
           view={view}
@@ -310,10 +308,7 @@ export function PluginsPage({ id }: { id: string | null }) {
   const pane = (
     <section
       aria-label={current ? PLUGINS.pane(pluginLabel(current)) : PLUGINS.overview}
-      className={cn(
-        'card flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden',
-        !paneOpen && 'max-md:hidden',
-      )}
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
     >
       {id && current && list.data ? (
         <PluginDetail
@@ -370,15 +365,17 @@ export function PluginsPage({ id }: { id: string | null }) {
           data={list.data}
           updatesOn={updatesOn}
           onUpdates={(on) => setFilters({ ...view.filters, states: on ? ['update'] : [] })}
-          className={cn('px-4 pt-3 sm:px-5', paneOpen && 'max-md:hidden')}
+          className={cn('border-b px-3 py-2 phone:px-4', paneOpen && 'max-md:hidden')}
         />
       )}
-      <div
-        id="main"
-        tabIndex={-1}
-        className="flex min-h-0 flex-1 gap-3 px-2 pt-3 pb-2 outline-none sm:px-3 sm:pb-3 md:gap-0"
-      >
-        <SplitView nav={nav} pane={pane} />
+      <div id="main" tabIndex={-1} className="flex min-h-0 flex-1 outline-none">
+        <ListDetail
+          list={nav}
+          detail={pane}
+          open={paneOpen}
+          keep="vitrine.skills.listWidth"
+          from={620}
+        />
       </div>
     </div>
   );

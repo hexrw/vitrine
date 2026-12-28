@@ -120,7 +120,7 @@ export function PluginDetail({
         <Button
           variant="ghost"
           size="icon-sm"
-          className="md:hidden pointer-coarse:size-11"
+          className="in-data-[list-detail=beside]:hidden pointer-coarse:size-11"
           aria-label={PLUGINS.back}
           onClick={onBack}
         >

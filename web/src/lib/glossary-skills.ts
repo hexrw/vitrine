@@ -60,8 +60,6 @@ export const SKILLS = {
   expandAll: 'Expand every group',
   noMatch: 'No skill matches these filters.',
   searchingText: 'Looking in the skills’ text too…',
-  resizeList: 'Resize the list',
-  resizeListHint: 'Drag to resize; double-click for the default width',
 
   // Nothing found at all.
   noneTitle: 'No skills yet',

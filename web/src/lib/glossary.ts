@@ -126,6 +126,8 @@ export const COLUMN = {
   toggle: 'Sidebar',
   resize: 'Resize the sidebar',
   resizeHint: 'Drag, or use the arrow keys; double-click resets the width',
+  /** The line between a page's list and its detail (components/list-detail.tsx). */
+  resizeList: 'Resize the list',
   theme: (now: string, next: string) => `Theme: ${now} (click for ${next})`,
 } as const;
 export const QUESTIONS = 'Questions for you';
