@@ -805,7 +805,7 @@ export function SettingsPage({
         data-settings=""
         className={cn('mt-5', indexed && 'xl:grid xl:grid-cols-[11rem_minmax(0,1fr)] xl:gap-x-10')}
       >
-        {!indexed ? null : settings ? (
+        {!indexed ? null : settings && shown.length > 0 ? (
           <GroupIndex
             groups={shown}
             current={current}
@@ -818,6 +818,7 @@ export function SettingsPage({
             }
           />
         ) : (
+          // Its column stays, or the search would stand in it.
           <div className="hidden xl:block" />
         )}
         <div className="min-w-0">

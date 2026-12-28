@@ -208,6 +208,9 @@ test('Settings’ search names the group only Advanced mode has, and shows it on
   await expect(line).toContainText('Found in Advanced mode: ');
   await expect(line).toContainText('Pull requests and tickets');
   await expect(main.getByText('No setting matches')).toHaveCount(0);
+  // The column of the groups, empty now, does not go to the search.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  expect((await search.boundingBox())?.width).toBeGreaterThan(300);
   await search.fill('zzz nothing');
   await expect(main.getByText('No setting matches “zzz nothing”.')).toBeVisible();
   await expect(line).toHaveCount(0);
