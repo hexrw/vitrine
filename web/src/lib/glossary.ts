@@ -118,6 +118,8 @@ export const COLUMN = {
   guide: 'Guide',
   settings: 'Settings',
   shortcuts: 'Keyboard shortcuts',
+  /** The slot's name (SLOT in glossary-terminal.ts), which More offers while the rail has no mark. */
+  slot: 'Heavy slot',
   hide: 'Hide the sidebar',
   show: 'Show the sidebar',
   /** The toggle's own name, as its key's line in the ? overlay and the menu's key name it. */

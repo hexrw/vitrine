@@ -257,33 +257,43 @@ test('every page icon goes to its page, by a click and by its key', async ({ pag
   await expect.poll(() => path(page)).toBe('/search');
 });
 
-test('the main pages have their word beside the icon, the others are in More; folded, icons alone', async ({
+test('the rail: the main pages with their word, the others as icons, More for what has no room', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/todo');
   const icons = column(page).locator('[data-slot="sidebar-header"] [data-column-icon]');
-  await expect(icons.filter({ hasText: /./ })).toHaveText(['Inbox', 'To do', 'Sessions', 'Search']);
-  // One line, inside the column: nothing cut, nothing over the edge.
-  const row = column(page).getByRole('list', { name: 'Pages', exact: true });
-  expect(await row.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
-  const tops = await icons.evaluateAll((all) =>
-    all.map((el) => Math.round(el.getBoundingClientRect().top)),
-  );
-  expect(new Set(tops).size).toBe(1);
-  // The narrowest column keeps the four, as icons where a word has no room.
-  await page.evaluate(() => localStorage.setItem('vitrine.sessions.listWidth', '280'));
-  await page.reload();
-  for (const main of ['inbox', 'todo', 'sessions', 'search']) {
-    await expect(column(page).locator(`[data-column-icon="${main}"]`)).toBeVisible();
-  }
-  expect(await row.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
-  // Folded to its strip: every page's icon and no word.
+  await expect(icons.filter({ hasText: /./ })).toHaveText(['Sessions', 'To do', 'Inbox', 'Search']);
+  const names = () =>
+    icons.evaluateAll((all) => all.map((el) => el.getAttribute('data-column-icon') ?? ''));
+  await expect
+    .poll(async () => (await names()).slice(0, 4))
+    .toEqual(['sessions', 'todo', 'inbox', 'search']);
+  const rail = page.locator('[data-rail]');
+  expect((await rail.boundingBox())?.width).toBe(56);
+  const all = await names();
+  expect(all.length).toBeGreaterThan(8);
+  // The same rail beside the narrowest list, and with the list folded: nothing on it moves.
+  const places = () =>
+    icons.evaluateAll((each) =>
+      each.map((el) => {
+        const { x, y } = el.getBoundingClientRect();
+        return `${Math.round(x)},${Math.round(y)}`;
+      }),
+    );
+  const before = await places();
   await blur(page);
   await page.keyboard.press(`${mod}+b`);
   await expect(list(page)).toBeHidden();
-  await expect(icons.first()).toHaveAttribute('data-column-icon', 'board');
-  expect((await icons.allTextContents()).join('')).toBe('');
+  expect(await places()).toEqual(before);
+  // A low window: the last ones go in More, none is lost.
+  await page.setViewportSize({ width: 1440, height: 560 });
+  await expect.poll(async () => (await names()).length).toBeLessThan(all.length);
+  const kept = await names();
+  expect(all.slice(0, kept.length)).toEqual(kept);
+  await column(page).getByRole('button', { name: 'More pages', exact: true }).click();
+  const more = page.getByRole('list', { name: 'More pages' });
+  await expect(more.getByRole('link')).toHaveCount(all.length - kept.length + 4);
 });
 
 test('the Guide: its pages, a search, a result opened, a link to another page', async ({
@@ -343,7 +353,7 @@ test('the Guide: "how do I begin" finds Start here first, with its numbered step
   }
 });
 
-test('⌘B and L fold the column to its strip of icons and back; the pane takes the room', async ({
+test('⌘B and L fold the list and bring it back; the rail stays and the pane takes the room', async ({
   page,
 }) => {
   const session = await hosted(page, 'Shell two');
@@ -357,7 +367,7 @@ test('⌘B and L fold the column to its strip of icons and back; the pane takes 
     await blur(page);
     await page.keyboard.press(`${mod}+b`);
     await expect(list(page)).toBeHidden();
-    // Folded, every page is still one click away on the strip.
+    // Folded, every page is still one click away on the rail.
     await expect(column(page).getByRole('link', { name: 'Inbox', exact: true })).toBeVisible();
     await expect(column(page).getByRole('link', { name: 'Settings', exact: true })).toBeVisible();
     await expect.poll(pane).toBeGreaterThan(beside + 200);

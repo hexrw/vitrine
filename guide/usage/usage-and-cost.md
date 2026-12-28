@@ -6,7 +6,7 @@ order: 1110
 keywords: [usage, cost, spend, tokens, price, money, expensive, how much, budget, subagents, heavy use, usual, bill]
 ---
 
-The **Usage** page (an icon at the top of the sidebar, or under **More pages** when it has no room there; G Y, or the palette) shows what your sessions and their subagents used, kept even after Claude Code cleans up their transcripts.
+The **Usage** page (an icon in the sidebar, or under **More pages** when it has no room there; G Y, or the palette) shows what your sessions and their subagents used, kept even after Claude Code cleans up their transcripts.
 
 ## What it shows
 

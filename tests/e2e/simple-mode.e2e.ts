@@ -7,7 +7,7 @@
 // simple whatever the setting, while a narrow desktop window follows it.
 import { type APIRequestContext, devices, expect, type Page, test } from '@playwright/test';
 import type { SettingsResponse } from '../../src/shared/types.ts';
-import { column } from './column.ts';
+import { column, moreEntry } from './column.ts';
 import { SEEDED_SETTINGS } from './fixture.ts';
 import { resetState } from './reset.ts';
 import { wholeAnswer } from './whole-answer.ts';
@@ -36,28 +36,21 @@ test.afterEach(async ({ request }) => {
 
 const icon = (page: Page, name: string) => column(page).locator(`[data-column-icon="${name}"]`);
 
-/**
- * Whether the column offers a page: its icon in a row, or an entry in one of the More menus that
- * take what a row has no room for (at 1440 px in Advanced mode, Projects among them).
- */
+/** Whether the column offers a page: its icon on the rail, or an entry of its More menu. */
 async function offered(page: Page, name: string): Promise<boolean> {
   if ((await icon(page, name).count()) > 0) return true;
   const path = name === 'board' ? '/everything' : `/${name}`;
-  const mores = column(page).getByRole('button', { name: 'More pages', exact: true });
-  for (let i = 0; i < (await mores.count()); i++) {
-    await mores.nth(i).click();
-    const list = page.getByRole('list', { name: 'More pages' });
-    await expect(list).toBeVisible();
-    const found = (await list.locator(`a[href="${path}"]`).count()) > 0;
-    await page.keyboard.press('Escape');
-    await expect(list).toHaveCount(0);
-    if (found) return true;
-  }
-  return false;
+  await column(page).getByRole('button', { name: 'More pages', exact: true }).click();
+  const list = page.getByRole('list', { name: 'More pages' });
+  await expect(list).toBeVisible();
+  const found = (await list.locator(`a[href="${path}"]`).count()) > 0;
+  await page.keyboard.press('Escape');
+  await expect(list).toHaveCount(0);
+  return found;
 }
 
-/** The simple mode's pages in the column, and those it hides. */
-const SIMPLE_PAGES = ['sessions', 'todo', 'inbox', 'usage', 'search', 'guide', 'settings'];
+/** The simple mode's pages on the rail (the Guide is in its More), and those it hides. */
+const SIMPLE_PAGES = ['sessions', 'todo', 'inbox', 'usage', 'search', 'settings'];
 const HIDDEN_PAGES = [
   'board',
   'days',
@@ -80,9 +73,10 @@ test('a new install opens simple: the column’s pages, and Everything offered n
   await expect(page).toHaveURL(/\/sessions/);
   for (const name of SIMPLE_PAGES) await expect(icon(page, name)).toHaveCount(1);
   for (const name of HIDDEN_PAGES) await expect(icon(page, name)).toHaveCount(0);
-  // The foot's switch says the mode: off.
-  const toggle = column(page).locator('[data-mode-switch]');
-  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  expect(await offered(page, 'guide')).toBe(true);
+  // The switch in More says the mode: off.
+  await expect(await moreEntry(page, 'mode')).toHaveAttribute('aria-pressed', 'false');
+  await page.keyboard.press('Escape');
 
   // The first screen names no page this mode hides.
   const list = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
@@ -223,18 +217,15 @@ test('Settings’ search names the group only Advanced mode has, and shows it on
   await expect(search).toBeFocused();
 });
 
-test('the switch: the column’s foot for this browser, Settings for the install', async ({
-  page,
-}) => {
+test('the switch: the rail’s More for this browser, Settings for the install', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/sessions');
-  const toggle = column(page).locator('[data-mode-switch]');
-  await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
-  await expect.poll(() => offered(page, 'board')).toBe(true);
+  await (await moreEntry(page, 'mode')).click();
+  await expect(icon(page, 'board')).toBeVisible();
   // Back again: the browser's choice matches the install's and is dropped.
+  const toggle = await moreEntry(page, 'mode');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   await expect(icon(page, 'board')).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem('vitrine.mode'))).toBeNull();
 
@@ -306,7 +297,7 @@ test('a phone at 390 px is simple whatever the setting; a narrow desktop window 
     const more = tab.locator('[data-phone-more]');
     await expect(more.locator('[data-more-entry="usage"]')).toBeVisible();
     await expect(more.locator('[data-more-entry="board"]')).toHaveCount(0);
-    await expect(tab.locator('[data-mode-switch]')).toHaveCount(0);
+    await expect(tab.locator('[data-more="mode"]')).toHaveCount(0);
   } finally {
     await phone.close();
   }

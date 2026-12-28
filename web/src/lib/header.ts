@@ -78,7 +78,7 @@ export function foldClass(part: HeaderPart): string {
 
 /**
  * Whether the header shows the session switcher: when the column's list is out of sight, that is
- * the column folded to its strip of icons on a wide screen, or a narrow screen where the column is
+ * the column's list folded on a wide screen, or a narrow screen where the column is
  * a drawer. With the column open its list is there, and the header leaves the switcher out: one
  * way to the same thing at a time.
  */

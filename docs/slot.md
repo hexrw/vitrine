@@ -11,7 +11,7 @@ A limited number of heavy processes at a time on this machine, across every Clau
 | `src/cli/slot-hook.ts` | `vitrine hook pre-tool` and `vitrine hook session-end`; `src/cli/main.ts` loads only this module for them |
 | `src/cli/slot.ts` | `vitrine slot status, queue, acquire, release, keep, unkeep, count, on, off` |
 | `src/server/slot-routes.ts` | The routes for the Sessions page, the reaper on a timer, the change signal |
-| `web/src/lib/slot.ts`, `features/terminal/slot-*.tsx`, `features/settings/slot-section.tsx` | The bar's indicator, the rows' marks, the panel, the count's control (`slot-count.tsx`), the Settings group |
+| `web/src/lib/slot.ts`, `features/terminal/slot-*.tsx`, `features/settings/slot-section.tsx` | The rail's mark (shown while one is held or waited for, else reached from its More), the rows' marks, the panel, the count's control (`slot-count.tsx`), the Settings group |
 
 ## Turning it on
 

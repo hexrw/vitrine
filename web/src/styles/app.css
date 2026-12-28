@@ -942,19 +942,19 @@
 }
 
 /*
- * The column is part of the frame: flush to the window's edges, one line between it and the page.
- * On a phone it is a sheet over the page.
+ * The column is part of the frame: the rail and the list, flush to the window's edges, one line
+ * between them and one to the page. It folds and follows a drag at once: a slide would resize the
+ * page, and a terminal in it, at every step. In a narrow window it is a sheet over the page.
  */
-[data-slot="sidebar"][data-variant="floating"] > [data-slot="sidebar-container"] {
-  padding: 0;
+[data-slot="sidebar-container"] {
+  border-color: var(--glass-line);
 }
-[data-slot="sidebar"][data-variant="floating"] [data-slot="sidebar-inner"] {
-  border-width: 0 1px 0 0;
-  border-radius: 0;
-  box-shadow: none;
+:is([data-slot="sidebar-gap"], [data-slot="sidebar-container"]) {
+  transition: none;
 }
 [data-slot="sidebar"][data-mobile="true"] {
   --sidebar: var(--glass-sheet);
+  width: min(22.5rem, calc(100vw - 3rem));
 }
 
 /*
@@ -1781,13 +1781,6 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
     --glass-line: #838c87;
     --tint-ink: #c4dcff;
   }
-}
-
-/* The column dragged to a new width follows the pointer, without its fold's slide
-   (components/app-sidebar.tsx). */
-[data-slot="sidebar-wrapper"][data-resizing]
-  :is([data-slot="sidebar-gap"], [data-slot="sidebar-container"]) {
-  transition: none;
 }
 
 /*

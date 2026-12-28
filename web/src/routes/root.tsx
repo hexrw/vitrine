@@ -43,7 +43,7 @@ import { readStored, writeStored } from '@/hooks/use-stored';
 import { useTheme } from '@/hooks/use-theme';
 import { sidebarOpenFromCookie } from '@/lib/app';
 import { boardTally } from '@/lib/board';
-import { COLUMN_FRAME, COLUMN_WIDTH_KEY, columnWidth } from '@/lib/column';
+import { COLUMN_WIDTH_KEY, columnWidth, RAIL_WIDTH } from '@/lib/column';
 import { setTimePrefs } from '@/lib/format';
 import { barePage, shellParts } from '@/lib/phone';
 import { parseSidebarVariant } from '@/lib/sidebar-variant';
@@ -52,7 +52,7 @@ import { parseSidebarVariant } from '@/lib/sidebar-variant';
 // paint (features/terminal/sessions-host.tsx).
 const SessionsHost = lazy(() => import('@/features/terminal/sessions-host'));
 
-/** The column's width on a wide screen: as the owner dragged it, else the window's own. */
+/** The list's width on a wide screen, as the owner dragged it, else its own; and the rail's. */
 function useColumnWidth(): [number, (px: number | null) => void, number] {
   const scale = useRootScale();
   const [stored, setStored] = useState(() => readStored(COLUMN_WIDTH_KEY));
@@ -67,7 +67,7 @@ function useColumnWidth(): [number, (px: number | null) => void, number] {
     writeStored(COLUMN_WIDTH_KEY, value);
     setStored(value);
   };
-  return [columnWidth(stored, windowWidth, scale), set, Math.round(COLUMN_FRAME * scale)];
+  return [columnWidth(stored, windowWidth, scale), set, Math.round(RAIL_WIDTH * scale)];
 }
 
 /** After a navigation, focus goes to the new page's heading (unless the page put it somewhere). */
@@ -233,8 +233,8 @@ export function RootLayout(): ReactNode {
  * error page needs none of it. `hosts` go inside the provider after the page.
  */
 function Shell({ hosts, children }: { hosts?: ReactNode; children: ReactNode }): ReactNode {
-  // The list's width; the column adds its frame around it.
-  const [width, setWidth, frame] = useColumnWidth();
+  // The column is the rail and the list; folded, the rail alone.
+  const [width, setWidth, rail] = useColumnWidth();
   // On a phone (lib/phone.ts) no column: the bar at the bottom instead (docs/web.md, "On a phone").
   const phone = usePhoneLayout();
   const bare = useBare();
@@ -252,10 +252,15 @@ function Shell({ hosts, children }: { hosts?: ReactNode; children: ReactNode }):
       // Open on every wide screen unless folded (the column holds the Sessions list), a window
       // first opened narrow and widened later too; under md a drawer, which keeps its own state.
       defaultOpen={sidebarOpenFromCookie(document.cookie)}
-      style={{ '--sidebar-width': `${width + frame}px` } as CSSProperties}
+      style={
+        {
+          '--sidebar-width': `${width + rail}px`,
+          '--sidebar-width-icon': `${rail}px`,
+        } as CSSProperties
+      }
     >
       {!bare && <SkipLinks />}
-      {parts.sidebar && <AppSidebar width={width} frame={frame} onWidth={setWidth} />}
+      {parts.sidebar && <AppSidebar width={width} rail={rail} onWidth={setWidth} />}
       {/* The stock provider sets tooltips to open at once; the page keeps the app's gentler delay. */}
       <TooltipProvider delayDuration={500} skipDelayDuration={200}>
         <SidebarInset className={parts.inset}>{children}</SidebarInset>

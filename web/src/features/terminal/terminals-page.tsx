@@ -223,7 +223,6 @@ import { SdkControls } from './sdk-controls';
 import { SelfControlLine } from './self-control-mark';
 import { type GroupActions, rowLink, SessionList, type SessionListActions } from './session-list';
 import { BarMenuEntries, OfferSessionActions } from './session-menu';
-import { SlotIndicator } from './slot-indicator';
 import { StateMark } from './state-mark';
 import { StateMarks } from './state-marks';
 import { TerminalView, type TerminalViewHandle } from './terminal-view';
@@ -1753,11 +1752,6 @@ export function TerminalsPage({
               </Tooltip>
             )}
             <SdkControls session={current} daemon={daemon} />
-            {partShows('slot', modes.ctx) && (
-              <span className="contents max-sm:hidden">
-                <SlotIndicator view={slot.data} now={now} compact />
-              </span>
-            )}
             {!kind.terminal && (
               // Where the terminal would be offered: what it runs in instead.
               <Tooltip>
@@ -2214,11 +2208,7 @@ export function TerminalsPage({
           is out of sight), the heavy slot's mark and its actions. New session is beside the list,
           and on a phone in the switcher's foot. */}
       {!barOpen && (
-        <AppHeader
-          actions={
-            partShows('slot', modes.ctx) ? <SlotIndicator view={slot.data} now={now} /> : undefined
-          }
-        >
+        <AppHeader>
           <h1
             data-page-name=""
             tabIndex={-1}

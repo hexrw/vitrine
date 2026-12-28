@@ -96,7 +96,7 @@ test('appearance: at once, after a reload before first paint, and in another tab
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
   const before = await look(page);
   const comfortable = await rowHeight(page);
-  expect(before).toMatchObject({ accent: 'blue', rootFont: '16px', bodyFont: '14px' });
+  expect(before).toMatchObject({ accent: 'blue', rootFont: '16px', bodyFont: '13px' });
 
   // Another browser, open on the board: it hears of each change without a reload.
   const other = await browser.newContext({ baseURL: baseURL() });
@@ -112,16 +112,15 @@ test('appearance: at once, after a reload before first paint, and in another tab
   expect(after).toMatchObject({
     dark: true,
     accent: 'pink',
-    primary: '#d12a65',
+    // A filled button is ink whatever the accent.
+    primary: '#e8ecea',
     rootFont: '20px',
-    bodyFont: '17.5px',
-    background: 'rgb(0, 0, 0)',
+    bodyFont: '16.25px',
+    background: 'rgb(18, 21, 19)',
   });
-  // The sidebar's page icons: 28 px; Compact tightens them (its spacing, 0.875) and the larger
-  // text grows them.
-  expect(comfortable).toBe(28);
-  // (They ease to their new size.)
-  await expect.poll(() => rowHeight(page)).toBeCloseTo(28 * 1.25 * 0.875, 0);
+  // The rail's first page: 44 px; the larger text grows it, and Compact leaves the rail as it is.
+  expect(comfortable).toBe(44);
+  await expect.poll(() => rowHeight(page)).toBeCloseTo(44 * 1.25, 0);
 
   // The other tab asks for the first change at once and for those right after it in one round, up
   // to ten seconds later (change-rounds.ts, ROUND_MS): the last of the four may take all of that.
@@ -144,7 +143,12 @@ test('appearance: at once, after a reload before first paint, and in another tab
   await expect.poll(() => held).toBe(1);
   await expect
     .poll(() => look(fresh))
-    .toMatchObject({ dark: true, accent: 'pink', rootFont: '20px', background: 'rgb(0, 0, 0)' });
+    .toMatchObject({
+      dark: true,
+      accent: 'pink',
+      rootFont: '20px',
+      background: 'rgb(18, 21, 19)',
+    });
   await fresh.close();
 
   // And the app keeps it after a full reload.
@@ -322,14 +326,13 @@ test('the sidebar: a page moved from the keyboard and one hidden; the start page
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/settings?group=layout');
-  // The sidebar's top row, by its icons' names: the main pages, in the owner's order.
+  // The rail, by its icons' names: the main pages, in the owner's order once there is one.
   const pages = () =>
     page
       .locator('[data-slot="sidebar-header"] [data-column-icon]')
       .evaluateAll((icons) => icons.map((icon) => icon.getAttribute('aria-label') ?? ''));
-  const firstThree = async () =>
-    (await pages()).filter((name) => name !== 'Everything').slice(0, 3);
-  await expect.poll(firstThree).toEqual(['Inbox', 'To do', 'Sessions']);
+  const firstThree = async () => (await pages()).slice(0, 3);
+  await expect.poll(firstThree).toEqual(['Sessions', 'To do', 'Inbox']);
 
   // To do one place up, from the keyboard, on its handle.
   const handle = page.getByRole('button', { name: 'Move To do' });

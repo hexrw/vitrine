@@ -14,6 +14,7 @@ import type {
   SettingsResponse,
   TodoResponse,
 } from '../../src/shared/types.ts';
+import { moreEntry } from './column.ts';
 import { asDevice, DEVICE_ORIGIN } from './device.ts';
 import { ACTIONS, SESSIONS, SKILLS_SEED } from './fixture.ts';
 import { resetState } from './reset.ts';
@@ -296,8 +297,7 @@ test('A paired computer has the desk’s layout, starts simple, and switches to 
   await expect(column.locator('[data-column-icon="board"]')).toHaveCount(0);
 
   // Switched there, its pages are in the column, but not the Mac's own two, through a reload.
-  const toggle = column.locator('[data-mode-switch]');
-  await toggle.click();
+  await (await moreEntry(page, 'mode')).click();
   await expect(column.locator('[data-column-icon="board"]')).toBeVisible();
   await page.reload();
   await expect(column.locator('[data-column-icon="board"]')).toBeVisible();
@@ -305,7 +305,7 @@ test('A paired computer has the desk’s layout, starts simple, and switches to 
     await expect(column.locator(`[data-column-icon="${macs}"]`)).toHaveCount(0);
 
   // And back. The Mac's own mode is as it was, and Settings does not offer to change it.
-  await toggle.click();
+  await (await moreEntry(page, 'mode')).click();
   await expect(column.locator('[data-column-icon="board"]')).toHaveCount(0);
   expect(await installed()).toBe(true);
   await page.goto(`${DEVICE_ORIGIN}/settings?group=mode`);
