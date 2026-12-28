@@ -163,13 +163,8 @@ test('before a first item the page says how it fills, and offers nothing to answ
   await expect(page).toHaveURL(/\/todo$/);
 });
 
-test('a session that asks to trust its folder: counted and listed, with Open to where it is answered', async ({
-  page,
-}) => {
-  await page.goto('/todo');
-  const main = page.getByRole('main');
-  const asks = main.getByRole('region', { name: 'Claude Code asks', exact: true });
-  await expect(asks).toBeVisible();
+/** While a session waits in a folder Claude Code has not been told to trust. */
+async function whileAskingTrust(page: Page, look: (id: string) => Promise<void>) {
   const headers = await hostedHeaders(page);
   const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
   const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
@@ -184,15 +179,47 @@ test('a session that asks to trust its folder: counted and listed, with Open to 
   expect(res.status()).toBe(201);
   const { session } = (await res.json()) as HostedSessionResponse;
   try {
-    const row = asks.locator(`li[data-screen-ask="${session.id}"]`);
-    await expect(row).toContainText('Asks to trust this folder', { timeout: 15_000 });
-    await expect(row).toContainText('Print the labels');
-    await row.getByRole('link', { name: 'Open: Print the labels' }).click();
-    await expect(page).toHaveURL(new RegExp(`/sessions/${session.id}$`));
+    await look(session.id);
   } finally {
     await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
     rmSync(folder, { recursive: true, force: true });
   }
+}
+
+test('a session that asks to trust its folder: counted and listed, with Open to where it is answered', async ({
+  page,
+}) => {
+  await page.goto('/todo');
+  const main = page.getByRole('main');
+  const asks = main.getByRole('region', { name: 'Claude Code asks', exact: true });
+  await expect(asks).toBeVisible();
+  await whileAskingTrust(page, async (id) => {
+    const row = asks.locator(`li[data-screen-ask="${id}"]`);
+    await expect(row).toContainText('Asks to trust this folder', { timeout: 15_000 });
+    await expect(row).toContainText('Print the labels');
+    await row.getByRole('link', { name: 'Open: Print the labels' }).click();
+    await expect(page).toHaveURL(new RegExp(`/sessions/${id}$`));
+  });
+});
+
+test('the needs-you panel has it too, with Open and no answer', async ({ page }) => {
+  await page.goto('/panel');
+  const panel = page.locator('[data-panel]');
+  await whileAskingTrust(page, async (id) => {
+    const labels = panel.locator('[data-panel-session]').filter({ hasText: 'Print the labels' });
+    // Those the panel answers itself come first.
+    await expect(async () => {
+      if (!(await labels.isVisible())) await page.keyboard.press('s');
+      await expect(labels).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 20_000 });
+    const card = panel.locator('[data-panel-card]');
+    await expect(card).toContainText('Asks to trust this folder');
+    await expect(card.getByRole('button')).toHaveCount(0);
+    await expect(panel.getByRole('link', { name: 'Open', exact: true })).toHaveAttribute(
+      'href',
+      `/sessions/${id}`,
+    );
+  });
 });
 
 test('to do: items from two sessions, a draft copied, its history, done, and the closed view', async ({
