@@ -4,6 +4,8 @@ import {
   ArchiveRestore,
   BellPlus,
   Ellipsis,
+  FileCode,
+  FolderOpen,
   GitPullRequest,
   History,
   Link as LinkIcon,
@@ -47,12 +49,16 @@ import { onMac } from '../shortcuts/keys-view';
 import { useOpenPane } from './session-views';
 import { useCarryOnAction } from './use-carry-on';
 import { useContinueHere, useSessionCan } from './use-continue-here';
+import { runOpen, useOpenWith } from './use-open-with';
 
 const PAGE_ICONS: Record<PageAction, LucideIcon> = {
   rename: Pencil,
   copyResume: SquareTerminal,
   copyLink: LinkIcon,
   openPr: GitPullRequest,
+  openEditor: FileCode,
+  openTerminal: SquareTerminal,
+  openFiles: FolderOpen,
   changeIcon: Shapes,
   remind: BellPlus,
   carryOn: MoonStar,
@@ -152,7 +158,7 @@ export function useHideSession(session: Session) {
 
 /**
  * A session's other actions, in a menu (lib/session-menu.ts, pageMenu): rename it, copy its link
- * or resume command, open its pull request, change its icon, set a reminder linked to it, continue
+ * or resume command, open its pull request, in the desktop app its folder, change its icon, set a reminder linked to it, continue
  * it in Vitrine, archive it or bring it back.
  */
 export function SessionMenu({
@@ -181,6 +187,7 @@ export function SessionMenu({
   const carry = useCarryOnAction();
   const { can, cost } = useSessionCan(session, liveWhere);
   const goOn = useContinueHere();
+  const programs = useOpenWith();
   // Rename closes the menu itself, in the same render that draws the field (an entry's select
   // renders at once): the menu's focus trap is gone before the field takes the focus.
   const [open, setOpen] = useState(false);
@@ -208,6 +215,11 @@ export function SessionMenu({
       case 'remind':
         openRemind({ sessionId: session.id, sessionTitle: displayTitle(session).name });
         return;
+      case 'openEditor':
+      case 'openTerminal':
+      case 'openFiles':
+        runOpen(session.id, id);
+        return;
       case 'carryOn':
         if (carryOn) carry.run(carryOn.id);
         return;
@@ -234,6 +246,7 @@ export function SessionMenu({
       can,
       cost,
       away: isPairedDevice(),
+      openWith: session.cwd ? programs : null,
     }),
     'page',
     modes.ctx,

@@ -22,6 +22,7 @@ import { ERRORS } from '@/lib/glossary-errors';
 import { ROW_MENU } from '@/lib/glossary-menus';
 import { TERMINAL } from '@/lib/glossary-terminal';
 import { displayTitle, titleText } from '@/lib/names';
+import { openEntries } from '@/lib/open-with';
 import { keyHint } from '@/lib/row-menu';
 import { continueEntry } from '@/lib/session-can';
 import { comingWait, isComing } from '@/lib/session-coming';
@@ -41,6 +42,7 @@ import { useSessionTodo } from './session-todo';
 import { SessionViews, useHostedRecord, useOpenPane } from './session-views';
 import { useContinueHere, useSessionCan } from './use-continue-here';
 import { useExhibitKeys } from './use-exhibit-keys';
+import { runOpen, useOpenWith } from './use-open-with';
 
 const isNotFound = (error: unknown): boolean => error instanceof ApiError && error.notFound;
 
@@ -95,6 +97,7 @@ export function SessionPage({ id }: { id: string }) {
   const { can, cost } = useSessionCan(data?.session ?? null, data?.liveWhere);
   const here = continueEntry(can, cost);
   const goOn = useContinueHere();
+  const programs = useOpenWith();
   useOfferActions(
     data
       ? {
@@ -124,6 +127,14 @@ export function SessionPage({ id }: { id: string }) {
               disabled: null,
               run: () => copyResumeCommand(data.session),
             },
+            // In the desktop app: its folder in the person's own programs, as its menu has them.
+            ...(data.session.cwd ? openEntries(programs) : []).map(({ id: action, label }) => ({
+              id: action,
+              label,
+              hint: null,
+              disabled: null,
+              run: () => runOpen(data.session.id, action),
+            })),
             // Not in Vitrine: Continue in Vitrine, as its menu has it, or why not now.
             ...(here
               ? [

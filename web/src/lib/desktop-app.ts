@@ -2,6 +2,8 @@
 // script (desktop/src-tauri/src/start.js) puts the bridge in the page of its main window and listens
 // for the panel's word. In a browser and on a phone there is no bridge, and nothing hears the word.
 
+import type { DesktopProgram } from '@shared/desktop-programs';
+
 /** Said by the panel's page on Escape: the app hides the panel's window. */
 export const PANEL_HIDE = 'vitrine-panel-hide';
 
@@ -12,7 +14,17 @@ interface DesktopBridge {
   noticesState: () => Promise<unknown>;
   /** Has the system ask the person whether the app may notify; how it stands then. */
   askNotices: () => Promise<unknown>;
+  /** The editors and terminals on this computer, of those the app knows. */
+  programs: () => Promise<unknown>;
+  /** Opens a session's folder; the app asks the server for it. */
+  openSessionFolder: (session: string, place: OpenPlace) => Promise<unknown>;
+  /** Opens a file of a session's folder, or shows it there: its path from that folder. */
+  showSessionFile: (session: string, file: string, place: FilePlace) => Promise<unknown>;
 }
+
+/** Where a session's folder can be opened, and where a file of it. */
+export type OpenPlace = 'editor' | 'terminal' | 'files';
+export type FilePlace = Exclude<OpenPlace, 'terminal'>;
 
 const bridgeOf = (page: object): Partial<DesktopBridge> | undefined =>
   (page as { __VITRINE_DESKTOP_BRIDGE__?: Partial<DesktopBridge> }).__VITRINE_DESKTOP_BRIDGE__;
@@ -70,3 +82,56 @@ export const noticesState = (page: object): Promise<NoticesState | null> =>
 /** Turn on: the system asks the person, and this answers how it stands once they have answered. */
 export const askNotices = (page: object): Promise<NoticesState | null> =>
   noticesBy(page, 'askNotices');
+
+/** The programs found on this computer, each list in the order the app looks. */
+export interface ProgramsHere {
+  editors: DesktopProgram[];
+  terminals: DesktopProgram[];
+}
+
+/** Whether this page can have a session's folder opened: not in a browser or an older app. */
+export const canOpen = (page: object): boolean => {
+  const bridge = bridgeOf(page);
+  return [bridge?.programs, bridge?.openSessionFolder, bridge?.showSessionFile].every(
+    (part) => typeof part === 'function',
+  );
+};
+
+const programList = (given: unknown): DesktopProgram[] =>
+  Array.isArray(given)
+    ? given.filter((p) => typeof p?.id === 'string' && typeof p?.name === 'string')
+    : [];
+
+/** The editors and terminals here; null where the app does not say. */
+export async function programsHere(page: object): Promise<ProgramsHere | null> {
+  if (!canOpen(page)) return null;
+  try {
+    const said = (await bridgeOf(page)?.programs?.()) as Partial<ProgramsHere> | null;
+    if (!said) return null;
+    return { editors: programList(said.editors), terminals: programList(said.terminals) };
+  } catch {
+    return null;
+  }
+}
+
+/** What became of an opening: null when it is done, else why not, in the app's words or `refused`. */
+async function outcome(asked: Promise<unknown> | undefined, refused: string) {
+  try {
+    const said = (await asked) as { ok?: unknown; say?: unknown } | null | undefined;
+    if (said?.ok === true) return null;
+    return typeof said?.say === 'string' && said.say ? said.say : refused;
+  } catch {
+    return refused;
+  }
+}
+
+export const openFolder = (page: object, session: string, place: OpenPlace, refused: string) =>
+  outcome(bridgeOf(page)?.openSessionFolder?.(session, place), refused);
+
+export const openFile = (
+  page: object,
+  session: string,
+  file: string,
+  place: FilePlace,
+  refused: string,
+) => outcome(bridgeOf(page)?.showSessionFile?.(session, file, place), refused);
