@@ -1481,7 +1481,7 @@ describe('finished work', () => {
   test('not with a question, a held request or a draft waiting', () => {
     const q = createRecord(db, 'cart', { kind: 'question', text: 'Which one?' }, 'agent');
     expect(turn(20)).toEqual([]);
-    giveAnswer(db, q?.id ?? '', 'The first', 'later');
+    giveAnswer(db, q?.id ?? '', 'The first', 'next');
     requests = [{ id: 'r1', sessionId: 'cart' } as ChatRequest];
     expect(turn(20, T0 + 60 * MIN)).toEqual([]);
     requests = [{ id: 'r1', sessionId: 'docs' } as ChatRequest];
