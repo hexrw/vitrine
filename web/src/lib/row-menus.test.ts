@@ -179,7 +179,7 @@ const todo = (record: Record<string, unknown>, hostedId: string | null = null): 
   }) as unknown as TodoItem;
 
 describe('a To do row’s menu', () => {
-  test('an open action: its session, Mark done and Drop, Select, History, copy', () => {
+  test('an open action: its session, Mark done and Drop, Later, Select, History, copy', () => {
     const menu = todoMenu(todo({ draft: 'Hello' }, 'h1'), {
       view: 'open',
       selected: false,
@@ -191,6 +191,7 @@ describe('a To do row’s menu', () => {
       'terminal',
       'close',
       'drop',
+      'later',
       'select',
       'history',
       'copyText',
@@ -240,7 +241,7 @@ describe('a To do row’s menu', () => {
       busy: false,
       place: 'session',
     });
-    expect(ids(menu)).toEqual(['close', 'drop', 'copyText']);
+    expect(ids(menu)).toEqual(['close', 'drop', 'later', 'copyText']);
   });
 });
 
