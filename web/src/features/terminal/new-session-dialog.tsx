@@ -1637,7 +1637,8 @@ function ResumeTab({
   const named = (s: HostedResumable) =>
     s.ticket ? ticketTitle(s.ticket, resumableTitle(s)) : resumableTitle(s);
   const title = titleTyped ?? (chosenSession ? named(chosenSession) : '');
-  const trust = trustChosen ?? trustByDefault(cwd, projects, host);
+  const trustDefault = trustByDefault(cwd, projects, host);
+  const trust = trustChosen ?? trustDefault;
   const folderWhy = useFolderWhy(startOptions, cwd);
   const opens = action?.kind === 'open' ? hosted.find((h) => h.id === action.hostedId) : undefined;
   // Running in another terminal, asleep in Vitrine: its page, which shows its last screen.
@@ -1995,7 +1996,7 @@ function ResumeTab({
               className={TEXT_FIELD}
             />
           </Field>
-          <Trust id={ids.trust} checked={trust} onChange={setTrust} />
+          <Trust id={ids.trust} checked={trust} asks={!trustDefault} onChange={setTrust} />
           <StartOptionsPart state={startOptions} refusal={refusal ?? folderWhy} />
         </>
       )}
