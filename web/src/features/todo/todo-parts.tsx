@@ -27,7 +27,7 @@ import { QuestionAnswerBox } from '@/features/answers/answer-box';
 import { deliveryWord } from '@/lib/answers';
 import { ago } from '@/lib/format';
 import { SESSIONS_PAGE } from '@/lib/glossary';
-import { HISTORY, SETTLED_WHY } from '@/lib/glossary-todo';
+import { ANSWER, HISTORY, SETTLED_WHY } from '@/lib/glossary-todo';
 import type { ShortcutId } from '@/lib/keymap';
 import { keyHint, keyShortcut } from '@/lib/row-menu';
 import { AUTHOR, expiryText, purgeText, settledText, todoSessionTitle } from '@/lib/todo';
@@ -100,6 +100,36 @@ export function ActButton({
       {Icon && <Icon aria-hidden="true" />}
       {label}
       {shortcut && <KeyMark shortcut={shortcut} filled={main} />}
+    </Button>
+  );
+}
+
+/** "Open the session", on `o`: its terminal where Vitrine runs it, else its page. */
+export function OpenSessionButton({
+  id,
+  hostedId,
+}: {
+  id: string;
+  hostedId: string | null | undefined;
+}) {
+  const words = (
+    <>
+      <SquareTerminal aria-hidden="true" />
+      {ANSWER.openSession}
+      <KeyMark shortcut="todo.session" />
+    </>
+  );
+  return (
+    <Button asChild size="sm" variant="outline" className="text-foreground no-underline">
+      {hostedId ? (
+        <Link to="/sessions/{-$id}" params={{ id: hostedId }} data-act="session">
+          {words}
+        </Link>
+      ) : (
+        <Link to="/s/$id" params={{ id }} data-act="session">
+          {words}
+        </Link>
+      )}
     </Button>
   );
 }

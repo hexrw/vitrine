@@ -60,6 +60,8 @@ function marks(line: TodoLine): Record<string, string | undefined> {
       return { 'data-native-dialog': line.ask.session.id };
     case 'screen':
       return { 'data-screen-ask': line.hosted.id };
+    case 'automation':
+      return { 'data-automation': line.entry.key };
     case 'reminder':
       return {
         'data-reminder': line.entry.reminderId,

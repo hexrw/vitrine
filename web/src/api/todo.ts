@@ -4,6 +4,7 @@ import type {
   RecordResponse,
   RecordVersionsResponse,
   TodoCloseResponse,
+  TodoLeaveResponse,
   TodoReopenResponse,
 } from '@shared/types';
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -50,6 +51,14 @@ export function useCloseOlder() {
         body: jsonBody({ days }),
       }),
     onSuccess: refresh,
+  });
+}
+
+/** Leaves a missed run, or a carry-on held after a sleep, as it is (TodoAutomation.key). */
+export function useLeaveTodo() {
+  return useMutation({
+    mutationFn: (key: string) =>
+      api<TodoLeaveResponse>('/api/todo/leave', { method: 'POST', body: jsonBody({ key }) }),
   });
 }
 

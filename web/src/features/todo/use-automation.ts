@@ -1,0 +1,66 @@
+// The two acts of each thing Vitrine does by itself that waits on To do, through the routes its own
+// page calls, and Leave it, which only To do has. The list and the counts are asked again after.
+import type { TodoAutomation } from '@shared/types';
+import { useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import { toast } from 'sonner';
+import { useCarryOn, useWakeUpAction } from '@/api/lifecycle';
+import { useRoutineCall } from '@/api/routines';
+import { useLeaveTodo } from '@/api/todo';
+import { toastFailure } from '@/features/errors/toast-failure';
+import { AUTOMATION } from '@/lib/glossary-todo';
+
+export function useAutomationActs(): {
+  act: (entry: TodoAutomation, which: 'main' | 'leave') => void;
+  busy: boolean;
+} {
+  const client = useQueryClient();
+  const routine = useRoutineCall();
+  const wake = useWakeUpAction();
+  const carryOn = useCarryOn();
+  const leave = useLeaveTodo();
+  const [busy, setBusy] = useState(false);
+  const call = (a: TodoAutomation, main: boolean): Promise<unknown> | null => {
+    switch (a.kind) {
+      case 'proposed':
+        return a.routineId
+          ? routine.mutateAsync({ id: a.routineId, call: main ? 'accept' : 'dismiss' })
+          : null;
+      case 'paused':
+        return a.routineId && main
+          ? routine.mutateAsync({ id: a.routineId, call: 'resume' })
+          : null;
+      case 'missed':
+        if (!main) return leave.mutateAsync(a.key);
+        return a.routineId ? routine.mutateAsync({ id: a.routineId, call: 'run' }) : null;
+      case 'wake-held':
+        return a.scheduleId
+          ? wake.mutateAsync({ id: a.scheduleId, action: main ? 'now' : 'cancel' })
+          : null;
+      case 'carry-on':
+        if (!main) return leave.mutateAsync(a.key);
+        return a.scheduleId ? carryOn.mutateAsync(a.scheduleId) : null;
+    }
+  };
+  return {
+    busy,
+    act: (a, which) => {
+      const words = AUTOMATION.kinds[a.kind];
+      const sent = call(a, which === 'main');
+      if (!sent) return;
+      setBusy(true);
+      sent
+        .then(
+          async () => {
+            toast.success(which === 'main' ? words.did(a.title) : words.left(a.title));
+            await Promise.all(
+              ['todo', 'board'].map((key) => client.invalidateQueries({ queryKey: [key] })),
+            );
+          },
+          (error: Error) =>
+            toastFailure(AUTOMATION.failed(which === 'main' ? words.main : words.leave), error),
+        )
+        .finally(() => setBusy(false));
+    },
+  };
+}

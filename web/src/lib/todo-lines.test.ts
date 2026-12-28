@@ -3,6 +3,7 @@ import type {
   HostedSession,
   ReminderEntry,
   SessionCard,
+  TodoAutomation,
   TodoDialog,
   TodoImprovements,
   TodoItem,
@@ -81,6 +82,9 @@ const answered = (id: string, of: string): TodoItem =>
 
 const OPEN: TodoOpen = {
   asks: [{ key: 'k', session: session('d'), dialog: dialog(), request: null, since: NOW } as Ask],
+  automation: [
+    { key: 'missed:m', kind: 'missed', title: 'Morning brief', why: 'The Mac slept', at: NOW },
+  ],
   screens: [{ id: 'h1', title: 'Print the labels', cwd: '/x' } as unknown as HostedSession],
   reminders: [
     { id: 'r1', kind: 'reminder', title: 'Check the deploy', at: NOW, links: {} },
@@ -99,6 +103,7 @@ describe('the open view’s sections', () => {
     const sections = openSections(OPEN, NOW);
     expect(sections.map((s) => s.key)).toEqual([
       'asks',
+      'automation',
       'reminders',
       'session-s',
       'session-t',
@@ -113,11 +118,11 @@ describe('the open view’s sections', () => {
   });
 
   test('the count is the lines that wait: answers on their way do not', () => {
-    expect(countLines(openSections(OPEN, NOW))).toBe(7);
+    expect(countLines(openSections(OPEN, NOW))).toBe(8);
   });
 
   test('nothing listed, no section', () => {
-    const none = { asks: [], screens: [], reminders: [], groups: [], checks: [] };
+    const none = { asks: [], screens: [], automation: [], reminders: [], groups: [], checks: [] };
     expect(openSections({ ...none, improvements: [], waiting: [], waitingGone: [] }, NOW)).toEqual(
       [],
     );
@@ -151,6 +156,18 @@ describe('a line’s look', () => {
     });
     expect(look(item('a', { state: 'done', closedAt: NOW }), true).shape).toBe('done');
     expect(look(item('a', { state: 'dropped', closedAt: NOW }), true).shape).toBe('asleep');
+  });
+
+  test('a routine only waits; a session whose wake-up is held stands still', () => {
+    const entry = (kind: TodoAutomation['kind']) =>
+      lineLook(
+        { kind: 'automation', key: 'a', entry: { key: 'a', kind, title: 'T', why: 'W', at: NOW } },
+        NOW,
+      );
+    expect(entry('missed')).toMatchObject({ shape: 'idle', second: 'Missed run · W' });
+    expect(entry('proposed').shape).toBe('idle');
+    expect(entry('wake-held').shape).toBe('waiting');
+    expect(entry('carry-on').shape).toBe('waiting');
   });
 
   test('its session where no heading says it, else what is asked', () => {
@@ -210,7 +227,7 @@ describe('the field over the list', () => {
   });
 
   test('empty, it keeps everything', () => {
-    expect(found('  ').length).toBe(9);
+    expect(found('  ').length).toBe(10);
   });
 });
 

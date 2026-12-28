@@ -16,7 +16,7 @@ import { createRoutine, type NewRoutine } from '../src/core/routines.ts';
 import * as t from '../src/core/schema.ts';
 import { parseSettingsPatch, resetSettings, setSettings } from '../src/core/settings.ts';
 import { ensureSession, listSessions } from '../src/core/store.ts';
-import { automationWaiting } from '../src/core/todo.ts';
+import { automationWaiting, todoCounts } from '../src/core/todo.ts';
 import { FrameReader, jsonFrame, parseMessage } from '../src/daemon/protocol.ts';
 import { desktopRoutes } from '../src/server/desktop-routes.ts';
 import { needsYou } from '../src/shared/needs-you.ts';
@@ -130,6 +130,7 @@ describe('what waits and what works', () => {
     db.delete(t.transcripts).run();
     db.delete(t.workRecords).run();
     db.delete(t.hostedSessions).run();
+    db.delete(t.routines).run();
     db.delete(t.sessions).run();
   });
 
@@ -158,7 +159,7 @@ describe('what waits and what works', () => {
     // Two ask, one left a question: what the pages count from the board's cards.
     expect(said.count).toBe(3);
     expect(said.count).toBe(needsYou(listSessions(db), []).count);
-    // A proposed routine, which the pages do not count yet, is in no other number either.
+    // A proposed routine waits on the owner too.
     const proposal: NewRoutine = {
       name: 'Morning brief',
       action: 'start',
@@ -172,7 +173,9 @@ describe('what waits and what works', () => {
     };
     createRoutine(db, proposal);
     expect(automationWaiting(db)).toHaveLength(1);
-    expect((await ask(NONE)).count).toBe(3);
+    const all = (await ask(NONE)).count;
+    expect(all).toBe(4);
+    expect(all).toBe(needsYou(listSessions(db), [], todoCounts(db)).count);
   });
 
   test('a session that asks on its own screen counts, by the daemon’s word', async () => {

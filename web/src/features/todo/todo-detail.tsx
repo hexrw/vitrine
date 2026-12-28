@@ -16,6 +16,7 @@ import { HOME } from '@/lib/glossary-home';
 import { REMINDERS } from '@/lib/glossary-reminders';
 import {
   ANSWER,
+  AUTOMATION,
   DROP,
   IMPROVE_TODO,
   MARK_ANSWERED,
@@ -33,8 +34,9 @@ import { itemKind, lineText, type TodoLine } from '@/lib/todo-lines';
 import { opensHere, type TodoAction } from '@/lib/todo-menu';
 import { cn } from '@/lib/utils';
 import { type ReminderActs, reminderFacts, SnoozeButton } from '../reminders/reminder-rows';
+import { AutomationParts } from './automation-detail';
 import { hasMenu } from './todo-menu-box';
-import { ActButton, KeyMark, Source, TodoBody } from './todo-parts';
+import { ActButton, OpenSessionButton, Source, TodoBody } from './todo-parts';
 
 export interface DetailActs {
   item: (line: TodoLine & { kind: 'item' }, id: TodoAction) => void;
@@ -58,30 +60,6 @@ function checkCounts(s: SessionCard): string {
     .filter(([n]) => Number(n) > 0)
     .map(([n, what]) => `${n} ${what}`)
     .join(', ');
-}
-
-/** "Open session", on `o`: its terminal where Vitrine runs it, else its page. */
-function OpenSessionButton({ id, hostedId }: { id: string; hostedId: string | null | undefined }) {
-  const words = (
-    <>
-      <SquareTerminal aria-hidden="true" />
-      {ANSWER.openSession}
-      <KeyMark shortcut="todo.session" />
-    </>
-  );
-  return (
-    <Button asChild size="sm" variant="outline" className="text-foreground no-underline">
-      {hostedId ? (
-        <Link to="/sessions/{-$id}" params={{ id: hostedId }} data-act="session">
-          {words}
-        </Link>
-      ) : (
-        <Link to="/s/$id" params={{ id }} data-act="session">
-          {words}
-        </Link>
-      )}
-    </Button>
-  );
 }
 
 function Parts({
@@ -214,6 +192,8 @@ function Parts({
           </Button>
         </div>
       );
+    case 'automation':
+      return <AutomationParts entry={line.entry} now={now} />;
     case 'reminder': {
       const { entry } = line;
       const { hostedId, sessionId, url } = entry.links;
@@ -317,6 +297,13 @@ function Facts({ line, now }: { line: TodoLine; now: number }): ReactNode {
       );
     case 'screen':
       return <span className="text-foreground">{hostedTitle(line.hosted)}</span>;
+    case 'automation':
+      return (
+        <>
+          <span>{AUTOMATION.kinds[line.entry.kind].what}</span>
+          <span>{ago(line.entry.at, now)}</span>
+        </>
+      );
     case 'reminder':
       return <span>{reminderFacts(line.entry, now)}</span>;
     case 'check': {

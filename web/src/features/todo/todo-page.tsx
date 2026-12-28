@@ -206,6 +206,7 @@ export function TodoPage() {
   const rest: Omit<TodoOpen, 'groups'> = {
     asks,
     screens,
+    automation: data?.automation ?? [],
     reminders: data?.reminders ?? [],
     checks: open ? sessionsToCheck(sessions) : [],
     improvements: data?.improvements ?? [],
@@ -217,7 +218,15 @@ export function TodoPage() {
   const whole =
     filter === 'all'
       ? rest
-      : { ...rest, reminders: [], checks: [], improvements: [], waiting: [], waitingGone: [] };
+      : {
+          ...rest,
+          automation: [],
+          reminders: [],
+          checks: [],
+          improvements: [],
+          waiting: [],
+          waitingGone: [],
+        };
   const listed = arranged
     ? openSections({ ...whole, groups: arranged.groups }, now)
     : groupSections(groupTodo(query ? kept : kept.slice(0, limit), groupBy), null);

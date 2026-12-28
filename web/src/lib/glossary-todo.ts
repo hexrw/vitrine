@@ -3,7 +3,7 @@
 // history names. Kept apart from glossary.ts because only pages loaded on demand show them (To
 // do, a session's page), so the board's first load does not carry them. The same rule holds:
 // one label per concept, taken from here.
-import type { ActionKind, RecordAuthor } from '@shared/types';
+import type { ActionKind, RecordAuthor, TodoAutomationKind } from '@shared/types';
 
 export const ACTION_KIND: Record<ActionKind, string> = {
   manual: 'By hand',
@@ -215,6 +215,69 @@ export const ANSWER = {
   openSession: 'Open the session',
   dialogSent: 'Answered in the session',
   dialogFailed: 'Could not answer the dialog',
+} as const;
+
+/** What Vitrine does by itself that waits for the owner: routines, wake-ups and carry-ons held. */
+export const AUTOMATION = {
+  section: 'Routines and wake-ups',
+  /** Per kind: what it is, its first act and the one that lets it go, and what the toasts say. */
+  kinds: {
+    proposed: {
+      what: 'Proposed routine',
+      main: 'Accept',
+      leave: 'Decline',
+      did: (name: string) => `${name} accepted`,
+      left: (name: string) => `${name} declined`,
+    },
+    paused: {
+      what: 'Paused itself',
+      main: 'Resume',
+      leave: '',
+      did: (name: string) => `${name} resumed`,
+      left: (name: string) => name,
+    },
+    missed: {
+      what: 'Missed run',
+      main: 'Run now',
+      leave: 'Leave it',
+      did: (name: string) => `${name} started`,
+      left: (name: string) => `Left the missed run of ${name}`,
+    },
+    'wake-held': {
+      what: 'Held wake-up',
+      main: 'Wake now',
+      leave: 'Cancel',
+      did: (name: string) => `Waking ${name}`,
+      left: (name: string) => `Cancelled the wake-up of ${name}`,
+    },
+    'carry-on': {
+      what: 'Stopped by a sleep',
+      main: 'Carry on',
+      leave: 'Leave it',
+      did: (name: string) => `${name} carries on`,
+      left: (name: string) => `Left ${name} as it is`,
+    },
+  } satisfies Record<
+    TodoAutomationKind,
+    {
+      what: string;
+      main: string;
+      leave: string;
+      did: (name: string) => string;
+      left: (name: string) => string;
+    }
+  >,
+  see: 'See it in Routines',
+  runs: 'See the runs',
+  folder: 'Folder',
+  times: 'When',
+  next: 'Next times',
+  model: 'Model',
+  effort: 'Effort',
+  permissions: 'Permissions',
+  reading: 'Reading the whole of it',
+  notRead: 'The whole of it could not be read, so it cannot be accepted here.',
+  failed: (act: string) => `${act} did not work`,
 } as const;
 
 /** A session's question card: its description, options, attachments and wait (docs/questions.md). */

@@ -53,7 +53,7 @@ export const HOME = {
   openTodo: 'Open To do',
   /** How many and from how many sessions, beside a heading. */
   countFrom: (n: number, sessions: number) =>
-    `${n} from ${sessions} ${sessions === 1 ? 'session' : 'sessions'}`,
+    sessions === 0 ? `${n}` : `${n} from ${sessions} ${sessions === 1 ? 'session' : 'sessions'}`,
   /** The wall's heading, its one line when empty and the way to everything else. */
   newSince: 'New since you last looked',
   wallEmpty: 'Nothing new since you last looked.',

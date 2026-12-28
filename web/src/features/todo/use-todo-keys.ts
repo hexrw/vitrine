@@ -42,8 +42,12 @@ function openMain(): boolean {
     return true;
   }
   if (pressAct('open')) return true;
-  const draft = detail.querySelector<HTMLElement>('[data-slot="draft"] button');
-  (draft ?? detail).focus();
+  // A routine or a held wake-up: onto its first button, which another press then does. A draft: onto
+  // its Copy. Else the detail itself, so Tab goes on into it (a permission's card).
+  const at = detail.querySelector<HTMLElement>(
+    '[data-act="main"]:not(:disabled), [data-slot="draft"] button',
+  );
+  (at ?? detail).focus();
   return true;
 }
 

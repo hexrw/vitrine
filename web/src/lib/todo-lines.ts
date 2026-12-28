@@ -7,6 +7,7 @@ import type {
   HostedSession,
   ReminderEntry,
   SessionCard,
+  TodoAutomation,
   TodoDialog,
   TodoImprovements,
   TodoItem,
@@ -19,6 +20,7 @@ import { REMINDERS } from './glossary-reminders';
 import {
   ACTION_KIND,
   ANSWER,
+  AUTOMATION,
   IMPROVE_TODO,
   QUESTION,
   QUESTION_CARD,
@@ -28,7 +30,15 @@ import { hostedTitle, screenAsk } from './hosted';
 import { displayTitle } from './names';
 import { checkStateWords } from './owners-word';
 import type { Ask } from './panel';
-import { sessionEnded, settledText, type TodoGroup, todoSessionTitle } from './todo';
+import {
+  automationKey,
+  improvementKey,
+  reminderKey,
+  sessionEnded,
+  settledText,
+  type TodoGroup,
+  todoSessionTitle,
+} from './todo';
 import { urgencyReason } from './todo-order';
 
 export type TodoLine =
@@ -36,6 +46,8 @@ export type TodoLine =
   | { kind: 'dialog'; key: string; ask: Ask }
   /** A session that asks on its own screen before Claude has started. */
   | { kind: 'screen'; key: string; hosted: HostedSession }
+  /** A routine, a wake-up or a carry-on that waits for a decision. */
+  | { kind: 'automation'; key: string; entry: TodoAutomation }
   | { kind: 'reminder'; key: string; entry: ReminderEntry }
   /** An open or a closed question or action item. */
   | { kind: 'item'; key: string; item: TodoItem }
@@ -65,6 +77,7 @@ export const itemLine = (item: TodoItem): TodoLine => ({
 export interface TodoOpen {
   asks: readonly Ask[];
   screens: readonly HostedSession[];
+  automation: readonly TodoAutomation[];
   reminders: readonly ReminderEntry[];
   /** The open items' groups, in their order (arrangeTodo). */
   groups: readonly TodoGroup[];
@@ -75,7 +88,7 @@ export interface TodoOpen {
 }
 
 /**
- * The open view's sections. First what is stopped until it is answered or came due; then the items,
+ * The open view's sections. First what is stopped until it is answered or decided, or came due; then the items,
  * the most urgent group first; then what can wait: finished work to look at, improvements, and the
  * answers on their way.
  */
@@ -103,11 +116,20 @@ export function openSections(from: TodoOpen, now: number): TodoSection[] {
       ],
     },
     {
+      key: 'automation',
+      label: AUTOMATION.section,
+      lines: from.automation.map((entry) => ({
+        kind: 'automation',
+        key: automationKey(entry),
+        entry,
+      })),
+    },
+    {
       key: 'reminders',
       label: REMINDERS.todoSection,
       lines: from.reminders.map((entry) => ({
         kind: 'reminder',
-        key: `reminder-${entry.id}`,
+        key: reminderKey(entry),
         entry,
       })),
     },
@@ -122,7 +144,7 @@ export function openSections(from: TodoOpen, now: number): TodoSection[] {
       label: IMPROVE_TODO.section,
       lines: from.improvements.map((entry) => ({
         kind: 'improvement',
-        key: `improvement-${entry.runId}`,
+        key: improvementKey(entry),
         entry,
       })),
     },
@@ -180,6 +202,7 @@ export function lineText(line: TodoLine): string {
       return dialogWords(line.ask.dialog);
     case 'screen':
       return screenAsk(line.hosted);
+    case 'automation':
     case 'reminder':
       return line.entry.title;
     case 'item':
@@ -262,6 +285,18 @@ export function lineLook(line: TodoLine, now: number, named = true): LineLook {
         shape: 'waiting',
         at: line.hosted.startedAt,
       };
+    case 'automation': {
+      const { entry } = line;
+      // Held back, the session stands still; a routine only waits.
+      const still = entry.kind === 'wake-held' || entry.kind === 'carry-on';
+      return {
+        ...ring,
+        second: [AUTOMATION.kinds[entry.kind].what, entry.why].filter(Boolean).join(' · '),
+        tone: still ? 'waiting' : 'plain',
+        shape: still ? 'waiting' : 'idle',
+        at: entry.at,
+      };
+    }
     case 'reminder':
       return {
         ...ring,

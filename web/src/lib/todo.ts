@@ -7,7 +7,10 @@ import type {
   ActionKind,
   RecordAuthor,
   RecordVersion,
+  ReminderEntry,
   SettledBy,
+  TodoAutomation,
+  TodoImprovements,
   TodoItem,
   TodoSession,
   TodoView,
@@ -89,6 +92,12 @@ export interface TodoGroup {
   session?: TodoSession;
   items: TodoItem[];
 }
+
+/** The keys of the lines that are no item, as the address of To do names them (`?item=`). */
+export const automationKey = (a: Pick<TodoAutomation, 'key'>): string => `automation-${a.key}`;
+export const reminderKey = (e: Pick<ReminderEntry, 'id'>): string => `reminder-${e.id}`;
+export const improvementKey = (e: Pick<TodoImprovements, 'runId'>): string =>
+  `improvement-${e.runId}`;
 
 /** A session's title as To do says it: its ticket apart, then its name. */
 export const todoSessionTitle = (session: TodoSession) =>

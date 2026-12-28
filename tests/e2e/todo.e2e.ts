@@ -246,9 +246,12 @@ test('to do: items from two sessions, a draft copied, its history, done, and the
 
   await page.goto('/todo');
   await expect(page.getByRole('heading', { level: 1, name: 'To do' })).toBeVisible();
-  // Two open action items, the open question, the dialog checkout waits on and the invoices waiting
-  // for a check: five.
-  await expect(badge(page)).toHaveText('Needs you: 5');
+  // Two open action items, the open question, the dialog checkout waits on, the invoices waiting for
+  // a check, a routine proposed and one that paused itself, and a batch of improvements: eight, on
+  // the page as in the sidebar.
+  await expect(badge(page)).toHaveText('Needs you: 8');
+  await expect(page.locator('[data-todo-count]')).toHaveText('8');
+  await expect(page.getByRole('main').locator('[data-todo-line]')).toHaveCount(8);
   await expect(page.locator('[data-check-session]')).toHaveCount(1);
   const reply = todoLine(page, ACTIONS.cart.title);
   const message = todoLine(page, ACTIONS.checkout.title);
@@ -292,7 +295,7 @@ test('to do: items from two sessions, a draft copied, its history, done, and the
   await expect(reply).toHaveCount(0);
   // The next line is current, its detail shows.
   await expect(todoDetail(page)).toHaveCount(1);
-  await expect(badge(page)).toHaveText('Needs you: 4');
+  await expect(badge(page)).toHaveText('Needs you: 7');
 
   // The closed view: the item just done, and the one nobody touched, expired.
   await page.getByRole('radio', { name: 'Closed' }).click();
@@ -391,4 +394,86 @@ test('by keys alone: found, an option chosen, three items closed, a permission a
   } finally {
     await page.request.post('/api/todo/close', { data: { ids, state: 'dropped' } });
   }
+});
+
+test('routines and held wake-ups wait on To do: a proposal shown whole before Accept, a missed run left', async ({
+  page,
+}) => {
+  const at = Date.now() - 3_600_000;
+  const PROMPT = 'Read the open pull requests.\nSay which one waits longest, and on whom.';
+  let automation = [
+    {
+      key: 'proposed:r1',
+      kind: 'proposed',
+      title: 'Morning brief',
+      why: 'A session proposed it. Every weekday at 09:00, in /srv/shop.',
+      at,
+      routineId: 'r1',
+    },
+    {
+      key: 'missed:run1',
+      kind: 'missed',
+      title: 'Nightly check',
+      why: 'The computer was asleep.',
+      at,
+      routineId: 'r2',
+      runId: 'run1',
+    },
+  ];
+  const calls: string[] = [];
+  await page.route(/\/api\/todo\?/, async (route) => {
+    const response = await wholeAnswer(route);
+    await route.fulfill({ response, json: { ...(await response.json()), automation } });
+  });
+  // The whole of the proposal comes late: until then Accept is off.
+  let read = () => {};
+  const asked = new Promise<void>((done) => {
+    read = done;
+  });
+  await page.route('**/api/routines/r1', async (route) => {
+    await asked;
+    await route.fulfill({
+      json: {
+        routine: {
+          id: 'r1',
+          name: 'Morning brief',
+          prompt: PROMPT,
+          command: null,
+          cwd: '/srv/shop',
+          whenText: 'Every weekday at 09:00',
+        },
+        runs: [],
+      },
+    });
+  });
+  await page.route('**/api/routines/r1/accept', async (route) => {
+    calls.push('accept');
+    automation = automation.filter((a) => a.routineId !== 'r1');
+    await route.fulfill({ json: { ok: true } });
+  });
+  await page.route('**/api/todo/leave', async (route) => {
+    calls.push(`leave ${(route.request().postDataJSON() as { key: string }).key}`);
+    automation = [];
+    await route.fulfill({ json: { ok: true } });
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/todo');
+  const section = page.getByRole('main').getByRole('region', { name: 'Routines and wake-ups' });
+  const line = (name: string) => section.getByRole('listitem').filter({ hasText: name });
+  await expect(section.getByRole('listitem')).toHaveCount(2);
+
+  const proposal = await openLine(page, line('Morning brief'));
+  const accept = proposal.getByRole('button', { name: 'Accept' });
+  await expect(accept).toBeDisabled();
+  read();
+  await expect(proposal.locator('[data-automation-whole]')).toHaveText(PROMPT);
+  await expect(proposal).toContainText('/srv/shop');
+  await accept.click();
+  await expect(line('Morning brief')).toHaveCount(0);
+
+  const missed = await openLine(page, line('Nightly check'));
+  await expect(missed.getByRole('button', { name: 'Run now' })).toBeVisible();
+  await missed.getByRole('button', { name: 'Leave it' }).click();
+  await expect(section).toHaveCount(0);
+  expect(calls).toEqual(['accept', 'leave missed:run1']);
 });

@@ -123,10 +123,11 @@ export default function HomePane({ intro }: { intro?: ReactNode }) {
   const items = newItems(days.data?.days ?? [], since);
   const wall = wallLayout(items, shown);
   const all = board.data?.sessions ?? [];
-  const needs = needsYou(all, run).count;
-  const lines = needsLines(needsCards(todo.data), all, run);
+  const needs = needsYou(all, run, board.data?.todo).count;
+  const lines = needsLines(needsCards(todo.data), all, run, todo.data);
   const busy = workingNow(all);
-  const stopped = stoppedOrDue(run, now);
+  const held = (todo.data?.automation ?? []).flatMap((a) => a.scheduleId ?? []);
+  const stopped = stoppedOrDue(run, now, new Set(held));
   const sessions = new Map(all.map((s): [string, SessionCard] => [s.id, s]));
   // Archived sessions are left out of the count, as on the board's line.
   const working = boardTally(all).working;
@@ -300,7 +301,8 @@ function NeedsYou({
         {HOME.needsYou}
         {count > 0 && (
           <span className="font-normal text-muted-foreground">
-            {HOME.countFrom(count, blocks.length)}
+            {/* A routine or a reminder is of no session. */}
+            {HOME.countFrom(count, blocks.filter((b) => b.lines.some((l) => !l.todo)).length)}
           </span>
         )}
       </h2>
@@ -379,13 +381,14 @@ function BlockTitle({
   const from = card?.kind === 'dialog' ? card.dialog.session : card?.item.session;
   const check = block.lines.find((l) => l.check)?.check;
   const hosted = block.lines.find((l) => l.hosted)?.hosted;
+  const own = block.lines.find((l) => l.todo)?.todo;
   const name = from
     ? sessionLabel(from).name
     : check
       ? displayTitle(check).name
       : hosted
         ? hostedTitle(hosted)
-        : '';
+        : (own?.title ?? '');
   return (
     <div
       data-home-session=""
@@ -404,9 +407,13 @@ function BlockTitle({
         <Link to="/s/$id" params={{ id: check.id }} className={TITLE_LINK}>
           {name}
         </Link>
+      ) : hosted ? (
+        <Link to="/sessions/{-$id}" params={{ id: hosted.id }} className={TITLE_LINK}>
+          {name}
+        </Link>
       ) : (
-        hosted && (
-          <Link to="/sessions/{-$id}" params={{ id: hosted.id }} className={TITLE_LINK}>
+        own && (
+          <Link to="/todo" search={{ item: own.key }} className={TITLE_LINK}>
             {name}
           </Link>
         )
@@ -474,6 +481,17 @@ function Line({
             className="text-foreground no-underline"
           >
             {OPEN_CHECKS}
+          </Link>
+        </Button>
+      ) : line.todo ? (
+        <Button asChild size="sm" variant="ghost" className="min-w-18">
+          <Link
+            to="/todo"
+            search={{ item: line.todo.key }}
+            aria-label={HOME.actionOn(HOME.details, line.todo.title)}
+            className="text-foreground no-underline"
+          >
+            {HOME.details}
           </Link>
         </Button>
       ) : (

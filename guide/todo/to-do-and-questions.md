@@ -6,7 +6,7 @@ order: 510
 keywords: [to do, todo, keyboard, shortcuts, questions, answer question, action items, tasks for me, waiting on me, what needs me, needs you, drafts, reminder due, open items]
 ---
 
-The **To do** page (G I, the count beside it in the sidebar) lists what sessions wait on you for: a line each at the left, and the whole of the current one at the right, with its answer box and its buttons. In a narrow window it opens under its line; on a phone a press opens it as a page of its own, with Back at the top.
+The **To do** page (G I, the count beside it in the sidebar) lists everything that waits on you, so a count of nothing means nothing waits: a line each at the left, and the whole of the current one at the right, with its answer box and its buttons. In a narrow window it opens under its line; on a phone a press opens it as a page of its own, with Back at the top.
 
 Items stand under the title of their session, the most urgent first, and a heading says why it stands where it does: "waits for you now" while a session is stopped at your answer, "cache until 14:32" when answering later costs more, "expires tomorrow". The order holds while you work in the list; what comes in above meanwhile waits behind "2 new above".
 
@@ -15,6 +15,7 @@ At the top of the page: **Find in this list** (/), **Filters** (F), which keeps 
 ## What it lists
 
 - **Claude Code asks**, first on the page: dialogs and permission prompts a session is stopped at until you answer. A session that asks before Claude has started, such as whether to trust its folder, has a line there with **Open the session**: you answer it in its terminal. **Answer one by one** in the page's menu shows them one at a time ([Answer what waits, one by one](answer-one-by-one.md)); it is off while no session waits on an answer.
+- **Routines and wake-ups**: a routine a session proposed (**Accept** or **Decline**, with its whole prompt, folder and times shown first), one that paused itself after failures (**Resume**), a run that was missed (**Run now** or **Leave it**), and a session's wake-up that was held back (**Wake now** or **Cancel**).
 - **Questions** a session asked you, with its suggested answers.
 - **Action items**: things to do outside the conversation, such as **Post a comment**, **Send a message**, **Review or approve**, **Provide something** or something **By hand**. Each shows the exact text to use with a copy button, where it goes as a link, its session and its age.
 - Reminders that came due ([Reminders](../scheduling/reminders.md)).
