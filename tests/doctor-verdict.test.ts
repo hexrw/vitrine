@@ -1,0 +1,71 @@
+// The doctor's first line (src/core/doctor-verdict.ts): it works or not, and which lines to look at.
+import { describe, expect, test } from 'bun:test';
+import { type DoctorLine, doctorVerdict, toLookAt } from '../src/core/doctor-verdict.ts';
+
+/** A healthy install, as the doctor says it. */
+const WELL: DoctorLine[] = [
+  { label: 'schema', value: "57, this build's own" },
+  { label: 'server', value: 'up at http://localhost:4747' },
+  { label: 'web ui', value: 'built in /Users/me/vitrine/web/dist' },
+  { label: 'secrets', value: 'no /Users/me/vitrine/data/secrets.env' },
+  { label: '', value: 'unset: GITHUB_TOKEN, GITLAB_TOKEN' },
+  { label: 'page', value: '0 items, missing: goal, criteria' },
+  { label: 'hooks', value: 'installed in /Users/me/.claude/settings.json' },
+  { label: 'heavy slot', value: 'on; its hooks installed' },
+  { label: 'sessions', value: 'daemon up (pid 12, protocol 9), 0 of 0 sessions running' },
+  {
+    label: 'claude code',
+    value: 'Claude Code 99.0.0: new enough (2.1.326 or newer), at /bin/claude',
+  },
+  { label: 'node', value: '/usr/local/bin/node' },
+];
+const but = (...changed: DoctorLine[]): DoctorLine[] =>
+  WELL.map((line) => changed.find((c) => c.label === line.label) ?? line);
+
+describe('the verdict of vitrine doctor', () => {
+  test('a healthy install works, and nothing needs attention', () => {
+    expect(toLookAt(WELL)).toEqual([]);
+    expect(doctorVerdict(WELL)).toBe('Vitrine works. Nothing needs your attention.');
+  });
+
+  test('what is not needed for the page is counted and named, and Vitrine still works', () => {
+    const lines = [
+      ...but({ label: 'node', value: 'missing (only screenshots and recordings need it)' }),
+      { label: 'ffmpeg', value: 'missing' },
+      { label: 'ffprobe', value: 'missing' },
+    ];
+    expect(doctorVerdict(lines)).toStartWith('Vitrine works. 2 things to look at: node, ffmpeg (');
+  });
+
+  test('no server, no daemon or no Claude Code: it does not work, and those come first', () => {
+    const lines = but(
+      { label: 'server', value: 'NOT reachable at http://localhost:4747 (start: vitrine serve)' },
+      {
+        label: 'hooks',
+        value: 'NOT installed in /Users/me/.claude/settings.json (vitrine hooks install)',
+      },
+      {
+        label: 'claude code',
+        value: 'Claude Code 2.0.1 is too old (/bin/claude): Vitrine needs 2.1.326 or newer',
+      },
+    );
+    expect(doctorVerdict(lines)).toStartWith(
+      'Vitrine does not work as it should. 2 things to fix: server, claude code; to look at: hooks (',
+    );
+    expect(
+      doctorVerdict(but({ label: 'sessions', value: 'daemon NOT running on /tmp/s.sock' })),
+    ).toContain('1 thing to fix: sessions');
+  });
+
+  test('a line that goes on under another counts for the one above it', () => {
+    const lines: DoctorLine[] = [
+      { label: 'data dir', value: '/Users/me/vitrine/data' },
+      { label: '', value: 'open to other accounts: chmod 700 /Users/me/vitrine/data' },
+      { label: '', value: 'warning: and once more' },
+    ];
+    expect(toLookAt(lines)).toEqual(['data dir']);
+    expect(
+      toLookAt([{ label: 'hooks', value: 'Stop missing in /x (vitrine hooks install)' }]),
+    ).toEqual(['hooks']);
+  });
+});

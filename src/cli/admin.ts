@@ -21,6 +21,7 @@ import { checkStatement, QUERY_ROWS_DEFAULT, QUERY_ROWS_MAX } from '../core/data
 import { dataFolderLine } from '../core/data-folder.ts';
 import { SqliteData, sqliteSyntaxError } from '../core/data-sqlite.ts';
 import { open } from '../core/db.ts';
+import { type DoctorLine, doctorVerdict } from '../core/doctor-verdict.ts';
 import { allowedNames, extraHostNames, listenWarning, shownName } from '../core/host-names.ts';
 import { applyDoctor } from '../core/improve-apply.ts';
 import { pruneDoctor } from '../core/improve-close.ts';
@@ -334,8 +335,6 @@ async function setupBrowser(input: Input): Promise<void> {
   process.exitCode = code;
 }
 
-const line = (label: string, value: string) => console.log(`${label.padEnd(10)} ${value}`);
-
 /** The names the server answers to in Host (src/server/gate.ts), and the extra ones set. */
 function hostNameLines(): string[] {
   const own = [...allowedNames({ listen: listenHost(), url: publicUrl() })].map(shownName);
@@ -547,6 +546,21 @@ async function doctor(input: Input): Promise<void> {
     return;
   }
   if (input.flag('server')) return doctorServer();
+  // The verdict comes first, so the lines wait for it; a check that throws still shows them.
+  const said: DoctorLine[] = [];
+  try {
+    await doctorLines(input, (label, value) => said.push({ label, value }));
+    console.log(`${doctorVerdict(said)}\n`);
+  } finally {
+    for (const { label, value } of said) console.log(`${label.padEnd(10)} ${value}`);
+  }
+}
+
+/** Every line of the doctor, in its order. */
+async function doctorLines(
+  input: Input,
+  line: (label: string, value: string) => void,
+): Promise<void> {
   line('version', versionLine());
   line('root', rootDir());
   line('data dir', dataFolderLine());
@@ -564,13 +578,20 @@ async function doctor(input: Input): Promise<void> {
     const said = await gateLines();
     slowTrace = said.trace ?? null;
     line('gate', said.gate);
-    line('load', said.load);
-    said.busiest.forEach((text, i) => {
-      line(i === 0 ? 'busiest' : '', text);
-    });
-    said.parts.forEach((text, i) => {
-      line(i === 0 ? 'parts' : '', text);
-    });
+    const timings = input.flag('timings');
+    const timed = said.busiest.length + said.parts.length > 0;
+    line(
+      'load',
+      timed && !timings ? `${said.load}; what took longest: vitrine doctor --timings` : said.load,
+    );
+    if (timings) {
+      said.busiest.forEach((text, i) => {
+        line(i === 0 ? 'busiest' : '', text);
+      });
+      said.parts.forEach((text, i) => {
+        line(i === 0 ? 'parts' : '', text);
+      });
+    }
     line('awake', await awakeLine());
   }
   // What `vitrine presence` says, in one line; what keeps it awake is the line above.
@@ -716,7 +737,12 @@ async function doctor(input: Input): Promise<void> {
     },
   );
   line('', `on PATH: ${Bun.which('bun') ?? 'none (setup-browser needs one)'}`);
-  for (const tool of ['node', 'ffmpeg', 'ffprobe']) line(tool, Bun.which(tool) ?? 'missing');
+  const without = {
+    node: 'missing (only screenshots and recordings need it)',
+    ffmpeg: 'missing (optional: thumbnails, posters and smaller videos)',
+    ffprobe: 'missing (it comes with ffmpeg)',
+  };
+  for (const [tool, missing] of Object.entries(without)) line(tool, Bun.which(tool) ?? missing);
   // Those are this shell's; the server's own PATH is another on Linux (install.sh, service_path).
   if (process.platform === 'linux') {
     serverTools().forEach((text, i) => {
@@ -926,7 +952,8 @@ export const ADMIN: CommandSpec[] = [
     group: 'run',
     summary: 'Check the install',
     details: [
-      'Shows the folders, the store, the server, the session daemon, the built UI, which ' +
+      'Says first whether Vitrine works and which lines to look at. ' +
+        'Shows the folders, the store, the server, the session daemon, the built UI, which ' +
         'secrets are set (never their values) and the tools capture needs. ' +
         "With a session id, the page line names what this session's page still lacks, as " +
         'the last line of vitrine ls does.',
@@ -943,6 +970,11 @@ export const ADMIN: CommandSpec[] = [
         help:
           `only wait up to ${SERVER_WAIT_MS / 1000} seconds for the server to answer: its address, ` +
           'else the commonest causes and exit status 1',
+      },
+      {
+        name: 'timings',
+        type: 'boolean',
+        help: 'also what kept the server busiest since it started, and the steps that time went to',
       },
     ],
     session: true,

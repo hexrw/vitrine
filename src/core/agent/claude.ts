@@ -122,7 +122,7 @@ export function claudeReport(
   }
   return {
     ok: onPath,
-    text: `Claude Code ${version} (${where}); ${MIN_CLAUDE} or newer is needed`,
+    text: `Claude Code ${version}: new enough (${MIN_CLAUDE} or newer), at ${where}`,
   };
 }
 
