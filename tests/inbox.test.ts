@@ -627,6 +627,40 @@ describe('quiet kinds', () => {
   });
 });
 
+describe('a muted session', () => {
+  test('what is about it or from it arrives read; its warnings and other sessions’ do not', () => {
+    clear();
+    setSettings(db, { inboxMutedSessions: ['cart'] });
+    const read = (id: string | null | undefined) =>
+      getNotification(db, id ?? '')?.readAt !== null ? 'read' : 'unread';
+    const about = { type: 'session', id: 'cart' };
+    expect(read(keyed('work-finished', 'work-finished:cart', { about }))).toBe('read');
+    const sent = (session: string, more: object = {}) =>
+      read(sendNotification(db, { title: 'x', ...more }, session, T0).notification?.id);
+    expect(sent('cart')).toBe('read');
+    // From it, about nothing of its own; and about it, from another.
+    expect(sent('cart', { about: 'page:usage' })).toBe('read');
+    expect(sent('cart', { kind: 'problem' })).toBe('unread');
+    expect(sent('docs')).toBe('unread');
+    const r = routine('Muted', 'cart');
+    const proposed = keyed('routine-proposed', `routine-proposed:${r.id}`, {
+      about: { type: 'routine', id: r.id },
+    });
+    expect(read(proposed)).toBe('read');
+    expect(sessionInboxMarks(db).get('cart')).toEqual({ unread: 1, warning: true });
+    resetSettings(db, ['inboxMutedSessions']);
+    expect(sent('cart')).toBe('unread');
+  });
+
+  test('one whose session is gone leaves the list with the sweep', () => {
+    clear();
+    setSettings(db, { inboxMutedSessions: ['cart', 'gone', 'docs'] });
+    sweepInbox(db, T0);
+    expect(getSettings(db).inboxMutedSessions).toEqual(['cart', 'docs']);
+    resetSettings(db, ['inboxMutedSessions']);
+  });
+});
+
 describe('sent by a session or from outside', () => {
   test('only the kinds sessions send, with the kind’s severity unless it says', () => {
     clear();

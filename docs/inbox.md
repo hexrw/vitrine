@@ -60,6 +60,8 @@ Each is a route of its own with its own checks (`ACT_ROUTES` in `src/server/inbo
 
 **Quiet kinds** (`inboxQuiet`) are stored read: listed and found, and counted nowhere. A quiet raise that folds leaves the marks as they are, so a read or dismissed one stays so and an unread one stays unread. A `warning` is never quiet, whatever its kind, and the kinds only the owner clears cannot be put there. What was stored before the choice keeps its marks. A kind in both lists is muted (`slept` is, by default).
 
+**Muted sessions** (`inboxMutedSessions`): what is raised about one of them, or sent by it, arrives read, as a quiet kind's does; its warnings still count. The hourly sweep takes a session the store no longer has off the list.
+
 **Kinds only the owner clears** (`ownerOnly`: `remote-access`, a warning raised when remote access is turned on, goes off by itself, or a device is paired) cannot be muted. Marking one read, dismissing it or restoring its marks takes a request from the Inbox page on this Mac (`src/server/remote/own-page.ts`), and a Claude Code session marks nothing in the Inbox at all (`src/server/owner-table.ts`); any other gets 403, `{ read: true }` leaves them, and the helper refuses them. A paired device may mark one read, never dismiss it. They expire with `inboxKeepDays` like the rest.
 
 **What sessions did by themselves** (`ownerMarks`: `session-sent`, `auto-accepted`) is the owner's to mark, dismiss and mute, on this Mac or a paired device: a request made below a Claude Code session gets 403, as does any change of `inboxMuted` by `PATCH /api/settings`, its `{ read: true }` leaves them, and the helper and the master refuse them. As with remote access's, this closes Vitrine's own doors to an agent led astray; a program of the same user can still write the store's file.
@@ -206,7 +208,7 @@ A system notification through the browser's Notification permission is worth off
 
 ## Tests
 
-- `tests/inbox.test.ts`: raising, folding (count, latest time, unread and back from dismissed), `once`, muted kinds, what it is about looked up and its link, expiry on a set clock; quiet kinds; what sessions and the outside send (kinds, scoped keys, untrusted text capped, `about`, the rate limit); the marks and the counts on the board; what can be done about each kind, as its matter stands; each first kind raised once by its event; the API's checks; `vitrine notify` inside a session and outside.
+- `tests/inbox.test.ts`: raising, folding (count, latest time, unread and back from dismissed), `once`, muted kinds, what it is about looked up and its link, expiry on a set clock; quiet kinds and muted sessions; what sessions and the outside send (kinds, scoped keys, untrusted text capped, `about`, the rate limit); the marks and the counts on the board; what can be done about each kind, as its matter stands; each first kind raised once by its event; the API's checks; `vitrine notify` inside a session and outside.
 - `tests/helper.test.ts`: `list_inbox`, `mark_inbox` and its Undo; the helper's daily limit raised once.
 - `tests/model.test.ts`: migration 19 on an older store.
 - `web/src/lib/inbox.test.ts`: filters, counts, days, keys, the strip's rule, which warnings toast, app paths only.

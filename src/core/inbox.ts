@@ -6,8 +6,8 @@
 // scopes its keys to itself and holds it to a rate limit. A raise with a key that is already
 // stored folds into that notification (count, latest time, unread again, back from dismissed),
 // so a repeated event never floods the Inbox. A muted kind is not stored at all; one of a quiet
-// kind is stored read, so that it can be found and does not count. The hourly sweep removes what
-// was last raised longer ago than `inboxKeepDays`.
+// kind, or of a session the owner muted, is stored read, so that it can be found and does not
+// count. The hourly sweep removes what was last raised longer ago than `inboxKeepDays`.
 //
 // Text from a session or from outside is untrusted: it is stored as plain text, one line for the
 // title, capped, without control characters, and never rendered as HTML or Markdown. What a
@@ -59,7 +59,7 @@ import { atomic, type Db, newId } from './db.ts';
 import { givenTitleOf } from './given-titles.ts';
 import { findRecord, getRecord } from './records.ts';
 import * as t from './schema.ts';
-import { getSettings } from './settings.ts';
+import { getSettings, setSettings } from './settings.ts';
 
 export const DAY_MS = 86_400_000;
 /** A title is one line of at most this many characters. */
@@ -397,11 +397,21 @@ export interface RaiseResult {
 
 /**
  * Whether one arrives read, so that it is kept and does not count: the owner keeps its kind quiet
- * (`inboxQuiet`). A warning never does, nor what only the owner clears.
+ * (`inboxQuiet`), or muted a session it is about or from (`inboxMutedSessions`). A warning never
+ * does, nor what only the owner clears.
  */
-function arrivesRead(db: Db, kind: string, severity: InboxSeverity): boolean {
+function arrivesRead(
+  db: Db,
+  kind: string,
+  severity: InboxSeverity,
+  sessions: readonly (string | null)[],
+): boolean {
   if (severity === 'warning' || OWNER_KINDS.includes(kind)) return false;
-  return (getSettings(db).inboxQuiet ?? []).includes(kind);
+  const { inboxQuiet = [], inboxMutedSessions = [] } = getSettings(db);
+  return (
+    inboxQuiet.includes(kind) ||
+    sessions.some((id) => id !== null && inboxMutedSessions.includes(id))
+  );
 }
 
 /** Whether the owner muted the kind; one only the owner clears never is. */
@@ -555,7 +565,8 @@ export function raiseNotification(
   const placed = place(db, input.about);
   if (isMuted(db, input.kind)) return { outcome: 'muted', id: null, sessionId: placed.sessionId };
   const from = options.from ?? null;
-  const read = arrivesRead(db, input.kind, severity);
+  const fromSessionId = from?.by === 'session' ? from.sessionId : null;
+  const read = arrivesRead(db, input.kind, severity, [placed.sessionId, fromSessionId]);
   const fields = {
     kind: input.kind,
     title,
@@ -563,7 +574,7 @@ export function raiseNotification(
     severity,
     ...placed,
     raisedBy: from?.by ?? 'vitrine',
-    fromSessionId: from?.by === 'session' ? from.sessionId : null,
+    fromSessionId,
   };
   return atomic(db, (): RaiseResult => {
     const key = input.key ?? null;
@@ -1062,10 +1073,31 @@ export function dismiss(
 
 // --------------------------------------------------------------------- sweep
 
-/** Removes what was last raised longer ago than `inboxKeepDays`, and raises past the rate window. */
+/** Sessions the store no longer has leave the muted ones: nothing can be raised about them. */
+function forgetMutedSessions(db: Db): void {
+  const muted = getSettings(db).inboxMutedSessions ?? [];
+  if (muted.length === 0) return;
+  const there = new Set(
+    db
+      .select({ id: t.sessions.id })
+      .from(t.sessions)
+      .where(inArray(t.sessions.id, muted))
+      .all()
+      .map((r) => r.id),
+  );
+  if (there.size < muted.length) {
+    setSettings(db, { inboxMutedSessions: muted.filter((id) => there.has(id)) });
+  }
+}
+
+/**
+ * Removes what was last raised longer ago than `inboxKeepDays`, raises past the rate window and
+ * muted sessions that are gone.
+ */
 export function sweepInbox(db: Db, now = Date.now()): number {
   const days = getSettings(db).inboxKeepDays ?? 30;
   return atomic(db, () => {
+    forgetMutedSessions(db);
     db.delete(t.notificationRaises)
       .where(lt(t.notificationRaises.at, now - RATE_WINDOW_MS))
       .run();
