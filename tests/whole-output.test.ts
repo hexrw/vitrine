@@ -1,10 +1,11 @@
 // What a command prints into a pipe arrives whole, however slowly it is read (src/cli/output.ts).
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { EXIT_WAIT_MS } from '../src/cli/output.ts';
 import { open } from '../src/core/db.ts';
 import * as store from '../src/core/store.ts';
-import { CHILD_DEADLINE_MS, forRuns, makeCli } from './run-cli.ts';
+import { CHILD_DEADLINE_MS, child, forRuns, makeCli } from './run-cli.ts';
 
 setDefaultTimeout(CHILD_DEADLINE_MS + 5000);
 
@@ -18,10 +19,13 @@ const title = (n: number) => `Item ${n} ${'of a long page '.repeat(10)}`.trim();
 // they are loaded only when they are needed.
 const AS_BUILT = join(vitrine.home, 'as-built.ts');
 
-/** The command, its standard output through `reader`; its exit code is the last line of `err`. */
+/** A shell's line: the command, its standard output through `reader`, its exit code on stderr. */
+const into = (reader: string) =>
+  `{ "$0" "$@"; echo "exit $?" >&2; echo > ended; } | { ${reader}; }`;
+
 const through = (reader: string, args: string[], deadlineMs?: number) =>
   vitrine.run(args, {
-    shell: `{ "$0" "$@"; echo "exit $?" >&2; } | { ${reader}; }`,
+    shell: into(reader),
     env: { BUN_OPTIONS: `--preload=${AS_BUILT}` },
     deadlineMs,
   });
@@ -64,5 +68,43 @@ describe('what a command prints into a pipe', () => {
     const { out, err } = await through('head -1', ['ls'], forRuns(1) + 2000);
     expect(out.trim().split('\n')).toHaveLength(1);
     expect(err).toBe('exit 0\n');
+  });
+});
+
+describe('process.exit after a large print', () => {
+  const LINES = 2000;
+  const script = join(vitrine.home, 'exits.ts');
+  const exits = (reader: string) => {
+    rmSync(join(vitrine.home, 'ended'), { force: true });
+    writeFileSync(
+      script,
+      `import ${JSON.stringify(AS_BUILT)};
+import { printWhole } from ${JSON.stringify(resolve(import.meta.dir, '../src/cli/output.ts'))};
+printWhole();
+for (let n = 0; n < ${LINES}; n++) console.log(String(n).padStart(99, '.'));
+process.exit(3);
+`,
+    );
+    return child(['/bin/sh', '-c', into(reader), process.execPath, script], { cwd: vitrine.home });
+  };
+
+  test('waits until it is read, and keeps its code', async () => {
+    const { out, err } = await exits('sleep 0.3; cat');
+    expect(err).toBe('exit 3\n');
+    expect(out.length).toBe(LINES * 100);
+    expect(out).toEndWith(`${LINES - 1}\n`);
+  });
+
+  test('ends at once when the reader has gone', async () => {
+    const from = performance.now();
+    expect((await exits('head -1')).err).toBe('exit 3\n');
+    expect(performance.now() - from).toBeLessThan(EXIT_WAIT_MS);
+  });
+
+  test('does not wait for ever for a reader that never reads', async () => {
+    const from = performance.now();
+    const { err } = await exits('while [ ! -e ended ]; do sleep 0.1; done');
+    expect(err).toBe('exit 3\n');
+    expect(performance.now() - from).toBeGreaterThan(EXIT_WAIT_MS);
   });
 });
