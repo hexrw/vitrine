@@ -72,6 +72,7 @@ import { AppHeader, HeaderToggle, useSwitcherShown } from '@/components/app-head
 import { BrowserBadge } from '@/components/browser-badge';
 import { CacheMark } from '@/components/cache-mark';
 import { claimList, useColumnSlot } from '@/components/column-slot';
+import { CopyButton } from '@/components/copy-button';
 import { EmptyState, Phrase } from '@/components/empty-state';
 import { HeavyMark } from '@/components/heavy-mark';
 import { IconMark } from '@/components/icon-mark';
@@ -1201,6 +1202,9 @@ export function TerminalsPage({
     !refused &&
     homeShows(list.data ? sessions.length : null, noneHosted ? needsCards(todo).length : 0);
   const herdrHere = herdr.data?.installed === true;
+  // Whether Vitrine knows a session at all, run here or not; undefined until the board is read.
+  const noSessionKnown =
+    useQuery({ ...boardQuery, select: (board) => board.sessions.length === 0 }).data === true;
   // The page with every session's work, named only in the mode that shows it (lib/modes.ts).
   const everySession = pageShows('/everything', modes.ctx) ? (
     <>
@@ -1252,6 +1256,20 @@ export function TerminalsPage({
           </>
         )}
       </p>
+      {!refused && noSessionKnown && list.data && sessions.length === 0 && (
+        <p data-older-sessions="">
+          {TERMINAL.older}{' '}
+          <span className="inline-flex items-center gap-0.5 whitespace-nowrap">
+            <Phrase>{TERMINAL.olderCommand}</Phrase>
+            <CopyButton
+              text={TERMINAL.olderCommand}
+              what={TERMINAL.olderCopied}
+              label={TERMINAL.olderCopy}
+              className="pointer-coarse:size-11"
+            />
+          </span>
+        </p>
+      )}
       {!refused && list.data && sessions.length === 0 && (
         <p>
           <Link to="/guide" search={{ page: 'start/start-here' }}>

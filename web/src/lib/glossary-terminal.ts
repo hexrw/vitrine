@@ -121,6 +121,12 @@ export const TERMINAL = {
   /** herdr is named only where it is installed, as the button beside it shows only there. */
   noneBody: (herdr: boolean) =>
     `Start Claude Code in a folder of yours${herdr ? ', or bring your sessions over from herdr' : ''}. Each session keeps running here when you close the browser.`,
+  /** Under it, while Vitrine knows no session at all: the command that brings older ones in. */
+  older: 'Bring in your last 30 days of sessions, in a terminal on the Mac:',
+  olderCommand: 'vitrine import-history',
+  olderCopy: 'Copy the command',
+  /** What the toast says was copied. */
+  olderCopied: 'the command',
   /** Under it, a link to the guide's first page. */
   noneGuide: 'New to Vitrine? Read Start here in the guide',
   noneOpen: 'No session open',

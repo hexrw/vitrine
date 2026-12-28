@@ -88,6 +88,26 @@ test('herdr on the machine: its import is in Settings and the palette, not over 
   }
 });
 
+test('the first screen while Vitrine knows no session: the older ones offered, gone once one is known', async ({
+  page,
+}) => {
+  await page.goto('/sessions');
+  const main = page.getByRole('main');
+  await expect(main.getByText('No session runs in Vitrine yet')).toBeVisible();
+  const older = main.locator('[data-older-sessions]');
+  // The seeded store knows sessions.
+  await expect(older).toHaveCount(0);
+
+  await page.route('**/api/sessions', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), sessions: [] } });
+  });
+  await page.reload();
+  await expect(older).toContainText('Bring in your last 30 days of sessions');
+  await older.getByRole('button', { name: 'Copy the command' }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('vitrine import-history');
+});
+
 test('a session in a browser terminal: start, type, reload, copy, paste, stop, resume, remove', async ({
   page,
 }) => {
