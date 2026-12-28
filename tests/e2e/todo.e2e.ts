@@ -477,3 +477,50 @@ test('routines and held wake-ups wait on To do: a proposal shown whole before Ac
   await expect(section).toHaveCount(0);
   expect(calls).toEqual(['accept', 'leave missed:run1']);
 });
+
+test('Later: put off by its key, counted no more, in a view of its own, back by Undo and by Bring back', async ({
+  page,
+}) => {
+  const text = 'Later: call the printer';
+  const res = await page.request.post(`/api/sessions/${SESSIONS.checkout.id}/records`, {
+    data: { kind: 'action', actionKind: 'manual', text },
+  });
+  expect(res.status()).toBe(201);
+  const id = ((await res.json()) as { record: { id: string } }).record.id;
+  const line = todoLine(page, text);
+  const count = page.locator('[data-todo-count]');
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/todo');
+    await openTodo(page, text);
+    const before = Number(await count.textContent());
+    const choose = async () => {
+      await page.keyboard.press('l');
+      const first = page.getByRole('menuitem', { name: '1 hour' });
+      await expect(first).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(line).toHaveCount(0);
+    };
+    await choose();
+    await expect(count).toHaveText(String(before - 1));
+    await expect(badge(page)).toHaveText(`Needs you: ${before - 1}`);
+
+    // Undo, by its key: on the list again, and current.
+    await page.keyboard.press('z');
+    await expect(line).toBeVisible();
+    await expect(line.locator('[data-todo-open]')).toHaveAttribute('aria-current', 'true');
+
+    await choose();
+    await page.getByRole('radio', { name: /^Later/ }).click();
+    await expect(page).toHaveURL(/view=later/);
+    const away = await openTodo(page, text);
+    await expect(away).toContainText(/Back .*\d/);
+    await away.getByRole('button', { name: 'Bring back' }).click();
+    await expect(line).toHaveCount(0);
+    await page.getByRole('radio', { name: 'Open' }).click();
+    await expect(line).toBeVisible();
+    await expect(count).toHaveText(String(before));
+  } finally {
+    await page.request.post('/api/todo/close', { data: { ids: [id], state: 'dropped' } });
+  }
+});

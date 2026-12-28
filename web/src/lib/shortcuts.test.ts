@@ -47,6 +47,7 @@ describe('bindingsFor', () => {
       ['Enter', 'todo.open'],
       ['e', 'todo.close'],
       ['d', 'todo.drop'],
+      ['l', 'todo.later'],
       ['o', 'todo.session'],
       ['x', 'todo.select'],
       ['z', 'todo.undo'],

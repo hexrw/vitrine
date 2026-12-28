@@ -20,6 +20,16 @@ export function pressAct(act: string): boolean {
   return true;
 }
 
+/** Opens a button's menu as the arrow on it does, its first entry in focus; false without one. */
+export function openMenuOf(selector: string): boolean {
+  const button = document.querySelector<HTMLElement>(selector);
+  if (!button || button.matches(':disabled')) return false;
+  button.focus();
+  return !button.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }),
+  );
+}
+
 /** Where a question is answered: its field, else its first option. Never a permission's buttons. */
 const ANSWERS = [
   '[data-answer-box] textarea',
@@ -92,6 +102,7 @@ export function useTodoKeys(keys: TodoKeys): void {
     'todo.open': () => (onControl() ? false : openMain()),
     'todo.close': () => keys.many('done') || pressAct('close'),
     'todo.drop': () => keys.many('dropped') || pressAct('drop'),
+    'todo.later': () => openMenuOf('[data-act="later-many"]') || openMenuOf('[data-act="later"]'),
     'todo.copy': () => {
       const copy = detailShown()?.querySelector<HTMLElement>('[data-slot="draft"] button');
       if (!copy) return false;

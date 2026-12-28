@@ -66,6 +66,7 @@ describe('the To do page’s address', () => {
       kind: 'comment',
       group: 'ticket',
     });
+    expect(parseTodoSearch({ view: 'later' })).toEqual({ view: 'later' });
     // Newest first is a choice of its own on the open list, which starts grouped by session.
     expect(parseTodoSearch({ group: 'none' })).toEqual({ group: 'none' });
     expect(parseTodoSearch({ group: 'session' })).toEqual({ group: 'session' });

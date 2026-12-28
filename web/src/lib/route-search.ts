@@ -233,8 +233,8 @@ export function parseTerminalsSearch(raw: Record<string, unknown>): TerminalsSea
 }
 
 export interface TodoSearch {
-  /** closed: what was closed or expired, until it goes for good. */
-  view?: 'open' | 'closed';
+  /** later: what was put off; closed: what was closed or expired, until it goes for good. */
+  view?: 'open' | 'later' | 'closed';
   /** What kind of item: manual, comment, message, review, provide, question. */
   kind?: string;
   /** How the list is grouped, where it is not the view's own way (lib/todo.ts defaultGroup). */
@@ -249,7 +249,7 @@ const TODO_GROUPS_NAMED = ['session', 'none', 'project', 'ticket'] as const;
 /** The To do page's address: a view, a kind, a grouping, the open line; anything else is dropped. */
 export function parseTodoSearch(raw: Record<string, unknown>): TodoSearch {
   const out: TodoSearch = {};
-  if (raw.view === 'closed') out.view = 'closed';
+  if (raw.view === 'later' || raw.view === 'closed') out.view = raw.view;
   if (typeof raw.kind === 'string' && TODO_KINDS.includes(raw.kind)) out.kind = raw.kind;
   const group = TODO_GROUPS_NAMED.find((g) => g === raw.group);
   if (group) out.group = group;

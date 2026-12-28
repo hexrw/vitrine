@@ -1,7 +1,6 @@
 // To do's bar: its name and count, then at the right the search in the list, its filters, Remind me
 // and the page's menu. The views (Open, Closed) stand over the list, once another than the open one
 // holds something.
-import type { TodoView } from '@shared/types';
 import { Link } from '@tanstack/react-router';
 import {
   BellPlus,
@@ -13,6 +12,7 @@ import {
   ListChecks,
   MessageCircleQuestion,
   Search,
+  Undo2,
   X,
 } from 'lucide-react';
 import type { RefObject } from 'react';
@@ -35,6 +35,7 @@ import { PANEL } from '@/lib/glossary-panel';
 import { REMINDERS } from '@/lib/glossary-reminders';
 import {
   DROP,
+  LATER,
   MARK_DONE,
   NOTHING_TO_ANSWER,
   TODO_FILTER,
@@ -42,8 +43,10 @@ import {
   TODO_VIEW,
 } from '@/lib/glossary-todo';
 import { keyHint } from '@/lib/row-menu';
+import type { TodoPlace } from '@/lib/todo';
 import { cn } from '@/lib/utils';
 import { openRemind } from '../reminders/remind-store';
+import { LaterButton } from './later-button';
 import { ActButton } from './todo-parts';
 
 const ICON = 'shrink-0 text-glass-ink-soft hover:text-glass-ink pointer-coarse:size-11';
@@ -69,25 +72,15 @@ export function BarName({ count }: { count: number | undefined }) {
   );
 }
 
-/** Opens the filters from their key, as the arrow does on their button. */
-export function openFilters(): boolean {
-  const button = document.querySelector<HTMLElement>('[data-todo-filters] button');
-  if (!button) return false;
-  button.focus();
-  return !button.dispatchEvent(
-    new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }),
-  );
-}
-
 export function BarActions({
-  view,
+  place,
   groups,
   noneToAnswer,
   noneOpen,
   onFind,
   onCloseOlder,
 }: {
-  view: TodoView;
+  place: TodoPlace;
   groups: readonly FilterGroup[];
   noneToAnswer: boolean;
   /** No open item, so none is old either. */
@@ -167,7 +160,7 @@ export function BarActions({
               {REMINDERS.openCalendar}
             </Link>
           </DropdownMenuItem>
-          {view === 'open' && (
+          {place === 'open' && (
             <DropdownMenuItem disabled={noneOpen} onSelect={onCloseOlder} className={ENTRY}>
               <ListChecks aria-hidden="true" />
               {TODO_PAGE_WORDS.closeOlder}
@@ -192,15 +185,15 @@ export function BarActions({
   );
 }
 
-/** The list's views, over it. */
+/** The list's views, over it, each with how many it holds where that says something. */
 export function Views({
   view,
   views,
   onChange,
 }: {
-  view: TodoView;
-  views: readonly { value: TodoView; count?: number }[];
-  onChange: (view: TodoView) => void;
+  view: TodoPlace;
+  views: readonly { value: TodoPlace; count?: number }[];
+  onChange: (view: TodoPlace) => void;
 }) {
   return (
     <div className="flex h-9 shrink-0 items-center px-2 phone:h-12">
@@ -281,6 +274,8 @@ export function SelectionBar({
   pending,
   onAll,
   onClose,
+  onLater,
+  onBack,
   onClear,
 }: {
   chosen: number;
@@ -289,6 +284,9 @@ export function SelectionBar({
   pending: boolean;
   onAll: (on: boolean) => void;
   onClose: (state: 'done' | 'dropped') => void;
+  onLater: (arg: string) => void;
+  /** Brings them back, in the view of what was put off. */
+  onBack: (() => void) | null;
   onClear: () => void;
 }) {
   return (
@@ -321,6 +319,16 @@ export function SelectionBar({
         disabled={pending}
         onClick={() => onClose('dropped')}
       />
+      <LaterButton act="later-many" count={chosen} disabled={pending} onChoose={onLater} />
+      {onBack && (
+        <ActButton
+          act="back-many"
+          label={`${LATER.back} (${chosen})`}
+          icon={Undo2}
+          disabled={pending}
+          onClick={onBack}
+        />
+      )}
       <Button
         variant="ghost"
         size="icon-sm"

@@ -75,35 +75,37 @@ export function reminderFacts(e: ReminderEntry, now: number): string {
   return parts.join(' · ');
 }
 
-/** Snooze until a picked date and time. */
-function PickTime({ entry, onClose }: { entry: ReminderEntry; onClose: () => void }) {
+/** Asks for a date and a time ahead: Snooze's, and To do's Later. */
+export function PickTime({
+  title,
+  save,
+  busy = false,
+  onPick,
+  onClose,
+}: {
+  title: string;
+  /** The button that takes it. */
+  save: string;
+  busy?: boolean;
+  onPick: (until: number) => void;
+  onClose: () => void;
+}) {
   const start = toFields(Date.now() + 3_600_000);
   const [date, setDate] = useState(start.date);
   const [time, setTime] = useState(start.time);
-  const act = useReminderAction();
   const D = REMINDERS.dialog;
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-sm">
         <DialogHeader>
-          <DialogTitle>{D.pickTitle}</DialogTitle>
+          <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
         <form
           className="grid gap-3"
           onSubmit={(event) => {
             event.preventDefault();
             const until = fromFields(date, clockField(time) ?? '');
-            if (until === null) return;
-            act.mutate(
-              { id: entry.id, action: 'snooze', snooze: { choice: 'pick', until } },
-              {
-                onSuccess: () => {
-                  toast.success(REMINDERS.toast.snoozed(whenLabel(until, Date.now())));
-                  onClose();
-                },
-                onError: (error) => toastFailure(REMINDERS.actions.snooze, error),
-              },
-            );
+            if (until !== null) onPick(until);
           }}
         >
           <div className="grid grid-cols-2 gap-3">
@@ -126,8 +128,8 @@ function PickTime({ entry, onClose }: { entry: ReminderEntry; onClose: () => voi
             </div>
           </div>
           <DialogFooter>
-            <Button type="submit" disabled={act.isPending}>
-              {D.pickSave}
+            <Button type="submit" disabled={busy}>
+              {save}
             </Button>
           </DialogFooter>
         </form>
@@ -187,7 +189,18 @@ export function useReminderActs() {
     choose,
     busy: act.isPending,
     /** The date and time of "Pick a time…", while it is asked; drawn beside the list. */
-    dialog: picking && <PickTime entry={picking} onClose={() => setPicking(null)} />,
+    dialog: picking && (
+      <PickTime
+        title={REMINDERS.dialog.pickTitle}
+        save={REMINDERS.dialog.pickSave}
+        busy={act.isPending}
+        onPick={(until) => {
+          run(picking, 'snooze', { choice: 'pick', until });
+          setPicking(null);
+        }}
+        onClose={() => setPicking(null)}
+      />
+    ),
   };
 }
 
@@ -211,7 +224,7 @@ export function SnoozeButton({
   return (
     <DropdownMenu open={open} onOpenChange={onOpenChange}>
       <DropdownMenuTrigger asChild>
-        <Button size="sm" variant="outline" disabled={acts.busy}>
+        <Button size="sm" variant="outline" data-act="later" disabled={acts.busy}>
           {REMINDERS.actions.snooze}
           {shortcut}
         </Button>

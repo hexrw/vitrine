@@ -345,7 +345,7 @@ export function RecordList({
           {(item) => (
             <MenuEntries
               entries={entries(item)}
-              run={(id) => todo.run(item, id)}
+              run={(id, arg) => todo.run(item, id, arg)}
               icons={TODO_ICONS}
             />
           )}

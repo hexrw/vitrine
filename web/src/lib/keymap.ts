@@ -122,6 +122,7 @@ export type ShortcutId =
   | 'todo.choose'
   | 'todo.close'
   | 'todo.drop'
+  | 'todo.later'
   | 'todo.copy'
   | 'todo.session'
   | 'todo.select'
@@ -334,6 +335,7 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'todo.choose', keys: ['1–9'], listed: true },
     { id: 'todo.close', keys: ['e'] },
     { id: 'todo.drop', keys: ['d'] },
+    { id: 'todo.later', keys: ['l'] },
     { id: 'todo.copy', keys: ['c'] },
     { id: 'todo.session', keys: ['o'] },
     { id: 'todo.select', keys: ['x'] },

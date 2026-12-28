@@ -5,6 +5,7 @@
 import type { TodoItem, TodoSession, TodoView } from '@shared/types';
 import { Link } from '@tanstack/react-router';
 import {
+  AlarmClock,
   Check,
   ChevronDown,
   CircleCheck,
@@ -16,6 +17,7 @@ import {
   type LucideIcon,
   RotateCcw,
   SquareTerminal,
+  Undo2,
   X,
 } from 'lucide-react';
 import { type ReactNode, useId } from 'react';
@@ -45,6 +47,8 @@ export const TODO_ICONS: Partial<Record<TodoAction, LucideIcon>> = {
   close: Check,
   drop: X,
   reopen: RotateCcw,
+  later: AlarmClock,
+  back: Undo2,
   select: CircleCheck,
   copyText: Copy,
   copyDraft: ClipboardCopy,

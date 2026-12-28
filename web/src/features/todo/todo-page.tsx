@@ -1,4 +1,4 @@
-import type { SessionCard, TodoView } from '@shared/types';
+import type { SessionCard, TodoItem, TodoView } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useRouter, useSearch } from '@tanstack/react-router';
 import { ArrowUp, ChevronLeft } from 'lucide-react';
@@ -23,6 +23,7 @@ import { TODO_PAGE } from '@/lib/glossary';
 import { HOME } from '@/lib/glossary-home';
 import { REMINDERS } from '@/lib/glossary-reminders';
 import {
+  LATER,
   NEW_ABOVE,
   NEW_ABOVE_HINT,
   SHOW_MORE_CLOSED,
@@ -50,8 +51,10 @@ import {
   sessionsToCheck,
   TODO_GROUPS,
   type TodoGroupBy,
+  type TodoPlace,
   unlistedAsks,
 } from '@/lib/todo';
+import { LATER_PICK, laterUntil } from '@/lib/todo-later';
 import {
   countLines,
   currentLine,
@@ -67,14 +70,14 @@ import {
 import { type TodoAction, todoMenu } from '@/lib/todo-menu';
 import { arrangeTodo, type TodoOrder } from '@/lib/todo-order';
 import { openRemind } from '../reminders/remind-store';
-import { useReminderActs } from '../reminders/reminder-rows';
+import { PickTime, useReminderActs } from '../reminders/reminder-rows';
 import { CloseOlder } from './close-older';
-import { BarActions, BarName, FindField, openFilters, SelectionBar, Views } from './todo-bar';
+import { BarActions, BarName, FindField, SelectionBar, Views } from './todo-bar';
 import { TodoDetail } from './todo-detail';
 import { type ListActs, TodoList } from './todo-list';
 import { hasMenu, TodoLineMenu } from './todo-menu-box';
 import { useTodoChange, useTodoRun } from './todo-run';
-import { detailShown, useTodoKeys } from './use-todo-keys';
+import { detailShown, openMenuOf, useTodoKeys } from './use-todo-keys';
 
 /** How many working sessions the empty page names. */
 const WORKING_SHOWN = 8;
@@ -99,7 +102,7 @@ function NothingWaits({
   first,
   sessions,
 }: {
-  view: TodoView;
+  view: TodoPlace;
   /** Nothing was ever listed here, so nothing closed either. */
   first: boolean;
   sessions: readonly SessionCard[];
@@ -156,10 +159,12 @@ export function TodoPage() {
   const router = useRouter();
   const search = useSearch({ from: '/todo' });
   const navigate = useNavigate({ from: '/todo' });
-  const view: TodoView = search.view ?? 'open';
-  const open = view === 'open';
+  const place: TodoPlace = search.view ?? 'open';
+  // What was put off is open too, and comes with the open list.
+  const view: TodoView = place === 'closed' ? 'closed' : 'open';
+  const open = place === 'open';
   const filter = parseFilter(search.kind);
-  const groupBy = parseGroupBy(search.group, view);
+  const groupBy = parseGroupBy(search.group, place);
   const { data } = useQuery(todoQuery(view));
   const sessions = useQuery(boardQuery).data?.sessions ?? [];
   // What the needs-you panel counts too (lib/panel.ts).
@@ -168,12 +173,14 @@ export function TodoPage() {
   // Asked once, for whether the views show: closing here makes it hold something.
   const closed = useQuery({
     ...todoQuery('closed'),
-    enabled: (query) => !open || query.state.data === undefined,
+    enabled: (query) => view === 'closed' || query.state.data === undefined,
   }).data;
   const [closedHere, setClosedHere] = useState(false);
 
   // ---------------------------------------------------------------- what is listed
-  const all = data?.items ?? [];
+  // Known in the closed view too, from the list read last.
+  const away = useQuery({ ...todoQuery('open'), enabled: view === 'open' }).data?.later ?? [];
+  const all = place === 'later' ? away : (data?.items ?? []);
   const kept = filterTodo(all, filter);
   // The closed list comes twenty lines at a time.
   const [limit, setLimit] = useState(CLOSED_STEP);
@@ -229,9 +236,12 @@ export function TodoPage() {
         };
   const listed = arranged
     ? openSections({ ...whole, groups: arranged.groups }, now)
-    : groupSections(groupTodo(query ? kept : kept.slice(0, limit), groupBy), null);
+    : groupSections(
+        groupTodo(query || place === 'later' ? kept : kept.slice(0, limit), groupBy),
+        null,
+      );
   const sections = searchLines(listed, query ?? '');
-  const left = open || query ? 0 : kept.length - limit;
+  const left = place !== 'closed' || query ? 0 : kept.length - limit;
   const lines = sections.flatMap((s) => s.lines);
   const ids = lines.map((l) => l.key);
   const items = lines.filter((l): l is TodoLine & { kind: 'item' } => l.kind === 'item');
@@ -317,28 +327,34 @@ export function TodoPage() {
   const run = useTodoRun(change);
   const reminders = useReminderActs();
   const menu = useRowMenu<TodoLine>((a, b) => a.key === b.key);
-  const act = (on: TodoLine & { kind: 'item' }, id: TodoAction) => {
+  /** The items a time is being picked for. */
+  const [putting, setPutting] = useState<readonly TodoItem[] | null>(null);
+  const act = (on: TodoLine & { kind: 'item' }, id: TodoAction, arg?: string) => {
     if (id === 'select') select(on.key, !selected.has(on.key));
     else if (id === 'history') {
       setHistory(history === on.key ? null : on.key);
       if (on.key !== at) pick(on.key);
-    } else run(on.item, id);
+    } else if (id === 'later' && arg === LATER_PICK) setPutting([on.item]);
+    else run(on.item, id, arg);
+  };
+  const chosenItems = () => items.flatMap((l) => (chosen.includes(l.key) ? [l.item] : []));
+  const laterMany = (arg: string) => {
+    const until = laterUntil(arg, Date.now());
+    if (until !== null) change.later(chosenItems(), until);
+    else setPutting(chosenItems());
   };
   const closeMany = (state: 'done' | 'dropped') => {
     if (chosen.length === 0 || change.pending) return chosen.length > 0;
-    change.close(
-      items.flatMap((l) => (chosen.includes(l.key) ? [l.item] : [])),
-      state,
-    );
+    change.close(chosenItems(), state);
     return true;
   };
   const [older, setOlder] = useState(false);
 
-  const set = (patch: { view?: TodoView; kind?: string; group?: TodoGroupBy }) =>
+  const set = (patch: { view?: TodoPlace; kind?: string; group?: TodoGroupBy }) =>
     void navigate({
       search: (prev) => {
         const next = { ...prev, ...patch };
-        const to: TodoView = next.view ?? 'open';
+        const to: TodoPlace = next.view ?? 'open';
         return {
           view: to === 'open' ? undefined : to,
           kind: next.kind === 'all' ? undefined : next.kind,
@@ -349,8 +365,12 @@ export function TodoPage() {
       resetScroll: false,
       viewTransition: false,
     });
-  const views = [{ value: 'open' as const }, { value: 'closed' as const }];
-  const tabs = viewsShown(view, [closedHere ? 1 : closed?.items.length]);
+  const views = [
+    { value: 'open' as const },
+    { value: 'later' as const, count: away.length },
+    { value: 'closed' as const },
+  ];
+  const tabs = viewsShown(place, [away.length, closedHere ? 1 : closed?.items.length]);
 
   // ---------------------------------------------------------------- by keys
   const field = useRef<HTMLInputElement>(null);
@@ -366,15 +386,15 @@ export function TodoPage() {
     },
     many: closeMany,
     select: () => {
-      if (!open || line?.kind !== 'item') return false;
+      if (view === 'closed' || line?.kind !== 'item') return false;
       select(line.key, !selected.has(line.key));
     },
     view: () => {
-      const next = views[(views.findIndex((v) => v.value === view) + 1) % views.length];
+      const next = views[(views.findIndex((v) => v.value === place) + 1) % views.length];
       if (tabs && next) set({ view: next.value });
     },
     find,
-    filters: openFilters,
+    filters: () => openMenuOf('[data-todo-filters] button'),
     menu: () => {
       if (!line || !hasMenu(line)) return false;
       const row = document.querySelector<HTMLElement>(`[data-todo-open="${CSS.escape(line.key)}"]`);
@@ -401,14 +421,17 @@ export function TodoPage() {
             selected: selected.has(offered.key),
             history: history === offered.key,
             busy: change.busy === offered.key,
-          }).map((entry) => ({
-            id: `todo-${entry.id}`,
-            label: entry.label,
-            hint: keyHint(entry),
-            disabled: entry.disabled ?? null,
-            checked: entry.checked,
-            run: () => act(offered, entry.id),
-          }))
+            pick: true,
+          }).flatMap((entry) =>
+            (entry.sub ?? [entry]).map((one) => ({
+              id: `todo-${one.id}${one.arg ?? ''}`,
+              label: one === entry ? entry.label : `${entry.label}, ${one.label}`,
+              hint: one === entry ? keyHint(entry) : null,
+              disabled: entry.disabled ?? null,
+              checked: entry.checked,
+              run: () => act(offered, one.id, one.arg),
+            })),
+          )
         : []),
       ...(closeOlder
         ? [
@@ -441,7 +464,7 @@ export function TodoPage() {
   );
   const listOf = (inline: boolean): ReactNode => (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      {tabs && <Views view={view} views={views} onChange={(next) => set({ view: next })} />}
+      {tabs && <Views view={place} views={views} onChange={(next) => set({ view: next })} />}
       {query !== null && (
         <FindField
           value={query}
@@ -461,6 +484,8 @@ export function TodoPage() {
           pending={change.pending}
           onAll={(on) => setSelected(new Set(on ? items.map((l) => l.key) : []))}
           onClose={closeMany}
+          onLater={laterMany}
+          onBack={place === 'later' ? () => change.back(chosenItems()) : null}
           onClear={() => setSelected(new Set())}
         />
       )}
@@ -532,9 +557,9 @@ export function TodoPage() {
     {
       label: TODO_FILTER.group,
       value: groupBy,
-      none: defaultGroup(view),
+      none: defaultGroup(place),
       options: TODO_GROUPS.map((g) => ({ value: g, label: GROUP_BY_LABEL[g] })),
-      onChange: (group: string) => set({ group: parseGroupBy(group, view) }),
+      onChange: (group: string) => set({ group: parseGroupBy(group, place) }),
     },
   ];
 
@@ -574,9 +599,9 @@ export function TodoPage() {
         <AppHeader
           actions={
             <BarActions
-              view={view}
+              place={place}
               groups={groups}
-              noneToAnswer={data !== undefined && asks.length + screens.length === 0}
+              noneToAnswer={open && data !== undefined && asks.length + screens.length === 0}
               noneOpen={!closeOlder}
               onFind={find}
               onCloseOlder={() => setOlder(true)}
@@ -610,9 +635,9 @@ export function TodoPage() {
           </div>
         ) : none ? (
           <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
-            {tabs && <Views view={view} views={views} onChange={(next) => set({ view: next })} />}
+            {tabs && <Views view={place} views={views} onChange={(next) => set({ view: next })} />}
             <NothingWaits
-              view={view}
+              view={place}
               first={open && !closedHere && closed?.items.length === 0}
               sessions={sessions}
             />
@@ -642,6 +667,17 @@ export function TodoPage() {
         reminders={reminders}
       />
       {reminders.dialog}
+      {putting && (
+        <PickTime
+          title={LATER.pickTitle}
+          save={LATER.pickSave}
+          onPick={(until) => {
+            change.later(putting, until);
+            setPutting(null);
+          }}
+          onClose={() => setPutting(null)}
+        />
+      )}
       {older && (
         <CloseOlder
           items={all}

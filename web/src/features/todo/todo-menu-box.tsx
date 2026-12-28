@@ -33,7 +33,7 @@ export function TodoLineMenu({
   /** The line whose history shows. */
   history: string | null;
   busy: string | null;
-  onItem: (line: TodoLine & { kind: 'item' }, id: TodoAction) => void;
+  onItem: (line: TodoLine & { kind: 'item' }, id: TodoAction, arg?: string) => void;
   reminders: ReminderActs;
 }) {
   const modes = useMode();
@@ -49,12 +49,13 @@ export function TodoLineMenu({
                   selected: selected.has(line.key),
                   history: history === line.key,
                   busy: busy === line.key,
+                  pick: true,
                   viewer: viewer(),
                 }),
                 'todo',
                 modes.ctx,
               )}
-              run={(id) => onItem(line, id)}
+              run={(id, arg) => onItem(line, id, arg)}
               icons={TODO_ICONS}
             />
           );

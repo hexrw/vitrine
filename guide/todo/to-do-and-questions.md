@@ -10,7 +10,7 @@ The **To do** page (G I, the count beside it in the sidebar) lists everything th
 
 Items stand under the title of their session, the most urgent first, and a heading says why it stands where it does: "waits for you now" while a session is stopped at your answer, "cache until 14:32" when answering later costs more, "expires tomorrow". The order holds while you work in the list; what comes in above meanwhile waits behind "2 new above".
 
-At the top of the page: **Find in this list** (/), **Filters** (F), which keeps one **Kind** or lists the items **Newest first**, **By project** or **By ticket**, **Remind me…**, and a menu with the rest. **Open** and **Closed** stand over the list once something was closed.
+At the top of the page: **Find in this list** (/), **Filters** (F), which keeps one **Kind** or lists the items **Newest first**, **By project** or **By ticket**, **Remind me…**, and a menu with the rest. **Open**, **Later** and **Closed** stand over the list once something was put off or closed.
 
 ## What it lists
 
@@ -41,6 +41,10 @@ Open items expire after **Expire open items after** (`todoExpiryDays`, 30 days) 
 
 A session's page opens with its **Verified** block: what was checked and how. Press **Looks right**, or **Not right** with a note; the session hears it at its next prompt. When you told a session in the chat that you checked its work, the block says "The session recorded that you checked it" with its words, and the card "Recorded as checked by you": press **Looks right** to make it your own word.
 
+## Put something off
+
+**Later** on an item puts it off for an hour, until this evening, tomorrow morning or Monday morning, or until a time you pick; several selected go together. It leaves the list and the count, waits under **Later** beside **Open** and **Closed**, and comes back by itself, saying since when. It also comes back when its session changes it. **Bring back** ends the wait now. A dialog, or a question a session is stopped at, cannot be put off.
+
 ## Keys
 
 | Key | Does |
@@ -50,6 +54,7 @@ A session's page opens with its **Verified** block: what was checked and how. Pr
 | 1 to 9 | Choose that option of the question; nothing is sent |
 | E | **Mark done**, or **Mark answered** |
 | D | **Drop** |
+| L | **Later**: then choose the time (on a reminder, **Snooze**) |
 | C | **Copy the draft** |
 | O | **Open the session** |
 | X | **Select** the line; E and D then act on all selected |

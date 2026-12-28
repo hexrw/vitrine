@@ -181,6 +181,14 @@ describe('a line’s look', () => {
     expect(look(item('a', {}, ended), false).second).toBe('Send a message · Its session has ended');
   });
 
+  test('put off, it says when it comes back; back at its time, since when', () => {
+    expect(look({ ...item('a'), laterUntil: NOW + 5 }, true).until).toBe(NOW + 5);
+    expect(look(item('a'), true).until).toBeUndefined();
+    expect(look({ ...item('a'), backAt: NOW }, true).second).toMatch(
+      /^Back since \d.* · Session s$/,
+    );
+  });
+
   test('a dialog in one line: the question, the call, or what it waits for', () => {
     expect(dialogWords(dialog())).toBe('Bash: git push');
     const asking = { questions: [{ question: 'Which port?', options: [] }] };

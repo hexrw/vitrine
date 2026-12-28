@@ -3,6 +3,7 @@
 // history names. Kept apart from glossary.ts because only pages loaded on demand show them (To
 // do, a session's page), so the board's first load does not carry them. The same rule holds:
 // one label per concept, taken from here.
+import type { LaterChoice } from '@shared/repeat';
 import type { ActionKind, RecordAuthor, TodoAutomationKind } from '@shared/types';
 
 export const ACTION_KIND: Record<ActionKind, string> = {
@@ -115,11 +116,12 @@ export const RECORD_FIELD = {
 export const OPEN_CHECKS = 'Look at the checks';
 /** One question, as a To do item's kind. */
 export const QUESTION = 'Question';
-/** The To do list's two views: what is open, and what was closed or expired. */
-export const TODO_VIEW = { open: 'Open', closed: 'Closed' } as const;
+/** The To do list's views: what is open, what was put off, and what was closed or expired. */
+export const TODO_VIEW = { open: 'Open', later: 'Later', closed: 'Closed' } as const;
 /** The one line of each view with nothing in it. */
 export const TODO_EMPTY = {
   open: 'Nothing waits on you.',
+  later: 'Nothing is put off. Later on an item puts it here until its time.',
   closed: 'Nothing closed recently.',
 } as const;
 /** The open view before a first item: how something gets there. */
@@ -215,6 +217,30 @@ export const ANSWER = {
   openSession: 'Open the session',
   dialogSent: 'Answered in the session',
   dialogFailed: 'Could not answer the dialog',
+} as const;
+
+/** Putting an item off until a time: the button and menu entry, its choices, what the page says. */
+export const LATER = {
+  name: 'Later',
+  choices: {
+    '1h': '1 hour',
+    evening: 'This evening',
+    morning: 'Tomorrow morning',
+    monday: 'Monday morning',
+  } satisfies Record<LaterChoice, string>,
+  pick: 'Pick a time…',
+  pickTitle: 'Back at',
+  pickSave: 'Put off',
+  /** Brings an item that is away back to Open now. */
+  back: 'Bring back',
+  put: (what: string, when: string) => `Put off until ${when}: ${what}`,
+  stays: (n: number) =>
+    n === 1 ? '1 stays: its session waits for the answer' : `${n} stay: their sessions wait`,
+  broughtBack: (what: string) => `Back on the list: ${what}`,
+  until: (when: string) => `Back ${when}`,
+  since: (when: string) => `Back since ${when}`,
+  failed: 'Could not put it off',
+  notBack: 'Could not bring it back',
 } as const;
 
 /** What Vitrine does by itself that waits for the owner: routines, wake-ups and carry-ons held. */

@@ -12,6 +12,7 @@ import {
   DESELECT,
   DROP,
   HISTORY,
+  LATER,
   MARK_ANSWERED,
   MARK_DONE,
   OPEN_WHERE,
@@ -21,6 +22,7 @@ import {
 import type { ShortcutId } from './keymap';
 import type { MenuEntry } from './row-menu';
 import { sessionEnded } from './todo';
+import { canPutOff, laterChoices } from './todo-later';
 
 export type TodoAction =
   | 'session'
@@ -29,6 +31,8 @@ export type TodoAction =
   | 'close'
   | 'drop'
   | 'reopen'
+  | 'later'
+  | 'back'
   | 'select'
   | 'history'
   | 'copyText'
@@ -41,6 +45,8 @@ export type TodoAction =
 export interface TodoMenuItem {
   record: TodoItem['record'];
   session: Pick<TodoSession, 'hostedId'> & Partial<Pick<TodoSession, 'status' | 'hostedState'>>;
+  /** It is put off until then. */
+  laterUntil?: number | null;
 }
 
 export interface TodoMenuContext {
@@ -56,6 +62,9 @@ export interface TodoMenuContext {
    * choosing several.
    */
   place?: 'todo' | 'session' | 'home';
+  /** The page can ask for a time of the owner's own (To do's Later). */
+  pick?: boolean;
+  now?: number;
   /** Who reads it: a link only the Mac can open is left out on a paired device. */
   viewer?: Viewer;
 }
@@ -95,6 +104,7 @@ export function todoMenu(item: TodoMenuItem, ctx: TodoMenuContext): MenuEntry<To
   const r = item.record;
   const saving = ctx.busy ? ROW_MENU.saving : null;
   const open = ctx.view === 'open';
+  const now = ctx.now ?? Date.now();
   const onTodo = ctx.place !== 'session';
   // Choosing several is To do's alone: its toolbar acts on them.
   const choosing = (ctx.place ?? 'todo') === 'todo';
@@ -136,6 +146,19 @@ export function todoMenu(item: TodoMenuItem, ctx: TodoMenuContext): MenuEntry<To
       : null,
     // An ended session will not settle it: Drop comes first.
     ...(sessionEnded(item.session) ? [drop, close] : [close, drop]),
+    open && canPutOff(item, now)
+      ? {
+          id: 'later',
+          label: LATER.name,
+          group: 'state',
+          disabled: saving,
+          sub: laterChoices(now, ctx.pick === true),
+          ...key('todo.later'),
+        }
+      : null,
+    open && item.laterUntil != null
+      ? { id: 'back', label: LATER.back, group: 'state', disabled: saving }
+      : null,
     open ? null : { id: 'reopen', label: REOPEN, group: 'state', disabled: saving },
     open && choosing
       ? {
@@ -241,6 +264,13 @@ export function todoPaletteEntries<T extends TodoMenuItem>(
       history: null,
       busy: busy === item.record.id,
       place: 'session',
-    }).map((entry) => ({ item, entry, label: `${entry.label}: ${item.record.text}` })),
+    }).flatMap((entry) =>
+      // A choice of times is an entry each: "Later, tomorrow morning: Post the release note".
+      (entry.sub ?? [entry]).map((one) => ({
+        item,
+        entry: one,
+        label: `${one === entry ? entry.label : `${entry.label}, ${one.label}`}: ${item.record.text}`,
+      })),
+    ),
   );
 }

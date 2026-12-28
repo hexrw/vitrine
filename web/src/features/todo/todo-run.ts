@@ -5,12 +5,21 @@ import type { TodoSession } from '@shared/types';
 import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { toast } from 'sonner';
-import { useCloseOlder, useCloseTodo, useReopen, useReopenMany } from '@/api/todo';
+import {
+  useBackTodo,
+  useCloseOlder,
+  useCloseTodo,
+  useLaterTodo,
+  useReopen,
+  useReopenMany,
+} from '@/api/todo';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { openLink } from '@/features/remote/caller';
+import { whenLabel } from '@/lib/format-when';
 import { ROW_MENU } from '@/lib/glossary-menus';
-import { CLOSED_TOAST } from '@/lib/glossary-todo';
+import { CLOSED_TOAST, LATER } from '@/lib/glossary-todo';
 import { focusAfter } from '@/lib/row-menu';
+import { laterToast, laterUntil, undoLater } from '@/lib/todo-later';
 import {
   closedToast,
   reopenedToast,
@@ -45,6 +54,9 @@ export interface TodoChange {
   /** Drops every open item nobody changed in so many days, the same way; `items`: the open ones. */
   closeOlder: (days: number, items: readonly TodoMenuItem[]) => void;
   reopen: (record: { id: string; text: string }) => void;
+  /** Puts items off until a time, or brings those that are away back, with Undo in the toast. */
+  later: (items: readonly TodoMenuItem[], until: number) => void;
+  back: (items: readonly TodoMenuItem[]) => void;
   /** The one item a change is on its way for. */
   busy: string | null;
   /** A close is on its way (one item or several). */
@@ -63,6 +75,8 @@ export function useTodoChange(
   const older = useCloseOlder();
   const reopenMany = useReopenMany();
   const reopen = useReopen();
+  const putOff = useLaterTodo();
+  const bringBack = useBackTodo();
   const [busy, setBusy] = useState<string | null>(null);
   // mutateAsync: Undo is pressed later, perhaps on another page, where mutate's callbacks are gone.
   const takeBack = (items: readonly TodoMenuItem[], ids: readonly string[]) =>
@@ -83,7 +97,36 @@ export function useTodoChange(
     else toastUndo(words, () => void takeBack(items, undo), note);
     onGone(closed);
   };
+  /** Undo of Later and of Bring back: each where it was before. */
+  const asBefore = async (items: readonly TodoMenuItem[], moved: readonly string[]) => {
+    const { back, later } = undoLater(items, moved);
+    try {
+      if (back.length > 0) await bringBack.mutateAsync(back);
+      for (const { ids, until } of later) await putOff.mutateAsync({ ids, until });
+      onBack?.(moved);
+    } catch (error) {
+      toastFailure(LATER.notBack, error as Error);
+    }
+  };
   return {
+    later: (items, until) =>
+      void putOff.mutateAsync({ ids: items.map((i) => i.record.id), until }).then(
+        ({ ids }) => {
+          const { words, note } = laterToast(items, ids, whenLabel(until, Date.now()));
+          if (ids.length === 0) toast.error(LATER.failed, { description: note });
+          else toastUndo(words, () => void asBefore(items, ids), note);
+        },
+        (error: Error) => toastFailure(LATER.failed, error),
+      ),
+    back: (items) =>
+      void bringBack.mutateAsync(items.map((i) => i.record.id)).then(
+        ({ ids }) => {
+          const one = items.length === 1 ? items[0] : undefined;
+          const what = one ? one.record.text : CLOSED_TOAST.items(ids.length);
+          toastUndo(LATER.broughtBack(what), () => void asBefore(items, ids));
+        },
+        (error: Error) => toastFailure(LATER.notBack, error),
+      ),
     close: (items, state) => {
       const ids = items.map((i) => i.record.id);
       setBusy(ids.length === 1 ? (ids[0] ?? null) : null);
@@ -128,15 +171,15 @@ export function useTodoChange(
 }
 
 /** A row's action, run: the same for its buttons, its menu and the palette. */
-export type TodoRunner = (item: TodoRunItem, id: TodoAction) => void;
+export type TodoRunner = (item: TodoRunItem, id: TodoAction, arg?: string) => void;
 
 /**
- * Runs an item's action. Select and History belong to the row that shows it, which handles them
- * before it calls this; here they do nothing.
+ * Runs an item's action; `arg`: which time, for Later. Select, History and a time to be picked
+ * belong to the page that shows it, which handles them before it calls this; here they do nothing.
  */
 export function useTodoRun(change: TodoChange): TodoRunner {
   const navigate = useNavigate();
-  return (item, id) => {
+  return (item, id, arg) => {
     const r = item.record;
     switch (id) {
       case 'session':
@@ -160,6 +203,14 @@ export function useTodoRun(change: TodoChange): TodoRunner {
         return;
       case 'reopen':
         change.reopen(r);
+        return;
+      case 'later': {
+        const until = laterUntil(arg, Date.now());
+        if (until !== null) change.later([item], until);
+        return;
+      }
+      case 'back':
+        change.back([item]);
         return;
       case 'copyText':
         copyText(r.text, ROW_MENU.what.text);

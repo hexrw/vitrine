@@ -3,7 +3,7 @@
 // phone a page of its own.
 import type { SessionCard, TodoView } from '@shared/types';
 import { Link } from '@tanstack/react-router';
-import { Check, ExternalLink, RotateCcw, SquareTerminal, X } from 'lucide-react';
+import { Check, ExternalLink, RotateCcw, SquareTerminal, Undo2, X } from 'lucide-react';
 import { type ReactNode, useId, useState } from 'react';
 import { MoreButton, type RowMenuControl } from '@/components/row-menu';
 import { Button } from '@/components/ui/button';
@@ -12,6 +12,7 @@ import { WaitingDialogBox } from '@/features/answers/waiting-dialog';
 import { viewer } from '@/features/remote/caller';
 import { reminderActions } from '@/lib/agenda';
 import { ago } from '@/lib/format';
+import { whenLabel } from '@/lib/format-when';
 import { HOME } from '@/lib/glossary-home';
 import { REMINDERS } from '@/lib/glossary-reminders';
 import {
@@ -19,6 +20,7 @@ import {
   AUTOMATION,
   DROP,
   IMPROVE_TODO,
+  LATER,
   MARK_ANSWERED,
   MARK_DONE,
   OPEN_CHECKS,
@@ -30,16 +32,18 @@ import { hostedTitle } from '@/lib/hosted';
 import { displayTitle } from '@/lib/names';
 import { checkStateWords } from '@/lib/owners-word';
 import { sessionEnded, settledText } from '@/lib/todo';
+import { canPutOff } from '@/lib/todo-later';
 import { itemKind, lineText, type TodoLine } from '@/lib/todo-lines';
 import { opensHere, type TodoAction } from '@/lib/todo-menu';
 import { cn } from '@/lib/utils';
 import { type ReminderActs, reminderFacts, SnoozeButton } from '../reminders/reminder-rows';
 import { AutomationParts } from './automation-detail';
+import { LaterButton } from './later-button';
 import { hasMenu } from './todo-menu-box';
-import { ActButton, OpenSessionButton, Source, TodoBody } from './todo-parts';
+import { ActButton, KeyMark, OpenSessionButton, Source, TodoBody } from './todo-parts';
 
 export interface DetailActs {
-  item: (line: TodoLine & { kind: 'item' }, id: TodoAction) => void;
+  item: (line: TodoLine & { kind: 'item' }, id: TodoAction, arg?: string) => void;
   reminders: ReminderActs;
   menu: RowMenuControl<TodoLine>;
 }
@@ -140,6 +144,18 @@ function Parts({
                   />
                 )}
                 <OpenSessionButton id={item.session.id} hostedId={item.session.hostedId} />
+                {canPutOff(item, now) && (
+                  <LaterButton disabled={busy} onChoose={(arg) => acts.item(line, 'later', arg)} />
+                )}
+                {item.laterUntil != null && (
+                  <ActButton
+                    act="back"
+                    label={LATER.back}
+                    icon={Undo2}
+                    disabled={busy}
+                    onClick={() => acts.item(line, 'back')}
+                  />
+                )}
                 {!ended && drop}
                 {more}
               </>
@@ -216,6 +232,7 @@ function Parts({
                 acts={acts.reminders}
                 open={snoozing}
                 onOpenChange={setSnoozing}
+                shortcut={<KeyMark shortcut="todo.later" />}
               />
             )}
             {(hostedId || sessionId || url) && (
@@ -285,6 +302,8 @@ function Facts({ line, now }: { line: TodoLine; now: number }): ReactNode {
             </span>
           )}
           {r.state === 'open' && sessionEnded(item.session) && <span>{SESSION_ENDED}</span>}
+          {item.laterUntil != null && <span>{LATER.until(whenLabel(item.laterUntil, now))}</span>}
+          {item.backAt != null && <span>{LATER.since(whenLabel(item.backAt, now))}</span>}
         </>
       );
     }

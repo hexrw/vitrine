@@ -12,9 +12,9 @@ import type {
   TodoImprovements,
   TodoItem,
   TodoSession,
-  TodoView,
 } from '@shared/types';
 import { waitingBySession } from './answers';
+import { clockTime } from './format';
 import { WAITING_FOR_CHECK } from './glossary';
 import { REMINDERS } from './glossary-reminders';
 import {
@@ -22,6 +22,7 @@ import {
   ANSWER,
   AUTOMATION,
   IMPROVE_TODO,
+  LATER,
   QUESTION,
   QUESTION_CARD,
   SESSION_ENDED,
@@ -37,6 +38,7 @@ import {
   sessionEnded,
   settledText,
   type TodoGroup,
+  type TodoPlace,
   todoSessionTitle,
 } from './todo';
 import { urgencyReason } from './todo-order';
@@ -243,6 +245,8 @@ function itemSecond(item: TodoItem, now: number, named: boolean): string {
         ? `${QUESTION_CARD.meanwhile}: ${r.defaultAction}`
         : itemKind(item);
   return [
+    // Put off before and back at its time, until somebody changes it.
+    item.backAt != null ? LATER.since(clockTime(item.backAt)) : null,
     own,
     named ? sessionWords(item.session) : null,
     sessionEnded(item.session) ? SESSION_ENDED : null,
@@ -260,6 +264,8 @@ export interface LineLook {
   shape: 'waiting' | 'idle' | 'done' | 'asleep';
   /** Its time (ms); null when nothing says. */
   at: number | null;
+  /** It is put off: when it comes back, in place of its age. */
+  until?: number;
 }
 
 /** How a line is drawn. `named`: it says its session, which no heading over it does. */
@@ -320,6 +326,7 @@ export function lineLook(line: TodoLine, now: number, named = true): LineLook {
         tone: waits ? 'waiting' : 'plain',
         shape: waits ? 'waiting' : 'idle',
         at: r.updatedAt,
+        ...(item.laterUntil != null ? { until: item.laterUntil } : {}),
       };
     }
     case 'check': {
@@ -417,5 +424,5 @@ export function currentLine(
  * `others`: how much each of the others holds, undefined until known (the tabs then stand, so the
  * list does not move when the answer comes).
  */
-export const viewsShown = (view: TodoView, others: readonly (number | undefined)[]): boolean =>
+export const viewsShown = (view: TodoPlace, others: readonly (number | undefined)[]): boolean =>
   view !== 'open' || others.some((n) => n !== 0);

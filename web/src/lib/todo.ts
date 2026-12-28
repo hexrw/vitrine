@@ -56,14 +56,18 @@ export const GROUP_BY_LABEL: Record<TodoGroupBy, string> = TODO_GROUP_LABEL;
 export const parseFilter = (value: unknown): TodoFilter =>
   TODO_FILTERS.find((f) => f === value) ?? 'all';
 
+/** The page's views: the server's two, and what was put off, which comes with the open one. */
+export type TodoPlace = TodoView | 'later';
+
 export const TODO_GROUPS: readonly TodoGroupBy[] = ['session', 'none', 'project', 'ticket'];
 
 /**
  * How a view lists its items when nobody chose: open ones under the session that asks, its title
- * said once; closed ones newest first, a line each.
+ * said once; those put off by when they come back, closed ones newest first.
  */
-export const defaultGroup = (view: TodoView): TodoGroupBy => (view === 'open' ? 'session' : 'none');
-export const parseGroupBy = (value: unknown, view: TodoView): TodoGroupBy =>
+export const defaultGroup = (view: TodoPlace): TodoGroupBy =>
+  view === 'open' ? 'session' : 'none';
+export const parseGroupBy = (value: unknown, view: TodoPlace): TodoGroupBy =>
   TODO_GROUPS.find((g) => g === value) ?? defaultGroup(view);
 
 /** How many closed items show at first, and how many more each "Show more" adds. */

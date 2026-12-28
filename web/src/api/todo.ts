@@ -3,7 +3,9 @@
 import type {
   RecordResponse,
   RecordVersionsResponse,
+  TodoBackResponse,
   TodoCloseResponse,
+  TodoLaterResponse,
   TodoLeaveResponse,
   TodoReopenResponse,
 } from '@shared/types';
@@ -50,6 +52,29 @@ export function useCloseOlder() {
         method: 'POST',
         body: jsonBody({ days }),
       }),
+    onSuccess: refresh,
+  });
+}
+
+/** Puts open items off until a time; those away already get the new one. */
+export function useLaterTodo() {
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: ({ ids, until }: { ids: readonly string[]; until: number }) =>
+      api<TodoLaterResponse>('/api/todo/later', {
+        method: 'POST',
+        body: jsonBody({ ids, until }),
+      }),
+    onSuccess: refresh,
+  });
+}
+
+/** Brings items that are away back to the open list now. */
+export function useBackTodo() {
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: (ids: readonly string[]) =>
+      api<TodoBackResponse>('/api/todo/back', { method: 'POST', body: jsonBody({ ids }) }),
     onSuccess: refresh,
   });
 }

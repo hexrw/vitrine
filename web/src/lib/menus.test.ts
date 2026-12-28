@@ -810,6 +810,17 @@ describe('an action item or question: To do and its session’s page offer the s
     expect(ids(asleep)).toEqual(['close', 'drop']);
   });
 
+  test('Later on what can wait, Bring back on what was put off', () => {
+    const ids = (it: TodoItem) => both(it).todo.map((e) => e.id);
+    expect(ids(item({}))).toContain('later');
+    expect(ids(item({}))).not.toContain('back');
+    expect(ids({ ...item({}), laterUntil: 5 })).toContain('back');
+    // A session stands still for this one, and a closed one is done with.
+    const waits = item({ kind: 'question', waitingUntil: Date.now() + 60_000 });
+    expect(ids(waits)).not.toContain('later');
+    expect(ids(item({ state: 'done' }))).not.toContain('later');
+  });
+
   test('Open the link only for a web address; closed, Reopen in both', () => {
     expect(both(item({ where: 'the team channel' })).session.map((e) => e.id)).not.toContain(
       'link',
@@ -830,9 +841,13 @@ describe('an action item or question: To do and its session’s page offer the s
       place: 'session',
     });
     const palette = todoPaletteEntries([it], null);
-    expect(palette.map((p) => p.entry)).toEqual(menu);
+    // Later's times are an entry each there.
+    expect(palette.map((p) => p.entry)).toEqual(menu.flatMap((e) => e.sub ?? [e]));
     expect(menu.map((e) => e.id)).not.toContain('history');
-    for (const p of palette) expect(p.label).toBe(`${p.entry.label}: Post the release note`);
+    for (const p of palette) {
+      const said = p.entry.id === 'later' ? `Later, ${p.entry.label}` : p.entry.label;
+      expect(p.label).toBe(`${said}: Post the release note`);
+    }
     // Busy: closing says why it waits, in the menu and the palette alike.
     expect(
       todoPaletteEntries([it], 'a1').find((p) => p.entry.id === 'close')?.entry.disabled,

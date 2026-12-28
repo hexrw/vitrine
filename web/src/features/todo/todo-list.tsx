@@ -12,6 +12,7 @@ import { SkipTarget } from '@/components/skip-links';
 import { StateShape } from '@/components/state-shape';
 import { Checkbox } from '@/components/ui/checkbox';
 import { formatDateTime } from '@/lib/format';
+import { whenLabel } from '@/lib/format-when';
 import { TODO_PAGE } from '@/lib/glossary';
 import { TODO_PAGE_WORDS } from '@/lib/glossary-todo';
 import { shortAgo } from '@/lib/terminal-list';
@@ -78,7 +79,7 @@ function marks(line: TodoLine): Record<string, string | undefined> {
 
 function LineRow({ line, named, look }: { line: TodoLine; named: boolean; look: ListLook }) {
   const { view, now, acts, menu } = look;
-  const { text, second, tone, shape, at } = lineLook(line, now, named);
+  const { text, second, tone, shape, at, until } = lineLook(line, now, named);
   const current = look.current === line.key;
   const item = line.kind === 'item' ? line : null;
   const choice = item !== null && view === 'open';
@@ -138,14 +139,14 @@ function LineRow({ line, named, look }: { line: TodoLine; named: boolean; look: 
             facts={
               at !== null && (
                 <time
-                  dateTime={new Date(at).toISOString()}
-                  title={formatDateTime(at, { weekday: true })}
+                  dateTime={new Date(until ?? at).toISOString()}
+                  title={formatDateTime(until ?? at, { weekday: true })}
                   className={cn(
                     more &&
                       'pointer-fine:group-focus-within/row:invisible pointer-fine:group-hover/row:invisible',
                   )}
                 >
-                  {shortAgo(at, now)}
+                  {until === undefined ? shortAgo(at, now) : whenLabel(until, now)}
                 </time>
               )
             }

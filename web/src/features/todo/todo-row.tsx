@@ -61,9 +61,9 @@ export function TodoRow({
   const r = item.record;
   // Its menu: a right-click, the menu key, Shift+F10, a long press or its "more" button.
   const menu = useRowMenu<TodoItem>((a, b) => a.record.id === b.record.id);
-  const act = (id: TodoAction) => {
+  const act = (id: TodoAction, arg?: string) => {
     if (id === 'history') setHistory((on) => !on);
-    else run(item, id);
+    else run(item, id, arg);
   };
   const titleId = useId();
   const settled = settledText(r);
