@@ -1731,14 +1731,26 @@ test.describe('what waits on the owner, in the chat on a phone', () => {
       expect(more.top).toBeGreaterThanOrEqual((await bottomOf(words)).bottom - 12);
       expect(more.right).toBeLessThanOrEqual(393);
 
-      // Under an earlier answer it takes no row: its dots stand in the gap to the next message.
-      const earlier = page.locator('[data-chat-rows] > li', { hasText: 'Loaf 21' });
-      const said = await bottomOf(earlier.locator('[data-chat-text]'));
-      const button = await bottomOf(earlier.locator('[data-row-more]'));
-      const dots = await bottomOf(earlier.locator('[data-row-more] svg'));
-      const next = await bottomOf(
-        page.locator('[data-chat-rows] > li', { hasText: 'What about loaf 22?' }),
-      );
+      // Under an earlier answer it takes no row: its dots stand in the gap to the next message. All
+      // read at once: the conversation may still be scrolling to its end.
+      const { said, button, dots, next } = await page
+        .locator('[data-chat-rows]')
+        .evaluate((list) => {
+          const rowWith = (words: string) =>
+            [...list.children].find((el) => el.textContent?.includes(words));
+          const at = (el: Element | null | undefined) => {
+            if (!el) throw new Error('not in the conversation');
+            const { top, bottom, height } = el.getBoundingClientRect();
+            return { top, bottom, height };
+          };
+          const earlier = rowWith('Loaf 21');
+          return {
+            said: at(earlier?.querySelector('[data-chat-text]')),
+            button: at(earlier?.querySelector('[data-row-more]')),
+            dots: at(earlier?.querySelector('[data-row-more] svg')),
+            next: at(rowWith('What about loaf 22?')),
+          };
+        });
       expect(next.top - said.bottom).toBeLessThanOrEqual(24);
       expect(dots.top).toBeGreaterThanOrEqual(said.bottom - 1);
       expect(dots.bottom).toBeLessThanOrEqual(next.top);
