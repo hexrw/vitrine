@@ -1682,8 +1682,14 @@ export interface AppSettings {
   videoRetentionDays?: number | null;
   /**
    * A system notification when a session the session daemon runs starts
-   * waiting on the owner, or finishes a turn after working a while. Default
-   * true. Always sent; optional only so older fixtures compile.
+   * waiting on the owner, or finishes a turn after working a while: from the desktop app while it
+   * sends them (desktopNotifications), else from the daemon. Default true.
+   */
+  systemNotifications?: boolean;
+  /**
+   * The server's own, no setting of the owner's: whether the session daemon may notify now, which
+   * it reads from the store at each notice (src/core/settings.ts, `letDaemonNotify`). It was the
+   * owner's switch before systemNotifications.
    */
   sessionNotifications?: boolean;
   /** Fetch icons not on this machine yet from the CDN (docs/icons.md). Default true. */
@@ -2062,6 +2068,15 @@ export interface AppSettings {
    * (`Ctrl+Option+K`); empty (the default): Ctrl+Option+Space. Mac-only, never the helper's.
    */
   panelShortcut?: string;
+  /**
+   * The desktop app sends the system notifications while it runs, once the system allows it to.
+   * Default true. This and the two below: Mac-only, never the helper's or a session's.
+   */
+  desktopNotifications?: boolean;
+  /** Its notifications have Allow and Deny where all that is asked fits in one. Default true. */
+  notificationAnswers?: boolean;
+  /** Its notifications name the session and not what it asks. Default false. */
+  notificationsHide?: boolean;
 }
 
 export type TimeFormat = 'auto' | '24h' | '12h';
@@ -10862,9 +10877,26 @@ export interface DesktopStatusResponse {
   /** The sessions asking now, in To do's order: the newest wait first. */
   asking?: DesktopAsking[];
   /** The sessions at work: how many, and the latest active of them (at most 10). */
-  working?: { total: number; sessions: DesktopSession[] };
+  working?: { total: number; sessions: DesktopWorking[] };
+  /**
+   * The sessions Vitrine runs that rest now, by `DesktopSession.id`: one the app saw at work that
+   * is named here has finished its turn, and one named nowhere has ended.
+   */
+  resting?: string[];
   /** The shortcut for the needs-you panel (the setting panelShortcut); null for the app's own. */
   panelShortcut?: string | null;
+  /** What the owner wants of the app's notifications; an older server leaves it out: send none. */
+  notify?: DesktopNotify;
+}
+
+/** The settings behind the desktop app's notifications. */
+export interface DesktopNotify {
+  /** Both switches are on: the system notifications', and the app's sending them. */
+  on: boolean;
+  /** Allow and Deny may stand on one. */
+  answers: boolean;
+  /** A notification names the session alone. */
+  hide: boolean;
 }
 
 /** A session in the desktop app's menu. */
@@ -10877,8 +10909,48 @@ export interface DesktopSession {
   title: string;
 }
 
+/** A session at work. */
+export interface DesktopWorking extends DesktopSession {
+  /** Since when it works; null when unknown. */
+  since?: number | null;
+}
+
+/** The held permission request, question or plan of a session that asks. */
+export interface DesktopRequest {
+  id: string;
+  kind: ChatRequest['kind'];
+  tool: string;
+  /**
+   * All that is asked, when a notification may offer Allow and Deny: the whole command, file or
+   * address on one line of at most 120 characters. Null: it is answered on its page only
+   * (`wholeOf` in src/core/desktop.ts).
+   */
+  whole: string | null;
+}
+
+/**
+ * POST /api/desktop/lease, every 30 seconds while the app runs: whether it sends the system
+ * notifications. Said true, the session daemon sends none for the next 75 seconds. Answers 204.
+ */
+export interface DesktopLeaseRequest {
+  notifying: boolean;
+}
+
+/**
+ * POST /api/desktop/answer: the button pressed on a notification. `whole` is what the notification
+ * showed; 409 when that is no longer what is asked. Answers ChatAnswerResponse.
+ */
+export interface DesktopAnswerRequest {
+  /** `DesktopRequest.id`. */
+  request: string;
+  answer: 'allow' | 'deny';
+  whole: string;
+}
+
 export interface DesktopAsking extends DesktopSession {
   kind: NeedsKind;
+  /** The request Vitrine holds for it; absent when it holds none (asked in a terminal elsewhere). */
+  request?: DesktopRequest;
   /** What it asks, in one line of at most 80 characters. */
   text: string;
   /** Since when it waits; null when unknown. */

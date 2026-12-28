@@ -123,6 +123,10 @@ export const NO_SESSION_NOTIFIES = refusal(
   'sends a notification here',
   'use vitrine notify, which says which session sent it',
 );
+export const NO_SESSION_LEASES = refusal(
+  'says who sends this computer’s notifications',
+  'their desktop app does; use vitrine notify to tell them something',
+);
 export const NO_SESSION_QUERIES = refusal(
   'asks the store here',
   'use vitrine sql, which reads the same store but for their own conversations',
@@ -200,6 +204,8 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     ['writes', `${HOSTED}/answers/*`],
     ['POST', `${HOSTED}/dialogs/:session`],
     ['POST', '/api/master/cards/:id'],
+    // Allow and Deny on the desktop app's notification of a held request.
+    ['POST', '/api/desktop/answer'],
   ),
   ...owner(NO_SESSION_ACCEPTS, ['PUT', `${ONE}/auto-accept`]),
   ...owner(NO_SESSION_SWITCHES, ['POST', `${ONE}/backing`]),
@@ -289,6 +295,7 @@ export const SESSION_TABLE: readonly SessionRow[] = [
   ),
   ...owner(NO_SESSION_NOTIFIES, ['POST', '/api/inbox']),
   ...owner(NO_SESSION_MARKS, ['writes', '/api/inbox/*']),
+  ...owner(NO_SESSION_LEASES, ['POST', '/api/desktop/lease']),
   // Reads of the store's rows, the owner's conversations among them; one is a POST for its length.
   ...owner(
     NO_SESSION_QUERIES,

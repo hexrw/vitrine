@@ -226,6 +226,30 @@ export function covers(scope: AutoAcceptScope, session: { hosted: boolean; on: b
 }
 
 /**
+ * What a call does that always waits for a person at its card, in words: the built-in list, then
+ * the owner's own patterns. Null when neither names it.
+ */
+export function neverOf(
+  request: { tool: string; input: Obj; cwd: string | null },
+  own: readonly string[],
+  home: string = homeFolder(),
+): string | null {
+  const call = callOf(request.tool, request.input, request.cwd);
+  const builtIn = NEVER.find((r) => r.match(call, resolve(home)));
+  if (builtIn) return builtIn.label;
+  const held = own.find(
+    (p) =>
+      p.trim() !== '' &&
+      (call.command !== null
+        ? call.command.includes(p)
+        : call.path !== null
+          ? call.path.includes(p)
+          : call.text.includes(p)),
+  );
+  return held ? `holds “${held}” (your own list)` : null;
+}
+
+/**
  * Whether a held PermissionRequest is accepted by itself, and after how long. `home`: the folder
  * writes must stay in.
  */
@@ -240,19 +264,8 @@ export function autoVerdict(
   if (!covers(policy.scope, session)) return { accept: false, why: 'session' };
   const rule = ruleOf(request.tool);
   if (!ALLOWED[policy.kinds].includes(rule)) return { accept: false, why: 'kind' };
-  const call = callOf(request.tool, request.input, request.cwd);
-  const builtIn = NEVER.find((r) => r.match(call, resolve(home)));
-  if (builtIn) return { accept: false, why: 'never', never: builtIn.label };
-  const own = policy.never.find(
-    (p) =>
-      p.trim() !== '' &&
-      (call.command !== null
-        ? call.command.includes(p)
-        : call.path !== null
-          ? call.path.includes(p)
-          : call.text.includes(p)),
-  );
-  if (own) return { accept: false, why: 'never', never: `holds “${own}” (your own list)` };
+  const never = neverOf(request, policy.never, home);
+  if (never) return { accept: false, why: 'never', never };
   const wait = Math.max(0, Math.min(600, Math.round(policy.waitSeconds)));
   return { accept: true, rule, waitMs: wait * 1000 };
 }

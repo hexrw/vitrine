@@ -567,14 +567,14 @@ describe("the login shell's environment", () => {
 describe('settings', () => {
   test('notifications default on, resume after a forced restart 3, and both are checked', () => {
     const settings = getSettings(db);
-    expect(settings.sessionNotifications).toBe(true);
+    expect(settings.systemNotifications).toBe(true);
     expect(settings.sessionEagerResume).toBe(3);
-    expect(setSettings(db, { sessionNotifications: false, sessionEagerResume: 0 })).toMatchObject({
-      sessionNotifications: false,
+    expect(setSettings(db, { systemNotifications: false, sessionEagerResume: 0 })).toMatchObject({
+      systemNotifications: false,
       sessionEagerResume: 0,
     });
     expect(() => parseSettingsPatch({ sessionEagerResume: 11 })).toThrow(SettingsError);
-    expect(() => parseSettingsPatch({ sessionNotifications: 'yes' })).toThrow(SettingsError);
+    expect(() => parseSettingsPatch({ systemNotifications: 'yes' })).toThrow(SettingsError);
   });
 
   test('the life cycle settings: defaults, and their bounds are checked', () => {

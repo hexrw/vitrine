@@ -493,7 +493,7 @@ export const SETTINGS_GROUPS: Table<SettingGroupId | SettingsSection> = {
 export const SIMPLE_SETTINGS: Readonly<
   Partial<Record<SettingGroupId, readonly (keyof AppSettings)[]>>
 > = {
-  sessions: ['sessionDefaultView', 'sessionNotifications', 'sessionSleepAfterHours'],
+  sessions: ['sessionDefaultView', 'systemNotifications', 'sessionSleepAfterHours'],
 };
 
 /** Whether a setting of a group that shows stands on the page here, nothing being searched. */

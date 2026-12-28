@@ -196,7 +196,9 @@ const startChoice = (
 });
 
 /** Every key of AppSettings has one, in the order the Settings page shows them. */
-const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
+const DEFINITIONS: {
+  [K in Exclude<keyof AppSettings, 'sessionNotifications'>]-?: Definition;
+} = {
   // ------------------------------------------------------------------------ mode
   advancedMode: {
     group: 'mode',
@@ -614,13 +616,13 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
       'Sessions’ and projects’ icons come from open icon sets: a set is fetched once, by its name alone, from the esm.sh CDN and kept on this computer. Off: only icons already here draw, the rest show their letter.',
     default: true,
   },
-  sessionNotifications: {
+  systemNotifications: {
     group: 'sessions',
     section: 'When a session wants you',
     type: 'boolean',
     label: 'System notifications',
     description:
-      'A notification on the Mac when a session Vitrine runs needs you, or finishes a turn after working a while.',
+      'A notification on the Mac when a session Vitrine runs needs you, or finishes a turn after working a while. The desktop app sends them while it runs, if you let it (Settings, Desktop app).',
     default: true,
   },
   sessionSleepAfterHours: {
@@ -2055,11 +2057,54 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     empty: 'Ctrl+Option+Space (Ctrl+Alt+Space on Linux)',
     helper: 'never',
   },
+  // Who notifies, and what a notification may answer and show (docs/desktop.md, "Notifications").
+  desktopNotifications: {
+    group: 'desktop',
+    type: 'boolean',
+    label: 'Notifications from the desktop app',
+    description:
+      'While the desktop app runs, it sends the system notifications itself: a click opens the session. Counts once the system lets the app send any, and only with System notifications on (Settings, Sessions).',
+    default: true,
+    helper: 'never',
+  },
+  notificationAnswers: {
+    group: 'desktop',
+    type: 'boolean',
+    label: 'Allow and Deny in a notification',
+    description:
+      'A notification about a permission has Allow and Deny when the whole command, file or address fits in it. Anything longer, or that cannot be taken back, is answered on its page.',
+    default: true,
+    helper: 'never',
+  },
+  notificationsHide: {
+    group: 'desktop',
+    type: 'boolean',
+    label: 'Hide what a session asks',
+    description:
+      'The desktop app’s notifications name the session alone, for a screen others can see. They then have no Allow and Deny.',
+    default: false,
+    helper: 'never',
+  },
 };
 
 export const SETTINGS: SettingDefinition[] = Object.entries(DEFINITIONS).map(
   ([key, definition]) => ({ ...definition, key }) as SettingDefinition,
 );
+
+/**
+ * Whether the session daemon may notify now: kept beside the settings, where the daemon reads it at
+ * each notice, and no setting. The server writes it (src/server/desktop-lease.ts); no page, command
+ * or reset does.
+ */
+export const DAEMON_NOTIFIES: SettingDefinition = {
+  key: 'sessionNotifications',
+  group: 'sessions',
+  type: 'boolean',
+  label: 'The session daemon notifies',
+  description: 'Off while the desktop app sends the system notifications.',
+  default: true,
+  helper: 'never',
+};
 
 /** One setting's definition, or undefined for a key that is not a setting. */
 export function settingOf(key: string): SettingDefinition | undefined {

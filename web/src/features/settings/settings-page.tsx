@@ -1313,9 +1313,9 @@ function Groups({
               disabled={settingValue(ctx.settings, defOf('ticketStartsWork')) === false}
             />
           ),
-          sessionNotifications: (
+          systemNotifications: (
             <>
-              <Setting ctx={ctx} setting="sessionNotifications" />
+              <Setting ctx={ctx} setting="systemNotifications" />
               <BrowserNotificationsRow
                 match={query !== '' && matchesText(BROWSER_NOTIFICATIONS_WORDS, query)}
                 query={query}

@@ -1,21 +1,31 @@
 // What the desktop app asks (src/server/desktop-routes.ts): the version, and whether the session
 // daemon answers, against a daemon that is not there, one that answers and one that says nothing;
 // what waits on the owner, by the pages' own rule, with what each session asks in one line, and
-// what is at work; the shortcut chosen for the panel; and who hears none of that.
+// what is at work; the shortcut chosen for the panel; and who hears none of that. Then what its
+// notifications need: the request a prompt is answered by and whether one may answer it, who rests,
+// the settings; the answer a notification's button gives, by the path a card's takes; and that only
+// a caller on this computer says anything.
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import packageJson from '../package.json' with { type: 'json' };
 import { open } from '../src/core/db.ts';
+import { wholeOf } from '../src/core/desktop.ts';
 import { createHosted, toHosted } from '../src/core/hosted.ts';
 import { createRecord } from '../src/core/records.ts';
 import * as t from '../src/core/schema.ts';
-import { parseSettingsPatch, resetSettings, setSettings } from '../src/core/settings.ts';
+import {
+  getSettings,
+  parseSettingsPatch,
+  resetSettings,
+  setSettings,
+} from '../src/core/settings.ts';
 import { ensureSession, listSessions } from '../src/core/store.ts';
 import { FrameReader, jsonFrame, parseMessage } from '../src/daemon/protocol.ts';
+import { ChatLive } from '../src/server/chat-live.ts';
 import { desktopRoutes } from '../src/server/desktop-routes.ts';
 import { needsYou } from '../src/shared/needs-you.ts';
 import type { DesktopStatusResponse, HostedSession } from '../src/shared/types.ts';
@@ -29,12 +39,24 @@ afterAll(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-const ask = async (socket: string, headers: Record<string, string> = {}) => {
+const chat = new ChatLive();
+afterAll(() => chat.close());
+/** What the app said of its notifications, in order. */
+const leases: boolean[] = [];
+// As the server gives it: a caller on this computer (peerOf in src/server/gate.ts).
+const env = { requestIP: () => ({ address: '127.0.0.1' }) };
+const appOn = (socket: string) => {
   const app = new Hono();
-  desktopRoutes(app, db, { socket });
-  // As the server gives it: a caller on this computer (peerOf in src/server/gate.ts).
-  const env = { requestIP: () => ({ address: '127.0.0.1' }) };
-  const res = await app.request('/api/desktop/status', { headers }, env);
+  desktopRoutes(app, db, {
+    live: chat,
+    lease: { take: (notifying) => void leases.push(notifying) },
+    socket,
+  });
+  return app;
+};
+
+const ask = async (socket: string, headers: Record<string, string> = {}) => {
+  const res = await appOn(socket).request('/api/desktop/status', { headers }, env);
   expect(res.status).toBe(200);
   return (await res.json()) as DesktopStatusResponse;
 };
@@ -43,7 +65,9 @@ const NOTHING = {
   count: 0,
   asking: [],
   working: { total: 0, sessions: [] },
+  resting: [],
   panelShortcut: null,
+  notify: { on: true, answers: true, hide: false },
 };
 
 /** A daemon on a socket of its own, with these sessions; null: it says nothing. */
@@ -191,6 +215,33 @@ describe('what waits and what works', () => {
     expect(count).toBe(0);
   });
 
+  test('since when each works, and the running sessions of Vitrine that rest', async () => {
+    set('busy', { status: 'busy', statusAt: 4000 });
+    const hosted = (claudeSessionId: string, live: Parameters<typeof toHosted>[1]) =>
+      toHosted(
+        createHosted(db, {
+          cwd: '/srv/shop',
+          title: claudeSessionId,
+          state: 'running',
+          origin: 'new',
+          claudeSessionId,
+        }),
+        live,
+      );
+    const d = daemon('rests.sock', [
+      hosted('busy', { status: 'busy' }),
+      hosted('done', { status: 'idle' }),
+      { ...hosted('ended', { status: 'idle' }), state: 'exited' },
+    ]);
+    try {
+      const said = await ask(d.socket);
+      expect(said.working?.sessions.map((s) => [s.id, s.since])).toEqual([['busy', 4000]]);
+      expect(said.resting).toEqual(['done']);
+    } finally {
+      d.stop();
+    }
+  });
+
   test('the shortcut for the panel, as the setting spells it; null while it is the default', async () => {
     setSettings(db, parseSettingsPatch({ panelShortcut: 'ctrl+alt+k' }));
     expect((await ask(NONE)).panelShortcut).toBe('Ctrl+Option+K');
@@ -202,5 +253,158 @@ describe('what waits and what works', () => {
     set('older', { status: 'waiting', statusAt: 1000 });
     const said = await ask(NONE, { 'X-Forwarded-For': '100.64.0.9' });
     expect(said).toEqual({ version: packageJson.version, daemon: false });
+  });
+});
+
+const HOME = process.env.HOME || homedir();
+/** A permission Claude Code's hook holds, as `chat` keeps it. */
+const hold = (tool: string, input: object, session = 'asks') => {
+  const reply = chat.hook('PermissionRequest', {
+    session_id: session,
+    hook_event_name: 'PermissionRequest',
+    tool_name: tool,
+    tool_input: input,
+  });
+  const request = chat.state(session).request;
+  if (!request) throw new Error('not held');
+  return { reply, request };
+};
+
+describe('what a notification may answer', () => {
+  const whole = (tool: string, input: object) =>
+    wholeOf(hold(tool, input).request, getSettings(db));
+
+  test('a command, a file or an address that is there in full on one short line', () => {
+    const command = `echo ${'a'.repeat(115)}`;
+    expect(command).toHaveLength(120);
+    expect(whole('Bash', { command: 'npm test', description: 'Runs the tests' })).toBe('npm test');
+    expect(whole('Bash', { command })).toBe(command);
+    expect(whole('WebFetch', { url: 'https://example.com/a', prompt: 'What is it?' })).toBe(
+      'https://example.com/a',
+    );
+    const file = join(HOME, 'shop/cart.ts');
+    expect(whole('Edit', { file_path: file, old_string: 'a', new_string: 'b' })).toBe(file);
+  });
+
+  test.each<[string, string, object]>([
+    ['longer than a notification shows', 'Bash', { command: `echo ${'a'.repeat(116)}` }],
+    ['two lines', 'Bash', { command: 'npm test\nnpm publish' }],
+    ['text that turns around', 'Bash', { command: 'echo \u202Etxt.exe' }],
+    ['text of no width', 'Bash', { command: 'echo a\u200Bb' }],
+    [
+      'a secret left out of it',
+      'Bash',
+      { command: 'curl -H "Authorization: Bearer abcdefghijklmnop1234"' },
+    ],
+    ['outside the sandbox', 'Bash', { command: 'npm test', dangerouslyDisableSandbox: true }],
+    ['in the background', 'Bash', { command: 'npm test', run_in_background: true }],
+    ['what cannot be taken back', 'Bash', { command: 'rm -rf build' }],
+    ['a file outside the home folder', 'Write', { file_path: '/etc/hosts', content: 'x' }],
+    ['a tool whose input is not one thing', 'mcp__shop__order', { item: 'bread', count: 3 }],
+    ['a plan', 'ExitPlanMode', { plan: 'Bake' }],
+  ])('not %s', (_what, tool, input) => {
+    // With accepting prompts by itself off, as here, nothing marks the request itself.
+    expect(getSettings(db).autoAccept).toBe('nothing');
+    const { request } = hold(tool, input);
+    expect(request.autoNever).toBeUndefined();
+    expect(wholeOf(request, getSettings(db))).toBeNull();
+  });
+
+  test('not what the Agent SDK marks, nor what the owner’s own list or settings keep', () => {
+    const { request } = hold('Bash', { command: 'npm publish' });
+    const settings = getSettings(db);
+    expect(wholeOf(request, settings)).toBe('npm publish');
+    expect(wholeOf({ ...request, defaultToNo: true }, settings)).toBeNull();
+    expect(wholeOf({ ...request, autoNever: 'publishes' }, settings)).toBeNull();
+    expect(wholeOf({ ...request, blockedPath: '/srv/other' }, settings)).toBeNull();
+    expect(wholeOf(request, { ...settings, autoAcceptNever: ['publish'] })).toBeNull();
+    expect(wholeOf(request, { ...settings, notificationAnswers: false })).toBeNull();
+    expect(wholeOf(request, { ...settings, notificationsHide: true })).toBeNull();
+    expect(wholeOf(request, { ...settings, systemNotifications: false })).toBeNull();
+    expect(wholeOf(request, { ...settings, desktopNotifications: false })).toBeNull();
+  });
+});
+
+describe('what the app says', () => {
+  const NONE = join(dir, 'none.sock');
+  const post = async (path: string, body: unknown, headers: Record<string, string> = {}) => {
+    const res = await appOn(NONE).request(
+      path,
+      { method: 'POST', headers, body: JSON.stringify(body) },
+      env,
+    );
+    return [res.status, await res.json().catch(() => null)] as const;
+  };
+
+  test('its settings, and the request of a session that asks, whole when it may be answered', async () => {
+    db.delete(t.sessions).run();
+    ensureSession(db, 'asks', { cwd: '/srv/shop', name: 'Asks' });
+    db.update(t.sessions).set({ status: 'waiting' }).where(eq(t.sessions.id, 'asks')).run();
+    const { request } = hold('Bash', { command: 'npm test' });
+    const said = { id: request.id, kind: 'permission', tool: 'Bash' } as const;
+    expect((await ask(NONE)).asking?.[0]?.request).toEqual({ ...said, whole: 'npm test' });
+    setSettings(db, parseSettingsPatch({ notificationAnswers: false, notificationsHide: true }));
+    const now = await ask(NONE);
+    expect(now.notify).toEqual({ on: true, answers: false, hide: true });
+    expect(now.asking?.[0]?.request).toEqual({ ...said, whole: null });
+    setSettings(db, parseSettingsPatch({ systemNotifications: false }));
+    expect((await ask(NONE)).notify?.on).toBe(false);
+    resetSettings(db, null);
+  });
+
+  test('an answer reaches the held request as one given on its card, once', async () => {
+    const { reply, request } = hold('Bash', { command: 'npm test' });
+    const answer = { request: request.id, answer: 'allow', whole: 'npm test' };
+    const [status, body] = await post('/api/desktop/answer', answer);
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ outcome: 'answered', ended: { how: 'answered' } });
+    expect(await reply).toEqual({
+      hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'allow' } },
+    });
+    expect((await post('/api/desktop/answer', answer))[0]).toBe(409);
+  });
+
+  test('Deny denies', async () => {
+    const { reply, request } = hold('Bash', { command: 'npm test' });
+    await post('/api/desktop/answer', { request: request.id, answer: 'deny', whole: 'npm test' });
+    expect(await reply).toMatchObject({ hookSpecificOutput: { decision: { behavior: 'deny' } } });
+  });
+
+  test('409 when it asks something else than was shown, or what no notification may answer', async () => {
+    const { request } = hold('Bash', { command: 'npm publish' });
+    const answer = { request: request.id, answer: 'allow', whole: 'npm test' };
+    expect((await post('/api/desktop/answer', answer))[0]).toBe(409);
+    expect(chat.state('asks').request?.id).toBe(request.id);
+    const deletes = hold('Bash', { command: 'rm -rf build' }).request;
+    const sure = { request: deletes.id, answer: 'allow', whole: 'rm -rf build' };
+    expect((await post('/api/desktop/answer', sure))[0]).toBe(409);
+    expect(chat.state('asks').request?.id).toBe(deletes.id);
+  });
+
+  test('that it notifies, in a word', async () => {
+    leases.length = 0;
+    expect((await post('/api/desktop/lease', { notifying: true }))[0]).toBe(204);
+    expect((await post('/api/desktop/lease', { notifying: false }))[0]).toBe(204);
+    expect((await post('/api/desktop/lease', { notifying: 'yes' }))[0]).toBe(400);
+    expect(leases).toEqual([true, false]);
+  });
+
+  test('nothing by an answer of another shape, or from outside', async () => {
+    const { request } = hold('Bash', { command: 'npm test' });
+    const answer = { request: request.id, answer: 'allow', whole: 'npm test' };
+    for (const given of [
+      { ...answer, answer: 'always' },
+      { ...answer, whole: null },
+      'allow',
+      null,
+    ]) {
+      expect((await post('/api/desktop/answer', given))[0]).toBe(400);
+    }
+    leases.length = 0;
+    const outside = { 'X-Forwarded-For': '100.64.0.9' };
+    expect((await post('/api/desktop/answer', answer, outside))[0]).toBe(403);
+    expect((await post('/api/desktop/lease', { notifying: true }, outside))[0]).toBe(403);
+    expect(leases).toEqual([]);
+    expect(chat.state('asks').request?.id).toBe(request.id);
   });
 });
