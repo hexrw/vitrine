@@ -15,6 +15,7 @@ import { watchTurns } from '../core/agent/driver.ts';
 import { sweepAttachments } from '../core/attachments.ts';
 import { policyOf, switchedOn, tellAccepted, verdictFor } from '../core/auto-accept.ts';
 import { sweepTemporary } from '../core/backup.ts';
+import { computerBook } from '../core/computers.ts';
 import { tightenDataFolder } from '../core/data-folder.ts';
 import { type Db, dataVersion, open, SCHEMA_VERSION } from '../core/db.ts';
 import {
@@ -552,6 +553,7 @@ export function serve({
     log: gateLog,
     remote,
     devices: deviceBook(db),
+    computers: computerBook(db),
     bridge: {
       needsToken: (path: string) => terminals.needsToken(path),
       token: () => terminals.token(),

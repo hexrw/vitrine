@@ -5,6 +5,8 @@
 //   local     this machine: a loopback peer, no proxy header. While remote access is off and
 //             nothing stands in front of the server, every request the gate lets in.
 //   device    a paired device through the remote proxy, by its id (checks 3 to 8 passed).
+//   computer  a linked computer (docs/computers.md), by its key, whatever way it came: two of them
+//             on one machine call over loopback. Held to its own table (computer-may.ts).
 //   unpaired  a remote caller without a paired device: only the app's shell answers it (check 7).
 //   outside   beyond this machine while remote access is off: through a proxy of the install's
 //             own, or a listen address beyond loopback (README, "On a server"). Without the
@@ -20,9 +22,14 @@
 //   1. host      Host names this server (src/core/host-names.ts), or the remote name while remote
 //                access is on. 400 when missing or not one name (RFC 9112, 3.2); 421 for another.
 //   2. funnel    Nothing that Tailscale Funnel brought in from the internet. 403.
+//      computer  A request with a link's key is a linked computer's and never more: one with a
+//                browser's headers is refused (403), as is an unknown or revoked key (401) and a
+//                route its level does not give (403). Read before anything that could take it for
+//                this machine's own.
 //   3. proxy     Local, or through the remote proxy under the remote name; nothing in between. 403.
 //   4. remote    Through the proxy: HTTPS, and its headers agree. 403.
-//   5. login     Through the proxy: the owner's Tailscale login. 403.
+//   5. login     Through the proxy: the owner's Tailscale login; a linked computer may have none
+//                (a tagged machine), never another's. 403.
 //   6. origin    From this server's own pages: an Origin, when sent, is this server's; a
 //                WebSocket carries one; through the proxy, a write too, and no cross-site request
 //                but a navigation. 403.
@@ -46,6 +53,7 @@
 // token. A few lines a minute per value at most, so a page or a tool calling in a loop cannot fill
 // the log; every refusal is counted by name for `vitrine doctor` (GET /api/gate).
 import type { Context } from 'hono';
+import { isKeyHeader, readKeyHeader } from '../core/computers.ts';
 import { type HostHeader, parseHost } from '../core/host-names.ts';
 import { sayHere } from '../core/say.ts';
 import {
@@ -56,7 +64,13 @@ import {
   type TraceWay,
 } from '../core/vault/caller.ts';
 import { sameToken } from '../daemon/paths.ts';
-import type { GateCheckName, GateRefusedName, GateResponse } from '../shared/types.ts';
+import type {
+  ComputerLevel,
+  GateCheckName,
+  GateRefusedName,
+  GateResponse,
+} from '../shared/types.ts';
+import { computerMay, LINK_PAIR } from './computer-may.ts';
 import { macOnlyRoute, pathForms } from './mac-only.ts';
 import { ownersRead } from './owner-table.ts';
 
@@ -98,6 +112,8 @@ export function sameOrigin(origin: string, host: string): boolean {
 export type Caller =
   | { kind: 'local' }
   | { kind: 'device'; device: string }
+  /** `direct`: over loopback, not through the remote proxy. */
+  | { kind: 'computer'; computer: string; level: ComputerLevel; direct: boolean }
   | { kind: 'unpaired' }
   /** `otherAccount`: from this machine, by a process of another account. */
   | { kind: 'outside'; otherAccount?: true };
@@ -130,6 +146,14 @@ export interface DeviceBook {
   seen(id: string): void;
 }
 
+/** The linked computers, as the gate looks them up (src/core/computers.ts). */
+export interface ComputerBook {
+  /** The linked, unrevoked computer that calls with this id and key, in constant time; or null. */
+  find(id: string, key: string): { id: string; level: ComputerLevel | null } | null;
+  /** It was let in now (the store writes it at most once a minute). */
+  seen(id: string): void;
+}
+
 /** The checks by name, and 'off' (check 10): what a test may switch off to prove each red. */
 export type GateStep = GateCheckName | 'off';
 
@@ -142,6 +166,8 @@ export interface GateContext {
   remote?: RemoteSwitch;
   /** The paired devices (check 7); none: no device is found. */
   devices?: DeviceBook;
+  /** The linked computers (check `computer`); none: no key is anybody's. */
+  computers?: ComputerBook;
   /** The terminal bridge: which paths need the terminal token, and the token (check 9). */
   bridge?: { needsToken(path: string): boolean; token(): string };
   /** Test only: checks switched off, one at a time, to prove each test red (tests/gate.test.ts). */
@@ -160,6 +186,8 @@ export interface Asked {
   readonly direct: boolean;
   /** Remote access as it is at this request; null while it is off. */
   readonly remote: RemoteOn | null;
+  /** The linked computer whose key it carries. */
+  computer: { id: string; level: ComputerLevel } | null;
   /** The paired device check 7 found. */
   device: string | null;
 }
@@ -206,6 +234,33 @@ const notThroughFunnel: GateCheck = (a) =>
     ? refuse('funnel', 403, 'tailscale-funnel-request')
     : null;
 
+// A link's key makes a request a linked computer's, and never more. It is read before the checks
+// that tell who else might ask: two Vitrines on one machine call over loopback, where the caller
+// would count as this machine's own. No browser may use it, so a page can neither ride on it nor
+// send it. Through anything but the remote proxy it is refused: while remote access is off, this
+// computer is not reached.
+const aLinkedComputer: GateCheck = (a, { computers }) => {
+  const header = a.req.headers.get('authorization');
+  if (!isKeyHeader(header)) return null;
+  if (fromBrowser(a.req) || isWebSocket(a.req)) return refuse('computer', 403, null);
+  const given = readKeyHeader(header);
+  const found = given === null ? null : (computers?.find(given.id, given.key) ?? null);
+  if (found === null) return refuse('computer', 401, null);
+  const { id, level } = found;
+  if (level === null || !computerMay(level, a.method, a.path)) return refuse('computer', 403, null);
+  if (!a.direct && a.remote === null) return refuse('computer', 403, null);
+  a.computer = { id, level };
+  return null;
+};
+
+/** Whether a request carries what only a browser sends: no program that links computers does. */
+export function fromBrowser(req: Request): boolean {
+  for (const name of req.headers.keys()) {
+    if (name === 'origin' || name === 'cookie' || name.startsWith('sec-fetch-')) return true;
+  }
+  return false;
+}
+
 // 3. The remote proxy runs on this machine and routes by the name it serves, so a request through
 // it may claim `Host: localhost`; only a request with no proxy header is local. A local one never
 // names the remote name, which only the proxy forwards. While remote access is off, a request
@@ -235,25 +290,31 @@ const theProxysShape: GateCheck = (a) => {
 
 // 5. Other people on the tailnet, devices shared in and tagged machines reach the proxy too; the
 // proxy names the login it saw, and only the owner's, recorded as remote access was turned on,
-// passes. A tagged machine sends none.
-const theOwnersLogin: GateCheck = (a) =>
-  !viaRemote(a) || a.req.headers.get('tailscale-user-login') === a.remote.login
-    ? null
-    : refuse('login', 403, 'tailscale-user-login');
+// passes. A tagged machine sends none: a linked computer, whose key says who it is, may be one, as a
+// server often is.
+const theOwnersLogin: GateCheck = (a) => {
+  if (!viaRemote(a)) return null;
+  const login = a.req.headers.get('tailscale-user-login');
+  if (login === a.remote.login || (login === null && a.computer !== null)) return null;
+  return refuse('login', 403, 'tailscale-user-login');
+};
 
 // 6. Another site open in the same browser: it sends its own Origin on writes and on reads it
 // wants to see, and every browser sends one on a WebSocket. A browser sends no Origin on a
 // same-origin GET, an event stream included, so a read without one goes on. Through the proxy a
 // write must carry one (https), and Sec-Fetch-Site must not say another site but on a navigation
 // to a page of the app: another host of the owner's network may count as the same site, so its
-// links carry the device's cookie, and none may open a route of the API or a stored file.
+// links carry the device's cookie, and none may open a route of the API or a stored file. A linked
+// computer is no page: it writes with its key and no Origin, and links with the code and neither.
 const fromThisServersPages: GateCheck = (a) => {
   const h = a.req.headers;
   const origin = h.get('origin');
   if (origin === null) {
     if (isWebSocket(a.req))
       return { status: 403, check: 'origin', header: 'origin', reason: NO_ORIGIN };
-    if (viaRemote(a) && !READS.has(a.method)) return refuse('origin', 403, 'origin');
+    if (viaRemote(a) && !READS.has(a.method) && a.computer === null && !linking(a)) {
+      return refuse('origin', 403, 'origin');
+    }
   } else if (
     !sameOrigin(origin, h.get('host') ?? '') ||
     (viaRemote(a) && !origin.startsWith('https://'))
@@ -271,10 +332,13 @@ const fromThisServersPages: GateCheck = (a) => {
 // as the owner: a device is paired on purpose, and only its cookie lets it past the app's shell.
 // The shell is the built UI's files, which hold no data; everything under /api and /files needs a
 // device (any spelling of either: pathForms), but pairing's two routes, in exactly this spelling:
-// the code typed on the pairing screen, and "who am I", which tells the shell to show that screen.
+// the code typed on the pairing screen, and "who am I", which tells the shell to show that screen;
+// and the one by which a computer links with the code shown here.
 const PAIRING_ROUTES = new Set(['POST /api/remote/pair', 'GET /api/remote/whoami']);
+const linking = (a: Asked): boolean =>
+  a.method === 'POST' && a.path === LINK_PAIR && !isWebSocket(a.req);
 const aPairedDevice: GateCheck = (a, { devices }) => {
-  if (!viaRemote(a)) return null;
+  if (!viaRemote(a) || a.computer !== null) return null;
   const token = cookie(a.req.headers.get('cookie'), DEVICE_COOKIE);
   const found = token === null ? null : (devices?.find(token) ?? null);
   if (found !== null && found.login === a.remote.login) {
@@ -282,9 +346,8 @@ const aPairedDevice: GateCheck = (a, { devices }) => {
     devices?.seen(found.id);
     return null;
   }
-  if (theShell(a) || (PAIRING_ROUTES.has(`${a.method} ${a.path}`) && !isWebSocket(a.req))) {
-    return null;
-  }
+  if (theShell(a) || linking(a)) return null;
+  if (PAIRING_ROUTES.has(`${a.method} ${a.path}`) && !isWebSocket(a.req)) return null;
   return refuse('device', 401, null);
 };
 
@@ -338,6 +401,7 @@ const theTerminalToken: GateCheck = (a, { bridge }) => {
 export const CHECKS: readonly (readonly [GateCheckName, GateCheck])[] = [
   ['host', hostNamesThisServer],
   ['funnel', notThroughFunnel],
+  ['computer', aLinkedComputer],
   ['proxy', localOrThroughTheProxy],
   ['remote', theProxysShape],
   ['login', theOwnersLogin],
@@ -362,12 +426,18 @@ export function decide(req: Request, context: GateContext, peer: string | null =
     peer,
     direct: isDirect(req.headers, peer),
     remote: context.remote?.on ?? null,
+    computer: null,
     device: null,
   };
   for (const [name, check] of CHECKS) {
     if (context.skip?.has(name)) continue;
     const refusal = check(asked, context);
     if (refusal) return { kind: 'refused', refusal };
+  }
+  if (asked.computer !== null) {
+    const { id, level } = asked.computer;
+    context.computers?.seen(id);
+    return { kind: 'computer', computer: id, level, direct: asked.direct };
   }
   if (asked.direct) return LOCAL;
   if (asked.remote === null) return OUTSIDE;
@@ -530,6 +600,14 @@ export function outsideRefusal(req: Request, board: () => string | undefined): R
 interface Held {
   device: string;
   close: () => void;
+  /** Over loopback, not through the remote proxy: Off leaves it. */
+  direct: boolean;
+}
+
+/** What a caller of its own, a device or a linked computer, holds an answer by. */
+export interface HoldOptions {
+  /** A linked computer over loopback: remote access need not be on, and Off does not end it. */
+  direct?: boolean;
 }
 
 /**
@@ -562,10 +640,13 @@ export class RemoteSwitch {
     return true;
   }
 
-  /** Holds a device's open answer or WebSocket until it ends; returns what lets it go. */
-  hold(device: string, close: () => void): () => void {
+  /**
+   * Holds a device's, or a linked computer's, open answer or WebSocket until it ends; returns what
+   * lets it go.
+   */
+  hold(device: string, close: () => void, { direct = false }: HoldOptions = {}): () => void {
     // Admitted before Off or Revoke but held after it (a route that awaited first): ended now.
-    if (!this.#keepOpen && (this.#on === null || this.#ended.has(device))) {
+    if (!this.#keepOpen && ((this.#on === null && !direct) || this.#ended.has(device))) {
       try {
         close();
       } catch {
@@ -573,7 +654,7 @@ export class RemoteSwitch {
       }
       return () => {};
     }
-    const held: Held = { device, close };
+    const held: Held = { device, close, direct };
     this.#held.add(held);
     return () => this.#held.delete(held);
   }
@@ -581,10 +662,15 @@ export class RemoteSwitch {
   /** Check 10: forgets the remote name, so check 1 refuses the next request, and ends all. */
   off(): void {
     this.#on = null;
-    this.#end(() => true);
+    this.#end((held) => !held.direct);
   }
 
-  /** Ends what one device holds open (Revoke, P4). */
+  /** A computer linked anew after its link was ended: what it holds from now on stays. */
+  letBack(computer: string): void {
+    this.#ended.delete(computer);
+  }
+
+  /** Ends what one device, or one linked computer, holds open (Revoke). */
   endDevice(device: string): void {
     this.#ended.add(device);
     this.#end((held) => held.device === device);
@@ -613,11 +699,12 @@ export async function answerWhileOn(
   remote: RemoteSwitch,
   device: string,
   answer: Response | undefined | Promise<Response | undefined>,
+  options?: HoldOptions,
 ): Promise<Response | undefined | null> {
   const route = Promise.resolve(answer);
   let release = () => {};
   const ended = new Promise<null>((resolve) => {
-    release = remote.hold(device, () => resolve(null));
+    release = remote.hold(device, () => resolve(null), options);
   });
   try {
     const first = await Promise.race([ended, route]);
@@ -646,7 +733,12 @@ export const endedAnswer = (): Response =>
  * that declares its length is cut there: the stream of a sliced file (a Range answer, 206) runs on
  * to the file's end in Bun, where the answer itself would have stopped.
  */
-export function heldAnswer(remote: RemoteSwitch, device: string, res: Response): Response {
+export function heldAnswer(
+  remote: RemoteSwitch,
+  device: string,
+  res: Response,
+  options?: HoldOptions,
+): Response {
   const body = res.body;
   if (!body) return res;
   const declared = res.headers.get('content-length');
@@ -657,12 +749,13 @@ export function heldAnswer(remote: RemoteSwitch, device: string, res: Response):
   let release = () => {};
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
-      release = remote.hold(device, () => {
+      const end = () => {
         if (ended) return;
         ended = true;
         reader.cancel('remote access ended').catch(() => {});
         controller.error(new Error('remote access ended'));
-      });
+      };
+      release = remote.hold(device, end, options);
     },
     async pull(controller) {
       try {
@@ -839,11 +932,12 @@ const SHOWN: Record<GateCheckName, string> = {
   login: 'Tailscale-User-Login',
   origin: 'Origin',
   device: 'paired device',
+  computer: 'linked computer',
   'mac-only': 'Mac-only route',
   token: 'terminal token',
 };
 /** Checks that log no value: what was refused is named instead. */
-const HEADERLESS = new Set<GateCheckName>(['device', 'mac-only', 'token']);
+const HEADERLESS = new Set<GateCheckName>(['computer', 'device', 'mac-only', 'token']);
 
 /** How long ago, in words: "under a minute", "12 min", "5 h", "3 days". */
 function ago(ms: number): string {

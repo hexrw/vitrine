@@ -242,7 +242,8 @@ export function openRemoteApp({
     const id = caller.kind === 'device' ? caller.device : null;
     const device = id === null ? undefined : listDevices(db).find((d) => d.id === id);
     const body: RemoteWhoamiResponse = {
-      caller: caller.kind,
+      // A linked computer never gets here (computer-may.ts); the type says it might.
+      caller: caller.kind === 'computer' ? 'outside' : caller.kind,
       device: device ? { id: device.id, name: device.name, pairedAt: device.pairedAt } : null,
       // An unpaired caller learns that it is unpaired, and nothing more.
       macOnlySettings: caller.kind === 'device' ? [...MAC_ONLY_SETTINGS] : [],

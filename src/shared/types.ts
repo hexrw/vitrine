@@ -4183,7 +4183,8 @@ export interface DataQueryResponse {
 /**
  * The gate's checks that refuse, by the reason code its log and count name (src/server/gate.ts,
  * docs/architecture.md "How a request is checked"): host (1), funnel (2), proxy (3), remote (4),
- * login (5), origin (6), device (7), mac-only (8), token (9).
+ * login (5), origin (6), device (7), mac-only (8), token (9); and computer, the check of a linked
+ * computer's key, between 2 and 3.
  */
 export type GateCheckName =
   | 'host'
@@ -4194,7 +4195,8 @@ export type GateCheckName =
   | 'origin'
   | 'device'
   | 'mac-only'
-  | 'token';
+  | 'token'
+  | 'computer';
 
 /** One name the gate refused: a Host or Origin value, counted per check and status. */
 export interface GateRefusedName {
