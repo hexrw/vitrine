@@ -35,7 +35,7 @@ It needs Rust (the version is `rust-version` in `Cargo.toml`) and, on a Mac, App
 
 On a Mac the app goes to `/Applications/Vitrine.app` (`~/Applications` when the first is not yours to write), signed for this machine only. On Linux the program is `~/.local/bin/vitrine-desktop`, with a menu entry, which also names it as the program for `vitrine://` links, and an icon. It is built where it runs, so nothing is downloaded and macOS does not ask about it.
 
-`install.sh` keeps the choice as `desktop: true` in `config.json`. An update builds the app again only when `desktop/` changed, and does not put back one you removed. Without Rust it says what is missing and installs the rest. A plain `./install.sh` builds nothing here and needs nothing new. `--uninstall` removes the app and its settings folder (`~/Library/Application Support/app.vitrine.desktop`, or `~/.config/app.vitrine.desktop`), only when this checkout installed it.
+`install.sh` keeps the choice as `desktop: true` in `config.json`. An update builds the app again only when `desktop/` or Vitrine's version (the root `package.json`, which the app takes its own from) changed, and does not put back one you removed. Without Rust it says what is missing and installs the rest. A plain `./install.sh` builds nothing here and needs nothing new. `--uninstall` removes the app and its settings folder (`~/Library/Application Support/app.vitrine.desktop`, or `~/.config/app.vitrine.desktop`), only when this checkout installed it.
 
 ## What it does
 
