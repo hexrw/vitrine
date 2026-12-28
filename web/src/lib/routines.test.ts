@@ -1,20 +1,38 @@
 import { describe, expect, test } from 'bun:test';
 import type { RoutineRunView, RoutineView } from '@shared/types';
+import { bindingsFor } from './keymap';
+import { ROUTINE_STARTERS } from './routine-starters';
 import {
+  comingTimes,
+  detailButtons,
+  duplicateForm,
   EMPTY_FORM,
+  effortChoices,
+  filterRoutines,
   formOf,
   formProblem,
+  modeAsks,
+  modeChoices,
+  modelChoices,
+  monthWords,
+  newestRunId,
   nextWords,
   projectFolders,
   type RoutineForm,
   readWhen,
   routineCreate,
   routineEdit,
+  routineFacts,
+  routineGroups,
   routineMenu,
   routineRow,
   runLine,
+  sessionBehind,
+  sessionForm,
   sortRoutines,
+  starterForm,
   stateWord,
+  stepLine,
   whenWords,
 } from './routines';
 
@@ -93,18 +111,20 @@ const form = (over: Partial<RoutineForm> = {}): RoutineForm => ({
 });
 
 describe('a row', () => {
-  test('its name, kind, rule, next run in words, state and the last run’s outcome', () => {
+  test('its name, rule, next run in words, state and the last run’s outcome', () => {
     expect(routineRow(routine(), NOW, fmt)).toEqual({
       id: 'r-1',
       name: 'Daily review',
-      kind: 'Starts a session',
       rule: 'Every day at 15:00',
       next: 'Next run in 3 h, @17 15:00',
       state: 'Active',
       last: 'Last run: Done, 2 h ago',
-      lastOutcome: 'done',
+      mark: { shape: 'done', label: 'Done' },
+      said: 'Done, 2 h ago',
+      second: null,
+      nextShort: 'in 3 h',
+      mode: null,
       needsOwner: false,
-      buttons: ['run'],
     });
   });
 
@@ -119,12 +139,14 @@ describe('a row', () => {
       lastRun: run({ outcome: 'failed', exitCode: 1 }),
     });
     const row = routineRow(r, NOW, fmt);
-    expect(row.kind).toBe('Runs a command');
     expect(row.state).toBe('Paused itself after 3 failed runs');
     expect(row.next).toBe('No runs while paused');
     expect(row.last).toBe('Last run: Failed, 2 h ago');
     expect(row.needsOwner).toBe(true);
-    expect(row.buttons).toEqual(['resume']);
+    expect(row.mark).toEqual({ shape: 'waiting', label: 'Paused itself after 3 failed runs' });
+    expect(row.second).toEqual({ text: 'Paused itself after 3 failed runs', tone: 'waiting' });
+    expect(row.nextShort).toBeNull();
+    expect(detailButtons(r)[0]).toEqual({ action: 'resume', main: true });
   });
 
   test('a proposal: who proposed it, Accept and Decline, no runs until accepted', () => {
@@ -134,7 +156,13 @@ describe('a row', () => {
     expect(stateWord({ ...p, createdBy: 'helper' })).toBe('Proposed by the helper');
     expect(row.next).toBe('Runs once you accept it');
     expect(row.last).toBe('Not run yet');
-    expect(row.buttons).toEqual(['accept', 'decline']);
+    expect(row.second).toEqual({ text: 'Proposed by a session', tone: 'waiting' });
+    // Edit is reached before Accept, which is the one filled button.
+    expect(detailButtons(p)).toEqual([
+      { action: 'edit' },
+      { action: 'accept', main: true },
+      { action: 'decline' },
+    ]);
   });
 
   test('on demand, paused by the owner, and a once that has run', () => {
@@ -244,7 +272,7 @@ describe('what is sent', () => {
       prompt: 'Review the merged pull requests.',
       cwd: '/Users/me/Work/shop',
       sessionMode: 'fresh',
-      missed: 'ask',
+      missed: 'late-once',
       notify: 'always',
       maxWorkMinutes: 30,
       maxSpendUsd: null,
@@ -262,7 +290,7 @@ describe('what is sent', () => {
       name: 'Daily review',
       cwd: '/Users/me/Work/shop',
       when: { kind: 'demand' },
-      missed: 'ask',
+      missed: 'late-once',
       notify: 'always',
       action: 'run',
       command: './scripts/backup.sh',
@@ -281,6 +309,388 @@ describe('what is sent', () => {
   });
 });
 
+describe('how many runs’ sessions stay', () => {
+  test('ten until said otherwise, a whole number; not asked of one continued session', () => {
+    expect(routineCreate(form(), NOW)?.keepRuns).toBe(10);
+    expect(routineCreate(form({ keepRuns: '3' }), NOW)?.keepRuns).toBe(3);
+    for (const keepRuns of ['0', '2.5', 'all'])
+      expect(formProblem(form({ keepRuns }), NOW)?.field).toBe('keepRuns');
+    const continued = form({ keepRuns: 'all', sessionMode: 'continued' });
+    expect(formProblem(continued, NOW)).toBeNull();
+    expect(routineCreate(continued, NOW)).not.toHaveProperty('keepRuns');
+    // Left empty, the server keeps what it has.
+    expect(routineCreate(form({ keepRuns: '' }), NOW)).not.toHaveProperty('keepRuns');
+  });
+
+  test('Edit sends it only when it changed', () => {
+    const r = routine();
+    expect(routineEdit(r, { ...formOf(r), name: 'Other' }, NOW)).not.toHaveProperty('keepRuns');
+    expect(routineEdit(r, { ...formOf(r), keepRuns: '5' }, NOW)?.keepRuns).toBe(5);
+  });
+
+  test('a run says that its session was archived; an older server says nothing of it', () => {
+    expect(runLine(run({ archived: true }), fmt).archived).toBe(true);
+    expect(runLine(run(), fmt).archived).toBe(false);
+    expect(runLine(run({ archived: true, hostedId: null }), fmt).archived).toBe(false);
+  });
+});
+
+describe('New routine filled in', () => {
+  const FOLDER = '/Users/me/Work/shop';
+
+  test.each(ROUTINE_STARTERS.map((s) => [s.id, s] as const))(
+    '%s: its schedule is read, and only the folder is missing',
+    (_, starter) => {
+      expect(readWhen(starter.when, NOW)).toHaveProperty('when');
+      const { form: f, kept } = starterForm(starter, NOW);
+      expect(formProblem(f, NOW)?.field).toBe('cwd');
+      const filled = starterForm(starter, NOW, FOLDER).form;
+      expect(formProblem(filled, NOW)).toBeNull();
+      expect(routineCreate(filled, NOW, undefined, kept)).toMatchObject({
+        name: starter.name,
+        cwd: FOLDER,
+        notify: 'news',
+        permissionMode: 'default',
+      });
+    },
+  );
+
+  test('the monthly one comes on the 1st, until its words are changed', () => {
+    const monthly = ROUTINE_STARTERS.find((s) => s.onTheFirst);
+    if (!monthly) throw new Error('no monthly starter');
+    const { form: f, kept } = starterForm(monthly, NOW, FOLDER);
+    const body = routineCreate(f, NOW, undefined, kept);
+    if (body?.when.kind !== 'repeat') throw new Error('not a repeat');
+    expect(new Date(body.when.first)).toEqual(new Date(2027, 0, 1, 9, 0));
+    const days = comingTimes(body.when, NOW).map((ms) => new Date(ms).getDate());
+    expect(days).toEqual([1, 1, 1]);
+    expect(routineCreate({ ...f, when: 'every day 9' }, NOW, undefined, kept)?.when).toMatchObject({
+      repeat: { unit: 'day' },
+    });
+  });
+
+  test('a duplicate is a new routine with the same rule, and limits that go on following', () => {
+    const r = routine({ notify: 'news', permissionMode: 'plan', maxWorkMinutes: 30 });
+    const settings = {
+      routineMaxWorkMinutes: 60,
+      routineSpendUsd: 5,
+      routineRunsPerDay: 24,
+      routineScriptMinutes: 10,
+    };
+    const { form: f, kept } = duplicateForm(r, NOW, settings);
+    expect(f.name).toBe('Daily review copy');
+    expect(formProblem(f, NOW, { keptWhen: kept?.words })).toBeNull();
+    const body = routineCreate(f, NOW, undefined, kept);
+    expect(body).toMatchObject({
+      name: 'Daily review copy',
+      when: r.when,
+      notify: 'news',
+      permissionMode: 'plan',
+      maxWorkMinutes: 30,
+      maxSpendUsd: null,
+      maxRunsPerDay: null,
+    });
+    expect(body).not.toHaveProperty('id');
+    expect(duplicateForm(routine({ name: 'x'.repeat(80) }), NOW).form.name).toHaveLength(80);
+  });
+
+  test('a duplicate of a single time gone by is on demand', () => {
+    const once = routine({ when: { kind: 'once', at: NOW - HOUR }, whenText: 'Once, Thu 11:00' });
+    const { form: f, kept } = duplicateForm(once, NOW);
+    expect(kept).toBeNull();
+    expect(routineCreate(f, NOW, undefined, kept)?.when).toEqual({ kind: 'demand' });
+  });
+
+  test('from a session: its title, first prompt, folder and model, no schedule', () => {
+    const facts = { firstPrompt: 'Fix the\ncart total.', cwd: '/other', model: 'claude-opus-4-1' };
+    const s = { cwd: FOLDER, activity: null };
+    expect(sessionForm(s, 'Cart  total', facts)).toEqual({
+      form: {
+        ...EMPTY_FORM,
+        name: 'Cart total',
+        prompt: 'Fix the\ncart total.',
+        cwd: FOLDER,
+        model: 'claude-opus-4-1',
+      },
+      kept: null,
+    });
+    // Its transcript is not read: the card's start of the prompt, and no model claimed.
+    const brief = { firstPrompt: 'Fix the cart total.', prUrl: null, branch: null };
+    const poor = sessionForm({ cwd: null, activity: brief as never }, 'Cart', null).form;
+    expect(poor).toMatchObject({ prompt: 'Fix the cart total.', cwd: '', model: 'default' });
+    const none = sessionForm(s, 'Cart', { ...facts, model: '<synthetic>' }).form;
+    expect(none.model).toBe('default');
+  });
+});
+
+describe('what a run found', () => {
+  const found = 'Result line: 3 pull requests wait for review';
+
+  test('is on the routine’s line, in its last-run words, and on the run’s line', () => {
+    const r = routine({ lastRun: run({ result: found }) });
+    const row = routineRow(r, NOW, fmt);
+    expect(row.said).toBe(`Done, 2 h ago: ${found}`);
+    expect(row.last).toBe(`Last run: Done, 2 h ago: ${found}`);
+    expect(runLine(run({ result: found, output: `Long.\n${found}` }), fmt)).toMatchObject({
+      gist: found,
+      output: `Long.\n${found}`,
+    });
+  });
+
+  test('a run with none, and one of an older server, say what they said before', () => {
+    for (const result of [null, undefined, '  ']) {
+      const r = routine({ lastRun: run({ result }) });
+      expect(routineRow(r, NOW, fmt).said).toBe('Done, 2 h ago');
+      expect(runLine(run({ result }), fmt).gist).toBeNull();
+    }
+  });
+
+  test('a run that went wrong says why first; one with nothing to report says so', () => {
+    const limit = run({ outcome: 'limit', why: 'Stopped at 60 minutes of work.', result: found });
+    expect(runLine(limit, fmt).gist).toBe('Stopped at 60 minutes of work.');
+    expect(runLine(run({ result: 'nothing to report' }), fmt).gist).toBe('nothing to report');
+  });
+});
+
+describe('the next times', () => {
+  const skipOf = (over: Partial<RoutineView>) =>
+    routineMenu(routine(over)).find((e) => e.id === 'skip')?.disabled;
+
+  test('Skip the next one is in the menu, and says why when there is none', () => {
+    expect(skipOf({})).toBeNull();
+    expect(skipOf({ state: 'paused', nextAt: null })).toBe('It is paused: no run comes.');
+    expect(skipOf({ when: { kind: 'demand' }, nextAt: null })).toBe('It runs only on Run now.');
+    expect(skipOf({ when: { kind: 'once', at: NOW - HOUR }, nextAt: null })).toBe(
+      'It has no next run.',
+    );
+  });
+
+  test('a skipped time is said while it is ahead, on the line and in the detail', () => {
+    const r = routine({ nextAt: NOW + 27 * HOUR, skippedAt: NOW + 3 * HOUR });
+    expect(nextWords(r, NOW, fmt)).toBe('Next run in 27 h, @18 15:00. @17 15:00 skipped');
+    const row = routineRow(r, NOW, fmt);
+    expect(row.second).toEqual({ text: 'Skipped @17 15:00', tone: 'plain' });
+    expect(row.said).toBe('Done, 2 h ago');
+    expect(routineRow(routine({ skippedAt: null }), NOW, fmt).second).toBeNull();
+  });
+
+  test('the first three times a schedule gives, at the same clock across a change of time', () => {
+    // 9:00 in Prague, where summer time starts on 28 March 2027.
+    const daily = {
+      kind: 'repeat' as const,
+      first: Date.UTC(2027, 2, 20, 8),
+      repeat: { unit: 'day' as const, n: 1 },
+      tz: 'Europe/Prague',
+    };
+    const times = comingTimes(daily, Date.UTC(2027, 2, 26, 12));
+    expect(times.map((ms) => new Date(ms).toISOString())).toEqual([
+      '2027-03-27T08:00:00.000Z',
+      '2027-03-28T07:00:00.000Z',
+      '2027-03-29T07:00:00.000Z',
+    ]);
+    expect(comingTimes({ kind: 'demand' }, NOW)).toEqual([]);
+    expect(comingTimes({ kind: 'once', at: NOW + HOUR }, NOW)).toEqual([NOW + HOUR]);
+  });
+
+  test('the run open on arrival is the newest that came, not one skipped ahead', () => {
+    const ahead = run({ id: 'ahead', outcome: 'skipped', startedAt: null, dueAt: NOW + HOUR });
+    expect(newestRunId([ahead, run()], NOW)).toBe('run-1');
+    expect(newestRunId([], NOW)).toBeNull();
+  });
+});
+
+describe('permissions, model and effort', () => {
+  test('Bypass is not offered; none of its own says what new sessions start with', () => {
+    const modes = modeChoices('manual');
+    expect(modes.map((c) => c.value)).toEqual([
+      'default',
+      'manual',
+      'plan',
+      'acceptEdits',
+      'auto',
+      'dontAsk',
+    ]);
+    expect(modes[0]?.label).toBe('As new sessions (Ask first)');
+    expect(modeChoices(undefined)[0]?.label).toBe('As new sessions (Claude Code’s own default)');
+    // Where Settings starts sessions with Bypass, following them says so, with its warning.
+    expect(modeChoices('bypassPermissions')[0]).toMatchObject({
+      label: 'As new sessions (Bypass permissions)',
+      warn: true,
+    });
+    expect(effortChoices('high')[0]?.label).toBe('As new sessions (High)');
+  });
+
+  test('a run that asks waits on To do: said for Ask first, chosen or followed', () => {
+    expect(modeAsks('manual', undefined)).toBe(true);
+    expect(modeAsks('default', 'manual')).toBe(true);
+    expect(modeAsks('auto', 'manual')).toBe(false);
+  });
+
+  test('a model typed in a terminal stays a choice', () => {
+    expect(modelChoices('opus')).toHaveLength(4);
+    expect(modelChoices('claude-opus-4-1').at(-1)?.value).toBe('claude-opus-4-1');
+  });
+
+  test('sent as chosen; an edit of the prompt leaves them out', () => {
+    expect(routineCreate(form(), NOW)).toMatchObject({
+      permissionMode: 'default',
+      model: null,
+      effort: null,
+    });
+    const chosen = form({ permissionMode: 'plan', model: 'opus', effort: 'low' });
+    expect(routineCreate(chosen, NOW)).toMatchObject({
+      permissionMode: 'plan',
+      model: 'opus',
+      effort: 'low',
+    });
+    const r = routine({ permissionMode: 'auto', model: 'opus', effort: 'high' });
+    const edit = routineEdit(r, { ...formOf(r), prompt: 'Another.' }, NOW);
+    expect(edit?.prompt).toBe('Another.');
+    for (const key of ['permissionMode', 'model', 'effort']) expect(edit).not.toHaveProperty(key);
+    expect(routineEdit(r, { ...formOf(r), permissionMode: 'plan' }, NOW)).toMatchObject({
+      permissionMode: 'plan',
+    });
+  });
+});
+
+describe('the list and its keys', () => {
+  const list = sortRoutines([
+    routine({ id: 'off', name: 'Off', state: 'paused', pausedWhy: 'owner', nextAt: null }),
+    routine({ id: 'on', name: 'Daily review' }),
+    routine({
+      id: 'broken',
+      name: 'Backup',
+      command: './scripts/backup.sh',
+      state: 'paused',
+      pausedWhy: 'failures',
+      nextAt: null,
+    }),
+    routine({ id: 'new', name: 'Dependencies', state: 'proposed', nextAt: null }),
+  ]);
+
+  test('the groups, what waits first; one with none is left out', () => {
+    expect(routineGroups(list).map((g) => [g.label, g.routines.map((r) => r.id)])).toEqual([
+      ['Proposed', ['new']],
+      ['Paused by failures', ['broken']],
+      ['On', ['on']],
+      ['Paused', ['off']],
+    ]);
+    expect(routineGroups(list.filter((r) => r.id === 'on')).map((g) => g.key)).toEqual(['on']);
+  });
+
+  test('the filter: every word, in the name, what it runs, the folder or the rule', () => {
+    const found = (q: string) => filterRoutines(list, q).map((r) => r.id);
+    expect(found('  ')).toHaveLength(4);
+    expect(found('BACKUP')).toEqual(['broken']);
+    expect(found('daily shop')).toEqual(['on']);
+    expect(found('daily nothing')).toEqual([]);
+  });
+
+  test('a step stops at both ends; from nowhere it is the first line', () => {
+    const ids = ['a', 'b', 'c'];
+    expect(stepLine(ids, 'a', 1)).toBe('b');
+    expect(stepLine(ids, 'c', 1)).toBe('c');
+    expect(stepLine(ids, 'a', -1)).toBe('a');
+    expect(stepLine(ids, 'gone', 1)).toBe('a');
+    expect(stepLine([], null, 1)).toBeNull();
+  });
+
+  test('the keys every list with a detail has, on this page', () => {
+    const keys = bindingsFor(['everywhere', 'routines']);
+    expect(
+      ['j', 'ArrowDown', 'k', 'ArrowUp', 'Enter', 'o', 'e', '/', '.'].map((k) => keys.get(k)),
+    ).toEqual([
+      'routines.next',
+      'routines.next',
+      'routines.prev',
+      'routines.prev',
+      'routines.open',
+      'routines.session',
+      'routines.dismiss',
+      'routines.search',
+      'routines.menu',
+    ]);
+  });
+
+  test('the session behind it: its last run’s, else the one that proposed it', () => {
+    expect(sessionBehind(routine())).toEqual({ hosted: 'h1' });
+    const proposal = { lastRun: null, createdBy: 'session' as const, createdByRef: 's-9' };
+    expect(sessionBehind(proposal)).toEqual({ claude: 's-9' });
+    expect(sessionBehind(routine({ lastRun: null }))).toBeNull();
+  });
+});
+
+describe('the detail', () => {
+  const values = (r: RoutineView) => routineFacts(r).map((f) => [f.key, f.value]);
+
+  test('by which rules a session routine runs', () => {
+    expect(values(routine())).toEqual([
+      ['when', 'Every day at 15:00'],
+      ['folder', '/Users/me/Work/shop'],
+      ['session', 'A fresh session each run'],
+      ['keeps', 'The last 10 runs’ sessions'],
+      ['model', 'Claude Code’s own default'],
+      ['missed', 'Ask me'],
+      ['notify', 'Always'],
+      ['limits', '60 min, $5, 24 runs a day'],
+    ]);
+  });
+
+  test('what its session may do, its model and effort; none of its own reads as new sessions', () => {
+    const start = (over: Partial<RoutineView>) =>
+      Object.fromEntries(values(routine({ permissionMode: 'default', effort: null, ...over })));
+    expect(start({})).toMatchObject({ permissions: 'As new sessions', effort: 'As new sessions' });
+    expect(
+      start({ permissionMode: 'plan', effort: 'high', model: 'claude-opus-4-1' }),
+    ).toMatchObject({ permissions: 'Plan only', effort: 'High', model: 'claude-opus-4-1' });
+    // Its line says a mode that acts without asking, and no other.
+    const mode = (permissionMode: RoutineView['permissionMode']) =>
+      routineRow(routine({ permissionMode }), NOW, fmt).mode;
+    expect([mode('auto'), mode('acceptEdits'), mode('dontAsk')]).toEqual([
+      'Auto',
+      'Accept edits',
+      'Don’t ask',
+    ]);
+    expect([mode('default'), mode('manual'), mode('plan'), mode(undefined)]).toEqual([
+      null,
+      null,
+      null,
+      null,
+    ]);
+  });
+
+  test('told only when there is something to say', () => {
+    const notify = routineFacts(routine({ notify: 'news' })).find((f) => f.key === 'notify');
+    expect(notify?.value).toBe('When there is something to say');
+    // The form keeps the choice and sends it.
+    expect(formOf(routine({ notify: 'news' })).notify).toBe('news');
+    expect(routineCreate(form({ notify: 'news' }), NOW)?.notify).toBe('news');
+  });
+
+  test('a command on demand: no session, no missed time, its time limit', () => {
+    const keys = values(
+      routine({ action: 'run', when: { kind: 'demand' }, whenText: 'On demand' }),
+    );
+    expect(keys.map(([key]) => key)).toEqual(['when', 'folder', 'notify', 'limits']);
+    expect(keys.at(-1)?.[1]).toBe('10 min');
+  });
+
+  test('its last 30 days: runs, failures and spend; older runs do not count', () => {
+    const old = run({ startedAt: NOW - 31 * 24 * HOUR, dueAt: NOW - 31 * 24 * HOUR });
+    expect(monthWords([run(), run({ outcome: 'failed', spendUsd: null }), old], NOW)).toBe(
+      'Last 30 days: 2 runs, 1 failed, $0.42',
+    );
+    expect(monthWords([old], NOW)).toBeNull();
+    // As many as the server sends, all young: there may be more, so it speaks of those.
+    expect(
+      monthWords(
+        Array.from({ length: 100 }, () => run({ spendUsd: 0.1 })),
+        NOW,
+      ),
+    ).toBe('Last 100 runs: $10.00');
+  });
+});
+
 describe('a run’s line in the history', () => {
   test('when, outcome, why, how it started, the session and what it cost', () => {
     expect(runLine(run({ trigger: 'now' }), fmt)).toEqual({
@@ -288,10 +698,15 @@ describe('a run’s line in the history', () => {
       when: '@17 10:00',
       outcome: 'Done',
       outcomeId: 'done',
+      shape: 'done',
       why: null,
+      gist: null,
       trigger: 'Run now',
-      facts: ['14 min of work', '$0.42 spent'],
+      duration: '14 min',
+      cost: '$0.42',
+      exit: null,
       hostedId: 'h1',
+      archived: false,
       output: null,
     });
   });
@@ -312,7 +727,10 @@ describe('a run’s line in the history', () => {
     );
     expect(line.outcome).toBe('Failed');
     expect(line.why).toBe('The command exited with 1.');
-    expect(line.facts).toEqual(['exit code 1']);
+    expect(line.shape).toBe('failed');
+    expect(line.exit).toBe('exit code 1');
+    expect(line.duration).toBe('60 min');
+    expect(line.cost).toBeNull();
     expect(line.output).toBe('rsync: connection refused');
     expect(line.trigger).toBe('At its time, late');
   });
@@ -323,9 +741,11 @@ describe('a row’s menu', () => {
     expect(routineMenu(routine()).map((e) => e.label)).toEqual([
       'History',
       'Run now',
+      'Skip the next one',
       'Pause',
       'Edit…',
-      'Delete…',
+      'Duplicate…',
+      'Delete',
     ]);
     expect(routineMenu(routine({ state: 'paused' })).map((e) => e.id)).toContain('resume');
     expect(routineMenu(routine()).at(-1)?.group).toBe('danger');

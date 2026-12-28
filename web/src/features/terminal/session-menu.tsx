@@ -44,6 +44,7 @@ import {
   Pencil,
   Play,
   Plus,
+  Repeat,
   ScanText,
   Search,
   Send,
@@ -142,6 +143,7 @@ export const SESSION_ICONS: Partial<Record<DrawnAction, LucideIcon>> = {
   branch: Split,
   ask: MessageCircleQuestion,
   remind: BellPlus,
+  makeRoutine: Repeat,
   moveToGroup: FolderInput,
   newGroup: FolderPlus,
   leaveGroup: FolderOutput,
@@ -315,6 +317,10 @@ export function useSessionRunner(
         return;
       case 'remind':
         openRemind({ hostedId: s.id, sessionTitle: hostedTitle(s) });
+        return;
+      case 'makeRoutine':
+        if (s.claudeSessionId)
+          void navigate({ to: '/routines', search: { new: true, from: s.claudeSessionId } });
         return;
       case 'moveToGroup':
         if (arg) actions.moveToGroup([s], arg);

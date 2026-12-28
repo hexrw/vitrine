@@ -1,4 +1,5 @@
 import type { CarryOnView, HostedSession, LiveWhere, Session } from '@shared/types';
+import { useNavigate } from '@tanstack/react-router';
 import {
   Archive,
   ArchiveRestore,
@@ -11,6 +12,7 @@ import {
   MoonStar,
   Pencil,
   Pin,
+  Repeat,
   Shapes,
   SquareTerminal,
 } from 'lucide-react';
@@ -55,6 +57,7 @@ const PAGE_ICONS: Record<PageAction, LucideIcon> = {
   openPr: GitPullRequest,
   changeIcon: Shapes,
   remind: BellPlus,
+  makeRoutine: Repeat,
   carryOn: MoonStar,
   continueHere: History,
   archive: Archive,
@@ -173,6 +176,7 @@ export function SessionMenu({
   liveWhere?: LiveWhere | null;
 }) {
   const modes = useMode();
+  const navigate = useNavigate();
   const hide = useHideSession(session);
   // On a phone the header's one menu: a sheet with the views, Pin and the same entries.
   const phone = usePhoneLayout();
@@ -207,6 +211,9 @@ export function SessionMenu({
         return;
       case 'remind':
         openRemind({ sessionId: session.id, sessionTitle: displayTitle(session).name });
+        return;
+      case 'makeRoutine':
+        void navigate({ to: '/routines', search: { new: true, from: session.id } });
         return;
       case 'carryOn':
         if (carryOn) carry.run(carryOn.id);

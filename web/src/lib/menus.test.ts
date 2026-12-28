@@ -38,7 +38,7 @@ import { canApply, changeMenu, improvementMenu, offersApply } from './improvemen
 import { inboxMenu } from './inbox-menu';
 import { KEYMAP, type ShortcutId, type ShortcutScope } from './keymap';
 import { parseSettingsSearch } from './route-search';
-import { routineMenu, rowButtons } from './routines';
+import { detailButtons, routineMenu } from './routines';
 import { bindingKeys, type MenuEntry } from './row-menu';
 import { sessionCan } from './session-can';
 import {
@@ -471,13 +471,13 @@ describe('Settings’ Connections in the palette', () => {
   });
 });
 
-describe('Routines: a row’s buttons are in its menu, under one name', () => {
+describe('Routines: a routine’s buttons are in its menu, under one name', () => {
   const states = ['active', 'paused', 'proposed'] as const;
 
-  test('every button a row shows is in its menu, with the same words', () => {
+  test('every button its detail shows is in its menu, with the same words', () => {
     for (const state of states) {
-      const entries = routineMenu({ state });
-      for (const action of rowButtons({ state })) {
+      const entries = routineMenu({ state, when: { kind: 'demand' }, nextAt: null });
+      for (const { action } of detailButtons({ state, pausedWhy: null })) {
         expect(entries.find((e) => e.id === action)?.label).toBe(ROUTINE_ACTIONS[action]);
       }
     }

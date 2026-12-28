@@ -1,25 +1,37 @@
-// Routines as the Routines page shows them (docs/scheduling.md, "Routines"): what a row says
-// (kind, state, when it next runs, its last run), the order (what needs the owner first), the
-// New routine form's checks and body, a run's line in the history, and a row's menu. Plain data,
-// no DOM. Words: glossary-routines.ts.
-import { type Repeat, repeatWords } from '@shared/repeat';
+// Routines as the Routines page shows them (docs/scheduling.md, "Routines"): what a line says (its
+// last run, when it next runs, what waits), the groups and their order (what needs the owner
+// first), the filter, the New routine form's checks and body, a run's line, and a routine's menu.
+// Plain data, no DOM. Words: glossary-routines.ts.
+import { localZone, nextOccurrence, type Repeat, repeatWords } from '@shared/repeat';
 import { readTypedWhen } from '@shared/routine-when';
+import { SESSION_MODELS } from '@shared/sdk-control';
+import { CLAUDE_DEFAULT, EFFORT_OPTION, PERMISSION_OPTION } from '@shared/start-options';
 import type {
+  ActivityFacts,
+  AppSettings,
   RoutineCreate,
   RoutineEdit,
   RoutineMissed,
   RoutineNotify,
+  RoutinePermissionMode,
   RoutineRunView,
   RoutineView,
   RoutineWhen,
+  Session,
+  StartEffort,
+  StartPermissionMode,
 } from '@shared/types';
+import type { Shape } from '@/components/state-shape';
 import {
   ROUTINE_ACTIONS,
+  ROUTINE_DETAIL,
   ROUTINE_DIALOG,
+  ROUTINE_HISTORY,
   ROUTINE_PROBLEMS,
   ROUTINES,
   type RoutineMenuAction,
 } from './glossary-routines';
+import type { RoutineStarter } from './routine-starters';
 import type { MenuEntry } from './row-menu';
 import { readFor, type WhenRead } from './when-reader';
 
@@ -59,12 +71,14 @@ export function agoWords(at: number, now: number): string {
 
 /** $0.42; under a cent "<$0.01". */
 export const usd = (n: number): string => (n > 0 && n < 0.01 ? '<$0.01' : `$${n.toFixed(2)}`);
+/** A cap as one says it: $25, $2.50. */
+export const usdCap = (n: number): string => (Number.isInteger(n) ? `$${n}` : usd(n));
 
 // ------------------------------------------------------------------ a row
 
 type RowFacts = Pick<
   RoutineView,
-  'state' | 'pausedWhy' | 'failures' | 'createdBy' | 'when' | 'nextAt' | 'name'
+  'state' | 'pausedWhy' | 'failures' | 'createdBy' | 'when' | 'nextAt' | 'name' | 'skippedAt'
 >;
 
 /** Whether it waits on the owner: a proposal, or a routine that paused itself after failures. */
@@ -82,57 +96,169 @@ export function stateWord(r: Pick<RowFacts, 'state' | 'pausedWhy' | 'failures' |
   return ROUTINES.states.active;
 }
 
-/** When it next runs, in words: "Next run in 3 h, Thu 18 Dec 09:00", "Runs only on Run now". */
+/**
+ * When it next runs, in words: "Next run in 3 h, Thu 18 Dec 09:00", "Runs only on Run now"; with
+ * the time the owner skipped, while that is ahead.
+ */
 export function nextWords(r: RowFacts, now: number, fmt: RoutineFormat): string {
   if (r.state === 'proposed') return ROUTINES.next.proposed;
   if (r.state === 'paused') return ROUTINES.next.paused;
-  if (r.nextAt !== null) return ROUTINES.next.at(inWords(r.nextAt, now), fmt.when(r.nextAt));
-  return r.when.kind === 'demand' ? ROUTINES.next.demand : ROUTINES.next.none;
+  const next =
+    r.nextAt !== null
+      ? ROUTINES.next.at(inWords(r.nextAt, now), fmt.when(r.nextAt))
+      : r.when.kind === 'demand'
+        ? ROUTINES.next.demand
+        : ROUTINES.next.none;
+  return r.skippedAt ? ROUTINES.next.skipped(next, fmt.when(r.skippedAt)) : next;
 }
 
-/** The last run's outcome, in words: "Last run: Done, 2 h ago", "Not run yet". */
+/** Why its next run cannot be skipped, in words; null when it can. */
+export function skipProblem(r: Pick<RoutineView, 'state' | 'when' | 'nextAt'>): string | null {
+  if (r.state !== 'active') return ROUTINES.noSkip.paused;
+  if (r.when.kind === 'demand') return ROUTINES.noSkip.demand;
+  return r.nextAt === null ? ROUTINES.noSkip.none : null;
+}
+
+/** The first times a schedule gives after `now`, at most `n`, soonest first. */
+export function comingTimes(when: RoutineWhen, now: number, n = 3): number[] {
+  if (when.kind === 'demand') return [];
+  if (when.kind === 'once') return when.at > now ? [when.at] : [];
+  const out: number[] = [];
+  let after = now;
+  while (out.length < n) {
+    const at = nextOccurrence(when.repeat as Repeat, when.first, after, when.tz ?? localZone());
+    if (at === null) break;
+    out.push(at);
+    after = at;
+  }
+  return out;
+}
+
+/** What a run found, in one line; null while the server knows none (an older one never does). */
+const foundIn = (run: Pick<RoutineRunView, 'result'>): string | null => run.result?.trim() || null;
+
+/** The last run's outcome, in words: "Last run: Done, 2 h ago: 3 pull requests wait for review". */
 export function lastRunWords(r: Pick<RoutineView, 'lastRun'>, now: number): string {
   const run = r.lastRun;
   if (!run) return ROUTINES.last.never;
-  return ROUTINES.last.run(ROUTINES.outcomes[run.outcome], agoWords(runAt(run), now));
+  const words = ROUTINES.last.run(ROUTINES.outcomes[run.outcome], agoWords(runAt(run), now));
+  const found = foundIn(run);
+  return found ? ROUTINES.found(words, found) : words;
 }
 
-/** What a row shows. */
+type RunOutcome = RoutineRunView['outcome'];
+
+/** The shape a run's outcome is drawn with. */
+export function runShape(outcome: RunOutcome): Shape {
+  if (outcome === 'done') return 'done';
+  if (outcome === 'running') return 'working';
+  if (outcome === 'waiting') return 'waiting';
+  return outcome === 'skipped' ? 'asleep' : 'failed';
+}
+
+/** A line's mark: a diamond while the routine waits on the owner, else how its last run ended. */
+function lineMark(r: RoutineView): { shape: Shape; label: string } {
+  if (needsOwner(r)) return { shape: 'waiting', label: stateWord(r) };
+  if (r.lastRun)
+    return { shape: runShape(r.lastRun.outcome), label: ROUTINES.outcomes[r.lastRun.outcome] };
+  return { shape: r.state === 'paused' ? 'asleep' : 'idle', label: ROUTINES.last.never };
+}
+
+/**
+ * What its last run did and said, for its line: "Done, 2 h ago: 3 pull requests wait for review",
+ * "Running, started 4 min ago".
+ */
+export function saidWords(r: Pick<RoutineView, 'lastRun'>, now: number): string {
+  const run = r.lastRun;
+  if (!run) return ROUTINES.last.never;
+  const ago = agoWords(runAt(run), now);
+  if (run.outcome === 'running') return ROUTINES.last.working(ago);
+  const words = ROUTINES.last.line(ROUTINES.outcomes[run.outcome], ago);
+  const found = foundIn(run);
+  return found ? ROUTINES.found(words, found) : words;
+}
+
+/** A line's second one, only for what waits on the owner and for a run they skipped. */
+function secondWords(r: RoutineView, fmt: RoutineFormat): RoutineRow['second'] {
+  if (needsOwner(r)) return { text: stateWord(r), tone: 'waiting' };
+  if (r.lastRun?.outcome === 'waiting') return { text: ROUTINES.last.waits, tone: 'waiting' };
+  if (r.state === 'active' && r.skippedAt)
+    return { text: ROUTINES.skippedLine(fmt.when(r.skippedAt)), tone: 'plain' };
+  return null;
+}
+
+/** The modes in which a run edits or runs commands without asking. */
+const ALONE: ReadonlySet<string> = new Set(['acceptEdits', 'auto', 'dontAsk']);
+
+/** Its own mode's name where that acts without asking: said on its line, as nobody watches it. */
+function aloneMode(r: Pick<RoutineView, 'action' | 'permissionMode'>): string | null {
+  if (r.action !== 'start' || !r.permissionMode || !ALONE.has(r.permissionMode)) return null;
+  return modeWord(r.permissionMode);
+}
+
+/** When it next runs, for the line's right edge: "in 9 h", "on demand"; null when it will not. */
+function nextShort(r: RowFacts, now: number): string | null {
+  if (r.state !== 'active') return null;
+  if (r.nextAt !== null) return inWords(r.nextAt, now);
+  return r.when.kind === 'demand' ? ROUTINES.nextShort.demand : null;
+}
+
+/** What a line shows, and the head of its detail. */
 export interface RoutineRow {
   id: string;
   name: string;
-  kind: string;
   rule: string;
   next: string;
   state: string;
   last: string;
-  /** The last run's outcome, for its mark; null before the first run. */
-  lastOutcome: RoutineRunView['outcome'] | null;
+  /** Its mark, in the gutter, and the mark's word. */
+  mark: { shape: Shape; label: string };
+  /** What its last run did, beside its name. */
+  said: string;
+  second: { text: string; tone: 'waiting' | 'plain' } | null;
+  nextShort: string | null;
+  /** The mode it runs in, where that acts without asking. */
+  mode: string | null;
   needsOwner: boolean;
-  /** The actions shown as buttons on the row; the rest are in its menu. */
-  buttons: RoutineMenuAction[];
 }
 
 export function routineRow(r: RoutineView, now: number, fmt: RoutineFormat): RoutineRow {
   return {
     id: r.id,
     name: r.name,
-    kind: ROUTINES.kinds[r.action],
     rule: r.whenText,
     next: nextWords(r, now, fmt),
     state: stateWord(r),
     last: lastRunWords(r, now),
-    lastOutcome: r.lastRun?.outcome ?? null,
+    mark: lineMark(r),
+    said: saidWords(r, now),
+    second: secondWords(r, fmt),
+    nextShort: nextShort(r, now),
+    mode: aloneMode(r),
     needsOwner: needsOwner(r),
-    buttons: rowButtons(r),
   };
 }
 
-/** The row's visible buttons: Accept and Decline on a proposal, Resume when paused, else Run now. */
-export function rowButtons(r: Pick<RoutineView, 'state'>): RoutineMenuAction[] {
-  if (r.state === 'proposed') return ['accept', 'decline'];
-  if (r.state === 'paused') return ['resume'];
-  return ['run'];
+/** A button of the detail; `main` is the one filled, only where the routine waits on the owner. */
+export interface DetailButton {
+  action: RoutineMenuAction;
+  main?: true;
+}
+
+/**
+ * The detail's buttons; the rest is in its menu. A proposal's Edit comes before its Accept: what it
+ * would run with can be changed first.
+ */
+export function detailButtons(r: Pick<RoutineView, 'state' | 'pausedWhy'>): DetailButton[] {
+  if (r.state === 'proposed')
+    return [{ action: 'edit' }, { action: 'accept', main: true }, { action: 'decline' }];
+  if (r.state === 'paused')
+    return [
+      needsOwner(r) ? { action: 'resume', main: true } : { action: 'resume' },
+      { action: 'run' },
+      { action: 'edit' },
+    ];
+  return [{ action: 'run' }, { action: 'edit' }, { action: 'pause' }];
 }
 
 const rank = (r: RowFacts): number => {
@@ -157,6 +283,144 @@ export function sortRoutines<T extends RowFacts>(list: readonly T[]): T[] {
   );
 }
 
+export type RoutineGroupKey = 'proposed' | 'failures' | 'on' | 'paused';
+
+export interface RoutineGroup<T> {
+  key: RoutineGroupKey;
+  label: string;
+  routines: T[];
+}
+
+function groupOf(r: Pick<RoutineView, 'state' | 'pausedWhy'>): RoutineGroupKey {
+  if (r.state === 'proposed') return 'proposed';
+  if (needsOwner(r)) return 'failures';
+  return r.state === 'paused' ? 'paused' : 'on';
+}
+
+/** The routines, sorted (sortRoutines), under their headings; a group with none is left out. */
+export function routineGroups<T extends RowFacts>(sorted: readonly T[]): RoutineGroup<T>[] {
+  return (['proposed', 'failures', 'on', 'paused'] as const).flatMap((key) => {
+    const routines = sorted.filter((r) => groupOf(r) === key);
+    return routines.length > 0 ? [{ key, label: ROUTINES.groups[key], routines }] : [];
+  });
+}
+
+/** Those whose name, prompt or command, folder or rule holds every word typed. */
+export function filterRoutines<
+  T extends Pick<RoutineView, 'name' | 'prompt' | 'command' | 'cwd' | 'whenText'>,
+>(list: readonly T[], query: string): T[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [...list];
+  return list.filter((r) => {
+    const text = [r.name, r.prompt, r.command, r.cwd, r.whenText].join('\n').toLowerCase();
+    return words.every((w) => text.includes(w));
+  });
+}
+
+/** The line `by` steps from `id` in the order shown, held at both ends; the first when none is. */
+export function stepLine(ids: readonly string[], id: string | null, by: 1 | -1): string | null {
+  const at = id === null ? -1 : ids.indexOf(id);
+  if (at < 0) return ids[0] ?? null;
+  return ids[Math.min(ids.length - 1, Math.max(0, at + by))] ?? null;
+}
+
+// ------------------------------------------------------------------ the detail
+
+/** One fact of a routine: what it is called and what it is; `mono` for what a machine reads. */
+export interface RoutineFact {
+  key: string;
+  label: string;
+  value: string;
+  mono?: true;
+}
+
+const modeWord = (mode: string): string =>
+  PERMISSION_OPTION.choices.find((c) => c.value === mode)?.label ?? mode;
+
+/** How its session starts: its own mode, model and effort, or as any new session. */
+function startFacts(r: RoutineView): RoutineFact[] {
+  if (r.action !== 'start') return [];
+  const D = ROUTINE_DETAIL;
+  const mode = r.permissionMode;
+  const effort = r.effort;
+  return [
+    // An older server says neither the mode nor the effort: then nothing is claimed of them.
+    mode === undefined
+      ? []
+      : [
+          {
+            key: 'permissions',
+            label: ROUTINE_DIALOG.permissions,
+            value: mode === CLAUDE_DEFAULT ? D.asSessions : modeWord(mode),
+          },
+        ],
+    [{ key: 'model', label: D.model, value: modelWord(r.model) }],
+    effort === undefined
+      ? []
+      : [
+          {
+            key: 'effort',
+            label: EFFORT_OPTION.label,
+            value:
+              effort === null
+                ? D.asSessions
+                : (EFFORT_OPTION.choices.find((c) => c.value === effort)?.label ?? effort),
+          },
+        ],
+  ].flat();
+}
+
+const modelWord = (model: string | null): string =>
+  SESSION_MODELS.find((m) => m.value === (model ?? CLAUDE_DEFAULT))?.label ?? model ?? '';
+
+/** By which rules it runs, in the order its detail lists them. */
+export function routineFacts(r: RoutineView): RoutineFact[] {
+  const facts: (RoutineFact | null)[] = [
+    { key: 'when', label: ROUTINE_DETAIL.when, value: r.whenText },
+    { key: 'folder', label: ROUTINE_DETAIL.folder, value: r.cwd, mono: true },
+    r.action === 'start'
+      ? {
+          key: 'session',
+          label: ROUTINE_DETAIL.session,
+          value: ROUTINE_DIALOG.sessionModes[r.sessionMode],
+        }
+      : null,
+    keeps(r)
+      ? { key: 'keeps', label: ROUTINE_DETAIL.keeps, value: ROUTINE_DETAIL.keepsLast(r.keepRuns) }
+      : null,
+    ...startFacts(r),
+    r.when.kind === 'demand'
+      ? null
+      : {
+          key: 'missed',
+          label: ROUTINE_DETAIL.missed,
+          value: ROUTINE_DIALOG.missedChoices[r.missed],
+        },
+    {
+      key: 'notify',
+      label: ROUTINE_DETAIL.notify,
+      value: ROUTINE_DIALOG.notifyChoices[r.notify],
+    },
+    {
+      key: 'limits',
+      label: ROUTINE_DETAIL.limits,
+      value:
+        r.action === 'start'
+          ? ROUTINE_DETAIL.startLimits(r.maxWorkMinutes, usdCap(r.maxSpendUsd), r.maxRunsPerDay)
+          : ROUTINE_DETAIL.runLimits(r.timeoutMinutes),
+    },
+  ];
+  return facts.filter((f): f is RoutineFact => f !== null);
+}
+
+/** The session `o` opens: its last run's, else the Claude session that proposed or made it. */
+export function sessionBehind(
+  r: Pick<RoutineView, 'lastRun' | 'createdBy' | 'createdByRef'>,
+): { hosted: string } | { claude: string } | null {
+  if (r.lastRun?.hostedId) return { hosted: r.lastRun.hostedId };
+  return r.createdBy === 'session' && r.createdByRef ? { claude: r.createdByRef } : null;
+}
+
 // ------------------------------------------------------------------ the menu
 
 /**
@@ -164,8 +428,7 @@ export function sortRoutines<T extends RowFacts>(list: readonly T[]): T[] {
  * use. Run now on a paused routine says why it waits; Delete is last.
  */
 export function routineMenu(
-  r: Pick<RoutineView, 'state'>,
-  ctx: { history: boolean } = { history: false },
+  r: Pick<RoutineView, 'state' | 'when' | 'nextAt'>,
 ): MenuEntry<RoutineMenuAction>[] {
   const entry = (
     id: RoutineMenuAction,
@@ -175,20 +438,76 @@ export function routineMenu(
   if (r.state === 'proposed')
     return [
       entry('accept', 'state'),
-      entry('decline', 'state'),
+      entry('decline', 'state', { shortcut: 'routines.dismiss' }),
       entry('edit', 'organise'),
       entry('delete', 'danger'),
     ];
   return [
-    entry('history', 'open', { checked: ctx.history }),
+    entry('history', 'open'),
     entry('run', 'state'),
+    entry('skip', 'state', { disabled: skipProblem(r) }),
     r.state === 'paused' ? entry('resume', 'state') : entry('pause', 'state'),
     entry('edit', 'organise'),
+    entry('duplicate', 'organise'),
     entry('delete', 'danger'),
   ];
 }
 
 // ------------------------------------------------------------------ the form
+
+/** One choice of a field: its words, and one line on what it does. */
+export interface FieldChoice<V extends string> {
+  value: V;
+  label: string;
+  description: string;
+  warn?: true;
+}
+
+/** What Settings starts new sessions with; undefined until the settings are read. */
+type ModeSetting = StartPermissionMode | typeof CLAUDE_DEFAULT | undefined;
+
+/**
+ * The permission modes a routine may have, New session's in New session's words but Bypass, which
+ * nobody would be there to stop. The first is none of its own: what Settings gives new sessions,
+ * said with its warning where that is Bypass.
+ */
+export function modeChoices(setting: ModeSetting): FieldChoice<string>[] {
+  const now = PERMISSION_OPTION.choices.find((c) => c.value === setting);
+  return [
+    {
+      value: CLAUDE_DEFAULT,
+      label: ROUTINE_DIALOG.asSessions(now?.label ?? PERMISSION_OPTION.defaultLabel),
+      description: now?.description ?? PERMISSION_OPTION.defaultDescription,
+      ...(now?.warn ? { warn: true as const } : {}),
+    },
+    ...PERMISSION_OPTION.choices.filter((c) => c.value !== 'bypassPermissions'),
+  ];
+}
+
+/** The efforts, with none of its own first. */
+export function effortChoices(
+  setting: StartEffort | typeof CLAUDE_DEFAULT | undefined,
+): FieldChoice<string>[] {
+  const now = EFFORT_OPTION.choices.find((c) => c.value === setting);
+  return [
+    {
+      value: CLAUDE_DEFAULT,
+      label: ROUTINE_DIALOG.asSessions(now?.label ?? EFFORT_OPTION.defaultLabel),
+      description: now?.description ?? EFFORT_OPTION.defaultDescription,
+    },
+    ...EFFORT_OPTION.choices,
+  ];
+}
+
+/** New session's models, and the routine's own where it is none of them (typed in a terminal). */
+export const modelChoices = (own: string): { value: string; label: string }[] =>
+  SESSION_MODELS.some((m) => m.value === own)
+    ? [...SESSION_MODELS]
+    : [...SESSION_MODELS, { value: own, label: own }];
+
+/** Whether a run in this mode stops to ask: then the form says where it waits. */
+export const modeAsks = (mode: RoutinePermissionMode, setting: ModeSetting): boolean =>
+  (mode === CLAUDE_DEFAULT ? setting : mode) === 'manual';
 
 export interface RoutineForm {
   action: 'start' | 'run';
@@ -199,6 +518,13 @@ export interface RoutineForm {
   /** The schedule in words; empty is on demand. */
   when: string;
   sessionMode: 'fresh' | 'continued';
+  /** How many runs' sessions stay, as typed; the older ones are archived. */
+  keepRuns: string;
+  /** `default`: none of its own, so as any new session. */
+  permissionMode: RoutinePermissionMode;
+  /** `default`: Claude Code's own. */
+  model: string;
+  effort: StartEffort | typeof CLAUDE_DEFAULT;
   missed: RoutineMissed;
   notify: RoutineNotify;
   /** Limits as typed; empty uses the setting. */
@@ -249,7 +575,12 @@ export const EMPTY_FORM: RoutineForm = {
   cwd: '',
   when: '',
   sessionMode: 'fresh',
-  missed: 'ask',
+  keepRuns: '10',
+  permissionMode: CLAUDE_DEFAULT,
+  model: CLAUDE_DEFAULT,
+  effort: CLAUDE_DEFAULT,
+  // A laptop sleeps: a run missed then is made up for once, which suits most.
+  missed: 'late-once',
   notify: 'always',
   maxWorkMinutes: '',
   maxSpendUsd: '',
@@ -268,12 +599,112 @@ export function formOf(r: RoutineView): RoutineForm {
     // Its rule in the server's words; sent again only when changed (see routineEdit).
     when: r.when.kind === 'demand' ? '' : r.whenText,
     sessionMode: r.sessionMode,
+    keepRuns: String(r.keepRuns),
+    permissionMode: r.permissionMode ?? CLAUDE_DEFAULT,
+    model: r.model ?? CLAUDE_DEFAULT,
+    effort: r.effort ?? CLAUDE_DEFAULT,
     missed: r.missed,
     notify: r.notify,
     maxWorkMinutes: String(r.maxWorkMinutes),
     maxSpendUsd: String(r.maxSpendUsd),
     maxRunsPerDay: String(r.maxRunsPerDay),
     timeoutMinutes: String(r.timeoutMinutes),
+  };
+}
+
+/** Words in the When box that stand for a rule as it is, until they are changed. */
+export interface KeptWhen {
+  words: string;
+  when: RoutineWhen;
+}
+
+/** New routine filled in: from a starter, a routine to copy, or a session. */
+export interface RoutinePrefill {
+  form: RoutineForm;
+  kept: KeptWhen | null;
+}
+
+/** A starter's form; the folder stays what it was. Told only when there is something to say. */
+export function starterForm(s: RoutineStarter, now: number, cwd = ''): RoutinePrefill {
+  const form: RoutineForm = {
+    ...EMPTY_FORM,
+    name: s.name,
+    prompt: s.prompt,
+    cwd,
+    when: s.when,
+    notify: 'news',
+  };
+  const read = readWhen(s.when, now);
+  if (!s.onTheFirst || !('when' in read) || read.when.kind !== 'repeat')
+    return { form, kept: null };
+  const day = new Date(read.when.first);
+  const first = (month: number) =>
+    new Date(day.getFullYear(), month, 1, day.getHours(), day.getMinutes()).getTime();
+  const at = first(day.getMonth());
+  const when = { ...read.when, first: at > now ? at : first(day.getMonth() + 1) };
+  return { form, kept: { words: s.when, when } };
+}
+
+const cut = (name: string, max: number): string =>
+  name.length <= max ? name : name.slice(0, max).trimEnd();
+
+/** The settings a routine's limits follow, by the form's field. */
+const LIMIT_SETTINGS = {
+  maxWorkMinutes: 'routineMaxWorkMinutes',
+  maxSpendUsd: 'routineSpendUsd',
+  maxRunsPerDay: 'routineRunsPerDay',
+  timeoutMinutes: 'routineScriptMinutes',
+} as const satisfies Partial<Record<keyof RoutineForm, keyof AppSettings>>;
+
+/**
+ * A new routine's form filled from one there is: "… copy", its rule as it is, and its limits empty
+ * where they equal the settings, so that they go on following those. One whose single time is gone
+ * is on demand.
+ */
+export function duplicateForm(
+  r: RoutineView,
+  now: number,
+  settings?: Partial<AppSettings>,
+): RoutinePrefill {
+  const form = formOf(r);
+  const gone = r.when.kind === 'once' && r.when.at <= now;
+  const room = NAME_MAX - ROUTINE_DIALOG.copyOf('').length;
+  const limits = Object.fromEntries(
+    Object.entries(LIMIT_SETTINGS).flatMap(([field, setting]) =>
+      settings?.[setting] === r[field as keyof typeof LIMIT_SETTINGS] ? [[field, '']] : [],
+    ),
+  );
+  return {
+    form: {
+      ...form,
+      ...limits,
+      name: ROUTINE_DIALOG.copyOf(cut(r.name, room)),
+      when: gone ? '' : form.when,
+    },
+    kept: r.when.kind === 'demand' || gone ? null : { words: form.when, when: r.when },
+  };
+}
+
+/**
+ * A new routine's form filled from a session: its title, first prompt, folder and model; when it
+ * runs is left to say. The transcript's facts have the prompt whole; the board's card its start.
+ */
+export function sessionForm(
+  s: Pick<Session, 'cwd' | 'activity'>,
+  title: string,
+  facts: Pick<ActivityFacts, 'firstPrompt' | 'cwd' | 'model'> | null,
+): RoutinePrefill {
+  const model = facts?.model ?? '';
+  return {
+    form: {
+      ...EMPTY_FORM,
+      name: cut(title.replace(/\s+/g, ' ').trim(), NAME_MAX),
+      prompt: facts?.firstPrompt ?? s.activity?.firstPrompt ?? '',
+      cwd: s.cwd ?? facts?.cwd ?? '',
+      // A transcript names replies no model wrote too ("<synthetic>").
+      model: /^claude-[\w.[\]-]+$/.test(model) ? model : CLAUDE_DEFAULT,
+    },
+    kept: null,
   };
 }
 
@@ -296,7 +727,7 @@ export function whenWords(when: RoutineWhen, fmt: RoutineFormat): string {
   );
 }
 
-export type FormField = 'name' | 'prompt' | 'command' | 'cwd' | 'when' | 'limits';
+export type FormField = 'name' | 'prompt' | 'command' | 'cwd' | 'when' | 'keepRuns' | 'limits';
 export interface FormProblem {
   field: FormField;
   message: string;
@@ -309,6 +740,10 @@ function limitOf(text: string): number | undefined {
   const n = Number(t.replace(/^\$/, ''));
   return Number.isFinite(n) && n > 0 ? n : Number.NaN;
 }
+
+/** Whether its runs leave sessions behind to tidy: one continued session is never archived. */
+export const keeps = (f: Pick<RoutineForm, 'action' | 'sessionMode'>): boolean =>
+  f.action === 'start' && f.sessionMode === 'fresh';
 
 /**
  * The form's checks before sending, the server's own in its words: a name, a prompt or a command
@@ -336,6 +771,11 @@ export function formProblem(
   if (when && 'error' in when) {
     const message = modelReadProblem(f.when, when.error, now, opts.tz, opts.read);
     if (message) return { field: 'when', message };
+  }
+  if (keeps(f)) {
+    const kept = limitOf(f.keepRuns);
+    if (kept !== undefined && !Number.isInteger(kept))
+      return { field: 'keepRuns', message: ROUTINE_PROBLEMS.keepRuns };
   }
   const limits =
     f.action === 'start' ? [f.maxWorkMinutes, f.maxSpendUsd, f.maxRunsPerDay] : [f.timeoutMinutes];
@@ -381,9 +821,14 @@ export function withRead(
   return { ...f, when: r.phrase };
 }
 
-/** What New routine sends (check formProblem first). */
-export function routineCreate(f: RoutineForm, now: number, tz?: string): RoutineCreate | null {
-  const when = readWhen(f.when, now, tz);
+/** What New routine sends (check formProblem first); words left as filled in send their rule. */
+export function routineCreate(
+  f: RoutineForm,
+  now: number,
+  tz?: string,
+  kept?: KeptWhen | null,
+): RoutineCreate | null {
+  const when = kept && f.when === kept.words ? { when: kept.when } : readWhen(f.when, now, tz);
   if ('error' in when) return null;
   const common = {
     name: f.name.replace(/\s+/g, ' ').trim(),
@@ -404,18 +849,32 @@ export function routineCreate(f: RoutineForm, now: number, tz?: string): Routine
     action: 'start',
     prompt: f.prompt.trim(),
     sessionMode: f.sessionMode,
+    ...(keeps(f) && f.keepRuns.trim() ? { keepRuns: limitOf(f.keepRuns) } : {}),
+    permissionMode: f.permissionMode,
+    model: f.model === CLAUDE_DEFAULT ? null : f.model,
+    effort: f.effort === CLAUDE_DEFAULT ? null : f.effort,
     maxWorkMinutes: limitOf(f.maxWorkMinutes) ?? null,
     maxSpendUsd: limitOf(f.maxSpendUsd) ?? null,
     maxRunsPerDay: limitOf(f.maxRunsPerDay) ?? null,
   };
 }
 
-const LIMIT_KEYS = ['maxWorkMinutes', 'maxSpendUsd', 'maxRunsPerDay', 'timeoutMinutes'] as const;
+const KEPT_KEYS = [
+  'maxWorkMinutes',
+  'maxSpendUsd',
+  'maxRunsPerDay',
+  'timeoutMinutes',
+  'keepRuns',
+  'permissionMode',
+  'model',
+  'effort',
+] as const;
 
 /**
- * What Edit sends: what changed against the routine. The schedule and the limits go only when
- * their words changed, so a rule shown in the server's words ("Every weekday at 09:00") and limits
- * that follow the settings are kept as they were.
+ * What Edit sends: what changed against the routine. The schedule, the limits, the permission
+ * mode, the model and the effort go only when they changed, so a rule shown in the server's words
+ * ("Every weekday at 09:00") and limits that follow the settings are kept as they were, and an edit
+ * of the prompt never touches what a run may do.
  */
 export function routineEdit(
   r: RoutineView,
@@ -427,7 +886,7 @@ export function routineEdit(
   const whenSame = f.when === before.when;
   const body = routineCreate(whenSame ? { ...f, when: '' } : f, now, tz);
   if (!body) return null;
-  const kept = new Set<string>(LIMIT_KEYS.filter((k) => f[k] === before[k]));
+  const kept = new Set<string>(KEPT_KEYS.filter((k) => f[k] === before[k]));
   if (whenSame) kept.add('when');
   return Object.fromEntries(Object.entries(body).filter(([k]) => !kept.has(k))) as RoutineEdit;
 }
@@ -438,6 +897,46 @@ export function routineEdit(
 export const runAt = (run: Pick<RoutineRunView, 'startedAt' | 'dueAt'>): number =>
   run.startedAt ?? run.dueAt;
 
+/** How long a run took: "14 min", "40 s"; null while it runs and when it never started. */
+function runLength(run: RoutineRunView): string | null {
+  const ms =
+    run.workMinutes > 0
+      ? run.workMinutes * 60_000
+      : run.hostedId === null && run.startedAt !== null && run.endedAt !== null
+        ? run.endedAt - run.startedAt
+        : 0;
+  if (ms <= 0) return null;
+  return ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60_000)} min`;
+}
+
+const MONTH = 30 * 86_400_000;
+/** The most runs GET /api/routines/:id sends. */
+const RUNS_SENT = 100;
+
+/**
+ * Its last 30 days in one line: "Last 30 days: 22 runs, 2 failed, $9.40". Where all the runs the
+ * server sent are younger, older ones may be missing: then it speaks of those runs. Null with none.
+ */
+export function monthWords(runs: readonly RoutineRunView[], now: number): string | null {
+  const recent = runs.filter((r) => r.startedAt !== null && now - r.startedAt <= MONTH);
+  if (recent.length === 0) return null;
+  const H = ROUTINE_HISTORY;
+  const failed = recent.filter((r) => badOutcome(r.outcome)).length;
+  const spend = recent.reduce((sum, r) => sum + (r.spendUsd ?? 0), 0);
+  const capped = runs.length >= RUNS_SENT && runs.every((r) => now - runAt(r) <= MONTH);
+  const parts = [
+    capped ? null : H.runs(recent.length),
+    failed > 0 ? H.failed(failed) : null,
+    spend > 0 ? usd(spend) : null,
+  ].filter(Boolean);
+  const head = capped ? H.lastRuns(recent.length) : H.month;
+  return parts.length > 0 ? `${head}: ${parts.join(', ')}` : head;
+}
+
+/** The run open on arrival: the newest whose time has come, not one skipped ahead. */
+export const newestRunId = (runs: readonly RoutineRunView[], now: number): string | null =>
+  (runs.find((r) => runAt(r) <= now) ?? runs[0])?.id ?? null;
+
 /** A run's line in the history. */
 export interface RunLine {
   id: string;
@@ -446,31 +945,43 @@ export interface RunLine {
   outcomeId: RoutineRunView['outcome'];
   /** Why it ended this way, in words; null when it says nothing more. */
   why: string | null;
+  /** On its line, after the outcome: why a run that went wrong did, else what it found. */
+  gist: string | null;
+  shape: Shape;
   /** Run now, Retry, or at its time (late). */
   trigger: string;
-  /** "14 min of work", "$0.42 spent", "exit code 1": what is known. */
-  facts: string[];
+  /** "14 min": worked, not counting waiting on the owner; a command's, from start to end. */
+  duration: string | null;
+  /** "$0.42" */
+  cost: string | null;
+  /** "exit code 1" */
+  exit: string | null;
   /** The session it started, to link to. */
   hostedId: string | null;
-  /** A script's last lines of output. */
+  /** That session was archived, by the routine's own tidying or by the owner. */
+  archived: boolean;
+  /** A session's last reply, as Markdown; a script's last lines of output. */
   output: string | null;
 }
 
 export function runLine(run: RoutineRunView, fmt: RoutineFormat): RunLine {
-  const facts: string[] = [];
-  if (run.workMinutes > 0) facts.push(`${Math.round(run.workMinutes)} min of work`);
-  if (run.spendUsd !== null && run.spendUsd > 0) facts.push(`${usd(run.spendUsd)} spent`);
-  if (run.exitCode !== null) facts.push(`exit code ${run.exitCode}`);
   const trigger = ROUTINES.triggers[run.trigger];
+  const why = run.why?.trim() || null;
+  const found = foundIn(run);
   return {
     id: run.id,
     when: fmt.when(runAt(run)),
     outcome: ROUTINES.outcomes[run.outcome],
     outcomeId: run.outcome,
-    why: run.why?.trim() || null,
+    shape: runShape(run.outcome),
+    why,
+    gist: badOutcome(run.outcome) ? (why ?? found) : (found ?? why),
     trigger: run.late ? `${trigger}, ${ROUTINES.late}` : trigger,
-    facts,
+    duration: runLength(run),
+    cost: run.spendUsd !== null && run.spendUsd > 0 ? usd(run.spendUsd) : null,
+    exit: run.exitCode === null ? null : ROUTINE_HISTORY.exitCode(run.exitCode),
     hostedId: run.hostedId,
+    archived: run.hostedId !== null && run.archived === true,
     output: run.output?.trim() || null,
   };
 }

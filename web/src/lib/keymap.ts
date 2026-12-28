@@ -130,6 +130,14 @@ export type ShortcutId =
   | 'calendar.move'
   | 'calendar.open'
   | 'routines.new'
+  | 'routines.next'
+  | 'routines.prev'
+  | 'routines.open'
+  | 'routines.session'
+  | 'routines.dismiss'
+  | 'routines.search'
+  | 'routines.menu'
+  | 'routines.undo'
   | 'vault.new'
   | 'vault.newMailbox'
   | 'vault.lock'
@@ -344,7 +352,18 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     },
     { id: 'calendar.open', keys: ['Enter'], listed: true },
   ],
-  routines: [{ id: 'routines.new', keys: ['c'] }],
+  // The keys of every list with a detail: move, open, its session, dismiss, filter, its menu.
+  routines: [
+    { id: 'routines.next', keys: ['j', 'ArrowDown'] },
+    { id: 'routines.prev', keys: ['k', 'ArrowUp'] },
+    { id: 'routines.open', keys: ['Enter'] },
+    { id: 'routines.session', keys: ['o'] },
+    { id: 'routines.dismiss', keys: ['e'] },
+    { id: 'routines.search', keys: ['/'] },
+    { id: 'routines.menu', keys: ['.'] },
+    { id: 'routines.undo', keys: ['z'] },
+    { id: 'routines.new', keys: ['c'] },
+  ],
   vault: [
     { id: 'vault.new', keys: ['c'] },
     { id: 'vault.newMailbox', keys: ['m'] },
