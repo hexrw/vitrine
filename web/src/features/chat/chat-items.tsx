@@ -301,7 +301,7 @@ function ContextLine({ text }: { text: string }) {
   if (view.person === null && view.session.length === 0) return null;
   return (
     <div data-chat-context="" className="chat-measure">
-      <div className="grid justify-items-start gap-1 pl-(--chat-gutter) text-xs">
+      <div className="grid justify-items-start gap-1 text-xs">
         {view.person !== null && <PersonNotes text={view.person} />}
         {view.session.length > 0 && (
           <SessionNotes

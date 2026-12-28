@@ -1349,8 +1349,12 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
   font-size: var(--text-sm);
   line-height: var(--text-sm--line-height);
 }
-/* What ends where the prose does, in its size: the gutter and the measure after it. */
+/*
+ * What stands beside the prose, in its size: from the gutter's end to where the prose ends (a line
+ * under a prompt, the Master's cards).
+ */
 .chat-measure {
+  padding-left: var(--chat-gutter);
   max-width: calc(var(--chat-gutter) + var(--chat-prose));
   font-size: var(--text-base);
   line-height: var(--chat-leading);

@@ -538,9 +538,10 @@ export default function ChatView({
     return true;
   };
   useLayoutEffect(() => {
-    const { id, top: toTop = false } = showing.current ?? {};
+    const wanted = showing.current;
     const box = scroller.current;
-    if (!id || !box) return;
+    if (!wanted || !box) return;
+    const { id, top: toTop } = wanted;
     const row = [...box.querySelectorAll<HTMLElement>('[data-chat-rows] > li')].find(
       (li) => li.dataset.rowKey === id,
     );
@@ -1177,7 +1178,7 @@ export default function ChatView({
           {sessionId && <NextPrompt sessionId={sessionId} />}
           {archived && (
             <p
-              className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 pb-2 text-muted-foreground text-sm"
+              className="flex flex-wrap items-center gap-x-3 gap-y-1 pl-(--chat-gutter) text-muted-foreground text-sm"
               data-chat-archived=""
             >
               <span>{archived.why}</span>
@@ -1190,7 +1191,7 @@ export default function ChatView({
           )}
           {asleep && (
             <p
-              className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 pb-2 text-muted-foreground text-xs"
+              className="flex flex-wrap items-center gap-x-3 gap-y-1 pl-(--chat-gutter) text-muted-foreground text-xs"
               data-chat-asleep=""
             >
               <span>{asleep}</span>
