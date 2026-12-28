@@ -687,10 +687,11 @@ export function duplicateForm(
 
 /**
  * A new routine's form filled from a session: its title, first prompt, folder and model; when it
- * runs is left to say. The transcript's facts have the prompt whole; the board's card its start.
+ * runs is left to say. The first prompt and the model are in the transcript's facts alone: without
+ * them (null: nothing of it was read) the prompt is left to write.
  */
 export function sessionForm(
-  s: Pick<Session, 'cwd' | 'activity'>,
+  s: Pick<Session, 'cwd'>,
   title: string,
   facts: Pick<ActivityFacts, 'firstPrompt' | 'cwd' | 'model'> | null,
 ): RoutinePrefill {
@@ -699,7 +700,7 @@ export function sessionForm(
     form: {
       ...EMPTY_FORM,
       name: cut(title.replace(/\s+/g, ' ').trim(), NAME_MAX),
-      prompt: facts?.firstPrompt ?? s.activity?.firstPrompt ?? '',
+      prompt: facts?.firstPrompt ?? '',
       cwd: s.cwd ?? facts?.cwd ?? '',
       // A transcript names replies no model wrote too ("<synthetic>").
       model: /^claude-[\w.[\]-]+$/.test(model) ? model : CLAUDE_DEFAULT,

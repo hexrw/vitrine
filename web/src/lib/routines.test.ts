@@ -403,7 +403,7 @@ describe('New routine filled in', () => {
 
   test('from a session: its title, first prompt, folder and model, no schedule', () => {
     const facts = { firstPrompt: 'Fix the\ncart total.', cwd: '/other', model: 'claude-opus-4-1' };
-    const s = { cwd: FOLDER, activity: null };
+    const s = { cwd: FOLDER };
     expect(sessionForm(s, 'Cart  total', facts)).toEqual({
       form: {
         ...EMPTY_FORM,
@@ -414,10 +414,11 @@ describe('New routine filled in', () => {
       },
       kept: null,
     });
-    // Its transcript is not read: the card's start of the prompt, and no model claimed.
-    const brief = { firstPrompt: 'Fix the cart total.', prUrl: null, branch: null };
-    const poor = sessionForm({ cwd: null, activity: brief as never }, 'Cart', null).form;
-    expect(poor).toMatchObject({ prompt: 'Fix the cart total.', cwd: '', model: 'default' });
+    // The session names no folder: the transcript's.
+    expect(sessionForm({ cwd: null }, 'Cart', facts).form.cwd).toBe('/other');
+    // Its transcript is not read: the prompt is left to write, and no model claimed.
+    const poor = sessionForm(s, 'Cart', null).form;
+    expect(poor).toMatchObject({ name: 'Cart', prompt: '', cwd: FOLDER, model: 'default' });
     const none = sessionForm(s, 'Cart', { ...facts, model: '<synthetic>' }).form;
     expect(none.model).toBe('default');
   });
