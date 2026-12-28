@@ -244,6 +244,11 @@ export function TerminalView({
   const fitRef = useRef<FitAddon | null>(null);
   const connRef = useRef<TerminalConnection | null>(null);
   const focusedRef = useRef(false);
+  /**
+   * The keys came with the person asking for the terminal, not with a press in it: the first key
+   * or press tells this window's size, so a look from another window leaves the session at its own.
+   */
+  const sizeWaits = useRef(false);
   const callbacks = useRef({
     onSession,
     onLeave,
@@ -353,7 +358,7 @@ export function TerminalView({
       {
         hidden: callbacks.current.hidden !== false,
         device: isPairedDevice(),
-        focused: focusedRef.current,
+        focused: focusedRef.current && !sizeWaits.current,
         told: (connRef.current?.told ?? null) !== null,
       },
       ask,
@@ -400,6 +405,7 @@ export function TerminalView({
       opens: callbacks.current.autoFocus === true,
       held: attachFocus.held(),
     });
+    sizeWaits.current = takes && askedFor.current;
     askedFor.current = false;
     if (takes) termRef.current?.focus();
   };
@@ -557,14 +563,22 @@ export function TerminalView({
     const onFocus = (event: FocusEvent) => {
       focusedRef.current = true;
       callbacks.current.onFocusChange?.(true);
-      checkSize('focus');
+      checkSize(sizeWaits.current ? 'box' : 'focus');
       if (tabAt > 0 && event.timeStamp - tabAt < 1000) {
         tabAt = 0;
         setNotice({ text: TERMINAL.keysHint, error: false, at: Date.now(), hint: true });
       }
     };
+    const usedHere = () => {
+      if (!sizeWaits.current) return;
+      sizeWaits.current = false;
+      checkSize('focus');
+    };
+    const typed = term.onKey(usedHere);
+    screen.addEventListener('pointerdown', usedHere, true);
     const onBlur = () => {
       focusedRef.current = false;
+      sizeWaits.current = false;
       callbacks.current.onFocusChange?.(false);
     };
     textarea?.addEventListener('focus', onFocus);
@@ -630,6 +644,8 @@ export function TerminalView({
       binary.dispose();
       textarea?.removeEventListener('focus', onFocus);
       textarea?.removeEventListener('blur', onBlur);
+      typed.dispose();
+      screen.removeEventListener('pointerdown', usedHere, true);
       document.removeEventListener('keydown', onTab, true);
       screen.removeEventListener('keydown', keepKeys);
       screen.removeEventListener('mousedown', onMouseDown, true);
@@ -650,6 +666,7 @@ export function TerminalView({
     if (!term || !viewKnown) return;
     let attachedOnce = false;
     askedFor.current = false;
+    sizeWaits.current = false;
     typeable.current = false;
     term.reset();
     setPainted(false);

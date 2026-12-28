@@ -2975,6 +2975,21 @@ test('the chat in windows of other sizes leaves the session at its size; the Ter
       await keeps(other);
       await other.setViewportSize(viewport);
 
+      if (viewport.width === 1600) {
+        // Terminal in this window has the keys and leaves the session as it is; the first key
+        // typed sizes it here, and one typed at the desk brings the desk's size back.
+        const views = other.getByRole('radiogroup', { name: 'Chat or terminal' });
+        await views.getByRole('radio', { name: 'Terminal' }).click();
+        await expect(other.locator('.xterm-helper-textarea')).toBeFocused();
+        await expect(other.getByRole('button', { name: /Fit to this window/ })).toBeVisible();
+        expect(await size()).toBe(desk);
+        await other.keyboard.press('ArrowDown');
+        await expect.poll(size).not.toBe(desk);
+        await page.bringToFront();
+        await page.locator('.xterm-helper-textarea').press('ArrowDown');
+        await expect.poll(size).toBe(desk);
+        await views.getByRole('radio', { name: 'Chat' }).click();
+      }
       if (viewport.width === 390) {
         // Terminal in this window: the session as it is, and the way to fit it here.
         const views = other.getByRole('radiogroup', { name: 'Chat or terminal' });
