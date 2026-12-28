@@ -16,7 +16,7 @@ Look at what the session's row or pane says.
 | **Close it where it runs first** | Its Claude Code still runs in another terminal. Quit it there, then wake it here |
 | **The session daemon is not running** | The service that runs the terminals is down. Run `./install.sh` in Vitrine's folder, which starts it |
 | **Folder gone** | The folder it ran in no longer exists. Start a new session elsewhere |
-| "Claude Code not found, code 127", or "no claude command was found" | There is no `claude` where your login shell looks. Install Claude Code, run `claude` once in a terminal and log in, then press **Wake** |
+| "Claude Code not found, code 127", or "no claude command was found" | There is no `claude` where your login shell looks. Install Claude Code from [claude.com/claude-code](https://claude.com/claude-code), run `claude` once in a terminal and log in, then press **Wake** |
 | **Exited** or **Crashed, code** with a number | Claude Code ended by itself; its last screen stays. **Wake** starts it again; the last screen often says why |
 | **Sessions are off on this server** | This server cannot run terminals; open Vitrine on the Mac itself, at `http://localhost:4747` |
 | **The terminal could not be opened** | Press **Try again**; if it repeats, run `vitrine doctor` |
