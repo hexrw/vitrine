@@ -57,7 +57,7 @@ export function UsesList({
           data-vault-use=""
         >
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="font-medium">{line.act}</span>
+            <span>{line.act}</span>
             {entryId === null && line.entry && <span>{line.entry}</span>}
             {line.detail && <span className="text-muted-foreground">{line.detail}</span>}
             {line.refused && <Badge variant="destructive">{VAULT.uses.refused}</Badge>}
