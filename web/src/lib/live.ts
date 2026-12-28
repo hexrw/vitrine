@@ -35,6 +35,7 @@ export const LIVE_KEYS = [
   'chat-requests',
   'slot',
   'suggestions',
+  'system',
 ] as const;
 
 /**

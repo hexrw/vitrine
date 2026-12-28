@@ -249,6 +249,7 @@ export function requestById(db: Db, id: string): SystemRequest | null {
 const requestOf = (row: Row): SystemRequest => ({
   id: row.id,
   sessionId: row.sessionId,
+  projectId: row.projectId,
   action: row.action as SystemAction,
   place: row.place as SystemPlace | null,
   target: row.target,

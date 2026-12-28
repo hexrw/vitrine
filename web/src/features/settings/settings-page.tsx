@@ -113,6 +113,7 @@ import { Group, GroupSections, Row, type RowReset, SearchedFor } from './setting
 import { ShortcutField } from './shortcut-field';
 import { SidebarEditor } from './sidebar-editor';
 import { SLOT_WORDS, SlotSection } from './slot-section';
+import { SystemRules } from './system-rules';
 import { UNINSTALL_WORDS, UninstallRow } from './uninstall-row';
 import { WordsEditor } from './words-editor';
 
@@ -1581,6 +1582,7 @@ function Groups({
             <Setting ctx={ctx} setting="terminalProgram" here={programs?.terminals} />
           ),
         }}
+        after={<SystemRules />}
       />
     ),
   };

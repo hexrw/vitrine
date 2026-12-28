@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useChatRequests } from '@/api/chat';
 import { hostedSessionsQuery } from '@/api/hosted';
 import { boardQuery, todoQuery } from '@/api/queries';
+import { systemRequestsQuery } from '@/api/system';
 import type { Waiting } from '@/lib/panel';
 
 export function useWaiting(enabled = true): {
@@ -17,7 +18,9 @@ export function useWaiting(enabled = true): {
   const todo = useQuery({ ...todoQuery('open'), enabled });
   const held = useChatRequests(enabled);
   const requests = held.data?.requests ?? [];
-  const asking = new Set(requests.map((r) => r.sessionId));
+  // None from an older server, and none for a page a session opened: neither holds up the rest.
+  const system = useQuery({ ...systemRequestsQuery, enabled }).data?.waiting ?? [];
+  const asking = new Set([...requests, ...system].map((r) => r.sessionId));
   const sessions = useQuery({
     ...boardQuery,
     select: (board) => board.sessions.filter((s) => asking.has(s.id)),
@@ -30,6 +33,7 @@ export function useWaiting(enabled = true): {
       requests,
       sessions: sessions ?? [],
       hosted: hosted?.sessions ?? [],
+      system,
     },
     loaded,
     failed: !loaded && (todo.isError || held.isError),

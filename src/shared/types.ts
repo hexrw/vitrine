@@ -11014,6 +11014,8 @@ export interface SystemRequest {
   id: string;
   /** The Claude session that asked. */
   sessionId: string;
+  /** Its project as it asked; null: it cannot be allowed for one. */
+  projectId: string | null;
   action: SystemAction;
   /** Null for an address. */
   place: SystemPlace | null;
