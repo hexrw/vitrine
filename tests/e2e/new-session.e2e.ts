@@ -891,6 +891,41 @@ test('another folder: Choose… is there in the desktop app alone, and fills the
   }
 });
 
+test('a path typed in the Project list is taken as the folder, and the ways on stay for a name no project has', async ({
+  page,
+}) => {
+  const projects = ((await (await page.request.get('/api/projects')).json()) as ProjectsResponse)
+    .projects;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  if (!shop) throw new Error('no folder for shop');
+  const folder = mkdtempSync(join(dirname(dirname(shop)), 'typed-'));
+  const dialog = page.getByRole('dialog', { name: 'New session' });
+  const option = (name: string | RegExp) => page.getByRole('option', { name });
+  try {
+    await page.goto('/sessions');
+    await page.locator('[data-new-session]').click();
+    const projectBox = dialog.getByRole('combobox', { name: 'Project' });
+    await projectBox.focus();
+    await page.keyboard.type('no-such-name');
+    await expect(page.getByText('No project matches.')).toBeVisible();
+    await expect(option('Another folder…')).toBeVisible();
+    await expect(option('From GitHub…')).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    await projectBox.focus();
+    await page.keyboard.type(folder);
+    await expect(option(`Use the folder ${folder}`)).toHaveAttribute('data-selected', 'true');
+    await expect(page.getByText('No project matches.')).toHaveCount(0);
+    await page.keyboard.press('Enter');
+    const field = dialog.getByRole('textbox', { name: 'Folder' });
+    await expect(field).toHaveValue(folder);
+    await expect(field).toBeFocused();
+    await expect(dialog.getByRole('button', { name: 'Start session' })).toBeEnabled();
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
 test('start options: the part opens on the defaults, and a choice goes with the create to the daemon', async ({
   page,
 }) => {

@@ -325,6 +325,8 @@ export const TERMINAL = {
   chooseProject: 'Choose a project',
   findProject: 'Find a project',
   noProjectMatch: 'No project matches.',
+  /** A path typed in the Project list's search, taken as the folder. */
+  folderTyped: (path: string) => `Use the folder ${path}`,
   anotherFolder: 'Another folder…',
   anotherFolderLabel: 'Another folder',
   noFolderHere: (project: string) => `No folder of ${project} is on this machine.`,

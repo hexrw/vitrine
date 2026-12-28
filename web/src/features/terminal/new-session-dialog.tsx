@@ -146,6 +146,7 @@ import {
   worktreeNameProblem,
   worktreePath,
 } from '@/lib/new-session';
+import { projectChoices } from '@/lib/project-choices';
 import {
   byId,
   type ResumeChoice,
@@ -496,9 +497,10 @@ function useProjectChoice(seed: NewSessionSeed, known: ReturnType<typeof useProj
       // A ticket of another project means nothing here.
       pick({ where: null, base: true, trust: true, ticket: p.id !== projectId });
     },
-    onOther: () => {
+    onOther: (typed: string | null) => {
       setMode('other');
       setCloned(null);
+      if (typed !== null) setPath(typed);
       pick({ where: null, base: false, trust: true, ticket: false });
     },
     onGitHub: () => {
@@ -2080,7 +2082,8 @@ function ProjectCombo({
   /** The repository just cloned into the folder chosen, named in its place. */
   cloned: Cloned | null;
   onPick: (project: ProjectSummary) => void;
-  onOther: () => void;
+  /** Another folder: with the path typed in the search, or null to type it in its field. */
+  onOther: (path: string | null) => void;
   /** From GitHub… (the New tab); null where it is not offered. */
   onGitHub: (() => void) | null;
   /** All projects (the Resume tab); null where it is not offered. */
@@ -2144,72 +2147,116 @@ function ProjectCombo({
       }
       onEnter={onEnter}
     >
-      {(query, close) => (
-        <>
-          <CommandEmpty>{TERMINAL.noProjectMatch}</CommandEmpty>
-          <CommandGroup>
-            {onAll && matches(query, TERMINAL.allProjects, 'every project') && (
-              <CommandItem
-                value="all-projects"
-                onSelect={() => {
-                  onAll();
-                  close();
-                }}
-                className="gap-2.5 pointer-coarse:py-3"
-              >
-                <Chosen on={mode === 'all'} />
-                <Layers aria-hidden="true" /> {TERMINAL.allProjects}
-              </CommandItem>
+      {(query, close) => {
+        const { rows, none } = projectChoices({
+          query,
+          projects,
+          textsOf: (p) => [p.name, shortPath(pathOf(p)), p.repoPath],
+          all: onAll ? `${TERMINAL.allProjects} every project` : null,
+          other: `${TERMINAL.anotherFolder} other path`,
+          github: onGitHub ? `${TERMINAL.fromGitHub} clone repository repo` : null,
+        });
+        const toPath = () => close(() => document.getElementById(pathField)?.focus());
+        return (
+          <>
+            {none && (
+              <p role="presentation" className="px-3 pt-3 pb-1 text-muted-foreground text-sm">
+                {TERMINAL.noProjectMatch}
+              </p>
             )}
-            {projects
-              .filter((p) => matches(query, p.name, shortPath(pathOf(p)), p.repoPath))
-              .map((p) => (
-                <CommandItem
-                  key={p.id}
-                  value={`project:${p.id}`}
-                  onSelect={() => {
-                    onPick(p);
-                    close();
-                  }}
-                  className="gap-2.5 pointer-coarse:py-3"
-                >
-                  <Chosen on={mode === 'project' && value?.id === p.id} />
-                  <IconMark icon={p.icon} label={p.name} seed={p.name} size="xs" />
-                  <span className="max-w-[60%] shrink-0 truncate font-medium">{p.name}</span>
-                  <span className="ml-auto min-w-0 truncate text-muted-foreground text-xs">
-                    {shortPath(pathOf(p))}
-                  </span>
-                </CommandItem>
-              ))}
-            {matches(query, TERMINAL.anotherFolder, 'other path') && (
-              <CommandItem
-                value="another-folder"
-                onSelect={() => {
-                  onOther();
-                  close(() => document.getElementById(pathField)?.focus());
-                }}
-                className="gap-2.5 pointer-coarse:py-3"
-              >
-                <Chosen on={other} />
-                <FolderPlus aria-hidden="true" /> {TERMINAL.anotherFolder}
-              </CommandItem>
-            )}
-            {onGitHub && matches(query, TERMINAL.fromGitHub, 'clone repository repo') && (
-              <CommandItem
-                value="from-github"
-                onSelect={() => {
-                  onGitHub();
-                  close(() => document.getElementById(githubField)?.focus());
-                }}
-                className="gap-2.5 pointer-coarse:py-3"
-              >
-                <Chosen on={mode === 'github'} />
-                <CloudDownload aria-hidden="true" /> {TERMINAL.fromGitHub}
-              </CommandItem>
-            )}
-          </CommandGroup>
-        </>
-      )}
+            <CommandGroup>
+              {rows.map((row) => {
+                if (row.kind === 'use-folder') {
+                  return (
+                    <CommandItem
+                      key="use-folder"
+                      value="use-folder"
+                      onSelect={() => {
+                        onOther(row.path);
+                        toPath();
+                      }}
+                      className="gap-2.5 pointer-coarse:py-3"
+                    >
+                      <Chosen on={false} />
+                      <Folder aria-hidden="true" />
+                      <span title={row.path} className="min-w-0 truncate">
+                        {TERMINAL.folderTyped(row.path)}
+                      </span>
+                    </CommandItem>
+                  );
+                }
+                if (row.kind === 'all') {
+                  return (
+                    <CommandItem
+                      key="all-projects"
+                      value="all-projects"
+                      onSelect={() => {
+                        onAll?.();
+                        close();
+                      }}
+                      className="gap-2.5 pointer-coarse:py-3"
+                    >
+                      <Chosen on={mode === 'all'} />
+                      <Layers aria-hidden="true" /> {TERMINAL.allProjects}
+                    </CommandItem>
+                  );
+                }
+                if (row.kind === 'other') {
+                  return (
+                    <CommandItem
+                      key="another-folder"
+                      value="another-folder"
+                      onSelect={() => {
+                        onOther(null);
+                        toPath();
+                      }}
+                      className="gap-2.5 pointer-coarse:py-3"
+                    >
+                      <Chosen on={other} />
+                      <FolderPlus aria-hidden="true" /> {TERMINAL.anotherFolder}
+                    </CommandItem>
+                  );
+                }
+                if (row.kind === 'github') {
+                  return (
+                    <CommandItem
+                      key="from-github"
+                      value="from-github"
+                      onSelect={() => {
+                        onGitHub?.();
+                        close(() => document.getElementById(githubField)?.focus());
+                      }}
+                      className="gap-2.5 pointer-coarse:py-3"
+                    >
+                      <Chosen on={mode === 'github'} />
+                      <CloudDownload aria-hidden="true" /> {TERMINAL.fromGitHub}
+                    </CommandItem>
+                  );
+                }
+                const p = row.project;
+                return (
+                  <CommandItem
+                    key={p.id}
+                    value={`project:${p.id}`}
+                    onSelect={() => {
+                      onPick(p);
+                      close();
+                    }}
+                    className="gap-2.5 pointer-coarse:py-3"
+                  >
+                    <Chosen on={mode === 'project' && value?.id === p.id} />
+                    <IconMark icon={p.icon} label={p.name} seed={p.name} size="xs" />
+                    <span className="max-w-[60%] shrink-0 truncate font-medium">{p.name}</span>
+                    <span className="ml-auto min-w-0 truncate text-muted-foreground text-xs">
+                      {shortPath(pathOf(p))}
+                    </span>
+                  </CommandItem>
+                );
+              })}
+            </CommandGroup>
+          </>
+        );
+      }}
     </Combo>
   );
 }
