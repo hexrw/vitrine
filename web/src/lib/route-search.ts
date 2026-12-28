@@ -39,9 +39,12 @@ export interface InboxSearch {
   show?: 'unread';
   kind?: string;
   severity?: 'notice' | 'warning';
+  /** The notice whose page shows (on a phone); beside the list, the one it starts on. */
+  open?: string;
 }
 
 const INBOX_KIND = /^[a-z][a-z-]{0,31}$/;
+const INBOX_ID = /^[\w:-]{1,64}$/;
 
 /** The Inbox route's validateSearch: what it does not know is left out. */
 export function parseInboxSearch(search: Record<string, unknown>): InboxSearch {
@@ -51,6 +54,7 @@ export function parseInboxSearch(search: Record<string, unknown>): InboxSearch {
   if (search.severity === 'notice' || search.severity === 'warning') {
     out.severity = search.severity;
   }
+  if (typeof search.open === 'string' && INBOX_ID.test(search.open)) out.open = search.open;
   return out;
 }
 

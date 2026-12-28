@@ -1,6 +1,6 @@
 // The Inbox as plain data (docs/inbox.md): its filters in the address, the counts on them, the
-// list grouped by day, moving through it by keys, the notice strip's rule and which new warnings
-// toast. No DOM here; the page is features/inbox/.
+// list grouped by day, each line's mark and words, moving through it by keys, the notice strip's
+// rule and which new warnings toast. No DOM here; the page is features/inbox/.
 import { INBOX_KINDS } from '@shared/inbox-kinds';
 import type { InboxNotification, InboxSeverity, InboxToast } from '@shared/types';
 import { dayTitle, isoDay } from './days';
@@ -15,17 +15,30 @@ const LOUD: Record<InboxSeverity, number> = { info: 0, notice: 1, warning: 2 };
 export const atLeast = (severity: InboxSeverity, min: InboxSeverity): boolean =>
   LOUD[severity] >= LOUD[min];
 
+/**
+ * What the filters keep. `stay` is the notice read on this page a moment ago: with only unread
+ * shown it keeps its place until the person moves on, so its text does not go while it is read.
+ */
 export function filterInbox(
   list: readonly InboxNotification[],
   search: InboxSearch,
+  stay: string | null = null,
 ): InboxNotification[] {
   return list.filter(
     (n) =>
-      (search.show !== 'unread' || n.readAt === null) &&
+      (search.show !== 'unread' || n.readAt === null || n.id === stay) &&
       (!search.kind || n.kind === search.kind) &&
       (!search.severity || atLeast(n.severity, search.severity)),
   );
 }
+
+/** The views of the list, in the order the bar shows them. */
+export const INBOX_VIEWS = ['all', 'unread'] as const;
+export type InboxView = (typeof INBOX_VIEWS)[number];
+
+/** The view after this one, the first after the last. */
+export const nextView = (view: InboxView): InboxView =>
+  INBOX_VIEWS[(INBOX_VIEWS.indexOf(view) + 1) % INBOX_VIEWS.length] ?? 'all';
 
 export interface InboxCounts {
   all: number;
@@ -58,62 +71,89 @@ export interface InboxDay {
   items: InboxNotification[];
 }
 
-/**
- * What Vitrine tells of its own housekeeping: nothing waits on it and one is much like the next, so
- * a day's of one kind show as one row. Its warnings (a turn cut off by a restart) never do.
- */
-const HOUSEKEEPING: readonly string[] = [
-  'archived',
-  'slept',
-  'resumed',
-  'plugin-update',
-  'store',
-  'daemon',
-  'auto-accepted',
+/** The state a notice's mark shows (components/state-shape.tsx). */
+export type NoticeMark = 'waiting' | 'failed' | 'done' | 'idle';
+
+/** Something did not work, whatever its severity. */
+const FAILED: readonly string[] = ['problem', 'answer', 'routine-failed', 'routine-paused'];
+/** Something ended as it should. */
+const FINISHED: readonly string[] = [
+  'done',
+  'work-finished',
+  'routine-finished',
+  'improve-applied',
 ];
 
-/** A row of a day's list: a notice, or several of one kind of housekeeping as one. */
-export type InboxLine =
-  | { fold: null; item: InboxNotification }
-  | { fold: string; kind: string; items: InboxNotification[]; count: number };
-
-/**
- * A day's list as it is drawn: two or more notices of one kind of housekeeping stand as one row,
- * where the newest of them stood, with how often it happened (a notice folded by its key counts as
- * many as it holds). For the page alone: what is stored, its read marks and counts stay as they
- * are. `fold` names the row, one for each day and kind.
- */
-export function foldDay(day: Pick<InboxDay, 'day' | 'items'>): InboxLine[] {
-  const folds = (n: InboxNotification) => HOUSEKEEPING.includes(n.kind) && n.severity !== 'warning';
-  const lines: InboxLine[] = [];
-  const seen = new Set<string>();
-  for (const item of day.items) {
-    if (!folds(item)) {
-      lines.push({ fold: null, item });
-      continue;
-    }
-    if (seen.has(item.kind)) continue;
-    seen.add(item.kind);
-    const items = day.items.filter((n) => n.kind === item.kind && folds(n));
-    if (items.length < 2) lines.push({ fold: null, item });
-    else
-      lines.push({
-        fold: `fold:${day.day}:${item.kind}`,
-        kind: item.kind,
-        items,
-        count: items.reduce((sum, n) => sum + n.count, 0),
-      });
-  }
-  return lines;
+/** A cross for a failure, a diamond for any other warning, a tick for finished work, else a ring. */
+export function noticeMark(n: Pick<InboxNotification, 'kind' | 'severity'>): NoticeMark {
+  if (FAILED.includes(n.kind)) return 'failed';
+  if (n.severity === 'warning') return 'waiting';
+  return FINISHED.includes(n.kind) ? 'done' : 'idle';
 }
 
-/** The rows on screen, in order, for the keys: a folded row, and the notices in it while open. */
+/**
+ * What a notice's second line says: the session it is about, or its kind where the title names
+ * that session already (or it is about none). Finished work, whose title is the session's, says
+ * what the session said last.
+ */
+export function noticeSecond(
+  n: Pick<InboxNotification, 'kind' | 'title' | 'body' | 'about'>,
+  kind: string,
+): string {
+  const said = n.kind === 'work-finished' ? n.body?.split('\n')[0]?.trim() : null;
+  if (said) return said;
+  const { about } = n;
+  return about?.type === 'session' && !n.title.includes(about.label) ? about.label : kind;
+}
+
+/** A line of the list: a notice, or a group's quiet ones as one. */
+export type InboxLine =
+  | { fold: null; item: InboxNotification }
+  | { fold: string; items: InboxNotification[] };
+
+/**
+ * A group's list as it is drawn: two or more read notices of the kinds kept quiet (`quiet`) stand
+ * as one line, the group's last. A warning never folds, nor one still unread, which the count
+ * counts, nor `stay`, read on this page a moment ago: it leaves its place once the person moves on.
+ * For the page alone: what is stored, its read marks and counts stay as they are.
+ */
+export function foldQuiet(
+  key: string,
+  items: readonly InboxNotification[],
+  quiet: readonly string[],
+  stay: string | null = null,
+): InboxLine[] {
+  const folds = (n: InboxNotification) =>
+    quiet.includes(n.kind) && n.severity !== 'warning' && n.readAt !== null && n.id !== stay;
+  const held = items.filter(folds);
+  const line = (item: InboxNotification): InboxLine => ({ fold: null, item });
+  if (held.length < 2) return items.map(line);
+  return [...items.filter((n) => !folds(n)).map(line), { fold: `fold:${key}`, items: held }];
+}
+
+/** The kinds in a folded line, the most frequent first, with how many of each. */
+export function kindsOf(
+  items: readonly Pick<InboxNotification, 'kind'>[],
+): { kind: string; count: number }[] {
+  const kinds = new Map<string, number>();
+  for (const n of items) kinds.set(n.kind, (kinds.get(n.kind) ?? 0) + 1);
+  return [...kinds]
+    .map(([kind, count]) => ({ kind, count }))
+    .sort((a, b) => b.count - a.count || a.kind.localeCompare(b.kind));
+}
+
+/** The lines on screen, in order, for the keys: a folded one, and the notices in it while open. */
 export const lineIds = (lines: readonly InboxLine[], open: ReadonlySet<string>): string[] =>
   lines.flatMap((line) =>
     line.fold === null
       ? [line.item.id]
       : [line.fold, ...(open.has(line.fold) ? line.items.map((n) => n.id) : [])],
   );
+
+/** How long a notice the person moved to shows before it counts as read (ms). */
+export const READ_AFTER_MS = 1000;
+/** How long a toast at a desk offers Undo (ms); a phone's is lib/swipe.ts's. */
+export const UNDO_MS = 10_000;
 
 /** The list by the day each was last raised, newest day first, order kept within a day. */
 export function groupByDay(

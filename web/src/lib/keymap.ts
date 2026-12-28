@@ -115,6 +115,10 @@ export type ShortcutId =
   | 'inbox.readAll'
   | 'inbox.mute'
   | 'inbox.unread'
+  | 'inbox.view'
+  | 'inbox.filters'
+  | 'inbox.menu'
+  | 'inbox.undo'
   | 'calendar.today'
   | 'calendar.prev'
   | 'calendar.next'
@@ -300,7 +304,7 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
   inbox: [
     { id: 'inbox.next', keys: ['j'] },
     { id: 'inbox.prev', keys: ['k'] },
-    { id: 'inbox.open', keys: ['Enter'], listed: true },
+    { id: 'inbox.open', keys: ['Enter'] },
     { id: 'inbox.go', keys: ['o'] },
     { id: 'inbox.read', keys: ['r'] },
     { id: 'inbox.dismiss', keys: ['e'] },
@@ -308,6 +312,11 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'inbox.readAll', keys: ['a'] },
     { id: 'inbox.mute', keys: ['m'] },
     { id: 'inbox.unread', keys: ['u'] },
+    { id: 'inbox.view', keys: ['v'] },
+    { id: 'inbox.filters', keys: ['f'] },
+    { id: 'inbox.menu', keys: ['.'] },
+    // While the toast that offers it shows.
+    { id: 'inbox.undo', keys: ['z'] },
   ],
   panel: [
     // The card's main button, as in the chat (features/chat/card-keys.tsx answers it).

@@ -9,8 +9,15 @@ export { INBOX_ABOUT, INBOX_PAGE } from './glossary';
 
 export const INBOX = {
   intro: `What happened that is worth knowing. Nothing here waits on you: that is ${TODO_PAGE}.`,
+  /** The page's own menu: what the bar has no room for, and the Guide's page about it. */
+  pageMenu: 'Inbox options',
+  aboutPage: 'About this page',
+  kindsLink: 'Which kinds come in',
+  /** The list, and what its chosen line leads to. */
+  list: 'Notifications',
+  back: 'Back to the list',
+  notHere: 'This notification is no longer in the Inbox.',
   kept: (days: number) => `A notification goes ${days} days after it last came in.`,
-  keptLink: 'Change which kinds come in',
   /** Unread sessions on the board: the other "new", one click away. */
   unreadSessions: (n: number) =>
     `${n} ${n === 1 ? 'session has' : 'sessions have'} something new since you last looked`,
@@ -30,8 +37,14 @@ export const INBOX = {
     string
   >,
   unreadMark: 'Unread',
-  /** A day's housekeeping of one kind as one row: "Archived: 4 times". */
-  folded: (kind: string, n: number) => `${kind}: ${n} times`,
+  /** A mark's word, for a screen reader and its tooltip, where the kind's name does not say it. */
+  markWord: { failed: 'Failed', waiting: 'Warning', done: 'Finished' },
+  /** A group's read notices of the kinds kept quiet, as one line, and what that line leads to. */
+  quietMany: (n: number) => `${n} quiet`,
+  quietAbout: 'Vitrine’s own housekeeping: kept here, and folded into one line once read.',
+  showThem: 'Show them',
+  hideThem: 'Hide them',
+  dismissThem: 'Dismiss them',
   times: (n: number) => `${n} times`,
   timesShort: (n: number) => `×${n}`,
   lastAt: (when: string) => `Last ${when}`,
@@ -58,11 +71,13 @@ export const INBOX = {
   // toasts after an action
   dismissed: 'Dismissed',
   dismissedMany: (n: number) => `Dismissed ${n} read ${n === 1 ? 'notification' : 'notifications'}`,
+  dismissedQuiet: (n: number) => `Dismissed ${n} quiet notifications`,
   nothingRead: 'Nothing read to dismiss',
   muted: (kind: string) => `Muted “${kind}”`,
   unmute: 'Undo',
   /** The toast's way back after a dismiss. */
   undo: 'Undo',
+  undoKey: 'Undo the last change',
   restoreFailed: 'Could not bring it back',
   failed: 'Could not change it',
   // empty and loading

@@ -902,7 +902,9 @@ test('the Guide: sections that open, a page, and Back to the list with its secti
   );
 });
 
-test('the Inbox: what a notice is about can be pressed, 44 px of it', async ({ page }) => {
+test('the Inbox: a notice opens on a page of its own, Back to its line; what it is about can be pressed, 44 px of it', async ({
+  page,
+}) => {
   const now = Date.now();
   const about = { label: 'Fix the cart total', path: `/s/${SESSIONS.cart.id}` };
   await page.route('**/api/inbox', async (route) => {
@@ -930,13 +932,21 @@ test('the Inbox: what a notice is about can be pressed, 44 px of it', async ({ p
     await route.fulfill({ json: list });
   });
   await page.goto('/inbox');
-  const link = page.getByRole('main').getByRole('link', { name: about.label });
-  await expect(link).toBeVisible();
-  // The row's right holds its menu alone: Dismiss is a swipe and in the menu.
+  // The line's right holds its menu alone: Dismiss is a swipe and in the menu.
   const note = page.locator('li[data-notification="about-one"]');
-  await expect(note.getByRole('button', { name: /^Dismiss/ })).toHaveCount(0);
-  // Its title's 44 px, two lines of small text and the row's padding.
-  expect((await note.boundingBox())?.height ?? 999).toBeLessThanOrEqual(110);
+  await expect(note).toBeVisible();
+  await expect(
+    note.getByRole('button', { name: /^Dismiss/ }).filter({ visible: true }),
+  ).toHaveCount(0);
+  expect(Math.round((await note.boundingBox())?.height ?? 999)).toBe(56);
+  await note.locator('[data-inbox-row]').tap();
+  const link = page.locator('[data-inbox-detail]').getByRole('link', { name: about.label });
+  await expect(link).toBeVisible();
+  await expect(note).toBeHidden();
+  await page.getByRole('button', { name: 'Back to the list' }).tap();
+  await expect(note.locator('[data-inbox-row]')).toBeFocused();
+  await note.locator('[data-inbox-row]').tap();
+  await expect(link).toBeVisible();
   // The words stay a line of small text; the area a finger hits, above and under them, is not.
   const hit = await link.evaluate((a) => {
     const { height } = a.getBoundingClientRect();

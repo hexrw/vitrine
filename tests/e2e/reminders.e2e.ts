@@ -97,7 +97,9 @@ test('quick entry by keys, the agenda, due in To do, Snooze then Done, an event 
     expect(ev.status()).toBe(200);
     writeFileSync(skew, String(3 * HOUR + 60_000));
     await page.goto('/inbox');
-    await expect(page.getByText('Release window starts now')).toBeVisible({ timeout: 15_000 });
+    await expect(
+      page.locator('li[data-notification]').filter({ hasText: 'Release window starts now' }),
+    ).toBeVisible({ timeout: 15_000 });
 
     // Remind me from a session's row menu links that session.
     const token = (

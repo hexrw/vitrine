@@ -3,11 +3,15 @@ import type { InboxNotification, InboxToast } from '@shared/types';
 import {
   appPath,
   filterInbox,
-  foldDay,
+  foldQuiet,
   groupByDay,
   inboxCounts,
+  kindsOf,
   lineIds,
   namedLines,
+  nextView,
+  noticeMark,
+  noticeSecond,
   parseInboxSearch,
   senderOfNotice,
   stepTo,
@@ -67,6 +71,23 @@ describe('the filters', () => {
     expect(ids({ severity: 'warning', show: 'unread' })).toEqual(['a']);
   });
 
+  test('with only unread shown, the one read a moment ago keeps its place', () => {
+    const ids = (stay: string | null) =>
+      filterInbox(LIST, { show: 'unread' }, stay).map((n) => n.id);
+    expect(ids('b')).toEqual(['a', 'b', 'c', 'e']);
+    expect(ids(null)).toEqual(['a', 'c', 'e']);
+  });
+
+  test('the views follow each other, the first after the last', () => {
+    expect(nextView('all')).toBe('unread');
+    expect(nextView('unread')).toBe('all');
+  });
+
+  test('the notice open on a phone is in the address; what is no id is left out', () => {
+    expect(parseInboxSearch({ open: '019b-7c_a' })).toEqual({ open: '019b-7c_a' });
+    expect(parseInboxSearch({ open: '../x' })).toEqual({});
+  });
+
   test('counts: all, unread, and the kinds in the order Settings lists them', () => {
     expect(inboxCounts(LIST)).toEqual({
       all: 5,
@@ -96,37 +117,97 @@ describe('by day', () => {
   });
 });
 
-describe('foldDay: a day’s housekeeping of one kind as one row', () => {
-  const day = {
-    day: '2026-12-10',
-    items: [
-      note('a1', at(10, 12), { kind: 'archived' }),
-      note('n1', at(10, 11)),
-      note('a2', at(10, 10), { kind: 'archived', count: 3 }),
-      note('n2', at(10, 9)),
-      note('p1', at(10, 8), { kind: 'plugin-update' }),
-      note('r1', at(10, 7), { kind: 'resumed', severity: 'warning' }),
-      note('r2', at(10, 6), { kind: 'resumed', severity: 'warning' }),
-    ],
-  };
-  const lines = foldDay(day);
-  const drawn = lines.map((l) => (l.fold === null ? l.item.id : [l.kind, l.count]));
-
-  test('two or more stand where the newest stood, counting what each holds; the rest as they were', () => {
-    expect(drawn).toEqual([['archived', 4], 'n1', 'n2', 'p1', 'r1', 'r2']);
+describe('a line’s mark and second line', () => {
+  test('a cross for a failure, a diamond for another warning, a tick for finished work, else a ring', () => {
+    const mark = (kind: string, severity: InboxNotification['severity'] = 'info') =>
+      noticeMark({ kind, severity });
+    expect(mark('problem', 'warning')).toBe('failed');
+    // A failure is one however loud it was sent.
+    expect(mark('routine-failed', 'notice')).toBe('failed');
+    expect(mark('plan-limit', 'warning')).toBe('waiting');
+    expect(mark('resumed', 'warning')).toBe('waiting');
+    expect(mark('work-finished')).toBe('done');
+    expect(mark('done')).toBe('done');
+    expect(mark('note')).toBe('idle');
+    expect(mark('a-kind-of-a-later-build')).toBe('idle');
   });
 
-  test('notes, one of a kind and warnings never fold', () => {
-    expect(foldDay({ day: day.day, items: day.items.filter((n) => n.id !== 'a2') })).toHaveLength(
-      6,
+  test('the session it is about; its kind where the title names that session, or it is about none', () => {
+    const about = { type: 'session' as const, id: 'c1', label: 'Fix the cart', path: '/s/c1' };
+    const second = (fields: Partial<InboxNotification>) =>
+      noticeSecond(note('CI is red', 0, fields), 'Problem');
+    expect(second({ about })).toBe('Fix the cart');
+    expect(second({ about, title: '“Docs” typed into “Fix the cart”' })).toBe('Problem');
+    expect(second({ about: { ...about, type: 'setting', label: 'Daily limit' } })).toBe('Problem');
+    expect(second({})).toBe('Problem');
+  });
+
+  test('finished work says what its session said last, when it said something', () => {
+    const second = (body: string | null) =>
+      noticeSecond(
+        note('Fix the cart finished, 34 min', 0, { kind: 'work-finished', body }),
+        'Done',
+      );
+    expect(second('The total is right again.\n3 pictures, PR #12')).toBe(
+      'The total is right again.',
     );
-    expect(foldDay({ day: day.day, items: [] })).toEqual([]);
+    expect(second(null)).toBe('Done');
+  });
+});
+
+describe('foldQuiet: a group’s quiet notices as one line', () => {
+  const read = { readAt: at(10, 13) };
+  const items = [
+    note('a1', at(10, 12), { kind: 'archived', ...read }),
+    note('n1', at(10, 11), read),
+    note('a2', at(10, 10), { kind: 'archived', count: 3, ...read }),
+    note('fresh', at(10, 9), { kind: 'archived' }),
+    note('p1', at(10, 8), { kind: 'plugin-update', ...read }),
+    note('r1', at(10, 7), { kind: 'resumed', severity: 'warning', ...read }),
+  ];
+  const QUIET = ['archived', 'plugin-update', 'resumed'];
+  const drawn = (lines: ReturnType<typeof foldQuiet>) =>
+    lines.map((l) => (l.fold === null ? l.item.id : l.items.map((n) => n.id)));
+
+  test('the read ones of every quiet kind in one line, the last; a warning and an unread one stay', () => {
+    expect(drawn(foldQuiet('today', items, QUIET))).toEqual([
+      'n1',
+      'fresh',
+      'r1',
+      ['a1', 'a2', 'p1'],
+    ]);
+  });
+
+  test('one alone stands as it is, and nothing folds while no kind is quiet', () => {
+    expect(drawn(foldQuiet('today', items, ['plugin-update']))).toEqual(items.map((n) => n.id));
+    expect(drawn(foldQuiet('today', items, []))).toEqual(items.map((n) => n.id));
+    expect(foldQuiet('today', [], QUIET)).toEqual([]);
+  });
+
+  test('one read a moment ago keeps its place', () => {
+    expect(drawn(foldQuiet('today', items, QUIET, 'a1'))).toEqual([
+      'a1',
+      'n1',
+      'fresh',
+      'r1',
+      ['a2', 'p1'],
+    ]);
+  });
+
+  test('the kinds it holds, the most frequent first', () => {
+    expect(kindsOf(items)).toEqual([
+      { kind: 'archived', count: 3 },
+      { kind: 'note', count: 1 },
+      { kind: 'plugin-update', count: 1 },
+      { kind: 'resumed', count: 1 },
+    ]);
   });
 
   test('the keys step over a closed fold and into an open one', () => {
-    const fold = 'fold:2026-12-10:archived';
-    expect(lineIds(lines, new Set())).toEqual([fold, 'n1', 'n2', 'p1', 'r1', 'r2']);
-    expect(lineIds(lines, new Set([fold])).slice(0, 4)).toEqual([fold, 'a1', 'a2', 'n1']);
+    const lines = foldQuiet('today', items, QUIET);
+    const fold = 'fold:today';
+    expect(lineIds(lines, new Set())).toEqual(['n1', 'fresh', 'r1', fold]);
+    expect(lineIds(lines, new Set([fold]))).toEqual(['n1', 'fresh', 'r1', fold, 'a1', 'a2', 'p1']);
   });
 });
 

@@ -19,6 +19,9 @@ export interface InboxMenuContext {
   away?: boolean;
 }
 
+/** What the page itself offers, from the menu in its bar. */
+export type InboxPageAction = 'readAll' | 'dismissRead' | 'unreadSessions' | 'kinds' | 'about';
+
 /** Whether a kind can be muted: not one only the owner clears (remote access's own notices). */
 export const canMute = (kind: string): boolean => !OWNER_KINDS.includes(kind);
 
@@ -70,4 +73,43 @@ export function inboxMenu(
       : null,
   ];
   return entries.filter((e): e is MenuEntry<InboxAction> => e !== null);
+}
+
+/** The page's own menu: what acts on the whole list, and where its settings and its Guide are. */
+export function inboxPageMenu(ctx: {
+  /** Unread notices among those listed. */
+  unread: number;
+  /** Read ones, listed or not. */
+  read: number;
+  /** Sessions with something new since the person last looked, on Everything. */
+  sessions: number;
+}): MenuEntry<InboxPageAction>[] {
+  const entries: (MenuEntry<InboxPageAction> | null)[] = [
+    {
+      id: 'readAll',
+      label: INBOX.markAllRead,
+      group: 'state',
+      shortcut: 'inbox.readAll',
+      disabled: ctx.unread === 0 ? INBOX.nothingUnread : null,
+    },
+    {
+      id: 'dismissRead',
+      label: INBOX.dismissAllRead,
+      note: INBOX.dismissAllReadLong,
+      group: 'state',
+      shortcut: 'inbox.dismissRead',
+      disabled: ctx.read === 0 ? INBOX.nothingRead : null,
+    },
+    ctx.sessions > 0
+      ? {
+          id: 'unreadSessions',
+          label: INBOX.unreadSessionsLink,
+          note: INBOX.unreadSessions(ctx.sessions),
+          group: 'other',
+        }
+      : null,
+    { id: 'kinds', label: INBOX.kindsLink, group: 'other' },
+    { id: 'about', label: INBOX.aboutPage, group: 'other' },
+  ];
+  return entries.filter((e): e is MenuEntry<InboxPageAction> => e !== null);
 }

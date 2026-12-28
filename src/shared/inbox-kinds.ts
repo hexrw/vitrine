@@ -1,7 +1,7 @@
 // The kinds of notification the Inbox holds (docs/inbox.md): what each is called, how loud it is
 // by default and whether it is on until the owner mutes it. The settings registry lists them for
 // `inboxMuted`, the server checks what a session may send against them, and the Inbox page takes
-// their labels from here. Each kind's icon is the web app's (web/src/features/inbox/kind-icon.tsx).
+// their labels from here. Which mark a kind's line has is the web app's (web/src/lib/inbox.ts).
 import type { InboxPage, InboxSeverity } from './types.ts';
 
 export interface InboxKindInfo {

@@ -1,5 +1,5 @@
 // The Inbox against the e2e server: the seed's heavy-use notification, then notifications sent
-// through its API (from this machine, as a script in a session would), the sidebar's count after each action, a row opened (read), one
+// through its API (from this machine, as a script in a session would), the sidebar's count after each action, a line chosen (its text beside the list, read), one
 // dismissed, every read one dismissed, all marked read under a filter and by its key, a kind muted, the keyboard alone down to an empty Inbox; a
 // new warning raised while a page is open shows once as a toast, on its session's card and as the
 // strip on its page, and an info never toasts; 390 px. It leaves the Inbox empty and every
@@ -32,6 +32,9 @@ const badge = (page: Page) =>
 
 const row = (page: Page, title: string) =>
   page.getByRole('main').locator('li[data-notification]').filter({ hasText: title });
+
+/** What the current line leads to, beside the list. */
+const detail = (page: Page) => page.getByRole('main').locator('[data-inbox-detail]');
 
 test.afterAll(async ({ request }) => {
   await empty(request);
@@ -76,17 +79,20 @@ test('the Inbox: the count, open to read, dismiss, dismiss every read one, mute 
   await expect(page.getByRole('heading', { level: 1, name: /^Inbox/ })).toBeVisible();
   await expect(badge(page)).toHaveText('Unread in Inbox: 4');
   await expect(row(page, 'Deployed the shop to staging')).toContainText('×2');
-  await expect(
-    row(page, 'CI is red on main').getByRole('link', { name: `SHOP-42 ${SESSIONS.cart.name}` }),
-  ).toBeVisible();
+  await expect(row(page, 'CI is red on main')).toContainText(SESSIONS.cart.name);
 
-  // A day's title starts on the edge of the words under the bar; kind and severity are behind
-  // Filters.
-  const edges = [
-    await page.locator('#main p').first().boundingBox(),
-    await page.getByRole('heading', { level: 2 }).first().boundingBox(),
-  ].map((box) => box?.x ?? -1);
-  expect(Math.abs((edges[0] ?? 0) - (edges[1] ?? 99))).toBeLessThan(1);
+  // The first line under the bar, two lines of words in 46 px, the list 440 px wide; the newest is
+  // current on arrival, its text beside the list, and stays unread until the person comes to it.
+  const first = await page.locator('[data-inbox-row]').first().boundingBox();
+  expect(first?.y ?? 999).toBeLessThanOrEqual(80);
+  expect(Math.round(first?.height ?? 0)).toBe(46);
+  const list = await page
+    .locator('[data-list-detail="beside"] [data-slot="resizable-panel"]')
+    .first()
+    .boundingBox();
+  expect(Math.round(list?.width ?? 0)).toBe(440);
+  await expect(detail(page)).toContainText('A note about the search');
+  // Kind and severity are behind Filters.
   await page.getByRole('button', { name: 'Filters', exact: true }).click();
   await page.getByRole('menuitemradio', { name: 'Warnings', exact: true }).click();
   await page.keyboard.press('Escape');
@@ -96,9 +102,12 @@ test('the Inbox: the count, open to read, dismiss, dismiss every read one, mute 
   await page.goto('/inbox');
   await expect(row(page, 'Deployed the shop to staging')).toHaveCount(1);
 
-  // Opened, it shows its text and is read.
+  // Chosen, it shows its text, the way to what it is about, and is read.
   await row(page, 'CI is red on main').locator('[data-inbox-row]').click();
-  await expect(row(page, 'CI is red on main')).toContainText('The cart test fails.');
+  await expect(detail(page)).toContainText('The cart test fails.');
+  await expect(
+    detail(page).getByRole('link', { name: `SHOP-42 ${SESSIONS.cart.name}` }),
+  ).toBeVisible();
   await expect(badge(page)).toHaveText('Unread in Inbox: 3');
 
   // Dismissed, it leaves; Undo in the toast brings it back as it was, then it goes again.
@@ -125,23 +134,34 @@ test('the Inbox: the count, open to read, dismiss, dismiss every read one, mute 
   expect(muted.outcome).toBe('muted');
   await request.post('/api/settings/reset', { data: { keys: ['inboxMuted'] } });
 
-  // The keys alone, down to an empty Inbox.
+  // The keys alone, down to an empty Inbox. The first line is current: Enter reads it.
   await page.getByRole('heading', { level: 1 }).focus();
-  await page.keyboard.press('j');
-  await expect(page.locator('[data-inbox-row]').first()).toBeFocused();
+  const lines = page.locator('[data-inbox-row]');
+  await expect(lines).toHaveCount(2);
   await page.keyboard.press('Enter');
-  await expect(page.locator('[data-inbox-row]').first()).toHaveAttribute('aria-expanded', 'true');
   await expect(badge(page)).toHaveText('Unread in Inbox: 1');
   await page.keyboard.press('r');
   await expect(badge(page)).toHaveText('Unread in Inbox: 2');
+  // J changes the detail at once, and what it shows is read a moment later.
+  await page.keyboard.press('j');
+  await expect(lines.nth(1)).toBeFocused();
+  await expect(detail(page)).toContainText('Deployed the shop to staging');
+  await expect(badge(page)).toHaveText('Unread in Inbox: 1');
+  await page.keyboard.press('k');
+  await expect(lines.first()).toBeFocused();
+  // E dismisses and the next one is current; Z takes it back while the toast says so.
+  await page.keyboard.press('e');
+  await expect(lines).toHaveCount(1);
+  await expect(detail(page)).toContainText('Deployed the shop to staging');
+  await expect(page.locator('[data-sonner-toast]', { hasText: 'Dismissed' })).toBeVisible();
+  await page.keyboard.press('z');
+  await expect(lines).toHaveCount(2);
+  await expect(detail(page)).toContainText('A note about the search');
   for (let left = 2; left > 0; left--) {
-    await expect(page.locator('li[data-notification]')).toHaveCount(left);
-    if (!(await page.locator('[data-inbox-row]:focus').count())) await page.keyboard.press('j');
-    // J, and a dismissal, move the focus on the next frame; E acts on the row that has it.
-    await expect(page.locator('[data-inbox-row]:focus')).toHaveCount(1);
+    await expect(lines).toHaveCount(left);
     await page.keyboard.press('e');
   }
-  await expect(page.locator('li[data-notification]')).toHaveCount(0);
+  await expect(lines).toHaveCount(0);
   await expect(page.getByText('Nothing new')).toBeVisible();
   await expect(badge(page)).toHaveCount(0);
   expect(errors).toEqual([]);
@@ -299,17 +319,16 @@ test('several folded into one: opened, each it names is a link to its own page',
     route.fulfill({ json: { notifications: [folded], unread: 0, now } satisfies InboxResponse }),
   );
   await page.goto('/inbox');
-  const one = row(page, '10 wake-ups held');
-  await one.getByRole('button', { name: '10 wake-ups held' }).first().click();
-  const named = one.locator('[data-inbox-members]');
+  await row(page, '10 wake-ups held').locator('[data-inbox-row]').click();
+  const named = detail(page).locator('[data-inbox-members]');
   await expect(named.getByRole('listitem')).toHaveCount(2);
   await expect(named.getByRole('link')).toHaveCount(1);
-  await expect(one).toContainText('and 8 more');
+  await expect(detail(page)).toContainText('and 8 more');
   await named.getByRole('link', { name: 'Held: the cart' }).click();
   await expect(page).toHaveURL(new RegExp(`/s/${SESSIONS.cart.id}$`));
 });
 
-test('a day’s housekeeping of one kind is one row with a count; opened, every notice in it', async ({
+test('a day’s quiet notices are one line with a count, the last; opened, every notice in it', async ({
   page,
 }) => {
   // Vitrine's own notices come from its sweeps: the page's answer is the test's own.
@@ -339,6 +358,7 @@ test('a day’s housekeeping of one kind is one row with a count; opened, every 
         notifications: [
           notice('Archived the cart', { about: null }),
           notice('Archived two others', { count: 2, latestAt: now - 1 }),
+          notice('Example tools 1.2', { kind: 'plugin-update', latestAt: now - 1 }),
           notice('Nightly backup', { kind: 'done', latestAt: now - 2 }),
         ],
         unread: 0,
@@ -348,11 +368,13 @@ test('a day’s housekeeping of one kind is one row with a count; opened, every 
   );
   await page.goto('/inbox');
   const main = page.getByRole('main');
-  const fold = main.getByRole('button', { name: /^Archived: 3 times/ });
+  const fold = main.locator('button[data-inbox-row^="fold:"]');
+  await expect(fold).toContainText('3 quiet');
   await expect(fold).toHaveAttribute('aria-expanded', 'false');
   await expect(main.locator('li[data-notification]')).toHaveCount(1);
+  await expect(main.locator('[data-inbox-row]').last()).toHaveAttribute('data-inbox-row', /^fold:/);
   await fold.click();
-  await expect(main.locator('li[data-notification]')).toHaveCount(3);
+  await expect(main.locator('li[data-notification]')).toHaveCount(4);
   await expect(row(page, 'Archived two others')).toBeVisible();
   // The arrows go from the row into what it holds.
   await page.keyboard.press('ArrowDown');
@@ -406,14 +428,11 @@ test('one session typed into another: one notice with a count and the way to bot
   const one = row(page, 'typed into');
   await expect(one).toContainText('×10');
   await expect(one).toContainText('Session to session');
-  await expect(one.getByRole('link', { name: 'Fix the cart' })).toHaveAttribute(
+  await one.locator('[data-inbox-row]').click();
+  await expect(detail(page).getByRole('link', { name: 'Fix the cart' })).toHaveAttribute(
     'href',
     `/s/${SESSIONS.cart.id}`,
   );
-  await one
-    .getByRole('button', { name: /typed into/ })
-    .first()
-    .click();
-  await one.getByRole('link', { name: 'Sent by Fix the checkout' }).click();
+  await detail(page).getByRole('link', { name: 'Sent by Fix the checkout' }).click();
   await expect(page).toHaveURL(new RegExp(`/s/${SESSIONS.checkout.id}$`));
 });

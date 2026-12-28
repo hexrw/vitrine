@@ -11,7 +11,7 @@ import { COMPOSIO_PALETTE } from './composio';
 import { COMPOSIO_CONNECT_PALETTE, composioAppMenu } from './composio-apps';
 import { CONNECTIONS_PALETTE } from './connections';
 import { REMOTE_PALETTE } from './glossary-remote';
-import { inboxMenu } from './inbox-menu';
+import { inboxMenu, inboxPageMenu } from './inbox-menu';
 import { KEYMAP, SCOPES } from './keymap';
 import {
   COLUMN,
@@ -95,6 +95,7 @@ const BUILT: Record<string, MenuName | keyof typeof PAGE_MENUS> = {
   pageMenu: 'page',
   todoMenu: 'todo',
   inboxMenu: 'inbox',
+  inboxPageMenu: 'inboxPage',
   reminderMenu: 'reminder',
   cardMenu: 'card',
   skillMenu: 'skill',
@@ -252,6 +253,7 @@ const MENU_ENTRIES: Record<MenuName, string[]> = {
       { open: false, path: '/s/c1', kind: 'Note' },
     ),
   ),
+  inboxPage: withSubs(inboxPageMenu({ unread: 1, read: 1, sessions: 1 })),
   composioApp: withSubs(
     (['active', 'expired', 'removing'] as const).flatMap((state) =>
       composioAppMenu({ id: 'a1', own: true, state }),

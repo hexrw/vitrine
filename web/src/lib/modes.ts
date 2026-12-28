@@ -14,7 +14,7 @@ import type { AppSettings, SettingGroupId, SidebarItem } from '@shared/types';
 import type { ReminderAction } from './agenda';
 import type { MessageAction } from './branch';
 import type { ComposioAppAction } from './composio-apps';
-import type { InboxAction } from './inbox-menu';
+import type { InboxAction, InboxPageAction } from './inbox-menu';
 import type { ShortcutId, ShortcutScope } from './keymap';
 import type { PreparedAction } from './prepared-prompts';
 import type { SavedAction } from './saved-prompts';
@@ -224,6 +224,7 @@ export const MENUS: {
   page: Table<PageAction>;
   todo: Table<TodoAction>;
   inbox: Table<InboxAction>;
+  inboxPage: Table<InboxPageAction>;
   reminder: Table<ReminderAction>;
   composioApp: Table<ComposioAppAction>;
   prepared: Table<PreparedAction>;
@@ -350,6 +351,14 @@ export const MENUS: {
     copyDraft: 'both',
   },
   inbox: { open: 'both', go: 'both', read: 'both', dismiss: 'both', copy: 'both', mute: 'both' },
+  // The Inbox's own menu, in its bar. Everything, where unread sessions are listed, is Advanced's.
+  inboxPage: {
+    readAll: 'both',
+    dismissRead: 'both',
+    unreadSessions: 'advanced',
+    kinds: 'both',
+    about: 'both',
+  },
   // A reminder's or an event's row: the Calendar's agenda, To do, a session's page.
   reminder: { done: 'both', snooze: 'both', open: 'both', edit: 'both', cancel: 'both' },
   // A Composio app's row, in Settings' Composio group, which is Advanced mode's.

@@ -1,15 +1,16 @@
-// The Inbox (docs/inbox.md): what happened that is worth knowing, newest first, by day. A row
-// opens to its text and marks itself read; it goes to what it is about; it is dismissed, or its
-// kind muted. Every action has a key (lib/keymap.ts, the inbox scope). Text a session sent is
-// shown as text only, and every link is a path inside the app.
+// The Inbox (docs/inbox.md): what happened that is worth knowing, newest first, by day, in the
+// frame of a list and its detail (components/list-detail.tsx). One line is current: its text shows
+// beside the list, or under its line in a narrow pane, or on a page of its own on a phone; j and k
+// change it at once. Every action has a key (lib/keymap.ts, the inbox scope), a button in the
+// detail and an entry in the line's menu, and runs one function here.
+
+import { QUIET_BY_DEFAULT } from '@shared/inbox-kinds';
 import type { InboxNotification } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useRouter, useSearch } from '@tanstack/react-router';
 import {
   BellOff,
-  CheckCheck,
-  ChevronDown,
-  CircleDot,
+  ChevronLeft,
   Copy,
   Inbox,
   Mail,
@@ -18,15 +19,14 @@ import {
   SquareArrowOutUpRight,
   X,
 } from 'lucide-react';
-import { type ReactNode, useEffect, useId, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useDismiss, useMarkRead, useRestoreInbox } from '@/api/inbox';
 import { usePatchSettings } from '@/api/mutations';
 import { boardQuery, inboxQuery, settingsQuery } from '@/api/queries';
+import { AppHeader } from '@/components/app-header';
 import { EmptyLine } from '@/components/empty-state';
-import { FilterMenu } from '@/components/filter-menu';
-import { oneTabStop } from '@/components/one-tab-stop';
-import { PageFrame, PageTitle } from '@/components/page-frame';
+import { ListDetail } from '@/components/list-detail';
 import {
   MenuEntries,
   MoreButton,
@@ -34,75 +34,65 @@ import {
   type RowMenuControl,
   useRowMenu,
 } from '@/components/row-menu';
-import { useRowSwipe } from '@/components/row-swipe';
-import { SkipTarget } from '@/components/skip-links';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { isPairedDevice } from '@/features/remote/caller';
-import { Chips } from '@/features/session/insights/parts';
 import { useShortcuts } from '@/features/shortcuts/registry';
 import { copyText } from '@/features/terminal/clipboard';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useMode } from '@/hooks/use-mode';
 import { useNow } from '@/hooks/use-now';
-import { phoneNow } from '@/hooks/use-phone';
+import { phoneNow, usePhoneLayout } from '@/hooks/use-phone';
 import { useSaveSetting } from '@/hooks/use-save-setting';
-import { clockTime, stamp } from '@/lib/format';
+import type { FilterGroup } from '@/lib/filter-menu';
+import { clockTime } from '@/lib/format';
 import { INBOX, INBOX_PAGE, kindLabel } from '@/lib/glossary-inbox';
 import { ROW_MENU } from '@/lib/glossary-menus';
 import { REMOTE } from '@/lib/glossary-remote';
 import {
   appPath,
   filterInbox,
-  foldDay,
+  foldQuiet,
   groupByDay,
   type InboxLine,
   type InboxSearch,
   inboxCounts,
   lineIds,
-  namedLines,
-  senderOfNotice,
+  nextView,
+  READ_AFTER_MS,
   stepTo,
+  UNDO_MS,
 } from '@/lib/inbox';
-import { canDismiss, canMute, type InboxAction, inboxMenu } from '@/lib/inbox-menu';
+import {
+  canDismiss,
+  canMute,
+  type InboxAction,
+  type InboxPageAction,
+  inboxMenu,
+} from '@/lib/inbox-menu';
 import { menuIn, pageShows } from '@/lib/modes';
 import { focusAfter } from '@/lib/row-menu';
 import { UNDO_TOAST_MS } from '@/lib/swipe';
-import { cn } from '@/lib/utils';
-import { kindIcon } from './kind-icon';
+import { BarActions, BarName, openFilters, Views } from './inbox-bar';
+import { type DetailActions, FoldDetail, NoticeDetail } from './inbox-detail';
+import { InboxList, type LineActions, type ListGroup, type ListView } from './inbox-list';
 
 const ALL_KINDS = '*';
+const GUIDE_PAGE = 'todo/the-inbox';
 
-/** Focuses a row's own button, once it is drawn. */
-const focusRow = (id: string | null) =>
-  requestAnimationFrame(() => {
-    if (!id) return;
-    const row = document.querySelector<HTMLElement>(`[data-inbox-row="${CSS.escape(id)}"]`);
-    row?.focus();
-    row?.scrollIntoView({ block: 'nearest' });
-  });
+const lineOf = (id: string) =>
+  document.querySelector<HTMLElement>(`[data-inbox-row="${CSS.escape(id)}"]`);
 
-/** The row whose button (or anything in it) has focus: a notice's id, or a folded row's. */
-const focusedRow = (): string | null => {
-  const row = document.activeElement?.closest('[data-notification], [data-inbox-fold]');
-  return row?.getAttribute('data-notification') ?? row?.getAttribute('data-inbox-fold') ?? null;
-};
+/** Whether the frame shows the detail beside the list now, under its line, or as a page. */
+const placeNow = () =>
+  document.querySelector('[data-list-detail]')?.getAttribute('data-list-detail') ?? null;
 
-interface RowActions {
-  toggle: (n: InboxNotification) => void;
-  go: (n: InboxNotification) => void;
-  /** Opens one of the pages a folded notice names. */
-  goTo: (n: InboxNotification, path: string) => void;
-  /** Marks it read (true) or unread again (false). */
-  read: (n: InboxNotification, read: boolean) => void;
-  dismiss: (n: InboxNotification) => void;
-  mute: (n: InboxNotification) => void;
-}
+type PageActions = DetailActions & Pick<LineActions, 'pick'>;
 
 /**
- * The Inbox's menu, for the row it opened on (a right-click, the menu key, Shift+F10, a long
- * press or the row's "more" button): what its keys and buttons do, by the same names.
+ * The Inbox's menu, for the line it opened on (a right-click, the menu key, Shift+F10, a long
+ * press or the line's "more" button): what its keys and buttons do, by the same names.
  */
 function InboxRowMenu({
   menu,
@@ -110,14 +100,15 @@ function InboxRowMenu({
   actions,
 }: {
   menu: RowMenuControl<InboxNotification>;
+  /** Its text shows now, and choosing it again would close it. */
   isOpen: (n: InboxNotification) => boolean;
-  actions: RowActions;
+  actions: PageActions;
 }) {
   const modes = useMode();
   const run = (n: InboxNotification, id: InboxAction) => {
     switch (id) {
       case 'open':
-        actions.toggle(n);
+        actions.pick(n.id);
         return;
       case 'go':
         actions.go(n);
@@ -126,8 +117,6 @@ function InboxRowMenu({
         actions.read(n, n.readAt === null);
         return;
       case 'dismiss':
-        // As e on the row: its button holds the focus, which moves on to the next row.
-        document.querySelector<HTMLElement>(`[data-inbox-row="${CSS.escape(n.id)}"]`)?.focus();
         actions.dismiss(n);
         return;
       case 'copy':
@@ -167,343 +156,13 @@ function InboxRowMenu({
   );
 }
 
-/** A link to a page of the app from a row: a plain click also marks the row read (`go`). */
-function PageLink({
-  path,
-  go,
-  className,
-  children,
-}: {
-  path: string;
-  go: () => void;
-  className?: string;
-  children: ReactNode;
-}) {
-  return (
-    <a
-      href={path}
-      onClick={(event) => {
-        if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
-        event.preventDefault();
-        go();
-      }}
-      className={cn('text-link no-underline hover:underline', className)}
-    >
-      {children}
-    </a>
-  );
-}
-
-function Row({
-  n,
-  open,
-  now,
-  actions,
-  menu,
-}: {
-  n: InboxNotification;
-  open: boolean;
-  now: number;
-  actions: RowActions;
-  menu: RowMenuControl<InboxNotification>;
-}) {
-  const bodyId = useId();
-  const titleId = useId();
-  const unread = n.readAt === null;
-  const warning = n.severity === 'warning';
-  const Icon = kindIcon(n.kind);
-  const path = appPath(n.about?.path);
-  const lines = namedLines(n);
-  const sender = senderOfNotice(n);
-  const kind = kindLabel(n.kind);
-  // On a phone a swipe to the left dismisses it; the toast's Undo brings it back.
-  const dismissible = canDismiss(n.kind, isPairedDevice());
-  const swipe = useRowSwipe(
-    dismissible
-      ? { label: INBOX.dismiss, icon: X, acts: true, run: () => actions.dismiss(n) }
-      : null,
-    menu.triggers(n),
-  );
-  return (
-    <li
-      data-notification={n.id}
-      data-unread={unread ? '' : undefined}
-      aria-labelledby={titleId}
-      className="group/row relative"
-      {...swipe.row}
-    >
-      {swipe.strip}
-      <div className="flex flex-wrap items-start gap-3 px-3 py-3 sm:px-4">
-        <span
-          aria-hidden="true"
-          className={cn('mt-[0.9rem] size-2 shrink-0 rounded-full', unread && 'bg-primary')}
-        />
-        <span
-          aria-hidden="true"
-          className={cn(
-            'mt-0.5 grid size-8 shrink-0 place-items-center rounded-xl bg-fill text-muted-foreground',
-            warning && 'bg-destructive/10 text-destructive',
-          )}
-        >
-          <Icon className="size-4" />
-        </span>
-        {/* One column that may shrink below its words' widest line, so a long title wraps. */}
-        <div className="grid min-w-0 flex-[1_1_14rem] grid-cols-[minmax(0,1fr)] gap-0.5 phone:flex-[1_1_0%]">
-          <button
-            type="button"
-            data-inbox-row={n.id}
-            data-row-focus=""
-            aria-expanded={open}
-            aria-controls={bodyId}
-            onClick={() => actions.toggle(n)}
-            className="-mx-1 rounded-md px-1 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-          >
-            <span id={titleId} className={cn('break-words leading-6', unread && 'font-semibold')}>
-              {unread && <span className="sr-only">{INBOX.unreadMark}: </span>}
-              {warning && <span className="sr-only">{INBOX.severityWord.warning}: </span>}
-              {n.title}
-            </span>
-          </button>
-          <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-muted-foreground text-xs">
-            <span>{kind}</span>
-            {/* On a phone beside the kind, so the row's right holds its menu alone. */}
-            <time dateTime={new Date(n.latestAt).toISOString()} className="hidden phone:inline">
-              {clockTime(n.latestAt)}
-            </time>
-            {n.severity === 'notice' && <span>{INBOX.severityWord.notice}</span>}
-            {n.about && (
-              <span className="inline-flex min-w-0 max-w-full items-baseline gap-1">
-                <span>{INBOX.about}</span>
-                {path ? (
-                  // A finger gets 44 px of the row's height; the words alone are cut, not that.
-                  <PageLink
-                    path={path}
-                    go={() => actions.go(n)}
-                    className="relative min-w-0 pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-3.5"
-                  >
-                    <span className="block truncate">{n.about.label}</span>
-                  </PageLink>
-                ) : (
-                  <span className="min-w-0 truncate">
-                    {n.about.label} ({INBOX.gone})
-                  </span>
-                )}
-              </span>
-            )}
-            {n.count > 1 && (
-              <span className="tabular-nums" title={INBOX.times(n.count)}>
-                <span aria-hidden="true">{INBOX.timesShort(n.count)}</span>
-                <span className="sr-only">{INBOX.times(n.count)}</span>
-              </span>
-            )}
-          </p>
-          <div id={bodyId} hidden={!open} className="mt-2 grid gap-3">
-            {open && (
-              <>
-                {lines ? (
-                  // Several folded into one, each perhaps about another page: each name opens its own.
-                  <div className="max-w-[70ch] text-sm leading-6">
-                    <ul data-inbox-members="">
-                      {lines.named.map(({ title, path: to }, i) => (
-                        // biome-ignore lint/suspicious/noArrayIndexKey: two may share a title; the order is the server's
-                        <li key={i} className="break-words">
-                          {to ? (
-                            <PageLink path={to} go={() => actions.goTo(n, to)}>
-                              {title}
-                            </PageLink>
-                          ) : (
-                            title
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                    {lines.rest && <p>{lines.rest}</p>}
-                  </div>
-                ) : (
-                  n.body && (
-                    <p className="max-w-[70ch] whitespace-pre-wrap break-words text-sm leading-6">
-                      {n.body}
-                    </p>
-                  )
-                )}
-                <p className="flex flex-wrap gap-x-3 gap-y-0.5 text-muted-foreground text-xs">
-                  <span>
-                    {INBOX.lastAt(stamp(n.latestAt, now))}
-                    {n.count > 1 && `, ${INBOX.firstAt(stamp(n.createdAt, now))}`}
-                  </span>
-                  {sender && (
-                    <PageLink path={sender.path} go={() => actions.goTo(n, sender.path)}>
-                      {INBOX.from(sender.label)}
-                    </PageLink>
-                  )}
-                  {n.from === 'outside' && <span>{INBOX.fromOutside}</span>}
-                </p>
-                <div className="flex flex-wrap gap-1.5">
-                  {path && n.about && (
-                    <Button size="sm" variant="secondary" onClick={() => actions.go(n)}>
-                      <SquareArrowOutUpRight aria-hidden="true" />
-                      <span className="max-w-[16rem] truncate">{INBOX.goTo(n.about.label)}</span>
-                    </Button>
-                  )}
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => actions.read(n, n.readAt === null)}
-                  >
-                    {n.readAt ? <Mail aria-hidden="true" /> : <MailOpen aria-hidden="true" />}
-                    {n.readAt ? INBOX.markUnread : INBOX.markRead}
-                  </Button>
-                  {dismissible && (
-                    <Button size="sm" variant="ghost" onClick={() => actions.dismiss(n)}>
-                      <X aria-hidden="true" />
-                      {INBOX.dismiss}
-                    </Button>
-                  )}
-                  {canMute(n.kind) && (
-                    <Button size="sm" variant="ghost" onClick={() => actions.mute(n)}>
-                      <BellOff aria-hidden="true" />
-                      {INBOX.mute(kind)}
-                    </Button>
-                  )}
-                </div>
-              </>
-            )}
-          </div>
-        </div>
-        <div className="ml-auto flex shrink-0 items-center gap-0.5">
-          <time
-            dateTime={new Date(n.latestAt).toISOString()}
-            title={stamp(n.latestAt, now)}
-            className="mr-1 text-muted-foreground text-xs tabular-nums phone:hidden"
-          >
-            {clockTime(n.latestAt)}
-          </time>
-          {dismissible && (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              // On a phone: a swipe, the row's menu, and the button under its text once it is open.
-              className="pointer-coarse:size-11 phone:hidden"
-              aria-label={`${INBOX.dismiss}: ${n.title}`}
-              title={INBOX.dismiss}
-              onClick={() => actions.dismiss(n)}
-            >
-              <X aria-hidden="true" />
-            </Button>
-          )}
-          <MoreButton
-            name={n.title}
-            expanded={menu.isOpenFor(n)}
-            onOpen={(button) => menu.openAt(n, button, 'button')}
-            className="pointer-coarse:size-11"
-          />
-        </div>
-      </div>
-    </li>
-  );
-}
-
-/**
- * A day's housekeeping of one kind as one row (lib/inbox.ts, foldDay): its kind, how often, and the
- * newest one's title; opened, every notice in it as a row of its own.
- */
-function FoldRow({
-  line,
-  open,
-  onToggle,
-  onDismiss,
-  children,
-}: {
-  line: Extract<InboxLine, { fold: string }>;
-  open: boolean;
-  onToggle: () => void;
-  onDismiss: () => void;
-  children: ReactNode;
-}) {
-  const listId = useId();
-  const Icon = kindIcon(line.kind);
-  const unread = line.items.some((n) => n.readAt === null);
-  const title = INBOX.folded(kindLabel(line.kind), line.count);
-  const newest = line.items[0];
-  return (
-    <li>
-      <div data-inbox-fold={line.fold} className="flex items-start gap-3 px-3 py-3 sm:px-4">
-        <span
-          aria-hidden="true"
-          className={cn('mt-[0.9rem] size-2 shrink-0 rounded-full', unread && 'bg-primary')}
-        />
-        <span
-          aria-hidden="true"
-          className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-xl bg-fill text-muted-foreground"
-        >
-          <Icon className="size-4" />
-        </span>
-        <button
-          type="button"
-          data-inbox-row={line.fold}
-          aria-expanded={open}
-          aria-controls={listId}
-          onClick={onToggle}
-          className="-mx-1 grid min-w-0 flex-1 gap-0.5 rounded-md px-1 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-        >
-          <span
-            className={cn('flex min-w-0 items-center gap-1.5 leading-6', unread && 'font-semibold')}
-          >
-            {unread && <span className="sr-only">{INBOX.unreadMark}: </span>}
-            <span className="min-w-0 break-words">{title}</span>
-            <ChevronDown
-              aria-hidden="true"
-              className={cn(
-                'size-4 shrink-0 text-muted-foreground transition-transform',
-                open && 'rotate-180',
-              )}
-            />
-          </span>
-          {newest && !open && (
-            <span className="truncate text-muted-foreground text-xs">{newest.title}</span>
-          )}
-        </button>
-        <div className="flex shrink-0 items-center gap-0.5">
-          {newest && (
-            <time
-              dateTime={new Date(newest.latestAt).toISOString()}
-              className="mr-1 text-muted-foreground text-xs tabular-nums"
-            >
-              {clockTime(newest.latestAt)}
-            </time>
-          )}
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="pointer-coarse:size-11"
-            aria-label={`${INBOX.dismiss}: ${title}`}
-            title={INBOX.dismiss}
-            onClick={onDismiss}
-          >
-            <X aria-hidden="true" />
-          </Button>
-        </div>
-      </div>
-      <ul id={listId} hidden={!open} className="divide-y border-t">
-        {open && children}
-      </ul>
-    </li>
-  );
-}
-
-/** The notifications are one Tab stop: ↑ ↓ move between them, Tab walks the one in focus, then out. */
-const INBOX_KEYS = oneTabStop({
-  items: '[data-inbox-row]',
-  current: ['[data-inbox-row][aria-expanded="true"]', '[data-inbox-row]'],
-  keepTab: '[data-notification], [data-inbox-fold]',
-});
-
 export function InboxPage() {
   useDocumentTitle(INBOX_PAGE);
   // The simple mode has no Everything, where unread sessions are listed (lib/modes.ts).
   const everything = pageShows('/everything', useMode().ctx);
   const now = useNow();
   const router = useRouter();
+  const phone = usePhoneLayout();
   const search: InboxSearch = useSearch({ from: '/inbox' });
   const navigate = useNavigate({ from: '/inbox' });
   const { data } = useQuery(inboxQuery());
@@ -515,28 +174,52 @@ export function InboxPage() {
     }).data ?? 0;
   const markRead = useMarkRead();
   const dismiss = useDismiss();
+  const restore = useRestoreInbox();
   const patchSettings = usePatchSettings();
   const saveSetting = useSaveSetting();
-  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const menu = useRowMenu<InboxNotification>((a, b) => a.id === b.id);
+
+  /** The line the person is on; the first one until they choose, except on a phone. */
+  const [picked, setPicked] = useState<string | null>(search.open ?? null);
+  /** Folded lines that stand open. */
+  const [folds, setFolds] = useState<ReadonlySet<string>>(new Set());
+  /** In a narrow pane: whether the current line's detail stands open under it. */
+  const [under, setUnder] = useState(false);
+  /** Read on this page while it is current: it keeps its place in the list until they move on. */
+  const [stay, setStay] = useState<string | null>(null);
+  /** The line they moved to with a key, which counts as read once it has shown for a moment. */
+  const [moved, setMoved] = useState<string | null>(null);
 
   const all = data?.notifications ?? [];
   const counts = inboxCounts(all);
-  const shown = filterInbox(all, search);
-  const days = groupByDay(shown, now);
-  // One kind chosen in Filters: every notice of it, none folded.
-  const lines = days.map((d) =>
-    search.kind ? d.items.map((item): InboxLine => ({ fold: null, item })) : foldDay(d),
-  );
-  const ids = lineIds(lines.flat(), open);
+  const shown = filterInbox(all, search, stay);
+  const quiet = settings?.inboxQuiet ?? QUIET_BY_DEFAULT;
+  const groups: ListGroup[] = groupByDay(shown, now).map((day) => ({
+    key: day.day,
+    title: day.title,
+    count: day.items.length,
+    // One kind chosen in Filters: every notice of it, none folded.
+    lines: foldQuiet(day.day, day.items, search.kind ? [] : quiet, stay),
+  }));
+  const lines = groups.flatMap((g) => g.lines);
+  const ids = lineIds(lines, folds);
+  const current =
+    picked !== null && ids.includes(picked) ? picked : phone ? null : (ids[0] ?? null);
   const readCount = all.filter((n) => n.readAt !== null).length;
+  const unreadShown = shown.filter((n) => n.readAt === null);
+  const byId = (id: string | null) => all.find((n) => n.id === id);
+  const foldOf = (id: string | null) =>
+    lines.find((l): l is Extract<InboxLine, { fold: string }> => l.fold !== null && l.fold === id);
+  // On a phone the notice is a page of its own, in the address, so Back leads to the list.
+  const page = phone ? (search.open ?? null) : null;
+  const pushed = useRef(false);
 
   const set = (patch: Partial<InboxSearch>) =>
     void navigate({
       search: (prev) => {
         const next = { ...prev, ...patch };
         return {
-          show: next.show === 'unread' ? 'unread' : undefined,
+          show: next.show || undefined,
           kind: next.kind || undefined,
           severity: next.severity || undefined,
         };
@@ -553,88 +236,191 @@ export function InboxPage() {
     }
   });
 
+  // The page's own focus moves choose no line to read; the person's arrows do.
+  const placing = useRef(false);
+  /** Focuses a line once it is drawn, and brings it into view. */
+  const focusLine = (id: string | null) =>
+    requestAnimationFrame(() => {
+      const line = id ? lineOf(id) : null;
+      if (!line) return;
+      placing.current = true;
+      line.focus({ preventScroll: true });
+      placing.current = false;
+      line.scrollIntoView({ block: 'nearest' });
+    });
+  const moveTo = (id: string) => {
+    if (id === current) return;
+    setPicked(id);
+    setStay(null);
+    setMoved(id);
+  };
+
+  // Back on a phone, by its button or a gesture: on the line it came from.
+  const wasPage = useRef(page);
+  useEffect(() => {
+    if (wasPage.current !== null && page === null) focusLine(current);
+    wasPage.current = page;
+  });
+  const back = () => {
+    if (pushed.current) router.history.back();
+    else set({});
+    pushed.current = false;
+  };
+
   const failed = (error: Error) => toastFailure(INBOX.failed, error);
-  // Undo after Dismiss: back as they were, read or not.
-  const restore = useRestoreInbox();
-  const undo = (gone: readonly InboxNotification[]) =>
+  const read = (n: InboxNotification, makeRead: boolean) => {
+    setMoved(null);
+    if (n.id === current) setStay(makeRead ? n.id : null);
+    markRead.mutate({ ids: [n.id], read: makeRead }, { onError: failed });
+  };
+  const readShown = useRef<(id: string) => void>(() => {});
+  useEffect(() => {
+    readShown.current = (id) => {
+      const n = byId(id);
+      if (n?.readAt === null) read(n, true);
+    };
+  });
+  useEffect(() => {
+    if (moved === null || moved !== current) return;
+    const timer = window.setTimeout(() => {
+      if (placeNow() === 'beside' || (placeNow() === 'under' && under)) readShown.current(moved);
+    }, READ_AFTER_MS);
+    return () => window.clearTimeout(timer);
+  }, [moved, current, under]);
+
+  /** What `z` undoes: the last change, while its toast shows. */
+  const lastUndo = useRef<(() => void) | null>(null);
+  const said = (title: string, undo: (() => void) | null, description?: string) => {
+    const run = undo
+      ? () => {
+          lastUndo.current = null;
+          toast.dismiss('inbox');
+          undo();
+        }
+      : null;
+    const over = () => {
+      if (lastUndo.current === run) lastUndo.current = null;
+    };
+    lastUndo.current = run;
+    toast.success(title, {
+      id: 'inbox',
+      description,
+      ...(run
+        ? {
+            duration: phoneNow() ? UNDO_TOAST_MS : UNDO_MS,
+            action: { label: INBOX.undo, onClick: run },
+            onDismiss: over,
+            onAutoClose: over,
+          }
+        : {}),
+    });
+  };
+  /** Their marks put back as they were, read or not, and the first of them current again. */
+  const putBack = (gone: readonly InboxNotification[], pickFirst = true) => {
+    if (pickFirst) setPicked(gone[0]?.id ?? null);
     restore.mutate(
       gone.map((n) => ({ id: n.id, readAt: n.readAt, dismissedAt: null })),
       { onError: (error) => toastFailure(INBOX.restoreFailed, error) },
     );
-  const read = (n: InboxNotification, makeRead: boolean) =>
-    markRead.mutate({ ids: [n.id], read: makeRead }, { onError: failed });
+  };
+
+  /** Dismisses these with Undo in the toast; when the current line is among them, the next is. */
+  const dismissThese = (
+    gone: readonly InboxNotification[],
+    { from, title, what }: { from: readonly string[]; title: string; what?: string },
+  ) => {
+    const after = focusAfter(ids, from);
+    const onLine = from.some((id) => lineOf(id)?.parentElement?.contains(document.activeElement));
+    dismiss.mutate(
+      gone.map((n) => n.id),
+      { onError: failed, onSuccess: () => said(title, () => putBack(gone), what) },
+    );
+    if (current !== null && from.includes(current)) {
+      setPicked(after);
+      setStay(null);
+      setMoved(after);
+      if (page !== null) back();
+      else focusLine(after);
+    } else if (onLine) focusLine(after);
+  };
+
   const goTo = (n: InboxNotification, path: string) => {
     if (n.readAt === null) read(n, true);
     void router.history.push(path);
   };
-  const flip = (id: string) =>
-    setOpen((old) => {
-      const next = new Set(old);
-      if (!next.delete(id)) next.add(id);
-      return next;
-    });
-  /** Dismisses these, the focus going on from `from` (their row), with Undo in the toast. */
-  const dismissThese = (
-    gone: readonly InboxNotification[],
-    { from, what }: { from: readonly string[]; what: string },
-  ) => {
-    const after = focusAfter(ids, from);
-    const hadFocus = from.includes(focusedRow() ?? '');
-    dismiss.mutate(
-      gone.map((n) => n.id),
-      {
-        onError: failed,
-        onSuccess: () =>
-          toast.success(INBOX.dismissed, {
-            description: what,
-            id: 'inbox',
-            ...(phoneNow() ? { duration: UNDO_TOAST_MS } : {}),
-            action: { label: INBOX.undo, onClick: () => undo(gone) },
-          }),
-      },
-    );
-    if (hadFocus) focusRow(after);
+  const dismissOne = (n: InboxNotification) => {
+    if (!canDismiss(n.kind, isPairedDevice())) {
+      toast(REMOTE.dismissOnMac, { id: 'inbox' });
+      return;
+    }
+    dismissThese([n], { from: [n.id], title: INBOX.dismissed, what: n.title });
   };
-  const actions: RowActions = {
-    toggle: (n) => {
-      const opening = !open.has(n.id);
-      flip(n.id);
-      if (opening && n.readAt === null) read(n, true);
-    },
+  const dismissFold: LineActions['dismissFold'] = (line) =>
+    dismissThese(line.items, {
+      from: [line.fold, ...line.items.map((n) => n.id)],
+      title: INBOX.dismissedQuiet(line.items.length),
+    });
+  /** A press on a line, or Enter: its text shows and it is read; a folded line opens or closes. */
+  const pick = (id: string) => {
+    const place = placeNow();
+    setMoved(null);
+    if (foldOf(id)) {
+      setPicked(id);
+      setStay(null);
+      setFolds((old) => {
+        const next = new Set(old);
+        if (!next.delete(id)) next.add(id);
+        return next;
+      });
+      return;
+    }
+    if (place === 'under' && id === current && under) {
+      setUnder(false);
+      return;
+    }
+    setUnder(place === 'under');
+    setPicked(id);
+    const n = byId(id);
+    if (n?.readAt === null) {
+      setStay(id);
+      markRead.mutate({ ids: [id], read: true }, { onError: failed });
+    } else if (id !== current) setStay(null);
+    if (place === 'page') {
+      pushed.current = true;
+      void navigate({
+        search: (prev) => ({ ...prev, open: id }),
+        resetScroll: false,
+        viewTransition: false,
+      });
+    }
+  };
+  const actions: PageActions = {
+    pick,
     go: (n) => {
       const path = appPath(n.about?.path);
       if (path) goTo(n, path);
     },
     goTo,
     read,
-    dismiss: (n) => {
-      if (!canDismiss(n.kind, isPairedDevice())) {
-        toast(REMOTE.dismissOnMac, { id: 'inbox' });
-        return;
-      }
-      dismissThese([n], { from: [n.id], what: n.title });
-    },
+    dismiss: dismissOne,
     mute: (n) => {
       const before = settings?.inboxMuted ?? [];
       if (before.includes(n.kind) || !canMute(n.kind)) return;
-      const label = kindLabel(n.kind);
       patchSettings.mutate(
         { inboxMuted: [...before, n.kind] },
         {
           onError: failed,
           onSuccess: () =>
-            toast.success(INBOX.muted(label), {
-              id: 'inbox',
-              description: INBOX.muteHint,
-              action: {
-                label: INBOX.unmute,
-                onClick: () => saveSetting({ inboxMuted: before }),
-              },
-            }),
+            said(
+              INBOX.muted(kindLabel(n.kind)),
+              () => saveSetting({ inboxMuted: before }),
+              INBOX.muteHint,
+            ),
         },
       );
     },
   };
+
   const dismissRead = () => {
     if (readCount === 0) {
       toast(INBOX.nothingRead, { id: 'inbox' });
@@ -644,263 +430,294 @@ export function InboxPage() {
     const gone = all.filter((n) => n.readAt !== null && canDismiss(n.kind, isPairedDevice()));
     dismiss.mutate(null, {
       onError: failed,
-      onSuccess: ({ changed }) =>
-        toast.success(INBOX.dismissedMany(changed), {
-          id: 'inbox',
-          action: { label: INBOX.undo, onClick: () => undo(gone) },
-        }),
+      onSuccess: ({ changed }) => said(INBOX.dismissedMany(changed), () => putBack(gone)),
     });
   };
-
-  /** Marks read every unread notification the filters list, with Undo in the toast. */
-  const unreadShown = shown.filter((n) => n.readAt === null);
+  /** Marks read every unread notice the filters list, with Undo in the toast. */
   const readAll = () => {
     const fresh = unreadShown;
     if (fresh.length === 0) {
       toast(INBOX.nothingUnread, { id: 'inbox' });
       return;
     }
+    setMoved(null);
     markRead.mutate(
       { ids: fresh.map((n) => n.id), read: true },
       {
         onError: failed,
-        onSuccess: () =>
-          toast.success(INBOX.readMany(fresh.length), {
-            id: 'inbox',
-            action: { label: INBOX.undo, onClick: () => undo(fresh) },
-          }),
+        onSuccess: () => said(INBOX.readMany(fresh.length), () => putBack(fresh, false)),
       },
     );
   };
+  const runPage = (id: InboxPageAction) => {
+    switch (id) {
+      case 'readAll':
+        readAll();
+        return;
+      case 'dismissRead':
+        dismissRead();
+        return;
+      case 'unreadSessions':
+        void navigate({ to: '/everything', search: { unread: true } });
+        return;
+      case 'kinds':
+        void navigate({ to: '/settings', search: { q: 'inbox' } });
+        return;
+      case 'about':
+        void navigate({ to: '/guide', search: { page: GUIDE_PAGE } });
+        return;
+    }
+  };
 
-  // The row the keys act on: the one with focus.
-  const withRow = (fn: (n: InboxNotification) => void) => () => {
-    const id = focusedRow();
-    const n = id ? shown.find((x) => x.id === id) : undefined;
+  // The keys act on the current line, wherever the focus is.
+  const withLine = (fn: (n: InboxNotification) => void) => () => {
+    const n = byId(current);
     if (!n) return false;
     fn(n);
   };
+  const step = (by: number) => {
+    const to = stepTo(ids, current, by);
+    if (to === null) return false;
+    moveTo(to);
+    focusLine(to);
+  };
+  const view = search.show ?? 'all';
+  const setView = (to: typeof view | 'all') => set({ show: to === 'all' ? undefined : to });
   useShortcuts('inbox', {
-    'inbox.next': () => focusRow(stepTo(ids, focusedRow(), 1)),
-    'inbox.prev': () => focusRow(stepTo(ids, focusedRow(), -1)),
-    'inbox.go': withRow(actions.go),
-    'inbox.read': withRow((n) => read(n, n.readAt === null)),
-    'inbox.dismiss': withRow(actions.dismiss),
+    'inbox.next': () => step(1),
+    'inbox.prev': () => step(-1),
+    // On a control that has the focus, a line's own button among them, Enter is the control's.
+    'inbox.open': () => {
+      if (current === null || document.activeElement?.closest('a, button, [tabindex="0"]')) {
+        return false;
+      }
+      pick(current);
+    },
+    'inbox.go': withLine(actions.go),
+    'inbox.read': withLine((n) => read(n, n.readAt === null)),
+    'inbox.dismiss': () => {
+      const fold = foldOf(current);
+      if (fold) return dismissFold(fold);
+      return withLine(actions.dismiss)();
+    },
     'inbox.dismissRead': dismissRead,
     'inbox.readAll': readAll,
-    'inbox.mute': withRow(actions.mute),
-    'inbox.unread': () => set({ show: search.show === 'unread' ? undefined : 'unread' }),
+    'inbox.mute': withLine(actions.mute),
+    'inbox.unread': () => setView(view === 'unread' ? 'all' : 'unread'),
+    'inbox.view': () => setView(nextView(view)),
+    'inbox.filters': openFilters,
+    'inbox.menu': withLine((n) => {
+      const more = lineOf(n.id)?.parentElement?.querySelector<HTMLElement>('[data-row-more]');
+      if (more) menu.openAt(n, more, 'button');
+    }),
+    'inbox.undo': () => {
+      if (!lastUndo.current) return false;
+      lastUndo.current();
+    },
   });
 
-  const row = (n: InboxNotification) => (
-    <Row key={n.id} n={n} open={open.has(n.id)} now={now} actions={actions} menu={menu} />
+  const filterGroups: FilterGroup[] = [
+    {
+      label: INBOX.kind,
+      value: search.kind ?? ALL_KINDS,
+      none: ALL_KINDS,
+      options: [
+        { value: ALL_KINDS, label: INBOX.anyKind },
+        ...counts.kinds.map((k) => ({
+          value: k.kind,
+          label: kindLabel(k.kind),
+          count: k.count,
+        })),
+      ],
+      onChange: (kind) => set({ kind: kind === ALL_KINDS ? undefined : kind }),
+    },
+    {
+      label: INBOX.severity,
+      value: search.severity ?? 'any',
+      none: 'any',
+      options: [
+        { value: 'any', label: INBOX.severityAny },
+        { value: 'notice', label: INBOX.severityNotice },
+        { value: 'warning', label: INBOX.severityWarning },
+      ],
+      onChange: (severity) =>
+        set({
+          severity: severity === 'notice' || severity === 'warning' ? severity : undefined,
+        }),
+    },
+  ];
+
+  /** The detail of the line `id`, a notice's or a folded line's. */
+  const detailOf = (id: string | null, inline: boolean): ReactNode => {
+    const fold = foldOf(id);
+    if (fold) {
+      return (
+        <FoldDetail
+          line={fold}
+          open={folds.has(fold.fold)}
+          inline={inline}
+          onShow={() => pick(fold.fold)}
+          onDismiss={() => dismissFold(fold)}
+        />
+      );
+    }
+    const n = byId(id);
+    return n && <NoticeDetail key={n.id} n={n} now={now} inline={inline} actions={actions} />;
+  };
+
+  const views = (className: string) => (
+    <Views
+      view={view}
+      counts={{ all: counts.all, unread: counts.unread }}
+      onChange={setView}
+      className={className}
+    />
   );
-
-  const keepDays = settings?.inboxKeepDays ?? 30;
   const filtered = !!(search.show || search.kind || search.severity);
+  const opened = byId(page);
 
-  return (
-    <PageFrame
-      crumb={INBOX_PAGE}
-      underBoard={false}
-      actions={
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={readCount === 0}
-          aria-keyshortcuts="c"
-          title={INBOX.dismissAllReadLong}
-          onClick={dismissRead}
-        >
-          <CheckCheck aria-hidden="true" />
-          {INBOX.dismissAllRead}
-        </Button>
-      }
-    >
-      <InboxRowMenu menu={menu} isOpen={(n) => open.has(n.id)} actions={actions} />
-      <PageTitle>
-        {INBOX_PAGE}
-        {counts.unread > 0 && (
-          <span className="ml-2 font-normal text-muted-foreground tabular-nums">
-            {counts.unread}
-          </span>
-        )}
-      </PageTitle>
-      <p className="mt-1 max-w-[70ch] text-muted-foreground">
-        {INBOX.intro} {INBOX.kept(keepDays)}{' '}
-        <Link
-          to="/settings"
-          search={{ q: 'inbox' }}
-          data-touch=""
-          className="no-underline hover:underline"
-        >
-          {INBOX.keptLink}
-        </Link>
+  const listOf = (inline: boolean): ReactNode => {
+    const listView: ListView = {
+      current,
+      inline,
+      under: inline && under ? detailOf(current, true) : null,
+      when: clockTime,
+      actions: {
+        pick,
+        look: (id) => {
+          if (!placing.current) moveTo(id);
+        },
+        dismiss: dismissOne,
+        dismissFold,
+      },
+      menu,
+    };
+    return (
+      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-1.5 pb-3">
+        {all.length > 0 && views('hidden pt-2 @max-[36rem]/pane:flex')}
+        <InboxList groups={groups} open={folds} view={listView} />
+      </div>
+    );
+  };
+
+  /** No line to show: what the page is for, or the way out of the filters that hide them. */
+  const none = (
+    <div className="min-w-0 flex-1 px-3 py-2 phone:px-4">
+      {all.length > 0 && views('hidden pb-2 @max-[36rem]/pane:flex')}
+      <EmptyLine
+        icon={Inbox}
+        action={
+          filtered && all.length > 0 ? (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => set({ show: undefined, kind: undefined, severity: undefined })}
+            >
+              {INBOX.showAll}
+            </Button>
+          ) : undefined
+        }
+      >
+        {filtered && all.length > 0
+          ? INBOX.emptyFiltered
+          : data?.nothingYet
+            ? INBOX.nothingYet
+            : INBOX.empty}
+      </EmptyLine>
+      <p className="mt-1 max-w-[70ch] px-1 text-muted-foreground">
+        {INBOX.intro} {INBOX.kept(settings?.inboxKeepDays ?? 30)}
       </p>
       {unreadSessions > 0 && everything && (
-        <p className="mt-3 flex items-start gap-2 text-sm">
-          <CircleDot aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary" />
-          <span className="flex min-w-0 flex-wrap items-center gap-x-2">
-            <span>{INBOX.unreadSessions(unreadSessions)}</span>
-            <Link
-              to="/everything"
-              search={{ unread: true }}
-              data-touch=""
-              className="no-underline hover:underline"
-            >
-              {INBOX.unreadSessionsLink}
-            </Link>
-          </span>
+        <p className="mt-3 px-1">
+          {INBOX.unreadSessions(unreadSessions)}.{' '}
+          <Link to="/everything" search={{ unread: true }} data-touch="" className="text-link">
+            {INBOX.unreadSessionsLink}
+          </Link>
         </p>
       )}
+    </div>
+  );
 
-      {all.length > 0 && (
-        <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-3">
-          <Chips
-            label={INBOX.show}
-            value={search.show ?? 'all'}
-            options={[
-              {
-                value: 'all',
-                label: (
-                  <>
-                    {INBOX.all}{' '}
-                    <span className="text-muted-foreground tabular-nums">{counts.all}</span>
-                  </>
-                ),
-              },
-              {
-                value: 'unread',
-                label: (
-                  <>
-                    {INBOX.unread}{' '}
-                    <span className="text-muted-foreground tabular-nums">{counts.unread}</span>
-                  </>
-                ),
-                title: 'U',
-              },
-            ]}
-            onChange={(show) => set({ show: show === 'unread' ? 'unread' : undefined })}
-          />
-          <FilterMenu
-            groups={[
-              {
-                label: INBOX.kind,
-                value: search.kind ?? ALL_KINDS,
-                none: ALL_KINDS,
-                options: [
-                  { value: ALL_KINDS, label: INBOX.anyKind },
-                  ...counts.kinds.map((k) => ({
-                    value: k.kind,
-                    label: kindLabel(k.kind),
-                    count: k.count,
-                  })),
-                ],
-                onChange: (kind) => set({ kind: kind === ALL_KINDS ? undefined : kind }),
-              },
-              {
-                label: INBOX.severity,
-                value: search.severity ?? 'any',
-                none: 'any',
-                options: [
-                  { value: 'any', label: INBOX.severityAny },
-                  { value: 'notice', label: INBOX.severityNotice },
-                  { value: 'warning', label: INBOX.severityWarning },
-                ],
-                onChange: (severity) =>
-                  set({
-                    severity:
-                      severity === 'notice' || severity === 'warning' ? severity : undefined,
-                  }),
-              },
-            ]}
-          />
-          {unreadShown.length > 0 && (
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-keyshortcuts="a"
-              // On a phone it wraps under the filters: its icon on the page's edge.
-              className="text-muted-foreground phone:-ml-2.5"
-              onClick={readAll}
-            >
-              <MailOpen aria-hidden="true" />
-              {INBOX.markAllRead}
-            </Button>
-          )}
-        </div>
-      )}
-
-      {!data ? (
-        <div
-          role="status"
-          aria-label={INBOX.loading}
-          className="mt-6 grid gap-px overflow-hidden rounded-2xl"
-        >
-          {[0, 1, 2].map((i) => (
-            <Skeleton key={i} className="h-16 rounded-none" />
-          ))}
-        </div>
-      ) : shown.length === 0 ? (
-        <EmptyLine
-          icon={Inbox}
-          className="mt-4"
-          action={
-            filtered && all.length > 0 ? (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => set({ show: undefined, kind: undefined, severity: undefined })}
-              >
-                {INBOX.showAll}
-              </Button>
-            ) : undefined
+  return (
+    // On a phone the bar at the bottom takes its part of the height (--phone-bar, app.css).
+    <div className="flex h-dvh min-h-0 flex-col phone:h-[calc(100dvh-var(--phone-bar))]">
+      {page !== null ? (
+        <AppHeader
+          actions={
+            opened && (
+              <MoreButton
+                name={opened.title}
+                expanded={menu.isOpenFor(opened)}
+                onOpen={(button) => menu.openAt(opened, button, 'button')}
+                className="size-11"
+              />
+            )
           }
         >
-          {filtered && all.length > 0
-            ? INBOX.emptyFiltered
-            : data?.nothingYet
-              ? INBOX.nothingYet
-              : INBOX.empty}
-        </EmptyLine>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="size-11 shrink-0"
+            aria-label={INBOX.back}
+            onClick={back}
+          >
+            <ChevronLeft aria-hidden="true" />
+          </Button>
+          <BarName unread={0} />
+        </AppHeader>
       ) : (
-        <div
-          className="mt-4 grid gap-6"
-          data-page-list='[data-inbox-row][aria-expanded="true"]'
-          {...INBOX_KEYS}
+        <AppHeader
+          actions={
+            all.length > 0 && (
+              <BarActions
+                groups={filterGroups}
+                unread={unreadShown.length}
+                read={readCount}
+                sessions={everything ? unreadSessions : 0}
+                run={runPage}
+              />
+            )
+          }
         >
-          <SkipTarget />
-          {days.map((day, i) => (
-            <section key={day.day} aria-labelledby={`inbox-day-${day.day}`} className="grid gap-2">
-              <h2 id={`inbox-day-${day.day}`} className="text-muted-foreground type-section">
-                {day.title}
-              </h2>
-              <ul className="card divide-y overflow-hidden">
-                {(lines[i] ?? []).map((line) =>
-                  line.fold === null ? (
-                    row(line.item)
-                  ) : (
-                    <FoldRow
-                      key={line.fold}
-                      line={line}
-                      open={open.has(line.fold)}
-                      onToggle={() => flip(line.fold)}
-                      onDismiss={() =>
-                        dismissThese(line.items, {
-                          from: [line.fold, ...line.items.map((n) => n.id)],
-                          what: INBOX.folded(kindLabel(line.kind), line.count),
-                        })
-                      }
-                    >
-                      {line.items.map(row)}
-                    </FoldRow>
-                  ),
-                )}
-              </ul>
-            </section>
-          ))}
-        </div>
+          <BarName unread={counts.unread}>
+            {all.length > 0 && views('ml-1 @max-[36rem]/pane:hidden')}
+          </BarName>
+        </AppHeader>
       )}
-    </PageFrame>
+      <InboxRowMenu
+        menu={menu}
+        isOpen={(n) => under && n.id === current && placeNow() === 'under'}
+        actions={actions}
+      />
+      <div id="main" tabIndex={-1} className="@container/pane flex min-h-0 flex-1 outline-none">
+        {!data ? (
+          <div
+            role="status"
+            aria-label={INBOX.loading}
+            className="grid flex-1 content-start gap-1 p-2"
+          >
+            {[0, 1, 2].map((i) => (
+              <Skeleton key={i} className="h-(--row-two-h) rounded-sm" />
+            ))}
+          </div>
+        ) : shown.length === 0 && page === null ? (
+          none
+        ) : (
+          <ListDetail
+            list={listOf}
+            detail={
+              page === null
+                ? detailOf(current, false)
+                : (detailOf(page, false) ?? (
+                    <p className="p-4 text-muted-foreground">{INBOX.notHere}</p>
+                  ))
+            }
+            open={page !== null}
+            keep="vitrine.inbox.listWidth"
+            under
+          />
+        )}
+      </div>
+    </div>
   );
 }

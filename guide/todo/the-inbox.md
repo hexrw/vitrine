@@ -6,30 +6,35 @@ order: 520
 keywords: [inbox, notifications, alerts, warnings, messages, unread, dismiss, mute, toast, system notification, bell, what happened]
 ---
 
-The **Inbox** (G N, its unread count in the sidebar) holds what happened and is worth knowing: an answer that could not be sent, a session resumed after a restart, sessions archived by themselves (or by their own command, with what they finished), a device paired, a plugin update, a session using far more than usual, a cache about to run out while answers wait, what sessions and scripts send. Nothing in it waits on you: that is To do. Until the first one comes it says "Finished work, problems and limits show here as sessions report them."
+The **Inbox** (G N, its unread count beside it) holds what happened and is worth knowing: an answer that could not be sent, a session resumed after a restart, sessions archived by themselves (or by their own command, with what they finished), a device paired, a plugin update, a session using far more than usual, a cache about to run out while answers wait, what sessions and scripts send. Nothing in it waits on you: that is To do. Until the first one comes it says "Finished work, problems and limits show here as sessions report them."
 
 ## Read and tidy
 
-- Newest first, by day. Open a row to read it; it links to what it is about.
-- **Dismiss** one, or **Dismiss read** for every read one. **Mark all read** marks read every one the filters list, with **Undo**.
-- On a phone, swipe a row to the left to dismiss it, or use its menu.
+- Newest first, by day. The chosen line's whole text stands beside the list, with what it is about and what you can do; on a phone it opens on a page of its own.
+- The mark says what it is: a cross for a failure, a diamond for a warning, a tick for finished work, a ring for the rest. An unread title is bold.
+- **Dismiss** one, or **Dismiss read** for every read one. **Mark all read** marks read every one the filters list. Each offers **Undo** for a few seconds, or press z.
+- On a phone, swipe a line to the left to dismiss it, or use its menu.
 - **Mute** a kind so it no longer comes in; **Muted kinds** in Settings, **Inbox** brings it back.
 - Show **All** or **Unread**; **Filters** holds **Kind** and **Severity** and counts what is on.
-- Several notices of Vitrine's own housekeeping in one day, such as **Archived**, stand as one row with a count: press it to list each of them.
+- Once read, Vitrine's own housekeeping, such as **Archived**, folds into one line at the end of its day, "14 quiet": press it to list each of them.
 
 | Key | Does |
 |---|---|
 | j, k | Next, previous |
-| Enter | Open |
+| Enter | Read it, or open a folded line |
 | o | Go to what it is about |
 | r | Read or unread |
 | e | Dismiss |
-| c | Dismiss read |
-| a | Mark all read |
+| z | Undo |
 | m | Mute this kind |
+| . | Its menu |
+| v | The next view |
 | u | Only unread |
+| f | Filters |
+| a | Mark all read |
+| c | Dismiss read |
 
-A repeated event folds into one row whose count grows. What Vitrine finds to tell as it starts is one row per kind, with a count and the names in it. Open that row and press a name to go to its page. Notifications go after **Keep notifications for** (`inboxKeepDays`, 30 days).
+A repeated event folds into one line whose count grows. What Vitrine finds to tell as it starts is one line per kind, with a count and the names in it. Choose that line and press a name to go to its page. Notifications go after **Keep notifications for** (`inboxKeepDays`, 30 days).
 
 ## On sessions
 
