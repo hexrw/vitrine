@@ -79,19 +79,36 @@ export const targetWords = (target: SuggestionTarget, scope: string | null | und
   return scope ? `${name}: ${scope}` : name;
 };
 
-/** The tabs: each state that has suggestions, New always, the one in view; then All. */
+const countOf = (entries: readonly SuggestionEntry[], tab: ImprovementTab): number =>
+  tab === 'all' ? entries.length : entries.filter((e) => e.state === tab).length;
+
+const tabView = (entries: readonly SuggestionEntry[], tab: ImprovementTab): TabView => ({
+  tab,
+  label: tab === 'all' ? IMPROVE.all : stateWord(tab),
+  count: countOf(entries, tab),
+});
+
+/**
+ * The states the page's tabs show: New and Proposed, which wait for something, always; another only
+ * while it is the one in view, chosen from the filters.
+ */
 export function improvementTabs(
   entries: readonly SuggestionEntry[],
   current: ImprovementTab,
 ): TabView[] {
-  const count = (state: SuggestionState) => entries.filter((e) => e.state === state).length;
+  const always: ImprovementTab[] = ['new', 'proposed'];
+  return [...new Set([...always, current])].map((tab) => tabView(entries, tab));
+}
+
+/** The states the filters offer: each that has suggestions, New always, the one in view; then All. */
+export function stateChoices(
+  entries: readonly SuggestionEntry[],
+  current: ImprovementTab,
+): TabView[] {
   const states = SUGGESTION_STATES.filter(
-    (state) => state === 'new' || state === current || count(state) > 0,
+    (state) => state === 'new' || state === current || countOf(entries, state) > 0,
   );
-  return [
-    ...states.map((state) => ({ tab: state, label: stateWord(state), count: count(state) })),
-    { tab: 'all', label: IMPROVE.all, count: entries.length },
-  ];
+  return [...states, 'all' as const].map((tab) => tabView(entries, tab));
 }
 
 const sessionName = (id: string, names: Names) =>

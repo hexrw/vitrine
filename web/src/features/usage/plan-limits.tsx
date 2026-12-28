@@ -1,5 +1,5 @@
-// The Usage page's Plan limits block (docs/usage.md, "Plan limits"): one row per window of the
-// Claude plan with its bar, its share used and when it resets; how old the read is, and a Refresh
+// The Usage page's Plan limits (docs/usage.md, "Plan limits"): one line per window of the Claude
+// plan: its name, a bar, its share used and when it resets; how old the read is, and a Refresh
 // the server runs at most once per 5 minutes. Without figures it says why in plain words. With
 // more than one account known: the weekly share across them on top, then a group per account,
 // the active one first and marked, each other one with a Forget that asks first. It folds to one
@@ -19,7 +19,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Progress } from '@/components/ui/progress';
@@ -45,14 +44,14 @@ import {
 import { cn } from '@/lib/utils';
 
 const BAR: Record<PlanLimitSeverity, string> = {
-  normal: '',
+  normal: '[&_[data-slot=progress-indicator]]:bg-mark-quiet',
   warning: '[&_[data-slot=progress-indicator]]:bg-waiting-ink',
   critical: '[&_[data-slot=progress-indicator]]:bg-destructive',
 };
 const FIGURE: Record<PlanLimitSeverity, string> = {
   normal: 'text-muted-foreground',
-  warning: 'font-medium text-waiting-ink',
-  critical: 'font-medium text-destructive',
+  warning: 'font-semibold text-waiting-ink',
+  critical: 'font-semibold text-destructive',
 };
 
 export function PlanLimits({ className }: { className?: string }) {
@@ -94,7 +93,7 @@ export function PlanLimits({ className }: { className?: string }) {
         aria-labelledby={id}
         data-plan-limits={data ? (data.reason ?? 'known') : 'loading'}
         data-folded={open ? undefined : 'true'}
-        className={cn('card grid gap-3 card-pad-compact', className)}
+        className={cn('grid min-w-0 gap-1', className)}
       >
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <h2 id={id} className="type-section">
@@ -108,7 +107,7 @@ export function PlanLimits({ className }: { className?: string }) {
           )}
           {data?.reason !== 'off' && (
             <Button
-              variant="outline"
+              variant="ghost"
               size="sm"
               className="ml-auto"
               disabled={busy || waitUntil !== null}
@@ -124,7 +123,7 @@ export function PlanLimits({ className }: { className?: string }) {
           )}
         </div>
         {waitUntil !== null && (
-          <p id={`${id}-wait`} className="-mt-2 text-muted-foreground text-xs sm:text-right">
+          <p id={`${id}-wait`} className="text-muted-foreground text-xs sm:text-right">
             {words.refreshWait(clockTime(waitUntil))}
           </p>
         )}
@@ -152,7 +151,7 @@ export function PlanLimits({ className }: { className?: string }) {
 /** A heading that folds what is under it. */
 function FoldTrigger({ open, children }: { open: boolean; children: ReactNode }) {
   return (
-    <CollapsibleTrigger className="-ml-1 flex items-center gap-1 rounded-md px-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring phone:min-h-11">
+    <CollapsibleTrigger className="flex items-center gap-1 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring phone:min-h-11">
       <ChevronRight
         aria-hidden="true"
         className={cn(
@@ -165,26 +164,35 @@ function FoldTrigger({ open, children }: { open: boolean; children: ReactNode })
   );
 }
 
-/** The windows' rows: a bar each, the share used and when it resets. */
+/** The windows, a line each: name, bar, the share used, when it resets (its end cut by width). */
 function LimitList({ rows }: { rows: LimitRow[] }) {
   const words = USAGE.limits;
   return (
-    <ul className="grid gap-3 sm:grid-cols-2">
+    <ul className="border-t">
       {rows.map((r) => (
-        <li key={r.key} data-limit-window={r.key} data-tone={r.tone} className="grid gap-1">
-          <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
-            <span className="font-medium">{r.label}</span>
-            <span className={cn('tabular-nums', FIGURE[r.tone])}>
-              {words.used(r.percent)}
-              {r.tone !== 'normal' && <span className="sr-only">, {words.tones[r.tone]}</span>}
-            </span>
-          </div>
+        <li
+          key={r.key}
+          data-limit-window={r.key}
+          data-tone={r.tone}
+          className="flex min-h-(--row-h) flex-wrap items-center gap-x-3 text-sm"
+        >
+          <span className="w-32 shrink-0 truncate" title={r.label}>
+            {r.label}
+          </span>
           <Progress
             value={r.percent}
             aria-label={`${r.label}: ${words.used(r.percent)}`}
-            className={BAR[r.tone]}
+            className={cn('h-1 w-[7.5rem] shrink-0 bg-fill-strong', BAR[r.tone])}
           />
-          {r.reset && <p className="text-muted-foreground text-xs">{r.reset}</p>}
+          <span className={cn('w-9 shrink-0 text-right font-mono text-xs', FIGURE[r.tone])}>
+            {r.percent}%
+            {r.tone !== 'normal' && <span className="sr-only">, {words.tones[r.tone]}</span>}
+          </span>
+          {r.reset && (
+            <span className="min-w-0 truncate text-muted-foreground text-xs" title={r.reset}>
+              {r.reset}
+            </span>
+          )}
         </li>
       ))}
     </ul>
@@ -219,9 +227,9 @@ function AccountGroups({ data, whole }: { data: PlanLimitsResponse; whole: boole
     }
   };
   return (
-    <div className="grid gap-4">
+    <div className="grid gap-2">
       {combined && (
-        <p data-plan-limits-combined={combined.percent} className="font-medium text-sm">
+        <p data-plan-limits-combined={combined.percent} className="text-sm">
           {combined.text}
         </p>
       )}
@@ -240,13 +248,13 @@ function AccountGroups({ data, whole }: { data: PlanLimitsResponse; whole: boole
               aria-label={name}
               data-limit-account={a.key}
               data-active={a.active ? 'true' : undefined}
-              className="grid gap-2"
+              className="grid"
             >
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <h3 className="font-medium text-sm">
+                <h3 className="text-sm">
                   <FoldTrigger open={open}>{name}</FoldTrigger>
                 </h3>
-                {a.active && <Badge variant="secondary">{words.active}</Badge>}
+                {a.active && <span className="font-semibold text-xs">{words.active}</span>}
                 <span className="text-muted-foreground text-xs">
                   {readText(a.readAt, data.now)}
                   {a.source === 'file' && `, ${words.fromFile}`}

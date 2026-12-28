@@ -36,11 +36,11 @@ import { NewSessionButton } from '../terminal/new-session-button';
 import { TicketSession } from '../ticket/ticket-page';
 import { WorkItemMenu } from './remove-work-item';
 
-const LIST = 'card divide-y overflow-hidden';
+const LIST = 'border-t pt-1';
 
 export function PullRequestLine({ pr }: { pr: PullRequest }) {
   return (
-    <li className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2">
+    <li className="flex min-h-(--row-h) flex-wrap items-center gap-x-3 gap-y-1 rounded-sm px-1 text-sm hover:bg-fill pointer-coarse:min-h-11">
       <GitPullRequest aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
       <PullRequestHover pr={pr}>
         <a
@@ -49,16 +49,13 @@ export function PullRequestLine({ pr }: { pr: PullRequest }) {
           rel="noopener noreferrer"
           className="min-w-0 flex-1 truncate text-foreground no-underline hover:underline"
         >
-          <span className="font-medium tabular-nums">{prNumber(pr)}</span>{' '}
-          <RecordTitle title={pr.title} />
+          <span className="font-mono text-xs">{prNumber(pr)}</span> <RecordTitle title={pr.title} />
         </a>
       </PullRequestHover>
       <SyncWarning error={pr.syncError} />
       <PullRequestChips pr={pr} />
       {pr.sourceBranch && (
-        <span className="max-w-56 truncate text-muted-foreground text-xs max-md:hidden">
-          {pr.sourceBranch}
-        </span>
+        <span className="fact max-w-56 truncate max-md:hidden">{pr.sourceBranch}</span>
       )}
     </li>
   );
@@ -169,7 +166,7 @@ export function WorkItemPage({ id }: { id: string }) {
         <span className="mr-2">{item.key}</span>
         <RecordTitle title={item.title} className={item.title ? undefined : 'font-normal'} />
       </PageTitle>
-      <p className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-muted-foreground text-sm">
+      <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground text-xs">
         <WorkItemChips item={item} />
         <span>{TRACKER[item.tracker]}</span>
         {syncProblem(item) && (
@@ -179,18 +176,16 @@ export function WorkItemPage({ id }: { id: string }) {
           </span>
         )}
         {item.scope && <span>{item.scope}</span>}
-        <span className="font-medium text-foreground">
-          {sessions.length === 1 ? '1 session' : `${sessions.length} sessions`}
-        </span>
+        <span>{sessions.length === 1 ? '1 session' : `${sessions.length} sessions`}</span>
         {newest && <span>Active {ago(lastActive(newest), now)}</span>}
         {totalCount(counts) > 0 && <KindCounts counts={counts} />}
         {!item.fetchedAt && <span>Title and state arrive once the tracker is synced.</span>}
       </p>
 
-      <div className="mt-6 grid items-start gap-6 xl:grid-cols-2">
+      <div className="mt-4 grid items-start gap-x-8 gap-y-6 xl:grid-cols-2">
         <section aria-labelledby="work-sessions" className="min-w-0">
-          <h2 id="work-sessions" className="mb-3 type-section">
-            Sessions <span className="font-normal text-muted-foreground">{sessions.length}</span>
+          <h2 id="work-sessions" className="mb-1 px-1 type-section">
+            Sessions <span className="fact font-normal">{sessions.length}</span>
           </h2>
           {sessions.length > 0 ? (
             <ul className={LIST}>
@@ -205,11 +200,10 @@ export function WorkItemPage({ id }: { id: string }) {
           )}
           {mentions.length > 0 && (
             <>
-              <h3 id="work-mentions" className="mt-6 mb-3 type-section">
-                {MENTIONS}{' '}
-                <span className="font-normal text-muted-foreground">{mentions.length}</span>
+              <h3 id="work-mentions" className="mt-6 px-1 type-section">
+                {MENTIONS} <span className="fact font-normal">{mentions.length}</span>
               </h3>
-              <p className="-mt-2 mb-3 text-muted-foreground text-sm">
+              <p className="mb-1 px-1 text-muted-foreground text-xs">
                 Their transcripts name {item.key}; their evidence is about other work.
               </p>
               <ul className={LIST} aria-labelledby="work-mentions">
@@ -223,9 +217,8 @@ export function WorkItemPage({ id }: { id: string }) {
           )}
         </section>
         <section aria-labelledby="work-prs" className="min-w-0">
-          <h2 id="work-prs" className="mb-3 type-section">
-            Pull requests{' '}
-            <span className="font-normal text-muted-foreground">{data.pullRequests.length}</span>
+          <h2 id="work-prs" className="mb-1 px-1 type-section">
+            Pull requests <span className="fact font-normal">{data.pullRequests.length}</span>
           </h2>
           {data.pullRequests.length > 0 ? (
             <ul className={LIST}>
@@ -242,7 +235,7 @@ export function WorkItemPage({ id }: { id: string }) {
       {withEvidence.length > 0 && (
         <section aria-labelledby="work-evidence" className="mt-8">
           <h2 id="work-evidence" className="type-section">
-            Evidence <span className="font-normal text-muted-foreground">{totalCount(counts)}</span>
+            Evidence <span className="fact font-normal">{totalCount(counts)}</span>
           </h2>
           {withEvidence.map((session, i) => (
             <TicketSession key={session.id} card={session} detail={details[i]} />

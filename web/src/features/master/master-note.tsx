@@ -20,7 +20,7 @@ export function NoteBody({
   const title = noteTitle(note);
   return (
     <>
-      <p className="font-medium">{title}</p>
+      <p className="font-semibold">{title}</p>
       <p
         className={cn(
           'whitespace-pre-wrap text-sm',
@@ -31,12 +31,7 @@ export function NoteBody({
       </p>
       {note.kind !== 'ended' && (
         <div className="flex gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-7"
-            onClick={() => go(`/sessions/${note.target.hosted}`)}
-          >
+          <Button size="sm" variant="outline" onClick={() => go(`/sessions/${note.target.hosted}`)}>
             {NOTE.open}
           </Button>
           <NoteReply title={note.target.title} onReply={() => onReply(note.target.hosted)} />
@@ -96,7 +91,7 @@ export function NoteReply({
     <Button
       size="sm"
       variant="ghost"
-      className={cn('h-7', className)}
+      className={className}
       aria-label={NOTE.replyLabel(title)}
       onClick={onReply}
     >

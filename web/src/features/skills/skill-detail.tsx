@@ -66,7 +66,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 function PathValue({ path }: { path: string }) {
   return (
     <span className="flex min-w-0 items-start gap-1">
-      <code className="min-w-0 break-all font-mono text-[0.78125rem] leading-6">{path}</code>
+      <code className="min-w-0 break-all font-mono text-xs leading-6">{path}</code>
       <CopyButton
         text={path}
         what="the path"
@@ -150,7 +150,7 @@ function FieldValue({ field }: { field: SkillField }) {
   const value = field.value;
   if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
     return (
-      <pre className="overflow-x-auto rounded-lg bg-muted px-3 py-2 font-mono text-[0.78125rem]">
+      <pre className="overflow-x-auto rounded-md bg-(--code-bg) px-3 py-2 font-mono text-xs">
         {fieldText(value)}
       </pre>
     );
@@ -159,7 +159,7 @@ function FieldValue({ field }: { field: SkillField }) {
     return (
       <span className="flex flex-wrap gap-1">
         {value.map((v) => (
-          <code key={v} className="rounded-md bg-fill px-1.5 font-mono text-[0.78125rem]">
+          <code key={v} className="rounded-md bg-fill px-1.5 font-mono text-xs">
             {v}
           </code>
         ))}
@@ -192,7 +192,7 @@ function Facts({
       </Fact>
       {plugin && (
         <Fact label={SKILLS.plugin}>
-          <code className="font-mono text-[0.78125rem]">{plugin.id}</code>,{' '}
+          <code className="font-mono text-xs">{plugin.id}</code>,{' '}
           {SKILLS.pluginVersion(plugin.version)}
           {plugin.installs.length > 1 && `, ${SKILLS.installs(plugin.installs.length)}`}
           {plugin.enabled !== true && (
@@ -299,7 +299,7 @@ function Usage({
                 <Link
                   to="/s/$id"
                   params={{ id: u.sessionId }}
-                  className="flex min-w-0 items-baseline gap-2 rounded-lg px-2 py-1 text-sm no-underline hover:bg-fill/60 pointer-coarse:py-2.5"
+                  className="flex min-w-0 items-baseline gap-2 rounded-sm px-2 py-1 text-sm no-underline hover:bg-fill pointer-coarse:py-2.5"
                 >
                   <span className="min-w-0 flex-1 truncate">
                     {title.ticket && <span className="mr-1 font-semibold">{title.ticket}</span>}
@@ -375,7 +375,7 @@ export function SkillDetail({
         >
           <ChevronLeft aria-hidden="true" />
         </Button>
-        <p className="min-w-0 flex-1 truncate pl-1 font-medium">
+        <p className="min-w-0 flex-1 truncate pl-1 font-semibold">
           {prefix && <span className="font-normal text-muted-foreground">{prefix}</span>}
           {skill.name}
         </p>
@@ -387,15 +387,13 @@ export function SkillDetail({
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
-        <article className="grid grid-cols-[minmax(0,1fr)] max-w-[80ch] gap-8 px-4 py-5 sm:px-6">
+        <article className="grid grid-cols-[minmax(0,1fr)] max-w-[80ch] gap-6 px-4 py-3 sm:px-6">
           <header className="grid grid-cols-[minmax(0,1fr)] gap-3">
             <div className="grid grid-cols-[minmax(0,1fr)] gap-1">
-              <h2 className="break-words font-semibold text-[1.375rem] leading-tight tracking-[-0.015em]">
-                {skill.name}
-              </h2>
+              <h2 className="break-words font-semibold text-lg">{skill.name}</h2>
               <p className="text-muted-foreground text-sm">
                 {SKILLS.invokedAs}{' '}
-                <code className="rounded-md bg-fill px-1.5 font-mono text-[0.78125rem] text-foreground">
+                <code className="rounded-md bg-fill px-1.5 font-mono text-xs text-foreground">
                   /{skill.invocation}
                 </code>
               </p>
@@ -403,7 +401,7 @@ export function SkillDetail({
             {state !== 'on' && (
               <p
                 data-skill-state={state}
-                className="flex items-start gap-2 rounded-xl bg-fill px-3 py-2 text-sm"
+                className="flex items-start gap-2 rounded-md bg-fill px-3 py-2 text-sm"
               >
                 <PowerOff
                   aria-hidden="true"
@@ -413,7 +411,7 @@ export function SkillDetail({
               </p>
             )}
             {skill.vitrine && (
-              <p className="flex items-start gap-2 rounded-xl bg-tint px-3 py-2 text-sm text-tint-ink">
+              <p className="flex items-start gap-2 rounded-md bg-fill px-3 py-2 text-sm">
                 <Mark className="mt-0.5 size-4" />
                 <span>
                   <span className="font-semibold">{SKILLS.vitrine}.</span> {SKILLS.vitrineNote}
@@ -424,19 +422,15 @@ export function SkillDetail({
             <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
               <h3 className="sr-only">{SKILLS.description}</h3>
               {skill.description ? (
-                <p className="whitespace-pre-line break-words text-[1.0625rem] leading-relaxed">
-                  {skill.description}
-                </p>
+                <p className="whitespace-pre-line break-words text-base">{skill.description}</p>
               ) : (
                 <>
                   <p className="text-muted-foreground text-sm">{SKILLS.fallbackNote}</p>
-                  {skill.fallback && (
-                    <p className="break-words text-[1.0625rem] leading-relaxed">{skill.fallback}</p>
-                  )}
+                  {skill.fallback && <p className="break-words text-base">{skill.fallback}</p>}
                 </>
               )}
               {skill.whenToUse && (
-                <p className="break-words text-[0.9375rem] leading-relaxed">
+                <p className="break-words text-base">
                   <span className="font-medium">{SKILLS.whenToUse}:</span> {skill.whenToUse}
                 </p>
               )}
@@ -450,7 +444,7 @@ export function SkillDetail({
                   <li
                     key={`${p.kind} ${p.path ?? ''} ${p.others?.join(' ') ?? ''}`}
                     data-hint={p.kind}
-                    className="flex items-start gap-2.5 rounded-xl bg-fill/70 px-3 py-2 text-sm"
+                    className="flex items-start gap-2.5 rounded-md bg-fill px-3 py-2 text-sm"
                   >
                     <Lightbulb
                       aria-hidden="true"
@@ -511,7 +505,7 @@ export function SkillDetail({
               <CollapsibleContent>
                 <div className="mt-2 grid gap-1">
                   <PathValue path={detail.data.file} />
-                  <pre className="max-h-[70dvh] overflow-auto rounded-xl bg-muted px-3 py-2.5 font-mono text-[0.78125rem] leading-relaxed">
+                  <pre className="max-h-[70dvh] overflow-auto rounded-md bg-(--code-bg) px-3 py-2.5 font-mono text-xs leading-relaxed">
                     {detail.data.raw}
                   </pre>
                 </div>

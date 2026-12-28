@@ -448,7 +448,8 @@ test('each setting of the registry stands on the page once, in its own group', a
       ),
     );
   // The server keeps to these three already; the page has no row for them yet (settings-page.tsx).
-  const noRowYet = ['inboxFinishedAfterMinutes', 'inboxMutedSessions', 'inboxQuiet'];
+  // Glass does nothing any more: its key stays, its row went.
+  const noRowYet = ['glass', 'inboxFinishedAfterMinutes', 'inboxMutedSessions', 'inboxQuiet'];
   const drawn = SETTINGS.filter((s) => !noRowYet.includes(s.key));
   expect(rows.sort()).toEqual(drawn.map((s) => `settings-${s.group} ${s.key}`).sort());
 });
@@ -588,9 +589,12 @@ test('the group index: every group, a jump by mouse and by key lands in the grou
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/settings');
   const index = page.getByRole('navigation', { name: 'Groups of settings' });
-  const links = index.getByRole('link');
+  const links = index.locator('a[data-index-group]');
   await expect(links.first()).toBeVisible();
-  // Every group of the page is in it, in the page's order; the page shows one of them.
+  // Every group of the page is in it, under five headings, in the page's order; the page shows one.
+  await expect(index.getByRole('list')).toHaveCount(5);
+  expect(Math.round((await index.boundingBox())?.width ?? 0)).toBe(200);
+  expect(Math.round((await links.first().boundingBox())?.height ?? 0)).toBe(28);
   const headings = await page
     .getByRole('main')
     .locator('section[data-group] h2')
@@ -599,18 +603,20 @@ test('the group index: every group, a jump by mouse and by key lands in the grou
   const shown = page.getByRole('main').locator('section[data-group]').filter({ visible: true });
   await expect(shown).toHaveCount(1);
   await expect(index.locator('[aria-current]')).toHaveText(headings[0] ?? '');
-  // Its title stands above its card, both on the same edge.
+  // Its title stands above its settings, both on the same edge; a setting is at most 52 px.
   const title = await shown.locator('h2').boundingBox();
-  const panel = await shown.locator('.card').first().boundingBox();
+  const panel = await shown.locator('[data-group-card]').first().boundingBox();
   expect(Math.abs((title?.x ?? 0) - (panel?.x ?? 99))).toBeLessThan(1);
   expect((title?.y ?? 999) + (title?.height ?? 0)).toBeLessThanOrEqual(panel?.y ?? 0);
   for (const group of SETTING_GROUPS)
     await expect(links.getByText(group.label, { exact: true })).toHaveCount(1);
 
-  // First in the page's tab order (where the skip link leads): the index.
+  // First in the page's tab order (where the skip link leads): the search, then the index.
   await page.locator('#main').focus();
   await page.keyboard.press('Tab');
-  await expect(links.first()).toBeFocused();
+  await expect(page.getByRole('searchbox')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(index.getByRole('link').first()).toBeFocused();
 
   // A click shows that group alone and its heading takes the focus; the address names it.
   const lastGroup = headings.at(-1) ?? '';
@@ -641,6 +647,36 @@ test('the group index: every group, a jump by mouse and by key lands in the grou
   await page.getByRole('option', { name: before, exact: true }).click();
   await expect(heading(before)).toBeFocused();
   await expect(chooser).toHaveText(before);
+});
+
+test('a changed setting has a bar in the gutter; Changed lists them all; a long help has More', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await patch(page.request, { chatWidth: 'wider', helperModel: 'sonnet' });
+  await page.goto('/settings?group=appearance');
+  const main = page.getByRole('main');
+  const row = main.locator('[data-setting="chatWidth"]');
+  await expect(row.locator('[data-changed-mark]')).toBeVisible();
+  await expect(main.locator('[data-setting="theme"] [data-changed-mark]')).toHaveCount(0);
+  // One line of help, cut, the rest behind More.
+  expect((await row.boundingBox())?.height ?? 99).toBeLessThanOrEqual(52);
+  await row.getByRole('button', { name: 'More about Chat width' }).click();
+  await expect(row.getByRole('button', { name: 'Less about Chat width' })).toBeVisible();
+  expect((await row.boundingBox())?.height ?? 0).toBeGreaterThan(52);
+
+  // The index's first entry: what is changed in every group, and nothing else.
+  const index = page.getByRole('navigation', { name: 'Groups of settings' });
+  await index.getByRole('link').first().click();
+  await expect(page).toHaveURL(/\/settings\?group=changed$/);
+  await expect(main.getByRole('heading', { level: 2, name: 'Changed' })).toBeFocused();
+  const rows = main.locator('[data-setting]').filter({ visible: true });
+  await expect(main.locator('[data-setting="helperModel"]')).toBeVisible();
+  await expect(row).toBeVisible();
+  expect(await rows.count()).toBe(await rows.locator('[data-changed-mark]').count());
+  // Reset, and it leaves the list.
+  await row.getByRole('button', { name: 'Reset Chat width to Wide' }).click();
+  await expect(row).toBeHidden();
 });
 
 test('the search shows the matching rows alone, then the whole group; one clear button', async ({
@@ -770,7 +806,7 @@ test('the group index: hovering a group looks unlike the current one', async ({ 
   const index = page.getByRole('navigation', { name: 'Groups of settings' });
   const current = index.locator('[aria-current]');
   await expect(current).toHaveCount(1);
-  const other = index.locator('a:not([aria-current])').nth(2);
+  const other = index.locator('a[data-index-group]:not([aria-current])').nth(2);
   await other.hover();
   const look = (link: typeof other) =>
     link.evaluate((el) => {

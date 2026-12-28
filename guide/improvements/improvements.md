@@ -10,7 +10,7 @@ A session that hit something the sessions after it would hit too (a correction f
 
 ## The Improvements page
 
-**Improvements** (an icon in the sidebar, or under **More pages**, the three dots, G V, or the palette; Advanced mode) has four views: **Suggestions**, **Batches** to decide, the **Reviewer** and its runs, and **Rules**, what was applied and whether it helped. **Suggestions** lists every suggestion in tabs by state (**New**, **Proposed**, **Approved**, **Applied**, **Rejected** and the rest), with **Filters** by target, project, session and source, and **Search suggestions**. A row shows the change, its target, where it came from and its session; open it for the whole change and its evidence. A waiting one can be withdrawn: **Withdraw** in its menu, or w.
+**Improvements** (an icon in the sidebar, or under **More pages**, the three dots, G V, or the palette; Advanced mode) has one row of tabs: **New** and **Proposed** suggestions, **Batches** to decide, **Rules**, what was applied and whether it helped, and the **Reviewer** and its runs. The other states (**Approved**, **Applied**, **Rejected** and the rest) are in **Filters**, with the target, project, session and source; **Search suggestions** is beside it. A line shows the change, its target, its session and where it came from; the whole change and its evidence stand beside the list, and j and k move through it. A waiting one can be withdrawn: **Withdraw**, in its menu too, or w.
 
 A session's page shows its own in a **Suggestions** block.
 

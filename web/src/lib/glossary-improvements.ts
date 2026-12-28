@@ -35,7 +35,8 @@ export const IMPROVE = {
     withdrawn: 'Withdrawn',
   } satisfies Record<SuggestionState, string>,
   all: 'All',
-  tabs: 'Suggestions by state',
+  /** The way back from a suggestion or a change to its list, where only one shows. */
+  back: 'Back to the list',
   /** What a suggestion would change, without its scope. */
   target: {
     global: 'Global instructions',
@@ -78,6 +79,7 @@ export const IMPROVE = {
   // filters and search
   filters: 'Filters',
   filterBy: {
+    state: 'State',
     target: 'Target',
     project: 'Project',
     session: 'Session',
@@ -156,6 +158,8 @@ export const DECIDE = {
   /** The page's three views. */
   view: { suggestions: 'Suggestions', batches: 'Batches', reviewer: 'Reviewer', rules: 'Rules' },
   views: 'Improvements views',
+  /** The Batches view's list of changes. */
+  changes: 'Changes',
   // a batch
   batch: (at: string) => `Batch reviewed ${at}`,
   toDecide: (n: number) => `${n} ${n === 1 ? 'change' : 'changes'} to decide`,

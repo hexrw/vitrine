@@ -7,6 +7,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { addSection, changeSection, removeSection } from '@/api/sections';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
+import { CardFrame } from '@/features/conversation/card-frame';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { OnMac } from '@/features/remote/on-mac';
 import { HELPER_TEXT } from '@/lib/glossary-helper';
@@ -35,8 +36,11 @@ export function SectionCard({ card, go }: { card: SectionProposal; go: (path: st
   });
   const name = card.current ?? card.input?.title ?? '';
   return (
-    <div className="grid gap-2 rounded-xl bg-card p-3 shadow-card" data-section-card="">
-      <p className="font-medium">{words.title[card.action](name, card.projectName)}</p>
+    <CardFrame
+      tone={apply.isSuccess ? 'plain' : 'waiting'}
+      title={words.title[card.action](name, card.projectName)}
+      data-section-card=""
+    >
       <dl className="grid gap-1.5 text-xs">
         {card.lines.map((line) => (
           <div key={line.label} className="grid gap-0.5">
@@ -44,7 +48,7 @@ export function SectionCard({ card, go }: { card: SectionProposal; go: (path: st
             <dd
               className={
                 line.label === 'Instructions'
-                  ? 'max-h-48 overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-muted/60 px-2 py-1.5'
+                  ? 'max-h-48 overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-(--code-bg) px-2 py-1.5'
                   : 'whitespace-pre-wrap break-words'
               }
             >
@@ -60,7 +64,6 @@ export function SectionCard({ card, go }: { card: SectionProposal; go: (path: st
         <OnMac>
           <Button
             size="sm"
-            className="h-7"
             variant={card.action === 'remove' ? 'destructive' : 'default'}
             disabled={apply.isPending || apply.isSuccess}
             onClick={() => apply.mutate()}
@@ -73,7 +76,7 @@ export function SectionCard({ card, go }: { card: SectionProposal; go: (path: st
           <Button
             variant="link"
             size="sm"
-            className="h-7 px-0"
+            className="px-0"
             onClick={() => go(`/p/${encodeURIComponent(card.project)}#sections`)}
           >
             {words.open}
@@ -84,6 +87,6 @@ export function SectionCard({ card, go }: { card: SectionProposal; go: (path: st
           </span>
         )}
       </div>
-    </div>
+    </CardFrame>
   );
 }

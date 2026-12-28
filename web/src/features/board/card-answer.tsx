@@ -37,7 +37,7 @@ export default function CardAnswer({ sessionId }: { sessionId: string }) {
       {open.map(({ record: r, session }) =>
         r.kind === 'question' ? (
           <section key={r.id} aria-label={r.text} className="grid gap-2">
-            <p className="font-medium text-sm leading-5">{r.text}</p>
+            <p className="font-semibold text-sm">{r.text}</p>
             <QuestionAnswerBox question={r} target={session} />
           </section>
         ) : null,

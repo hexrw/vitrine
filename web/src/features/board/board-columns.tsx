@@ -88,17 +88,12 @@ export function BoardColumns({
                 data-section-head={status}
                 onClick={() => setOpen(status, true)}
                 className={cn(
-                  'press flex w-full items-center gap-2 rounded-2xl bg-fill px-3 py-2.5 text-left font-semibold text-sm outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50',
+                  'flex w-full items-center gap-2 rounded-md bg-fill px-3 py-2.5 text-left font-semibold text-sm outline-none hover:bg-fill-strong focus-visible:ring-2 focus-visible:ring-ring',
                   side && 'min-h-48 flex-col px-0 py-3',
                 )}
               >
                 <StatusDot status={status} />
-                <span
-                  className={cn(
-                    'font-normal text-muted-foreground tabular-nums',
-                    side && 'order-first',
-                  )}
-                >
+                <span className={cn('fact font-normal', side && 'order-first')}>
                   {sessionCount(list)}
                 </span>
                 <span className={cn(side && '[writing-mode:vertical-rl]')}>
@@ -118,7 +113,7 @@ export function BoardColumns({
                 key={status}
                 aria-label={STATUS_LABEL[status]}
                 data-rail={status}
-                className={cn('min-w-0', side && 'sticky top-16')}
+                className={cn('min-w-0', side && 'sticky top-[calc(var(--bar-h)+0.5rem)]')}
               >
                 {rail}
               </section>
@@ -142,7 +137,7 @@ export function BoardColumns({
                     title="Fold to a rail"
                     data-section-head={status}
                     onClick={() => setOpen(status, false)}
-                    className="press ml-auto grid size-7 place-items-center rounded-full text-muted-foreground outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                    className="ml-auto grid size-7 place-items-center rounded-sm text-muted-foreground outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <ChevronDown
                       aria-hidden="true"

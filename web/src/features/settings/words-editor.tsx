@@ -46,13 +46,13 @@ export function WordsEditor({
           {words.map((w) => (
             <li
               key={w}
-              className="flex items-center gap-1 rounded-full bg-fill py-0.5 pr-0.5 pl-2.5 font-mono text-[0.8125rem]"
+              className="flex items-center gap-1 rounded-sm bg-fill py-0.5 pr-0.5 pl-2 font-mono text-xs"
             >
               {w}
               <Button
                 variant="ghost"
                 size="icon-xs"
-                className="size-5 rounded-full"
+                className="size-5"
                 aria-label={SETTINGS.wordRemove(w)}
                 title={SETTINGS.wordRemove(w)}
                 onClick={() =>

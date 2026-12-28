@@ -6,7 +6,7 @@ order: 1120
 keywords: [plan limits, limits, usage limit, 5 hour window, weekly limit, rate limit, quota, reset, max plan, accounts, several accounts, switch account]
 ---
 
-The **Usage** page shows **Plan limits**: how much of your plan's **5-hour window**, its **Weekly, all models** limit and each model's weekly limit is used, and when each resets. It stands under the spend. A reading more than five hours old is one line with its age and the weekly share, unless a limit in it is near: press **Plan limits** to open it.
+The **Usage** page shows **Plan limits**: how much of your plan's **5-hour window**, its **Weekly, all models** limit and each model's weekly limit is used, and when each resets. It stands beside what the spend went to, or under it in a narrow window. A reading more than five hours old is one line with its age and the weekly share, unless a limit in it is near: press **Plan limits** to open it.
 
 ## Where the figures come from
 

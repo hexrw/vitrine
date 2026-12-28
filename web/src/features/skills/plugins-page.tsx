@@ -80,8 +80,8 @@ function PluginSummaryLine({
             title={updatesOn ? PLUGINS.updatesAll : PLUGINS.updatesShow}
             onClick={() => onUpdates(!updatesOn)}
             className={cn(
-              'h-7 gap-1.5 rounded-full bg-fill px-3 tabular-nums pointer-coarse:h-11',
-              updatesOn && 'bg-tint text-tint-ink',
+              'h-7 gap-1.5 bg-fill px-3 tabular-nums pointer-coarse:h-11',
+              updatesOn && 'bg-fill-strong text-foreground',
             )}
           >
             <RefreshCw aria-hidden="true" />
@@ -106,7 +106,7 @@ function MarketplaceOverview({
   onRefresh: (name: string) => void;
 }) {
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6">
+    <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 sm:px-6">
       <div className="grid grid-cols-[minmax(0,1fr)] max-w-[72ch] gap-6">
         <p className="text-muted-foreground">{PLUGINS.pickOne}</p>
         <section
@@ -124,7 +124,7 @@ function MarketplaceOverview({
               return (
                 <li
                   key={m.name}
-                  className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 rounded-xl bg-fill/60 px-3.5 py-3"
+                  className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 border-b py-2"
                 >
                   <div className="grid min-w-0 gap-0.5 text-sm">
                     <span className="break-words font-medium">{m.name}</span>
@@ -150,7 +150,7 @@ function MarketplaceOverview({
                       onClick={() => onRefresh(m.name)}
                       aria-label={PLUGINS.refresh(m.name)}
                       title={PLUGINS.refreshHint}
-                      className="gap-1.5 rounded-full bg-card pointer-coarse:h-11"
+                      className="gap-1.5 pointer-coarse:h-11"
                     >
                       <RefreshCw
                         aria-hidden="true"
@@ -165,7 +165,7 @@ function MarketplaceOverview({
           </ul>
           <p className="text-muted-foreground text-sm">{PLUGINS.when}</p>
           <OnMac>
-            {!data.command && <p className="font-medium text-sm">{PLUGINS.noCommand}</p>}
+            {!data.command && <p className="font-semibold text-sm">{PLUGINS.noCommand}</p>}
           </OnMac>
         </section>
       </div>
@@ -265,7 +265,7 @@ export function PluginsPage({ id }: { id: string | null }) {
         {list.isPending ? (
           <div role="status" aria-label="Loading" className="grid gap-1 p-1">
             {[0, 1, 2, 3, 4, 5].map((i) => (
-              <Skeleton key={i} className="h-12 rounded-xl" />
+              <Skeleton key={i} className="h-12 " />
             ))}
           </div>
         ) : list.error ? (

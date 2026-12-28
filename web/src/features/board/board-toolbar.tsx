@@ -149,7 +149,7 @@ export function BoardToolbar({
     <div className={cn('relative', phone ? 'min-w-0 flex-1' : 'w-full max-sm:order-first sm:w-64')}>
       <Search
         aria-hidden="true"
-        className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground"
+        className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
       />
       <Input
         ref={inputRef}
@@ -157,7 +157,7 @@ export function BoardToolbar({
         aria-label="Find a session"
         placeholder="Find a session"
         aria-keyshortcuts="/"
-        className="h-8 rounded-full border-transparent bg-fill pl-10 focus-visible:bg-card phone:h-11"
+        className="h-8 pl-9 phone:h-11"
         value={text}
         onChange={(event) => {
           setText(event.target.value);
@@ -205,7 +205,7 @@ export function BoardToolbar({
             aria-label={FILTERS.count(on)}
             aria-haspopup="dialog"
             aria-expanded={sheet === 'open'}
-            className={cn('h-11 shrink-0 bg-fill px-4', on > 0 && 'bg-tint text-tint-ink')}
+            className={cn('h-11 shrink-0 bg-fill px-4', on > 0 && 'bg-fill-strong font-semibold')}
             onPointerDown={() => void loadSheet()}
             onClick={() => setSheet('open')}
           >

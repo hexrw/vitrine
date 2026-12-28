@@ -76,7 +76,7 @@ export function CardMoreButton({ entry, className }: { entry: BoardEntry; classN
       data-card-more=""
       onClick={(event) => openCardMenu(entry, event.currentTarget, 'button')}
       className={cn(
-        'press absolute z-10 grid size-7 place-items-center rounded-full outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:size-11',
+        'absolute z-10 grid size-7 place-items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-11',
         open
           ? 'opacity-100'
           : 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 max-md:opacity-100 pointer-coarse:opacity-100',
@@ -90,7 +90,7 @@ export function CardMoreButton({ entry, className }: { entry: BoardEntry; classN
 
 /**
  * A card's Answer, where it shows a question the board can answer (lib/board-answer.ts): always
- * there, in the waiting colour; the answer box opens over the card, loaded the first time.
+ * there; the answer box opens over the card, loaded the first time.
  */
 export function CardAnswerButton({ entry, className }: { entry: BoardEntry; className?: string }) {
   'use no memo';
@@ -111,7 +111,7 @@ export function CardAnswerButton({ entry, className }: { entry: BoardEntry; clas
           aria-label={ANSWER_HERE.label(`${title.ticket ? `${title.ticket} ` : ''}${title.name}`)}
           data-card-answer=""
           className={cn(
-            'press absolute z-10 inline-flex h-7 items-center gap-1 rounded-full bg-waiting-wash px-2.5 font-medium text-[0.75rem] text-waiting-ink shadow-sm ring-1 ring-waiting/40 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:h-11 pointer-coarse:px-3.5',
+            'absolute z-10 inline-flex h-7 items-center gap-1 rounded-md border border-input bg-background px-2.5 font-semibold text-foreground text-xs hover:bg-(--card-nested) outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11 pointer-coarse:px-3.5',
             className,
           )}
         >

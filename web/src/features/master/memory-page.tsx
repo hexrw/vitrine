@@ -13,7 +13,7 @@ import type {
 } from '@shared/types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { Download, Pin } from 'lucide-react';
+import { Download } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 import {
   addInstruction,
@@ -24,6 +24,7 @@ import {
   memoryVersions,
   restoreMemory,
 } from '@/api/master';
+import { EmptyLine } from '@/components/empty-state';
 import { PageFrame, PageTitle } from '@/components/page-frame';
 import { MenuEntries, MoreButton, RowMenu, useRowMenu } from '@/components/row-menu';
 import {
@@ -36,7 +37,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -131,20 +131,20 @@ export function MemoryPage(): ReactNode {
       key={m.id}
       id={`memory-${m.id}`}
       data-memory={m.id}
-      className="flex items-start gap-2 rounded-xl bg-card px-3 py-2 shadow-card"
+      className="flex items-start gap-2 rounded-sm px-1 py-1 hover:bg-fill"
       {...menu.triggers(m)}
     >
       <div className="min-w-0 grow">
-        <p className="whitespace-pre-wrap break-words text-sm">
+        <p className="whitespace-pre-wrap break-words text-sm">{m.text}</p>
+        <p className="text-muted-foreground text-xs">
           {m.pinned && (
-            <Badge variant="secondary" className="me-1.5 align-middle">
-              <Pin aria-hidden="true" />
-              {MEMORY_TEXT.pinned}
-            </Badge>
+            <>
+              <span className="font-semibold text-foreground">{MEMORY_TEXT.pinned}</span>
+              {' · '}
+            </>
           )}
-          {m.text}
+          {line}
         </p>
-        <p className="mt-0.5 text-muted-foreground text-xs">{line}</p>
       </div>
       <MoreButton
         name={m.text}
@@ -178,15 +178,9 @@ export function MemoryPage(): ReactNode {
       }
     >
       <div className="flex flex-col gap-5">
-        <header>
-          <PageTitle>{MEMORY_TEXT.title}</PageTitle>
-          <p className="mt-1 text-muted-foreground text-sm">{MEMORY_TEXT.about}</p>
-          {memories.length > 0 && (
-            <p className="mt-1 text-muted-foreground text-xs">{MEMORY_TEXT.keys}</p>
-          )}
-        </header>
+        <PageTitle>{MEMORY_TEXT.title}</PageTitle>
         {!enabled && (
-          <p className="rounded-lg bg-muted px-3 py-2 text-sm" data-memory-off="">
+          <p className="px-1 text-sm" data-memory-off="">
             {MEMORY_TEXT.off}
           </p>
         )}
@@ -198,7 +192,7 @@ export function MemoryPage(): ReactNode {
         {data && (
           <section aria-labelledby="memory-instructions" className="grid gap-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 id="memory-instructions" className="font-medium text-sm">
+              <h2 id="memory-instructions" className="px-1 type-section">
                 {MEMORY_TEXT.instructions}
               </h2>
               <Button
@@ -210,33 +204,34 @@ export function MemoryPage(): ReactNode {
                 {MEMORY_TEXT.add}
               </Button>
             </div>
-            <p className="text-muted-foreground text-xs">
+            <p className="px-1 text-muted-foreground text-xs">
               {instructions.length > 0
                 ? MEMORY_TEXT.instructionsAbout
                 : MEMORY_TEXT.instructionsEmpty}
             </p>
             {instructions.length > 0 && (
-              <ol className="grid gap-2" aria-label={MEMORY_TEXT.instructions}>
+              <ol className="border-t pt-1" aria-label={MEMORY_TEXT.instructions}>
                 {instructions.map((m) => item(m, instructionLine(m, now)))}
               </ol>
             )}
             {retired.length > 0 && (
               <>
-                <h3 className="text-muted-foreground text-xs">{MEMORY_TEXT.retired}</h3>
-                <ul className="grid gap-2 opacity-80" aria-label={MEMORY_TEXT.retired}>
+                <h3 className="px-1 text-muted-foreground text-xs">{MEMORY_TEXT.retired}</h3>
+                <ul
+                  className="border-t pt-1 text-muted-foreground"
+                  aria-label={MEMORY_TEXT.retired}
+                >
                   {retired.map((m) => item(m, instructionLine(m, now)))}
                 </ul>
               </>
             )}
           </section>
         )}
-        {data && memories.length === 0 && (
-          <p className="text-muted-foreground text-sm">{MEMORY_TEXT.empty}</p>
-        )}
+        {data && memories.length === 0 && <EmptyLine>{MEMORY_TEXT.empty}</EmptyLine>}
         {memoryGroups(rest).map((group) => (
           <section key={group.key} aria-labelledby={`memory-${group.key}`} className="grid gap-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 id={`memory-${group.key}`} className="font-medium text-sm">
+              <h2 id={`memory-${group.key}`} className="px-1 type-section">
                 {group.title}
               </h2>
               {group.scope === 'project' && group.scopeId && (
@@ -245,7 +240,9 @@ export function MemoryPage(): ReactNode {
                 </Button>
               )}
             </div>
-            <ul className="grid gap-2">{group.memories.map((m) => item(m, memoryLine(m, now)))}</ul>
+            <ul className="border-t pt-1">
+              {group.memories.map((m) => item(m, memoryLine(m, now)))}
+            </ul>
           </section>
         ))}
       </div>
@@ -412,7 +409,7 @@ function VersionsDialog({
         )}
         <ol className="grid max-h-80 gap-2 overflow-y-auto">
           {versions.map((v) => (
-            <li key={v.id} className="flex items-start gap-2 rounded-lg bg-muted px-3 py-2">
+            <li key={v.id} className="flex items-start gap-2 border-b pb-2 last:border-b-0">
               <div className="min-w-0 grow">
                 <p className="whitespace-pre-wrap break-words text-sm">{v.text}</p>
                 <p className="mt-0.5 text-muted-foreground text-xs">{ago(v.at, now)}</p>

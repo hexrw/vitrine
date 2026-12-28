@@ -6,8 +6,6 @@ import { modelName } from './usage';
 
 export const USAGE = {
   title: 'Usage',
-  intro:
-    'What your Claude sessions and their subagents used: tokens, and what they would cost at list price.',
   listPrice: 'at list price',
   listPriceNote: (checked: string) =>
     `List price is what the Claude API charges per token (prices of ${checked}). On a Claude plan it is a measure of use, not what you pay.`,
@@ -21,10 +19,9 @@ export const USAGE = {
   // The headline figures.
   cost: 'Cost at list price',
   tokensTotal: 'Tokens',
-  sessions: 'Sessions',
-  work: 'Working time',
-  workNote: 'sessions and subagents added up',
-  sessionsUnknown: 'older days kept as totals only',
+  sessionsFact: (n: number) => (n === 1 ? '1 session' : `${n} sessions`),
+  workFact: (time: string) => `${time} working`,
+  workNote: 'Working time, sessions and subagents added up',
   vsBefore: (days: number) => (days === 1 ? 'than the day before' : `than the ${days} days before`),
   more: (pct: number) => `${pct}% more`,
   less: (pct: number) => `${pct}% less`,
@@ -52,6 +49,8 @@ export const USAGE = {
     subagents: 'Of all of it, subagents',
     rewriteNote: (pct: string) => `${pct} of them after the cache had expired`,
   },
+  // The columns of what it went to.
+  columns: { what: 'What', share: 'Share', tokens: 'Tokens', cost: 'Cost' },
   // Splits.
   splitTitle: 'Split by',
   splits: { project: 'Project', model: 'Model', kind: 'Kind' },
@@ -119,8 +118,6 @@ export const USAGE = {
   },
   // The time table below (GET /api/usage).
   timeTitle: 'Working time and turns',
-  timeIntro:
-    'Per day, project or ticket: how long sessions worked, their turns and prompts, and their tokens.',
   timeGroup: 'Group',
   timeTooLong: (days: number) => `This table covers ${days} days at most: pick a shorter range.`,
   timeCaption: (by: string) => `Working time and turns ${by}; the column headers sort it`,

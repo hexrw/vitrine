@@ -16,6 +16,8 @@ import { allTokens, figure, money, reasonWords, tokensShort } from '@/lib/usage-
 
 const SHOWN_AGENTS = 8;
 
+const LINE = 'flex min-h-(--row-h) min-w-0 items-center gap-3';
+
 export function SessionPart({
   sessionId,
   cost,
@@ -30,7 +32,7 @@ export function SessionPart({
     <section
       aria-labelledby="usage-session"
       data-usage-session={sessionId}
-      className="mt-6 rounded-2xl border border-primary/25 bg-card p-4 sm:p-5"
+      className="mt-4 border-y py-3"
     >
       <div className="flex min-w-0 items-start gap-3">
         <div className="min-w-0 flex-1">
@@ -75,7 +77,7 @@ export function SessionPart({
             className="mt-3"
           />
         ) : (
-          <Skeleton className="mt-3 h-24 w-full rounded-xl" />
+          <Skeleton className="mt-3 h-24 w-full" />
         )
       ) : data.removed ? (
         <p className="mt-3 text-sm" data-usage-removed="">
@@ -84,16 +86,12 @@ export function SessionPart({
       ) : (
         <div className="mt-3 grid gap-4">
           <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-            <span className="font-semibold text-[1.125rem] tabular-nums">
-              {figure(data.total, cost)}
-            </span>
+            <span className="font-semibold text-sm tabular-nums">{figure(data.total, cost)}</span>
             {cost && <span className="text-muted-foreground">{USAGE.listPrice}</span>}
-            <span className="text-muted-foreground tabular-nums">
-              {USAGE.tokens(tokensShort(allTokens(data.total)))}
-            </span>
-            <span className="text-muted-foreground">{duration(data.total.workMs)}</span>
+            <span className="fact">{USAGE.tokens(tokensShort(allTokens(data.total)))}</span>
+            <span className="fact">{duration(data.total.workMs)}</span>
             {data.agents.length > 0 && (
-              <span className="text-muted-foreground">{USAGE.agents(data.agents.length)}</span>
+              <span className="fact">{USAGE.agents(data.agents.length)}</span>
             )}
             <HeavyMark heavy={data.heavy} />
           </p>
@@ -112,7 +110,7 @@ export function SessionPart({
           )}
           {data.reasons.length > 0 && (
             <div>
-              <h3 className="font-medium text-sm">{USAGE.sessionWhy}</h3>
+              <h3 className="type-section">{USAGE.sessionWhy}</h3>
               <ul className="mt-1 grid list-disc gap-0.5 pl-5 text-sm">
                 {data.reasons.map((r) => (
                   <li key={r.kind}>{reasonWords(r, cost)}</li>
@@ -122,31 +120,37 @@ export function SessionPart({
           )}
           <div className="grid gap-4 md:grid-cols-2">
             <div>
-              <h3 className="font-medium text-sm">{USAGE.sessionAgents}</h3>
-              <ul className="mt-1 grid gap-1.5 text-sm">
-                <li className="flex min-w-0 items-baseline gap-3">
+              <h3 className="type-section">{USAGE.sessionAgents}</h3>
+              <ul className="mt-1 border-t text-sm">
+                <li className={LINE}>
                   <span className="min-w-0 flex-1 truncate">{USAGE.sessionOwn}</span>
-                  <span className="shrink-0 tabular-nums">{figure(data.main, cost)}</span>
+                  <span className="shrink-0 font-mono text-xs tabular-nums">
+                    {figure(data.main, cost)}
+                  </span>
                 </li>
                 {data.agents.slice(0, SHOWN_AGENTS).map((a) => (
-                  <li key={a.agentId} className="flex min-w-0 items-baseline gap-3">
+                  <li key={a.agentId} className={LINE}>
                     <span className="min-w-0 flex-1 truncate">
-                      <span className="font-medium">{a.kind}</span>
+                      {a.kind}
                       {a.label && <span className="text-muted-foreground"> · {a.label}</span>}
                     </span>
                     <HeavyMark heavy={a.heavy} />
-                    <span className="shrink-0 tabular-nums">{figure(a.total, cost)}</span>
+                    <span className="shrink-0 font-mono text-xs tabular-nums">
+                      {figure(a.total, cost)}
+                    </span>
                   </li>
                 ))}
               </ul>
             </div>
             <div>
-              <h3 className="font-medium text-sm">{USAGE.sessionModels}</h3>
-              <ul className="mt-1 grid gap-1.5 text-sm">
+              <h3 className="type-section">{USAGE.sessionModels}</h3>
+              <ul className="mt-1 border-t text-sm">
                 {data.byModel.map((m) => (
-                  <li key={m.key} className="flex min-w-0 items-baseline gap-3">
+                  <li key={m.key} className={LINE}>
                     <span className="min-w-0 flex-1 truncate">{m.label ?? m.key}</span>
-                    <span className="shrink-0 tabular-nums">{figure(m.total, cost)}</span>
+                    <span className="shrink-0 font-mono text-xs tabular-nums">
+                      {figure(m.total, cost)}
+                    </span>
                   </li>
                 ))}
               </ul>
