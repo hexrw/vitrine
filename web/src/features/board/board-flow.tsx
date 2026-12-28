@@ -18,7 +18,7 @@ import { cn } from '@/lib/utils';
 import { CardGrid, type Reveal } from './card-grid';
 import { entryTitle } from './entry-title';
 
-/** Where an open section's heading sticks: just under the app's floating bar. */
+/** Where an open section's heading counts as stuck, in px: past the bar it stands under. */
 const STICK = 48;
 
 const nameOf = (entry: BoardEntry) => {
