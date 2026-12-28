@@ -3,6 +3,10 @@
 //! the page asks what: the names and paths of that one drop, once, and the content of one of its
 //! files for as long as the drop is kept (docs/desktop.md, "Dropped files"). What was not dropped by
 //! the person's hand cannot be asked for.
+//!
+//! OFF but for a test's order `drop`: Tauri's handler, once on, answers that it took every drag, one
+//! of text or a picture without a file too, so those never reach the page. The main window leaves it
+//! off (`open_window` in main.rs), and a drop is the page's own there, as in a browser.
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};

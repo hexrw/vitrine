@@ -3,7 +3,7 @@ title: Open Vitrine in its own window
 summary: Add the desktop app, a window of its own for Vitrine, with what waits on you in the menu bar, a panel you open from any program with a shortcut, notifications you can answer, and a session's folder in your own editor or terminal.
 section: Start here
 order: 120
-keywords: [desktop app, native app, mac app, linux app, own window, dock, launcher, without a browser, vitrine is not running, start vitrine, close window, quit, menu bar, tray icon, badge, number, needs you panel, floating panel, shortcut, hotkey, global shortcut, wayland, vitrine link, deep link, notifications, notify, allow, deny, turn on notifications, system settings, focus, open in editor, open in vs code, open in zed, open in terminal, show in finder, reveal, file manager, open folder, drag and drop, drop a file, path of a file, start at login, autostart]
+keywords: [desktop app, native app, mac app, linux app, own window, dock, launcher, without a browser, vitrine is not running, start vitrine, close window, quit, menu bar, tray icon, badge, number, needs you panel, floating panel, shortcut, hotkey, global shortcut, wayland, vitrine link, deep link, notifications, notify, allow, deny, turn on notifications, system settings, focus, open in editor, open in vs code, open in zed, open in terminal, show in finder, reveal, file manager, open folder, start at login, autostart]
 since: 2026-12
 ---
 
@@ -83,14 +83,6 @@ A session's page also lists the files it changed. Open one there to see its chan
 The app finds the editors and terminals you have. To choose another one, open **Settings**, **Desktop app** and set **Editor** or **Terminal**.
 
 In a browser and on a phone there are none of these.
-
-## Drop a file on a session
-
-- On the chat's message box, a file from the session's folder is added as its path, since Claude can read it there. A file from elsewhere is attached as a copy, and a picture always is. The note that follows has a button for the other way: "Attach a copy" or "Use its path".
-- A folder, or a file over 10 MB, is always added as its path.
-- On a terminal, the path is typed for you, in quotes if it needs them. Nothing runs until you press Enter.
-
-A picture or a text you drag out of a web page is not a file on this computer, and the app does not take it. Copy and paste it instead.
 
 ## Start it when you log in
 

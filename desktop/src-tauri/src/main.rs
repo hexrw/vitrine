@@ -2,7 +2,7 @@
 //! menu bar that says what waits (menubar.rs), and the "needs you" panel (panel.rs). The page in the
 //! window is the server's own, as a browser shows it, and can ask the app for a folder the person
 //! chooses (folder.rs), whether the system lets it notify (notifying.rs), and to open a session's
-//! folder or file for the person (system/), and what was dropped on it (drops.rs), and nothing else. The app starts no server or daemon of
+//! folder or file for the person (system/), and nothing else. The app starts no server or daemon of
 //! its own and stops none (docs/desktop.md).
 mod drops;
 mod folder;
@@ -241,7 +241,10 @@ fn set_up(app: &AppHandle, switches: Switches, hidden: bool) -> tauri::Result<()
     panel::allow_hiding(app)?;
     folder::allow(app)?;
     system::start(app)?;
-    drops::allow(app)?;
+    // Nothing is dropped on it but by a test's order (drops.rs).
+    if app.state::<Desk>().test {
+        drops::allow(app)?;
+    }
     // Before the app is done starting: a click on a notice may be what started it.
     notifying::start(app)?;
     open_window(app, shown, !hidden)?;
@@ -482,6 +485,9 @@ fn open_window(app: &AppHandle, shown: Shown, visible: bool) -> tauri::Result<()
         .visible(visible)
         .inner_size(1280.0, 860.0)
         .min_inner_size(420.0, 480.0)
+        // Tauri's own handler takes every drag for itself, a text or a picture out of another
+        // program too, and the page hears of none (drops.rs).
+        .disable_drag_drop_handler()
         .initialization_script(start_script(app, false)?)
         .on_navigation(move |url| {
             let desk = loads.state::<Desk>();
