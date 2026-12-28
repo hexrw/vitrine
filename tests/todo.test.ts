@@ -25,6 +25,7 @@ import {
   expiringSoon,
   listTodo,
   ownerChanges,
+  reopenTodo,
   staleOf,
   sweepTodo,
   upsertAction,
@@ -35,6 +36,7 @@ import type {
   BoardResponse,
   RecordVersionsResponse,
   TodoCloseResponse,
+  TodoReopenResponse,
   TodoResponse,
   WorkRecord,
 } from '../src/shared/types.ts';
@@ -213,12 +215,33 @@ describe('the owner and the agent close it', () => {
     const g = createRecord(db, 'two', { kind: 'goal', text: 'Not to do' }, 'agent')!;
     expect(closeTodo(db, [a.id, q.id, g.id, 'nope'], 'done', 'owner')).toEqual({
       closed: 2,
+      ids: [a.id, q.id],
       sessions: ['two'],
     });
     expect(getRecord(db, a.id)).toMatchObject({ state: 'done', closedBy: 'owner' });
     expect(getRecord(db, q.id)).toMatchObject({ state: 'answered', closedBy: 'owner' });
     expect(getRecord(db, g.id)?.state).toBe('open');
     expect(closeTodo(db, [a.id], 'dropped', 'owner').closed).toBe(0);
+  });
+
+  test('reopened together as the owner: open ones, unknown ids and other kinds skipped', () => {
+    const a = createRecord(db, 'two', { kind: 'action', text: 'Pick a name' }, 'agent')!;
+    const q = createRecord(db, 'facts', { kind: 'question', text: 'Which one?' }, 'agent')!;
+    const still = createRecord(db, 'two', { kind: 'action', text: 'Still open' }, 'agent')!;
+    const g = createRecord(db, 'two', { kind: 'goal', text: 'Reached' }, 'agent')!;
+    closeRecord(db, g.id, { state: 'met' }, 'owner');
+    closeTodo(db, [a.id, q.id], 'dropped', 'owner');
+    expect(reopenTodo(db, [a.id, still.id, q.id, g.id, 'nope', a.id])).toEqual({
+      reopened: 2,
+      ids: [a.id, q.id],
+      sessions: ['two', 'facts'],
+    });
+    for (const id of [a.id, q.id]) {
+      expect(getRecord(db, id)).toMatchObject({ state: 'open', closedAt: null, closedBy: null });
+    }
+    expect(listVersions(db, a.id)?.at(-1)).toMatchObject({ by: 'owner' });
+    expect(getRecord(db, g.id)?.state).toBe('met');
+    expect(reopenTodo(db, [a.id])).toEqual({ reopened: 0, ids: [], sessions: [] });
   });
 });
 
@@ -318,7 +341,7 @@ describe('expiry and purge', () => {
     const b = createRecord(db, sid, { kind: 'action', text: 'Recent' }, 'agent', {
       now: now - DAY_MS,
     })!;
-    expect(closeOlder(db, 7, now)).toEqual({ closed: 1, sessions: [sid] });
+    expect(closeOlder(db, 7, now)).toEqual({ closed: 1, ids: [a.id], sessions: [sid] });
     expect(getRecord(db, a.id)).toMatchObject({ state: 'dropped', closedBy: 'owner' });
     expect(getRecord(db, b.id)?.state).toBe('open');
   });
@@ -465,7 +488,7 @@ describe('the API', () => {
 
     const before = changed.length;
     const closed = await post<TodoCloseResponse>('/api/todo/close', { ids: [a.id], state: 'done' });
-    expect(closed).toEqual({ status: 200, body: { closed: 1 } });
+    expect(closed).toEqual({ status: 200, body: { closed: 1, ids: [a.id] } });
     await Bun.sleep(15);
     expect(changed.slice(before)).toContainEqual([sid]);
     expect(getRecord(db, a.id)).toMatchObject({ state: 'done', closedBy: 'owner' });
@@ -475,9 +498,8 @@ describe('the API', () => {
     expect((await post('/api/todo/close', { ids: [q.id], state: 'answered' })).status).toBe(400);
     expect((await post('/api/todo/close', { ids: [], state: 'done' })).status).toBe(400);
     expect((await post('/api/todo/close-older', { days: 0 })).status).toBe(400);
-    expect((await post<TodoCloseResponse>('/api/todo/close-older', { days: 1 })).body).toEqual({
-      closed: expect.any(Number),
-    });
+    const older = (await post<TodoCloseResponse>('/api/todo/close-older', { days: 1 })).body;
+    expect(older.ids).toHaveLength(older.closed);
     expect((await get('/api/todo?view=all')).status).toBe(400);
     // Reopened by the owner through the records API: open again, the expiry clock reset.
     const reopened = await app.request(`/api/records/${a.id}`, {
@@ -487,5 +509,18 @@ describe('the API', () => {
     });
     expect(reopened.status).toBe(200);
     expect(getRecord(db, a.id)).toMatchObject({ state: 'open', closedAt: null, closedBy: null });
+
+    // Undo of a close, one or many.
+    await post('/api/todo/close', { ids: [a.id, q.id], state: 'dropped' });
+    const undo = await post<TodoReopenResponse>('/api/todo/reopen', { ids: [q.id, a.id] });
+    expect(undo).toEqual({
+      status: 200,
+      body: { reopened: 2, ids: [q.id, a.id], sessions: [sid] },
+    });
+    for (const bad of [{}, { ids: [] }, { ids: [1] }, { ids: [a.id], state: 'open' }]) {
+      expect((await post('/api/todo/reopen', bad)).status).toBe(400);
+    }
+    const many = Array.from({ length: 1001 }, () => a.id);
+    expect((await post('/api/todo/reopen', { ids: many })).status).toBe(400);
   });
 });

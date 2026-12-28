@@ -68,7 +68,7 @@ import {
   sourcePlan,
 } from '../core/ticket-sources.ts';
 import { inParts, part } from '../core/timed.ts';
-import { closeOlder, closeTodo, listTodo } from '../core/todo.ts';
+import { closeOlder, closeTodo, listTodo, reopenTodo } from '../core/todo.ts';
 import { sessionUsage, USAGE_ROWS_MAX, usageRollup } from '../core/usage.ts';
 import { type FindSession, traceOverAt } from '../core/vault/caller.ts';
 import { whereSoon } from '../core/where-running.ts';
@@ -117,6 +117,7 @@ import type {
   SlotConfigResponse,
   StorageResponse,
   TodoCloseResponse,
+  TodoReopenResponse,
   TodoResponse,
   TrashResponse,
   UsageGroupBy,
@@ -938,15 +939,21 @@ export function createApp({
     } satisfies TodoResponse);
   });
 
+  /** The record ids a To do write names, 1 to 1,000 of them; null for anything else. */
+  const todoIds = (ids: unknown): string[] | null =>
+    Array.isArray(ids) &&
+    ids.length > 0 &&
+    ids.length <= 1000 &&
+    ids.every((id): id is string => typeof id === 'string' && RECORD_ID.test(id))
+      ? ids
+      : null;
+
   app.post('/api/todo/close', async (c) => {
     const body = await readBody(c);
-    const ids = body?.ids;
+    const ids = todoIds(body?.ids);
     const state = body?.state;
     if (
-      !Array.isArray(ids) ||
-      ids.length === 0 ||
-      ids.length > 1000 ||
-      !ids.every((id): id is string => typeof id === 'string' && RECORD_ID.test(id)) ||
+      !ids ||
       (state !== 'done' && state !== 'dropped') ||
       Object.keys(body ?? {}).some((key) => key !== 'ids' && key !== 'state')
     ) {
@@ -954,7 +961,18 @@ export function createApp({
     }
     const result = closeTodo(db, ids, state, 'owner');
     if (result.sessions.length > 0) hub.notify(result.sessions);
-    return c.json({ closed: result.closed } satisfies TodoCloseResponse);
+    return c.json({ closed: result.closed, ids: result.ids } satisfies TodoCloseResponse);
+  });
+
+  app.post('/api/todo/reopen', async (c) => {
+    const body = await readBody(c);
+    const ids = todoIds(body?.ids);
+    if (!ids || Object.keys(body ?? {}).some((key) => key !== 'ids')) {
+      return c.json({ error: 'expected { ids: [record ids] }' }, 400);
+    }
+    const result = reopenTodo(db, ids);
+    if (result.sessions.length > 0) hub.notify(result.sessions);
+    return c.json(result satisfies TodoReopenResponse);
   });
 
   app.post('/api/todo/close-older', async (c) => {
@@ -971,7 +989,7 @@ export function createApp({
     }
     const result = closeOlder(db, days);
     if (result.sessions.length > 0) hub.notify(result.sessions);
-    return c.json({ closed: result.closed } satisfies TodoCloseResponse);
+    return c.json({ closed: result.closed, ids: result.ids } satisfies TodoCloseResponse);
   });
 
   // -------------------------------------------------------------- work model

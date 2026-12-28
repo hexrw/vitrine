@@ -256,6 +256,8 @@ export function closingState(kind: TodoRecord['kind'], verb: 'done' | 'dropped')
 
 export interface Closed {
   closed: number;
+  /** The items this closed, for Undo (reopenTodo); one already closed is not among them. */
+  ids: string[];
   /** The sessions whose records changed. */
   sessions: string[];
 }
@@ -270,14 +272,37 @@ export function closeTodo(
 ): Closed {
   return atomic(db, () => {
     const sessions = new Set<string>();
-    let closed = 0;
+    const closed: string[] = [];
     for (const record of todoRecords(db, [...new Set(ids)])) {
       if (record.closedAt !== null) continue;
       updateRecord(db, record.id, { state: closingState(record.kind, verb) }, by, options);
       sessions.add(record.sessionId);
-      closed++;
+      closed.push(record.id);
     }
-    return { closed, sessions: [...sessions] };
+    return { closed: closed.length, ids: closed, sessions: [...sessions] };
+  });
+}
+
+export interface Reopened {
+  reopened: number;
+  /** The items this opened again; those open already and ids of anything else are not among them. */
+  ids: string[];
+  /** The sessions whose records changed. */
+  sessions: string[];
+}
+
+/** Opens closed To do items again as the owner, all or none: the Undo of a close, one or many. */
+export function reopenTodo(db: Db, ids: readonly string[], options: WriteOptions = {}): Reopened {
+  return atomic(db, () => {
+    const sessions = new Set<string>();
+    const reopened: string[] = [];
+    for (const record of todoRecords(db, [...new Set(ids)])) {
+      if (record.closedAt === null) continue;
+      updateRecord(db, record.id, { state: 'open' }, 'owner', options);
+      sessions.add(record.sessionId);
+      reopened.push(record.id);
+    }
+    return { reopened: reopened.length, ids: reopened, sessions: [...sessions] };
   });
 }
 

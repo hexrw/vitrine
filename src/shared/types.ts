@@ -1604,6 +1604,7 @@ export interface ErrorResponse {
 //   POST   /api/records/:id/close       RecordClose                   -> RecordResponse
 //   POST   /api/todo/close              TodoClose                     -> TodoCloseResponse
 //   POST   /api/todo/close-older        TodoCloseOlder                -> TodoCloseResponse
+//   POST   /api/todo/reopen             TodoReopen                    -> TodoReopenResponse
 
 export interface ViewedResponse {
   ok: true;
@@ -3370,6 +3371,7 @@ export interface RecordVersion {
 //   GET  /api/records/:id/versions         -> RecordVersionsResponse
 //   POST /api/todo/close        TodoClose      -> TodoCloseResponse
 //   POST /api/todo/close-older  TodoCloseOlder -> TodoCloseResponse
+//   POST /api/todo/reopen       TodoReopen     -> TodoReopenResponse
 
 export type TodoView = 'open' | 'closed';
 
@@ -3539,6 +3541,19 @@ export interface TodoCloseResponse {
   closed: number;
   /** The items closed, for Undo. Absent from older servers. */
   ids?: string[];
+}
+
+/** Opens closed items again as the owner (1 to 1,000 ids): those open already are skipped. */
+export interface TodoReopen {
+  ids: string[];
+}
+
+export interface TodoReopenResponse {
+  reopened: number;
+  /** The items opened again. */
+  ids: string[];
+  /** Their sessions. */
+  sessions: string[];
 }
 
 // ------------------------------------------------------------------ answers
