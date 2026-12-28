@@ -10,7 +10,7 @@ The **Usage** page shows **Plan limits**: how much of your plan's **5-hour windo
 
 ## Where the figures come from
 
-Claude Code reports them whenever Vitrine runs the helper, the master or the reviewer anyway (**Read plan limits**, on by default). **Refresh plan limits by themselves** (off) also reads them every 10 minutes while a page is open. **Refresh** reads them now.
+Claude Code reports them whenever Vitrine runs the helper, the master or the reviewer anyway (**Read plan limits**, on by default). **Refresh plan limits by themselves** (off) also reads them every 10 minutes while a page is open. **Refresh** reads them now; on a new install, "Not known yet. Press Refresh to ask Claude Code." stands until one of these has.
 
 If it says "Claude Code reports no limits for this plan.", your login has none to report (an API key, for example).
 

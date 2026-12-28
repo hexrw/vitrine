@@ -157,8 +157,7 @@ export const USAGE = {
     lastFailed: 'The last read failed; these are the figures from before it.',
     tones: { normal: 'normal', warning: 'near the limit', critical: 'limit reached' },
     state: {
-      notYet:
-        'Not known yet. Vitrine asks Claude Code the next time it runs the helper, the master agent or the reviewer, or when you press Refresh.',
+      notYet: 'Not known yet. Press Refresh to ask Claude Code.',
       notSubscription:
         'This login is not a Claude subscription (an API key or a cloud provider): there are no plan limits to show.',
       noLogin: 'Claude Code is not logged in on this machine, so it cannot read the plan’s limits.',
