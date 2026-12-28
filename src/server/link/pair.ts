@@ -413,6 +413,6 @@ const noAnswer = (host: string, why: NoAnswer['why']) =>
     ? `What answers at ${host} does not prove that name, so nothing was sent to it.`
     : `Nothing answered at ${host}. Is that computer on, on your private network, with its Remote access on?`;
 const notByName = (host: string) =>
-  `${host} refused this computer before the code was looked at: your private network names it by another login, or by none, as it does a tagged machine. Make the code here instead, and type it on that computer.`;
+  `${host} refused this computer before the code was looked at: your private network names it by another login than yours, or by none, as it does a tagged machine. Sign it in to the private network as yourself, or make the code here and type it on that computer.`;
 const noVitrine = (host: string) =>
   `What answers at ${host} is no Vitrine that can be linked. Is the address right, and is Vitrine up to date there?`;

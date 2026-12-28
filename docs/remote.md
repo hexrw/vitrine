@@ -109,6 +109,8 @@ Read on the Mac, a session has no news on the phone, and a prompt begun on one i
 
 The first six are on the terminal bridge (the terminal token) and the Mac-only list, and answer only this board's own page: `Sec-Fetch-Site: same-origin`, which every browser sends and a command does not, and a local caller; On and the code also refuse a request made below a Claude Code session ("What tells the owner").
 
+Another computer that runs Vitrine itself is linked, not paired: it calls with a key of its own and sees the sessions here beside its own ([computers.md](computers.md)). It needs remote access on here, as a device does.
+
 ## While the Mac sleeps
 
 A paired device reaches the Mac only while it is awake: an idle Mac sleeps, and then the phone finds nothing (the iPhone app says Cannot reach your Mac) and working sessions stand still. **Keep this Mac awake** (Settings, Sessions; `keepMacAwake`) has the web server hold the system's idle sleep off while its condition holds: **Off** (the default: nothing is held, no child starts), **While a session is working**, **While remote access is on**, **While a session works or remote access is on**, or **Always**. `keepAwakeOnBattery` (off by default) lets it hold on battery too; without it, it holds only on mains power. Both are Mac-only and never the helper's or the master's. It is not a session's own Keep awake ([sessions.md](sessions.md#life-cycle)), which only keeps Vitrine from putting one session to sleep.
