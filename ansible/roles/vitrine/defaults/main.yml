@@ -60,6 +60,14 @@ vitrine_path: >-
 vitrine_tailscale_serve: false
 vitrine_tailscale_https_port: 443 # one per user on a shared machine
 
+# Linux: a backup of the whole store to one archive every night at about 03:30 (vitrine backup, by
+# a systemd user timer), keeping the newest ones. Each holds every stored file, videos too, so
+# leave room for one more than vitrine_backup_keep. On the same disk as the store: copy them to
+# another machine as well.
+vitrine_backup_nightly: false
+vitrine_backup_keep: 7
+vitrine_backup_dir: "{{ vitrine_user_home }}/vitrine-backups" # outside the checkout and the data folder
+
 # Secrets, written to <data>/secrets.env (0600) when set. In this repo they come from the vault.
 vitrine_github_token: ""
 vitrine_gitlab_token: ""

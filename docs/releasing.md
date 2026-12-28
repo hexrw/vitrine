@@ -76,7 +76,7 @@ The store holds what exists nowhere else (see [data-and-sync.md](data-and-sync.m
 sqlite3 data/vitrine.db ".backup '<backup folder>/vitrine-before-<what>-<date>.db'"
 ```
 
-`.backup` uses SQLite's backup API and is safe while the server and the daemon run. `vitrine backup <file>` writes a full archive (database, every stored file, the projects' folders with the project sections' instructions, and the vault's file as it is on disk, encrypted) when the files matter too, such as before moving an install. The `.backup` above copies the database only: the instructions in `data/projects/` and the vault in `data/vault/` are files, kept by the archive or a copy of the folder.
+`.backup` uses SQLite's backup API and is safe while the server and the daemon run. `vitrine backup <file>` writes a full archive (database, every stored file, the projects' folders with the project sections' instructions, and the vault's file as it is on disk, encrypted) when the files matter too, such as before moving an install. `vitrine backup --into <folder> --keep <number>` names the archive itself and then removes this computer's older ones there (`pruneBackups` in `src/core/backup.ts`); the Ansible role runs it every night where `vitrine_backup_nightly` is true. `systemctl --user list-timers vitrine-backup.timer` says when it runs next, `journalctl --user -u vitrine-backup.service` how it went: nothing in Vitrine tells of one that failed. The `.backup` above copies the database only: the instructions in `data/projects/` and the vault in `data/vault/` are files, kept by the archive or a copy of the folder.
 
 ## Checking afterwards
 

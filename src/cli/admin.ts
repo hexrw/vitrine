@@ -1,8 +1,14 @@
 // Commands that run and maintain Vitrine itself.
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { checkInstalledClaude } from '../core/agent/claude.ts';
-import { BackupError, backupName, restoreBackup, writeBackup } from '../core/backup.ts';
+import {
+  BackupError,
+  backupName,
+  pruneBackups,
+  restoreBackup,
+  writeBackup,
+} from '../core/backup.ts';
 import {
   bunLines,
   bunOfVersionLine,
@@ -259,12 +265,22 @@ async function backupCommand(input: Input): Promise<void> {
     return;
   }
   if (dryRun) die('backup: --dry-run goes with --before-update');
-  const out = resolve(input.str('file') ?? backupName());
+  const into = input.str('into');
+  const keep = input.num('keep');
+  if (into !== undefined && input.str('file')) {
+    die('backup: --into names the archive itself: leave the file out');
+  }
+  if (keep !== undefined && into === undefined) die('backup: --keep goes with --into');
+  if (keep !== undefined && keep < 1) die('backup: --keep takes 1 or more');
+  const out = resolve(into ?? '.', input.str('file') ?? backupName());
   const m = await writeBackup(open(), homeDir(), out);
   console.log(
     `wrote ${out}: ${m.counts.sessions} sessions, ${m.counts.items} items, ` +
       `${m.counts.files} files (${mb(m.counts.fileBytes + m.counts.databaseBytes)})`,
   );
+  // Only once the new one is whole.
+  if (keep === undefined) return;
+  for (const name of pruneBackups(dirname(out), keep)) console.log(`removed ${name}`);
 }
 
 async function restoreCommand(input: Input): Promise<void> {
@@ -865,6 +881,9 @@ export const ADMIN: CommandSpec[] = [
       'A tar holding manifest.json (versions and counts), a consistent copy of the database ' +
         'and the files it lists. Safe while the server runs. The board offers the same archive ' +
         'as a download (GET /api/backup).',
+      '--into writes it into a folder under a name of its own, and --keep then removes the older ' +
+        'archives this computer wrote there, for a backup made on a schedule. Nothing else in the ' +
+        'folder is touched.',
       '--before-update is what install.sh runs: when this build would move the database to a ' +
         'newer schema, it copies the database alone into <data>/backups/ first, keeps the last ' +
         'three such copies and prints where the new one is. It does nothing otherwise, and stops ' +
@@ -879,6 +898,17 @@ export const ADMIN: CommandSpec[] = [
     ],
     options: [
       {
+        name: 'into',
+        type: 'string',
+        metavar: 'FOLDER',
+        help: 'the folder to write it in, as vitrine-backup-<host>-<time>.tar',
+      },
+      {
+        name: 'keep',
+        type: 'int',
+        help: 'with --into: keep only this many of this computer’s archives there, the newest',
+      },
+      {
         name: 'before-update',
         type: 'boolean',
         help: 'copy the database only, and only when this build would move its schema on',
@@ -892,6 +922,7 @@ export const ADMIN: CommandSpec[] = [
     examples: [
       'vitrine backup',
       'vitrine backup ~/Backups/vitrine.tar',
+      'vitrine backup --into ~/vitrine-backups --keep 7',
       'vitrine backup --before-update --dry-run',
     ],
     run: backupCommand,

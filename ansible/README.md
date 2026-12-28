@@ -21,7 +21,7 @@ The `vitrine` role installs Vitrine for one user per host: the same install `./i
 | `system.yml` | Optional root play: packages, Chromium's system libraries, linger |
 | `group_vars/all/vars.yml` | Settings for every host; maps the vault's secrets to the role's |
 | `group_vars/all/vault.yml` | The secrets, encrypted; not in the repository (`vault.yml.example` lists the variables) |
-| `roles/vitrine/` | The role: `defaults/` (settings), `tasks/`, `templates/secrets.env.j2` |
+| `roles/vitrine/` | The role: `defaults/` (settings), `tasks/`, `templates/` (`secrets.env`, the backup's units) |
 | `vault-password.sh` | Prints the vault password |
 | `check-vault.sh` | Fails when a vault file is present and not encrypted; CI runs it |
 
@@ -29,7 +29,7 @@ The `vitrine` role installs Vitrine for one user per host: the same install `./i
 
 | Step | Done by |
 |---|---|
-| Bun (into `~/.bun` when none is found), the checkout at `vitrine_version` on other hosts, the data folder, `secrets.env`, the tailnet address and `tailscale serve`, the kind of computer (`vitrine_kind`), lingering where the user may turn it on (`vitrine_linger`) | The role |
+| Bun (into `~/.bun` when none is found), the checkout at `vitrine_version` on other hosts, the data folder, `secrets.env`, the tailnet address and `tailscale serve`, the kind of computer (`vitrine_kind`), lingering where the user may turn it on (`vitrine_linger`), the nightly backup's timer (`vitrine_backup_nightly`) | The role |
 | Build (only when the sources changed), the `vitrine` link, skills, the `CLAUDE.md` block, the hooks in `settings.json`, `config.json`, the launchd or systemd services (server and session daemon) | `install.sh --yes`, run by the role (`--yes`: it asks nothing before changing the person's setup). Each `changed:` line it prints makes the task changed; under `--check` it runs with `--dry-run` |
 
 A second run with nothing new reports `changed=0`.
@@ -67,6 +67,9 @@ Role variables, set per host in `inventory.yml` or for all in `group_vars/all/va
 | `vitrine_path` | the user's `PATH`, then `~/.bun/bin`, `~/.local/bin`, Homebrew, `/usr/local/bin` | Where `bun`, `node` and `ffmpeg` are looked up; the server keeps the folders found |
 | `vitrine_tailscale_serve` | `false` | Serve the board on the tailnet over HTTPS, to read: `tailscale serve` cannot send the board token, so nothing is changed through it. Leave it `false` where Vitrine's own Remote access is to be used ([docs/remote.md](../docs/remote.md)): that serves port 443 itself and refuses to turn on while the port serves anything. A run with `false` never touches what is served, so after an earlier run with `true`, `tailscale serve --https=443 off` on that machine frees the port. The user must be Tailscale's operator (`sudo tailscale set --operator=USER`; a machine has one) |
 | `vitrine_tailscale_https_port` | `443` | One per user on a shared machine |
+| `vitrine_backup_nightly` | `false` | Linux with systemd: back the whole store up to one archive every night at about 03:30 (`vitrine-backup.timer`, a systemd user timer that runs `vitrine backup`). A night the machine was off is made up for when it starts. `false` takes the timer away again and leaves the backups |
+| `vitrine_backup_keep` | `7` | How many of them stay, the newest. Each holds every stored file, videos too, so the disk needs room for one more than this |
+| `vitrine_backup_dir` | `~/vitrine-backups` | The folder they go to (mode 0700), outside the checkout and the data folder |
 | `vitrine_github_token`, `vitrine_gitlab_token`, `vitrine_gitlab_url`, `vitrine_jira_url`, `vitrine_jira_email`, `vitrine_jira_token`, `vitrine_board_token` | `""` | Secrets; here they come from the vault |
 | `vitrine_jira_sites` | `[]` | More Jira sites, each `{label, url, email, token}`; written as `VITRINE_JIRA_<LABEL>_URL`, `_EMAIL` and `_TOKEN`. A label is letters and digits. Here they come from the vault |
 | `vitrine_gitlab_hosts` | `[]` | More GitLab hosts, each `{label, url, token}`; written as `VITRINE_GITLAB_<LABEL>_URL` and `_TOKEN`. Here they come from the vault |

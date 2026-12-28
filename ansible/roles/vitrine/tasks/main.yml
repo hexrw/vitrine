@@ -12,6 +12,15 @@
     fail_msg: "vitrine_kind is own or server, not {{ vitrine_kind }}"
     quiet: true
 
+- name: A nightly backup has a systemd timer to run it and keeps at least one
+  ansible.builtin.assert:
+    that: ansible_facts.system == 'Linux' and vitrine_backup_keep | int >= 1
+    fail_msg: >-
+      vitrine_backup_nightly needs Linux with systemd (on a Mac: a routine that runs
+      vitrine backup --into <folder> --keep <number>) and vitrine_backup_keep of 1 or more
+    quiet: true
+  when: vitrine_backup_nightly | bool
+
 - name: Bun
   ansible.builtin.command: bun --version
   environment: { PATH: "{{ vitrine_path }}" }
@@ -174,6 +183,10 @@
       does not start with the machine. Once, as root: loginctl enable-linger {{ vitrine_user.stdout }}
       (or ./deploy system -K -l {{ inventory_hostname }})
   when: vitrine_linger_on.rc | default(0) != 0
+
+- name: Nightly backup
+  ansible.builtin.include_tasks: backup.yml
+  when: ansible_facts.system == 'Linux'
 
 - name: Tailscale serve status
   ansible.builtin.command: tailscale serve status --json

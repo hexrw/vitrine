@@ -59,7 +59,29 @@ function freshFolder(path: string): string {
   }
 }
 
-export const backupName = (at = Date.now()) => `vitrine-backup-${HOST}-${stamp(at)}.tar`;
+const ARCHIVES = `vitrine-backup-${HOST}-`;
+export const backupName = (at = Date.now()) => `${ARCHIVES}${stamp(at)}.tar`;
+
+/**
+ * Removes this computer's archives in `dir` but the `keep` newest, by the time in their names, and
+ * what a backup stopped half-way left there more than a day ago. Only files named as backupName
+ * names them: another computer's archives and anything else in the folder stay. Returns the names.
+ */
+export function pruneBackups(dir: string, keep: number, now = Date.now()): string[] {
+  const ours = readdirSync(dir).filter(
+    (name) =>
+      name.startsWith(ARCHIVES) &&
+      /^\d{8}T\d{6}\.tar(\.partial)?$/.test(name.slice(ARCHIVES.length)),
+  );
+  const whole = ours.filter((name) => name.endsWith('.tar')).sort();
+  const yesterday = `${backupName(now - 86_400_000)}.partial`;
+  const old = [
+    ...whole.slice(0, Math.max(0, whole.length - keep)),
+    ...ours.filter((name) => name.endsWith('.partial') && name < yesterday),
+  ];
+  for (const name of old) rmSync(join(dir, name), { force: true });
+  return old;
+}
 
 export interface Snapshot {
   manifest: BackupManifest;
