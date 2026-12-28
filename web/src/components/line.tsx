@@ -30,7 +30,7 @@ export function lineClass({
     LINE_GRID,
     'group/line w-full rounded-sm text-foreground no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:min-h-11',
     two ? 'min-h-(--row-two-h)' : 'min-h-(--row-h)',
-    open ? 'bg-(--fill-strong)' : cn('hover:bg-fill', current && 'bg-fill'),
+    open ? 'bg-fill-strong' : cn('hover:bg-fill', current && 'bg-fill'),
   );
 }
 
@@ -43,6 +43,8 @@ const TONE: Record<LineTone, string> = {
   failed: 'text-destructive',
 };
 
+const SECOND = 'col-start-2 col-end-4 truncate';
+
 /** A line's parts, to be put in an element with `lineClass` (or LINE_GRID). */
 export function Line({
   mark,
@@ -50,7 +52,9 @@ export function Line({
   facts,
   second,
   tone = 'plain',
+  quiet,
   unread = false,
+  wrap = false,
 }: {
   /** The state's shape (StateShape), in the gutter; none for a line without a state. */
   mark?: ReactNode;
@@ -61,26 +65,48 @@ export function Line({
   second?: ReactNode;
   /** The second line's ink. */
   tone?: LineTone;
+  /**
+   * For a line with no second one: what it leaves unsaid (the state its mark shows), for a screen
+   * reader; on screen only where the Sessions list is set Comfortable, which gives every line two.
+   */
+  quiet?: ReactNode;
   /** Unread is weight: the words are semibold. No mark and no colour. */
   unread?: boolean;
+  /** The words may take a second line: the open line of a narrow list. */
+  wrap?: boolean;
 }): ReactNode {
   return (
     <>
-      <span data-line-mark="" className="grid h-5 place-items-center">
+      <span data-line-mark="" className="grid h-5 place-items-center self-start">
         {mark}
       </span>
-      <span data-line-words="" className={cn('truncate', unread && 'font-semibold')}>
+      <span
+        data-line-words=""
+        className={cn(
+          'min-w-0',
+          wrap ? 'line-clamp-2 [overflow-wrap:anywhere]' : 'truncate',
+          unread && 'font-semibold',
+        )}
+      >
         {children}
       </span>
-      <span data-line-facts="" className="fact flex items-center gap-2 empty:hidden">
+      <span
+        data-line-facts=""
+        className="fact flex items-center gap-2 self-start leading-5 empty:hidden"
+      >
         {facts}
       </span>
-      {second && (
+      {(second ?? quiet) && (
         <span
           data-line-second=""
-          className={cn('col-start-2 col-end-4 truncate text-xs', TONE[tone])}
+          className={cn(
+            'text-xs',
+            second
+              ? cn(SECOND, TONE[tone])
+              : 'sr-only text-muted-foreground in-data-[list-density=comfortable]:not-sr-only in-data-[list-density=comfortable]:col-start-2 in-data-[list-density=comfortable]:col-end-4 in-data-[list-density=comfortable]:truncate',
+          )}
         >
-          {second}
+          {second ?? quiet}
         </span>
       )}
     </>

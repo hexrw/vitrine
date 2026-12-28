@@ -12,7 +12,6 @@ import {
 } from 'react';
 import { useLiveUpdates } from '@/api/live';
 import { boardQuery, settingsQuery } from '@/api/queries';
-import { DEV } from '@/build';
 import { AppSidebar } from '@/components/app-sidebar';
 import { useFaviconBadge } from '@/components/brand';
 import { PageFrame } from '@/components/page-frame';
@@ -46,7 +45,6 @@ import { boardTally } from '@/lib/board';
 import { COLUMN_WIDTH_KEY, columnWidth, RAIL_WIDTH } from '@/lib/column';
 import { setTimePrefs } from '@/lib/format';
 import { barePage, shellParts } from '@/lib/phone';
-import { parseSidebarVariant } from '@/lib/sidebar-variant';
 
 // The Sessions list in the column on the other pages: the Sessions page's chunk, after the first
 // paint (features/terminal/sessions-host.tsx).
@@ -119,19 +117,6 @@ function useFocusOnNavigate() {
   }, [pathname]);
 }
 
-/**
- * In development, `?sidebar=a` or `b` shows a variant of the sidebar to choose from
- * (docs/design/sidebar-variants.md): read once, put on <html> as `data-sidebar-variant`, whose
- * blocks in app.css restyle the column. No setting and nothing stored; a build never reads it.
- */
-function useSidebarVariant(): void {
-  useEffect(() => {
-    if (!DEV) return;
-    const variant = parseSidebarVariant(window.location.search);
-    if (variant) document.documentElement.dataset.sidebarVariant = variant;
-  }, []);
-}
-
 /** The page is one without the column and the bars (lib/phone.ts barePage). */
 const useBare = (): boolean => useLocation({ select: (l) => barePage(l.pathname) });
 
@@ -160,7 +145,6 @@ export function RootLayout(): ReactNode {
   // ⌘O opens the header's session switcher (features/switcher/).
   const bare = useBare();
   useSwitcherKey(!bare);
-  useSidebarVariant();
   useShortcuts(bare ? 'everywhere' : null, { help: () => setShortcutsOpen(true) });
   useShortcuts(bare ? null : 'everywhere', {
     help: () => setShortcutsOpen(true),

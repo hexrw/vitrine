@@ -169,7 +169,7 @@ export function ListControls({
 
   const LABEL = 'text-muted-foreground text-xs';
   const BUTTON =
-    'size-7 shrink-0 text-glass-ink-soft hover:text-glass-ink data-[state=open]:bg-(--fill-strong) data-[state=open]:text-glass-ink pointer-coarse:size-11';
+    'size-7 shrink-0 text-glass-ink-soft hover:text-glass-ink data-[state=open]:bg-fill-strong data-[state=open]:text-glass-ink pointer-coarse:size-11';
   return (
     <search className="shrink-0">
       <div data-list-bar="" className="bar relative gap-0.5 pr-1.5 pl-3 phone:pr-1">

@@ -201,7 +201,7 @@ function tokens(selector: string): Record<string, string> {
   return out;
 }
 
-describe('every palette colour holds 3:1 on every row shade, light and dark', () => {
+describe('every palette colour holds 3:1 on every ground a line has, light and dark', () => {
   const ACCENTS = ['teal', 'pink', 'graphite'];
   for (const scheme of [':root', ':root.dark']) {
     test(scheme, () => {
@@ -212,26 +212,24 @@ describe('every palette colour holds 3:1 on every row shade, light and dark', ()
         return v;
       };
       const card = hex(at('--card'));
-      const primaries = [
-        at('--primary'),
-        ...ACCENTS.map((a) => tokens(`${scheme}[data-accent="${a}"]`)['--primary'] ?? ''),
+      const tints = [
+        at('--tint'),
+        ...ACCENTS.map((a) => tokens(`${scheme}[data-accent="${a}"]`)['--tint'] ?? ''),
       ];
-      // What a row can stand on: the card and the page, hovered (bg-fill/60), open (bg-fill), each
-      // shade (a hovered shade keeps its colour and draws a ring), chosen (primary/10) and chosen
-      // hovered (primary/15) with each accent.
-      const rows: Record<string, Rgb> = {
-        card,
-        page: hex(at('--background')),
-        hovered: colour(at('--fill'), card, 0.6),
-        open: colour(at('--fill'), card),
-      };
-      for (const shade of ['busy', 'idle', 'waiting']) {
-        rows[shade] = hex(at(`--${shade}-wash`));
+      // What a line can stand on, on the page and on the frame: nothing, hovered (--fill), open
+      // (--fill-strong), chosen (the tint) with each accent. No state has a ground of its own.
+      const rows: Record<string, Rgb> = {};
+      for (const [place, under] of [
+        ['page', card],
+        ['frame', hex(at('--glass'))],
+      ] as const) {
+        rows[place] = under;
+        rows[`${place}, hovered`] = colour(at('--fill'), under);
+        rows[`${place}, open`] = colour(at('--fill-strong'), under);
+        tints.forEach((tint, i) => {
+          rows[`${place}, chosen ${i}`] = colour(tint, under);
+        });
       }
-      primaries.forEach((p, i) => {
-        rows[`chosen ${i}`] = over(hex(p), 0.1, card);
-        rows[`chosen ${i} hovered`] = over(hex(p), 0.15, card);
-      });
       const tile = Number.parseFloat(at('--icon-tile')) / 100;
       const failing: string[] = [];
       for (const name of ICON_COLORS) {

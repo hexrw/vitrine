@@ -310,57 +310,44 @@ test('Everything: one row of controls, search and Filters; the sheet holds the r
   await expect(row.getByRole('button', { name: 'Filters, 2 on' })).toBeVisible();
 });
 
-test('no rowâ€™s status is cut: the facts give way, and a long one goes on in a second line', async ({
+test('a row is 44 px, 56 with a second line, which is cut and never wrapped; its age stays', async ({
   page,
 }) => {
   const s = await api(page);
   const made = await s.start('Status in full');
-  // Answers kept for its next prompt: a fact beside its status.
+  // Answers kept for its next prompt: a fact beside its age.
   await page.route('**/api/hosted-sessions', async (route) => {
     const res = await wholeAnswer(route);
     const body = (await res.json()) as HostedSessionsResponse;
-    for (const one of body.sessions) if (one.id === made.id) one.answersWaiting = 3;
+    for (const one of body.sessions) {
+      if (one.id === made.id) Object.assign(one, { answersWaiting: 3, status: 'idle' });
+    }
     await route.fulfill({ response: res, json: body });
   });
   try {
     await page.setViewportSize({ width: 393, height: 852 });
     await page.goto('/sessions');
-    const row = page.locator('li', {
-      has: page.locator(`[data-session-link][href$="/${made.id}"]`),
-    });
-    const state = row.locator('[data-row-state]');
-    const facts = row.locator('[data-row-facts]');
-    await expect(state).toBeVisible();
-    await expect(facts.locator('> *')).toHaveCount(1);
-    /** The words of the rows whose status is wider or taller than its box. */
-    const cut = () =>
-      page
-        .locator('[data-row-state]')
-        .evaluateAll((els) =>
-          els
-            .filter(
-              (el) => el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight + 1,
-            )
-            .map((el) => el.textContent),
-        );
-    expect(await cut()).toEqual([]);
+    const row = page.locator(`[data-session-row="${made.id}"]`);
+    const height = async () => Math.round((await row.boundingBox())?.height ?? 0);
+    await expect(row.locator('[data-row-facts] > :not(time)')).toHaveCount(1);
+    await expect(row.locator('time')).toBeVisible();
+    await expect.poll(height).toBe(44);
 
-    // Longer than the row: a second line, the row grows with it, and the fact is out of sight whole.
-    const before = (await row.boundingBox())?.height ?? 0;
+    // Working, it says what it does on a second line.
+    await page.unroute('**/api/hosted-sessions');
+    await page.route('**/api/hosted-sessions', async (route) => {
+      const res = await wholeAnswer(route);
+      const body = (await res.json()) as HostedSessionsResponse;
+      for (const one of body.sessions) if (one.id === made.id) one.status = 'busy';
+      await route.fulfill({ response: res, json: body });
+    });
+    await page.reload();
+    await expect.poll(height).toBe(56);
+    const state = row.locator('[data-row-state]');
     await state.evaluate((el) => {
       el.textContent = 'Rounding the totals of the export per region, one rate for every line';
     });
-    expect(await cut()).toEqual([]);
-    expect((await row.boundingBox())?.height ?? 0).toBeGreaterThan(before + 8);
-    // The age stays on the first line.
-    const top = async (one: typeof state) => (await one.boundingBox())?.y ?? 0;
-    expect(Math.abs((await top(row.locator('time'))) - (await top(state)))).toBeLessThanOrEqual(1);
-    expect(
-      await facts.evaluate((box) => {
-        const fact = box.lastElementChild?.getBoundingClientRect();
-        return fact ? fact.top >= box.getBoundingClientRect().bottom - 1 : false;
-      }),
-    ).toBe(true);
+    await expect.poll(height).toBe(56);
     expect(await sideways(page)).toBeLessThanOrEqual(0);
   } finally {
     await page.unroute('**/api/hosted-sessions');
@@ -1240,7 +1227,8 @@ test('a long title takes two lines, then an ellipsis: in the list, the sessionâ€
     const row = page.locator('li', {
       has: page.locator(`[data-session-link][href$="/${made.id}"]`),
     });
-    expect((await lines(row.locator('[data-row-title]'))).shown).toBe(2);
+    // One line in the list; the whole title in the session's own bar.
+    await expect(row.locator('[data-line-words]')).toHaveCSS('white-space', 'nowrap');
 
     await page.goto(`/sessions/${made.id}`);
     const title = page.locator('[data-terminal-bar] [data-terminal-title]');

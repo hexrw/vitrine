@@ -198,13 +198,14 @@ test('two-line rows: the title alone, the state in words, the context, no pull r
     await expect(title).toHaveAttribute('title', /Pull request #42/);
     await expect(big).not.toContainText('#42');
 
-    // Line 2: the state in words, two facts at most, here the context with its exact numbers.
-    const line = big.locator('[data-row-line]');
-    await expect(line.locator('[data-row-state]')).toHaveText(/^(Idle|Working|Starting)/);
+    // Its state, said for a screen reader where the mark says it; two facts at most beside its age,
+    // here the context with its exact numbers.
+    const facts = big.locator('[data-row-facts]');
+    await expect(big.locator('[data-row-state]')).toHaveText(/^(Idle|Working|Starting)/);
     const meter = big.getByRole('img', { name: /^Context 571,204 of [\d,]+ tokens, \d+%$/ });
     await expect(meter).toBeVisible();
     await expect(meter).toHaveText('571k');
-    expect(await big.locator('[data-row-facts] > *').count()).toBeLessThanOrEqual(2);
+    expect(await facts.locator('> :not(time)').count()).toBeLessThanOrEqual(2);
     // Unknown: nothing, never a zero.
     await expect(row(page, FRESH).locator('[data-context-meter]')).toHaveCount(0);
     // Below the reminder: not on the row, but in its description and its tooltip.
@@ -213,37 +214,28 @@ test('two-line rows: the title alone, the state in words, the context, no pull r
     await expect(calm.locator('[data-session-link]')).toHaveAccessibleDescription(
       /Context 42,000 of [\d,]+ tokens, \d+%/,
     );
-    await expect(calm.locator('[data-row-line]')).toHaveAttribute('title', /Context 42,000 of /);
+    await expect(calm.locator('[data-row-facts]')).toHaveAttribute('title', /Context 42,000 of /);
 
-    // The title alone above line 2; running rows are shaded.
-    const [titleBox, lineBox] = [await title.boundingBox(), await line.boundingBox()];
-    expect(titleBox && lineBox && lineBox.y >= titleBox.y + titleBox.height - 1).toBe(true);
-    // A title too long for one line takes a second one, never a third; a short title keeps the
-    // two-line row of 34 px (the list's Compact size, the default).
+    // The title and the facts on one line, 28 px a quiet row; no row has a fill for its state.
     const height = async (el: Locator) => Math.round((await el.boundingBox())?.height ?? 0);
-    expect(await height(title)).toBe(34);
-    expect(await height(big)).toBe(51);
     const small = row(page, SESSIONS.small.title);
-    expect(await height(small.locator('[data-row-title]'))).toBe(17);
-    expect(await height(small)).toBe(34);
-    await expect(big).toHaveAttribute('data-shade', /^(working|idle)$/);
-    const shade = await big.evaluate((el) => getComputedStyle(el).backgroundColor);
-    expect(shade).not.toBe('rgba(0, 0, 0, 0)');
+    await expect(small.locator('[data-state-mark]').first()).toHaveAttribute(
+      'data-state-mark',
+      /^(idle|working)$/,
+    );
+    const two = (await small.locator('[data-line-second]:not(.sr-only)').count()) > 0;
+    expect(await height(small)).toBe(two ? 46 : 28);
+    const shade = await small.evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(shade).toBe('rgba(0, 0, 0, 0)');
 
-    // Facts that do not fit go out of sight; line 2 stays one line with its right edge kept.
-    const before = (await line.boundingBox())?.height ?? 0;
-    await big.locator('[data-row-facts]').evaluate((facts) => {
-      for (let i = 0; i < 12; i++) {
-        const extra = document.createElement('span');
-        extra.textContent = 'filler mark';
-        extra.style.flexShrink = '0';
-        facts.append(extra);
-      }
-    });
-    expect((await line.boundingBox())?.height).toBe(before);
-    const rowBox = await big.boundingBox();
-    const timeBox = await big.locator('time').boundingBox();
-    expect(rowBox && timeBox && timeBox.x + timeBox.width <= rowBox.x + rowBox.width).toBe(true);
+    // The age ends on the row's right edge, inside it, on every row the same.
+    const edge = async (one: Locator) => {
+      const [rowBox, timeBox] = [await one.boundingBox(), await one.locator('time').boundingBox()];
+      if (!rowBox || !timeBox) throw new Error('no row');
+      return Math.round(rowBox.x + rowBox.width - timeBox.x - timeBox.width);
+    };
+    expect(await edge(big)).toBe(8);
+    expect(await edge(small)).toBe(8);
     await expect(meter).toBeInViewport();
 
     // A phone: one line each, nothing sideways.
@@ -289,7 +281,11 @@ test('a session that sleeps shows its context muted; the tooltip says what the n
 
     asleep = true;
     await page.reload();
-    await expect(big).toHaveAttribute('data-shade', 'none', { timeout: 30_000 });
+    await expect(big.locator('[data-state-mark]').first()).toHaveAttribute(
+      'data-state-mark',
+      'sleeping',
+      { timeout: 30_000 },
+    );
     await expect(meter).toBeVisible();
     await expect(meter).toHaveAttribute('data-context-meter', /^(warn|full)$/);
     expect(await ink(meter)).toBe(await ink(big.locator('time')));

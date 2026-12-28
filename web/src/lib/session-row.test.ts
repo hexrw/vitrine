@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { SETTINGS } from '@shared/settings-registry';
 import type { HostedSession } from '@shared/types';
 import { CONTEXT_INK, type ContextStep } from './context';
-import { contrast, deltaE, over, parseColour, type Rgb } from './contrast';
+import { contrast, over, parseColour, type Rgb } from './contrast';
 import { CONTEXT } from './glossary-context';
 import { LIFECYCLE } from './glossary-terminal';
 import {
@@ -11,12 +11,13 @@ import {
   factTone,
   factWords,
   ROW_FACTS,
-  type RowShade,
+  ROW_LOOK,
   type RowWorld,
   rowDetails,
+  rowFailed,
   rowLine,
   rowLook,
-  rowShade,
+  secondLine,
   shownFacts,
 } from './session-row';
 
@@ -57,23 +58,65 @@ const hosted = (over: Partial<HostedSession> = {}): HostedSession => ({
   ...over,
 });
 
-describe('rowShade', () => {
-  test('what runs here is shaded by its state; what does not, never', () => {
-    const shades = [
-      hosted({ state: 'running', status: 'waiting' }),
-      hosted({ state: 'running', status: 'busy' }),
-      hosted({ state: 'running', status: null }),
-      hosted({ state: 'running', status: 'idle' }),
-      hosted({ state: 'sleeping' }),
-      hosted({ state: 'exited', exitReason: 'stopped', exitedAt: NOW }),
-      hosted({ state: 'sleeping', archivedAt: NOW, archivedWhy: 'owner' }),
-      hosted({ state: 'sleeping', liveElsewhere: true }),
-    ].map(rowShade);
-    expect(shades).toEqual(['needs', 'working', 'working', 'idle', null, null, null, null]);
+describe('secondLine: only a session with something to say has one', () => {
+  const line = (over: Partial<HostedSession>, doing: string | null = null) => {
+    const s = hosted(over);
+    const said = rowLine(s, doing ? { words: doing, browser: false } : null, true, NOW);
+    return secondLine(s, said, NOW);
+  };
+
+  test('idle, asleep, stopped by the owner, archived: none', () => {
+    for (const quiet of [
+      { state: 'running', status: 'idle' },
+      { state: 'sleeping' },
+      { state: 'exited', exitReason: 'stopped', exitedAt: NOW },
+      { state: 'sleeping', archivedAt: NOW, archivedWhy: 'owner' },
+    ] as const) {
+      expect(line(quiet)).toBeNull();
+    }
+  });
+
+  test('what asks says so in the waiting ink; what works, what it does now', () => {
+    expect(line({ state: 'running', status: 'waiting' })).toMatchObject({ tone: 'waiting' });
+    expect(line({ state: 'running', status: 'busy' }, 'Runs bun test')).toEqual({
+      text: 'Runs bun test',
+      tone: 'plain',
+    });
+    // With nothing known of it yet the line stays, so the row keeps its height.
+    expect(line({ state: 'running', status: 'busy' })).toEqual({ text: 'Working', tone: 'plain' });
+    expect(line({ state: 'sleeping', liveElsewhere: true })?.text).toMatch(/elsewhere/i);
+  });
+
+  test('stopped with an error: why, for a day, then it is quiet', () => {
+    const crashed = { state: 'exited', exitReason: 'crashed', exitCode: 1 } as const;
+    expect(line({ ...crashed, exitedAt: NOW - HOUR })).toMatchObject({ tone: 'failed' });
+    expect(rowFailed(hosted({ ...crashed, exitedAt: NOW - HOUR }), NOW)).toBe(true);
+    expect(line({ ...crashed, exitedAt: NOW - 25 * HOUR })).toBeNull();
   });
 });
 
-describe('rowLine: the state in words first, so no state rests on the shade alone', () => {
+describe('the marks: states told apart by shape, not by colour or a fill', () => {
+  test('each state of a hosted session and each status draws a shape of its own', () => {
+    for (const [file, states] of [
+      ['../features/terminal/state-mark.tsx', 5],
+      ['../components/status-dot.tsx', 4],
+    ] as const) {
+      const code = readFileSync(new URL(file, import.meta.url), 'utf8');
+      const table = code.slice(code.indexOf('const SHAPE'), code.indexOf('};'));
+      const shapes = [...table.matchAll(/: '([a-z]+)',/g)].map((m) => m[1]);
+      expect(shapes).toHaveLength(states);
+      expect(new Set(shapes).size).toBe(states);
+    }
+  });
+
+  test('a row has a fill only while it is hovered, open or chosen', () => {
+    expect(rowLook(false, false)).toBe('hover:bg-fill');
+    expect(rowLook(true, false)).toBe('bg-fill-strong');
+    expect(rowLook(true, true)).toBe('bg-tint');
+  });
+});
+
+describe('rowLine: the state in words first, so no state rests on its mark alone', () => {
   const line = (over: Partial<HostedSession>, doing: { words: string | null } | null = null) =>
     rowLine(hosted(over), doing ? { ...doing, browser: false } : null, true, NOW).text;
 
@@ -250,14 +293,6 @@ describe('factTone: the warning colours are for a session that runs or is about 
   });
 });
 
-describe('the list’s type', () => {
-  test('nothing in a row is under 12 px, at either size of the list', () => {
-    const sizes = [...APP_CSS.matchAll(/--list-(?:title|line|count|heading)-size: ([\d.]+)rem;/g)];
-    expect(sizes.length).toBeGreaterThanOrEqual(8);
-    for (const [rule, rem] of sizes) expect(Number(rem) * 16, rule).toBeGreaterThanOrEqual(12);
-  });
-});
-
 // ---------------------------------------------------------------- the rows' colours
 
 const APP_CSS = readFileSync(new URL('../styles/app.css', import.meta.url), 'utf8');
@@ -287,84 +322,60 @@ const PALETTES = [':root', ':root.dark'].flatMap((scheme) =>
   }),
 );
 
-/** The colour a class paints with (`bg-busy-wash`, `bg-fill/60`, `text-destructive`) over `under`. */
+/** The colour a class paints with (`bg-fill-strong`, `text-destructive`) over `under`. */
 function paint(t: Record<string, string>, name: string, under: Rgb): Rgb {
-  const m = /^(?:bg|text)-([a-z-]+?)(?:\/(\d+))?$/.exec(name);
-  const value = m ? t[`--${m[1]}`] : undefined;
-  if (!m || !value) throw new Error(`no token for ${name}`);
+  const value = t[name.replace(/^(?:hover:)?(?:bg|text)-/, '--')];
+  if (!value) throw new Error(`no token for ${name}`);
   const { rgb, alpha } = parseColour(value);
-  return over(rgb, alpha * (m[2] ? Number(m[2]) / 100 : 1), under);
+  return over(rgb, alpha, under);
 }
 
-/** What lies behind a row's line 2 (the list is a card): at rest and under the pointer. */
-function behind(t: Record<string, string>, look: string[]): { rest: Rgb; hover: Rgb } {
-  const card = paint(t, 'bg-card', [0, 0, 0]);
-  const names = look.join(' ').split(/\s+/);
-  const rest = names.filter((n) => n.startsWith('bg-')).at(-1);
-  const hover =
-    names
-      .filter((n) => n.startsWith('hover:bg-'))
-      .map((n) => n.slice('hover:'.length))
-      .at(-1) ?? rest;
-  return {
-    rest: rest ? paint(t, rest, card) : card,
-    hover: hover ? paint(t, hover, card) : card,
-  };
-}
-
-const SHADES: RowShade[] = [null, 'needs', 'working', 'idle'];
 const STEPS = Object.keys(CONTEXT_INK) as ContextStep[];
 
 describe('the rows’ colours, light and dark, with every accent', () => {
-  test('every step of the context meter holds 4.5:1 on every row look, at rest and hovered', () => {
+  /** What lies behind a row's facts: the frame (a desk's list) or the page (a phone's). */
+  const grounds = (t: Record<string, string>): [string, Rgb][] =>
+    (['--glass', '--background'] as const).flatMap((surface) => {
+      const under = parseColour(t[surface] ?? '').rgb;
+      return [
+        [`at rest on ${surface}`, under] as [string, Rgb],
+        ...Object.entries(ROW_LOOK).map(([look, name]): [string, Rgb] => [
+          `${look} on ${surface}`,
+          paint(t, name, under),
+        ]),
+      ];
+    });
+
+  test('every step of the context meter, the words and the facts hold 4.5:1 on every row', () => {
     const below: string[] = [];
     for (const { name, t } of PALETTES) {
-      for (const shade of SHADES) {
-        for (const [open, chosen] of [
-          [false, false],
-          [true, false],
-          [false, true],
-          [true, true],
-        ] as const) {
-          const bg = behind(t, rowLook(shade, open, chosen));
-          for (const step of STEPS) {
-            for (const [how, under] of [
-              ['rest', bg.rest],
-              ['hovered', bg.hover],
-            ] as const) {
-              const ratio = contrast(paint(t, CONTEXT_INK[step], under), under);
-              const row = `${shade ?? 'plain'}${open ? ', open' : ''}${chosen ? ', chosen' : ''}`;
-              if (ratio < 4.5)
-                below.push(`${name}: ${step} on ${row}, ${how}: ${ratio.toFixed(2)}`);
-            }
-          }
+      for (const [row, under] of grounds(t)) {
+        for (const ink of [
+          ...STEPS.map((step) => CONTEXT_INK[step]),
+          'text-foreground',
+          'text-muted-foreground',
+          'text-waiting-ink',
+          'text-destructive',
+        ]) {
+          const ratio = contrast(paint(t, ink, under), under);
+          if (ratio < 4.5) below.push(`${name}: ${ink}, ${row}: ${ratio.toFixed(2)}`);
         }
       }
     }
     expect(below).toEqual([]);
   });
 
-  test('a running row is told from a hovered one at a glance: no look is within ΔE 6 of another', () => {
-    const near: string[] = [];
-    for (const { name, t } of PALETTES.filter((p) => p.name.endsWith(', blue'))) {
-      const looks = SHADES.map((shade) => ({
-        shade: shade ?? 'plain',
-        ...behind(t, rowLook(shade, false, false)),
-      }));
-      for (const a of looks) {
-        for (const b of looks) {
-          if (a === b) continue;
-          for (const [how, colour] of [
-            ['rest', a.rest],
-            ['hovered', a.hover],
-          ] as const) {
-            const d = deltaE(colour, b.rest);
-            if (d < 6) near.push(`${name}: ${a.shade} ${how} vs ${b.shade}: ΔE ${d.toFixed(1)}`);
-          }
+  test('every mark holds 3:1 on every row', () => {
+    const below: string[] = [];
+    for (const { name, t } of PALETTES) {
+      for (const [row, under] of grounds(t)) {
+        for (const mark of ['bg-mark-waiting', 'bg-mark-busy', 'bg-mark-quiet']) {
+          const ratio = contrast(paint(t, mark, under), under);
+          if (ratio < 3) below.push(`${name}: ${mark}, ${row}: ${ratio.toFixed(2)}`);
         }
       }
     }
-    expect(near).toEqual([]);
+    expect(below).toEqual([]);
   });
 });
 

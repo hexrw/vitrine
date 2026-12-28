@@ -139,10 +139,6 @@
   --mark-busy: #1b8a4a;
   --mark-waiting: #c45a00;
   --mark-quiet: #717a75;
-  /* The Sessions list's rows carry no shade for a state: the mark says it. These are the frame's
-     own colour; the needs-you wash is --waiting-wash. */
-  --busy-wash: #f5f7f6;
-  --idle-wash: #f5f7f6;
 
   /* Code (components/code-block.tsx, lib/code.ts): its surface and its tokens' colours, each at
      least 4.5:1 on --code-bg. */
@@ -236,8 +232,6 @@
   --mark-busy: #3ecf7f;
   --mark-waiting: #ff9a3d;
   --mark-quiet: #838c87;
-  --busy-wash: #0b0d0c;
-  --idle-wash: #0b0d0c;
 
   --code-bg: #181c1a;
   --code-plain: #e8ecea;
@@ -314,7 +308,7 @@
 }
 :root.dark[data-accent="graphite"] {
   --ring: #abb4af;
-  --tint: rgb(220 240 230 / 0.18);
+  --tint: rgb(220 240 230 / 0.17);
   --tint-ink: #e8ecea;
   --accent-selection: #abb4af4d;
 }
@@ -378,74 +372,18 @@
 }
 
 /*
- * The Sessions list's size (List density, `data-list-density`): one scale for its rows, headings
- * and the controls above them, read through these tokens by features/terminal (session-list.tsx,
- * list-controls.tsx, the New session button). Compact, the default, is about a fifth smaller;
- * Comfortable is the list's earlier look. Lengths are built on the spacing unit, so Density
- * tightens either. The row's mark sits centred on a one-line title's row, whatever the size; on a
- * coarse pointer a row keeps 44 px (session-list.tsx).
+ * The Sessions list's rows (List density, `data-list-density`; features/terminal/session-list.tsx).
+ * Compact, the default, gives a second line to a row that has something to say; Comfortable gives
+ * every row one, and its height.
  */
 :root {
-  --list-title-size: 0.8125rem;
-  --list-title-lh: calc(var(--spacing) * 4.25);
-  --list-line-size: 0.75rem;
-  --list-line-lh: calc(var(--spacing) * 3.75);
-  --list-line-h: calc(var(--spacing) * 3.75);
-  --list-mark: calc(var(--spacing) * 5.5);
-  --list-mark-x: calc(var(--spacing) * 3.5);
-  --list-indent: calc(var(--spacing) * 10.5);
-  --list-pad-y: calc(var(--spacing) * 0.25);
-  --list-pad-r: calc(var(--spacing) * 1.5);
-  --list-title-pr: calc(var(--spacing) * 5);
-  --list-more: calc(var(--spacing) * 5);
-  --list-more-top: 0rem;
-  --list-handle-h: calc(var(--spacing) * 6);
-  --list-heading-h: calc(var(--spacing) * 5);
-  --list-heading-size: 0.75rem;
-  --list-count-size: 0.75rem;
-  --list-heading-button: calc(var(--spacing) * 5);
-  --list-button-h: calc(var(--spacing) * 7);
-  --list-segment-h: calc(var(--spacing) * 6);
-  --list-segment-size: 0.75rem;
-  --list-field-size: 0.8125rem;
-  --list-head-gap: calc(var(--spacing) * 1.5);
-  /*
-   * A row's corners: the app's medium radius, resolved here on the root, so a row keeps it inside
-   * the sidebar (whose --radius is a sheet's, 1.375rem: rounded-xl there drew a capsule) and in
-   * every state and height, one line or two.
-   */
+  --list-row-h: var(--row-h);
   --list-radius: 0.25rem;
-  /* Between rows: a hovered row and the open one beside it read as two. */
-  --list-gap: 1px;
-  /* What a one-line row leaves beside its mark: half of it above the mark. */
-  --list-mark-room: calc(var(--list-title-lh) + var(--list-line-h) - var(--list-mark));
-  --list-mark-top: calc(var(--list-pad-y) + var(--list-mark-room) / 2);
-  --list-mark-top-coarse: calc(var(--spacing) * 1.5 + var(--list-mark-room) / 2);
+  /* Where the words of what stands under a row start: past the gutter, as the row's own. */
+  --list-indent: calc(var(--gutter-w) + 0.5rem);
 }
 :root[data-list-density="comfortable"] {
-  --list-title-size: 0.875rem;
-  --list-title-lh: calc(var(--spacing) * 5);
-  --list-line-size: 0.75rem;
-  --list-line-lh: calc(var(--spacing) * 4);
-  --list-line-h: calc(var(--spacing) * 4.5);
-  --list-mark: calc(var(--spacing) * 7);
-  --list-mark-x: calc(var(--spacing) * 4);
-  --list-indent: calc(var(--spacing) * 13);
-  --list-pad-y: calc(var(--spacing) * 0.5);
-  --list-pad-r: calc(var(--spacing) * 2);
-  --list-title-pr: calc(var(--spacing) * 6);
-  --list-more: calc(var(--spacing) * 6);
-  --list-more-top: calc(var(--spacing) * 0.5);
-  --list-handle-h: calc(var(--spacing) * 7);
-  --list-heading-h: calc(var(--spacing) * 6);
-  --list-heading-size: 0.8125rem;
-  --list-count-size: 0.75rem;
-  --list-heading-button: calc(var(--spacing) * 6);
-  --list-button-h: calc(var(--spacing) * 8);
-  --list-segment-h: calc(var(--spacing) * 7);
-  --list-segment-size: 0.8125rem;
-  --list-field-size: 0.875rem;
-  --list-head-gap: calc(var(--spacing) * 2);
+  --list-row-h: var(--row-two-h);
 }
 
 /* Text size: the root font size, as a share of the browser's own, so its setting still counts. */
@@ -519,6 +457,7 @@
   --color-chart-5: var(--chart-5);
 
   --color-fill: var(--fill);
+  --color-fill-strong: var(--fill-strong);
   --color-card-edge: var(--card-edge);
   --color-tint: var(--tint);
   --color-tint-ink: var(--tint-ink);
@@ -540,8 +479,6 @@
   --color-mark-busy: var(--mark-busy);
   --color-mark-waiting: var(--mark-waiting);
   --color-mark-quiet: var(--mark-quiet);
-  --color-busy-wash: var(--busy-wash);
-  --color-idle-wash: var(--idle-wash);
 
   --shadow-card: var(--card-shadow);
   --shadow-lift: var(--lift-shadow);
@@ -573,9 +510,6 @@
 :root[data-phone] {
   --text-sm: 0.875rem;
   --text-base: 0.9375rem;
-  /* The Sessions list stands on the page there, not on the frame. */
-  --busy-wash: var(--background);
-  --idle-wash: var(--background);
   --bar-h: 3rem;
   --gutter-w: 1.5rem;
   --row-h: 2.75rem;
@@ -1781,106 +1715,6 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
     --glass-line: #838c87;
     --tint-ink: #c4dcff;
   }
-}
-
-/*
- * The sidebar's variants to choose from (docs/design/sidebar-variants.md), in development only: the
- * root route puts `data-sidebar-variant` on <html> for `?sidebar=a` or `?sidebar=b`
- * (lib/sidebar-variant.ts). Without the flag none of this applies. Variant C changes the markup
- * and is only described.
- */
-
-/* Variant A, dense rows: one line a row (its icon, title, a state dot, the unread dot, the time). */
-:root[data-sidebar-variant="a"] [data-column-list] {
-  --list-mark: calc(var(--spacing) * 4.5);
-  --list-indent: calc(var(--spacing) * 9);
-  --list-mark-top: calc((var(--spacing) * 7 - var(--list-mark)) / 2);
-}
-:root[data-sidebar-variant="a"] [data-column-list] [data-session-row] {
-  background: none;
-}
-:root[data-sidebar-variant="a"] [data-column-list] [data-session-row][data-active="true"] {
-  background: var(--fill);
-}
-:root[data-sidebar-variant="a"] [data-column-list] [data-session-link] {
-  display: flex;
-  align-items: center;
-  gap: calc(var(--spacing) * 2);
-  min-height: calc(var(--spacing) * 7);
-  padding-right: calc(var(--list-more) + var(--spacing) * 1.5);
-}
-:root[data-sidebar-variant="a"] [data-column-list] [data-row-title] {
-  flex: 1 1 auto;
-  -webkit-line-clamp: 1;
-}
-:root[data-sidebar-variant="a"] [data-column-list] [data-row-room],
-:root[data-sidebar-variant="a"] [data-column-list] [data-row-state],
-:root[data-sidebar-variant="a"] [data-column-list] [data-row-facts],
-:root[data-sidebar-variant="a"] [data-column-list] [data-browser-badge] {
-  display: none;
-}
-:root[data-sidebar-variant="a"] [data-column-list] [data-row-line] {
-  flex: none;
-  height: auto;
-}
-/* The state the wash said, as a dot of the state marks' shapes and colours. */
-:root[data-sidebar-variant="a"] [data-column-list] [data-session-row] [data-row-line]::before {
-  content: "";
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 9999px;
-  border: 1.5px solid var(--mark-quiet);
-}
-:root[data-sidebar-variant="a"] [data-column-list] [data-shade="needs"] [data-row-line]::before {
-  border: 0;
-  background: var(--mark-waiting);
-  outline: 1.5px solid var(--mark-waiting);
-  outline-offset: 1.5px;
-}
-:root[data-sidebar-variant="a"] [data-column-list] [data-shade="working"] [data-row-line]::before {
-  border: 0;
-  background: var(--mark-busy);
-}
-:root[data-sidebar-variant="a"] [data-column-list] [data-shade="idle"] [data-row-line]::before {
-  border: 2.5px solid var(--mark-busy);
-}
-
-/*
- * Variant B, quiet hierarchy: the page icons a muted strip over a hairline, the group headings small
- * capitals with room above, a state as a thin edge in its colour instead of a wash, and the open
- * row an accent bar at its left.
- */
-:root[data-sidebar-variant="b"] [data-slot="sidebar-header"] {
-  border-bottom: 1px solid var(--border);
-  padding-bottom: calc(var(--spacing) * 1.5);
-}
-:root[data-sidebar-variant="b"] [data-column-icon]:not([data-active="true"]) {
-  opacity: 0.7;
-}
-:root[data-sidebar-variant="b"] [data-column-list] {
-  --list-heading-size: 0.75rem;
-}
-:root[data-sidebar-variant="b"] [data-column-list] [data-group-row] {
-  margin-top: calc(var(--spacing) * 2.5);
-}
-:root[data-sidebar-variant="b"] [data-column-list] [data-group-heading] {
-  color: var(--muted-foreground);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-}
-:root[data-sidebar-variant="b"] [data-column-list] [data-session-row] {
-  background: none;
-}
-:root[data-sidebar-variant="b"] [data-column-list] [data-session-row][data-shade="needs"] {
-  box-shadow: inset 2px 0 0 var(--mark-waiting);
-}
-:root[data-sidebar-variant="b"] [data-column-list] [data-session-row][data-shade="working"] {
-  box-shadow: inset 2px 0 0 var(--mark-busy);
-}
-:root[data-sidebar-variant="b"] [data-column-list] [data-session-row][data-active="true"] {
-  background: var(--fill);
-  box-shadow: inset 3px 0 0 var(--primary);
 }
 
 /* The phone layout (docs/web.md, "On a phone"). The bottom bar's height with the home indicator's

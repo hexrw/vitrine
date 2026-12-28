@@ -127,34 +127,11 @@ test('marks on the rows, Change icon… by mouse and by keys, the session kept f
     const two = rowOf(page, s.two.id);
     await expect(one).toBeVisible({ timeout: 30_000 });
 
-    // A mark on every row: the default until one is chosen, its letter, quieter.
-    await expect(mark(one)).toHaveAttribute('data-icon-mark', 'default');
-    // Its letter, drawn as an image: nothing of it in the row's text.
-    await expect(mark(one).locator('[data-icon-glyph]')).toHaveAttribute(
-      'style',
-      /%3EI%3C%2Ftext%3E/,
-    );
-    await expect(mark(one)).toHaveText('');
-    // The row keeps its height; the title gives up the mark's width and a gap, no more.
-    const after = {
-      row: (await one.boundingBox())?.height ?? 0,
-      title: (await one.locator('[data-row-title]').boundingBox())?.width ?? 0,
-      mark: (await mark(one).boundingBox())?.width ?? 0,
-    };
-    await one.evaluate((el) => {
-      el.querySelector('[data-icon-mark]')?.remove();
-      const link = el.querySelector<HTMLElement>('[data-session-link]');
-      if (link) link.style.paddingLeft = '1rem';
-    });
-    const before = {
-      row: (await one.boundingBox())?.height ?? 0,
-      title: (await one.locator('[data-row-title]').boundingBox())?.width ?? 0,
-    };
-    expect(after.mark).toBe(22);
-    expect(after.row).toBe(before.row);
-    expect(before.title - after.title).toBeLessThanOrEqual(after.mark + 8 + 0.5);
-    await page.reload();
-    await expect(mark(one)).toBeVisible();
+    // No icon until one is chosen: the gutter holds the state's mark and nothing else.
+    await expect(one.locator('[data-state-mark]').first()).toBeVisible();
+    await expect(mark(one)).toHaveCount(0);
+    const height = async () => (await one.boundingBox())?.height ?? 0;
+    const before = await height();
 
     // By mouse: the row's menu, a search, an icon, a colour, Save.
     await one.click({ button: 'right' });
@@ -167,8 +144,11 @@ test('marks on the rows, Change icon… by mouse and by keys, the session kept f
     await dialog.getByRole('radio', { name: 'Violet' }).click();
     await dialog.getByRole('button', { name: 'Save' }).click();
     await expect(dialog).toHaveCount(0);
+    // Chosen, it stands before the title at 14 px, and the row keeps its height.
     await expect(mark(one)).toHaveAttribute('data-icon-mark', 'icon');
     const violet = await tokenColor(page, 'violet');
+    expect((await mark(one).boundingBox())?.width).toBe(14);
+    expect(await height()).toBe(before);
     await expect(mark(one)).toHaveCSS('color', violet);
     expect(await s.icon(s.one.id)).toEqual({ name: 'lucide:bug', color: 'violet', by: 'owner' });
     await page.reload();
@@ -238,7 +218,7 @@ test('marks on the rows, Change icon… by mouse and by keys, the session kept f
     await menu.getByRole('menuitem', { name: 'Change icon…' }).click();
     await dialog.getByRole('button', { name: 'Let the session choose' }).click();
     await expect(dialog).toHaveCount(0);
-    await expect(mark(one)).toHaveAttribute('data-icon-mark', 'default');
+    await expect(mark(one)).toHaveCount(0);
     expect(problems).toEqual([]);
   } finally {
     await s.cleanup();

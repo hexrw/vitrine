@@ -25,9 +25,10 @@ Before your first session, the page says how to begin: **New session**, and `vit
 
 ## A row
 
-- The title, its ticket first (until a session has one, the first words of its first prompt), and a shade for its state: **Asking now**, **Working**, **Idle**, or quiet when it does not run (**Sleeping**).
-- How long ago it was last active, a dot for what happened since you last looked on any of your devices, and at most two facts that matter now: the prompt cache in its last ten minutes, a context that is getting full, use far above your usual, the heavy slot, answers waiting, the next wake-up.
-- Everything else is one step away (why it sleeps, its folder, its cache and context): hover the row's second line, move to the row with the keyboard, or on a touch screen open the row's menu, which starts with it. The open session's bar shows it too.
+- A mark at its left for its state: an orange diamond for **Asking now**, a green dot for **Working**, a grey ring for **Idle**, a dash when it does not run (**Sleeping**), a red cross when it stopped with an error in the last day, a ring round a dot when it runs elsewhere.
+- The title, its ticket first (until a session has one, the first words of its first prompt); in bold while something happened in it since you last looked on any of your devices. A second line only when there is something to say: what it asks, what it does now, why it stopped.
+- At its right how long ago it was last active, and before it at most two facts that matter now: the prompt cache in its last ten minutes, a context that is getting full, use far above your usual, the heavy slot, answers waiting, the next wake-up.
+- Everything else is one step away (why it sleeps, its folder, its cache and context): hover the row's right end, move to the row with the keyboard, or on a touch screen open the row's menu, which starts with it. The open session's bar shows it too.
 - The ring is the prompt cache: orange in its last ten minutes, red in its last three. While it is alive the next prompt is cheap; after, the whole conversation is read again at full price. Order by **Cache: soonest to expire** to see it on every row: blue while alive, dashed grey once expired.
 - On a session that sleeps these numbers are grey, since nothing runs: hover one to read what it means. What waking it costs is said when you are about to send.
 - **Running elsewhere: close it there first** when its Claude Code runs in another terminal.

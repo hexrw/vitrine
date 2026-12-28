@@ -1,9 +1,10 @@
-// A row of the Sessions list, two lines: the title alone on the first; on the second its state in
-// words, at most two more facts, picked by what matters in that state (shownFacts), and its age.
-// Everything else known about it is in the row's details (rowDetails: its tooltip, its description
-// for a screen reader) and on the session's own bar. The running state is the row's shade
-// (rowShade), said in words on line 2 as well, so no state rests on colour alone. Plain data in,
-// plain data out.
+// A row of the Sessions list: its state as a mark in the gutter, its title, at most two facts,
+// picked by what matters in that state (shownFacts), and its age. It takes a second line only when
+// it has something to say (secondLine): what it asks, what it does now, why it stopped, where else it
+// runs. Everything else known about it is in the row's details (rowDetails: its tooltip, its
+// description for a screen reader) and on the session's own bar. No state rests on colour alone: the
+// marks differ in shape (components/state-shape.tsx), and each has its word. Plain data in, plain
+// data out.
 import type { HostedSession, SessionInboxMark } from '@shared/types';
 import { cacheState, cacheWords } from './cache';
 import { contextFigure, contextMeaning } from './context';
@@ -12,7 +13,7 @@ import { inboxMarkLabel } from './glossary';
 import { AUTO, SLOT, TERMINAL } from './glossary-terminal';
 import { ANSWER } from './glossary-todo';
 import { heavyLabel } from './heavy-mark';
-import { hostedLook } from './hosted';
+import { endedLabel, hostedLook } from './hosted';
 import {
   DEFAULT_LIMITS,
   keepAwakeMark,
@@ -39,41 +40,41 @@ import { wakeUpMark } from './wake-ups';
 import { elsewhereNote } from './where-running';
 
 /**
- * The row's shade: needs you (the waiting wash), works, or idles while it runs here; none for
- * what does not run here (asleep, ended, archived, elsewhere), which reads quiet instead.
- */
-export type RowShade = 'needs' | 'working' | 'idle' | null;
-
-export function rowShade(s: HostedSession): RowShade {
-  const state = stateOf(s);
-  if (state === 'needs') return 'needs';
-  if (state === 'working') return 'working';
-  if (state === 'idle') return 'idle';
-  return null;
-}
-
-/**
- * A row's look, as class names (session-list.tsx draws them; session-row.test.ts reads them for
- * its contrast and its tell-apart tables). The fill says the state and nothing changes it: a
- * hover draws a thin ring, so a hovered row never reads as another state (a hovered idle row
- * looked like a working one when the hover deepened the shade). The open row has a stronger ring,
- * on its shade or on the plain fill; chosen ones the accent's wash and ring, a deeper ring hovered.
+ * A row's look, as class names (session-list.tsx draws them; session-row.test.ts reads them for its
+ * contrast). No fill says a state: a hovered row takes the light grey, the open one the stronger, a
+ * chosen one the accent's tint.
  */
 export const ROW_LOOK = {
-  needs: 'bg-waiting-wash',
-  working: 'bg-busy-wash',
-  idle: 'bg-idle-wash',
-  hover: 'hover:ring-1 hover:ring-foreground/15 hover:ring-inset',
-  open: 'ring-[1.5px] ring-foreground/25 ring-inset',
-  openPlain: 'bg-fill',
-  chosen: 'bg-primary/10 ring-1 ring-primary/40 ring-inset hover:ring-primary/70',
+  rest: 'hover:bg-fill',
+  open: 'bg-fill-strong',
+  chosen: 'bg-tint',
 } as const;
 
-/** The classes of a row's look; the chosen look takes the place of the others. */
-export function rowLook(shade: RowShade, open: boolean, chosen: boolean): string[] {
-  if (chosen) return [ROW_LOOK.chosen];
-  const fill: string | null = shade ? ROW_LOOK[shade] : open ? ROW_LOOK.openPlain : null;
-  return [fill, open ? ROW_LOOK.open : ROW_LOOK.hover].filter((c): c is string => c !== null);
+export const rowLook = (open: boolean, chosen: boolean): string =>
+  ROW_LOOK[chosen ? 'chosen' : open ? 'open' : 'rest'];
+
+/** How long a session that stopped with an error says so on its row, as on the home pane. */
+const STOPPED_FOR = 24 * 3_600_000;
+
+/** It stopped with an error, not long ago. */
+export const rowFailed = (s: HostedSession, now: number): boolean =>
+  s.state === 'exited' && s.exitReason === 'crashed' && now - (s.exitedAt ?? 0) < STOPPED_FOR;
+
+/**
+ * The row's second line, or null for a session with nothing to say: idle, asleep, archived. A
+ * working one always has it, so its row keeps its height between two things it does.
+ */
+export function secondLine(
+  s: HostedSession,
+  line: RowDetail,
+  now: number,
+): { text: string; tone: 'plain' | 'waiting' | 'failed' } | null {
+  if (rowFailed(s, now)) return { text: endedLabel(s), tone: 'failed' };
+  if (line.tone === 'needs') return { text: line.text, tone: 'waiting' };
+  const state = stateOf(s);
+  return state === 'working' || state === 'elsewhere' || wakeWords(s)
+    ? { text: line.text, tone: 'plain' }
+    : null;
 }
 
 /**

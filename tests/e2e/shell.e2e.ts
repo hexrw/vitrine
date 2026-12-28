@@ -7,7 +7,7 @@
 // session open, its bar is the page's one header row (docs/web.md, "The header").
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import type { HostedSessionResponse, ProjectsResponse } from '../../src/shared/types.ts';
-import { choosePage, column } from './column.ts';
+import { choosePage, column, openListView } from './column.ts';
 import { SESSIONS } from './fixture.ts';
 import { resetState } from './reset.ts';
 
@@ -472,7 +472,7 @@ test('at 390 by 844 the column is a drawer: it opens on the page in view, goes a
   }
 });
 
-test('the list is compact by default; List density in Settings makes it comfortable at once', async ({
+test('the list is compact by default; List density, in its View menu, makes it comfortable at once', async ({
   page,
 }) => {
   const session = await hosted(page, 'Shell four');
@@ -481,56 +481,50 @@ test('the list is compact by default; List density in Settings makes it comforta
     await page.goto('/settings?group=sessions');
     const one = list(page).locator('[data-session-row]').filter({ hasText: 'Shell four' });
     await expect(one).toBeVisible();
-    // A one-line title's row: its height, its two lines' type, its mark and where the mark sits,
-    // and its project's heading.
+    // The list's bar ends where the page's does, and its first line stands right under it.
+    const [listBar, pageBar] = [
+      await list(page).locator('[data-list-bar]').boundingBox(),
+      await page.locator('header[data-app-header]').boundingBox(),
+    ];
+    expect([listBar?.y, listBar?.height]).toEqual([pageBar?.y, pageBar?.height]);
+    const first = await list(page).locator('[data-group-heading]').first().boundingBox();
+    expect(first?.y ?? 0).toBeGreaterThanOrEqual(40);
+    expect(first?.y ?? 99).toBeLessThanOrEqual(80);
+    // An idle row: its height, its type, its mark in the gutter, and its project's heading.
+    await expect(one.locator('[data-state-mark="idle"]')).toBeVisible({ timeout: 15_000 });
     const size = () =>
       one.evaluate((el) => {
-        const box = (sel: string, from: ParentNode = el) =>
-          from.querySelector(sel)?.getBoundingClientRect() ?? new DOMRect();
-        const font = (sel: string) => {
-          const part = el.querySelector(sel);
-          return part ? getComputedStyle(part).fontSize : '';
-        };
         const row = el.getBoundingClientRect();
+        const words = el.querySelector('[data-line-words]');
+        const mark = el.querySelector('[data-state-mark]')?.getBoundingClientRect();
+        const heading = document.querySelector('[data-group-heading^="p:"]');
         return {
           row: Math.round(row.height),
-          title: font('[data-row-title]'),
-          line: font('[data-row-line]'),
-          mark: Math.round(box('[data-icon-mark]').width),
-          markTop: Math.round(box('[data-icon-mark]').top - row.top),
-          heading: Math.round(box('[data-group-heading^="p:"]', document).height),
+          title: words ? getComputedStyle(words).fontSize : '',
+          gutter: words ? Math.round(words.getBoundingClientRect().left - row.left) : 0,
+          mark: mark ? Math.round(mark.left + mark.width / 2 - row.left) : 0,
+          heading: Math.round(heading?.getBoundingClientRect().height ?? 0),
         };
       });
-    expect(await size()).toEqual({
-      row: 34,
-      title: '13px',
-      line: '12px',
-      mark: 22,
-      markTop: 6,
-      heading: 20,
-    });
+    const compact = { row: 28, title: '13px', gutter: 28, mark: 14, heading: 28 };
+    expect(await size()).toEqual(compact);
     const saved = page.waitForResponse(
       (r) => r.url().endsWith('/api/settings') && r.request().method() === 'PATCH' && r.ok(),
     );
-    await page
-      .getByRole('main')
-      .getByRole('radiogroup', { name: 'List density', exact: true })
-      .getByRole('radio', { name: 'Comfortable', exact: true })
-      .click();
+    await (await openListView(page)).getByRole('menuitem', { name: 'List density' }).click();
+    await page.getByRole('menuitemradio', { name: 'Comfortable' }).click();
     await saved;
-    await expect
-      .poll(size)
-      .toEqual({ row: 42, title: '14px', line: '12px', mark: 28, markTop: 7, heading: 24 });
+    await expect.poll(size).toEqual({ ...compact, row: 46 });
   } finally {
     await page.request.patch('/api/settings', { data: { sessionsDensity: 'compact' } });
     await session.remove();
   }
 });
 
-test('rows keep one moderate corner at any height, stand apart, and say a ticket key once', async ({
+test('rows have one corner and touch; a long title is one line, two on the open row; a key once', async ({
   page,
 }) => {
-  // A title that is only its ticket key (one line), and one that starts with a key and needs two.
+  // A title that is only its ticket key, and one that starts with a key and is long.
   const key = await hosted(page, 'SHOP-907');
   const long = await hosted(
     page,
@@ -553,29 +547,19 @@ test('rows keep one moderate corner at any height, stand apart, and say a ticket
 
     const shape = (row: Locator) =>
       row.evaluate((el) => {
-        const title = el.querySelector('[data-row-title]');
-        const lineHeight = title ? parseFloat(getComputedStyle(title).lineHeight) : 0;
-        const lines = title ? Math.round(title.getBoundingClientRect().height / lineHeight) : 0;
-        const items = [...(el.closest('ul')?.children ?? [])].map((li) =>
-          li.getBoundingClientRect(),
-        );
-        const gaps = items.slice(1).map((r, i) => r.top - (items[i]?.bottom ?? r.top));
+        const words = el.querySelector('[data-line-words]');
+        const lineHeight = words ? parseFloat(getComputedStyle(words).lineHeight) : 1;
         return {
-          radius: parseFloat(getComputedStyle(el).borderTopLeftRadius),
-          height: el.getBoundingClientRect().height,
-          lines,
-          gap: gaps.length ? Math.min(...gaps) : -1,
+          radius: getComputedStyle(el).borderTopLeftRadius,
+          lines: Math.round((words?.getBoundingClientRect().height ?? 0) / lineHeight),
         };
       });
-    const a = await shape(one);
-    const b = await shape(two);
-    expect([a.lines, b.lines]).toEqual([1, 2]);
-    // One corner for both heights, and a corner, not a capsule's half circle (it was 26 px).
-    expect(b.radius).toBe(a.radius);
-    expect(a.radius).toBeGreaterThan(0);
-    expect(a.radius * 3).toBeLessThanOrEqual(a.height);
-    // The rows stand apart: one spacing unit, 3.5 px or more (it was 2 px or less).
-    expect(a.gap).toBeGreaterThanOrEqual(3);
+    expect(await shape(one)).toEqual({ radius: '4px', lines: 1 });
+    expect(await shape(two)).toEqual({ radius: '4px', lines: 1 });
+    // The whole title in its tooltip, and on two lines once its session is open.
+    await expect(two.locator('[data-row-title]')).toHaveAttribute('title', /in between them/);
+    await two.locator('[data-session-link]').click();
+    await expect.poll(() => shape(two)).toEqual({ radius: '4px', lines: 2 });
   } finally {
     await key.remove();
     await long.remove();
