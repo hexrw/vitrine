@@ -56,7 +56,7 @@ export function SlotSection({ anchor, query = '' }: { anchor?: string; query?: s
       ) : (
         <>
           {why && (
-            <p className="px-5 py-3">
+            <p className="px-3 py-2">
               <OnMac>{null}</OnMac>
             </p>
           )}
@@ -113,7 +113,7 @@ export function SlotSection({ anchor, query = '' }: { anchor?: string; query?: s
               query={query}
             />
           ))}
-          <p className="px-5 py-3 text-muted-foreground text-xs">{SLOT.override}</p>
+          <p className="px-3 py-2 text-muted-foreground text-xs">{SLOT.override}</p>
         </>
       )}
     </Group>
@@ -158,7 +158,7 @@ function KindRow({
           <>
             {SLOT.kindCount(kind.patterns.length)}, {kind.edited ? SLOT.edited : SLOT.defaults}.{' '}
             <CollapsibleTrigger asChild>
-              <Button variant="link" size="sm" className="h-auto p-0 text-sm pointer-coarse:h-11">
+              <Button variant="link" size="sm" className="h-auto p-0 text-xs pointer-coarse:h-11">
                 {SLOT.editPatterns}
               </Button>
             </CollapsibleTrigger>
@@ -174,7 +174,7 @@ function KindRow({
           }
         />
       </Row>
-      <CollapsibleContent className="px-5 pb-4">
+      <CollapsibleContent className="px-3 pb-3">
         <Label htmlFor={`${id}-patterns`} className="font-medium text-sm">
           {SLOT.patterns}
         </Label>
@@ -185,7 +185,7 @@ function KindRow({
           spellCheck={false}
           aria-invalid={problems.length > 0}
           onChange={(event) => setText(event.target.value)}
-          className="mt-2 max-h-72 font-mono text-[0.78125rem] leading-5"
+          className="mt-2 max-h-72 font-mono text-xs"
         />
         {problems.map(([line, problem]) => (
           <p key={line} className="mt-1 text-destructive text-xs">

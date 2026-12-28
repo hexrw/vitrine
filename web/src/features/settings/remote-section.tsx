@@ -118,7 +118,7 @@ function MacSleepsLine({ on }: { on: boolean }) {
   const state = useQuery(keepAwakeQuery).data?.keepAwake;
   if (!remoteMacSleeps(on, state)) return null;
   return (
-    <p className="px-5 py-3 text-muted-foreground text-sm" data-mac-sleeps>
+    <p className="px-3 py-2 text-muted-foreground text-sm" data-mac-sleeps>
       {REMOTE.macWillSleep}{' '}
       <Button asChild variant="link" size="sm" className="h-auto p-0 text-link text-sm">
         <Link to="/settings" search={{ q: KEEP_MAC_AWAKE_LABEL }}>
@@ -133,7 +133,7 @@ function MacSleepsLine({ on }: { on: boolean }) {
 function SetupSteps({ steps }: { steps: readonly string[] }) {
   if (steps.length === 0) return null;
   return (
-    <div className="grid gap-2 px-5 py-4 text-sm" data-remote-setup>
+    <div className="grid gap-2 px-3 py-2 text-sm" data-remote-setup>
       <ol className="grid list-decimal gap-1.5 pl-5" aria-label={REMOTE.setupLabel}>
         {steps.map((step) => (
           <li key={step}>{step}</li>
@@ -313,7 +313,7 @@ function Devices({ match, query }: { match: boolean; query: string }) {
       ) : list.devices.length === 0 ? (
         <p className="text-muted-foreground text-sm">{REMOTE.noDevices}</p>
       ) : (
-        <ul className="card divide-y overflow-hidden" data-remote-devices>
+        <ul className="divide-y border-y" data-remote-devices>
           {list.devices.map((device) => (
             <DeviceItem key={device.id} device={device} now={now} when={when} />
           ))}
@@ -476,7 +476,7 @@ function Words({ text }: { text: string }) {
   return codeParts(text).map((part, i) =>
     part.code ? (
       // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one fixed text, in order
-      <code key={i} className="font-mono text-[0.95em]" data-remote-code="">
+      <code key={i} className="font-mono text-xs" data-remote-code="">
         {part.text}
       </code>
     ) : (

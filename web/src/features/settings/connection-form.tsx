@@ -43,7 +43,7 @@ export const why = (error: unknown) => (error instanceof Error ? error.message :
 function Field({ id, label, children }: { id: string; label: string; children: ReactNode }) {
   return (
     <div className="grid min-w-0 gap-1.5">
-      <Label htmlFor={id} className="text-[0.8125rem]">
+      <Label htmlFor={id} className="text-sm">
         {label}
       </Label>
       {children}
@@ -124,7 +124,7 @@ export function ConnectionForm({
                   : 'gitlab.com'
             }
             onChange={(e) => setSite(e.target.value)}
-            className="h-8 bg-card"
+            className="h-8"
           />
         </Field>
         {jira && (
@@ -137,7 +137,7 @@ export function ConnectionForm({
               value={email}
               placeholder={CONNECTIONS.emailHint}
               onChange={(e) => setEmail(e.target.value)}
-              className="h-8 bg-card"
+              className="h-8"
             />
           </Field>
         )}
@@ -150,7 +150,7 @@ export function ConnectionForm({
             value={token}
             placeholder={editing ? CONNECTIONS.tokenKept : CONNECTIONS.tokenHint}
             onChange={(e) => setToken(e.target.value)}
-            className="h-8 bg-card"
+            className="h-8"
           />
         </Field>
       </div>

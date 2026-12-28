@@ -50,7 +50,7 @@ function Names({ names }: { names: readonly string[] }) {
  */
 function Guidance({ providers }: { providers: readonly ProviderName[] }) {
   return (
-    <div className="grid gap-1.5 px-5 py-4 text-muted-foreground text-sm">
+    <div className="grid gap-1.5 px-3 py-2 text-muted-foreground text-sm">
       <p className="type-card-title text-foreground">Connect a host</p>
       <p>
         Set its secrets in <Phrase>data/secrets.env</Phrase> or the server&apos;s environment, then
@@ -222,7 +222,7 @@ export const PROVIDERS_WORDS: readonly string[] = [
 ];
 
 /** A row the search found: tinted, as the settings' rows are. */
-const matchClass = (match: boolean) => cn('px-5 py-4', match && 'bg-[var(--accent-wash)]');
+const matchClass = (match: boolean) => cn('px-3 py-2', match && 'bg-fill');
 
 /**
  * `query`: the Settings page's search; the rows it finds are marked. `addConnection`: the address
@@ -272,7 +272,7 @@ export function ProvidersSection({
   return (
     <Group title={TITLE} description={ABOUT} anchor={anchor}>
       {error ? (
-        <p className="px-5 py-4 text-muted-foreground">
+        <p className="px-3 py-2 text-muted-foreground">
           The sync status could not be read: {error.message}
         </p>
       ) : !data ? (
@@ -310,7 +310,7 @@ export function ProvidersSection({
             </Button>
           </div>
           {last && last.errors.length > 0 && (
-            <details className="px-5 py-3 text-sm">
+            <details className="px-3 py-2 text-sm">
               <summary className="text-muted-foreground">
                 {count(last.errors.length, 'error', 'errors')} in the last run
               </summary>
@@ -335,7 +335,7 @@ export function ProvidersSection({
           />
           {unconfigured.length > 0 && <Guidance providers={unconfigured} />}
           {data.untouched > 0 && (
-            <p className="px-5 py-3 text-muted-foreground text-sm">
+            <p className="px-3 py-2 text-muted-foreground text-sm">
               {count(data.untouched, 'ticket is', 'tickets are')} never read: the tracker is unknown
               or has no provider.
             </p>

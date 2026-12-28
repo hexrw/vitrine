@@ -95,7 +95,7 @@ export function ChoiceSelect<T extends string>({
         if (option) onChange(option.value);
       }}
     >
-      <SelectTrigger id={id} size="sm" aria-label={label} className="min-w-44 bg-card">
+      <SelectTrigger id={id} size="sm" aria-label={label} className="min-w-44">
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
