@@ -12,7 +12,7 @@ Vitrine is an app on your own Mac (or Linux machine) for your Claude Code sessio
 
 New to Vitrine? Begin with these steps, in this order.
 
-1. Start a session. On the Sessions page press **New session**. Under **Project** choose **Another folder…** and type the path of a folder of yours, such as `~/Work/shop`. Under **First prompt** write what Claude should do there, then press **Start session** ([Start a session](../sessions/start-a-session.md)).
+1. Start a session. On the Sessions page press **New session**. Under **Project** type the path of a folder of yours, such as `~/Work/shop`, and press Enter. Under **First prompt** write what Claude should do there, then press **Start session** ([Start a session](../sessions/start-a-session.md)).
 2. Answer the trust question. Claude Code asks once whether you trust a folder it has not seen, and waits. Tick **Trust this folder** before you start, or press **Show the terminal** in the session's chat and answer there ([A folder Claude Code has not seen](../sessions/start-a-session.md#a-folder-claude-code-has-not-seen)).
 3. Read what it does. **Chat** is the conversation, where you also write to it; **Overview** is what came of it ([A session's three views](../sessions/a-sessions-views.md)).
 4. Look at **To do** and the **Inbox**. To do holds what a session needs from you, such as a question; the Inbox tells you what happened, such as work that finished ([To do and questions](../todo/to-do-and-questions.md), [The Inbox and notifications](../todo/the-inbox.md)).
