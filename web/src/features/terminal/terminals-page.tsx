@@ -96,7 +96,6 @@ import {
   DropdownMenuContent,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Kbd } from '@/components/ui/kbd';
 import { useSidebar } from '@/components/ui/sidebar';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
@@ -1191,6 +1190,8 @@ export function TerminalsPage({
   // The list draws in the app's column (components/column-slot.ts); on a phone with no session
   // open, where the column is a drawer, in the page as before.
   const listInPage = !listOnly && !wide && !id && !columnSlot;
+  // On a phone the list is the page, and its bar the page's: its name is the h1.
+  const headInList = listInPage && phone;
   // Nothing open: the home pane, unless the sessions cannot be listed, or none was ever started
   // and nothing needs the owner (lib/home.ts homeShows; the empty state then says why, or how to
   // start one). Questions and items of sessions Vitrine does not run count too. On a phone it
@@ -1321,88 +1322,87 @@ export function TerminalsPage({
   );
 
   const nav = (
-    <nav
-      aria-label={TERMINAL.list}
-      className={cn(
-        'flex h-full min-h-0 w-full flex-col',
-        // In the page (a phone with no session open): the card it was beside the pane.
-        listInPage && 'card',
-      )}
-    >
-      {list.data && !refused && (
-        <div className="px-2 pt-(--list-head-gap)">
-          <Button
-            size="sm"
-            data-new-session=""
-            aria-keyshortcuts="n"
-            className="h-(--list-button-h) w-full justify-start gap-2 rounded-full pointer-coarse:h-11"
-            onClick={(event) => openNewSession({}, event.currentTarget)}
-          >
-            <Plus aria-hidden="true" />
-            {TERMINAL.newSession}
-            <Kbd aria-hidden="true" className="ml-auto bg-black/20 text-current max-md:hidden">
-              N
-            </Kbd>
-          </Button>
-        </div>
-      )}
-      {list.data && sessions.length > 0 && (
-        <ListControls
-          view={view}
-          onView={setView}
-          sessions={sessions}
-          sdkOn={settingsRead.data?.settings.sdkSessions === true}
-          groupKeys={
-            view.group === 'none'
-              ? []
-              : groups.flatMap((g) => [g.key, ...(g.folders ?? []).map((f) => f.key)])
-          }
-          inputRef={filterInput}
-          openHidden={Boolean(id && current && filtering && !sorted.some((s) => s.id === id))}
-          matches={sorted.length > 0}
-          shown={sorted.length}
-          onSubmit={() => {
-            const first = shownIds[0];
-            if (!first) return;
-            wakeOnOpen.mark('enter');
-            chooseSession(first, true);
-          }}
-          onLeave={backToList}
-        />
-      )}
-      {list.data && !daemon && (
-        <div
-          role="status"
-          className="mx-2 mb-2 rounded-xl bg-waiting-wash px-3 py-2.5 text-waiting-ink text-xs"
-        >
-          <p className="font-semibold">{TERMINAL.daemonTitle}</p>
-          <p className="mt-0.5">
-            <Phrase>{TERMINAL.daemonCommand}</Phrase> {TERMINAL.daemonAfter}
-          </p>
-        </div>
-      )}
+    <nav aria-label={TERMINAL.list} className="flex h-full min-h-0 w-full flex-col">
+      <ListControls
+        ready={list.data !== undefined}
+        heading={headInList ? 'h1' : 'h2'}
+        // The first screen on a phone has its own New session, filled, under its words.
+        onNew={
+          list.data && !refused && !(headInList && firstStart)
+            ? (from) => openNewSession({}, from)
+            : null
+        }
+        density={settingsRead.data?.settings.sessionsDensity ?? 'compact'}
+        notice={
+          list.data &&
+          !daemon && (
+            <div
+              role="status"
+              className="mx-3 my-2 border-mark-waiting border-l-2 pl-2 text-waiting-ink text-xs"
+            >
+              <p className="font-semibold">{TERMINAL.daemonTitle}</p>
+              <p className="mt-0.5">
+                <Phrase>{TERMINAL.daemonCommand}</Phrase> {TERMINAL.daemonAfter}
+              </p>
+            </div>
+          )
+        }
+        view={view}
+        onView={setView}
+        sessions={sessions}
+        sdkOn={settingsRead.data?.settings.sdkSessions === true}
+        groupKeys={
+          view.group === 'none'
+            ? []
+            : groups.flatMap((g) => [g.key, ...(g.folders ?? []).map((f) => f.key)])
+        }
+        inputRef={filterInput}
+        openHidden={Boolean(id && current && filtering && !sorted.some((s) => s.id === id))}
+        matches={sorted.length > 0}
+        shown={sorted.length}
+        onSubmit={() => {
+          const first = shownIds[0];
+          if (!first) return;
+          wakeOnOpen.mark('enter');
+          chooseSession(first, true);
+        }}
+        onLeave={backToList}
+      />
       {/* Rows truncate to the list's width: it never scrolls sideways, at any width. On a phone
           the page's one scrolling region, under the filter (app.css, "Scrolling on a phone"). */}
       <div
         data-page-scroll="list"
-        className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-1.5 pb-1.5"
+        className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-1.5 pt-1 pb-1.5"
       >
         {list.isPending ? (
-          <div role="status" aria-label="Loading" className="grid gap-1 p-1">
+          <div role="status" aria-label="Loading" className="grid px-1 pt-1">
             {[0, 1, 2, 3, 4, 5].map((i) => (
-              <Skeleton key={i} className="h-11 rounded-xl" />
+              <div key={i} className="flex h-(--row-h) items-center">
+                <Skeleton className="h-3 w-full" />
+              </div>
             ))}
           </div>
         ) : refused ? (
           <p className="px-3 py-2 text-muted-foreground text-sm">{list.error?.message}</p>
         ) : sessions.length === 0 ? (
           listInPage && !home ? (
-            // No pane beside it (a phone): the first screen's words stand here, under New session.
+            // No pane beside it (a phone): the first screen's words and its New session stand here.
             <EmptyState
               icon={SquareTerminal}
               title={TERMINAL.noneTitle}
               className="mt-0 min-h-full border-0 bg-transparent"
-              action={checkAgain}
+              action={
+                <>
+                  <Button
+                    data-new-session=""
+                    className="pointer-coarse:h-11"
+                    onClick={(event) => openNewSession({}, event.currentTarget)}
+                  >
+                    <Plus aria-hidden="true" /> {TERMINAL.newSession}
+                  </Button>
+                  {checkAgain}
+                </>
+              }
             >
               {introWords}
             </EmptyState>
@@ -1477,7 +1477,7 @@ export function TerminalsPage({
           role="toolbar"
           aria-label={LIFECYCLE.choiceLabel}
           data-choice={chosen.length > 0 ? '' : undefined}
-          className="mx-1.5 mb-1.5 flex items-center gap-2 rounded-xl bg-fill px-3 py-1.5 text-sm"
+          className="flex min-h-(--bar-h) shrink-0 items-center gap-2 border-(--glass-line) border-t px-3 py-1 text-sm"
         >
           <span className="min-w-0 flex-1 truncate font-medium tabular-nums">
             {chosen.length > 0 ? LIFECYCLE.selected(chosen.length) : null}
@@ -2205,9 +2205,9 @@ export function TerminalsPage({
       />
       {/* With a session open its bar is the page's header (one row, docs/web.md "The header"):
           the sidebar's toggle, the session's title (the switcher's button while the column's list
-          is out of sight), the heavy slot's mark and its actions. New session is beside the list,
-          and on a phone in the switcher's foot. */}
-      {!barOpen && (
+          is out of sight) and its actions. On a phone with none open the list's bar is. New session
+          is in the list's bar, and on a phone in the switcher's foot too. */}
+      {!barOpen && !headInList && (
         <AppHeader>
           <h1
             data-page-name=""

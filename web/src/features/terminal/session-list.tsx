@@ -93,6 +93,7 @@ import { factTone, type RowFact, rowLook, rowShade } from '@/lib/session-row';
 import type { SlotRole } from '@/lib/slot';
 import {
   activeAtOf,
+  NEEDS_KEY,
   projectKey,
   reorderRun,
   shortAgo,
@@ -437,6 +438,34 @@ export function SessionList({ groups, ...props }: SessionListProps) {
               />
             );
           }
+          // What needs the owner: the longest wait first, so nothing drags, and each row's details
+          // name its project, which no heading over it does.
+          if (group.key === NEEDS_KEY) {
+            return (
+              <section key={group.key} aria-label={group.label} data-group={group.key}>
+                <GroupHeading
+                  group={group}
+                  holdsSelected={group.sessions.some((s) => s.id === props.selected)}
+                  onToggle={() => props.onToggleGroup(group.key)}
+                  onNew={null}
+                  menu={null}
+                  target={{ kind: 'project', group }}
+                  drop={null}
+                  droppable={false}
+                />
+                {!group.collapsed && (
+                  <Rows
+                    sessions={group.sessions}
+                    label={group.label}
+                    movable={false}
+                    {...rows}
+                    byProject={false}
+                    dragOff={TERMINAL.needsOrder}
+                  />
+                )}
+              </section>
+            );
+          }
           // In a project with groups, rows move between them in every order.
           const movable = group.folders !== undefined;
           const ids = (group.folders ?? []).map((f) => f.id);
@@ -613,7 +642,7 @@ function GroupHeading({
           <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-primary" />
         )}
         {drop === 'over' && <span className="sr-only">, {GROUPS.dropOut}</span>}
-        {group.needs > 0 && (
+        {group.needs > 0 && group.key !== NEEDS_KEY && (
           <span className="ml-auto inline-flex h-5 shrink-0 items-center rounded-full bg-waiting-wash px-1.5 font-semibold text-xs text-waiting-ink tabular-nums">
             <span className="sr-only">, </span>
             {TERMINAL.needCount(group.needs)}

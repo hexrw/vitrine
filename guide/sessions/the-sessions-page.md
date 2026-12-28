@@ -18,9 +18,9 @@ Before your first session, the page says how to begin: **New session**, and `vit
 
 ## The list
 
-- Grouped by project by default. In Advanced mode, **Group and order** over the list groups by **Project**, by state, by ticket or not at all, and orders by **Asking first**, **Latest activity**, **Cache: soonest to expire**, **Name**, **Created** or **By hand** (drag the rows).
-- **Filter sessions** narrows by title, folder, ticket or project; **Filters** picks projects and states; **Clear filters** resets them.
-- **Archived** beside the filter lists the archived ones ([Archive and bring back](archive-and-bring-back.md)).
+- **Needs you** is its first group: the sessions that ask you something now, the longest wait on top. The rest is grouped by project. In Advanced mode, **View** over the list groups by **Project**, by state, by ticket or not at all, and orders by **Asking first**, **Latest activity**, **Cache: soonest to expire**, **Name**, **Created** or **By hand** (drag the rows).
+- **Filter sessions** narrows by title, folder, ticket or project; it opens from its icon or with /. **View** beside it shows **All**, **Running**, **Asking now** or **Archived**, and its **Filters** pick projects and states. What is on stands under them, each with its way off, and **Clear filters** resets them.
+- **Archived** in **View** lists the archived ones ([Archive and bring back](archive-and-bring-back.md)).
 - In Advanced mode you can make your own groups within a project: **Move to group** in a row's menu, then **New group…**.
 
 ## A row
@@ -65,6 +65,6 @@ When a session sends a prompt or keys to another one with a command, the chat sa
 | e | **Done** |
 | r | **Rename** |
 
-Two counts, two meanings. **Asking now** is a session that stopped to ask you something (a question, a permission, the folder's trust): the filter over the list, the count on **Sessions** and the window's title. **Needs you** is all that waits on you: those, the open questions and action items, and the sessions to check. The count on **To do** and the page with no session open show that one.
+Two counts, two meanings. **Asking now** is a session that stopped to ask you something (a question, a permission, the folder's trust): the first group of the list and the window's title. **Needs you** is all that waits on you: those, the open questions and action items, and the sessions to check. The count on **To do** and the page with no session open show that one.
 
 Related: [A session's three views](a-sessions-views.md), [Start a session](start-a-session.md).

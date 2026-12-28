@@ -26,6 +26,7 @@ import type {
   SdkSendRequest,
   StartOptionsResponse,
 } from '../../src/shared/types.ts';
+import { openListFilters } from './column.ts';
 import { hostedHeaders, hostedSessions } from './hosted.ts';
 import { resetState } from './reset.ts';
 import { wholeAnswer } from './whole-answer.ts';
@@ -419,8 +420,9 @@ test('the list’s Filters keep the sessions without a terminal', async ({ page 
     const other = ((await made.json()) as HostedSessionResponse).session.id;
     try {
       await expect(page.locator(`[data-session-row="${other}"]`)).toBeVisible();
-      await page.getByRole('button', { name: 'Filters', exact: true }).click();
+      await openListFilters(page);
       await page.getByRole('menuitemcheckbox', { name: /^Without a terminal/ }).click();
+      await page.keyboard.press('Escape');
       await page.keyboard.press('Escape');
       await expect(page.locator(`[data-session-row="${other}"]`)).toHaveCount(0);
       await expect(page.locator(`[data-session-row="${id}"]`)).toBeVisible();

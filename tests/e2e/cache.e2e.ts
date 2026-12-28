@@ -14,6 +14,7 @@ import type {
   HostedSessionResponse,
   ProjectsResponse,
 } from '../../src/shared/types.ts';
+import { openListFilters, openListView } from './column.ts';
 import { resetState } from './reset.ts';
 
 test.beforeAll(resetState);
@@ -172,7 +173,7 @@ test("each session's cache: its mark and words, the order soonest to expire, the
     await expect(page.getByRole('tooltip')).toContainText(/Cache alive for 5\d min/);
 
     // Ordered by cache: alive by time left, then expired, then nothing known.
-    await page.getByRole('button', { name: /^Group and order/ }).click();
+    await openListView(page);
     await page.getByRole('menuitemradio', { name: 'Cache: soonest to expire' }).click();
     await page.keyboard.press('Escape');
     const titles = sessions.map((s) => s.title).concat('Fresh start');
@@ -204,8 +205,9 @@ test("each session's cache: its mark and words, the order soonest to expire, the
     );
 
     // The filter keeps the sessions whose cache is alive, and says so in a chip.
-    await page.getByRole('button', { name: /^Filters/ }).click();
+    await openListFilters(page);
     await page.getByRole('menuitemcheckbox', { name: /^Cache alive/ }).click();
+    await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
     await expect(page.getByRole('button', { name: 'Remove the filter Cache alive' })).toBeVisible();
     await expect.poll(order).toEqual(['Cart rounding', 'Search ranking', 'Coupon totals']);

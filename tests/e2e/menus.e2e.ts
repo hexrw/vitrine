@@ -11,6 +11,7 @@ import type {
   HostedSessionsResponse,
   ProjectsResponse,
 } from '../../src/shared/types.ts';
+import { openListView } from './column.ts';
 import { OPEN_QUESTION } from './fixture.ts';
 import { resetState } from './reset.ts';
 
@@ -75,8 +76,9 @@ test('a row’s menu: Done, Bring back, Keep awake, Shift+F10, the more button, 
     const menu = page.getByRole('menu');
 
     // Archived is there, named, before anything is archived: Done has a place to look.
-    const archived = nav.getByRole('button', { name: /^Archived, \d+$/ });
-    await expect(archived).toContainText('Archived');
+    const view = await openListView(page);
+    await expect(view.getByRole('menuitemradio', { name: /^Archived/ })).toBeVisible();
+    await page.keyboard.press('Escape');
 
     // A right-click on a running row: Done, with its key, opens the dialog; Archive archives.
     await rowOf(one.id).click({ button: 'right' });
@@ -99,12 +101,13 @@ test('a row’s menu: Done, Bring back, Keep awake, Shift+F10, the more button, 
     const toastItem = page.locator('[data-sonner-toast]', { hasText: 'Archived: Menu one' });
     await expect(toastItem.getByRole('button', { name: 'Undo' })).toBeVisible();
     await toastItem.getByRole('button', { name: 'Show archived' }).click();
-    await expect(archived).toHaveAttribute('aria-pressed', 'true');
+    const chip = nav.getByRole('button', { name: 'Remove the filter Archived' });
+    await expect(chip).toBeVisible();
     await rowOf(one.id).click({ button: 'right' });
     await expect(menu.getByRole('menuitem', { name: 'Done' })).toHaveCount(0);
     await menu.getByRole('menuitem', { name: 'Bring back' }).click();
     await expect.poll(async () => (await field(one.id))?.archivedAt ?? null).toBeNull();
-    await archived.click();
+    await chip.click();
     await expect(rowOf(one.id)).toBeVisible();
 
     // Keep awake from the menu: the row says so with a mark, and its tooltip what it means.
@@ -389,25 +392,31 @@ test('a card that asks: Answer opens the answer box over the card, from its butt
   expect(problems).toEqual([]);
 });
 
-test('the quick filters keep their words and counts at the list’s narrowest width', async ({
+test('the list’s bar and its View menu keep their words and counts at the narrowest width', async ({
   page,
 }) => {
   const s = await api(page);
   const made = await s.start('Narrow list');
   try {
     // The split dragged to its narrowest: the list's own minimum.
-    await page.addInitScript(() => localStorage.setItem('vitrine.sessions.listWidth', '280'));
+    await page.addInitScript(() => localStorage.setItem('vitrine.sessions.listWidth', '240'));
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/sessions');
     const nav = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
-    await expect(nav.getByRole('radio', { name: /^Asking now/ })).toBeVisible();
-    const cut = await nav.locator('[data-quick]').evaluateAll((items) =>
+    const cut = (items: Element[]) =>
       items
-        .flatMap((item) => [...item.querySelectorAll<HTMLElement>('span:not(.sr-only)')])
-        .filter((span) => span.scrollWidth > span.clientWidth + 1)
-        .map((span) => span.textContent),
-    );
-    expect(cut).toEqual([]);
+        .flatMap((item) => [
+          ...item.querySelectorAll<HTMLElement>(':is(h2, span):not(.sr-only, [aria-live])'),
+        ])
+        .filter((el) => el.scrollWidth > el.clientWidth + 1)
+        .map((el) => el.textContent);
+    const bar = nav.locator('[data-list-bar]');
+    await expect(bar.getByRole('button', { name: 'New session' })).toBeVisible();
+    expect((await bar.boundingBox())?.height).toBe(40);
+    expect(await bar.evaluateAll(cut)).toEqual([]);
+    const menu = await openListView(page);
+    await expect(menu.getByRole('menuitemradio', { name: /^Asking now/ })).toBeVisible();
+    expect(await menu.locator('[data-quick]').evaluateAll(cut)).toEqual([]);
     const sideways = await nav.evaluate((el) => el.scrollWidth - el.clientWidth);
     expect(sideways).toBeLessThanOrEqual(0);
   } finally {

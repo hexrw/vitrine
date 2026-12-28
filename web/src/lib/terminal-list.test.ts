@@ -390,7 +390,7 @@ describe('groups', () => {
     hosted('cart', { project: SHOP, state: 'exited', activeAt: 30 }),
   ];
 
-  test('by project: a group where its first session comes, with its count of needs you', () => {
+  test('by project: what needs you first, then a group where its first session comes', () => {
     const groups = groupSessions(
       sortSessions(list, 'attention'),
       'project',
@@ -400,7 +400,7 @@ describe('groups', () => {
     );
     // The group of a session that runs comes before those of sessions that do not.
     expect(groups.map((g) => [g.key, g.label, ids(g.sessions), g.needs])).toEqual([
-      ['f:notes', 'notes', ['notes'], 1],
+      ['needs', 'Needs you', ['notes'], 1],
       ['p:p-catalog', 'catalog', ['search'], 0],
       ['p:p-shop', 'shop', ['coupon', 'cart'], 0],
     ]);
@@ -408,13 +408,37 @@ describe('groups', () => {
 
   test('by project in name order, the groups go by name', () => {
     const groups = groupSessions(sortSessions(list, 'name'), 'project', 'name', [], LABEL);
-    expect(groups.map((g) => g.label)).toEqual(['catalog', 'notes', 'shop']);
+    expect(groups.map((g) => g.label)).toEqual(['Needs you', 'catalog', 'shop']);
+  });
+
+  test('what needs you: first whatever the grouping and the order, the longest wait first, once', () => {
+    const waits = [
+      ...list,
+      hosted('late', { project: SHOP, state: 'running', status: 'waiting', statusAt: 900 }),
+      hosted('early', { project: SHOP, state: 'running', status: 'waiting', statusAt: 5 }),
+    ];
+    for (const grouping of ['project', 'state', 'ticket', 'none'] as const) {
+      for (const order of ['attention', 'name', 'manual'] as const) {
+        const groups = groupSessions(sortSessions(waits, order), grouping, order, [], LABEL);
+        expect(groups[0]).toMatchObject({ key: 'needs', label: 'Needs you', needs: 3 });
+        expect(ids(groups[0]?.sessions ?? [])).toEqual(['early', 'notes', 'late']);
+        const rest = groups.slice(1);
+        expect(rest.reduce((n, g) => n + g.needs, 0)).toBe(0);
+        expect(rest.flatMap((g) => ids(g.sessions)).toSorted()).toEqual([
+          'cart',
+          'coupon',
+          'search',
+        ]);
+      }
+    }
+    // It folds as any other.
+    expect(groupSessions(waits, 'none', 'attention', ['needs'], LABEL)[0]?.collapsed).toBe(true);
   });
 
   test('by state, most urgent first; empty states left out', () => {
     const groups = groupSessions(sortSessions(list, 'active'), 'state', 'active', [], LABEL);
     expect(groups.map((g) => [g.label, ids(g.sessions)])).toEqual([
-      ['Asking now', ['notes']],
+      ['Needs you', ['notes']],
       ['Idle', ['search']],
       // However it stopped, a session that does not run sleeps.
       ['Sleeping', ['coupon', 'cart']],
@@ -431,7 +455,7 @@ describe('groups', () => {
       LABEL,
     );
     expect(groups.map((g) => g.label)).toEqual([
-      'Asking now',
+      'Needs you',
       'Idle',
       'Running elsewhere',
       'Sleeping',
@@ -444,7 +468,10 @@ describe('groups', () => {
     expect(groups.find((g) => g.key === 'p:p-shop')?.collapsed).toBe(true);
     expect(visibleIds(groups)).toEqual(['notes', 'search']);
     const flat = groupSessions(sorted, 'none', 'attention', ['all'], LABEL);
-    expect(flat.map((g) => [g.key, g.collapsed, g.sessions.length])).toEqual([['all', false, 4]]);
+    expect(flat.map((g) => [g.key, g.collapsed, g.sessions.length])).toEqual([
+      ['needs', false, 1],
+      ['all', false, 3],
+    ]);
     expect(groupSessions([], 'none', 'attention', [], LABEL)).toEqual([]);
   });
 });

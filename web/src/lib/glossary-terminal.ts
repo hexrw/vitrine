@@ -162,10 +162,19 @@ export const TERMINAL = {
   /** The filter for sessions through the Agent SDK, under "Runs in". */
   noTerminalFilter: 'Without a terminal',
   clearFilters: 'Clear filters',
+  /** The filter field's own X. */
+  clearFilter: 'Clear the filter',
   removeFilter: (label: string) => `Remove the filter ${label}`,
   noMatch: 'No session matches the filters.',
   hiddenOpen: 'The open session is hidden by the filters.',
   view: 'View',
+  /** The list's one menu, with how many of its filters are on. */
+  viewCount: (n: number) => (n === 0 ? 'View' : `View, ${n} on`),
+  viewAbout: 'View: what the list shows, its groups and order',
+  /** The setting `sessionsDensity`, in the same menu. */
+  density: { label: 'List density', compact: 'Compact', comfortable: 'Comfortable' },
+  /** Why a row under Needs you does not drag. */
+  needsOrder: 'Under Needs you the longest wait comes first',
   viewOptions: 'Group and order',
   groupBy: 'Group by',
   group: { project: 'Project', state: 'State', ticket: 'Ticket', none: 'None' },

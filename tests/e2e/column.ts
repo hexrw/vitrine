@@ -1,5 +1,6 @@
 // The app's column for the specs that go through it: its landmark, a page chosen from the rail or
-// from its More menu, which takes the pages the rail has no room for, and More's other entries.
+// from its More menu, which takes the pages the rail has no room for, More's other entries, and the
+// Sessions list's View menu.
 import { expect, type Locator, type Page } from '@playwright/test';
 
 export const column = (page: Page) =>
@@ -37,4 +38,29 @@ export async function choosePage(page: Page, name: string): Promise<Locator> {
   }
   await (await openMore(page)).getByRole('link', { name: new RegExp(`^${name}`) }).click();
   return column(page).getByRole('button', { name: 'More pages', exact: true });
+}
+
+/** The Sessions list's View menu, opened: what it shows, its filters, groups, order and density. */
+export async function openListView(page: Page): Promise<Locator> {
+  await page.locator('[data-list-view]').first().click();
+  const menu = page.getByRole('menu').first();
+  await expect(menu).toBeVisible();
+  return menu;
+}
+
+/** Chooses what the list shows, from its View menu, and closes it. */
+export async function showInList(
+  page: Page,
+  what: 'all' | 'running' | 'needs' | 'archived',
+): Promise<void> {
+  const menu = await openListView(page);
+  await menu.locator(`[data-quick="${what}"]`).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0);
+}
+
+/** The filters of the View menu, opened: states, the cache, the kind, projects. */
+export async function openListFilters(page: Page): Promise<void> {
+  await (await openListView(page)).getByRole('menuitem', { name: 'Filters' }).click();
+  await expect(page.getByRole('menuitemcheckbox').first()).toBeVisible();
 }

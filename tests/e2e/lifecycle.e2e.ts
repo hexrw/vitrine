@@ -20,6 +20,7 @@ import type {
   SessionRemovalResponse,
   SessionResponse,
 } from '../../src/shared/types.ts';
+import { openListView, showInList } from './column.ts';
 import { asDevice, DEVICE_ORIGIN } from './device.ts';
 import { SESSIONS } from './fixture.ts';
 import { resetState } from './reset.ts';
@@ -174,8 +175,7 @@ test('open wakes; j and k pass sleeping rows by; Keep awake; Done, Undo, Archive
 
     // The Archived view lists them, with why and since when; opening one shows it, still archived
     // and asleep: its bar says why, with Bring back in place of Wake. Bring back brings it back.
-    const archivedToggle = nav.getByRole('button', { name: /^Archived, \d+$/ });
-    await archivedToggle.click();
+    await showInList(page, 'archived');
     await expect(rowOf(second).locator('[data-row-state]')).toHaveText('Archived');
     await expect(rowOf(second)).toHaveAccessibleDescription(/^Archived by you, /);
     await rowOf(second).click();
@@ -194,7 +194,8 @@ test('open wakes; j and k pass sleeping rows by; Keep awake; Done, Undo, Archive
       .poll(async () => (await s.list()).find((x) => x.id === second)?.archivedAt ?? null)
       .toBeNull();
     await expect(rowOf(second)).toHaveCount(0);
-    await archivedToggle.click();
+    // The chip under the bar says what is shown, and takes it off.
+    await nav.getByRole('button', { name: 'Remove the filter Archived' }).click();
     await expect(rowOf(second)).toHaveCount(1);
 
     // A prompt sent to an archived session brings it back too, as the deliberate act it is.
@@ -207,11 +208,12 @@ test('open wakes; j and k pass sleeping rows by; Keep awake; Done, Undo, Archive
     expect(sent.ok()).toBe(true);
     await expect.poll(() => archivedAt(third), { timeout: 15_000 }).toBeNull();
 
-    // 390 px: the list alone, its quick filter, Archived beside its filter field, nothing sideways.
+    // 390 px: the list alone, its View menu with the archive, nothing sideways.
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/sessions');
-    await expect(nav.getByRole('radio', { name: /^All/ })).toBeVisible();
-    await expect(nav.getByRole('button', { name: /^Archived, \d+$/ })).toBeVisible();
+    const view = await openListView(page);
+    await expect(view.getByRole('menuitemradio', { name: /^Archived/ })).toBeVisible();
+    await page.keyboard.press('Escape');
     const sideways = await nav.evaluate((el) => el.scrollWidth - el.clientWidth);
     expect(sideways).toBeLessThanOrEqual(0);
     expect(problems).toEqual([]);
@@ -449,7 +451,7 @@ test('an archived session’s Chat view says it is archived, with Bring back; se
 
     await page.goto('/sessions');
     const nav = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
-    await nav.getByRole('button', { name: /^Archived, \d+$/ }).click();
+    await showInList(page, 'archived');
     await nav.locator(`[data-session-link][href$="/${made.id}"]`).click();
     const views = page.getByRole('radiogroup', { name: 'Chat or terminal' });
     await views.getByRole('radio', { name: 'Chat' }).click();
@@ -501,7 +503,7 @@ test('Remove for good: an archived throwaway session leaves the list, also after
     await page.goto('/sessions');
     const nav = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
     const rowOf = (id: string) => nav.locator(`[data-session-link][href$="/${id}"]`);
-    await nav.getByRole('button', { name: /^Archived, \d+$/ }).click();
+    await showInList(page, 'archived');
     await expect(rowOf(made.id)).toHaveCount(1);
     await expect(nav.locator('[data-remove-for-good-button]')).toBeVisible();
     // A paired device lists it too, without the step only the Mac may take.
@@ -509,7 +511,7 @@ test('Remove for good: an archived throwaway session leaves the list, also after
     await asDevice(device, baseURL);
     await device.goto(`${DEVICE_ORIGIN}/sessions`);
     const there = device.getByRole('navigation', { name: 'Sessions running in Vitrine' });
-    await there.getByRole('button', { name: /^Archived, \d+$/ }).click();
+    await showInList(device, 'archived');
     await expect(there.locator(`[data-session-link][href$="/${made.id}"]`)).toHaveCount(1);
     await expect(there.locator('[data-remove-for-good-button]')).toHaveCount(0);
     await device.close();

@@ -20,6 +20,7 @@ import type {
   RecordResponse,
   RemoteDevicesResponse,
 } from '../../src/shared/types.ts';
+import { showInList } from './column.ts';
 import { ACTIONS, OPEN_QUESTION, SESSIONS, WORK_ITEMS } from './fixture.ts';
 import { startThread } from './hosted.ts';
 import { resetState } from './reset.ts';
@@ -177,11 +178,14 @@ test('Sessions is home: the list full width with its filter and New session; a r
     const width = (await nav.boundingBox())?.width ?? 0;
     expect(width).toBeGreaterThan(340);
     await expect(page.locator('[data-new-session]')).toBeVisible();
-    // The quick filter, from the list's own function.
-    const needs = page.locator('[data-quick="needs"]');
-    await needs.tap();
-    await expect(needs).toHaveAttribute('data-state', 'on');
-    await page.locator('[data-quick="all"]').tap();
+    // The list's bar is the page's: 48 px, the page's name in it, and what the list shows.
+    await expect(page.locator('header[data-app-header]')).toHaveCount(0);
+    const listBar = nav.locator('[data-list-bar]');
+    expect((await listBar.boundingBox())?.height).toBe(48);
+    await expect(listBar.getByRole('heading', { level: 1, name: 'Sessions' })).toBeVisible();
+    await showInList(page, 'running');
+    await expect(nav.getByRole('button', { name: 'Remove the filter Running' })).toBeVisible();
+    await showInList(page, 'all');
 
     await nav.locator(`[data-session-link][href$="/${made.id}"]`).tap();
     await expect(page).toHaveURL(new RegExp(`/sessions/${made.id}`));
@@ -994,7 +998,7 @@ test('scrolling: a long page scrolls in its region; the header and the bar stay 
   expect(Math.abs(end.gap)).toBeLessThanOrEqual(1);
 });
 
-test('scrolling: on Sessions the list scrolls; the header, the filter and the bar stay put', async ({
+test('scrolling: on Sessions the list scrolls; its bar and the bar at the bottom stay put', async ({
   page,
 }) => {
   const s = await api(page);
@@ -1014,11 +1018,7 @@ test('scrolling: on Sessions the list scrolls; the header, the filter and the ba
       list.evaluate((el) => ({ over: el.scrollHeight - el.clientHeight, top: el.scrollTop }));
     await settled(page);
     expect((await fit()).over).toBeGreaterThan(0);
-    const held = [
-      page.locator('header[data-app-header]').first(),
-      page.locator('[data-quick="all"]'),
-      bar(page),
-    ];
+    const held = [page.locator('[data-list-bar]'), bar(page)];
     const tops = () => Promise.all(held.map(async (l) => (await l.boundingBox())?.y ?? -1));
     const was = await tops();
     await scrollAt(page, await middleOf(page));
