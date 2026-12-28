@@ -111,11 +111,10 @@ const form = (over: Partial<RoutineForm> = {}): RoutineForm => ({
 });
 
 describe('a row', () => {
-  test('its name, kind, rule, next run in words, state and the last run’s outcome', () => {
+  test('its name, rule, next run in words, state and the last run’s outcome', () => {
     expect(routineRow(routine(), NOW, fmt)).toEqual({
       id: 'r-1',
       name: 'Daily review',
-      kind: 'Starts a session',
       rule: 'Every day at 15:00',
       next: 'Next run in 3 h, @17 15:00',
       state: 'Active',
@@ -140,7 +139,6 @@ describe('a row', () => {
       lastRun: run({ outcome: 'failed', exitCode: 1 }),
     });
     const row = routineRow(r, NOW, fmt);
-    expect(row.kind).toBe('Runs a command');
     expect(row.state).toBe('Paused itself after 3 failed runs');
     expect(row.next).toBe('No runs while paused');
     expect(row.last).toBe('Last run: Failed, 2 h ago');
@@ -308,6 +306,32 @@ describe('what is sent', () => {
     expect(same && 'maxWorkMinutes' in same).toBe(false);
     const changed = routineEdit(r, { ...formOf(r), when: '', maxSpendUsd: '2' }, NOW);
     expect(changed).toMatchObject({ when: { kind: 'demand' }, maxSpendUsd: 2 });
+  });
+});
+
+describe('how many runs’ sessions stay', () => {
+  test('ten until said otherwise, a whole number; not asked of one continued session', () => {
+    expect(routineCreate(form(), NOW)?.keepRuns).toBe(10);
+    expect(routineCreate(form({ keepRuns: '3' }), NOW)?.keepRuns).toBe(3);
+    for (const keepRuns of ['0', '2.5', 'all'])
+      expect(formProblem(form({ keepRuns }), NOW)?.field).toBe('keepRuns');
+    const continued = form({ keepRuns: 'all', sessionMode: 'continued' });
+    expect(formProblem(continued, NOW)).toBeNull();
+    expect(routineCreate(continued, NOW)).not.toHaveProperty('keepRuns');
+    // Left empty, the server keeps what it has.
+    expect(routineCreate(form({ keepRuns: '' }), NOW)).not.toHaveProperty('keepRuns');
+  });
+
+  test('Edit sends it only when it changed', () => {
+    const r = routine();
+    expect(routineEdit(r, { ...formOf(r), name: 'Other' }, NOW)).not.toHaveProperty('keepRuns');
+    expect(routineEdit(r, { ...formOf(r), keepRuns: '5' }, NOW)?.keepRuns).toBe(5);
+  });
+
+  test('a run says that its session was archived; an older server says nothing of it', () => {
+    expect(runLine(run({ archived: true }), fmt).archived).toBe(true);
+    expect(runLine(run(), fmt).archived).toBe(false);
+    expect(runLine(run({ archived: true, hostedId: null }), fmt).archived).toBe(false);
   });
 });
 
@@ -604,6 +628,7 @@ describe('the detail', () => {
       ['when', 'Every day at 15:00'],
       ['folder', '/Users/me/Work/shop'],
       ['session', 'A fresh session each run'],
+      ['keeps', 'The last 10 runs’ sessions'],
       ['model', 'Claude Code’s own default'],
       ['missed', 'Ask me'],
       ['notify', 'Always'],
@@ -681,6 +706,7 @@ describe('a run’s line in the history', () => {
       cost: '$0.42',
       exit: null,
       hostedId: 'h1',
+      archived: false,
       output: null,
     });
   });
@@ -719,7 +745,7 @@ describe('a row’s menu', () => {
       'Pause',
       'Edit…',
       'Duplicate…',
-      'Delete…',
+      'Delete',
     ]);
     expect(routineMenu(routine({ state: 'paused' })).map((e) => e.id)).toContain('resume');
     expect(routineMenu(routine()).at(-1)?.group).toBe('danger');

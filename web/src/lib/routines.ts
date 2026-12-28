@@ -207,7 +207,6 @@ function nextShort(r: RowFacts, now: number): string | null {
 export interface RoutineRow {
   id: string;
   name: string;
-  kind: string;
   rule: string;
   next: string;
   state: string;
@@ -227,7 +226,6 @@ export function routineRow(r: RoutineView, now: number, fmt: RoutineFormat): Rou
   return {
     id: r.id,
     name: r.name,
-    kind: ROUTINES.kinds[r.action],
     rule: r.whenText,
     next: nextWords(r, now, fmt),
     state: stateWord(r),
@@ -387,6 +385,9 @@ export function routineFacts(r: RoutineView): RoutineFact[] {
           value: ROUTINE_DIALOG.sessionModes[r.sessionMode],
         }
       : null,
+    keeps(r)
+      ? { key: 'keeps', label: ROUTINE_DETAIL.keeps, value: ROUTINE_DETAIL.keepsLast(r.keepRuns) }
+      : null,
     ...startFacts(r),
     r.when.kind === 'demand'
       ? null
@@ -517,6 +518,8 @@ export interface RoutineForm {
   /** The schedule in words; empty is on demand. */
   when: string;
   sessionMode: 'fresh' | 'continued';
+  /** How many runs' sessions stay, as typed; the older ones are archived. */
+  keepRuns: string;
   /** `default`: none of its own, so as any new session. */
   permissionMode: RoutinePermissionMode;
   /** `default`: Claude Code's own. */
@@ -572,6 +575,7 @@ export const EMPTY_FORM: RoutineForm = {
   cwd: '',
   when: '',
   sessionMode: 'fresh',
+  keepRuns: '10',
   permissionMode: CLAUDE_DEFAULT,
   model: CLAUDE_DEFAULT,
   effort: CLAUDE_DEFAULT,
@@ -595,6 +599,7 @@ export function formOf(r: RoutineView): RoutineForm {
     // Its rule in the server's words; sent again only when changed (see routineEdit).
     when: r.when.kind === 'demand' ? '' : r.whenText,
     sessionMode: r.sessionMode,
+    keepRuns: String(r.keepRuns),
     permissionMode: r.permissionMode ?? CLAUDE_DEFAULT,
     model: r.model ?? CLAUDE_DEFAULT,
     effort: r.effort ?? CLAUDE_DEFAULT,
@@ -722,7 +727,7 @@ export function whenWords(when: RoutineWhen, fmt: RoutineFormat): string {
   );
 }
 
-export type FormField = 'name' | 'prompt' | 'command' | 'cwd' | 'when' | 'limits';
+export type FormField = 'name' | 'prompt' | 'command' | 'cwd' | 'when' | 'keepRuns' | 'limits';
 export interface FormProblem {
   field: FormField;
   message: string;
@@ -735,6 +740,10 @@ function limitOf(text: string): number | undefined {
   const n = Number(t.replace(/^\$/, ''));
   return Number.isFinite(n) && n > 0 ? n : Number.NaN;
 }
+
+/** Whether its runs leave sessions behind to tidy: one continued session is never archived. */
+export const keeps = (f: Pick<RoutineForm, 'action' | 'sessionMode'>): boolean =>
+  f.action === 'start' && f.sessionMode === 'fresh';
 
 /**
  * The form's checks before sending, the server's own in its words: a name, a prompt or a command
@@ -762,6 +771,11 @@ export function formProblem(
   if (when && 'error' in when) {
     const message = modelReadProblem(f.when, when.error, now, opts.tz, opts.read);
     if (message) return { field: 'when', message };
+  }
+  if (keeps(f)) {
+    const kept = limitOf(f.keepRuns);
+    if (kept !== undefined && !Number.isInteger(kept))
+      return { field: 'keepRuns', message: ROUTINE_PROBLEMS.keepRuns };
   }
   const limits =
     f.action === 'start' ? [f.maxWorkMinutes, f.maxSpendUsd, f.maxRunsPerDay] : [f.timeoutMinutes];
@@ -835,6 +849,7 @@ export function routineCreate(
     action: 'start',
     prompt: f.prompt.trim(),
     sessionMode: f.sessionMode,
+    ...(keeps(f) && f.keepRuns.trim() ? { keepRuns: limitOf(f.keepRuns) } : {}),
     permissionMode: f.permissionMode,
     model: f.model === CLAUDE_DEFAULT ? null : f.model,
     effort: f.effort === CLAUDE_DEFAULT ? null : f.effort,
@@ -849,6 +864,7 @@ const KEPT_KEYS = [
   'maxSpendUsd',
   'maxRunsPerDay',
   'timeoutMinutes',
+  'keepRuns',
   'permissionMode',
   'model',
   'effort',
@@ -942,6 +958,8 @@ export interface RunLine {
   exit: string | null;
   /** The session it started, to link to. */
   hostedId: string | null;
+  /** That session was archived, by the routine's own tidying or by the owner. */
+  archived: boolean;
   /** A session's last reply, as Markdown; a script's last lines of output. */
   output: string | null;
 }
@@ -963,6 +981,7 @@ export function runLine(run: RoutineRunView, fmt: RoutineFormat): RunLine {
     cost: run.spendUsd !== null && run.spendUsd > 0 ? usd(run.spendUsd) : null,
     exit: run.exitCode === null ? null : ROUTINE_HISTORY.exitCode(run.exitCode),
     hostedId: run.hostedId,
+    archived: run.hostedId !== null && run.archived === true,
     output: run.output?.trim() || null,
   };
 }

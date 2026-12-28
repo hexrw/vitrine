@@ -46,6 +46,7 @@ import {
   formOf,
   formProblem,
   type KeptWhen,
+  keeps,
   modeAsks,
   modeChoices,
   modelChoices,
@@ -525,6 +526,22 @@ function RoutineDialogBody({
               onCheckedChange={(on) => set({ sessionMode: on ? 'continued' : 'fresh' })}
             />
             <Label htmlFor={id('continued')}>{D.sessionModes.continued}</Label>
+          </div>
+        )}
+        {keeps(f) && (
+          <div className="grid gap-1.5">
+            <Label htmlFor={id('keepRuns')}>{D.keepRuns}</Label>
+            <Input
+              id={id('keepRuns')}
+              inputMode="numeric"
+              autoComplete="off"
+              className="w-24"
+              value={f.keepRuns}
+              onChange={(e) => set({ keepRuns: e.target.value })}
+              {...invalid('keepRuns')}
+            />
+            <p className="text-muted-foreground text-xs">{D.keepAbout}</p>
+            {hint('keepRuns')}
           </div>
         )}
         <fieldset className="grid gap-2">

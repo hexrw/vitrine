@@ -3,6 +3,7 @@
 // A proposal shows what it would run with, Edit before Accept.
 import type { RoutineView } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { ChevronLeft } from 'lucide-react';
 import { routineQuery } from '@/api/routines';
 import { CodeBlock } from '@/components/code-block';
@@ -12,10 +13,17 @@ import { Button } from '@/components/ui/button';
 import {
   ROUTINE_DETAIL as D,
   ROUTINE_ACTIONS,
+  ROUTINE_HISTORY,
   ROUTINES,
   type RoutineMenuAction,
 } from '@/lib/glossary-routines';
-import { detailButtons, type RoutineFormat, routineFacts, routineRow } from '@/lib/routines';
+import {
+  detailButtons,
+  type RoutineFormat,
+  routineFacts,
+  routineRow,
+  sessionBehind,
+} from '@/lib/routines';
 import { cn } from '@/lib/utils';
 import { ROUTINE_ICONS } from './routine-icons';
 import { RoutineRuns } from './routine-runs';
@@ -51,6 +59,8 @@ export function RoutineDetail({
   const { data } = useQuery(routineQuery(r.id));
   const row = routineRow(r, now, fmt);
   const code = r.action === 'start' ? r.prompt : r.command;
+  // The session that proposed it, until a run has one of its own (a link in the runs).
+  const proposer = sessionBehind(r);
   return (
     <section
       aria-label={ROUTINES.detail(r.name)}
@@ -99,6 +109,11 @@ export function RoutineDetail({
               </span>
               <span aria-hidden="true">·</span>
               <span>{row.next}</span>
+              {proposer && 'claude' in proposer && (
+                <Link to="/s/$id" params={{ id: proposer.claude }} className="text-link">
+                  {ROUTINE_HISTORY.session}
+                </Link>
+              )}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">

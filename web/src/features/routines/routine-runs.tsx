@@ -3,14 +3,20 @@
 // newest until another is chosen: how it started and why it ended so, its session as a link, what
 // that said last, and a command's exit code and the last lines of its output.
 import type { RoutineResponse } from '@shared/types';
+import { useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { lazy, Suspense, useState } from 'react';
+import { toast } from 'sonner';
+import { useArchiveHosted } from '@/api/lifecycle';
+import { ROUTINES_KEY } from '@/api/routines';
 import { CodeBlock } from '@/components/code-block';
 import { CopyButton } from '@/components/copy-button';
 import { Line, lineClass } from '@/components/line';
 import { StateShape } from '@/components/state-shape';
+import { Button } from '@/components/ui/button';
+import { toastFailure } from '@/features/errors/toast-failure';
 import { loadMarkdown } from '@/lazy';
-import { ROUTINE_HISTORY as H } from '@/lib/glossary-routines';
+import { ROUTINE_HISTORY as H, ROUTINES } from '@/lib/glossary-routines';
 import { monthWords, newestRunId, type RoutineFormat, type RunLine, runLine } from '@/lib/routines';
 import { cn } from '@/lib/utils';
 
@@ -86,12 +92,44 @@ export function RoutineRuns({
   );
 }
 
+/** Its session is archived: said, with the way back. */
+function BringBack({ hostedId }: { hostedId: string }) {
+  const archive = useArchiveHosted();
+  const queryClient = useQueryClient();
+  return (
+    <span data-run-archived="" className="inline-flex items-baseline gap-2">
+      {H.archived}
+      <Button
+        type="button"
+        size="xs"
+        variant="ghost"
+        disabled={archive.isPending}
+        onClick={() =>
+          archive.mutate(
+            { ids: [hostedId], archived: false },
+            {
+              onSuccess: () => {
+                toast.success(H.broughtBack);
+                void queryClient.invalidateQueries({ queryKey: ROUTINES_KEY });
+              },
+              onError: (e) => toastFailure(ROUTINES.failed.action(H.bringBack), e),
+            },
+          )
+        }
+        className="pointer-coarse:h-11"
+      >
+        {H.bringBack}
+      </Button>
+    </span>
+  );
+}
+
 /** The open run, under its line, from where the line's words start. */
 function RunBody({ line }: { line: RunLine }) {
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-2 pt-1 pr-2 pb-3 pl-7">
       {line.why && <p className="text-sm [overflow-wrap:anywhere]">{line.why}</p>}
-      <p className="flex flex-wrap items-baseline gap-x-3 text-muted-foreground text-xs">
+      <div className="flex flex-wrap items-baseline gap-x-3 text-muted-foreground text-xs">
         <span>{line.trigger}</span>
         {line.exit && <span className="fact">{line.exit}</span>}
         {line.hostedId && (
@@ -99,7 +137,8 @@ function RunBody({ line }: { line: RunLine }) {
             {H.session}
           </Link>
         )}
-      </p>
+        {line.archived && line.hostedId && <BringBack hostedId={line.hostedId} />}
+      </div>
       {line.output && line.hostedId && (
         <section aria-label={H.said} data-run-said="" className="grid min-w-0 gap-1">
           <div className="flex items-center gap-1">

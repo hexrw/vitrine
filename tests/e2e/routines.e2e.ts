@@ -2,8 +2,10 @@
 // list puts what needs the owner first, a line each, and the detail beside it follows the keys;
 // New routine by keys alone makes one; Pause then Resume move it between the groups; a routine's
 // runs stand in its detail with their outcome and why; Accept turns a session's proposal into a
-// routine; words the When box's reader refuses are read by the small model (the e2e server's
-// stand-in, tests/e2e/helper-sdk.ts) and read back before saving. Nothing here starts a session
+// routine; Delete, Decline and Skip the next one are taken back; New routine is filled in from a
+// starter, a routine and a session; words the When box's reader refuses are read by the small model
+// (the e2e server's stand-in, tests/e2e/helper-sdk.ts) and read back before saving. Nothing here
+// starts a session
 // (Run now is covered by the lib test and the server's tests/routines.test.ts).
 import { expect, type Page, test } from '@playwright/test';
 import type {
@@ -124,6 +126,32 @@ test('the list and its detail by keys: move, filter, open, the runs', async ({ p
   await expect(filter).toHaveCount(0);
 });
 
+test('Delete and Decline are taken back, from the toast and by z', async ({ page }) => {
+  await page.goto('/routines');
+  const { names, line, group, title } = parts(page);
+  await expect(names).toHaveCount(3);
+
+  // No question first: the line goes, the next one is current, and Undo brings it back as it was.
+  await line(backup.name).locator('[data-routine-line]').click();
+  await page.keyboard.press('.');
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await expect(names).toHaveText([proposal.name, review.name]);
+  await expect(title).toHaveText(review.name);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(names).toHaveCount(3);
+  await expect(title).toHaveText(backup.name);
+  await expect(line(backup.name)).toContainText('Paused itself after 3 failed runs');
+
+  await line(proposal.name).locator('[data-routine-line]').click();
+  await expect(title).toHaveText(proposal.name);
+  await page.keyboard.press('e');
+  await expect(group('proposed')).toHaveCount(0);
+  await page.locator('body').press('z');
+  await expect(group('proposed')).toHaveText([proposal.name]);
+  await expect(title).toHaveText(proposal.name);
+});
+
+// The proposal is a routine from here on: what needs it as a proposal stands above.
 test('New routine by keys, Pause and Resume, Accept, words read by the model', async ({ page }) => {
   test.setTimeout(120_000);
   const problems: string[] = [];

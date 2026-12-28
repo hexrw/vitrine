@@ -9,7 +9,7 @@ import type { RoutineView } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { ListFilter, Plus, Repeat } from 'lucide-react';
-import { type ReactNode, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { settingsQuery } from '@/api/queries';
 import { type RoutineCall, routinesQuery, useRoutineCall } from '@/api/routines';
@@ -18,16 +18,6 @@ import { EmptyLine } from '@/components/empty-state';
 import { Line, lineClass } from '@/components/line';
 import { ListDetail } from '@/components/list-detail';
 import { MenuEntries, RowMenu, useRowMenu } from '@/components/row-menu';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -42,7 +32,6 @@ import { whenLabel } from '@/lib/format-when';
 import { ROW_MENU } from '@/lib/glossary-menus';
 import {
   ROUTINE_ACTIONS,
-  ROUTINE_DELETE,
   ROUTINES,
   ROUTINES_PAGE,
   type RoutineMenuAction,
@@ -81,6 +70,7 @@ const CALLS: Partial<Record<RoutineMenuAction, RoutineCall>> = {
   resume: 'resume',
   accept: 'accept',
   decline: 'dismiss',
+  delete: 'delete',
 };
 
 const TOASTS: Partial<Record<RoutineMenuAction, (name: string) => string>> = {
@@ -89,6 +79,7 @@ const TOASTS: Partial<Record<RoutineMenuAction, (name: string) => string>> = {
   resume: ROUTINES.toast.resumed,
   accept: ROUTINES.toast.accepted,
   decline: ROUTINES.toast.declined,
+  delete: ROUTINES.toast.deleted,
 };
 
 /** How long a toast offers Undo, and `z` with it. */
@@ -117,12 +108,20 @@ export function RoutinesPage() {
   /** What New routine opens filled in with: a starter, or a routine to copy. */
   const [prefill, setPrefill] = useState<RoutinePrefill | null>(null);
   const settings = useQuery(settingsQuery).data?.settings;
-  const [deleting, setDeleting] = useState<RoutineView | null>(null);
   const [query, setQuery] = useState('');
   const [filtering, setFiltering] = useState(false);
   const filterField = useRef<HTMLInputElement>(null);
   /** What `z` takes back: the last change whose toast offers Undo, while it does. */
-  const undoable = useRef<{ undo: () => void; until: number; toast: string | number } | null>(null);
+  const undoable = useRef<{ undo: () => void; until: number } | null>(null);
+
+  /** The page still shows: a toast outlives it, and its Undo leads nobody back here. */
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
 
   const all = sortRoutines(data?.routines ?? []);
   const groups = routineGroups(filterRoutines(all, query));
@@ -181,10 +180,13 @@ export function RoutinesPage() {
 
   /** Says what was done, with Undo: the toast's button and `z` for as long. */
   const saidWithUndo = (words: string, undo: () => Promise<unknown>, undone: string) => {
+    // Each toast takes back its own change, once: an older one leaves the newer one to `z`.
+    let taken = false;
     const run = () => {
-      const shown = undoable.current?.toast;
-      undoable.current = null;
-      if (shown !== undefined) toast.dismiss(shown);
+      if (taken) return;
+      taken = true;
+      if (undoable.current?.undo === run) undoable.current = null;
+      toast.dismiss(id);
       undo().then(
         () => toast.success(undone),
         (e) => toastFailure(ROUTINES.failed.action(ROUTINES.undo), e),
@@ -194,10 +196,15 @@ export function RoutinesPage() {
       duration: UNDO_MS,
       action: { label: ROUTINES.undo, onClick: run },
     });
-    undoable.current = { undo: run, until: Date.now() + UNDO_MS, toast: id };
+    undoable.current = { undo: run, until: Date.now() + UNDO_MS };
   };
   const putBack = (r: RoutineView, dueAt: number) =>
     call.mutateAsync({ id: r.id, call: 'unskip', dueAt });
+  /** Takes a Delete or a Decline back; its line is the current one again, while the page shows. */
+  const restore = async (r: RoutineView) => {
+    await call.mutateAsync({ id: r.id, call: 'restore' });
+    if (here.current) choose(r.id);
+  };
   const failed = (action: RoutineMenuAction) => (e: Error) =>
     toastFailure(ROUTINES.failed.action(ROUTINE_ACTIONS[action]), e);
 
@@ -236,32 +243,21 @@ export function RoutinesPage() {
       return;
     }
     if (action === 'duplicate') return openNew(duplicateForm(r, Date.now(), settings));
-    if (action === 'delete') return setDeleting(r);
     const route = CALLS[action];
     if (!route) return;
     call.mutate(
       { id: r.id, call: route },
       {
         onSuccess: () => {
-          toast.success(TOASTS[action]?.(r.name) ?? r.name);
-          if (action === 'decline') goOn(r.id);
+          const words = TOASTS[action]?.(r.name) ?? r.name;
+          if (action !== 'decline' && action !== 'delete') return void toast.success(words);
+          goOn(r.id);
+          saidWithUndo(words, () => restore(r), ROUTINES.toast.restored(r.name));
         },
         onError: failed(action),
       },
     );
   };
-
-  const remove = (r: RoutineView) =>
-    call.mutate(
-      { id: r.id, call: 'delete' },
-      {
-        onSuccess: () => {
-          toast.success(ROUTINES.toast.deleted(r.name));
-          goOn(r.id);
-        },
-        onError: (e) => toastFailure(ROUTINES.failed.action(ROUTINE_DELETE.confirm), e),
-      },
-    );
 
   const openSession = () => {
     const behind = current && sessionBehind(current);
@@ -309,17 +305,18 @@ export function RoutinesPage() {
       menu.openAt(current, button, 'button');
     },
   });
-  // The palette has the current routine's actions, as its menu has them.
+  // The palette has the shown routine's actions, as its menu has them; on a phone's list none is.
+  const shown = phone ? chosen : current;
   useOfferActions(
-    current && {
-      title: current.name,
-      actions: routineMenu(current).map((e) => ({
+    shown && {
+      title: shown.name,
+      actions: routineMenu(shown).map((e) => ({
         id: `routine-${e.id}`,
         label: e.label,
         hint: keyHint(e, onMac()),
         disabled: e.disabled ?? null,
         note: e.note,
-        run: () => act(current, e.id),
+        run: () => act(shown, e.id),
       })),
     },
   );
@@ -399,7 +396,7 @@ export function RoutinesPage() {
           <RoutineList
             groups={groups}
             // On a phone no detail shows beside the list, so no line is marked as open.
-            current={(phone ? chosen : current)?.id ?? null}
+            current={shown?.id ?? null}
             now={now}
             fmt={FMT}
             phone={phone}
@@ -535,26 +532,6 @@ export function RoutinesPage() {
         fmt={FMT}
         onOpenChange={(isOpen) => (isOpen ? undefined : closeDialog())}
       />
-      <AlertDialog open={deleting !== null} onOpenChange={(isOpen) => !isOpen && setDeleting(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{ROUTINE_DELETE.title(deleting?.name ?? '')}</AlertDialogTitle>
-            <AlertDialogDescription>{ROUTINE_DELETE.body}</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{ROUTINE_DELETE.cancel}</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              onClick={() => {
-                if (deleting) remove(deleting);
-                setDeleting(null);
-              }}
-            >
-              {ROUTINE_DELETE.confirm}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </div>
   );
 }

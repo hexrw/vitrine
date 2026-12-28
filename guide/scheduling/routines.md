@@ -16,14 +16,14 @@ A routine starts a Claude Code session with a prompt, or runs a command, at its 
 4. Pick the **Project** or type the **Folder** it runs in.
 5. **When**, in words: "every weekday 9:00", "tomorrow 14:00", or empty for **On demand**. It shows how it read them (**Understood:**) and the first times that gives before you save.
 6. For a session, optionally: **Permissions**, **Model** and **Effort**. Left as they are, a run starts as any new session does. A run that asks for permission waits for you on **To do**, so a run at night does more with **Accept edits** or **Auto**. **Bypass permissions** is not offered here.
-7. Optionally: **When a time is missed** (**Run late once**, **Skip** or **Ask me**; a new routine runs late once), **Notify me** (**Always**, **When there is something to say**, **Only on failure**, **Never**) and its **Limits**.
+7. Optionally: **When a time is missed** (**Run late once**, **Skip** or **Ask me**; a new routine runs late once), **Notify me** (**Always**, **When there is something to say**, **Only on failure**, **Never**), **Keep the last runs’ sessions** and its **Limits**.
 8. Press **Make routine**. Nothing is saved or run before that.
 
 **Make a routine from this…** in a session's menu (under **More** in the Sessions list) fills the form in with the session's title, first prompt, folder and model. **Duplicate…** in a routine's menu fills it in from that routine.
 
 ## Manage them
 
-A routine's details have **Run now**, **Edit…** and **Pause** (or **Resume**), its prompt or command, how it runs, and its **Runs**: when, how each ended and why, what it found, its session, what it cost. An open run shows **What it said**, the session's whole last reply, or a command's output. **Delete…** is in its menu (right-click, or the three dots).
+A routine's details have **Run now**, **Edit…** and **Pause** (or **Resume**), its prompt or command, how it runs, and its **Runs**: when, how each ended and why, what it found, its session, what it cost. An open run shows **What it said**, the session's whole last reply, or a command's output. **Delete** is in its menu (right-click, or the three dots). **Delete** and **Decline** can be taken back: **Undo** in the message that follows, or Z, for ten seconds. A run under way is left to finish.
 
 By keys: J and K move, Enter goes into the details, O opens the session of the last run, `.` opens the menu, `/` filters the list, C makes a routine.
 
@@ -32,6 +32,8 @@ Its **Next times** are the five that come. **Skip the next one**, there or in th
 A routine that failed three runs in a row pauses itself and waits for you.
 
 With **When there is something to say**, a daily check that found nothing stays quiet: the session ends its last message with a line saying what it found, or that there is nothing to report. A command is told when it printed something. A failure or a limit is always told.
+
+The sessions of older runs are archived by themselves, never removed: a routine keeps those of its last ten runs, or as many as **Keep the last runs’ sessions** says. One you took over, pinned or left a question in stays. An open run says when its session is archived, with **Bring back**.
 
 Its prompt may end with "archive yourself when you are done": the session then [archives itself](../sessions/archive-and-bring-back.md) once its turn has ended.
 

@@ -40,7 +40,7 @@ export const ROUTINE_ACTIONS: Record<RoutineMenuAction, string> = {
   history: 'History',
   edit: 'Edit…',
   duplicate: 'Duplicate…',
-  delete: 'Delete…',
+  delete: 'Delete',
 };
 
 export const ROUTINES = {
@@ -127,6 +127,7 @@ export const ROUTINES = {
     accepted: (name: string) => `${name} accepted`,
     declined: (name: string) => `${name} declined`,
     deleted: (name: string) => `${name} deleted`,
+    restored: (name: string) => `${name} is back`,
     skipped: (name: string) => `${name}: the next run is skipped`,
     unskipped: (name: string) => `${name}: the skipped run is back`,
   },
@@ -179,6 +180,9 @@ export const ROUTINE_DIALOG = {
   nextTimes: 'Next times:',
   sessionMode: 'Session',
   sessionModes: { fresh: 'A fresh session each run', continued: 'One continued session' },
+  keepRuns: 'Keep the last runs’ sessions',
+  keepAbout:
+    'Older ones are archived, never removed. One you took over, pinned or left a question in stays.',
   missed: 'When a time is missed',
   missedChoices: {
     'late-once': 'Run late once',
@@ -227,6 +231,7 @@ export const ROUTINE_PROBLEMS = {
   reading: 'Wait until the schedule is read back, then save.',
   notUnderstood: ROUTINE_DIALOG.notUnderstood,
   limit: 'Limits are positive numbers.',
+  keepRuns: 'Give a whole number, 1 or more.',
 } as const;
 
 /** A routine's detail: what it runs, by which rules, its times and its runs. */
@@ -237,7 +242,6 @@ export const ROUTINE_DETAIL = {
   copiesCommand: 'the command',
   times: 'Next times',
   timesOnce: {
-    active: null,
     paused: 'once resumed',
     proposed: 'once accepted',
   },
@@ -246,6 +250,9 @@ export const ROUTINE_DETAIL = {
   when: 'When',
   folder: 'Folder',
   session: 'Session',
+  /** How many of its runs' sessions stay out of the archive. */
+  keeps: 'Keeps',
+  keepsLast: (n: number) => (n === 1 ? 'The last run’s session' : `The last ${n} runs’ sessions`),
   model: 'Model',
   /** Nothing of its own set: as Settings, Sessions starts them. */
   asSessions: 'As new sessions',
@@ -270,6 +277,9 @@ export const ROUTINE_HISTORY = {
   failed: (n: number) => `${n} failed`,
   empty: 'No runs yet. Run now starts one.',
   session: 'Open the session',
+  archived: 'archived',
+  bringBack: 'Bring back',
+  broughtBack: 'The session is back in the list',
   exitCode: (code: number) => `exit code ${code}`,
   output: 'Output, last lines',
   /** Over a session run's last reply. */
@@ -277,12 +287,4 @@ export const ROUTINE_HISTORY = {
   copiesSaid: 'what it said',
   copiesOutput: 'the output',
   loading: 'Loading the runs…',
-} as const;
-
-/** Delete's confirmation. */
-export const ROUTINE_DELETE = {
-  title: (name: string) => `Delete ${name}?`,
-  body: 'It stops running and leaves the list. Its past runs’ sessions stay where they are.',
-  confirm: 'Delete',
-  cancel: 'Cancel',
 } as const;

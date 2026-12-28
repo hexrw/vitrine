@@ -72,7 +72,8 @@ export function useEditRoutine() {
 
 /**
  * The routes a routine's actions call: Run now, Pause, Resume, Accept, Decline (dismiss), Delete,
- * Skip the next one, and what puts a skipped time back (unskip, with its `dueAt`).
+ * Skip the next one, and what takes one back: unskip (a skipped time, by its `dueAt`) and restore
+ * (after Delete or Decline).
  */
 export type RoutineCall =
   | 'run'
@@ -82,7 +83,8 @@ export type RoutineCall =
   | 'dismiss'
   | 'delete'
   | 'skip-next'
-  | 'unskip';
+  | 'unskip'
+  | 'restore';
 
 export function useRoutineCall() {
   const refresh = useRefresh();
