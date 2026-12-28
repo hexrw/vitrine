@@ -26,6 +26,7 @@ import type {
   PlanLimitKind,
   PlanLimitWindow,
 } from '../../shared/types.ts';
+import { turnEndedAt } from '../inbox-events.ts';
 import { loadKept } from '../limits.ts';
 import {
   considered,
@@ -170,7 +171,7 @@ export function checkInFacts(i: FactsInput): CheckInFacts {
       }
       continue;
     }
-    if (h.state === 'running' && h.status === 'idle' && (h.statusAt ?? 0) > since) {
+    if ((turnEndedAt(h) ?? 0) > since) {
       f.finished.push({
         key: `finished:${h.id}:${h.statusAt}`,
         text: nameOf(h),

@@ -2,13 +2,15 @@
 // what a session or the outside may send (kinds, keys scoped to the sender, the rate limit,
 // untrusted text capped and kept as text, what it is about looked up), the owner's marks, the
 // counts the board carries, the API's checks, and `vitrine notify` inside a session and outside.
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
+import { createCarryOn } from '../src/core/after-sleep-store.ts';
 import { giveAnswer, sendFailed } from '../src/core/answers.ts';
 import { type Db, open } from '../src/core/db.ts';
+import { toHosted } from '../src/core/hosted.ts';
 import {
   BODY_MAX,
   DAY_MS,
@@ -17,18 +19,33 @@ import {
   getNotification,
   InboxError,
   inboxSummary,
+  LIST_MAX,
   listInbox,
   markRead,
+  PAGE_MAX,
   RATE_MAX,
   RATE_WINDOW_MS,
   raiseNotification,
+  restoreMarks,
   sendNotification,
   sessionInboxMarks,
+  settleInbox,
   sweepInbox,
   TITLE_MAX,
 } from '../src/core/inbox.ts';
 import { createRecord } from '../src/core/records.ts';
-import { createRoutine } from '../src/core/routines.ts';
+import { createReminder, doneReminder, fireReminders } from '../src/core/reminders.ts';
+import {
+  acceptProposal,
+  addRoutineRun,
+  createRoutine,
+  deleteRoutine,
+  dismissProposal,
+  pauseRoutine,
+  resumeRoutine,
+  updateRoutineRun,
+} from '../src/core/routines.ts';
+import { cancelEntry, createWake, moveEntry } from '../src/core/schedule-store.ts';
 import * as t from '../src/core/schema.ts';
 import {
   getSettings,
@@ -40,6 +57,8 @@ import * as store from '../src/core/store.ts';
 import { ChangeHub, createApp } from '../src/server/app.ts';
 import {
   CacheWatch,
+  FinishedWatch,
+  InboxEvents,
   noteDaemon,
   noteHerdr,
   noteLifecycle,
@@ -47,9 +66,13 @@ import {
   noteResumed,
   noteSchema,
 } from '../src/server/inbox-events.ts';
+import { ACT_ROUTES, forDevice } from '../src/server/inbox-routes.ts';
+import { routeAnswer } from '../src/server/mac-only.ts';
 import { NO_SESSION_MARKS, NO_SESSION_SETS, toPage } from '../src/server/owner-table.ts';
 import type {
   BoardResponse,
+  ChatRequest,
+  HostedSession,
   InboxChangeResponse,
   InboxResponse,
   InboxSendResponse,
@@ -105,7 +128,7 @@ describe('raising', () => {
     const r = raiseNotification(
       db,
       {
-        kind: 'plugin-update',
+        kind: 'master-checkin',
         title: 'shop-tools 1.3 is out',
         body: 'From 1.2.',
         about: { type: 'plugin', id: 'shop-tools@acme' },
@@ -115,7 +138,7 @@ describe('raising', () => {
     expect(r.outcome).toBe('added');
     const n = getNotification(db, r.id ?? '');
     expect(n).toMatchObject({
-      kind: 'plugin-update',
+      kind: 'master-checkin',
       title: 'shop-tools 1.3 is out',
       body: 'From 1.2.',
       severity: 'info',
@@ -130,7 +153,7 @@ describe('raising', () => {
 
   test('a second raise with the key folds: count, latest time, unread and back from dismissed', () => {
     clear();
-    const input = { kind: 'store', title: 'Store at schema 18', key: 'store:18' };
+    const input = { kind: 'done', title: 'Store at schema 18', key: 'store:18' };
     const first = raiseNotification(db, input, { now: T0 });
     markRead(db, [first.id ?? ''], true, T0 + 1);
     dismiss(db, [first.id ?? ''], T0 + 2);
@@ -301,23 +324,176 @@ describe('raising', () => {
   });
 });
 
-describe('about a routine', () => {
-  const routine = (name: string, proposedBy: string | null = null) =>
-    createRoutine(
-      db,
-      {
-        name,
-        action: 'start',
-        prompt: 'Review what merged',
-        cwd: '/Users/me/shop',
-        when: { kind: 'demand' },
-        createdBy: proposedBy ? 'session' : 'owner',
-        createdByRef: proposedBy,
-        createdVia: 'command',
-        state: proposedBy ? 'proposed' : 'active',
-      },
-      T0,
+const routine = (name: string, proposedBy: string | null = null) =>
+  createRoutine(
+    db,
+    {
+      name,
+      action: 'start',
+      prompt: 'Review what merged',
+      cwd: '/Users/me/shop',
+      when: { kind: 'demand' },
+      createdBy: proposedBy ? 'session' : 'owner',
+      createdByRef: proposedBy,
+      createdVia: 'command',
+      state: proposedBy ? 'proposed' : 'active',
+    },
+    T0,
+  );
+
+/** A run of a routine, `minutes` after T0. */
+const ran = (routineId: string, outcome: string, minutes = 0, scheduleId?: string) =>
+  addRoutineRun(db, {
+    routineId,
+    scheduleId: scheduleId ?? null,
+    trigger: 'schedule',
+    dueAt: T0 + minutes * 60_000,
+    outcome,
+  });
+
+/** A held wake-up of a session Vitrine runs, or a held carry-on after the Mac slept. */
+let made = 0;
+const heldWake = (hostedId: string | null = 'h1') => {
+  const id = `w-${String(++made).padStart(8, '0')}`;
+  const action = hostedId ? 'wake' : 'notify';
+  createWake(
+    db,
+    { id, action, hostedId, sessionId: 'cart', at: T0, note: 'x', chain: 0, payload: null },
+    T0,
+  );
+  moveEntry(db, id, ['active'], 'held', { why: 'missed' }, T0);
+  return id;
+};
+const heldCarryOn = (hostedId: string, stopKey: string, at = T0) => {
+  const payload = { stopKey, stopAt: at, apiError: null, tokens: null, coldUsd: null, model: null };
+  const row = createCarryOn(
+    db,
+    { hostedId, sessionId: 'cart', state: 'held', why: 'missed', payload },
+    at,
+  );
+  return row?.id ?? '';
+};
+
+/** Raises one of a kind under its own key; its id. */
+const keyed = (kind: string, key: string, more: object = {}, now = T0) =>
+  raiseNotification(db, { kind, title: `${kind} ${key}`, key, ...more }, { now }).id ?? '';
+
+describe('what can be done about one', () => {
+  const acts = (id: string) => getNotification(db, id)?.acts;
+
+  test('missed: Run now while the missed run is still the newest', () => {
+    clear();
+    const r = routine('Nightly');
+    ran(r.id, 'missed', 0, `${r.id}:1`);
+    const id = keyed('routine-missed', `routine-missed:${r.id}:1`);
+    expect(acts(id)).toEqual([{ act: 'run', id: r.id }]);
+    // The next one was missed too: its own notice has the button.
+    ran(r.id, 'missed', 60, `${r.id}:2`);
+    const next = keyed('routine-missed', `routine-missed:${r.id}:2`);
+    expect(acts(id)).toEqual([]);
+    expect(acts(next)).toEqual([{ act: 'run', id: r.id }]);
+    ran(r.id, 'done', 61);
+    expect(acts(next)).toEqual([]);
+    const gone = routine('Gone');
+    ran(gone.id, 'missed', 0, `${gone.id}:1`);
+    const last = keyed('routine-missed', `routine-missed:${gone.id}:1`);
+    deleteRoutine(db, gone.id, T0);
+    expect(acts(last)).toEqual([]);
+  });
+
+  test('paused by failures: Resume, until it is resumed; a later pause has its own notice', () => {
+    clear();
+    const r = routine('Weekly');
+    pauseRoutine(db, r.id, 'failures', T0);
+    const id = keyed('routine-paused', `routine-paused:${r.id}:${T0}`);
+    expect(acts(id)).toEqual([{ act: 'resume', id: r.id }]);
+    resumeRoutine(db, r.id, T0 + 1);
+    expect(acts(id)).toEqual([]);
+    pauseRoutine(db, r.id, 'owner', T0 + 2);
+    expect(acts(id)).toEqual([]);
+    resumeRoutine(db, r.id, T0 + 3);
+    pauseRoutine(db, r.id, 'failures', T0 + 4);
+    expect(acts(id)).toEqual([]);
+    expect(acts(keyed('routine-paused', `routine-paused:${r.id}:${T0 + 4}`))).toHaveLength(1);
+  });
+
+  test('proposed: Accept then Decline, until either is done', () => {
+    for (const settle of [acceptProposal, dismissProposal]) {
+      clear();
+      const r = routine('Proposed', 'docs');
+      const id = keyed('routine-proposed', `routine-proposed:${r.id}`);
+      expect(acts(id)).toEqual([
+        { act: 'accept', id: r.id },
+        { act: 'decline', id: r.id },
+      ]);
+      settle(db, r.id, T0 + 1);
+      expect(acts(id)).toEqual([]);
+    }
+  });
+
+  test('failed, refused or stopped at a limit: Run now while the routine is active', () => {
+    clear();
+    const r = routine('Hourly');
+    const ids = ['routine-failed', 'routine-limit', 'routine-refused'].map((word) =>
+      keyed('routine-failed', `${word}:${ran(r.id, 'failed').id}`),
     );
+    expect(ids.map(acts)).toEqual(ids.map(() => [{ act: 'run', id: r.id }]));
+    pauseRoutine(db, r.id, 'owner', T0);
+    expect(ids.map(acts)).toEqual([[], [], []]);
+  });
+
+  test('a held wake-up: Wake now; a held carry-on: Carry on; none once it is held no more', () => {
+    clear();
+    const wake = heldWake();
+    const id = keyed('wake-held', `wake-held:${wake}`);
+    expect(acts(id)).toEqual([{ act: 'wake', id: wake }]);
+    cancelEntry(db, wake, 'owner', 'owner', T0 + 1);
+    expect(acts(id)).toEqual([]);
+    // One for a session Vitrine does not run cannot be woken from here.
+    expect(acts(keyed('wake-held', `wake-held:${heldWake(null)}`))).toEqual([]);
+
+    // Its notice is the session's: the newest stop still held is the one to carry on.
+    heldCarryOn('h2', 'one');
+    const newest = heldCarryOn('h2', 'two', T0 + 5);
+    const carry = keyed('after-sleep', 'after-sleep:h2');
+    expect(acts(carry)).toEqual([{ act: 'carryOn', id: newest }]);
+    db.delete(t.schedules).run();
+    expect(acts(carry)).toEqual([]);
+  });
+
+  test('no other kind has any, nor one that stands for several', () => {
+    clear();
+    expect(getNotification(db, keyed('store', 'store:18'))).not.toHaveProperty('acts');
+    foldTogether(db, 'acts', T0 + 60_000);
+    keyed('wake-held', `wake-held:${heldWake()}`);
+    const folded = keyed('wake-held', `wake-held:${heldWake()}`);
+    foldTogether(db, 'over', 0);
+    expect(getNotification(db, folded)?.count).toBe(2);
+    expect(getNotification(db, folded)).not.toHaveProperty('acts');
+    db.delete(t.schedules).run();
+  });
+
+  test('a paired device gets the acts whose routes it may use', async () => {
+    clear();
+    const r = routine('Phone', 'docs');
+    const id = keyed('routine-proposed', `routine-proposed:${r.id}`);
+    const res = await app.fetch(deviceRequest('/api/inbox'), LOOPBACK);
+    const [n] = ((await res.json()) as InboxResponse).notifications;
+    expect(n).toMatchObject({ id, acts: [{ act: 'accept' }, { act: 'decline' }] });
+    // Every act calls a route that has an answer for a device.
+    for (const path of Object.values(ACT_ROUTES)) {
+      expect(routeAnswer('POST', path('x-1'))).not.toBeNull();
+    }
+    if (!n) throw new Error('no notification');
+    const noAccept = forDevice(n, (_method, path) => path.endsWith('/accept'));
+    expect(noAccept.acts).toEqual([{ act: 'decline', id: r.id }]);
+    // None left is not a settled matter.
+    expect(forDevice(n, () => true)).not.toHaveProperty('acts');
+    expect(forDevice({ ...n, acts: [] }, () => true).acts).toEqual([]);
+  });
+});
+
+describe('about a routine', () => {
   const raise = (kind: string, id: string, at = T0) =>
     raiseNotification(
       db,
@@ -390,6 +566,374 @@ describe('the settings of what counts', () => {
     expect(parseSettingsPatch({ inboxFinishedAfterMinutes: 0 })).toEqual({
       inboxFinishedAfterMinutes: 0,
     });
+  });
+});
+
+describe('quiet kinds', () => {
+  const marks = (id: string) =>
+    db
+      .select({ readAt: t.notifications.readAt, dismissedAt: t.notifications.dismissedAt })
+      .from(t.notifications)
+      .where(eq(t.notifications.id, id))
+      .get();
+
+  test('one arrives read: listed, and counted nowhere; a warning of the kind counts', () => {
+    clear();
+    const about = { type: 'session', id: 'cart' };
+    const id = keyed('resumed', 'resumed:1', { about });
+    expect(listInbox(db).notifications.map((n) => n.id)).toEqual([id]);
+    expect(marks(id)).toEqual({ readAt: T0, dismissedAt: null });
+    expect(listInbox(db).unread).toBe(0);
+    expect(inboxSummary(db, T0)).toEqual({ unread: 0, recent: [] });
+    expect(sessionInboxMarks(db).size).toBe(0);
+    keyed('resumed', 'resumed:2', { about, severity: 'warning' });
+    expect(inboxSummary(db, T0)).toMatchObject({ unread: 1, recent: [{ kind: 'resumed' }] });
+    expect(sessionInboxMarks(db).get('cart')).toEqual({ unread: 1, warning: true });
+  });
+
+  test('a fold leaves the marks: read stays read, dismissed stays away, unread stays unread', () => {
+    clear();
+    const id = keyed('archived', 'a');
+    keyed('archived', 'a', {}, T0 + 1);
+    expect(marks(id)).toEqual({ readAt: T0, dismissedAt: null });
+    expect(getNotification(db, id)).toMatchObject({ count: 2, latestAt: T0 + 1 });
+    dismiss(db, [id], T0 + 2);
+    keyed('archived', 'a', {}, T0 + 3);
+    expect(listInbox(db).notifications).toEqual([]);
+    expect(getNotification(db, id)?.count).toBe(3);
+    // A warning brings it back, and the next quiet one leaves that unread.
+    keyed('archived', 'a', { severity: 'warning' }, T0 + 4);
+    expect(marks(id)).toEqual({ readAt: null, dismissedAt: null });
+    keyed('archived', 'a', {}, T0 + 5);
+    expect(marks(id)).toEqual({ readAt: null, dismissedAt: null });
+  });
+
+  test('several folded into one are quiet too, unless one of them is a warning', () => {
+    clear();
+    foldTogether(db, 'quiet', T0 + 60_000);
+    keyed('resumed', 'resumed:1');
+    keyed('resumed', 'resumed:2', {}, T0 + 1);
+    const [n] = listInbox(db).notifications;
+    expect(n).toMatchObject({ count: 2, readAt: T0 });
+    dismiss(db, [n?.id ?? ''], T0 + 2);
+    keyed('resumed', 'resumed:3', {}, T0 + 3);
+    expect(listInbox(db).notifications).toEqual([]);
+    keyed('resumed', 'resumed:4', { severity: 'warning' }, T0 + 4);
+    expect(listInbox(db)).toMatchObject({ unread: 1, notifications: [{ count: 4 }] });
+    foldTogether(db, 'over', 0);
+  });
+
+  test('the owner’s choice of kinds counts from then on; muted keeps nothing', () => {
+    clear();
+    const before = keyed('done', 'before');
+    setSettings(db, { inboxQuiet: ['done', 'slept'] });
+    const quiet = sendNotification(db, { title: 'Shipped', kind: 'done' }, 'sender', T0);
+    expect(quiet).toMatchObject({ outcome: 'added', notification: { readAt: T0 } });
+    // What was there keeps its mark; a kind taken off the list counts again.
+    expect(marks(before)?.readAt).toBeNull();
+    expect(marks(keyed('archived', 'loud'))?.readAt).toBeNull();
+    // In both lists (as slept is by default): muted wins.
+    expect(raiseNotification(db, { kind: 'slept', title: 'x' }).outcome).toBe('muted');
+    resetSettings(db, ['inboxQuiet']);
+  });
+});
+
+describe('a muted session', () => {
+  test('what is about it or from it arrives read; its warnings and other sessions’ do not', () => {
+    clear();
+    setSettings(db, { inboxMutedSessions: ['cart'] });
+    const read = (id: string | null | undefined) =>
+      getNotification(db, id ?? '')?.readAt !== null ? 'read' : 'unread';
+    const about = { type: 'session', id: 'cart' };
+    expect(read(keyed('work-finished', 'work-finished:cart', { about }))).toBe('read');
+    const sent = (session: string, more: object = {}) =>
+      read(sendNotification(db, { title: 'x', ...more }, session, T0).notification?.id);
+    expect(sent('cart')).toBe('read');
+    // From it, about nothing of its own; and about it, from another.
+    expect(sent('cart', { about: 'page:usage' })).toBe('read');
+    expect(sent('cart', { kind: 'problem' })).toBe('unread');
+    expect(sent('docs')).toBe('unread');
+    const r = routine('Muted', 'cart');
+    const proposed = keyed('routine-proposed', `routine-proposed:${r.id}`, {
+      about: { type: 'routine', id: r.id },
+    });
+    expect(read(proposed)).toBe('read');
+    expect(sessionInboxMarks(db).get('cart')).toEqual({ unread: 1, warning: true });
+    resetSettings(db, ['inboxMutedSessions']);
+    expect(sent('cart')).toBe('unread');
+  });
+
+  test('one whose session is gone leaves the list with the sweep', () => {
+    clear();
+    setSettings(db, { inboxMutedSessions: ['cart', 'gone', 'docs'] });
+    sweepInbox(db, T0);
+    expect(getSettings(db).inboxMutedSessions).toEqual(['cart', 'docs']);
+    resetSettings(db, ['inboxMutedSessions']);
+  });
+});
+
+describe('settled is read', () => {
+  const unread = () =>
+    listInbox(db)
+      .notifications.filter((n) => n.readAt === null)
+      .map((n) => n.kind);
+  const settle = (at = T0 + 1000, behind: string[] = []) =>
+    settleInbox(db, at, () => new Set(behind)).changed;
+  const viewed = (id: string, at: number | null) =>
+    db.update(t.sessions).set({ viewedAt: at }).where(eq(t.sessions.id, id)).run();
+  const cart = { about: { type: 'session', id: 'cart' } };
+
+  test('a routine’s: proposed, paused, missed and waiting, each once it is over', () => {
+    clear();
+    const proposal = routine('Settle: proposed', 'docs');
+    keyed('routine-proposed', `routine-proposed:${proposal.id}`);
+    const paused = routine('Settle: paused');
+    pauseRoutine(db, paused.id, 'failures', T0);
+    keyed('routine-paused', `routine-paused:${paused.id}:${T0}`);
+    const missed = routine('Settle: missed');
+    ran(missed.id, 'missed', 0, `${missed.id}:1`);
+    keyed('routine-missed', `routine-missed:${missed.id}:1`);
+    const waits = ran(routine('Settle: waits').id, 'waiting');
+    keyed('routine-waiting', `routine-waiting:${waits.id}`);
+    expect(settle()).toBe(0);
+    acceptProposal(db, proposal.id, T0 + 1);
+    expect([settle(), unread().sort()]).toEqual([
+      1,
+      ['routine-missed', 'routine-paused', 'routine-waiting'],
+    ]);
+    resumeRoutine(db, paused.id, T0 + 1);
+    ran(missed.id, 'done', 5);
+    updateRoutineRun(db, waits.id, { outcome: 'running' });
+    expect([settle(), unread()]).toEqual([3, []]);
+    // Read, never dismissed; and a second pass writes nothing.
+    expect(listInbox(db).notifications).toHaveLength(4);
+    expect(settle()).toBe(0);
+  });
+
+  test('a reminder done, a wake-up and a carry-on no longer held', () => {
+    clear();
+    const made = createReminder(
+      db,
+      {
+        kind: 'reminder',
+        title: 'Renew the certificate',
+        at: T0,
+        createdBy: 'owner',
+        createdVia: 'page',
+      },
+      T0 - 1000,
+    );
+    fireReminders(db, T0, true, (n) => raiseNotification(db, n, { now: T0 }));
+    const wake = heldWake();
+    keyed('wake-held', `wake-held:${wake}`);
+    // Held for a session Vitrine does not run: nothing to press, and still not over.
+    keyed('wake-held', `wake-held:${heldWake(null)}`);
+    const stop = heldCarryOn('h3', 'one');
+    keyed('after-sleep', 'after-sleep:h3');
+    expect([settle(), unread().length]).toEqual([0, 4]);
+    doneReminder(db, made.id, T0 + 1);
+    cancelEntry(db, wake, 'owner', 'owner', T0 + 1);
+    cancelEntry(db, stop, 'owner', 'owner', T0 + 1);
+    expect([settle(), unread()]).toEqual([3, ['wake-held']]);
+    db.delete(t.schedules).run();
+  });
+
+  test('a plugin that is current; its files are read only for an unread one', () => {
+    clear();
+    let asked = 0;
+    const behind = (ids: string[]) => () => {
+      asked++;
+      return new Set(ids);
+    };
+    const about = { type: 'plugin', id: 'kit@lantern-market' };
+    // Quiet, as it is by default: read already, so nothing is asked.
+    keyed('plugin-update', 'plugin-update:kit:1', { about });
+    settleInbox(db, T0, behind([]));
+    expect(asked).toBe(0);
+    setSettings(db, { inboxQuiet: [] });
+    keyed('plugin-update', 'plugin-update:kit:2', { about });
+    expect(settleInbox(db, T0, behind(['kit@lantern-market'])).changed).toBe(0);
+    // Without the plugins at hand it is left.
+    expect(settleInbox(db, T0).changed).toBe(0);
+    expect(settleInbox(db, T0, behind([])).changed).toBe(1);
+    expect(asked).toBe(2);
+    resetSettings(db, ['inboxQuiet']);
+  });
+
+  test('what is about a session, once it was looked at since; a warning about it stays', () => {
+    clear();
+    setSettings(db, { inboxQuiet: [] });
+    viewed('cart', T0);
+    const kinds = ['done', 'note', 'resumed', 'work-finished'];
+    for (const kind of kinds) keyed(kind, `${kind}:cart`, cart);
+    keyed('problem', 'problem:cart', cart);
+    keyed('note', 'loud', { ...cart, severity: 'warning' });
+    keyed('note', 'elsewhere');
+    keyed('session-sent', 'sent:cart', cart);
+    // Looked at before it came.
+    expect(settle()).toBe(0);
+    viewed('cart', T0 + 1);
+    expect(settle()).toBe(4);
+    expect(unread().sort()).toEqual(['note', 'note', 'problem', 'session-sent']);
+    // Raised again since: news again.
+    keyed('done', 'done:cart', cart, T0 + 2);
+    expect(settle()).toBe(0);
+    // Seen where Vitrine runs it counts as looked at.
+    db.insert(t.hostedSessions)
+      .values({
+        id: 'h-cart',
+        cwd: '/work/cart',
+        claudeSessionId: 'cart',
+        state: 'running',
+        origin: 'new',
+        createdAt: 1,
+        updatedAt: 1,
+      })
+      .run();
+    db.insert(t.readMarks)
+      .values({ hostedId: 'h-cart', seenAt: T0 + 3 })
+      .run();
+    expect(settle()).toBe(1);
+    db.delete(t.readMarks).run();
+    db.delete(t.hostedSessions).run();
+    viewed('cart', null);
+    resetSettings(db, ['inboxQuiet']);
+  });
+
+  test('one that stands for several, once each of them is over', () => {
+    clear();
+    const wakes = [heldWake(), heldWake()];
+    foldTogether(db, 'settle', T0 + 60_000);
+    for (const [i, id] of wakes.entries()) keyed('wake-held', `wake-held:${id}`, {}, T0 + i);
+    foldTogether(db, 'over', 0);
+    const end = (i: number) => cancelEntry(db, wakes[i] ?? '', 'owner', 'owner', T0 + 10);
+    end(0);
+    expect([settle(), unread()]).toEqual([0, ['wake-held']]);
+    end(1);
+    expect([settle(), unread()]).toEqual([1, []]);
+    db.delete(t.schedules).run();
+  });
+
+  test('the server looks only when the store changed, its own writes included', () => {
+    clear();
+    let tells = 0;
+    const events = new InboxEvents(db, {
+      schema: 1,
+      plugins: () => [],
+      daemonStart: async () => null,
+      notify: () => tells++,
+      onClients: () => () => {},
+      clients: () => 0,
+      settleMs: 3_600_000,
+    });
+    const wake = heldWake();
+    keyed('wake-held', `wake-held:${wake}`);
+    events.settle(T0);
+    events.settle(T0);
+    expect(tells).toBe(0);
+    cancelEntry(db, wake, 'owner', 'owner', T0 + 1);
+    events.settle(T0 + 2);
+    events.settle(T0 + 3);
+    expect([tells, unread()]).toEqual([1, []]);
+    events.stop();
+    db.delete(t.schedules).run();
+    db.delete(t.settings).where(eq(t.settings.key, 'inboxSchemaSeen')).run();
+  });
+});
+
+describe('finding one again', () => {
+  const titles = (find: Parameters<typeof listInbox>[3], sessionId: string | null = null) =>
+    listInbox(db, sessionId, T0, find).notifications.map((n) => n.title);
+  const add = (title: string, at: number, more: object = {}) =>
+    raiseNotification(db, { kind: 'note', title, ...more }, { now: at }).id ?? '';
+
+  test('unread, all and dismissed; no view is the Inbox as it stands', () => {
+    clear();
+    add('new', T0 + 3);
+    markRead(db, [add('read', T0 + 2)], true, T0 + 4);
+    const gone = add('gone', T0 + 1);
+    dismiss(db, [gone], T0 + 5);
+    expect(titles({})).toEqual(['new', 'read']);
+    expect(titles({ view: 'all' })).toEqual(['new', 'read']);
+    expect(titles({ view: 'unread' })).toEqual(['new']);
+    const [n, ...others] = listInbox(db, null, T0, { view: 'dismissed' }).notifications;
+    expect(others).toEqual([]);
+    // Unread until it was dismissed: both marks are of one moment.
+    expect(n).toMatchObject({ id: gone, dismissedAt: T0 + 5, readAt: T0 + 5 });
+    expect(listInbox(db).notifications[0]).not.toHaveProperty('dismissedAt');
+    // Bring back.
+    restoreMarks(db, [{ id: gone, readAt: null, dismissedAt: null }]);
+    expect(titles({ view: 'dismissed' })).toEqual([]);
+    expect(titles({ view: 'unread' })).toEqual(['new', 'gone']);
+  });
+
+  test('those folded into one that stands for several are not dismissed ones', () => {
+    clear();
+    dismiss(db, [keyed('wake-held', 'wake-held:own', {}, T0 - 10)], T0 - 5);
+    foldTogether(db, 'find', T0 + 60_000);
+    for (const i of [1, 2, 3]) keyed('wake-held', `wake-held:f${i}`, {}, T0 + i);
+    foldTogether(db, 'over', 0);
+    expect(titles({ view: 'dismissed' })).toEqual(['wake-held wake-held:own']);
+    // Dismissed itself, it is one row; words find what it stands for too.
+    dismiss(db, [listInbox(db).notifications[0]?.id ?? ''], T0 + 100);
+    expect(titles({ view: 'dismissed' })).toEqual(['3 wake-ups held', 'wake-held wake-held:own']);
+    expect(titles({ q: 'wake-held:f2' }).sort()).toEqual([
+      '3 wake-ups held',
+      'wake-held wake-held:f2',
+    ]);
+  });
+
+  test('words: in the title, the body or the session’s title, any case, dismissed ones too', () => {
+    clear();
+    add('CI is red', T0 + 5, { body: 'The cart test fails since 9:40.' });
+    add('Deployed', T0 + 4, { about: { type: 'session', id: 'cart' } });
+    add('Čistý sklad', T0 + 3);
+    dismiss(db, [add('Old cart note', T0 + 2)], T0 + 9);
+    add('100% done_now', T0 + 1);
+    expect(titles({ q: 'CART' })).toEqual(['CI is red', 'Deployed', 'Old cart note']);
+    expect(titles({ q: 'cart', view: 'all' })).toEqual(['CI is red', 'Deployed']);
+    expect(titles({ q: 'cart', view: 'dismissed' })).toEqual(['Old cart note']);
+    expect(titles({ q: 'cart' }, 'cart')).toEqual(['Deployed']);
+    // Each word anywhere: one in the title, one in the session's.
+    expect(titles({ q: 'shop-7 deployed' })).toEqual(['Deployed']);
+    expect(titles({ q: 'čistý' })).toEqual(['Čistý sklad']);
+    // A database's wildcards are plain letters.
+    expect(titles({ q: '0%' })).toEqual(['100% done_now']);
+    expect(titles({ q: 'e_n' })).toEqual(['100% done_now']);
+    expect(titles({ q: 'c%t' })).toEqual([]);
+  });
+
+  test('page by page with no gap and none twice, though many share a moment', () => {
+    clear();
+    const total = LIST_MAX + PAGE_MAX + 30;
+    // Every 20 share a moment, and the cuts at 100 and at 500 fall inside one.
+    const at = (i: number) => T0 - Math.floor((i + 7) / 20);
+    db.transaction(() => {
+      for (let i = 0; i < total; i++) add(`n${i}`, at(i));
+    });
+    for (const find of [{}, { view: 'unread' }, { q: 'note' }, { q: 'n' }] as const) {
+      const seen: string[] = [];
+      let before: number | undefined;
+      let pages = 0;
+      for (;;) {
+        const page = listInbox(db, null, T0, { ...find, before });
+        seen.push(...page.notifications.map((n) => n.title));
+        pages++;
+        if (!page.more) break;
+        before = page.notifications.at(-1)?.latestAt;
+      }
+      const all = 'q' in find && find.q === 'note' ? 0 : total;
+      expect([find, seen.length, new Set(seen).size]).toEqual([find, all, all]);
+      expect(pages).toBe(all === 0 ? 1 : 'view' in find || 'q' in find ? 7 : 3);
+    }
+    // The Inbox as it stands ends at its limit, and says so.
+    const first = listInbox(db);
+    expect(first.more).toBe(true);
+    expect(first.notifications.length).toBeGreaterThanOrEqual(LIST_MAX);
+    expect(first.notifications.length).toBeLessThan(LIST_MAX + 20);
+    clear();
+    add('one', T0);
+    expect(listInbox(db)).not.toHaveProperty('more');
   });
 });
 
@@ -764,6 +1308,266 @@ describe('the first kinds, each raised once by its event', () => {
   });
 });
 
+describe('finished work', () => {
+  const MIN = 60_000;
+  type Reply = { at: number | null; text: string } | null;
+  let reply: Reply = null;
+  let watch = new FinishedWatch(() => reply);
+  let requests: ChatRequest[] = [];
+
+  /** The hosted session of `cart` as the daemon lists it, in a status since `at`. */
+  const listed = (status: HostedSession['status'], at: number): HostedSession => {
+    // The board's mirror of its status, as syncLive writes it.
+    db.update(t.sessions).set({ status, statusAt: at }).where(eq(t.sessions.id, 'cart')).run();
+    const row = db.select().from(t.hostedSessions).where(eq(t.hostedSessions.id, 'h-cart')).get();
+    if (!row) throw new Error('no hosted session');
+    return toHosted(row, { status });
+  };
+  const look = (status: HostedSession['status'], at: number, now = at) =>
+    watch.look(db, [listed(status, at)], { requests }, now);
+  /** A turn of `minutes` from `from`, looked at as it begins, as it ends and two minutes later. */
+  const turn = (minutes: number, from = T0) => {
+    look('busy', from);
+    const end = from + minutes * MIN;
+    look('idle', end);
+    return look('idle', end, end + 2 * MIN);
+  };
+  const told = () => listInbox(db).notifications.filter((n) => n.kind === 'work-finished');
+
+  beforeEach(() => {
+    clear();
+    watch = new FinishedWatch(() => reply);
+    reply = null;
+    requests = [];
+    db.update(t.sessions).set({ viewedAt: null }).run();
+    db.delete(t.hostedSessions).run();
+    db.insert(t.hostedSessions)
+      .values({
+        id: 'h-cart',
+        cwd: '/work/cart',
+        claudeSessionId: 'cart',
+        state: 'running',
+        origin: 'new',
+        createdAt: 1,
+        updatedAt: 1,
+      })
+      .run();
+  });
+  afterAll(() => {
+    db.delete(t.hostedSessions).run();
+    db.update(t.sessions).set({ status: null, statusAt: null }).run();
+  });
+
+  test('eleven minutes of work are told, nine are not; the setting moves the line, 0 is off', () => {
+    expect(turn(9)).toEqual([]);
+    expect(turn(11, T0 + 60 * MIN)).toEqual(['cart']);
+    expect(told()).toHaveLength(1);
+    expect(told()[0]).toMatchObject({
+      title: 'Fix the cart total finished, 11 min',
+      body: null,
+      severity: 'info',
+      readAt: null,
+      about: { path: '/s/cart' },
+      sessionId: 'cart',
+    });
+    clear();
+    setSettings(db, { inboxFinishedAfterMinutes: 30 });
+    expect(turn(29, T0 + 120 * MIN)).toEqual([]);
+    expect(turn(125, T0 + 180 * MIN)).toEqual(['cart']);
+    expect(told()[0]?.title).toBe('Fix the cart total finished, 2 h 5 min');
+    setSettings(db, { inboxFinishedAfterMinutes: 0 });
+    expect(turn(500, T0 + 400 * MIN)).toEqual([]);
+    resetSettings(db, ['inboxFinishedAfterMinutes']);
+  });
+
+  test('told after two idle minutes, once; not when prompted again in between', () => {
+    look('busy', T0);
+    const end = T0 + 20 * MIN;
+    look('idle', end);
+    expect(look('idle', end, end + 2 * MIN - 1)).toEqual([]);
+    expect(look('idle', end, end + 2 * MIN)).toEqual(['cart']);
+    expect(look('idle', end, end + 10 * MIN)).toEqual([]);
+    clear();
+    look('busy', end + 20 * MIN);
+    look('idle', end + 40 * MIN);
+    look('busy', end + 41 * MIN);
+    expect(look('busy', end + 41 * MIN, end + 45 * MIN)).toEqual([]);
+    // That turn is short: what counts is the work since the last prompt.
+    look('idle', end + 46 * MIN);
+    expect(look('idle', end + 46 * MIN, end + 50 * MIN)).toEqual([]);
+    // A prompt answered whole between two looks: the owner was there.
+    look('busy', end + 60 * MIN);
+    look('idle', end + 80 * MIN);
+    expect(look('idle', end + 81 * MIN, end + 81 * MIN)).toEqual([]);
+    expect(look('idle', end + 81 * MIN, end + 90 * MIN)).toEqual([]);
+    expect(told()).toEqual([]);
+  });
+
+  test('time waiting on the owner is not work; a turn that goes on after it is one', () => {
+    look('busy', T0);
+    look('waiting', T0 + 6 * MIN);
+    look('busy', T0 + 60 * MIN);
+    const end = T0 + 66 * MIN;
+    look('idle', end);
+    expect(look('idle', end, end + 2 * MIN)).toEqual(['cart']);
+    expect(told()[0]?.title).toBe('Fix the cart total finished, 12 min');
+  });
+
+  test('a turn that ended before the first look is never told; one under way then is', () => {
+    expect(look('idle', T0, T0 + 5 * MIN)).toEqual([]);
+    expect(look('idle', T0, T0 + 30 * MIN)).toEqual([]);
+    watch = new FinishedWatch(() => reply);
+    expect(look('busy', T0 + 40 * MIN, T0 + 60 * MIN)).toEqual([]);
+    look('idle', T0 + 61 * MIN);
+    expect(look('idle', T0 + 61 * MIN, T0 + 63 * MIN)).toEqual(['cart']);
+    expect(told()[0]?.title).toBe('Fix the cart total finished, 21 min');
+  });
+
+  test('a status whose time is not known, or is an older one’s, begins as it is seen', () => {
+    look('busy', T0);
+    // Idle by the daemon's word, with the time of an idle from before this turn.
+    look('idle', T0 - 60 * MIN, T0 + 15 * MIN);
+    expect(look('idle', T0 - 60 * MIN, T0 + 17 * MIN)).toEqual(['cart']);
+    expect(told()[0]?.title).toBe('Fix the cart total finished, 15 min');
+    // The board still mirrors the status before: its time is not taken.
+    clear();
+    const behind = (status: 'busy' | 'idle', now: number) => {
+      const h = listed(status, 0);
+      db.update(t.sessions).set({ status: 'waiting', statusAt: T0 }).run();
+      return watch.look(db, [h], { requests }, now);
+    };
+    behind('busy', T0 + 60 * MIN);
+    behind('idle', T0 + 72 * MIN);
+    expect(behind('idle', T0 + 74 * MIN)).toEqual(['cart']);
+    expect(told()[0]?.title).toBe('Fix the cart total finished, 12 min');
+  });
+
+  test('not when somebody looked since it ended', () => {
+    const viewed = (at: number) =>
+      db.update(t.sessions).set({ viewedAt: at }).where(eq(t.sessions.id, 'cart')).run();
+    viewed(T0 + 20 * MIN);
+    expect(turn(20)).toEqual([]);
+    // Looked at while it worked: how it ended is news.
+    viewed(T0 + 40 * MIN);
+    expect(turn(20, T0 + 30 * MIN)).toEqual(['cart']);
+    clear();
+    db.insert(t.readMarks)
+      .values({ hostedId: 'h-cart', seenAt: T0 + 121 * MIN })
+      .run();
+    expect(turn(20, T0 + 100 * MIN)).toEqual([]);
+    db.delete(t.readMarks).run();
+  });
+
+  test('not with a question, a held request or a draft waiting', () => {
+    const q = createRecord(db, 'cart', { kind: 'question', text: 'Which one?' }, 'agent');
+    expect(turn(20)).toEqual([]);
+    giveAnswer(db, q?.id ?? '', 'The first', 'later');
+    requests = [{ id: 'r1', sessionId: 'cart' } as ChatRequest];
+    expect(turn(20, T0 + 60 * MIN)).toEqual([]);
+    requests = [{ id: 'r1', sessionId: 'docs' } as ChatRequest];
+    db.insert(t.chatDrafts).values({ hostedId: 'h-cart', text: 'And then', textAt: T0 }).run();
+    expect(turn(20, T0 + 120 * MIN)).toEqual([]);
+    db.delete(t.chatDrafts).run();
+    expect(turn(20, T0 + 180 * MIN)).toEqual(['cart']);
+  });
+
+  test('not a routine’s run nor a branch; the owner’s own turn after the run is told', () => {
+    const run = ran(routine('Runs in it').id, 'running');
+    updateRoutineRun(db, run.id, { hostedId: 'h-cart', startedAt: T0 });
+    expect(turn(20)).toEqual([]);
+    updateRoutineRun(db, run.id, { outcome: 'done', endedAt: T0 + 21 * MIN });
+    expect(turn(20, T0 + 60 * MIN)).toEqual(['cart']);
+    clear();
+    const link = (kind: string) =>
+      db
+        .insert(t.sessionLinks)
+        .values({ sessionId: 'cart', parentId: 'docs', rootId: 'docs', kind })
+        .onConflictDoUpdate({ target: t.sessionLinks.sessionId, set: { kind } })
+        .run();
+    link('branch');
+    expect(turn(20, T0 + 120 * MIN)).toEqual([]);
+    link('rewind');
+    expect(turn(20, T0 + 180 * MIN)).toEqual(['cart']);
+    db.delete(t.sessionLinks).run();
+    db.delete(t.routineRuns).run();
+  });
+
+  test('its last words, then what it made since the prompt; two turns are one row', () => {
+    const made = (kind: string, at: number, trashedAt: number | null = null) =>
+      db.insert(t.items).values({ sessionId: 'cart', kind, createdAt: at, trashedAt }).run();
+    made('image', T0 - 1);
+    for (const at of [1, 2, 3]) made('image', T0 + at);
+    made('image', T0 + 4, T0 + 5);
+    made('video', T0 + 6);
+    made('pdf', T0 + 7);
+    for (const [number, at, created] of [
+      [11, T0 - 1, true],
+      [12, T0 + 8, true],
+      [13, T0 + 9, false],
+    ] as const) {
+      const id = `pr-${number}`;
+      db.insert(t.pullRequests)
+        .values({
+          id,
+          forge: 'github',
+          host: 'github.com',
+          repoPath: 'acme/shop',
+          number,
+          url: `https://github.com/acme/shop/pull/${number}`,
+          createdAt: at,
+          updatedAt: at,
+        })
+        .run();
+      db.insert(t.sessionPullRequests)
+        .values({ sessionId: 'cart', pullRequestId: id, created, source: 'x', createdAt: at })
+        .run();
+    }
+    reply = { at: T0 + 19 * MIN, text: 'I looked at it.\n\n**Result:** the total is right again.' };
+    expect(turn(20)).toEqual(['cart']);
+    expect(told()[0]?.body).toBe('the total is right again.\n3 pictures, 1 video, 1 file, PR #12');
+    const id = told()[0]?.id ?? '';
+    dismiss(db, [id], T0 + 30 * MIN);
+    // The next turn made nothing, and wrote nothing the transcript shows yet.
+    expect(turn(15, T0 + 60 * MIN)).toEqual(['cart']);
+    expect(told()).toHaveLength(1);
+    expect(told()[0]).toMatchObject({
+      id,
+      count: 2,
+      title: 'Fix the cart total finished, 15 min',
+      body: null,
+      readAt: null,
+    });
+    db.delete(t.items).run();
+    db.delete(t.pullRequests).run();
+  });
+
+  test('the server asks the daemon only while it is on, and waits out one that is down', async () => {
+    let asked = 0;
+    const events = new InboxEvents(db, {
+      schema: 1,
+      plugins: () => [],
+      daemonStart: async () => null,
+      notify: () => {},
+      onClients: () => () => {},
+      clients: () => 0,
+      hosted: async () => {
+        asked++;
+        throw new Error('the daemon is not running');
+      },
+      finishedMs: 3_600_000,
+      settleMs: 3_600_000,
+    });
+    await events.finished();
+    expect(asked).toBe(1);
+    setSettings(db, { inboxFinishedAfterMinutes: 0 });
+    await events.finished();
+    expect(asked).toBe(1);
+    events.stop();
+    resetSettings(db, ['inboxFinishedAfterMinutes']);
+    db.delete(t.settings).where(eq(t.settings.key, 'inboxSchemaSeen')).run();
+  });
+});
+
 describe('the API', () => {
   const LOCAL = { requestIP: () => ({ address: '127.0.0.1' }) };
   const send = async <T>(
@@ -936,6 +1740,24 @@ describe('the API', () => {
       expect((await mute([kind])).status).toBe(200);
       expect(raiseNotification(db, { kind, title: 'again' }).outcome).toBe('muted');
       resetSettings(db, ['inboxMuted']);
+    }
+  });
+
+  test('the list takes a view, words and a time; anything else is 400', async () => {
+    clear();
+    const a = raiseNotification(db, { kind: 'note', title: 'The cart' }, { now: T0 }).id ?? '';
+    raiseNotification(db, { kind: 'note', title: 'The docs' }, { now: T0 + 1 });
+    dismiss(db, [a], T0 + 2);
+    const list = async (query: string) => {
+      const { status, body } = await send<InboxResponse>('GET', `/api/inbox?${query}`);
+      return status === 200 ? body.notifications.map((n) => n.title) : status;
+    };
+    expect(await list('view=dismissed')).toEqual(['The cart']);
+    expect(await list('view=unread')).toEqual(['The docs']);
+    expect(await list('q=THE')).toEqual(['The docs', 'The cart']);
+    expect(await list(`q=the&before=${T0 + 1}`)).toEqual(['The cart']);
+    for (const bad of ['view=old', 'q=x', `q=${'x'.repeat(101)}`, 'before=soon', 'before=-1']) {
+      expect([bad, await list(bad)]).toEqual([bad, 400]);
     }
   });
 

@@ -5,13 +5,15 @@
 // /api/inbox go through sendNotification, which keeps a sender to the kinds sessions may send,
 // scopes its keys to itself and holds it to a rate limit. A raise with a key that is already
 // stored folds into that notification (count, latest time, unread again, back from dismissed),
-// so a repeated event never floods the Inbox. A muted kind is not stored at all. The hourly sweep
-// removes what was last raised longer ago than `inboxKeepDays`.
+// so a repeated event never floods the Inbox. A muted kind is not stored at all; one of a quiet
+// kind, or of a session the owner muted, is stored read, so that it can be found and does not
+// count. The hourly sweep removes what was last raised longer ago than `inboxKeepDays`.
 //
 // Text from a session or from outside is untrusted: it is stored as plain text, one line for the
 // title, capped, without control characters, and never rendered as HTML or Markdown. What a
 // notification is about is stored as a type and an id the server looked up; its link is built
-// here when it is read, never taken from the request.
+// here when it is read, never taken from the request. What the owner may do about it is read from
+// the state of its matter at the same moment (actsOf), so none is offered once that is settled.
 import {
   and,
   asc,
@@ -43,6 +45,7 @@ import { settingOf } from '../shared/settings-registry.ts';
 import type {
   InboxAbout,
   InboxAboutType,
+  InboxAct,
   InboxMember,
   InboxNotification,
   InboxResponse,
@@ -56,7 +59,7 @@ import { atomic, type Db, newId } from './db.ts';
 import { givenTitleOf } from './given-titles.ts';
 import { findRecord, getRecord } from './records.ts';
 import * as t from './schema.ts';
-import { getSettings } from './settings.ts';
+import { getSettings, setSettings } from './settings.ts';
 
 export const DAY_MS = 86_400_000;
 /** A title is one line of at most this many characters. */
@@ -70,8 +73,10 @@ export const RATE_MAX = 10;
 export const RATE_WINDOW_MS = 10 * 60_000;
 /** Warnings raised this recently are toasts for the pages open now. */
 export const TOAST_WINDOW_MS = 5 * 60_000;
-/** At most this many notifications are listed; the oldest beyond them wait for the sweep. */
+/** At most this many notifications are listed at once; the older ones are asked for (`before`). */
 export const LIST_MAX = 500;
+/** At most this many of a view, a search or the older ones. */
+export const PAGE_MAX = 100;
 
 const KEY = /^[\w.:-]+$/;
 
@@ -168,6 +173,8 @@ const routineRow = (db: Db, id: string) =>
       name: t.routines.name,
       state: t.routines.state,
       createdByRef: t.routines.createdByRef,
+      pausedAt: t.routines.pausedAt,
+      pausedWhy: t.routines.pausedWhy,
     })
     .from(t.routines)
     .where(eq(t.routines.id, id))
@@ -390,6 +397,25 @@ export interface RaiseResult {
   sessionId: string | null;
 }
 
+/**
+ * Whether one arrives read, so that it is kept and does not count: the owner keeps its kind quiet
+ * (`inboxQuiet`), or muted a session it is about or from (`inboxMutedSessions`). A warning never
+ * does, nor what only the owner clears.
+ */
+function arrivesRead(
+  db: Db,
+  kind: string,
+  severity: InboxSeverity,
+  sessions: readonly (string | null)[],
+): boolean {
+  if (severity === 'warning' || OWNER_KINDS.includes(kind)) return false;
+  const { inboxQuiet = [], inboxMutedSessions = [] } = getSettings(db);
+  return (
+    inboxQuiet.includes(kind) ||
+    sessions.some((id) => id !== null && inboxMutedSessions.includes(id))
+  );
+}
+
 /** Whether the owner muted the kind; one only the owner clears never is. */
 export function isMuted(db: Db, kind: string): boolean {
   if (OWNER_KINDS.includes(kind)) return false;
@@ -501,8 +527,9 @@ function gather(db: Db, id: string, kind: string, now: number): RaiseResult | nu
     raisedBy: 'vitrine',
     count,
     latestAt: now,
-    readAt: null,
-    dismissedAt: null,
+    // One that arrived read leaves the marks as they are.
+    readAt: added.readAt === null ? null : first.readAt,
+    dismissedAt: added.readAt === null ? null : (group?.dismissedAt ?? null),
   };
   const groupId = group?.id ?? newId();
   if (group) {
@@ -521,7 +548,7 @@ function gather(db: Db, id: string, kind: string, now: number): RaiseResult | nu
 
 /**
  * Raises a notification: the one function every part of Vitrine uses. A muted kind stores
- * nothing; a key already stored folds into that notification. Throws InboxError when what it is
+ * nothing; a quiet one arrives read; a key already stored folds into that notification. Throws InboxError when what it is
  * about is not in the store or the title is empty.
  */
 export function raiseNotification(
@@ -540,6 +567,8 @@ export function raiseNotification(
   const placed = place(db, input.about);
   if (isMuted(db, input.kind)) return { outcome: 'muted', id: null, sessionId: placed.sessionId };
   const from = options.from ?? null;
+  const fromSessionId = from?.by === 'session' ? from.sessionId : null;
+  const read = arrivesRead(db, input.kind, severity, [placed.sessionId, fromSessionId]);
   const fields = {
     kind: input.kind,
     title,
@@ -547,7 +576,7 @@ export function raiseNotification(
     severity,
     ...placed,
     raisedBy: from?.by ?? 'vitrine',
-    fromSessionId: from?.by === 'session' ? from.sessionId : null,
+    fromSessionId,
   };
   return atomic(db, (): RaiseResult => {
     const key = input.key ?? null;
@@ -565,8 +594,8 @@ export function raiseNotification(
           ...fields,
           count: sql`${t.notifications.count} + 1`,
           latestAt: now,
-          readAt: null,
-          dismissedAt: null,
+          // One that arrives read leaves the marks as they are: read or dismissed, it stays so.
+          ...(read ? {} : { readAt: null, dismissedAt: null }),
         })
         .where(eq(t.notifications.id, old.id))
         .run();
@@ -574,7 +603,15 @@ export function raiseNotification(
     }
     const id = newId();
     db.insert(t.notifications)
-      .values({ id, ...fields, key, count: 1, createdAt: now, latestAt: now })
+      .values({
+        id,
+        ...fields,
+        key,
+        count: 1,
+        createdAt: now,
+        latestAt: now,
+        readAt: read ? now : null,
+      })
       .run();
     const folded = fields.raisedBy === 'vitrine' ? gather(db, id, input.kind, now) : null;
     return folded ?? { outcome: 'added', id, sessionId: placed.sessionId };
@@ -680,19 +717,112 @@ export function sendNotification(
   });
 }
 
-// --------------------------------------------------------------------- read
+// --------------------------------------------------------------------- acts
 
 type Row = typeof t.notifications.$inferSelect;
 
+const entryRow = (db: Db, id: string) =>
+  db
+    .select({
+      state: t.schedules.state,
+      action: t.schedules.action,
+      targetId: t.schedules.targetId,
+    })
+    .from(t.schedules)
+    .where(eq(t.schedules.id, id))
+    .get();
+
+const runRow = (db: Db, id: string) =>
+  db
+    .select({ routineId: t.routineRuns.routineId, outcome: t.routineRuns.outcome })
+    .from(t.routineRuns)
+    .where(eq(t.routineRuns.id, id))
+    .get();
+
+/** The routine whose run of this entry was missed, while that is still its newest run. */
+function missedStill(db: Db, entryId: string): string | null {
+  const missed = db
+    .select({ id: t.routineRuns.id, routineId: t.routineRuns.routineId })
+    .from(t.routineRuns)
+    .where(and(eq(t.routineRuns.scheduleId, entryId), eq(t.routineRuns.outcome, 'missed')))
+    .get();
+  if (!missed) return null;
+  const newest = db
+    .select({ id: t.routineRuns.id })
+    .from(t.routineRuns)
+    .where(eq(t.routineRuns.routineId, missed.routineId))
+    .orderBy(desc(t.routineRuns.dueAt), desc(t.routineRuns.id))
+    .limit(1)
+    .get();
+  const state = routineRow(db, missed.routineId)?.state;
+  const runs = state === 'active' || state === 'paused';
+  return runs && newest?.id === missed.id ? missed.routineId : null;
+}
+
 /**
- * What a folded notice names, each with its own page, however different those are: the notices
- * folded into it are kept, dismissed, so they are found by their kind, their time and their title.
- * One no longer stored keeps its title and has no page.
+ * What the owner can do about a notification as things stand now, the main one first; empty once
+ * its matter is settled, undefined for a kind with nothing to do and for one that stands for
+ * several (each has its own). The run, the entry or the routine is read from its key, which only
+ * Vitrine writes for these kinds.
  */
-function membersOf(db: Db, row: Row): InboxMember[] | undefined {
-  if (!row.key?.startsWith(TOGETHER_KEY) || !row.body) return undefined;
-  const titles = titlesIn(row.body);
-  const folded = db
+export function actsOf(db: Db, row: Pick<Row, 'kind' | 'key'>): InboxAct[] | undefined {
+  const key = row.key ?? '';
+  if (key.startsWith(TOGETHER_KEY)) return undefined;
+  const id = key.slice(key.indexOf(':') + 1);
+  const only = (act: InboxAct['act'], of: string | null | undefined): InboxAct[] =>
+    of ? [{ act, id: of }] : [];
+  switch (row.kind) {
+    case 'routine-missed':
+      return only('run', missedStill(db, id));
+    case 'routine-failed': {
+      const of = runRow(db, id)?.routineId;
+      return only('run', of && routineRow(db, of)?.state === 'active' ? of : null);
+    }
+    case 'routine-paused': {
+      // `<routine>:<when>`: one that was resumed and paused itself again has a newer notice.
+      const [of = '', at] = id.split(':');
+      const r = routineRow(db, of);
+      const still =
+        r?.state === 'paused' && r.pausedWhy === 'failures' && r.pausedAt === Number(at);
+      return only('resume', still ? of : null);
+    }
+    case 'routine-proposed':
+      return routineRow(db, id)?.state === 'proposed'
+        ? [
+            { act: 'accept', id },
+            { act: 'decline', id },
+          ]
+        : [];
+    case 'wake-held': {
+      const e = entryRow(db, id);
+      return only('wake', e?.state === 'held' && e.action === 'wake' && e.targetId ? id : null);
+    }
+    case 'after-sleep': {
+      const held = db
+        .select({ id: t.schedules.id })
+        .from(t.schedules)
+        .where(
+          and(
+            eq(t.schedules.kind, 'after-sleep'),
+            eq(t.schedules.targetId, id),
+            eq(t.schedules.state, 'held'),
+          ),
+        )
+        .orderBy(desc(t.schedules.createdAt))
+        .limit(1)
+        .get();
+      return only('carryOn', held?.id);
+    }
+    default:
+      return undefined;
+  }
+}
+
+// --------------------------------------------------------------------- read
+
+/** The notices folded into one that stands for several, kept dismissed: by their kind and time. */
+const foldedInto = (db: Db, row: Row): Row[] =>
+  db
     .select()
     .from(t.notifications)
     .where(
@@ -703,11 +833,21 @@ function membersOf(db: Db, row: Row): InboxMember[] | undefined {
         isNotNull(t.notifications.dismissedAt),
         gte(t.notifications.createdAt, row.createdAt),
         lte(t.notifications.createdAt, row.latestAt),
-        inArray(t.notifications.title, titles),
       ),
     )
     .orderBy(asc(t.notifications.createdAt))
-    .all();
+    .all()
+    .filter((f) => !f.key?.startsWith(TOGETHER_KEY));
+
+/**
+ * What a folded notice names, each with its own page, however different those are: the notices
+ * folded into it are kept, dismissed, so they are found by their kind, their time and their title.
+ * One no longer stored keeps its title and has no page.
+ */
+function membersOf(db: Db, row: Row): InboxMember[] | undefined {
+  if (!row.key?.startsWith(TOGETHER_KEY) || !row.body) return undefined;
+  const titles = titlesIn(row.body);
+  const folded = foldedInto(db, row);
   return titles.map((title) => {
     // Two of one title are two lines: each takes its own.
     const at = folded.findIndex((f) => f.title === title);
@@ -718,6 +858,7 @@ function membersOf(db: Db, row: Row): InboxMember[] | undefined {
 
 function toNotification(db: Db, row: Row): InboxNotification {
   const members = membersOf(db, row);
+  const acts = actsOf(db, row);
   const from = row.raisedBy === 'session' || row.raisedBy === 'outside' ? row.raisedBy : 'vitrine';
   const sender = row.fromSessionId ? sessionRow(db, row.fromSessionId) : undefined;
   return {
@@ -734,7 +875,9 @@ function toNotification(db: Db, row: Row): InboxNotification {
     createdAt: row.createdAt,
     latestAt: row.latestAt,
     readAt: row.readAt,
+    ...(row.dismissedAt === null ? {} : { dismissedAt: row.dismissedAt }),
     ...(members ? { members } : {}),
+    ...(acts ? { acts } : {}),
   };
 }
 
@@ -743,20 +886,109 @@ export function getNotification(db: Db, id: string): InboxNotification | null {
   return row ? toNotification(db, row) : null;
 }
 
-/** What the Inbox lists: every notification not dismissed (one session's: `sessionId`), newest first. */
-export function listInbox(db: Db, sessionId?: string | null, now = Date.now()): InboxResponse {
-  const rows = db
-    .select()
-    .from(t.notifications)
-    .where(
-      and(
-        isNull(t.notifications.dismissedAt),
-        sessionId ? eq(t.notifications.sessionId, sessionId) : undefined,
-      ),
-    )
-    .orderBy(desc(t.notifications.latestAt))
-    .limit(LIST_MAX)
-    .all();
+/** What a list is asked for beyond the Inbox as it stands (GET /api/inbox). */
+export interface InboxFind {
+  /** unread or dismissed ones only; all: those not dismissed, which is what no view gives too. */
+  view?: InboxView;
+  /** Words, each in the title, the body or a session's title, any case; without a view, over dismissed ones too. */
+  q?: string;
+  /** Only those last raised before this moment: the time of the last one listed. */
+  before?: number;
+}
+export const INBOX_VIEWS = ['unread', 'all', 'dismissed'] as const;
+export type InboxView = (typeof INBOX_VIEWS)[number];
+
+/**
+ * One folded into a notice that stands for several, which names it: kept dismissed so that it stays
+ * told, and nobody dismissed it. Named by its table, as the query of one table names no column so.
+ */
+const foldedAway = sql`exists (
+  select 1 from notifications g
+  where g.key like ${`${TOGETHER_KEY}%`} and g.kind = notifications.kind
+    and notifications.raised_by = 'vitrine'
+    and coalesce(notifications.key, '') not like ${`${TOGETHER_KEY}%`}
+    and notifications.created_at between g.created_at and g.latest_at
+    and notifications.dismissed_at <= g.latest_at
+)`;
+
+/** Those of `rows` with every word in a title, the body, or the title of a session of theirs. */
+function matching(db: Db, rows: Row[], q: string): Row[] {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const labels = new Map<string, string>();
+  const labelOf = (id: string | null): string => {
+    if (!id) return '';
+    let label = labels.get(id);
+    if (label === undefined) {
+      const s = sessionRow(db, id);
+      label = s ? sessionLabel(db, s).toLowerCase() : '';
+      labels.set(id, label);
+    }
+    return label;
+  };
+  return rows.filter((r) => {
+    const own = `${r.title}\n${r.body ?? ''}`.toLowerCase();
+    return words.every(
+      (w) =>
+        own.includes(w) || labelOf(r.sessionId).includes(w) || labelOf(r.fromSessionId).includes(w),
+    );
+  });
+}
+
+/**
+ * What the Inbox lists, newest first: every notification not dismissed (one session's:
+ * `sessionId`), or what `find` asks for. Cut at LIST_MAX, or at PAGE_MAX when asked for a view,
+ * words or older ones, but never between two of one moment: the last one's time is where the next
+ * page begins, with no gap and none twice.
+ */
+export function listInbox(
+  db: Db,
+  sessionId?: string | null,
+  now = Date.now(),
+  find: InboxFind = {},
+): InboxResponse {
+  const { view, q, before } = find;
+  const max = view || q || before !== undefined ? PAGE_MAX : LIST_MAX;
+  const dismissed = isNotNull(t.notifications.dismissedAt);
+  const which =
+    view === 'dismissed'
+      ? and(dismissed, q ? undefined : sql`not ${foldedAway}`)
+      : view === 'unread'
+        ? unreadShown
+        : q && !view
+          ? undefined
+          : isNull(t.notifications.dismissedAt);
+  const where = and(
+    which,
+    sessionId ? eq(t.notifications.sessionId, sessionId) : undefined,
+    before === undefined ? undefined : lt(t.notifications.latestAt, before),
+  );
+  const newest = [desc(t.notifications.latestAt), desc(t.notifications.id)];
+  const read = (more?: SQL) =>
+    db
+      .select()
+      .from(t.notifications)
+      .where(and(where, more))
+      .orderBy(...newest);
+  let rows: Row[];
+  let more: boolean;
+  if (q) {
+    const found = matching(db, read().all(), q);
+    const last = found[max - 1]?.latestAt;
+    rows = last === undefined ? found : found.filter((r) => r.latestAt >= last);
+    more = rows.length < found.length;
+  } else {
+    const last = db
+      .select({ at: t.notifications.latestAt })
+      .from(t.notifications)
+      .where(where)
+      .orderBy(...newest)
+      .limit(1)
+      .offset(max - 1)
+      .get()?.at;
+    rows = read(last === undefined ? undefined : gte(t.notifications.latestAt, last)).all();
+    more =
+      last !== undefined && read(lt(t.notifications.latestAt, last)).limit(1).get() !== undefined;
+  }
   const notifications = rows.map((row) => toNotification(db, row));
   // A dismissed one is still kept: then the list is tidied, not new.
   const kept =
@@ -766,6 +998,7 @@ export function listInbox(db: Db, sessionId?: string | null, now = Date.now()): 
     unread: notifications.filter((n) => n.readAt === null).length,
     now,
     ...(kept ? {} : { nothingYet: true }),
+    ...(more ? { more } : {}),
   };
 }
 
@@ -935,12 +1168,126 @@ export function dismiss(
   });
 }
 
+// ------------------------------------------------------------- settled by itself
+
+/** The kinds whose matter ends elsewhere, so that their notice needs no reading then. */
+const SETTLES: readonly string[] = [
+  'reminder-due',
+  'routine-proposed',
+  'routine-paused',
+  'routine-missed',
+  'routine-waiting',
+  'wake-held',
+  'after-sleep',
+  'plugin-update',
+  // About a session, over once that was looked at.
+  'done',
+  'note',
+  'resumed',
+  'work-finished',
+];
+
+/** When the owner last looked at a session, on its page or where Vitrine runs it; 0 for never. */
+export function lookedAt(db: Db, sessionId: string): number {
+  const viewed = db
+    .select({ at: t.sessions.viewedAt })
+    .from(t.sessions)
+    .where(eq(t.sessions.id, sessionId))
+    .get();
+  const seen = db
+    .select({ at: sql<number | null>`max(${t.readMarks.seenAt})` })
+    .from(t.readMarks)
+    .innerJoin(t.hostedSessions, eq(t.hostedSessions.id, t.readMarks.hostedId))
+    .where(eq(t.hostedSessions.claudeSessionId, sessionId))
+    .get();
+  return Math.max(viewed?.at ?? 0, seen?.at ?? 0);
+}
+
+/** Whether what a notification tells of is over. `behind`: the plugins with an update now. */
+function isSettled(db: Db, row: Row, behind: () => ReadonlySet<string>): boolean {
+  const key = row.key ?? '';
+  if (key.startsWith(TOGETHER_KEY)) {
+    const folded = foldedInto(db, row);
+    return folded.length >= row.count && folded.every((f) => isSettled(db, f, behind));
+  }
+  const id = key.slice(key.indexOf(':') + 1);
+  switch (row.kind) {
+    case 'reminder-due':
+    case 'wake-held':
+      return entryRow(db, id)?.state !== 'held';
+    case 'routine-proposed':
+    case 'routine-paused':
+    case 'routine-missed':
+    case 'after-sleep':
+      return actsOf(db, row)?.length === 0;
+    case 'routine-waiting':
+      return runRow(db, id)?.outcome !== 'waiting';
+    case 'plugin-update':
+      return row.aboutId !== null && !behind().has(row.aboutId);
+    default:
+      return (
+        row.aboutType === 'session' &&
+        row.aboutId !== null &&
+        lookedAt(db, row.aboutId) > row.latestAt
+      );
+  }
+}
+
+/**
+ * Marks read the unread notifications whose matter is over: a reminder done, a routine resumed, a
+ * session opened since. Never dismisses one, and leaves warnings and the kinds only the owner
+ * marks. `behind` is asked only when an unread plugin update is there. Nothing settled writes
+ * nothing.
+ */
+export function settleInbox(
+  db: Db,
+  now = Date.now(),
+  behind: (() => ReadonlySet<string>) | null = null,
+): InboxChange {
+  const kinds = behind ? SETTLES : SETTLES.filter((k) => k !== 'plugin-update');
+  const over = db
+    .select()
+    .from(t.notifications)
+    .where(
+      and(
+        unreadShown,
+        inArray(t.notifications.kind, [...kinds]),
+        ne(t.notifications.severity, 'warning'),
+      ),
+    )
+    .all()
+    .filter((row) => isSettled(db, row, behind ?? (() => new Set())))
+    .map((row) => row.id);
+  return markRead(db, over, true, now);
+}
+
 // --------------------------------------------------------------------- sweep
 
-/** Removes what was last raised longer ago than `inboxKeepDays`, and raises past the rate window. */
+/** Sessions the store no longer has leave the muted ones: nothing can be raised about them. */
+function forgetMutedSessions(db: Db): void {
+  const muted = getSettings(db).inboxMutedSessions ?? [];
+  if (muted.length === 0) return;
+  const there = new Set(
+    db
+      .select({ id: t.sessions.id })
+      .from(t.sessions)
+      .where(inArray(t.sessions.id, muted))
+      .all()
+      .map((r) => r.id),
+  );
+  if (there.size < muted.length) {
+    setSettings(db, { inboxMutedSessions: muted.filter((id) => there.has(id)) });
+  }
+}
+
+/**
+ * Removes what was last raised longer ago than `inboxKeepDays`, raises past the rate window and
+ * muted sessions that are gone.
+ */
 export function sweepInbox(db: Db, now = Date.now()): number {
   const days = getSettings(db).inboxKeepDays ?? 30;
   return atomic(db, () => {
+    forgetMutedSessions(db);
     db.delete(t.notificationRaises)
       .where(lt(t.notificationRaises.at, now - RATE_WINDOW_MS))
       .run();

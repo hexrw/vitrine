@@ -7954,6 +7954,11 @@ export interface MasterActionRecord {
 // link of what a notification is about is built by the server from ids it looked up.
 //
 //   GET  /api/inbox[?session=ID]   -> InboxResponse (not dismissed, newest first)
+//        &view=unread|all|dismissed   only those; all: not dismissed, as with no view
+//        &q=WORDS                     2 to 100 characters, each word in the title, the body or a
+//                                     session's title, any case; with no view, dismissed ones too
+//        &before=MS                   those last raised before then: latestAt of the last one listed
+//        With any of the three, 100 at a time; `more` says that older ones follow.
 //   POST /api/inbox                InboxSend -> InboxSendResponse (from this machine, or with the
 //                                  board access token; rate-limited per session)
 //   POST /api/inbox/read           { ids, read } -> InboxChangeResponse
@@ -8045,6 +8050,11 @@ export interface InboxNotification {
   /** The latest raise. */
   latestAt: number;
   readAt: number | null;
+  /**
+   * When it was dismissed; absent while it is not, and from an older server. The same moment as
+   * `readAt` when it was unread until then.
+   */
+  dismissedAt?: number | null;
   /**
    * Of several notices folded into one: those its body names, one per line and in its order (the
    * body's last line may count the rest). Absent on every other, and from an older server.

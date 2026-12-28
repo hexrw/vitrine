@@ -681,6 +681,9 @@ export function serve({
     notify: () => hub.notify(),
     onClients: (fn) => hub.onClients(fn),
     clients: () => hub.clients,
+    // For work that finished with nobody looking: as the daemon lists them.
+    hosted: () => call('list', {}, { timeoutMs: 5000 }),
+    requests: () => chat.requests(),
     // herdr's Claude panes, read-only, for the first notice that some could be imported; only
     // where herdr is on the machine and the terminals are on.
     herdr: async () =>
