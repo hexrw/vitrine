@@ -133,4 +133,13 @@ test('the value chosen before is taken over once, and none is made of a default'
   db.sqlite.exec(step);
   expect(chosen()).toEqual({ value: 'false' });
   expect(getSettings(db).systemNotifications).toBe(false);
+  // Once: what the owner chooses afterwards stays, whatever the daemon's row says by then.
+  setSettings(db, { systemNotifications: true });
+  letDaemonNotify(db, false);
+  db.sqlite.exec(step);
+  expect(chosen()).toEqual({ value: 'true' });
+  db.sqlite.exec("DELETE FROM settings WHERE key LIKE 's%Notifications'");
+  db.sqlite.exec("INSERT INTO settings VALUES ('sessionNotifications', 'true', 1)");
+  db.sqlite.exec(step);
+  expect(chosen()).toEqual({ value: 'true' });
 });
