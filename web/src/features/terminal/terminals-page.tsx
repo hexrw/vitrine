@@ -1218,7 +1218,8 @@ export function TerminalsPage({
     void list.refetch().then(({ data }) => {
       setLooking(false);
       // Found: the button goes, and the focus with it to what comes next.
-      if (data?.claudeFound !== false) introNew.current?.focus();
+      if (data?.claudeFound === false) return;
+      (introNew.current ?? document.querySelector<HTMLElement>('[data-new-session]'))?.focus();
     });
   };
   // The page with every session's work, named only in the mode that shows it (lib/modes.ts).
@@ -1232,51 +1233,36 @@ export function TerminalsPage({
       .
     </>
   ) : null;
-  // The empty state: why nothing lists, or how to start a first session (with herdr's import).
-  const intro = (
-    <EmptyState
-      icon={refused ? ServerOff : SquareTerminal}
-      title={
-        refused
-          ? TERMINAL.offTitle
-          : list.data && sessions.length === 0
-            ? TERMINAL.noneTitle
-            : TERMINAL.noneOpen
-      }
-      className="m-auto border-0 bg-transparent"
-      action={
-        refused ? undefined : (
-          <>
-            <Button ref={introNew} onClick={(event) => openNewSession({}, event.currentTarget)}>
-              <Plus aria-hidden="true" /> {TERMINAL.newSession}
-            </Button>
-            {noClaude && (
-              <Button variant="outline" aria-disabled={looking} onClick={lookAgain}>
-                {looking ? <Spinner /> : <RotateCw aria-hidden="true" />}
-                {NO_CLAUDE.again}
-              </Button>
-            )}
-            {/* A first start where herdr is on the machine: its import, here as in Settings. */}
-            {list.data && sessions.length === 0 && herdrHere && (
-              <Button variant="outline" onClick={() => setHerdrOpen(true)}>
-                <ArrowDownToLine aria-hidden="true" /> {TERMINAL.importHerdr}
-              </Button>
-            )}
-          </>
-        )
-      }
+  const firstStart = !refused && list.data !== undefined && sessions.length === 0;
+  const checkAgain = noClaude && (
+    <Button
+      variant="outline"
+      aria-disabled={looking}
+      className="pointer-coarse:h-11"
+      onClick={lookAgain}
     >
+      {looking ? <Spinner /> : <RotateCw aria-hidden="true" />}
+      {NO_CLAUDE.again}
+    </Button>
+  );
+  const introWords = (
+    <>
       <p>
         {refused ? (
           list.error?.message
         ) : noClaude ? (
           <span data-no-claude="">
             {NO_CLAUDE.first} {NO_CLAUDE.how}{' '}
-            <Link to="/guide" search={{ page: NO_CLAUDE.page }} className={INLINE_LINK}>
+            <Link
+              to="/guide"
+              search={{ page: NO_CLAUDE.page }}
+              data-touch=""
+              className={INLINE_LINK}
+            >
               {NO_CLAUDE.link}
             </Link>
           </span>
-        ) : list.data && sessions.length === 0 ? (
+        ) : firstStart ? (
           TERMINAL.noneBody(herdrHere)
         ) : (
           <>
@@ -1285,7 +1271,7 @@ export function TerminalsPage({
           </>
         )}
       </p>
-      {!refused && noSessionKnown && list.data && sessions.length === 0 && (
+      {firstStart && noSessionKnown && (
         <p data-older-sessions="">
           {TERMINAL.older}{' '}
           <span className="inline-flex items-center gap-0.5 whitespace-nowrap">
@@ -1299,13 +1285,39 @@ export function TerminalsPage({
           </span>
         </p>
       )}
-      {!refused && list.data && sessions.length === 0 && (
+      {firstStart && (
         <p>
-          <Link to="/guide" search={{ page: 'start/start-here' }}>
+          <Link to="/guide" search={{ page: 'start/start-here' }} data-touch="">
             {TERMINAL.noneGuide}
           </Link>
         </p>
       )}
+    </>
+  );
+  // The empty state: why nothing lists, or how to start a first session (with herdr's import).
+  const intro = (
+    <EmptyState
+      icon={refused ? ServerOff : SquareTerminal}
+      title={refused ? TERMINAL.offTitle : firstStart ? TERMINAL.noneTitle : TERMINAL.noneOpen}
+      className="m-auto border-0 bg-transparent"
+      action={
+        refused ? undefined : (
+          <>
+            <Button ref={introNew} onClick={(event) => openNewSession({}, event.currentTarget)}>
+              <Plus aria-hidden="true" /> {TERMINAL.newSession}
+            </Button>
+            {checkAgain}
+            {/* A first start where herdr is on the machine: its import, here as in Settings. */}
+            {firstStart && herdrHere && (
+              <Button variant="outline" onClick={() => setHerdrOpen(true)}>
+                <ArrowDownToLine aria-hidden="true" /> {TERMINAL.importHerdr}
+              </Button>
+            )}
+          </>
+        )
+      }
+    >
+      {introWords}
     </EmptyState>
   );
 
@@ -1385,12 +1397,24 @@ export function TerminalsPage({
         ) : refused ? (
           <p className="px-3 py-2 text-muted-foreground text-sm">{list.error?.message}</p>
         ) : sessions.length === 0 ? (
-          <div className="grid gap-3 px-3 py-3 text-sm">
-            <p className="text-muted-foreground">
-              {TERMINAL.noneList(herdrHere)}
-              {everySession}
-            </p>
-          </div>
+          listInPage && !home ? (
+            // No pane beside it (a phone): the first screen's words stand here, under New session.
+            <EmptyState
+              icon={SquareTerminal}
+              title={TERMINAL.noneTitle}
+              className="mt-0 min-h-full border-0 bg-transparent"
+              action={checkAgain}
+            >
+              {introWords}
+            </EmptyState>
+          ) : (
+            <div className="grid gap-3 px-3 py-3 text-sm">
+              <p className="text-muted-foreground">
+                {TERMINAL.noneList(herdrHere)}
+                {everySession}
+              </p>
+            </div>
+          )
         ) : sorted.length === 0 ? (
           <div role="status" className="grid justify-items-start gap-2 px-3 py-3 text-sm">
             <p className="text-muted-foreground">{empty.text}</p>

@@ -216,8 +216,24 @@ test('a phone at 390 px is simple whatever the setting; a narrow desktop window 
   });
   try {
     const tab = await phone.newPage();
+    // As on a new install: nothing waits on the owner yet.
+    await tab.route(/\/api\/todo(\?|$)/, async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({
+        response,
+        json: { ...(await response.json()), items: [], dialogs: [] },
+      });
+    });
     await tab.goto('/');
     await expect(tab).toHaveURL(/\/sessions/);
+    // No session yet: the first screen's title, its line and the way to the guide stand in the list.
+    const list = tab.getByRole('navigation', { name: 'Sessions running in Vitrine' });
+    await expect(list.getByText('No session runs in Vitrine yet')).toBeVisible();
+    await expect(list.getByText('Start Claude Code in a folder of yours')).toBeVisible();
+    await expect(
+      list.getByRole('link', { name: 'New to Vitrine? Read Start here in the guide' }),
+    ).toBeVisible();
+    await expect(list.getByRole('button', { name: 'New session' })).toHaveCount(1);
     await tab.goto('/days');
     const line = tab.locator('[data-hidden-page]');
     await expect(line).toContainText('This page is part of Advanced mode.');
