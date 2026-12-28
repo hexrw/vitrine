@@ -18,7 +18,7 @@ function Kbd({ name, mac }: { name: string; mac: boolean }) {
     <kbd
       data-slot="kbd"
       aria-label={spoken}
-      className="pointer-events-none inline-flex h-5 min-w-5 select-none items-center justify-center rounded-[0.3125rem] bg-muted px-1 font-medium font-sans text-muted-foreground text-xs"
+      className="pointer-events-none inline-flex h-5 min-w-5 select-none items-center justify-center rounded-sm bg-fill px-1 font-mono text-muted-foreground text-xs"
     >
       {keyLabel(name, mac)}
     </kbd>
