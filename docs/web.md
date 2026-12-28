@@ -344,6 +344,7 @@ What the function leaves as written:
 | Left alone | Example |
 |---|---|
 | A product's name | macOS, MacBook, Mac mini, Mac Studio, Mac Pro, Mac App Store |
+| The iPhone app's own words where the guide quotes them, in bold or in quotes (`IPHONE_APP_SAYS` in `src/core/guide.ts`): one app serves every Vitrine | the app shows **Cannot reach your Mac** |
 | Code, an address, a path, a host | `` `open -a Mac` ``, `my-Mac.local` |
 | A whole sentence that names Linux or macOS | "It is for a Mac or a Linux machine" |
 | A whole sentence with "on a Mac", "off a Mac" or "(Mac)" | "hold Shift, or ⌥ on a Mac" |

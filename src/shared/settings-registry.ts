@@ -1352,7 +1352,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     type: 'text',
     label: 'Accounts file',
     description:
-      'The file in which a tool that switches between several Claude accounts keeps every account’s limits, so the Usage page shows each. Read-only, at most once a minute. Empty: off.',
+      'The file in which a tool that switches between several Claude accounts keeps every account’s limits, so the Usage page shows each. Example: /Users/me/switcher/usage.json. Read-only, at most once a minute. Empty: off.',
     default: '',
     pattern: '^(~|/)[^\\u0000-\\u001f]*$',
     maxLength: 512,

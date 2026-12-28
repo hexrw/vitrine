@@ -579,11 +579,17 @@ describe('the build where no Node is on the PATH', () => {
     return dir;
   };
 
-  /** A checkout to build whose Bun and pinned Bun only note the `node` they are given. */
-  function building(name: string) {
+  /**
+   * A checkout to build whose Bun and pinned Bun only note the `node` they are given. `stopped`: an
+   * install before this one stopped in the script that links the pinned Bun, so it is missing until
+   * an install with --force runs that script again.
+   */
+  function building(name: string, stopped = false) {
     const m = machine(name, 'answers');
     const base = join(m.root, '..');
     const log = join(base, 'nodes.log');
+    const missing = join(base, 'pinned-missing');
+    if (stopped) writeFileSync(missing, '');
     const note = (step: string) => `at=$(command -v node) || at=none
 echo "${step} $at $(readlink "$at") $(ls -ld "$(dirname "$at")" | cut -c1-10)" >> '${log}'`;
     // A link to the Bun that runs this test: gone before a file takes its name.
@@ -592,6 +598,7 @@ echo "${step} $at $(readlink "$at") $(ls -ld "$(dirname "$at")" | cut -c1-10)" >
       join(m.bin, 'bun'),
       `if [ "$1" = install ]; then
 ${note('install')}
+case "$*" in *' --force'*) rm -f '${missing}' ;; esac
 exit 0
 fi
 exec '${process.execPath}' "$@"`,
@@ -601,7 +608,8 @@ exec '${process.execPath}' "$@"`,
     mkdirSync(join(m.root, 'scripts'));
     program(
       join(m.root, 'scripts/pinned-bun'),
-      `if [ "$1" = --path ]; then echo '${pinned}'; exit 0; fi
+      `[ ! -f '${missing}' ] || { echo 'pinned-bun: missing' >&2; exit 1; }
+if [ "$1" = --path ]; then echo '${pinned}'; exit 0; fi
 ${note('build')}`,
     );
     const path = `${m.bin}:${system(join(base, 'system'))}`;
@@ -637,6 +645,17 @@ ${note('build')}`,
     expect(target(0)).toBe(realpathSync(process.execPath));
     // The build's is the Bun that builds.
     expect(target(2)).toBe(realpathSync(m.pinned));
+  }, 60_000);
+
+  test('an install that stopped before it linked the pinned Bun is finished by the next', async () => {
+    const m = building('stopped', true);
+    const ran = await m.build();
+    expect(ran.err).not.toContain('pinned-bun: missing');
+    expect(ran.code).toBe(0);
+    const nodes = m.nodes();
+    expect(nodes.map(([step]) => step)).toEqual(['install', 'install', 'install', 'build']);
+    // The one with --force too: that script needs a node.
+    for (const [, at] of nodes) expect(at).toMatch(/\/vitrine-node\.[^/]+\/node$/);
   }, 60_000);
 
   test('a Node that is there stays the one', async () => {

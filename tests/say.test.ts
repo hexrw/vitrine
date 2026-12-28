@@ -2,9 +2,9 @@
 // command prints, the guide's pages, the server's refusals and the agents' prompts. The word is
 // given in every case, never read from the platform.
 import { afterAll, describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { guideIndex, readGuide } from '../src/core/guide.ts';
 import { computerRule, sayHere, sayOutput } from '../src/core/say.ts';
 import { sayRegistry } from '../src/core/settings.ts';
@@ -110,6 +110,31 @@ describe('the guide', () => {
     const part = readGuide(index, 'remote/keep-this-mac-awake', 'On the computer').text;
     expect(part).toContain('Open it.');
     expect(part).not.toContain('On Linux');
+  });
+
+  // The words with "Mac" in the app's own sources, each where a page of the real guide quotes it.
+  test('what the iPhone app says is quoted as the app says it', () => {
+    const top = resolve(import.meta.dir, '..');
+    const words = readFileSync(join(top, 'ios/VitrineKit/Sources/VitrineKit/Words.swift'), 'utf8');
+    const settings = readFileSync(join(top, 'ios/App/Settings.bundle/Root.plist'), 'utf8');
+    const says = [
+      ...[...words.matchAll(/"([^"\n]*\bMac\b[^"\n]*)"/g)].map((m) => m[1] ?? ''),
+      ...[...settings.matchAll(/<string>([^<]*\bMac\b[^<]*)<\/string>/g)].map((m) => m[1] ?? ''),
+    ];
+    const written = guideIndex(join(top, 'guide'), 'Mac');
+    const said = guideIndex(join(top, 'guide'), 'computer');
+    const quotes = [...written.byId].flatMap(([id, page]) =>
+      says
+        .flatMap((text) => [`**${text}**`, `"${text}"`])
+        .filter((quote) => page.body.includes(quote))
+        .map((quote) => ({ id, quote })),
+    );
+    expect(quotes.length).toBeGreaterThan(6);
+    expect(quotes.filter(({ id, quote }) => !said.byId.get(id)?.body.includes(quote))).toEqual([]);
+    // Everything else on the page is said for this computer.
+    expect(said.byId.get('iphone/the-iphone-app')?.body).toContain(
+      "**Your Mac's address**, the address shown on the computer",
+    );
   });
 
   test('on a Mac the same folder reads as it is written', () => {
