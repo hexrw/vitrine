@@ -17,7 +17,6 @@ export const COMPUTERS = {
   /** On a paired device, which may end a link and make none. */
   aboutDevice:
     'The computers linked with the Mac this device is paired with. They are linked only on the Mac itself; a link can be ended here too.',
-  kind: KIND,
 
   // This computer, as the others see it.
   self: 'This Mac',
@@ -90,7 +89,9 @@ export const COMPUTERS = {
   } satisfies Record<LinkedComputerState | 'liveOneWay', string>,
   lastSeen: (when: string) => `Last seen ${when}.`,
   neverSeen: 'Not seen yet.',
-  linkedOn: (when: string) => `linked ${when}`,
+  linkedOn: (kind: MachineKind, when: string) =>
+    `${kind === 'server' ? 'A server' : 'Your own computer'}, linked ${when}`,
+  notRead: 'The linked computers could not be read. Reload the page to try again.',
   may: 'It may look at the sessions here.',
   mayUntil: (when: string) =>
     `It may look at the sessions here, until ${when} unless it asks again before then.`,
@@ -156,12 +157,15 @@ export const COMPUTERS_PALETTE = {
 } as const;
 
 /**
- * The words of each of the group's rows, for the Settings page's search. Not those of Remote access:
- * a link to that group searches for its name, and is to find it alone.
+ * The words each of the group's rows is found by in the Settings page's search; the group's own are
+ * the first row's. Not those of Remote access: a link to that group searches for its name, and is
+ * to find it alone.
  */
-export const COMPUTERS_WORDS: readonly string[] = [
-  `${COMPUTERS.title} ${COMPUTERS.about} link linked pair machine laptop second`,
-  `${COMPUTERS.letIn} ${COMPUTERS.letInHint} link pair server machine`,
-  `${COMPUTERS.link} ${COMPUTERS.address} ${COMPUTERS.code} pair connect add server machine`,
-  `${COMPUTERS.linkedOnes} ${COMPUTERS.linkedOnesHint} ${COMPUTERS.end} server machine`,
-];
+export const COMPUTERS_ROWS = {
+  self: `${COMPUTERS.self} ${COMPUTERS.title} ${COMPUTERS.about} link linked pair machine laptop second name`,
+  letIn: `${COMPUTERS.letIn} ${COMPUTERS.letInHint} link pair server machine`,
+  link: `${COMPUTERS.link} ${COMPUTERS.address} ${COMPUTERS.code} pair connect add server machine`,
+  linked: `${COMPUTERS.linkedOnes} ${COMPUTERS.linkedOnesHint} ${COMPUTERS.end} server machine`,
+} as const;
+
+export const COMPUTERS_WORDS: readonly string[] = Object.values(COMPUTERS_ROWS);

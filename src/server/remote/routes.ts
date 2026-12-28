@@ -109,11 +109,18 @@ export function devicesResponse(db: Db, now = Date.now()): RemoteDevicesResponse
 /**
  * The Inbox's warning that this Mac can be reached from elsewhere, or by one device more (kind
  * remote-access): every open page toasts it, and only the owner clears it, in the Inbox here.
+ * `page`: the group of Settings where it is undone.
  */
-export function warnOwner(db: Db, title: string, body: string, notify?: () => void): void {
+export function warnOwner(
+  db: Db,
+  title: string,
+  body: string,
+  notify?: () => void,
+  page: 'remote-access' | 'computers' = 'remote-access',
+): void {
   raiseQuietly(
     db,
-    { kind: 'remote-access', title, body, about: { type: 'page', id: 'remote-access' } },
+    { kind: 'remote-access', title, body, about: { type: 'page', id: page } },
     {},
     notify ? () => notify() : undefined,
   );

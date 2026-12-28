@@ -65,6 +65,7 @@ import { COMPOSIO_PALETTE } from '@/lib/composio';
 import { GROUP_BY, GROUP_LABEL, LAYOUT_LABEL } from '@/lib/glossary';
 import { HOOKS } from '@/lib/glossary-chat';
 import { COMPOSIO, COMPOSIO_APPS } from '@/lib/glossary-composio';
+import { COMPUTERS, COMPUTERS_WORDS } from '@/lib/glossary-computers';
 import { MODE } from '@/lib/glossary-mode';
 import { REMOTE, REMOTE_WORDS } from '@/lib/glossary-remote';
 import { KEEP_MAC_AWAKE, SETTINGS, SETTINGS_PAGE, THIS_COMPUTER } from '@/lib/glossary-settings';
@@ -98,6 +99,7 @@ import { OWN_MODE_WORDS, OwnModeRow } from '../mode/own-mode-row';
 import { onMac } from '../shortcuts/keys-view';
 import { CHAT_HOOKS_WORDS, ChatHooksSection } from './chat-hooks-section';
 import { ComposioEntry } from './composio-entry';
+import { ComputersSection } from './computers-section';
 import { type Choice, ChoiceSelect, NumberField, Segmented, TextField } from './controls';
 import { focusGroup, GroupIndex, GroupList, jumpToGroup, showMatch } from './group-index';
 import { HERDR_WORDS, HerdrImportRow, useHerdrInstalled } from './herdr-row';
@@ -473,6 +475,7 @@ const LAID_OUT = [
   'sessions',
   'inbox',
   'remote',
+  'computers',
   'compaction',
   'usage',
   'slot',
@@ -488,6 +491,7 @@ const OWN: Record<string, { label: string; words: readonly string[] }> = {
   providers: { label: PROVIDERS_TITLE, words: PROVIDERS_WORDS },
   'chat-hooks': { label: HOOKS.title, words: CHAT_HOOKS_WORDS },
   remote: { label: REMOTE.title, words: REMOTE_WORDS },
+  computers: { label: COMPUTERS.title, words: COMPUTERS_WORDS },
 };
 const GROUPS = pageGroups(
   SETTING_GROUPS,
@@ -1420,6 +1424,11 @@ function Groups({
     remote: (
       <div hidden={!sectionShown(ctx, 'remote')}>
         <RemoteSection anchor={anchorOf('remote')} query={query} />
+      </div>
+    ),
+    computers: (
+      <div hidden={!sectionShown(ctx, 'computers')}>
+        <ComputersSection anchor={anchorOf('computers')} query={query} />
       </div>
     ),
     slot: (

@@ -7931,6 +7931,7 @@ export type InboxPage =
   | 'settings'
   | 'herdr-import'
   | 'remote-access'
+  | 'computers'
   | 'agenda'
   | 'routines'
   | 'improvements'

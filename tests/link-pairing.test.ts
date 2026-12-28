@@ -197,6 +197,12 @@ describe('linking', () => {
     // Each side warns its owner.
     expect(titles(a)).toEqual(['A computer was linked: Second']);
     expect(titles(b)).toEqual(['A computer was linked: First']);
+    // It leads to where the link is ended.
+    expect(listInbox(b.db).notifications[0]?.about).toMatchObject({
+      type: 'page',
+      id: 'computers',
+      path: '/settings?group=computers',
+    });
     // And each keeps what crossed: the code's request, and nothing of the try.
     expect(computerActions(a.db, id).map((x) => `${x.direction} ${x.method} ${x.path}`)).toEqual([
       'out POST /api/link/pair',

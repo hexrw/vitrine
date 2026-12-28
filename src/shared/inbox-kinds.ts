@@ -437,6 +437,8 @@ export const INBOX_PAGES: Record<InboxPage, { label: string; path: string }> = {
   settings: { label: 'Settings', path: '/settings' },
   /** Remote access's group in Settings, found by its search. */
   'remote-access': { label: 'Remote access', path: '/settings?q=Remote%20access' },
+  /** The linked computers' group in Settings. */
+  computers: { label: 'Computers', path: '/settings?group=computers' },
   /** The import's row in Settings (Sessions), found by its search. */
   'herdr-import': { label: 'Import from herdr', path: '/settings?q=herdr' },
   agenda: { label: 'Agenda', path: '/agenda' },

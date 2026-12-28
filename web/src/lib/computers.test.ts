@@ -11,6 +11,7 @@ import {
   mayLine,
   passesComputer,
   recordLine,
+  refusalWords,
   rowState,
   rowsOf,
   sessionHref,
@@ -122,6 +123,17 @@ describe('a linked computer’s state', () => {
     expect(linkedLine({ twoWay: true, self })).toBe(COMPUTERS.bothWays);
     expect(linkedLine({ twoWay: false, self })).toBe(COMPUTERS.oneWay);
     expect(linkedLine({ twoWay: false, self: { ...self, url: null } })).toBe(COMPUTERS.oneWayOff);
+  });
+
+  test('a refusal is said in the server’s sentence, a failure is not', () => {
+    const said = 'That code does not work.';
+    expect([400, 409, 429, 502].map((status) => refusalWords({ status, said }))).toEqual(
+      Array(4).fill(said),
+    );
+    expect(refusalWords({ status: 500, said: 'internal error' })).toBeNull();
+    expect(refusalWords({ status: 0, said: null })).toBeNull();
+    expect(refusalWords(new Error('x'))).toBeNull();
+    expect(refusalWords(null)).toBeNull();
   });
 
   test('a line of the record', () => {

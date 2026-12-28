@@ -79,6 +79,17 @@ export function linkedLine(answer: Pick<ComputerLinkResponse, 'twoWay' | 'self'>
   return answer.self.url === null ? COMPUTERS.oneWayOff : COMPUTERS.oneWay;
 }
 
+/** The answers that carry a sentence for the person; any other failure is Vitrine's own. */
+const REFUSED: ReadonlySet<number> = new Set([400, 403, 409, 429, 502]);
+
+/** Why the server refused to make a code or to link, in its own sentence; null for a failure. */
+export function refusalWords(error: unknown): string | null {
+  const { status, said } = (error ?? {}) as { status?: unknown; said?: unknown };
+  return typeof said === 'string' && typeof status === 'number' && REFUSED.has(status)
+    ? said
+    : null;
+}
+
 /** One line of what crossed the link: "Thu 17 Dec 09:00 asked there: GET /api/link/board 200". */
 export const recordLine = (action: ComputerAction, when: When): string =>
   [
