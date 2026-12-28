@@ -120,8 +120,6 @@ export const CALENDAR_PAGE = 'Calendar';
 export const CALENDAR = {
   page: CALENDAR_PAGE,
   pageWords: REMINDER_PALETTE_WORDS.calendar,
-  description:
-    'Reminders, events, sessions’ wake-ups and routine runs as an agenda, a month, a week or a day.',
   views: {
     agenda: AGENDA_PAGE,
     month: 'Month',
