@@ -29,8 +29,16 @@ import { sessionOfPath } from '../../core/devices.ts';
 import type { AtFailure } from '../../shared/types.ts';
 import { relayReach } from '../computer-may.ts';
 import { followsOwner } from '../follow-routes.ts';
-import { answerWhileOn, callerOf, heldAnswer, type RemoteSwitch, refusalFor } from '../gate.ts';
+import {
+  answerWhileOn,
+  type Caller,
+  callerOf,
+  heldAnswer,
+  type RemoteSwitch,
+  refusalFor,
+} from '../gate.ts';
 import type { LinkClient } from './client.ts';
+import { FarTerminal } from './far-terminal.ts';
 import {
   AT_PREFIX,
   atTarget,
@@ -127,15 +135,11 @@ export class LinkDoor {
     const given = c.req.header(ONCE_HEADER);
     if (given !== undefined && !isOnce(given)) return c.json({ error: NO_ONCE }, 400);
     const once = read ? null : (given ?? crypto.randomUUID());
-    const { db, client } = this.#options;
-    const row = linkedComputers(db).find((one) => one.id === to.computer);
-    const fail = (why: Failure) => failed(why, row?.name ?? null, to.computer, once);
-    if (!row) return fail('unlinked');
-    if (reach === 'never') return fail('never');
-    if (row.url === null) return fail('inward');
-    const selfId = knownComputerId();
-    const key = linkKey(row.id);
-    if (selfId === null || key === null) return fail('refused');
+    const { client } = this.#options;
+    const { row, authorization, why } = this.#way(to.computer);
+    const fail = (because: Failure) => failed(because, row?.name ?? null, to.computer, once);
+    if (reach === 'never' && row) return fail('never');
+    if (why !== null) return fail(why);
 
     // A slow answer and a quiet stream are both waited for: the times below are this route's own.
     (c.env as { timeout?: (req: Request, seconds: number) => void }).timeout?.(c.req.raw, 0);
@@ -155,14 +159,13 @@ export class LinkDoor {
       const value = c.req.header(name);
       if (value !== undefined) headers[name] = value;
     }
-    const authorization = keyHeader(selfId, key);
     // While its line is not live, a write is not sent on trust: a computer that is off would leave
     // the page not knowing whether it arrived.
     if (!read && client.view(row.id).state !== 'live' && !(await this.#there(row, authorization))) {
       return fail('away');
     }
     return this.#send(row, authorization, {
-      path: `${to.path}${url.search}`,
+      path: `${to.path}${queryOf(url)}`,
       about: to.path,
       method,
       headers,
@@ -171,6 +174,82 @@ export class LinkDoor {
       signal: read ? c.req.raw.signal : undefined,
       fail,
     });
+  }
+
+  /** How a linked computer is asked now, or why it cannot be. */
+  #way(
+    id: string,
+  ):
+    | { row: LinkedRow; authorization: string; why: null }
+    | { row: LinkedRow | undefined; authorization: null; why: Failure } {
+    const row = linkedComputers(this.#options.db).find((one) => one.id === id);
+    const cannot = (why: Failure) => ({ row, authorization: null, why });
+    if (!row) return cannot('unlinked');
+    if (row.url === null) return cannot('inward');
+    const selfId = knownComputerId();
+    const key = linkKey(id);
+    if (selfId === null || key === null) return cannot('refused');
+    return { row, authorization: keyHeader(selfId, key), why: null };
+  }
+
+  /**
+   * A terminal there, for a page here whose request passed the bridge's checks and the owner's
+   * (terminals.ts): what its WebSocket is relayed by, or why there is none.
+   */
+  terminal(req: Request, caller: Caller): FarTerminal | Response {
+    const url = new URL(req.url);
+    const to = atTarget(url.pathname);
+    if (to === null || (caller.kind !== 'local' && caller.kind !== 'device')) {
+      return Response.json({ error: refusalFor(caller, PAGE_ONLY) }, { status: 403 });
+    }
+    const { row, authorization, why } = this.#way(to.computer);
+    if (why !== null) return failed(why, row?.name ?? null, to.computer, null);
+    const asked = new URLSearchParams();
+    // The page's terminal token stays here.
+    for (const name of ['cols', 'rows', 'wake']) {
+      const value = url.searchParams.get(name);
+      if (value !== null) asked.set(name, value);
+    }
+    const there = `${row.url}${RELAY_PREFIX}${to.path}`;
+    const { gate } = this.#options;
+    return new FarTerminal({
+      url: `${there.replace(/^http/, 'ws')}?${asked}`,
+      headers: {
+        Authorization: authorization,
+        ...(caller.kind === 'device' ? { [FOR_HEADER]: 'device' } : {}),
+      },
+      hold: (end) => {
+        const link = gate.hold(row.id, () => end('the link was ended'), DIRECT);
+        const way =
+          caller.kind === 'device'
+            ? gate.hold(caller.device, () => end('remote access ended'))
+            : () => {};
+        return () => {
+          link();
+          way();
+        };
+      },
+      opened: () => this.#record(row.id, 'WS', to.path, 101),
+      why: async () => {
+        const because = await this.#whyNot(there, authorization);
+        return because === null
+          ? `${row.name} could not open the terminal.`
+          : WORDS[because](row.name);
+      },
+    });
+  }
+
+  /** Why a terminal there did not open: asked again as a plain request, which says it. */
+  async #whyNot(there: string, key: string): Promise<Failure | null> {
+    try {
+      const { fetch } = this.#options;
+      const res = await askOther(there, { fetch, key, timeoutMs: THERE_MS });
+      await res.body?.cancel();
+      return res.headers.get(RELAYED_HEADER) === null ? whyOf(res.status, true) : null;
+    } catch (error) {
+      if (error instanceof NoAnswer) return 'away';
+      throw error;
+    }
   }
 
   /** Whether the other computer answers now, whatever it says. */
@@ -266,6 +345,14 @@ export class LinkDoor {
       console.error(error);
     }
   }
+}
+
+/** A request's query as it goes across: without a terminal token, which stays here. */
+function queryOf(url: URL): string {
+  if (!url.searchParams.has('token')) return url.search;
+  const query = new URLSearchParams(url.searchParams);
+  query.delete('token');
+  return query.size === 0 ? '' : `?${query}`;
 }
 
 /** This board's page here: its own request, or for a read a file it opened in a tab. */

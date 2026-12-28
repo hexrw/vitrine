@@ -98,10 +98,12 @@ export class LinkRelay<S extends RelayServer> {
     if (caller.kind !== 'computer' || target === null) return refused(403, NOT_LINKED);
     const method = req.method.toUpperCase();
     const { computer } = caller;
-    const about = { computer, method, path: target };
+    // A terminal's WebSocket, the most powerful write of all, is a line in the record as it opens.
+    const socket = req.headers.get('upgrade') !== null;
+    const about = { computer, method: socket ? 'WS' : method, path: target };
     if (method === 'GET') {
       const res = await this.#run(req, url, target, server, undefined);
-      this.#record(about, res?.status ?? null);
+      this.#record(about, res?.status ?? (socket ? 101 : null));
       return res && marked(res);
     }
     const once = req.headers.get(ONCE_HEADER);

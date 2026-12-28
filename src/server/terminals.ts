@@ -154,6 +154,7 @@ import { IMPROVE_PREFIX, improveRoutes } from './improve/routes.ts';
 import type { Reviewer } from './improve/service.ts';
 import { KeptAnswer } from './kept-answer.ts';
 import { lifecycleRoutes } from './lifecycle.ts';
+import type { FarTerminal } from './link/far-terminal.ts';
 import { AT_PREFIX, atTarget } from './link/paths.ts';
 import { MAIL_PREFIX, mailAgentRoutes } from './mail-agent-routes.ts';
 import { MASTER_PREFIX, MASTER_STREAM, masterRoutes } from './master/routes.ts';
@@ -197,6 +198,12 @@ export interface BridgeSocket {
   asked: boolean;
   /** The paired device that opened it (the gate's verdict); none from this machine. */
   device?: string;
+  /** The linked computer that opened it, by its key (link/relay.ts). */
+  computer?: { id: string; direct: boolean };
+  /** Its viewer never sizes the terminal: a paired device, here or with the linked computer. */
+  unsized?: boolean;
+  /** A terminal on a linked computer: the frames go on to it (link/far-terminal.ts). */
+  far?: FarTerminal;
   /** Lets go of the remote switch's hold on it (check 10, src/server/gate.ts). */
   release?: () => void;
   /** The terminal's size as the daemon last told this socket. */
@@ -393,8 +400,8 @@ export class TerminalBridge {
     );
     this.websocket = {
       open: (ws) => this.#open(ws),
-      message: (ws, data) => this.#message(ws, data),
-      drain: (ws) => this.#drain(ws),
+      message: (ws, data) => (ws.data.far ? ws.data.far.message(data) : this.#message(ws, data)),
+      drain: (ws) => (ws.data.far ? ws.data.far.drain(ws) : this.#drain(ws)),
       close: (ws) => this.#close(ws),
     };
     this.#routes();
@@ -508,8 +515,45 @@ export class TerminalBridge {
           : open(),
       );
     }
+    const there = atTarget(url.pathname);
+    if (there !== null && req.headers.get('upgrade')?.toLowerCase() === 'websocket') {
+      return this.#openFar(req, server, url.pathname, there.path);
+    }
     // The server goes along as the app's env: the vault's routes check the peer's address.
     return this.#app.fetch(req, server);
+  }
+
+  /** A terminal on a linked computer: the owner's, or a paired device's, as one here is. */
+  async #openFar(
+    req: Request,
+    server: Bun.Server<BridgeSocket>,
+    path: string,
+    there: string,
+  ): Promise<Response | undefined> {
+    const door = this.#options.computers?.door;
+    if (!door || !/^\/api\/hosted-sessions\/[^/]+\/terminal$/.test(there)) {
+      return Response.json({ error: 'not found' }, { status: 404, headers: NO_STORE });
+    }
+    const caller = verdictOf(req, () => server.requestIP(req)?.address ?? null);
+    const route = { method: 'GET', path: `${AT_PREFIX}/:computer/*` };
+    const refused = await this.#owners(req, server, route);
+    if (refused) {
+      return Response.json({ error: refused.error }, { status: refused.status, headers: NO_STORE });
+    }
+    const far = door.terminal(req, caller);
+    if (far instanceof Response) return far;
+    const data: BridgeSocket = {
+      session: path,
+      wake: false,
+      conn: null,
+      early: [],
+      behind: false,
+      asked: false,
+      far,
+      ...(caller.kind === 'device' ? { device: caller.device } : {}),
+    };
+    if (server.upgrade(req, { data })) return undefined;
+    return Response.json({ error: 'WebSocket upgrade failed' }, { status: 400, headers: NO_STORE });
   }
 
   /** The terminal's WebSocket, once it is known who asks; undefined when the socket is open. */
@@ -543,10 +587,12 @@ export class TerminalBridge {
       behind: false,
       asked: false,
     };
-    if (caller.kind === 'device') {
-      data.device = caller.device;
+    if (caller.kind === 'device') data.device = caller.device;
+    if (caller.kind === 'computer') data.computer = { id: caller.computer, direct: caller.direct };
+    if (caller.kind === 'device' || (caller.kind === 'computer' && caller.device)) {
       // A paired device never sizes the Mac's terminal: it attaches without a size and its
       // resizes are dropped (#forward), so the phone never shrinks the Mac's view.
+      data.unsized = true;
       data.cols = undefined;
       data.rows = undefined;
     }
@@ -1230,7 +1276,17 @@ export class TerminalBridge {
 
   #open(ws: Bun.ServerWebSocket<BridgeSocket>): void {
     this.#sockets.add(ws);
-    const { device } = ws.data;
+    const { device, computer, far } = ws.data;
+    if (far) {
+      if (device !== undefined) this.#recordFar(device, ws.data.session);
+      far.open(ws);
+      return;
+    }
+    if (computer !== undefined) {
+      const { direct } = computer;
+      const end = () => ws.close(1008, 'the link was ended');
+      ws.data.release = this.#options.remote?.hold(computer.id, end, { direct });
+    }
     if (device !== undefined && this.#options.remote) {
       ws.data.release = this.#options.remote.hold(device, () =>
         ws.close(1008, 'remote access ended'),
@@ -1312,7 +1368,7 @@ export class TerminalBridge {
     const m = msg as Record<string, unknown>;
     const { cols, rows } = m;
     if (m.t === 'resize' && typeof cols === 'number' && typeof rows === 'number') {
-      if (ws.data.device === undefined) {
+      if (!ws.data.unsized) {
         // This machine's viewer: its size. `fit` is a paired device's word; a give-back has none.
         if (m.fit !== false) conn.send({ t: 'resize', cols, rows });
       } else if (m.fit === true) {
@@ -1361,6 +1417,22 @@ export class TerminalBridge {
     conn.send({ t: 'snapshot' });
   }
 
+  /** A terminal a device opened on a linked computer, in its record as one here is. */
+  #recordFar(deviceId: string, path: string): void {
+    try {
+      recordDeviceAction(this.#options.db, {
+        deviceId,
+        at: Date.now(),
+        method: 'WS',
+        path: path.slice(0, 500),
+        sessionId: null,
+        status: 101,
+      });
+    } catch (error) {
+      console.error(error);
+    }
+  }
+
   /**
    * A fit and its end are a device's writes, in its record as its others are (serve.ts): `fit`
    * as asked (202 taken, 400 a size no phone has), `end` as it gives the size back (200, or 409
@@ -1396,6 +1468,7 @@ export class TerminalBridge {
 
   #close(ws: Bun.ServerWebSocket<BridgeSocket>): void {
     this.#sockets.delete(ws);
+    ws.data.far?.close();
     // The phone's connection ended (hidden, closed, revoked, remote access off): its fit, if it
     // held one, gives the size from before back.
     if (ws.data.fit && this.#fits.ended(ws.data.fit)) this.#recordFit(ws, 'end', 200);

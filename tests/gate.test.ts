@@ -30,6 +30,7 @@ import {
 } from '../src/server/computer-may.ts';
 import {
   answerWhileOn,
+  asRelayed,
   callersLine,
   clip,
   DEVICE_COOKIE,
@@ -564,6 +565,46 @@ describe('the ten checks, one request each', () => {
         '403 computer',
       );
       expect(by(linked(board, { Upgrade: 'websocket' }))).toBe('403 computer');
+    });
+
+    test('of the WebSockets a terminal’s alone, relayed, from the level that gives it', () => {
+      const socket = { Upgrade: 'websocket' };
+      const terminal = '/api/link/relay/api/hosted-sessions/h1/terminal';
+      try {
+        expect(by(linked(terminal, socket))).toBe('403 computer');
+        level = 'work';
+        expect(by(linked(terminal, socket))).toBe('computer');
+        // It carries no Origin, as no browser sends it; one that does is refused.
+        expect(by(linked(terminal, { ...socket, Origin: `https://${TAILNET}` }))).toBe(
+          '403 computer',
+        );
+        for (const path of [
+          '/api/link/relay/api/events',
+          '/api/link/events',
+          '/api/hosted-sessions/h1/terminal',
+        ]) {
+          expect(`${path} ${by(linked(path, socket))}`).toBe(`${path} 403 computer`);
+        }
+      } finally {
+        level = 'look';
+      }
+    });
+
+    test('a route is relayed under its own path alone: its key reaches it no other way', () => {
+      try {
+        level = 'host';
+        expect(by(linked('/api/link/relay/api/sessions/c1'))).toBe('computer');
+        expect(by(linked('/api/sessions/c1'))).toBe('403 computer');
+        // No request is taken for a relayed one unless the gate let one in first.
+        const headers = { Host: 'localhost:4747', Authorization: key };
+        const outer = new Request('http://localhost:4747/api/link/relay/api/vault', { headers });
+        const inner = new Request('http://localhost:4747/api/sessions/c1', { headers });
+        expect(gate(outer, context, '127.0.0.1')?.status).toBe(403);
+        expect(asRelayed(outer, inner)).toBe(false);
+        expect(by(decide(inner, context, '127.0.0.1'))).toBe('403 computer');
+      } finally {
+        level = 'look';
+      }
     });
 
     test('the table refuses by default: another spelling, method or level, and linking anew', () => {
