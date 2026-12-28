@@ -1,6 +1,6 @@
-// The Sessions page's home pane (features/terminal/home-pane.tsx), as plain logic: its one
-// sentence, what needs the owner in To do's order, the since-mark (the server's, lib/read-marks.ts)
-// and the wall of pictures and videos made after it (docs/web.md, "The home pane").
+// The Sessions page's home pane (features/terminal/home-pane.tsx), as plain logic: what needs the
+// owner in To do's order, a line each, the since-mark (the server's, lib/read-marks.ts) and the row
+// of pictures and videos made after it (docs/web.md, "The home pane").
 import type {
   Day,
   HostedSession,
@@ -19,6 +19,7 @@ import { isArchived } from './lifecycle';
 import { lastActive } from './names';
 import { asksOnScreen } from './needs-you';
 import { checkStateWords } from './owners-word';
+import { asksNow } from './session-row';
 import { filterTodo, sessionsToCheck } from './todo';
 import { stateWords, wakeUpsOf } from './wake-ups';
 
@@ -26,33 +27,8 @@ const DAY = 86_400_000;
 
 /** How far back the wall looks at most, whatever the mark says. */
 export const WALL_DAYS = 7;
-/** Tiles the wall shows before Show more, and how many more each press adds. */
-export const WALL_CAP = 12;
-
-// ---------------------------------------------------------------- the sentence
-
-export interface HomeCounts {
-  /** What needs the owner (lib/needs-you.ts). */
-  needs: number;
-  /** Sessions working now. */
-  working: number;
-  images: number;
-  videos: number;
-}
-
-/**
- * "2 need you. 3 working. 9 new pictures since you last looked, at 08:40.": each part left out
- * when its count is zero, a quiet line when every one is. `at` is the mark as a clock time, null
- * when the owner never marked it (the wall then holds the last day).
- */
-export function homeSentence(counts: HomeCounts, at: string | null): string {
-  const parts = [
-    counts.needs > 0 ? HOME.needs(counts.needs) : null,
-    counts.working > 0 ? HOME.working(counts.working) : null,
-    counts.images + counts.videos > 0 ? HOME.fresh(counts.images, counts.videos, at) : null,
-  ].filter((p): p is string => p !== null);
-  return parts.length > 0 ? parts.join(' ') : HOME.quiet;
-}
+/** Tiles the wall shows before Show all: one row at a desk. */
+export const WALL_CAP = 4;
 
 // ---------------------------------------------------------------- needs you
 
@@ -79,7 +55,7 @@ export function needsCards(todo: Pick<TodoResponse, 'items' | 'dialogs'> | undef
 /** One line of the pane: what a session waits for, or what became of it, and where to go. */
 export interface HomeLine {
   key: string;
-  /** The session it belongs to: its lines stand together (`homeBlocks`). */
+  /** The session it belongs to: its Claude session's id, else the hosted one's. */
   session: string;
   /** What kind of wait it is ("Question", "Send a message", "Stopped with an error"). */
   what: string;
@@ -226,26 +202,22 @@ export function stoppedOrDue(hosted: readonly HostedSession[], now: number): Hom
   return [...stopped, ...wakes];
 }
 
-/** One session's lines, the most urgent first. */
-export interface HomeBlock {
-  /** The session's id (HomeLine.session). */
-  key: string;
-  lines: HomeLine[];
+/** Lines a list of the pane shows before Show all. */
+export const LINE_CAP = 8;
+
+/**
+ * A line's words: the question, the command as a question (as the session's row in the list says
+ * it), the item's own text; with what kind of wait it is only where the words alone do not say.
+ */
+export function lineTitle(line: HomeLine): string {
+  if (line.card?.kind === 'item') return line.text ?? line.what;
+  const asks = line.card?.kind === 'dialog' ? asksNow(line.card.dialog) : null;
+  return asks ?? (line.text ? `${line.what}: ${line.text}` : line.what);
 }
 
-/** Blocks a list of the pane shows before Show all. */
-export const BLOCK_CAP = 6;
-
-/** The lines by session: a session comes where its most urgent line would, its lines in order. */
-export function homeBlocks(lines: readonly HomeLine[]): HomeBlock[] {
-  const blocks = new Map<string, HomeBlock>();
-  for (const line of lines) {
-    const block = blocks.get(line.session);
-    if (block) block.lines.push(line);
-    else blocks.set(line.session, { key: line.session, lines: [line] });
-  }
-  return [...blocks.values()];
-}
+/** A session stands still until this is answered: its mark is the diamond, any other's a ring. */
+export const holdsUp = (line: Pick<HomeLine, 'card' | 'hosted'>): boolean =>
+  line.card?.kind === 'dialog' || line.hosted !== null;
 
 /** What works now, as the board counts it (boardTally): the latest active first. */
 export const workingNow = (sessions: readonly SessionCard[]): SessionCard[] =>
@@ -311,35 +283,12 @@ export function newItems(days: readonly Pick<Day, 'milestones'>[], since: number
   return out.sort((a, b) => b.at - a.at || b.itemId - a.itemId);
 }
 
-export interface WallTile extends WallItem {
-  /** The newest video: twice the size of the others. */
-  wide: boolean;
-}
-
-export interface WallLayout {
-  tiles: WallTile[];
-  /** How many Show more would bring. */
-  more: number;
-  images: number;
-  videos: number;
-  /** How many sessions made them. */
-  sessions: number;
-}
-
 /**
- * The wall: the newest video first and twice the size, then the rest newest first, `shown` of
- * them (WALL_CAP, then more with each Show more). `items` come newest first (newItems).
+ * The wall's tiles: the newest video first (it shows the most), then the rest newest first, `shown`
+ * of them. `items` come newest first (newItems).
  */
-export function wallLayout(items: readonly WallItem[], shown: number = WALL_CAP): WallLayout {
+export function wallTiles(items: readonly WallItem[], shown: number = WALL_CAP): WallItem[] {
   const video = items.find((i) => i.kind === 'video');
   const ordered = video ? [video, ...items.filter((i) => i !== video)] : [...items];
-  const tiles = ordered.slice(0, Math.max(0, shown)).map((i) => ({ ...i, wide: i === video }));
-  const videos = items.filter((i) => i.kind === 'video').length;
-  return {
-    tiles,
-    more: ordered.length - tiles.length,
-    images: items.length - videos,
-    videos,
-    sessions: new Set(items.map((i) => i.sessionId)).size,
-  };
+  return ordered.slice(0, Math.max(0, shown));
 }
