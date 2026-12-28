@@ -105,31 +105,33 @@ function Headline({
   /** The control that picks the range: it keeps its place and its focus as the answer comes. */
   range: ReactNode;
 }) {
-  const t = data?.total;
-  const p = data?.previous.total;
   return (
     <div data-usage-answer="">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
         {data === null && <Skeleton className="h-6 w-20" />}
-        {t && (
+        {data && (
           <p className="font-semibold text-lg tabular-nums">
-            {cost ? money(t.cost) : tokensShort(allTokens(t))}
+            {cost ? money(data.total.cost) : tokensShort(allTokens(data.total))}
           </p>
         )}
         {range}
-        {t && (
+        {data && (
           <p className="fact flex flex-wrap items-center gap-x-4 gap-y-1">
-            {cost && <span>{USAGE.tokens(tokensShort(allTokens(t)))}</span>}
+            {cost && <span>{USAGE.tokens(tokensShort(allTokens(data.total)))}</span>}
             {data.sessions !== null && <span>{USAGE.sessionsFact(data.sessions)}</span>}
-            <span title={USAGE.workNote}>{USAGE.workFact(duration(t.workMs))}</span>
+            <span title={USAGE.workNote}>{USAGE.workFact(duration(data.total.workMs))}</span>
           </p>
         )}
       </div>
-      {t && p && (
+      {data && (
         <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-muted-foreground text-xs">
           <span>{cost ? USAGE.cost : USAGE.tokensTotal}</span>
           <ChangeLine
-            change={cost ? changeOf(t.cost, p.cost) : changeOf(allTokens(t), allTokens(p))}
+            change={
+              cost
+                ? changeOf(data.total.cost, data.previous.total.cost)
+                : changeOf(allTokens(data.total), allTokens(data.previous.total))
+            }
             days={days}
           />
         </p>
