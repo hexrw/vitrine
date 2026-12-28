@@ -1637,7 +1637,7 @@ export function TerminalsPage({
                     />
                   }
                 >
-                  <span data-terminal-title="" className="block truncate font-medium">
+                  <span data-terminal-title="" className="block truncate font-semibold text-sm">
                     {hostedTitle(current)}
                   </span>
                   {/* While the terminal has the focus, its line names the key that leaves it, in
@@ -2219,7 +2219,13 @@ export function TerminalsPage({
             partShows('slot', modes.ctx) ? <SlotIndicator view={slot.data} now={now} /> : undefined
           }
         >
-          <p className="truncate font-medium">{SESSIONS_PAGE}</p>
+          <h1
+            data-page-name=""
+            tabIndex={-1}
+            className="truncate font-semibold text-sm outline-none"
+          >
+            {SESSIONS_PAGE}
+          </h1>
         </AppHeader>
       )}
       {/* Over the page, not above it: the terminal's box keeps its size while the server
@@ -2237,10 +2243,6 @@ export function TerminalsPage({
           listInPage && home && 'max-md:flex-col',
         )}
       >
-        {/* The page's title is in the bar above; here it names the page for screen readers. */}
-        <h1 tabIndex={-1} className="sr-only">
-          {SESSIONS_PAGE}
-        </h1>
         {listInPage && nav}
         {box}
       </div>

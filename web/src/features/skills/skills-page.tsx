@@ -144,9 +144,6 @@ export function SkillsPage({ id: param }: { id: string | null }) {
       aria-label={SKILLS.list}
       className={cn('card flex h-full min-h-0 w-full flex-col', paneOpen && 'max-md:hidden')}
     >
-      <h1 tabIndex={-1} className="sr-only">
-        {SKILLS.page}
-      </h1>
       {list.data && skills.length > 0 && (
         <SkillControls
           view={view}

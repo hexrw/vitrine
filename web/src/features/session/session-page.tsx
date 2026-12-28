@@ -180,7 +180,7 @@ export function SessionPage({ id }: { id: string }) {
 
   const { session, items, work } = data;
   const title = displayTitle(session);
-  const named = title.ticket ?? title.name;
+  const named = [title.ticket, title.name].filter(Boolean).join(' ');
   return (
     <PageFrame
       // One row (docs/web.md, "The header"): the title with its state mark; Pin, the views and the

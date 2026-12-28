@@ -175,41 +175,29 @@ test('a slow first load asks each of the column’s answers once; a session’s 
   await expect.poll(() => count('/api/settings')).toBe(2);
 });
 
-test('the page’s name is in the header once its own title has scrolled away, and nothing moves', async ({
+test('the page’s name is its one h1, in the bar, and stays there as the page scrolls', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 600 });
   await page.goto('/settings?group=sessions');
-  const title = page.getByRole('heading', { level: 1, name: 'Settings' });
   const header = page.locator('header[data-app-header]');
-  const name = header.locator('[data-page-name]');
-  await expect(title).toBeVisible();
-  await expect(name).toHaveText('Settings');
-  await expect(name).toBeHidden();
-  // Nor the line that sets it off from the sidebar's button.
-  const line = header.locator('[data-slot=separator]');
-  await expect(line).toBeHidden();
-  // Nothing in the bar but that button: no glass is drawn round it.
-  const capsule = header.locator('[data-bar-glass]');
-  const edge = () => capsule.evaluate((el) => getComputedStyle(el).boxShadow);
-  await expect(capsule).toHaveAttribute('data-bar-glass', 'none');
-  expect(await edge()).toBe('none');
-  const before = await header.boundingBox();
-  const room = await name.boundingBox();
+  const title = page.getByRole('heading', { level: 1 });
+  await expect(title).toHaveCount(1);
+  await expect(title).toHaveText('Settings');
+  await expect(header.locator('h1')).toHaveCSS('font-size', '13px');
+  // 40 px, flush with the window's top, flat; the list's bar beside it ends on the same line.
+  const bar = await header.boundingBox();
+  expect(bar?.y).toBe(0);
+  expect(bar?.height).toBe(40);
+  await expect(header).toHaveCSS('box-shadow', 'none');
   await page.evaluate(() => window.scrollTo({ top: 500 }));
-  await expect(name).toBeVisible();
-  await expect(capsule).toHaveAttribute('data-bar-glass', 'always');
-  expect(await edge()).not.toBe('none');
-  await expect(line).toBeVisible();
-  await expect(title).not.toBeInViewport();
-  expect(await header.boundingBox()).toEqual(before);
-  expect(await name.boundingBox()).toEqual(room);
-  await page.evaluate(() => window.scrollTo({ top: 0 }));
-  await expect(name).toBeHidden();
+  await expect(title).toBeInViewport();
+  expect(await header.boundingBox()).toEqual(bar);
 
-  // A session's page keeps its title in the bar: that is where it is read as the page scrolls.
+  // A session's page has its title there.
   await page.goto(`/s/${SESSIONS.cart.id}`);
-  await expect(name).toBeVisible();
+  await expect(title).toHaveCount(1);
+  await expect(title).toContainText(SESSIONS.cart.name);
 });
 
 test('a theme the server did not save is drawn back, and the page says so', async ({ page }) => {

@@ -84,9 +84,9 @@ export function SplitView({ nav, pane }: { nav: ReactNode; pane: ReactNode }) {
 }
 
 const TAB =
-  'inline-flex h-7 items-center gap-1.5 rounded-full px-3 font-medium text-sm no-underline outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:h-11 pointer-coarse:px-4';
+  'inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-sm no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:h-11 pointer-coarse:px-4';
 
-/** Skills or plugins: two links in the header, the open one marked. */
+/** Skills or plugins: two links in the bar; the open one is the page's name, its h1. */
 export function SkillsTabs({
   current,
   updates,
@@ -96,34 +96,37 @@ export function SkillsTabs({
   updates?: number;
 }) {
   const tab = (on: boolean) =>
-    cn(TAB, on ? 'bg-fill text-foreground' : 'text-muted-foreground hover:text-foreground');
+    cn(TAB, on ? 'font-semibold text-foreground' : 'text-muted-foreground hover:text-foreground');
+  const skills = (
+    <Link
+      to="/skills/{-$id}"
+      params={{ id: undefined }}
+      aria-current={current === 'skills' ? 'page' : undefined}
+      className={tab(current === 'skills')}
+    >
+      {PLUGINS.skillsTab}
+    </Link>
+  );
+  const plugins = (
+    <Link
+      to="/skills/plugins/{-$plugin}"
+      params={{ plugin: undefined }}
+      aria-current={current === 'plugins' ? 'page' : undefined}
+      aria-label={updates ? `${PLUGINS.pluginsTab}${PLUGINS.tabUpdates(updates)}` : undefined}
+      className={tab(current === 'plugins')}
+    >
+      {PLUGINS.pluginsTab}
+      {updates !== undefined && updates > 0 && (
+        <span aria-hidden="true" className="fact">
+          {updates}
+        </span>
+      )}
+    </Link>
+  );
   return (
-    <nav aria-label={PLUGINS.views} className="flex min-w-0 items-center gap-1">
-      <Link
-        to="/skills/{-$id}"
-        params={{ id: undefined }}
-        aria-current={current === 'skills' ? 'page' : undefined}
-        className={tab(current === 'skills')}
-      >
-        {PLUGINS.skillsTab}
-      </Link>
-      <Link
-        to="/skills/plugins/{-$plugin}"
-        params={{ plugin: undefined }}
-        aria-current={current === 'plugins' ? 'page' : undefined}
-        aria-label={updates ? `${PLUGINS.pluginsTab}${PLUGINS.tabUpdates(updates)}` : undefined}
-        className={tab(current === 'plugins')}
-      >
-        {PLUGINS.pluginsTab}
-        {updates !== undefined && updates > 0 && (
-          <span
-            aria-hidden="true"
-            className="grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 font-semibold text-[0.625rem] text-primary-foreground tabular-nums"
-          >
-            {updates}
-          </span>
-        )}
-      </Link>
+    <nav aria-label={PLUGINS.views} className="-ml-1 flex min-w-0 items-center">
+      {current === 'skills' ? <h1 tabIndex={-1}>{skills}</h1> : skills}
+      {current === 'plugins' ? <h1 tabIndex={-1}>{plugins}</h1> : plugins}
     </nav>
   );
 }

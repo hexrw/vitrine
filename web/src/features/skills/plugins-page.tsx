@@ -247,9 +247,6 @@ export function PluginsPage({ id }: { id: string | null }) {
       aria-label={PLUGINS.list}
       className={cn('card flex h-full min-h-0 w-full flex-col', paneOpen && 'max-md:hidden')}
     >
-      <h1 tabIndex={-1} className="sr-only">
-        {PLUGINS.page}
-      </h1>
       {list.data && plugins.length > 0 && (
         <PluginControls
           view={view}

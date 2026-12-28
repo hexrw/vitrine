@@ -101,7 +101,9 @@ function useFocusOnNavigate() {
         )
       )
         return;
-      const heading = main?.querySelector<HTMLElement>('h1');
+      // The page's own heading (a message), else its name in the bar.
+      const heading =
+        main?.querySelector<HTMLElement>('h1') ?? document.querySelector<HTMLElement>('h1');
       if (heading) heading.focus({ preventScroll: true });
       else if (++tries < 30) frame = requestAnimationFrame(settle);
     };

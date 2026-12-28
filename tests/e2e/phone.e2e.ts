@@ -893,7 +893,7 @@ test('the Guide: sections that open, a page, and Back to the list with its secti
   const back = page.locator('header[data-app-header] [data-guide-back]');
   await expect(back).toBeVisible();
   await expect(back).toHaveAccessibleName('Guide');
-  // Its title is in the bar, beside Back, once it has scrolled away.
+  // Its title is in the bar, beside Back, and stays there.
   await settled(page);
   await scrollAt(page, await middleOf(page));
   await expect(page.locator('header[data-app-header] [data-page-name]')).toBeVisible();
@@ -973,9 +973,9 @@ test('scrolling: a long page scrolls in its region; the header and the bar stay 
   const held = [page.locator('header[data-app-header]').first(), bar(page)];
   const tops = () => Promise.all(held.map(async (l) => (await l.boundingBox())?.y ?? -1));
   const was = await tops();
-  // The bar says the page's name only while the page's own title is out of sight.
+  // The bar says the page's name, before and after a scroll.
   const name = page.locator('header[data-app-header] [data-page-name]');
-  await expect(name).toBeHidden();
+  await expect(name).toBeVisible();
   await scrollAt(page, await middleOf(page));
   expect((await fit()).top).toBeGreaterThan(0);
   await expect(name).toBeVisible();

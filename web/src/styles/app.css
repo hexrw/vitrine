@@ -715,6 +715,21 @@
   color: var(--glass-ink);
 }
 
+/*
+ * A bar at the top of a pane: the list's, a page's, a session's. One height and one line under it,
+ * so side by side they are one strip; flat, flush and opaque.
+ */
+@utility bar {
+  --muted-foreground: var(--glass-ink-soft);
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: var(--bar-h);
+  border-bottom: 1px solid var(--glass-line);
+  background: var(--glass);
+  color: var(--glass-ink);
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -795,9 +810,8 @@
     --primary: var(--link);
   }
   /*
-   * A page's actions in the header are quiet buttons of one style (outline), its create action
-   * too: the filled button in view is the column's New session. One that is a link (a page, a project's GitHub) reads in the
-   * buttons' ink like its neighbours, not in the links' blue.
+   * A page's actions in its bar are quiet buttons of one style (outline). One that is a link (a
+   * page, a project's GitHub) reads in the buttons' ink like its neighbours, not in the links' blue.
    */
   [data-app-header] a[data-variant]:not([data-variant="link"], [data-variant="default"]) {
     color: inherit;
@@ -1130,11 +1144,6 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
       0 0 0 1px rgb(255 255 255 / 0.1),
       0 8px 24px -8px rgb(0 0 0 / 0.5);
     color: #f5f5f7;
-  }
-
-  /* The room above the bar, in the page's colour: what scrolls up ends there. */
-  .scroll-edge {
-    background: var(--background);
   }
 
   /*

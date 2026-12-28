@@ -285,10 +285,10 @@ export function MasterPage(): ReactNode {
         </div>
       }
     >
-      {/* As tall as the window under the header (its 44 px, 52 for a finger, and the page's gaps), so
-          the box stands at the window's foot from the first message on, as in a session's chat; less
-          the line under the header where the simple mode hides the page (hidden-page-line.tsx). */}
-      <ConversationColumn className="flex min-h-[calc(100dvh-7.25rem-var(--hidden-line,0px))] flex-col gap-4 pointer-coarse:min-h-[calc(100dvh-7.75rem-var(--hidden-line,0px))] phone:min-h-[calc(100dvh-var(--phone-bar)-env(safe-area-inset-top)-5.75rem-var(--hidden-line,0px))]!">
+      {/* As tall as the window under the bar and the page's gaps (12 px over it, 48 under; 20 on a
+          phone), so the box stands at the window's foot from the first message on, as in a session's
+          chat; less the line under the bar where the simple mode hides the page (hidden-page-line.tsx). */}
+      <ConversationColumn className="flex min-h-[calc(100dvh-var(--bar-h)-3.75rem-var(--hidden-line,0px))] flex-col gap-4 phone:min-h-[calc(100dvh-var(--phone-bar)-env(safe-area-inset-top)-var(--bar-h)-2rem-var(--hidden-line,0px))]!">
         <header>
           <PageTitle>{MASTER_TEXT.title}</PageTitle>
           <p className="mt-1 text-muted-foreground text-sm">

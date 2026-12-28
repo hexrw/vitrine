@@ -80,9 +80,10 @@ test('the Inbox: the count, open to read, dismiss, dismiss every read one, mute 
     row(page, 'CI is red on main').getByRole('link', { name: `SHOP-42 ${SESSIONS.cart.name}` }),
   ).toBeVisible();
 
-  // A day's title starts on the page title's edge; kind and severity are behind Filters.
+  // A day's title starts on the edge of the words under the bar; kind and severity are behind
+  // Filters.
   const edges = [
-    await page.getByRole('heading', { level: 1 }).boundingBox(),
+    await page.locator('#main p').first().boundingBox(),
     await page.getByRole('heading', { level: 2 }).first().boundingBox(),
   ].map((box) => box?.x ?? -1);
   expect(Math.abs((edges[0] ?? 0) - (edges[1] ?? 99))).toBeLessThan(1);
