@@ -167,6 +167,35 @@ test('the Master page opened by its address opens at its top, its line under the
   await expect(line).toHaveCount(0);
 });
 
+test('Settings, Sessions: what a newcomer looks for, the rest behind More in Advanced mode and in the search', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/settings?group=sessions');
+  const group = page.locator('#settings-sessions');
+  const row = (key: string) => group.locator(`[data-setting~="${key}"]`);
+  await expect(row('sessionDefaultView')).toBeVisible();
+  await expect(row('sessionNotifications')).toBeVisible();
+  await expect(row('sessionSleepAfterHours')).toBeVisible();
+  await expect(row('voiceLanguages')).toHaveCount(0);
+  const height = (await group.boundingBox())?.height ?? 0;
+  expect(height).toBeLessThan(900);
+
+  // The search finds a setting left out, in the simple mode.
+  const search = page.getByRole('main').getByRole('searchbox');
+  await search.fill('Voice languages');
+  await expect(row('voiceLanguages')).toBeVisible();
+  await search.fill('');
+
+  const more = group.locator('[data-more-settings]');
+  await expect(more).toContainText('More in Advanced mode');
+  await expect(more).toContainText('Voice');
+  await more.getByRole('button', { name: 'Turn on Advanced mode' }).click();
+  await expect(row('voiceLanguages')).toBeVisible();
+  await expect(more).toHaveCount(0);
+  await expect(group.getByRole('heading', { level: 2, name: 'Sessions' })).toBeFocused();
+});
+
 test('Settings’ search names the group only Advanced mode has, and shows it once that is on', async ({
   page,
 }) => {

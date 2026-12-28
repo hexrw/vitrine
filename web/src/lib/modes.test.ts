@@ -3,7 +3,7 @@
 // the table says whether the simple mode shows it.
 import { describe, expect, test } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
-import { SETTING_GROUPS } from '@shared/settings-registry';
+import { SETTING_GROUPS, SETTINGS } from '@shared/settings-registry';
 import { SIDEBAR_ITEMS } from '@shared/sidebar-items';
 import type { HostedSession } from '@shared/types';
 import { messageMenu } from './branch';
@@ -36,6 +36,8 @@ import {
   parseOwnMode,
   partShows,
   SETTINGS_GROUPS,
+  SIMPLE_SETTINGS,
+  settingShows,
   settingsGroupShows,
   shows,
   startIn,
@@ -478,6 +480,26 @@ describe('what the simple mode shows', () => {
     expect(MENUS.session.fitPhone).toBe('both');
     for (const e of menuIn(entries, 'session', SIMPLE))
       if (e.sub) expect(e.sub.length).toBeGreaterThan(0);
+  });
+
+  test('Settings, Sessions: what a newcomer looks for; the whole group in Advanced mode and on a device', () => {
+    for (const [group, keys] of Object.entries(SIMPLE_SETTINGS)) {
+      const own: string[] = SETTINGS.filter((s) => s.group === group).map((s) => s.key);
+      expect(keys.filter((key) => !own.includes(key))).toEqual([]);
+    }
+    const shown = (ctx: ModeContext) =>
+      SETTINGS.filter((s) => s.group === 'sessions' && settingShows('sessions', s.key, ctx)).map(
+        (s) => s.label,
+      );
+    expect(shown(SIMPLE)).toEqual([
+      'Open a session on',
+      'System notifications',
+      'Sleep when idle for',
+    ]);
+    expect(shown({ ...SIMPLE, device: true })).toEqual(shown({ ...SIMPLE, mode: 'advanced' }));
+    expect(shown({ ...SIMPLE, mode: 'advanced' })).toContain('Voice languages');
+    // A group with no list of its own shows whole.
+    expect(settingShows('appearance', 'theme', SIMPLE)).toBe(true);
   });
 
   test('Settings: the mode, Appearance, Sessions, the Inbox, the chat’s hooks and the desktop app', () => {

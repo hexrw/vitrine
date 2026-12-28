@@ -71,7 +71,7 @@ import { KEEP_MAC_AWAKE, SETTINGS, SETTINGS_PAGE, THIS_COMPUTER } from '@/lib/gl
 import { SLOT } from '@/lib/glossary-terminal';
 import { KEEP_MAC_AWAKE_ANCHOR, keepAwakeLine } from '@/lib/keep-awake';
 import { machineLine } from '@/lib/machine';
-import { type ModeContext, partShows, settingsGroupShows } from '@/lib/modes';
+import { type ModeContext, partShows, settingShows, settingsGroupShows } from '@/lib/modes';
 import type { SettingsSearch } from '@/lib/route-search';
 import { type BoardView, defaultViewWord, parseDefaultView } from '@/lib/search';
 import {
@@ -124,6 +124,27 @@ function defOf(key: keyof AppSettings): SettingDefinition {
 const choiceOf = (key: keyof AppSettings) => defOf(key) as ChoiceSettingDefinition;
 const groupOf = (id: SettingGroupId) => SETTING_GROUPS.find((g) => g.id === id);
 const defsOf = (id: SettingGroupId) => REGISTRY.filter((s) => s.group === id);
+
+/**
+ * A group's settings on the page and those the simple mode leaves to More in Advanced mode: none
+ * while the page is searched, nor one changed from its default (lib/modes.ts SIMPLE_SETTINGS).
+ */
+function defsShown(
+  id: SettingGroupId,
+  settings: AppSettings,
+  query: string,
+  modes: ModeContext,
+): { defs: SettingDefinition[]; more: SettingDefinition[] } {
+  const changed = (d: SettingDefinition) => isChanged(d, settingValue(settings, d));
+  const stands = (d: SettingDefinition) =>
+    query !== '' ||
+    settingShows(id, d.key, modes) ||
+    changed(d) ||
+    // Its row holds the other's, which has none of its own.
+    (d.key === 'keepMacAwake' && changed(defOf('keepAwakeOnBattery')));
+  const all = defsOf(id);
+  return { defs: all.filter(stands), more: all.filter((d) => !stands(d)) };
+}
 
 /** What every row needs: the settings, how to change and reset them, and the search. */
 interface Ctx {
@@ -541,7 +562,7 @@ function RegistryGroup({
   after?: ReactNode;
 }) {
   const group = groupOf(id);
-  const defs = defsOf(id);
+  const { defs, more } = defsShown(id, ctx.settings, ctx.query, ctx.modes);
   if (!group) return null;
   const draw = (of: readonly SettingDefinition[]) =>
     of.map((d) => (
@@ -575,7 +596,36 @@ function RegistryGroup({
       {children}
       {!inSections && draw(defs)}
       {after}
+      {more.length > 0 && <MoreInAdvanced id={id} sections={sectionTitles(more)} />}
     </Group>
+  );
+}
+
+/** Under a long group in the simple mode: which sections Advanced mode adds to it, and the switch. */
+function MoreInAdvanced({ id, sections }: { id: SettingGroupId; sections: readonly string[] }) {
+  const { turn } = useMode();
+  return (
+    <div
+      data-more-settings=""
+      className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3 px-5 py-4"
+    >
+      <div className="min-w-0 flex-[1_1_18rem]">
+        <p className="type-card-title">{SETTINGS.moreInAdvanced}</p>
+        <p className="mt-0.5 text-muted-foreground text-sm">{sections.join(', ')}</p>
+      </div>
+      <Button
+        variant="outline"
+        size="sm"
+        className="pointer-coarse:h-11"
+        onClick={() => {
+          turn(true);
+          // The button goes with the row: the group's heading takes the focus.
+          requestAnimationFrame(() => focusGroup(id));
+        }}
+      >
+        {MODE.showAll}
+      </Button>
+    </div>
   );
 }
 
@@ -761,7 +811,11 @@ export function SettingsPage({
             current={current}
             onJump={go}
             // While a search shows several groups, by their rows: the groups alone.
-            sections={query || !group ? [] : sectionTitles(defsOf(group as SettingGroupId))}
+            sections={
+              query || !group
+                ? []
+                : sectionTitles(defsShown(group as SettingGroupId, settings, query, modes.ctx).defs)
+            }
           />
         ) : (
           <div className="hidden xl:block" />
