@@ -6,7 +6,7 @@ order: 720
 keywords: [routine, scheduled task, cron, recurring, every day, nightly, automation, run now, schedule a session]
 ---
 
-A routine starts a Claude Code session with a prompt, or runs a command, at its times or when you press **Run now**. The **Routines** page (an icon in the sidebar, or under **More pages**, the three dots, G R, or the palette; Advanced mode) lists them, the ones that need you first: a line each with how the last run ended, what it did and when the next one comes. The chosen one's details stand beside the list, on a phone on a page of their own.
+A routine starts a Claude Code session with a prompt, or runs a command, at its times or when you press **Run now**. The **Routines** page (an icon in the sidebar, or under **More pages**, the three dots, G R, or the palette; Advanced mode) lists them, the ones that need you first: a line each with how the last run ended, what it found and when the next one comes. The chosen one's details stand beside the list, on a phone on a page of their own.
 
 ## Make one
 
@@ -21,7 +21,7 @@ A routine starts a Claude Code session with a prompt, or runs a command, at its 
 
 ## Manage them
 
-A routine's details have **Run now**, **Edit…** and **Pause** (or **Resume**), its prompt or command, how it runs, and its **Runs**: when, how each ended and why, its session, a command's output, what it cost. **Delete…** is in its menu (right-click, or the three dots).
+A routine's details have **Run now**, **Edit…** and **Pause** (or **Resume**), its prompt or command, how it runs, and its **Runs**: when, how each ended and why, what it found, its session, what it cost. An open run shows **What it said**, the session's whole last reply, or a command's output. **Delete…** is in its menu (right-click, or the three dots).
 
 By keys: J and K move, Enter goes into the details, O opens the session of the last run, `.` opens the menu, `/` filters the list, C makes a routine.
 

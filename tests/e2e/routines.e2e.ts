@@ -6,7 +6,12 @@
 // stand-in, tests/e2e/helper-sdk.ts) and read back before saving. Nothing here starts a session
 // (Run now is covered by the lib test and the server's tests/routines.test.ts).
 import { expect, type Page, test } from '@playwright/test';
-import type { ProjectsResponse, RoutinesResponse } from '../../src/shared/types.ts';
+import type {
+  ProjectsResponse,
+  RoutineResponse,
+  RoutineRunView,
+  RoutinesResponse,
+} from '../../src/shared/types.ts';
 import { ROUTINES_SEED } from './fixture.ts';
 import { hostedHeaders, hostedSessions } from './hosted.ts';
 import { resetState } from './reset.ts';
@@ -15,14 +20,13 @@ test.beforeAll(resetState);
 
 const { review, backup, proposal } = ROUTINES_SEED;
 
-const routineIds = async (page: Page) =>
+const listed = async (page: Page) =>
   (
     (await (
       await page.request.get('/api/routines', { headers: await hostedHeaders(page) })
     ).json()) as RoutinesResponse
-  ).routines
-    .map((r) => r.id)
-    .sort();
+  ).routines;
+const routineIds = async (page: Page) => (await listed(page)).map((r) => r.id).sort();
 const sessionIds = async (page: Page) => (await hostedSessions(page)).map((s) => s.id).sort();
 
 // The routines a test makes are deleted once it ends: Standup notes runs every weekday at 8:30,
@@ -212,4 +216,40 @@ test('Skip the next one, then Undo from the toast, by z and in its times', async
   await detail.getByRole('button', { name: 'Skip the next one' }).click();
   await detail.getByRole('button', { name: 'Put it back' }).click();
   await expect(next).toHaveText(/in (19|20) h/);
+});
+
+test('what a run found: on the line, on the run and as the whole reply', async ({ page }) => {
+  // The seeded runs started no session: the server's answers are given one with its last reply.
+  const reply = '**Two** pull requests wait for you.\n\nResult: 2 pull requests wait for review';
+  const said = (run: RoutineRunView): RoutineRunView => ({
+    ...run,
+    outcome: 'done',
+    why: null,
+    hostedId: 'made-up',
+    output: reply,
+    result: '2 pull requests wait for review',
+  });
+  const id = (await listed(page)).find((r) => r.name === review.name)?.id;
+  await page.route('**/api/routines', async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as RoutinesResponse;
+    const routines = body.routines.map((r) =>
+      r.id === id && r.lastRun ? { ...r, lastRun: said(r.lastRun) } : r,
+    );
+    await route.fulfill({ response, json: { ...body, routines } });
+  });
+  await page.route(`**/api/routines/${id}`, async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as RoutineResponse;
+    const runs = body.runs.map((run, i) => (i === 0 ? said(run) : run));
+    await route.fulfill({ response, json: { ...body, runs } });
+  });
+  await page.goto(`/routines?runs=${id}`);
+  const { line } = parts(page);
+  await expect(line(review.name).locator('[data-routine-said]')).toHaveText(
+    /^Done, .+ ago: 2 pull requests wait for review$/,
+  );
+  const run = page.locator('[data-run]').first();
+  await expect(run.getByRole('button').first()).toContainText('2 pull requests wait for review');
+  await expect(run.locator('[data-run-said] strong')).toHaveText('Two');
 });

@@ -110,6 +110,8 @@ export const ROUTINES = {
     working: (ago: string) => `Running, started ${ago}`,
     waits: 'Its run waits for you',
   },
+  /** An outcome or a time, then what the run found. */
+  found: (before: string, result: string) => `${before}: ${result}`,
   outcomes: ROUTINE_OUTCOMES,
   triggers: { schedule: 'At its time', now: 'Run now', retry: 'Retry' },
   late: 'late',
@@ -259,6 +261,9 @@ export const ROUTINE_HISTORY = {
   session: 'Open the session',
   exitCode: (code: number) => `exit code ${code}`,
   output: 'Output, last lines',
+  /** Over a session run's last reply. */
+  said: 'What it said',
+  copiesSaid: 'what it said',
   copiesOutput: 'the output',
   loading: 'Loading the runs…',
 } as const;

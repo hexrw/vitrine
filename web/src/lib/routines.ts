@@ -130,11 +130,16 @@ export function comingTimes(when: RoutineWhen, now: number, n = 3): number[] {
   return out;
 }
 
-/** The last run's outcome, in words: "Last run: Done, 2 h ago", "Not run yet". */
+/** What a run found, in one line; null while the server knows none (an older one never does). */
+const foundIn = (run: Pick<RoutineRunView, 'result'>): string | null => run.result?.trim() || null;
+
+/** The last run's outcome, in words: "Last run: Done, 2 h ago: 3 pull requests wait for review". */
 export function lastRunWords(r: Pick<RoutineView, 'lastRun'>, now: number): string {
   const run = r.lastRun;
   if (!run) return ROUTINES.last.never;
-  return ROUTINES.last.run(ROUTINES.outcomes[run.outcome], agoWords(runAt(run), now));
+  const words = ROUTINES.last.run(ROUTINES.outcomes[run.outcome], agoWords(runAt(run), now));
+  const found = foundIn(run);
+  return found ? ROUTINES.found(words, found) : words;
 }
 
 type RunOutcome = RoutineRunView['outcome'];
@@ -155,13 +160,18 @@ function lineMark(r: RoutineView): { shape: Shape; label: string } {
   return { shape: r.state === 'paused' ? 'asleep' : 'idle', label: ROUTINES.last.never };
 }
 
-/** What its last run did, short, for its line: "Done, 2 h ago", "Running, started 4 min ago". */
+/**
+ * What its last run did and said, for its line: "Done, 2 h ago: 3 pull requests wait for review",
+ * "Running, started 4 min ago".
+ */
 export function saidWords(r: Pick<RoutineView, 'lastRun'>, now: number): string {
   const run = r.lastRun;
   if (!run) return ROUTINES.last.never;
   const ago = agoWords(runAt(run), now);
   if (run.outcome === 'running') return ROUTINES.last.working(ago);
-  return ROUTINES.last.line(ROUTINES.outcomes[run.outcome], ago);
+  const words = ROUTINES.last.line(ROUTINES.outcomes[run.outcome], ago);
+  const found = foundIn(run);
+  return found ? ROUTINES.found(words, found) : words;
 }
 
 /** A line's second one, only for what waits on the owner and for a run they skipped. */
@@ -813,6 +823,8 @@ export interface RunLine {
   outcomeId: RoutineRunView['outcome'];
   /** Why it ended this way, in words; null when it says nothing more. */
   why: string | null;
+  /** On its line, after the outcome: why a run that went wrong did, else what it found. */
+  gist: string | null;
   shape: Shape;
   /** Run now, Retry, or at its time (late). */
   trigger: string;
@@ -824,19 +836,22 @@ export interface RunLine {
   exit: string | null;
   /** The session it started, to link to. */
   hostedId: string | null;
-  /** A script's last lines of output. */
+  /** A session's last reply, as Markdown; a script's last lines of output. */
   output: string | null;
 }
 
 export function runLine(run: RoutineRunView, fmt: RoutineFormat): RunLine {
   const trigger = ROUTINES.triggers[run.trigger];
+  const why = run.why?.trim() || null;
+  const found = foundIn(run);
   return {
     id: run.id,
     when: fmt.when(runAt(run)),
     outcome: ROUTINES.outcomes[run.outcome],
     outcomeId: run.outcome,
     shape: runShape(run.outcome),
-    why: run.why?.trim() || null,
+    why,
+    gist: badOutcome(run.outcome) ? (why ?? found) : (found ?? why),
     trigger: run.late ? `${trigger}, ${ROUTINES.late}` : trigger,
     duration: runLength(run),
     cost: run.spendUsd !== null && run.spendUsd > 0 ? usd(run.spendUsd) : null,

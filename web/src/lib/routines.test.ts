@@ -307,6 +307,35 @@ describe('what is sent', () => {
   });
 });
 
+describe('what a run found', () => {
+  const found = 'Result line: 3 pull requests wait for review';
+
+  test('is on the routine’s line, in its last-run words, and on the run’s line', () => {
+    const r = routine({ lastRun: run({ result: found }) });
+    const row = routineRow(r, NOW, fmt);
+    expect(row.said).toBe(`Done, 2 h ago: ${found}`);
+    expect(row.last).toBe(`Last run: Done, 2 h ago: ${found}`);
+    expect(runLine(run({ result: found, output: `Long.\n${found}` }), fmt)).toMatchObject({
+      gist: found,
+      output: `Long.\n${found}`,
+    });
+  });
+
+  test('a run with none, and one of an older server, say what they said before', () => {
+    for (const result of [null, undefined, '  ']) {
+      const r = routine({ lastRun: run({ result }) });
+      expect(routineRow(r, NOW, fmt).said).toBe('Done, 2 h ago');
+      expect(runLine(run({ result }), fmt).gist).toBeNull();
+    }
+  });
+
+  test('a run that went wrong says why first; one with nothing to report says so', () => {
+    const limit = run({ outcome: 'limit', why: 'Stopped at 60 minutes of work.', result: found });
+    expect(runLine(limit, fmt).gist).toBe('Stopped at 60 minutes of work.');
+    expect(runLine(run({ result: 'nothing to report' }), fmt).gist).toBe('nothing to report');
+  });
+});
+
 describe('the next times', () => {
   const skipOf = (over: Partial<RoutineView>) =>
     routineMenu(routine(over)).find((e) => e.id === 'skip')?.disabled;
@@ -554,6 +583,7 @@ describe('a run’s line in the history', () => {
       outcomeId: 'done',
       shape: 'done',
       why: null,
+      gist: null,
       trigger: 'Run now',
       duration: '14 min',
       cost: '$0.42',

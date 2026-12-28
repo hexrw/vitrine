@@ -1,16 +1,20 @@
 // A routine's runs in its detail (docs/scheduling.md, "Routines"), newest first, a line each: how it
 // ended in the gutter, when, what came of it, how long it took and what it cost. One is open, the
-// newest until another is chosen: how it started and why it ended so, its session as a link, and a
-// command's exit code and the last lines of its output.
+// newest until another is chosen: how it started and why it ended so, its session as a link, what
+// that said last, and a command's exit code and the last lines of its output.
 import type { RoutineResponse } from '@shared/types';
 import { Link } from '@tanstack/react-router';
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { CodeBlock } from '@/components/code-block';
+import { CopyButton } from '@/components/copy-button';
 import { Line, lineClass } from '@/components/line';
 import { StateShape } from '@/components/state-shape';
+import { loadMarkdown } from '@/lazy';
 import { ROUTINE_HISTORY as H } from '@/lib/glossary-routines';
 import { monthWords, newestRunId, type RoutineFormat, type RunLine, runLine } from '@/lib/routines';
 import { cn } from '@/lib/utils';
+
+const Markdown = lazy(loadMarkdown);
 
 export function RoutineRuns({
   name,
@@ -67,7 +71,7 @@ export function RoutineRuns({
                       <span className="fact min-w-32 shrink-0">{line.when}</span>
                       <span className="min-w-0 truncate">
                         <span data-outcome={line.outcomeId}>{line.outcome}</span>
-                        {line.why && <span className="text-muted-foreground">. {line.why}</span>}
+                        {line.gist && <span className="text-muted-foreground">. {line.gist}</span>}
                       </span>
                     </span>
                   </Line>
@@ -96,7 +100,22 @@ function RunBody({ line }: { line: RunLine }) {
           </Link>
         )}
       </p>
-      {line.output && (
+      {line.output && line.hostedId && (
+        <section aria-label={H.said} data-run-said="" className="grid min-w-0 gap-1">
+          <div className="flex items-center gap-1">
+            <h4 className="font-normal text-muted-foreground text-xs">{H.said}</h4>
+            <CopyButton
+              text={line.output}
+              what={H.copiesSaid}
+              className="size-6 pointer-coarse:size-11"
+            />
+          </div>
+          <Suspense fallback={<p className="whitespace-pre-wrap text-sm">{line.output}</p>}>
+            <Markdown text={line.output} className="max-w-none" />
+          </Suspense>
+        </section>
+      )}
+      {line.output && !line.hostedId && (
         <CodeBlock
           code={line.output}
           language={null}
