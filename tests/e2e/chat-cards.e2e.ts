@@ -541,6 +541,9 @@ test('the needs-you panel: what waits one at a time, by its keys alone, at 420 p
   await expect.poll(async () => (await under()).gap).toBeLessThanOrEqual(16);
   await page.setViewportSize({ width: 420, height: 560 });
   await expect.poll(async () => Math.round((await under()).foot)).toBe(560);
+  // A 40 px bar, the card, a 48 px foot.
+  expect((await panel.locator('header').boundingBox())?.height).toBe(40);
+  expect((await panel.locator('footer').boundingBox())?.height).toBe(48);
 
   const held = panel.locator('[data-panel-card]');
   /** The header with `n` that wait, whichever of them is shown. */
@@ -589,7 +592,7 @@ test('the needs-you panel: what waits one at a time, by its keys alone, at 420 p
   const said = panel.locator('[data-panel-said]');
   await expect(said).toContainText('Allowed once: echo one more word');
   await expect(panel.getByRole('heading', { level: 1 })).toHaveText(waiting(before + 1));
-  // The line has its own place in the header: the card under it stands where it stood without it.
+  // The line has its own place in the foot: the card stands where it stood without it.
   const cardTop = async () => (await held.boundingBox())?.y;
   const top = await cardTop();
   await expect(said).toHaveText('', { timeout: 10_000 });
