@@ -431,7 +431,7 @@ function readOrigins(json: string | null): SuggestionOrigin[] {
   }
 }
 
-const SOURCES: readonly SuggestionSource[] = ['session', 'owner', 'vitrine'];
+const SOURCES: readonly SuggestionSource[] = ['session', 'owner', 'vitrine', 'audit'];
 
 export function suggestionView(r: SuggestionRow): SuggestionEntry {
   return {

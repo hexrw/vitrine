@@ -12,6 +12,7 @@ import type {
   ImproveRunStarted,
   ImproveStatus,
   ImproveUndoResponse,
+  PromptAuditStarted,
   SuggestionSaved,
   SuggestionsResponse,
 } from '@shared/types';
@@ -114,6 +115,15 @@ export function useReviewNow() {
   const askAgain = useAskAgain();
   return useMutation({
     mutationFn: () => bridgeApi<ImproveRunStarted>('/api/improve/review', { method: 'POST' }),
+    onSuccess: askAgain,
+  });
+}
+
+/** Starts one prompt audit now (the owner's Audit now). */
+export function useAuditNow() {
+  const askAgain = useAskAgain();
+  return useMutation({
+    mutationFn: () => bridgeApi<PromptAuditStarted>('/api/improve/audit', { method: 'POST' }),
     onSuccess: askAgain,
   });
 }

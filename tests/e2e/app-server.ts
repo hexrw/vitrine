@@ -2,8 +2,8 @@
 // new memory: the product's `serve()` with GitHub, Composio, the helper's model and the master's
 // faked. server.ts starts it with the environment it needs, and stops it with SIGTERM.
 //
-// The helper and the master answer through stand-ins for the Agent SDK (tests/e2e/helper-sdk.ts,
-// tests/e2e/master-sdk.ts).
+// The helper, the master and the prompt audit answer through stand-ins for the Agent SDK
+// (tests/e2e/helper-sdk.ts, tests/e2e/master-sdk.ts, tests/e2e/audit-sdk.ts).
 import { startFakeComposio } from '../composio-stub.ts';
 import { stubCredentials, stubGitHub } from '../github-stub.ts';
 import { COMPOSIO_KEY, GITHUB, TICKET_SEARCH } from './fixture.ts';
@@ -28,6 +28,7 @@ const { serve } = await import('../../src/server/serve.ts');
 const { hello } = await import('../../src/daemon/client.ts');
 const { fakeHelperSdk } = await import('./helper-sdk.ts');
 const { fakeMasterSdk } = await import('./master-sdk.ts');
+const { fakeAuditSdk } = await import('./audit-sdk.ts');
 
 // The daemon starts beside this process. The server starts once it answers, as on an install
 // whose daemon runs: what the server looks for as it starts is there.
@@ -47,6 +48,12 @@ const running = serve({
   // The master's too (tests/e2e/master-sdk.ts); its acts reach the e2e daemon for real.
   master: {
     sdk: async () => fakeMasterSdk,
+    claude: async () => ({ ok: true, path: '/bin/false', version: '9.9.9' }),
+  },
+  // The prompt audit's (tests/e2e/audit-sdk.ts); by itself none starts here, as this data folder
+  // is not one install.sh set up. The reviewer shares it and stays off.
+  improve: {
+    sdk: async () => fakeAuditSdk,
     claude: async () => ({ ok: true, path: '/bin/false', version: '9.9.9' }),
   },
 });

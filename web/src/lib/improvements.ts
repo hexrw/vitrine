@@ -15,6 +15,7 @@ import {
   type ImproveRulesResponse,
   type ImproveRunEntry,
   type ImproveStatus,
+  type PromptAuditStatus,
   SUGGESTION_STATES,
   SUGGESTION_TARGETS,
   SUGGESTION_VERDICTS,
@@ -26,7 +27,7 @@ import {
 } from '@shared/types';
 import { formatDate } from './format';
 import { ONLY_ON_MAC } from './glossary';
-import { countsLine, DECIDE, IMPROVE, RULES } from './glossary-improvements';
+import { AUDIT, countsLine, DECIDE, IMPROVE, RULES } from './glossary-improvements';
 import type { MenuEntry } from './row-menu';
 
 export type ImprovementTab = SuggestionState | 'all';
@@ -171,7 +172,7 @@ export function filterChoices(
     session: [...sessions]
       .map((id) => ({ value: id, label: sessionName(id, names) }))
       .sort(byLabel),
-    source: (['session', 'owner', 'vitrine'] as const)
+    source: (['session', 'owner', 'vitrine', 'audit'] as const)
       .filter((s) => sources.has(s))
       .map((s) => ({ value: s, label: IMPROVE.source[s] })),
   };
@@ -225,9 +226,16 @@ export interface DetailField {
 /** What a row's details list under the change: the evidence it has, in this order. */
 export function detailFields(e: SuggestionEntry): DetailField[] {
   const origins = (e.from ?? []).map((o) => IMPROVE.origin[o] ?? o);
+  const audit = sourceOf(e) === 'audit';
   const fields: (DetailField | null)[] = [
-    { label: IMPROVE.field.what, value: e.what },
-    e.why ? { label: IMPROVE.field.why, value: e.why } : null,
+    { label: audit ? IMPROVE.field.wrong : IMPROVE.field.what, value: e.what },
+    e.why ? { label: audit ? IMPROVE.field.where : IMPROVE.field.why, value: e.why } : null,
+    e.found && e.found.times > 1
+      ? {
+          label: IMPROVE.field.found,
+          value: IMPROVE.foundBy(e.found.times, formatDate(e.found.lastAt)),
+        }
+      : null,
     origins.length > 0 ? { label: IMPROVE.field.from, value: origins.join(', ') } : null,
     e.cmd ? { label: IMPROVE.field.cmd, value: e.cmd, code: true } : null,
     e.replaces ? { label: IMPROVE.field.replaces, value: e.replaces } : null,
@@ -767,3 +775,54 @@ export function pruneLines(p: ImproveRulesResponse['prune'], now: number): strin
       : RULES.nextDue(formatDate(p.nextAt, { now }));
   return [RULES.pruneOn, `${next}. ${RULES.dueRules(p.due)}`];
 }
+
+// ------------------------------------------------------------------ the prompt audit
+
+export interface AuditLines {
+  on: boolean;
+  state: string;
+  running: boolean;
+  /** The last audit in one line, without when: "2 new findings, 1 found before, cost $0.82". */
+  last: { at: number; text: string; why: string | null; folders: string[] } | null;
+  hold: { why: string; at: number } | null;
+}
+
+/** The Reviewer view's prompt audit: on or off, the last one with its cost, each folder's part. */
+export function auditLines(a: PromptAuditStatus): AuditLines {
+  const last = a.last;
+  const ended = last && last.outcome !== 'done' ? AUDIT.outcome[last.outcome] : null;
+  return {
+    on: a.on,
+    state: a.on ? AUDIT.on : AUDIT.off,
+    running: a.running !== null,
+    last: last
+      ? {
+          at: last.startedAt,
+          text: [
+            ended,
+            AUDIT.filed(last.filed),
+            last.again > 0 ? AUDIT.again(last.again) : null,
+            AUDIT.cost(dollars(last.costUsd)),
+          ]
+            .filter((x): x is string => x !== null)
+            .join(', '),
+          why: last.why,
+          folders: last.folders.map((f) => {
+            const name = f.project ?? AUDIT.own;
+            return f.outcome === 'done' || f.findings > 0
+              ? AUDIT.folder(name, f.findings)
+              : AUDIT.folderEnded(name, AUDIT.outcome[f.outcome]);
+          }),
+        }
+      : null,
+    // Off says so itself, and one going on is no hold.
+    hold: a.on && a.running === null ? a.hold : null,
+  };
+}
+
+/** Why Audit now cannot start, or null: the server's own two refusals. */
+export const auditBlocked = (a: PromptAuditStatus): string | null =>
+  !a.on ? AUDIT.isOff : a.running ? AUDIT.running : null;
+
+/** Audit now's confirm: what it reads, and the most it may spend. */
+export const auditAbout = (a: PromptAuditStatus): string => AUDIT.about(dollars(a.usdCap));

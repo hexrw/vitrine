@@ -82,6 +82,13 @@ export interface TurnOptions {
    * allowed (a turn the owner did not start gets fewer). Absent: all of them.
    */
   only?: readonly string[];
+  /**
+   * The turn reads files itself: Claude Code's own Read, Glob and Grep and none of its other
+   * tools, in `cwd` and `folders` and the single `files`, never what `never` names (Claude Code's
+   * path patterns). Anything else is refused, as everything not allowed is. Absent: no built-in
+   * tool at all.
+   */
+  reads?: { folders: readonly string[]; files: readonly string[]; never: readonly string[] };
   maxTurns: number;
   maxBudgetUsd: number;
   /**
@@ -158,6 +165,12 @@ export function foregroundSpawn(
     return child;
   };
 }
+
+/** The built-in tools a turn with `reads` gets. */
+export const READ_TOOLS = ['Read', 'Glob', 'Grep'];
+
+/** A permission rule for an absolute path or pattern: Claude Code writes those with two slashes. */
+const readRule = (path: string): string => `Read(/${path})`;
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
@@ -299,6 +312,7 @@ export function startTurn(o: TurnOptions): Turn {
   }
 
   const spawnClaude = o.quick ? foregroundSpawn(o.stderr) : null;
+  const reads = o.reads;
   const q = o.sdk.query({
     prompt: input(),
     options: {
@@ -309,12 +323,21 @@ export function startTurn(o: TurnOptions): Turn {
       effort: o.effort ?? 'low',
       systemPrompt: o.systemPrompt,
       settingSources: [],
-      tools: [],
-      skills: [],
+      // A turn that reads keeps Claude Code's bundled skills: /doctor prompt-audit is one.
+      ...(reads
+        ? {
+            tools: READ_TOOLS,
+            additionalDirectories: [...reads.folders],
+            disallowedTools: reads.never.map(readRule),
+          }
+        : { tools: [], skills: [] }),
       // A quick turn with no tools has no server: its start is a round trip through this process.
-      mcpServers: o.quick && tools.length === 0 ? {} : { [o.server]: server },
+      mcpServers: (o.quick || reads) && tools.length === 0 ? {} : { [o.server]: server },
       strictMcpConfig: true,
-      allowedTools: tools.map((t) => `mcp__${o.server}__${t.name}`),
+      allowedTools: [
+        ...tools.map((t) => `mcp__${o.server}__${t.name}`),
+        ...(reads?.files ?? []).map(readRule),
+      ],
       permissionMode: 'dontAsk',
       includePartialMessages: true,
       maxTurns: o.maxTurns,

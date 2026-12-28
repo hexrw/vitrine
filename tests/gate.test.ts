@@ -806,6 +806,9 @@ describe('the Mac-only list', () => {
     expect(macOnlyRoute('GET', '/api/improve/rules')).toBe(true);
     expect(macOnlyRoute('POST', '/api/improve/prune')).toBe(true);
     expect(MAC_ONLY_SETTINGS.has('improvePrune')).toBe(true);
+    // Audit now is a device's, as Review now is; whether audits run by themselves is not.
+    expect(routeAnswer('POST', '/api/improve/audit')).toBe('device');
+    expect(MAC_ONLY_SETTINGS.has('promptAudit')).toBe(true);
     // The master's check-ins: Check in now and their two settings; the chat itself is a device's.
     expect(routeAnswer('POST', '/api/master/check-in')).toBe('mac-only');
     expect(routeAnswer('GET', '/api/master')).toBe('device');
@@ -924,6 +927,7 @@ describe('the server with remote access on (test only)', () => {
         },
         claude: async () => ({ ok: false, why: 'no claude in this test' }),
       },
+      improve: { claude: async () => ({ ok: false, why: 'no claude in this test' }) },
     });
     base = `http://127.0.0.1:${running.server.port}`;
     const db = open();
@@ -1306,6 +1310,7 @@ describe('the server asked by a Claude Code session', () => {
         },
         claude: async () => ({ ok: false, why: 'no claude in this test' }),
       },
+      improve: { claude: async () => ({ ok: false, why: 'no claude in this test' }) },
     });
     base = `http://127.0.0.1:${running.server.port}`;
   });
@@ -1382,6 +1387,7 @@ describe('the server', () => {
         },
         claude: async () => ({ ok: false, why: 'no claude in this test' }),
       },
+      improve: { claude: async () => ({ ok: false, why: 'no claude in this test' }) },
     });
     port = Number(running.server.port);
     base = `http://127.0.0.1:${port}`;

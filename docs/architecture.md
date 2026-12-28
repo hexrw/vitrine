@@ -181,6 +181,7 @@ A Claude Code session has a shell and the `vitrine` command, and may be steered 
 | `hooks/<session-id>/` | What the hooks remember per session; `hooks/errors.log` |
 | `icons/` | The icon sets fetched: each set's names and its drawings in a file per first character ([icons.md](icons.md)) |
 | `slot/` | The heavy slot: `config.json` (on or off, what counts as heavy) and `slot.db`, its state, a SQLite file of its own ([slot.md](slot.md)) |
+| `prompt-audit.json` | The monthly prompt audits and the findings they filed (0600; [improvements.md](improvements.md), "The prompt audit") |
 | `vitrine-helper/` | Where the helper's `claude` runs; its runs are never board rows, projects or sessions to resume ([helper.md](helper.md)) |
 | `clones/` | Clones in progress, so the next server start cleans up after one that stopped mid-way |
 | `server.log`, `sessions.log` | The server's and the daemon's output under launchd (macOS) |

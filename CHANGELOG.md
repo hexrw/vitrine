@@ -4,6 +4,7 @@ What changed in Vitrine, for the person who installs or updates it. How to updat
 
 ## Unreleased
 
+- Once a month Vitrine has Claude Code audit what it is told on this computer, your instructions and skills and those of the three projects you use most, and lists what is outdated, contradictory or points at nothing under Improvements. It changes nothing, and it is on by default: it uses your Claude usage, usually a dollar or two, within the reviewer's spending settings. **Audit now** on the Reviewer view starts one; **Prompt audit** in Settings, Improvements, turns it off.
 - What the `vitrine` command prints reaches a program that reads it through a pipe whole. Before, output past 64 KB could be cut, so `vitrine settings --json | jq` sometimes failed.
 - An update that changes only the version builds the desktop app again. Before, the app kept the old version until something under `desktop/` changed.
 - The first screen speaks to somebody new: it names herdr only where it is installed, offers your last 30 days of sessions (`vitrine import-history`), says when Claude Code is missing before you start anything, and shows on a phone too.

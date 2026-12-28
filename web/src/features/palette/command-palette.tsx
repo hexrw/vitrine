@@ -648,6 +648,24 @@ export default function CommandPalette({
                 },
               ]
             : []),
+          // The prompt audit, on the same view.
+          ...(appSettings?.promptAudit === false
+            ? []
+            : [
+                {
+                  id: 'improve-audit-now',
+                  label: IMPROVE_ACTIONS.auditNow,
+                  words: IMPROVE_ACTIONS.auditNowWords,
+                  icon: Lightbulb,
+                  run: then(
+                    () =>
+                      void navigate({
+                        to: '/improvements',
+                        search: { view: 'reviewer', ask: 'audit' },
+                      }),
+                  ),
+                },
+              ]),
           {
             id: 'improve-approve-rest',
             label: IMPROVE_ACTIONS.approveRest,

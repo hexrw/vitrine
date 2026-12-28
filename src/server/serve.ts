@@ -32,6 +32,7 @@ import { Indexer, locateTranscript } from '../core/indexer.ts';
 import { sweepDrafts } from '../core/kept-drafts.ts';
 import { claudeDir, homeDir, listenHost, listenPort } from '../core/paths.ts';
 import { readPlugins } from '../core/plugins.ts';
+import { AUDIT_UP_MS } from '../core/prompt-audit.ts';
 import { sweepReadMarks } from '../core/read-marks.ts';
 import { GitHubAccess, type GitHubAccessOptions } from '../core/repositories.ts';
 import { secret } from '../core/secrets.ts';
@@ -74,6 +75,7 @@ import {
   verdictOf,
 } from './gate.ts';
 import { Helper, type HelperOptions, helperFolder } from './helper/service.ts';
+import { PromptAudit } from './improve/audit.ts';
 import { Reviewer, type ReviewerOptions } from './improve/service.ts';
 import { InboxEvents } from './inbox-events.ts';
 import { lifecycleSweep } from './lifecycle.ts';
@@ -247,7 +249,7 @@ export interface ServeOptions {
   helper?: Pick<HelperOptions, 'sdk' | 'claude'>;
   /** The master agent's Agent SDK and claude (tests hand it a fake). */
   master?: Pick<MasterOptions, 'sdk' | 'claude'>;
-  /** The improvements' reviewer's Agent SDK and claude (tests hand it a fake). */
+  /** The Agent SDK and claude of the improvements' reviewer and the prompt audit (tests: a fake). */
   improve?: Pick<ReviewerOptions, 'sdk' | 'claude'>;
   /**
    * Test only: remote access on, under this name and login, so the gate's checks 3 to 8 and 10 can
@@ -427,7 +429,7 @@ export function serve({
   // The improvements' reviewer (src/server/improve/): a batch of suggestions judged by one fresh
   // agent run, started by the owner or the hourly sweep; it closes runs a stopped server left open
   // as it starts. A rate-limit warning the helper or the master saw holds its sweep two hours.
-  const improve = new Reviewer({
+  const improving = {
     db,
     notify: () => hub.notify(),
     limitSeen: () => {
@@ -437,10 +439,21 @@ export function serve({
       return seen.length > 0 ? Math.max(...seen) : null;
     },
     ...improveOptions,
-    log: (line) => {
+    log: (line: string) => {
       if (process.env.VITRINE_IMPROVE_DEBUG) console.error(`improve: ${line.trimEnd()}`);
     },
-  });
+  };
+  const improve = new Reviewer(improving);
+  // The monthly prompt audit (src/server/improve/audit.ts): asked every ten minutes, so the first
+  // time is ten minutes after the start; it closes an audit a stopped server left open.
+  const audit = new PromptAudit(improving);
+  const auditing = setInterval(() => {
+    try {
+      audit.sweep();
+    } catch (error) {
+      console.error(error);
+    }
+  }, AUDIT_UP_MS);
   // The scheduler's clock (src/server/scheduler.ts): sessions' wake-ups, delivered through the
   // session daemon's calls; every 15 s (VITRINE_SCHEDULER_TICK_MS for tests) and once at start.
   // Carrying on a session the Mac's sleep stopped mid-response (src/server/after-sleep.ts), on the
@@ -524,6 +537,7 @@ export function serve({
     helper,
     master,
     improve,
+    audit,
     chat,
     remote,
     remoteAccess,
@@ -805,6 +819,7 @@ export function serve({
       awake.stop();
       remoteAccess.stop();
       clearInterval(purging);
+      clearInterval(auditing);
       purgeOver = true;
       stopLoopWatch();
       setTaskSink(null);

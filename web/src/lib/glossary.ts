@@ -406,6 +406,8 @@ export const IMPROVE_ACTIONS = {
   applyAllWords: 'improvements apply write approved changes files instructions skills undo',
   pruneNow: 'Prune now',
   pruneNowWords: 'improvements prune rules loop budget review cost recurrence reviewer',
+  auditNow: 'Audit now',
+  auditNowWords: 'prompt audit doctor instructions skills claude md check outdated conflicting',
 } as const;
 
 /**

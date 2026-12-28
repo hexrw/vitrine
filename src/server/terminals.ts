@@ -148,6 +148,7 @@ import {
 import { releaseHeadBody } from './head.ts';
 import { HELPER_PREFIX, HELPER_STREAM, helperRoutes } from './helper/routes.ts';
 import type { Helper } from './helper/service.ts';
+import type { PromptAudit } from './improve/audit.ts';
 import { IMPROVE_PREFIX, improveRoutes } from './improve/routes.ts';
 import type { Reviewer } from './improve/service.ts';
 import { KeptAnswer } from './kept-answer.ts';
@@ -227,6 +228,8 @@ export interface TerminalBridgeOptions {
   master?: Master;
   /** The improvements' reviewer (src/server/improve/); its route, under /api/improve, is left out when not given. */
   improve?: Reviewer;
+  /** The monthly prompt audit (src/server/improve/audit.ts), on the reviewer's routes. */
+  audit?: PromptAudit;
   /** The chat view's live state (src/server/chat-live.ts); its writes are left out when not given. */
   chat?: ChatLive;
   /** Remote access (src/server/gate.ts): a device's WebSocket closes when it goes off (check 10). */
@@ -923,7 +926,7 @@ export class TerminalBridge {
     // The master agent: its chat, cards pressed, Send as mine (src/server/master/).
     if (this.#options.master) masterRoutes(app, this.#options.master, jsonBody);
     // The improvements' reviewer: a batch started by the owner (src/server/improve/).
-    if (this.#options.improve) improveRoutes(app, this.#options.improve);
+    if (this.#options.improve) improveRoutes(app, this.#options.improve, this.#options.audit);
     // Settings' Jira connections: they take an API token, so they sit behind these checks.
     connectionRoutes(app, this.#options.connections ?? {}, jsonBody, db);
     // Remote access's switch: owner-only on top of these checks (src/server/remote/routes.ts).

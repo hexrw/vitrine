@@ -1,7 +1,7 @@
 // The Improvements page's Reviewer view (docs/improvements.md, "What the status says"): on or off
 // with a link to its setting, what waits, the run going, the week's use against its caps, why the
 // last sweep started nothing, the last runs with their outcome, verdicts and cost, and Review now
-// behind a confirm that names one run's cap.
+// behind a confirm that names one run's cap; then the prompt audit (audit-section.tsx).
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Play, Settings } from 'lucide-react';
@@ -31,12 +31,20 @@ import { toastFailure } from '@/features/errors/toast-failure';
 import { ago, clockTime } from '@/lib/format';
 import { DECIDE } from '@/lib/glossary-improvements';
 import { reviewAbout, reviewBlocked, reviewerLines, reviewerRun } from '@/lib/improvements';
+import { AuditSection } from './audit-section';
 
-export function ReviewerPanel({ now, ask }: { now: number; ask?: boolean }) {
+export function ReviewerPanel({
+  now,
+  ask,
+}: {
+  now: number;
+  /** The confirm to open with: Review now's or Audit now's. */
+  ask?: 'review' | 'audit' | null;
+}) {
   const query = useQuery(improveStatusQuery);
   const review = useReviewNow();
   // The palette's Review now opens the page with the confirm open.
-  const [confirm, setConfirm] = useState(ask === true);
+  const [confirm, setConfirm] = useState(ask === 'review');
   const status = query.data;
   if (query.isError) return <p className="mt-4 text-destructive text-sm">{DECIDE.statusFailed}</p>;
   if (!status) return null;
@@ -104,6 +112,8 @@ export function ReviewerPanel({ now, ask }: { now: number; ask?: boolean }) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {status.audit && <AuditSection audit={status.audit} now={now} ask={ask === 'audit'} />}
 
       <section aria-label={DECIDE.runs} className="grid gap-2">
         <h2 className="font-semibold text-muted-foreground text-sm">{DECIDE.runs}</h2>

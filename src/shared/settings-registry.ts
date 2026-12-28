@@ -1765,6 +1765,16 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     default: true,
     helper: 'never',
   },
+  promptAudit: {
+    group: 'improvements',
+    section: 'Suggestions',
+    type: 'boolean',
+    label: 'Prompt audit',
+    description:
+      'Once a month Claude Code checks what it is told on this Mac, your own instructions and skills and those of the three projects you use most, for rules that are outdated, contradict each other or point at nothing, and lists what it finds under Improvements. It changes nothing. Each folder spends at most Spend per batch, all together at most Spend per week.',
+    default: true,
+    helper: 'never',
+  },
   improveReviewer: {
     group: 'improvements',
     section: 'Suggestions',
