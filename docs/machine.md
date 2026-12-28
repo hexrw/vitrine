@@ -65,11 +65,11 @@ Whether Vitrine keeps the computer awake is Keep this Mac awake's own state ([re
 ## Asking
 
 - `vitrine presence`: what this computer is and how that is known, the word with the last input, the lid, screen and power, the advice. `--word` prints the word alone, `--json` one object (`MachineState` in `src/shared/types.ts`). It exits 0 whatever the answer, works with the server down, and inside a session. An install adds the allow rule `Bash(vitrine presence *)`, so a session runs it without a permission prompt in any mode.
-- `vitrine doctor`: the same facts on the line `computer`.
+- `vitrine doctor`: the same facts on the line `computer`. On Linux the line `lingering` below it says whether the account's services outlive its logout (`loginctl show-user <name> -p Linger`, `readLinger`), with the command that turns it on; it is left out where logind does not say.
 - `GET /api/machine`: `{machine: MachineState}`. A plain read: a session and a paired device may make it, and a caller from outside as it may the settings.
 
 Sessions are told to ask in one line of the block in Claude Code's `CLAUDE.md` (`instructions.md`, `instructions-short.md`), and in the skills `vitrine`, `vitrine-screenshot` and `vitrine-record`.
 
 ## Tests
 
-`tests/machine.test.ts` (the rules, each tool's words, the reads on a fake runner, the route, the command), `tests/gate.test.ts` (who may read and change what), `web/src/lib/machine.test.ts` (the line), `tests/e2e/settings.e2e.ts` (the setting and its line). `VITRINE_IOREG_BIN` and `VITRINE_PMSET_BIN` name the fakes; the commands the tests run find no `ioreg` (`tests/run-cli.ts`).
+`tests/machine.test.ts` (the rules, each tool's words, the reads on a fake runner, lingering, the route, the command), `tests/gate.test.ts` (who may read and change what), `web/src/lib/machine.test.ts` (the line), `tests/e2e/settings.e2e.ts` (the setting and its line). `VITRINE_IOREG_BIN` and `VITRINE_PMSET_BIN` name the fakes; the commands the tests run find no `ioreg` (`tests/run-cli.ts`).

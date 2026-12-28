@@ -29,7 +29,7 @@ The `vitrine` role installs Vitrine for one user per host: the same install `./i
 
 | Step | Done by |
 |---|---|
-| Bun (into `~/.bun` when none is found), the checkout at `vitrine_version` on other hosts, the data folder, `secrets.env`, the tailnet address and `tailscale serve`, the kind of computer (`vitrine_kind`) | The role |
+| Bun (into `~/.bun` when none is found), the checkout at `vitrine_version` on other hosts, the data folder, `secrets.env`, the tailnet address and `tailscale serve`, the kind of computer (`vitrine_kind`), lingering where the user may turn it on (`vitrine_linger`) | The role |
 | Build (only when the sources changed), the `vitrine` link, skills, the `CLAUDE.md` block, the hooks in `settings.json`, `config.json`, the launchd or systemd services (server and session daemon) | `install.sh --yes`, run by the role (`--yes`: it asks nothing before changing the person's setup). Each `changed:` line it prints makes the task changed; under `--check` it runs with `--dry-run` |
 
 A second run with nothing new reports `changed=0`.
@@ -58,6 +58,7 @@ Role variables, set per host in `inventory.yml` or for all in `group_vars/all/va
 | `vitrine_service` | `true` | `false` is `--no-service` (no server, no session daemon) |
 | `vitrine_sessions` | `true` | The session daemon's own service; `false` is `--no-sessions` |
 | `vitrine_restart_sessions` | `false` | `true` is `--restart-sessions`: restarts the session daemon on this run, so it runs the new build. Its running sessions end and come back sleeping. Without it, the daemon restarts only when its unit or protocol changed or it is not running |
+| `vitrine_linger` | `true` where `vitrine_kind` is `server` | Linux: turn lingering on for the user, without which systemd stops their services at the last logout and starts none at boot. Done as the user, which many systems allow; where this one does not, the run goes on and says so, and `./deploy system -K` does it as root |
 | `vitrine_instructions` | `true` | `false` is `--no-instructions` |
 | `vitrine_hooks` | `true` | `false` is `--no-hooks`: `settings.json` is left alone |
 | `vitrine_classifier_model` | `""` | Model that picks a session's task type; empty is `haiku`, `off` turns the classifier off |
@@ -137,4 +138,4 @@ The role takes everything as variables, so a playbook that manages several users
   loop_control: { loop_var: inst, label: "{{ inst.user }}" }
 ```
 
-Linger and system packages stay with the playbook that runs as root (or `system.yml`).
+System packages stay with the playbook that runs as root (or `system.yml`). So does lingering: with `become_user`, a user who is not logged in has no service manager until it is on, and `install.sh` then writes no services. Turn it on for each user (`loginctl enable-linger`, or `vitrine_linger_users` of `system.yml`) before the role runs.

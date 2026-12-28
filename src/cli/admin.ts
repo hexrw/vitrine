@@ -33,7 +33,7 @@ import {
 } from '../core/issue-keys.ts';
 import { awakeDoctorLine } from '../core/keep-awake.ts';
 import { computerChoice, machineDoctorLine, machineState } from '../core/machine.ts';
-import { readMachine } from '../core/machine-reads.ts';
+import { readLinger, readMachine } from '../core/machine-reads.ts';
 import {
   claudeDir,
   dbPath,
@@ -605,6 +605,8 @@ async function doctorLines(
       }),
     ),
   );
+  const linger = await readLinger();
+  if (linger) line('lingering', linger);
   const beyond = listenWarning(listenHost());
   if (beyond) line('listens', beyond);
   hostNameLines().forEach((text, i) => {

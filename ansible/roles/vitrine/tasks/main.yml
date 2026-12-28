@@ -42,6 +42,39 @@
   check_mode: false
   when: ansible_facts.system == 'Linux'
 
+# Before install.sh: with lingering on, the user's service manager runs without a login, which
+# install.sh needs to write the services when the role runs through become_user.
+- name: Lingering
+  when: ansible_facts.system == 'Linux' and vitrine_linger | bool and vitrine_state == 'present'
+  block:
+    - name: User name
+      ansible.builtin.command: id -un
+      register: vitrine_user
+      changed_when: false
+      check_mode: false
+
+    - name: Whether {{ vitrine_user.stdout | default('the user') }} lingers
+      ansible.builtin.stat:
+        path: "/var/lib/systemd/linger/{{ vitrine_user.stdout }}"
+      register: vitrine_lingers
+
+    - name: Services keep running with nobody logged in (as the user, where the system allows it)
+      ansible.builtin.command: loginctl --no-ask-password enable-linger {{ vitrine_user.stdout }}
+      register: vitrine_linger_on
+      changed_when: vitrine_linger_on.rc == 0
+      failed_when: false
+      when: not vitrine_lingers.stat.exists
+
+    - name: The user's service manager is up
+      ansible.builtin.command: systemctl --user show-environment
+      environment: "{{ vitrine_systemd_env }}"
+      register: vitrine_manager
+      until: vitrine_manager.rc == 0
+      retries: 5
+      delay: 2
+      changed_when: false
+      when: vitrine_linger_on is changed
+
 - name: Checkout at {{ vitrine_version }}
   ansible.builtin.git:
     repo: "{{ vitrine_repo }}"
@@ -132,6 +165,15 @@
   when:
     - vitrine_kind == 'server' and vitrine_state == 'present' and not vitrine_dry_run
     - vitrine_kind_set.stdout | trim != 'server'
+
+# rc is missing where lingering was on already.
+- name: Lingering is still off
+  ansible.builtin.debug:
+    msg: >-
+      {{ vitrine_user.stdout }} may not turn lingering on here, so Vitrine stops when they log out and
+      does not start with the machine. Once, as root: loginctl enable-linger {{ vitrine_user.stdout }}
+      (or ./deploy system -K -l {{ inventory_hostname }})
+  when: vitrine_linger_on.rc | default(0) != 0
 
 - name: Tailscale serve status
   ansible.builtin.command: tailscale serve status --json
