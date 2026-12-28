@@ -819,7 +819,7 @@ export function TerminalView({
         {link.state === 'reconnecting' && (
           <p
             role="status"
-            className="glass absolute top-3 right-3 z-10 flex items-center gap-2 rounded-full px-3 py-1.5 text-xs"
+            className="absolute top-2 right-2 z-10 flex items-center gap-2 rounded-md border bg-popover px-2.5 py-1 text-xs shadow-md"
           >
             <Spinner className="size-3.5" /> {TERMINAL.reconnecting}
           </p>
@@ -900,14 +900,14 @@ export function TerminalView({
             key={notice.at}
             role={notice.error ? 'alert' : 'status'}
             data-copy-note=""
-            className="glass pointer-events-none absolute bottom-3 left-3 z-10 flex max-w-[calc(100%-1.5rem)] items-center gap-1.5 rounded-full px-3 py-1.5 text-xs"
+            className="pointer-events-none absolute bottom-2 left-2 z-10 flex max-w-[calc(100%-1rem)] items-center gap-1.5 rounded-md border bg-popover px-2.5 py-1 text-xs shadow-md"
           >
             {notice.error ? (
               <CircleAlert aria-hidden="true" className="size-3.5 shrink-0 text-destructive" />
             ) : notice.hint ? (
               <Keyboard aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
             ) : (
-              <Check aria-hidden="true" className="size-3.5 shrink-0 text-primary" />
+              <Check aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
             )}
             <span className="truncate">{notice.text}</span>
           </p>
@@ -921,7 +921,7 @@ export function TerminalView({
               checkSize('pressed');
               termRef.current?.focus();
             }}
-            className="glass absolute right-3 bottom-3 z-10 rounded-full px-3 py-1.5 text-xs hover:text-foreground"
+            className="absolute right-2 bottom-2 z-10 rounded-md border bg-popover px-2.5 py-1 text-muted-foreground text-xs shadow-md outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
           >
             {TERMINAL.shownAt(shown.cols, shown.rows)} · {TERMINAL.fitHere}
           </button>
@@ -944,7 +944,7 @@ export function TerminalView({
         (link.state === 'live' || link.state === 'reconnecting') && (
           <div
             role="status"
-            className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t bg-card px-4 py-2.5"
+            className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t bg-card px-3 py-1.5"
           >
             {waking ? (
               <Spinner className="size-4 text-muted-foreground" />
@@ -953,7 +953,7 @@ export function TerminalView({
             )}
             <p
               data-ended-note=""
-              className={cn('min-w-0 flex-1 text-sm', elsewhere && 'font-medium')}
+              className={cn('min-w-0 flex-1 text-sm', elsewhere && 'font-semibold')}
             >
               {cause ? (
                 // No Claude Code to run: the cause and the way out, not what waking would do.
@@ -1068,7 +1068,7 @@ function StateCard({
   return (
     <div
       role="status"
-      className="glass grid max-w-md justify-items-start gap-2 rounded-2xl p-5 text-sm"
+      className="grid max-w-md justify-items-start gap-2 rounded-lg border bg-popover p-4 text-sm shadow-(--lift-shadow)"
     >
       <Icon aria-hidden="true" className="size-5 text-muted-foreground" />
       <p className="type-section">{title}</p>

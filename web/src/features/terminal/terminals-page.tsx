@@ -1717,7 +1717,8 @@ export function TerminalsPage({
               context={current.context}
               wide
               now={now}
-              className="px-1 max-sm:hidden"
+              // Under 576 px of pane it goes before the title is cut.
+              className="@max-xl/pane:hidden px-1 max-sm:hidden"
               parts={{ window: '@max-3xl/pane:hidden', ago: '@max-6xl/pane:hidden' }}
             />
             {restart?.interrupted && (
@@ -1916,7 +1917,7 @@ export function TerminalsPage({
             <div
               role="status"
               data-screen-shown=""
-              className="mx-2 mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-waiting-wash px-3 py-1.5 text-sm text-waiting-ink"
+              className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 py-1 text-sm"
             >
               <span className="min-w-0 flex-1">
                 {CHAT.screen.opened(screenFor?.name ?? null, screenFor?.auto === true)}
@@ -1924,7 +1925,6 @@ export function TerminalsPage({
               <Button
                 size="sm"
                 variant="outline"
-                className="h-7 bg-card"
                 onClick={() => {
                   setPaneView('chat');
                   window.setTimeout(() => chatInput.current?.focus(), 50);
@@ -1938,7 +1938,7 @@ export function TerminalsPage({
             <div
               role="alert"
               data-kind-kept=""
-              className="mx-2 mt-2 flex items-center gap-3 rounded-lg border bg-fill py-1 pr-1 pl-3 text-sm"
+              className="flex items-center gap-3 border-b py-1 pr-1 pl-3 text-sm"
             >
               <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{kept.why}</span>
               <Button
@@ -1964,7 +1964,7 @@ export function TerminalsPage({
               className="mx-2 mt-2"
             />
           )}
-          {!chat && <ColdNotice session={current} className="mx-2 mt-2" />}
+          {!chat && <ColdNotice session={current} />}
           <div className="flex min-h-0 min-w-0 flex-1">
             {/* The terminal stays under the chat with its size, screen and scroll, and says no size
                 of its own there (lib/terminal-size.ts). A session without one mounts none. */}
