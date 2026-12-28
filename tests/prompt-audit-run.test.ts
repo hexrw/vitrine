@@ -238,6 +238,7 @@ describe('an audit', () => {
       const never = o?.disallowedTools as string[];
       expect(never).toContain(`Read(/${CLAUDE}/settings*.json)`);
       expect(never).toContain(`Read(/${CLAUDE}/projects/**)`);
+      expect(never).toContain(`Read(/${CLAUDE}/ide/**)`);
       expect(never).toContain('Read(//**/.env)');
     }
     expect(own).toMatchObject({

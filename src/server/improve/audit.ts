@@ -144,6 +144,14 @@ export function neverRead(claude: string, home: string, folder: string): string[
       'backups/**',
       'debug/**',
       'plugins/**',
+      // A running editor's lock file holds the token it is reached with.
+      'ide/**',
+      'todos/**',
+      'tasks/**',
+      'teams/**',
+      'plans/**',
+      'uploads/**',
+      'image-cache/**',
     ].map((name) => join(claude, name)),
     // Vitrine's own checkout holds its data folder, with the store and the logins.
     ...(inside(folder, home) ? [join(home, '**')] : []),
