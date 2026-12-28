@@ -14,6 +14,8 @@ pub struct Session {
     pub hosted_id: Option<String>,
     pub project: Option<String>,
     pub title: String,
+    /// Since when it asks or works, in milliseconds of the clock.
+    pub since: Option<f64>,
 }
 
 /// One that asks, with what it asks in one line.
@@ -23,6 +25,31 @@ pub struct Asking {
     #[serde(flatten)]
     pub session: Session,
     pub text: String,
+    /// What is held for the person's answer; None when Vitrine holds nothing for this session, and
+    /// from a server older than the app's notifications.
+    pub request: Option<Request>,
+}
+
+/// A held permission request, question or plan.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Request {
+    pub id: String,
+    pub kind: String,
+    pub tool: String,
+    /// All that is asked, when a notification may answer it (`wholeOf` in src/core/desktop.ts).
+    pub whole: Option<String>,
+}
+
+/// What the owner wants of the app's notifications (Settings, Desktop app).
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Notify {
+    pub on: bool,
+    /// Allow and Deny may stand on one.
+    pub answers: bool,
+    /// One names the session alone.
+    pub hide: bool,
 }
 
 /// The sessions at work: all of them counted, the latest active named.
@@ -32,13 +59,19 @@ pub struct Working {
     pub sessions: Vec<Session>,
 }
 
-/// The part of the server's answer (`GET /api/desktop/status`) that the menu shows.
+/// The part of the server's answer (`GET /api/desktop/status`) that the menu and the notifications
+/// (notices.rs) are made of.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 pub struct Waiting {
     /// Everything that waits on the person: the sessions that ask, and what To do holds.
     pub count: usize,
     pub asking: Vec<Asking>,
     pub working: Working,
+    /// The sessions Vitrine runs that rest now, by their ids.
+    #[serde(default)]
+    pub resting: Vec<String>,
+    /// None from a server older than the app's notifications.
+    pub notify: Option<Notify>,
     /// The shortcut the owner set for the panel; None for the app's own, and from an older server.
     #[serde(rename = "panelShortcut")]
     pub shortcut: Option<String>,
@@ -219,9 +252,9 @@ fn leads_to(session: &Session, asks: Option<&str>) -> Row {
     }
 }
 
-/// Where a session is opened from the menu: on the Sessions page when Vitrine runs it, where it can
+/// Where a session is opened from the menu and a notification: on the Sessions page when Vitrine runs it, where it can
 /// be answered, else its record. One that asks or works is awake, so this wakes none.
-fn page_of(session: &Session) -> Option<String> {
+pub fn page_of(session: &Session) -> Option<String> {
     match &session.hosted_id {
         Some(id) if is_id(id) => Some(format!("/sessions/{id}")),
         _ if is_id(&session.id) => Some(record_page(&session.id)),
@@ -230,7 +263,7 @@ fn page_of(session: &Session) -> Option<String> {
 }
 
 /// The start of a text, in at most this many characters, with an ellipsis when some is left out.
-fn cut(text: &str, most: usize) -> String {
+pub fn cut(text: &str, most: usize) -> String {
     if text.chars().count() <= most {
         return text.into();
     }
@@ -280,6 +313,7 @@ mod tests {
             hosted_id: hosted.map(String::from),
             project: Some(project.into()),
             title: title.into(),
+            since: None,
         }
     }
 
@@ -287,6 +321,7 @@ mod tests {
         Asking {
             session,
             text: text.into(),
+            request: None,
         }
     }
 
@@ -299,7 +334,7 @@ mod tests {
                 total,
                 sessions: working,
             },
-            shortcut: None,
+            ..Waiting::default()
         })
     }
 
@@ -463,6 +498,32 @@ mod tests {
             "panelShortcut":"Ctrl+Option+K"}"#;
         let read: Waiting = serde_json::from_str(said).unwrap();
         assert_eq!(read.shortcut.as_deref(), Some("Ctrl+Option+K"));
+        assert_eq!((read.resting, read.notify), (vec![], None));
+    }
+
+    #[test]
+    fn what_the_notifications_need_is_read_beside_it() {
+        let said = r#"{"count":1,
+            "asking":[{"id":"a","hostedId":"h","project":null,"title":"Bake","kind":"permission",
+                "text":"Bash: npm test","since":1800000000000,
+                "request":{"id":"r1","kind":"permission","tool":"Bash","whole":"npm test"}}],
+            "working":{"total":1,"sessions":[{"id":"b","hostedId":null,"project":"Shop",
+                "title":"Mix","since":null}]},
+            "resting":["c"],"notify":{"on":true,"answers":false,"hide":true}}"#;
+        let read: Waiting = serde_json::from_str(said).unwrap();
+        assert_eq!(read.asking[0].session.since, Some(1.8e12));
+        let request = read.asking[0].request.as_ref().unwrap();
+        assert_eq!(
+            (request.id.as_str(), request.whole.as_deref()),
+            ("r1", Some("npm test"))
+        );
+        assert_eq!(read.working.sessions[0].since, None);
+        assert_eq!(read.resting, ["c"]);
+        let notify = read.notify.unwrap();
+        assert_eq!(
+            (notify.on, notify.answers, notify.hide),
+            (true, false, true)
+        );
     }
 
     #[test]

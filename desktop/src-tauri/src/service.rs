@@ -1,6 +1,7 @@
 //! The two services `install.sh` set up: whether the server answers, whether it is installed, and
 //! asking the service manager to start what is down. The service manager is the parent of what it
-//! starts, so the app's end changes nothing. Nothing here stops or restarts anything.
+//! starts, so the app's end changes nothing. Nothing here stops or restarts anything. And the two
+//! things the app tells the server (`Word`).
 use std::ffi::OsString;
 use std::io::{Error, ErrorKind, Read, Result, Write};
 use std::net::{TcpStream, ToSocketAddrs};
@@ -13,7 +14,7 @@ use tauri::Url;
 use crate::waiting::{Seen, Waiting};
 
 /// How long the server has to answer.
-const LIMIT: Duration = Duration::from_secs(2);
+pub const LIMIT: Duration = Duration::from_secs(2);
 
 /// The most of an answer that is read.
 const ANSWER_BYTES: usize = 256 * 1024;
@@ -32,7 +33,65 @@ pub struct Answer {
 /// Asks the server; None when nothing answers there. Any answer counts as running: a Vitrine from
 /// before this route says 404.
 pub fn status(address: &Url) -> Option<Answer> {
-    parse(&ask(address, LIMIT).ok()?)
+    let asked = send(address, LIMIT, |host| {
+        format!(
+            "GET /api/desktop/status HTTP/1.1\r\nHost: {host}\r\nAccept: application/json\r\nConnection: close\r\n\r\n"
+        )
+    });
+    parse(&asked.ok()?)
+}
+
+/// What the app tells the server. There is nothing else it writes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Word<'a> {
+    /// That it sends the system notifications, or no longer does.
+    Notifies(bool),
+    /// The button pressed on a notification: the request it was about, and what it showed of it.
+    Answers {
+        request: &'a str,
+        allow: bool,
+        whole: &'a str,
+    },
+}
+
+impl Word<'_> {
+    fn path(&self) -> &'static str {
+        match self {
+            Word::Notifies(_) => "/api/desktop/lease",
+            Word::Answers { .. } => "/api/desktop/answer",
+        }
+    }
+
+    fn body(&self) -> String {
+        match self {
+            Word::Notifies(notifying) => serde_json::json!({ "notifying": notifying }),
+            Word::Answers {
+                request,
+                allow,
+                whole,
+            } => serde_json::json!({
+                "request": request,
+                "answer": if *allow { "allow" } else { "deny" },
+                "whole": whole,
+            }),
+        }
+        .to_string()
+    }
+
+    fn request(&self, host: &str) -> String {
+        let (path, body) = (self.path(), self.body());
+        format!(
+            "POST {path} HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+    }
+}
+
+/// Tells the server; whether it took it.
+pub fn tell(address: &Url, word: Word, limit: Duration) -> bool {
+    let said = send(address, limit, |host| word.request(host));
+    let code = said.ok().and_then(|said| parse(&said)).map(|it| it.code);
+    code.is_some_and(|code| (200..300).contains(&code))
 }
 
 /// What an answer says for the menu bar item.
@@ -47,7 +106,8 @@ pub fn seen(answer: Option<Answer>) -> Seen {
     }
 }
 
-fn ask(address: &Url, limit: Duration) -> Result<Vec<u8>> {
+/// Sends the request `made` for a host and answers all that comes back.
+fn send(address: &Url, limit: Duration, made: impl Fn(&str) -> String) -> Result<Vec<u8>> {
     let until = Instant::now() + limit;
     let left = || match until.saturating_duration_since(Instant::now()) {
         Duration::ZERO => Err(Error::from(ErrorKind::TimedOut)),
@@ -66,10 +126,7 @@ fn ask(address: &Url, limit: Duration) -> Result<Vec<u8>> {
     let mut stream = found?;
     stream.set_write_timeout(Some(left()?))?;
     // One write: a server may read a request that comes in pieces before all of it is there.
-    let request = format!(
-        "GET /api/desktop/status HTTP/1.1\r\nHost: {host}:{port}\r\nAccept: application/json\r\nConnection: close\r\n\r\n"
-    );
-    stream.write_all(request.as_bytes())?;
+    stream.write_all(made(&format!("{host}:{port}")).as_bytes())?;
     let mut said = Vec::new();
     let mut part = [0; 4096];
     while said.len() < ANSWER_BYTES {
@@ -494,7 +551,58 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         let address = Url::parse(&format!("http://127.0.0.1:{port}/")).unwrap();
         let from = Instant::now();
-        assert!(ask(&address, Duration::from_millis(200)).is_err());
+        assert!(send(&address, Duration::from_millis(200), |host| host.into()).is_err());
         assert!(from.elapsed() < Duration::from_secs(2));
+    }
+
+    #[test]
+    fn the_app_says_two_things_and_no_others() {
+        let answers = |allow| Word::Answers {
+            request: "r1",
+            allow,
+            whole: "echo \"é\"",
+        };
+        // One arm each, so that a third is a decision made here too.
+        for word in [Word::Notifies(true), answers(true), answers(false)] {
+            let (path, body) = match word {
+                Word::Notifies(_) => ("/api/desktop/lease", r#"{"notifying":true}"#),
+                Word::Answers { allow: true, .. } => (
+                    "/api/desktop/answer",
+                    r#"{"answer":"allow","request":"r1","whole":"echo \"é\""}"#,
+                ),
+                Word::Answers { allow: false, .. } => (
+                    "/api/desktop/answer",
+                    r#"{"answer":"deny","request":"r1","whole":"echo \"é\""}"#,
+                ),
+            };
+            let request = word.request("localhost:4747");
+            let (head, sent) = request.split_once("\r\n\r\n").unwrap();
+            assert!(head.starts_with(&format!("POST {path} HTTP/1.1\r\nHost: localhost:4747\r\n")));
+            assert!(head.contains(&format!("\r\nContent-Length: {}\r\n", sent.len())));
+            let json = |text: &str| serde_json::from_str::<serde_json::Value>(text).unwrap();
+            assert_eq!(json(sent), json(body));
+        }
+    }
+
+    #[test]
+    fn a_word_is_taken_when_the_server_says_so() {
+        for (answer, taken) in [
+            ("204 No Content", true),
+            ("200 OK", true),
+            ("409 Conflict", false),
+            ("404 Not Found", false),
+        ] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let address = Url::parse(&format!("http://127.0.0.1:{port}/")).unwrap();
+            let server = std::thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                let _ = stream.read(&mut [0; 1024]).unwrap();
+                let _ = stream.write_all(format!("HTTP/1.1 {answer}\r\n\r\n").as_bytes());
+            });
+            assert_eq!(tell(&address, Word::Notifies(true), LIMIT), taken);
+            server.join().unwrap();
+            assert!(!tell(&address, Word::Notifies(true), LIMIT));
+        }
     }
 }

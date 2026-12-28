@@ -7,6 +7,7 @@ mod folder;
 #[cfg(target_os = "macos")]
 mod front;
 mod menubar;
+mod notices;
 mod panel;
 mod rules;
 mod service;
