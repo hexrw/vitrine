@@ -801,7 +801,8 @@ describe('the ten checks, one request each', () => {
       ['PUT', '/api/connections/composio'],
       ['POST', '/api/remote/on'],
       ['POST', '/api/remote/pair-code'],
-      ['POST', '/api/remote/devices/x/revoke'],
+      ['POST', '/api/computers/code'],
+      ['POST', '/api/computers'],
       ['POST', '/api/hosted-sessions/remove-preview'],
       ['POST', '/api/hosted-sessions/remove'],
       ['DELETE', '/api/work-items/0190a0b0-0000-7000-8000-000000000001'],
@@ -814,6 +815,16 @@ describe('the ten checks, one request each', () => {
     }
     expect(by(remote('/api/skills'))).toBe('device');
     expect(by(remote('/api/slot/config'))).toBe('device');
+    // Any of them cuts a device or a computer off, or gives a computer less; none adds one.
+    for (const path of [
+      '/api/remote/devices/x/revoke',
+      '/api/computers/x/revoke',
+      '/api/computers/x/level',
+    ]) {
+      const token = { 'X-Vitrine-Token': 'terminal-token' };
+      expect(`${path} ${by(remote(path, token, 'POST'))}`).toBe(`${path} device`);
+    }
+    expect(by(remote('/api/remote/devices'))).toBe('device');
     // The trash is a device's to read; what is in it goes back from there too.
     expect(by(remote('/api/trash'))).toBe('device');
     expect(by(remote('/api/items/7/restore', {}, 'POST'))).toBe('device');

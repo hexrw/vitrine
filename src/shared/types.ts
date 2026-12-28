@@ -4234,15 +4234,18 @@ export interface GateResponse {
 
 // ---------------------------------------------------------------- remote access
 //
-// docs/remote.md. Every route but pairing's, "who am I" and "forget this device" is Mac-only
-// (src/server/mac-only.ts) and answers only this board's own page on this machine.
+// docs/remote.md. Every route but pairing's, "who am I", "forget this device", and the devices'
+// list with Revoke is Mac-only (src/server/mac-only.ts) and answers only this board's own page on
+// this machine.
 //
 //   GET  /api/remote                       -> RemoteStatusResponse: on or off, the address, why not
 //   POST /api/remote/on    RemoteOnRequest -> RemoteStatusResponse (on, or off with its refusal)
 //   POST /api/remote/off                   -> RemoteStatusResponse
 //   POST /api/remote/pair-code             -> RemotePairCodeResponse; 409 while remote access is off
-//   GET  /api/remote/devices               -> RemoteDevicesResponse
-//   POST /api/remote/devices/:id/revoke    -> RemoteDevicesResponse; 404 for no such live device
+//   GET  /api/remote/devices               -> RemoteDevicesResponse; to a paired device without what
+//                                             each one did (`actions` and `opened` empty)
+//   POST /api/remote/devices/:id/revoke    -> RemoteDevicesResponse; 404 for no such live device; any
+//                                             paired device may cut another off
 //
 // From a remote caller through the way in (the gate lets an unpaired one reach these two only):
 //   GET  /api/remote/whoami                -> RemoteWhoamiResponse (from this machine too)

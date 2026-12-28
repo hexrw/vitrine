@@ -22,14 +22,13 @@ export type RouteRule = readonly [Methods, string];
 
 /** Routes no remote device may use: the gate answers 403 to a paired device (check 8). */
 export const MAC_ONLY: readonly RouteRule[] = [
-  // Remote access itself: turning it on or off, the pairing code, the devices and Revoke
-  // (src/server/remote/). Pairing, "who am I" and "forget this device" are a device's (DEVICE_MAY).
+  // Remote access itself: turning it on or off, and the pairing code (src/server/remote/). Pairing,
+  // "who am I", "forget this device", and the list of the devices with Revoke are a device's
+  // (DEVICE_MAY).
   ['all', '/api/remote'],
   ['all', '/api/remote/on'],
   ['all', '/api/remote/off'],
   ['all', '/api/remote/pair-code'],
-  ['all', '/api/remote/devices'],
-  ['all', '/api/remote/devices/*'],
   // Linking a computer, and the code by which one is let in: trust is given at the computer that
   // gives it. The list, and ending a link, are a device's (DEVICE_MAY).
   ['POST', '/api/computers'],
@@ -116,9 +115,12 @@ export const DEVICE_MAY: readonly RouteRule[] = [
   ['POST', '/api/remote/pair'],
   ['GET', '/api/remote/whoami'],
   ['POST', '/api/remote/forget'],
+  // The paired devices by name, and Revoke: any of them may cut another off, none may add one. With
+  // the laptop stolen and nobody at the server, the phone must be able to.
+  ['GET', '/api/remote/devices'],
+  ['POST', '/api/remote/devices/:id/revoke'],
   // The linked computers and their sessions; ending a link, or letting one do less here (the route
-  // refuses more), which only take away: with the laptop gone and nobody at the server, the phone
-  // must be able to.
+  // refuses more), which only take away too.
   ['GET', '/api/computers'],
   ['POST', '/api/computers/:id/level'],
   ['POST', '/api/computers/:id/revoke'],
