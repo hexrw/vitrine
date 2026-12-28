@@ -209,6 +209,7 @@ test('On a paired device a link to the Mac’s own Vitrine opens here; a dev ser
     const { search } = new URL(route.request().url());
     const answer = (await (await page.request.get(`/api/todo${search}`)).json()) as TodoResponse;
     for (const { record } of answer.items) {
+      if (record.kind !== 'action') continue;
       if (record.text === ACTIONS.cart.title) record.where = own;
       if (record.text === ACTIONS.checkout.title) record.where = dev;
     }

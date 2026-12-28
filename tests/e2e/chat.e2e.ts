@@ -724,7 +724,7 @@ test('a long conversation: an older page shows as it comes, the row being read s
     expect(seen.filter((r) => r.status === 304).length).toBeGreaterThan(0);
     // The notifications go again, so later specs find the Inbox as they left it.
     const list = (await (await page.request.get('/api/inbox')).json()) as InboxResponse;
-    const ids = list.notifications.filter((n) => n.key === 'oven-e2e').map((n) => n.id);
+    const ids = list.notifications.filter((n) => /^Oven \d$/.test(n.title)).map((n) => n.id);
     await page.request.post('/api/inbox/read', { data: { ids, read: true } });
     await page.request.post('/api/inbox/dismiss', { data: { ids } });
   } finally {
