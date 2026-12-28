@@ -1,6 +1,6 @@
 {
   "name": "vitrine",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "type": "module",
   "description": "A board of Claude Code sessions and the videos, screenshots, diagrams and files each one produced.",
