@@ -86,6 +86,8 @@ export interface TodoKeys {
   step: (by: 1 | -1) => void;
   /** Marks done or drops the selected items; false when none is selected. */
   many: (state: 'done' | 'dropped') => boolean;
+  /** Lists the defaults of the selected questions; false when none is selected. */
+  defaults: () => boolean;
   select: () => unknown;
   view: () => void;
   find: () => void;
@@ -103,6 +105,7 @@ export function useTodoKeys(keys: TodoKeys): void {
     'todo.close': () => keys.many('done') || pressAct('close'),
     'todo.drop': () => keys.many('dropped') || pressAct('drop'),
     'todo.later': () => openMenuOf('[data-act="later-many"]') || openMenuOf('[data-act="later"]'),
+    'todo.default': () => keys.defaults() || pressAct('default'),
     'todo.copy': () => {
       const copy = detailShown()?.querySelector<HTMLElement>('[data-slot="draft"] button');
       if (!copy) return false;

@@ -172,6 +172,8 @@ const LABEL: Record<ShortcutId, string> = {
   'todo.drop': 'Drop: no longer needed; with several selected, all of them',
   'todo.later':
     'Later: put it off until a time you choose next (a reminder: Snooze); with several selected, all of them',
+  'todo.default':
+    'Go with its default: tell the session to do what it said it would; with several selected, their list first',
   'todo.copy': 'Copy the draft',
   'todo.session': 'Open the session behind it',
   'todo.select': 'Select it, or leave it out: the next key acts on all of them',

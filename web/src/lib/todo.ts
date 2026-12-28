@@ -113,6 +113,12 @@ export const todoSessionTitle = (session: TodoSession) =>
     ticket: session.ticket,
   });
 
+/** A session's ticket and title, as a second line says them. */
+export function sessionWords(session: TodoSession): string {
+  const { ticket, name } = todoSessionTitle(session);
+  return ticket ? `${ticket} ${name}` : name;
+}
+
 /**
  * Groups in the order of their first item, those without a project or ticket last; items keep their
  * order inside a group.

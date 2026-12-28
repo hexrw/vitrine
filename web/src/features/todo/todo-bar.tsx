@@ -7,6 +7,7 @@ import {
   BookOpen,
   CalendarDays,
   Check,
+  CheckCheck,
   Ellipsis,
   Hourglass,
   ListChecks,
@@ -34,6 +35,7 @@ import { FILTERS, TODO_PAGE } from '@/lib/glossary';
 import { PANEL } from '@/lib/glossary-panel';
 import { REMINDERS } from '@/lib/glossary-reminders';
 import {
+  DEFAULTS,
   DROP,
   LATER,
   MARK_DONE,
@@ -276,6 +278,8 @@ export function SelectionBar({
   onClose,
   onLater,
   onBack,
+  defaults,
+  onDefaults,
   onClear,
 }: {
   chosen: number;
@@ -287,6 +291,9 @@ export function SelectionBar({
   onLater: (arg: string) => void;
   /** Brings them back, in the view of what was put off. */
   onBack: (() => void) | null;
+  /** How many of them are questions with a default. */
+  defaults: number;
+  onDefaults: () => void;
   onClear: () => void;
 }) {
   return (
@@ -319,6 +326,16 @@ export function SelectionBar({
         disabled={pending}
         onClick={() => onClose('dropped')}
       />
+      {defaults > 0 && (
+        <ActButton
+          act="default-many"
+          label={`${DEFAULTS.goMany} (${defaults})`}
+          shortcut="todo.default"
+          icon={CheckCheck}
+          disabled={pending}
+          onClick={onDefaults}
+        />
+      )}
       <LaterButton act="later-many" count={chosen} disabled={pending} onChoose={onLater} />
       {onBack && (
         <ActButton

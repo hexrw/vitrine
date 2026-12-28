@@ -14,6 +14,7 @@ import { StateShape } from '@/components/state-shape';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { draftOf } from '@/features/answers/answer-drafts';
+import { useAnswerQuestion } from '@/features/answers/use-answer-question';
 import { useOfferActions } from '@/features/palette/page-actions';
 import { useWaiting } from '@/features/panel/use-waiting';
 import { useDocumentTitle } from '@/hooks/use-document-title';
@@ -54,6 +55,7 @@ import {
   type TodoPlace,
   unlistedAsks,
 } from '@/lib/todo';
+import { defaultLines } from '@/lib/todo-default';
 import { LATER_PICK, laterUntil } from '@/lib/todo-later';
 import {
   countLines,
@@ -72,6 +74,7 @@ import { arrangeTodo, type TodoOrder } from '@/lib/todo-order';
 import { openRemind } from '../reminders/remind-store';
 import { PickTime, useReminderActs } from '../reminders/reminder-rows';
 import { CloseOlder } from './close-older';
+import { DefaultsDialog } from './defaults-dialog';
 import { BarActions, BarName, FindField, SelectionBar, Views } from './todo-bar';
 import { TodoDetail } from './todo-detail';
 import { type ListActs, TodoList } from './todo-list';
@@ -348,6 +351,10 @@ export function TodoPage() {
     change.close(chosenItems(), state);
     return true;
   };
+  const { goWithDefaults } = useAnswerQuestion();
+  const defaults = defaultLines(chosenItems());
+  /** The list of them shows, before the press that agrees. */
+  const [agreeing, setAgreeing] = useState(false);
   const [older, setOlder] = useState(false);
 
   const set = (patch: { view?: TodoPlace; kind?: string; group?: TodoGroupBy }) =>
@@ -385,6 +392,10 @@ export function TodoPage() {
       focusLine(next);
     },
     many: closeMany,
+    defaults: () => {
+      if (defaults.length > 0) setAgreeing(true);
+      return chosen.length > 0;
+    },
     select: () => {
       if (view === 'closed' || line?.kind !== 'item') return false;
       select(line.key, !selected.has(line.key));
@@ -486,6 +497,8 @@ export function TodoPage() {
           onClose={closeMany}
           onLater={laterMany}
           onBack={place === 'later' ? () => change.back(chosenItems()) : null}
+          defaults={defaults.length}
+          onDefaults={() => setAgreeing(true)}
           onClear={() => setSelected(new Set())}
         />
       )}
@@ -667,6 +680,13 @@ export function TodoPage() {
         reminders={reminders}
       />
       {reminders.dialog}
+      {agreeing && defaults.length > 0 && (
+        <DefaultsDialog
+          lines={defaults}
+          onGo={() => void goWithDefaults(defaults)}
+          onClose={() => setAgreeing(false)}
+        />
+      )}
       {putting && (
         <PickTime
           title={LATER.pickTitle}

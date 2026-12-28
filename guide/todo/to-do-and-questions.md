@@ -29,6 +29,8 @@ At the top of the page: **Find in this list** (/), **Filters** (F), which keeps 
    - **Answer** while the session's cache is still warm: it goes at once.
    - Once the cache has expired: **Send with the next prompt** (it waits for the next time you prompt the session, at no extra cost) or **Send now and wake** (it shows what that will read again).
 
+When the question says what the session does meanwhile, **Go with its default** beside those words agrees to it in one press. It goes at once while the session's cache is warm, else with your next prompt; it never wakes a session. With several questions selected, **Go with their defaults** lists each question and its default before you agree.
+
 An answer kept for the next prompt shows on To do under the items, on the session's page and in its bar, with **Send now**, **Edit** and **Withdraw**; the session's row counts them. An answer you have begun is kept while you look at another line.
 
 ## Close an action item
@@ -55,6 +57,7 @@ A session's page opens with its **Verified** block: what was checked and how. Pr
 | E | **Mark done**, or **Mark answered** |
 | D | **Drop** |
 | L | **Later**: then choose the time (on a reminder, **Snooze**) |
+| Y | **Go with its default** |
 | C | **Copy the draft** |
 | O | **Open the session** |
 | X | **Select** the line; E and D then act on all selected |

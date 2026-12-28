@@ -7,6 +7,7 @@ import { Link } from '@tanstack/react-router';
 import {
   AlarmClock,
   Check,
+  CheckCheck,
   ChevronDown,
   CircleCheck,
   ClipboardCopy,
@@ -47,6 +48,7 @@ export const TODO_ICONS: Partial<Record<TodoAction, LucideIcon>> = {
   close: Check,
   drop: X,
   reopen: RotateCcw,
+  default: CheckCheck,
   later: AlarmClock,
   back: Undo2,
   select: CircleCheck,

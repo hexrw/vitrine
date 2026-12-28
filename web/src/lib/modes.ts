@@ -344,6 +344,7 @@ export const MENUS: {
     close: 'both',
     drop: 'both',
     reopen: 'both',
+    default: 'both',
     later: 'both',
     back: 'both',
     select: 'both',

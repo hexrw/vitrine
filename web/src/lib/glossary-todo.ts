@@ -219,6 +219,30 @@ export const ANSWER = {
   dialogFailed: 'Could not answer the dialog',
 } as const;
 
+/** Agreeing to what a session does if nobody answers its question. */
+export const DEFAULTS = {
+  go: 'Go with its default',
+  /** For the selected questions, their number after it. */
+  goMany: 'Go with their defaults',
+  /** What the session is told, in the owner's name. */
+  answer: (words: string) => `Yes, go with your default: ${words}`,
+  title: 'Go with these defaults?',
+  about:
+    'Each session is told so as if you had typed it: at once while its cache is warm, else with your next prompt to it. None is woken.',
+  confirm: (n: number) => `Go with ${n === 1 ? 'it' : `all ${n}`}`,
+  cancel: 'Not yet',
+  went: (n: number) =>
+    n === 1 ? 'Went with the default of 1 question' : `Went with the defaults of ${n} questions`,
+  allSent: 'Sent to their sessions',
+  allKept: 'Kept for the next prompt to each session',
+  someKept: (sent: number, kept: number) =>
+    `${sent} ${sent === 1 ? 'was' : 'were'} sent at once; Undo takes back the other${kept === 1 ? '' : ` ${kept}`}`,
+  takenBack: (n: number) =>
+    n === 1
+      ? 'Taken back; the question is open again'
+      : `Taken back; ${n} questions are open again`,
+} as const;
+
 /** Putting an item off until a time: the button and menu entry, its choices, what the page says. */
 export const LATER = {
   name: 'Later',

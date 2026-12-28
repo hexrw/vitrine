@@ -10,22 +10,20 @@ import type { AnswerTarget } from '@shared/answers';
 import type { QuestionRecord } from '@shared/types';
 import { ChevronDown, CornerDownLeft } from 'lucide-react';
 import { lazy, type ReactNode, Suspense, useEffect, useId, useRef, useState } from 'react';
-import { toast } from 'sonner';
-import { useGiveAnswer, useWithdrawAnswer } from '@/api/answers';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Kbd } from '@/components/ui/kbd';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { CardActions, useInCardSheet } from '@/features/conversation/card-frame';
-import { toastFailure } from '@/features/errors/toast-failure';
 import { VoiceButton } from '@/features/voice/voice-button';
 import { useNow } from '@/hooks/use-now';
 import { phoneNow } from '@/hooks/use-phone';
 import { loadQuestionRich } from '@/lazy';
 import { type AnswerButton, type AnswerPlan, answerPlan } from '@/lib/answers';
 import { enterMeans } from '@/lib/composing';
-import { ANSWER, QUESTION_CARD } from '@/lib/glossary-todo';
+import { ANSWER, DEFAULTS, QUESTION_CARD } from '@/lib/glossary-todo';
 import {
   type ChoiceView,
   clock,
@@ -34,9 +32,11 @@ import {
   questionView,
   secondsLeft,
 } from '@/lib/question-card';
+import { keyHint } from '@/lib/row-menu';
+import { defaultAnswer, defaultOf, defaultWay } from '@/lib/todo-default';
 import { cn } from '@/lib/utils';
-import { toastUndo } from '../todo/undo';
-import { draftOf, dropDraft, keepDraft } from './answer-drafts';
+import { draftOf, keepDraft } from './answer-drafts';
+import { useAnswerQuestion } from './use-answer-question';
 
 const QuestionRich = lazy(loadQuestionRich);
 
@@ -395,14 +395,56 @@ export function QuestionAnswerBox({
       )}
       <WaitLine until={question.waitingUntil} />
       {view.meanwhile && (
-        <p className="text-muted-foreground text-xs">
-          {QUESTION_CARD.meanwhile}: {view.meanwhile}
-        </p>
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+          <p className="min-w-0 text-muted-foreground text-xs [overflow-wrap:anywhere]">
+            {QUESTION_CARD.meanwhile}: {view.meanwhile}
+          </p>
+          {target && question.state === 'open' && (
+            <GoWithDefault question={question} target={target} keyed={more !== undefined} />
+          )}
+        </div>
       )}
       {target && question.state === 'open' && (
         <QuestionAnswer question={question} target={target} view={view} more={more} />
       )}
     </div>
+  );
+}
+
+/** One press agrees to the default, whose words stand beside it. */
+function GoWithDefault({
+  question,
+  target,
+  keyed,
+}: {
+  question: QuestionRecord;
+  target: AnswerTarget;
+  /** The page answers its key (To do's detail). */
+  keyed: boolean;
+}) {
+  const { answer, pending } = useAnswerQuestion();
+  const words = defaultOf(question);
+  if (words === null) return null;
+  return (
+    <Button
+      type="button"
+      size="sm"
+      variant="outline"
+      data-act="default"
+      disabled={pending}
+      aria-keyshortcuts={keyed ? 'y' : undefined}
+      onClick={() => {
+        const { via, atOnce } = defaultWay(question, target, Date.now());
+        void answer(question, defaultAnswer(words), via, atOnce);
+      }}
+    >
+      {DEFAULTS.go}
+      {keyed && (
+        <Kbd aria-hidden="true" className="-mr-1 bg-fill pointer-coarse:hidden">
+          {keyHint({ shortcut: 'todo.default' })}
+        </Kbd>
+      )}
+    </Button>
   );
 }
 
@@ -418,43 +460,20 @@ function QuestionAnswer({
   more?: ReactNode;
 }) {
   const now = useNow();
-  const give = useGiveAnswer();
-  const withdraw = useWithdrawAnswer();
+  const { answer, pending } = useAnswerQuestion();
   return (
     <AnswerComposer
       question={question.text}
       options={question.options}
       plan={answerPlan(target, now)}
-      pending={give.isPending}
+      pending={pending}
       choices={view.plainOptions ? undefined : view.choices}
       multiple={view.multiple}
       freeText={view.freeText}
       explain={explainChoice}
       draftKey={question.id}
       more={more}
-      onSend={(text, button) =>
-        // mutateAsync: the box goes once the question leaves the list, and its toasts with it
-        // would not show with mutate's callbacks.
-        give.mutateAsync({ question: question.id, text, via: button.via }).then(
-          () => {
-            dropDraft(question.id);
-            if (button.via !== 'next') {
-              toast.success(ANSWER.sentToast, { description: question.text });
-              return;
-            }
-            toastUndo(
-              ANSWER.keptToast,
-              () =>
-                void withdraw.mutateAsync(question.id).then(
-                  () => toast.success(ANSWER.withdrawnToast),
-                  (error: Error) => toastFailure(ANSWER.sendFailed, error),
-                ),
-              question.text,
-            );
-          },
-          (error: Error) => toastFailure(ANSWER.sendFailed, error),
-        )
-      }
+      onSend={(text, button) => void answer(question, text, button.via)}
     />
   );
 }

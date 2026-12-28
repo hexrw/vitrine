@@ -524,3 +524,60 @@ test('Later: put off by its key, counted no more, in a view of its own, back by 
     await page.request.post('/api/todo/close', { data: { ids: [id], state: 'dropped' } });
   }
 });
+
+test('Go with its default: one by its key, taken back; two selected after their list', async ({
+  page,
+}) => {
+  const ask = async (text: string, defaultAction: string | null) => {
+    const res = await page.request.post(`/api/sessions/${SESSIONS.checkout.id}/records`, {
+      data: { kind: 'question', text, ...(defaultAction ? { defaultAction } : {}) },
+    });
+    expect(res.status()).toBe(201);
+    return ((await res.json()) as { record: { id: string } }).record.id;
+  };
+  const KEEP = 'Default: keep the old endpoint?';
+  const ids = [
+    await ask(KEEP, 'keep it for one release'),
+    await ask('Default: show the total twice?', 'show it once'),
+    await ask('Default: which colour?', null),
+  ];
+  const headers = await hostedHeaders(page);
+  const sent: string[] = [];
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && r.url().endsWith('/api/hosted-sessions/answers')) {
+      sent.push((r.postDataJSON() as { text: string }).text);
+    }
+  });
+  const lines = page.getByRole('main').locator('li[data-todo]').filter({ hasText: 'Default:' });
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/todo');
+    await expect(lines).toHaveCount(3);
+    const detail = await openTodo(page, KEEP);
+    await expect(detail).toContainText('Meanwhile: keep it for one release');
+    await expect(detail.getByRole('button', { name: 'Go with its default' })).toBeVisible();
+    await page.keyboard.press('y');
+    await expect(lines).toHaveCount(2);
+    expect(sent).toEqual(['Yes, go with your default: keep it for one release']);
+    // The session is not one Vitrine runs, so the answer waits for its prompt: z takes it back.
+    await page.keyboard.press('z');
+    await expect(lines).toHaveCount(3);
+
+    // Three selected, two with a default: they are listed first, and one press agrees.
+    for (const line of await lines.all()) {
+      await line.hover();
+      await line.getByRole('checkbox').click();
+    }
+    await page.getByRole('button', { name: 'Go with their defaults (2)' }).click();
+    const dialog = page.getByRole('alertdialog');
+    await expect(dialog.getByRole('listitem')).toHaveCount(2);
+    await expect(dialog).toContainText('show it once');
+    await dialog.getByRole('button', { name: 'Go with all 2' }).click();
+    await expect(lines).toHaveCount(1);
+    expect(sent).toHaveLength(3);
+  } finally {
+    for (const id of ids)
+      await page.request.delete(`/api/hosted-sessions/answers/${id}`, { headers });
+    await page.request.post('/api/todo/close', { data: { ids, state: 'dropped' } });
+  }
+});

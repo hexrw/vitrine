@@ -23,7 +23,7 @@ import { PANEL } from './glossary-panel';
 import { NEW_ROUTINE, ROUTINE_ACTIONS, ROUTINES_PAGE } from './glossary-routines';
 import { AFTER_SLEEP, CAN, PHONE_FIT, TERMINAL } from './glossary-terminal';
 import { CONNECTIONS } from './glossary-tickets';
-import { DROP, MARK_ANSWERED, MARK_DONE, OPEN_WHERE, REOPEN } from './glossary-todo';
+import { DEFAULTS, DROP, MARK_ANSWERED, MARK_DONE, OPEN_WHERE, REOPEN } from './glossary-todo';
 import {
   ADD_MAILBOX,
   ENTRY_ACTIONS,
@@ -249,7 +249,7 @@ function shownIn(scope: ShortcutScope): MenuEntry[] {
     case 'todo':
       return [
         { kind: 'action', where: 'https://example.com/pull/7', draft: 'Thanks' },
-        { kind: 'question' },
+        { kind: 'question', defaultAction: 'keep it' },
       ].flatMap((record) =>
         (['h1', null] as const).flatMap((hostedId) =>
           todoMenu(
@@ -808,6 +808,14 @@ describe('an action item or question: To do and its session’s page offer the s
       session: { id: 'c1', hostedId: 'h1', status: 'ended', hostedState: 'sleeping' },
     } as unknown as TodoItem;
     expect(ids(asleep)).toEqual(['close', 'drop']);
+  });
+
+  test('Go with its default on an open question that has one, its words under it', () => {
+    const entry = (it: TodoItem) => both(it).todo.find((e) => e.id === 'default');
+    const asks = { kind: 'question', defaultAction: 'keep it' };
+    expect(entry(item(asks))).toMatchObject({ label: DEFAULTS.go, note: 'keep it' });
+    expect(entry(item({ ...asks, defaultAction: null }))).toBeUndefined();
+    expect(entry(item({ ...asks, state: 'answered' }))).toBeUndefined();
   });
 
   test('Later on what can wait, Bring back on what was put off', () => {

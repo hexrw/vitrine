@@ -9,6 +9,7 @@ import {
   ANSWER,
   CLOSED_TOAST,
   COPY_DRAFT,
+  DEFAULTS,
   DESELECT,
   DROP,
   HISTORY,
@@ -31,6 +32,7 @@ export type TodoAction =
   | 'close'
   | 'drop'
   | 'reopen'
+  | 'default'
   | 'later'
   | 'back'
   | 'select'
@@ -102,6 +104,7 @@ export const todoViewOf = (record: TodoItem['record']): TodoView =>
 
 export function todoMenu(item: TodoMenuItem, ctx: TodoMenuContext): MenuEntry<TodoAction>[] {
   const r = item.record;
+  const byDefault = r.kind === 'question' ? r.defaultAction?.trim() || null : null;
   const saving = ctx.busy ? ROW_MENU.saving : null;
   const open = ctx.view === 'open';
   const now = ctx.now ?? Date.now();
@@ -143,6 +146,17 @@ export function todoMenu(item: TodoMenuItem, ctx: TodoMenuContext): MenuEntry<To
       : null,
     r.kind === 'action' && opensHere(r.where, ctx.viewer)
       ? { id: 'link', label: OPEN_WHERE, group: 'open', ...key('todo.open') }
+      : null,
+    open && byDefault !== null
+      ? {
+          id: 'default',
+          label: DEFAULTS.go,
+          // What it agrees to, in the session's words.
+          note: byDefault,
+          group: 'answer',
+          disabled: saving,
+          ...key('todo.default'),
+        }
       : null,
     // An ended session will not settle it: Drop comes first.
     ...(sessionEnded(item.session) ? [drop, close] : [close, drop]),

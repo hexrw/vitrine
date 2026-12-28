@@ -36,10 +36,10 @@ import {
   improvementKey,
   reminderKey,
   sessionEnded,
+  sessionWords,
   settledText,
   type TodoGroup,
   type TodoPlace,
-  todoSessionTitle,
 } from './todo';
 import { urgencyReason } from './todo-order';
 
@@ -182,12 +182,6 @@ export const countLines = (sections: readonly TodoSection[]): number =>
   sections.reduce((n, s) => n + s.lines.filter((l) => l.kind !== 'answers').length, 0);
 
 // ------------------------------------------------------------------ a line's words
-
-/** A session's ticket and title, as a second line says them. */
-export function sessionWords(session: TodoSession): string {
-  const { ticket, name } = todoSessionTitle(session);
-  return ticket ? `${ticket} ${name}` : name;
-}
 
 /** What a dialog asks, in one line: its question, the call it wants allowed, or what it waits for. */
 export function dialogWords(d: TodoDialog): string {

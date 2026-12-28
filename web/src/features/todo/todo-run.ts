@@ -1,6 +1,7 @@
 // What an action item or question's controls do, wherever it shows (To do, its session's page):
 // one function behind its buttons, its row's menu and the palette (docs/web.md, "Where an action
 // lives"), closing and reopening through To do's own writes and words.
+import type { AnswerTarget } from '@shared/answers';
 import type { TodoSession } from '@shared/types';
 import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -19,6 +20,7 @@ import { whenLabel } from '@/lib/format-when';
 import { ROW_MENU } from '@/lib/glossary-menus';
 import { CLOSED_TOAST, LATER } from '@/lib/glossary-todo';
 import { focusAfter } from '@/lib/row-menu';
+import { defaultOf } from '@/lib/todo-default';
 import { laterToast, laterUntil, undoLater } from '@/lib/todo-later';
 import {
   closedToast,
@@ -27,12 +29,13 @@ import {
   type TodoMenuItem,
   whereLink,
 } from '@/lib/todo-menu';
+import { useAnswerQuestion } from '../answers/use-answer-question';
 import { copyText } from '../terminal/clipboard';
 import { toastUndo } from './undo';
 
 /** What running an item's action needs: its record, its session and whether Vitrine runs it. */
 export interface TodoRunItem extends TodoMenuItem {
-  session: Pick<TodoSession, 'id' | 'hostedId'>;
+  session: Pick<TodoSession, 'id'> & AnswerTarget;
 }
 
 /**
@@ -179,6 +182,7 @@ export type TodoRunner = (item: TodoRunItem, id: TodoAction, arg?: string) => vo
  */
 export function useTodoRun(change: TodoChange): TodoRunner {
   const navigate = useNavigate();
+  const { goWithDefault } = useAnswerQuestion();
   return (item, id, arg) => {
     const r = item.record;
     switch (id) {
@@ -204,6 +208,11 @@ export function useTodoRun(change: TodoChange): TodoRunner {
       case 'reopen':
         change.reopen(r);
         return;
+      case 'default': {
+        const words = defaultOf(r);
+        if (words !== null) void goWithDefault({ item, words });
+        return;
+      }
       case 'later': {
         const until = laterUntil(arg, Date.now());
         if (until !== null) change.later([item], until);
