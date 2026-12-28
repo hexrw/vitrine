@@ -420,7 +420,9 @@ test('a session archives itself: shown while its turn runs, Cancel, then archive
       .toBe('self');
     await expect.poll(async () => (await s.find(made.id))?.state).toBe('sleeping');
     await page.goto('/inbox');
-    const notice = page.getByText('Coupon form archived itself');
+    const notice = page
+      .locator('li[data-notification]')
+      .filter({ hasText: 'Coupon form archived itself' });
     await expect(notice).toHaveCount(1);
     expect(problems).toEqual([]);
   } finally {

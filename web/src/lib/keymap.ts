@@ -113,12 +113,20 @@ export type ShortcutId =
   | 'inbox.prev'
   | 'inbox.open'
   | 'inbox.go'
+  | 'inbox.act'
   | 'inbox.read'
   | 'inbox.dismiss'
   | 'inbox.dismissRead'
   | 'inbox.readAll'
+  | 'inbox.quiet'
   | 'inbox.mute'
+  | 'inbox.muteSession'
   | 'inbox.unread'
+  | 'inbox.view'
+  | 'inbox.search'
+  | 'inbox.filters'
+  | 'inbox.menu'
+  | 'inbox.undo'
   | 'calendar.today'
   | 'calendar.prev'
   | 'calendar.next'
@@ -317,16 +325,26 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'skills.toggleGroup', keys: ['o'] },
   ],
   inbox: [
-    { id: 'inbox.next', keys: ['j'] },
-    { id: 'inbox.prev', keys: ['k'] },
-    { id: 'inbox.open', keys: ['Enter'], listed: true },
+    { id: 'inbox.next', keys: ['j', 'ArrowDown'] },
+    { id: 'inbox.prev', keys: ['k', 'ArrowUp'] },
+    { id: 'inbox.open', keys: ['Enter'] },
     { id: 'inbox.go', keys: ['o'] },
+    // The main thing to do about it; never a proposal's Accept.
+    { id: 'inbox.act', keys: ['y'] },
     { id: 'inbox.read', keys: ['r'] },
     { id: 'inbox.dismiss', keys: ['e'] },
     { id: 'inbox.dismissRead', keys: ['c'] },
     { id: 'inbox.readAll', keys: ['a'] },
+    { id: 'inbox.quiet', keys: ['q'] },
     { id: 'inbox.mute', keys: ['m'] },
+    { id: 'inbox.muteSession', keys: ['s'] },
     { id: 'inbox.unread', keys: ['u'] },
+    { id: 'inbox.view', keys: ['v'] },
+    { id: 'inbox.search', keys: ['/'] },
+    { id: 'inbox.filters', keys: ['f'] },
+    { id: 'inbox.menu', keys: ['.'] },
+    // While the toast that offers it shows.
+    { id: 'inbox.undo', keys: ['z'] },
   ],
   panel: [
     // The card's main button, as in the chat (features/chat/card-keys.tsx answers it).

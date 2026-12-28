@@ -2,14 +2,28 @@ import { describe, expect, test } from 'bun:test';
 import type { InboxNotification, InboxToast } from '@shared/types';
 import {
   appPath,
+  broughtBack,
+  chooseKind,
+  dismissedSince,
   filterInbox,
-  foldDay,
+  finishedParts,
+  foldQuiet,
   groupByDay,
+  groupBySession,
   inboxCounts,
+  inboxFind,
+  kindChoice,
+  kindsOf,
   lineIds,
   namedLines,
+  nextView,
+  noticeMark,
+  noticeSecond,
   parseInboxSearch,
+  pictureBy,
+  replyBy,
   senderOfNotice,
+  sessionOf,
   stepTo,
   stripNotices,
   toastKey,
@@ -67,6 +81,61 @@ describe('the filters', () => {
     expect(ids({ severity: 'warning', show: 'unread' })).toEqual(['a']);
   });
 
+  test('with only unread shown, the one read a moment ago keeps its place', () => {
+    const ids = (stay: string | null) =>
+      filterInbox(LIST, { show: 'unread' }, stay).map((n) => n.id);
+    expect(ids('b')).toEqual(['a', 'b', 'c', 'e']);
+    expect(ids(null)).toEqual(['a', 'c', 'e']);
+  });
+
+  test('the views follow each other, the first after the last', () => {
+    expect(nextView('all')).toBe('unread');
+    expect(nextView('unread')).toBe('dismissed');
+    expect(nextView('dismissed')).toBe('all');
+  });
+
+  test('the server is asked for dismissed ones and for words of two characters or more', () => {
+    expect(inboxFind({})).toBeNull();
+    expect(inboxFind({ show: 'unread', kind: 'done' })).toBeNull();
+    expect(inboxFind({ q: 'c' })).toBeNull();
+    expect(inboxFind({ show: 'dismissed' })).toEqual({ view: 'dismissed', q: '' });
+    // Words alone find dismissed ones too; with a view, that view's.
+    expect(inboxFind({ q: 'cart' })).toEqual({ view: 'any', q: 'cart' });
+    expect(inboxFind({ show: 'dismissed', q: 'cart' })).toEqual({ view: 'dismissed', q: 'cart' });
+    expect(inboxFind({ show: 'unread', q: 'cart' })).toEqual({ view: 'all', q: 'cart' });
+  });
+
+  test('the words in the address: trimmed, a number too, at most what the server takes', () => {
+    expect(parseInboxSearch({ show: 'dismissed', q: ' cart ' })).toEqual({
+      show: 'dismissed',
+      q: 'cart',
+    });
+    expect(parseInboxSearch({ q: 42 })).toEqual({ q: '42' });
+    expect(parseInboxSearch({ q: '  ' })).toEqual({});
+    expect(parseInboxSearch({ q: 'x'.repeat(300) }).q).toHaveLength(100);
+  });
+
+  test('brought back as it was: unread when it was unread until dismissed', () => {
+    const back = (readAt: number, dismissedAt: number) =>
+      broughtBack({ id: 'a', readAt, dismissedAt });
+    expect(back(5, 5)).toEqual({ id: 'a', readAt: null, dismissedAt: null });
+    expect(back(3, 5)).toEqual({ id: 'a', readAt: 3, dismissedAt: null });
+  });
+
+  test('how many were dismissed since then', () => {
+    const list = [
+      note('x', 1, { dismissedAt: 50 }),
+      note('y', 1, { dismissedAt: 10 }),
+      note('z', 1),
+    ];
+    expect(dismissedSince(list, 20)).toBe(1);
+  });
+
+  test('the notice open on a phone is in the address; what is no id is left out', () => {
+    expect(parseInboxSearch({ open: '019b-7c_a' })).toEqual({ open: '019b-7c_a' });
+    expect(parseInboxSearch({ open: '../x' })).toEqual({});
+  });
+
   test('counts: all, unread, and the kinds in the order Settings lists them', () => {
     expect(inboxCounts(LIST)).toEqual({
       all: 5,
@@ -96,37 +165,228 @@ describe('by day', () => {
   });
 });
 
-describe('foldDay: a day’s housekeeping of one kind as one row', () => {
-  const day = {
-    day: '2026-12-10',
-    items: [
-      note('a1', at(10, 12), { kind: 'archived' }),
-      note('n1', at(10, 11)),
-      note('a2', at(10, 10), { kind: 'archived', count: 3 }),
-      note('n2', at(10, 9)),
-      note('p1', at(10, 8), { kind: 'plugin-update' }),
-      note('r1', at(10, 7), { kind: 'resumed', severity: 'warning' }),
-      note('r2', at(10, 6), { kind: 'resumed', severity: 'warning' }),
-    ],
-  };
-  const lines = foldDay(day);
-  const drawn = lines.map((l) => (l.fold === null ? l.item.id : [l.kind, l.count]));
+describe('by session', () => {
+  const of = (id: string, latestAt: number, sessionId: string | null, label?: string) =>
+    note(id, latestAt, {
+      sessionId,
+      about: label
+        ? { type: 'session', id: sessionId ?? '', label, path: `/s/${sessionId}` }
+        : null,
+    });
+  const list = [
+    of('own', at(10, 14), null),
+    of('d1', at(9, 9), 'docs'),
+    of('c1', at(10, 12), 'cart', 'Its old title'),
+    of('d2', at(10, 13), 'docs'),
+    of('c2', at(8, 9), 'cart'),
+    of('x1', at(1, 9), 'gone'),
+  ];
 
-  test('two or more stand where the newest stood, counting what each holds; the rest as they were', () => {
-    expect(drawn).toEqual([['archived', 4], 'n1', 'n2', 'p1', 'r1', 'r2']);
+  test('the session with the newest notice first, those about none last, order kept in each', () => {
+    const groups = groupBySession(list, (id) => (id === 'docs' ? 'Write the docs' : null));
+    expect(groups.map((g) => [g.sessionId, g.title, g.items.map((n) => n.id)])).toEqual([
+      ['docs', 'Write the docs', ['d2', 'd1']],
+      // Not on the board: the title a notice about it carries, else none.
+      ['cart', 'Its old title', ['c1', 'c2']],
+      ['gone', null, ['x1']],
+      [null, null, ['own']],
+    ]);
   });
 
-  test('notes, one of a kind and warnings never fold', () => {
-    expect(foldDay({ day: day.day, items: day.items.filter((n) => n.id !== 'a2') })).toHaveLength(
-      6,
+  test('one session’s alone, from the address', () => {
+    expect(parseInboxSearch({ session: 'cart', group: 'session' })).toEqual({
+      session: 'cart',
+      group: 'session',
+    });
+    expect(parseInboxSearch({ session: '../cart', group: 'kind' })).toEqual({});
+    expect(filterInbox(list, { session: 'cart' }).map((n) => n.id)).toEqual(['c1', 'c2']);
+    expect(inboxFind({ session: 'cart' })).toBeNull();
+    expect(inboxFind({ session: 'cart', q: 'total' })).toEqual({
+      view: 'any',
+      q: 'total',
+      session: 'cart',
+    });
+  });
+
+  test('muted with the session it is about, else the one that sent it', () => {
+    expect(sessionOf(note('a', 0, { sessionId: 'cart' }))).toBe('cart');
+    expect(sessionOf(note('b', 0, { fromSession: { id: 'docs', label: 'Docs' } }))).toBe('docs');
+    expect(sessionOf(note('c', 0))).toBeNull();
+  });
+});
+
+describe('a line’s mark and second line', () => {
+  test('a cross for a failure, a diamond for another warning, a tick for finished work, else a ring', () => {
+    const mark = (kind: string, severity: InboxNotification['severity'] = 'info') =>
+      noticeMark({ kind, severity });
+    expect(mark('problem', 'warning')).toBe('failed');
+    // A failure is one however loud it was sent.
+    expect(mark('routine-failed', 'notice')).toBe('failed');
+    expect(mark('plan-limit', 'warning')).toBe('waiting');
+    expect(mark('resumed', 'warning')).toBe('waiting');
+    expect(mark('work-finished')).toBe('done');
+    expect(mark('done')).toBe('done');
+    expect(mark('note')).toBe('idle');
+    expect(mark('a-kind-of-a-later-build')).toBe('idle');
+  });
+
+  test('the session it is about; its kind where the title names that session, or it is about none', () => {
+    const about = { type: 'session' as const, id: 'c1', label: 'Fix the cart', path: '/s/c1' };
+    const second = (fields: Partial<InboxNotification>) =>
+      noticeSecond(note('CI is red', 0, fields), 'Problem');
+    expect(second({ about })).toBe('Fix the cart');
+    expect(second({ about, title: '“Docs” typed into “Fix the cart”' })).toBe('Problem');
+    expect(second({ about: { ...about, type: 'setting', label: 'Daily limit' } })).toBe('Problem');
+    expect(second({})).toBe('Problem');
+  });
+
+  test('finished work says what its session said last, when it said something', () => {
+    const second = (body: string | null) =>
+      noticeSecond(
+        note('Fix the cart finished, 34 min', 0, { kind: 'work-finished', body }),
+        'Done',
+      );
+    expect(second('The total is right again.\n3 pictures, PR #12')).toBe(
+      'The total is right again.',
     );
-    expect(foldDay({ day: day.day, items: [] })).toEqual([]);
+    expect(second('3 pictures, PR #12')).toBe('3 pictures, PR #12');
+    expect(second(null)).toBe('Done');
+  });
+});
+
+describe('finished work, read without opening the session', () => {
+  test('its body: what was said, and what was made', () => {
+    expect(finishedParts('The total is right.\n3 pictures, 1 video, PR #12')).toEqual({
+      said: 'The total is right.',
+      made: '3 pictures, 1 video, PR #12',
+    });
+    expect(finishedParts('MR !7')).toEqual({ said: null, made: 'MR !7' });
+    expect(finishedParts('3 pictures show the bug')).toEqual({
+      said: '3 pictures show the bug',
+      made: null,
+    });
+    expect(finishedParts(null)).toEqual({ said: null, made: null });
+  });
+
+  test('the reply it is about, not one written since', () => {
+    const replies = [
+      { at: 300, text: 'later' },
+      { at: 200, text: 'then' },
+      { at: 100, text: 'before' },
+    ];
+    expect(replyBy(replies, 250)).toBe('then');
+    expect(replyBy(replies, 50)).toBeNull();
+    expect(replyBy([{ at: null, text: 'undated' }], 50)).toBeNull();
+  });
+
+  test('the newest picture by then, or a video that has a still', () => {
+    const item = (id: number, kind: 'image' | 'video' | 'note', createdAt: number, keys = {}) => ({
+      id,
+      kind,
+      title: null,
+      createdAt,
+      thumbKey: null,
+      posterKey: null,
+      objectKey: `s/${id}`,
+      ...keys,
+    });
+    const items = [
+      item(1, 'image', 10, { thumbKey: 's/1-thumb.jpg' }),
+      item(2, 'video', 30),
+      item(3, 'note', 40),
+      item(4, 'video', 20, { posterKey: 's/4.jpg' }),
+      item(5, 'image', 90),
+    ];
+    expect(pictureBy(items, 50)).toMatchObject({ item: { id: 4 }, key: 's/4.jpg' });
+    expect(pictureBy(items, 15)?.key).toBe('s/1-thumb.jpg');
+    expect(pictureBy(items, 100)).toMatchObject({ item: { id: 5 }, key: 's/5' });
+    expect(pictureBy([], 50)).toBeNull();
+  });
+});
+
+describe('foldQuiet: a group’s quiet notices as one line', () => {
+  const read = { readAt: at(10, 13) };
+  const items = [
+    note('a1', at(10, 12), { kind: 'archived', ...read }),
+    note('n1', at(10, 11), read),
+    note('a2', at(10, 10), { kind: 'archived', count: 3, ...read }),
+    note('fresh', at(10, 9), { kind: 'archived' }),
+    note('p1', at(10, 8), { kind: 'plugin-update', ...read }),
+    note('r1', at(10, 7), { kind: 'resumed', severity: 'warning', ...read }),
+  ];
+  const QUIET = ['archived', 'plugin-update', 'resumed'];
+  const drawn = (lines: ReturnType<typeof foldQuiet>) =>
+    lines.map((l) => (l.fold === null ? l.item.id : l.items.map((n) => n.id)));
+
+  test('the read ones of every quiet kind in one line, the last; a warning and an unread one stay', () => {
+    expect(drawn(foldQuiet('today', items, QUIET))).toEqual([
+      'n1',
+      'fresh',
+      'r1',
+      ['a1', 'a2', 'p1'],
+    ]);
+  });
+
+  test('one alone stands as it is, and nothing folds while no kind is quiet', () => {
+    expect(drawn(foldQuiet('today', items, ['plugin-update']))).toEqual(items.map((n) => n.id));
+    expect(drawn(foldQuiet('today', items, []))).toEqual(items.map((n) => n.id));
+    expect(foldQuiet('today', [], QUIET)).toEqual([]);
+  });
+
+  test('one read a moment ago keeps its place', () => {
+    expect(drawn(foldQuiet('today', items, QUIET, 'a1'))).toEqual([
+      'a1',
+      'n1',
+      'fresh',
+      'r1',
+      ['a2', 'p1'],
+    ]);
+  });
+
+  test('the kinds it holds, the most frequent first', () => {
+    expect(kindsOf(items)).toEqual([
+      { kind: 'archived', count: 3 },
+      { kind: 'note', count: 1 },
+      { kind: 'plugin-update', count: 1 },
+      { kind: 'resumed', count: 1 },
+    ]);
   });
 
   test('the keys step over a closed fold and into an open one', () => {
-    const fold = 'fold:2026-12-10:archived';
-    expect(lineIds(lines, new Set())).toEqual([fold, 'n1', 'n2', 'p1', 'r1', 'r2']);
-    expect(lineIds(lines, new Set([fold])).slice(0, 4)).toEqual([fold, 'a1', 'a2', 'n1']);
+    const lines = foldQuiet('today', items, QUIET);
+    const fold = 'fold:today';
+    expect(lineIds(lines, new Set())).toEqual(['n1', 'fresh', 'r1', fold]);
+    expect(lineIds(lines, new Set([fold]))).toEqual(['n1', 'fresh', 'r1', fold, 'a1', 'a2', 'p1']);
+  });
+});
+
+describe('what becomes of a kind: counted, quiet or off', () => {
+  const lists = { inboxMuted: ['slept', 'cache'], inboxQuiet: ['slept', 'archived'] };
+
+  test('read from the two lists; in both it is off', () => {
+    const of = (kind: string) => kindChoice(kind, lists);
+    expect([of('note'), of('archived'), of('cache'), of('slept')]).toEqual([
+      'counted',
+      'quiet',
+      'off',
+      'off',
+    ]);
+  });
+
+  test('chosen, it is in one list at most and the others stay as they were', () => {
+    expect(chooseKind('slept', 'quiet', lists)).toEqual({
+      inboxMuted: ['cache'],
+      inboxQuiet: ['archived', 'slept'],
+    });
+    expect(chooseKind('slept', 'off', lists)).toEqual({
+      inboxMuted: ['cache', 'slept'],
+      inboxQuiet: ['archived'],
+    });
+    expect(chooseKind('archived', 'counted', lists)).toEqual({
+      inboxMuted: ['slept', 'cache'],
+      inboxQuiet: ['slept'],
+    });
+    expect(kindChoice('note', chooseKind('note', 'quiet', lists))).toBe('quiet');
   });
 });
 

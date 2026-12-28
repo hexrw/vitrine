@@ -11,7 +11,7 @@ import { COMPOSIO_PALETTE } from './composio';
 import { COMPOSIO_CONNECT_PALETTE, composioAppMenu } from './composio-apps';
 import { CONNECTIONS_PALETTE } from './connections';
 import { REMOTE_PALETTE } from './glossary-remote';
-import { inboxMenu } from './inbox-menu';
+import { inboxMenu, inboxPageMenu } from './inbox-menu';
 import { KEYMAP, SCOPES } from './keymap';
 import {
   COLUMN,
@@ -95,6 +95,7 @@ const BUILT: Record<string, MenuName | keyof typeof PAGE_MENUS> = {
   pageMenu: 'page',
   todoMenu: 'todo',
   inboxMenu: 'inbox',
+  inboxPageMenu: 'inboxPage',
   reminderMenu: 'reminder',
   cardMenu: 'card',
   skillMenu: 'skill',
@@ -149,7 +150,7 @@ const withSubs = (entries: readonly MenuEntry[]) =>
 /** Every entry each menu of the simple mode's pages can show, over a row's states. */
 const MENU_ENTRIES: Record<MenuName, string[]> = {
   session: withSubs([
-    ...sessionMenu(hosted(), ctx()),
+    ...sessionMenu(hosted(), ctx({ notices: 2 })),
     ...sessionMenu(hosted(), ctx({ open: true, list: 'shown' })),
     ...sessionMenu(hosted({ status: 'busy' }), ctx({ open: true, view: 'terminal' })),
     ...sessionMenu(hosted({ backing: 'chat' }), ctx({ open: true, view: 'chat' })),
@@ -248,10 +249,20 @@ const MENU_ENTRIES: Record<MenuName, string[]> = {
         kind: 'note',
         readAt: null,
         about: { type: 'session', id: 'c1', label: 'Notes', path: '/s/c1' },
+        acts: (['run', 'resume', 'accept', 'decline', 'wake', 'carryOn'] as const).map((act) => ({
+          act,
+          id: 'r1',
+        })),
       },
-      { open: false, path: '/s/c1', kind: 'Note' },
+      { open: false, path: '/s/c1', kind: 'Note', quiet: false, sessionMuted: false },
+    ).concat(
+      inboxMenu(
+        { kind: 'note', readAt: 5, dismissedAt: 5, about: null },
+        { open: false, path: null, kind: 'Note', quiet: false },
+      ),
     ),
   ),
+  inboxPage: withSubs(inboxPageMenu({ unread: 1, read: 1, sessions: 1 })),
   composioApp: withSubs(
     (['active', 'expired', 'removing'] as const).flatMap((state) =>
       composioAppMenu({ id: 'a1', own: true, state }),

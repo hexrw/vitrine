@@ -53,6 +53,16 @@ const ids = (entries: readonly MenuEntry[]) => entries.map((e) => e.id);
 const entry = (entries: readonly MenuEntry[], id: string) =>
   entries.flatMap((e) => (e.sub ? [e, ...e.sub] : [e])).find((e) => e.id === id);
 
+describe('the way to a session’s notices', () => {
+  test('offered while the Inbox holds unread ones about it, with how many', () => {
+    const entry = (notices?: number) =>
+      sessionMenu(hosted(), ctx({ notices })).find((e) => e.id === 'notices')?.label;
+    expect(entry(3)).toBe('Its notifications, 3 unread');
+    expect(entry(0)).toBeUndefined();
+    expect(entry()).toBeUndefined();
+  });
+});
+
 describe('a row’s menu, by state', () => {
   test('running and idle: open and view, stop and Keep awake, organise with Copy, Remove last', () => {
     const menu = sessionMenu(hosted(), ctx());

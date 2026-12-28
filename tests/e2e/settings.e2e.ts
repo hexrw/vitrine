@@ -447,10 +447,8 @@ test('each setting of the registry stands on the page once, in its own group', a
           .map((key) => `${row.closest('[data-group]')?.id ?? 'no group'} ${key}`),
       ),
     );
-  // The server keeps to these three already; the page has no row for them yet (settings-page.tsx).
   // Glass does nothing any more: its key stays, its row went.
-  const noRowYet = ['glass', 'inboxFinishedAfterMinutes', 'inboxMutedSessions', 'inboxQuiet'];
-  const drawn = SETTINGS.filter((s) => !noRowYet.includes(s.key));
+  const drawn = SETTINGS.filter((s) => s.key !== 'glass');
   expect(rows.sort()).toEqual(drawn.map((s) => `settings-${s.group} ${s.key}`).sort());
 });
 

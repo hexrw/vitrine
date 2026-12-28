@@ -34,23 +34,44 @@ export function parseFindSearch(raw: Record<string, unknown>): FindSearch {
   return search;
 }
 
-/** The Inbox's address (lib/inbox.ts filters by it): only unread, one kind, at least a severity. */
+/**
+ * The Inbox's address (lib/inbox.ts filters by it): only unread or those dismissed, what holds some
+ * words, one kind, at least a severity.
+ */
 export interface InboxSearch {
-  show?: 'unread';
+  show?: 'unread' | 'dismissed';
+  /** The search field's words; the server is asked from two characters on. */
+  q?: string;
   kind?: string;
   severity?: 'notice' | 'warning';
+  /** One session's notices, by its Claude session id. */
+  session?: string;
+  /** A heading per session instead of per day. */
+  group?: 'session';
+  /** The notice whose page shows (on a phone); beside the list, the one it starts on. */
+  open?: string;
 }
 
 const INBOX_KIND = /^[a-z][a-z-]{0,31}$/;
+/** What the server takes (GET /api/inbox). */
+const INBOX_WORDS_MAX = 100;
+const INBOX_ID = /^[\w:-]{1,64}$/;
 
 /** The Inbox route's validateSearch: what it does not know is left out. */
 export function parseInboxSearch(search: Record<string, unknown>): InboxSearch {
   const out: InboxSearch = {};
-  if (search.show === 'unread') out.show = 'unread';
+  if (search.show === 'unread' || search.show === 'dismissed') out.show = search.show;
+  const q = typeof search.q === 'number' ? String(search.q) : search.q;
+  if (typeof q === 'string' && q.trim()) out.q = q.trim().slice(0, INBOX_WORDS_MAX);
   if (typeof search.kind === 'string' && INBOX_KIND.test(search.kind)) out.kind = search.kind;
   if (search.severity === 'notice' || search.severity === 'warning') {
     out.severity = search.severity;
   }
+  if (typeof search.session === 'string' && INBOX_ID.test(search.session)) {
+    out.session = search.session;
+  }
+  if (search.group === 'session') out.group = 'session';
+  if (typeof search.open === 'string' && INBOX_ID.test(search.open)) out.open = search.open;
   return out;
 }
 

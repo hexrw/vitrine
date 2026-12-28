@@ -52,6 +52,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { InboxKindsEditor } from '@/features/inbox/inbox-kinds-editor';
+import { MutedSessions } from '@/features/inbox/muted-sessions';
 import { useRightAwaySwitch } from '@/features/master/right-away-switch';
 import { useOfferActions } from '@/features/palette/page-actions';
 import { isPairedDevice, macOnlyHere, onlyOnMac } from '@/features/remote/caller';
@@ -65,6 +66,7 @@ import { COMPOSIO_PALETTE } from '@/lib/composio';
 import { GROUP_BY, GROUP_LABEL, LAYOUT_LABEL } from '@/lib/glossary';
 import { HOOKS } from '@/lib/glossary-chat';
 import { COMPOSIO, COMPOSIO_APPS } from '@/lib/glossary-composio';
+import { INBOX_KIND_CHOICE } from '@/lib/glossary-inbox';
 import { MODE } from '@/lib/glossary-mode';
 import { REMOTE, REMOTE_WORDS } from '@/lib/glossary-remote';
 import { KEEP_MAC_AWAKE, SETTINGS, SETTINGS_PAGE, THIS_COMPUTER } from '@/lib/glossary-settings';
@@ -1053,6 +1055,7 @@ function Groups({
   const shownProjects = new Set(settings.hiddenProjects);
   const projectsDef = defOf('hiddenProjects');
   const mutedDef = defOf('inboxMuted');
+  const quietDef = defOf('inboxQuiet');
   const neverDef = defOf('autoAcceptNever');
   const shortcutLabel = defOf('panelShortcut').label;
   const checkInTimesDef = defOf('masterCheckInTimes');
@@ -1394,37 +1397,56 @@ function Groups({
         ctx={ctx}
         id="inbox"
         rows={{
-          // The server keeps to these; the page has no row for them yet.
+          // One choice of three per kind, in the two lists' one row.
           inboxQuiet: null,
-          inboxMutedSessions: null,
-          inboxFinishedAfterMinutes: null,
+          inboxMutedSessions: (
+            <Setting ctx={ctx} setting="inboxMutedSessions">
+              {() => (
+                <MutedSessions
+                  ids={settings.inboxMutedSessions ?? []}
+                  onChange={(next, title) =>
+                    ctx.save({ inboxMutedSessions: next }, SETTINGS.wordRemoved(title))
+                  }
+                />
+              )}
+            </Setting>
+          ),
           inboxMuted: (
             <Row
-              title={mutedDef.label}
-              settings="inboxMuted"
-              description={mutedDef.description}
+              title={INBOX_KIND_CHOICE.title}
+              settings="inboxMuted inboxQuiet"
+              description={INBOX_KIND_CHOICE.about}
               wide
-              match={query !== '' && matches(mutedDef, query)}
+              match={query !== '' && (matches(mutedDef, query) || matches(quietDef, query))}
               query={query}
               reset={
-                isChanged(mutedDef, settingValue(settings, mutedDef))
+                [mutedDef, quietDef].some((def) => isChanged(def, settingValue(settings, def)))
                   ? {
-                      setting: mutedDef.label,
-                      to: valueText(mutedDef, mutedDef.default, WORDS),
+                      setting: INBOX_KIND_CHOICE.title,
+                      to: [mutedDef, quietDef]
+                        .map((def) => `${def.label}: ${valueText(def, def.default, WORDS)}`)
+                        .join('; '),
                       list: true,
-                      onReset: () => ctx.reset([mutedDef.key], SETTINGS.resetDone(mutedDef.label)),
+                      onReset: () =>
+                        ctx.reset(
+                          [mutedDef.key, quietDef.key],
+                          SETTINGS.resetDone(INBOX_KIND_CHOICE.title),
+                        ),
                     }
                   : null
               }
             >
               <InboxKindsEditor
-                muted={settings.inboxMuted ?? []}
-                onChange={(next, kind, on) =>
+                lists={{
+                  inboxMuted: settings.inboxMuted ?? [],
+                  inboxQuiet: settings.inboxQuiet ?? [],
+                }}
+                onChange={(lists, kind, choice) =>
                   ctx.save(
-                    { inboxMuted: next },
+                    lists,
                     SETTINGS.saved(
                       choiceLabel(mutedDef, kind) ?? kind,
-                      on ? SETTINGS.on : SETTINGS.off,
+                      INBOX_KIND_CHOICE.words[choice],
                     ),
                   )
                 }

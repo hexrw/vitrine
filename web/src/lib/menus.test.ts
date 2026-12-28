@@ -98,8 +98,13 @@ const NOT_IN_MENUS: Partial<Record<ShortcutId, string>> = {
   'inbox.next': 'moves the focus: the rows themselves',
   'inbox.prev': 'moves the focus: the rows themselves',
   'inbox.dismissRead': 'the Dismiss read button in the header',
-  'inbox.readAll': 'the Mark all read button over the list',
-  'inbox.unread': 'the Show filter over the list',
+  'inbox.readAll': 'the Mark all read button in the header',
+  'inbox.unread': 'the views in the header',
+  'inbox.view': 'the views in the header',
+  'inbox.search': 'the Search button in the header',
+  'inbox.filters': 'the Filters button in the header',
+  'inbox.menu': 'opens the menu itself: the row’s “more” button',
+  'inbox.undo': 'Undo in the toast',
   'improvements.next': 'moves the focus: the rows themselves',
   'improvements.prev': 'moves the focus: the rows themselves',
   'vault.new': 'the New entry button in the header',
@@ -224,11 +229,18 @@ function shownIn(scope: ShortcutScope): MenuEntry[] {
     case 'inbox':
       return inboxMenu(
         {
-          kind: 'note',
+          kind: 'routine-missed',
           readAt: null,
-          about: { type: 'session', id: 'c1', label: 'Notes', path: '/s/c1' },
+          about: { type: 'routine', id: 'r1', label: 'Daily review', path: '/routines?runs=r1' },
+          acts: [{ act: 'run', id: 'r1' }],
         },
-        { open: false, path: '/s/c1', kind: 'Note' },
+        {
+          open: false,
+          path: '/routines?runs=r1',
+          kind: 'Routine missed its time',
+          quiet: false,
+          sessionMuted: false,
+        },
       );
     case 'improvements':
       return [

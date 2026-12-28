@@ -81,11 +81,13 @@ describe('bindingsFor', () => {
     expect(page.has('Enter')).toBe(false);
   });
 
-  test('the Inbox: g n from anywhere; on its page j and k move, r reads, e dismisses, c clears the read, m mutes, o goes there', () => {
+  test('the Inbox: g n from anywhere; on its page j and k move, Enter and o open, r reads, e dismisses, z undoes, c clears the read, m mutes, v and u the views, f the filters, . the menu', () => {
     const page = bindingsFor(['everywhere', 'inbox']);
     expect(page.get('g n')).toBe('goInbox');
     expect(page.get('j')).toBe('inbox.next');
     expect(page.get('k')).toBe('inbox.prev');
+    expect(page.get('ArrowDown')).toBe('inbox.next');
+    expect(page.get('ArrowUp')).toBe('inbox.prev');
     expect(page.get('r')).toBe('inbox.read');
     expect(page.get('e')).toBe('inbox.dismiss');
     expect(page.get('c')).toBe('inbox.dismissRead');
@@ -93,8 +95,17 @@ describe('bindingsFor', () => {
     expect(page.get('m')).toBe('inbox.mute');
     expect(page.get('o')).toBe('inbox.go');
     expect(page.get('u')).toBe('inbox.unread');
-    // Enter belongs to the row's own button.
-    expect(page.has('Enter')).toBe(false);
+    expect(page.get('v')).toBe('inbox.view');
+    expect(page.get('f')).toBe('inbox.filters');
+    // Before the search page's own.
+    expect(page.get('/')).toBe('inbox.search');
+    expect(page.get('.')).toBe('inbox.menu');
+    expect(page.get('z')).toBe('inbox.undo');
+    expect(page.get('y')).toBe('inbox.act');
+    expect(page.get('q')).toBe('inbox.quiet');
+    expect(page.get('s')).toBe('inbox.muteSession');
+    // The current line's, wherever the focus is; a control with the focus keeps its own.
+    expect(page.get('Enter')).toBe('inbox.open');
   });
 
   test('r renames: on the session page and on Sessions, where the Inbox’s r reads', () => {

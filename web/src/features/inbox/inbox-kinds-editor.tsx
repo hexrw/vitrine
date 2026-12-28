@@ -1,55 +1,41 @@
-// Settings, Inbox: a switch for each kind of notification, on while it comes in. What it stores is
-// the kinds muted (inboxMuted), so a kind a later build adds comes in until it is muted.
+// Settings, Inbox: for each kind of notification one choice of three: counted as unread, quiet
+// (kept, arriving read) or off (not kept). What it stores is two lists, the kinds muted
+// (inboxMuted) and those kept quiet (inboxQuiet), so a kind a later build adds counts until the
+// owner says otherwise.
 import { INBOX_KINDS } from '@shared/inbox-kinds';
-import { useId } from 'react';
-import { Label } from '@/components/ui/label';
-import { Switch } from '@/components/ui/switch';
+import { Segmented } from '@/features/settings/controls';
+import { INBOX_KIND_CHOICE } from '@/lib/glossary-inbox';
+import { chooseKind, KIND_CHOICES, type KindChoice, type KindLists, kindChoice } from '@/lib/inbox';
 
-function KindRow({
-  label,
-  description,
-  on,
-  onChange,
-}: {
-  label: string;
-  description: string;
-  on: boolean;
-  onChange: (on: boolean) => void;
-}) {
-  const id = useId();
-  return (
-    <li className="flex items-center justify-between gap-4 py-2">
-      <div className="min-w-0">
-        <Label htmlFor={id} className="font-medium">
-          {label}
-        </Label>
-        <p className="text-muted-foreground text-xs">{description}</p>
-      </div>
-      <Switch id={id} checked={on} onCheckedChange={onChange} />
-    </li>
-  );
-}
+const OPTIONS = KIND_CHOICES.map((value) => ({ value, label: INBOX_KIND_CHOICE.words[value] }));
 
 export function InboxKindsEditor({
-  muted,
+  lists,
   onChange,
 }: {
-  muted: readonly string[];
-  /** The kinds muted now, and the one that changed. */
-  onChange: (muted: string[], kind: string, on: boolean) => void;
+  lists: KindLists;
+  /** Both lists as they are to be, the kind that changed and what was chosen for it. */
+  onChange: (lists: KindLists, kind: string, choice: KindChoice) => void;
 }) {
   return (
     <ul className="grid w-full divide-y">
       {INBOX_KINDS.filter((k) => !k.ownerOnly).map((k) => (
-        <KindRow
+        <li
           key={k.kind}
-          label={k.label}
-          description={k.description}
-          on={!muted.includes(k.kind)}
-          onChange={(on) =>
-            onChange(on ? muted.filter((m) => m !== k.kind) : [...muted, k.kind], k.kind, on)
-          }
-        />
+          data-inbox-kind={k.kind}
+          className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 py-2"
+        >
+          <div className="min-w-0 flex-[1_1_16rem]">
+            <p>{k.label}</p>
+            <p className="text-muted-foreground text-xs">{k.description}</p>
+          </div>
+          <Segmented
+            label={k.label}
+            value={kindChoice(k.kind, lists)}
+            options={OPTIONS}
+            onChange={(choice) => onChange(chooseKind(k.kind, choice, lists), k.kind, choice)}
+          />
+        </li>
       ))}
     </ul>
   );

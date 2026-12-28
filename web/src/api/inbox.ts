@@ -7,11 +7,58 @@ import type {
   InboxNotification,
   InboxResponse,
   InboxRestore,
+  RoutineSaved,
 } from '@shared/types';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  type InfiniteData,
+  infiniteQueryOptions,
+  type QueryKey,
+  useMutation,
+  useQueryClient,
+} from '@tanstack/react-query';
+import type { InboxFind } from '@/lib/inbox';
 import { api, jsonBody } from './client';
+import { bridgeApi } from './hosted';
+import { ROUTINES_KEY } from './routines';
 
-type Patch = (n: InboxNotification) => InboxNotification | null;
+/**
+ * Notices found beyond the list the server sends by itself: those dismissed, those that hold some
+ * words, or those after a list that was cut; 100 at a time, the next ones before the last listed.
+ */
+export const inboxFindQuery = (find: InboxFind) =>
+  infiniteQueryOptions({
+    queryKey: ['inbox', 'find', find.view, find.q, find.session ?? null, find.before ?? null],
+    initialPageParam: find.before ?? null,
+    queryFn: ({ pageParam, signal }) => {
+      const asked = new URLSearchParams();
+      if (find.view !== 'any') asked.set('view', find.view);
+      if (find.q) asked.set('q', find.q);
+      if (find.session) asked.set('session', find.session);
+      if (pageParam !== null) asked.set('before', String(pageParam));
+      return api<InboxResponse>(`/api/inbox?${asked}`, { signal });
+    },
+    getNextPageParam: (last) => (last.more ? (last.notifications.at(-1)?.latestAt ?? null) : null),
+  });
+
+/** What a change makes of a notice in a cached list (null: it leaves), by the list's key. */
+type Patch = (n: InboxNotification, key: QueryKey) => InboxNotification | null;
+
+type Cached = InboxResponse | InfiniteData<InboxResponse>;
+
+function patchedPage(
+  page: InboxResponse,
+  change: (n: InboxNotification) => InboxNotification | null,
+): InboxResponse {
+  const notifications = page.notifications.flatMap((n) => change(n) ?? []);
+  return {
+    ...page,
+    notifications,
+    unread: notifications.filter((n) => n.readAt === null).length,
+  };
+}
+
+/** Whether a list shows dismissed notices beside the others: found by words alone. */
+const showsDismissed = (key: QueryKey): boolean => key[1] === 'find' && key[2] === 'any';
 
 /**
  * A change shown at once in every cached list (null: the row leaves), then confirmed by the
@@ -24,19 +71,15 @@ function useInboxChange<V>(path: string, body: (value: V) => unknown, patch: (va
       api<InboxChangeResponse>(path, { method: 'POST', body: jsonBody(body(value)) }),
     onMutate: async (value) => {
       await queryClient.cancelQueries({ queryKey: ['inbox'] });
-      const before = queryClient.getQueriesData<InboxResponse>({ queryKey: ['inbox'] });
+      const before = queryClient.getQueriesData<Cached>({ queryKey: ['inbox'] });
       const change = patch(value);
       for (const [key, data] of before) {
         if (!data) continue;
-        const notifications = data.notifications.flatMap((n) => {
-          const next = change(n);
-          return next ? [next] : [];
-        });
-        queryClient.setQueryData<InboxResponse>(key, {
-          ...data,
-          notifications,
-          unread: notifications.filter((n) => n.readAt === null).length,
-        });
+        const page = (of: InboxResponse) => patchedPage(of, (n) => change(n, key));
+        queryClient.setQueryData<Cached>(
+          key,
+          'pages' in data ? { ...data, pages: data.pages.map(page) } : page(data),
+        );
       }
       return { before };
     },
@@ -66,7 +109,12 @@ export function useDismiss() {
   return useInboxChange(
     '/api/inbox/dismiss',
     (ids: readonly string[] | null) => (ids === null ? { read: true } : { ids }),
-    (ids) => (n) => ((ids === null ? n.readAt !== null : ids.includes(n.id)) ? null : n),
+    (ids) => (n, key) => {
+      if (n.dismissedAt || !(ids === null ? n.readAt !== null : ids.includes(n.id))) return n;
+      if (!showsDismissed(key)) return null;
+      const now = Date.now();
+      return { ...n, readAt: n.readAt ?? now, dismissedAt: now };
+    },
   );
 }
 
@@ -82,6 +130,22 @@ export function useRestoreInbox() {
     onSettled: () =>
       Promise.all(
         ['inbox', 'board'].map((key) => queryClient.invalidateQueries({ queryKey: [key] })),
+      ),
+  });
+}
+
+/** Undo after a proposal was declined from its notice: the routine is proposed again. */
+export function useRestoreRoutine() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      bridgeApi<RoutineSaved>(`/api/routines/${encodeURIComponent(id)}/restore`, {
+        method: 'POST',
+        body: jsonBody({}),
+      }),
+    onSettled: () =>
+      Promise.all(
+        [['inbox'], ROUTINES_KEY].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
       ),
   });
 }
