@@ -6,6 +6,7 @@
 import type { Db } from '../../core/db.ts';
 import { listHosted, liveRecordOf, statusOf } from '../../core/hosted.ts';
 import { AWAKE_OFF, decideAwake, keepAwakeChoice } from '../../core/keep-awake.ts';
+import { sayHere } from '../../core/say.ts';
 import { readLive } from '../../core/sessions.ts';
 import { getSettings } from '../../core/settings.ts';
 import type { KeepAwakeState, PowerSource } from '../../shared/types.ts';
@@ -78,7 +79,7 @@ export class MacAwake {
           await this.#once();
         } while (this.#again && !this.#stopped);
       } catch (error) {
-        console.error('vitrine: keep this Mac awake:', error);
+        console.error(sayHere('vitrine: keep this Mac awake:'), error);
       } finally {
         this.#running = null;
       }

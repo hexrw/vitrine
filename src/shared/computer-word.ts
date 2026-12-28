@@ -70,9 +70,11 @@ const DETERMINED =
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
-/** The words of `text` that change, in order. */
-function editsOf(text: string): Edit[] {
-  const apart = [...text.matchAll(APART)].map((m) => [m.index, m.index + m[0].length] as const);
+/** The words of `text` that change, in order; none inside a match of `keep`. */
+function editsOf(text: string, keep?: RegExp): Edit[] {
+  const apart = [...text.matchAll(APART), ...(keep ? text.matchAll(keep) : [])].map(
+    (m) => [m.index, m.index + m[0].length] as const,
+  );
   const edits: Edit[] = [];
   const sentence = (from: number, to: number) => {
     const said = text.slice(from, to);
@@ -125,9 +127,12 @@ function edited(text: string, edits: readonly Edit[]): string {
   return out + text.slice(at);
 }
 
-/** A text a person reads, with "computer" where it says "Mac"; the same text when it does not. */
-export function sayComputer(text: string): string {
-  return NAMED.test(text) ? edited(text, editsOf(text)) : text;
+/**
+ * A text a person reads, with "computer" where it says "Mac"; the same text when it does not. What
+ * `keep` (a global pattern) matches stays as written.
+ */
+export function sayComputer(text: string, keep?: RegExp): string {
+  return NAMED.test(text) ? edited(text, editsOf(text, keep)) : text;
 }
 
 // ------------------------------------------------------------------ source code

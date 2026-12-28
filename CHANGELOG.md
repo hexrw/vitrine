@@ -2,7 +2,9 @@
 
 What changed in Vitrine, for the person who installs or updates it. How to update: [Update](README.md#update). Which version you have: `vitrine --version`.
 
-## Unreleased
+## 0.3.1
+
+28 December 2026. The known limits are those of 0.3.0.
 
 - Agents can ask whether you are at the computer before they show a window, take the keyboard or load the machine: `vitrine presence`. **This computer** in Settings, Sessions, says whether it is your own or a server; by default Vitrine decides by itself and shows what it found. It is read when asked and never recorded. The next install adds one line about it to Vitrine's block in your CLAUDE.md, and an allow rule, so no session asks you before it runs the command.
 - The keys that open the needs-you panel from any program are yours to choose: Settings, **Desktop app**, **Shortcut for the needs-you panel**. The desktop app's menu says when another program has taken them.
@@ -11,7 +13,7 @@ What changed in Vitrine, for the person who installs or updates it. How to updat
 - A terminal that takes a moment to open no longer pulls the keyboard away from the box or button you have gone to meanwhile.
 - A setting you change stays as you set it. Before, the old value could show again for a moment.
 - The first install says that it starts Vitrine's services, and warns that running sessions end only when their service is running. On Linux it names a service file that was there as rewritten.
-- `./install.sh` builds on a computer without Node also when another account there has installed Vitrine or run Bun before.
+- `./install.sh` builds on a computer without Node also when another account there has installed Vitrine or run Bun before. An install that stopped while it fetched its packages is finished by the next `./install.sh`.
 - On Linux, the pages, the `vitrine` command and the guide say "computer" where they said "Mac".
 - For Ansible, `vitrine_xdg_config_home` names the folder the systemd units go to ([ansible/README.md](ansible/README.md)).
 
