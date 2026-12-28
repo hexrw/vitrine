@@ -85,7 +85,7 @@ import { hooksNote, lastTextAt, ownSince, SILENT_AFTER_MS } from '@/lib/hooks-no
 import { startProblem } from '@/lib/hosted';
 import { archivedChat, DEFAULT_LIMITS } from '@/lib/lifecycle';
 import { phoneStateLine } from '@/lib/phone-box';
-import { sessionBox } from '@/lib/prompt-box';
+import { boxFacts, sessionBox } from '@/lib/prompt-box';
 import { commandOf, FROM_HERE_MS, screenNotice } from '@/lib/screen-notice';
 import { InFlight, newSendId, promptSendKey } from '@/lib/send-once';
 import { asleepLine, kindOffer } from '@/lib/session-kind';
@@ -1157,6 +1157,8 @@ export default function ChatView({
             held={notice !== null}
             onCloseScreen={notice?.escCloses ? closeScreen : null}
             state={state}
+            facts={kind.terminal ? boxFacts(calls.data?.state?.modes ?? null) : null}
+            carded={!inSheet && cardHolds}
             words={{
               ...(archived?.placeholder
                 ? {

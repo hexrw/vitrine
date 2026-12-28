@@ -219,6 +219,8 @@ export const CHAT = {
 export const BOX = {
   label: 'Message Claude',
   placeholder: 'Message Claude…',
+  /** At a desk, where there is room to say what the box offers. */
+  placeholderDesk: 'Message Claude: / for commands, @ for files',
   placeholderBusy: 'Claude works: a message now waits its turn',
   placeholderAsleep: 'Sleeping: sending wakes it',
   send: 'Send',

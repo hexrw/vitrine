@@ -113,7 +113,7 @@ export function PickButton({ label, onPress }: { label: string; onPress: () => v
     <Button
       variant="ghost"
       size="icon"
-      className="size-10 shrink-0 rounded-xl"
+      className="my-[5px] size-8 shrink-0"
       aria-label={label}
       onClick={onPress}
     >
