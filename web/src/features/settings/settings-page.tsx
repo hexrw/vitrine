@@ -1349,7 +1349,7 @@ function Groups({
         ctx={ctx}
         id="inbox"
         rows={{
-          // Nothing reads these yet, so the page offers none of them.
+          // The server keeps to these; the page has no row for them yet.
           inboxQuiet: null,
           inboxMutedSessions: null,
           inboxFinishedAfterMinutes: null,
