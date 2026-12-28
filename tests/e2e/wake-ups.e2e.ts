@@ -387,18 +387,18 @@ test('a session archives itself: shown while its turn runs, Cancel, then archive
     await expect(
       page.locator('[data-sonner-toast]', { hasText: 'It is not archived' }),
     ).toBeVisible();
-    await expect(row).not.toHaveAccessibleDescription(WAKES);
+    await expect(mark).toHaveCount(0);
 
     // Or from the button beside the words, on its row and in its bar.
     await archiveItself();
     const bar = page.getByRole('toolbar', { name: 'Session bar' });
     await expect(bar.getByRole('button', { name: 'Cancel archiving itself' })).toBeVisible();
     await nav.getByRole('button', { name: /^Cancel archiving itself: / }).click();
-    await expect(row).not.toHaveAccessibleDescription(WAKES);
+    await expect(mark).toHaveCount(0);
     await expect(bar.getByRole('button', { name: 'Cancel archiving itself' })).toHaveCount(0);
     await archiveItself();
     await bar.getByRole('button', { name: 'Cancel archiving itself' }).click();
-    await expect(row).not.toHaveAccessibleDescription(WAKES);
+    await expect(mark).toHaveCount(0);
     await ends();
 
     // Asked again, in the next turn: its page says so in the Scheduled block, with the same Cancel.
