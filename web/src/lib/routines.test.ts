@@ -4,9 +4,13 @@ import { bindingsFor } from './keymap';
 import {
   detailButtons,
   EMPTY_FORM,
+  effortChoices,
   filterRoutines,
   formOf,
   formProblem,
+  modeAsks,
+  modeChoices,
+  modelChoices,
   monthWords,
   nextWords,
   projectFolders,
@@ -114,6 +118,7 @@ describe('a row', () => {
       said: 'Done, 2 h ago',
       second: null,
       nextShort: 'in 3 h',
+      mode: null,
       needsOwner: false,
     });
   });
@@ -263,7 +268,7 @@ describe('what is sent', () => {
       prompt: 'Review the merged pull requests.',
       cwd: '/Users/me/Work/shop',
       sessionMode: 'fresh',
-      missed: 'ask',
+      missed: 'late-once',
       notify: 'always',
       maxWorkMinutes: 30,
       maxSpendUsd: null,
@@ -281,7 +286,7 @@ describe('what is sent', () => {
       name: 'Daily review',
       cwd: '/Users/me/Work/shop',
       when: { kind: 'demand' },
-      missed: 'ask',
+      missed: 'late-once',
       notify: 'always',
       action: 'run',
       command: './scripts/backup.sh',
@@ -297,6 +302,60 @@ describe('what is sent', () => {
     expect(same && 'maxWorkMinutes' in same).toBe(false);
     const changed = routineEdit(r, { ...formOf(r), when: '', maxSpendUsd: '2' }, NOW);
     expect(changed).toMatchObject({ when: { kind: 'demand' }, maxSpendUsd: 2 });
+  });
+});
+
+describe('permissions, model and effort', () => {
+  test('Bypass is not offered; none of its own says what new sessions start with', () => {
+    const modes = modeChoices('manual');
+    expect(modes.map((c) => c.value)).toEqual([
+      'default',
+      'manual',
+      'plan',
+      'acceptEdits',
+      'auto',
+      'dontAsk',
+    ]);
+    expect(modes[0]?.label).toBe('As new sessions (Ask first)');
+    expect(modeChoices(undefined)[0]?.label).toBe('As new sessions (Claude Code’s own default)');
+    // Where Settings starts sessions with Bypass, following them says so, with its warning.
+    expect(modeChoices('bypassPermissions')[0]).toMatchObject({
+      label: 'As new sessions (Bypass permissions)',
+      warn: true,
+    });
+    expect(effortChoices('high')[0]?.label).toBe('As new sessions (High)');
+  });
+
+  test('a run that asks waits on To do: said for Ask first, chosen or followed', () => {
+    expect(modeAsks('manual', undefined)).toBe(true);
+    expect(modeAsks('default', 'manual')).toBe(true);
+    expect(modeAsks('auto', 'manual')).toBe(false);
+  });
+
+  test('a model typed in a terminal stays a choice', () => {
+    expect(modelChoices('opus')).toHaveLength(4);
+    expect(modelChoices('claude-opus-4-1').at(-1)?.value).toBe('claude-opus-4-1');
+  });
+
+  test('sent as chosen; an edit of the prompt leaves them out', () => {
+    expect(routineCreate(form(), NOW)).toMatchObject({
+      permissionMode: 'default',
+      model: null,
+      effort: null,
+    });
+    const chosen = form({ permissionMode: 'plan', model: 'opus', effort: 'low' });
+    expect(routineCreate(chosen, NOW)).toMatchObject({
+      permissionMode: 'plan',
+      model: 'opus',
+      effort: 'low',
+    });
+    const r = routine({ permissionMode: 'auto', model: 'opus', effort: 'high' });
+    const edit = routineEdit(r, { ...formOf(r), prompt: 'Another.' }, NOW);
+    expect(edit?.prompt).toBe('Another.');
+    for (const key of ['permissionMode', 'model', 'effort']) expect(edit).not.toHaveProperty(key);
+    expect(routineEdit(r, { ...formOf(r), permissionMode: 'plan' }, NOW)).toMatchObject({
+      permissionMode: 'plan',
+    });
   });
 });
 
@@ -375,9 +434,33 @@ describe('the detail', () => {
       ['when', 'Every day at 15:00'],
       ['folder', '/Users/me/Work/shop'],
       ['session', 'A fresh session each run'],
+      ['model', 'Claude Code’s own default'],
       ['missed', 'Ask me'],
       ['notify', 'Always'],
       ['limits', '60 min, $5, 24 runs a day'],
+    ]);
+  });
+
+  test('what its session may do, its model and effort; none of its own reads as new sessions', () => {
+    const start = (over: Partial<RoutineView>) =>
+      Object.fromEntries(values(routine({ permissionMode: 'default', effort: null, ...over })));
+    expect(start({})).toMatchObject({ permissions: 'As new sessions', effort: 'As new sessions' });
+    expect(
+      start({ permissionMode: 'plan', effort: 'high', model: 'claude-opus-4-1' }),
+    ).toMatchObject({ permissions: 'Plan only', effort: 'High', model: 'claude-opus-4-1' });
+    // Its line says a mode that acts without asking, and no other.
+    const mode = (permissionMode: RoutineView['permissionMode']) =>
+      routineRow(routine({ permissionMode }), NOW, fmt).mode;
+    expect([mode('auto'), mode('acceptEdits'), mode('dontAsk')]).toEqual([
+      'Auto',
+      'Accept edits',
+      'Don’t ask',
+    ]);
+    expect([mode('default'), mode('manual'), mode('plan'), mode(undefined)]).toEqual([
+      null,
+      null,
+      null,
+      null,
     ]);
   });
 

@@ -15,8 +15,9 @@ A routine starts a Claude Code session with a prompt, or runs a command, at its 
 3. Under **What it does**, choose to start a session (give its **Prompt**) or run a **Command**.
 4. Pick the **Project** or type the **Folder** it runs in.
 5. **When**, in words: "every weekday 9:00", "tomorrow 14:00", or empty for **On demand**. It shows how it read them (**Understood:**) before you save.
-6. Optionally: **When a time is missed** (**Skip** or **Ask me**), **Notify me** (**Always**, **When there is something to say**, **Only on failure**, **Never**) and its **Limits**.
-7. Press **Make routine**.
+6. For a session, optionally: **Permissions**, **Model** and **Effort**. Left as they are, a run starts as any new session does. A run that asks for permission waits for you on **To do**, so a run at night does more with **Accept edits** or **Auto**. **Bypass permissions** is not offered here.
+7. Optionally: **When a time is missed** (**Run late once**, **Skip** or **Ask me**; a new routine runs late once), **Notify me** (**Always**, **When there is something to say**, **Only on failure**, **Never**) and its **Limits**.
+8. Press **Make routine**.
 
 ## Manage them
 

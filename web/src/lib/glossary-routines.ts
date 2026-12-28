@@ -165,6 +165,14 @@ export const ROUTINE_DIALOG = {
     start: 'Its last message says whether there is something. A failure or a limit is always told.',
     run: 'When it printed something. A failure or a limit is always told.',
   } satisfies Record<RoutineAction, string>,
+  permissions: 'Permissions',
+  model: 'Model',
+  /** The choice that sets nothing of its own, with what new sessions start with now. */
+  asSessions: (now: string) => `As new sessions (${now})`,
+  /** Under a mode that asks before it acts. */
+  asks: 'A run that asks waits for you on To do.',
+  /** For one continued session: the mode is the session's from its start. */
+  modeOnce: 'It applies when the session is first started.',
   limits: 'Limits',
   limitsNote: (cap: string) => `Empty uses the setting; never above it (${cap}).`,
   maxWorkMinutes: 'Longest run, minutes',
@@ -199,6 +207,9 @@ export const ROUTINE_DETAIL = {
   when: 'When',
   folder: 'Folder',
   session: 'Session',
+  model: 'Model',
+  /** Nothing of its own set: as Settings, Sessions starts them. */
+  asSessions: 'As new sessions',
   missed: 'A missed time',
   notify: 'Notify me',
   limits: 'Limits',

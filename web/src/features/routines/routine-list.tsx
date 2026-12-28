@@ -120,6 +120,7 @@ function RoutineLine({
             facts={
               <span className="flex items-center gap-3">
                 <span className="hidden w-48 truncate @2xl/routines:block">{row.rule}</span>
+                {row.mode && <span data-routine-mode="">{row.mode}</span>}
                 <span
                   data-routine-next=""
                   className="min-w-12 text-right pointer-fine:group-focus-within/row:opacity-0 pointer-fine:group-hover/row:opacity-0 group-has-[[data-row-more][data-state=open]]/row:opacity-0"

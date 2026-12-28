@@ -1,10 +1,12 @@
 // New routine and Edit (docs/scheduling.md, "Routines"): the two kinds (a session started with a
 // prompt, or a command), the folder or a project's, the schedule in words read back before saving,
-// what happens when a time is missed, notifications and the limits a routine may set.
+// what its session may do unasked, its model and effort, what happens when a time is missed,
+// notifications and the limits a routine may set.
 import { localZone } from '@shared/repeat';
+import { EFFORT_OPTION } from '@shared/start-options';
 import type { RoutineView } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { projectsQuery, settingsQuery } from '@/api/queries';
 import { readWhenByModel, useCreateRoutine, useEditRoutine } from '@/api/routines';
@@ -33,9 +35,14 @@ import { toastFailure } from '@/features/errors/toast-failure';
 import { ROUTINE_DIALOG as D, ROUTINES } from '@/lib/glossary-routines';
 import {
   EMPTY_FORM,
+  effortChoices,
+  type FieldChoice,
   type FormField,
   formOf,
   formProblem,
+  modeAsks,
+  modeChoices,
+  modelChoices,
   NAME_MAX,
   projectFolders,
   type RoutineForm,
@@ -47,6 +54,7 @@ import {
   whenWords,
   withRead,
 } from '@/lib/routines';
+import { cn } from '@/lib/utils';
 import { readFor, WhenAsker, type WhenRead } from '@/lib/when-reader';
 
 /** The dialog: open for a new routine (`editing` null) or for one routine's edit. */
@@ -316,6 +324,44 @@ function RoutineDialogBody({
           </p>
           {hint('when')}
         </div>
+        {f.action === 'start' && (
+          <div className="grid items-start gap-3 sm:grid-cols-2" data-routine-start="">
+            <ChoiceField
+              id={id('permissions')}
+              label={D.permissions}
+              value={f.permissionMode}
+              choices={modeChoices(settings?.startPermissionMode)}
+              onChange={(v) => set({ permissionMode: v as RoutineForm['permissionMode'] })}
+            >
+              {modeAsks(f.permissionMode, settings?.startPermissionMode) && <> {D.asks}</>}
+              {f.sessionMode === 'continued' && <> {D.modeOnce}</>}
+            </ChoiceField>
+            <div className="grid gap-3">
+              <div className="grid gap-1.5">
+                <Label htmlFor={id('model')}>{D.model}</Label>
+                <Select value={f.model} onValueChange={(model) => set({ model })}>
+                  <SelectTrigger id={id('model')} className="w-full min-w-0">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {modelChoices(f.model).map((m) => (
+                      <SelectItem key={m.value} value={m.value}>
+                        {m.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <ChoiceField
+                id={id('effort')}
+                label={EFFORT_OPTION.label}
+                value={f.effort}
+                choices={effortChoices(settings?.startEffort)}
+                onChange={(v) => set({ effort: v as RoutineForm['effort'] })}
+              />
+            </div>
+          </div>
+        )}
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="grid gap-1.5">
             <Label htmlFor={id('missed')}>{D.missed}</Label>
@@ -423,6 +469,50 @@ function RoutineDialogBody({
         </DialogFooter>
       </form>
     </DialogContent>
+  );
+}
+
+/** A choice with a line on what the chosen one does, in New session's words. */
+function ChoiceField({
+  id,
+  label,
+  value,
+  choices,
+  onChange,
+  children,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  choices: readonly FieldChoice<string>[];
+  onChange: (value: string) => void;
+  /** After the line. */
+  children?: ReactNode;
+}) {
+  const chosen = choices.find((c) => c.value === value);
+  return (
+    <div className="grid min-w-0 gap-1.5">
+      <Label htmlFor={id}>{label}</Label>
+      <Select value={value} onValueChange={onChange}>
+        <SelectTrigger id={id} aria-describedby={`${id}-about`} className="w-full min-w-0">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {choices.map((c) => (
+            <SelectItem key={c.value} value={c.value}>
+              {c.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <p
+        id={`${id}-about`}
+        className={cn('text-xs', chosen?.warn ? 'text-destructive' : 'text-muted-foreground')}
+      >
+        {chosen?.description}
+        {children}
+      </p>
+    </div>
   );
 }
 

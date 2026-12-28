@@ -4,14 +4,19 @@
 // Plain data, no DOM. Words: glossary-routines.ts.
 import { type Repeat, repeatWords } from '@shared/repeat';
 import { readTypedWhen } from '@shared/routine-when';
+import { SESSION_MODELS } from '@shared/sdk-control';
+import { CLAUDE_DEFAULT, EFFORT_OPTION, PERMISSION_OPTION } from '@shared/start-options';
 import type {
   RoutineCreate,
   RoutineEdit,
   RoutineMissed,
   RoutineNotify,
+  RoutinePermissionMode,
   RoutineRunView,
   RoutineView,
   RoutineWhen,
+  StartEffort,
+  StartPermissionMode,
 } from '@shared/types';
 import type { Shape } from '@/components/state-shape';
 import {
@@ -136,6 +141,15 @@ function secondWords(r: RoutineView): RoutineRow['second'] {
   return null;
 }
 
+/** The modes in which a run edits or runs commands without asking. */
+const ALONE: ReadonlySet<string> = new Set(['acceptEdits', 'auto', 'dontAsk']);
+
+/** Its own mode's name where that acts without asking: said on its line, as nobody watches it. */
+function aloneMode(r: Pick<RoutineView, 'action' | 'permissionMode'>): string | null {
+  if (r.action !== 'start' || !r.permissionMode || !ALONE.has(r.permissionMode)) return null;
+  return modeWord(r.permissionMode);
+}
+
 /** When it next runs, for the line's right edge: "in 9 h", "on demand"; null when it will not. */
 function nextShort(r: RowFacts, now: number): string | null {
   if (r.state !== 'active') return null;
@@ -158,6 +172,8 @@ export interface RoutineRow {
   said: string;
   second: { text: string; tone: 'waiting' | 'plain' } | null;
   nextShort: string | null;
+  /** The mode it runs in, where that acts without asking. */
+  mode: string | null;
   needsOwner: boolean;
 }
 
@@ -174,6 +190,7 @@ export function routineRow(r: RoutineView, now: number, fmt: RoutineFormat): Rou
     said: saidWords(r, now),
     second: secondWords(r),
     nextShort: nextShort(r, now),
+    mode: aloneMode(r),
     needsOwner: needsOwner(r),
   };
 }
@@ -273,6 +290,45 @@ export interface RoutineFact {
   mono?: true;
 }
 
+const modeWord = (mode: string): string =>
+  PERMISSION_OPTION.choices.find((c) => c.value === mode)?.label ?? mode;
+
+/** How its session starts: its own mode, model and effort, or as any new session. */
+function startFacts(r: RoutineView): RoutineFact[] {
+  if (r.action !== 'start') return [];
+  const D = ROUTINE_DETAIL;
+  const mode = r.permissionMode;
+  const effort = r.effort;
+  return [
+    // An older server says neither the mode nor the effort: then nothing is claimed of them.
+    mode === undefined
+      ? []
+      : [
+          {
+            key: 'permissions',
+            label: ROUTINE_DIALOG.permissions,
+            value: mode === CLAUDE_DEFAULT ? D.asSessions : modeWord(mode),
+          },
+        ],
+    [{ key: 'model', label: D.model, value: modelWord(r.model) }],
+    effort === undefined
+      ? []
+      : [
+          {
+            key: 'effort',
+            label: EFFORT_OPTION.label,
+            value:
+              effort === null
+                ? D.asSessions
+                : (EFFORT_OPTION.choices.find((c) => c.value === effort)?.label ?? effort),
+          },
+        ],
+  ].flat();
+}
+
+const modelWord = (model: string | null): string =>
+  SESSION_MODELS.find((m) => m.value === (model ?? CLAUDE_DEFAULT))?.label ?? model ?? '';
+
 /** By which rules it runs, in the order its detail lists them. */
 export function routineFacts(r: RoutineView): RoutineFact[] {
   const facts: (RoutineFact | null)[] = [
@@ -285,6 +341,7 @@ export function routineFacts(r: RoutineView): RoutineFact[] {
           value: ROUTINE_DIALOG.sessionModes[r.sessionMode],
         }
       : null,
+    ...startFacts(r),
     r.when.kind === 'demand'
       ? null
       : {
@@ -347,6 +404,60 @@ export function routineMenu(r: Pick<RoutineView, 'state'>): MenuEntry<RoutineMen
 
 // ------------------------------------------------------------------ the form
 
+/** One choice of a field: its words, and one line on what it does. */
+export interface FieldChoice<V extends string> {
+  value: V;
+  label: string;
+  description: string;
+  warn?: true;
+}
+
+/** What Settings starts new sessions with; undefined until the settings are read. */
+type ModeSetting = StartPermissionMode | typeof CLAUDE_DEFAULT | undefined;
+
+/**
+ * The permission modes a routine may have, New session's in New session's words but Bypass, which
+ * nobody would be there to stop. The first is none of its own: what Settings gives new sessions,
+ * said with its warning where that is Bypass.
+ */
+export function modeChoices(setting: ModeSetting): FieldChoice<string>[] {
+  const now = PERMISSION_OPTION.choices.find((c) => c.value === setting);
+  return [
+    {
+      value: CLAUDE_DEFAULT,
+      label: ROUTINE_DIALOG.asSessions(now?.label ?? PERMISSION_OPTION.defaultLabel),
+      description: now?.description ?? PERMISSION_OPTION.defaultDescription,
+      ...(now?.warn ? { warn: true as const } : {}),
+    },
+    ...PERMISSION_OPTION.choices.filter((c) => c.value !== 'bypassPermissions'),
+  ];
+}
+
+/** The efforts, with none of its own first. */
+export function effortChoices(
+  setting: StartEffort | typeof CLAUDE_DEFAULT | undefined,
+): FieldChoice<string>[] {
+  const now = EFFORT_OPTION.choices.find((c) => c.value === setting);
+  return [
+    {
+      value: CLAUDE_DEFAULT,
+      label: ROUTINE_DIALOG.asSessions(now?.label ?? EFFORT_OPTION.defaultLabel),
+      description: now?.description ?? EFFORT_OPTION.defaultDescription,
+    },
+    ...EFFORT_OPTION.choices,
+  ];
+}
+
+/** New session's models, and the routine's own where it is none of them (typed in a terminal). */
+export const modelChoices = (own: string): { value: string; label: string }[] =>
+  SESSION_MODELS.some((m) => m.value === own)
+    ? [...SESSION_MODELS]
+    : [...SESSION_MODELS, { value: own, label: own }];
+
+/** Whether a run in this mode stops to ask: then the form says where it waits. */
+export const modeAsks = (mode: RoutinePermissionMode, setting: ModeSetting): boolean =>
+  (mode === CLAUDE_DEFAULT ? setting : mode) === 'manual';
+
 export interface RoutineForm {
   action: 'start' | 'run';
   name: string;
@@ -356,6 +467,11 @@ export interface RoutineForm {
   /** The schedule in words; empty is on demand. */
   when: string;
   sessionMode: 'fresh' | 'continued';
+  /** `default`: none of its own, so as any new session. */
+  permissionMode: RoutinePermissionMode;
+  /** `default`: Claude Code's own. */
+  model: string;
+  effort: StartEffort | typeof CLAUDE_DEFAULT;
   missed: RoutineMissed;
   notify: RoutineNotify;
   /** Limits as typed; empty uses the setting. */
@@ -406,7 +522,11 @@ export const EMPTY_FORM: RoutineForm = {
   cwd: '',
   when: '',
   sessionMode: 'fresh',
-  missed: 'ask',
+  permissionMode: CLAUDE_DEFAULT,
+  model: CLAUDE_DEFAULT,
+  effort: CLAUDE_DEFAULT,
+  // A laptop sleeps: a run missed then is made up for once, which suits most.
+  missed: 'late-once',
   notify: 'always',
   maxWorkMinutes: '',
   maxSpendUsd: '',
@@ -425,6 +545,9 @@ export function formOf(r: RoutineView): RoutineForm {
     // Its rule in the server's words; sent again only when changed (see routineEdit).
     when: r.when.kind === 'demand' ? '' : r.whenText,
     sessionMode: r.sessionMode,
+    permissionMode: r.permissionMode ?? CLAUDE_DEFAULT,
+    model: r.model ?? CLAUDE_DEFAULT,
+    effort: r.effort ?? CLAUDE_DEFAULT,
     missed: r.missed,
     notify: r.notify,
     maxWorkMinutes: String(r.maxWorkMinutes),
@@ -561,18 +684,30 @@ export function routineCreate(f: RoutineForm, now: number, tz?: string): Routine
     action: 'start',
     prompt: f.prompt.trim(),
     sessionMode: f.sessionMode,
+    permissionMode: f.permissionMode,
+    model: f.model === CLAUDE_DEFAULT ? null : f.model,
+    effort: f.effort === CLAUDE_DEFAULT ? null : f.effort,
     maxWorkMinutes: limitOf(f.maxWorkMinutes) ?? null,
     maxSpendUsd: limitOf(f.maxSpendUsd) ?? null,
     maxRunsPerDay: limitOf(f.maxRunsPerDay) ?? null,
   };
 }
 
-const LIMIT_KEYS = ['maxWorkMinutes', 'maxSpendUsd', 'maxRunsPerDay', 'timeoutMinutes'] as const;
+const KEPT_KEYS = [
+  'maxWorkMinutes',
+  'maxSpendUsd',
+  'maxRunsPerDay',
+  'timeoutMinutes',
+  'permissionMode',
+  'model',
+  'effort',
+] as const;
 
 /**
- * What Edit sends: what changed against the routine. The schedule and the limits go only when
- * their words changed, so a rule shown in the server's words ("Every weekday at 09:00") and limits
- * that follow the settings are kept as they were.
+ * What Edit sends: what changed against the routine. The schedule, the limits, the permission
+ * mode, the model and the effort go only when they changed, so a rule shown in the server's words
+ * ("Every weekday at 09:00") and limits that follow the settings are kept as they were, and an edit
+ * of the prompt never touches what a run may do.
  */
 export function routineEdit(
   r: RoutineView,
@@ -584,7 +719,7 @@ export function routineEdit(
   const whenSame = f.when === before.when;
   const body = routineCreate(whenSame ? { ...f, when: '' } : f, now, tz);
   if (!body) return null;
-  const kept = new Set<string>(LIMIT_KEYS.filter((k) => f[k] === before[k]));
+  const kept = new Set<string>(KEPT_KEYS.filter((k) => f[k] === before[k]));
   if (whenSame) kept.add('when');
   return Object.fromEntries(Object.entries(body).filter(([k]) => !kept.has(k))) as RoutineEdit;
 }
