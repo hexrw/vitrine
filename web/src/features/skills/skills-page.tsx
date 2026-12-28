@@ -165,7 +165,7 @@ export function SkillsPage({ id: param }: { id: string | null }) {
         {list.isPending ? (
           <div role="status" aria-label="Loading" className="grid gap-1 p-1">
             {[0, 1, 2, 3, 4, 5].map((i) => (
-              <Skeleton key={i} className="h-12 rounded-xl" />
+              <Skeleton key={i} className="h-12 " />
             ))}
           </div>
         ) : list.error ? (

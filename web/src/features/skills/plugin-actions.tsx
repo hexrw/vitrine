@@ -86,7 +86,7 @@ function CommandLine({ words }: { words: string }) {
   return (
     <p className="text-muted-foreground text-sm">
       {PLUGINS.runsCommand}{' '}
-      <code className="break-all rounded-md bg-fill px-1.5 font-mono text-[0.78125rem] text-foreground">
+      <code className="break-all rounded-md bg-fill px-1.5 font-mono text-xs text-foreground">
         {words}
       </code>
     </p>
@@ -190,7 +190,7 @@ export function PluginActionDialog({
           {dialog.action === 'install' && (
             <>
               <div className="grid gap-1.5">
-                <span id="plugin-scope" className="font-medium text-sm">
+                <span id="plugin-scope" className="font-semibold text-sm">
                   {PLUGINS.where}
                 </span>
                 <Select
@@ -223,7 +223,7 @@ export function PluginActionDialog({
               </div>
               {needsProject && (
                 <div className="grid gap-1.5">
-                  <span id="plugin-project" className="font-medium text-sm">
+                  <span id="plugin-project" className="font-semibold text-sm">
                     {PLUGINS.project}
                   </span>
                   <Select
@@ -248,7 +248,7 @@ export function PluginActionDialog({
               )}
               {needsProject && project && project.checkouts.length > 1 && (
                 <div className="grid gap-1.5">
-                  <span id="plugin-checkout" className="font-medium text-sm">
+                  <span id="plugin-checkout" className="font-semibold text-sm">
                     {SKILLS.checkout}
                   </span>
                   <Select
@@ -274,7 +274,7 @@ export function PluginActionDialog({
                   </Select>
                 </div>
               )}
-              {there && <p className="font-medium text-sm">{PLUGINS.alreadyThere}</p>}
+              {there && <p className="font-semibold text-sm">{PLUGINS.alreadyThere}</p>}
             </>
           )}
 
@@ -287,7 +287,7 @@ export function PluginActionDialog({
             ) : (
               <>
                 {dialog.action === 'update' && (
-                  <h3 className="font-medium text-sm">{PLUGINS.updateNew}</h3>
+                  <h3 className="font-semibold text-sm">{PLUGINS.updateNew}</h3>
                 )}
                 <RunsCode contents={bringsKnown ? contents : null} headingLevel={4} />
                 {bringsKnown && contents && <Brings contents={contents} compact />}
