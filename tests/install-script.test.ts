@@ -74,6 +74,14 @@ esac`,
   answers(true);
   symlinkSync(process.execPath, join(bin, 'bun'));
   program(join(bin, 'uname'), 'echo Linux');
+  // Linux refuses a link to an empty path and a Mac makes it; here both refuse.
+  program(
+    join(bin, 'ln'),
+    `for given; do
+  [ -n "$given" ] || { echo 'ln: an empty path: No such file or directory' >&2; exit 1; }
+done
+exec /bin/ln "$@"`,
+  );
   // Never reached here; no real one could be, whatever the script asks for.
   for (const real of ['launchctl', 'claude', 'tailscale']) {
     program(join(bin, real), `echo "${real} $*" >> '${join(base, 'real.log')}'\nexit 1`);
@@ -770,7 +778,7 @@ fs.writeFileSync(app + '/Info.plist', '<string>app.vitrine.desktop</string>');
   // The main build does nothing; every other use of Bun is the real one.
   rmSync(join(bin, 'bun'));
   program(join(bin, 'bun'), `[ "$1" != install ] || exit 0\nexec '${process.execPath}' "$@"`);
-  program(join(m.root, 'scripts/pinned-bun'), 'exit 0');
+  program(join(m.root, 'scripts/pinned-bun'), `[ "$1" != --path ] || echo '${process.execPath}'`);
   program(join(bin, 'cargo'), 'exit 0');
   program(join(bin, 'rustc'), rust ? 'echo "rustc 1.94.0 (0123abcd 2026-03-05)"' : 'exit 1');
   program(join(bin, 'pkg-config'), 'exit 0');
