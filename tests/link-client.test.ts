@@ -10,6 +10,7 @@ import {
   computerActions,
   isKeyHeader,
   linkedComputers,
+  linksFile,
   makeKey,
   revokeComputer,
   saveComputer,
@@ -51,6 +52,7 @@ const row = (id: string, more: Partial<LinkedSession> = {}): LinkedSession => ({
 class Other {
   asked: string[] = [];
   headers: Headers[] = [];
+  redirects: unknown[] = [];
   sessions: unknown[] = [row('h1')];
   id = OTHER;
   name = 'Second';
@@ -62,6 +64,7 @@ class Other {
     const path = url.slice(URL_.length);
     this.asked.push(path);
     this.headers.push(new Headers(init.headers));
+    this.redirects.push(init.redirect);
     if (this.status === null) throw Object.assign(new Error('x'), { code: 'ConnectionRefused' });
     if (this.status !== 200) return new Response('Unauthorized.\n', { status: this.status });
     if (path === '/api/link/events') return this.#stream(init.signal ?? null);
@@ -220,6 +223,8 @@ describe('a line', () => {
       expect(isKeyHeader(headers.get('authorization'))).toBe(true);
       expect([...headers.keys()].filter((n) => /origin|cookie|sec-fetch/.test(n))).toEqual([]);
     }
+    // An answer that points elsewhere is an error: the key would go along.
+    expect(new Set(other.redirects)).toEqual(new Set(['error']));
     expect(computerActions(db, OTHER).map((x) => `${x.direction} ${x.path} ${x.status}`)).toEqual([
       'out /api/link/events 200',
     ]);
@@ -291,6 +296,16 @@ describe('a line', () => {
     other.status = 200;
     linkIt();
     await until('live', () => state() === 'live');
+  });
+
+  test('one whose key is gone from here is refused, and not asked', async () => {
+    linkIt();
+    rmSync(linksFile());
+    page();
+    await Bun.sleep(20);
+    expect(client.view(OTHER)).toMatchObject({ state: 'refused', sessions: [] });
+    expect(client.view(OTHER).why).toContain('link the two again');
+    expect(other.asked).toEqual([]);
   });
 
   test('another computer at its address is not taken for it', async () => {

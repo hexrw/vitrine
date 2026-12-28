@@ -97,6 +97,7 @@ const REFUSED: Readonly<Record<number, string>> = {
   404: 'Its Vitrine does not know linked computers: update it.',
   421: 'It does not answer to this address any more: link the two again.',
 };
+const NO_KEY = 'The key to it is gone from this computer: link the two again.';
 const ANOTHER = 'Another computer answers at its address: link the two again.';
 const NOT_READ = 'What it answers cannot be read: update Vitrine on both.';
 const AWAY: Readonly<Record<NoAnswer['why'], string | null>> = {
@@ -168,10 +169,11 @@ export class LinkClient {
       };
     }
     const kept = readKept(id);
+    const keyless = linkKey(id) === null;
     return {
-      state: 'connecting',
+      state: keyless ? 'refused' : 'connecting',
       seenAt: kept?.at ?? null,
-      why: null,
+      why: keyless ? NO_KEY : null,
       daemon: kept?.daemon ?? false,
       sessions: kept?.sessions ?? [],
     };
@@ -239,7 +241,7 @@ export class LinkClient {
       askedAt: 0,
     };
     this.#lines.set(id, line);
-    void this.#keepOpen(line).catch((error: unknown) => {
+    void this.#holdOpen(line).catch((error: unknown) => {
       console.error('vitrine: a linked computer:', error);
       this.#end(line);
     });
@@ -311,7 +313,7 @@ export class LinkClient {
   // ------------------------------------------------------------------ one line
 
   /** Opens the line again and again until it is over. */
-  async #keepOpen(line: Line): Promise<void> {
+  async #holdOpen(line: Line): Promise<void> {
     const again = this.#options.againMs ?? AGAIN_MS;
     let tries = 0;
     while (!line.over) {

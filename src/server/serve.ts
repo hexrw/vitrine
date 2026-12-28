@@ -59,6 +59,7 @@ import { MacAwake, type MacAwakeOptions } from './awake/keeper.ts';
 import { ChatLive } from './chat-live.ts';
 import { isChatStream, longRequest } from './chat-routes.ts';
 import { compressor } from './compress.ts';
+import { COMPUTERS_PREFIX } from './computer-routes.ts';
 import { errorsSaid } from './errors.ts';
 import { followsOwner } from './follow-routes.ts';
 import {
@@ -699,6 +700,8 @@ export function serve({
       srv.timeout(req, 30);
       return loadLog.request(req.method, path, () => links.fetch(req, srv));
     }
+    // The other computer may take its time over the code (PAIR_MS, src/server/link/pair.ts).
+    if (path === COMPUTERS_PREFIX && req.method === 'POST') srv.timeout(req, 60);
     if (terminals.handles(path))
       return loadLog.request(req.method, path, () => terminals.fetch(req, srv));
     if (path === '/api/events' || longRequest(path)) srv.timeout(req, 0);

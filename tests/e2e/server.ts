@@ -137,6 +137,9 @@ Object.assign(process.env, {
   VITRINE_NOTIFY_LOG: join(root, 'notify.log'),
   VITRINE_HERDR_BIN: join(root, 'no-herdr'),
   VITRINE_TAILSCALE_BIN: join(root, 'fake-tailscale'),
+  // A second Vitrine on this machine may be linked with this one (tests/e2e/computers.e2e.ts).
+  VITRINE_LINK_LOOPBACK: '1',
+  VITRINE_COMPUTER_NAME: 'First',
   VITRINE_AWAKE_BIN: join(root, 'fake-caffeinate'),
   VITRINE_PMSET_BIN: join(root, 'fake-pmset'),
   VITRINE_IOREG_BIN: join(root, 'fake-ioreg'),
