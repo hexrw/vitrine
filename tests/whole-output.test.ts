@@ -57,7 +57,7 @@ describe('what a command prints into a pipe', () => {
     const { out, err } = await through('sleep 0.3; cat', ['ls']);
     expect(err).toBe('exit 0\n');
     expect(out.length).toBeGreaterThan(3 * PIPE);
-    expect(out.match(/Item \d+ /g)).toEqual(
+    expect([...(out.match(/Item \d+ /g) ?? [])]).toEqual(
       Array.from({ length: ITEMS }, (_, i) => `Item ${i + 1} `),
     );
     expect(out).toContain('\nview: ');
