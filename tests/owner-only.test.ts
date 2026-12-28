@@ -36,6 +36,7 @@ import {
   NO_SESSION_CONTROLS,
   NO_SESSION_DELETES,
   NO_SESSION_DRAFTS,
+  NO_SESSION_LINKS,
   NO_SESSION_LOGINS,
   NO_SESSION_QUERIES,
   NO_SESSION_READS,
@@ -215,6 +216,8 @@ describe('the table', () => {
       'POST /api/hooks/:event',
       'POST /api/remote/pair',
       'POST /api/remote/forget',
+      'POST /api/link/pair',
+      'POST /api/link/forget',
     ]);
   });
 
@@ -236,6 +239,8 @@ describe('the table', () => {
       ['POST', '/api/skills/plugins/:id/install', NO_SESSION_SKILLS],
       ['POST', '/api/remote/off', NO_SESSION_REMOTE],
       ['POST', '/api/remote/devices/:id/revoke', NO_SESSION_REMOTE],
+      ['POST', '/api/computers/code', NO_SESSION_LINKS],
+      ['GET', '/api/computers', NO_SESSION_LINKS],
       ['DELETE', '/api/trash', NO_SESSION_REMOVES],
       ['PATCH', '/api/items/:id', NO_SESSION_ACTS],
       ['POST', '/api/nothing-like-it', NO_SESSION_ACTS],

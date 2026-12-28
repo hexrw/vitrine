@@ -103,6 +103,10 @@ export const NO_SESSION_REMOTE = refusal(
   'turns remote access on or off, makes a pairing code or revokes a device',
   'ask them to, in Settings, Remote access, on this Mac',
 );
+export const NO_SESSION_LINKS = refusal(
+  'links computers, ends a link or sees the sessions of a linked one',
+  'ask them to, in Settings, Computers',
+);
 export const NO_SESSION_LOGINS = refusal(
   'opens or changes the vault, and changes logins and connected apps',
   'ask them to, on the Vault page or in Settings, Connections; vitrine access says what a session may use',
@@ -307,6 +311,14 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     ['POST', '/api/remote/off'],
     ['POST', '/api/remote/pair-code'],
     ['POST', '/api/remote/devices/:id/revoke'],
+  ),
+  // What comes over a link is the owner's to read, too: a session has no reach beyond its computer.
+  ...owner(
+    NO_SESSION_LINKS,
+    ['GET', '/api/computers'],
+    ['POST', '/api/computers'],
+    ['POST', '/api/computers/code'],
+    ['POST', '/api/computers/:id/revoke'],
   ),
   ...owner(NO_SESSION_LOGINS, ['writes', '/api/vault/*'], ['writes', '/api/connections/*']),
   ...owner(NO_SESSION_SKILLS, ['writes', '/api/skills/*']),

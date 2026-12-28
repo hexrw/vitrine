@@ -164,6 +164,8 @@ export const SESSION_NEVER_READS: readonly string[] = [
   '/api/master/memory/:id/versions',
   '/api/helper',
   '/api/helper/stream',
+  // The sessions of the linked computers: what a session reads ends at its own computer.
+  '/api/computers',
   // The store's rows, those conversations among them; `vitrine sql` reads the rest of them.
   '/api/data/tables/:table/rows',
   '/api/data/tables/:table/row',

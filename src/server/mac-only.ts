@@ -29,6 +29,10 @@ export const MAC_ONLY: readonly RouteRule[] = [
   ['all', '/api/remote/pair-code'],
   ['all', '/api/remote/devices'],
   ['all', '/api/remote/devices/*'],
+  // Linking a computer, and the code by which one is let in: trust is given at the computer that
+  // gives it. The list, and ending a link, are a device's (DEVICE_MAY).
+  ['POST', '/api/computers'],
+  ['POST', '/api/computers/code'],
   // What a linked computer asks for (docs/computers.md): by its key, never a device's cookie.
   ['all', '/api/link/*'],
   // The whole store in one request: the SQL page and its data routes, and the backup.
@@ -111,6 +115,10 @@ export const DEVICE_MAY: readonly RouteRule[] = [
   ['POST', '/api/remote/pair'],
   ['GET', '/api/remote/whoami'],
   ['POST', '/api/remote/forget'],
+  // The linked computers and their sessions; ending a link, which only takes away: with the laptop
+  // gone and nobody at the server, the phone must be able to.
+  ['GET', '/api/computers'],
+  ['POST', '/api/computers/:id/revoke'],
   // Sessions: the board, a session's pages, its chat, terminal, answers, life cycle, New session.
   // Branch (POST .../:id/branch) starts a session as New session does, for a device never looser than
   // the defaults (src/server/branch.ts). Rewind to before this (.../:id/rewind) starts none looser than it

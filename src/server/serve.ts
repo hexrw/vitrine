@@ -81,6 +81,7 @@ import { InboxEvents } from './inbox-events.ts';
 import { lifecycleSweep } from './lifecycle.ts';
 import { PlanLimitsService, readAlone } from './limits.ts';
 import { LinkBoard } from './link/board.ts';
+import { LinkClient } from './link/client.ts';
 import { LinkPairing } from './link/pair.ts';
 import { isLinkPath, isLinkStream, linkApp } from './link/routes.ts';
 import { Self } from './link/self.ts';
@@ -531,13 +532,18 @@ export function serve({
     notify: () => hub.notify(),
   });
   // Linked computers (src/server/link/, docs/computers.md): linking by a code of its own, and what
-  // a linked one asks of this one. Nothing runs for it while none is linked.
+  // a linked one asks of this one; and this computer's own lines to the others, open while a page
+  // is. Nothing runs for it while none is linked.
   const self = new Self({ db, gate: remote, port: () => Number(server.port ?? port) });
+  const linkClient = new LinkClient({ db, hub });
+  linkClient.start();
   const linking: LinkPairing = new LinkPairing({
     db,
     self,
     gate: remote,
     way: wayIn.label,
+    changed: () => linkClient.changed(),
+    ended: (id) => linkClient.forget(id),
     notify: () => hub.notify(),
   });
   const links = linkApp({ db, hub, board: new LinkBoard({ db, self }), pairing: linking });
@@ -561,6 +567,7 @@ export function serve({
     remote,
     remoteAccess,
     pairing,
+    computers: { db, self, linking, client: linkClient },
     vaultFindSession: findSession,
   });
   // The names Host may give, read once as the server starts: a change to config.json or the
@@ -881,6 +888,7 @@ export function serve({
       inbox.stop();
       watchTurns(null);
       planLimits.stop();
+      linkClient.stop();
       slot.close();
       terminals.close();
       stopWatching();
