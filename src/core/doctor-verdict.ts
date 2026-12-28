@@ -19,8 +19,21 @@ const NEEDED: ReadonlySet<string> = new Set(['server', 'web ui', 'sessions', 'cl
 const LEFT_OUT: ReadonlySet<string> = new Set(['page', 'classifier', 'ffprobe']);
 
 /** How a line says that something is wrong. */
-const FAULT =
-  /\bNOT\b|\bwarning:|^missing\b|\(vitrine hooks install\)|\bchmod [67]00\b|\btoo old\b|\bdid not answer\b|\bknown to hang\b|^cannot read\b/;
+const FAULT = [
+  /\bNOT\b/,
+  /\bwarning:/,
+  /^missing\b/,
+  /^cannot read\b/,
+  /\bdid not answer\b/,
+  /\btoo old\b/,
+  /\bknown to hang\b/,
+  /\(vitrine hooks install\)/,
+  /\bchmod [67]00\b/,
+  // The page open to the network; the daemon and the binary of two versions; the block in CLAUDE.md.
+  /^THE PAGE HAS NO PASSWORD\b/,
+  /\bspeaks protocol \d/,
+  /\bthe setting \(instructions\) is\b/,
+];
 
 /** The labels of the lines to look at, in their order, each once. */
 export function toLookAt(lines: readonly DoctorLine[]): string[] {
@@ -28,7 +41,7 @@ export function toLookAt(lines: readonly DoctorLine[]): string[] {
   let label = '';
   for (const line of lines) {
     if (line.label) label = line.label;
-    if (label && !LEFT_OUT.has(label) && FAULT.test(line.value)) found.add(label);
+    if (label && !LEFT_OUT.has(label) && FAULT.some((f) => f.test(line.value))) found.add(label);
   }
   return [...found];
 }

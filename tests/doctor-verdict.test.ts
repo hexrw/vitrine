@@ -57,6 +57,24 @@ describe('the verdict of vitrine doctor', () => {
     ).toContain('1 thing to fix: sessions');
   });
 
+  test('every other way a line says something is wrong is seen too', () => {
+    for (const [label, value] of [
+      ['listens', 'THE PAGE HAS NO PASSWORD and listens on 0.0.0.0'],
+      [
+        'instructions',
+        'off: no Vitrine block in /x; the setting (instructions) is full: ./install.sh',
+      ],
+      ['sessions', 'the daemon speaks protocol 8, this vitrine 9'],
+      ['schema', 'warning: the store is at schema 99, from a newer Vitrine'],
+      ['bun', 'Bun 1.3.8 is known to hang: update'],
+    ] as const) {
+      expect(toLookAt([{ label, value }])).toEqual([label]);
+    }
+    // An older daemon that speaks the same protocol works: it moves on at its next start.
+    const older = 'the daemon started before /x was built and runs the code it started with';
+    expect(toLookAt([{ label: 'sessions', value: older }])).toEqual([]);
+  });
+
   test('a line that goes on under another counts for the one above it', () => {
     const lines: DoctorLine[] = [
       { label: 'data dir', value: '/Users/me/vitrine/data' },
