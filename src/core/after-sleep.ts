@@ -265,12 +265,16 @@ const clock = (ms: number) => {
   return `${two(d.getHours())}:${two(d.getMinutes())}`;
 };
 
-/** In every carry-on's marker: what the Enter fix-up looks for in the box. */
-export const CARRY_ON_MARK = 'the Mac slept mid-response at';
+/**
+ * In every carry-on's marker, with the word for this computer: what the Enter fix-up looks for in
+ * the box. The chat reads both words (web/src/lib/after-sleep.ts).
+ */
+export const CARRY_ON_MARK = sayHere('the Mac slept mid-response at');
 
 /**
  * The line a carry-on's prompt begins with, so the chat and a reader know it for Vitrine's and
- * never the owner's: `[Vitrine · the Mac slept mid-response at 04:23 · carrying on]`.
+ * never the owner's: `[Vitrine · the Mac slept mid-response at 04:23 · carrying on]`,
+ * "the computer" off a Mac.
  */
 export function carryOnMarker(stoppedAt: number): string {
   return `[Vitrine · ${CARRY_ON_MARK} ${clock(stoppedAt)} · carrying on]`;

@@ -1,6 +1,6 @@
 // The needs-you panel's queue (docs/web.md, "The needs-you panel"): what waits on the owner across
 // all sessions, which one is shown, and what happens when it is skipped, answered here or answered
-// elsewhere. To do lists what waits from the same function, so both count the same. The guard of the
+// elsewhere. To do lists what waits from the same functions, so both count the same. The guard of the
 // card's key is card-key.ts. Plain data: the page (features/panel/) only draws it.
 import type {
   ChatAnswer,
@@ -13,7 +13,9 @@ import type {
 import { dialogPlan } from './answers';
 import { endWords } from './chat-cards';
 import { PANEL } from './glossary-panel';
+import { hostedTitle, screenAsk } from './hosted';
 import type { KeyPress } from './keys';
+import { unlistedAsks } from './todo';
 
 /** The answers what waits is read from. */
 export interface Waiting {
@@ -21,8 +23,9 @@ export interface Waiting {
   dialogs: readonly TodoDialog[];
   /** The requests held for the owner, which the chat's cards answer. */
   requests: readonly ChatRequest[];
-  /** The board's cards and the sessions Vitrine runs: they name a session To do has not listed yet. */
+  /** The board's cards: they name a session To do has not listed yet. */
   sessions: readonly SessionCard[];
+  /** The sessions Vitrine runs: some ask on their own screen before Claude has started. */
   hosted?: readonly HostedSession[];
 }
 
@@ -35,6 +38,8 @@ export interface Ask {
   /** The held request its card answers; null when only the dialog on its screen is known. */
   request: ChatRequest | null;
   since: number | null;
+  /** It asks before Claude has started (its folder's trust, the login shell): only its terminal answers. */
+  onScreen?: boolean;
 }
 
 const keyOf = (dialog: TodoDialog, request: ChatRequest | null): string =>
@@ -99,6 +104,31 @@ export function asksNow(from: Waiting, done: ReadonlySet<string> = new Set()): A
   });
 }
 
+/** A session that asks before Claude has started, as the panel names it. */
+function screenAskOf(s: HostedSession): Ask {
+  const session: TodoSession = {
+    id: s.claudeSessionId ?? s.id,
+    name: hostedTitle(s),
+    summary: null,
+    status: s.status ?? 'idle',
+    project: s.project?.name ?? null,
+    projectId: s.project?.id ?? null,
+    ticket: null,
+    workItemId: null,
+    hostedId: s.id,
+    hostedState: s.state,
+  };
+  const asks = { kind: 'other', waitingFor: null, asking: null, tool: null } as const;
+  return {
+    key: `${s.id} screen ${s.dialog}`,
+    session,
+    dialog: { session, ...asks, action: screenAsk(s), since: s.startedAt },
+    request: null,
+    since: s.startedAt,
+    onScreen: true,
+  };
+}
+
 /** Waits of the same length: a prompt stops work already begun, a plan takes the longest to read. */
 function rank(ask: Ask): number {
   const kind = ask.request?.kind ?? ask.dialog.kind;
@@ -111,8 +141,9 @@ function rank(ask: Ask): number {
  * How sure it is that its card here answers it: 0 it does, 1 a dialog on a screen that may have an
  * answer box, 2 it is answered in its own terminal only.
  */
-function elsewhere({ request, dialog, session }: Ask): number {
+function elsewhere({ request, dialog, session, onScreen }: Ask): number {
   if (request) return 0;
+  if (onScreen) return 2;
   if (dialog.kind === 'question' && dialog.asking) {
     return 'buttons' in dialogPlan(session, dialog.asking, 0) ? 0 : 2;
   }
@@ -203,9 +234,16 @@ const shownOf = (ask: Ask): Shown => ({
  */
 export function queueOf(state: PanelState, from: Waiting): Ask[] {
   const done = new Set(state.settled.flatMap((s) => s.request ?? []));
-  const asks = asksNow(from, done).filter(
+  const dialogs = asksNow(from, done);
+  // The rows To do adds to those dialogs, by its own function.
+  const screens = unlistedAsks(
+    from.hosted ?? [],
+    dialogs.map((ask) => ask.dialog),
+  ).map(screenAskOf);
+  const asks = [...dialogs, ...screens].filter(
     (ask) =>
       ask.request !== null ||
+      ask.onScreen ||
       // The dialog of a request that has just ended; one that began since is another.
       !state.settled.some(
         (s) => s.session === ask.session.id && (ask.since === null || ask.since <= s.at),

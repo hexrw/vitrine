@@ -268,6 +268,11 @@ export function PanelPage(): ReactNode {
                     keyed={keyed}
                     onAnswered={heard(ask)}
                   />
+                ) : ask.onScreen ? (
+                  <div className="grid gap-1" data-panel-screen="">
+                    <p className="break-words font-medium text-waiting-ink">{ask.dialog.action}</p>
+                    <p className="text-muted-foreground text-sm">{PANEL.inTerminal}</p>
+                  </div>
                 ) : (
                   <ScreenDialogBox
                     key={ask.key}

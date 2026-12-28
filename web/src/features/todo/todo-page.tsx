@@ -627,8 +627,8 @@ export function TodoPage() {
     [data.waiting, data.waitingGone, data.reminders, data.improvements].every((l) => !l?.length);
   const closed = useQuery({ ...todoQuery('closed'), enabled: nothing }).data;
   const first = nothing && closed?.items.length === 0;
-  // The panel shows what Claude Code asks, one at a time (asksNow).
-  const noneToAnswer = data !== undefined && asks.length === 0;
+  // The panel shows the same rows, one at a time.
+  const noneToAnswer = data !== undefined && asking === 0;
   const expires = !first && (
     <>
       {expiryDays
