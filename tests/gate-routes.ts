@@ -270,8 +270,11 @@ export const DEVICE_WRITES: readonly string[] = [
   'POST /api/routines/:id/run',
   'POST /api/routines/:id/pause',
   'POST /api/routines/:id/resume',
+  'POST /api/routines/:id/skip-next',
+  'POST /api/routines/:id/unskip',
   'POST /api/routines/:id/accept',
   'POST /api/routines/:id/dismiss',
+  'POST /api/routines/:id/restore',
   // The Inbox, To do, records, items, reminders, suggestions
   'POST /api/inbox',
   'POST /api/inbox/read',

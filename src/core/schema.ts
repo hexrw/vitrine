@@ -1583,8 +1583,9 @@ export const routines = sqliteTable(
     pausedWhy: text('paused_why'),
     deletedAt: integer('deleted_at'),
     /**
-     * What its runs start with beyond permissions and model, JSON { effort?, conditions?,
-     * worktree? }; null when it sets none. Keys a build does not know are kept.
+     * What its runs start with beyond permissions and model, and what tidying its old runs
+     * remembers, JSON { effort?, conditions?, worktree?, tidied? }; null when it has none. Keys a
+     * build does not know are kept.
      */
     options: text('options'),
   },

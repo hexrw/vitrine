@@ -6,7 +6,7 @@ const AT = new Date(2026, 11, 3, 13, 20).getTime();
 
 describe('why and when a session was archived', () => {
   test('by the owner, after days untouched, its temporary folder gone; with the date', () => {
-    const at = (why: 'owner' | 'untouched' | 'gone' | 'self') => ({
+    const at = (why: 'owner' | 'untouched' | 'gone' | 'self' | 'routine') => ({
       archived: true,
       archivedAt: AT,
       archivedWhy: why,
@@ -19,6 +19,9 @@ describe('why and when a session was archived', () => {
       'Archived: its temporary folder is gone, 3 Dec, 13:20',
     );
     expect(archivedNote(at('self'), 30, NOW, 'en-GB')).toBe('Archived itself, 3 Dec, 13:20');
+    expect(archivedNote(at('routine'), 30, NOW, 'en-GB')).toBe(
+      'Archived: older than the runs its routine keeps, 3 Dec, 13:20',
+    );
   });
 
   test('by another session’s command: that session, by its title where one is known', () => {

@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type Db, open } from '../src/core/db.ts';
+import { addRoutineRun, findRoutine } from '../src/core/routines.ts';
 import { forRuns, makeCli } from './run-cli.ts';
 
 const SID = 'routine-session-0001';
@@ -57,8 +58,14 @@ describe('vitrine routine', () => {
       'daily',
       '--command',
       `sh ${file}`,
+      '--notify',
+      'news',
     ]);
     expect(b.code).toBe(0);
+    expect(findRoutine(db, 'Nightly backup')).toMatchObject({ notify: 'news' });
+    expect((await asOwner(['edit', 'Nightly backup', '--notify', 'weekly'])).err).toContain(
+      '--notify: always, news, failure or never',
+    );
     expect(rows()).toEqual([
       expect.objectContaining({
         name: 'Daily review',
@@ -97,6 +104,9 @@ describe('vitrine routine', () => {
       'Paused Daily review: nothing runs until you resume it.\n',
     );
     expect((await asOwner(['resume', 'Daily review'])).out).toContain('Resumed Daily review: next');
+    expect((await asOwner(['skip', 'Daily review'])).out).toMatch(
+      /^Skipped the next run of Daily review \(.*09:00\): next .*09:00\.\n$/,
+    );
     const edit = await asOwner([
       'edit',
       'Daily review',
@@ -106,10 +116,49 @@ describe('vitrine routine', () => {
     ]);
     expect(edit.code).toBe(0);
     expect(edit.out).toBe('Changed Morning review: On demand.\n');
+    // On demand now: the time skipped went with its rule, and there is none to skip.
+    expect((await asOwner(['skip', 'Morning review'])).code).toBe(1);
     expect((await asOwner(['history', 'Morning review'])).out).toBe(
       'Morning review has not run yet.\n',
     );
     expect((await asOwner(['show', 'nothing'])).code).toBe(1);
+    const ran = findRoutine(db, 'Morning review');
+    if (typeof ran === 'string') throw new Error(ran);
+    addRoutineRun(db, {
+      routineId: ran.id,
+      trigger: 'now',
+      dueAt: Date.now(),
+      startedAt: Date.now(),
+      outcome: 'done',
+      hostedId: 'h1',
+      sessionId: 's1',
+      output: 'Looked at both.\n\nResult: one is stale',
+    });
+    expect((await asOwner(['history', 'Morning review'])).out).toEndWith(
+      '  done session s1  one is stale\n',
+    );
+    expect((await asOwner(['show', 'Morning review'])).err).toBe('');
+    expect((await asOwner(['show', 'Morning review'])).out).toEndWith(', done: one is stale\n');
+  });
+
+  test('permissions, model and effort: shown, kept over an edit; bypass refused', async () => {
+    const add = (...options: string[]) =>
+      asOwner(['add', 'Tidy', ...options, '--prompt-file', '-'], 'Tidy up.');
+    const bypass = await add('--permissions', 'bypassPermissions');
+    expect(bypass.code).toBe(1);
+    expect(bypass.err).toContain('nobody watches its runs');
+    expect((await add('--permissions', 'plan', '--effort', 'high')).code).toBe(0);
+    expect((await asOwner(['edit', 'Tidy', '--model', 'opus'])).code).toBe(0);
+    expect((await asOwner(['show', 'Tidy'])).out).toContain(
+      '\n  Permissions: Plan only · Effort: High · Model: opus\n',
+    );
+    await asOwner(['edit', 'Tidy', '--permissions', 'default', '--effort', 'default']);
+    expect(findRoutine(db, 'Tidy')).toMatchObject({
+      permissionMode: 'default',
+      options: null,
+      model: 'opus',
+    });
+    db.sqlite.query("DELETE FROM routines WHERE name = 'Tidy'").run();
   });
 
   test('inside a session: list and show work; making, running, pausing and resuming are refused', async () => {
@@ -119,6 +168,7 @@ describe('vitrine routine', () => {
       ['run', 'Nightly backup'],
       ['pause', 'Nightly backup'],
       ['resume', 'Nightly backup'],
+      ['skip', 'Nightly backup'],
       ['edit', 'Nightly backup', '--timeout', '1'],
     ]) {
       const r = await asSession(args, 'a prompt');
@@ -160,6 +210,15 @@ describe('vitrine routine', () => {
     const script = await asSession(['propose', 'Cleanup', '--command', 'rm -rf build']);
     expect(script.code).toBe(2);
     expect(script.err).toContain('cannot propose a routine that runs a command');
+    for (const own of [
+      ['--permissions', 'auto'],
+      ['--effort', 'high'],
+    ]) {
+      const refused = await asSession(['propose', 'Freer', ...own], 'Do it.');
+      expect(refused.code).toBe(2);
+      expect(refused.err).toContain(`cannot propose a routine’s ${own[0]}`);
+    }
+    expect(findRoutine(db, 'Freer')).toBe('none');
   });
 
   test(

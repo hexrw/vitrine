@@ -6,7 +6,8 @@
 //   (continued). Its run ends when the turn ends (idle after working); a question or a permission
 //   prompt makes it wait on the owner, which stops its time and, after an hour, tells the Inbox;
 //   past its time or spend it is interrupted, told to write down where it is and stop, and put to
-//   sleep once that turn ends. One that could not start is tried again after 5 and 30 minutes.
+//   sleep once that turn ends. Its last reply is kept on the run, and is what the Inbox is told.
+//   One that could not start is tried again after 5 and 30 minutes.
 // - A script routine (action run) runs its command line in its folder through runCommand: /bin/sh
 //   with no profile, a clean environment, a deadline that stops it and its process group; its exit
 //   code and its output's last lines (redacted) stay on the run. No agent, no spend.
@@ -24,6 +25,7 @@ import { getHosted, hasTerminal, liveRecordOf } from '../core/hosted.ts';
 import { type AboutRef, raiseNotification } from '../core/inbox.ts';
 import { markSlept } from '../core/lifecycle.ts';
 import { timePrefs } from '../core/reminders.ts';
+import { hostedReplies } from '../core/replies.ts';
 import {
   addRoutineRun,
   dayStart,
@@ -34,12 +36,17 @@ import {
   getRoutineRun,
   LIMIT_TEXT,
   limitsOf,
+  nextTimes,
+  notifyOf,
   openRoutineRuns,
   outputTail,
+  ownStart,
   pauseRoutine,
   RETRY_AFTER_MS,
   type RoutineRow,
   type RoutineRunRow,
+  replyKept,
+  replyNotice,
   routineLimits,
   routineSessionPrompt,
   runSpend,
@@ -52,6 +59,7 @@ import {
   scriptArgv,
   scriptEnv,
   startRefusal,
+  toldWhenDone,
   updateRoutineRun,
   WAITING_NOTE_MS,
 } from '../core/routines.ts';
@@ -65,10 +73,11 @@ import { getSettings } from '../core/settings.ts';
 import { getSession } from '../core/store.ts';
 import { withLifecycle } from '../daemon/archive.ts';
 import { DaemonUnavailable } from '../daemon/client.ts';
-import { defaultsRefusal } from '../daemon/protocol.ts';
-import { startDefaults } from '../shared/start-options.ts';
+import { defaultsRefusal, startOptionsRefusal } from '../daemon/protocol.ts';
+import { isDefaultStart, startDefaults } from '../shared/start-options.ts';
 import { clockText } from '../shared/time-format.ts';
 import type { AppSettings, HostedSession } from '../shared/types.ts';
+import { tidyRuns } from './routine-tidy.ts';
 import type { SchedulerDaemon } from './scheduler.ts';
 import { startKind } from './start-kind.ts';
 
@@ -76,6 +85,8 @@ import { startKind } from './start-kind.ts';
 const NO_TURN_MS = 10 * MINUTE;
 /** A turn shorter than a tick: idle, its status changed since the run began, and this long gone. */
 const QUIET_TURN_MS = MINUTE;
+/** A missed time is not run late when the next one is nearer than this. */
+const TOO_LATE_MS = 60 * MINUTE;
 
 export interface RoutineRunnerOptions {
   db: Db;
@@ -126,6 +137,8 @@ export class RoutineRunner {
   readonly #graceMs: number;
   readonly #others: NonNullable<RoutineRunnerOptions['others']>;
   readonly #inflight = new Map<string, Promise<void>>();
+  /** Routines a run of ended since the last look at their older ones (tidyRuns). */
+  readonly #ended = new Set<string>();
 
   constructor(o: RoutineRunnerOptions) {
     this.#db = o.db;
@@ -214,11 +227,14 @@ export class RoutineRunner {
       .all();
   }
 
-  /** One tick: the runs under way, then the times that came due. Returns whether anything changed. */
+  /**
+   * One tick: the runs under way, then the times that came due, then the old runs of the routines
+   * one of which ended. Returns whether anything changed.
+   */
   async tick(now: number, settled: boolean): Promise<boolean> {
     const due = this.#dueEntries(now);
     const open = openRoutineRuns(this.#db);
-    if (due.length === 0 && open.length === 0) return false;
+    if (due.length === 0 && open.length === 0 && this.#ended.size === 0) return false;
     let views: HostedSession[] | null = null;
     try {
       views = withLifecycle(this.#db, await this.#daemon.list());
@@ -230,6 +246,20 @@ export class RoutineRunner {
     for (const run of open)
       changed = (await this.#watch(run, byId, views !== null, settled, now)) || changed;
     changed = (await this.#due(due, byId, views !== null, settled, now)) || changed;
+    if (views !== null) changed = (await this.#tidy(byId, now)) || changed;
+    return changed;
+  }
+
+  /** Archives the sessions of runs past what a routine keeps, once a run of it ended. */
+  async #tidy(byId: Map<string, HostedSession>, now: number): Promise<boolean> {
+    let changed = false;
+    for (const id of [...this.#ended]) {
+      this.#ended.delete(id);
+      const r = getRoutine(this.#db, id);
+      if (!r || r.state === 'deleted') continue;
+      const tidying = { db: this.#db, daemon: this.#daemon, byId, now };
+      changed = (await tidyRuns(tidying, r)) || changed;
+    }
     return changed;
   }
 
@@ -276,7 +306,10 @@ export class RoutineRunner {
       const next = () => {
         if (p.trigger === 'schedule') scheduleNext(this.#db, r, dueAt, now);
       };
-      if (late && r.missed !== 'late-once') {
+      // A late run just before the regular one would only do its work twice.
+      const [regular] = late ? nextTimes(this.#db, r, now, now, 1) : [];
+      const soon = regular !== undefined && regular - now < TOO_LATE_MS ? regular : null;
+      if (late && (r.missed !== 'late-once' || soon !== null)) {
         if (!close('missed')) continue;
         const ask = r.missed === 'ask';
         addRoutineRun(this.#db, {
@@ -285,7 +318,10 @@ export class RoutineRunner {
           trigger: p.trigger,
           dueAt,
           outcome: ask ? 'missed' : 'skipped',
-          why: `missed its time (${LATE_WORDS[gap?.why === 'asleep' ? 'asleep' : 'down']})`,
+          why:
+            r.missed === 'late-once' && soon !== null
+              ? `its next run is at ${this.#clock(soon)}`
+              : `missed its time (${LATE_WORDS[gap?.why === 'asleep' ? 'asleep' : 'down']})`,
           late: 1,
           endedAt: now,
         });
@@ -380,8 +416,11 @@ export class RoutineRunner {
   ): Promise<void> {
     const prefs = timePrefs(getSettings(this.#db));
     const last =
-      runsOf(this.#db, r.id, 5).find((x) => x.id !== run.id && x.startedAt !== null) ?? null;
-    const text = routineSessionPrompt(fillPrompt(r.prompt ?? '', this.#now(), last, prefs));
+      runsOf(this.#db, r.id, 20).find((x) => x.id !== run.id && x.startedAt !== null) ?? null;
+    const text = routineSessionPrompt(
+      fillPrompt(r.prompt ?? '', this.#now(), last, prefs),
+      notifyOf(r),
+    );
     try {
       if (r.sessionMode === 'continued' && r.continueHostedId) {
         const row = getHosted(this.#db, r.continueHostedId);
@@ -403,14 +442,20 @@ export class RoutineRunner {
           return;
         }
       }
-      // It starts with the defaults: never through a daemon that would start claude without them.
+      // It starts with the defaults and what the routine names over them: never through a daemon
+      // that would start claude without them.
       const settings = getSettings(this.#db);
       const ask = async () => (this.#daemon.hello ? this.#daemon.hello() : null);
-      const refused = await defaultsRefusal(settings, ask);
+      const own = ownStart(r);
+      const named = !isDefaultStart(own);
+      const options = { ...startDefaults(settings), ...own };
+      const refused = named
+        ? startOptionsRefusal(options, await ask())
+        : await defaultsRefusal(settings, ask);
       if (refused) throw new Error(refused);
       const { backing } = await startKind({
         cwd: r.cwd,
-        options: startDefaults(settings),
+        options,
         settings,
         hello: ask,
       });
@@ -419,6 +464,7 @@ export class RoutineRunner {
         title: runTitle(r, run.dueAt, prefs),
         prompt: text,
         ...(r.model ? { model: r.model } : {}),
+        ...(named ? { startOptions: options } : {}),
         ...(backing === 'chat' ? { backing } : {}),
       });
       updateRoutineRun(this.#db, run.id, {
@@ -582,7 +628,7 @@ export class RoutineRunner {
       // Interrupted (Escape), then told to write down where it is and stop.
       await this.#daemon.send(row.id, '\x1b').catch(() => undefined);
       await this.#daemon.prompt(row.id, LIMIT_TEXT).catch((error: unknown) => console.error(error));
-      if (r.notify !== 'never') {
+      if (notifyOf(r) !== 'never') {
         this.#raise(
           'routine-failed',
           `${r.name} ${byTime ? 'reached its time limit' : 'reached its spend limit'}`,
@@ -630,8 +676,24 @@ export class RoutineRunner {
   // ---------------------------------------------------------------- a run's end
 
   /**
-   * Ends a run: its outcome, why, spend; a done one clears the routine's failures, a failed or
-   * limited one counts (unless `count` is false: a retry follows), and three in a row pause it.
+   * What a run's session said last, as it is kept; null when it said nothing since the run began
+   * (a continued session's older reply is not this run's) or its transcript cannot be read.
+   */
+  #said(run: RoutineRunRow): string | null {
+    if (!run.hostedId || run.startedAt === null) return null;
+    try {
+      const reply = hostedReplies(this.#db, run.hostedId, 1).replies[0];
+      return reply && reply.at !== null && reply.at >= run.startedAt ? replyKept(reply.text) : null;
+    } catch (error) {
+      console.error(error);
+      return null;
+    }
+  }
+
+  /**
+   * Ends a run: its outcome, why, spend, and what its session said; a done one clears the
+   * routine's failures, a failed or limited one counts (unless `count` is false: a retry follows),
+   * and three in a row pause it.
    */
   #end(
     r: RoutineRow,
@@ -645,9 +707,19 @@ export class RoutineRunner {
     const sid = patch.sessionId ?? run.sessionId;
     const base = patch.spendBase ?? run.spendBase;
     const spendEnd = sid && base !== null ? this.#spendSafe(sid) : null;
-    updateRoutineRun(this.#db, run.id, { ...patch, outcome, why, endedAt: now, spendEnd });
+    const said =
+      r.action === 'start' && (outcome === 'done' || outcome === 'limit') ? this.#said(run) : null;
+    updateRoutineRun(this.#db, run.id, {
+      ...patch,
+      ...(said !== null ? { output: said } : {}),
+      outcome,
+      why,
+      endedAt: now,
+      spendEnd,
+    });
     const ended = getRoutineRun(this.#db, run.id) ?? run;
     if (outcome === 'skipped') return;
+    this.#ended.add(r.id);
     const minutes = Math.max(
       1,
       Math.round((ended.workMs || now - (ended.startedAt ?? now)) / MINUTE),
@@ -656,20 +728,22 @@ export class RoutineRunner {
     const cost = spend !== null && r.action === 'start' ? `, ${money(spend)}` : '';
     if (outcome === 'done') {
       this.#db.update(t.routines).set({ failures: 0 }).where(eq(t.routines.id, r.id)).run();
-      if (r.notify === 'always') {
+      if (toldWhenDone(r, ended)) {
         const tail = ended.output ? `\n\n${ended.output.split('\n').slice(-5).join('\n')}` : '';
         this.#raise(
           'routine-finished',
           `${r.name} finished, ${minutes} min${cost}`,
-          `Its run of ${this.#clock(ended.dueAt)} ended${ended.exitCode !== null ? ` with exit code ${ended.exitCode}` : ''}.${tail}`,
+          said !== null
+            ? replyNotice(said)
+            : `Its run of ${this.#clock(ended.dueAt)} ended${ended.exitCode !== null ? ` with exit code ${ended.exitCode}` : ''}.${tail}`,
           `routine-finished:${run.id}`,
-          { sessionId: sid },
+          { sessionId: sid, routineId: r.id },
         );
       }
       return;
     }
     if (!count) {
-      if (r.notify !== 'never')
+      if (notifyOf(r) !== 'never')
         this.#raise(
           'routine-failed',
           `${r.name} could not start`,
@@ -681,7 +755,7 @@ export class RoutineRunner {
     }
     const failures = (getRoutine(this.#db, r.id)?.failures ?? r.failures) + 1;
     this.#db.update(t.routines).set({ failures }).where(eq(t.routines.id, r.id)).run();
-    if (r.notify !== 'never' && !(outcome === 'limit' && ended.limitedAt !== null)) {
+    if (notifyOf(r) !== 'never' && !(outcome === 'limit' && ended.limitedAt !== null)) {
       const tail = ended.output ? `\n\n${ended.output.split('\n').slice(-10).join('\n')}` : '';
       this.#raise(
         'routine-failed',

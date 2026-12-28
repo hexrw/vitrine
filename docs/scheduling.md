@@ -248,21 +248,24 @@ Times are written in one place, `src/shared/time-format.ts`; the web app's `lib/
 
 A **routine** is something Vitrine runs by itself at its times, or on Run now. It does one of two things:
 
-- **Starts a session** (action `start`): a hosted session in the routine's folder, given its prompt, through the daemon's `create` as New session starts one, titled "Daily review · Wed 16 Dec 09:00". **Fresh** (the default) starts a new session each run; **continued** prompts the routine's one hosted session again (a new one is started when it is gone or archived; the run is skipped while it works or waits on the owner). `{date}` and `{last_run}` in the prompt are filled in. Sessions start in the default permission mode of the owner's Claude Code settings.
+- **Starts a session** (action `start`): a hosted session in the routine's folder, given its prompt, through the daemon's `create` as New session starts one, titled "Daily review · Wed 16 Dec 09:00". **Fresh** (the default) starts a new session each run; **continued** prompts the routine's one hosted session again (a new one is started when it is gone or archived; the run is skipped while it works or waits on the owner). `{date}` and `{last_run}` in the prompt are filled in. Its session starts with the defaults for every new session (Settings, Sessions) and, over them, the model, permission mode and effort the routine names ([How its session starts](#how-its-session-starts)).
 - **Runs a command** (action `run`): one command line in its folder through `runCommand`: `/bin/sh -c` without `-l` or `-i`, so no shell profile is read, standard error joined to the output, an environment of `PATH`, `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_ALL`, `LC_CTYPE`, `TMPDIR`, `TZ`, `VITRINE_ROUTINE` and `VITRINE_ROUTINE_RUN` only (no token, no session marker), and a deadline (`routineScriptMinutes`, at most 120 minutes) that stops it and everything it started. No agent, no spend.
 
 | Part | Code | Owns |
 |---|---|---|
-| Store and rules | `src/core/routines.ts`, tables `routines` and `routine_runs` (their own migration) | The routine (name, action, prompt or command, folder and project, model, fresh or continued, when, the missed rule, its limits, notify, state, failures in a row, who made it and how); each run (trigger, due, started, ended, outcome, why, attempt, late, its hosted and Claude session, a command's exit code and its output's last 40 lines, at most 4,000 characters, redacted; spend baselines; time worked); the caps (`startRefusal`), the views, the Calendar's items |
+| Store and rules | `src/core/routines.ts`, tables `routines` and `routine_runs` (their own migration) | The routine (name, action, prompt or command, folder and project, model, permission mode, effort (in `options`, JSON whose unknown keys stay), fresh or continued, when, the missed rule, its limits, notify, state, failures in a row, who made it and how); each run (trigger, due, started, ended, outcome, why, attempt, late, its hosted and Claude session, a command's exit code and its output's last 40 lines, or a session's last reply ([What it said](#what-it-said)), at most 4,000 characters, redacted; spend baselines; time worked); the caps (`startRefusal`), the views, the Calendar's items |
 | Runner | `src/server/routine-runner.ts`, driven by the scheduler's tick | Taking what came due, starting runs, following them to their end, Run now |
-| Routes | `src/server/routine-routes.ts`, on the terminals bridge (its checks) | `GET /api/routines`, `GET /api/routines/calendar?from&to`, `GET /api/routines/:id`, `POST /api/routines`, `PATCH /api/routines/:id`, `POST /api/routines/:id/run`, `.../pause`, `.../resume`, `.../accept`, `.../dismiss`, `DELETE /api/routines/:id`, `POST /api/routines/read-when` ([The When box](#the-when-box)) |
+| Old runs | `src/server/routine-tidy.ts`, on the tick after a run ended | Archiving the sessions of runs past `keepRuns` ([Old runs' sessions](#old-runs-sessions)) |
+| Routes | `src/server/routine-routes.ts`, on the terminals bridge (its checks) | `GET /api/routines`, `GET /api/routines/calendar?from&to`, `GET /api/routines/:id`, `POST /api/routines`, `PATCH /api/routines/:id`, `POST /api/routines/:id/run`, `.../pause`, `.../resume`, `.../skip-next`, `.../unskip`, `.../accept`, `.../dismiss`, `.../restore`, `DELETE /api/routines/:id`, `POST /api/routines/read-when` ([The When box](#the-when-box)) |
 | Command | `src/cli/routine.ts` | `vitrine routine` |
 
 Each time is a `schedules` entry (kind `routine`, the routine's action, target `routine`, id `<routine>:<time>`), so the same clock, gaps and lateness serve it; the next one is made, as one is taken, from the repeat rules reminders use (every day, weekday, chosen weekdays, week, month, year, every N of them, kept at its wall-clock time in its zone). On demand has no entry. Run now from the command is an entry `<routine>:now:<time>` the next tick takes; a retry is `<routine>:retry:<time>`.
 
+`GET /api/routines/:id` also gives the rule's next five times (`nextTimes`). **Skipping** the next one (`skipNext`: `POST /api/routines/:id/skip-next`, `vitrine routine skip NAME`) cancels its entry, records a run `skipped` ("you skipped it") at that time, and makes the time after it the next; it is no failure and counts toward no cap. While that time is ahead `RoutineView.skippedAt` names it (the later one of two), the run is not yet the routine's last, and `POST .../unskip { dueAt }` puts it back. A pause or an edit keeps a skip; a rule that no longer gives the time drops it. A retry or a Run now that waits is not what is skipped. With nothing to skip (on demand, paused, no time to come) both answer 409 in words.
+
 ### Who makes them
 
-Only the owner makes, changes, runs, resumes and accepts: on the Routines page (those routes answer a browser page's request only, `Sec-Fetch-Site: same-origin`) or with `vitrine routine` in their own terminal. Inside a Claude Code session (`$CLAUDE_CODE_SESSION_ID` or `$VITRINE_TERMINAL`) only `list`, `show`, `history` and `propose` work. A proposal is a routine in state `proposed`: it runs nothing until the owner accepts it (or dismisses it), raises `routine-proposed`, is a session routine only (never a command) and is capped at 5 a session a day. A routine that runs a command is the owner's only, always. This is no sandbox: a session has the owner's rights on the Mac; the honest path is the only easy one.
+Only the owner makes, changes, runs, resumes, skips and accepts: on the Routines page (those routes answer a browser page's request only, `Sec-Fetch-Site: same-origin`) or with `vitrine routine` in their own terminal. Inside a Claude Code session (`$CLAUDE_CODE_SESSION_ID` or `$VITRINE_TERMINAL`) only `list`, `show`, `history` and `propose` work. A proposal is a routine in state `proposed`: it runs nothing until the owner accepts it (or dismisses it; `POST .../restore` takes that back, and a delete: the routine is what it was, with a next time made from now), raises `routine-proposed`, is a session routine only (never a command) and is capped at 5 a session a day. A routine that runs a command is the owner's only, always. This is no sandbox: a session has the owner's rights on the Mac; the honest path is the only easy one.
 
 ```bash
 vitrine routine add "Daily review" --at "every weekday 9" --cwd ~/Work/shop --prompt-file review.md
@@ -270,11 +273,17 @@ vitrine routine add "Nightly backup" --at "every day 2:00" --cwd ~/Work/shop --c
 vitrine routine propose "Weekly dependency check" --at "every mon 9" <<'END'
 List outdated dependencies and open one pull request per major update.
 END
-vitrine routine list | show NAME | history NAME | run NAME | pause NAME | resume NAME [--json]
+vitrine routine list | show NAME | history NAME | run NAME | pause NAME | resume NAME | skip NAME [--json]
 vitrine routine edit NAME [--at WHEN] [--repeat RULE] [--on-demand] [--rename NAME] [--timeout N] ...
 ```
 
 No `--at` is on demand. The prompt comes from `--prompt-file FILE` or standard input; a session's proposal takes a file only from its working folder (`fileWithin` in `src/cli/common.ts`, as `vitrine compact --handoff-file`), since `routine show` prints it and neither asks for permission. Exit status: 0 done, 2 refused (inside a session, a cap), 1 anything else.
+
+### How its session starts
+
+`routines.permission_mode` holds `default` or one of New session's modes (Ask first, Plan only, Accept edits, Auto, Don't ask) and `routines.options.effort` an effort. Bypass permissions is refused everywhere (`routineProblem`), since nobody watches a run. When the routine names one, the runner sends `create` the whole record, the defaults with the routine's over them; when it names none it sends no start options and the daemon applies the defaults. A daemon too old to apply them makes the run `failed` in those words (`startOptionsRefusal`), and so does a stored mode this build does not know (`ownStart`): a run never starts with more freedom than was chosen. A continued routine's session gets them when it is first started. An edit that does not name them leaves them as they are.
+
+Only the owner names them: `--permissions` and `--effort` with `add` and `edit`, or the page. `propose` refuses both (exit 2), so a proposal that needs more is edited by its owner before it is accepted.
 
 ### A run
 
@@ -288,12 +297,26 @@ No `--at` is on demand. The prompt comes from `--prompt-file FILE` or standard i
 | Its session ended or was removed, or never started working within 10 minutes | `failed` |
 | A command exited 0, another code, or passed its deadline | `done`, `failed`, `limit`, with its exit code and its output's end |
 | Due while its previous run still works | `skipped` |
-| Due more than 15 minutes before the clock ran again (the Mac asleep, Vitrine down) | by its missed rule: `late-once` runs once, late (the run says why); `skip` records `skipped`; `ask` (the default) records `missed` and raises `routine-missed`; the next time comes from now |
+| Due more than 15 minutes before the clock ran again (the Mac asleep, Vitrine down) | by its missed rule: `late-once` (the default of a new one) runs once, late (the run says why), however many times were missed, and not at all when the next time is under an hour away: `skipped`, "its next run is at 09:00"; `skip` records `skipped`; `ask` records `missed` and raises `routine-missed`; the next time comes from now |
 | Refused by a cap or the switch | `refused`, its words naming the cap and its setting; `routine-failed` |
 
-Three failed or limited runs in a row pause the routine (`pausedWhy: failures`) and raise `routine-paused`; times while paused are not runs. A run's end raises `routine-finished` ("Daily review finished, 14 min, $0.85") when the routine's notify is `always`; a failure raises `routine-failed` unless it is `never`. A notice leads to the run's session; one without a session (missed, paused, a proposal, a run that could not start) to the routine's runs, `/routines?runs=<id>`, and a refused run to the setting that refused it. Work time counts only between steady ticks, never across a gap.
+Three failed or limited runs in a row pause the routine (`pausedWhy: failures`) and raise `routine-paused`; times while paused are not runs. A run's end raises `routine-finished` ("Daily review finished, 14 min, $0.85") when the routine's notify is `always`, and with `news` when it has something to say (below); a failure or a limit raises `routine-failed` unless it is `never`, a refusal always. A value of another build reads as `always` (`notifyOf`). A notice leads to the run's session; one without a session (missed, paused, a proposal, a run that could not start) to the routine's runs, `/routines?runs=<id>`, and a refused run to the setting that refused it. Work time counts only between steady ticks, never across a gap.
+
+#### What it said
+
+A session's run that ends `done` or `limit` keeps the session's last reply in `routine_runs.output` (`hostedReplies`, then `replyKept`): redacted as a command's output is, its first 4,000 characters, and for a longer one its last `Result:` line at the end. Only a reply written since the run started is this run's: a continued session's older one is not. A transcript that cannot be read leaves it empty and never fails the run. No model sums it up: `resultLine` (`src/core/replies.ts`) takes the last line that starts `Result:`, else the first with words, and that line is what the run found: `RoutineRunView.result`, the end of `{last_run}` in the next run's prompt, `vitrine routine history` and `show`, and the start of the `routine-finished` notice, before the reply's first 600 characters.
+
+With notify `news` the prompt ends with a rule: "End your last message with a line starting `Result:`. When there is nothing I need to know, write exactly `Result: nothing to report`." (`NEWS_RULE`). A done run whose `Result:` line says that raises nothing (`toldWhenDone`); its row and History still say it. One that forgot the line, or whose reply could not be read, is told. A command's done run is told when it printed anything.
 
 **In a session without a terminal** (a run starts the kind `startBacking` names, and a continued routine keeps its session's own): a held request is the question that makes the run wait, and the interruption is the lone Esc the daemon takes as one. The daemon calls the session busy from the prompt on, so one that is idle a minute after it had its turn, however short: such a run never fails as "never started working".
+
+### Old runs' sessions
+
+A routine keeps its last `keepRuns` runs' sessions in the list (10; the form's, or `--keep N`). Once a run ended, the tick archives those of older ended runs with the life cycle's `archive` (reason `routine`; docs/sessions.md, "Life cycle"): nothing is removed, one that ran is put to sleep, and nobody is notified. `GET /api/routines/:id` marks such a run `archived`.
+
+`needed` leaves a session that works or waits on the owner, has a wake-up, an open question or action item, unsent text in its box or its chat, or something running in the background; one with Keep awake on, pinned, or running and opened within the hour; one with a prompt after its run started that no run is sent (a person's, another session's, a wake-up's), or another conversation in its terminal; one that moved to a worktree of its own with uncommitted changes or commits the default branch lacks; and a continued routine's session. What cannot be read counts as needed.
+
+`options.tidied` remembers how far the runs were looked at and which sessions were left (the last 50); those are looked at again at each run's end, and at most 20 new ones, so an install with many old runs is tidied over several. A session archived once is not looked at again, so one brought back stays.
 
 ### The Routines page
 
@@ -320,7 +343,7 @@ Every start meets, in order: the switch `schedulerRuns` (scheduled times only; t
 
 ### Not yet
 
-Permission modes other than the default (they need the daemon's `create` to take one), a fresh worktree per run, "start only when the heavy slot is free", the API-error retry (`StopFailure`), the 80% spend note to the session, and archiving runs past the routine's `keepRuns`.
+A fresh worktree per run, "start only when the heavy slot is free", the API-error retry (`StopFailure`), and the 80% spend note to the session.
 
 ## Compatibility
 
