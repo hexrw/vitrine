@@ -19,7 +19,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tmpdir, userInfo } from 'node:os';
 import { join, resolve } from 'node:path';
 import { child } from './run-cli.ts';
 
@@ -155,6 +155,11 @@ describe('install.sh on Linux', () => {
     expect(ran.out).toContain('Start here, the first page of the Guide');
     expect(ran.out).not.toMatch(/the board|Nothing was changed/);
     expect(ran.out).not.toContain('Run the server yourself');
+    // The services of an account stop at its logout unless it lingers: said with the one command.
+    const me = userInfo().username;
+    const lingers = existsSync(`/var/lib/systemd/linger/${me}`);
+    expect(ran.out.includes(`lingering is off for ${me}: `)).toBe(!lingers);
+    expect(ran.out.includes(`\n  sudo loginctl enable-linger ${me}\n`)).toBe(!lingers);
     // Asked once the service was started, before the install says it is done.
     const lines = ran.out.split('\n');
     const answered = lines.indexOf('Vitrine answers at http://localhost:4747');

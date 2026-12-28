@@ -4,6 +4,9 @@ What changed in Vitrine, for the person who installs or updates it. How to updat
 
 ## Unreleased
 
+- On Linux the install and `vitrine doctor` say when Vitrine would stop as you log out (lingering is off), with the one command that keeps it running.
+- `vitrine backup --into <folder> --keep 7` names the archive itself and keeps only the newest ones there.
+- The Ansible role installs a server without a screen: `vitrine_kind: server`, lingering, and a nightly backup when you ask for one. The steps, from a shell alone, are in `ansible/README.md`.
 - Once a month Vitrine has Claude Code audit what it is told on this computer, your instructions and skills and those of the three projects you use most, and lists what is outdated, contradictory or points at nothing under Improvements. It changes nothing, and it is on by default: it uses your Claude usage, usually a dollar or two, within the reviewer's spending settings. **Audit now** on the Reviewer view starts one; **Prompt audit** in Settings, Improvements, turns it off.
 - What the `vitrine` command prints reaches a program that reads it through a pipe whole. Before, output past 64 KB could be cut, so `vitrine settings --json | jq` sometimes failed.
 - An update that changes only the version builds the desktop app again. Before, the app kept the old version until something under `desktop/` changed.

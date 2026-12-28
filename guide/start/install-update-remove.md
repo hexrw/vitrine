@@ -21,7 +21,7 @@ You need Bun 1.3 or newer, git, and Claude Code 2.1.326 or newer. Run `claude` o
 
 If the terminal does not know `vitrine`, add `~/.local/bin` to your PATH and open a new terminal. The install prints the line to add.
 
-On Linux, `sudo loginctl enable-linger "$USER"` keeps Vitrine running while you are logged out.
+On Linux, Vitrine and its sessions stop when you log out. `sudo loginctl enable-linger "$USER"` keeps them running, and starts Vitrine with the computer. The install and `vitrine doctor` say when this is off.
 
 ## Bring in older sessions
 

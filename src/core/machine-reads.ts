@@ -7,11 +7,13 @@
 //   Linux  /sys and /proc files every account may read, and `loginctl` reading sessions, which
 //          logind answers to anyone without asking for a password.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { userInfo } from 'node:os';
 import { join } from 'node:path';
 import type { LidState } from '../shared/types.ts';
 import { linuxPower, type PowerSupply, parsePmsetBatt } from './keep-awake.ts';
 import {
   type LoginSession,
+  lingerLine,
   type MachineReads,
   NOTHING_READ,
   parseClamshell,
@@ -19,6 +21,7 @@ import {
   parseHidIdle,
   parseInternalBattery,
   parseLidFile,
+  parseLinger,
   parseLoginSessions,
   screenSession,
   sessionIdle,
@@ -162,6 +165,35 @@ async function loginSessions(run: typeof runCommand): Promise<LoginSession[] | n
     ...SESSION_PROPERTIES.flatMap((name) => ['-p', name]),
   ]);
   return shown === null ? null : parseLoginSessions(shown);
+}
+
+/** This account's name, or its number where the system has no name for it (some containers). */
+function accountName(): string {
+  try {
+    return userInfo().username;
+  } catch {
+    return String(process.getuid?.() ?? '');
+  }
+}
+
+/**
+ * Linux: the doctor's line on lingering (`loginctl enable-linger`), without which systemd stops an
+ * account's services when it logs out; null elsewhere and where logind does not say.
+ */
+export async function readLinger({
+  run = runCommand,
+  platform = process.platform,
+  user = accountName(),
+}: {
+  run?: typeof runCommand;
+  platform?: string;
+  user?: string;
+} = {}): Promise<string | null> {
+  if (platform !== 'linux') return null;
+  const ran = await run([systemCommand('loginctl'), 'show-user', user, '-p', 'Linger'], {
+    timeoutMs: READ_MS,
+  });
+  return lingerLine(parseLinger(`${ran.out}\n${ran.err}`), user);
 }
 
 async function readLinux({

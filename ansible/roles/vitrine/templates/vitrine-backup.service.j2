@@ -1,0 +1,12 @@
+# Written by Ansible (vitrine_backup_nightly); vitrine-backup.timer starts it.
+[Unit]
+Description=Vitrine's store, backed up to one archive
+
+[Service]
+Type=oneshot
+ExecStart="{{ vitrine_dir }}/dist/vitrine" backup --into "{{ vitrine_backup_dir }}" --keep {{ vitrine_backup_keep | int }}
+Environment="VITRINE_ROOT={{ vitrine_dir }}"
+Environment="VITRINE_HOME={{ vitrine_data_dir }}"
+UMask=0077
+Nice=10
+IOSchedulingClass=idle

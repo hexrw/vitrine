@@ -250,7 +250,7 @@ board.example.com {
 }
 ```
 
-`tailscale serve` cannot add a header, so by itself it shows the board and changes nothing.
+`tailscale serve` cannot add a header, so by itself it shows the board and changes nothing. To work on the server from your own devices, leave that command out and turn on [Remote access](#remote-access) instead, which serves the same port itself and lets in only the devices you pair; `ansible/README.md`, ["A server beside your own computer"](ansible/README.md#a-server-beside-your-own-computer), has the steps for a server without a browser.
 
 The systemd user unit restarts the server when it fails (`Restart=on-failure`, after 5 s) and gets a `PATH` of its own, built at install time: the folders `bun`, `node`, `ffmpeg`, `gh`, `glab` and `claude` were found in, those of snap, Linuxbrew, `~/.local/bin`, `~/.cargo/bin` and `~/.bun/bin` that exist, and the system's. A folder everybody may write to is left out. `vitrine doctor` lists which of these tools the server finds; after installing one somewhere new, run `./install.sh` again.
 
@@ -443,7 +443,7 @@ A recording shows what the script does without help from it. The script's `step(
 | `vitrine sync` | Reads Claude Code's live session files once |
 | `vitrine sync --providers` | Reads pull requests and tickets from GitHub, GitLab and Jira once (`--all`: every one, not only what is due) |
 | `vitrine import-history` | Adds past sessions from Claude Code transcripts (`--days 30`) |
-| `vitrine backup [file]` | Writes one archive: a manifest, a consistent copy of the database, every stored file and the projects' folders (`data/projects/`, the project sections' instructions). Safe while the server runs |
+| `vitrine backup [file]` | Writes one archive: a manifest, a consistent copy of the database, every stored file and the projects' folders (`data/projects/`, the project sections' instructions). Safe while the server runs. `--into <folder> --keep <number>` names the archive itself and keeps only the newest ones there, for a backup on a schedule |
 | `vitrine restore <file>` | Restores an archive into an empty store (`--force` replaces one, keeping it in `data/before-restore-<time>/`); migrates older archives. Stop the server first |
 | `vitrine sql "SELECT ..."` | One read-only statement on the store (`--json`) |
 | `vitrine issue-keys [project] [prefix]` | The ticket keys each project's own issues go by; sets one, `none` or `auto` |
