@@ -12,7 +12,9 @@ import {
   anyOwnerOnly,
   type ByOwner,
   dismiss,
+  INBOX_VIEWS,
   InboxError,
+  type InboxFind,
   type InboxMarks,
   listInbox,
   markRead,
@@ -101,6 +103,28 @@ function parseSend(body: Record<string, unknown> | null): InboxSend | string {
   return body as unknown as InboxSend;
 }
 
+/** The list's `view`, `q` and `before`, or why not. */
+function parseFind(c: Context): InboxFind | string {
+  const find: InboxFind = {};
+  const view = c.req.query('view');
+  if (view !== undefined) {
+    const known = INBOX_VIEWS.find((v) => v === view);
+    if (!known) return `view: ${INBOX_VIEWS.join(', ')}`;
+    find.view = known;
+  }
+  const q = c.req.query('q')?.trim();
+  if (q !== undefined) {
+    if (q.length < 2 || q.length > 100) return 'q: 2 to 100 characters';
+    find.q = q;
+  }
+  const before = c.req.query('before');
+  if (before !== undefined) {
+    if (!/^\d{1,15}$/.test(before)) return 'before: a time in milliseconds';
+    find.before = Number(before);
+  }
+  return find;
+}
+
 /** `ids`: 1 to 1000 notification ids, or why not. */
 function idsOf(value: unknown): string[] | null {
   return Array.isArray(value) &&
@@ -148,7 +172,9 @@ export function inboxRoutes(
     if (session !== undefined && !SESSION_ID.test(session)) {
       return c.json({ error: 'session: a session id' }, 400);
     }
-    const list = listInbox(db, session ?? null);
+    const find = parseFind(c);
+    if (typeof find === 'string') return c.json({ error: find }, 400);
+    const list = listInbox(db, session ?? null, Date.now(), find);
     const notifications =
       callerOf(c).kind === 'device'
         ? list.notifications.map((n) => forDevice(n))

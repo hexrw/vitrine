@@ -73,8 +73,10 @@ export const RATE_MAX = 10;
 export const RATE_WINDOW_MS = 10 * 60_000;
 /** Warnings raised this recently are toasts for the pages open now. */
 export const TOAST_WINDOW_MS = 5 * 60_000;
-/** At most this many notifications are listed; the oldest beyond them wait for the sweep. */
+/** At most this many notifications are listed at once; the older ones are asked for (`before`). */
 export const LIST_MAX = 500;
+/** At most this many of a view, a search or the older ones. */
+export const PAGE_MAX = 100;
 
 const KEY = /^[\w.:-]+$/;
 
@@ -873,6 +875,7 @@ function toNotification(db: Db, row: Row): InboxNotification {
     createdAt: row.createdAt,
     latestAt: row.latestAt,
     readAt: row.readAt,
+    ...(row.dismissedAt === null ? {} : { dismissedAt: row.dismissedAt }),
     ...(members ? { members } : {}),
     ...(acts ? { acts } : {}),
   };
@@ -883,20 +886,109 @@ export function getNotification(db: Db, id: string): InboxNotification | null {
   return row ? toNotification(db, row) : null;
 }
 
-/** What the Inbox lists: every notification not dismissed (one session's: `sessionId`), newest first. */
-export function listInbox(db: Db, sessionId?: string | null, now = Date.now()): InboxResponse {
-  const rows = db
-    .select()
-    .from(t.notifications)
-    .where(
-      and(
-        isNull(t.notifications.dismissedAt),
-        sessionId ? eq(t.notifications.sessionId, sessionId) : undefined,
-      ),
-    )
-    .orderBy(desc(t.notifications.latestAt))
-    .limit(LIST_MAX)
-    .all();
+/** What a list is asked for beyond the Inbox as it stands (GET /api/inbox). */
+export interface InboxFind {
+  /** unread or dismissed ones only; all: those not dismissed, which is what no view gives too. */
+  view?: InboxView;
+  /** Words, each in the title, the body or a session's title, any case; without a view, over dismissed ones too. */
+  q?: string;
+  /** Only those last raised before this moment: the time of the last one listed. */
+  before?: number;
+}
+export const INBOX_VIEWS = ['unread', 'all', 'dismissed'] as const;
+export type InboxView = (typeof INBOX_VIEWS)[number];
+
+/**
+ * One folded into a notice that stands for several, which names it: kept dismissed so that it stays
+ * told, and nobody dismissed it. Named by its table, as the query of one table names no column so.
+ */
+const foldedAway = sql`exists (
+  select 1 from notifications g
+  where g.key like ${`${TOGETHER_KEY}%`} and g.kind = notifications.kind
+    and notifications.raised_by = 'vitrine'
+    and coalesce(notifications.key, '') not like ${`${TOGETHER_KEY}%`}
+    and notifications.created_at between g.created_at and g.latest_at
+    and notifications.dismissed_at <= g.latest_at
+)`;
+
+/** Those of `rows` with every word in a title, the body, or the title of a session of theirs. */
+function matching(db: Db, rows: Row[], q: string): Row[] {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const labels = new Map<string, string>();
+  const labelOf = (id: string | null): string => {
+    if (!id) return '';
+    let label = labels.get(id);
+    if (label === undefined) {
+      const s = sessionRow(db, id);
+      label = s ? sessionLabel(db, s).toLowerCase() : '';
+      labels.set(id, label);
+    }
+    return label;
+  };
+  return rows.filter((r) => {
+    const own = `${r.title}\n${r.body ?? ''}`.toLowerCase();
+    return words.every(
+      (w) =>
+        own.includes(w) || labelOf(r.sessionId).includes(w) || labelOf(r.fromSessionId).includes(w),
+    );
+  });
+}
+
+/**
+ * What the Inbox lists, newest first: every notification not dismissed (one session's:
+ * `sessionId`), or what `find` asks for. Cut at LIST_MAX, or at PAGE_MAX when asked for a view,
+ * words or older ones, but never between two of one moment: the last one's time is where the next
+ * page begins, with no gap and none twice.
+ */
+export function listInbox(
+  db: Db,
+  sessionId?: string | null,
+  now = Date.now(),
+  find: InboxFind = {},
+): InboxResponse {
+  const { view, q, before } = find;
+  const max = view || q || before !== undefined ? PAGE_MAX : LIST_MAX;
+  const dismissed = isNotNull(t.notifications.dismissedAt);
+  const which =
+    view === 'dismissed'
+      ? and(dismissed, q ? undefined : sql`not ${foldedAway}`)
+      : view === 'unread'
+        ? unreadShown
+        : q && !view
+          ? undefined
+          : isNull(t.notifications.dismissedAt);
+  const where = and(
+    which,
+    sessionId ? eq(t.notifications.sessionId, sessionId) : undefined,
+    before === undefined ? undefined : lt(t.notifications.latestAt, before),
+  );
+  const newest = [desc(t.notifications.latestAt), desc(t.notifications.id)];
+  const read = (more?: SQL) =>
+    db
+      .select()
+      .from(t.notifications)
+      .where(and(where, more))
+      .orderBy(...newest);
+  let rows: Row[];
+  let more: boolean;
+  if (q) {
+    const found = matching(db, read().all(), q);
+    const last = found[max - 1]?.latestAt;
+    rows = last === undefined ? found : found.filter((r) => r.latestAt >= last);
+    more = rows.length < found.length;
+  } else {
+    const last = db
+      .select({ at: t.notifications.latestAt })
+      .from(t.notifications)
+      .where(where)
+      .orderBy(...newest)
+      .limit(1)
+      .offset(max - 1)
+      .get()?.at;
+    rows = read(last === undefined ? undefined : gte(t.notifications.latestAt, last)).all();
+    more =
+      last !== undefined && read(lt(t.notifications.latestAt, last)).limit(1).get() !== undefined;
+  }
   const notifications = rows.map((row) => toNotification(db, row));
   // A dismissed one is still kept: then the list is tidied, not new.
   const kept =
@@ -906,6 +998,7 @@ export function listInbox(db: Db, sessionId?: string | null, now = Date.now()): 
     unread: notifications.filter((n) => n.readAt === null).length,
     now,
     ...(kept ? {} : { nothingYet: true }),
+    ...(more ? { more } : {}),
   };
 }
 

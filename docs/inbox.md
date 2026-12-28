@@ -6,7 +6,7 @@ What happened and is worth knowing, as notifications the owner reads, dismisses 
 |---|---|
 | `src/core/inbox.ts` | The notification: raising (`raiseNotification`, `raiseQuietly`), what sessions and the API send (`sendNotification`), the list, the counts, the marks, the hourly expiry |
 | `src/shared/inbox-kinds.ts` | Every kind: its label, default severity, on or off by default, who raises it; the pages a notification may point at |
-| `src/server/inbox-routes.ts` | `/api/inbox`: the list, sending from outside, read and dismiss; which acts a paired device gets |
+| `src/server/inbox-routes.ts` | `/api/inbox`: the list, its views and search, sending from outside, read and dismiss; which acts a paired device gets |
 | `src/server/inbox-events.ts` | What the web server notices itself (a new schema, the daemon started anew, a session resumed, the life cycle sweep, plugins behind, caches running out, work that finished with nobody looking, sessions in herdr to import), and the pass that marks what is settled read |
 | `src/cli/notify.ts` | `vitrine notify` |
 | `web/src/features/inbox/`, `web/src/lib/inbox.ts`, `web/src/lib/glossary-inbox.ts`, `web/src/api/inbox.ts` | The page, the mark on sessions, the notice strip, the toasts, the kinds in Settings; the list as plain data; their words; the owner's marks |
@@ -53,6 +53,17 @@ Each is a route of its own with its own checks (`ACT_ROUTES` in `src/server/inbo
 **Folding.** A raise with a key that is stored already updates that row: the count grows, `latest_at` moves on, the title, body, severity and what it is about become the new raise's, and it is unread and not dismissed again. So a repeated event is one row however often it happens. `once: true` instead leaves a row with the key as it is (an event that stays true, such as a plugin behind its marketplace, is raised once per version, not every hour). A session's keys are stored as `s:<session>:<key>` and those sent from outside as `o:<key>`, so a sender folds only into its own notifications and never into Vitrine's.
 
 **Many at once.** What a restart finds to tell is at most one notification per kind: for the first minute after the server starts (`foldTogether`), the second one Vitrine raises of a kind turns the first into one with a count, a title for all of them (`togetherTitle`), the loudest one's severity and their titles as its body (eight, the rest counted); it points at their page when they share one, and each title it names links to its own (`members` of the answer, found when it is read by kind, time and title among the notices folded away: `membersOf`). Sessions resumed by one daemon and plugin updates found by one check fold the same way whenever they are found (`raiseTogether`). Each one folded away is kept under its own key, dismissed, so what is raised once stays told. Remote access's notices, a paired device's and the vault's always stand alone, as does what sessions and the API send.
+
+**Finding one again.** `GET /api/inbox` without a view or words lists what is not dismissed, newest first, cut at 500 (`LIST_MAX`). Asked for more it answers 100 at a time (`PAGE_MAX`):
+
+| Parameter | |
+|---|---|
+| `view` | `unread`; `all`: not dismissed, read or not; `dismissed` |
+| `q` | 2 to 100 characters: each word somewhere in the title, the body or the title of a session it is about or from, in any case. `%` and `_` are plain letters. Without a view it reads the dismissed ones too |
+| `before` | Only those last raised before that moment: the `latestAt` of the last one listed |
+| `session` | One session's, with any of these |
+
+`more` says that older ones follow. A cut never falls between two of one moment, so the pages have no gap and none twice, and a page may hold a few more than its limit. A dismissed one carries `dismissedAt`. It is brought back by `POST /api/inbox/restore` with `dismissedAt: null`; when `readAt` is the same moment it was unread until it was dismissed. The notices folded away into one that stands for several are not listed as dismissed, but words find them. What expired is gone.
 
 **Expiry.** The hourly sweep (`sweepInbox`, at start and every hour) removes notifications last raised longer ago than `inboxKeepDays` (default 30), dismissed or not, and the rate limit's old raises.
 
@@ -233,7 +244,7 @@ A system notification through the browser's Notification permission is worth off
 
 ## Tests
 
-- `tests/inbox.test.ts`: raising, folding (count, latest time, unread and back from dismissed), `once`, muted kinds, what it is about looked up and its link, expiry on a set clock; quiet kinds and muted sessions; what sessions and the outside send (kinds, scoped keys, untrusted text capped, `about`, the rate limit); the marks and the counts on the board; what can be done about each kind, as its matter stands; what is settled marked read, kind by kind; finished work on a moved clock; each first kind raised once by its event; the API's checks; `vitrine notify` inside a session and outside.
+- `tests/inbox.test.ts`: raising, folding (count, latest time, unread and back from dismissed), `once`, muted kinds, what it is about looked up and its link, expiry on a set clock; quiet kinds and muted sessions; what sessions and the outside send (kinds, scoped keys, untrusted text capped, `about`, the rate limit); the marks and the counts on the board; what can be done about each kind, as its matter stands; what is settled marked read, kind by kind; finished work on a moved clock; the views, the search and paging; each first kind raised once by its event; the API's checks; `vitrine notify` inside a session and outside.
 - `tests/helper.test.ts`: `list_inbox`, `mark_inbox` and its Undo; the helper's daily limit raised once.
 - `tests/model.test.ts`: migration 19 on an older store.
 - `web/src/lib/inbox.test.ts`: filters, counts, days, keys, the strip's rule, which warnings toast, app paths only.

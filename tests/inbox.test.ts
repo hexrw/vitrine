@@ -19,11 +19,14 @@ import {
   getNotification,
   InboxError,
   inboxSummary,
+  LIST_MAX,
   listInbox,
   markRead,
+  PAGE_MAX,
   RATE_MAX,
   RATE_WINDOW_MS,
   raiseNotification,
+  restoreMarks,
   sendNotification,
   sessionInboxMarks,
   settleInbox,
@@ -838,6 +841,102 @@ describe('settled is read', () => {
   });
 });
 
+describe('finding one again', () => {
+  const titles = (find: Parameters<typeof listInbox>[3], sessionId: string | null = null) =>
+    listInbox(db, sessionId, T0, find).notifications.map((n) => n.title);
+  const add = (title: string, at: number, more: object = {}) =>
+    raiseNotification(db, { kind: 'note', title, ...more }, { now: at }).id ?? '';
+
+  test('unread, all and dismissed; no view is the Inbox as it stands', () => {
+    clear();
+    add('new', T0 + 3);
+    markRead(db, [add('read', T0 + 2)], true, T0 + 4);
+    const gone = add('gone', T0 + 1);
+    dismiss(db, [gone], T0 + 5);
+    expect(titles({})).toEqual(['new', 'read']);
+    expect(titles({ view: 'all' })).toEqual(['new', 'read']);
+    expect(titles({ view: 'unread' })).toEqual(['new']);
+    const [n, ...others] = listInbox(db, null, T0, { view: 'dismissed' }).notifications;
+    expect(others).toEqual([]);
+    // Unread until it was dismissed: both marks are of one moment.
+    expect(n).toMatchObject({ id: gone, dismissedAt: T0 + 5, readAt: T0 + 5 });
+    expect(listInbox(db).notifications[0]).not.toHaveProperty('dismissedAt');
+    // Bring back.
+    restoreMarks(db, [{ id: gone, readAt: null, dismissedAt: null }]);
+    expect(titles({ view: 'dismissed' })).toEqual([]);
+    expect(titles({ view: 'unread' })).toEqual(['new', 'gone']);
+  });
+
+  test('those folded into one that stands for several are not dismissed ones', () => {
+    clear();
+    dismiss(db, [keyed('wake-held', 'wake-held:own', {}, T0 - 10)], T0 - 5);
+    foldTogether(db, 'find', T0 + 60_000);
+    for (const i of [1, 2, 3]) keyed('wake-held', `wake-held:f${i}`, {}, T0 + i);
+    foldTogether(db, 'over', 0);
+    expect(titles({ view: 'dismissed' })).toEqual(['wake-held wake-held:own']);
+    // Dismissed itself, it is one row; words find what it stands for too.
+    dismiss(db, [listInbox(db).notifications[0]?.id ?? ''], T0 + 100);
+    expect(titles({ view: 'dismissed' })).toEqual(['3 wake-ups held', 'wake-held wake-held:own']);
+    expect(titles({ q: 'wake-held:f2' }).sort()).toEqual([
+      '3 wake-ups held',
+      'wake-held wake-held:f2',
+    ]);
+  });
+
+  test('words: in the title, the body or the session’s title, any case, dismissed ones too', () => {
+    clear();
+    add('CI is red', T0 + 5, { body: 'The cart test fails since 9:40.' });
+    add('Deployed', T0 + 4, { about: { type: 'session', id: 'cart' } });
+    add('Čistý sklad', T0 + 3);
+    dismiss(db, [add('Old cart note', T0 + 2)], T0 + 9);
+    add('100% done_now', T0 + 1);
+    expect(titles({ q: 'CART' })).toEqual(['CI is red', 'Deployed', 'Old cart note']);
+    expect(titles({ q: 'cart', view: 'all' })).toEqual(['CI is red', 'Deployed']);
+    expect(titles({ q: 'cart', view: 'dismissed' })).toEqual(['Old cart note']);
+    expect(titles({ q: 'cart' }, 'cart')).toEqual(['Deployed']);
+    // Each word anywhere: one in the title, one in the session's.
+    expect(titles({ q: 'shop-7 deployed' })).toEqual(['Deployed']);
+    expect(titles({ q: 'čistý' })).toEqual(['Čistý sklad']);
+    // A database's wildcards are plain letters.
+    expect(titles({ q: '0%' })).toEqual(['100% done_now']);
+    expect(titles({ q: 'e_n' })).toEqual(['100% done_now']);
+    expect(titles({ q: 'c%t' })).toEqual([]);
+  });
+
+  test('page by page with no gap and none twice, though many share a moment', () => {
+    clear();
+    const total = LIST_MAX + PAGE_MAX + 30;
+    // Every 20 share a moment, and the cuts at 100 and at 500 fall inside one.
+    const at = (i: number) => T0 - Math.floor((i + 7) / 20);
+    db.transaction(() => {
+      for (let i = 0; i < total; i++) add(`n${i}`, at(i));
+    });
+    for (const find of [{}, { view: 'unread' }, { q: 'note' }, { q: 'n' }] as const) {
+      const seen: string[] = [];
+      let before: number | undefined;
+      let pages = 0;
+      for (;;) {
+        const page = listInbox(db, null, T0, { ...find, before });
+        seen.push(...page.notifications.map((n) => n.title));
+        pages++;
+        if (!page.more) break;
+        before = page.notifications.at(-1)?.latestAt;
+      }
+      const all = 'q' in find && find.q === 'note' ? 0 : total;
+      expect([find, seen.length, new Set(seen).size]).toEqual([find, all, all]);
+      expect(pages).toBe(all === 0 ? 1 : 'view' in find || 'q' in find ? 7 : 3);
+    }
+    // The Inbox as it stands ends at its limit, and says so.
+    const first = listInbox(db);
+    expect(first.more).toBe(true);
+    expect(first.notifications.length).toBeGreaterThanOrEqual(LIST_MAX);
+    expect(first.notifications.length).toBeLessThan(LIST_MAX + 20);
+    clear();
+    add('one', T0);
+    expect(listInbox(db)).not.toHaveProperty('more');
+  });
+});
+
 describe('sent by a session or from outside', () => {
   test('only the kinds sessions send, with the kind’s severity unless it says', () => {
     clear();
@@ -1641,6 +1740,24 @@ describe('the API', () => {
       expect((await mute([kind])).status).toBe(200);
       expect(raiseNotification(db, { kind, title: 'again' }).outcome).toBe('muted');
       resetSettings(db, ['inboxMuted']);
+    }
+  });
+
+  test('the list takes a view, words and a time; anything else is 400', async () => {
+    clear();
+    const a = raiseNotification(db, { kind: 'note', title: 'The cart' }, { now: T0 }).id ?? '';
+    raiseNotification(db, { kind: 'note', title: 'The docs' }, { now: T0 + 1 });
+    dismiss(db, [a], T0 + 2);
+    const list = async (query: string) => {
+      const { status, body } = await send<InboxResponse>('GET', `/api/inbox?${query}`);
+      return status === 200 ? body.notifications.map((n) => n.title) : status;
+    };
+    expect(await list('view=dismissed')).toEqual(['The cart']);
+    expect(await list('view=unread')).toEqual(['The docs']);
+    expect(await list('q=THE')).toEqual(['The docs', 'The cart']);
+    expect(await list(`q=the&before=${T0 + 1}`)).toEqual(['The cart']);
+    for (const bad of ['view=old', 'q=x', `q=${'x'.repeat(101)}`, 'before=soon', 'before=-1']) {
+      expect([bad, await list(bad)]).toEqual([bad, 400]);
     }
   });
 
