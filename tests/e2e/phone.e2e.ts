@@ -1732,10 +1732,10 @@ test.describe('what waits on the owner, in the chat on a phone', () => {
       expect(more.right).toBeLessThanOrEqual(393);
 
       // Under an earlier answer it takes no row: its dots stand in the gap to the next message. All
-      // read at once: the conversation may still be scrolling to its end.
-      const { said, button, dots, next } = await page
-        .locator('[data-chat-rows]')
-        .evaluate((list) => {
+      // read at once, as the conversation may still be scrolling to its end; and once the row is
+      // drawn: until then it holds a height of its own (content-visibility).
+      const read = () =>
+        page.locator('[data-chat-rows]').evaluate((list) => {
           const rowWith = (words: string) =>
             [...list.children].find((el) => el.textContent?.includes(words));
           const at = (el: Element | null | undefined) => {
@@ -1751,7 +1751,13 @@ test.describe('what waits on the owner, in the chat on a phone', () => {
             next: at(rowWith('What about loaf 22?')),
           };
         });
-      expect(next.top - said.bottom).toBeLessThanOrEqual(24);
+      await expect
+        .poll(async () => {
+          const { next, said } = await read();
+          return next.top - said.bottom;
+        })
+        .toBeLessThanOrEqual(24);
+      const { said, button, dots, next } = await read();
       expect(dots.top).toBeGreaterThanOrEqual(said.bottom - 1);
       expect(dots.bottom).toBeLessThanOrEqual(next.top);
       expect(button.height).toBeGreaterThanOrEqual(44);
