@@ -1,6 +1,7 @@
 // `vitrine routine`: what Vitrine runs by itself (docs/scheduling.md, "Routines").
 //   routine list [--json]          routine show NAME [--json]       routine history NAME [--json]
 //   routine run NAME               routine pause NAME               routine resume NAME
+//   routine skip NAME
 //   routine add NAME [--at WHEN [--repeat RULE]] [--cwd DIR] (--command LINE | --prompt-file FILE|-)
 //   routine edit NAME [the same options]
 //   routine propose NAME [--at WHEN [--repeat RULE]] [--cwd DIR] [--prompt-file FILE|-]
@@ -33,6 +34,7 @@ import {
   routineView,
   runsOf,
   runView,
+  skipNext,
 } from '../core/routines.ts';
 import { getSettings } from '../core/settings.ts';
 import { homeRelative } from '../core/start.ts';
@@ -64,6 +66,7 @@ const ACTIONS = [
   'run',
   'pause',
   'resume',
+  'skip',
   'add',
   'edit',
   'propose',
@@ -300,6 +303,16 @@ async function routine(input: Input): Promise<void> {
         );
         return;
       }
+      case 'skip': {
+        const r = routineOf(db, name);
+        const done = skipNext(db, r.id, now);
+        if ('error' in done) die(done.error, 1);
+        const v = view(done.routine);
+        console.log(
+          `Skipped the next run of ${v.name}${v.skippedAt ? ` (${whenText(v.skippedAt, prefs, now)})` : ''}: ${v.nextAt ? `next ${whenText(v.nextAt, prefs, now)}` : 'no time to come'}.`,
+        );
+        return;
+      }
       case 'add':
       case 'propose': {
         if (!name) die('give the routine a name', 1);
@@ -412,7 +425,8 @@ export const ROUTINE: CommandSpec[] = [
         'environment, a deadline. --at "every weekday 9", "mon 9" with --repeat weekly, or a single time; no ' +
         '--at is on demand (run). The prompt comes from --prompt-file FILE or standard input; {date} and ' +
         '{last_run} in it are filled in.',
-      'list, show and history read; run (now, within the day’s caps), pause, resume, add and edit are the ' +
+      'list, show and history read; run (now, within the day’s caps), pause, resume, skip (its next time ' +
+        'only), add and edit are the ' +
         'owner’s, in their own terminal. Inside a Claude Code session only list, show, history and propose ' +
         'work: propose records a routine the owner accepts or dismisses on the Routines page; it runs nothing ' +
         'by itself and never runs a command.',
@@ -484,7 +498,7 @@ export const ROUTINE: CommandSpec[] = [
         name: 'missed',
         type: 'string',
         metavar: 'RULE',
-        help: 'a time missed while the Mac slept: late-once, skip, ask',
+        help: 'a time missed while the Mac slept: late-once (as it wakes, unless the next is under an hour away), skip, ask',
       },
       {
         name: 'notify',
@@ -520,6 +534,7 @@ export const ROUTINE: CommandSpec[] = [
       'vitrine routine propose "Weekly dependency check" --at "every mon 9" <<\'EOF\'\nList outdated dependencies and open one pull request per major update.\nEOF',
       'vitrine routine list',
       'vitrine routine run "Daily review"',
+      'vitrine routine skip "Daily review"',
       'vitrine routine history "Nightly backup"',
     ],
     run: routine,

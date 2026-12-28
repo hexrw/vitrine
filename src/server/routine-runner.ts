@@ -36,6 +36,7 @@ import {
   getRoutineRun,
   LIMIT_TEXT,
   limitsOf,
+  nextTimes,
   notifyOf,
   openRoutineRuns,
   outputTail,
@@ -83,6 +84,8 @@ import { startKind } from './start-kind.ts';
 const NO_TURN_MS = 10 * MINUTE;
 /** A turn shorter than a tick: idle, its status changed since the run began, and this long gone. */
 const QUIET_TURN_MS = MINUTE;
+/** A missed time is not run late when the next one is nearer than this. */
+const TOO_LATE_MS = 60 * MINUTE;
 
 export interface RoutineRunnerOptions {
   db: Db;
@@ -283,7 +286,10 @@ export class RoutineRunner {
       const next = () => {
         if (p.trigger === 'schedule') scheduleNext(this.#db, r, dueAt, now);
       };
-      if (late && r.missed !== 'late-once') {
+      // A late run just before the regular one would only do its work twice.
+      const [regular] = late ? nextTimes(this.#db, r, now, now, 1) : [];
+      const soon = regular !== undefined && regular - now < TOO_LATE_MS ? regular : null;
+      if (late && (r.missed !== 'late-once' || soon !== null)) {
         if (!close('missed')) continue;
         const ask = r.missed === 'ask';
         addRoutineRun(this.#db, {
@@ -292,7 +298,10 @@ export class RoutineRunner {
           trigger: p.trigger,
           dueAt,
           outcome: ask ? 'missed' : 'skipped',
-          why: `missed its time (${LATE_WORDS[gap?.why === 'asleep' ? 'asleep' : 'down']})`,
+          why:
+            r.missed === 'late-once' && soon !== null
+              ? `its next run is at ${this.#clock(soon)}`
+              : `missed its time (${LATE_WORDS[gap?.why === 'asleep' ? 'asleep' : 'down']})`,
           late: 1,
           endedAt: now,
         });
@@ -387,7 +396,7 @@ export class RoutineRunner {
   ): Promise<void> {
     const prefs = timePrefs(getSettings(this.#db));
     const last =
-      runsOf(this.#db, r.id, 5).find((x) => x.id !== run.id && x.startedAt !== null) ?? null;
+      runsOf(this.#db, r.id, 20).find((x) => x.id !== run.id && x.startedAt !== null) ?? null;
     const text = routineSessionPrompt(
       fillPrompt(r.prompt ?? '', this.#now(), last, prefs),
       notifyOf(r),

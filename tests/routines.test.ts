@@ -41,6 +41,7 @@ import {
   LIMIT_TEXT,
   NEWS_RULE,
   type NewRoutine,
+  nextTimes,
   outputTail,
   pauseRoutine,
   replyKept,
@@ -55,8 +56,11 @@ import {
   runsOf,
   runView,
   saidResult,
+  scheduleRetry,
   scriptEnv,
+  skipNext,
   toldWhenDone,
+  unskip,
 } from '../src/core/routines.ts';
 import { MINUTE } from '../src/core/schedule.ts';
 import * as schema from '../src/core/schema.ts';
@@ -272,7 +276,7 @@ describe('the store', () => {
       targetId: r.id,
       nextAt: NINE,
       state: 'active',
-      missed: 'ask',
+      missed: 'late-once',
     });
     const view = routineView(db, r, {}, T0);
     expect(view).toMatchObject({
@@ -860,6 +864,170 @@ describe('a session routine', () => {
   });
 });
 
+describe('the times to come, and skipping one', () => {
+  const DAY = 24 * HOUR;
+  const pending = (id: string) => routineEntries(db, id, ['active']).map((e) => e.nextAt);
+  const seen = (id: string) => {
+    const { nextAt, skippedAt, lastRun } = routineView(
+      db,
+      getRoutine(db, id) as NonNullable<ReturnType<typeof getRoutine>>,
+      {},
+      clock.now,
+    );
+    return { nextAt, skippedAt, lastRun };
+  };
+
+  test('the next five its rule gives; a change of the clocks keeps the hour of its zone', () => {
+    const r = createRoutine(db, daily(), T0);
+    expect(nextTimes(db, r, T0)).toEqual([0, 1, 2, 3, 4].map((n) => NINE + n * DAY));
+    expect(nextTimes(db, createRoutine(db, daily({ when: { kind: 'demand' } }), T0), T0)).toEqual(
+      [],
+    );
+    const once = createRoutine(db, daily({ when: { kind: 'once', at: NINE } }), T0);
+    expect(nextTimes(db, once, T0)).toEqual([NINE]);
+    expect(nextTimes(db, once, NINE)).toEqual([]);
+    // Berlin goes to summer time on Sun 28 Mar 2027: 09:00 there is an hour earlier from then on.
+    const first = Date.UTC(2027, 2, 26, 8);
+    const berlin = createRoutine(
+      db,
+      daily({
+        when: { kind: 'repeat', first, repeat: { unit: 'day', n: 1 }, tz: 'Europe/Berlin' },
+      }),
+      first - HOUR,
+    );
+    expect(nextTimes(db, berlin, first - HOUR)).toEqual([
+      first,
+      Date.UTC(2027, 2, 27, 8),
+      Date.UTC(2027, 2, 28, 7),
+      Date.UTC(2027, 2, 29, 7),
+      Date.UTC(2027, 2, 30, 7),
+    ]);
+  });
+
+  test('skip: the time after it is the next, the skipped one recorded; Undo gives it back', async () => {
+    const r = createRoutine(db, daily(), T0);
+    expect('routine' in skipNext(db, r.id, T0)).toBe(true);
+    expect(pending(r.id)).toEqual([NINE + DAY]);
+    expect(runsOf(db, r.id)).toEqual([
+      expect.objectContaining({
+        dueAt: NINE,
+        outcome: 'skipped',
+        why: 'you skipped it',
+        startedAt: null,
+      }),
+    ]);
+    // No run yet: the row's last run stays what it was.
+    expect(seen(r.id)).toEqual({ nextAt: NINE + DAY, skippedAt: NINE, lastRun: null });
+    expect(nextTimes(db, r, T0)[0]).toBe(NINE + DAY);
+    const items = routineCalendar(db, T0, T0 + 2 * DAY, T0);
+    expect(items.map((i) => [i.start, i.outcome])).toEqual([
+      [NINE, 'skipped'],
+      [NINE + DAY, null],
+    ]);
+    expect('routine' in unskip(db, r.id, NINE, T0)).toBe(true);
+    expect(pending(r.id)).toEqual([NINE]);
+    expect(runsOf(db, r.id)).toEqual([]);
+    expect(seen(r.id)).toEqual({ nextAt: NINE, skippedAt: null, lastRun: null });
+    const s = scheduler();
+    clock.now = NINE;
+    await tick(s);
+    expect(daemon.created).toHaveLength(1);
+    expect(pending(r.id)).toEqual([NINE + DAY]);
+  });
+
+  test('skipped: it does not run, counts as no failure and no run of the day', async () => {
+    const r = createRoutine(db, daily(), T0);
+    skipNext(db, r.id, T0);
+    const s = scheduler();
+    await jump(s, NINE + 1000);
+    expect(daemon.created).toEqual([]);
+    expect(kinds()).toEqual([]);
+    expect(getRoutine(db, r.id)?.failures).toBe(0);
+    expect(seen(r.id)).toMatchObject({ skippedAt: null, lastRun: { outcome: 'skipped' } });
+    expect(routineView(db, r, {}, clock.now).runsToday).toBe(0);
+    expect(unskip(db, r.id, NINE, clock.now)).toMatchObject({ status: 409 });
+    expect(pending(r.id)).toEqual([NINE + DAY]);
+  });
+
+  test('skipped twice: each is put back by itself, and the other stays skipped', () => {
+    const r = createRoutine(db, daily(), T0);
+    skipNext(db, r.id, T0);
+    skipNext(db, r.id, T0);
+    expect(seen(r.id)).toMatchObject({ nextAt: NINE + 2 * DAY, skippedAt: NINE + DAY });
+    unskip(db, r.id, NINE, T0);
+    expect(pending(r.id)).toEqual([NINE]);
+    expect(nextTimes(db, r, T0).slice(0, 2)).toEqual([NINE, NINE + 2 * DAY]);
+    unskip(db, r.id, NINE + DAY, T0);
+    expect(pending(r.id)).toEqual([NINE]);
+    expect(nextTimes(db, r, T0).slice(0, 2)).toEqual([NINE, NINE + DAY]);
+  });
+
+  test('a retry that waits stays; a pause and an edit keep the skip, a new rule forgets it', () => {
+    const r = createRoutine(db, daily(), T0);
+    scheduleRetry(db, r, T0 + 5 * MINUTE, 2, T0);
+    skipNext(db, r.id, T0);
+    expect(pending(r.id)).toEqual([T0 + 5 * MINUTE, NINE + DAY]);
+    pauseRoutine(db, r.id, 'owner', T0);
+    expect(skipNext(db, r.id, T0)).toEqual({
+      error: 'It is paused: there is no next run to skip.',
+      status: 409,
+    });
+    expect(unskip(db, r.id, NINE, T0)).toMatchObject({ status: 409 });
+    resumeRoutine(db, r.id, T0);
+    expect(pending(r.id)).toEqual([NINE + DAY]);
+    editRoutine(db, r.id, { prompt: 'Look again.' }, T0);
+    expect(pending(r.id)).toEqual([NINE + DAY]);
+    const ten = { kind: 'repeat', first: NINE + HOUR, repeat: { unit: 'day', n: 1 } } as const;
+    editRoutine(db, r.id, { when: ten }, T0);
+    expect(pending(r.id)).toEqual([NINE + HOUR]);
+    expect(runsOf(db, r.id)).toEqual([]);
+  });
+
+  test('nothing to skip: on demand, once and skipped already; the same single time set again runs', () => {
+    const demand = createRoutine(db, daily({ when: { kind: 'demand' } }), T0);
+    expect(skipNext(db, demand.id, T0)).toMatchObject({
+      error: 'It runs on demand: there is no next run to skip.',
+    });
+    const when = { kind: 'once', at: NINE } as const;
+    const once = createRoutine(db, daily({ when }), T0);
+    expect('routine' in skipNext(db, once.id, T0)).toBe(true);
+    expect(pending(once.id)).toEqual([]);
+    expect(skipNext(db, once.id, T0)).toEqual({
+      error: 'It has no time to come: there is no next run to skip.',
+      status: 409,
+    });
+    editRoutine(db, once.id, { when }, T0);
+    expect(pending(once.id)).toEqual([NINE]);
+  });
+
+  test('late: run once when its next time is three hours away, not when it is half an hour away', async () => {
+    for (const [awake, ran, why] of [
+      [NINE + DAY - 3 * HOUR, 1, 'late: Vitrine was not running'],
+      [NINE + 2 * DAY - 30 * MINUTE, 0, 'its next run is at 09:00'],
+    ] as const) {
+      db.sqlite.exec('DELETE FROM routine_runs; DELETE FROM routines; DELETE FROM schedules');
+      daemon.created = [];
+      const r = createRoutine(db, daily(), T0);
+      writeFileSync(STATE, JSON.stringify({ lastTickAt: T0 }));
+      clock.now = awake;
+      const s = scheduler();
+      await tick(s);
+      clock.now += 15_000;
+      await tick(s);
+      expect(daemon.created).toHaveLength(ran);
+      expect(runsOf(db, r.id)).toEqual([
+        expect.objectContaining({
+          dueAt: NINE,
+          late: 1,
+          why,
+          outcome: ran ? 'running' : 'skipped',
+        }),
+      ]);
+      expect(kinds()).toEqual([]);
+    }
+  });
+});
+
 describe('how a session routine’s session starts', () => {
   const start = async (over: Partial<NewRoutine>) => {
     const r = createRoutine(db, daily({ when: { kind: 'demand' }, ...over }), T0);
@@ -1004,8 +1172,8 @@ describe('limits', () => {
   });
 
   test('after downtime: ask records a missed run and asks; late-once runs late; skip skips', async () => {
-    const ask = createRoutine(db, daily({ name: 'Ask' }), T0);
-    const late = createRoutine(db, daily({ name: 'Late', missed: 'late-once' }), T0);
+    const ask = createRoutine(db, daily({ name: 'Ask', missed: 'ask' }), T0);
+    const late = createRoutine(db, daily({ name: 'Late' }), T0);
     const skip = createRoutine(db, daily({ name: 'Skip', missed: 'skip' }), T0);
     writeFileSync(STATE, JSON.stringify({ lastTickAt: T0 }));
     clock.now = NINE + 3 * HOUR;
@@ -1239,6 +1407,35 @@ describe('the routes', () => {
     ).toBe('active');
     expect((await call('DELETE', `/api/routines/${routine.id}`)).status).toBe(200);
     expect((await call('GET', `/api/routines/${routine.id}`)).status).toBe(404);
+  });
+
+  test('skip-next and unskip: the page’s only; the next five times come with one routine', async () => {
+    const { call } = setup();
+    const r = createRoutine(db, daily(), T0);
+    const path = `/api/routines/${r.id}`;
+    const times = async () =>
+      ((await (await call('GET', path)).json()) as { routine: { nextTimes: number[] } }).routine
+        .nextTimes;
+    expect(await times()).toHaveLength(5);
+    for (const [route, body] of [
+      ['skip-next', undefined],
+      ['unskip', { dueAt: NINE }],
+    ] as const)
+      expect((await call('POST', `${path}/${route}`, body, {})).status).toBe(403);
+    expect(await (await call('POST', `${path}/skip-next`)).json()).toMatchObject({
+      routine: { nextAt: NINE + 24 * HOUR, skippedAt: NINE },
+    });
+    expect((await times())[0]).toBe(NINE + 24 * HOUR);
+    expect((await call('POST', `${path}/unskip`, {})).status).toBe(400);
+    expect((await call('POST', `${path}/unskip`, { dueAt: NINE + 1 })).status).toBe(409);
+    expect(await (await call('POST', `${path}/unskip`, { dueAt: NINE })).json()).toMatchObject({
+      routine: { nextAt: NINE, skippedAt: null },
+    });
+    pauseRoutine(db, r.id, 'owner', T0);
+    const refused = await call('POST', `${path}/skip-next`);
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({ error: 'It is paused: there is no next run to skip.' });
+    expect((await call('POST', '/api/routines/r-00000000/skip-next')).status).toBe(404);
   });
 
   test('permissions and effort: made and edited, bypass refused with its reason', async () => {

@@ -243,14 +243,16 @@ A **routine** is something Vitrine runs by itself at its times, or on Run now. I
 |---|---|---|
 | Store and rules | `src/core/routines.ts`, tables `routines` and `routine_runs` (their own migration) | The routine (name, action, prompt or command, folder and project, model, permission mode, effort (in `options`, JSON whose unknown keys stay), fresh or continued, when, the missed rule, its limits, notify, state, failures in a row, who made it and how); each run (trigger, due, started, ended, outcome, why, attempt, late, its hosted and Claude session, a command's exit code and its output's last 40 lines, or a session's last reply ([What it said](#what-it-said)), at most 4,000 characters, redacted; spend baselines; time worked); the caps (`startRefusal`), the views, the Calendar's items |
 | Runner | `src/server/routine-runner.ts`, driven by the scheduler's tick | Taking what came due, starting runs, following them to their end, Run now |
-| Routes | `src/server/routine-routes.ts`, on the terminals bridge (its checks) | `GET /api/routines`, `GET /api/routines/calendar?from&to`, `GET /api/routines/:id`, `POST /api/routines`, `PATCH /api/routines/:id`, `POST /api/routines/:id/run`, `.../pause`, `.../resume`, `.../accept`, `.../dismiss`, `DELETE /api/routines/:id`, `POST /api/routines/read-when` ([The When box](#the-when-box)) |
+| Routes | `src/server/routine-routes.ts`, on the terminals bridge (its checks) | `GET /api/routines`, `GET /api/routines/calendar?from&to`, `GET /api/routines/:id`, `POST /api/routines`, `PATCH /api/routines/:id`, `POST /api/routines/:id/run`, `.../pause`, `.../resume`, `.../skip-next`, `.../unskip`, `.../accept`, `.../dismiss`, `DELETE /api/routines/:id`, `POST /api/routines/read-when` ([The When box](#the-when-box)) |
 | Command | `src/cli/routine.ts` | `vitrine routine` |
 
 Each time is a `schedules` entry (kind `routine`, the routine's action, target `routine`, id `<routine>:<time>`), so the same clock, gaps and lateness serve it; the next one is made, as one is taken, from the repeat rules reminders use (every day, weekday, chosen weekdays, week, month, year, every N of them, kept at its wall-clock time in its zone). On demand has no entry. Run now from the command is an entry `<routine>:now:<time>` the next tick takes; a retry is `<routine>:retry:<time>`.
 
+`GET /api/routines/:id` also gives the rule's next five times (`nextTimes`). **Skipping** the next one (`skipNext`: `POST /api/routines/:id/skip-next`, `vitrine routine skip NAME`) cancels its entry, records a run `skipped` ("you skipped it") at that time, and makes the time after it the next; it is no failure and counts toward no cap. While that time is ahead `RoutineView.skippedAt` names it (the later one of two), the run is not yet the routine's last, and `POST .../unskip { dueAt }` puts it back. A pause or an edit keeps a skip; a rule that no longer gives the time drops it. A retry or a Run now that waits is not what is skipped. With nothing to skip (on demand, paused, no time to come) both answer 409 in words.
+
 ### Who makes them
 
-Only the owner makes, changes, runs, resumes and accepts: on the Routines page (those routes answer a browser page's request only, `Sec-Fetch-Site: same-origin`) or with `vitrine routine` in their own terminal. Inside a Claude Code session (`$CLAUDE_CODE_SESSION_ID` or `$VITRINE_TERMINAL`) only `list`, `show`, `history` and `propose` work. A proposal is a routine in state `proposed`: it runs nothing until the owner accepts it (or dismisses it), raises `routine-proposed`, is a session routine only (never a command) and is capped at 5 a session a day. A routine that runs a command is the owner's only, always. This is no sandbox: a session has the owner's rights on the Mac; the honest path is the only easy one.
+Only the owner makes, changes, runs, resumes, skips and accepts: on the Routines page (those routes answer a browser page's request only, `Sec-Fetch-Site: same-origin`) or with `vitrine routine` in their own terminal. Inside a Claude Code session (`$CLAUDE_CODE_SESSION_ID` or `$VITRINE_TERMINAL`) only `list`, `show`, `history` and `propose` work. A proposal is a routine in state `proposed`: it runs nothing until the owner accepts it (or dismisses it), raises `routine-proposed`, is a session routine only (never a command) and is capped at 5 a session a day. A routine that runs a command is the owner's only, always. This is no sandbox: a session has the owner's rights on the Mac; the honest path is the only easy one.
 
 ```bash
 vitrine routine add "Daily review" --at "every weekday 9" --cwd ~/Work/shop --prompt-file review.md
@@ -258,7 +260,7 @@ vitrine routine add "Nightly backup" --at "every day 2:00" --cwd ~/Work/shop --c
 vitrine routine propose "Weekly dependency check" --at "every mon 9" <<'END'
 List outdated dependencies and open one pull request per major update.
 END
-vitrine routine list | show NAME | history NAME | run NAME | pause NAME | resume NAME [--json]
+vitrine routine list | show NAME | history NAME | run NAME | pause NAME | resume NAME | skip NAME [--json]
 vitrine routine edit NAME [--at WHEN] [--repeat RULE] [--on-demand] [--rename NAME] [--timeout N] ...
 ```
 
@@ -282,7 +284,7 @@ Only the owner names them: `--permissions` and `--effort` with `add` and `edit`,
 | Its session ended or was removed, or never started working within 10 minutes | `failed` |
 | A command exited 0, another code, or passed its deadline | `done`, `failed`, `limit`, with its exit code and its output's end |
 | Due while its previous run still works | `skipped` |
-| Due more than 15 minutes before the clock ran again (the Mac asleep, Vitrine down) | by its missed rule: `late-once` runs once, late (the run says why); `skip` records `skipped`; `ask` (the default) records `missed` and raises `routine-missed`; the next time comes from now |
+| Due more than 15 minutes before the clock ran again (the Mac asleep, Vitrine down) | by its missed rule: `late-once` (the default of a new one) runs once, late (the run says why), however many times were missed, and not at all when the next time is under an hour away: `skipped`, "its next run is at 09:00"; `skip` records `skipped`; `ask` records `missed` and raises `routine-missed`; the next time comes from now |
 | Refused by a cap or the switch | `refused`, its words naming the cap and its setting; `routine-failed` |
 
 Three failed or limited runs in a row pause the routine (`pausedWhy: failures`) and raise `routine-paused`; times while paused are not runs. A run's end raises `routine-finished` ("Daily review finished, 14 min, $0.85") when the routine's notify is `always`, and with `news` when it has something to say (below); a failure or a limit raises `routine-failed` unless it is `never`, a refusal always. A value of another build reads as `always` (`notifyOf`). A notice leads to the run's session; one without a session (missed, paused, a proposal, a run that could not start) to the routine's runs, `/routines?runs=<id>`, and a refused run to the setting that refused it. Work time counts only between steady ticks, never across a gap.

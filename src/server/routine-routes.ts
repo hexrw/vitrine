@@ -1,9 +1,10 @@
 // Routines from the Routines page (docs/scheduling.md, "Routines"), on the terminals bridge's app so
 // every one gets its checks, as the routes that start sessions do: the list with today's use of the
 // caps, one routine with its runs, the Calendar's layer, making and editing one, Run now, pause,
-// resume, delete, and accepting or dismissing a session's proposal.
+// resume, skipping its next time and putting that back, delete, and accepting or dismissing a
+// session's proposal.
 //
-// Making, changing, resuming and accepting are the owner's only: they answer a browser page's
+// Making, changing, resuming, skipping and accepting are the owner's only: they answer a browser page's
 // request (Sec-Fetch-Site: same-origin, which every browser sends and a command does not), and are
 // refused otherwise, so a command a session runs can only propose (`vitrine routine propose`). It
 // is no sandbox: a session has the owner's rights on the Mac; the honest path is the only easy one.
@@ -23,6 +24,7 @@ import {
   listRoutines,
   type NewRoutine,
   NOTIFY,
+  nextTimes,
   pauseRoutine,
   type RoutineResult,
   resumeRoutine,
@@ -33,6 +35,8 @@ import {
   runsOf,
   runsStartedSince,
   runView,
+  skipNext,
+  unskip,
 } from '../core/routines.ts';
 import { getSettings } from '../core/settings.ts';
 import { CLAUDE_DEFAULT } from '../shared/start-options.ts';
@@ -214,7 +218,10 @@ export function routineRoutes(
     const r = getRoutine(db, c.req.param('id'));
     if (!r || r.state === 'deleted') return c.json({ error: 'No such routine.' }, 404);
     return c.json({
-      routine: routineView(db, r, getSettings(db), now(), prefs()),
+      routine: {
+        ...routineView(db, r, getSettings(db), now(), prefs()),
+        nextTimes: nextTimes(db, r, now()),
+      },
       runs: runsOf(db, r.id).map((run) => runView(run, scheduler.routines.spendNow(run))),
     } satisfies RoutineResponse);
   });
@@ -282,6 +289,19 @@ export function routineRoutes(
       ? answer(c, resumeRoutine(db, c.req.param('id'), now()))
       : c.json({ error: OWNER_ONLY }, 403),
   );
+
+  app.post(`${ROUTINES_PREFIX}/:id/skip-next`, (c) =>
+    fromPage(c)
+      ? answer(c, skipNext(db, c.req.param('id'), now()))
+      : c.json({ error: OWNER_ONLY }, 403),
+  );
+
+  app.post(`${ROUTINES_PREFIX}/:id/unskip`, async (c) => {
+    if (!fromPage(c)) return c.json({ error: OWNER_ONLY }, 403);
+    const dueAt = num((await body(c))?.dueAt);
+    if (dueAt === undefined) return c.json({ error: 'expected { dueAt }, epoch ms' }, 400);
+    return answer(c, unskip(db, c.req.param('id'), dueAt, now()));
+  });
 
   app.post(`${ROUTINES_PREFIX}/:id/accept`, (c) =>
     fromPage(c)

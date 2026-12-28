@@ -9,7 +9,7 @@
 // Only the owner makes, changes and resumes a routine (the page, or `vitrine routine add` in their
 // own shell); a session may only propose one, which runs nothing until the owner accepts it. The
 // runner is src/server/routine-runner.ts; this file holds the rows and the plain rules.
-import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lt } from 'drizzle-orm';
 import {
   localZone,
   nextOccurrence,
@@ -65,6 +65,8 @@ const NOTICE_REPLY_CHARS = 600;
 export const FAILURES_TO_PAUSE = 3;
 /** A routine's own runs a day when it sets none. */
 export const RUNS_PER_ROUTINE_DAY = 24;
+/** The times to come shown of a routine. */
+const NEXT_TIMES = 5;
 /** Proposals one session may make a day. */
 export const PROPOSALS_PER_SESSION_DAY = 5;
 /** A run waiting on the owner this long raises one Inbox notification. */
@@ -353,8 +355,8 @@ function rowOf(r: NewRoutine, id: string, now: number): RoutineRow {
     startAt: w.kind === 'once' ? w.at : w.kind === 'repeat' ? w.first : null,
     repeat: w.kind === 'repeat' ? JSON.stringify(readRepeat(JSON.stringify(w.repeat))) : null,
     tz: w.kind === 'repeat' ? (w.tz ?? null) : null,
-    // Repeats here come a day or more apart: a missed one is left to the owner (design A.11).
-    missed: r.missed ?? (w.kind === 'demand' ? 'skip' : 'ask'),
+    // A laptop sleeps through many of its times: one missed is made up for once, when it wakes.
+    missed: r.missed ?? (w.kind === 'demand' ? 'skip' : 'late-once'),
     maxWorkMinutes: r.maxWorkMinutes ?? null,
     maxSpendUsd: r.maxSpendUsd ?? null,
     maxRunsPerDay: r.maxRunsPerDay ?? null,
@@ -492,6 +494,10 @@ export function editRoutine(
   atomic(db, () => {
     db.update(t.routines).set(row).where(eq(t.routines.id, id)).run();
     cancelEntries(db, id, 'edited', now, true);
+    // A skip of a time the rule no longer gives is gone with it; a single time set again is meant.
+    for (const run of skipsAhead(db, id, now))
+      if (nextTime(row, run.dueAt - 1) !== run.dueAt || patch.when?.kind === 'once')
+        removeRun(db, run.id);
     if (row.state === 'active') scheduleNext(db, row, now, now);
   });
   return { routine: row };
@@ -572,6 +578,65 @@ export function deleteRoutine(db: Db, id: string, now = Date.now()): RoutineResu
     return setState(db, id, { state: 'deleted', deletedAt: now }, now);
   });
   return row ? { routine: row } : { error: 'No such routine.', status: 404 };
+}
+
+/**
+ * The owner skips its next time: that one's entry is cancelled and recorded as a skipped run, and
+ * the time after it is the next. A retry or a Run now that waits is left alone; nothing of it
+ * counts toward a cap or as a failure.
+ */
+export function skipNext(db: Db, id: string, now = Date.now()): RoutineResult {
+  const r = getRoutine(db, id);
+  if (!r || !LIVE_STATES.includes(r.state as (typeof LIVE_STATES)[number]))
+    return { error: 'No such routine.', status: 404 };
+  const entry = scheduledEntry(db, id);
+  const dueAt = entry?.nextAt ?? null;
+  const skipped =
+    entry !== null &&
+    dueAt !== null &&
+    atomic(db, () => {
+      if (!cancelEntry(db, entry.id, 'owner', 'owner', now)) return false;
+      addRoutineRun(db, {
+        routineId: id,
+        scheduleId: entry.id,
+        trigger: 'schedule',
+        dueAt,
+        outcome: 'skipped',
+        why: 'you skipped it',
+        endedAt: now,
+      });
+      scheduleNext(db, r, dueAt, now);
+      return true;
+    });
+  if (skipped) return { routine: r };
+  const why =
+    r.state !== 'active'
+      ? `It is ${r.state}`
+      : r.ruleKind === 'demand'
+        ? 'It runs on demand'
+        : 'It has no time to come';
+  return { error: `${why}: there is no next run to skip.`, status: 409 };
+}
+
+/** Puts a skipped time back while it is ahead: it is the next again unless one comes before it. */
+export function unskip(db: Db, id: string, dueAt: number, now = Date.now()): RoutineResult {
+  const r = getRoutine(db, id);
+  if (!r || !LIVE_STATES.includes(r.state as (typeof LIVE_STATES)[number]))
+    return { error: 'No such routine.', status: 404 };
+  if (r.state !== 'active') return { error: `It is ${r.state}, not active.`, status: 409 };
+  const run = skipsAhead(db, id, now).find((x) => x.dueAt === dueAt);
+  if (!run)
+    return {
+      error: 'That run cannot be put back: its time came, or was not skipped.',
+      status: 409,
+    };
+  atomic(db, () => {
+    const later = scheduledEntry(db, id);
+    if (later && (later.nextAt ?? 0) > dueAt) cancelEntry(db, later.id, 'owner', 'owner', now);
+    removeRun(db, run.id);
+    scheduleNext(db, r, now, now);
+  });
+  return { routine: r };
 }
 
 /** Proposals a session made today against the day's cap, or null. */
@@ -682,6 +747,42 @@ export function routineEntries(
     .all();
 }
 
+/** The runs the owner skipped whose times are ahead, soonest first: no other run is due later than now. */
+function skipsAhead(db: Db, routineId: string, now: number): RoutineRunRow[] {
+  return db
+    .select()
+    .from(t.routineRuns)
+    .where(
+      and(
+        eq(t.routineRuns.routineId, routineId),
+        eq(t.routineRuns.outcome, 'skipped'),
+        gt(t.routineRuns.dueAt, now),
+      ),
+    )
+    .orderBy(asc(t.routineRuns.dueAt))
+    .all();
+}
+
+/** The next times after `after` its rule gives, soonest first, without those the owner skipped. */
+export function nextTimes(
+  db: Db,
+  r: RoutineRow,
+  now: number,
+  after = now,
+  count = NEXT_TIMES,
+): number[] {
+  const skipped = new Set(skipsAhead(db, r.id, now).map((run) => run.dueAt));
+  const out: number[] = [];
+  for (let at = nextTime(r, after); at !== null && out.length < count; at = nextTime(r, at))
+    if (!skipped.has(at)) out.push(at);
+  return out;
+}
+
+/** The pending entry of its rule's next time; never a retry or a Run now. */
+const scheduledEntry = (db: Db, routineId: string): ScheduleRow | null =>
+  routineEntries(db, routineId, ['active']).find((e) => entryPayload(e).trigger === 'schedule') ??
+  null;
+
 /** Its next time after `after` as an entry, unless a scheduled one is already pending. */
 export function scheduleNext(
   db: Db,
@@ -690,12 +791,10 @@ export function scheduleNext(
   now: number,
 ): ScheduleRow | null {
   if (r.state !== 'active') return null;
-  const pending = routineEntries(db, r.id, ['active']).find(
-    (e) => entryPayload(e).trigger === 'schedule',
-  );
+  const pending = scheduledEntry(db, r.id);
   if (pending) return pending;
-  const at = nextTime(r, Math.max(after, now - 1));
-  return at === null
+  const [at] = nextTimes(db, r, now, Math.max(after, now - 1), 1);
+  return at === undefined
     ? null
     : addEntry(db, r, `${r.id}:${at}`, at, { trigger: 'schedule', attempt: 1 }, now);
 }
@@ -755,6 +854,10 @@ export function updateRoutineRun(
 ): void {
   db.update(t.routineRuns).set(patch).where(eq(t.routineRuns.id, id)).run();
 }
+
+const removeRun = (db: Db, id: string): void => {
+  db.delete(t.routineRuns).where(eq(t.routineRuns.id, id)).run();
+};
 
 /** Runs still under way (running or waiting on the owner). */
 export function openRoutineRuns(db: Db, routineId?: string): RoutineRunRow[] {
@@ -1039,7 +1142,9 @@ export function routineView(
 ): RoutineView {
   const own = limitsOf(r, routineLimits(settings));
   const next = routineEntries(db, r.id, ['active']).find((e) => entryPayload(e).trigger !== 'now');
-  const last = runsOf(db, r.id, 1)[0] ?? null;
+  // A time the owner skipped ahead is no run yet.
+  const skips = skipsAhead(db, r.id, now);
+  const last = runsOf(db, r.id, skips.length + 1)[skips.length] ?? null;
   return {
     id: r.id,
     name: r.name,
@@ -1074,6 +1179,7 @@ export function routineView(
     runsToday: runsStartedSince(db, dayStart(now), r.id).length,
     permissionMode: modeOf(r),
     effort: effortOf(r),
+    skippedAt: r.state === 'active' ? (skips.at(-1)?.dueAt ?? null) : null,
   };
 }
 
@@ -1111,6 +1217,12 @@ export function routineCalendar(
       sessionId: run.sessionId,
     });
   }
+  // A time the owner skipped is there as its skipped run.
+  const skipped = new Set(
+    runs
+      .filter((run) => run.outcome === 'skipped' && run.dueAt > now)
+      .map((run) => `${run.routineId}:${run.dueAt}`),
+  );
   for (const r of all) {
     if (r.state !== 'active') continue;
     let after = Math.max(now, from - 1);
@@ -1118,6 +1230,7 @@ export function routineCalendar(
       const at = nextTime(r, after);
       if (at === null || at >= to || at <= after) break;
       after = at;
+      if (skipped.has(`${r.id}:${at}`)) continue;
       out.push({
         id: `${r.id}:${at}`,
         routineId: r.id,

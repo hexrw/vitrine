@@ -104,6 +104,9 @@ describe('vitrine routine', () => {
       'Paused Daily review: nothing runs until you resume it.\n',
     );
     expect((await asOwner(['resume', 'Daily review'])).out).toContain('Resumed Daily review: next');
+    expect((await asOwner(['skip', 'Daily review'])).out).toMatch(
+      /^Skipped the next run of Daily review \(.*09:00\): next .*09:00\.\n$/,
+    );
     const edit = await asOwner([
       'edit',
       'Daily review',
@@ -113,6 +116,8 @@ describe('vitrine routine', () => {
     ]);
     expect(edit.code).toBe(0);
     expect(edit.out).toBe('Changed Morning review: On demand.\n');
+    // On demand now: the time skipped went with its rule, and there is none to skip.
+    expect((await asOwner(['skip', 'Morning review'])).code).toBe(1);
     expect((await asOwner(['history', 'Morning review'])).out).toBe(
       'Morning review has not run yet.\n',
     );
@@ -163,6 +168,7 @@ describe('vitrine routine', () => {
       ['run', 'Nightly backup'],
       ['pause', 'Nightly backup'],
       ['resume', 'Nightly backup'],
+      ['skip', 'Nightly backup'],
       ['edit', 'Nightly backup', '--timeout', '1'],
     ]) {
       const r = await asSession(args, 'a prompt');
