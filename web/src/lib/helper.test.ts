@@ -19,6 +19,7 @@ import {
   splitLines,
   stepLabel,
   submitOf,
+  suggestionsFor,
   undoable,
 } from './helper';
 
@@ -70,6 +71,25 @@ const state = (fields: Partial<HelperState> = {}): HelperState => ({
 });
 
 const answer = (s: HelperState | null) => s?.conversation?.messages.at(-1);
+
+describe('what an empty chat offers', () => {
+  test('a newcomer’s questions only while no session is known and none runs', () => {
+    expect(suggestionsFor(0, 0)).toEqual([
+      'How do I start a session?',
+      'How do I bring in older sessions?',
+      'How do I use Vitrine on my phone?',
+      'What can you do?',
+    ]);
+    for (const [known, hosted] of [
+      [1, 0],
+      [0, 1],
+      [undefined, 0],
+      [0, undefined],
+    ] as const) {
+      expect(suggestionsFor(known, hosted)).toEqual(HELPER_TEXT.suggestions);
+    }
+  });
+});
 
 describe('the stream', () => {
   test('lines split across reads come out whole', () => {
