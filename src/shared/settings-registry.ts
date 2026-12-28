@@ -2072,7 +2072,7 @@ const DEFINITIONS: {
     type: 'boolean',
     label: 'Allow and Deny in a notification',
     description:
-      'A notification about a permission has Allow and Deny when the whole command, file or address fits in it. Anything longer, or that cannot be taken back, is answered on its page.',
+      'A notification about a permission has Allow and Deny when all it asks fits in it: a command, an address or a file to read. A change to a file, anything longer, and what cannot be taken back are answered on its page.',
     default: true,
     helper: 'never',
   },

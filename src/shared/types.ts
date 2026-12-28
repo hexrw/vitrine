@@ -10921,9 +10921,9 @@ export interface DesktopRequest {
   kind: ChatRequest['kind'];
   tool: string;
   /**
-   * All that is asked, when a notification may offer Allow and Deny: the whole command, file or
-   * address on one line of at most 120 characters. Null: it is answered on its page only
-   * (`wholeOf` in src/core/desktop.ts).
+   * All that is asked, when a notification may offer Allow and Deny: the whole command,
+   * address or file to read, on one line of at most 120 characters. Null: it is answered on its
+   * page only (`wholeOf` in src/core/desktop.ts).
    */
   whole: string | null;
 }

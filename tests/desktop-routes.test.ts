@@ -257,6 +257,8 @@ describe('what waits and what works', () => {
 });
 
 const HOME = process.env.HOME || homedir();
+/** A file no rule keeps for a person: in the home folder, with nothing secret about it. */
+const CART = join(HOME, 'shop/cart.ts');
 /** A permission Claude Code's hook holds, as `chat` keeps it. */
 const hold = (tool: string, input: object, session = 'asks') => {
   const reply = chat.hook('PermissionRequest', {
@@ -274,7 +276,7 @@ describe('what a notification may answer', () => {
   const whole = (tool: string, input: object) =>
     wholeOf(hold(tool, input).request, getSettings(db));
 
-  test('a command, a file or an address that is there in full on one short line', () => {
+  test('a command, an address or a file to read, there in full on one short line', () => {
     const command = `echo ${'a'.repeat(115)}`;
     expect(command).toHaveLength(120);
     expect(whole('Bash', { command: 'npm test', description: 'Runs the tests' })).toBe('npm test');
@@ -282,8 +284,7 @@ describe('what a notification may answer', () => {
     expect(whole('WebFetch', { url: 'https://example.com/a', prompt: 'What is it?' })).toBe(
       'https://example.com/a',
     );
-    const file = join(HOME, 'shop/cart.ts');
-    expect(whole('Edit', { file_path: file, old_string: 'a', new_string: 'b' })).toBe(file);
+    expect(whole('Read', { file_path: CART })).toBe(CART);
   });
 
   test.each<[string, string, object]>([
@@ -299,8 +300,18 @@ describe('what a notification may answer', () => {
     ['outside the sandbox', 'Bash', { command: 'npm test', dangerouslyDisableSandbox: true }],
     ['in the background', 'Bash', { command: 'npm test', run_in_background: true }],
     ['what cannot be taken back', 'Bash', { command: 'rm -rf build' }],
-    ['a file outside the home folder', 'Write', { file_path: '/etc/hosts', content: 'x' }],
-    ['a tool whose input is not one thing', 'mcp__shop__order', { item: 'bread', count: 3 }],
+    ['a file that holds a login', 'Read', { file_path: join(HOME, '.ssh/id_ed25519') }],
+    // What these change is not in the line shown.
+    ['an edit', 'Edit', { file_path: CART, old_string: 'a', new_string: 'b' }],
+    [
+      'several edits',
+      'MultiEdit',
+      { file_path: CART, edits: [{ old_string: 'a', new_string: '' }] },
+    ],
+    ['a file written', 'Write', { file_path: CART, content: 'x' }],
+    ['a notebook’s cell', 'NotebookEdit', { notebook_path: `${CART}.ipynb`, new_source: 'x' }],
+    ['a tool not known here', 'mcp__shop__order', { item: 'bread', count: 3 }],
+    ['one that is given a file', 'mcp__shop__save', { file_path: CART }],
     ['a plan', 'ExitPlanMode', { plan: 'Bake' }],
   ])('not %s', (_what, tool, input) => {
     // With accepting prompts by itself off, as here, nothing marks the request itself.

@@ -101,17 +101,16 @@ const onScreen = (s: HostedSession): DesktopAsking => ({
   since: s.startedAt,
 });
 
-/** The most of a command, a file or an address that a notification shows whole. */
+/** The most of a command, an address or a file's path that a notification shows whole. */
 const WHOLE = 120;
-/** What a request's target is, for the tools whose target is all there is to allow. */
+/**
+ * What a request's target is, for the tools whose target is all there is to allow. None that edits
+ * or writes a file, whose change the line would not show, and none not known here.
+ */
 const WHOLE_INPUT: Readonly<Record<string, string>> = {
   Bash: 'command',
   WebFetch: 'url',
   Read: 'file_path',
-  Edit: 'file_path',
-  MultiEdit: 'file_path',
-  Write: 'file_path',
-  NotebookEdit: 'notebook_path',
 };
 /** Line ends, control characters and those that hide or turn text around. */
 const UNSEEN = /[\p{C}\p{Zl}\p{Zp}]/u;
@@ -125,7 +124,7 @@ const notifyOf = (s: AppSettings): DesktopNotify => ({
 
 /**
  * All that a request asks, when a notification may offer Allow and Deny for it, else null: a
- * permission whose command, file or address is there in full, on one short line with nothing
+ * permission whose command, address or file to read is there in full, on one short line with nothing
  * unseen in it and no option beside it that changes what allowing means. Never what the setting for
  * accepting prompts keeps for a person, whether that setting is on or off: what cannot be taken back
  * is read on its card.
