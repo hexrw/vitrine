@@ -221,7 +221,7 @@ The page and its code load on demand. The first load carries only the sidebar's 
 
 ## Elsewhere
 
-- **A session's card and its Sessions row**: a bell with the count of unread notifications about it, in the warning colour with a ringing bell when one is a warning.
+- **A session's card**: a bell with the count of unread notifications about it, in the warning colour with a ringing bell when one is a warning. Its Sessions row says the same in its details (its tooltip).
 - **The notice strip** at the top of a session's page and under its terminal's bar: its unread warnings, two at most with a link to the rest, each with Dismiss. It asks for them only when the card says a warning is there.
 - **Toasts**: a warning raised while a page is open shows once, with Open; each raise once across the browser's tabs (`vitrine.inbox.toasted` in `localStorage`), and only those raised since the tab opened. `inboxToasts` turns them off.
 

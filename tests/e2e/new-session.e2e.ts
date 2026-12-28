@@ -1000,7 +1000,7 @@ test('start options: the part opens on the defaults, and a choice goes with the 
     await expect(dialog.getByTestId('start-options-note')).toHaveCount(0);
     // The model and the permissions are buttons of the line under the prompt, side by side.
     const permissions = dialog.getByRole('combobox', { name: 'Permissions' });
-    await expect(permissions).toContainText('Default permissions');
+    await expect(permissions).toContainText('Default mode');
     const model = dialog.getByRole('combobox', { name: 'Model' });
     const [left, right] = [await model.boundingBox(), await permissions.boundingBox()];
     expect(Math.abs((left?.y ?? 0) - (right?.y ?? 999))).toBeLessThanOrEqual(1);

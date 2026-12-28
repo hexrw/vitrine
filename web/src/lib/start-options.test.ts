@@ -33,7 +33,7 @@ const plain: StartOptionsResponse = { applies: true, defaults: {} };
 describe('the one-line summary', () => {
   test('with no option: Claude Code’s defaults', () => {
     expect(startPart(null, plain).summary).toBe('Effort: default');
-    expect(modeFact({})).toBe('Default permissions');
+    expect(modeFact({})).toBe('Default mode');
     expect(modelFact('default')).toBe('Default model');
   });
 

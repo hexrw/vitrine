@@ -1,5 +1,5 @@
 // A row of the Sessions list: its state as a mark in the gutter, its title, one warning when there is
-// one (shownFacts) and its age. It takes a second line only when it has something to say
+// one (rowWarning) and its age. It takes a second line only when it has something to say
 // (secondLine): what it asks, what it does now, why it stopped, where else it runs, a wake-up that
 // is due. Everything else known about it is in the row's details (rowDetails: its tooltip, its
 // description for a screen reader) and on the session's own bar. No state rests on colour alone: the

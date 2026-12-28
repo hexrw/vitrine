@@ -545,7 +545,7 @@ export const TERMINAL = {
   startModel: 'Model',
   /** On the buttons under the first prompt, while nothing is chosen there. */
   defaultModel: 'Default model',
-  defaultMode: 'Default permissions',
+  defaultMode: 'Default mode',
   /** That line of buttons, named for a screen reader. */
   startFacts: 'Where and how it starts',
   whereIs: (where: string) => `Where: ${where}`,
