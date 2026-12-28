@@ -25,10 +25,12 @@ import {
   raiseNotification,
   sendNotification,
   sessionInboxMarks,
+  settleInbox,
   sweepInbox,
   TITLE_MAX,
 } from '../src/core/inbox.ts';
 import { createRecord } from '../src/core/records.ts';
+import { createReminder, doneReminder, fireReminders } from '../src/core/reminders.ts';
 import {
   acceptProposal,
   addRoutineRun,
@@ -37,6 +39,7 @@ import {
   dismissProposal,
   pauseRoutine,
   resumeRoutine,
+  updateRoutineRun,
 } from '../src/core/routines.ts';
 import { cancelEntry, createWake, moveEntry } from '../src/core/schedule-store.ts';
 import * as t from '../src/core/schema.ts';
@@ -50,6 +53,7 @@ import * as store from '../src/core/store.ts';
 import { ChangeHub, createApp } from '../src/server/app.ts';
 import {
   CacheWatch,
+  InboxEvents,
   noteDaemon,
   noteHerdr,
   noteLifecycle,
@@ -658,6 +662,175 @@ describe('a muted session', () => {
     sweepInbox(db, T0);
     expect(getSettings(db).inboxMutedSessions).toEqual(['cart', 'docs']);
     resetSettings(db, ['inboxMutedSessions']);
+  });
+});
+
+describe('settled is read', () => {
+  const unread = () =>
+    listInbox(db)
+      .notifications.filter((n) => n.readAt === null)
+      .map((n) => n.kind);
+  const settle = (at = T0 + 1000, behind: string[] = []) =>
+    settleInbox(db, at, () => new Set(behind)).changed;
+  const viewed = (id: string, at: number | null) =>
+    db.update(t.sessions).set({ viewedAt: at }).where(eq(t.sessions.id, id)).run();
+  const cart = { about: { type: 'session', id: 'cart' } };
+
+  test('a routine’s: proposed, paused, missed and waiting, each once it is over', () => {
+    clear();
+    const proposal = routine('Settle: proposed', 'docs');
+    keyed('routine-proposed', `routine-proposed:${proposal.id}`);
+    const paused = routine('Settle: paused');
+    pauseRoutine(db, paused.id, 'failures', T0);
+    keyed('routine-paused', `routine-paused:${paused.id}:${T0}`);
+    const missed = routine('Settle: missed');
+    ran(missed.id, 'missed', 0, `${missed.id}:1`);
+    keyed('routine-missed', `routine-missed:${missed.id}:1`);
+    const waits = ran(routine('Settle: waits').id, 'waiting');
+    keyed('routine-waiting', `routine-waiting:${waits.id}`);
+    expect(settle()).toBe(0);
+    acceptProposal(db, proposal.id, T0 + 1);
+    expect([settle(), unread().sort()]).toEqual([
+      1,
+      ['routine-missed', 'routine-paused', 'routine-waiting'],
+    ]);
+    resumeRoutine(db, paused.id, T0 + 1);
+    ran(missed.id, 'done', 5);
+    updateRoutineRun(db, waits.id, { outcome: 'running' });
+    expect([settle(), unread()]).toEqual([3, []]);
+    // Read, never dismissed; and a second pass writes nothing.
+    expect(listInbox(db).notifications).toHaveLength(4);
+    expect(settle()).toBe(0);
+  });
+
+  test('a reminder done, a wake-up and a carry-on no longer held', () => {
+    clear();
+    const made = createReminder(
+      db,
+      {
+        kind: 'reminder',
+        title: 'Renew the certificate',
+        at: T0,
+        createdBy: 'owner',
+        createdVia: 'page',
+      },
+      T0 - 1000,
+    );
+    fireReminders(db, T0, true, (n) => raiseNotification(db, n, { now: T0 }));
+    const wake = heldWake();
+    keyed('wake-held', `wake-held:${wake}`);
+    // Held for a session Vitrine does not run: nothing to press, and still not over.
+    keyed('wake-held', `wake-held:${heldWake(null)}`);
+    const stop = heldCarryOn('h3', 'one');
+    keyed('after-sleep', 'after-sleep:h3');
+    expect([settle(), unread().length]).toEqual([0, 4]);
+    doneReminder(db, made.id, T0 + 1);
+    cancelEntry(db, wake, 'owner', 'owner', T0 + 1);
+    cancelEntry(db, stop, 'owner', 'owner', T0 + 1);
+    expect([settle(), unread()]).toEqual([3, ['wake-held']]);
+    db.delete(t.schedules).run();
+  });
+
+  test('a plugin that is current; its files are read only for an unread one', () => {
+    clear();
+    let asked = 0;
+    const behind = (ids: string[]) => () => {
+      asked++;
+      return new Set(ids);
+    };
+    const about = { type: 'plugin', id: 'kit@lantern-market' };
+    // Quiet, as it is by default: read already, so nothing is asked.
+    keyed('plugin-update', 'plugin-update:kit:1', { about });
+    settleInbox(db, T0, behind([]));
+    expect(asked).toBe(0);
+    setSettings(db, { inboxQuiet: [] });
+    keyed('plugin-update', 'plugin-update:kit:2', { about });
+    expect(settleInbox(db, T0, behind(['kit@lantern-market'])).changed).toBe(0);
+    // Without the plugins at hand it is left.
+    expect(settleInbox(db, T0).changed).toBe(0);
+    expect(settleInbox(db, T0, behind([])).changed).toBe(1);
+    expect(asked).toBe(2);
+    resetSettings(db, ['inboxQuiet']);
+  });
+
+  test('what is about a session, once it was looked at since; a warning about it stays', () => {
+    clear();
+    setSettings(db, { inboxQuiet: [] });
+    viewed('cart', T0);
+    const kinds = ['done', 'note', 'resumed', 'work-finished'];
+    for (const kind of kinds) keyed(kind, `${kind}:cart`, cart);
+    keyed('problem', 'problem:cart', cart);
+    keyed('note', 'loud', { ...cart, severity: 'warning' });
+    keyed('note', 'elsewhere');
+    keyed('session-sent', 'sent:cart', cart);
+    // Looked at before it came.
+    expect(settle()).toBe(0);
+    viewed('cart', T0 + 1);
+    expect(settle()).toBe(4);
+    expect(unread().sort()).toEqual(['note', 'note', 'problem', 'session-sent']);
+    // Raised again since: news again.
+    keyed('done', 'done:cart', cart, T0 + 2);
+    expect(settle()).toBe(0);
+    // Seen where Vitrine runs it counts as looked at.
+    db.insert(t.hostedSessions)
+      .values({
+        id: 'h-cart',
+        cwd: '/work/cart',
+        claudeSessionId: 'cart',
+        state: 'running',
+        origin: 'new',
+        createdAt: 1,
+        updatedAt: 1,
+      })
+      .run();
+    db.insert(t.readMarks)
+      .values({ hostedId: 'h-cart', seenAt: T0 + 3 })
+      .run();
+    expect(settle()).toBe(1);
+    db.delete(t.readMarks).run();
+    db.delete(t.hostedSessions).run();
+    viewed('cart', null);
+    resetSettings(db, ['inboxQuiet']);
+  });
+
+  test('one that stands for several, once each of them is over', () => {
+    clear();
+    const wakes = [heldWake(), heldWake()];
+    foldTogether(db, 'settle', T0 + 60_000);
+    for (const [i, id] of wakes.entries()) keyed('wake-held', `wake-held:${id}`, {}, T0 + i);
+    foldTogether(db, 'over', 0);
+    const end = (i: number) => cancelEntry(db, wakes[i] ?? '', 'owner', 'owner', T0 + 10);
+    end(0);
+    expect([settle(), unread()]).toEqual([0, ['wake-held']]);
+    end(1);
+    expect([settle(), unread()]).toEqual([1, []]);
+    db.delete(t.schedules).run();
+  });
+
+  test('the server looks only when the store changed, its own writes included', () => {
+    clear();
+    let tells = 0;
+    const events = new InboxEvents(db, {
+      schema: 1,
+      plugins: () => [],
+      daemonStart: async () => null,
+      notify: () => tells++,
+      onClients: () => () => {},
+      clients: () => 0,
+      settleMs: 3_600_000,
+    });
+    const wake = heldWake();
+    keyed('wake-held', `wake-held:${wake}`);
+    events.settle(T0);
+    events.settle(T0);
+    expect(tells).toBe(0);
+    cancelEntry(db, wake, 'owner', 'owner', T0 + 1);
+    events.settle(T0 + 2);
+    events.settle(T0 + 3);
+    expect([tells, unread()]).toEqual([1, []]);
+    events.stop();
+    db.delete(t.schedules).run();
+    db.delete(t.settings).where(eq(t.settings.key, 'inboxSchemaSeen')).run();
   });
 });
 

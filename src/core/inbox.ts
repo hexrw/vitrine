@@ -818,15 +818,9 @@ export function actsOf(db: Db, row: Pick<Row, 'kind' | 'key'>): InboxAct[] | und
 
 // --------------------------------------------------------------------- read
 
-/**
- * What a folded notice names, each with its own page, however different those are: the notices
- * folded into it are kept, dismissed, so they are found by their kind, their time and their title.
- * One no longer stored keeps its title and has no page.
- */
-function membersOf(db: Db, row: Row): InboxMember[] | undefined {
-  if (!row.key?.startsWith(TOGETHER_KEY) || !row.body) return undefined;
-  const titles = titlesIn(row.body);
-  const folded = db
+/** The notices folded into one that stands for several, kept dismissed: by their kind and time. */
+const foldedInto = (db: Db, row: Row): Row[] =>
+  db
     .select()
     .from(t.notifications)
     .where(
@@ -837,11 +831,21 @@ function membersOf(db: Db, row: Row): InboxMember[] | undefined {
         isNotNull(t.notifications.dismissedAt),
         gte(t.notifications.createdAt, row.createdAt),
         lte(t.notifications.createdAt, row.latestAt),
-        inArray(t.notifications.title, titles),
       ),
     )
     .orderBy(asc(t.notifications.createdAt))
-    .all();
+    .all()
+    .filter((f) => !f.key?.startsWith(TOGETHER_KEY));
+
+/**
+ * What a folded notice names, each with its own page, however different those are: the notices
+ * folded into it are kept, dismissed, so they are found by their kind, their time and their title.
+ * One no longer stored keeps its title and has no page.
+ */
+function membersOf(db: Db, row: Row): InboxMember[] | undefined {
+  if (!row.key?.startsWith(TOGETHER_KEY) || !row.body) return undefined;
+  const titles = titlesIn(row.body);
+  const folded = foldedInto(db, row);
   return titles.map((title) => {
     // Two of one title are two lines: each takes its own.
     const at = folded.findIndex((f) => f.title === title);
@@ -1069,6 +1073,99 @@ export function dismiss(
       .run();
     return { changed: chosen.length, sessions };
   });
+}
+
+// ------------------------------------------------------------- settled by itself
+
+/** The kinds whose matter ends elsewhere, so that their notice needs no reading then. */
+const SETTLES: readonly string[] = [
+  'reminder-due',
+  'routine-proposed',
+  'routine-paused',
+  'routine-missed',
+  'routine-waiting',
+  'wake-held',
+  'after-sleep',
+  'plugin-update',
+  // About a session, over once that was looked at.
+  'done',
+  'note',
+  'resumed',
+  'work-finished',
+];
+
+/** When the owner last looked at a session, on its page or where Vitrine runs it; 0 for never. */
+export function lookedAt(db: Db, sessionId: string): number {
+  const viewed = db
+    .select({ at: t.sessions.viewedAt })
+    .from(t.sessions)
+    .where(eq(t.sessions.id, sessionId))
+    .get();
+  const seen = db
+    .select({ at: sql<number | null>`max(${t.readMarks.seenAt})` })
+    .from(t.readMarks)
+    .innerJoin(t.hostedSessions, eq(t.hostedSessions.id, t.readMarks.hostedId))
+    .where(eq(t.hostedSessions.claudeSessionId, sessionId))
+    .get();
+  return Math.max(viewed?.at ?? 0, seen?.at ?? 0);
+}
+
+/** Whether what a notification tells of is over. `behind`: the plugins with an update now. */
+function isSettled(db: Db, row: Row, behind: () => ReadonlySet<string>): boolean {
+  const key = row.key ?? '';
+  if (key.startsWith(TOGETHER_KEY)) {
+    const folded = foldedInto(db, row);
+    return folded.length >= row.count && folded.every((f) => isSettled(db, f, behind));
+  }
+  const id = key.slice(key.indexOf(':') + 1);
+  switch (row.kind) {
+    case 'reminder-due':
+    case 'wake-held':
+      return entryRow(db, id)?.state !== 'held';
+    case 'routine-proposed':
+    case 'routine-paused':
+    case 'routine-missed':
+    case 'after-sleep':
+      return actsOf(db, row)?.length === 0;
+    case 'routine-waiting':
+      return runRow(db, id)?.outcome !== 'waiting';
+    case 'plugin-update':
+      return row.aboutId !== null && !behind().has(row.aboutId);
+    default:
+      return (
+        row.aboutType === 'session' &&
+        row.aboutId !== null &&
+        lookedAt(db, row.aboutId) > row.latestAt
+      );
+  }
+}
+
+/**
+ * Marks read the unread notifications whose matter is over: a reminder done, a routine resumed, a
+ * session opened since. Never dismisses one, and leaves warnings and the kinds only the owner
+ * marks. `behind` is asked only when an unread plugin update is there. Nothing settled writes
+ * nothing.
+ */
+export function settleInbox(
+  db: Db,
+  now = Date.now(),
+  behind: (() => ReadonlySet<string>) | null = null,
+): InboxChange {
+  const kinds = behind ? SETTLES : SETTLES.filter((k) => k !== 'plugin-update');
+  const over = db
+    .select()
+    .from(t.notifications)
+    .where(
+      and(
+        unreadShown,
+        inArray(t.notifications.kind, [...kinds]),
+        ne(t.notifications.severity, 'warning'),
+      ),
+    )
+    .all()
+    .filter((row) => isSettled(db, row, behind ?? (() => new Set())))
+    .map((row) => row.id);
+  return markRead(db, over, true, now);
 }
 
 // --------------------------------------------------------------------- sweep

@@ -7,7 +7,7 @@ What happened and is worth knowing, as notifications the owner reads, dismisses 
 | `src/core/inbox.ts` | The notification: raising (`raiseNotification`, `raiseQuietly`), what sessions and the API send (`sendNotification`), the list, the counts, the marks, the hourly expiry |
 | `src/shared/inbox-kinds.ts` | Every kind: its label, default severity, on or off by default, who raises it; the pages a notification may point at |
 | `src/server/inbox-routes.ts` | `/api/inbox`: the list, sending from outside, read and dismiss; which acts a paired device gets |
-| `src/server/inbox-events.ts` | What the web server notices itself (a new schema, the daemon started anew, a session resumed, the life cycle sweep, plugins behind, caches running out, sessions in herdr to import) |
+| `src/server/inbox-events.ts` | What the web server notices itself (a new schema, the daemon started anew, a session resumed, the life cycle sweep, plugins behind, caches running out, sessions in herdr to import), and the pass that marks what is settled read |
 | `src/cli/notify.ts` | `vitrine notify` |
 | `web/src/features/inbox/`, `web/src/lib/inbox.ts`, `web/src/lib/glossary-inbox.ts`, `web/src/api/inbox.ts` | The page, the mark on sessions, the notice strip, the toasts, the kinds in Settings; the list as plain data; their words; the owner's marks |
 
@@ -65,6 +65,19 @@ Each is a route of its own with its own checks (`ACT_ROUTES` in `src/server/inbo
 **Kinds only the owner clears** (`ownerOnly`: `remote-access`, a warning raised when remote access is turned on, goes off by itself, or a device is paired) cannot be muted. Marking one read, dismissing it or restoring its marks takes a request from the Inbox page on this Mac (`src/server/remote/own-page.ts`), and a Claude Code session marks nothing in the Inbox at all (`src/server/owner-table.ts`); any other gets 403, `{ read: true }` leaves them, and the helper refuses them. A paired device may mark one read, never dismiss it. They expire with `inboxKeepDays` like the rest.
 
 **What sessions did by themselves** (`ownerMarks`: `session-sent`, `auto-accepted`) is the owner's to mark, dismiss and mute, on this Mac or a paired device: a request made below a Claude Code session gets 403, as does any change of `inboxMuted` by `PATCH /api/settings`, its `{ read: true }` leaves them, and the helper and the master refuse them. As with remote access's, this closes Vitrine's own doors to an agent led astray; a program of the same user can still write the store's file.
+
+**Settled is read.** What was settled elsewhere needs no tidying up (`settleInbox`, every five seconds in `src/server/inbox-events.ts`, only when the store changed since, so what a command did counts too). An unread notice is marked read once its matter is over, never dismissed:
+
+| Kind | Over when |
+|---|---|
+| `reminder-due`, `wake-held`, `after-sleep` | Its entry is no longer held |
+| `routine-proposed`, `routine-paused` | The routine is no longer proposed; no longer paused by those failures |
+| `routine-missed` | The routine has a newer run |
+| `routine-waiting` | The run waits no more |
+| `plugin-update` | The plugin has no update any more (its files are read at most once a minute, and only for an unread one) |
+| `done`, `note`, `resumed`, `work-finished` about a session | The session was looked at since, on its page or where Vitrine runs it (`lookedAt`) |
+
+One that stands for several is over once each of them is. Warnings, and the kinds only the owner marks, are left alone.
 
 **Untrusted text.** What a session or a script sends is kept as plain text: control characters and the marks that turn or hide text (bidirectional overrides, zero-width characters) removed, the title on one line, both capped. The page renders it as text, never as HTML or Markdown. Links are built by the server from the type and id it stored (`/s/<id>`, `/p/<id>`, `/settings?q=<label>`, `/skills/plugins/<id>`, `/todo`, `/routines?runs=<id>`), never taken from a request, and the page follows only paths inside the app.
 
@@ -208,7 +221,7 @@ A system notification through the browser's Notification permission is worth off
 
 ## Tests
 
-- `tests/inbox.test.ts`: raising, folding (count, latest time, unread and back from dismissed), `once`, muted kinds, what it is about looked up and its link, expiry on a set clock; quiet kinds and muted sessions; what sessions and the outside send (kinds, scoped keys, untrusted text capped, `about`, the rate limit); the marks and the counts on the board; what can be done about each kind, as its matter stands; each first kind raised once by its event; the API's checks; `vitrine notify` inside a session and outside.
+- `tests/inbox.test.ts`: raising, folding (count, latest time, unread and back from dismissed), `once`, muted kinds, what it is about looked up and its link, expiry on a set clock; quiet kinds and muted sessions; what sessions and the outside send (kinds, scoped keys, untrusted text capped, `about`, the rate limit); the marks and the counts on the board; what can be done about each kind, as its matter stands; what is settled marked read, kind by kind; each first kind raised once by its event; the API's checks; `vitrine notify` inside a session and outside.
 - `tests/helper.test.ts`: `list_inbox`, `mark_inbox` and its Undo; the helper's daily limit raised once.
 - `tests/model.test.ts`: migration 19 on an older store.
 - `web/src/lib/inbox.test.ts`: filters, counts, days, keys, the strip's rule, which warnings toast, app paths only.

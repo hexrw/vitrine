@@ -15,14 +15,23 @@
 //   herdr         at start and hourly: herdr runs Claude sessions that could be imported, the first
 //                 time Vitrine sees them and never again (`inboxHerdrOffered`)
 //
+// Every five seconds, when the store changed since: the notices whose matter is over are marked read
+// (settleInbox in src/core/inbox.ts).
+//
 // The answer kind is raised where an answer fails (src/core/answers.ts), the helper's limit in
 // the helper (src/server/helper/service.ts).
 import { and, eq, gte, inArray, isNotNull } from 'drizzle-orm';
 import { sessionCaches } from '../core/cache.ts';
-import type { Db } from '../core/db.ts';
+import { type Db, storeVersion } from '../core/db.ts';
 import { givenTitles } from '../core/given-titles.ts';
 import { Baselines, checkHeavy, DEFAULT_FLOOR_USD } from '../core/heavy.ts';
-import { dayKey, type RaiseResult, raiseNotification, raiseTogether } from '../core/inbox.ts';
+import {
+  dayKey,
+  type RaiseResult,
+  raiseNotification,
+  raiseTogether,
+  settleInbox,
+} from '../core/inbox.ts';
 import * as t from '../core/schema.ts';
 import { getSettings } from '../core/settings.ts';
 import { timed } from '../core/timed.ts';
@@ -32,6 +41,8 @@ import type { ArchivedWhy, PluginSummary } from '../shared/types.ts';
 const DAY_MS = 86_400_000;
 /** A cache with less than this left, on a session waiting on the owner, is about to expire. */
 export const CACHE_SOON_MS = 10 * 60_000;
+/** The plugins' files are read again for an unread update's notice at most this often. */
+const PLUGINS_EVERY_MS = 60_000;
 /** Sessions named in a body at most; the rest are counted. */
 const NAMED = 8;
 
@@ -462,6 +473,8 @@ export interface InboxEventsOptions {
   clients: () => number;
   /** How often the cache is looked at while a page is open. */
   cacheMs?: number;
+  /** How often the store is asked whether it changed, to mark what is settled read. */
+  settleMs?: number;
   /**
    * herdr's Claude panes as the import plans them, read with the hourly check; null where herdr is
    * not on the machine or did not answer. Absent: herdr is never asked.
@@ -474,6 +487,11 @@ export class InboxEvents {
   readonly #cache = new CacheWatch();
   #baselines: Baselines | null = null;
   #timer: ReturnType<typeof setInterval> | null = null;
+  readonly #settling: ReturnType<typeof setInterval>;
+  /** The store as the last pass over what is settled left it. */
+  #settledAt = '';
+  /** The plugins with an update, as last read; never older than their newest notice. */
+  #behind: { at: number; ids: ReadonlySet<string> } | null = null;
   readonly #stopWatching: () => void;
 
   constructor(
@@ -499,6 +517,29 @@ export class InboxEvents {
     };
     this.#stopWatching = options.onClients(onClients);
     onClients(options.clients());
+    this.#settling = setInterval(() => {
+      timed('inbox settle', () => this.settle());
+    }, options.settleMs ?? 5000);
+  }
+
+  /** Marks read what is settled, when the store changed since the last time. */
+  settle(now = Date.now()): void {
+    if (storeVersion(this.db) === this.#settledAt) return;
+    this.#guard(() => settleInbox(this.db, now, () => this.#updates(now)).changed > 0);
+    this.#settledAt = storeVersion(this.db);
+  }
+
+  /** The plugins with an update now, read again once the last reading is a minute old. */
+  #updates(now: number): ReadonlySet<string> {
+    if (!this.#behind || now - this.#behind.at >= PLUGINS_EVERY_MS) this.#read(now);
+    return this.#behind?.ids ?? new Set();
+  }
+
+  #read(now: number): readonly PluginSummary[] {
+    const plugins = this.options.plugins();
+    const ids = new Set(plugins.filter((p) => p.update).map((p) => p.id));
+    this.#behind = { at: now, ids };
+    return plugins;
   }
 
   #guard(fn: () => boolean | number): void {
@@ -523,7 +564,7 @@ export class InboxEvents {
 
   /** Plugins behind their marketplace and herdr's sessions: hourly, and at start. */
   hourly(): void {
-    this.#guard(() => notePluginUpdates(this.db, this.options.plugins()));
+    this.#guard(() => notePluginUpdates(this.db, this.#read(Date.now())));
     void this.herdr();
   }
 
@@ -562,6 +603,7 @@ export class InboxEvents {
   }
 
   stop(): void {
+    clearInterval(this.#settling);
     if (this.#timer) clearInterval(this.#timer);
     this.#timer = null;
     this.#stopWatching();
