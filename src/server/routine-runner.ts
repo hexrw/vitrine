@@ -233,7 +233,9 @@ export class RoutineRunner {
    */
   async tick(now: number, settled: boolean): Promise<boolean> {
     const due = this.#dueEntries(now);
-    const open = openRoutineRuns(this.#db);
+    // A start or a command under way is followed by its own promise. It may end while the list is
+    // awaited, which knows nothing of its session yet: that run is the next tick's.
+    const open = openRoutineRuns(this.#db).filter((run) => !this.#inflight.has(run.id));
     if (due.length === 0 && open.length === 0 && this.#ended.size === 0) return false;
     let views: HostedSession[] | null = null;
     try {
@@ -546,9 +548,7 @@ export class RoutineRunner {
   ): Promise<boolean> {
     const r = getRoutine(this.#db, run.routineId);
     if (!r) return false;
-    if (this.#inflight.has(run.id)) return false;
-    // A command run or a start under way is followed by its own promise; one this server did not
-    // start was cut off by a restart.
+    // None is under way here (tick): one this server did not start was cut off by a restart.
     if (r.action === 'run' || run.hostedId === null) {
       this.#end(r, run, 'failed', 'Vitrine restarted while it ran');
       return true;
