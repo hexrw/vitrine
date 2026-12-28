@@ -20,7 +20,7 @@ import { type Db, open } from '../src/core/db.ts';
 import { ChangeHub } from '../src/server/app.ts';
 import { LinkClient, SILENCE_MS } from '../src/server/link/client.ts';
 import { linksFolder, readBoard, readKept, readRow } from '../src/server/link/heard.ts';
-import type { LinkFetch } from '../src/server/link/wire.ts';
+import { askOther, type LinkFetch, NoAnswer } from '../src/server/link/wire.ts';
 import type { LinkedSession } from '../src/shared/types.ts';
 
 const ROOT = mkdtempSync(join(tmpdir(), 'vitrine-link-client-'));
@@ -224,7 +224,7 @@ describe('a line', () => {
       expect([...headers.keys()].filter((n) => /origin|cookie|sec-fetch/.test(n))).toEqual([]);
     }
     // An answer that points elsewhere is an error: the key would go along.
-    expect(new Set(other.redirects)).toEqual(new Set(['error']));
+    expect(new Set(other.redirects)).toEqual(new Set(['manual']));
     expect(computerActions(db, OTHER).map((x) => `${x.direction} ${x.path} ${x.status}`)).toEqual([
       'out /api/link/events 200',
     ]);
@@ -387,5 +387,36 @@ describe('what it says is checked', () => {
       1,
     );
     expect(readBoard({ sessions: [] })).toBeNull();
+  });
+});
+
+describe('one request to another computer', () => {
+  test('a 304 is an answer; a redirect is none, and the key goes nowhere it points', async () => {
+    const asked: string[] = [];
+    const server = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      fetch: (req) => {
+        const { pathname } = new URL(req.url);
+        asked.push(`${pathname} ${req.headers.get('authorization')}`);
+        return pathname === '/same'
+          ? new Response(null, { status: 304, headers: { ETag: '"v1"' } })
+          : new Response(null, { status: 307, headers: { Location: '/elsewhere' } });
+      },
+    });
+    try {
+      const at = `http://127.0.0.1:${server.port}`;
+      const same = await askOther(`${at}/same`, { key: 'k', etag: '"v1"', timeoutMs: 2000 });
+      expect([same.status, same.headers.get('etag')]).toEqual([304, '"v1"']);
+      const sent = askOther(`${at}/moved`, { key: 'k', timeoutMs: 2000 });
+      expect(await sent.catch((error: unknown) => error)).toBeInstanceOf(NoAnswer);
+      expect(asked).toEqual(['/same k', '/moved k']);
+    } finally {
+      await server.stop(true);
+    }
+    const nobody = await askOther(`http://127.0.0.1:${server.port}/`, { timeoutMs: 2000 }).catch(
+      (error: unknown) => error,
+    );
+    expect(nobody).toMatchObject({ why: 'network', sent: false });
   });
 });

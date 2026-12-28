@@ -4,18 +4,23 @@
 // read no further than a limit. What comes back is another computer's word: every reader checks it.
 export type LinkFetch = (url: string, init: RequestInit) => Promise<Response>;
 
-/** Nothing came back that can be read. */
+/** Nothing came back that can be read. `sent`: what was asked may have arrived all the same. */
 export class NoAnswer extends Error {
-  constructor(readonly why: 'network' | 'certificate' | 'late' | 'size') {
+  constructor(
+    readonly why: 'network' | 'certificate' | 'late' | 'size',
+    readonly sent = true,
+  ) {
     super(`no answer: ${why}`);
   }
 }
 
 export interface AskOptions {
-  method?: 'GET' | 'POST';
+  method?: string;
   /** The `Authorization` header (keyHeader); none for the request that links. */
   key?: string;
-  body?: string;
+  /** JSON, unless `headers` says of what kind it is. */
+  body?: string | ArrayBuffer;
+  headers?: Readonly<Record<string, string>>;
   /** The version held already. */
   etag?: string | null;
   /** How long until the answer begins; its body is the reader's to limit. */
@@ -28,13 +33,20 @@ export interface AskOptions {
 /** The most of an answer's body that is read. */
 export const ANSWER_MAX = 8 * 1024 * 1024;
 
-const whyOf = (error: unknown): NoAnswer['why'] => {
+/** No connection stood yet, so nothing was sent on one. */
+const NOT_OPENED =
+  /^(ConnectionRefused|FailedToOpenSocket|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH)$/;
+
+const noAnswer = (error: unknown): NoAnswer => {
   const code = String((error as { code?: unknown })?.code ?? '');
-  return /CERT|TLS|SSL|ISSUER|SELF_SIGNED/i.test(code) ? 'certificate' : 'network';
+  return /CERT|TLS|SSL|ISSUER|SELF_SIGNED/i.test(code)
+    ? new NoAnswer('certificate', false)
+    : new NoAnswer('network', !NOT_OPENED.test(code));
 };
 
 export async function askOther(url: string, options: AskOptions): Promise<Response> {
-  const { method = 'GET', key, body, etag, timeoutMs, signal, fetch: ask = fetch } = options;
+  const { method = 'GET', key, body, headers, etag, timeoutMs, signal } = options;
+  const { fetch: ask = fetch } = options;
   const ending = new AbortController();
   const end = () => ending.abort();
   if (signal?.aborted) end();
@@ -45,23 +57,33 @@ export async function askOther(url: string, options: AskOptions): Promise<Respon
     end();
   }, timeoutMs);
   try {
-    return await ask(url, {
+    const res = await ask(url, {
       method,
       headers: {
         ...(key === undefined ? {} : { Authorization: key }),
-        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        ...(body === undefined || headers !== undefined
+          ? {}
+          : { 'Content-Type': 'application/json' }),
         ...(etag ? { 'If-None-Match': etag } : {}),
+        ...headers,
       },
       body,
-      // The key goes to the address it was given for, never to where an answer points.
-      redirect: 'error',
+      // The key goes to the address it was given for, never to where an answer points. Not 'error':
+      // Bun 1.3.14 takes a 304 for a redirect then.
+      redirect: 'manual',
       signal: ending.signal,
       // Whatever the environment says of certificates.
       tls: { rejectUnauthorized: true },
     } as RequestInit);
+    if (res.status >= 300 && res.status < 400 && res.status !== 304) {
+      res.body?.cancel().catch(() => {});
+      throw new NoAnswer('network');
+    }
+    return res;
   } catch (error) {
     signal?.removeEventListener('abort', end);
-    throw new NoAnswer(late ? 'late' : whyOf(error));
+    if (error instanceof NoAnswer) throw error;
+    throw late ? new NoAnswer('late') : noAnswer(error);
   } finally {
     clearTimeout(timer);
   }

@@ -11016,6 +11016,38 @@ export interface LinkChange {
 //                                    give less, never more
 //   POST /api/computers/:id/revoke   -> ComputerRevokeResponse; a paired device may, too
 
+// What a page here asks of a linked computer, by that computer's own route (src/server/link/door.ts):
+//
+//   GET|POST|PUT|PATCH|DELETE /api/at/<computer's id>/<path there>, as in
+//   /api/at/<id>/api/sessions/<session> or /api/at/<id>/files/<key>
+//
+// The answer is the route's own, its status too, an event stream as it comes; or AtFailure. Each
+// write has a one-time id, `X-Vitrine-Once` (8 to 128 of A-Z a-z 0-9 - _): the same request again
+// under the same id, within ten minutes, is not done again and gets the first answer.
+
+/**
+ * When no route of the other computer answered.
+ *
+ * unlinked  404  no such linked computer
+ * inward    409  this computer has no way to it
+ * refused   409  it lets this computer in no more
+ * level     409  what this computer may do there does not reach that
+ * never     409  no computer has that done on another
+ * away      502  it cannot be reached; nothing arrived
+ * unknown   502  a write was sent and no answer came: it may have arrived. The same request under
+ *                `once` finds out, and does not do it twice
+ */
+export interface AtFailure {
+  /** In words, for the page. */
+  error: string;
+  at: {
+    computer: string;
+    why: 'unlinked' | 'inward' | 'refused' | 'level' | 'never' | 'away' | 'unknown';
+    /** A write's one-time id, the page's or one made for it; null for a read. */
+    once: string | null;
+  };
+}
+
 /**
  * live        its rows are as it has them now
  * connecting  being asked for the first time since a page was opened

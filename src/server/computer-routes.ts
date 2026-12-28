@@ -25,6 +25,7 @@ import type {
 import { versioned } from './app.ts';
 import { callerOf, ONLY_ON_MAC } from './gate.ts';
 import type { LinkClient } from './link/client.ts';
+import type { LinkDoor } from './link/door.ts';
 import { LinkError, type LinkPairing } from './link/pair.ts';
 import type { Self } from './link/self.ts';
 import { fromOwnPage } from './remote/own-page.ts';
@@ -43,11 +44,12 @@ export interface ComputerRoutesOptions {
   self: Self;
   linking: LinkPairing;
   client: LinkClient;
+  door: LinkDoor;
 }
 
 /** Every linked computer with its state and its rows; `record`: with what crossed the link too. */
 export function computersResponse(
-  { db, self, linking, client }: ComputerRoutesOptions,
+  { db, self, linking, client }: Omit<ComputerRoutesOptions, 'door'>,
   { record }: { record: boolean },
 ): ComputersResponse {
   return {
@@ -84,6 +86,9 @@ export function computerRoutes(app: Hono, options: ComputerRoutesOptions): void 
   const pageOnly = (c: Context) => c.json({ error: sayHere(COMPUTERS_PAGE_ONLY) }, 403);
   /** What crossed the link is told on this computer, as a paired device's record is. */
   const all = (c: Context) => computersResponse(options, { record: callerOf(c).kind === 'local' });
+
+  // What a page here asks of a linked computer (link/door.ts).
+  options.door.routes(app);
 
   // Asked again on every change the pages hear of: unchanged, 304 and no body.
   app.use(COMPUTERS_PREFIX, async (c, next) => {

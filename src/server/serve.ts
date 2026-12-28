@@ -83,8 +83,9 @@ import { lifecycleSweep } from './lifecycle.ts';
 import { PlanLimitsService, readAlone } from './limits.ts';
 import { LinkBoard } from './link/board.ts';
 import { LinkClient } from './link/client.ts';
+import { LinkDoor } from './link/door.ts';
 import { LinkPairing } from './link/pair.ts';
-import { relayTarget } from './link/paths.ts';
+import { atTarget, relayTarget } from './link/paths.ts';
 import { LinkRelay } from './link/relay.ts';
 import { isForget, isLinkPath, isLinkStream, linkApp } from './link/routes.ts';
 import { Self } from './link/self.ts';
@@ -570,7 +571,13 @@ export function serve({
     remote,
     remoteAccess,
     pairing,
-    computers: { db, self, linking, client: linkClient },
+    computers: {
+      db,
+      self,
+      linking,
+      client: linkClient,
+      door: new LinkDoor({ db, gate: remote, client: linkClient }),
+    },
     vaultFindSession: findSession,
   });
   // The names Host may give, read once as the server starts: a change to config.json or the
@@ -624,7 +631,7 @@ export function serve({
       // Recorded also when the route failed or was cut off: the attempt, without a status.
       if (
         !['GET', 'HEAD', 'OPTIONS'].includes(req.method.toUpperCase()) &&
-        !followsOwner(pathname)
+        !followsOwner(atTarget(pathname)?.path ?? pathname)
       ) {
         try {
           recordDeviceAction(db, {

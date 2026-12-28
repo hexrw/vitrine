@@ -13,6 +13,7 @@
 // A rule is a method and a path as Hono registers it: `:name` is one segment, a trailing `/*`
 // anything below. 'writes' is every method but GET, HEAD and OPTIONS; 'all' is every method.
 import type { AppSettings, SettingDefinition } from '../shared/types.ts';
+import { atTarget } from './link/paths.ts';
 
 type Methods = 'all' | 'writes' | 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 /** The UI's fallback route as registered: it answers for itself only, not for every route. */
@@ -121,6 +122,8 @@ export const DEVICE_MAY: readonly RouteRule[] = [
   ['GET', '/api/computers'],
   ['POST', '/api/computers/:id/level'],
   ['POST', '/api/computers/:id/revoke'],
+  // What a linked computer is asked from here: there as here, by these two lists (macOnlyRoute).
+  ['all', '/api/at/:computer/*'],
   // Sessions: the board, a session's pages, its chat, terminal, answers, life cycle, New session.
   // Branch (POST .../:id/branch) starts a session as New session does, for a device never looser than
   // the defaults (src/server/branch.ts). Rewind to before this (.../:id/rewind) starts none looser than it
@@ -528,9 +531,19 @@ export function reachesOne(rules: readonly RouteRule[], method: string, path: st
   );
 }
 
-/** Whether a request reaches a Mac-only route. */
-export const macOnlyRoute = (method: string, path: string): boolean =>
-  reachesOne(MAC_ONLY, method, path);
+/** Whether a request reaches a Mac-only route, here or on a linked computer. */
+export function macOnlyRoute(method: string, path: string): boolean {
+  const there = atTarget(path);
+  if (there === null) return reachesOne(MAC_ONLY, method, path);
+  const { path: route } = there;
+  // On the other one a device gets what these lists name for it, and nothing neither names.
+  return (
+    reachesOne(MAC_ONLY, method, route) ||
+    !pathForms(route).every((form) =>
+      DEVICE_MAY.some((rule) => rule[1] !== SHELL && matches(rule, method, form)),
+    )
+  );
+}
 
 /** Whether a rule answers for a route as registered (here and in owner-table.ts): its own path or below. */
 export function covers([methods, rule]: RouteRule, method: string, path: string): boolean {

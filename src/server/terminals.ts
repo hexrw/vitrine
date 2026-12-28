@@ -154,6 +154,7 @@ import { IMPROVE_PREFIX, improveRoutes } from './improve/routes.ts';
 import type { Reviewer } from './improve/service.ts';
 import { KeptAnswer } from './kept-answer.ts';
 import { lifecycleRoutes } from './lifecycle.ts';
+import { AT_PREFIX, atTarget } from './link/paths.ts';
 import { MAIL_PREFIX, mailAgentRoutes } from './mail-agent-routes.ts';
 import { MASTER_PREFIX, MASTER_STREAM, masterRoutes } from './master/routes.ts';
 import type { Master } from './master/service.ts';
@@ -413,7 +414,9 @@ export class TerminalBridge {
     if (path === ACCESS_PREFIX) return true;
     if (
       this.#options.computers !== undefined &&
-      (path === COMPUTERS_PREFIX || path.startsWith(`${COMPUTERS_PREFIX}/`))
+      (path === COMPUTERS_PREFIX ||
+        path.startsWith(`${COMPUTERS_PREFIX}/`) ||
+        path.startsWith(`${AT_PREFIX}/`))
     ) {
       return true;
     }
@@ -451,8 +454,14 @@ export class TerminalBridge {
     );
   }
 
-  /** Whether a path of the bridge's needs the terminal token: all but the one that hands it out. */
+  /**
+   * Whether a path of the bridge's needs the terminal token: all but the one that hands it out. What
+   * a page asks of a linked computer needs it where the same route here does: a picture's address
+   * and an event stream carry no header.
+   */
   needsToken(path: string): boolean {
+    const there = atTarget(path);
+    if (there !== null) return this.needsToken(there.path);
     return this.handles(path) && path !== `${HOSTED_PREFIX}/token`;
   }
 
@@ -596,7 +605,7 @@ export class TerminalBridge {
         'terminals open only from this machine, or with the board access token',
       );
     }
-    if (url.pathname === `${HOSTED_PREFIX}/token`) return null;
+    if (!this.needsToken(url.pathname)) return null;
     const token =
       req.headers.get('x-vitrine-token') ?? (websocket ? url.searchParams.get('token') : null);
     if (!sameToken(token, this.#token())) return 'missing or wrong terminal token';

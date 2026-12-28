@@ -96,6 +96,8 @@ export const COMPUTER_NEVER: readonly (readonly [what: string, routes: readonly 
       'GET /api/link/events',
       'GET /api/link/relay/*',
       'POST /api/link/relay/*',
+      'GET /api/at/:computer/*',
+      'POST /api/at/:computer/*',
     ],
   ],
 ];
@@ -255,6 +257,7 @@ export const SESSION_NEVER_READS: readonly string[] = [
   '/api/helper/stream',
   // The sessions of the linked computers: what a session reads ends at its own computer.
   '/api/computers',
+  '/api/at/:computer/*',
   // The store's rows, those conversations among them; `vitrine sql` reads the rest of them.
   '/api/data/tables/:table/rows',
   '/api/data/tables/:table/row',
@@ -385,6 +388,11 @@ export const DEVICE_WRITES: readonly string[] = [
   'POST /api/reminders/:id/cancel',
   'POST /api/suggestions/:id/withdraw',
   'DELETE /api/suggestions/:id',
+  // What a linked computer is asked from here: the gate looks at the route there (macOnlyRoute)
+  'POST /api/at/:computer/*',
+  'PUT /api/at/:computer/*',
+  'PATCH /api/at/:computer/*',
+  'DELETE /api/at/:computer/*',
   // Projects, their providers, settings (the route refuses the Mac-only ones), usage (the route
   // refuses a device)
   'PUT /api/projects/:id/ticket-sources',
