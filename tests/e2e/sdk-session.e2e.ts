@@ -277,8 +277,12 @@ async function onOwnSession(
     expect(made.status()).toBe(201);
     id = ((await made.json()) as HostedSessionResponse).session.id;
     await page.goto(`/sessions/${id}`);
-    // Arrived at a desk, the keys are in the message box: it has no terminal to take them.
-    await expect(page.locator('[data-chat-view] [data-chat-input]')).toBeFocused();
+    const message = page.locator('[data-chat-view] [data-chat-input]');
+    await expect(message).toBeVisible();
+    // Arrived at a desk, the keys are in the message box: it has no terminal to take them. Where a
+    // finger points, nothing takes the focus: the keyboard would come up over the chat.
+    const finger = await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches);
+    if (!finger) await expect(message).toBeFocused();
     await run({ id, headers });
   } finally {
     if (id) await page.request.delete(`/api/hosted-sessions/${id}`, { headers });
