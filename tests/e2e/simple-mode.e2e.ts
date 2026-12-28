@@ -139,6 +139,34 @@ test('a hidden page opened by its address works, with one line and the switch', 
   expect(await installSetting(page.request)).toBe(false);
 });
 
+test('the Master page opened by its address opens at its top, its line under the header and in reach', async ({
+  page,
+}) => {
+  const line = page.locator('[data-hidden-page]');
+  for (const size of [
+    { width: 393, height: 852 },
+    { width: 1440, height: 900 },
+  ]) {
+    await page.setViewportSize(size);
+    await page.goto('/master');
+    await expect(line).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    // As tall as the window with the line counted: nothing to scroll past it.
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => document.documentElement.scrollHeight - document.documentElement.clientHeight,
+        ),
+      )
+      .toBeLessThanOrEqual(1);
+    const header = await page.locator('header').first().boundingBox();
+    const at = await line.boundingBox();
+    expect(at?.y ?? 0).toBeGreaterThanOrEqual((header?.y ?? 0) + (header?.height ?? 0) - 1);
+  }
+  await line.getByRole('button', { name: 'Turn on Advanced mode' }).click();
+  await expect(line).toHaveCount(0);
+});
+
 test('Settings’ search names the group only Advanced mode has, and shows it once that is on', async ({
   page,
 }) => {
