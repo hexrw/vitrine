@@ -12,6 +12,7 @@ import {
   renameSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -528,6 +529,14 @@ describe('the commands', () => {
       expect(backupManifest(join(dir, left[0] ?? '')).format).toBe('vitrine-backup');
       expect((await cli.run(['backup', '--keep', '1'])).err).toContain('--keep goes with --into');
       expect((await cli.run(['backup', '--into', dir, '--keep', '0'])).err).toContain('1 or more');
+      // Not into the data folder itself, whatever it is called.
+      const link = join(cli.home, 'link');
+      symlinkSync(cli.home, link);
+      for (const at of [cli.home, link]) {
+        const refused = await cli.run(['backup', '--into', at, '--keep', '1']);
+        expect([refused.code, refused.out]).toEqual([2, '']);
+        expect(refused.err).toContain('data folder');
+      }
       expect(readdirSync(dir)).toEqual(left);
     } finally {
       rmSync(cli.home, { recursive: true, force: true });

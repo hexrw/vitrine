@@ -257,6 +257,16 @@ function daemonVersionLines(
   return lines;
 }
 
+/** Whether two paths are one folder that is there, whatever each is called. */
+function sameFolder(a: string, b: string): boolean {
+  try {
+    const [one, other] = [statSync(a), statSync(b)];
+    return one.dev === other.dev && one.ino === other.ino;
+  } catch {
+    return false;
+  }
+}
+
 async function backupCommand(input: Input): Promise<void> {
   const dryRun = input.flag('dry-run');
   if (input.flag('before-update')) {
@@ -273,6 +283,9 @@ async function backupCommand(input: Input): Promise<void> {
   }
   if (keep !== undefined && into === undefined) die('backup: --keep goes with --into');
   if (keep !== undefined && keep < 1) die('backup: --keep takes 1 or more');
+  if (into !== undefined && sameFolder(resolve(into), homeDir())) {
+    die('backup: --into is the data folder itself: name a folder of its own for the archives');
+  }
   const out = resolve(into ?? '.', input.str('file') ?? backupName());
   const m = await writeBackup(open(), homeDir(), out);
   console.log(
