@@ -643,6 +643,36 @@ describe('a session routine', () => {
     expect(kinds()).toContain('routine-finished: Daily review finished, 14 min, $0.85');
   });
 
+  test('a start that ends while a tick waits for the daemon’s list is followed by the next tick', async () => {
+    const r = createRoutine(db, daily(), T0);
+    const s = scheduler();
+    const start = Promise.withResolvers<void>();
+    const create = daemon.create.bind(daemon);
+    daemon.create = async (params) => {
+      await start.promise;
+      return create(params);
+    };
+    clock.now = NINE - 30_000;
+    await tick(s);
+    clock.now = NINE + 5000;
+    await s.tick();
+    // The list is from before the session was there, and comes once it is.
+    const list = daemon.list.bind(daemon);
+    daemon.list = async () => {
+      const sessions = await list();
+      start.resolve();
+      await s.settle();
+      return sessions;
+    };
+    clock.now += 15_000;
+    await s.tick();
+    expect(runsOf(db, r.id)[0]).toMatchObject({ outcome: 'running', why: null });
+    daemon.list = list;
+    clock.now += 15_000;
+    await s.tick();
+    expect(runsOf(db, r.id)[0]).toMatchObject({ outcome: 'running', why: null });
+  });
+
   test('continued: the next run prompts the same session instead of starting one', async () => {
     const r = createRoutine(db, daily({ sessionMode: 'continued' }), T0);
     const s = scheduler();

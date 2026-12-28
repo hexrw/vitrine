@@ -242,7 +242,10 @@ describe('a session that asks before Claude has started', () => {
   const w = from({
     ...THREE,
     hosted: [
-      hosted('t', { dialog: 'trust', project: { id: 'p1', name: 'shop' } }),
+      hosted('t', {
+        dialog: 'trust',
+        project: { id: 'p1', name: 'shop', forge: null, forgeHost: null, repoPath: null },
+      }),
       hosted('a', { dialog: 'trust' }),
       hosted('works', { status: 'busy' }),
       hosted('gone', { dialog: 'trust', archivedAt: NOW }),
