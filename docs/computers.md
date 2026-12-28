@@ -68,7 +68,7 @@ A computer is told of its peer's own sessions alone: what this one knows of a th
 | Route | Answers |
 |---|---|
 | `POST /api/link/pair` | `LinkPairResponse`; refused with `{ error, reason }`, of which only `reason` is read: the page's words are its own side's |
-| `GET /api/link/board` | `LinkBoard`: every session Vitrine runs that is not archived; of the others those that run, need the person, or did something in the last 14 days; at most 500. A name, a place, a state and what waits: no folder, no conversation. With an ETag, compressed, held while nothing changed (`KeptAnswer`) |
+| `GET /api/link/board` | `LinkBoard`: every session Vitrine runs that is not archived; of the others those that run, need the person, or did something in the last 14 days; at most 500. A name, a place, a state and what waits: no path, no conversation. A session with no title yet goes by its folder's name, never by its first prompt. With an ETag, compressed, held while nothing changed (`KeptAnswer`) |
 | `GET /api/link/events` | Server-sent: `change` when the board should be asked again, `ping` every 15 seconds |
 | `POST /api/link/forget` | `{ ok: true }` |
 

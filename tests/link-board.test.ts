@@ -109,11 +109,11 @@ describe('the rows', () => {
     expect(JSON.stringify(row)).not.toContain('/Users/me');
   });
 
-  test('its name: given, else Claude’s, else its first prompt, else its folder', () => {
+  test('its name: given, else Claude’s, else its folder; never its first prompt', () => {
     const named = (more: Partial<HostedSession>) => rows([hosted('h1', more)], [])[0]?.title;
     expect(named({ claudeTitle: 'Cart', firstPrompt: 'fix it', boardTitle: 'Mine' })).toBe('Mine');
     expect(named({ claudeTitle: 'Cart', firstPrompt: 'fix it' })).toBe('Cart');
-    expect(named({ firstPrompt: 'fix it' })).toBe('fix it');
+    expect(named({ firstPrompt: 'fix it' })).toBe('shop');
     expect(named({})).toBe('shop');
     expect(named({ title: 'x'.repeat(900) })).toHaveLength(200);
   });

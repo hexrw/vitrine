@@ -1,7 +1,8 @@
 // GET /api/link/board: this computer's sessions as a linked computer shows them beside its own
 // (docs/computers.md, "What crosses the link"): a name, a place, a state and what waits, from the
 // same rows the pages here are drawn from (GET /api/hosted-sessions, and the board's cards). No
-// conversation, no folder, no file. Every session Vitrine runs that is not archived; of the others
+// conversation, the first prompt that names a session here until it has a title included; no path, no
+// file. Every session Vitrine runs that is not archived; of the others
 // those that run, need the person, or did something in the last RECENT_DAYS; the latest first, at
 // most ROWS_MAX. Held by KeptAnswer: while nothing here changed, a look costs a 304.
 import type { Context } from 'hono';
@@ -60,7 +61,7 @@ export function linkedSessions(
     const elsewhere = s.state !== 'running' && s.liveElsewhere === true;
     const status = s.status ?? (elsewhere ? (card?.status ?? null) : null);
     const given = titleGiven(s, s.boardTitle, s.claudeTitle);
-    const title = given ?? s.claudeTitle ?? s.firstPrompt ?? (folderOf(s.cwd) || s.id.slice(0, 8));
+    const title = given ?? s.claudeTitle ?? (folderOf(s.cwd) || s.id.slice(0, 8));
     return {
       key: `h:${s.id}`,
       hostedId: s.id,
