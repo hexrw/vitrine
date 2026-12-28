@@ -428,7 +428,7 @@ export interface AskContext {
 
 /**
  * A session's request: refused, let through by a rule, or waiting. The same thing asked while it
- * waits is that request again. Null when too many of the session's wait.
+ * waits, for the owner or for the app, is that request again. Null when too many of the session's wait.
  */
 export function askSystem(
   db: Db,
@@ -460,7 +460,13 @@ export function askSystem(
     const mine = db
       .select()
       .from(t.systemRequests)
-      .where(and(isWaiting(db, now), eq(t.systemRequests.sessionId, from.sessionId)))
+      .where(
+        and(
+          inArray(t.systemRequests.state, ['waiting', 'allowed']),
+          alive(db, now),
+          eq(t.systemRequests.sessionId, from.sessionId),
+        ),
+      )
       .all();
     const same = mine.find(
       (row) =>
@@ -486,7 +492,7 @@ export function askSystem(
         decidedAt: now,
       });
     }
-    if (mine.length >= WAITING_MAX) return null;
+    if (mine.filter((row) => row.state === 'waiting').length >= WAITING_MAX) return null;
     return add({ ...checked, ready: rule ? 1 : 0 });
   });
 }

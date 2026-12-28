@@ -174,6 +174,8 @@ export function desktopRoutes(
     const refused = unprovable(c);
     if (refused) return refused;
     const word = await presenceNow(db, machine);
+    // An app that waited no longer would not hear what it took.
+    if (c.req.raw.signal.aborted) return c.json({ work: null } satisfies DesktopWorkResponse);
     settle(db);
     const { editorProgram, terminalProgram } = getSettings(db);
     const work = claimWork(db, word, {

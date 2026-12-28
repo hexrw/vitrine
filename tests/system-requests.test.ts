@@ -218,6 +218,15 @@ describe('a request', () => {
     ]);
   });
 
+  test('asked again while it waits for the app, it is that request too, and opens once', () => {
+    const r = ask(A, url(DEV));
+    answerRequest(db, r.id, { allow: true, remember: 'session' }, NOW);
+    expect(ask(A, url(DEV), at(NOW + PACE_MS)).id).toBe(r.id);
+    expect(workCount(db, NOW + PACE_MS)).toBe(1);
+    claimWork(db, 'here', AUTO, NOW + PACE_MS);
+    expect(ask(A, url(DEV), at(NOW + 2 * PACE_MS)).id).not.toBe(r.id);
+  });
+
   test('no more than a few of a session wait at once', () => {
     for (let i = 0; i < WAITING_MAX; i++) ask(A, url(`${DEV}/${i}`));
     expect(askSystem(db, A, url(DEV), at())).toBeNull();
@@ -260,8 +269,12 @@ describe('a request', () => {
 });
 
 describe('the allow list', () => {
-  const allow = (r: SystemRequest, remember: 'once' | 'session' | 'project', now = NOW) =>
-    answerRequest(db, r.id, { allow: true, remember }, now) as SystemRequest;
+  /** The owner's yes; the app takes it at once. */
+  const allow = (r: SystemRequest, remember: 'once' | 'session' | 'project', now = NOW) => {
+    const answered = answerRequest(db, r.id, { allow: true, remember }, now) as SystemRequest;
+    claimWork(db, 'here', AUTO, now);
+    return answered;
+  };
   const LATER = NOW + PACE_MS;
   /** Whether it goes through without a question. */
   const passes = (...asked: Parameters<typeof ask>) => ask(...asked).state === 'allowed';
