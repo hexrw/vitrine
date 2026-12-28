@@ -106,7 +106,8 @@ export function TodoRow({
         data-todo={r.id}
         aria-labelledby={open ? titleId : undefined}
         aria-label={open ? undefined : r.text}
-        className={cn('group/row px-4 sm:px-5', line ? 'py-2' : 'py-3.5')}
+        // Under a line of the home pane, which has the list's own padding, the rest starts at its words.
+        className={cn('group/row', !line && 'px-4 py-3.5 sm:px-5')}
         {...menu.triggers(item)}
       >
         {line && (
@@ -118,7 +119,7 @@ export function TodoRow({
         {/* One column that may shrink below its words' widest line, so large text wraps. */}
         <div
           hidden={!open}
-          className={cn('grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2', line && 'pt-2 pb-1.5')}
+          className={cn('grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2', line && 'pt-2 pb-1.5 pl-7')}
         >
           {/* On the home pane its session comes first: the card's first stop, Enter opens it. */}
           {place === 'home' && !line && (

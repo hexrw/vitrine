@@ -266,9 +266,7 @@ function NeedsYou({
       ) : lines.length === 0 ? (
         <p className="py-1 pl-7 text-muted-foreground text-sm">{HOME.nothingWaits}</p>
       ) : (
-        // To do's row comes with the padding of its own page: here a line has the list's. What
-        // unfolds under a line starts where its words do.
-        <ul className="grid [&>li>span+div]:pl-7 [&>li[data-todo]]:p-0" {...LINE_KEYS}>
+        <ul className="grid" {...LINE_KEYS}>
           {shown.map((line) => {
             const open = opened.has(line.key);
             const row = (
