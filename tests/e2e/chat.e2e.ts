@@ -2985,10 +2985,11 @@ test('the chat in windows of other sizes leaves the session at its size; the Ter
         expect(await size()).toBe(desk);
         await other.keyboard.press('ArrowDown');
         await expect.poll(size).not.toBe(desk);
+        await views.getByRole('radio', { name: 'Chat' }).click();
+        await expect(other.locator('[data-chat-view]')).toBeVisible();
         await page.bringToFront();
         await page.locator('.xterm-helper-textarea').press('ArrowDown');
         await expect.poll(size).toBe(desk);
-        await views.getByRole('radio', { name: 'Chat' }).click();
       }
       if (viewport.width === 390) {
         // Terminal in this window: the session as it is, and the way to fit it here.
