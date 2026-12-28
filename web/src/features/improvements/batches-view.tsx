@@ -1,6 +1,6 @@
 // The Improvements page's Batches view (docs/improvements.md, "Deciding"): the reviewer's batches,
-// those with changes waiting first, each change a card the owner approves, edits, rejects or
-// leaves for later, "Approve the rest" per batch, and an approved change's final text with Copy.
+// those with changes waiting first, each change a line whose detail the owner approves, edits,
+// rejects or leaves for later, "Approve the rest" per batch, and an approved change's final text with Copy.
 // While improveApply is on ("Applying"): Apply on an approved card and Apply all approved per
 // batch, each behind a confirmation listing the files to be written (the server writes them, after
 // its checks); each change's result; Undo the apply, with the result shown first when the file
@@ -41,6 +41,8 @@ import {
   useUndoBatch,
 } from '@/api/suggestions';
 import { EmptyState } from '@/components/empty-state';
+import { ListDetail } from '@/components/list-detail';
+import { oneTabStop } from '@/components/one-tab-stop';
 import {
   MenuEntries,
   MoreButton,
@@ -48,6 +50,7 @@ import {
   type RowMenuControl,
   useRowMenu,
 } from '@/components/row-menu';
+import { SkipTarget } from '@/components/skip-links';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -103,6 +106,7 @@ import {
 } from '@/lib/improvements';
 import { stepTo } from '@/lib/inbox';
 import { cn } from '@/lib/utils';
+import { DetailPane, detailBeside, ImprovementLine } from './improvement-line';
 import { StateChip } from './suggestion-parts';
 
 const NewSessionDialog = lazy(() =>
@@ -122,6 +126,13 @@ const ICONS = {
   session: SquareArrowOutUpRight,
 };
 
+/** The changes of every batch are one Tab stop; the arrows move between them. */
+const ROW_KEYS = oneTabStop({
+  items: '[data-change-focus]',
+  current: ['[data-change-focus][aria-current="true"]', '[data-change-focus]'],
+  keepTab: '[data-change-line]',
+});
+
 const focusCard = (id: string | null) =>
   requestAnimationFrame(() => {
     if (!id) return;
@@ -130,8 +141,10 @@ const focusCard = (id: string | null) =>
     el?.scrollIntoView({ block: 'nearest' });
   });
 
-const focusedCard = (): string | null =>
-  document.activeElement?.closest('[data-change]')?.getAttribute('data-change') ?? null;
+const focusedCard = (): string | null => {
+  const at = document.activeElement?.closest('[data-change-line], [data-change]');
+  return at?.getAttribute('data-change-line') ?? at?.getAttribute('data-change') ?? null;
+};
 
 type Mode = { id: string; kind: 'edit' | 'reject' } | null;
 
@@ -144,7 +157,7 @@ function ChangeDiff({ entry }: { entry: SuggestionEntry }) {
   return (
     <pre
       data-change-diff=""
-      className="overflow-x-auto rounded-lg border border-card-edge bg-fill py-1.5 font-mono text-xs leading-5"
+      className="overflow-x-auto rounded-md bg-(--code-bg) py-1.5 font-mono text-xs leading-5"
     >
       {lines.map((l, i) => (
         <div
@@ -154,8 +167,8 @@ function ChangeDiff({ entry }: { entry: SuggestionEntry }) {
           className={cn(
             'whitespace-pre-wrap break-words px-3',
             l.kind === 'removed'
-              ? 'bg-destructive/10 text-destructive'
-              : 'bg-busy/10 text-[#1c6b33] dark:text-[#7ee2a0]',
+              ? 'bg-destructive/12 text-(--code-deleted)'
+              : 'bg-mark-busy/12 text-(--code-inserted)',
           )}
         >
           <span aria-hidden="true">{l.kind === 'removed' ? '− ' : '+ '}</span>
@@ -255,7 +268,7 @@ function RejectForm({
         maxLength={200}
         onChange={(event) => setReason(event.target.value)}
         placeholder={DECIDE.reasonPlaceholder}
-        className="h-8 text-sm"
+        className="text-sm"
         autoFocus
       />
       <div className="flex flex-wrap items-center gap-1.5">
@@ -307,8 +320,6 @@ function ChangeCard({
   onCancel: () => void;
 }) {
   const e = change.suggestion;
-  const bodyId = useId();
-  const [open, setOpen] = useState(false);
   const draft = e.draft;
   const target = draft ? draftTargetWords(draft.target) : targetWords(e.target, e.scope);
   const verdict = verdictLine(e);
@@ -317,32 +328,18 @@ function ChangeCard({
   const editing = mode?.id === e.id && mode.kind === 'edit';
   const rejecting = mode?.id === e.id && mode.kind === 'reject';
   return (
-    <li
+    <article
       data-change={e.id}
       data-change-state={e.state}
-      className="group/row relative grid gap-2 px-3 py-3 sm:px-4"
-      {...menu.triggers(e)}
+      aria-label={target}
+      className="grid max-w-[80ch] gap-3 text-sm"
     >
       <div className="flex items-start gap-3">
         <div className="grid min-w-0 flex-1 gap-1">
-          <button
-            type="button"
-            data-change-focus={e.id}
-            data-row-focus=""
-            aria-expanded={open}
-            aria-controls={bodyId}
-            onClick={() => setOpen((o) => !o)}
-            className="-mx-1 flex min-w-0 items-center gap-2 rounded-md px-1 text-left font-medium leading-6 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-          >
-            <span className="truncate">
-              {target}
-              {draft?.heading ? ` ${DECIDE.under(draft.heading)}` : ''}
-            </span>
-            <ChevronDown
-              aria-hidden="true"
-              className={cn('size-3.5 shrink-0 text-muted-foreground', open && 'rotate-180')}
-            />
-          </button>
+          <h3 className="break-words font-semibold text-base">
+            {target}
+            {draft?.heading ? ` ${DECIDE.under(draft.heading)}` : ''}
+          </h3>
           <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-muted-foreground text-xs">
             <StateChip state={e.state} />
             {change.flags.map((f) => (
@@ -394,23 +391,20 @@ function ChangeCard({
         {change.merged.length > 0 && <span>{DECIDE.merged(change.merged.length)}</span>}
       </div>
 
-      <div id={bodyId} hidden={!open} className="grid gap-2 text-sm">
-        {open && change.excerpt && (
-          <div>
-            <h4 className="mb-1 font-medium text-muted-foreground text-xs">{DECIDE.excerpt}</h4>
-            <p className="whitespace-pre-wrap break-words rounded-lg bg-fill px-3 py-2 text-xs">
-              {change.excerpt}
-            </p>
-          </div>
-        )}
-        {open &&
-          [e, ...change.merged].map((s) => (
-            <p key={s.id} className="text-xs">
-              <span className="text-muted-foreground">{IMPROVE.field.what}: </span>
-              {s.what}
-            </p>
-          ))}
-      </div>
+      {[e, ...change.merged].map((s) => (
+        <p key={s.id} className="text-xs">
+          <span className="text-muted-foreground">{IMPROVE.field.what}: </span>
+          {s.what}
+        </p>
+      ))}
+      {change.excerpt && (
+        <div>
+          <h4 className="mb-1 text-muted-foreground text-xs">{DECIDE.excerpt}</h4>
+          <p className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md bg-(--code-bg) px-3 py-2 text-xs">
+            {change.excerpt}
+          </p>
+        </div>
+      )}
 
       {decided && (
         <p data-decision="" className="text-sm">
@@ -422,8 +416,8 @@ function ChangeCard({
 
       {(e.state === 'approved' || e.state === 'applied') && (
         <div data-approved-text="" className="grid gap-1.5">
-          <h4 className="font-medium text-muted-foreground text-xs">{DECIDE.finalText}</h4>
-          <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded-lg bg-fill px-3 py-2 font-mono text-xs">
+          <h4 className="text-muted-foreground text-xs">{DECIDE.finalText}</h4>
+          <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded-md bg-(--code-bg) px-3 py-2 font-mono text-xs">
             {changeText(e)}
           </pre>
           {applyLine && (
@@ -449,18 +443,18 @@ function ChangeCard({
         <RejectForm pending={pending} onReject={onReject} onCancel={onCancel} />
       ) : (
         !editing && (
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap gap-2">
             {waiting ? (
               <>
                 <Button size="sm" disabled={pending} onClick={() => run(e, 'approve')}>
                   <Check aria-hidden="true" />
                   {DECIDE.approve}
                 </Button>
-                <Button size="sm" variant="secondary" onClick={() => run(e, 'edit')}>
+                <Button size="sm" variant="outline" onClick={() => run(e, 'edit')}>
                   <Pencil aria-hidden="true" />
                   {DECIDE.edit}
                 </Button>
-                <Button size="sm" variant="secondary" onClick={() => run(e, 'reject')}>
+                <Button size="sm" variant="outline" onClick={() => run(e, 'reject')}>
                   <X aria-hidden="true" />
                   {DECIDE.reject}
                 </Button>
@@ -499,7 +493,7 @@ function ChangeCard({
                   </OnMac>
                 )}
                 {(e.state === 'approved' || e.state === 'applied') && (
-                  <Button size="sm" variant="secondary" onClick={() => run(e, 'copy')}>
+                  <Button size="sm" variant="outline" onClick={() => run(e, 'copy')}>
                     <Copy aria-hidden="true" />
                     {DECIDE.copy}
                   </Button>
@@ -520,7 +514,7 @@ function ChangeCard({
           </div>
         )
       )}
-    </li>
+    </article>
   );
 }
 
@@ -575,7 +569,7 @@ function ApplyConfirm({
         </AlertDialogHeader>
         {!none && (
           <div className="grid gap-1.5 text-sm">
-            <p className="font-medium">{DECIDE.applyFiles}</p>
+            <p className="font-semibold">{DECIDE.applyFiles}</p>
             <ul data-apply-files="" className="grid gap-2">
               {applyFiles(plan).map((f) => (
                 <li key={f.key} data-apply-file={f.ids[0]} className="grid gap-1">
@@ -655,7 +649,7 @@ function UndoDialog({
         {text && (
           <pre
             data-undo-text=""
-            className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-fill px-3 py-2 font-mono text-xs"
+            className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md bg-(--code-bg) px-3 py-2 font-mono text-xs"
           >
             {text}
           </pre>
@@ -818,10 +812,14 @@ export function BatchesView({
   const [undoView, setUndoView] = useState<UndoView | null>(null);
   const menu = useRowMenu<SuggestionEntry>((a, b) => a.id === b.id);
   const [mode, setMode] = useState<Mode>(null);
+  // The change picked; beside the list the first one, of the batch an address named, until another is.
+  const [picked, setPicked] = useState<string | null>(null);
   const batches = query.data?.batches ?? [];
   const firstWaiting = batches.findIndex((b) => b.waiting > 0 && b.run.outcome !== 'running');
   const changes = batches.flatMap((b) => b.changes);
   const ids = changes.map((c) => c.suggestion.id);
+  const named = batches.find((b) => b.run.id === first)?.changes[0] ?? changes[0] ?? null;
+  const current = changes.find((c) => c.suggestion.id === picked) ?? named;
   const factsOf = (id: string): ApplyFacts => {
     const c = changes.find((x) => x.suggestion.id === id);
     return c ? applyFacts(c, applyOn, away) : { on: applyOn, away };
@@ -884,6 +882,19 @@ export function BatchesView({
     );
   };
 
+  /** Edit's or Reject's form, in the change's detail, whichever line's menu or key asked for it. */
+  const openIn = (id: string, kind: 'edit' | 'reject') => {
+    setPicked(id);
+    setMode({ id, kind });
+  };
+
+  /** The next change: its line takes the focus, its detail the place of the one before. */
+  const goTo = (id: string | null) => {
+    if (!id) return;
+    setPicked(id);
+    focusCard(id);
+  };
+
   const send = (e: SuggestionEntry, decision: ImproveDecision) => {
     const next = decision.decision === 'later' ? null : nextWaiting(ids, waiting, e.id);
     decide.mutate(
@@ -891,7 +902,7 @@ export function BatchesView({
       {
         onSuccess: () => {
           setMode(null);
-          if (next) focusCard(next);
+          if (next) goTo(next);
         },
         onError: (error) => toastFailure(DECIDE.decideFailed, error),
       },
@@ -904,15 +915,15 @@ export function BatchesView({
         if (e.state === 'proposed') send(e, { decision: 'approve' });
         return;
       case 'edit':
-        if (e.state === 'proposed') setMode({ id: e.id, kind: 'edit' });
+        if (e.state === 'proposed') openIn(e.id, 'edit');
         return;
       case 'reject':
-        if (e.state === 'proposed') setMode({ id: e.id, kind: 'reject' });
+        if (e.state === 'proposed') openIn(e.id, 'reject');
         return;
       case 'later':
         // Nothing moves: the change waits, and the focus goes on to the next one waiting.
         setMode(null);
-        focusCard(nextWaiting(ids, waiting, e.id));
+        goTo(nextWaiting(ids, waiting, e.id));
         return;
       case 'undo':
         send(e, { decision: 'later' });
@@ -949,7 +960,7 @@ export function BatchesView({
   };
 
   const withCard = (action: ChangeAction) => () => {
-    const id = focusedCard();
+    const id = focusedCard() ?? (detailBeside() ? current?.suggestion.id : null);
     const c = id ? changes.find((x) => x.suggestion.id === id) : undefined;
     if (!c) return false;
     run(c.suggestion, action);
@@ -973,17 +984,162 @@ export function BatchesView({
     setConfirm(applyPlan(firstApproved.changes));
   }, [askApply, asked, firstApproved, applyOn, away]);
 
-  if (query.isError) return <p className="mt-4 text-destructive text-sm">{DECIDE.batchesFailed}</p>;
+  if (query.isError) {
+    return <p className="px-3 py-3 text-destructive text-sm">{DECIDE.batchesFailed}</p>;
+  }
   if (!query.data) return null;
   if (batches.length === 0) {
     return (
-      <EmptyState icon={Layers} title={DECIDE.noBatches}>
+      <EmptyState icon={Layers} title={DECIDE.noBatches} className="mx-auto">
         <p>{DECIDE.noBatchesAbout}</p>
       </EmptyState>
     );
   }
+  const detail = (c: ImproveChange) => (
+    <ChangeCard
+      key={c.suggestion.id}
+      change={c}
+      names={names}
+      now={now}
+      mode={mode}
+      pending={
+        (decide.isPending && decide.variables?.id === c.suggestion.id) ||
+        applyChanges.isPending ||
+        undoApply.isPending
+      }
+      menu={menu}
+      run={run}
+      apply={applyFacts(c, applyOn, away)}
+      applyLine={cardLines(applyState(c, applyOn), results.get(c.suggestion.id)).state}
+      result={cardLines(applyState(c, applyOn), results.get(c.suggestion.id)).result}
+      hasCard={!!results.get(c.suggestion.id)?.card}
+      onSave={(text) => send(c.suggestion, { decision: 'approve', text })}
+      onReject={(reason, quick) =>
+        send(c.suggestion, {
+          decision: 'reject',
+          ...(reason.trim() ? { reason: reason.trim() } : {}),
+          ...(quick ? { quick } : {}),
+        })
+      }
+      onCancel={() => setMode(null)}
+    />
+  );
+
+  const line = (c: ImproveChange, inline: boolean) => {
+    const e = c.suggestion;
+    const draft = e.draft;
+    const open = inline ? picked === e.id : current?.suggestion.id === e.id;
+    const words = changeText(e).replace(/\s+/g, ' ').trim();
+    const warns = c.flags.filter((f) => f === 'weakens' || f === 'suspicious');
+    return (
+      <li key={e.id} data-change-line={e.id} data-change-state={e.state} {...menu.triggers(e)}>
+        <ImprovementLine
+          state={e.state}
+          words={words}
+          second={[
+            ...warns.map((f) => DECIDE.flag[f]),
+            `${draft ? draftTargetWords(draft.target) : targetWords(e.target, e.scope)}${
+              draft?.heading ? ` ${DECIDE.under(draft.heading)}` : ''
+            }`,
+            ...c.sessions.slice(0, 1).map((id) => sessionLabel(id, names)),
+          ].join(' · ')}
+          tone={warns.length > 0 ? 'failed' : 'plain'}
+          when={e.createdAt}
+          now={now}
+          open={open}
+          inline={inline}
+          onPick={(press) => {
+            const beside = detailBeside();
+            if (!press && !beside) return;
+            if (picked !== e.id) setMode(null);
+            setPicked((before) => (press && !beside && before === e.id ? null : e.id));
+          }}
+          menuOpen={menu.isOpenFor(e)}
+          onMenu={(button) => menu.openAt(e, button, 'button')}
+          button={{ 'data-change-focus': e.id }}
+        >
+          {inline && open && <div className="py-2 pr-2 pl-7">{detail(c)}</div>}
+        </ImprovementLine>
+      </li>
+    );
+  };
+
+  const list = (inline: boolean) => (
+    <div
+      className="relative grid w-full min-w-0 content-start gap-4 overflow-y-auto px-2 py-2"
+      data-page-list='[data-change-focus][aria-current="true"]'
+      {...ROW_KEYS}
+    >
+      <SkipTarget />
+      {batches.map((b, i) => {
+        const head = batchHead(b);
+        const plan = applyPlan(b.changes);
+        const live = [
+          ...new Set(
+            b.changes.flatMap((c) =>
+              c.applied && !c.applied.undoneAt && c.suggestion.state === 'applied'
+                ? [c.applied.batch]
+                : [],
+            ),
+          ),
+        ];
+        return (
+          <section
+            key={b.run.id}
+            data-batch={b.run.id}
+            aria-label={DECIDE.batch(ago(b.run.startedAt, now))}
+            className="grid min-w-0 gap-1"
+          >
+            <header className="grid gap-1 px-1">
+              <div className="grid min-w-0">
+                <h2 className="type-section" data-batch-head="">
+                  {head.title}
+                  {head.targets && (
+                    <span className="font-normal text-muted-foreground">: {head.targets}</span>
+                  )}
+                </h2>
+                <p className="text-muted-foreground text-xs">
+                  {DECIDE.batch(ago(b.run.startedAt, now))}
+                  {verdictCounts(b.verdicts)
+                    ? ` · ${DECIDE.verdicts}: ${verdictCounts(b.verdicts)}`
+                    : ''}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2 empty:hidden">
+                {b.waiting > 0 && b.run.outcome !== 'running' && (
+                  <ApproveRest batch={b} ask={ask && i === firstWaiting} />
+                )}
+                {applyOn && plan.write.length > 0 && (
+                  <OnMac>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      data-apply-all={b.run.id}
+                      disabled={applyChanges.isPending}
+                      onClick={() => setConfirm(plan)}
+                    >
+                      <Check aria-hidden="true" />
+                      {DECIDE.applyAll}
+                    </Button>
+                  </OnMac>
+                )}
+                {live.length > 0 && !away && <UndoApplies batches={live} />}
+              </div>
+            </header>
+            {b.changes.length === 0 ? (
+              <p className="px-1 text-muted-foreground text-sm">{DECIDE.noChanges}</p>
+            ) : (
+              <ul aria-label={DECIDE.changes}>{b.changes.map((c) => line(c, inline))}</ul>
+            )}
+            <Others entries={b.others} now={now} />
+          </section>
+        );
+      })}
+    </div>
+  );
+
   return (
-    <div className="mt-4 grid gap-6">
+    <>
       <RowMenu menu={menu} label={(e) => ROW_MENU.menuFor((e.draft?.text ?? e.text).slice(0, 60))}>
         {(e) => (
           <MenuEntries<ChangeAction>
@@ -1032,100 +1188,17 @@ export function BatchesView({
           />
         </Suspense>
       )}
-      {batches.map((b, i) => {
-        const head = batchHead(b);
-        const plan = applyPlan(b.changes);
-        const live = [
-          ...new Set(
-            b.changes.flatMap((c) =>
-              c.applied && !c.applied.undoneAt && c.suggestion.state === 'applied'
-                ? [c.applied.batch]
-                : [],
-            ),
-          ),
-        ];
-        return (
-          <section
-            key={b.run.id}
-            data-batch={b.run.id}
-            aria-label={DECIDE.batch(ago(b.run.startedAt, now))}
-            className="grid gap-2"
-          >
-            <header className="flex flex-wrap items-end gap-x-3 gap-y-1 px-1">
-              <div className="grid min-w-0 flex-1 gap-0.5">
-                <h2 className="font-semibold" data-batch-head="">
-                  {head.title}
-                  {head.targets && (
-                    <span className="font-normal text-muted-foreground">: {head.targets}</span>
-                  )}
-                </h2>
-                <p className="text-muted-foreground text-xs">
-                  {DECIDE.batch(ago(b.run.startedAt, now))}
-                  {verdictCounts(b.verdicts)
-                    ? ` · ${DECIDE.verdicts}: ${verdictCounts(b.verdicts)}`
-                    : ''}
-                </p>
-              </div>
-              {b.waiting > 0 && b.run.outcome !== 'running' && (
-                <ApproveRest batch={b} ask={ask && i === firstWaiting} />
-              )}
-              {applyOn && plan.write.length > 0 && (
-                <OnMac>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    data-apply-all={b.run.id}
-                    disabled={applyChanges.isPending}
-                    onClick={() => setConfirm(plan)}
-                  >
-                    <Check aria-hidden="true" />
-                    {DECIDE.applyAll}
-                  </Button>
-                </OnMac>
-              )}
-              {live.length > 0 && !away && <UndoApplies batches={live} />}
-            </header>
-            {b.changes.length === 0 ? (
-              <p className="px-1 text-muted-foreground text-sm">{DECIDE.noChanges}</p>
-            ) : (
-              <ul className="card divide-y overflow-hidden">
-                {b.changes.map((c) => (
-                  <ChangeCard
-                    key={c.suggestion.id}
-                    change={c}
-                    names={names}
-                    now={now}
-                    mode={mode}
-                    pending={
-                      (decide.isPending && decide.variables?.id === c.suggestion.id) ||
-                      applyChanges.isPending ||
-                      undoApply.isPending
-                    }
-                    menu={menu}
-                    run={run}
-                    apply={applyFacts(c, applyOn, away)}
-                    applyLine={
-                      cardLines(applyState(c, applyOn), results.get(c.suggestion.id)).state
-                    }
-                    result={cardLines(applyState(c, applyOn), results.get(c.suggestion.id)).result}
-                    hasCard={!!results.get(c.suggestion.id)?.card}
-                    onSave={(text) => send(c.suggestion, { decision: 'approve', text })}
-                    onReject={(reason, quick) =>
-                      send(c.suggestion, {
-                        decision: 'reject',
-                        ...(reason.trim() ? { reason: reason.trim() } : {}),
-                        ...(quick ? { quick } : {}),
-                      })
-                    }
-                    onCancel={() => setMode(null)}
-                  />
-                ))}
-              </ul>
-            )}
-            <Others entries={b.others} now={now} />
-          </section>
-        );
-      })}
-    </div>
+      <ListDetail
+        list={list}
+        detail={
+          <DetailPane back={IMPROVE.back} onBack={() => setPicked(null)}>
+            {current && detail(current)}
+          </DetailPane>
+        }
+        open={picked !== null}
+        keep="vitrine.improvements.listWidth"
+        under
+      />
+    </>
   );
 }

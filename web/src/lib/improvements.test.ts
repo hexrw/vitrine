@@ -48,6 +48,7 @@ import {
   ruleRow,
   sessionSuggestions,
   shownSuggestions,
+  stateChoices,
   targetWords,
   verdictCounts,
   verdictLine,
@@ -102,17 +103,29 @@ const NAMES: Names = {
 };
 
 describe('the tabs', () => {
-  test('one per state that has suggestions, New always, then All; each with its count', () => {
+  test('New and Proposed, whatever they hold, each with its count', () => {
     expect(improvementTabs(ENTRIES, 'new')).toEqual([
+      { tab: 'new', label: IMPROVE.state.new, count: 4 },
+      { tab: 'proposed', label: IMPROVE.state.proposed, count: 0 },
+    ]);
+  });
+
+  test('another state chosen from the filters has a tab while it is in view', () => {
+    expect(improvementTabs(ENTRIES, 'withdrawn').at(-1)).toEqual({
+      tab: 'withdrawn',
+      label: IMPROVE.state.withdrawn,
+      count: 1,
+    });
+    expect(improvementTabs(ENTRIES, 'all').map((t) => t.tab)).toEqual(['new', 'proposed', 'all']);
+  });
+
+  test('the filters offer each state that has suggestions, New and the one in view, then All', () => {
+    expect(stateChoices(ENTRIES, 'new')).toEqual([
       { tab: 'new', label: IMPROVE.state.new, count: 4 },
       { tab: 'withdrawn', label: IMPROVE.state.withdrawn, count: 1 },
       { tab: 'all', label: IMPROVE.all, count: 5 },
     ]);
-  });
-
-  test('the tab in view stays even when emptied', () => {
-    const tabs = improvementTabs([entry()], 'parked').map((t) => t.tab);
-    expect(tabs).toEqual(['new', 'parked', 'all']);
+    expect(stateChoices([entry()], 'parked').map((t) => t.tab)).toEqual(['new', 'parked', 'all']);
   });
 });
 

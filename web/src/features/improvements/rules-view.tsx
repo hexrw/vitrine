@@ -33,7 +33,7 @@ export function RulesView({ now, ask }: { now: number; ask?: boolean }) {
   // The palette's Prune now opens the page with the confirm open.
   const [confirm, setConfirm] = useState(ask === true);
   const data = query.data;
-  if (query.isError) return <p className="mt-4 text-destructive text-sm">{RULES.loadFailed}</p>;
+  if (query.isError) return <p className="mt-2 text-destructive text-sm">{RULES.loadFailed}</p>;
   if (!data) return null;
   const blocked = data.prune.blocked ?? null;
   const start = () =>
@@ -42,11 +42,11 @@ export function RulesView({ now, ask }: { now: number; ask?: boolean }) {
       onError: (error) => toastFailure(RULES.pruneFailed, error),
     });
   return (
-    <div data-rules="" className="mt-4 grid max-w-[80ch] gap-5 text-sm">
+    <div data-rules="" className="mt-2 grid max-w-[80ch] gap-5 text-sm">
       <p className="text-muted-foreground">{RULES.about}</p>
 
       <section aria-label={RULES.prune} className="grid gap-2">
-        <h2 className="font-semibold text-muted-foreground text-sm">{RULES.prune}</h2>
+        <h2 className="type-section">{RULES.prune}</h2>
         {pruneLines(data.prune, now).map((line, i) => (
           <p key={line} data-prune-line={i}>
             {line}
@@ -103,7 +103,7 @@ export function RulesView({ now, ask }: { now: number; ask?: boolean }) {
       </section>
 
       <section aria-label={RULES.files} className="grid gap-3">
-        <h2 className="font-semibold text-muted-foreground text-sm">{RULES.files}</h2>
+        <h2 className="type-section">{RULES.files}</h2>
         {data.files.map(budgetLine).map((f) => (
           <div
             key={f.key}
@@ -117,7 +117,14 @@ export function RulesView({ now, ask }: { now: number; ask?: boolean }) {
                 <span className="break-all font-mono text-muted-foreground text-xs"> {f.path}</span>
               )}
             </p>
-            <Progress value={f.value} aria-label={f.label} />
+            <Progress
+              value={f.value}
+              aria-label={f.label}
+              className={cn(
+                'h-1 bg-fill-strong [&_[data-slot=progress-indicator]]:bg-mark-quiet',
+                f.warn && '[&_[data-slot=progress-indicator]]:bg-destructive',
+              )}
+            />
             <p className="text-muted-foreground text-xs tabular-nums">{f.words}</p>
             {f.warn && (
               <p data-budget-warn="" className="text-destructive text-xs">
@@ -130,15 +137,15 @@ export function RulesView({ now, ask }: { now: number; ask?: boolean }) {
       </section>
 
       <section aria-label={RULES.rules} className="grid gap-2">
-        <h2 className="font-semibold text-muted-foreground text-sm">{RULES.rules}</h2>
+        <h2 className="type-section">{RULES.rules}</h2>
         {data.rules.length === 0 ? (
           <p className="text-muted-foreground">{RULES.none}</p>
         ) : (
-          <ul className="grid gap-3">
+          <ul className="border-t">
             {data.rules
               .map((e) => ruleRow(e, now, ago(e.appliedAt, now)))
               .map((r) => (
-                <li key={r.id} data-rule={r.id} className="grid gap-1 rounded-lg bg-fill px-3 py-2">
+                <li key={r.id} data-rule={r.id} className="grid gap-1 border-b py-2">
                   <p className="whitespace-pre-wrap break-words font-mono text-xs">{r.text}</p>
                   <p className="break-all text-muted-foreground text-xs">{r.where}</p>
                   <p className={cn('text-xs', r.due && 'text-foreground')}>{r.facts.join(' · ')}</p>
@@ -150,7 +157,7 @@ export function RulesView({ now, ask }: { now: number; ask?: boolean }) {
 
       {data.notFollowed.length > 0 && (
         <section aria-label={RULES.brokenRules} className="grid gap-2">
-          <h2 className="font-semibold text-muted-foreground text-sm">{RULES.brokenRules}</h2>
+          <h2 className="type-section">{RULES.brokenRules}</h2>
           <p className="text-muted-foreground text-xs">{RULES.brokenAbout}</p>
           <ul className="grid gap-1">
             {data.notFollowed.map((n) => (

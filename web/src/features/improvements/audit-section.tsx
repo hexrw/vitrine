@@ -44,7 +44,7 @@ export function AuditSection({
     });
   return (
     <section aria-label={AUDIT.title} data-prompt-audit="" className="grid gap-2">
-      <h2 className="font-semibold text-muted-foreground text-sm">{AUDIT.title}</h2>
+      <h2 className="type-section">{AUDIT.title}</h2>
       <div className="grid gap-1">
         <p>
           {lines.state}{' '}
