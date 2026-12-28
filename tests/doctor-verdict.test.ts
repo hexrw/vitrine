@@ -67,12 +67,35 @@ describe('the verdict of vitrine doctor', () => {
       ['sessions', 'the daemon speaks protocol 8, this vitrine 9'],
       ['schema', 'warning: the store is at schema 99, from a newer Vitrine'],
       ['bun', 'Bun 1.3.8 is known to hang: update'],
+      ['sections', 'MISSING instructions, sessions are told none: Release (no folder)'],
+      ['awake', 'could not hold (always): caffeinate ended at once'],
+      ['composio', 'on, US region, user vitrine_1; the last test failed at noon: refused'],
+      ['audit', 'prompt audit on: the last (2026-12-28) failed: it opened no file ($0.10)'],
+      ['limits', 'accounts file not used: it holds no JSON'],
     ] as const) {
       expect(toLookAt([{ label, value }])).toEqual([label]);
     }
     // An older daemon that speaks the same protocol works: it moves on at its next start.
     const older = 'the daemon started before /x was built and runs the code it started with';
     expect(toLookAt([{ label: 'sessions', value: older }])).toEqual([]);
+  });
+
+  test('a line that only mentions a fault, or tells what is off or not used yet, is none', () => {
+    for (const value of [
+      '/Users/me/errors.log',
+      'none refused since the server started 2 min ago',
+      '0 slow requests (over 1000 ms), 0 loop lags (over 200 ms); each in the server\u2019s log',
+      'not holding (working): nothing works now',
+      'on, but asked for nothing yet; no key',
+      'prompt audit off: the last (2026-12-28) failed: it opened no file ($0.10)',
+      'prompt audit on: none ran yet',
+      'not known yet: read on the next helper, master or reviewer turn',
+      'off; its hooks still installed (vitrine hooks install takes them out)',
+      'on PATH: none (setup-browser needs one)',
+      'unset: GITHUB_TOKEN',
+    ]) {
+      expect(toLookAt([{ label: 'some line', value }])).toEqual([]);
+    }
   });
 
   test('a line that goes on under another counts for the one above it', () => {

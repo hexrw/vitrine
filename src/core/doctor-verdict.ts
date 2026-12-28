@@ -22,7 +22,7 @@ const LEFT_OUT: ReadonlySet<string> = new Set(['page', 'classifier', 'ffprobe'])
 const FAULT = [
   /\bNOT\b/,
   /\bwarning:/,
-  /^missing\b/,
+  /^(missing|MISSING)\b/,
   /^cannot read\b/,
   /\bdid not answer\b/,
   /\btoo old\b/,
@@ -33,6 +33,12 @@ const FAULT = [
   /^THE PAGE HAS NO PASSWORD\b/,
   /\bspeaks protocol \d/,
   /\bthe setting \(instructions\) is\b/,
+  // What is on and did not work the last time: the computer kept awake, Composio, the audit, the
+  // file with the accounts' limits.
+  /^could not hold\b/,
+  /\bthe last test failed\b/,
+  /^prompt audit on: the last \([^)]*\) failed:/,
+  /^accounts file not used:/,
 ];
 
 /** The labels of the lines to look at, in their order, each once. */
