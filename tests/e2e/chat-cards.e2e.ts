@@ -392,7 +392,9 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
     await expect(countdown).toBeVisible();
     expect(await decision(answer)).toEqual({ behavior: 'allow' });
     await expect(chat.locator('[data-request-ended="auto"]')).toContainText('Accepted by itself');
-    await expect(page.locator('[data-auto-accept-mark="1"]').first()).toBeVisible();
+    await expect(
+      page.locator('[data-session-link][data-active="true"]').first(),
+    ).toHaveAccessibleDescription(/Accepts permission prompts by itself; 1 accepted so far/);
     // A command from the never list waits, saying why; commands are not chosen anyway.
     expect((await settings({ autoAccept: 'edits-commands' })).ok()).toBe(true);
     answer = bash('rm -rf build');

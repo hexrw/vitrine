@@ -1026,7 +1026,7 @@ test('a list of sessions: grouped by project, filtered, ordered, folded, and liv
     await expect(row('Vendor import')).toContainText('Asks to trust this folder', {
       timeout: 15_000,
     });
-    await expect(headings.first()).toHaveText(/^Needs you, 1 session$/);
+    await expect(headings.first()).toHaveText(/^Needs you, 1 asking now$/);
 
     // Claude asks a question in a session whose terminal is open in another page only.
     const other = await context.newPage();
@@ -1034,9 +1034,12 @@ test('a list of sessions: grouped by project, filtered, ordered, folded, and liv
     await shows(other, /fake claude \S+ ready/);
     await other.keyboard.type('ask');
     await other.keyboard.press('Enter');
-    await expect(row('Cart totals')).toContainText('Asking now · permission to run Bash');
+    // What it asks: its state's words, or the permission as a question once its call is known.
+    await expect(row('Cart totals')).toContainText(
+      /Asking now · permission to run Bash|(Run|Allow Bash:) .+\?/,
+    );
     // The longest wait first; neither stands again under its project.
-    await expect(headings.first()).toHaveText(/^Needs you, 2 sessions$/);
+    await expect(headings.first()).toHaveText(/^Needs you, 2 asking now$/);
     const needs = nav.locator('section[data-group="needs"] [data-session-link]');
     await expect(needs).toHaveText([/Vendor import/, /Cart totals/]);
     await expect(nav.locator('[data-session-link]')).toHaveCount(4);

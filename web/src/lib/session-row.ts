@@ -1,26 +1,33 @@
-// A row of the Sessions list: its state as a mark in the gutter, its title, at most two facts,
-// picked by what matters in that state (shownFacts), and its age. It takes a second line only when
-// it has something to say (secondLine): what it asks, what it does now, why it stopped, where else it
-// runs. Everything else known about it is in the row's details (rowDetails: its tooltip, its
+// A row of the Sessions list: its state as a mark in the gutter, its title, one warning when there is
+// one (shownFacts) and its age. It takes a second line only when it has something to say
+// (secondLine): what it asks, what it does now, why it stopped, where else it runs, a wake-up that
+// is due. Everything else known about it is in the row's details (rowDetails: its tooltip, its
 // description for a screen reader) and on the session's own bar. No state rests on colour alone: the
 // marks differ in shape (components/state-shape.tsx), and each has its word. Plain data in, plain
 // data out.
-import type { HostedSession, SessionInboxMark } from '@shared/types';
+import type {
+  HostedSession,
+  SessionInboxMark,
+  SessionsNowResponse,
+  TodoDialog,
+} from '@shared/types';
 import { cacheState, cacheWords } from './cache';
 import { contextFigure, contextMeaning } from './context';
 import { stamp } from './format';
-import { inboxMarkLabel } from './glossary';
-import { AUTO, SLOT, TERMINAL } from './glossary-terminal';
+import { inboxMarkLabel, USING_BROWSER } from './glossary';
+import { ASKS, AUTO, DOES, SLOT, TERMINAL } from './glossary-terminal';
 import { ANSWER } from './glossary-todo';
 import { heavyLabel } from './heavy-mark';
 import { endedLabel, hostedLook } from './hosted';
 import {
   DEFAULT_LIMITS,
+  isArchived,
   keepAwakeMark,
   type LifecycleLimits,
   restartWords,
   wakeWords,
 } from './lifecycle';
+import { nowWords } from './now';
 import { routineMark } from './routine-mark';
 import { selfControlMark } from './self-control';
 import { sessionCan } from './session-can';
@@ -29,14 +36,16 @@ import type { SlotRole } from './slot';
 import { sessionStartBadge } from './start-options';
 import {
   activeAtOf,
+  projectLabel,
   type RowDetail,
   rowDetail,
   rowPlace,
   type StateKey,
   sleepFacts,
+  sleepWords,
   stateOf,
 } from './terminal-list';
-import { wakeUpMark } from './wake-ups';
+import { dueWakeUp, wakeUpMark } from './wake-ups';
 import { elsewhereNote } from './where-running';
 
 /**
@@ -60,21 +69,84 @@ const STOPPED_FOR = 24 * 3_600_000;
 export const rowFailed = (s: HostedSession, now: number): boolean =>
   s.state === 'exited' && s.exitReason === 'crashed' && now - (s.exitedAt ?? 0) < STOPPED_FOR;
 
+/** A path by its last name; a command without the change into its folder before it. */
+function named(tool: string, target: string): string {
+  if (tool === 'Bash') return target.replace(/^cd\s+(?:"[^"]*"|'[^']*'|\S+)\s*&&\s*/, '');
+  return FILE_TOOLS.has(tool) ? (target.split('/').filter(Boolean).pop() ?? target) : target;
+}
+const FILE_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'Read', 'LS']);
+
+/** A tool's verb of a table, if it has one. */
+const verbOf = (table: Record<string, string>, tool: string): string | undefined =>
+  Object.hasOwn(table, tool) ? table[tool] : undefined;
+
+/**
+ * What a session does now, as the chat says a call: "Runs bun test", "Edits cart.ts"; in a word
+ * ("Using a browser") where the call names nothing. Null between calls.
+ */
+export function doesNow(
+  data: SessionsNowResponse | undefined,
+  id: string | null | undefined,
+): string | null {
+  const now = id ? data?.sessions[id] : undefined;
+  if (!data || !now) return null;
+  const words = nowWords(now, data.now);
+  const call = now.call;
+  if (!words || !call || call.browser || !call.target) return words;
+  const verb = verbOf(DOES, call.name);
+  return verb ? `${verb} ${named(call.name, call.target)}` : words;
+}
+
+/**
+ * What a waiting session asks, from Claude Code's own dialog (To do's): the question, or the
+ * permission as a question, "Run docker compose up?". Null when the dialog says neither.
+ */
+export function asksNow(dialog: TodoDialog | null | undefined): string | null {
+  if (!dialog) return null;
+  if (dialog.kind === 'question') return dialog.asking?.questions[0]?.question ?? null;
+  if (dialog.kind !== 'permission' || !dialog.tool || !dialog.action) return null;
+  const verb = verbOf(ASKS, dialog.tool) ?? TERMINAL.asksTool(dialog.tool);
+  return `${verb} ${named(dialog.tool, dialog.action)}?`;
+}
+
 /**
  * The row's second line, or null for a session with nothing to say: idle, asleep, archived. A
- * working one always has it, so its row keeps its height between two things it does.
+ * working one always has it, so its row keeps its height between two things it does. In the waiting
+ * ink where it waits on the owner, else muted: the mark says what failed. `line`: rowLine's words;
+ * `asks`: what it asks, when its dialog is known (asksNow).
  */
 export function secondLine(
   s: HostedSession,
   line: RowDetail,
   now: number,
-): { text: string; tone: 'plain' | 'waiting' | 'failed' } | null {
-  if (rowFailed(s, now)) return { text: endedLabel(s), tone: 'failed' };
-  if (line.tone === 'needs') return { text: line.text, tone: 'waiting' };
+  asks: string | null = null,
+): { text: string; tone: 'plain' | 'waiting' } | null {
+  if (rowFailed(s, now)) return { text: endedLabel(s), tone: 'plain' };
   const state = stateOf(s);
-  return state === 'working' || state === 'elsewhere' || wakeWords(s)
-    ? { text: line.text, tone: 'plain' }
-    : null;
+  if (state === 'needs') return { text: asks ?? line.text, tone: 'waiting' };
+  if (state === 'working' || state === 'elsewhere' || wakeWords(s)) {
+    return { text: line.text, tone: 'plain' };
+  }
+  // Its state is the mark's to say, so neither of these names it.
+  const due = isArchived(s) ? null : dueWakeUp(s, now);
+  if (due) return { text: due, tone: 'plain' };
+  const restart = restartWords(s);
+  return restart?.interrupted ? { text: restart.words, tone: 'plain' } : null;
+}
+
+/**
+ * What a row with nothing to say shows where every row has a second line (List density,
+ * Comfortable): why it sleeps and since when, else where it is. Never its state in a word: the mark
+ * says it, and a screen reader is told apart.
+ */
+export function quietLine(
+  s: HostedSession,
+  byProject: boolean,
+  now = Date.now(),
+  limits: LifecycleLimits = DEFAULT_LIMITS,
+): string {
+  const place = rowPlace(s, byProject) ?? projectLabel(s);
+  return [sleepWords(s, now, limits), place].filter(Boolean).join(' · ');
 }
 
 /**
@@ -134,7 +206,7 @@ function placed(s: HostedSession, byProject: boolean): boolean {
   return !byProject && state !== 'needs' && state !== 'elsewhere' && !wakeWords(s);
 }
 
-/** A fact a row can show beside its state and its age. */
+/** What is known of a session beside its state and its age: in its row's details, each in words. */
 export type RowFact =
   | 'cache'
   | 'context'
@@ -151,13 +223,13 @@ export type RowFact =
   | 'inbox'
   | 'kind';
 
-/** How many of them a row shows at most. */
-export const ROW_FACTS = 2;
+/** Those a row shows beside its age, as a number: the warnings, one at a time. */
+export type RowWarning = Extract<RowFact, 'cache' | 'context' | 'heavy'>;
 
 /**
- * Which facts matter first in each state. Asking: what makes an answer urgent. Working: what it
- * costs and holds up. Not working: what waits in it for the next prompt. The rest follow in one
- * order.
+ * The order a row's details list them in, by state, and so which warning a row shows of two. Asking:
+ * what makes an answer urgent. Working: what it costs and holds up. Not working: what waits in it
+ * for the next prompt. The rest follow in one order.
  */
 const REST: readonly RowFact[] = [
   'start',
@@ -232,32 +304,31 @@ export function factWords(s: HostedSession, w: RowWorld): FactWords {
   return known;
 }
 
+const isWarning = (fact: RowFact): fact is RowWarning =>
+  fact === 'cache' || fact === 'context' || fact === 'heavy';
+
 /**
- * The facts a row shows, at most ROW_FACTS, the project named on line 2 counted as one. The cache
- * shows only once it runs out and the context only from the first compaction reminder; ordered by
- * cache (`byCache`) every row shows its cache first, since that is what the order is about. What
- * the session scheduled for itself has a line of its own under the row, with its Cancel.
+ * The one warning a row shows before its age, or null: the cache in its last ten minutes, the
+ * context from the first compaction reminder on, heavy use. A healthy number is not shown. Ordered
+ * by cache (`byCache`) every row shows its cache, since that is what the order is about.
  */
-export function shownFacts(
+export function rowWarning(
   s: HostedSession,
   known: FactWords,
   w: Pick<RowWorld, 'now' | 'remindAt'>,
-  view: { byProject: boolean; byCache: boolean },
-): RowFact[] {
+  byCache: boolean,
+): RowWarning | null {
+  if (byCache) return known.cache ? 'cache' : null;
   const cache = cacheState(s.cache, w.now);
   const step = contextFigure(s.context, w.remindAt)?.step;
-  const pressing = (fact: RowFact) =>
-    fact === 'cache'
-      ? view.byCache || cache === 'ending' || cache === 'urgent'
-      : fact === 'context'
-        ? step === 'warn' || step === 'full'
-        : fact !== 'self';
-  const order = FACT_ORDER[stateOf(s)];
-  const first: readonly RowFact[] = view.byCache
-    ? ['cache', ...order.filter((f) => f !== 'cache')]
-    : order;
-  const room = ROW_FACTS - (placed(s, view.byProject) ? 1 : 0);
-  return first.filter((f) => known[f] && pressing(f)).slice(0, room);
+  const pressing: Record<RowWarning, boolean> = {
+    cache: cache === 'ending' || cache === 'urgent',
+    context: step === 'warn' || step === 'full',
+    heavy: true,
+  };
+  return (
+    FACT_ORDER[stateOf(s)].filter(isWarning).find((fact) => known[fact] && pressing[fact]) ?? null
+  );
 }
 
 /**
@@ -284,6 +355,7 @@ export function rowDetails(
   const restart = restartWords(s);
   return [
     state,
+    doing?.browser && line.text !== USING_BROWSER ? USING_BROWSER : null,
     restart && !restart.interrupted ? restart.words : null,
     rowPlace(s, byProject),
     ...FACT_ORDER[stateOf(s)].map((fact) => known[fact]),

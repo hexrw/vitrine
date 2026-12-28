@@ -387,6 +387,8 @@ export const inboxMarkLabel = (n: number, warning: boolean) =>
 /** The heavy-use mark on a session's card and row (docs/usage.md); the rest is in glossary-usage.ts. */
 export const HEAVY = {
   factor: (times: string) => `${times}x usual`,
+  /** The same on a row of the Sessions list, where its sentence is on hover. */
+  times: (times: string) => `${times}x`,
   label: (factor: string) => `Heavy use: ${factor} for your sessions`,
   agentLabel: (factor: string) => `Heavy use: a subagent at ${factor} for its kind`,
   /** What the flame means, under its words on hover. */

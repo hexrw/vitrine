@@ -18,7 +18,7 @@ Before your first session, the page says how to begin: **New session**, and `vit
 
 ## The list
 
-- **Needs you** is its first group: the sessions that ask you something now, the longest wait on top. The rest is grouped by project. In Advanced mode, **View** over the list groups by **Project**, by state, by ticket or not at all, and orders by **Asking first**, **Latest activity**, **Cache: soonest to expire**, **Name**, **Created** or **By hand** (drag the rows).
+- **Needs you** is its first group: the sessions that ask you something now, the longest wait on top, and beside its name how many ("3 asking now"; To do's count holds more, such as open items and work to check). The rest is grouped by project. In Advanced mode, **View** over the list groups by **Project**, by state, by ticket or not at all, and orders by **Asking first**, **Latest activity**, **Cache: soonest to expire**, **Name**, **Created** or **By hand** (drag the rows).
 - **Filter sessions** narrows by title, folder, ticket or project; it opens from its icon or with /. **View** beside it shows **All**, **Running**, **Asking now** or **Archived**, and its **Filters** pick projects and states. What is on stands under them, each with its way off, and **Clear filters** resets them.
 - **Archived** in **View** lists the archived ones ([Archive and bring back](archive-and-bring-back.md)).
 - In Advanced mode you can make your own groups within a project: **Move to group** in a row's menu, then **New group…**.
@@ -26,9 +26,9 @@ Before your first session, the page says how to begin: **New session**, and `vit
 ## A row
 
 - A mark at its left for its state: an orange diamond for **Asking now**, a green dot for **Working**, a grey ring for **Idle**, a dash when it does not run (**Sleeping**), a red cross when it stopped with an error in the last day, a ring round a dot when it runs elsewhere.
-- The title, its ticket first (until a session has one, the first words of its first prompt); in bold while something happened in it since you last looked on any of your devices. A second line only when there is something to say: what it asks, what it does now, why it stopped.
-- At its right how long ago it was last active, and before it at most two facts that matter now: the prompt cache in its last ten minutes, a context that is getting full, use far above your usual, the heavy slot, answers waiting, the next wake-up.
-- Everything else is one step away (why it sleeps, its folder, its cache and context): hover the row's right end, move to the row with the keyboard, or on a touch screen open the row's menu, which starts with it. The open session's bar shows it too.
+- The title, its ticket first (until a session has one, the first words of its first prompt); in bold while something happened in it since you last looked on any of your devices. A second line only when there is something to say: what it asks, what it does now, why it stopped, where else it runs, a wake-up that is due. With **List density** on **Comfortable** (Settings, Sessions) every row has one.
+- At its right how long ago it was last active, and before it one warning when there is one: the prompt cache in its last ten minutes, a context that is getting full, use far above your usual.
+- Everything else is one step away (why it sleeps, its folder, its cache and context, the heavy slot, answers waiting, the next wake-up): hover the row's right end, move to the row with the keyboard, or on a touch screen open the row's menu, which starts with it. The open session's bar shows it too.
 - The ring is the prompt cache: orange in its last ten minutes, red in its last three. While it is alive the next prompt is cheap; after, the whole conversation is read again at full price. Order by **Cache: soonest to expire** to see it on every row: blue while alive, dashed grey once expired.
 - On a session that sleeps these numbers are grey, since nothing runs: hover one to read what it means. What waking it costs is said when you are about to send.
 - **Running elsewhere: close it there first** when its Claude Code runs in another terminal.

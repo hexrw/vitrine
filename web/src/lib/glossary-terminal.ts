@@ -109,6 +109,41 @@ const IN_VITRINE: Record<HostedState, string> = {
     'It is open in Vitrine and has ended: opening it shows its last screen, and resuming it there starts Claude again. Enter opens it.',
 };
 
+/**
+ * What a session does now, by its call's tool: the chat's verbs (VERB in glossary-activity.ts) in
+ * the present, before what the call names ("Runs bun test"). A tool not named here is said in a
+ * word of DOING.
+ */
+export const DOES: Record<string, string> = {
+  Bash: 'Runs',
+  Edit: 'Edits',
+  MultiEdit: 'Edits',
+  NotebookEdit: 'Edits',
+  Write: 'Writes',
+  Read: 'Reads',
+  LS: 'Lists',
+  Grep: 'Searches for',
+  Glob: 'Looks for files',
+  WebSearch: 'Searches the web for',
+  WebFetch: 'Fetches',
+  Agent: 'Waits for a subagent:',
+  Task: 'Waits for a subagent:',
+  Skill: 'Uses the skill',
+};
+
+/** What a permission asks, as a question: the same tools' verbs, "Run bun test?". */
+export const ASKS: Record<string, string> = {
+  Bash: 'Run',
+  Edit: 'Edit',
+  MultiEdit: 'Edit',
+  NotebookEdit: 'Edit',
+  Write: 'Write',
+  Read: 'Read',
+  WebSearch: 'Search the web for',
+  WebFetch: 'Fetch',
+  Skill: 'Use the skill',
+};
+
 export const TERMINAL = {
   page: SESSIONS_PAGE,
   /** What the page holds, told apart from the board's sessions. */
@@ -228,6 +263,8 @@ export const TERMINAL = {
   claudeMissing: CLAUDE_MISSING,
   /** Claude Code's folder trust dialog shows and waits on the owner. */
   asksTrust: 'Asks to trust this folder',
+  /** A permission for a tool with no verb of its own (ASKS), before what it wants to do. */
+  asksTool: (tool: string) => `Allow ${tool}:`,
   /** The login shell shows something that waits on the owner (a start-up file's question). */
   waitsInShell: 'Waiting in the shell before Claude starts',
   /** Claude Code ended at that dialog ("No, exit"). */
@@ -788,9 +825,7 @@ export const SLOT = {
   keptUntil: (time: string) => `Kept until ${time}`,
   keptForever: 'Kept until released',
   // a row of the list
-  rowHolds: 'Slot',
   rowHoldsLong: 'Holds the heavy slot',
-  rowWaits: (place: number) => `Waits ${place}`,
   rowWaitsLong: (place: number) => `Waits for the heavy slot, ${place} in line`,
   // the panel
   holder: 'Holds it',

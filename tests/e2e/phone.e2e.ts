@@ -315,12 +315,15 @@ test('a row is 44 px, 56 with a second line, which is cut and never wrapped; its
 }) => {
   const s = await api(page);
   const made = await s.start('Status in full');
-  // Answers kept for its next prompt: a fact beside its age.
+  // A context past the compaction reminder: the one warning before its age.
   await page.route('**/api/hosted-sessions', async (route) => {
     const res = await wholeAnswer(route);
     const body = (await res.json()) as HostedSessionsResponse;
     for (const one of body.sessions) {
-      if (one.id === made.id) Object.assign(one, { answersWaiting: 3, status: 'idle' });
+      if (one.id === made.id) {
+        const context = { tokens: 900_000, window: 1_000_000, at: Date.now() };
+        Object.assign(one, { context, status: 'idle' });
+      }
     }
     await route.fulfill({ response: res, json: body });
   });

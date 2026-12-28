@@ -1,8 +1,8 @@
 // The sessions in Vitrine's terminals as the list shows them: what needs the owner first, then
 // under their group's heading (a project, a state, or none), each row a `Line`
 // (components/line.tsx): the state's mark in the gutter, the title on one line (two on the open
-// row), at most two facts that matter in that state (lib/session-row.ts) and how long since it last
-// did something. A second line only for what asks, works, failed or runs elsewhere; everything else
+// row), one warning when there is one (lib/session-row.ts) and how long since it last did something. A
+// second line only for what asks, works, failed, runs elsewhere or has a wake-up due; everything else
 // known about it is in the row's tooltip and its description. No row has a fill unless it is hovered,
 // open or chosen. Its menu (session-menu.tsx: a right-click, the menu key, Shift+F10, a long press or
 // the row's "more" button, which stands in the age's place on hover). Cmd or Ctrl click chooses a
@@ -53,30 +53,25 @@ import {
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Doing } from '@/api/now';
-import { BrowserBadge } from '@/components/browser-badge';
 import { CacheMark } from '@/components/cache-mark';
-import { HeavyMark } from '@/components/heavy-mark';
 import { IconMark } from '@/components/icon-mark';
-import { KindMark } from '@/components/kind-mark';
 import { LINE_GRID, Line } from '@/components/line';
 import { oneTabStop } from '@/components/one-tab-stop';
-import { RoutineMark } from '@/components/routine-mark';
 import { MoreButton, type RowMenuControl, useRowMenu } from '@/components/row-menu';
 import { useSkipTarget } from '@/components/skip-links';
-import { StartBadge } from '@/components/start-badge';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { AnswersMark } from '@/features/answers/waiting-answers';
-import { AutoAcceptMark } from '@/features/chat/auto-accept-mark';
 import type { PaneView } from '@/features/chat/pane-switch';
 import { openIconPicker } from '@/features/icons/picker-host';
-import { SessionInboxMark } from '@/features/inbox/inbox-mark';
 import { useNow } from '@/hooks/use-now';
+import { CONTEXT_INK, contextFigure, contextMeaning } from '@/lib/context';
 import { stamp } from '@/lib/format';
+import { CONTEXT } from '@/lib/glossary-context';
 import { GROUPS, LIFECYCLE, TERMINAL, THREADS } from '@/lib/glossary-terminal';
+import { heavyLabel, heavyTimes, heavyTone } from '@/lib/heavy-mark';
 import { automaticTitle, hostedLook, hostedTitle, rowTitle } from '@/lib/hosted';
 import { projectMark } from '@/lib/icons';
-import { keepAwakeMark, type LifecycleLimits } from '@/lib/lifecycle';
+import type { LifecycleLimits } from '@/lib/lifecycle';
 import type { NewSessionSeed } from '@/lib/new-session';
 import { moveId } from '@/lib/reorder';
 import type { CopyFormat } from '@/lib/reply-pieces';
@@ -89,7 +84,7 @@ import {
   type SessionFolder,
 } from '@/lib/session-groups';
 import type { HeadingAction } from '@/lib/session-menu';
-import { factTone, type RowFact, rowFailed, rowLook, secondLine } from '@/lib/session-row';
+import { factTone, type RowWarning, rowFailed, rowLook } from '@/lib/session-row';
 import type { SlotRole } from '@/lib/slot';
 import {
   activeAtOf,
@@ -111,16 +106,12 @@ import {
 } from '@/lib/threads';
 import { cn } from '@/lib/utils';
 import { pullRequestSentence } from '@/lib/work-status';
-import { ContextMeter } from './context-meter';
-import { KeepAwakeMark } from './keep-awake-mark';
+import { useRemindAt } from './context-meter';
 import { RenameField } from './rename-field';
 import { SelfControlLine } from './self-control-mark';
 import { HeadingRowMenu, SessionRowMenu } from './session-menu';
-import { SlotRowMark } from './slot-indicator';
 import { StateMark } from './state-mark';
-import { StateMarks } from './state-marks';
 import { useRowFacts } from './use-row-facts';
-import { WakeUpMark } from './wake-up-mark';
 
 /** A row's link, by session id. */
 export const rowLink = (id: string) =>
@@ -637,11 +628,20 @@ function GroupHeading({
         </span>
         {project?.icon && <IconMark {...projectMark(project)} className="mr-0.5 size-[0.875rem]" />}
         <span className="min-w-0 truncate font-semibold">{group.label}</span>
-        <span className="fact ml-0.5 shrink-0">
-          <span className="sr-only">, </span>
-          {group.sessions.length}
-          <span className="sr-only"> {group.sessions.length === 1 ? 'session' : 'sessions'}</span>
-        </span>
+        {group.key === NEEDS_KEY ? (
+          // In words: To do counts more than the sessions that ask now, so a bare number would read
+          // as To do's.
+          <span className="ml-0.5 shrink-0 text-muted-foreground text-xs">
+            <span className="sr-only">, </span>
+            {TERMINAL.needCount(group.sessions.length)}
+          </span>
+        ) : (
+          <span className="fact ml-0.5 shrink-0">
+            <span className="sr-only">, </span>
+            {group.sessions.length}
+            <span className="sr-only"> {group.sessions.length === 1 ? 'session' : 'sessions'}</span>
+          </span>
+        )}
         {holdsSelected && group.collapsed && (
           <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-link" />
         )}
@@ -1026,53 +1026,51 @@ function RowTip({ details, onEscape }: { details: readonly string[]; onEscape: (
   );
 }
 
-/** One of a row's facts, as its mark. */
-function FactMark({
-  fact,
-  session,
-  now,
-  slot,
-  limits,
-}: {
-  fact: RowFact;
-  session: HostedSession;
-  now: number;
-  slot: SlotRole;
-  limits?: LifecycleLimits;
-}) {
-  // The numbers keep the warning colours for a session that runs or is about to wake.
+/**
+ * The one warning before a row's age: a number in its ink, its sentence on hover and for a screen
+ * reader. The cache keeps its ring, so that its minutes are not read as an age.
+ */
+function Warning({ kind, session }: { kind: RowWarning; session: HostedSession }) {
+  const remindAt = useRemindAt();
+  // The warning colours are for a session that runs or is about to wake.
   const quiet = factTone(session) === 'quiet';
-  switch (fact) {
-    case 'cache':
-      return <CacheMark cache={session.cache} quiet={quiet} />;
-    case 'context':
-      return <ContextMeter context={session.context} quiet={quiet} />;
-    case 'heavy':
-      return <HeavyMark heavy={session.heavy} quiet={quiet} />;
-    case 'slot':
-      return <SlotRowMark role={slot} />;
-    case 'answers':
-      return <AnswersMark count={session.answersWaiting} />;
-    case 'start':
-      return <StartBadge options={session.startOptions} />;
-    case 'auto':
-      return <AutoAcceptMark auto={session.autoAccept} />;
-    case 'wake':
-      return <WakeUpMark session={session} now={now} />;
-    case 'marks':
-      return <StateMarks sessionId={session.claudeSessionId} />;
-    // On a line of its own under the row's link, with its Cancel (SelfControlLine).
-    case 'self':
-      return null;
-    case 'routine':
-      return <RoutineMark routine={session.routine} />;
-    case 'awake':
-      return <KeepAwakeMark label={keepAwakeMark(session, limits)} />;
-    case 'inbox':
-      return <SessionInboxMark sessionId={session.claudeSessionId} />;
-    case 'kind':
-      return <KindMark session={session} />;
+  if (kind === 'cache') return <CacheMark cache={session.cache} quiet={quiet} />;
+  if (kind === 'heavy') {
+    if (!session.heavy) return null;
+    const label = heavyLabel(session.heavy);
+    return (
+      <span
+        role="img"
+        aria-label={label}
+        title={label}
+        data-heavy-mark={session.heavy.step}
+        className={
+          quiet
+            ? undefined
+            : heavyTone(session.heavy) === 'warning'
+              ? 'text-destructive'
+              : 'text-waiting-ink'
+        }
+      >
+        <span aria-hidden="true">{heavyTimes(session.heavy)}</span>
+      </span>
+    );
   }
+  const figure = contextFigure(session.context, remindAt);
+  if (!figure) return null;
+  return (
+    <span
+      role="img"
+      aria-label={figure.long}
+      title={[figure.long, contextMeaning(figure.step), CONTEXT.why].filter(Boolean).join('\n')}
+      data-context-meter={figure.step}
+      className={CONTEXT_INK[quiet ? 'calm' : figure.step]}
+    >
+      <span aria-hidden="true">
+        {figure.percent === null ? figure.short : `${figure.percent}%`}
+      </span>
+    </span>
+  );
 }
 
 function Row({
@@ -1143,9 +1141,9 @@ function Row({
   };
   const state = stateOf(session);
   const failed = rowFailed(session, now);
-  // Two facts beside the age; everything known in the row's tooltip (on hover, and
+  // One warning before the age; everything known in the row's tooltip (on hover, and
   // while the keyboard's focus is on it) and, but for what the row says already, in its description.
-  const { busy, line, facts, details, described } = useRowFacts(session, {
+  const { line, second, quiet, warning, details, described } = useRowFacts(session, {
     slot,
     doing,
     byProject,
@@ -1154,7 +1152,6 @@ function Row({
     limits,
   });
   const detailsId = useId();
-  const second = secondLine(session, line, now);
   // The whole title on hover, with the pull request the row no longer shows.
   const pr = session.pullRequest;
   const tooltip = pr
@@ -1268,7 +1265,18 @@ function Row({
                 )
               }
               tone={second?.tone}
-              quiet={<span data-row-state={look.label}>{line.text}</span>}
+              // Its state for a screen reader; on screen, in a list with two lines a row, what
+              // the mark does not say.
+              quiet={
+                <>
+                  <span data-row-state={look.label} className="sr-only">
+                    {line.text}
+                  </span>
+                  <span aria-hidden="true" data-row-quiet="">
+                    {quiet}
+                  </span>
+                </>
+              }
               // The age's place is the menu's on hover and focus: a finger has both.
               facts={
                 <span
@@ -1276,17 +1284,7 @@ function Row({
                   title={details.join('\n')}
                   className="flex items-center gap-1.5 pointer-fine:group-focus-within/row:opacity-0 pointer-fine:group-hover/row:opacity-0 group-has-[[data-row-more][data-state=open]]/row:opacity-0"
                 >
-                  {busy?.browser && <BrowserBadge compact />}
-                  {facts.map((fact) => (
-                    <FactMark
-                      key={fact}
-                      fact={fact}
-                      session={session}
-                      now={now}
-                      slot={slot}
-                      limits={limits}
-                    />
-                  ))}
+                  {warning && <Warning kind={warning} session={session} />}
                   <time
                     dateTime={new Date(activeAt).toISOString()}
                     title={TERMINAL.activeAgo(stamp(activeAt, now))}
