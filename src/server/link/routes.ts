@@ -8,7 +8,7 @@
 // each other: with no page open on either, neither stream keeps the other one going. And what
 // changed among the linked computers alone is not passed on: each would tell the other for ever.
 import { type Context, Hono } from 'hono';
-import { recordComputerAction } from '../../core/computers.ts';
+import { recordComputerAction, VISIT_MS } from '../../core/computers.ts';
 import type { Db } from '../../core/db.ts';
 import type { LinkChange } from '../../shared/types.ts';
 import type { ChangeHub } from '../app.ts';
@@ -20,11 +20,10 @@ import { LEVEL_HEADER } from './paths.ts';
 
 /** How often a quiet stream says it is there; the other side takes 35 s of silence for the end. */
 export const PING_MS = 15_000;
-/** A read this long after the last one, with no stream open, is another visit in the record. */
-const VISIT_MS = 5 * 60_000;
 
 export const isLinkPath = (path: string): boolean =>
   path === LINK_PREFIX || path.startsWith(`${LINK_PREFIX}/`);
+export const isForget = (path: string): boolean => path === `${LINK_PREFIX}/forget`;
 export const isLinkStream = (path: string): boolean => path === `${LINK_PREFIX}/events`;
 
 const NOT_LINKED = 'Only a linked computer asks for this, with its key.';

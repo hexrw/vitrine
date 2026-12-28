@@ -11,7 +11,8 @@
 //
 // A read is open unless a row refuses it, as one does the terminal's WebSocket. A rule is a method and a path as Hono registers it, as in
 // mac-only.ts. A row for the path itself wins over one for an area (`/*`), a longer area over a
-// shorter one. `session` and `secret` rows name one route each, never an area.
+// shorter one. `session` and `secret` rows name one route each, never an area, but a linked
+// computer's relay.
 import { covers, type RouteRule, reachesOne } from './mac-only.ts';
 
 const refusal = (what: string, instead: string) =>
@@ -183,6 +184,11 @@ export const SESSION_TABLE: readonly SessionRow[] = [
   ...secret('a paired device that forgets itself, by its cookie', ['POST', '/api/remote/forget']),
   ...secret('a computer that links, with the code shown here', ['POST', '/api/link/pair']),
   ...secret('a linked computer that ends the link, by its key', ['POST', '/api/link/forget']),
+  // The one area here: each route it is relayed to has its own answer, by the computer's level.
+  ...secret('a linked computer, by its key, as far as computer-may.ts lets it', [
+    'writes',
+    '/api/link/relay/*',
+  ]),
 
   // ------------------------------------------------------------------------ a session's own page
   ...owner(

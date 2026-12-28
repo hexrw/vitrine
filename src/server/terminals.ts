@@ -488,8 +488,9 @@ export class TerminalBridge {
       const named = terminal[1];
       const caller = verdictOf(req, () => server.requestIP(req)?.address ?? null);
       const open = () => this.#openTerminal(req, server, url, named, caller);
-      // A paired device is no process here: its own rules hold it (mac-only.ts).
-      if (caller.kind === 'device') return open();
+      // A paired device and a linked computer are no process here: their own rules hold them
+      // (mac-only.ts, computer-may.ts).
+      if (caller.kind === 'device' || caller.kind === 'computer') return open();
       // The terminal is no route, so the guard before the routes never meets it. Asked as a GET
       // whatever the method says: what would open is the same.
       return this.#owners(req, server, { method: 'GET', path: TERMINAL_PATH }).then((refused) =>
@@ -569,6 +570,11 @@ export class TerminalBridge {
   #refuse(req: Request, server: Bun.Server<BridgeSocket>, url: URL): string | null {
     const off = this.disabled();
     if (off) return off;
+    // This machine or a paired device, as the gate decided; outside it, the board access token.
+    const caller = verdictOf(req, () => server.requestIP(req)?.address ?? null);
+    // A linked computer's: the gate read its key and asked its table for this route. It sends
+    // nothing a page does, and has no terminal token.
+    if (caller.kind === 'computer') return null;
     // Host names this server: the gate checked it before this (src/server/gate.ts).
     const host = req.headers.get('host') ?? url.host;
     const websocket = req.headers.get('upgrade')?.toLowerCase() === 'websocket';
@@ -580,8 +586,6 @@ export class TerminalBridge {
     if (site !== null && site !== 'same-origin' && site !== 'none') {
       return 'only this board may open terminals (cross-site request refused)';
     }
-    // This machine or a paired device, as the gate decided; outside it, the board access token.
-    const caller = verdictOf(req, () => server.requestIP(req)?.address ?? null);
     const allowed =
       caller.kind === 'local' ||
       caller.kind === 'device' ||

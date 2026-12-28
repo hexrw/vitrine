@@ -276,6 +276,32 @@ export function dropLinkKey(id: string, home?: string): void {
 export const VISITS_KEPT = 20;
 export const SAME_VISIT_MS = 60_000;
 
+/** A read this long after the last one is another visit. */
+export const VISIT_MS = 5 * 60_000;
+const VISITS_REMEMBERED = 500;
+
+/**
+ * Which reads begin a visit: a page asks for a session's parts every few seconds, and the record
+ * has one line for it (recordComputerAction), also when it stays open for an hour.
+ */
+export class Visits {
+  readonly #last = new Map<string, number>();
+
+  /** Whether a read about this session (null: about none) begins one. */
+  begins(computer: string, sessionId: string | null, now: number): boolean {
+    const key = `${computer}\n${sessionId ?? ''}`;
+    const before = this.#last.get(key);
+    // Put last, so that the ones let go of are those nobody has asked about for the longest.
+    this.#last.delete(key);
+    this.#last.set(key, now);
+    for (const oldest of this.#last.keys()) {
+      if (this.#last.size <= VISITS_REMEMBERED) break;
+      this.#last.delete(oldest);
+    }
+    return before === undefined || now - before >= VISIT_MS;
+  }
+}
+
 export type ComputerActed = Omit<ComputerAction, 'sessionId'> & {
   computerId: string;
   sessionId?: string | null;

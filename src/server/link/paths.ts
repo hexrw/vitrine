@@ -14,6 +14,13 @@ export const AT_PREFIX = '/api/at';
 /** On the board's answer: what the computer that asked may do on the one that answers. */
 export const LEVEL_HEADER = 'X-Vitrine-Level';
 
+/** On a relayed write: its one-time id. The same one again, within ten minutes, does nothing again. */
+export const ONCE_HEADER = 'X-Vitrine-Once';
+/** On each answer a route gave a relayed request, and on no other: a gate's or a proxy's has none. */
+export const RELAYED_HEADER = 'X-Vitrine-Relayed';
+/** On a relayed request made for a device paired with the computer that asks: `device`. */
+export const FOR_HEADER = 'X-Vitrine-For';
+
 /** The methods both are registered under, each by itself: no route answers every method. */
 export const RELAYED_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const;
 

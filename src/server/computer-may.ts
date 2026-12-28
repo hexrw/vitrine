@@ -368,6 +368,8 @@ const STRICTER: readonly Reach[] = [...LEVELS, 'never'];
  * sent; null when no row names it. Where two rows do, the stricter one holds.
  */
 export function relayReach(method: string, path: string): Reach | null {
+  // The app's shell: a page has its own.
+  if (!/^\/(api|files)\//.test(path)) return 'never';
   if (macOnlyRoute(method, path)) return 'never';
   let reach: Reach | null = null;
   for (const { may, rules } of RELAY_MAY) {
