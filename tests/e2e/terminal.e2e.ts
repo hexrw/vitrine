@@ -19,6 +19,7 @@ import type {
 import { eachTestFromNoSessions } from './hosted.ts';
 import { resetState } from './reset.ts';
 import { pillOnChosen } from './segmented.ts';
+import { wholeAnswer } from './whole-answer.ts';
 
 test.beforeAll(resetState);
 
@@ -99,7 +100,7 @@ test('the first screen while Vitrine knows no session: the older ones offered, g
   await expect(older).toHaveCount(0);
 
   await page.route('**/api/sessions', async (route) => {
-    const response = await route.fetch();
+    const response = await wholeAnswer(route);
     await route.fulfill({ response, json: { ...(await response.json()), sessions: [] } });
   });
   await page.reload();
@@ -114,7 +115,7 @@ test('the first screen says that Claude Code is missing before anything is start
   let found = false;
   await page.route('**/api/hosted-sessions', async (route) => {
     if (route.request().method() !== 'GET') return route.fallback();
-    const response = await route.fetch();
+    const response = await wholeAnswer(route);
     await route.fulfill({
       response,
       json: { ...(await response.json()), claudeFound: found },

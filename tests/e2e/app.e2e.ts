@@ -31,6 +31,7 @@ import {
   WORK_ITEMS,
 } from './fixture.ts';
 import { resetState } from './reset.ts';
+import { wholeAnswer } from './whole-answer.ts';
 
 interface Guard {
   /** Expects console errors and failed requests matching this, for the rest of the test. */
@@ -274,7 +275,7 @@ test('Everything with no session yet says when one comes, and how to bring in ol
   page,
 }) => {
   await page.route(/\/api\/sessions(\?|$)/, async (route) => {
-    const response = await route.fetch();
+    const response = await wholeAnswer(route);
     await route.fulfill({ response, json: { ...(await response.json()), sessions: [] } });
   });
   await page.goto('/everything');

@@ -17,6 +17,7 @@ import type {
 import { asDevice, DEVICE_ORIGIN } from './device.ts';
 import { ACTIONS, SESSIONS, SKILLS_SEED } from './fixture.ts';
 import { resetState } from './reset.ts';
+import { wholeAnswer } from './whole-answer.ts';
 
 test.beforeAll(resetState);
 
@@ -46,7 +47,7 @@ test('without Tailscale: three numbered steps, the phone’s among them, and the
 }) => {
   await page.route(/\/api\/remote$/, async (route) => {
     if (route.request().method() !== 'GET') return route.continue();
-    const response = await route.fetch();
+    const response = await wholeAnswer(route);
     const real = (await response.json()) as RemoteStatusResponse;
     const refusal: RemoteStatusResponse['refusal'] = {
       code: 'not-installed',

@@ -18,6 +18,7 @@ import type {
 } from '../../src/shared/types.ts';
 import { SEEDED_SETTINGS } from './fixture.ts';
 import { resetState } from './reset.ts';
+import { wholeAnswer } from './whole-answer.ts';
 
 test.beforeAll(resetState);
 
@@ -727,7 +728,7 @@ test('Chat hooks: both in place show their states alone, the rest under one line
 }) => {
   let state = 'here';
   await page.route('**/api/chat/hooks', async (route) => {
-    const response = await route.fetch();
+    const response = await wholeAnswer(route);
     const body = await response.json();
     const hooks = ['MessageDisplay', 'PermissionRequest'].map((event) => ({
       event,

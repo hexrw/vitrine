@@ -9,6 +9,7 @@ import { expect, type Page, test } from '@playwright/test';
 import type { HostedSessionResponse, ProjectsResponse } from '../../src/shared/types.ts';
 import { SESSIONS } from './fixture.ts';
 import { resetState } from './reset.ts';
+import { wholeAnswer } from './whole-answer.ts';
 
 test.beforeAll(resetState);
 
@@ -46,12 +47,12 @@ test('with no session yet, the empty chat offers a newcomer’s questions', asyn
   await expect(first).toHaveCount(0);
 
   await page.route(/\/api\/sessions(\?|$)/, async (route) => {
-    const response = await route.fetch();
+    const response = await wholeAnswer(route);
     await route.fulfill({ response, json: { ...(await response.json()), sessions: [] } });
   });
   await page.route(/\/api\/hosted-sessions$/, async (route) => {
     if (route.request().method() !== 'GET') return route.continue();
-    const response = await route.fetch();
+    const response = await wholeAnswer(route);
     await route.fulfill({ response, json: { ...(await response.json()), sessions: [] } });
   });
   await page.reload();

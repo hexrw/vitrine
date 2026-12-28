@@ -32,6 +32,7 @@ import type {
 import { WORK_ITEMS } from './fixture.ts';
 import { otherProcess } from './hosted.ts';
 import { resetState } from './reset.ts';
+import { wholeAnswer } from './whole-answer.ts';
 
 test.beforeAll(resetState);
 
@@ -904,7 +905,7 @@ test('a path typed in the Project list is taken as the folder, and the ways on s
   try {
     // As on a new install: no project known, so none is chosen.
     await page.route('**/api/projects', async (route) => {
-      const response = await route.fetch();
+      const response = await wholeAnswer(route);
       await route.fulfill({ response, json: { ...(await response.json()), projects: [] } });
     });
     await page.goto('/sessions');

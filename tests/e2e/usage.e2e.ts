@@ -9,6 +9,7 @@ import { expect, type Page, test } from '@playwright/test';
 import type { SessionSpendResponse, UsageHistoryResponse } from '../../src/shared/types.ts';
 import { SESSIONS } from './fixture.ts';
 import { resetState } from './reset.ts';
+import { wholeAnswer } from './whole-answer.ts';
 
 test.beforeAll(resetState);
 
@@ -354,7 +355,7 @@ test('nothing used yet: one line in place of the figures, then the plan limits',
 }) => {
   // A new install's answer: the seeded store has usage, so its figures are taken out here.
   await page.route(/\/api\/usage\/history/, async (route) => {
-    const response = await route.fetch();
+    const response = await wholeAnswer(route);
     const real = (await response.json()) as UsageHistoryResponse;
     const none = Object.fromEntries(
       Object.entries(real.total).map(([key, value]) => [
@@ -378,7 +379,7 @@ test('nothing used yet: one line in place of the figures, then the plan limits',
     await route.fulfill({ response, json: unused });
   });
   await page.route(/\/api\/usage\?/, async (route) => {
-    const response = await route.fetch();
+    const response = await wholeAnswer(route);
     await route.fulfill({ response, json: { ...(await response.json()), rows: [] } });
   });
   await page.goto('/usage');

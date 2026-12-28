@@ -10,6 +10,7 @@ import type { SettingsResponse } from '../../src/shared/types.ts';
 import { column } from './column.ts';
 import { SEEDED_SETTINGS } from './fixture.ts';
 import { resetState } from './reset.ts';
+import { wholeAnswer } from './whole-answer.ts';
 
 test.beforeAll(resetState);
 
@@ -275,7 +276,7 @@ test('a phone at 390 px is simple whatever the setting; a narrow desktop window 
     const tab = await phone.newPage();
     // As on a new install: nothing waits on the owner yet.
     await tab.route(/\/api\/todo(\?|$)/, async (route) => {
-      const response = await route.fetch();
+      const response = await wholeAnswer(route);
       await route.fulfill({
         response,
         json: { ...(await response.json()), items: [], dialogs: [] },

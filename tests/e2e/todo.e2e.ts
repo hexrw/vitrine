@@ -9,6 +9,7 @@ import type { HostedSessionResponse, ProjectsResponse } from '../../src/shared/t
 import { ACTIONS, OPEN_QUESTION, SESSIONS } from './fixture.ts';
 import { hostedHeaders } from './hosted.ts';
 import { resetState } from './reset.ts';
+import { wholeAnswer } from './whole-answer.ts';
 
 test.beforeAll(resetState);
 
@@ -144,11 +145,11 @@ test('before a first item the page says how it fills, and offers nothing to answ
   const none = { items: [], dialogs: [], waiting: [], waitingGone: [] };
   const empty = { ...none, reminders: [], improvements: [] };
   await page.route(/\/api\/todo\?/, async (route) => {
-    const response = await route.fetch();
+    const response = await wholeAnswer(route);
     await route.fulfill({ response, json: { ...(await response.json()), ...empty } });
   });
   await page.route('**/api/sessions', async (route) => {
-    const response = await route.fetch();
+    const response = await wholeAnswer(route);
     await route.fulfill({ response, json: { ...(await response.json()), sessions: [] } });
   });
   await page.goto('/todo');
