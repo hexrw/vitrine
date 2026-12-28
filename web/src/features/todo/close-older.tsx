@@ -2,8 +2,6 @@
 // after saying how many that is.
 import type { TodoItem } from '@shared/types';
 import { useId, useState } from 'react';
-import { toast } from 'sonner';
-import { useCloseOlder } from '@/api/todo';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -16,7 +14,6 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { toastFailure } from '@/features/errors/toast-failure';
 import { TODO_VIEW } from '@/lib/glossary-todo';
 
 const DAY = 86_400_000;
@@ -24,15 +21,17 @@ const DAY = 86_400_000;
 export function CloseOlder({
   items,
   now,
+  onDrop,
   onClose,
 }: {
   items: readonly TodoItem[];
   now: number;
+  /** Drops them, with Undo in the toast. */
+  onDrop: (days: number) => void;
   onClose: () => void;
 }) {
   const id = useId();
   const [days, setDays] = useState('14');
-  const closeOlder = useCloseOlder();
   const n = Number(days);
   const valid = Number.isInteger(n) && n >= 1 && n <= 3650;
   const count = valid ? items.filter((i) => i.record.updatedAt < now - n * DAY).length : 0;
@@ -73,14 +72,7 @@ export function CloseOlder({
           <AlertDialogAction
             variant="destructive"
             disabled={!valid || count === 0}
-            onClick={() =>
-              // mutateAsync: the dialog goes with the press, and mutate's callbacks with it.
-              closeOlder.mutateAsync(n).then(
-                ({ closed }) =>
-                  toast.success(`Dropped ${closed} ${closed === 1 ? 'item' : 'items'}`),
-                (error: Error) => toastFailure('Could not drop them', error),
-              )
-            }
+            onClick={() => onDrop(n)}
           >
             Drop {count} {count === 1 ? 'item' : 'items'}
           </AlertDialogAction>

@@ -173,6 +173,7 @@ const LABEL: Record<ShortcutId, string> = {
   'todo.copy': 'Copy the draft',
   'todo.session': 'Open the session behind it',
   'todo.select': 'Select it, or leave it out: the next key acts on all of them',
+  'todo.undo': 'Undo what the toast says was just done, while it shows',
   'todo.view': 'The next view: Open or Closed',
   'todo.find': 'Find in this list',
   'todo.filters': 'Filters: kinds, and how the list is grouped',

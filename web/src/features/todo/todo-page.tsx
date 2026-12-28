@@ -297,7 +297,14 @@ export function TodoPage() {
       return next;
     });
   const [history, setHistory] = useState<string | null>(null);
-  const change = useTodoChange(() => setClosedHere(true));
+  const change = useTodoChange(
+    () => setClosedHere(true),
+    // Undo: the first of them is current again.
+    (ids) => {
+      setCurrent(ids[0] ?? null);
+      if (!page) focusLine(ids[0] ?? null);
+    },
+  );
   const run = useTodoRun(change);
   const reminders = useReminderActs();
   const menu = useRowMenu<TodoLine>((a, b) => a.key === b.key);
@@ -310,7 +317,10 @@ export function TodoPage() {
   };
   const closeMany = (state: 'done' | 'dropped') => {
     if (chosen.length === 0 || change.pending) return chosen.length > 0;
-    change.close(chosen, state, `${chosen.length} ${chosen.length === 1 ? 'item' : 'items'}`);
+    change.close(
+      items.flatMap((l) => (chosen.includes(l.key) ? [l.item] : [])),
+      state,
+    );
     return true;
   };
   const [older, setOlder] = useState(false);
@@ -623,7 +633,14 @@ export function TodoPage() {
         reminders={reminders}
       />
       {reminders.dialog}
-      {older && <CloseOlder items={all} now={now} onClose={() => setOlder(false)} />}
+      {older && (
+        <CloseOlder
+          items={all}
+          now={now}
+          onDrop={(days) => change.closeOlder(days, all)}
+          onClose={() => setOlder(false)}
+        />
+      )}
     </div>
   );
 }

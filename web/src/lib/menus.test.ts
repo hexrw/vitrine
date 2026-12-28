@@ -53,7 +53,14 @@ import {
 import { viewEntries } from './session-views';
 import { matchesText } from './settings-page';
 import { findShortcuts, SHORTCUT_GROUPS } from './shortcuts';
-import { todoMain, todoMenu, todoPaletteEntries, todoViewOf } from './todo-menu';
+import {
+  closedToast,
+  reopenedToast,
+  todoMain,
+  todoMenu,
+  todoPaletteEntries,
+  todoViewOf,
+} from './todo-menu';
 import { entryButtons, entryMenu } from './vault';
 
 /** The screens whose rows have menus. */
@@ -103,6 +110,7 @@ const NOT_IN_MENUS: Partial<Record<ShortcutId, string>> = {
   'todo.next': 'moves the current line: a click on a line',
   'todo.prev': 'moves the current line: a click on a line',
   'todo.choose': 'the options of the question shown, which are buttons',
+  'todo.undo': 'Undo in the toast',
   'todo.view': 'the views over the list',
   'todo.find': 'the search button in the bar',
   'todo.filters': 'the Filters button in the bar',
@@ -733,6 +741,34 @@ describe('an action item or question: To do and its session’s page offer the s
       expect({ id: first?.id, label: first?.label }).toEqual({ id: main.id, label: main.label });
     }
     expect(todoMain(item({ state: 'done' }), now)).toBeNull();
+  });
+
+  test('the toast after closing: one, six, and six with one its session has heard', () => {
+    const now = 1_000;
+    const six = [1, 2, 3, 4, 5, 6].map((n) => item({ id: `a${n}`, text: `Item ${n}` }));
+    const ids = six.map((i) => i.record.id);
+    expect(closedToast([six[0] as TodoItem], ['a1'], 'done', now)).toEqual({
+      words: 'Done: Item 1',
+      note: undefined,
+      undo: ['a1'],
+    });
+    expect(closedToast(six, ids, 'dropped', now)).toEqual({
+      words: 'Dropped: 6 items',
+      note: undefined,
+      undo: ids,
+    });
+    const waits = item({ id: 'a6', kind: 'question', text: 'Which?', waitingUntil: now + 1 });
+    const heard = closedToast([...six.slice(0, 5), waits], ids, 'done', now);
+    expect(heard.note).toBe('1 was already heard by its session');
+    expect(heard.undo).toEqual(ids.slice(0, 5));
+    // Alone, nothing is left to take back, and it says why.
+    const alone = closedToast([waits], ['a6'], 'done', now);
+    expect(alone.undo).toEqual([]);
+    expect(alone.note).toContain('cannot be taken back');
+    // Only what the server closed counts: one had left the list before.
+    expect(closedToast(six, ids.slice(1), 'done', now).undo).toEqual(ids.slice(1));
+    expect(reopenedToast(six, ids)).toBe('Reopened: 6 items');
+    expect(reopenedToast(six, ['a2'])).toBe('Reopened: Item 2');
   });
 
   test('the session’s page leaves out its own page and Select; every other entry is the same', () => {

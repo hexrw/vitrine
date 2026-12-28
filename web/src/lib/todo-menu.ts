@@ -7,6 +7,7 @@ import { ROW_MENU } from './glossary-menus';
 import { TERMINAL } from './glossary-terminal';
 import {
   ANSWER,
+  CLOSED_TOAST,
   COPY_DRAFT,
   DESELECT,
   DROP,
@@ -178,6 +179,43 @@ export function todoMain(item: TodoMenuItem, now: number): TodoMain | null {
   const waited = r.kind === 'question' && (r.waitingUntil ?? 0) > now;
   if (sessionEnded(item.session)) return { id: 'drop', label: DROP, undone: !waited };
   return { id: 'close', label: r.kind === 'question' ? MARK_ANSWERED : MARK_DONE, undone: !waited };
+}
+
+/**
+ * What closing items says, and which of them Undo takes back: all but those whose session was
+ * waiting for the answer, which has heard it by then. `closed`: those the server closed.
+ */
+export function closedToast(
+  items: readonly TodoMenuItem[],
+  closed: readonly string[],
+  state: 'done' | 'dropped',
+  now: number,
+): { words: string; note: string | undefined; undo: string[] } {
+  const gone = items.filter((i) => closed.includes(i.record.id));
+  const undo = gone.filter((i) => todoMain(i, now)?.undone !== false).map((i) => i.record.id);
+  const heard = gone.length - undo.length;
+  const [one] = items;
+  const what =
+    items.length === 1 && one ? one.record.text : CLOSED_TOAST.items(closed.length || items.length);
+  return {
+    words: CLOSED_TOAST[state](what),
+    note:
+      heard === 0
+        ? undefined
+        : gone.length === 1
+          ? CLOSED_TOAST.heardOne
+          : CLOSED_TOAST.heard(heard),
+    undo,
+  };
+}
+
+/** What Undo says once it has brought them back. */
+export function reopenedToast(
+  items: readonly Pick<TodoMenuItem, 'record'>[],
+  back: readonly string[],
+): string {
+  const one = back.length === 1 ? items.find((i) => i.record.id === back[0]) : undefined;
+  return CLOSED_TOAST.reopened(one ? one.record.text : CLOSED_TOAST.items(back.length));
 }
 
 /** One of a session page's palette entries for its open items: the menu's entry and its item. */

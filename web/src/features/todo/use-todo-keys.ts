@@ -6,6 +6,7 @@ import { useEffect, useRef } from 'react';
 import { dialogOpen, useShortcuts } from '@/features/shortcuts/registry';
 import { escapes } from '@/lib/composing';
 import { allowShortcut } from '@/lib/keys';
+import { undoLast } from './undo';
 
 /** The detail that shows. */
 export const detailShown = (): HTMLElement | null =>
@@ -94,6 +95,7 @@ export function useTodoKeys(keys: TodoKeys): void {
     },
     'todo.session': openSession,
     'todo.select': keys.select,
+    'todo.undo': undoLast,
     'todo.view': keys.view,
     'todo.find': keys.find,
     'todo.filters': keys.filters,

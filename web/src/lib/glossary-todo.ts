@@ -24,6 +24,19 @@ export const DROP = 'Drop';
 export const REOPEN = 'Reopen';
 /** In the toast after items are closed: opens them again. */
 export const UNDO = 'Undo';
+/** What the toasts say after items are closed, and after they are taken back. */
+export const CLOSED_TOAST = {
+  items: (n: number) => `${n} ${n === 1 ? 'item' : 'items'}`,
+  done: (what: string) => `Done: ${what}`,
+  dropped: (what: string) => `Dropped: ${what}`,
+  reopened: (what: string) => `Reopened: ${what}`,
+  /** A call of its session was waiting for the answer, so the session knows it is closed. */
+  heard: (n: number) =>
+    n === 1 ? '1 was already heard by its session' : `${n} were already heard by their sessions`,
+  heardOne: 'Its session has already heard it, so it cannot be taken back',
+  failed: 'Could not change it',
+  notReopened: 'Could not reopen it',
+} as const;
 export const HISTORY = 'History';
 /** An open item chosen for closing several at once, or left out again. */
 export const SELECT = 'Select';
@@ -154,7 +167,6 @@ export const ANSWER = {
   save: 'Save',
   cancel: 'Cancel',
   withdraw: 'Withdraw',
-  undo: 'Undo',
   keys: 'Enter sends, Shift+Enter starts a new line.',
   hintAnswer: 'Sends it to the session now, while its cache is warm.',
   hintAnswerWakes:

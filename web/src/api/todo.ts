@@ -1,6 +1,11 @@
 // The To do page's other reads and its writes: a record's versions, closing and reopening.
 // Loaded with the pages that use them; the list itself is todoQuery in queries.ts.
-import type { RecordResponse, RecordVersionsResponse, TodoCloseResponse } from '@shared/types';
+import type {
+  RecordResponse,
+  RecordVersionsResponse,
+  TodoCloseResponse,
+  TodoReopenResponse,
+} from '@shared/types';
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, jsonBody } from './client';
 
@@ -44,6 +49,16 @@ export function useCloseOlder() {
         method: 'POST',
         body: jsonBody({ days }),
       }),
+    onSuccess: refresh,
+  });
+}
+
+/** Opens closed items again at once: Undo of a close, of one or of many. */
+export function useReopenMany() {
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: (ids: readonly string[]) =>
+      api<TodoReopenResponse>('/api/todo/reopen', { method: 'POST', body: jsonBody({ ids }) }),
     onSuccess: refresh,
   });
 }

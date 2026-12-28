@@ -35,6 +35,7 @@ import {
   secondsLeft,
 } from '@/lib/question-card';
 import { cn } from '@/lib/utils';
+import { toastUndo } from '../todo/undo';
 import { draftOf, dropDraft, keepDraft } from './answer-drafts';
 
 const QuestionRich = lazy(loadQuestionRich);
@@ -437,19 +438,19 @@ function QuestionAnswer({
         give.mutateAsync({ question: question.id, text, via: button.via }).then(
           () => {
             dropDraft(question.id);
-            return button.via === 'next'
-              ? toast.success(ANSWER.keptToast, {
-                  description: question.text,
-                  action: {
-                    label: ANSWER.undo,
-                    onClick: () =>
-                      withdraw.mutateAsync(question.id).then(
-                        () => toast.success(ANSWER.withdrawnToast),
-                        (error: Error) => toastFailure(ANSWER.sendFailed, error),
-                      ),
-                  },
-                })
-              : toast.success(ANSWER.sentToast, { description: question.text });
+            if (button.via !== 'next') {
+              toast.success(ANSWER.sentToast, { description: question.text });
+              return;
+            }
+            toastUndo(
+              ANSWER.keptToast,
+              () =>
+                void withdraw.mutateAsync(question.id).then(
+                  () => toast.success(ANSWER.withdrawnToast),
+                  (error: Error) => toastFailure(ANSWER.sendFailed, error),
+                ),
+              question.text,
+            );
           },
           (error: Error) => toastFailure(ANSWER.sendFailed, error),
         )

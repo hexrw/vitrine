@@ -5,16 +5,21 @@ import type { TodoSession } from '@shared/types';
 import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { toast } from 'sonner';
-import { useCloseTodo, useReopen } from '@/api/todo';
+import { useCloseOlder, useCloseTodo, useReopen, useReopenMany } from '@/api/todo';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { openLink } from '@/features/remote/caller';
-import { phoneNow } from '@/hooks/use-phone';
 import { ROW_MENU } from '@/lib/glossary-menus';
-import { UNDO } from '@/lib/glossary-todo';
+import { CLOSED_TOAST } from '@/lib/glossary-todo';
 import { focusAfter } from '@/lib/row-menu';
-import { UNDO_TOAST_MS } from '@/lib/swipe';
-import { type TodoAction, type TodoMenuItem, whereLink } from '@/lib/todo-menu';
+import {
+  closedToast,
+  reopenedToast,
+  type TodoAction,
+  type TodoMenuItem,
+  whereLink,
+} from '@/lib/todo-menu';
 import { copyText } from '../terminal/clipboard';
+import { toastUndo } from './undo';
 
 /** What running an item's action needs: its record, its session and whether Vitrine runs it. */
 export interface TodoRunItem extends TodoMenuItem {
@@ -35,8 +40,10 @@ export function focusNextTodo(ids: readonly string[], gone: readonly string[]): 
 }
 
 export interface TodoChange {
-  /** Marks items done (a question answered) or drops them; `what` names them in the toast. */
-  close: (ids: readonly string[], state: 'done' | 'dropped', what: string) => void;
+  /** Marks items done (a question answered) or drops them, with Undo in the toast. */
+  close: (items: readonly TodoMenuItem[], state: 'done' | 'dropped') => void;
+  /** Drops every open item nobody changed in so many days, the same way; `items`: the open ones. */
+  closeOlder: (days: number, items: readonly TodoMenuItem[]) => void;
   reopen: (record: { id: string; text: string }) => void;
   /** The one item a change is on its way for. */
   busy: string | null;
@@ -44,45 +51,74 @@ export interface TodoChange {
   pending: boolean;
 }
 
-/** Closing and reopening, with To do's toasts; `onGone` hears which rows left the list. */
-export function useTodoChange(onGone: (ids: readonly string[]) => void): TodoChange {
+/**
+ * Closing and reopening, with To do's toasts. `onGone` hears which rows left the list, `onBack`
+ * which ones Undo brought back to it.
+ */
+export function useTodoChange(
+  onGone: (ids: readonly string[]) => void,
+  onBack?: (ids: readonly string[]) => void,
+): TodoChange {
   const closeTodo = useCloseTodo();
+  const older = useCloseOlder();
+  const reopenMany = useReopenMany();
   const reopen = useReopen();
   const [busy, setBusy] = useState<string | null>(null);
-  // On a phone one item closed can be taken back from its toast: a swipe is easily one too many.
-  const undoOf = (ids: readonly string[], what: string) => {
-    const [id] = ids;
-    if (!id || ids.length > 1 || !phoneNow()) return undefined;
-    const undo = () =>
-      reopen.mutate(id, {
-        onSuccess: () => toast.success(`Reopened: ${what}`),
-        onError: (error) => toastFailure('Could not reopen it', error),
-      });
-    return { duration: UNDO_TOAST_MS, action: { label: UNDO, onClick: undo } };
+  // mutateAsync: Undo is pressed later, perhaps on another page, where mutate's callbacks are gone.
+  const takeBack = (items: readonly TodoMenuItem[], ids: readonly string[]) =>
+    reopenMany.mutateAsync(ids).then(
+      (r) => {
+        toast.success(reopenedToast(items, r.ids));
+        onBack?.(r.ids);
+      },
+      (error: Error) => toastFailure(CLOSED_TOAST.notReopened, error),
+    );
+  const said = (
+    items: readonly TodoMenuItem[],
+    closed: readonly string[],
+    state: 'done' | 'dropped',
+  ) => {
+    const { words, note, undo } = closedToast(items, closed, state, Date.now());
+    if (undo.length === 0) toast.success(words, { description: note });
+    else toastUndo(words, () => void takeBack(items, undo), note);
+    onGone(closed);
   };
   return {
-    close: (ids, state, what) => {
+    close: (items, state) => {
+      const ids = items.map((i) => i.record.id);
       setBusy(ids.length === 1 ? (ids[0] ?? null) : null);
       closeTodo.mutate(
         { ids, state },
         {
-          onSuccess: () => {
-            toast.success(`${state === 'done' ? 'Done' : 'Dropped'}: ${what}`, undoOf(ids, what));
-            onGone(ids);
-          },
-          onError: (error) => toastFailure('Could not change it', error),
+          // An older server does not say which: all of them, then.
+          onSuccess: (r) => said(items, r.ids ?? ids, state),
+          onError: (error) => toastFailure(CLOSED_TOAST.failed, error),
           onSettled: () => setBusy(null),
         },
       );
     },
+    closeOlder: (days, items) =>
+      older.mutate(days, {
+        onSuccess: (r) => {
+          const ids = r.ids ?? [];
+          if (ids.length === 0) toast.success(CLOSED_TOAST.dropped(CLOSED_TOAST.items(r.closed)));
+          else
+            said(
+              items.filter((i) => ids.includes(i.record.id)),
+              ids,
+              'dropped',
+            );
+        },
+        onError: (error) => toastFailure(CLOSED_TOAST.failed, error),
+      }),
     reopen: (record) => {
       setBusy(record.id);
       reopen.mutate(record.id, {
         onSuccess: () => {
-          toast.success(`Reopened: ${record.text}`);
+          toast.success(CLOSED_TOAST.reopened(record.text));
           onGone([record.id]);
         },
-        onError: (error) => toastFailure('Could not reopen it', error),
+        onError: (error) => toastFailure(CLOSED_TOAST.notReopened, error),
         onSettled: () => setBusy(null),
       });
     },
@@ -117,10 +153,10 @@ export function useTodoRun(change: TodoChange): TodoRunner {
         return;
       }
       case 'close':
-        change.close([r.id], 'done', r.text);
+        change.close([item], 'done');
         return;
       case 'drop':
-        change.close([r.id], 'dropped', r.text);
+        change.close([item], 'dropped');
         return;
       case 'reopen':
         change.reopen(r);

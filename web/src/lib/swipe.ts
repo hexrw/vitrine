@@ -11,6 +11,8 @@ export const SWIPE_ACT = 140;
 export const SWIPE_OPEN = 160;
 /** How long the toast after a swipe offers Undo (ms). */
 export const UNDO_TOAST_MS = 5000;
+/** The same at a desk, where its key takes it back too. */
+export const UNDO_DESK_MS = 10_000;
 
 /** Where the finger is, and when (ms). */
 export interface SwipePoint {

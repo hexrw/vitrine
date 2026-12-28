@@ -32,7 +32,7 @@ An answer kept for the next prompt shows on To do under the items, on the sessio
 
 ## Close an action item
 
-**Mark done** or **Drop**; the next line is then the current one. To close several, tick the box that shows in front of a line under the pointer (or press X) and use the buttons over the list. **Closed** lists them newest first; **Reopen** is on each. **Close older items…** in the page's menu drops every open item nobody changed for as many days as you type.
+**Mark done** or **Drop**; the next line is then the current one. **Undo** in the message at the edge of the window takes it back for ten seconds, and so does Z; it cannot where a session was waiting for the answer, since it has heard it. To close several, tick the box that shows in front of a line under the pointer (or press X) and use the buttons over the list. **Closed** lists them newest first; **Reopen** is on each. **Close older items…** in the page's menu drops every open item nobody changed for as many days as you type.
 
 Open items expire after **Expire open items after** (`todoExpiryDays`, 30 days) unchanged.
 
@@ -52,6 +52,7 @@ A session's page opens with its **Verified** block: what was checked and how. Pr
 | C | **Copy the draft** |
 | O | **Open the session** |
 | X | **Select** the line; E and D then act on all selected |
+| Z | **Undo**, while the message that offers it shows |
 | V | The next view |
 | / and F | Find in the list; filters |
 | . | The line's menu |

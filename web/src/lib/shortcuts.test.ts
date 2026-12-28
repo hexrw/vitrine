@@ -49,6 +49,7 @@ describe('bindingsFor', () => {
       ['d', 'todo.drop'],
       ['o', 'todo.session'],
       ['x', 'todo.select'],
+      ['z', 'todo.undo'],
       ['v', 'todo.view'],
       ['/', 'todo.find'],
       ['f', 'todo.filters'],

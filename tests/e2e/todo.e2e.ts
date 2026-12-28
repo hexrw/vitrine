@@ -382,6 +382,12 @@ test('by keys alone: found, an option chosen, three items closed, a permission a
       // The next line has the focus, so the next key acts on it.
       if (left > 0) await expect(page.locator('[data-todo-open]:focus')).toHaveCount(1);
     }
+    // z takes back what the toast offers to, and the item is current again.
+    await page.keyboard.press('z');
+    await expect(lines).toHaveCount(1);
+    await expect(lines.locator('[data-todo-open]')).toBeFocused();
+    await page.keyboard.press('e');
+    await expect(lines).toHaveCount(0);
   } finally {
     await page.request.post('/api/todo/close', { data: { ids, state: 'dropped' } });
   }
