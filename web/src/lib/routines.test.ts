@@ -381,6 +381,14 @@ describe('the detail', () => {
     ]);
   });
 
+  test('told only when there is something to say', () => {
+    const notify = routineFacts(routine({ notify: 'news' })).find((f) => f.key === 'notify');
+    expect(notify?.value).toBe('When there is something to say');
+    // The form keeps the choice and sends it.
+    expect(formOf(routine({ notify: 'news' })).notify).toBe('news');
+    expect(routineCreate(form({ notify: 'news' }), NOW)?.notify).toBe('news');
+  });
+
   test('a command on demand: no session, no missed time, its time limit', () => {
     const keys = values(
       routine({ action: 'run', when: { kind: 'demand' }, whenText: 'On demand' }),

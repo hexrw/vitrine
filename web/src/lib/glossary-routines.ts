@@ -156,9 +156,15 @@ export const ROUTINE_DIALOG = {
   notify: 'Notify me',
   notifyChoices: {
     always: 'Always',
+    news: 'When there is something to say',
     failure: 'Only on failure',
     never: 'Never',
-  } satisfies Record<Exclude<RoutineNotify, 'news'>, string>,
+  } satisfies Record<RoutineNotify, string>,
+  /** Under the choice, for `news`: how a run says it, by its kind. */
+  newsAbout: {
+    start: 'Its last message says whether there is something. A failure or a limit is always told.',
+    run: 'When it printed something. A failure or a limit is always told.',
+  } satisfies Record<RoutineAction, string>,
   limits: 'Limits',
   limitsNote: (cap: string) => `Empty uses the setting; never above it (${cap}).`,
   maxWorkMinutes: 'Longest run, minutes',

@@ -295,7 +295,7 @@ export function routineFacts(r: RoutineView): RoutineFact[] {
     {
       key: 'notify',
       label: ROUTINE_DETAIL.notify,
-      value: ROUTINE_DIALOG.notifyChoices[r.notify === 'news' ? 'always' : r.notify],
+      value: ROUTINE_DIALOG.notifyChoices[r.notify],
     },
     {
       key: 'limits',

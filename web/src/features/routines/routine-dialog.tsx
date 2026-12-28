@@ -345,13 +345,16 @@ function RoutineDialogBody({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {(Object.keys(D.notifyChoices) as (keyof typeof D.notifyChoices)[]).map((k) => (
+                {(Object.keys(D.notifyChoices) as RoutineForm['notify'][]).map((k) => (
                   <SelectItem key={k} value={k}>
                     {D.notifyChoices[k]}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
+            {f.notify === 'news' && (
+              <p className="text-muted-foreground text-xs">{D.newsAbout[f.action]}</p>
+            )}
           </div>
         </div>
         {f.action === 'start' && (

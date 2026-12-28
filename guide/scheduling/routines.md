@@ -15,7 +15,7 @@ A routine starts a Claude Code session with a prompt, or runs a command, at its 
 3. Under **What it does**, choose to start a session (give its **Prompt**) or run a **Command**.
 4. Pick the **Project** or type the **Folder** it runs in.
 5. **When**, in words: "every weekday 9:00", "tomorrow 14:00", or empty for **On demand**. It shows how it read them (**Understood:**) before you save.
-6. Optionally: **When a time is missed** (**Skip** or **Ask me**), **Notify me** (**Always**, **Only on failure**, **Never**) and its **Limits**.
+6. Optionally: **When a time is missed** (**Skip** or **Ask me**), **Notify me** (**Always**, **When there is something to say**, **Only on failure**, **Never**) and its **Limits**.
 7. Press **Make routine**.
 
 ## Manage them
@@ -25,6 +25,8 @@ A routine's details have **Run now**, **Edit…** and **Pause** (or **Resume**),
 By keys: J and K move, Enter goes into the details, O opens the session of the last run, `.` opens the menu, `/` filters the list, C makes a routine.
 
 A routine that failed three runs in a row pauses itself and waits for you.
+
+With **When there is something to say**, a daily check that found nothing stays quiet: the session ends its last message with a line saying what it found, or that there is nothing to report. A command is told when it printed something. A failure or a limit is always told.
 
 Its prompt may end with "archive yourself when you are done": the session then [archives itself](../sessions/archive-and-bring-back.md) once its turn has ended.
 
