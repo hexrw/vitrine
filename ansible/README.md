@@ -54,6 +54,7 @@ Role variables, set per host in `inventory.yml` or for all in `group_vars/all/va
 | `vitrine_xdg_config_home` | `""` | Linux: an absolute path passed to `install.sh` as `XDG_CONFIG_HOME`, so the systemd units go to its `systemd/user`. Set it where the user's own shell sets the variable, so a deploy and an install by hand use one folder; empty passes nothing (`~/.config`) |
 | `vitrine_host` / `vitrine_port` | `127.0.0.1` / `4747` | Where the server listens |
 | `vitrine_url` | `""` | Address agents print; empty is `http://localhost:<port>`, or the tailnet one |
+| `vitrine_allowed_hosts` | `[]` | More host names the server answers to, behind a proxy of your own that passes another name through |
 | `vitrine_build` | `true` | `false` is `--no-build` |
 | `vitrine_service` | `true` | `false` is `--no-service` (no server, no session daemon) |
 | `vitrine_sessions` | `true` | The session daemon's own service; `false` is `--no-sessions` |
@@ -120,6 +121,48 @@ Commands, run in `ansible/`:
 | New password | `(umask 077; openssl rand -base64 48 \| tr -d '\n' > ~/.config/vitrine/vault-password.new)`, `ansible-vault rekey --new-vault-password-file ~/.config/vitrine/vault-password.new group_vars/all/vault.yml`, `mv ~/.config/vitrine/vault-password.new ~/.config/vitrine/vault-password`, then the Keychain command again |
 
 Never commit a decrypted copy: `.gitignore` keeps out `*.decrypted.yml` and `*.plain.yml`, and CI fails when `vault.yml` is not encrypted.
+
+## A server beside your own computer
+
+Your own computer has the install you made with `./install.sh`; the server is a Linux machine without a screen that you reach over SSH and Tailscale. A small folder of your own next to your Vitrine checkout describes it. It needs no vault: every secret is empty by default, and the logins for GitHub, GitLab and Jira can be added on the server's page.
+
+`ansible.cfg`:
+
+```ini
+[defaults]
+inventory = inventory.yml
+roles_path = ../vitrine/ansible/roles
+```
+
+`inventory.yml`:
+
+```yaml
+all:
+  hosts:
+    server:
+      ansible_host: server.example
+      ansible_user: me
+      vitrine_kind: server
+      vitrine_version: 7cc3c97 # the commit of ../vitrine, so the role and the server's Vitrine match
+      vitrine_tailscale_serve: false # Remote access, turned on in the page, serves port 443
+      vitrine_backup_nightly: true
+      vitrine_backup_keep: 7
+      # Once Remote access is on: the address it shows, for the links agents print.
+      # vitrine_url: https://server.example.ts.net
+```
+
+`server.yml`:
+
+```yaml
+- name: Vitrine on the server
+  hosts: server
+  gather_facts: true
+  gather_subset: [min]
+  roles:
+    - vitrine
+```
+
+`ansible-playbook server.yml` installs and updates it, and `ansible-playbook --check --diff server.yml` shows what would change.
 
 ## From another playbook
 
