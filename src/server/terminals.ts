@@ -126,6 +126,7 @@ import { listAsks, startAsk, stopAsk, stopAsks } from './ask.ts';
 import { branchSession } from './branch.ts';
 import type { ChatLive } from './chat-live.ts';
 import { chatBridgeRoutes } from './chat-routes.ts';
+import { claudeHere } from './claude-here.ts';
 import { CLONES_PATH, cloneRoutes } from './clone-routes.ts';
 import { COMPOSIO_AGENT_PREFIX, composioAgentRoutes } from './composio-agent-routes.ts';
 import {
@@ -147,6 +148,7 @@ import {
 import { releaseHeadBody } from './head.ts';
 import { HELPER_PREFIX, HELPER_STREAM, helperRoutes } from './helper/routes.ts';
 import type { Helper } from './helper/service.ts';
+import type { PromptAudit } from './improve/audit.ts';
 import { IMPROVE_PREFIX, improveRoutes } from './improve/routes.ts';
 import type { Reviewer } from './improve/service.ts';
 import { KeptAnswer } from './kept-answer.ts';
@@ -212,6 +214,8 @@ export interface TerminalBridgeOptions {
   token?: () => string;
   /** The pages' change stream (/api/events): told when a starting session's dialog comes or goes. */
   hub?: ChangeStream;
+  /** For tests: whether Claude Code is on this computer. */
+  claudeHere?: () => Promise<boolean | null>;
   /** How often the list is read while a session starts up and pages listen (StartupWatch). */
   startupPollMs?: number;
   /** GitHub for the New session dialog's clones (src/core/repositories.ts); one is made when not given. */
@@ -224,6 +228,8 @@ export interface TerminalBridgeOptions {
   master?: Master;
   /** The improvements' reviewer (src/server/improve/); its route, under /api/improve, is left out when not given. */
   improve?: Reviewer;
+  /** The monthly prompt audit (src/server/improve/audit.ts), on the reviewer's routes. */
+  audit?: PromptAudit;
   /** The chat view's live state (src/server/chat-live.ts); its writes are left out when not given. */
   chat?: ChatLive;
   /** Remote access (src/server/gate.ts): a device's WebSocket closes when it goes off (check 10). */
@@ -634,6 +640,13 @@ export class TerminalBridge {
       const sessions = () =>
         given ? withLifecycle(db, given) : listHosted(db).map((row) => toHosted(row));
       const list = given ? JSON.stringify(given) : 'no daemon';
+      // The first screen says it before anything is started; a session's own page says it after.
+      const claudeFound =
+        given?.length === 0
+          ? await inParts('hosted-sessions', () =>
+              part('claude looked for', () => (this.#options.claudeHere ?? claudeHere)()),
+            )
+          : undefined;
       return inParts('hosted-sessions', () =>
         listed.respond(c, {
           key: [
@@ -641,6 +654,7 @@ export class TerminalBridge {
             whereVersion(),
             part('live files looked at', liveSignature),
             list,
+            String(claudeFound),
           ].join('\n'),
           files: () => boardFactsFiles(db, sessions()),
           build: () => ({
@@ -649,6 +663,7 @@ export class TerminalBridge {
               daemon: given !== null,
               groups: listGroups(db),
               readMarks: listReadMarks(db),
+              ...(claudeFound === undefined ? {} : { claudeFound }),
             } satisfies HostedSessionsResponse,
           }),
         }),
@@ -911,7 +926,7 @@ export class TerminalBridge {
     // The master agent: its chat, cards pressed, Send as mine (src/server/master/).
     if (this.#options.master) masterRoutes(app, this.#options.master, jsonBody);
     // The improvements' reviewer: a batch started by the owner (src/server/improve/).
-    if (this.#options.improve) improveRoutes(app, this.#options.improve);
+    if (this.#options.improve) improveRoutes(app, this.#options.improve, this.#options.audit);
     // Settings' Jira connections: they take an API token, so they sit behind these checks.
     connectionRoutes(app, this.#options.connections ?? {}, jsonBody, db);
     // Remote access's switch: owner-only on top of these checks (src/server/remote/routes.ts).

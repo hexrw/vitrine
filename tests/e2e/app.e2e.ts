@@ -31,6 +31,7 @@ import {
   WORK_ITEMS,
 } from './fixture.ts';
 import { resetState } from './reset.ts';
+import { wholeAnswer } from './whole-answer.ts';
 
 interface Guard {
   /** Expects console errors and failed requests matching this, for the rest of the test. */
@@ -268,6 +269,20 @@ test('Everything: the toolbar’s controls share a height, the filters one menu;
         ).length,
     );
   expect(empty).toBe(0);
+});
+
+test('Everything with no session yet says when one comes, and how to bring in older ones', async ({
+  page,
+}) => {
+  await page.route(/\/api\/sessions(\?|$)/, async (route) => {
+    const response = await wholeAnswer(route);
+    await route.fulfill({ response, json: { ...(await response.json()), sessions: [] } });
+  });
+  await page.goto('/everything');
+  const main = page.getByRole('main');
+  await expect(main.getByText('No sessions yet')).toBeVisible();
+  await expect(main.getByText('A session appears here once it has started working.')).toBeVisible();
+  await expect(main.getByText('vitrine import-history')).toBeVisible();
 });
 
 test('a session opens on its overview with every row collapsed', async ({ page }) => {

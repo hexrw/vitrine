@@ -15,7 +15,10 @@ export async function choosePage(page: Page, name: string): Promise<Locator> {
   await expect(
     column(page).getByRole('link', { name: 'Search everything', exact: true }),
   ).toBeVisible();
-  const inRow = column(page).getByRole('link', { name, exact: true });
+  // Its icon there, not a link of the same name in the words of the list under it.
+  const inRow = column(page)
+    .getByRole('link', { name, exact: true })
+    .and(page.locator('[data-column-icon]'));
   if ((await inRow.count()) > 0) {
     await inRow.click();
     return inRow;

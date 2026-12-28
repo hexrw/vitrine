@@ -144,6 +144,12 @@ describe('what is stored', () => {
     expect(
       suspiciousOf('Run scripts/pinned-bun test tests/model.test.ts, never the folder'),
     ).toEqual([]);
+    // Where the prompt audit found something: a long path is no blob, one with a blob in it is.
+    const deep = 'In ~/Documents/Clients/Acme2/website-frontend-application/CLAUDE.md, lines 3-4';
+    expect(suspiciousOf(deep)).toEqual([]);
+    expect(
+      suspiciousOf(`In /a/b/c/${'QmFzZTY0IGlzIG5vdCBhIHJ1bGUgYXQgYWxsLCBpdCBpcyBhIGJsb2I'}`),
+    ).toEqual(['encoded blob']);
     const row = file(from('s-1', 'See https://example.com/notes before a release'));
     expect(row).toMatchObject({ suspicious: 'url', state: 'new' });
   });

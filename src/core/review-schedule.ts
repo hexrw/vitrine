@@ -226,7 +226,7 @@ export function spendFacts(db: Db, now: number): { today: number; usual: number 
 /**
  * The decision's facts from the store. `limitSeenAt` is the helper's and master's newest warning
  * (they keep it in memory); the reviewer's own is its newest `limited` run. The usage history is
- * read only while the reviewer is on and `spend` is not false.
+ * read only while the reviewer is on, or as `spend` says.
  */
 export function gatherFacts(
   db: Db,
@@ -256,7 +256,7 @@ export function gatherFacts(
     .where(eq(t.improveRuns.outcome, 'limited'))
     .get();
   const week = weekUse(db, now);
-  const spend = on && o.spend !== false ? spendFacts(db, now) : { today: 0, usual: null };
+  const spend = (o.spend ?? on) ? spendFacts(db, now) : { today: 0, usual: null };
   const seen = [o.limitSeenAt ?? null, limited?.at ?? null].filter(
     (at): at is number => typeof at === 'number',
   );

@@ -47,6 +47,13 @@ export const HELPER_TEXT = {
     "What's on my To do?",
     'What can you do?',
   ],
+  /** The same while no session exists yet, when the first three would all find nothing. */
+  firstSuggestions: [
+    'How do I start a session?',
+    'How do I bring in older sessions?',
+    'How do I use Vitrine on my phone?',
+    'What can you do?',
+  ],
   cut: 'Cut off when the server restarted. Ask again.',
   stopped: 'Stopped.',
   failed: 'No answer',

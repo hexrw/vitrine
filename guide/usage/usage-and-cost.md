@@ -17,6 +17,8 @@ The **Usage** page (an icon at the top of the sidebar, or under **More pages** w
 - **Most expensive sessions** and **Most expensive subagents**; click one for **This session**: its own conversation, its subagents, its models and **Why it costs this**.
 - Below: **Working time and turns** per day, project or ticket.
 
+Until a first session has worked, one line stands in place of all this: "What your sessions use shows here after the first one works."
+
 List price is what the Claude API charges per token. On a Claude plan it is a measure of use, not what you pay. **Show cost** (Settings, **Usage**, in Advanced mode) shows tokens only when off.
 
 ## Heavy use

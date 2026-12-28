@@ -13,6 +13,7 @@ import {
   hostedTitle,
   noticesBetween,
   SHORT_NAME,
+  screenAsk,
   shortName,
   shortPath,
   startProblem,
@@ -189,6 +190,18 @@ describe('Stop and its toast', () => {
     expect([...cut].length).toBeLessThanOrEqual(SHORT_NAME);
     // One long word: cut where the room ends.
     expect([...shortName('x'.repeat(137))]).toHaveLength(SHORT_NAME);
+  });
+});
+
+describe('screenAsk', () => {
+  test('the folder’s trust in the list’s words, the shell’s question as it stands there', () => {
+    expect(screenAsk(hosted({ status: null, dialog: 'trust' }))).toBe('Asks to trust this folder');
+    expect(
+      screenAsk(hosted({ status: null, dialog: 'shell', dialogText: 'Update now? [y/n]' })),
+    ).toBe('Update now? [y/n]');
+    expect(screenAsk(hosted({ status: null, dialog: 'shell' }))).toBe(
+      'Waiting in the shell before Claude starts',
+    );
   });
 });
 

@@ -118,16 +118,24 @@ export const TERMINAL = {
   importHerdr: 'Import from herdr',
   list: 'Sessions running in Vitrine',
   noneTitle: 'No session runs in Vitrine yet',
-  noneBody:
-    'Start Claude Code in a folder, resume one of the board’s sessions, or bring the sessions over from herdr.',
+  /** herdr is named only where it is installed, as the button beside it shows only there. */
+  noneBody: (herdr: boolean) =>
+    `Start Claude Code in a folder of yours${herdr ? ', or bring your sessions over from herdr' : ''}. Each session keeps running here when you close the browser.`,
+  /** Under it, while Vitrine knows no session at all: the command that brings older ones in. */
+  older: 'Bring in your last 30 days of sessions, in a terminal on the Mac:',
+  olderCommand: 'vitrine import-history',
+  olderCopy: 'Copy the command',
+  /** What the toast says was copied. */
+  olderCopied: 'the command',
   /** Under it, a link to the guide's first page. */
   noneGuide: 'New to Vitrine? Read Start here in the guide',
   noneOpen: 'No session open',
-  /** The list, empty: what will be in it, told apart from the board. */
-  noneList:
-    'Sessions you start, resume or bring over from herdr show here, each in its terminal. Every session’s work, here or not, is on the board.',
-  pickOne:
-    'Choose one on the left to work in it, or start a new one. Every session’s work, here or not, is on the board.',
+  /** The list, empty: what will be in it. */
+  noneList: (herdr: boolean) =>
+    `Sessions you ${herdr ? 'start, resume or bring over from herdr' : 'start or resume'} show here, each in its terminal.`,
+  pickOne: 'Choose one on the left to work in it, or start a new one.',
+  /** After either, where the page Everything shows (Advanced mode); its name follows, a link. */
+  everySession: 'Every session’s work, here or not, is in',
   shown: (n: number, of: number) => `${n} of ${of}`,
   // the quick filter over the list
   quickLabel: 'Show',
@@ -325,6 +333,8 @@ export const TERMINAL = {
   chooseProject: 'Choose a project',
   findProject: 'Find a project',
   noProjectMatch: 'No project matches.',
+  /** A path typed in the Project list's search, taken as the folder. */
+  folderTyped: (path: string) => `Use the folder ${path}`,
   anotherFolder: 'Another folder…',
   anotherFolderLabel: 'Another folder',
   noFolderHere: (project: string) => `No folder of ${project} is on this machine.`,
@@ -469,6 +479,10 @@ export const TERMINAL = {
   ticketStartsWhere: 'change them in Settings',
   trust: 'Trust this folder',
   trustAbout: 'What trusting the folder answers',
+  /** Under the box, unticked, for a folder no session of Vitrine's has been in. */
+  trustUnticked: 'Unticked, Claude Code asks first and waits for your answer in its terminal.',
+  /** Beside Start session while no project is chosen and no path is typed. */
+  chooseFirst: 'Choose a folder first',
   trustHint:
     'If Claude Code asks “Is this a project you created or one you trust?”, chooses “Yes, I trust this folder”. Nothing else is answered.',
   // Start options: how claude starts for this session (src/shared/start-options.ts has each
@@ -1131,8 +1145,11 @@ export const ASK = {
   listFailed: 'Could not read what it was asked before',
 } as const;
 
-/** Under the last screen of a session that found no Claude Code to run: why, and the way out. */
+/** Where no Claude Code was found: under a session's last screen, and on the first screen. */
 export const NO_CLAUDE = {
+  /** The first screen, in place of its line, before anything is started. */
+  first: 'Claude Code was not found on this Mac, and a session cannot start without it.',
+  again: 'Check again',
   cause: CLAUDE_NOT_FOUND,
   link: 'How to install',
   how: `${GET_CLAUDE}.`,

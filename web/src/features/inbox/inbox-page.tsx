@@ -857,7 +857,11 @@ export function InboxPage() {
             ) : undefined
           }
         >
-          {filtered && all.length > 0 ? INBOX.emptyFiltered : INBOX.empty}
+          {filtered && all.length > 0
+            ? INBOX.emptyFiltered
+            : data?.nothingYet
+              ? INBOX.nothingYet
+              : INBOX.empty}
         </EmptyLine>
       ) : (
         <div

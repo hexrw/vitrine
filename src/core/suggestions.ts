@@ -128,11 +128,17 @@ const SUSPICIOUS: readonly (readonly [string, RegExp])[] = [
   ],
 ];
 
+/** A path, whose letters, digits and slashes would else read as base64: whole, of short names. */
+const pathLike = (run: string): boolean => {
+  const names = run.split('/').slice(1);
+  return run.startsWith('/') && names.length >= 3 && names.every((n) => /^[\w-]{0,32}$/.test(n));
+};
+
 /** A long run that reads as base64 (digits and both cases) or hex. */
 function encodedBlob(text: string): boolean {
   if (/\b[0-9a-f]{40,}\b/i.test(text)) return true;
   for (const run of text.match(/[A-Za-z0-9+/=_-]{48,}/g) ?? []) {
-    if (/\d/.test(run) && /[a-z]/.test(run) && /[A-Z]/.test(run)) return true;
+    if (/\d/.test(run) && /[a-z]/.test(run) && /[A-Z]/.test(run) && !pathLike(run)) return true;
   }
   return false;
 }
@@ -431,7 +437,7 @@ function readOrigins(json: string | null): SuggestionOrigin[] {
   }
 }
 
-const SOURCES: readonly SuggestionSource[] = ['session', 'owner', 'vitrine'];
+const SOURCES: readonly SuggestionSource[] = ['session', 'owner', 'vitrine', 'audit'];
 
 export function suggestionView(r: SuggestionRow): SuggestionEntry {
   return {

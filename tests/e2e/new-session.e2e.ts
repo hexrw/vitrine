@@ -32,6 +32,7 @@ import type {
 import { WORK_ITEMS } from './fixture.ts';
 import { otherProcess } from './hosted.ts';
 import { resetState } from './reset.ts';
+import { wholeAnswer } from './whole-answer.ts';
 
 test.beforeAll(resetState);
 
@@ -886,6 +887,58 @@ test('another folder: Choose… is there in the desktop app alone, and fills the
     await expect(field).toHaveValue(shop);
     // Nothing starts before the form's own button.
     await expect(dialog.getByRole('button', { name: 'Start session' })).toBeVisible();
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test('a path typed in the Project list is taken as the folder, and the ways on stay for a name no project has', async ({
+  page,
+}) => {
+  const projects = ((await (await page.request.get('/api/projects')).json()) as ProjectsResponse)
+    .projects;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  if (!shop) throw new Error('no folder for shop');
+  const folder = mkdtempSync(join(dirname(dirname(shop)), 'typed-'));
+  const dialog = page.getByRole('dialog', { name: 'New session' });
+  const option = (name: string | RegExp) => page.getByRole('option', { name });
+  try {
+    // As on a new install: no project known, so none is chosen.
+    await page.route('**/api/projects', async (route) => {
+      const response = await wholeAnswer(route);
+      await route.fulfill({ response, json: { ...(await response.json()), projects: [] } });
+    });
+    await page.goto('/sessions');
+    await page.locator('[data-new-session]').click();
+    // No project chosen: the dialog opens on that field, and says what Start session waits for.
+    const projectBox = dialog.getByRole('combobox', { name: 'Project' });
+    await expect(projectBox).toBeFocused();
+    const start = dialog.getByRole('button', { name: 'Start session' });
+    await expect(start).toBeDisabled();
+    await expect(start).toHaveAccessibleDescription('Choose a folder first');
+    await page.keyboard.type('no-such-name');
+    await expect(page.getByText('No project matches.')).toBeVisible();
+    await expect(option('Another folder…')).toBeVisible();
+    await expect(option('From GitHub…')).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    await projectBox.focus();
+    await page.keyboard.type(folder);
+    await expect(option(`Use the folder ${folder}`)).toHaveAttribute('data-selected', 'true');
+    await expect(page.getByText('No project matches.')).toHaveCount(0);
+    await page.keyboard.press('Enter');
+    const field = dialog.getByRole('textbox', { name: 'Folder' });
+    await expect(field).toHaveValue(folder);
+    await expect(field).toBeFocused();
+    await expect(start).toBeEnabled();
+    await expect(dialog.getByText('Choose a folder first')).toHaveCount(0);
+    // A folder no project holds: what leaving the box unticked means stands under it.
+    const trust = dialog.getByRole('checkbox', { name: 'Trust this folder' });
+    const hint = dialog.getByText('Unticked, Claude Code asks first');
+    await expect(trust).not.toBeChecked();
+    await expect(hint).toBeVisible();
+    await trust.click();
+    await expect(hint).toHaveCount(0);
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }

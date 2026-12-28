@@ -79,6 +79,11 @@ export const TODO_EMPTY = {
   open: 'Nothing waits on you.',
   closed: 'Nothing closed recently.',
 } as const;
+/** The open view before a first item: how something gets there. */
+export const TODO_FIRST =
+  'Nothing waits on you yet. When a session asks you something or needs a step from you, it shows here.';
+/** Why Answer one by one is off. */
+export const NOTHING_TO_ANSWER = 'No session waits on an answer now';
 /** How an item was closed. */
 export const TODO_STATE: Record<string, string> = {
   done: 'Done',

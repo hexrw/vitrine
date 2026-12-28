@@ -393,6 +393,16 @@ describe('what the API answers', () => {
   });
 });
 
+describe('nothing used', () => {
+  test('a new store says so; a quiet range of a used one does not', () => {
+    const fresh = open(join(HOME, 'unused.db'));
+    expect(usageHistory(fresh, DAY0, DAY0, T0).nothingYet).toBe(true);
+    const quiet = usageHistory(db, '2020-01-01', '2020-01-02', T0);
+    expect(quiet.days).toEqual([]);
+    expect(quiet.nothingYet).toBeUndefined();
+  });
+});
+
 describe('retention', () => {
   /** The reviewer's cost per day (src/core/review-schedule.ts) against the page's days. */
   const costsMatch = (from: string, to: string, now: number) => {

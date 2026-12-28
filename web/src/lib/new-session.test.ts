@@ -15,6 +15,7 @@ import {
   folderProblemShown,
   keyPrefixOf,
   type NewSessionSeed,
+  needsPlace,
   newAction,
   orderTickets,
   orderWorktrees,
@@ -540,5 +541,19 @@ describe('trusting the folder', () => {
     expect(trustByDefault('/Users/me/Work/alto/web', [alto], HOST)).toBe(true);
     expect(trustByDefault('/Users/me/Downloads/x', [alto], HOST)).toBe(false);
     expect(trustByDefault(null, [alto], HOST)).toBe(false);
+  });
+});
+
+describe('the folder to start in', () => {
+  test('is lacking until a project is chosen or a path is typed', () => {
+    expect(needsPlace('project', false, '')).toBe(true);
+    expect(needsPlace('project', true, '')).toBe(false);
+    expect(needsPlace('other', false, '  ')).toBe(true);
+    expect(needsPlace('other', false, '~/Projects/shop')).toBe(false);
+  });
+
+  test('is not what a clone or the Resume list waits for', () => {
+    expect(needsPlace('github', false, '')).toBe(false);
+    expect(needsPlace('all', false, '')).toBe(false);
   });
 });

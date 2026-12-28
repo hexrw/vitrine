@@ -7,13 +7,22 @@
 // with a quick choice, the entry gone, the approved text copied. It leaves the cart's skill
 // suggestion withdrawn and the batch decided. Last, with improveApply on: Apply on the edited
 // change, into the e2e server's own Claude Code folder, and Undo. Then the Rules view: the global
-// file against its budget with the 90% warning, and Prune now refused while pruning is off.
+// file against its budget with the 90% warning, and Prune now refused while pruning is off. And
+// the Reviewer view's prompt audit (faked, tests/e2e/audit-sdk.ts): Audit now from the palette, the
+// status line with what it found and cost, and the finding among the new suggestions.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
 import type { ImproveBatchesResponse, ProjectsResponse } from '../../src/shared/types.ts';
 import { choosePage } from './column.ts';
-import { BATCH, BATCH_EDITED, BATCH_TODO, SESSIONS, SUGGESTIONS } from './fixture.ts';
+import {
+  AUDIT_FINDING,
+  BATCH,
+  BATCH_EDITED,
+  BATCH_TODO,
+  SESSIONS,
+  SUGGESTIONS,
+} from './fixture.ts';
 import { hostedHeaders } from './hosted.ts';
 import { resetState } from './reset.ts';
 
@@ -276,5 +285,51 @@ test('Improvements: the Rules view shows each file against its budget, and Prune
   await expect(main.locator('[data-prune-now]')).toBeDisabled();
   await expect(main.locator('[data-prune-blocked]')).toContainText('Pruning is off');
   await expect(main).toContainText('The loop has not added a rule yet.');
+  expect(errors).toEqual([]);
+});
+
+test('Improvements: Audit now from the palette, the last audit’s line, and its finding as a new suggestion', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  if (!shop) throw new Error('no folder for shop');
+  writeFileSync(
+    join(dirname(dirname(shop)), 'claude', 'CLAUDE.md'),
+    '# Global\n\n- Indent with tabs.\n- Indent with spaces.\n',
+  );
+
+  await page.goto('/improvements?view=reviewer');
+  const audit = page.locator('[data-prompt-audit]');
+  await expect(audit).toContainText('No audit yet.');
+  await expect(audit.getByRole('button', { name: 'Audit now' })).toBeEnabled();
+
+  // The palette's entry opens the same confirm, which names the most it may spend.
+  await page.goto('/everything');
+  // The page listens for the key once it is drawn.
+  await expect(page.getByRole('link', { name: 'Search everything', exact: true })).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+k');
+  const palette = page.getByRole('dialog');
+  await palette.getByRole('combobox').fill('audit now');
+  await palette.getByRole('option', { name: 'Audit now' }).click();
+  await expect(page).toHaveURL(/\/improvements\?.*view=reviewer/);
+  const ask = page.getByRole('alertdialog', { name: 'Start a prompt audit now?' });
+  await expect(ask).toContainText('$5.00 at most');
+  await ask.getByRole('button', { name: 'Audit now' }).click();
+  await expect(ask).toBeHidden();
+  await expect(audit.locator('[data-audit-last]')).toContainText('1 new finding, cost $');
+  await expect(audit).toContainText('Your own instructions: 1 finding');
+
+  // The finding is a new suggestion like any other, with where it is and what is wrong there.
+  await page.getByRole('tab', { name: 'Suggestions', exact: true }).click();
+  const found = row(page, AUDIT_FINDING.change);
+  await expect(found).toContainText('Prompt audit');
+  await found.locator('[data-suggestion-row]').click();
+  await expect(found).toContainText(AUDIT_FINDING.problem);
+  await expect(found).toContainText('claude/CLAUDE.md, lines 3-4');
+  await page.goto('/inbox');
+  await expect(page.getByRole('main')).toContainText('Prompt audit: 1 finding');
   expect(errors).toEqual([]);
 });

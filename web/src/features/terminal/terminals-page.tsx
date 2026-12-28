@@ -20,6 +20,7 @@ import {
   Minimize2,
   Play,
   Plus,
+  RotateCw,
   Search,
   SearchX,
   ServerOff,
@@ -72,6 +73,7 @@ import { AppHeader, HeaderToggle, useSwitcherShown } from '@/components/app-head
 import { BrowserBadge } from '@/components/browser-badge';
 import { CacheMark } from '@/components/cache-mark';
 import { claimList, useColumnSlot } from '@/components/column-slot';
+import { CopyButton } from '@/components/copy-button';
 import { EmptyState, Phrase } from '@/components/empty-state';
 import { HeavyMark } from '@/components/heavy-mark';
 import { IconMark } from '@/components/icon-mark';
@@ -97,6 +99,7 @@ import {
 import { Kbd } from '@/components/ui/kbd';
 import { useSidebar } from '@/components/ui/sidebar';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Spinner } from '@/components/ui/spinner';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { AnswersMark, sendWaitingNow } from '@/features/answers/waiting-answers';
 import { onBranched } from '@/features/branch/branch-store';
@@ -119,7 +122,7 @@ import { useStored } from '@/hooks/use-stored';
 import { loadChatView, loadHomePane } from '@/lazy';
 import { canChange } from '@/lib/answers';
 import { listView } from '@/lib/column';
-import { PHONE, REMOVE_FOR_GOOD, SESSIONS_PAGE } from '@/lib/glossary';
+import { EVERYTHING, PHONE, REMOVE_FOR_GOOD, SESSIONS_PAGE } from '@/lib/glossary';
 import { PANEL } from '@/lib/glossary-activity';
 import { BOX, CHAT } from '@/lib/glossary-chat';
 import { ERRORS } from '@/lib/glossary-errors';
@@ -129,6 +132,7 @@ import {
   COPY,
   GROUPS,
   LIFECYCLE,
+  NO_CLAUDE,
   RUNS_IN,
   SELF_CONTROL,
   TERMINAL,
@@ -159,7 +163,7 @@ import {
   type LifecycleLimits,
   restartWords,
 } from '@/lib/lifecycle';
-import { partShows } from '@/lib/modes';
+import { pageShows, partShows } from '@/lib/modes';
 import type { NewSessionSeed } from '@/lib/new-session';
 import { removalTargets } from '@/lib/remove-for-good';
 import { type CopyFormat, plainText } from '@/lib/reply-pieces';
@@ -236,6 +240,9 @@ const HomePane = lazy(loadHomePane);
 
 /** Where the list and the terminal sit side by side (Tailwind's md). */
 const WIDE = '(min-width: 48rem)';
+/** A link inside a sentence. */
+const INLINE_LINK =
+  'rounded-sm text-link underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/50';
 
 /** The bar is one Tab stop: ← → Home End move between its buttons, Tab leaves it. */
 const BAR_KEYS = oneTabStop({
@@ -456,9 +463,13 @@ export function TerminalsPage({
     auto: boolean;
   } | null>(null);
   const screenAsked = useRef<number | null>(null);
+  // The session whose terminal the person asked for (Show the terminal, the views' switch, T): it
+  // takes the keys as it shows. Under a finger they come with a tap, and the keyboard with them.
+  const terminalAsked = useRef<string | null>(null);
   const setPaneView = (next: PaneView) => {
     setScreenFor(null);
     setStoredPane(next);
+    terminalAsked.current = next === 'terminal' && chat && !finger ? id : null;
   };
   const forScreen = screenFor !== null && screenFor.id === id;
   // What the session runs in decides what its page offers (lib/session-kind.ts): one through the
@@ -485,6 +496,12 @@ export function TerminalsPage({
     // whatever this browser shows for the others.
     chat: finger ? false : paneKnown && current ? chat : null,
     box: chatInput,
+  });
+  useEffect(() => {
+    if (chat || terminalAsked.current === null) return;
+    const here = terminalAsked.current === id;
+    terminalAsked.current = null;
+    if (here) terminal.current?.ask();
   });
   // Fit to this phone, offered by the terminal on a paired device (phone-fit-store.ts).
   const phoneFit = usePhoneFit(current?.id);
@@ -590,6 +607,7 @@ export function TerminalsPage({
     // Known to have no terminal, its panel shows and the pane's stored choice stays.
     if (pane === 'terminal') setSdkPanel(id);
     if (kind.terminal) setPaneView(pane);
+    if (pane === 'terminal' && kind.terminal && !finger) terminalAsked.current = id;
     void navigate({
       to: '/sessions/{-$id}',
       params: { id: id ?? undefined },
@@ -1186,26 +1204,111 @@ export function TerminalsPage({
     !id &&
     !refused &&
     homeShows(list.data ? sessions.length : null, noneHosted ? needsCards(todo).length : 0);
+  const herdrHere = herdr.data?.installed === true;
+  // Whether Vitrine knows a session at all, run here or not; undefined until the board is read.
+  const noSessionKnown =
+    useQuery({ ...boardQuery, select: (board) => board.sessions.length === 0 }).data === true;
+  // Said before anything is started; null and absent claim nothing (HostedSessionsResponse).
+  const noClaude = list.data?.claudeFound === false && sessions.length === 0;
+  const [looking, setLooking] = useState(false);
+  const introNew = useRef<HTMLButtonElement>(null);
+  const lookAgain = () => {
+    if (looking) return;
+    setLooking(true);
+    void list.refetch().then(({ data }) => {
+      setLooking(false);
+      // Found: the button goes, and the focus with it to what comes next.
+      if (data?.claudeFound === false) return;
+      (introNew.current ?? document.querySelector<HTMLElement>('[data-new-session]'))?.focus();
+    });
+  };
+  // The page with every session's work, named only in the mode that shows it (lib/modes.ts).
+  const everySession = pageShows('/everything', modes.ctx) ? (
+    <>
+      {' '}
+      {TERMINAL.everySession}{' '}
+      <Link to="/everything" className={INLINE_LINK}>
+        {EVERYTHING}
+      </Link>
+      .
+    </>
+  ) : null;
+  const firstStart = !refused && list.data !== undefined && sessions.length === 0;
+  const checkAgain = noClaude && (
+    <Button
+      variant="outline"
+      aria-disabled={looking}
+      className="aria-disabled:opacity-50 pointer-coarse:h-11"
+      onClick={lookAgain}
+    >
+      {looking ? <Spinner /> : <RotateCw aria-hidden="true" />}
+      {NO_CLAUDE.again}
+    </Button>
+  );
+  const introWords = (
+    <>
+      <p>
+        {refused ? (
+          list.error?.message
+        ) : noClaude ? (
+          <span data-no-claude="">
+            {NO_CLAUDE.first} {NO_CLAUDE.how}{' '}
+            <Link
+              to="/guide"
+              search={{ page: NO_CLAUDE.page }}
+              data-touch=""
+              className={INLINE_LINK}
+            >
+              {NO_CLAUDE.link}
+            </Link>
+          </span>
+        ) : firstStart ? (
+          TERMINAL.noneBody(herdrHere)
+        ) : (
+          <>
+            {TERMINAL.pickOne}
+            {everySession}
+          </>
+        )}
+      </p>
+      {firstStart && noSessionKnown && (
+        <p data-older-sessions="">
+          {TERMINAL.older}{' '}
+          <span className="inline-flex items-center gap-0.5 whitespace-nowrap">
+            <Phrase>{TERMINAL.olderCommand}</Phrase>
+            <CopyButton
+              text={TERMINAL.olderCommand}
+              what={TERMINAL.olderCopied}
+              label={TERMINAL.olderCopy}
+              className="pointer-coarse:size-11"
+            />
+          </span>
+        </p>
+      )}
+      {firstStart && (
+        <p>
+          <Link to="/guide" search={{ page: 'start/start-here' }} data-touch="">
+            {TERMINAL.noneGuide}
+          </Link>
+        </p>
+      )}
+    </>
+  );
   // The empty state: why nothing lists, or how to start a first session (with herdr's import).
   const intro = (
     <EmptyState
       icon={refused ? ServerOff : SquareTerminal}
-      title={
-        refused
-          ? TERMINAL.offTitle
-          : list.data && sessions.length === 0
-            ? TERMINAL.noneTitle
-            : TERMINAL.noneOpen
-      }
+      title={refused ? TERMINAL.offTitle : firstStart ? TERMINAL.noneTitle : TERMINAL.noneOpen}
       className="m-auto border-0 bg-transparent"
       action={
         refused ? undefined : (
           <>
-            <Button onClick={(event) => openNewSession({}, event.currentTarget)}>
+            <Button ref={introNew} onClick={(event) => openNewSession({}, event.currentTarget)}>
               <Plus aria-hidden="true" /> {TERMINAL.newSession}
             </Button>
+            {checkAgain}
             {/* A first start where herdr is on the machine: its import, here as in Settings. */}
-            {list.data && sessions.length === 0 && herdr.data?.installed && (
+            {firstStart && herdrHere && (
               <Button variant="outline" onClick={() => setHerdrOpen(true)}>
                 <ArrowDownToLine aria-hidden="true" /> {TERMINAL.importHerdr}
               </Button>
@@ -1214,20 +1317,7 @@ export function TerminalsPage({
         )
       }
     >
-      <p>
-        {refused
-          ? list.error?.message
-          : list.data && sessions.length === 0
-            ? TERMINAL.noneBody
-            : TERMINAL.pickOne}
-      </p>
-      {!refused && list.data && sessions.length === 0 && (
-        <p>
-          <Link to="/guide" search={{ page: 'start/start-here' }}>
-            {TERMINAL.noneGuide}
-          </Link>
-        </p>
-      )}
+      {introWords}
     </EmptyState>
   );
 
@@ -1307,9 +1397,24 @@ export function TerminalsPage({
         ) : refused ? (
           <p className="px-3 py-2 text-muted-foreground text-sm">{list.error?.message}</p>
         ) : sessions.length === 0 ? (
-          <div className="grid gap-3 px-3 py-3 text-sm">
-            <p className="text-muted-foreground">{TERMINAL.noneList}</p>
-          </div>
+          listInPage && !home ? (
+            // No pane beside it (a phone): the first screen's words stand here, under New session.
+            <EmptyState
+              icon={SquareTerminal}
+              title={TERMINAL.noneTitle}
+              className="mt-0 min-h-full border-0 bg-transparent"
+              action={checkAgain}
+            >
+              {introWords}
+            </EmptyState>
+          ) : (
+            <div className="grid gap-3 px-3 py-3 text-sm">
+              <p className="text-muted-foreground">
+                {TERMINAL.noneList(herdrHere)}
+                {everySession}
+              </p>
+            </div>
+          )
         ) : sorted.length === 0 ? (
           <div role="status" className="grid justify-items-start gap-2 px-3 py-3 text-sm">
             <p className="text-muted-foreground">{empty.text}</p>

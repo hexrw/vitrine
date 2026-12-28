@@ -260,6 +260,7 @@ export const DEVICE_WRITES: readonly string[] = [
   'PATCH /api/master/memory/:id',
   'DELETE /api/master/memory/:id',
   'POST /api/improve/review',
+  'POST /api/improve/audit',
   'POST /api/improve/changes/:id',
   'POST /api/improve/batches/:run/approve-rest',
   'POST /api/routines',

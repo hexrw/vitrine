@@ -32,7 +32,7 @@ import { ErrorDetails } from '@/features/errors/error-details';
 import { errorView } from '@/features/errors/view';
 import { usePhoneLayout } from '@/hooks/use-phone';
 import { readStored, writeStored } from '@/hooks/use-stored';
-import { attachTakesFocus } from '@/lib/attach-focus';
+import { terminalTakesFocus } from '@/lib/attach-focus';
 import { cleanSelection, type ScreenRow, shownText } from '@/lib/clean-copy';
 import { ERRORS } from '@/lib/glossary-errors';
 import { REMOTE } from '@/lib/glossary-remote';
@@ -154,6 +154,8 @@ const probeSession = (id: string): Promise<Probe> =>
 
 export interface TerminalViewHandle {
   focus(): void;
+  /** The person asked for the terminal: it takes the focus now, or once it has attached. */
+  ask(): void;
   /** Draws the session at this box's size (as "Fit to this window"), once the layout settled. */
   fit(): void;
   hasSelection(): boolean;
@@ -233,11 +235,20 @@ export function TerminalView({
   ref,
 }: TerminalViewProps) {
   const screenRef = useRef<HTMLDivElement>(null);
-  const focusHeld = useAttachFocus(sessionId, screenRef);
+  const attachFocus = useAttachFocus(sessionId, screenRef);
+  /** Asked for by the person before it had attached. */
+  const askedFor = useRef(false);
+  /** Attached, with a screen to type in. */
+  const typeable = useRef(false);
   const termRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
   const connRef = useRef<TerminalConnection | null>(null);
   const focusedRef = useRef(false);
+  /**
+   * The keys came with the person asking for the terminal, not with a press in it: the first key
+   * or press tells this window's size, so a look from another window leaves the session at its own.
+   */
+  const sizeWaits = useRef(false);
   const callbacks = useRef({
     onSession,
     onLeave,
@@ -347,7 +358,7 @@ export function TerminalView({
       {
         hidden: callbacks.current.hidden !== false,
         device: isPairedDevice(),
-        focused: focusedRef.current,
+        focused: focusedRef.current && !sizeWaits.current,
         told: (connRef.current?.told ?? null) !== null,
       },
       ask,
@@ -374,6 +385,11 @@ export function TerminalView({
     ref,
     () => ({
       focus: () => termRef.current?.focus(),
+      ask: () => {
+        askedFor.current = true;
+        attachFocus.anew();
+        if (typeable.current) takeFocus();
+      },
       fit: () => requestAnimationFrame(() => checkSize('pressed')),
       hasSelection: () => termRef.current?.hasSelection() ?? false,
       copySelection,
@@ -381,6 +397,18 @@ export function TerminalView({
     }),
     [],
   );
+
+  /** The focus comes here, by the rule of lib/attach-focus.ts. */
+  const takeFocus = () => {
+    const takes = terminalTakesFocus({
+      asked: askedFor.current,
+      opens: callbacks.current.autoFocus === true,
+      held: attachFocus.held(),
+    });
+    sizeWaits.current = takes && askedFor.current;
+    askedFor.current = false;
+    if (takes) termRef.current?.focus();
+  };
 
   // The terminal itself: made once, kept while the page shows it.
   // biome-ignore lint/correctness/useExhaustiveDependencies: made once; checkSize reads refs only
@@ -535,12 +563,19 @@ export function TerminalView({
     const onFocus = (event: FocusEvent) => {
       focusedRef.current = true;
       callbacks.current.onFocusChange?.(true);
-      checkSize('focus');
+      checkSize(sizeWaits.current ? 'box' : 'focus');
       if (tabAt > 0 && event.timeStamp - tabAt < 1000) {
         tabAt = 0;
         setNotice({ text: TERMINAL.keysHint, error: false, at: Date.now(), hint: true });
       }
     };
+    const usedHere = () => {
+      if (!sizeWaits.current) return;
+      sizeWaits.current = false;
+      checkSize('focus');
+    };
+    const typed = term.onKey(usedHere);
+    screen.addEventListener('pointerdown', usedHere, true);
     const onBlur = () => {
       focusedRef.current = false;
       callbacks.current.onFocusChange?.(false);
@@ -608,6 +643,8 @@ export function TerminalView({
       binary.dispose();
       textarea?.removeEventListener('focus', onFocus);
       textarea?.removeEventListener('blur', onBlur);
+      typed.dispose();
+      screen.removeEventListener('pointerdown', usedHere, true);
       document.removeEventListener('keydown', onTab, true);
       screen.removeEventListener('keydown', keepKeys);
       screen.removeEventListener('mousedown', onMouseDown, true);
@@ -627,6 +664,9 @@ export function TerminalView({
     const term = termRef.current;
     if (!term || !viewKnown) return;
     let attachedOnce = false;
+    askedFor.current = false;
+    sizeWaits.current = false;
+    typeable.current = false;
     term.reset();
     setPainted(false);
     setSession(null);
@@ -644,9 +684,8 @@ export function TerminalView({
           // Once per session shown: coming back after a drop leaves the focus where it is, and
           // so does a person who has gone to another control since. One that never ran here has
           // no screen to type in.
-          const screenless = s.state !== 'running' && s.startedAt === null;
-          const takes = callbacks.current.autoFocus && !attachedOnce && !screenless;
-          if (takes && attachTakesFocus(focusHeld())) term.focus();
+          typeable.current = s.state === 'running' || s.startedAt !== null;
+          if (typeable.current && !attachedOnce) takeFocus();
           attachedOnce = true;
         },
         size: (size) => {

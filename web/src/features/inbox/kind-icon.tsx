@@ -16,6 +16,7 @@ import {
   Flame,
   Gauge,
   Hourglass,
+  Lightbulb,
   type LucideIcon,
   MessageSquareText,
   MessageSquareX,
@@ -56,6 +57,7 @@ const ICONS: Record<string, LucideIcon> = {
   'wake-owner': AlarmClock,
   'reminder-due': BellRing,
   'event-start': CalendarClock,
+  'prompt-audit': Lightbulb,
   'remote-access': RadioTower,
   'remote-device': Smartphone,
 };

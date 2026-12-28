@@ -14,6 +14,7 @@ import { isoDay } from './days';
 import { WAITING_FOR_CHECK } from './glossary';
 import { HOME } from './glossary-home';
 import { ACTION_KIND } from './glossary-todo';
+import { screenAsk } from './hosted';
 import { isArchived } from './lifecycle';
 import { lastActive } from './names';
 import { asksOnScreen } from './needs-you';
@@ -162,7 +163,7 @@ export function needsLines(
   const screens = asksOnScreen(hosted, asked).map((s) =>
     hostedLine(s, 'screen', {
       what: HOME.waits.other,
-      text: s.dialogText ?? null,
+      text: screenAsk(s),
       at: s.startedAt,
     }),
   );

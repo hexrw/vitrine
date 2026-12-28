@@ -19,6 +19,7 @@ import type {
 import { eachTestFromNoSessions } from './hosted.ts';
 import { resetState } from './reset.ts';
 import { pillOnChosen } from './segmented.ts';
+import { wholeAnswer } from './whole-answer.ts';
 
 test.beforeAll(resetState);
 
@@ -88,6 +89,51 @@ test('herdr on the machine: its import is in Settings and the palette, not over 
   }
 });
 
+test('the first screen while Vitrine knows no session: the older ones offered, gone once one is known', async ({
+  page,
+}) => {
+  await page.goto('/sessions');
+  const main = page.getByRole('main');
+  await expect(main.getByText('No session runs in Vitrine yet')).toBeVisible();
+  const older = main.locator('[data-older-sessions]');
+  // The seeded store knows sessions.
+  await expect(older).toHaveCount(0);
+
+  await page.route('**/api/sessions', async (route) => {
+    const response = await wholeAnswer(route);
+    await route.fulfill({ response, json: { ...(await response.json()), sessions: [] } });
+  });
+  await page.reload();
+  await expect(older).toContainText('Bring in your last 30 days of sessions');
+  await older.getByRole('button', { name: 'Copy the command' }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('vitrine import-history');
+});
+
+test('the first screen says that Claude Code is missing before anything is started, until Check again finds it', async ({
+  page,
+}) => {
+  let found = false;
+  await page.route('**/api/hosted-sessions', async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const response = await wholeAnswer(route);
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), claudeFound: found },
+    });
+  });
+  await page.goto('/sessions');
+  const main = page.getByRole('main');
+  const missing = main.locator('[data-no-claude]');
+  await expect(missing).toContainText('Claude Code was not found on this');
+  await expect(missing).toContainText('https://claude.com/claude-code');
+  await expect(main.getByRole('button', { name: 'New session' })).toBeVisible();
+  found = true;
+  await main.getByRole('button', { name: 'Check again' }).click();
+  await expect(missing).toHaveCount(0);
+  await expect(main.getByText('Start Claude Code in a folder of yours')).toBeVisible();
+  await expect(main.getByRole('button', { name: 'New session' })).toBeFocused();
+});
+
 test('a session in a browser terminal: start, type, reload, copy, paste, stop, resume, remove', async ({
   page,
 }) => {
@@ -108,8 +154,14 @@ test('a session in a browser terminal: start, type, reload, copy, paste, stop, r
   await expect(page.locator('[data-guide-page="start/start-here"]')).toBeVisible();
   await page.goto('/sessions');
 
-  // herdr is not on this machine: nothing offers its import, here or in Settings.
+  // herdr is not on this machine: nothing names it or offers its import, here or in Settings. The
+  // page with every session's work is a link, by its own name (Advanced mode).
   await expect(page.getByRole('button', { name: 'Import from herdr' })).toHaveCount(0);
+  const list = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
+  await expect(list).toContainText('Sessions you start or resume show here');
+  await expect(list.getByRole('link', { name: 'Everything', exact: true })).toBeVisible();
+  await expect(list).not.toContainText(/herdr|board/);
+  await expect(page.getByRole('main')).not.toContainText(/herdr|board/);
   await expectHerdrInSettings(page, false);
   await page.goto('/sessions');
 

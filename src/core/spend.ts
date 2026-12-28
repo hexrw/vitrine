@@ -321,6 +321,12 @@ export function dayCosts(db: Db, from: string, to: string, now = Date.now()): Ma
   return new Map([...days].map(([day, total]) => [day, total.cost]));
 }
 
+/** Whether the store holds no usage at all, of any day. */
+function nothingKept(db: Db): boolean {
+  const own = db.select({ day: t.usageHistory.day }).from(t.usageHistory).limit(1).get();
+  return !own && !db.select({ day: t.usageDaily.day }).from(t.usageDaily).limit(1).get();
+}
+
 /** The most expensive sessions and subagents listed. */
 const TOP = 10;
 
@@ -497,6 +503,7 @@ export function usageHistory(
     sessionsFrom: cutoff,
     prices: PRICES,
     now,
+    ...(days.size === 0 && nothingKept(db) ? { nothingYet: true } : {}),
   };
 }
 

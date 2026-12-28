@@ -5,6 +5,7 @@ import type {
   ImproveFlag,
   ImproveHold,
   ImproveRunOutcome,
+  PromptAuditOutcome,
   SuggestionOrigin,
   SuggestionQuickReject,
   SuggestionSource,
@@ -53,6 +54,7 @@ export const IMPROVE = {
     session: 'A session',
     owner: 'You',
     vitrine: 'Vitrine',
+    audit: 'Prompt audit',
   } satisfies Record<SuggestionSource, string>,
   /** What it came from (`--from`). */
   origin: {
@@ -68,6 +70,7 @@ export const IMPROVE = {
     owner: 'you',
     reviewer: 'the reviewer',
     vitrine: 'Vitrine',
+    audit: 'the prompt audit',
   } as Record<string, string>,
   stateBy: (state: string, by: string | null) => (by ? `${state} by ${by}` : state),
   /** A session not on the board: its id's start. */
@@ -99,6 +102,10 @@ export const IMPROVE = {
     change: 'The change',
     what: 'What happened',
     why: 'Why it would happen again',
+    /** The prompt audit's own: the file and its lines, and what is wrong there. */
+    where: 'Where',
+    wrong: 'What is wrong',
+    found: 'Found',
     from: 'Came from',
     cmd: 'The command',
     replaces: 'Replaces',
@@ -109,6 +116,8 @@ export const IMPROVE = {
     model: 'Model',
     id: 'Id',
   },
+  /** A finding more than one prompt audit found. */
+  foundBy: (n: number, last: string) => `by ${n} audits, last on ${last}`,
   // actions
   showDetails: 'Show details',
   hideDetails: 'Hide details',
@@ -324,6 +333,42 @@ export const DECIDE = {
   reviewOff: 'Turn the reviewer on first',
   nothingWaits: 'Nothing waits for a batch',
   statusFailed: 'The reviewer’s state could not be loaded.',
+} as const;
+
+/** The monthly prompt audit, on the Reviewer view (docs/improvements.md, "The prompt audit"). */
+export const AUDIT = {
+  title: 'Prompt audit',
+  on: 'Once a month Claude Code checks what it is told on this Mac and lists what it finds under Suggestions. It changes nothing.',
+  off: 'The prompt audit is off.',
+  setting: 'Prompt audit, in Settings',
+  /** The setting's name (settings-registry.ts), as the Settings page's search finds it. */
+  settingName: 'Prompt audit',
+  none: 'No audit yet.',
+  running: 'An audit is going on now.',
+  last: (when: string) => `Last audit ${when}`,
+  outcome: {
+    running: 'Running',
+    done: 'Done',
+    capped: 'Stopped at a cap',
+    limited: 'Held by the usage limit',
+    failed: 'Did not finish',
+  } satisfies Record<PromptAuditOutcome, string>,
+  filed: (n: number) => `${n} new ${n === 1 ? 'finding' : 'findings'}`,
+  again: (n: number) => `${n} found before`,
+  cost: (usd: string) => `cost ${usd}`,
+  /** The person's own instructions and skills, not a project's. */
+  own: 'Your own instructions',
+  folder: (name: string, findings: number) =>
+    `${name}: ${findings} ${findings === 1 ? 'finding' : 'findings'}`,
+  folderEnded: (name: string, outcome: string) => `${name}: ${outcome.toLowerCase()}`,
+  hold: 'Why none started',
+  now: IMPROVE_ACTIONS.auditNow,
+  ask: 'Start a prompt audit now?',
+  about: (usd: string) =>
+    `Claude Code reads your instructions and skills and those of the three projects you use most, with your usage: usually a dollar or two, ${usd} at most. It changes nothing; what it finds waits under Suggestions.`,
+  started: 'The prompt audit started',
+  failed: 'Could not start the prompt audit',
+  isOff: 'Turn the prompt audit on first',
 } as const;
 
 /**

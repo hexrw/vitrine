@@ -17,6 +17,9 @@ export const BOARD = 'Board';
  */
 export const EVERYTHING = 'Everything';
 
+/** Everything with no session in it: when one comes (one that waits to be trusted is not in yet). */
+export const NO_SESSIONS_YET = 'A session appears here once it has started working.';
+
 /** A picture in a session's Markdown that this Vitrine does not keep: named, never loaded. */
 export const PICTURE = {
   /** One with no words of its own. */
@@ -403,6 +406,8 @@ export const IMPROVE_ACTIONS = {
   applyAllWords: 'improvements apply write approved changes files instructions skills undo',
   pruneNow: 'Prune now',
   pruneNowWords: 'improvements prune rules loop budget review cost recurrence reviewer',
+  auditNow: 'Audit now',
+  auditNowWords: 'prompt audit doctor instructions skills claude md check outdated conflicting',
 } as const;
 
 /**

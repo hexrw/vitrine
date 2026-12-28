@@ -16,6 +16,14 @@ export const REMOTE = {
   switchOff: 'Off: nothing outside this Mac can reach Vitrine.',
   switchWaiting: (way: string) =>
     `Waiting for ${way} to answer; remote access then goes on again by itself.`,
+  /** In place of the server's one sentence while Tailscale is not here: every step to a phone. */
+  setupLabel: 'Steps to use Vitrine on your phone',
+  setup: [
+    'On this Mac, install Tailscale from tailscale.com, open it and sign in.',
+    'On your phone, install the Tailscale app too, and sign in with the same login.',
+    'Back here, turn on the switch above, then press Pair a device.',
+  ],
+  setupGuide: 'Turn on remote access, in the guide',
   turningOn: 'Turning on…',
   turningOff: 'Turning off…',
   turnedOn: 'Remote access is on',

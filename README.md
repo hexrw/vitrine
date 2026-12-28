@@ -1,11 +1,22 @@
 # Vitrine
 
-Vitrine is a local web page for your Claude Code sessions. It shows what each session produced (videos, screenshots, diagrams, files and links), so you look at the result in a browser instead of reading a report. It can also run Claude Code sessions itself, each in its own terminal.
+Vitrine is a page on your own computer for your Claude Code sessions: it runs them, each in its own terminal that keeps going when you close the browser, and it shows what each one did. You look at the result (videos, screenshots, diagrams, files and links) and answer its questions there, in place of reading a report in a terminal.
 
-- It is for one person, on their own Mac or Linux machine, with their own Claude Code.
-- Installing adds a command, skills, instructions, hooks, allow rules, a tool and two background services. The install shows the list and asks first: [What it changes on your machine](#what-it-changes-on-your-machine).
-- It uses a little of your Claude plan: a small model reads the first prompts of each new session. Everything that runs without being asked, with its cap: [What runs by itself](#what-runs-by-itself).
-- The page has no password, so it is not safe yet on a computer you share: [Read this before you install](#read-this-before-you-install).
+**You need** a Mac or a Linux machine that you alone use, Bun 1.3 or newer, git, and Claude Code 2.1.326 or newer, logged in ([how to check each](#before-you-start)).
+
+Three things to know before you install:
+
+- **It writes into Claude Code's own files:** instructions, skills, hooks, allow rules and a tool, besides a command and two background services. The install prints the list with your real paths and asks before it writes any of it; `./install.sh --uninstall` takes it out again ([the list](#what-it-changes-on-your-machine)).
+- **It uses a little of your Claude plan:** a small model reads the first prompts of each new session, and once a month Claude Code audits your instructions, usually for a dollar or two ([what runs by itself, and how to turn it off](#what-runs-by-itself)).
+- **The page has no password,** and it holds what your sessions did, any secret on their screens too. Install it only on a computer that you alone use ([read this before you install](#read-this-before-you-install)).
+
+Then, in a terminal:
+
+```bash
+git clone https://github.com/hexrw/vitrine && cd vitrine && ./install.sh
+```
+
+`vitrine open` opens the page. Your first ten minutes there, step by step: [Start here](guide/start/start-here.md). The install in detail, with its flags: [Install on a machine](#install-on-a-machine).
 
 ## Read this before you install
 
@@ -42,12 +53,13 @@ git clone https://github.com/hexrw/vitrine && cd vitrine
 ./install.sh
 ```
 
-The install builds first, inside this folder (the first build takes a while). Then it lists everything it will write outside the folder, with your real paths (the next section), and asks `Continue? [y/N]`. Nothing outside the folder is written before you answer yes. Without a terminal (a script, a provisioning tool) it stops with exit 2 unless you pass `--yes`. At the end it waits up to 15 seconds for the server to answer: when it does not, the install says so, with the commonest causes (another program on the port, what the server's log says) and exit status 3. Then it prints the board's address (`http://localhost:4747` by default), `vitrine doctor` to check the install, and three commands to try first:
+The install builds first, inside this folder (the first build takes a while). Then it lists everything it will write outside the folder, with your real paths (the next section), and asks `Continue? [y/N]`. Nothing outside the folder is written before you answer yes. Without a terminal (a script, a provisioning tool) it stops with exit 2 unless you pass `--yes`. At the end it waits up to 15 seconds for the server to answer: when it does not, the install says so, with the commonest causes (another program on the port, what the server's log says) and exit status 3. Then it prints the page's address (`http://localhost:4747` by default), the first step there, and the commands to try:
 
 ```bash
-vitrine open                # the board in your browser
-vitrine setup-browser       # once: Vitrine's own Playwright and Chromium, for record and shot
+vitrine open                # the page in your browser
 vitrine import-history      # optional: add the last 30 days of sessions
+vitrine setup-browser       # once: Vitrine's own Playwright and Chromium, for record and shot
+vitrine doctor              # checks the install
 ```
 
 | Flag | Does |
@@ -61,7 +73,7 @@ vitrine import-history      # optional: add the last 30 days of sessions
 | `--no-instructions` | No Vitrine block in `~/.claude/CLAUDE.md`, now and after updates: turns the setting **Instructions for Claude** off, and takes out a block that is there. With `--uninstall` it leaves that block |
 | `--no-hooks` | Leaves `~/.claude/settings.json` and the `ask_owner` entry alone: no Vitrine hooks or rules added, updated or removed |
 | `--desktop` | Also builds the desktop app, a window of its own for the page ([docs/desktop.md](docs/desktop.md)); needs Rust. Remembered for the next updates |
-| `--dry-run` | Changes nothing and asks nothing; prints a `would change:` line for each change |
+| `--dry-run` | Changes nothing and asks nothing; prints a `would change:` line for each change, and how to go on |
 | `--uninstall` | Removes what the install wrote outside this folder (below). Keeps your data |
 
 It prints a `changed:` line for each change and is safe to run again: it changes only what differs. `./install.sh --help` lists the flags and the settings it reads from the environment ([Settings](#settings)). `setup-browser` runs `bun install` here and downloads the Chromium of the Playwright version pinned in `package.json`, unless it is already cached; without it, the Playwright of the project the command runs from is tried, with the installed Google Chrome as the browser.
@@ -133,6 +145,7 @@ What Vitrine runs on your Claude plan, through your own `claude` login. Every se
 | Carries on a session that the computer's sleep stopped in the middle of an answer | **Carry on after the Mac slept** (Scheduling): Only while the cache is still valid | Yes, one prompt | **Spend per wake-up**: $5 |
 | Wake-ups: a session asks to be woken later and goes on then | **Let Vitrine wake and start sessions by itself** (Scheduling): on | Yes, when a session has set one. It needs no permission prompt for that | 5 in a row, 12 a session a day, 40 a day in all; $5 each, $25 a day |
 | Routines: sessions on a schedule | The same setting: on | Only routines you added or accepted; a new install has none | 30 runs a day, 60 minutes and $5 a run, the same $25 a day |
+| Audits once a month what Claude Code is told here: your instructions and skills, and those of the three projects you use most, with Sonnet. It changes nothing | **Prompt audit** (Improvements): on | Yes, once a calendar month, the first time about ten minutes after the server starts | $1.50 a folder, $5 an audit, less what the week's reviews spent |
 | Reviews the improvements that sessions suggest | **Review suggestions** (Improvements): off, with Opus | Only once you turn it on | $1.50 a batch, 4 batches and $5 a week |
 | Reads how much of your plan is used | **Read plan limits** (Usage): on. **Refresh plan limits by themselves**: off | Only along with a run above. The refresh asks every 10 minutes while a page is open | Sends Claude nothing to answer |
 
@@ -257,7 +270,7 @@ vitrine link https://github.com/org/repo/pull/1 -t "Pull request"   # also sets 
 vitrine summary "What changed and how it ended."
 vitrine ls                   # the items, then what the page and the card still lack
 vitrine edit 12 -c "What to look at."
-vitrine open                 # this session's page, <VITRINE_URL>/s/<session-id>; outside a session, the board
+vitrine open                 # the page; inside a session, its own page, <VITRINE_URL>/s/<session-id>
 vitrine --help               # every command; vitrine <command> --help for its options
 ```
 
@@ -683,7 +696,7 @@ A value a setting does not take is refused, naming what it takes. Inside a Claud
 | Inbox | `inboxMuted`: slept, cache (the kinds not kept), `inboxToasts`: on, `inboxKeepDays`: 30 |
 | Compaction | `compactReminders`: on, `compactRemindAt`: 60 (% of the auto-compact window), `compactRemindEvery`: 10 (%), `compactContinue`: on, `compactHandoffDir`: empty (`.claude/handoffs` in the project's main checkout) |
 | Usage | `usageFlag`: normal (off, low, high), `usageFlagFloorUsd`: 5.00, `usageShowCost`: on, `usageSessionKeepDays`: 365, `usageDayKeepDays`: keep for good, `planLimits`: on, `planLimitsRefresh`: off, `planLimitsWarnAt`: 90, `planLimitsAccountsFile`: empty (off) |
-| Improvements | `improvements`: on, `improveReviewer`: off (a reviewer agent judges waiting suggestions in batches and drafts each change, changing no file); `improveModel`: Opus 5.5 (or Sonnet 5.5); a batch starts by itself once `improveBatchMin`: 12 wait, or the oldest waited `improveMaxWaitDays`: 4 with at least 3 waiting; `improveMinHours`: 12 between batches, `improveRunsPerWeek`: 4, `improveRunUsd`: $1.50 a batch, `improveBudgetWeekUsd`: $5 a week, `improveRunAt`: empty (any hour; or a whole hour such as `06:00`); `improveApply`: off (Apply writes approved changes to the global instructions, a `CLAUDE.local.md`, a personal skill or a project section, with checks, a backup and Undo); `improvePrune`: off (monthly, or when a file nears its size budget, a prune batch proposes to keep, merge, shorten, move or remove the rules the loop added that are past their review date). See [docs/improvements.md](docs/improvements.md), "When the reviewer runs", "Applying" and "Closing the loop" |
+| Improvements | `improvements`: on, `promptAudit`: on (once a month Claude Code audits its instruction files and skills here and lists what it finds, changing nothing), `improveReviewer`: off (a reviewer agent judges waiting suggestions in batches and drafts each change, changing no file); `improveModel`: Opus 5.5 (or Sonnet 5.5); a batch starts by itself once `improveBatchMin`: 12 wait, or the oldest waited `improveMaxWaitDays`: 4 with at least 3 waiting; `improveMinHours`: 12 between batches, `improveRunsPerWeek`: 4, `improveRunUsd`: $1.50 a batch, `improveBudgetWeekUsd`: $5 a week, `improveRunAt`: empty (any hour; or a whole hour such as `06:00`); `improveApply`: off (Apply writes approved changes to the global instructions, a `CLAUDE.local.md`, a personal skill or a project section, with checks, a backup and Undo); `improvePrune`: off (monthly, or when a file nears its size budget, a prune batch proposes to keep, merge, shorten, move or remove the rules the loop added that are past their review date). See [docs/improvements.md](docs/improvements.md), "When the reviewer runs", "The prompt audit", "Applying" and "Closing the loop" |
 
 Everything's order and the Sessions list's grouping and order are the defaults for a browser that has not picked its own. Terminal changes reach open terminals without a reload.
 

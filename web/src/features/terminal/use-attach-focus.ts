@@ -1,5 +1,6 @@
 // What has the focus while a terminal attaches, for lib/attach-focus.ts to decide on: what had it
-// as the view opened on the session, and whether a key or a click has moved it since.
+// as the view opened on the session (or as the terminal was asked for), and whether a key or a
+// click has moved it since.
 import type { RefObject } from 'react';
 import { useEffect, useRef } from 'react';
 import type { FocusHolder } from '@/lib/attach-focus';
@@ -12,25 +13,31 @@ interface Since {
   moved: boolean;
 }
 
-/** Returns what reads the focus now. `box`: the terminal's own. */
-export function useAttachFocus(
-  sessionId: string,
-  box: RefObject<HTMLElement | null>,
-): () => FocusHolder {
+export interface AttachFocus {
+  /** What has the focus now. */
+  held: () => FocusHolder;
+  /** The person asks for the terminal now: what they do counts from here. */
+  anew: () => void;
+}
+
+/** `box`: the terminal's own. */
+export function useAttachFocus(sessionId: string, box: RefObject<HTMLElement | null>): AttachFocus {
   const seen = useRef<Since>({ opener: null, acted: false, moved: false });
+  const anew = () => {
+    seen.current = { opener: document.activeElement, acted: false, moved: false };
+  };
   // biome-ignore lint/correctness/useExhaustiveDependencies: anew for each session shown
   useEffect(() => {
-    const since: Since = { opener: document.activeElement, acted: false, moved: false };
-    seen.current = since;
+    anew();
     // The key that opened it, still held, is no new one.
     const onKey = (event: KeyboardEvent) => {
-      if (!event.repeat) since.acted = true;
+      if (!event.repeat) seen.current.acted = true;
     };
     const onPointer = () => {
-      since.acted = true;
+      seen.current.acted = true;
     };
     const onFocus = () => {
-      since.moved = since.acted;
+      seen.current.moved = seen.current.acted;
     };
     document.addEventListener('keydown', onKey, true);
     document.addEventListener('pointerdown', onPointer, true);
@@ -41,7 +48,7 @@ export function useAttachFocus(
       document.removeEventListener('focusin', onFocus, true);
     };
   }, [sessionId]);
-  return () => {
+  const held = (): FocusHolder => {
     const el = document.activeElement;
     if (!el || el === document.body || el.id === 'main' || el.tagName === 'H1') {
       return { kind: 'page' };
@@ -49,4 +56,5 @@ export function useAttachFocus(
     if (box.current?.contains(el)) return { kind: 'terminal' };
     return { kind: 'control', opener: el === seen.current.opener, moved: seen.current.moved };
   };
+  return { held, anew };
 }

@@ -15,6 +15,7 @@ import {
   matchesText,
   namesGroup,
   pageGroups,
+  searchedGroups,
   sectionAnchor,
   sectionsOf,
   sectionTitles,
@@ -282,5 +283,42 @@ describe('sectionsOf: a long group’s settings under titles', () => {
     expect(sectionAnchor('sessions', 'The Mac’s own sleep')).toBe(
       'section-sessions-the-mac-s-own-sleep',
     );
+  });
+});
+
+describe('a search in the simple mode', () => {
+  const GROUPS = [
+    { id: 'sessions', label: 'Sessions' },
+    { id: 'providers', label: 'Pull requests and tickets' },
+    { id: 'vault', label: 'Vault' },
+  ];
+  const search = (query: string, found: string[], here: string[], advanced: string[]) => {
+    const { shown, hidden } = searchedGroups(GROUPS, query, {
+      finds: (id) => found.includes(id),
+      here: (id) => here.includes(id),
+      advanced: (id) => advanced.includes(id),
+    });
+    return { shown: shown.map((g) => g.id), hidden: hidden.map((g) => g.label) };
+  };
+
+  test('names the groups that only Advanced mode has', () => {
+    expect(search('github', ['providers'], ['sessions'], ['sessions', 'providers'])).toEqual({
+      shown: [],
+      hidden: ['Pull requests and tickets'],
+    });
+    expect(
+      search('session', ['sessions', 'providers'], ['sessions'], ['sessions', 'providers']),
+    ).toEqual({ shown: ['sessions'], hidden: ['Pull requests and tickets'] });
+  });
+
+  test('names none that neither mode shows here, and none without a search', () => {
+    expect(search('vault', ['vault'], ['sessions'], ['sessions'])).toEqual({
+      shown: [],
+      hidden: [],
+    });
+    expect(search('', ['sessions', 'providers'], ['sessions'], ['providers'])).toEqual({
+      shown: ['sessions'],
+      hidden: [],
+    });
   });
 });

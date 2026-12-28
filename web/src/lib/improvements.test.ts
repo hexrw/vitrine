@@ -6,15 +6,20 @@ import type {
   ImproveRuleEntry,
   ImproveRunEntry,
   ImproveStatus,
+  PromptAuditRun,
+  PromptAuditStatus,
   SuggestionEntry,
 } from '@shared/types';
 import { setTimePrefs } from './format';
-import { DECIDE, IMPROVE, RULES } from './glossary-improvements';
+import { AUDIT, DECIDE, IMPROVE, RULES } from './glossary-improvements';
 import {
   applyFiles,
   applyPlan,
   applyRequest,
   applyState,
+  auditAbout,
+  auditBlocked,
+  auditLines,
   batchHead,
   budgetLine,
   canUndo,
@@ -644,5 +649,98 @@ describe('the Rules view', () => {
     expect(pruneLines({ on: true, due: 0, nextAt: NOW + 3 * DAY }, NOW)[1]).toBe(
       'Next prune due 2026-12-19. No rule is past its review date.',
     );
+  });
+});
+
+describe('the prompt audit', () => {
+  const run = (over: Partial<PromptAuditRun> = {}): PromptAuditRun => ({
+    id: 'pa-00000001',
+    month: '2026-12',
+    trigger: 'schedule',
+    startedAt: 1000,
+    endedAt: 2000,
+    outcome: 'done',
+    why: null,
+    costUsd: 1.24,
+    filed: 2,
+    again: 0,
+    folders: [],
+    ...over,
+  });
+  const audit = (over: Partial<PromptAuditStatus> = {}): PromptAuditStatus => ({
+    on: true,
+    running: null,
+    last: null,
+    hold: null,
+    usdCap: 5,
+    ...over,
+  });
+  const part = (project: string | null, findings: number, outcome: 'done' | 'failed' = 'done') => ({
+    project,
+    folder: '~/x',
+    outcome,
+    why: null,
+    findings,
+    costUsd: 0.4,
+  });
+
+  test('the last one in a line: what is new, what was found before, its cost, each folder’s part', () => {
+    expect(auditLines(audit({ last: run() })).last?.text).toBe('2 new findings, cost $1.24');
+    const last = run({
+      outcome: 'failed',
+      why: 'shop: claude exited',
+      filed: 1,
+      again: 3,
+      folders: [part(null, 1), part('bakery', 0), part('shop', 0, 'failed')],
+    });
+    expect(auditLines(audit({ last })).last).toMatchObject({
+      at: 1000,
+      text: 'Did not finish, 1 new finding, 3 found before, cost $1.24',
+      why: 'shop: claude exited',
+      folders: ['Your own instructions: 1 finding', 'bakery: 0 findings', 'shop: did not finish'],
+    });
+  });
+
+  test('why none started shows while it is on and none goes; Audit now is offered then too', () => {
+    const hold = { why: 'A heavy day.', at: 5 };
+    expect(auditLines(audit({ hold })).hold).toEqual(hold);
+    expect(auditBlocked(audit({ hold }))).toBeNull();
+    const off = audit({ on: false, hold });
+    expect([auditLines(off).state, auditLines(off).hold, auditBlocked(off)]).toEqual([
+      AUDIT.off,
+      null,
+      AUDIT.isOff,
+    ]);
+    const going = audit({ running: run({ outcome: 'running' }), hold });
+    expect([auditLines(going).running, auditLines(going).hold, auditBlocked(going)]).toEqual([
+      true,
+      null,
+      AUDIT.running,
+    ]);
+    expect(auditAbout(audit())).toContain('$5.00 at most');
+  });
+
+  test('a finding’s details say what is wrong, where, and how many audits found it', () => {
+    const found = entry({
+      source: 'audit',
+      sessionId: null,
+      what: 'Two lines contradict each other',
+      why: 'In ~/.claude/CLAUDE.md, lines 4-8',
+      from: [],
+      found: { times: 3, lastAt: new Date(2026, 11, 3, 12).getTime() },
+    });
+    const field = (label: string) => detailFields(found).find((f) => f.label === label)?.value;
+    expect(field(IMPROVE.field.wrong)).toBe('Two lines contradict each other');
+    expect(field(IMPROVE.field.where)).toBe('In ~/.claude/CLAUDE.md, lines 4-8');
+    expect(field(IMPROVE.field.why)).toBeUndefined();
+    expect(field(IMPROVE.field.found)).toBe('by 3 audits, last on 2026-12-03');
+    expect(improvementRow(found, NAMES).from).toBe('Prompt audit');
+    expect(detailFields({ ...found, found: { times: 1, lastAt: 1 } })).toHaveLength(
+      detailFields(found).length - 1,
+    );
+    expect(filterChoices([found, entry()], NAMES).source.map((c) => c.value)).toEqual([
+      'session',
+      'audit',
+    ]);
   });
 });

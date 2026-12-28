@@ -2,12 +2,12 @@ import { CircleDot, Inbox, SearchX } from 'lucide-react';
 import { EmptyState, Phrase } from '@/components/empty-state';
 import { Button } from '@/components/ui/button';
 import { InlineErrorHost } from '@/features/errors/error-host';
-import { BOARD_FAILED } from '@/lib/glossary';
+import { BOARD_FAILED, NO_SESSIONS_YET } from '@/lib/glossary';
 
 export function NoSessions() {
   return (
     <EmptyState icon={Inbox} title="No sessions yet">
-      <p>Sessions appear here as soon as Claude Code is running on this machine.</p>
+      <p>{NO_SESSIONS_YET}</p>
       <p>
         To bring in older ones, run <Phrase>vitrine import-history</Phrase>.
       </p>

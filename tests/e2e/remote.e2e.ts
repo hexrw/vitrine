@@ -41,6 +41,45 @@ test('Remote access in Settings: off, the way in refusal and what to do, nothing
   expect(errors).toEqual([]);
 });
 
+test('without Tailscale: three numbered steps, the phone’s among them, and the guide’s page', async ({
+  page,
+}) => {
+  // Written out: the server answers its status to a page alone, not to a request a spec makes.
+  const status: RemoteStatusResponse = {
+    on: false,
+    address: null,
+    name: null,
+    login: null,
+    since: null,
+    way: 'Tailscale',
+    ready: false,
+    refusal: {
+      code: 'not-installed',
+      words: 'Tailscale is not installed on this Mac.',
+      todo: 'Install Tailscale from tailscale.com, sign in, and try again.',
+    },
+    offReason: null,
+    warnCertificates: true,
+    offByHand: 'tailscale serve --https=443 off',
+  };
+  await page.route(/\/api\/remote$/, (route) =>
+    route.request().method() === 'GET' ? route.fulfill({ json: status }) : route.continue(),
+  );
+  await page.goto(`/settings?q=${encodeURIComponent('Remote access')}`);
+  await expect(page.locator('[data-remote-way="not-installed"]')).toHaveText(
+    'Tailscale is not installed on this Mac.',
+  );
+  const setup = page.locator('[data-remote-setup]');
+  const steps = setup.getByRole('listitem');
+  await expect(steps).toHaveCount(3);
+  await expect(steps.nth(0)).toContainText('tailscale.com');
+  await expect(steps.nth(1)).toContainText('On your phone');
+  await expect(steps.nth(1)).toContainText('the same login');
+  await expect(steps.nth(2)).toContainText('Pair a device');
+  await setup.getByRole('link', { name: 'Turn on remote access, in the guide' }).click();
+  await expect(page.locator('[data-guide-page="remote/turn-on-remote-access"]')).toBeVisible();
+});
+
 test('On with the way in ready: the warning once, the address, a code and its countdown; Off', async ({
   page,
 }) => {
@@ -179,6 +218,7 @@ test('On a paired device a link to the Mac’s own Vitrine opens here; a dev ser
     const { search } = new URL(route.request().url());
     const answer = (await (await page.request.get(`/api/todo${search}`)).json()) as TodoResponse;
     for (const { record } of answer.items) {
+      if (record.kind !== 'action') continue;
       if (record.text === ACTIONS.cart.title) record.where = own;
       if (record.text === ACTIONS.checkout.title) record.where = dev;
     }

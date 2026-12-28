@@ -149,7 +149,11 @@ describe('install.sh on Linux', () => {
     expect(m.asked()[0]).toBe('--user show-environment');
     expect(m.asked()).toContain('--user restart vitrine.service');
     expect(m.reached()).toBe(false);
-    expect(ran.out).toContain('Open the board: http://localhost:4747');
+    // Ends with the way on: the address, the first step there, and the page with the next ones.
+    expect(ran.out).toContain('Open Vitrine: http://localhost:4747 (or run vitrine open)');
+    expect(ran.out).toContain('press New session and choose a folder of yours');
+    expect(ran.out).toContain('Start here, the first page of the Guide');
+    expect(ran.out).not.toMatch(/the board|Nothing was changed/);
     expect(ran.out).not.toContain('Run the server yourself');
     // Asked once the service was started, before the install says it is done.
     const lines = ran.out.split('\n');
@@ -263,6 +267,9 @@ esac`,
     const dry = await m.install('--no-build', '--dry-run');
     expect(dry.code).toBe(0);
     expect(dry.out).toContain('would check that Vitrine answers at http://localhost:4747');
+    // It ends with the way on, and offers no command that is not installed yet.
+    expect(dry.out).toEndWith('Nothing was changed. To install: ./install.sh\n');
+    expect(dry.out).not.toContain('vitrine setup-browser');
     const bare = await m.install('--no-build', '--yes', '--no-service');
     expect(bare.code).toBe(0);
     expect(`${bare.out}${bare.err}`).not.toMatch(/Vitrine (answers|does not answer)/);

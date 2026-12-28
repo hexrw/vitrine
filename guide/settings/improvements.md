@@ -3,12 +3,13 @@ title: "Settings: Improvements"
 summary: A session may suggest a change to the instructions future sessions get (vitrine suggest), kept for you to review. Only you change these, here or with vitrine settings outside a session.
 section: Settings
 order: 1717
-keywords: [improvements, settings, preferences, options, let sessions suggest improvements, review suggestions, reviewer model, batch once this many wait, or once the oldest waited, hours between batches, batches a week, spend per batch, spend per week, start batches at, apply approved changes, prune loop-added rules]
+keywords: [improvements, settings, preferences, options, let sessions suggest improvements, prompt audit, review suggestions, reviewer model, batch once this many wait, or once the oldest waited, hours between batches, batches a week, spend per batch, spend per week, start batches at, apply approved changes, prune loop-added rules]
 ---
 
 Open **Settings** (at the foot of the sidebar), choose **Improvements** (Advanced mode), or type a setting's name in **Search settings**. A setting changed from its default shows a way back to it. From a terminal: `vitrine settings set <key> <value>`.
 
 - **Let sessions suggest improvements** (`improvements`): Off: sessions are not reminded to suggest, vitrine suggest files nothing and Vitrine files none of its own. Suggestions already kept stay. Default: on. Only you change it.
+- **Prompt audit** (`promptAudit`): Once a month Claude Code checks what it is told on this Mac, your own instructions and skills and those of the three projects you use most, for rules that are outdated, contradict each other or point at nothing, and lists what it finds under Improvements. It changes nothing. Each folder spends at most Spend per batch, all together at most Spend per week. Default: on. Only on the Mac. Only you change it.
 - **Review suggestions** (`improveReviewer`): A reviewer agent judges waiting suggestions in batches and drafts each change it would propose, for you to approve. It changes no file. Each run spends your usage. Default: off. Only on the Mac. Only you change it.
 - **Reviewer model** (`improveModel`): The model that judges each batch. Sonnet costs about half as much and judges less carefully. Default: "Opus 5.5". Takes "Opus 5.5", "Sonnet 5.5". Only you change it.
 - **Batch once this many wait** (`improveBatchMin`): The hourly check starts a batch once this many suggestions wait, or once the oldest has waited as long as the next setting says and at least 3 wait. Default: 12 suggestions. Takes 1 to 100 suggestions. Only you change it.

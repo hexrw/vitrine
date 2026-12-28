@@ -18,6 +18,7 @@ import type {
 } from '../../src/shared/types.ts';
 import { SEEDED_SETTINGS } from './fixture.ts';
 import { resetState } from './reset.ts';
+import { wholeAnswer } from './whole-answer.ts';
 
 test.beforeAll(resetState);
 
@@ -720,6 +721,41 @@ test('a link to a setting: its group, or the search with its row in view', async
   await expect(
     main.getByRole('switch', { name: 'Task-type classifier', exact: true }),
   ).toBeInViewport();
+});
+
+test('Chat hooks: both in place show their states alone, the rest under one line; one missing shows all of it', async ({
+  page,
+}) => {
+  let state = 'here';
+  await page.route('**/api/chat/hooks', async (route) => {
+    const response = await wholeAnswer(route);
+    const body = await response.json();
+    const hooks = ['MessageDisplay', 'PermissionRequest'].map((event) => ({
+      event,
+      state: event === 'MessageDisplay' ? state : 'here',
+      url: null,
+    }));
+    await route.fulfill({ response, json: { ...body, hooks, refused: null } });
+  });
+  await page.goto('/settings?group=chat-hooks');
+  const group = page.locator('#settings-chat-hooks');
+  await expect(group.locator('[data-chat-hook][data-state="here"]')).toHaveCount(2);
+  const install = group.getByRole('button', { name: 'Install the chat hooks' });
+  const causes = group.getByText('If a reply still comes a block at a time', { exact: true });
+  await expect(install).toHaveCount(0);
+  await expect(causes).toHaveCount(0);
+  const more = group.getByRole('button', { name: /^Install them again/ });
+  await more.click();
+  await expect(more).toHaveAttribute('aria-expanded', 'true');
+  await expect(install).toBeVisible();
+  await expect(causes).toBeVisible();
+
+  state = 'missing';
+  await page.reload();
+  await expect(group.locator('[data-chat-hook][data-state="missing"]')).toHaveCount(1);
+  await expect(install).toBeVisible();
+  await expect(causes).toBeVisible();
+  await expect(more).toHaveCount(0);
 });
 
 test('the group index: hovering a group looks unlike the current one', async ({ page }) => {
