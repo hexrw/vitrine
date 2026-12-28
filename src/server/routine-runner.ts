@@ -77,6 +77,7 @@ import { defaultsRefusal, startOptionsRefusal } from '../daemon/protocol.ts';
 import { isDefaultStart, startDefaults } from '../shared/start-options.ts';
 import { clockText } from '../shared/time-format.ts';
 import type { AppSettings, HostedSession } from '../shared/types.ts';
+import { tidyRuns } from './routine-tidy.ts';
 import type { SchedulerDaemon } from './scheduler.ts';
 import { startKind } from './start-kind.ts';
 
@@ -136,6 +137,8 @@ export class RoutineRunner {
   readonly #graceMs: number;
   readonly #others: NonNullable<RoutineRunnerOptions['others']>;
   readonly #inflight = new Map<string, Promise<void>>();
+  /** Routines a run of ended since the last look at their older ones (tidyRuns). */
+  readonly #ended = new Set<string>();
 
   constructor(o: RoutineRunnerOptions) {
     this.#db = o.db;
@@ -224,11 +227,14 @@ export class RoutineRunner {
       .all();
   }
 
-  /** One tick: the runs under way, then the times that came due. Returns whether anything changed. */
+  /**
+   * One tick: the runs under way, then the times that came due, then the old runs of the routines
+   * one of which ended. Returns whether anything changed.
+   */
   async tick(now: number, settled: boolean): Promise<boolean> {
     const due = this.#dueEntries(now);
     const open = openRoutineRuns(this.#db);
-    if (due.length === 0 && open.length === 0) return false;
+    if (due.length === 0 && open.length === 0 && this.#ended.size === 0) return false;
     let views: HostedSession[] | null = null;
     try {
       views = withLifecycle(this.#db, await this.#daemon.list());
@@ -240,6 +246,20 @@ export class RoutineRunner {
     for (const run of open)
       changed = (await this.#watch(run, byId, views !== null, settled, now)) || changed;
     changed = (await this.#due(due, byId, views !== null, settled, now)) || changed;
+    if (views !== null) changed = (await this.#tidy(byId, now)) || changed;
+    return changed;
+  }
+
+  /** Archives the sessions of runs past what a routine keeps, once a run of it ended. */
+  async #tidy(byId: Map<string, HostedSession>, now: number): Promise<boolean> {
+    let changed = false;
+    for (const id of [...this.#ended]) {
+      this.#ended.delete(id);
+      const r = getRoutine(this.#db, id);
+      if (!r || r.state === 'deleted') continue;
+      const tidying = { db: this.#db, daemon: this.#daemon, byId, now };
+      changed = (await tidyRuns(tidying, r)) || changed;
+    }
     return changed;
   }
 
@@ -698,6 +718,7 @@ export class RoutineRunner {
     });
     const ended = getRoutineRun(this.#db, run.id) ?? run;
     if (outcome === 'skipped') return;
+    this.#ended.add(r.id);
     const minutes = Math.max(
       1,
       Math.round((ended.workMs || now - (ended.startedAt ?? now)) / MINUTE),

@@ -105,7 +105,7 @@ const STATUSES: readonly SessionStatus[] = ['busy', 'waiting', 'idle', 'ended'];
 const SETTERS: readonly TaskTypeSetter[] = ['classifier', 'agent', 'owner'];
 
 /** Why a session was archived (ArchivedWhy); one archived before the reason was kept was the owner's. */
-const ARCHIVED_WHY: readonly ArchivedWhy[] = ['owner', 'untouched', 'gone', 'self'];
+const ARCHIVED_WHY: readonly ArchivedWhy[] = ['owner', 'untouched', 'gone', 'self', 'routine'];
 
 /** The board's row as archivedFrom reads it. */
 const boardArchive = (row: SessionRow) => ({

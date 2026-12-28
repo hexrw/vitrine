@@ -9,7 +9,7 @@
 // Only the owner makes, changes and resumes a routine (the page, or `vitrine routine add` in their
 // own shell); a session may only propose one, which runs nothing until the owner accepts it. The
 // runner is src/server/routine-runner.ts; this file holds the rows and the plain rules.
-import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lt } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, lt } from 'drizzle-orm';
 import {
   localZone,
   nextOccurrence,
@@ -639,6 +639,25 @@ export function unskip(db: Db, id: string, dueAt: number, now = Date.now()): Rou
   return { routine: r };
 }
 
+/**
+ * The owner takes a Delete or a Decline back: the routine is what it was, active with its next time
+ * made from now, paused, or a proposal.
+ */
+export function restoreRoutine(db: Db, id: string, now = Date.now()): RoutineResult {
+  const r = getRoutine(db, id);
+  if (!r) return { error: 'No such routine.', status: 404 };
+  if (r.state !== 'deleted' && r.state !== 'dismissed')
+    return { error: `It is ${r.state}: there is nothing to put back.`, status: 409 };
+  const proposal = r.createdBy !== 'owner' && r.acceptedAt === null;
+  const state = proposal ? 'proposed' : r.pausedAt !== null ? 'paused' : 'active';
+  const row = atomic(db, () => {
+    const after = setState(db, id, { state, deletedAt: null }, now);
+    if (after) scheduleNext(db, after, now, now);
+    return after;
+  });
+  return row ? { routine: row } : { error: 'No such routine.', status: 404 };
+}
+
 /** Proposals a session made today against the day's cap, or null. */
 export function proposalRefusal(db: Db, sessionId: string, now: number): string | null {
   const made = db
@@ -972,6 +991,12 @@ export function fillPrompt(
   return prompt.replaceAll('{date}', isoDay(now, localZone())).replaceAll('{last_run}', lastRun);
 }
 
+const RULE_INTRO = "Vitrine's rule for this run: ";
+
+/** Whether a session's prompt is one a run is sent: its own, or the one past a limit. */
+export const isRunPrompt = (text: string): boolean =>
+  text.includes(RULE_INTRO) || text.trim() === LIMIT_TEXT;
+
 /** What a run told only when it has something to say is asked for (toldWhenDone reads it). */
 export const NEWS_RULE =
   'End your last message with a line starting `Result:`. When there is nothing I need to know, write exactly `Result: nothing to report`.';
@@ -982,7 +1007,7 @@ export const NEWS_RULE =
  * for notify `news`, how to say that there is nothing to tell.
  */
 export function routineSessionPrompt(filled: string, notify: RoutineNotify = 'always'): string {
-  const prompt = `${filled}\n\nVitrine's rule for this run: ${ACCESS_RULE}`;
+  const prompt = `${filled}\n\n${RULE_INTRO}${ACCESS_RULE}`;
   return notify === 'news' ? `${prompt}\n\n${NEWS_RULE}` : prompt;
 }
 
@@ -1111,7 +1136,11 @@ export function whenWords(r: RoutineRow, prefs: TimePrefs = {}, now?: number): s
   return `${capital(repeatWords(w.repeat as Repeat))} at ${clockText(w.first, prefs)}`;
 }
 
-export function runView(run: RoutineRunRow, spendNow: number | null = null): RoutineRunView {
+export function runView(
+  run: RoutineRunRow,
+  spendNow: number | null = null,
+  archived: ReadonlySet<string> = new Set(),
+): RoutineRunView {
   return {
     id: run.id,
     routineId: run.routineId,
@@ -1128,6 +1157,7 @@ export function runView(run: RoutineRunRow, spendNow: number | null = null): Rou
     exitCode: run.exitCode,
     output: run.output,
     result: runResult(run),
+    ...(run.hostedId && archived.has(run.hostedId) ? { archived: true } : {}),
     spendUsd: runSpend(run, spendNow),
     workMinutes: Math.round(run.workMs / MINUTE),
   };
@@ -1248,20 +1278,77 @@ export function routineCalendar(
   return out.sort((a, b) => a.start - b.start);
 }
 
-/** Runs whose sessions are past the routine's last `keepRuns`, oldest first (to archive). */
+/** Old runs looked at for the first time after one run's end; the next one's takes the rest. */
+const TIDY_AT_ONCE = 20;
+/** Sessions left that are looked at again; an older one waits for the life cycle's own rule. */
+const TIDY_LEFT_MAX = 50;
+
+/** What tidying a routine's old runs remembers, in `options.tidied` (src/server/routine-tidy.ts). */
+interface Tidied {
+  /** Every run past keepRuns due by then was looked at. */
+  upTo: number;
+  /** Of those, the hosted sessions left as they were, to look at again. */
+  left: string[];
+}
+
+function tidiedOf(r: Pick<RoutineRow, 'options'>): Tidied {
+  const { tidied } = readOptions(r.options);
+  const { upTo, left } = (tidied ?? {}) as Partial<Tidied>;
+  return {
+    upTo: typeof upTo === 'number' ? upTo : 0,
+    left: Array.isArray(left) ? left.filter((id) => typeof id === 'string') : [],
+  };
+}
+
+export function noteTidied(db: Db, id: string, upTo: number, left: readonly string[]): void {
+  const r = getRoutine(db, id);
+  if (!r) return;
+  const tidied: Tidied = {
+    upTo: Math.max(upTo, tidiedOf(r).upTo),
+    left: left.slice(-TIDY_LEFT_MAX),
+  };
+  const options = JSON.stringify({ ...readOptions(r.options), tidied });
+  db.update(t.routines).set({ options }).where(eq(t.routines.id, id)).run();
+}
+
+/**
+ * Runs whose sessions are past the routine's last `keepRuns`, to archive: those left as they were,
+ * then the oldest never looked at. A session a kept run, a run under way or the next one of
+ * a continued routine uses is none of them.
+ */
 export function runsPastKeep(db: Db, r: RoutineRow): RoutineRunRow[] {
-  const ended = db
+  const runs = db
     .select()
     .from(t.routineRuns)
-    .where(
-      and(
-        eq(t.routineRuns.routineId, r.id),
-        isNotNull(t.routineRuns.hostedId),
-        isNull(t.routineRuns.waitingSince),
-      ),
-    )
+    .where(and(eq(t.routineRuns.routineId, r.id), isNotNull(t.routineRuns.hostedId)))
     .orderBy(desc(t.routineRuns.dueAt))
-    .all()
-    .filter((run) => !OPEN_OUTCOMES.includes(outcomeOf(run.outcome)));
-  return ended.slice(Math.max(1, r.keepRuns)).reverse();
+    .all();
+  const ended = runs.filter((run) => !OPEN_OUTCOMES.includes(outcomeOf(run.outcome)));
+  const keep = Math.max(1, Math.floor(r.keepRuns));
+  const used = new Set([
+    r.continueHostedId,
+    ...runs.filter((run) => !ended.includes(run)).map((run) => run.hostedId),
+    ...ended.slice(0, keep).map((run) => run.hostedId),
+  ]);
+  const { upTo, left } = tidiedOf(r);
+  const past = ended
+    .slice(keep)
+    .filter((run) => !used.has(run.hostedId))
+    .reverse();
+  return [
+    ...past.filter((run) => run.dueAt <= upTo && left.includes(run.hostedId ?? '')),
+    ...past.filter((run) => run.dueAt > upTo).slice(0, TIDY_AT_ONCE),
+  ];
+}
+
+/** The hosted sessions among these runs' that are archived. */
+export function archivedAmong(db: Db, runs: readonly RoutineRunRow[]): Set<string> {
+  const ids = [...new Set(runs.flatMap((run) => (run.hostedId ? [run.hostedId] : [])))];
+  if (ids.length === 0) return new Set();
+  const rows = db
+    .select({ id: t.hostedSessions.id })
+    .from(t.hostedSessions)
+    .where(and(inArray(t.hostedSessions.id, ids), isNotNull(t.hostedSessions.archivedAt)))
+    .all();
+  return new Set(rows.map((row) => row.id));
 }

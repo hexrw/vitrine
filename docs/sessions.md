@@ -56,7 +56,7 @@ A person sees four states, one word each everywhere (`LIFECYCLE` in `web/src/lib
 |---|---|---|
 | Running | Its claude runs in a terminal | `state` `running` |
 | Sleeping | Its process is closed; opening it resumes it (`claude --resume`) where it was. However it stopped: the owner, a rule, archiving, a wake-up it asked for past its cache's life ([scheduling.md](scheduling.md)), a restart, Claude exiting | `state` `sleeping` or `exited`; why and when in `sleptWhy` and `sleptAt` (a rule or archiving), else `exitReason` and `exitedAt` |
-| Archived | Out of the Sessions list, the board and the counts; nothing is deleted | `archivedAt`, `archivedWhy` (`owner`; `untouched`; `gone`; `self`, it archived itself) on `hosted_sessions` and on the board's `sessions` row of its Claude session. One that another session archived by command is `owner` too; `session_sends` holds which session did, and every place that says why reads it there (`src/core/archived-from.ts`) |
+| Archived | Out of the Sessions list, the board and the counts; nothing is deleted | `archivedAt`, `archivedWhy` (`owner`; `untouched`; `gone`; `self`, it archived itself; `routine`, a routine's run past those it keeps, docs/scheduling.md) on `hosted_sessions` and on the board's `sessions` row of its Claude session. One that another session archived by command is `owner` too; `session_sends` holds which session did, and every place that says why reads it there (`src/core/archived-from.ts`) |
 | Removed | Gone (`vitrine session rm`, Remove) | no record |
 
 ```mermaid

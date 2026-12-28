@@ -5201,9 +5201,10 @@ export type HostedSleptWhy = 'idle' | 'archived' | 'wake-up' | 'asked';
  * Why a session was archived: owner, the owner's Done (or the board's Archive), or another
  * session's `vitrine session archive`, which archivedFrom then names; untouched, nobody
  * touched it for sessionArchiveAfterDays; gone, it ran in a temporary folder that no longer exists;
- * self, it archived itself (vitrine session archive).
+ * self, it archived itself (vitrine session archive); routine, the session of a routine's run past
+ * those the routine keeps.
  */
-export type ArchivedWhy = 'owner' | 'untouched' | 'gone' | 'self';
+export type ArchivedWhy = 'owner' | 'untouched' | 'gone' | 'self' | 'routine';
 
 /** What a session may ask for itself: to go to sleep, or to be archived. */
 export type SelfControlAction = 'sleep' | 'archive';
@@ -9056,6 +9057,8 @@ export interface RoutineRunView {
    * was not read. Absent from older servers.
    */
   result?: string | null;
+  /** Its session is archived (GET /api/routines/:id only). */
+  archived?: boolean;
 }
 
 /** Today's use of the routines' caps, for the head of the Routines page. */

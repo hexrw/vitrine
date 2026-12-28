@@ -29,11 +29,15 @@ import {
 } from '../src/core/hosted.ts';
 import { withBoardFacts } from '../src/core/hosted-rows.ts';
 import { listInbox } from '../src/core/inbox.ts';
+import { forgetDraft, keepDraft } from '../src/core/kept-drafts.ts';
+import { unarchive } from '../src/core/lifecycle.ts';
 import { resultLine } from '../src/core/replies.ts';
 import {
   acceptProposal,
   addRoutineRun,
   createRoutine,
+  deleteRoutine,
+  dismissProposal,
   editRoutine,
   fillPrompt,
   findRoutine,
@@ -46,6 +50,7 @@ import {
   pauseRoutine,
   replyKept,
   replyNotice,
+  restoreRoutine,
   resumeRoutine,
   routineCalendar,
   routineEntries,
@@ -62,7 +67,9 @@ import {
   toldWhenDone,
   unskip,
 } from '../src/core/routines.ts';
+import { runCommand } from '../src/core/run.ts';
 import { MINUTE } from '../src/core/schedule.ts';
+import { createWake } from '../src/core/schedule-store.ts';
 import * as schema from '../src/core/schema.ts';
 import { setSettings } from '../src/core/settings.ts';
 import { ensureSession } from '../src/core/store.ts';
@@ -123,8 +130,11 @@ class FakeDaemon implements SchedulerDaemon {
     db.sqlite.query("UPDATE hosted_sessions SET state = 'sleeping' WHERE id = ?").run(id);
     return {};
   }
-  async read() {
-    return { draft: null };
+  /** What stands unsent in a session's box: nothing, or null for one that cannot be read. */
+  drafts = new Map<string, string | null>();
+  async read(id: string) {
+    const draft = this.drafts.get(id);
+    return { draft: draft === undefined ? '' : draft };
   }
   async send(id: string, data: string): Promise<unknown> {
     this.sent.push({ id, data });
@@ -201,15 +211,17 @@ async function finish(s: Scheduler, hostedId: string) {
   await tick(s);
 }
 
-/** What Claude wrote in a session, as its transcript: each reply with when. */
+/** A session's transcript: what Claude wrote and what it was asked, each with when. */
 const TRANSCRIPTS = join(HOME, 'claude', 'projects', 'shop');
-function says(sid: string, ...replies: [at: number, text: string][]) {
+function says(sid: string, ...replies: [at: number, text: string, from?: 'user'][]) {
   mkdirSync(TRANSCRIPTS, { recursive: true });
-  const lines = replies.map(([at, text], i) =>
+  const lines = replies.map(([at, text, from], i) =>
     JSON.stringify({
-      type: 'assistant',
+      type: from ?? 'assistant',
       timestamp: new Date(at).toISOString(),
-      message: { id: `msg_${i}`, role: 'assistant', content: [{ type: 'text', text }] },
+      ...(from
+        ? { promptSource: 'typed', message: { role: 'user', content: text } }
+        : { message: { id: `msg_${i}`, role: 'assistant', content: [{ type: 'text', text }] } }),
     }),
   );
   writeFileSync(join(TRANSCRIPTS, `${sid}.jsonl`), `${lines.join('\n')}\n`);
@@ -1295,6 +1307,212 @@ describe('a script routine', () => {
   });
 });
 
+describe('the sessions of old runs', () => {
+  const archivedWhy = (id: string) => getHosted(db, id)?.archivedWhy ?? null;
+  /** Runs the routine once to its end; its hosted session. */
+  async function once(s: Scheduler, routineId: string): Promise<string> {
+    clock.now += MINUTE;
+    await s.routines.runNow(routineId);
+    const hostedId = runsOf(db, routineId)[0]?.hostedId as string;
+    await finish(s, hostedId);
+    return hostedId;
+  }
+  const demand = (over: Partial<NewRoutine> = {}) =>
+    createRoutine(db, daily({ when: { kind: 'demand' }, ...over }), T0);
+
+  test('the eleventh run archives the first’s; one brought back stays', async () => {
+    const r = demand();
+    const s = scheduler();
+    const ids: string[] = [];
+    for (let i = 0; i < 10; i++) ids.push(await once(s, r.id));
+    expect(ids.map(archivedWhy)).toEqual(ids.map(() => null));
+    // What a run is sent is no prompt of a person's.
+    const first = runsOf(db, r.id).at(-1);
+    const own = daemon.created[0]?.prompt as string;
+    says(
+      first?.sessionId as string,
+      [first?.startedAt as number, own, 'user'],
+      [clock.now, LIMIT_TEXT, 'user'],
+    );
+    ids.push(await once(s, r.id));
+    expect(ids.map(archivedWhy)).toEqual(ids.map((_, i) => (i === 0 ? 'routine' : null)));
+    expect(getHosted(db, ids[0] as string)).toMatchObject({
+      state: 'sleeping',
+      sleptWhy: 'archived',
+    });
+    expect(daemon.stopped).toEqual([ids[0] as string]);
+    unarchive(db, [ids[0] as string]);
+    ids.push(await once(s, r.id));
+    expect(ids.slice(0, 3).map(archivedWhy)).toEqual([null, 'routine', null]);
+    expect(kinds().filter((k) => !k.startsWith('routine-finished'))).toEqual([]);
+  });
+
+  test('left while somebody may need it, archived at a later run’s end once nobody does', async () => {
+    const record = (kind: string) => (id: string, sid: string) => {
+      db.insert(schema.workRecords)
+        .values({
+          id: `w-${id}`,
+          sessionId: sid,
+          kind,
+          state: 'open',
+          text: 'Which one?',
+          createdBy: 'agent',
+          updatedBy: 'agent',
+          createdAt: T0,
+          updatedAt: T0,
+        })
+        .run();
+      return () => db.delete(schema.workRecords).run();
+    };
+    const column = (table: string, name: string, value?: number) => (id: string, sid: string) => {
+      const key = table === 'sessions' ? sid : id;
+      db.sqlite.query(`UPDATE ${table} SET ${name} = ? WHERE id = ?`).run(value ?? clock.now, key);
+      return () => db.sqlite.query(`UPDATE ${table} SET ${name} = ? WHERE id = ?`).run(0, key);
+    };
+    const status = (now: Status) => (id: string) => {
+      daemon.status.set(id, now);
+      return () => daemon.status.set(id, 'idle');
+    };
+    const draft = (text: string | null) => (id: string) => {
+      daemon.drafts.set(id, text);
+      return () => daemon.drafts.delete(id);
+    };
+    const cases: Record<string, (id: string, sid: string) => () => unknown> = {
+      working: status('busy'),
+      'waiting on the owner': status('waiting'),
+      'an open question': record('question'),
+      'an open action item': record('action'),
+      'text in its box': draft('half a'),
+      'a box that cannot be read': draft(null),
+      'a draft in its chat': (id) => {
+        keepDraft(db, id, { text: 'half a' });
+        return () => forgetDraft(db, id);
+      },
+      'Keep awake': column('hosted_sessions', 'keep_awake', 1),
+      pinned: column('sessions', 'pinned_at', T0),
+      'opened within the hour': column('hosted_sessions', 'last_attached_at'),
+      'a wake-up it asked for': (id, sid) => {
+        createWake(db, {
+          id: `s-${id}`,
+          action: 'wake',
+          payload: null,
+          sessionId: sid,
+          hostedId: id,
+          at: clock.now + 24 * HOUR,
+          note: 'look again',
+          chain: 1,
+        });
+        return () => db.sqlite.exec('DELETE FROM schedules');
+      },
+      'a person’s prompt after its run started': (_id, sid) => {
+        says(sid, [clock.now, 'And the other one?', 'user']);
+        return () => rmSync(join(TRANSCRIPTS, `${sid}.jsonl`));
+      },
+      'another conversation in its terminal': (id, sid) => {
+        const set = 'UPDATE hosted_sessions SET claude_session_id = ? WHERE id = ?';
+        db.sqlite.query(set).run('another', id);
+        return () => db.sqlite.query(set).run(sid, id);
+      },
+    };
+    const s = scheduler();
+    setSettings(db, { routineRunsPerDay: 500, scheduledAtOnce: 20 });
+    for (const [name, needed] of Object.entries(cases)) {
+      const r = demand({ name, keepRuns: 1 });
+      const first = await once(s, r.id);
+      const lift = needed(first, runsOf(db, r.id)[0]?.sessionId as string);
+      const second = await once(s, r.id);
+      expect([name, archivedWhy(first)]).toEqual([name, null]);
+      lift();
+      const third = await once(s, r.id);
+      expect([name, ...[first, second, third].map(archivedWhy)]).toEqual([
+        name,
+        'routine',
+        'routine',
+        null,
+      ]);
+    }
+  });
+
+  test('a worktree of its own with work the default branch lacks is left; merged, it is not', async () => {
+    const repo = join(HOME, 'repo');
+    const tree = join(HOME, 'repo-tree');
+    const git = async (cwd: string, ...args: string[]) => {
+      const who = ['-c', 'user.name=Test', '-c', 'user.email=test@example.com'];
+      const done = await runCommand(['git', ...who, ...args], { cwd, timeoutMs: 20_000 });
+      expect([args[0], done.code]).toEqual([args[0], 0]);
+    };
+    mkdirSync(repo);
+    await git(repo, 'init', '-q', '-b', 'main');
+    await git(repo, 'commit', '-q', '--allow-empty', '-m', 'One');
+    await git(repo, 'worktree', 'add', '-q', '-b', 'side', tree);
+    const r = demand({ keepRuns: 1 });
+    const s = scheduler();
+    const first = await once(s, r.id);
+    const sid = runsOf(db, r.id)[0]?.sessionId as string;
+    db.sqlite.query('UPDATE sessions SET cwd = ? WHERE id = ?').run(tree, sid);
+    writeFileSync(join(tree, 'new.txt'), 'new\n');
+    await once(s, r.id);
+    expect(archivedWhy(first)).toBeNull();
+    await git(tree, 'add', '.');
+    await git(tree, 'commit', '-q', '-m', 'Two');
+    await once(s, r.id);
+    expect(archivedWhy(first)).toBeNull();
+    await git(repo, 'merge', '-q', 'side');
+    await once(s, r.id);
+    expect(archivedWhy(first)).toBe('routine');
+  });
+
+  test('a continued routine’s session stays, however many runs it had', async () => {
+    const r = demand({ sessionMode: 'continued', keepRuns: 1 });
+    const s = scheduler();
+    const ids = [await once(s, r.id), await once(s, r.id), await once(s, r.id)];
+    expect(new Set(ids).size).toBe(1);
+    expect(archivedWhy(ids[0] as string)).toBeNull();
+  });
+});
+
+describe('taking a Delete or a Decline back', () => {
+  test('active with a next time from now, paused, or a proposal again; refused for one never deleted', () => {
+    const r = createRoutine(db, daily(), T0);
+    expect(restoreRoutine(db, r.id, T0)).toEqual({
+      error: 'It is active: there is nothing to put back.',
+      status: 409,
+    });
+    expect(restoreRoutine(db, 'r-00000000', T0)).toMatchObject({ status: 404 });
+    deleteRoutine(db, r.id, T0);
+    expect(restoreRoutine(db, r.id, NINE + HOUR)).toMatchObject({
+      routine: { state: 'active', deletedAt: null },
+    });
+    expect(routineEntries(db, r.id, ['active']).map((e) => e.nextAt)).toEqual([NINE + 24 * HOUR]);
+    pauseRoutine(db, r.id, 'failures', T0);
+    deleteRoutine(db, r.id, T0);
+    expect(restoreRoutine(db, r.id, T0)).toMatchObject({
+      routine: { state: 'paused', pausedWhy: 'failures' },
+    });
+    expect(routineEntries(db, r.id, ['active'])).toEqual([]);
+    const p = createRoutine(
+      db,
+      daily({ createdBy: 'session', createdByRef: 's1', state: 'proposed' }),
+      T0,
+    );
+    dismissProposal(db, p.id, T0);
+    expect(restoreRoutine(db, p.id, T0)).toMatchObject({ routine: { state: 'proposed' } });
+    acceptProposal(db, p.id, T0);
+    deleteRoutine(db, p.id, T0);
+    expect(restoreRoutine(db, p.id, T0)).toMatchObject({ routine: { state: 'active' } });
+  });
+
+  test('a run under way as it is deleted is left to finish', async () => {
+    const r = createRoutine(db, daily({ when: { kind: 'demand' } }), T0);
+    const s = scheduler();
+    await s.routines.runNow(r.id);
+    deleteRoutine(db, r.id, clock.now);
+    await finish(s, runsOf(db, r.id)[0]?.hostedId as string);
+    expect(runsOf(db, r.id)[0]).toMatchObject({ outcome: 'done' });
+    expect(daemon.stopped).toEqual([]);
+  });
+});
+
 describe('what shows elsewhere', () => {
   test('the Calendar: past runs with their outcome, the times to come from the rule', async () => {
     const r = createRoutine(db, daily(), T0);
@@ -1407,6 +1625,26 @@ describe('the routes', () => {
     ).toBe('active');
     expect((await call('DELETE', `/api/routines/${routine.id}`)).status).toBe(200);
     expect((await call('GET', `/api/routines/${routine.id}`)).status).toBe(404);
+    const restore = `/api/routines/${routine.id}/restore`;
+    expect((await call('POST', restore, undefined, {})).status).toBe(403);
+    expect(await (await call('POST', restore)).json()).toMatchObject({
+      routine: { state: 'active', nextAt: NINE },
+    });
+    expect((await call('POST', restore)).status).toBe(409);
+  });
+
+  test('the history says which runs’ sessions are archived', async () => {
+    const { s, call } = setup();
+    const r = createRoutine(db, daily({ when: { kind: 'demand' }, keepRuns: 1 }), T0);
+    for (let i = 0; i < 2; i++) {
+      clock.now += MINUTE;
+      await s.routines.runNow(r.id);
+      await finish(s, runsOf(db, r.id)[0]?.hostedId as string);
+    }
+    const { runs } = (await (await call('GET', `/api/routines/${r.id}`)).json()) as {
+      runs: { archived?: boolean }[];
+    };
+    expect(runs.map((run) => run.archived)).toEqual([undefined, true]);
   });
 
   test('skip-next and unskip: the page’s only; the next five times come with one routine', async () => {

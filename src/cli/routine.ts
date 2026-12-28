@@ -194,6 +194,7 @@ async function fieldsOf(
     maxSpendUsd: num(input, 'max-spend'),
     maxRunsPerDay: num(input, 'runs-per-day'),
     timeoutMinutes: num(input, 'timeout'),
+    keepRuns: num(input, 'keep'),
   };
 }
 
@@ -355,6 +356,7 @@ async function routine(input: Input): Promise<void> {
           maxSpendUsd: f.maxSpendUsd,
           maxRunsPerDay: f.maxRunsPerDay,
           timeoutMinutes: f.timeoutMinutes,
+          keepRuns: f.keepRuns,
           createdBy: proposing ? 'session' : 'owner',
           createdByRef: proposing ? sid : null,
           createdVia: 'command',
@@ -524,6 +526,12 @@ export const ROUTINE: CommandSpec[] = [
         type: 'string',
         metavar: 'N',
         help: 'a script’s deadline in minutes (at most the setting)',
+      },
+      {
+        name: 'keep',
+        type: 'string',
+        metavar: 'N',
+        help: 'its last runs whose sessions stay in the list; older ones are archived (10)',
       },
       { name: 'rename', type: 'string', metavar: 'NAME', help: 'with edit: a new name' },
       { name: 'json', type: 'boolean', help: 'list, show and history as JSON' },

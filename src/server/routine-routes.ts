@@ -1,8 +1,8 @@
 // Routines from the Routines page (docs/scheduling.md, "Routines"), on the terminals bridge's app so
 // every one gets its checks, as the routes that start sessions do: the list with today's use of the
 // caps, one routine with its runs, the Calendar's layer, making and editing one, Run now, pause,
-// resume, skipping its next time and putting that back, delete, and accepting or dismissing a
-// session's proposal.
+// resume, skipping its next time and putting that back, delete, accepting or dismissing a session's
+// proposal, and taking a delete or a dismissal back.
 //
 // Making, changing, resuming, skipping and accepting are the owner's only: they answer a browser page's
 // request (Sec-Fetch-Site: same-origin, which every browser sends and a command does not), and are
@@ -15,6 +15,7 @@ import { projectHolding } from '../core/hosted-rows.ts';
 import { timePrefs } from '../core/reminders.ts';
 import {
   acceptProposal,
+  archivedAmong,
   createRoutine,
   dayStart,
   deleteRoutine,
@@ -27,6 +28,7 @@ import {
   nextTimes,
   pauseRoutine,
   type RoutineResult,
+  restoreRoutine,
   resumeRoutine,
   routineCalendar,
   routineLimits,
@@ -217,12 +219,14 @@ export function routineRoutes(
   app.get(`${ROUTINES_PREFIX}/:id`, (c) => {
     const r = getRoutine(db, c.req.param('id'));
     if (!r || r.state === 'deleted') return c.json({ error: 'No such routine.' }, 404);
+    const runs = runsOf(db, r.id);
+    const archived = archivedAmong(db, runs);
     return c.json({
       routine: {
         ...routineView(db, r, getSettings(db), now(), prefs()),
         nextTimes: nextTimes(db, r, now()),
       },
-      runs: runsOf(db, r.id).map((run) => runView(run, scheduler.routines.spendNow(run))),
+      runs: runs.map((run) => runView(run, scheduler.routines.spendNow(run), archived)),
     } satisfies RoutineResponse);
   });
 
@@ -311,6 +315,12 @@ export function routineRoutes(
 
   app.post(`${ROUTINES_PREFIX}/:id/dismiss`, (c) =>
     answer(c, dismissProposal(db, c.req.param('id'), now())),
+  );
+
+  app.post(`${ROUTINES_PREFIX}/:id/restore`, (c) =>
+    fromPage(c)
+      ? answer(c, restoreRoutine(db, c.req.param('id'), now()))
+      : c.json({ error: OWNER_ONLY }, 403),
   );
 
   app.delete(`${ROUTINES_PREFIX}/:id`, (c) => {
