@@ -165,12 +165,15 @@ export function TimeSection({
   to,
   days,
   failedAbove = false,
+  unused = false,
 }: {
   from: string;
   to: string;
   days: number;
   /** The page's own read failed and says so above: the same said here again is left out. */
   failedAbove?: boolean;
+  /** Nothing was ever used, which the page says above: an empty table is left out. */
+  unused?: boolean;
 }) {
   const search = useSearch({ from: '/usage' });
   const navigate = useNavigate({ from: '/usage' });
@@ -210,6 +213,7 @@ export function TimeSection({
     if (page !== asked) set({ page: page || undefined });
   });
 
+  if (unused && rows.length === 0) return null;
   return (
     <section aria-labelledby="usage-time" className="mt-10">
       <div className="flex flex-wrap items-center justify-between gap-3">

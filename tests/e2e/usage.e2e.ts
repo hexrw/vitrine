@@ -349,6 +349,51 @@ test('a session removed for good: its short id with no link, and its part in one
   expect(problems).toEqual([]);
 });
 
+test('nothing used yet: one line in place of the figures, then the plan limits', async ({
+  page,
+}) => {
+  // A new install's answer: the seeded store has usage, so its figures are taken out here.
+  await page.route(/\/api\/usage\/history/, async (route) => {
+    const response = await route.fetch();
+    const real = (await response.json()) as UsageHistoryResponse;
+    const none = Object.fromEntries(
+      Object.entries(real.total).map(([key, value]) => [
+        key,
+        typeof value === 'number' ? 0 : value,
+      ]),
+    ) as unknown as UsageHistoryResponse['total'];
+    const unused: UsageHistoryResponse = {
+      ...real,
+      total: none,
+      previous: { ...real.previous, total: none, sessions: 0 },
+      sessions: 0,
+      days: [],
+      byProject: [],
+      byModel: [],
+      byKind: [],
+      topSessions: [],
+      topAgents: [],
+      nothingYet: true,
+    };
+    await route.fulfill({ response, json: unused });
+  });
+  await page.route(/\/api\/usage\?/, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), rows: [] } });
+  });
+  await page.goto('/usage');
+  const main = page.getByRole('main');
+  await expect(
+    main.getByText('What your sessions use shows here after the first one works.', { exact: true }),
+  ).toBeVisible();
+  await expect(main.getByRole('heading', { level: 2, name: /^Plan limits/ })).toBeVisible();
+  await expect(main.locator('#usage-chart')).toHaveCount(0);
+  await expect(main.locator('#usage-time')).toHaveCount(0);
+  await expect(main).not.toContainText('about the same');
+  await expect(main).not.toContainText('Nothing used in these days.');
+  await expect(main).not.toContainText('retention');
+});
+
 test('the usage cannot be loaded: said once, in words that do not contradict, with Try again', async ({
   page,
 }) => {

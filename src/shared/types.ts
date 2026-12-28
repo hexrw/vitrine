@@ -1025,6 +1025,8 @@ export interface UsageHistoryResponse {
   /** The price table: where it comes from and when it was last checked against it. */
   prices: { source: string; checked: string };
   now: number;
+  /** No session has used anything yet, in any range (a new install); absent otherwise. */
+  nothingYet?: boolean;
 }
 
 /** One subagent of a session and what it spent. */

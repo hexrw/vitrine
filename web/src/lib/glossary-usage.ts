@@ -38,6 +38,8 @@ export const USAGE = {
   subagentsPart: 'Subagents',
   weekOf: (day: string) => `Week of ${day}`,
   nothing: 'Nothing used in these days.',
+  /** In place of every figure while no session has used anything yet. */
+  nothingYet: 'What your sessions use shows here after the first one works.',
   loading: 'Loading the usage',
   // What drives cost.
   driversTitle: 'What the cost went on',
