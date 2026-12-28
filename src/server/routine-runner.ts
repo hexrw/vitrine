@@ -21,7 +21,7 @@
 import { and, asc, eq, lte } from 'drizzle-orm';
 import type { Db } from '../core/db.ts';
 import { getHosted, hasTerminal, liveRecordOf } from '../core/hosted.ts';
-import { raiseNotification } from '../core/inbox.ts';
+import { type AboutRef, raiseNotification } from '../core/inbox.ts';
 import { markSlept } from '../core/lifecycle.ts';
 import { timePrefs } from '../core/reminders.ts';
 import {
@@ -295,7 +295,7 @@ export class RoutineRunner {
             `${r.name} missed its ${this.#clock(dueAt)} run`,
             `It came due while ${LATE_WORDS[gap?.why === 'asleep' ? 'asleep' : 'down']} and was not started late. Run it now from its page, or leave it for its next time.`,
             `routine-missed:${entry.id}`,
-            null,
+            { routineId: r.id },
           );
         }
         next();
@@ -338,8 +338,7 @@ export class RoutineRunner {
           `${r.name} did not run at ${this.#clock(dueAt)}`,
           refused.words,
           `routine-refused:${run.id}`,
-          null,
-          refused.setting,
+          { setting: refused.setting, routineId: r.id },
         );
         next();
         changed = true;
@@ -557,7 +556,7 @@ export class RoutineRunner {
           `${r.name} waits for you`,
           `Its run of ${this.#clock(run.dueAt)} has waited an hour on a question or a permission prompt. Its time stops while it waits.`,
           `routine-waiting:${run.id}`,
-          sid,
+          { sessionId: sid },
         );
       }
     } else {
@@ -589,7 +588,7 @@ export class RoutineRunner {
           `${r.name} ${byTime ? 'reached its time limit' : 'reached its spend limit'}`,
           `Its run of ${this.#clock(run.dueAt)} ${why}. It was told to write down where it is and stop, and sleeps once that turn ends.`,
           `routine-limit:${run.id}`,
-          sid,
+          { sessionId: sid, routineId: r.id },
         );
       }
       return true;
@@ -664,7 +663,7 @@ export class RoutineRunner {
           `${r.name} finished, ${minutes} min${cost}`,
           `Its run of ${this.#clock(ended.dueAt)} ended${ended.exitCode !== null ? ` with exit code ${ended.exitCode}` : ''}.${tail}`,
           `routine-finished:${run.id}`,
-          sid,
+          { sessionId: sid },
         );
       }
       return;
@@ -676,7 +675,7 @@ export class RoutineRunner {
           `${r.name} could not start`,
           why ?? '',
           `routine-failed:${run.id}`,
-          sid,
+          { sessionId: sid, routineId: r.id },
         );
       return;
     }
@@ -689,7 +688,7 @@ export class RoutineRunner {
         `${r.name} ${outcome === 'limit' ? 'was stopped' : 'failed'}`,
         `Its run of ${this.#clock(ended.dueAt)}: ${why ?? outcome}.${tail}`,
         `routine-failed:${run.id}`,
-        sid,
+        { sessionId: sid, routineId: r.id },
       );
     }
     if (failures >= FAILURES_TO_PAUSE) {
@@ -700,7 +699,7 @@ export class RoutineRunner {
           `${r.name} paused itself`,
           `Its last ${failures} runs failed or reached a limit, the last one: ${why ?? outcome}. Nothing runs until you resume it on its page.`,
           `routine-paused:${r.id}:${now}`,
-          null,
+          { routineId: r.id },
         );
       }
     }
@@ -753,21 +752,27 @@ export class RoutineRunner {
     return clockText(at, timePrefs(getSettings(this.#db)));
   }
 
+  /** Where a notice leads: the run's session, else the setting that refused it, else the routine. */
   #raise(
     kind: string,
     title: string,
     body: string,
     key: string,
-    sessionId: string | null,
-    setting: keyof AppSettings | null = null,
+    to: {
+      sessionId?: string | null;
+      setting?: keyof AppSettings | null;
+      routineId?: string;
+    },
   ): void {
     try {
-      const about =
-        sessionId && getSession(this.#db, sessionId)
-          ? { type: 'session' as const, id: sessionId }
-          : setting
-            ? { type: 'setting' as const, id: setting }
-            : null;
+      const about: AboutRef | null =
+        to.sessionId && getSession(this.#db, to.sessionId)
+          ? { type: 'session', id: to.sessionId }
+          : to.setting
+            ? { type: 'setting', id: to.setting }
+            : to.routineId
+              ? { type: 'routine', id: to.routineId }
+              : null;
       raiseNotification(this.#db, { kind, title, body, key, about });
     } catch (error) {
       console.error(error);

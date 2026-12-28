@@ -316,11 +316,14 @@ const DEVICE_MAY_GROUPS: readonly (readonly [why: string, keys: readonly (keyof 
       ['voiceInput', 'voiceLanguages'],
     ],
     [
-      'What the owner is told and reminded of; the kinds that warn of a device cannot be muted.',
+      'What the owner is told and reminded of; the kinds that warn of a device cannot be muted, nor any warning made quiet.',
       [
         'sessionNotifications',
         'inboxToasts',
         'inboxMuted',
+        'inboxQuiet',
+        'inboxMutedSessions',
+        'inboxFinishedAfterMinutes',
         'todoRemindAfterDays',
         'usageFlag',
         'usageFlagFloorUsd',

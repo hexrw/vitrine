@@ -28,8 +28,14 @@ import {
   TITLE_MAX,
 } from '../src/core/inbox.ts';
 import { createRecord } from '../src/core/records.ts';
+import { createRoutine } from '../src/core/routines.ts';
 import * as t from '../src/core/schema.ts';
-import { resetSettings, setSettings } from '../src/core/settings.ts';
+import {
+  getSettings,
+  parseSettingsPatch,
+  resetSettings,
+  setSettings,
+} from '../src/core/settings.ts';
 import * as store from '../src/core/store.ts';
 import { ChangeHub, createApp } from '../src/server/app.ts';
 import {
@@ -292,6 +298,98 @@ describe('raising', () => {
     expect(sweepInbox(db, T0 + 8 * DAY_MS)).toBe(1);
     expect(listInbox(db).notifications.map((n) => n.title)).toEqual(['kept']);
     resetSettings(db, ['inboxKeepDays']);
+  });
+});
+
+describe('about a routine', () => {
+  const routine = (name: string, proposedBy: string | null = null) =>
+    createRoutine(
+      db,
+      {
+        name,
+        action: 'start',
+        prompt: 'Review what merged',
+        cwd: '/Users/me/shop',
+        when: { kind: 'demand' },
+        createdBy: proposedBy ? 'session' : 'owner',
+        createdByRef: proposedBy,
+        createdVia: 'command',
+        state: proposedBy ? 'proposed' : 'active',
+      },
+      T0,
+    );
+  const raise = (kind: string, id: string, at = T0) =>
+    raiseNotification(
+      db,
+      { kind, title: `${kind} ${id}`, about: { type: 'routine', id }, key: `${kind}:${id}` },
+      { now: at },
+    ).id;
+  const shown = (id: string | null) => (id ? getNotification(db, id) : null);
+
+  test.each(['routine-missed', 'routine-paused', 'routine-failed', 'routine-proposed'])(
+    '%s leads to its runs, and nowhere once the routine is deleted or declined',
+    (kind) => {
+      clear();
+      const r = routine('Daily review');
+      const id = raise(kind, r.id);
+      const path = `/routines?runs=${r.id}`;
+      expect(shown(id)?.about).toEqual({ type: 'routine', id: r.id, label: 'Daily review', path });
+      for (const state of ['deleted', 'dismissed']) {
+        db.update(t.routines).set({ state }).where(eq(t.routines.id, r.id)).run();
+        expect(shown(id)?.about).toMatchObject({ label: 'Daily review', path: null });
+      }
+      // A run that ends after its routine was deleted is told all the same.
+      expect(raise(kind, r.id, T0 + 1)).toBe(id);
+      expect(shown(id)?.count).toBe(2);
+    },
+  );
+
+  test('a proposal shows on the session that made it too; any other is about no session', () => {
+    clear();
+    expect(shown(raise('routine-proposed', routine('Weekly', 'docs').id))?.sessionId).toBe('docs');
+    // The session is gone from the store.
+    expect(shown(raise('routine-proposed', routine('Other', 'gone').id))?.sessionId).toBeNull();
+    expect(shown(raise('routine-paused', routine('Mine').id))?.sessionId).toBeNull();
+  });
+
+  test('several missed at once lead to the Routines page, each title to its own', () => {
+    clear();
+    const [a, b] = [routine('One'), routine('Two')];
+    foldTogether(db, 'missed', T0 + 60_000);
+    raise('routine-missed', a.id);
+    raise('routine-missed', b.id, T0 + 1);
+    foldTogether(db, 'over', 0);
+    const [folded, ...others] = listInbox(db).notifications;
+    expect(others).toHaveLength(0);
+    expect(folded?.about).toMatchObject({ type: 'page', id: 'routines', path: '/routines' });
+    expect(folded?.members?.map((m) => m.path)).toEqual([
+      `/routines?runs=${a.id}`,
+      `/routines?runs=${b.id}`,
+    ]);
+  });
+
+  test('one that never was is refused, and a session names none itself', () => {
+    clear();
+    expect(() => raise('routine-missed', 'r-00000000')).toThrow(/no routine r-00000000/);
+    expect(() =>
+      sendNotification(db, { title: 'x', about: `routine:${routine('Mine').id}` }, 'docs', T0),
+    ).toThrow(/about:/);
+  });
+});
+
+describe('the settings of what counts', () => {
+  test('housekeeping is quiet by default; a kind only the owner clears cannot be', () => {
+    const { inboxQuiet, inboxMutedSessions, inboxFinishedAfterMinutes } = getSettings(db);
+    expect([...(inboxQuiet ?? [])].sort()).toEqual(
+      ['archived', 'slept', 'resumed', 'plugin-update', 'store', 'daemon', 'import'].sort(),
+    );
+    expect(inboxMutedSessions).toEqual([]);
+    expect(inboxFinishedAfterMinutes).toBe(10);
+    expect(() => parseSettingsPatch({ inboxQuiet: ['remote-access'] })).toThrow(/inboxQuiet/);
+    expect(() => parseSettingsPatch({ inboxMutedSessions: ['a,b'] })).toThrow(/session ids/);
+    expect(parseSettingsPatch({ inboxFinishedAfterMinutes: 0 })).toEqual({
+      inboxFinishedAfterMinutes: 0,
+    });
   });
 });
 

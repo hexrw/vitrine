@@ -750,7 +750,7 @@ export const notifications = sqliteTable(
     body: text('body'),
     /** info, notice or warning. */
     severity: text('severity').notNull().default('info'),
-    /** session, project, setting, plugin, todo or page; null when about nothing. */
+    /** session, project, setting, plugin, todo, page or routine; null when about nothing. */
     aboutType: text('about_type'),
     aboutId: text('about_id'),
     sessionId: text('session_id').references(() => sessions.id, { onDelete: 'cascade' }),
@@ -1562,7 +1562,7 @@ export const routines = sqliteTable(
     maxRunsPerDay: integer('max_runs_per_day'),
     /** A run routine's deadline; null: the setting's. */
     timeoutMinutes: integer('timeout_minutes'),
-    /** always, failure or never: when a run's end is told in the Inbox. */
+    /** always, news, failure or never: when a run's end is told in the Inbox. */
     notify: text('notify').notNull().default('always'),
     keepRuns: integer('keep_runs').notNull().default(10),
     /** proposed, active, paused, dismissed or deleted. */
@@ -1582,6 +1582,11 @@ export const routines = sqliteTable(
     /** owner or failures. */
     pausedWhy: text('paused_why'),
     deletedAt: integer('deleted_at'),
+    /**
+     * What its runs start with beyond permissions and model, JSON { effort?, conditions?,
+     * worktree? }; null when it sets none. Keys a build does not know are kept.
+     */
+    options: text('options'),
   },
   (table) => [index('routines_made_by').on(table.createdByRef, table.createdAt)],
 );

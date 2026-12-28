@@ -296,6 +296,7 @@ function rowOf(r: NewRoutine, id: string, now: number): RoutineRow {
     pausedAt: null,
     pausedWhy: null,
     deletedAt: null,
+    options: null,
   };
 }
 
@@ -402,6 +403,7 @@ export function editRoutine(
     acceptedAt: before.acceptedAt,
     pausedAt: before.pausedAt,
     pausedWhy: before.pausedWhy,
+    options: before.options,
     continueHostedId: merged.sessionMode === 'continued' ? before.continueHostedId : null,
   };
   atomic(db, () => {

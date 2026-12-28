@@ -49,7 +49,7 @@ Stored in `notifications` (migration 19):
 
 **What sessions did by themselves** (`ownerMarks`: `session-sent`, `auto-accepted`) is the owner's to mark, dismiss and mute, on this Mac or a paired device: a request made below a Claude Code session gets 403, as does any change of `inboxMuted` by `PATCH /api/settings`, its `{ read: true }` leaves them, and the helper and the master refuse them. As with remote access's, this closes Vitrine's own doors to an agent led astray; a program of the same user can still write the store's file.
 
-**Untrusted text.** What a session or a script sends is kept as plain text: control characters and the marks that turn or hide text (bidirectional overrides, zero-width characters) removed, the title on one line, both capped. The page renders it as text, never as HTML or Markdown. Links are built by the server from the type and id it stored (`/s/<id>`, `/p/<id>`, `/settings?q=<label>`, `/skills/plugins/<id>`, `/todo`), never taken from a request, and the page follows only paths inside the app.
+**Untrusted text.** What a session or a script sends is kept as plain text: control characters and the marks that turn or hide text (bidirectional overrides, zero-width characters) removed, the title on one line, both capped. The page renders it as text, never as HTML or Markdown. Links are built by the server from the type and id it stored (`/s/<id>`, `/p/<id>`, `/settings?q=<label>`, `/skills/plugins/<id>`, `/todo`, `/routines?runs=<id>`), never taken from a request, and the page follows only paths inside the app.
 
 ## Raising one
 
@@ -171,6 +171,9 @@ A system notification through the browser's Notification permission is worth off
 | Key | Default | The helper may change it |
 |---|---|---|
 | `inboxMuted` | `slept`, `cache` | no: it decides what the owner hears about |
+| `inboxQuiet` | the kinds marked `quiet`: `resumed`, `slept`, `archived`, `plugin-update`, `store`, `daemon`, `import` | no, as `inboxMuted` |
+| `inboxMutedSessions` | none | no, as `inboxMuted` |
+| `inboxFinishedAfterMinutes` | 10 (0 to 1440; 0 is off) | no, as `inboxMuted` |
 | `inboxToasts` | on | yes |
 | `inboxKeepDays` | 30 (1 to 365) | no: a retention period |
 

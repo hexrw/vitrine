@@ -34,7 +34,6 @@ import {
 } from '../core/routines.ts';
 import { getSettings } from '../core/settings.ts';
 import { homeRelative } from '../core/start.ts';
-import { getSession } from '../core/store.ts';
 import { parseRepeat, parseTimePhrase, type Repeat } from '../shared/repeat.ts';
 import { whenText } from '../shared/time-format.ts';
 import type { RoutineMissed, RoutineNotify, RoutineWhen } from '../shared/types.ts';
@@ -317,7 +316,7 @@ async function routine(input: Input): Promise<void> {
               title: `Routine proposed: ${v.name}`,
               body: `${v.whenText}, in ${v.cwd}. A session proposed it; nothing runs until you accept it on the Routines page.\n\n${(v.prompt ?? '').slice(0, 500)}`,
               key: `routine-proposed:${v.id}`,
-              about: sid && getSession(db, sid) ? { type: 'session', id: sid } : null,
+              about: { type: 'routine', id: v.id },
             });
           } catch {
             // the proposal stands; the page lists it

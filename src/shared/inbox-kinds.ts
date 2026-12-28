@@ -16,6 +16,8 @@ export interface InboxKindInfo {
   on: boolean;
   /** Who raises it: Vitrine itself, or a session (`vitrine notify`) and the API. */
   from: 'vitrine' | 'session';
+  /** Housekeeping: quiet until the owner says otherwise (`inboxQuiet`). */
+  quiet?: true;
   /**
    * Only the owner clears it, on the Inbox page on this Mac: no session, command, agent of
    * Vitrine's or paired device dismisses it, and it cannot be muted.
@@ -71,6 +73,7 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     severity: 'notice',
     on: true,
     from: 'vitrine',
+    quiet: true,
   },
   {
     kind: 'slept',
@@ -79,6 +82,7 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     severity: 'info',
     on: false,
     from: 'vitrine',
+    quiet: true,
   },
   {
     kind: 'archived',
@@ -88,6 +92,7 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     severity: 'info',
     on: true,
     from: 'vitrine',
+    quiet: true,
   },
   {
     kind: 'helper-limit',
@@ -121,6 +126,7 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     severity: 'info',
     on: true,
     from: 'vitrine',
+    quiet: true,
   },
   {
     kind: 'cache',
@@ -138,6 +144,7 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     severity: 'info',
     on: true,
     from: 'vitrine',
+    quiet: true,
   },
   {
     kind: 'daemon',
@@ -146,6 +153,7 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     severity: 'notice',
     on: true,
     from: 'vitrine',
+    quiet: true,
   },
   {
     kind: 'heavy-use',
@@ -173,6 +181,7 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     severity: 'info',
     on: true,
     from: 'vitrine',
+    quiet: true,
   },
   {
     kind: 'wake-held',
@@ -224,6 +233,15 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     label: 'Event',
     description: 'An event starts now, or soon when it gives a notice ahead.',
     severity: 'notice',
+    on: true,
+    from: 'vitrine',
+  },
+  {
+    kind: 'work-finished',
+    label: 'Work finished',
+    description:
+      'A session worked for a while and ended while you were not looking: how long it took and what it ended with. One per session, the newest replacing the older.',
+    severity: 'info',
     on: true,
     from: 'vitrine',
   },
@@ -396,6 +414,11 @@ export const MUTED_BY_DEFAULT: readonly string[] = INBOX_KINDS.filter((k) => !k.
   (k) => k.kind,
 );
 
+/** The kinds that arrive read until the owner says otherwise: the default of `inboxQuiet`. */
+export const QUIET_BY_DEFAULT: readonly string[] = INBOX_KINDS.filter((k) => k.quiet).map(
+  (k) => k.kind,
+);
+
 /** The pages a notification may point at by name, and where each is. */
 export const INBOX_PAGES: Record<InboxPage, { label: string; path: string }> = {
   board: { label: 'Everything', path: '/everything' },
@@ -416,6 +439,7 @@ export const INBOX_PAGES: Record<InboxPage, { label: string; path: string }> = {
   /** The import's row in Settings (Sessions), found by its search. */
   'herdr-import': { label: 'Import from herdr', path: '/settings?q=herdr' },
   agenda: { label: 'Agenda', path: '/agenda' },
+  routines: { label: 'Routines', path: '/routines' },
   improvements: { label: 'Improvements', path: '/improvements?view=batches' },
   /** The suggestions themselves, New first; and the Reviewer view, where the prompt audit is. */
   'improvements-new': { label: 'Improvements', path: '/improvements' },

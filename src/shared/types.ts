@@ -1490,6 +1490,23 @@ export interface BoardResponse {
   projects?: ProjectRef[];
   /** The Inbox's unread count and its newest warnings, for the sidebar and the toasts. Optional. */
   inbox?: InboxSummary | null;
+  /**
+   * What To do lists beside the sessions' own items, for the count of what needs the owner.
+   * Absent from older servers.
+   */
+  todo?: TodoCounts;
+}
+
+/** How many of each To do's open view holds (BoardResponse.todo). */
+export interface TodoCounts {
+  /** Reminders that came due and are not done. */
+  reminders: number;
+  /** TodoResponse.automation. */
+  automation: number;
+  /** Reviewer batches with changes to decide. */
+  improvements: number;
+  /** Items put off to a later time, which the sessions' own counts still hold. */
+  later: number;
 }
 
 export interface SessionResponse {
@@ -1850,6 +1867,15 @@ export interface AppSettings {
   masterCheckInTimes?: string[];
   /** Kinds of notification (src/shared/inbox-kinds.ts) not raised at all. Default: the kinds off by default. */
   inboxMuted?: string[];
+  /**
+   * Kinds that arrive read, so they are listed and not counted; a warning still counts. Default:
+   * the kinds marked quiet (src/shared/inbox-kinds.ts).
+   */
+  inboxQuiet?: string[];
+  /** Session ids whose notifications arrive read; a warning still counts. Default []. */
+  inboxMutedSessions?: string[];
+  /** A session that worked this many minutes and ended unseen tells the Inbox; 0: off. Default 10. */
+  inboxFinishedAfterMinutes?: number;
   /** Days a notification is kept after it was last raised, 1 to 365. Default 30. */
   inboxKeepDays?: number;
   /** A new warning shows once as a toast on an open page. Default true. */
@@ -3393,6 +3419,35 @@ export interface TodoItem {
   expiresAt: number | null;
   /** Closed: when it goes for good; null when it stays (an answered or dropped question). */
   purgeAt: number | null;
+  /** Put off by the owner until this time (TodoResponse.later). */
+  laterUntil?: number | null;
+  /** Put off before, and back since this time. */
+  backAt?: number | null;
+}
+
+/**
+ * Something Vitrine does by itself that waits for the owner. proposed: a routine a session
+ * proposed; paused: a routine that paused itself; missed: a routine's time that passed while
+ * nothing ran; wake-held and carry-on: a session's wake-up, or its carrying on after a sleep of
+ * the machine, that was held back.
+ */
+export type TodoAutomationKind = 'proposed' | 'paused' | 'missed' | 'wake-held' | 'carry-on';
+
+export interface TodoAutomation {
+  /** Its own in the list, the same from one answer to the next. */
+  key: string;
+  kind: TodoAutomationKind;
+  title: string;
+  /** Why it waits, in words; untrusted where a session wrote it. */
+  why: string;
+  /** Since when. */
+  at: number;
+  /** What it is about and what its acts name: those of its kind, the others absent. */
+  routineId?: string;
+  runId?: string;
+  scheduleId?: string;
+  hostedId?: string;
+  sessionId?: string;
 }
 
 /**
@@ -3445,6 +3500,16 @@ export interface TodoResponse {
    * servers and the closed view.
    */
   improvements?: TodoImprovements[];
+  /**
+   * The open view: items the owner put off, soonest back first; they are not in `items`. Absent
+   * from older servers and the closed view.
+   */
+  later?: TodoItem[];
+  /**
+   * The open view: routines and held wake-ups that wait for the owner, newest first. Absent from
+   * older servers and the closed view.
+   */
+  automation?: TodoAutomation[];
   expiryDays: number;
   retentionDays: number;
   now: number;
@@ -3472,6 +3537,8 @@ export interface TodoCloseOlder {
 
 export interface TodoCloseResponse {
   closed: number;
+  /** The items closed, for Undo. Absent from older servers. */
+  ids?: string[];
 }
 
 // ------------------------------------------------------------------ answers
@@ -7836,7 +7903,14 @@ export interface MasterActionRecord {
 export type InboxSeverity = 'info' | 'notice' | 'warning';
 
 /** What a notification may be about. */
-export type InboxAboutType = 'session' | 'project' | 'setting' | 'plugin' | 'todo' | 'page';
+export type InboxAboutType =
+  | 'session'
+  | 'project'
+  | 'setting'
+  | 'plugin'
+  | 'todo'
+  | 'page'
+  | 'routine';
 
 /** A page a notification may point at by name (src/shared/inbox-kinds.ts has their paths). */
 export type InboxPage =
@@ -7856,6 +7930,7 @@ export type InboxPage =
   | 'herdr-import'
   | 'remote-access'
   | 'agenda'
+  | 'routines'
   | 'improvements'
   | 'improvements-new'
   | 'improvements-reviewer'
@@ -7864,7 +7939,7 @@ export type InboxPage =
 /** What a notification is about, as the server found it. */
 export interface InboxAbout {
   type: InboxAboutType;
-  /** Session, project or record id, setting key, plugin id or page name. */
+  /** Session, project, record or routine id, setting key, plugin id or page name. */
   id: string;
   /** Its name now (a session's title, a setting's label); untrusted when a session wrote it. */
   label: string;
@@ -7879,6 +7954,15 @@ export interface InboxMember {
   path: string | null;
 }
 
+/**
+ * What the owner may do about a notification without leaving the Inbox. run, resume, accept and
+ * decline: a routine, by its id; wake and carryOn: a held entry (`schedules`), by its id.
+ */
+export interface InboxAct {
+  act: 'run' | 'resume' | 'accept' | 'decline' | 'wake' | 'carryOn';
+  id: string;
+}
+
 export interface InboxNotification {
   id: string;
   /** One of INBOX_KINDS; a kind this build does not know shows as a note. */
@@ -7888,7 +7972,7 @@ export interface InboxNotification {
   body: string | null;
   severity: InboxSeverity;
   about: InboxAbout | null;
-  /** The session it is about, directly or through its To do item: its marks show there. */
+  /** The session it is about, directly or through its To do item or proposal: its marks show there. */
   sessionId: string | null;
   /** Who raised it. */
   from: 'vitrine' | 'session' | 'outside';
@@ -7905,6 +7989,11 @@ export interface InboxNotification {
    * body's last line may count the rest). Absent on every other, and from an older server.
    */
   members?: InboxMember[];
+  /**
+   * What can be done about it as things stand now, the main one first; empty once the matter is
+   * settled. Absent on a kind that never has any, and from an older server.
+   */
+  acts?: InboxAct[];
 }
 
 export interface InboxResponse {
@@ -7914,6 +8003,8 @@ export interface InboxResponse {
   now: number;
   /** Nothing is kept, dismissed or not: a new install (or a tidy one long after); absent otherwise. */
   nothingYet?: boolean;
+  /** The list was cut: older ones follow. Absent when it was not, and from an older server. */
+  more?: boolean;
 }
 
 /** A new warning, for the toast a page shows once. */
@@ -8847,7 +8938,13 @@ export interface ReminderSaved {
 export type RoutineAction = 'start' | 'run';
 export type RoutineState = 'proposed' | 'active' | 'paused' | 'dismissed' | 'deleted';
 export type RoutineMissed = 'late-once' | 'skip' | 'ask';
-export type RoutineNotify = 'always' | 'failure' | 'never';
+/** When a run's end is told in the Inbox. news: when it has something to say, and on failure. */
+export type RoutineNotify = 'always' | 'news' | 'failure' | 'never';
+/**
+ * How a start routine's session asks for permission: `default` is Claude Code's own (no flag).
+ * Bypass is never offered for a run nobody watches.
+ */
+export type RoutinePermissionMode = 'default' | Exclude<StartPermissionMode, 'bypassPermissions'>;
 /**
  * A run's outcome: running (started, working or idle before its turn ends), waiting (on the
  * owner: a question, a permission prompt), done, failed, limit (stopped at its time, spend or
@@ -8922,6 +9019,14 @@ export interface RoutineView {
   lastRun: RoutineRunView | null;
   /** Its runs today, against its own cap. */
   runsToday: number;
+  /** Absent from older servers. */
+  permissionMode?: RoutinePermissionMode;
+  /** null: Claude Code's own default. Absent from older servers. */
+  effort?: StartEffort | null;
+  /** The next times its rule gives, soonest first, at most five (GET /api/routines/:id). */
+  nextTimes?: number[];
+  /** The time ahead the owner skipped, while it can be put back; null when none is. */
+  skippedAt?: number | null;
 }
 
 export interface RoutineRunView {
@@ -8946,6 +9051,11 @@ export interface RoutineRunView {
   spendUsd: number | null;
   /** Minutes worked, not counting waiting on the owner. */
   workMinutes: number;
+  /**
+   * What it found, in one line (`resultLine`, src/core/replies.ts); null when its last reply
+   * was not read. Absent from older servers.
+   */
+  result?: string | null;
 }
 
 /** Today's use of the routines' caps, for the head of the Routines page. */
@@ -8988,6 +9098,9 @@ export interface RoutineCreate {
   timeoutMinutes?: number | null;
   notify?: RoutineNotify;
   keepRuns?: number;
+  /** For start; null or absent on create: Claude Code's own default. */
+  permissionMode?: RoutinePermissionMode | null;
+  effort?: StartEffort | null;
 }
 
 /** PATCH /api/routines/:id (the page only): any of the fields. */

@@ -798,7 +798,19 @@ export const MIGRATIONS: readonly Migration[] = [
   // The Master page's draft is kept with the sessions' (src/core/kept-drafts.ts, MASTER_DRAFT): the
   // sessions picked with @ in it. Nothing the daemon reads changes.
   (db) => addDraftPicks(db.sqlite),
+  // What a routine's runs start with beyond its permissions and model (src/core/routines.ts): a
+  // small JSON record, { effort?, conditions?, worktree? }, null when it sets none; keys a build
+  // does not know are kept. One nullable column on routines, added when missing; nothing the
+  // daemon reads changes.
+  (db) => addRoutineOptions(db.sqlite),
 ];
+
+/** routines' column of its run options, added when missing. */
+function addRoutineOptions(sqlite: Database): void {
+  const columns = sqlite.query('PRAGMA table_info(routines)').all() as { name: string }[];
+  if (!columns.some((c) => c.name === 'options'))
+    sqlite.exec('ALTER TABLE routines ADD COLUMN options TEXT');
+}
 
 /** chat_drafts' column of the Master page's picks, added when missing. */
 function addDraftPicks(sqlite: Database): void {
