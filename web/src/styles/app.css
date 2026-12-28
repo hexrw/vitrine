@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "./fonts.css";
 
 /* Dark is a class on <html>: the owner's theme setting (light, dark or the system's) decides it. */
 @custom-variant dark (&:is(.dark *));
@@ -7,7 +8,7 @@
 @custom-variant phone (&:where([data-phone] *));
 
 /*
- * Vitrine: stock shadcn/ui components under an iOS "liquid glass" theme.
+ * Vitrine: stock shadcn/ui components, themed as a developer's editor.
  *
  * The registry files in components/ui stay as the shadcn CLI writes them. The
  * look comes from here: the tokens shadcn reads (background, popover, border,
@@ -15,138 +16,139 @@
  * attributes every registry component carries. A future `shadcn add
  * --overwrite` therefore keeps the theme.
  *
- * Content sits on solid grouped surfaces; only what floats over it (the top
- * bar, the section strip, menus, popovers, lists, dialogs, sheets, toasts and
- * the lightbox bars) is glass. Orange means "waiting on you" and nothing else;
- * green is working; blue is the accent and links. Light and dark follow the
- * owner's theme setting (the class `dark` on <html>, set before first paint by
- * index.html); reduced motion, reduced transparency and more contrast are
- * honoured at the end of this file.
+ * Three surfaces: the frame (the column, the bars), the page the work is on, and what floats
+ * (menus, dialogs, toasts). One line divides them; only what floats casts a shadow. Buttons are
+ * ink. Colour says a state and nothing else: orange is waiting on you, green is working, red
+ * failed; the accent is links, the focus ring, a selection and what is unread. Words are set in
+ * the sans face, what a machine says (a path, a command, an id, a time, a cost) in the mono one.
+ * Light and dark follow the owner's theme setting (the class `dark` on <html>, set before first
+ * paint by index.html); reduced motion and more contrast are honoured at the end of this file.
  */
 :root {
-  --radius: 0.875rem;
+  --radius: 0.375rem;
 
-  /* Motion: short and physical. The spring is iOS's sheet curve. */
-  --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
-  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  /* Motion: only what opens or closes moves, and nothing waits for it. */
+  --ease-spring: cubic-bezier(0.2, 0, 0, 1);
+  --ease-out-soft: cubic-bezier(0.2, 0, 0, 1);
   --ease-exit: cubic-bezier(0.4, 0, 1, 1);
-  --duration-press: 140ms;
-  --duration-ui: 260ms;
-  --duration-sheet: 420ms;
-  --duration-exit: 150ms;
+  --duration-press: 80ms;
+  --duration-ui: 120ms;
+  --duration-sheet: 180ms;
+  --duration-exit: 80ms;
 
-  --background: #f2f2f7;
-  --foreground: #1d1d1f;
+  /* The three surfaces: the frame (--glass, --sidebar), the page, what floats (--glass-thick). */
+  --background: #ffffff;
+  --foreground: #161a18;
   --card: #ffffff;
-  --card-foreground: #1d1d1f;
-  /* Popovers, menus and lists are glass: see --glass-thick. */
+  --card-foreground: #161a18;
   --popover: var(--glass-thick);
   --popover-foreground: var(--glass-ink);
-  --primary: #0071e3;
+  /* A filled button is ink: the one primary of a view, with no colour spent on it. */
+  --primary: #1f2422;
   --primary-foreground: #ffffff;
-  --secondary: rgb(118 118 128 / 0.12);
-  --secondary-foreground: #1d1d1f;
-  --muted: #ebebf0;
-  --muted-foreground: #646469;
-  --accent: rgb(118 118 128 / 0.12);
-  --accent-foreground: #1d1d1f;
-  --destructive: #d70015;
+  --secondary: rgb(22 40 32 / 0.06);
+  --secondary-foreground: #161a18;
+  --muted: #eff1f0;
+  --muted-foreground: #5a625e;
+  --accent: rgb(22 40 32 / 0.06);
+  --accent-foreground: #161a18;
+  --destructive: #b8242a;
   /* A failure or a refusal as a pill: the red as a pale wash, its words in a red that holds 4.5:1. */
-  --destructive-wash: #fde4e6;
-  --destructive-ink: #a50011;
-  --border: #e3e3e8;
-  --input: #d1d1d6;
-  --ring: #0071e3;
+  --destructive-wash: #fdeceb;
+  --destructive-ink: #9c1c22;
+  --border: #e2e6e4;
+  --input: #c9d0cc;
+  --ring: #2068d8;
 
-  /* iOS fills: the grey of a bordered button, a chip at rest, a pressed row. */
-  --fill: rgb(118 118 128 / 0.12);
-  --fill-strong: rgb(118 118 128 / 0.2);
-  /* A chosen chip: the accent as a tint, its label in a blue that holds 4.5:1 on it. */
-  --tint: rgb(0 113 227 / 0.13);
-  --tint-ink: #0056b3;
+  /* The greys of a control at rest and pressed, a hovered row and an open one. */
+  --fill: rgb(22 40 32 / 0.06);
+  --fill-strong: rgb(22 40 32 / 0.11);
+  /* A chosen chip or a selection: the accent as a tint, its label in a blue that holds 4.5:1 on it. */
+  --tint: rgb(32 104 216 / 0.1);
+  --tint-ink: #1a56b4;
 
-  --segment: rgb(118 118 128 / 0.12);
+  --segment: rgb(22 40 32 / 0.06);
   --segment-thumb: #ffffff;
-  --segment-shadow: 0 3px 8px rgb(0 0 0 / 0.12), 0 3px 1px rgb(0 0 0 / 0.04);
-  --card-shadow: 0 1px 2px rgb(0 0 0 / 0.04);
-  --lift-shadow: 0 10px 30px -10px rgb(0 0 0 / 0.18);
+  --segment-shadow: 0 0 0 1px rgb(22 40 32 / 0.14);
+  /* Not `none`: inside a box-shadow list it would drop the rings drawn with it. */
+  --card-shadow: 0 0 #0000;
+  --lift-shadow: 0 8px 24px -8px rgb(12 24 18 / 0.2);
 
   /*
-   * One card (the `card` utility below): its hairline edge, its one corner and its two paddings.
-   * A card inside a card (the home pane's list, a session's To do) takes --card-nested: in dark a
-   * step lighter than the card around it, with lines that show on it; in light both are white and
-   * a slightly clearer edge tells them apart. --card-edge-inner is that edge, and a picture's.
+   * One card (the `card` utility below): its line, its one corner and its two paddings. It stands
+   * on the page in the page's own colour, told from it by the line alone. A card inside a card
+   * takes --card-nested, one step off.
    */
-  --card-edge: rgb(0 0 0 / 0.06);
-  --card-edge-inner: rgb(0 0 0 / 0.07);
-  --card-nested: #ffffff;
-  --card-nested-line: #e3e3e8;
-  --card-radius: calc(0.875rem + 8px);
+  --card-edge: #e2e6e4;
+  --card-edge-inner: #dbe0dd;
+  --card-nested: #f7f8f7;
+  --card-nested-line: #e2e6e4;
+  --card-radius: 0.5rem;
+
+  /*
+   * The frame's measures. Every bar is one height, so the column's head and the page's line up. A
+   * line of any list is the gutter, which holds its state mark and nothing else, then its words,
+   * then its facts (`fact`) at the right edge; it takes a second line only when it has something
+   * to say.
+   */
+  --bar-h: 2.5rem;
+  --rail-w: 3.5rem;
+  --gutter-w: 1.25rem;
+  --row-h: 1.75rem;
+  --row-two-h: 2.875rem;
 
   /* One page width each for a list page and a reading page (components/page-frame.tsx). */
-  --page-list: 72rem;
+  --page-list: 88rem;
   --page-reading: 48rem;
 
   /*
-   * Glass, in two thicknesses. Bars (the top bar, the section strip) are thin;
-   * menus, dialogs and toasts are thick, because their text must hold 4.5:1
-   * over whatever passes behind them. Text on glass uses --glass-ink(-soft).
+   * What is not the page. --glass is the frame: the column and the bars, a step off the page;
+   * --glass-thick and its kin what floats over it. All opaque: nothing behind is worth seeing
+   * through words.
    */
-  --glass: rgb(250 250 252 / 0.72);
-  --glass-thick: rgb(252 252 254 / 0.86);
-  /* A dialog with fields to fill: solid, so nothing behind it colours them. */
-  --glass-form: rgb(252 252 254);
-  /*
-   * The phone's sidebar sheet: it lies over the board's pictures, which may be
-   * black, so it is denser still; its smallest text keeps 4.5:1 over any of them.
-   */
-  --glass-sheet: rgb(252 252 254 / 0.94);
-  --glass-edge: rgb(255 255 255 / 0.8);
-  --glass-line: rgb(0 0 0 / 0.08);
-  --glass-shadow: 0 10px 40px -12px rgb(0 0 0 / 0.18);
-  --glass-ink: #1d1d1f;
-  --glass-ink-soft: #3c3c43;
-  --glass-blur: blur(24px) saturate(180%);
-  --glass-blur-thick: blur(40px) saturate(190%);
-  --scrim: rgb(0 0 0 / 0.24);
-  /* The accent's faint glow at the top left of every page, and a selection in its hue. */
-  --accent-wash: rgb(0 113 227 / 0.09);
-  --accent-selection: #0071e333;
-  --wash:
-    radial-gradient(80rem 40rem at 0% -10%, var(--accent-wash), transparent 65%),
-    radial-gradient(60rem 36rem at 100% 0%, rgb(52 199 89 / 0.06), transparent 60%);
+  --glass: #f5f7f6;
+  --glass-thick: #ffffff;
+  --glass-form: #ffffff;
+  --glass-sheet: #ffffff;
+  --glass-edge: #0000;
+  --glass-line: #d9dedb;
+  --glass-shadow: 0 0 #0000;
+  --glass-ink: #161a18;
+  --glass-ink-soft: #525a56;
+  --glass-blur: none;
+  --glass-blur-thick: none;
+  --scrim: rgb(12 20 16 / 0.32);
+  --accent-selection: #2068d833;
+  --accent-wash: var(--tint);
 
   --raised: #ffffff;
   --stage: #000000;
-  --stage-foreground: #f5f5f7;
-  --stage-muted: #c7c7cc;
+  --stage-foreground: #f2f5f3;
+  --stage-muted: #c3cac6;
   --stage-border: rgb(255 255 255 / 0.16);
 
-  --link: #0066cc;
-  --busy: #34c759;
-  --waiting: #ff9500;
-  --waiting-wash: #fff1db;
-  --waiting-ink: #8a4b00;
-  --idle: #8e8e93;
-  --ended: #c7c7cc;
-  /* The Sessions list's state marks: each at least 3:1 against every row background (resting,
-     hover, chosen, the needs-you wash), told apart by shape as well. What runs here is in colour
-     (busy green while it works or idles, orange when it needs you), what does not is grey. */
-  --mark-busy: #248a3d;
-  --mark-waiting: #c75c00;
-  --mark-quiet: #86868b;
-  /* The Sessions list's shades (lib/session-row.ts): what runs here, working or idle; the
-     needs-you wash is --waiting-wash. A hover keeps the shade (it draws a ring), so no hovered row
-     reads as another state. Every ink of a row's line 2 keeps 4.5:1 on each, in both themes, and
-     each is at least ΔE 6 from the others and the plain row (lib/session-row.test.ts). */
-  --busy-wash: #e0f5e5;
-  --idle-wash: #eff9f1;
+  --link: #1d5fc6;
+  --busy: #1f9d55;
+  --waiting: #e06c00;
+  --waiting-wash: #fdf1e3;
+  --waiting-ink: #8a4300;
+  --idle: #7b847f;
+  --ended: #c3cac6;
+  /* The state marks: each at least 3:1 against every row background, told apart by shape as well.
+     What works is green, what waits on you orange, everything else grey. */
+  --mark-busy: #1b8a4a;
+  --mark-waiting: #c45a00;
+  --mark-quiet: #717a75;
+  /* The Sessions list's rows carry no shade for a state: the mark says it. These are the frame's
+     own colour; the needs-you wash is --waiting-wash. */
+  --busy-wash: #f5f7f6;
+  --idle-wash: #f5f7f6;
 
   /* Code (components/code-block.tsx, lib/code.ts): its surface and its tokens' colours, each at
      least 4.5:1 on --code-bg. */
-  --code-bg: #f4f4f7;
-  --code-plain: #1d1d1f;
-  --code-comment: #5f5f66;
+  --code-bg: #f7f8f7;
+  --code-plain: #161a18;
+  --code-comment: #5f6863;
   --code-keyword: #a8236b;
   --code-string: #11683a;
   --code-constant: #0b57b0;
@@ -158,13 +160,13 @@
   --code-inserted: #11683a;
   --code-deleted: #b0222f;
 
-  --chart-1: #0071e3;
-  --chart-2: #34c759;
-  --chart-3: #ff9500;
-  --chart-4: #8e8e93;
-  --chart-5: #c7c7cc;
+  --chart-1: #2068d8;
+  --chart-2: #1f9d55;
+  --chart-3: #e06c00;
+  --chart-4: #7b847f;
+  --chart-5: #c3cac6;
 
-  /* The sidebar is a pane of glass: its rows read in the glass inks; the chosen one is a blue pill. */
+  /* The column is the frame: its rows read in ink, the chosen one stands on the grey fill. */
   --sidebar: var(--glass);
   --sidebar-foreground: var(--glass-ink);
   --sidebar-primary: var(--primary);
@@ -179,76 +181,67 @@
 
 /* The owner chose dark, or the system is dark while the theme follows it. */
 :root.dark {
-  --background: #000000;
-  --foreground: #f5f5f7;
-  --card: #1c1c1e;
-  --card-foreground: #f5f5f7;
-  --primary: #0a72e8;
-  --primary-foreground: #ffffff;
-  --secondary: rgb(118 118 128 / 0.24);
-  --secondary-foreground: #f5f5f7;
-  --muted: #1c1c1e;
-  --muted-foreground: #aaaaaf;
-  --accent: rgb(118 118 128 / 0.24);
-  --accent-foreground: #f5f5f7;
-  --destructive: #ff6961;
-  --destructive-wash: #3a1d1d;
-  --destructive-ink: #ff9b95;
-  --border: #2c2c2e;
-  --input: #3a3a3c;
-  --ring: #0a84ff;
+  --background: #121513;
+  --foreground: #e8ecea;
+  --card: #121513;
+  --card-foreground: #e8ecea;
+  --primary: #e8ecea;
+  --primary-foreground: #121513;
+  --secondary: rgb(220 240 230 / 0.08);
+  --secondary-foreground: #e8ecea;
+  --muted: #1d211f;
+  --muted-foreground: #9da6a1;
+  --accent: rgb(220 240 230 / 0.08);
+  --accent-foreground: #e8ecea;
+  --destructive: #ff7b72;
+  --destructive-wash: #38191a;
+  --destructive-ink: #ffa19a;
+  --border: #272c29;
+  --input: #3d4440;
+  --ring: #5b9dff;
 
-  --fill: rgb(118 118 128 / 0.24);
-  --fill-strong: rgb(118 118 128 / 0.34);
-  --tint: rgb(10 132 255 / 0.22);
-  --tint-ink: #8cc4ff;
+  --fill: rgb(220 240 230 / 0.08);
+  --fill-strong: rgb(220 240 230 / 0.14);
+  --tint: rgb(91 157 255 / 0.18);
+  --tint-ink: #a3c8ff;
 
-  --segment: rgb(118 118 128 / 0.24);
-  --segment-thumb: #636366;
-  --segment-shadow: 0 3px 8px rgb(0 0 0 / 0.3);
-  /* Not `none`: inside a box-shadow list it would drop the rings drawn with it. */
-  --card-shadow: 0 0 #0000;
-  /* A card is told from the black page by its fill; its edge is a faint hairline, not a ring. */
-  --card-edge: rgb(255 255 255 / 0.04);
-  --card-edge-inner: rgb(255 255 255 / 0.08);
-  --card-nested: #28282b;
-  --card-nested-line: #3a3a3d;
-  --lift-shadow: 0 10px 30px -10px rgb(0 0 0 / 0.7);
+  --segment: rgb(220 240 230 / 0.08);
+  --segment-thumb: #363c39;
+  --segment-shadow: 0 0 #0000;
+  --lift-shadow: 0 8px 24px -8px rgb(0 0 0 / 0.7);
+  --card-edge: #272c29;
+  --card-edge-inner: #323834;
+  --card-nested: #191d1b;
+  --card-nested-line: #2c322f;
 
-  --glass: rgb(28 28 30 / 0.78);
-  --glass-thick: rgb(36 36 38 / 0.84);
-  --glass-form: rgb(36 36 38);
-  --glass-sheet: rgb(36 36 38 / 0.9);
-  --glass-edge: rgb(255 255 255 / 0.12);
-  --glass-line: rgb(255 255 255 / 0.1);
-  --glass-shadow: 0 10px 40px -12px rgb(0 0 0 / 0.6);
-  --glass-ink: #f5f5f7;
-  --glass-ink-soft: #dadade;
-  --scrim: rgb(0 0 0 / 0.5);
-  --accent-wash: rgb(10 132 255 / 0.14);
-  --accent-selection: #0a84ff4d;
-  --wash:
-    radial-gradient(80rem 40rem at 0% -10%, var(--accent-wash), transparent 65%),
-    radial-gradient(60rem 36rem at 100% 0%, rgb(48 209 88 / 0.07), transparent 60%);
+  --glass: #0b0d0c;
+  --glass-thick: #1b1f1d;
+  --glass-form: #1b1f1d;
+  --glass-sheet: #1b1f1d;
+  --glass-line: #343a37;
+  --glass-ink: #e8ecea;
+  --glass-ink-soft: #abb4af;
+  --scrim: rgb(0 0 0 / 0.55);
+  --accent-selection: #5b9dff4d;
 
-  --raised: #1c1c1e;
+  --raised: #1b1f1d;
 
-  --link: #4da3ff;
-  --busy: #30d158;
-  --waiting: #ff9f0a;
-  --waiting-wash: #3d2a0a;
-  --waiting-ink: #ffd08a;
-  --idle: #8e8e93;
-  --ended: #48484a;
-  --mark-busy: #30d158;
-  --mark-waiting: #ff9f0a;
-  --mark-quiet: #8e8e93;
-  --busy-wash: #173322;
-  --idle-wash: #1a2a1f;
+  --link: #7cb1ff;
+  --busy: #3ecf7f;
+  --waiting: #ff9a3d;
+  --waiting-wash: #2a1f13;
+  --waiting-ink: #ffc188;
+  --idle: #838c87;
+  --ended: #454c48;
+  --mark-busy: #3ecf7f;
+  --mark-waiting: #ff9a3d;
+  --mark-quiet: #838c87;
+  --busy-wash: #0b0d0c;
+  --idle-wash: #0b0d0c;
 
-  --code-bg: #252528;
-  --code-plain: #ececf1;
-  --code-comment: #a0a0a8;
+  --code-bg: #181c1a;
+  --code-plain: #e8ecea;
+  --code-comment: #98a19c;
   --code-keyword: #ff85c0;
   --code-string: #86dc9a;
   --code-constant: #80bdff;
@@ -260,9 +253,11 @@
   --code-inserted: #86dc9a;
   --code-deleted: #ff9d94;
 
-  --chart-1: #0a84ff;
-  --chart-2: #30d158;
-  --chart-3: #ff9f0a;
+  --chart-1: #5b9dff;
+  --chart-2: #3ecf7f;
+  --chart-3: #ff9a3d;
+  --chart-4: #838c87;
+  --chart-5: #454c48;
 
   color-scheme: dark;
 }
@@ -277,64 +272,51 @@
  */
 
 /*
- * Accents. Blue is the tokens above. Each other one keeps white text at 4.5:1 on --primary,
- * --tint-ink at 4.5:1 on --tint over a card or glass, --link at 4.5:1 on the page and a card,
- * and --ring at 3:1 on the page, in light and in dark. None is orange (waiting on you), green
- * (working), red (deleting) or violet. Graphite keeps blue links: a grey link would read as
- * text (in dark a lighter blue, which holds 4.5:1 on its grey tint too).
+ * Accents. Blue is the tokens above. An accent colours links, the focus ring, a selection and what
+ * is unread; a filled button stays ink. Each keeps --tint-ink at 4.5:1 on --tint over the page,
+ * --link at 4.5:1 on every surface, and --ring at 3:1, in light and in dark. None is orange
+ * (waiting on you), green (working), red (deleting) or violet. Graphite keeps blue links: a grey
+ * link would read as text.
  */
 :root[data-accent="teal"] {
-  --primary: #00788c;
-  --ring: #0096ad;
-  --tint: rgb(0 150 173 / 0.13);
+  --ring: #0087a0;
+  --tint: rgb(0 135 160 / 0.12);
   --tint-ink: #005e6e;
-  --link: #00718a;
-  --accent-wash: rgb(0 150 173 / 0.08);
-  --accent-selection: #0096ad33;
+  --link: #006a80;
+  --accent-selection: #0087a033;
 }
 :root.dark[data-accent="teal"] {
-  --primary: #007d91;
   --ring: #40c8e0;
-  --tint: rgb(64 200 224 / 0.2);
+  --tint: rgb(64 200 224 / 0.18);
   --tint-ink: #9ae6f2;
   --link: #5ed0e6;
-  --accent-wash: rgb(64 200 224 / 0.11);
   --accent-selection: #40c8e04d;
 }
 :root[data-accent="pink"] {
-  --primary: #c9245f;
-  --ring: #e0306f;
-  --tint: rgb(224 48 111 / 0.12);
+  --ring: #d62a68;
+  --tint: rgb(214 42 104 / 0.1);
   --tint-ink: #a8174d;
-  --link: #c01f5a;
-  --accent-wash: rgb(224 48 111 / 0.07);
-  --accent-selection: #e0306f33;
+  --link: #b81c55;
+  --accent-selection: #d62a6833;
 }
 :root.dark[data-accent="pink"] {
-  --primary: #d12a65;
-  --ring: #ff4f7d;
-  --tint: rgb(255 55 95 / 0.22);
+  --ring: #ff6690;
+  --tint: rgb(255 102 144 / 0.18);
   --tint-ink: #ffb0c8;
-  --link: #ff7aa2;
-  --accent-wash: rgb(255 55 95 / 0.11);
-  --accent-selection: #ff375f4d;
+  --link: #ff8fb0;
+  --accent-selection: #ff66904d;
 }
 :root[data-accent="graphite"] {
-  --primary: #48484a;
-  --ring: #636366;
-  --tint: rgb(99 99 102 / 0.14);
-  --tint-ink: #2c2c2e;
-  --accent-wash: rgb(99 99 102 / 0.07);
-  --accent-selection: #63636633;
+  --ring: #5a625e;
+  --tint: rgb(22 40 32 / 0.12);
+  --tint-ink: #2a302d;
+  --accent-selection: #5a625e33;
 }
 :root.dark[data-accent="graphite"] {
-  --primary: #636366;
-  --ring: #aeaeb2;
-  --tint: rgb(174 174 178 / 0.22);
-  --tint-ink: #e5e5ea;
-  --link: #64b0ff;
-  --accent-wash: rgb(174 174 178 / 0.08);
-  --accent-selection: #aeaeb24d;
+  --ring: #abb4af;
+  --tint: rgb(220 240 230 / 0.18);
+  --tint-ink: #e8ecea;
+  --accent-selection: #abb4af4d;
 }
 
 /*
@@ -376,33 +358,11 @@
   --icon-slate: #a3b0c2;
 }
 
-/* Glass, reduced: the same panes, denser and less blurred, so what passes behind barely shows. */
-:root[data-glass="reduced"] {
-  --glass: rgb(250 250 252 / 0.92);
-  --glass-thick: rgb(252 252 254 / 0.96);
-  --glass-sheet: rgb(252 252 254 / 0.98);
-  --glass-blur: blur(12px) saturate(140%);
-  --glass-blur-thick: blur(20px) saturate(150%);
-}
-:root.dark[data-glass="reduced"] {
-  --glass: rgb(28 28 30 / 0.93);
-  --glass-thick: rgb(36 36 38 / 0.96);
-  --glass-sheet: rgb(36 36 38 / 0.98);
-}
-/* Glass, solid: opaque panes, no blur; menus and dialogs a step above the cards in dark. */
+/* The Glass setting from when bars and menus were translucent: every choice is opaque now. */
+:root[data-glass="reduced"],
 :root[data-glass="solid"] {
-  --glass: #ffffff;
-  --glass-thick: #ffffff;
-  --glass-form: #ffffff;
-  --glass-sheet: #ffffff;
   --glass-blur: none;
   --glass-blur-thick: none;
-}
-:root.dark[data-glass="solid"] {
-  --glass: #1c1c1e;
-  --glass-thick: #2c2c2e;
-  --glass-form: #2c2c2e;
-  --glass-sheet: #2c2c2e;
 }
 
 /*
@@ -454,9 +414,9 @@
    * the sidebar (whose --radius is a sheet's, 1.375rem: rounded-xl there drew a capsule) and in
    * every state and height, one line or two.
    */
-  --list-radius: calc(var(--radius) - 4px);
-  /* Between rows: enough of the page between two shaded rows that they read as two. */
-  --list-gap: var(--spacing);
+  --list-radius: 0.25rem;
+  /* Between rows: a hovered row and the open one beside it read as two. */
+  --list-gap: 1px;
   /* What a one-line row leaves beside its mark: half of it above the mark. */
   --list-mark-room: calc(var(--list-title-lh) + var(--list-line-h) - var(--list-mark));
   --list-mark-top: calc(var(--list-pad-y) + var(--list-mark-room) / 2);
@@ -521,16 +481,15 @@
 }
 
 @theme inline {
-  --font-sans:
-    system-ui, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text",
-    "Segoe UI", sans-serif;
-  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --font-sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
 
-  --radius-sm: calc(var(--radius) - 6px);
-  --radius-md: calc(var(--radius) - 4px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
-  --radius-2xl: calc(var(--radius) + 8px);
+  /* 4 for what sits inside a control, 6 for controls and rows, 8 for what holds them. */
+  --radius-sm: calc(var(--radius) - 2px);
+  --radius-md: var(--radius);
+  --radius-lg: calc(var(--radius) + 2px);
+  --radius-xl: calc(var(--radius) + 2px);
+  --radius-2xl: calc(var(--radius) + 2px);
 
   --ease-spring: var(--ease-spring);
   --ease-out-soft: var(--ease-out-soft);
@@ -597,16 +556,41 @@
 }
 
 /*
- * The shadow scale the registry components use. Controls are flat (xs), cards
- * barely lift (sm), what floats casts a long soft shadow (md for menus and
- * popovers, lg for dialogs and sheets). The specular rim of glass is added per
- * surface through --tw-inset-shadow below.
+ * The type scale: 12 for facts and labels, 13 for the interface, 14 for reading and writing, 18
+ * for a page's one figure or title. Text takes two weights, regular and semibold.
+ */
+@theme {
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base: 0.875rem;
+  --text-base--line-height: 1.375rem;
+  --text-lg: 1.125rem;
+  --text-lg--line-height: 1.5rem;
+}
+/* A phone is held further from the eye and read with a thumb on it: one step up. */
+:root[data-phone] {
+  --text-sm: 0.875rem;
+  --text-base: 0.9375rem;
+  /* The Sessions list stands on the page there, not on the frame. */
+  --busy-wash: var(--background);
+  --idle-wash: var(--background);
+  --bar-h: 3rem;
+  --gutter-w: 1.5rem;
+  --row-h: 2.75rem;
+  --row-two-h: 3.5rem;
+}
+
+/*
+ * The shadow scale the registry components use: nothing at rest casts one; menus and popovers (md)
+ * and dialogs and sheets (lg) do, short and close.
  */
 @theme {
   --shadow-xs: 0 0 #0000;
-  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.04);
-  --shadow-md: 0 12px 36px -10px rgb(0 0 0 / 0.24), 0 2px 6px rgb(0 0 0 / 0.06);
-  --shadow-lg: 0 28px 70px -18px rgb(0 0 0 / 0.36), 0 4px 14px rgb(0 0 0 / 0.08);
+  --shadow-sm: 0 0 #0000;
+  --shadow-md: 0 6px 20px -6px rgb(12 24 18 / 0.2), 0 1px 3px rgb(12 24 18 / 0.08);
+  --shadow-lg: 0 20px 48px -16px rgb(12 24 18 / 0.32), 0 2px 8px rgb(12 24 18 / 0.1);
 }
 
 /*
@@ -614,10 +598,6 @@
  * components use). The theme only sets their timing: surfaces arrive on the
  * spring and leave quickly; dialogs and sheets take the longer sheet curve.
  */
-/* Dialogs rise a little as they open. */
-:is([data-slot="dialog-content"], [data-slot="alert-dialog-content"])[data-state="open"] {
-  --tw-enter-translate-y: 0.75rem;
-}
 :is(
   [data-slot="popover-content"],
   [data-slot="dropdown-menu-content"],
@@ -662,7 +642,7 @@
   --tw-ease: var(--ease-exit);
 }
 :is([data-slot="sheet-content"], [data-slot="sidebar"][data-mobile="true"])[data-state="closed"] {
-  --tw-animation-duration: 220ms;
+  --tw-animation-duration: var(--duration-exit);
   --tw-ease: var(--ease-exit);
 }
 
@@ -678,16 +658,10 @@
   background-color: var(--card);
 }
 @utility card-pad {
-  padding: calc(var(--spacing) * 5);
-  @media (width >= 40rem) {
-    padding-inline: calc(var(--spacing) * 6);
-  }
+  padding: calc(var(--spacing) * 4);
 }
 @utility card-pad-compact {
-  padding: calc(var(--spacing) * 3.5) calc(var(--spacing) * 4);
-  @media (width >= 40rem) {
-    padding-inline: calc(var(--spacing) * 5);
-  }
+  padding: calc(var(--spacing) * 2.5) calc(var(--spacing) * 4);
 }
 
 /*
@@ -703,38 +677,41 @@
 }
 
 /*
- * One type scale. The page title is PageTitle's (components/page-frame.tsx); a section's title
- * (a group of cards, a block of a page) is `type-section`; a card's or a row's own title is
- * `type-card-title`; body is the page's 14 px (`text-sm`); meta is 12 px (`text-xs`) and nothing
- * people read is smaller. Text takes two weights, regular and semibold, buttons and pills too. Leading, tracking and
- * weight yield to an explicit `leading-*`, `tracking-*` or `font-*` on the same element.
+ * Titles. A page's name is in its bar (components/page-frame.tsx); a section's title (`type-section`)
+ * and a card's or a row's own (`type-card-title`) are the interface's size, semibold: weight and
+ * place tell a title, not size. Leading, tracking and weight yield to an explicit `leading-*`,
+ * `tracking-*` or `font-*` on the same element.
  */
+/* What a machine says beside a line's words: a time, a path, an id, a cost, a count of lines. */
+@utility fact {
+  color: var(--muted-foreground);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+
 @utility type-section {
-  font-size: 0.9375rem;
+  font-size: var(--text-sm);
   line-height: var(--tw-leading, 1.25rem);
-  letter-spacing: var(--tw-tracking, -0.01em);
+  letter-spacing: var(--tw-tracking, 0);
   font-weight: var(--tw-font-weight, 600);
 }
 @utility type-card-title {
-  font-size: 0.9375rem;
+  font-size: var(--text-sm);
   line-height: var(--tw-leading, 1.25rem);
   font-weight: var(--tw-font-weight, 600);
 }
 
 /*
- * Glass for the floating chrome (a utility, so it can apply at one width only:
- * `max-xl:glass`). Never on cards or list rows. Text on it reads in the glass inks.
+ * The frame, for a bar over the page (a utility, so it can apply at one width only:
+ * `max-xl:glass`). Never on cards or list rows.
  */
 @utility glass {
   --muted-foreground: var(--glass-ink-soft);
   --foreground: var(--glass-ink);
   background: var(--glass);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-  box-shadow:
-    inset 0 1px 0 var(--glass-edge),
-    0 0 0 1px var(--glass-line),
-    var(--glass-shadow);
+  box-shadow: 0 0 0 1px var(--glass-line);
   color: var(--glass-ink);
 }
 
@@ -751,21 +728,11 @@
     background: var(--background);
     color: var(--foreground);
     font-family: var(--font-sans);
-    font-size: 0.875rem;
+    font-size: var(--text-sm);
     line-height: 1.25rem;
-    letter-spacing: -0.006em;
     font-variant-numeric: tabular-nums;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-  }
-  /* A soft wash behind everything, on its own layer so scrolling never repaints it. */
-  body::before {
-    content: "";
-    position: fixed;
-    inset: 0;
-    z-index: -1;
-    background: var(--wash);
-    pointer-events: none;
   }
   a {
     color: var(--link);
@@ -784,17 +751,15 @@
   /*
    * Shapes. Buttons (every Button carries data-variant and data-size, even when
    * a Radix trigger renames its data-slot), toggles, chips and select triggers
-   * are capsules; fields are rounded rectangles.
+   * take the one radius of a control, fields with them.
    */
   [data-variant][data-size],
   [data-slot="toggle"],
   [data-slot="toggle-group"],
-  [data-slot="select-trigger"] {
-    --radius: 9999px;
-  }
+  [data-slot="select-trigger"],
   [data-slot="input"],
   [data-slot="textarea"] {
-    --radius: 1rem;
+    --radius: 0.375rem;
   }
   /* An empty checkbox is its edge: the state marks' grey, 3:1 on the page and on a card. */
   [data-slot="checkbox"] {
@@ -836,9 +801,6 @@
    */
   [data-app-header] a[data-variant]:not([data-variant="link"], [data-variant="default"]) {
     color: inherit;
-  }
-  [data-slot="tooltip-content"] {
-    --radius: 0.75rem;
   }
 
   /*
@@ -885,9 +847,8 @@
   }
 
   /*
-   * Glass surfaces. They take the thick glass as their background, a hairline
-   * edge, a specular rim along the top and the theme's spring. Text inside
-   * reads in the glass inks.
+   * What floats: a surface of its own, one line round it and the short shadow; the words inside
+   * read in its inks.
    */
   [data-slot="popover-content"],
   [data-slot="hover-card-content"],
@@ -908,14 +869,15 @@
     -webkit-backdrop-filter: var(--glass-blur-thick);
     backdrop-filter: var(--glass-blur-thick);
   }
-  /* Menus and lists: large continuous corners, rows inset concentrically. */
+  /* Menus and lists: 8 px round rows of 4. */
   [data-slot="popover-content"],
   [data-slot="dropdown-menu-content"],
   [data-slot="context-menu-content"],
   [data-slot="dropdown-menu-sub-content"],
   [data-slot="context-menu-sub-content"],
-  [data-slot="select-content"] {
-    --radius: 1.375rem;
+  [data-slot="select-content"],
+  [data-slot="hover-card-content"] {
+    --radius: 0.5rem;
   }
   [data-slot="dropdown-menu-item"],
   [data-slot="context-menu-item"],
@@ -927,38 +889,33 @@
   [data-slot="context-menu-sub-trigger"],
   [data-slot="select-item"],
   [data-slot="command-item"] {
-    --radius: 1.125rem;
+    --radius: 0.375rem;
   }
   [data-slot="command"] {
-    --radius: 1.125rem;
+    --radius: 0.5rem;
   }
-  /* Dialogs and alerts: the deep corners of an iOS sheet. */
   [data-slot="dialog-content"],
   [data-slot="alert-dialog-content"] {
-    --radius: 1.875rem;
+    --radius: 0.5rem;
   }
   [data-slot="dialog-content"]:has(form) {
     --background: var(--glass-form);
   }
-  [data-slot="hover-card-content"] {
-    --radius: 1.125rem;
-  }
 
   /*
-   * The sidebar: rows are pills, the chosen one a blue tint with a blue label
-   * (the system's selection), a hovered one the grey fill. Its badges are
-   * small capsules; the waiting count among them is orange.
+   * The sidebar: the chosen row stands on the stronger grey, a hovered one on the lighter. Only
+   * the waiting count among its badges is orange.
    */
   [data-slot="sidebar-menu-button"],
   [data-slot="sidebar-menu-sub-button"],
   [data-slot="sidebar-menu-badge"],
   [data-slot="sidebar-input"] {
-    --radius: 9999px;
+    --radius: 0.375rem;
   }
   [data-slot="sidebar-menu-button"][data-active="true"],
   [data-slot="sidebar-menu-sub-button"][data-active="true"] {
-    --sidebar-accent: var(--tint);
-    --sidebar-accent-foreground: var(--tint-ink);
+    --sidebar-accent: var(--fill-strong);
+    --sidebar-accent-foreground: var(--glass-ink);
   }
   [data-slot="sidebar-group-label"] {
     --sidebar-foreground: var(--glass-ink-soft);
@@ -971,26 +928,48 @@
 }
 
 /*
- * The sidebar is a pane of glass beside the page: thin glass, a hairline edge
- * and the specular rim, in the large corners of a sheet. It sits beside the
- * content rather than over it, so it casts no shadow. On a phone it is a
- * sheet of thick glass over the page.
+ * The column is part of the frame: flush to the window's edges, one line between it and the page.
+ * On a phone it is a sheet over the page.
  */
-[data-slot="sidebar-inner"] {
-  --radius: 1.375rem;
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-  box-shadow: inset 0 1px 0 var(--glass-edge);
+[data-slot="sidebar"][data-variant="floating"] > [data-slot="sidebar-container"] {
+  padding: 0;
+}
+[data-slot="sidebar"][data-variant="floating"] [data-slot="sidebar-inner"] {
+  border-width: 0 1px 0 0;
+  border-radius: 0;
+  box-shadow: none;
 }
 [data-slot="sidebar"][data-mobile="true"] {
   --sidebar: var(--glass-sheet);
-  -webkit-backdrop-filter: var(--glass-blur-thick);
-  backdrop-filter: var(--glass-blur-thick);
 }
 
 /*
- * Group labels read in the glass's soft ink at full strength (the stock label
- * fades it to 70%, below 4.5:1 on the glass). Outside any layer, so it wins
+ * One radius for a control, whatever its call site asks: a button, a chip and a toggle are never
+ * capsules. A dot, a count, a switch, a radio and a person stay round.
+ */
+[data-variant][data-size]:not(
+  [data-slot="badge"],
+  [data-slot="toggle-group"],
+  [data-slot^="toggle-group"]
+),
+[data-slot="toggle"],
+.chip {
+  border-radius: 0.375rem;
+}
+.segmented {
+  border-radius: 0.375rem;
+}
+.segmented > * {
+  border-radius: 0.25rem;
+}
+/* At a desk a control is an eighth lower than the registry's: 32, 28 and 24 px. */
+html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
+  --spacing: 0.21875rem;
+}
+
+/*
+ * Group labels read in the frame's soft ink at full strength (the stock label
+ * fades it to 70%, below 4.5:1 on the frame). Outside any layer, so it wins
  * over the registry's utility class.
  */
 [data-slot="sidebar-group-label"] {
@@ -998,8 +977,8 @@
 }
 
 /*
- * The dimming behind a dialog or sheet: lighter than shadcn's half black, so
- * the glass in front still has something to show through.
+ * The dimming behind a dialog or sheet: lighter than shadcn's half black, so the page stays
+ * readable behind it.
  */
 [data-slot="dialog-overlay"],
 [data-slot="alert-dialog-overlay"],
@@ -1099,16 +1078,11 @@
   border-radius: var(--card-radius);
 }
 
-/* Toasts are glass too; sonner draws them, the Toaster passes the popover colours. */
+/* Toasts float: sonner draws them, the Toaster passes the popover colours. */
 [data-sonner-toaster] [data-sonner-toast][data-styled="true"] {
-  --border-radius: 1.25rem;
+  --border-radius: 0.5rem;
   border-color: var(--glass-line);
-  box-shadow:
-    inset 0 1px 0 0 var(--glass-edge),
-    0 12px 36px -10px rgb(0 0 0 / 0.24),
-    0 2px 6px rgb(0 0 0 / 0.06);
-  -webkit-backdrop-filter: var(--glass-blur-thick);
-  backdrop-filter: var(--glass-blur-thick);
+  box-shadow: var(--shadow-md);
 }
 
 @layer components {
@@ -1158,21 +1132,9 @@
     color: #f5f5f7;
   }
 
-  /*
-   * The edge of the page under the floating top bar: what scrolls up blurs
-   * and fades out before it reaches the window's edge (iOS's scroll edge).
-   */
-  .scroll-edge::before {
-    content: "";
-    position: absolute;
-    inset: 0 0 -0.75rem;
-    z-index: -1;
-    -webkit-backdrop-filter: blur(8px);
-    backdrop-filter: blur(8px);
-    background: linear-gradient(to bottom, var(--background) 0%, transparent 100%);
-    -webkit-mask-image: linear-gradient(to bottom, #000 45%, transparent);
-    mask-image: linear-gradient(to bottom, #000 45%, transparent);
-    pointer-events: none;
+  /* The room above the bar, in the page's colour: what scrolls up ends there. */
+  .scroll-edge {
+    background: var(--background);
   }
 
   /*
@@ -1189,7 +1151,7 @@
     --muted-foreground: var(--foreground);
     position: relative;
     isolation: isolate;
-    padding: 3px;
+    padding: 2px;
     background: var(--segment);
   }
   .segmented > [aria-checked="true"] {
@@ -1200,7 +1162,7 @@
     position: absolute;
     z-index: -1;
     inset: 0;
-    border-radius: 9999px;
+    border-radius: inherit;
     background: var(--segment-thumb);
     box-shadow: var(--segment-shadow);
     transition: opacity var(--duration-ui) var(--ease-out-soft);
@@ -1211,37 +1173,37 @@
     }
   }
 
-  /* The accents as the Settings page shows them: each one's --primary, in the theme on. */
+  /* The accents as the Settings page shows them: each one's --ring, in the theme on. */
   .accent-swatch {
     background: var(--swatch);
     box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.08);
   }
   .accent-swatch[data-swatch="blue"] {
-    --swatch: #0071e3;
+    --swatch: #2068d8;
   }
   .accent-swatch[data-swatch="teal"] {
-    --swatch: #00788c;
+    --swatch: #0087a0;
   }
   .accent-swatch[data-swatch="pink"] {
-    --swatch: #c9245f;
+    --swatch: #d62a68;
   }
   .accent-swatch[data-swatch="graphite"] {
-    --swatch: #48484a;
+    --swatch: #5a625e;
   }
   .dark .accent-swatch {
     box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.14);
   }
   .dark .accent-swatch[data-swatch="blue"] {
-    --swatch: #0a84ff;
+    --swatch: #5b9dff;
   }
   .dark .accent-swatch[data-swatch="teal"] {
     --swatch: #40c8e0;
   }
   .dark .accent-swatch[data-swatch="pink"] {
-    --swatch: #ff4f7d;
+    --swatch: #ff6690;
   }
   .dark .accent-swatch[data-swatch="graphite"] {
-    --swatch: #aeaeb2;
+    --swatch: #abb4af;
   }
 
   /*
@@ -1270,18 +1232,12 @@
   }
 }
 
-/* Pressed controls give a little. */
 .press,
 [data-variant][data-size],
 [data-slot="toggle"] {
-  transition-property: color, background-color, border-color, box-shadow, opacity, transform;
+  transition-property: color, background-color, border-color, box-shadow, opacity;
   transition-duration: var(--duration-press);
   transition-timing-function: var(--ease-out-soft);
-}
-.press:active:not(:disabled),
-[data-variant][data-size]:active:not(:disabled),
-[data-slot="toggle"]:active:not(:disabled) {
-  transform: scale(0.97);
 }
 
 /* The lightbox opens on the spring and leaves quickly. */
@@ -1314,40 +1270,22 @@
   animation: vt-fade-out 160ms ease-in;
 }
 
-/* Route changes cross-fade where the browser supports view transitions. Nothing under the fade
-   takes a click while it runs, whatever its pointer-events: a press ends it (router.tsx). */
-::view-transition-old(root) {
-  animation: vt-fade-out 120ms ease-in both;
-}
+/* A route change shows at once: no fade between two pages, and nothing under one to miss a click. */
+::view-transition-old(root),
 ::view-transition-new(root) {
-  animation: vt-fade-in 180ms var(--ease-out-soft) both;
-}
-
-/* Continuous (squircle) corners where the browser draws them. */
-@supports (corner-shape: squircle) {
-  [data-slot="card"],
-  [data-slot="popover-content"],
-  [data-slot="dropdown-menu-content"],
-  [data-slot="context-menu-content"],
-  [data-slot="select-content"],
-  [data-slot="dialog-content"],
-  [data-slot="alert-dialog-content"],
-  [data-slot="sheet-content"],
-  .squircle {
-    corner-shape: superellipse(1.6);
-  }
+  animation: none;
 }
 
 /* A report or a plan in Markdown: the session's own words, set for reading. */
 .prose-report {
   max-width: 74ch;
-  font-size: 15px;
+  font-size: var(--text-base);
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
 /* A subagent's step in the chat view: the same reading, smaller. */
 .prose-report.chat-prose-small {
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .prose-report > :first-child {
   margin-top: 0;
@@ -1395,18 +1333,18 @@
   font-weight: 600;
 }
 .prose-report code {
-  border-radius: 0.375rem;
+  border-radius: 0.25rem;
   background: var(--fill);
-  padding: 0.08em 0.35em;
+  padding: 0.08em 0.3em;
   font-family: var(--font-mono);
-  font-size: 0.86em;
+  font-size: 0.93em;
 }
 .prose-report pre {
   overflow-x: auto;
-  border-radius: 0.75rem;
+  border-radius: 0.375rem;
   background: var(--muted);
-  padding: 0.75rem 1rem;
-  font-size: 13px;
+  padding: 0.625rem 0.75rem;
+  font-size: var(--text-xs);
   line-height: 1.5;
 }
 .prose-report pre code {
@@ -1431,7 +1369,7 @@
   /* Words stay whole in a cell: a wide table scrolls inside its frame instead of breaking them. */
   overflow-wrap: normal;
   border-collapse: collapse;
-  font-size: 14px;
+  font-size: var(--text-sm);
   line-height: 1.45;
 }
 .prose-report :is(th, td) {
@@ -1463,7 +1401,7 @@
  */
 .chat-measure {
   max-width: calc(74ch - var(--chat-in, 0px));
-  font-size: 15px;
+  font-size: var(--text-base);
   line-height: 1.6;
 }
 
@@ -1475,7 +1413,8 @@
  */
 .code-block {
   min-width: 0;
-  border-radius: 0.625rem;
+  border: 1px solid var(--border);
+  border-radius: 0.375rem;
   background: var(--code-bg);
   color: var(--code-plain);
 }
@@ -1489,7 +1428,7 @@
   gap: 0.5rem;
   padding: 0.125rem 0.25rem 0 0.75rem;
   color: var(--muted-foreground);
-  font-size: 0.6875rem;
+  font-size: var(--text-xs);
   line-height: 1rem;
 }
 .code-head > :first-child {
@@ -1518,10 +1457,6 @@
   font-size: 0.75rem;
   line-height: 1.5;
   tab-size: 4;
-}
-.prose-report .code-block pre {
-  padding: 0 0.875rem 0.75rem;
-  font-size: 0.8125rem;
 }
 .code-block pre code {
   background: none;
@@ -1805,23 +1740,11 @@
   animation: none !important;
 }
 
-/* Reduced transparency and more contrast: every glass turns solid. */
+/* Reduced transparency: what lies over a picture turns solid. More contrast: darker words and lines. */
 @media (prefers-reduced-transparency: reduce) {
-  :root {
-    --glass: var(--card);
-    --glass-thick: var(--card);
-    --glass-form: var(--card);
-    --glass-sheet: var(--card);
-    --glass-blur: none;
-    --glass-blur-thick: none;
-  }
   .glass-dark,
   .glass-media {
     background: #2c2c2e;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
-  .scroll-edge::before {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
@@ -1831,31 +1754,23 @@
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
-:root[data-glass="solid"] .scroll-edge::before {
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
 
 @media (prefers-contrast: more) {
   :root {
-    --muted-foreground: #48484a;
-    --border: #aeaeb2;
-    --glass-line: rgb(0 0 0 / 0.35);
-    --glass: var(--card);
-    --glass-thick: var(--card);
-    --glass-form: var(--card);
-    --glass-sheet: var(--card);
-    --glass-blur: none;
-    --glass-blur-thick: none;
-    --tint-ink: #00438c;
+    --muted-foreground: #3c433f;
+    --border: #98a19c;
+    --card-edge: #98a19c;
+    --glass-line: #7b847f;
+    --tint-ink: #0f3f8a;
   }
 }
 @media (prefers-contrast: more) {
   :root.dark {
-    --muted-foreground: #d1d1d6;
-    --border: #636366;
-    --glass-line: rgb(255 255 255 / 0.4);
-    --tint-ink: #b5d8ff;
+    --muted-foreground: #ccd3cf;
+    --border: #69726d;
+    --card-edge: #69726d;
+    --glass-line: #838c87;
+    --tint-ink: #c4dcff;
   }
 }
 
