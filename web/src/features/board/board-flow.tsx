@@ -19,7 +19,7 @@ import { CardGrid, type Reveal } from './card-grid';
 import { entryTitle } from './entry-title';
 
 /** Where an open section's heading sticks: just under the app's floating bar. */
-const STICK = 60;
+const STICK = 48;
 
 const nameOf = (entry: BoardEntry) => {
   const title = entryTitle(entry);
@@ -86,7 +86,7 @@ function useStuck(open: boolean) {
 
 /**
  * A section's heading. Open or partly open, it is the section's name and count, sticking under
- * the app's bar while the cards scroll by (glass only while it floats over them); it closes the
+ * the app's bar while the cards scroll by (on the frame's ground only while it floats over them); it closes the
  * section. Closed, it is one line with the count, the newest names in it and when it was last
  * active; the whole line opens it in place. The same button either way, so the focus stays on
  * it.
@@ -108,23 +108,21 @@ function SectionHeading({
   const names = open ? [] : entries.slice(0, 4).map(nameOf);
   const rest = entries.length - names.length;
   const newest = entries.reduce((max, e) => Math.max(max, e.lastActive), 0);
-  const ring = 'outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50';
+  const ring = 'outline-none focus-visible:ring-2 focus-visible:ring-ring';
   const inner = (
     <>
       {collapsible && (
         <ChevronDown
           aria-hidden="true"
           className={cn(
-            'size-4 shrink-0 text-muted-foreground transition-transform duration-200',
+            'size-4 shrink-0 text-muted-foreground transition-transform duration-[var(--duration-ui)]',
             !open && '-rotate-90',
           )}
         />
       )}
       <Mark id={id} />
       <span className="shrink-0">{label}</span>
-      <span className="shrink-0 font-normal text-muted-foreground tabular-nums">
-        {countLabel(entries)}
-      </span>
+      <span className="fact shrink-0 font-normal">{countLabel(entries)}</span>
       {!open && (
         <>
           <span className="ml-2 min-w-0 flex-1 truncate font-normal text-muted-foreground max-sm:hidden">
@@ -132,30 +130,28 @@ function SectionHeading({
             {rest > 0 && ` and ${rest} more`}
           </span>
           {newest > 0 && (
-            <span className="ml-auto shrink-0 font-normal text-muted-foreground text-xs">
-              {ago(newest, now)}
-            </span>
+            <span className="fact ml-auto shrink-0 font-normal">{ago(newest, now)}</span>
           )}
         </>
       )}
     </>
   );
-  // Open: the heading as a quiet pill (glass while it floats). Closed: a folded stack of cards,
-  // on the cards' own surface, so it reads as cards to open rather than as a filter.
+  // Open: the heading as plain words (on the frame while it floats). Closed: one line, a line above
+  // it, as a folded group of any list.
   const shape = open
     ? cn(
-        'press flex h-8 w-fit items-center gap-2 rounded-full px-3 font-semibold text-sm transition-[background-color,box-shadow] duration-200',
-        collapsible && 'hover:bg-accent',
+        'flex h-8 w-fit items-center gap-2 rounded-md px-3 font-semibold text-sm',
+        collapsible && 'hover:bg-fill',
         stuck && 'glass',
       )
-    : 'card flex h-11 w-full min-w-0 items-center gap-2 px-3.5 text-left font-semibold text-sm transition-shadow hover:shadow-lift';
+    : 'flex h-11 w-full min-w-0 items-center gap-2 border-t px-1 text-left font-semibold text-sm hover:bg-fill';
   return (
     <>
       <div ref={sentinel} aria-hidden="true" className="h-0" />
       <h2
         id={`section-${id}`}
         className={cn(open && 'sticky z-20 -ml-3 mb-2 w-fit')}
-        style={open ? { top: STICK } : undefined}
+        style={open ? { top: 'calc(var(--bar-h) + 0.25rem)' } : undefined}
       >
         {collapsible ? (
           <button
@@ -242,7 +238,7 @@ export function BoardFlow({
                         [next]?.focus({ preventScroll: true }),
                     );
                   }}
-                  className="press mt-3 flex h-9 items-center gap-1.5 rounded-full bg-fill px-4 font-medium text-sm outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                  className="mt-3 flex h-9 items-center gap-1.5 rounded-md bg-fill px-3 font-semibold text-sm outline-none hover:bg-fill-strong focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   Show all {section.entries.length}
                   <ChevronDown aria-hidden="true" className="size-4 text-muted-foreground" />
