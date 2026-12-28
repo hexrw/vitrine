@@ -117,7 +117,7 @@ describe('raising', () => {
     const r = raiseNotification(
       db,
       {
-        kind: 'plugin-update',
+        kind: 'master-checkin',
         title: 'shop-tools 1.3 is out',
         body: 'From 1.2.',
         about: { type: 'plugin', id: 'shop-tools@acme' },
@@ -127,7 +127,7 @@ describe('raising', () => {
     expect(r.outcome).toBe('added');
     const n = getNotification(db, r.id ?? '');
     expect(n).toMatchObject({
-      kind: 'plugin-update',
+      kind: 'master-checkin',
       title: 'shop-tools 1.3 is out',
       body: 'From 1.2.',
       severity: 'info',
@@ -142,7 +142,7 @@ describe('raising', () => {
 
   test('a second raise with the key folds: count, latest time, unread and back from dismissed', () => {
     clear();
-    const input = { kind: 'store', title: 'Store at schema 18', key: 'store:18' };
+    const input = { kind: 'done', title: 'Store at schema 18', key: 'store:18' };
     const first = raiseNotification(db, input, { now: T0 });
     markRead(db, [first.id ?? ''], true, T0 + 1);
     dismiss(db, [first.id ?? ''], T0 + 2);
@@ -555,6 +555,75 @@ describe('the settings of what counts', () => {
     expect(parseSettingsPatch({ inboxFinishedAfterMinutes: 0 })).toEqual({
       inboxFinishedAfterMinutes: 0,
     });
+  });
+});
+
+describe('quiet kinds', () => {
+  const marks = (id: string) =>
+    db
+      .select({ readAt: t.notifications.readAt, dismissedAt: t.notifications.dismissedAt })
+      .from(t.notifications)
+      .where(eq(t.notifications.id, id))
+      .get();
+
+  test('one arrives read: listed, and counted nowhere; a warning of the kind counts', () => {
+    clear();
+    const about = { type: 'session', id: 'cart' };
+    const id = keyed('resumed', 'resumed:1', { about });
+    expect(listInbox(db).notifications.map((n) => n.id)).toEqual([id]);
+    expect(marks(id)).toEqual({ readAt: T0, dismissedAt: null });
+    expect(listInbox(db).unread).toBe(0);
+    expect(inboxSummary(db, T0)).toEqual({ unread: 0, recent: [] });
+    expect(sessionInboxMarks(db).size).toBe(0);
+    keyed('resumed', 'resumed:2', { about, severity: 'warning' });
+    expect(inboxSummary(db, T0)).toMatchObject({ unread: 1, recent: [{ kind: 'resumed' }] });
+    expect(sessionInboxMarks(db).get('cart')).toEqual({ unread: 1, warning: true });
+  });
+
+  test('a fold leaves the marks: read stays read, dismissed stays away, unread stays unread', () => {
+    clear();
+    const id = keyed('archived', 'a');
+    keyed('archived', 'a', {}, T0 + 1);
+    expect(marks(id)).toEqual({ readAt: T0, dismissedAt: null });
+    expect(getNotification(db, id)).toMatchObject({ count: 2, latestAt: T0 + 1 });
+    dismiss(db, [id], T0 + 2);
+    keyed('archived', 'a', {}, T0 + 3);
+    expect(listInbox(db).notifications).toEqual([]);
+    expect(getNotification(db, id)?.count).toBe(3);
+    // A warning brings it back, and the next quiet one leaves that unread.
+    keyed('archived', 'a', { severity: 'warning' }, T0 + 4);
+    expect(marks(id)).toEqual({ readAt: null, dismissedAt: null });
+    keyed('archived', 'a', {}, T0 + 5);
+    expect(marks(id)).toEqual({ readAt: null, dismissedAt: null });
+  });
+
+  test('several folded into one are quiet too, unless one of them is a warning', () => {
+    clear();
+    foldTogether(db, 'quiet', T0 + 60_000);
+    keyed('resumed', 'resumed:1');
+    keyed('resumed', 'resumed:2', {}, T0 + 1);
+    const [n] = listInbox(db).notifications;
+    expect(n).toMatchObject({ count: 2, readAt: T0 });
+    dismiss(db, [n?.id ?? ''], T0 + 2);
+    keyed('resumed', 'resumed:3', {}, T0 + 3);
+    expect(listInbox(db).notifications).toEqual([]);
+    keyed('resumed', 'resumed:4', { severity: 'warning' }, T0 + 4);
+    expect(listInbox(db)).toMatchObject({ unread: 1, notifications: [{ count: 4 }] });
+    foldTogether(db, 'over', 0);
+  });
+
+  test('the owner’s choice of kinds counts from then on; muted keeps nothing', () => {
+    clear();
+    const before = keyed('done', 'before');
+    setSettings(db, { inboxQuiet: ['done', 'slept'] });
+    const quiet = sendNotification(db, { title: 'Shipped', kind: 'done' }, 'sender', T0);
+    expect(quiet).toMatchObject({ outcome: 'added', notification: { readAt: T0 } });
+    // What was there keeps its mark; a kind taken off the list counts again.
+    expect(marks(before)?.readAt).toBeNull();
+    expect(marks(keyed('archived', 'loud'))?.readAt).toBeNull();
+    // In both lists (as slept is by default): muted wins.
+    expect(raiseNotification(db, { kind: 'slept', title: 'x' }).outcome).toBe('muted');
+    resetSettings(db, ['inboxQuiet']);
   });
 });
 

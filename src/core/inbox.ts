@@ -5,8 +5,9 @@
 // /api/inbox go through sendNotification, which keeps a sender to the kinds sessions may send,
 // scopes its keys to itself and holds it to a rate limit. A raise with a key that is already
 // stored folds into that notification (count, latest time, unread again, back from dismissed),
-// so a repeated event never floods the Inbox. A muted kind is not stored at all. The hourly sweep
-// removes what was last raised longer ago than `inboxKeepDays`.
+// so a repeated event never floods the Inbox. A muted kind is not stored at all; one of a quiet
+// kind is stored read, so that it can be found and does not count. The hourly sweep removes what
+// was last raised longer ago than `inboxKeepDays`.
 //
 // Text from a session or from outside is untrusted: it is stored as plain text, one line for the
 // title, capped, without control characters, and never rendered as HTML or Markdown. What a
@@ -394,6 +395,15 @@ export interface RaiseResult {
   sessionId: string | null;
 }
 
+/**
+ * Whether one arrives read, so that it is kept and does not count: the owner keeps its kind quiet
+ * (`inboxQuiet`). A warning never does, nor what only the owner clears.
+ */
+function arrivesRead(db: Db, kind: string, severity: InboxSeverity): boolean {
+  if (severity === 'warning' || OWNER_KINDS.includes(kind)) return false;
+  return (getSettings(db).inboxQuiet ?? []).includes(kind);
+}
+
 /** Whether the owner muted the kind; one only the owner clears never is. */
 export function isMuted(db: Db, kind: string): boolean {
   if (OWNER_KINDS.includes(kind)) return false;
@@ -505,8 +515,9 @@ function gather(db: Db, id: string, kind: string, now: number): RaiseResult | nu
     raisedBy: 'vitrine',
     count,
     latestAt: now,
-    readAt: null,
-    dismissedAt: null,
+    // One that arrived read leaves the marks as they are.
+    readAt: added.readAt === null ? null : first.readAt,
+    dismissedAt: added.readAt === null ? null : (group?.dismissedAt ?? null),
   };
   const groupId = group?.id ?? newId();
   if (group) {
@@ -525,7 +536,7 @@ function gather(db: Db, id: string, kind: string, now: number): RaiseResult | nu
 
 /**
  * Raises a notification: the one function every part of Vitrine uses. A muted kind stores
- * nothing; a key already stored folds into that notification. Throws InboxError when what it is
+ * nothing; a quiet one arrives read; a key already stored folds into that notification. Throws InboxError when what it is
  * about is not in the store or the title is empty.
  */
 export function raiseNotification(
@@ -544,6 +555,7 @@ export function raiseNotification(
   const placed = place(db, input.about);
   if (isMuted(db, input.kind)) return { outcome: 'muted', id: null, sessionId: placed.sessionId };
   const from = options.from ?? null;
+  const read = arrivesRead(db, input.kind, severity);
   const fields = {
     kind: input.kind,
     title,
@@ -569,8 +581,8 @@ export function raiseNotification(
           ...fields,
           count: sql`${t.notifications.count} + 1`,
           latestAt: now,
-          readAt: null,
-          dismissedAt: null,
+          // One that arrives read leaves the marks as they are: read or dismissed, it stays so.
+          ...(read ? {} : { readAt: null, dismissedAt: null }),
         })
         .where(eq(t.notifications.id, old.id))
         .run();
@@ -578,7 +590,15 @@ export function raiseNotification(
     }
     const id = newId();
     db.insert(t.notifications)
-      .values({ id, ...fields, key, count: 1, createdAt: now, latestAt: now })
+      .values({
+        id,
+        ...fields,
+        key,
+        count: 1,
+        createdAt: now,
+        latestAt: now,
+        readAt: read ? now : null,
+      })
       .run();
     const folded = fields.raisedBy === 'vitrine' ? gather(db, id, input.kind, now) : null;
     return folded ?? { outcome: 'added', id, sessionId: placed.sessionId };
