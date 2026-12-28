@@ -1158,7 +1158,7 @@ export class TerminalBridge {
     );
 
     // Back to just before a prompt, in a copy the session goes on in (rewind.ts; docs/sessions.md,
-    // "Rewind to here"), and Claude Code's own menu that restores files.
+    // "Rewind to before this"), and Claude Code's own menu that restores files.
     app.post(`${HOSTED_PREFIX}/:id/rewind`, async (c) => {
       const { at } = await jsonBody(c.req.raw);
       if (typeof at !== 'string') return c.json({ error: 'expected { at: string }' }, 400);

@@ -1,6 +1,7 @@
 import type { HostedBranchResponse, HostedSession } from '@shared/types';
 import { useSyncExternalStore } from 'react';
 import type { BranchPoint } from '@/lib/branch';
+import { rowOfMenu } from '@/lib/return-focus';
 
 // The Branch dialog: open or not, and for which session and message. Asked for from a session's
 // menus, the palette and a message's menu in the chat; the dialog loads the first time.
@@ -20,9 +21,11 @@ interface State {
   /** Counts the openings, so each starts afresh. */
   seq: number;
   target: BranchTarget | null;
+  /** The message or row whose menu asked: the focus goes back there when no branch is made. */
+  from: HTMLElement | null;
 }
 
-let state: State = { open: false, seq: 0, target: null };
+let state: State = { open: false, seq: 0, target: null, from: null };
 const listeners = new Set<() => void>();
 const followers = new Set<(made: HostedBranchResponse, target: BranchTarget) => void>();
 
@@ -35,11 +38,12 @@ function set(next: State): void {
 
 export function openBranch(target: BranchTarget): void {
   void loadBranchDialog();
-  set({ open: true, seq: state.seq + 1, target });
+  set({ open: true, seq: state.seq + 1, target, from: rowOfMenu() });
 }
 
-export function closeBranch(): void {
-  if (state.open) set({ ...state, open: false });
+/** `made`: a branch was made, whose session takes the focus. */
+export function closeBranch(made = false): void {
+  if (state.open) set({ ...state, open: false, from: made ? null : state.from });
 }
 
 function subscribe(listener: () => void) {

@@ -55,17 +55,23 @@ function prepare(piece: Piece, path: string, oldPath: string | null, dark: boole
  * One file's diff, unified or side by side, with syntax highlighting. A long
  * diff is cut between hunks into pieces that are prepared and drawn one task
  * at a time; in 'commits' mode each commit gets its hash and subject above it.
+ * `wrap`: long lines go on under themselves, for where all of it must be in view;
+ * `onDrawn` is told once every piece stands on the page.
  */
 export default function DiffViewer({
   text,
   path,
   oldPath,
   mode,
+  wrap = false,
+  onDrawn,
 }: {
   text: string;
   path: string;
   oldPath: string | null;
   mode: DiffMode;
+  wrap?: boolean;
+  onDrawn?: () => void;
 }): ReactNode {
   const dark = useDarkMode();
   const pieces = piecesOf(text);
@@ -115,6 +121,9 @@ export default function DiffViewer({
 
   const shown = new Map(ready.map((r) => [r.key, r.file]));
   const waiting = pieces.length - ready.length;
+  useEffect(() => {
+    if (waiting === 0) onDrawn?.();
+  }, [waiting, onDrawn]);
   return (
     <div className="diff-host grid gap-2">
       {pieces.map((piece, index) => {
@@ -137,7 +146,7 @@ export default function DiffViewer({
                   }
                   diffViewTheme={dark ? 'dark' : 'light'}
                   diffViewHighlight
-                  diffViewWrap={false}
+                  diffViewWrap={wrap}
                   diffViewFontSize={12}
                 />
               </div>

@@ -139,6 +139,8 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
     await card.getByRole('button', { name: 'Allow once' }).click();
     expect(await decision(answer)).toEqual({ behavior: 'allow' });
     await expect(chat.locator('[data-request-ended="answered"]')).toContainText('Allowed once');
+    // It says so for a few seconds, not for the minute the server keeps it.
+    await expect(chat.locator('[data-request-ended]')).toHaveCount(0, { timeout: 8_000 });
     // The card gone, the focus is in the message box, not on the page.
     const message = chat.locator('[data-chat-input]');
     await expect(message).toBeFocused();
@@ -196,6 +198,60 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
     await page.waitForTimeout(200);
     await expect(allowOnce).toBeEnabled();
     await allowOnce.click();
+    expect(await decision(answer)).toEqual({ behavior: 'allow' });
+
+    // An edit of one line among three: the other two stay, and the numbers are of what changes.
+    answer = ask({
+      tool_name: 'Edit',
+      tool_input: {
+        file_path: join(shop, 'sum.ts'),
+        old_string: 'const a = 1;\nconst b = 2;\nreturn a;',
+        new_string: 'const a = 1;\nconst b = 3;\nreturn a;',
+      },
+    });
+    await expect(card).toContainText('1 added, 1 removed');
+    await expect(card.locator('.diff-tailwindcss-wrapper')).toContainText('const b = 3;');
+    await card.getByRole('button', { name: 'Allow once' }).click();
+    expect(await decision(answer)).toEqual({ behavior: 'allow' });
+    // One that changes nothing says so, and has no diff.
+    const same = 'return a;';
+    answer = ask({
+      tool_name: 'Edit',
+      tool_input: { file_path: join(shop, 'sum.ts'), old_string: same, new_string: same },
+    });
+    await expect(card).toContainText('Changes nothing: the old and the new text are the same');
+    await expect(card.locator('[data-asked="edit"]')).toHaveCount(0);
+    await card.getByRole('button', { name: 'Allow once' }).click();
+    expect(await decision(answer)).toEqual({ behavior: 'allow' });
+
+    // An edit: a diff, no JSON, the path once. Longer than its box, the key first reads it on.
+    const file = join(shop, 'total.ts');
+    const lines = (word: string) =>
+      Array.from({ length: 30 }, (_, i) => `const ${word}${i} = ${i};`).join('\n');
+    answer = ask({
+      tool_name: 'Edit',
+      tool_input: { file_path: file, old_string: lines('was'), new_string: lines('now') },
+    });
+    const diff = card.locator('[data-asked="edit"]');
+    await expect(diff.locator('.diff-tailwindcss-wrapper')).toContainText('const now29 = 29;');
+    await expect(card).toContainText('Claude wants to edit a file');
+    await expect(card).toContainText('30 added, 30 removed');
+    await expect(card).not.toContainText('old_string');
+    expect(((await card.textContent()) ?? '').split('total.ts').length - 1).toBe(1);
+    const diffBox = await diff.boundingBox();
+    expect(diffBox?.height ?? 0).toBeLessThanOrEqual(900 * 0.4 + 1);
+    await expect(allowOnce).toBeInViewport({ ratio: 1 });
+    await expect(allowOnce.locator('kbd')).toHaveCount(0);
+    const more = card.getByRole('button', { name: 'Read on' });
+    await expect(more).toBeVisible();
+    await page.waitForTimeout(600);
+    for (let i = 0; i < 30 && (await more.count()) > 0; i++) {
+      await page.keyboard.press('ControlOrMeta+Enter');
+      await page.waitForTimeout(50);
+    }
+    await expect(allowOnce.locator('kbd')).toBeVisible();
+    await page.waitForTimeout(600);
+    await page.keyboard.press('ControlOrMeta+Enter');
     expect(await decision(answer)).toEqual({ behavior: 'allow' });
 
     // Always: Claude Code's own suggestion, sent back as it came, with where it is saved.
@@ -471,12 +527,24 @@ test('the needs-you panel: what waits one at a time, by its keys alone, at 420 p
   await page.getByRole('link', { name: 'Answer one by one' }).click();
   await expect(page).toHaveURL(/\/panel$/);
   const panel = page.locator('[data-panel]');
-  await expect(panel.getByRole('heading', { level: 1 })).toHaveText(`${before + 2} waiting`);
+  await expect(panel.getByRole('heading', { level: 1 })).toHaveText(`1 of ${before + 2} waiting`);
   await expect(page.locator('[data-slot="sidebar"]')).toHaveCount(0);
   await expect(panel.getByRole('button', { name: 'Back' })).toBeVisible();
+  // In a wide window Skip and Open stand under the card, not at the window's foot; in the small
+  // one at its foot.
+  const under = async () => {
+    const card = await panel.locator('[data-panel-card]').boundingBox();
+    const footer = await panel.locator('footer').boundingBox();
+    if (!card || !footer) throw new Error('no card');
+    return { gap: footer.y - card.y - card.height, foot: footer.y + footer.height };
+  };
+  await expect.poll(async () => (await under()).gap).toBeLessThanOrEqual(16);
   await page.setViewportSize({ width: 420, height: 560 });
+  await expect.poll(async () => Math.round((await under()).foot)).toBe(560);
 
   const held = panel.locator('[data-panel-card]');
+  /** The header with `n` that wait, whichever of them is shown. */
+  const waiting = (n: number) => (n === 1 ? '1 waiting' : new RegExp(`^\\d+ of ${n} waiting$`));
   /** Skips, by the key, until the card with these words is the one shown. */
   const showing = async (words: string) => {
     for (let i = 0; i <= before + 2; i++) {
@@ -520,11 +588,36 @@ test('the needs-you panel: what waits one at a time, by its keys alone, at 420 p
   expect(await decision(allowed)).toEqual({ behavior: 'allow' });
   const said = panel.locator('[data-panel-said]');
   await expect(said).toContainText('Allowed once: echo one more word');
-  await expect(panel.getByRole('heading', { level: 1 })).toHaveText(`${before + 1} waiting`);
+  await expect(panel.getByRole('heading', { level: 1 })).toHaveText(waiting(before + 1));
+  // The line has its own place in the header: the card under it stands where it stood without it.
+  const cardTop = async () => (await held.boundingBox())?.y;
+  const top = await cardTop();
+  await expect(said).toHaveText('', { timeout: 10_000 });
+  expect(await cardTop()).toBe(top);
 
   // A question, its options as rows.
-  await showing('What is your favourite colour?');
+  // Skipped to in the page itself, so the click comes as its card does: it picks nothing.
+  const early = await page.evaluate(async () => {
+    const drawn = async () => {
+      for (let i = 0; i < 3; i++) await new Promise((done) => requestAnimationFrame(done));
+    };
+    for (let i = 0; i < 20; i++) {
+      const s = { key: 's', code: 'KeyS', bubbles: true, cancelable: true };
+      (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', s));
+      await drawn();
+      const row = document.querySelector('[data-panel-card] [role="radio"]');
+      if (!row) continue;
+      row.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+      await drawn();
+      return row.getAttribute('aria-checked');
+    }
+    return 'never shown';
+  });
+  expect(early).toBe('false');
+  // Half a second later the same click counts.
+  await page.waitForTimeout(600);
   await held.getByRole('radio', { name: /Blue/ }).click();
+  await expect(held.getByRole('radio', { name: /Blue/ })).toHaveAttribute('aria-checked', 'true');
   await held.getByRole('button', { name: 'Send answers' }).click();
   expect(await decision(chosen)).toMatchObject({ behavior: 'allow' });
   await expect(said).toContainText('Answered: What is your favourite colour?');
@@ -540,7 +633,7 @@ test('the needs-you panel: what waits one at a time, by its keys alone, at 420 p
       request(SESSIONS.search.id, { tool_name: 'Bash', tool_input: { command: 'pwd' } }),
     ),
   );
-  await expect(panel.getByRole('heading', { level: 1 })).toHaveText(`${before + 1} waiting`);
+  await expect(panel.getByRole('heading', { level: 1 })).toHaveText(waiting(before + 1));
   await showing('pwd');
   hook.destroy();
   await expect(said).toHaveText('Answered elsewhere: pwd', { timeout: 10_000 });

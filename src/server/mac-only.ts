@@ -111,7 +111,7 @@ export const DEVICE_MAY: readonly RouteRule[] = [
   ['POST', '/api/remote/forget'],
   // Sessions: the board, a session's pages, its chat, terminal, answers, life cycle, New session.
   // Branch (POST .../:id/branch) starts a session as New session does, for a device never looser than
-  // the defaults (src/server/branch.ts). Rewind to here (.../:id/rewind) starts none looser than it
+  // the defaults (src/server/branch.ts). Rewind to before this (.../:id/rewind) starts none looser than it
   // ran, and .../:id/restore-files types a command: both as a prompt sent from there.
   // Ask (POST .../:id/ask, its Stop and GET .../:id/asks) puts a question to a session as a prompt
   // does, for a device too: its cost is capped by the owner's settings, each and per day (src/server/ask.ts).

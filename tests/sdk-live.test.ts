@@ -672,17 +672,24 @@ describe('a request', () => {
     expect(Number.isNaN(new Date(NO_EXPIRY).getTime())).toBe(false);
   });
 
-  test('with no title, as the SDK mostly sends it, the heading is the tool and what it is about', () => {
+  test('with no title, as the SDK mostly sends it, there is none: the card has a hook’s heading', () => {
     const title = (over: Partial<SdkRequest>) => hold(bash(over)).events[0]?.request?.title;
     const write = { tool: 'Write', input: { file_path: '/Users/me/shop/denied.txt' } };
-    expect(title({ ...write, displayName: 'Write', description: 'denied.txt' })).toBe(
-      'Write: denied.txt',
-    );
-    expect(title({ displayName: 'Run command' })).toBe('Run command: npm publish');
-    expect(title({})).toBe('Bash: npm publish');
-    expect(title({ tool: 'Checkout', input: {} })).toBe('Checkout');
-    // Their cards have headings of their own.
+    expect(title({ ...write, displayName: 'Write', description: 'denied.txt' })).toBeNull();
+    expect(title({})).toBeNull();
     expect(title({ tool: 'ExitPlanMode', input: { plan: '1. Bake' } })).toBeNull();
+    expect(title({ title: 'Claude wants to publish' })).toBe('Claude wants to publish');
+  });
+
+  test('an edit’s card counts the lines that change, as a hook’s does', () => {
+    const input = {
+      file_path: '/Users/me/shop/sum.ts',
+      old_string: 'const a = 1;\nreturn a;',
+      new_string: 'const a = 2;\nreturn a;',
+    };
+    const { edit } = hold(bash({ tool: 'Edit', input })).events[0]?.request ?? {};
+    expect(edit).toMatchObject({ added: 1, removed: 1 });
+    expect(edit?.diff).toEndWith('\n-const a = 1;\n+const a = 2;\n return a;');
   });
 
   test('allowed once: the input goes back with it', () => {
@@ -1087,8 +1094,11 @@ describe('a recorded run', () => {
     expect(requests[0]).toMatchObject({
       kind: 'permission',
       tool: 'Write',
-      title: 'Write: denied.txt',
+      // No title from the SDK: the card has a hook's heading, and the path once, in its target.
+      title: null,
       target: '/Users/me/work/denied.txt',
+      detail: null,
+      edit: { removed: 0, whole: true },
       suggestions: [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }],
     });
     // The setting would accept this one; a question it never does.

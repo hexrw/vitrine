@@ -84,8 +84,10 @@ test('verified: the block, a line to copy, Not right with a note, the board and 
   await showEntry(page, 'Verified');
   const verified = block(page);
   const toggle = verified.getByRole('button', { name: /^Verified/ });
-  // Collapsed, with its state in one line: the test ran (once, though run twice), the browser
-  // check was seen, one thing was not checked.
+  // Chosen in the index it is open, its state in one line: the test ran (once, though run twice),
+  // the browser check was seen, one thing was not checked.
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(toggle).toContainText('1 ran, 1 seen · 1 not checked');
   await toggle.click();

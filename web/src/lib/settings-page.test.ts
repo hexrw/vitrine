@@ -11,10 +11,13 @@ import {
   isChanged,
   markWords,
   matches,
+  matchesRow,
   matchesText,
+  namesGroup,
   pageGroups,
   sectionAnchor,
   sectionsOf,
+  sectionTitles,
   settingValue,
   stepGroup,
   valueText,
@@ -43,6 +46,23 @@ describe('a search over the settings', () => {
     ]);
     expect(matchesText('Heavy slot One heavy command', 'heavy')).toBe(true);
     expect(matches(def('theme'), '  ')).toBe(true);
+  });
+});
+
+describe('a search over a group’s rows', () => {
+  test('all of its words must be in one row, not spread over two', () => {
+    const rows = ['Pair a device with a code', 'The address of this computer'];
+    expect(matchesRow(rows, 'pair code')).toBe(true);
+    expect(matchesRow(rows, 'this computer')).toBe(true);
+    expect(matchesRow(rows, 'pair address')).toBe(false);
+    expect(matchesRow(rows, '')).toBe(true);
+    expect(matchesRow([], 'pair')).toBe(false);
+  });
+
+  test('a group’s own name, typed whole, asks for the whole group', () => {
+    expect(namesGroup('Remote access', 'remote access ')).toBe(true);
+    expect(namesGroup('Remote access', 'remote')).toBe(false);
+    expect(namesGroup('Usage', '')).toBe(false);
   });
 });
 
@@ -209,10 +229,17 @@ describe('sectionsOf: a long group’s settings under titles', () => {
   const inGroup = (id: string) => SETTINGS.filter((d) => d.group === id);
   const sectioned = SETTING_GROUPS.filter((g) => sectionsOf(inGroup(g.id)).length > 0);
 
-  test('every group of more than ten settings has sections, Sessions among them', () => {
+  test('every group of more than ten settings has sections, Sessions among them; and Usage', () => {
     const long = SETTING_GROUPS.filter((g) => inGroup(g.id).length > 10).map((g) => g.id);
-    expect(sectioned.map((g) => g.id)).toEqual(long);
+    // Usage is shorter, and holds three things: heavy use, how long it is kept, the plan's limits.
+    expect(sectioned.map((g) => g.id).sort()).toEqual([...long, 'usage' as const].sort());
     expect(long).toContain('sessions');
+  });
+
+  test('the index lists their names, and none for a group of one card', () => {
+    expect(sectionTitles(inGroup('sessions'))).toContain('Instructions');
+    expect(sectionTitles(inGroup('sessions'))).toHaveLength(sectionsOf(inGroup('sessions')).length);
+    expect(sectionTitles(inGroup('retention'))).toEqual([]);
   });
 
   test('each setting of such a group is in one section, none is left over or drawn twice', () => {

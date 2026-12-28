@@ -8,6 +8,7 @@ import { type ReactNode, useEffect } from 'react';
 import { usageRollupQuery } from '@/api/queries';
 import { Pager } from '@/components/pager';
 import { Skeleton } from '@/components/ui/skeleton';
+import { InlineError } from '@/features/errors/error-box';
 import { shortDay } from '@/lib/days';
 import { USAGE } from '@/lib/glossary-usage';
 import { clampPage, pageCount, pageRange } from '@/lib/paging';
@@ -159,12 +160,23 @@ function Cells({ row }: { row: UsageRow }) {
 }
 
 /** Working time, turns, prompts and tokens of a range, grouped, as a sortable table. */
-export function TimeSection({ from, to, days }: { from: string; to: string; days: number }) {
+export function TimeSection({
+  from,
+  to,
+  days,
+  failedAbove = false,
+}: {
+  from: string;
+  to: string;
+  days: number;
+  /** The page's own read failed and says so above: the same said here again is left out. */
+  failedAbove?: boolean;
+}) {
   const search = useSearch({ from: '/usage' });
   const navigate = useNavigate({ from: '/usage' });
   const by = usageGroup(search.by);
   const fits = days <= TIME_TABLE_DAYS;
-  const { data, error } = useQuery({
+  const { data, error, refetch, isFetching } = useQuery({
     ...usageRollupQuery(by, from, to),
     placeholderData: keepPreviousData,
     enabled: fits,
@@ -228,7 +240,15 @@ export function TimeSection({ from, to, days }: { from: string; to: string; days
         <p className="mt-3 text-muted-foreground text-sm">{USAGE.timeTooLong(TIME_TABLE_DAYS)}</p>
       ) : !data ? (
         error ? (
-          <p className="mt-3 text-sm">{USAGE.failed(error.message)}</p>
+          !failedAbove && (
+            <InlineError
+              error={error}
+              title={USAGE.failed}
+              onTryAgain={() => void refetch()}
+              retrying={isFetching}
+              className="mt-3 max-w-3xl"
+            />
+          )
         ) : (
           <Skeleton className="mt-3 h-40 w-full rounded-2xl" />
         )

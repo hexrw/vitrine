@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { ChatRequest, HostedSession, SessionCard, TodoDialog } from '@shared/types';
 import { CARD_KEY_AFTER_MS, pressesCard } from './card-key';
+import { PANEL } from './glossary-panel';
 import type { KeyPress } from './keys';
 import {
   type Ask,
@@ -19,6 +20,7 @@ import {
   SAID_MS,
   SETTLE_MS,
   skip,
+  turnOf,
   type Waiting,
 } from './panel';
 
@@ -134,6 +136,27 @@ describe('the order', () => {
     expect(order(PANEL_START, w)).toEqual(['a', 'b', 'x']);
   });
 
+  test('those answered here first, however long one waits that only its terminal answers', () => {
+    const asking = {
+      callId: 'q1',
+      questions: [{ question: 'Which one?', header: null, multiSelect: false, options: [] }],
+    } as unknown as TodoDialog['asking'];
+    const at = (id: string, hostedState: string | null) =>
+      ({ id, name: id, hostedId: hostedState && `h-${id}`, hostedState }) as TodoDialog['session'];
+    const w = from({
+      dialogs: [
+        dialog('terminal', 10),
+        dialog('away', 20, { kind: 'question', asking, session: at('away', null) }),
+        dialog('screen', 30, { kind: 'other', session: at('screen', 'running') }),
+        dialog('typed', 40, { kind: 'question', asking, session: at('typed', 'running') }),
+        dialog('held', 50),
+      ],
+      requests: [request('r', 'held', 50)],
+    });
+    expect(order(PANEL_START, w)).toEqual(['typed', 'held', 'screen', 'terminal', 'away']);
+    expect(follow(PANEL_START, w, NOW).shown?.session).toBe('typed');
+  });
+
   test('waits as long: a prompt, then a question, then a plan', () => {
     const w = from({
       dialogs: [dialog('p', 100), dialog('q', 100), dialog('b', 100)],
@@ -174,6 +197,25 @@ describe('the one shown', () => {
     // The next thing a skipped session asks is not skipped.
     const again = from({ ...THREE, requests: [request('r9', 'b', 50), request('ra', 'a', 100)] });
     expect(order(state, again)[0]).toBe('b');
+  });
+
+  test('the header’s place: after those skipped, of all that wait, and round again', () => {
+    const turn = (s: PanelState, w: Waiting = THREE) => turnOf(s, queueOf(s, w));
+    let state = follow(PANEL_START, THREE, NOW);
+    const seen: { at: number; of: number }[] = [];
+    for (let i = 0; i < 5; i++) {
+      seen.push(turn(state));
+      state = skipped(state, THREE);
+    }
+    expect(seen.map((t) => t.at)).toEqual([1, 2, 3, 1, 2]);
+    expect(seen.every((t) => t.of === 3)).toBe(true);
+    // One answered goes from the count, one skipped stays behind.
+    state = answer(skipped(follow(PANEL_START, THREE, NOW), THREE), THREE, NOW);
+    expect(turn(state)).toEqual({ at: 2, of: 2 });
+    expect(turnOf(PANEL_START, [])).toEqual({ at: 0, of: 0 });
+    expect(PANEL.waiting({ at: 2, of: 5 })).toBe('2 of 5 waiting');
+    expect(PANEL.waiting({ at: 1, of: 1 })).toBe('1 waiting');
+    expect(PANEL.waiting({ at: 0, of: 0 })).toBe('Nothing waits');
   });
 
   test('skipping the only one keeps it', () => {

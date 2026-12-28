@@ -1,6 +1,6 @@
 // The Master page: its words, loaded with the page. Its name, for the sidebar and the palette, is
 // in glossary.ts (MASTER). The settings' own words come from the settings registry.
-import type { MasterCardKind, MasterCardState, MasterMemoryKind } from '@shared/types';
+import type { MasterCardKind, MasterCardState, MasterMemoryKind, MasterNote } from '@shared/types';
 import { CHECK_IN_NOW } from './glossary';
 import { TERMINAL } from './glossary-terminal';
 
@@ -297,6 +297,19 @@ export const NOTE = {
   open: 'Open',
   reply_: 'Reply',
   replyLabel: (title: string) => `Reply to ${title}: pick it in the box`,
+  /** In the row of the session it is about, which names it: what came back. */
+  word: {
+    reply: 'Replied',
+    question: 'Waits on you',
+    ended: null,
+    waiting: 'Waits on you',
+    failed: 'Stopped',
+    heavy: 'Costs more than usual',
+    cache: 'Answers wait, its cache is about to go',
+  } satisfies Record<MasterNote['kind'], string | null>,
+  /** On a long one there. */
+  showAll: 'Show all',
+  showLess: 'Show less',
 } as const;
 
 /** What a tool did, as one quiet line. The helper's tools keep the helper's words. */

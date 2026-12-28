@@ -63,6 +63,21 @@ export function whereLink(where: string | null | undefined): string | null {
   return /^https?:\/\/\S+$/i.test(url) ? url : null;
 }
 
+/**
+ * What a link opens, in few words: "example/shop #7" for a pull request or an issue, "team/api !12"
+ * for a merge request, a ticket's key; any other address without its scheme. The whole address is
+ * the link's tooltip.
+ */
+export function whereWords(url: string): string {
+  const bare = url.replace(/^https?:\/\/(?:www\.)?/i, '').replace(/\/$/, '');
+  const path = bare.replace(/[?#].*$/, '');
+  const pull = /^[^/]+\/([^/]+\/[^/]+)\/(?:pull|issues)\/(\d+)(?:\/|$)/.exec(path);
+  if (pull) return `${pull[1]} #${pull[2]}`;
+  const merge = /^[^/]+\/(.+?)\/-\/(merge_requests|issues)\/(\d+)(?:\/|$)/.exec(path);
+  if (merge) return `${merge[1]} ${merge[2] === 'issues' ? '#' : '!'}${merge[3]}`;
+  return /\/browse\/([A-Z][A-Z0-9_]*-\d+)$/.exec(path)?.[1] ?? bare;
+}
+
 /** Whether an action item's "where" is a link this reader can open. */
 const opensHere = (where: string | null | undefined, viewer?: Viewer): boolean => {
   const url = whereLink(where);

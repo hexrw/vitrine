@@ -424,6 +424,13 @@ test('a thread folds behind a line a finger can press', async ({ page }) => {
     await expect(branch).toBeVisible();
     await fold.tap();
     await expect(branch).toHaveCount(0);
+    // The bar has no room for a branch's thread: the session's sheet has the ways to it.
+    await page.goto(`/sessions/${thread.branches[0]?.hosted}`);
+    await page.locator('[data-session-menu]').tap();
+    const sheet = page.locator('[data-sheet-menu]');
+    await expect(sheet.getByText('Branched from', { exact: true })).toBeVisible();
+    await sheet.locator('[data-sheet-entry="thread"]', { hasText: HEAD }).tap();
+    await expect(page).toHaveURL(new RegExp(`/sessions/${thread.head.hosted}`));
   } finally {
     await thread.cleanup();
   }
@@ -799,8 +806,9 @@ test('To do: a session’s title over its items is one compact line, so the firs
   expect((await box(list.locator('li[data-todo]').first())).y - top).toBeLessThanOrEqual(30);
   // One line, its end cut; the link still takes a finger, and opens the session from its lower edge.
   const link = title.locator('a[href^="/s/"]');
-  await expect(link).toHaveCSS('text-overflow', 'ellipsis');
-  await expect(link).toHaveCSS('white-space', 'nowrap');
+  const words = link.locator('> span');
+  await expect(words).toHaveCSS('text-overflow', 'ellipsis');
+  await expect(words).toHaveCSS('white-space', 'nowrap');
   const area = await box(link);
   expect(area.height).toBeGreaterThanOrEqual(44);
   const href = (await link.getAttribute('href')) ?? '';
@@ -1532,6 +1540,37 @@ test.describe('the chat’s prompt row on a phone', () => {
       expect(Math.abs(seven.height - six.height)).toBeLessThanOrEqual(1);
       await input.fill('');
 
+      // A second line: the text has the whole width, the three buttons a row under it.
+      const boxes = async () => {
+        const [field, plus, speak, send] = await Promise.all([
+          input.boundingBox(),
+          row.locator('[data-phone-plus]').boundingBox(),
+          row.getByRole('button', { name: /^Speak/ }).boundingBox(),
+          row.getByRole('button', { name: 'Send' }).boundingBox(),
+        ]);
+        if (!field || !plus || !send) throw new Error('the row is not whole');
+        return { field, plus, speak, send };
+      };
+      await input.fill('Lay out the cart');
+      const beside = await boxes();
+      expect(beside.field.height).toBeLessThanOrEqual(48);
+      expect(Math.abs(beside.plus.y - beside.field.y)).toBeLessThanOrEqual(2);
+      await input.focus();
+      await input.fill('Lay out the cart again with the totals at its right');
+      const under = await boxes();
+      const whole = await row.boundingBox();
+      expect(Math.abs(under.field.width - (whole?.width ?? 0))).toBeLessThanOrEqual(1);
+      for (const button of [under.plus, under.speak, under.send]) {
+        if (!button) continue;
+        expect(button.y).toBeGreaterThanOrEqual(under.field.y + under.field.height);
+        expect(Math.abs(button.y - under.send.y)).toBeLessThanOrEqual(1);
+        expect(button.height).toBeGreaterThanOrEqual(44);
+      }
+      await expect(input).toBeFocused();
+      await input.fill('Lay out');
+      expect((await boxes()).field).toEqual(beside.field);
+      await input.fill('');
+
       // + opens the sheet: the desk's buttons as entries; Set aside disabled with nothing written.
       await row.locator('[data-phone-plus]').tap();
       const sheet = page.locator('[data-sheet-menu]');
@@ -1636,7 +1675,7 @@ async function chatWithCards(page: Page, title: string) {
       return id;
     },
     /** Claude Code's PermissionRequest hook, held until the owner answers. */
-    ask: (command: string) =>
+    ask: (command: string, input: object = {}) =>
       page.request.post('/api/hooks/PermissionRequest', {
         headers: { 'X-Vitrine-Hook': secret },
         timeout: 60_000,
@@ -1656,6 +1695,7 @@ async function chatWithCards(page: Page, title: string) {
               destination: 'localSettings',
             },
           ],
+          ...input,
         },
       }),
   };
@@ -1690,6 +1730,37 @@ test.describe('what waits on the owner, in the chat on a phone', () => {
       expect(more.height).toBeGreaterThanOrEqual(44);
       expect(more.top).toBeGreaterThanOrEqual((await bottomOf(words)).bottom - 12);
       expect(more.right).toBeLessThanOrEqual(393);
+
+      // Under an earlier answer it takes no row: its dots stand in the gap to the next message. All
+      // read at once, as the conversation may still be scrolling to its end; and once the row is
+      // drawn: until then it holds a height of its own (content-visibility).
+      const read = () =>
+        page.locator('[data-chat-rows]').evaluate((list) => {
+          const rowWith = (words: string) =>
+            [...list.children].find((el) => el.textContent?.includes(words));
+          const at = (el: Element | null | undefined) => {
+            if (!el) throw new Error('not in the conversation');
+            const { top, bottom, height } = el.getBoundingClientRect();
+            return { top, bottom, height };
+          };
+          const earlier = rowWith('Loaf 21');
+          return {
+            said: at(earlier?.querySelector('[data-chat-text]')),
+            button: at(earlier?.querySelector('[data-row-more]')),
+            dots: at(earlier?.querySelector('[data-row-more] svg')),
+            next: at(rowWith('What about loaf 22?')),
+          };
+        });
+      await expect
+        .poll(async () => {
+          const { next, said } = await read();
+          return next.top - said.bottom;
+        })
+        .toBeLessThanOrEqual(24);
+      const { said, button, dots, next } = await read();
+      expect(dots.top).toBeGreaterThanOrEqual(said.bottom - 1);
+      expect(dots.bottom).toBeLessThanOrEqual(next.top);
+      expect(button.height).toBeGreaterThanOrEqual(44);
     } finally {
       await chat.remove();
     }
@@ -1844,6 +1915,60 @@ test.describe('what waits on the owner, in the chat on a phone', () => {
       expect(await decided(answer)).toEqual({ behavior: 'allow' });
       await expect(line(page)).toHaveCount(0);
       await expect(input).toHaveValue('Half a thought');
+    } finally {
+      await chat.remove();
+    }
+  });
+
+  test('questions: the title on the line of Later, one corner for all rows, the own answer a row', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const chat = await chatWithCards(page, 'Phone rows');
+    try {
+      const long = 'It keeps for a week, and it needs a day more in the basket before it is baked.';
+      const answer = chat.ask('', {
+        tool_name: 'AskUserQuestion',
+        tool_input: {
+          questions: [
+            {
+              question: 'Which loaf first?',
+              header: 'Loaf',
+              multiSelect: false,
+              options: [{ label: 'Rye', description: long }, { label: 'Wheat' }],
+            },
+          ],
+        },
+        permission_suggestions: [],
+      });
+      const sheet = up(page);
+      await expect(sheet).toContainText('Which loaf first?', { timeout: 15_000 });
+      await expect(sheet).not.toHaveAttribute('data-settling', '');
+      await expect.poll(async () => Math.round((await bottomOf(sheet)).bottom)).toBe(852);
+      const title = await bottomOf(sheet.locator('[data-card-title]'));
+      const later = await bottomOf(sheet.getByRole('button', { name: 'Later' }));
+      await expect(sheet.getByText('Claude asks you', { exact: true })).toHaveCount(1);
+      expect(title.top).toBeGreaterThanOrEqual(later.top - 2);
+      expect(title.bottom).toBeLessThanOrEqual(later.bottom + 2);
+
+      const rows = sheet.getByRole('radio');
+      await expect(rows).toHaveCount(3);
+      const corners = await rows.evaluateAll((all) =>
+        all.map((el) => getComputedStyle(el).borderRadius),
+      );
+      expect(corners).toEqual(['12px', '12px', '12px']);
+      // No open field until it is asked for; then 44 px of it, with the caret in it.
+      const own = sheet.getByRole('textbox');
+      await expect(own).toHaveCount(0);
+      await rows.filter({ hasText: 'Something else' }).tap();
+      await expect(own).toBeFocused();
+      expect((await bottomOf(own)).height).toBeGreaterThanOrEqual(44);
+      await own.fill('The spelt one');
+      await sheet.getByRole('button', { name: 'Send answers' }).tap();
+      expect(await decided(answer)).toMatchObject({
+        behavior: 'allow',
+        updatedInput: { answers: { 'Which loaf first?': 'The spelt one' } },
+      });
     } finally {
       await chat.remove();
     }

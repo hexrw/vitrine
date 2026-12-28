@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { ChatCallItem, ChatTool, ToolCallState } from '@shared/types';
-import { foldCalls, foldWords, rowHolds, withOpened } from './call-fold';
+import { foldCalls, foldWords, lastCopied, rowHolds, withOpened } from './call-fold';
 import type { ChatRow } from './conversation';
 
 const call = (id: string, tool: ChatTool = 'bash', state: ToolCallState = 'done'): ChatRow => ({
@@ -16,6 +16,37 @@ const NONE: ReadonlySet<string> = new Set();
 const keys = (rows: ReturnType<typeof foldCalls>) => rows.map((r) => r.key);
 const fold = (rows: readonly ChatRow[], opened = NONE, known = new Map<string, string>()) =>
   foldCalls(rows, opened, known);
+
+describe('where a branch’s own messages start', () => {
+  const said = (id: string, at: number, copied?: boolean): ChatRow =>
+    ({
+      kind: 'item',
+      key: id,
+      item: { kind: 'text', id, text: 'Done.', at, copied },
+    }) as unknown as ChatRow;
+  const plain = { branchedAt: 25, rewound: false };
+
+  test('under the last copied row, whatever before it is not marked', () => {
+    const rows = [said('u1', 10), said('a1', 20, true), said('u2', 30), said('a2', 40)];
+    expect(lastCopied(rows, plain)).toBe('a1');
+    expect(lastCopied(rows.slice(0, 2), plain)).toBe('a1');
+    expect(lastCopied([said('u2', 30), said('a2', 40)], plain)).toBeNull();
+    expect(lastCopied([], plain)).toBeNull();
+  });
+
+  test('a fold of copied calls is such a row', () => {
+    const copied = run(1, 4).map((row) =>
+      row.kind === 'item' ? { ...row, item: { ...row.item, copied: true } } : row,
+    );
+    expect(lastCopied(fold([...copied, text('t')]), plain)).toBe('fold:c1');
+  });
+
+  test('after a rewind all is copied: what was before the branch was made', () => {
+    const rows = [said('a1', 20, true), said('u2', 30, true), said('a2', 40, true)];
+    expect(lastCopied(rows, { branchedAt: 25, rewound: true })).toBe('a1');
+    expect(lastCopied(rows, { branchedAt: null, rewound: true })).toBeNull();
+  });
+});
 
 describe('runs of finished calls', () => {
   test('four in a row are one line, three stay as they are', () => {

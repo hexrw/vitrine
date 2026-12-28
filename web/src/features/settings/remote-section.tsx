@@ -58,7 +58,7 @@ const RemoteAddress = lazy(loadRemoteAddress);
 
 /** `query`: the Settings page's search; the rows it finds are marked. */
 export function RemoteSection({ anchor, query = '' }: { anchor?: string; query?: string }) {
-  if (isPairedDevice()) return <ThisDevice anchor={anchor} />;
+  if (isPairedDevice()) return <ThisDevice anchor={anchor} query={query} />;
   return <OnTheMac anchor={anchor} query={query} />;
 }
 
@@ -399,7 +399,7 @@ function Records({
   );
 }
 
-function ThisDevice({ anchor }: { anchor?: string }) {
+function ThisDevice({ anchor, query }: { anchor?: string; query: string }) {
   const device = pairedDevice();
   const forget = useForgetDevice();
   return (
@@ -407,6 +407,8 @@ function ThisDevice({ anchor }: { anchor?: string }) {
       <Row
         title={device?.name ?? REMOTE.thisDevice}
         description={device ? REMOTE.pairedOn(whenLabel(device.pairedAt, Date.now())) : ''}
+        // The section's one row: a search that finds the section found it.
+        match={query !== ''}
       >
         <AlertDialog>
           <AlertDialogTrigger asChild>

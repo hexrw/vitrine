@@ -40,7 +40,10 @@ import { JumpToEnd, useFollowEnd } from '@/features/conversation/follow-end';
 import { loadDraft, PromptBox } from '@/features/conversation/prompt-box';
 import { useOfferActions } from '@/features/palette/page-actions';
 import { macOnlyHere, onlyOnMac } from '@/features/remote/caller';
+import { dialogOpen } from '@/features/shortcuts/registry';
+import { focusIsFree, useArrivalFocus } from '@/features/terminal/use-arrival-focus';
 import { useNow } from '@/hooks/use-now';
+import { usePhoneLayout } from '@/hooks/use-phone';
 import { MASTER } from '@/lib/glossary';
 import { CHECKIN_TEXT, MASTER_TEXT, MEMORY_TEXT } from '@/lib/glossary-master';
 import { actsSwitchOn, boxNote, cannotSend, money, repliesUnder, submitOf } from '@/lib/master';
@@ -76,6 +79,18 @@ export function MasterPage(): ReactNode {
   // The page itself scrolls: it follows the end of the chat while it grows, as a session's chat does.
   const follow = useFollowEnd({ list, page: true });
 
+  // At a desk the keys are in the message box: on arrival, and again after a press that took its
+  // button away (Start it). A phone's keyboard would come up over the chat.
+  const phone = usePhoneLayout();
+  const finger = phone || (window.matchMedia?.('(pointer: coarse)').matches ?? false);
+  useArrivalFocus({ id: MASTER_DRAFT, onPage: true, chat: !finger, box: input });
+  const backToBox = () => {
+    if (finger) return;
+    requestAnimationFrame(() => {
+      if (focusIsFree() && !dialogOpen()) input.current?.focus({ preventScroll: true });
+    });
+  };
+
   const settle = (next: MasterState, sentAt: number) => {
     if (heard.current === sentAt) set(next);
   };
@@ -84,6 +99,7 @@ export function MasterPage(): ReactNode {
       setError(null);
       const sentAt = heard.current;
       settle(await call(), sentAt);
+      backToBox();
       return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));

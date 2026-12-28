@@ -4,6 +4,8 @@
 
 /** The answer block: the summary, one line with the verdict, the pull request and the cost. */
 export const ANSWER = {
+  /** Over the summary: what the session is for, its newest goal. */
+  goal: 'Goal',
   /** The cost at list price and the working time: "$6.84, 1 h 12 min". */
   cost: (price: string | null, time: string) => (price ? `${price}, ${time}` : time),
   costTitle: 'Cost at list price and working time',

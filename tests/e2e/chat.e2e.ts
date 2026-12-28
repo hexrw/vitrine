@@ -388,6 +388,14 @@ test('the chat view: switch and keys, a streamed reply, send, queue, interrupt, 
     expect(Math.abs(bubble.right - prose.right)).toBeLessThanOrEqual(24);
     expect([bubble.size, bubble.line]).toEqual(['15px', '24px']);
     expect([prose.size, prose.line]).toEqual(['15px', '24px']);
+    // A reply's more button stands there too, beside its first line, not at the column's edge.
+    const more = await chat
+      .locator('[data-chat-rows] > li', { has: page.locator('[data-chat-text]') })
+      .first()
+      .locator('[data-row-more]')
+      .evaluate((el) => el.getBoundingClientRect().left);
+    expect(more - prose.right).toBeGreaterThanOrEqual(0);
+    expect(more - prose.right).toBeLessThanOrEqual(24);
     await views.getByRole('radio', { name: 'Terminal' }).click();
     await shows(page, 'reply: hello chat');
     expect((await screen(page)).split('reply: hello chat').length - 1).toBe(1);
@@ -2039,7 +2047,7 @@ test.describe('a paired device in another zone than the Mac', () => {
       await page.goto(`${DEVICE_ORIGIN}/sessions/${hosted.session.id}?pane=chat`);
       const wakeUp = page.locator('[data-chat-wake-up]');
       await expect(wakeUp).toContainText('Check the deploy');
-      await expect(wakeUp).toContainText(/asked for at (08:02\sPM|20:02), due (10:00\sPM|22:00)/);
+      await expect(wakeUp).toContainText(/asked for at (8:02\sPM|20:02), due (10:00\sPM|22:00)/);
     } finally {
       await hosted.remove();
     }

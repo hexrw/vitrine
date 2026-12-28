@@ -278,6 +278,13 @@ const DECISION_COUNT: Record<DecisionGroup, (n: number) => string> = {
   leftOut: (n) => `${n} left out`,
 };
 
+/** "1 of 2 criteria met", those the session dropped left out; null without a criterion. */
+export function criteriaMet(records: readonly WorkRecord[]): string | null {
+  const criteria = records.filter((r) => r.kind === 'criterion' && r.state !== 'dropped');
+  if (criteria.length === 0) return null;
+  return `${stateCount(criteria, 'met')} of ${plural(criteria.length, 'criterion', 'criteria')} met`;
+}
+
 function summarize(
   key: string,
   list: readonly WorkRecord[],
@@ -285,14 +292,9 @@ function summarize(
   switch (key) {
     case 'goal': {
       const criteria = list.filter((r) => r.kind === 'criterion' && r.state !== 'dropped');
-      const failed = stateCount(criteria, 'failed');
-      if (criteria.length === 0)
-        return { summary: plural(list.length, 'goal', 'goals'), attention: false };
-      const met = stateCount(criteria, 'met');
-      return {
-        summary: `${met} of ${plural(criteria.length, 'criterion', 'criteria')} met`,
-        attention: failed > 0,
-      };
+      const met = criteriaMet(list);
+      if (met === null) return { summary: plural(list.length, 'goal', 'goals'), attention: false };
+      return { summary: met, attention: stateCount(criteria, 'failed') > 0 };
     }
     case 'questions': {
       const open = stateCount(list, 'open');

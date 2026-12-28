@@ -14,6 +14,7 @@
 // MESSAGES messages per session, MESSAGE_CHARS characters per message (its end kept).
 
 import { type AutoVerdict, isOn, leavesSandbox, SHELL_TOOLS } from '../core/auto-accept.ts';
+import { askedEdit } from '../core/conversation.ts';
 import { clip, redact } from '../core/redact.ts';
 import { timed } from '../core/timed.ts';
 import { questionsOf, toolAction } from '../core/transcript.ts';
@@ -230,6 +231,7 @@ export type RequestCard = Pick<
   | 'tool'
   | 'target'
   | 'detail'
+  | 'edit'
   | 'suggestions'
   | 'questions'
   | 'plan'
@@ -243,19 +245,26 @@ export function cardOf(tool: string, input: Obj, suggestions: readonly unknown[]
   const kind: ChatRequest['kind'] =
     tool === 'AskUserQuestion' ? 'question' : tool === 'ExitPlanMode' ? 'plan' : 'permission';
   const action = toolAction(tool, input);
-  const words = kind === 'permission' ? detailOf(tool, input, action) : null;
+  // A file edit is shown as a diff, and in words only what the diff does not say.
+  const change = kind === 'permission' ? askedEdit(tool, input, CARD_CHARS) : null;
+  const words = kind === 'permission' ? detailOf(tool, change?.rest ?? input, action) : null;
   const target = kind === 'permission' && action ? onCard(action, CARD_CHARS) : null;
   const detail = words === null ? null : onCard(words, CARD_CHARS);
   const planText = kind === 'plan' ? (str(input.plan) ?? '') : null;
   const asked = kind === 'plan' ? planAsksOf(input) : null;
   const cut =
-    target?.cut || detail?.cut || asked?.cut || (planText !== null && planText.length > PLAN_CHARS);
+    target?.cut ||
+    detail?.cut ||
+    change?.cut ||
+    asked?.cut ||
+    (planText !== null && planText.length > PLAN_CHARS);
   const shell = shellOf(tool, input);
   return {
     kind,
     tool,
     target: target?.text ?? null,
     detail: detail?.text ?? null,
+    ...(change ? { edit: change.edit } : {}),
     suggestions:
       kind === 'permission'
         ? suggestions.flatMap((s, i) => {

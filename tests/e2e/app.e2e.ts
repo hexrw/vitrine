@@ -287,13 +287,22 @@ test('a session opens on its overview with every row collapsed', async ({ page }
     main.getByRole('link', { name: WORK_ITEMS.cart.key, exact: true, disabled: false }),
   ).toBeVisible();
 
-  for (const name of ['Before and After', 'Flow', 'Plan', 'Changes', 'Activity']) {
+  for (const name of ['Before and After', 'Flow', 'Plan']) {
     await showEntry(page, ENTRY_OF[name] ?? 'Evidence');
     await expect(row(page, name)).toBeVisible();
+    // Several rows: every one is closed, so no tile has loaded yet.
+    await expect(main.locator('[aria-expanded="true"]')).toHaveCount(0);
   }
-  // Every row is closed, so no tile has loaded yet.
-  await expect(main.locator('[aria-expanded="true"]')).toHaveCount(0);
   await expect(main.getByRole('button', { name: having(CART_ITEMS.before) })).toHaveCount(0);
+  // An entry that is one block shows what is in it at once.
+  for (const name of ['Changes', 'Usage', 'Activity']) {
+    await showEntry(page, name);
+    await expect(
+      row(page, name)
+        .getByRole('button', { name: having(name) })
+        .first(),
+    ).toHaveAttribute('aria-expanded', 'true');
+  }
 });
 
 test('a video this browser cannot play says so and offers its file', async ({ page }) => {

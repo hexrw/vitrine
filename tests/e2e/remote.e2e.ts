@@ -186,12 +186,14 @@ test('On a paired device a link to the Mac’s own Vitrine opens here; a dev ser
   });
   await page.goto(`${DEVICE_ORIGIN}/todo`);
   const item = (title: string) => page.locator('li[data-todo]').filter({ hasText: title });
-  await expect(item(ACTIONS.cart.title).getByRole('link', { name: own })).toHaveAttribute(
+  // An address is shown without its scheme.
+  const shown = (url: string) => url.replace('http://', '');
+  await expect(item(ACTIONS.cart.title).getByRole('link', { name: shown(own) })).toHaveAttribute(
     'href',
     `${DEVICE_ORIGIN}/s/${SESSIONS.checkout.id}`,
   );
-  await expect(item(ACTIONS.checkout.title)).toContainText(`${dev} (on the Mac)`);
-  await expect(item(ACTIONS.checkout.title).getByRole('link', { name: dev })).toHaveCount(0);
+  await expect(item(ACTIONS.checkout.title)).toContainText(`${shown(dev)} (on the Mac)`);
+  await expect(item(ACTIONS.checkout.title).getByRole('link', { name: shown(dev) })).toHaveCount(0);
 });
 
 test.describe('A paired phone', () => {

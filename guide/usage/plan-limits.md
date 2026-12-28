@@ -20,6 +20,25 @@ When a window reaches **Warn about a plan limit at** (90%), the Inbox raises one
 
 ## Several accounts
 
-Each account's last reading is kept when you switch Claude accounts, the one in use marked **active**. **Forget** drops an account's reading. **Accounts file** (Settings, **Usage**; off) can read every account's figures from the JSON file an account switcher keeps them in (the setting says what the file must hold); those show "from the accounts file".
+Each account's last reading is kept when you switch Claude accounts, the one in use marked **active**. **Forget** drops an account's reading. **Accounts file** (Settings, **Usage**; off) can read every account's figures from the JSON file an account switcher keeps them in; those show "from the accounts file".
+
+The file must hold this, with one entry for each account (the times in seconds since 1970 or as a date, each percentage from 0 to 100):
+
+```json
+{
+  "accounts": {
+    "1": {
+      "email": "me@example.com",
+      "fetchedAt": 1798440000,
+      "lastGood": {
+        "five_hour": { "pct": 42, "resets_at": "2026-12-28T15:00:00Z" },
+        "seven_day": { "pct": 18, "resets_at": "2026-12-30T09:00:00Z" }
+      }
+    }
+  }
+}
+```
+
+Give its whole path, such as `/Users/me/switcher/usage.json`.
 
 The helper and the master say "Close to your Claude usage limit." when you near one. Settings: [Settings: Usage](../settings/usage.md).

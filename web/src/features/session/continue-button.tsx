@@ -15,6 +15,8 @@ export function ContinueButton({ session, can }: { session: Session; can: Sessio
   return (
     <Button
       size="sm"
+      // The way on is the filled button only when it can be taken.
+      variant={why === null ? 'default' : 'outline'}
       className="shrink-0 pointer-coarse:h-11"
       data-continue-here=""
       disabled={why !== null || go.pending}

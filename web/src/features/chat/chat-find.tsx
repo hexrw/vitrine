@@ -25,8 +25,7 @@ const ASK_STEPS = 8;
 
 const RESULTS = oneTabStop({ items: 'button[data-found]' });
 
-const clock = (at: number | null) =>
-  at === null ? '' : formatDateTime(at, { year: 'never', twoDigitHour: true });
+const clock = (at: number | null) => (at === null ? '' : formatDateTime(at, { year: 'never' }));
 
 function Snippet({ found }: { found: ChatFound }) {
   const { snippet, from, length } = found;

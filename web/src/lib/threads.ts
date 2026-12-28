@@ -217,6 +217,40 @@ export interface ThreadLink {
   by?: ThreadSession['by'];
 }
 
+/** A group of a thread's sessions, under its words. */
+export interface ThreadGroup {
+  title: string;
+  links: ThreadLink[];
+}
+
+/**
+ * The open session's thread in groups, as its bar's menu and a phone's sheet list it: what it was
+ * branched from, the other branches of that session, its own branches, and its conversations from
+ * before a rewind. Empty for a session in no thread.
+ */
+export function threadGroups(
+  current: HostedSession,
+  sessions: readonly HostedSession[],
+  titleOf: (s: HostedSession) => string,
+): ThreadGroup[] {
+  const { from, siblings, branches } = threadLinks(current, sessions, titleOf);
+  const before = (current.rewoundFrom ?? []).map((was) => ({
+    id: was.id,
+    title: was.title,
+    hosted: null,
+  }));
+  return [
+    { title: from ? fromWords(from) : '', links: from ? [from] : [] },
+    { title: THREADS.siblings, links: siblings },
+    { title: THREADS.branches, links: branches },
+    { title: THREADS.rewoundFrom, links: before },
+  ].filter((group) => group.links.length > 0);
+}
+
+/** Where a session of the thread opens: here when Vitrine runs it, else on its own page. */
+export const threadPath = (link: ThreadLink): string =>
+  link.hosted ? `/sessions/${link.hosted}` : `/s/${link.id}`;
+
 /** What comes before the title of the session one was branched from, on its page and in its bar. */
 export const fromWords = (from: Pick<ThreadSession, 'by'>): string =>
   from.by === 'wake' ? THREADS.wokenFrom : THREADS.from;
@@ -226,14 +260,15 @@ export const strayWords = (of: ThreadSession): string =>
   of.by === 'wake' ? THREADS.wokenOf(of.title) : THREADS.branchOf(of.title);
 
 /**
- * What the open session's bar says of its thread: what it was branched from, and its branches
- * among the sessions Vitrine runs, in the order they were made. `titleOf` names a session.
+ * What the open session's bar says of its thread: what it was branched from, the other branches of
+ * that session, and its own branches, among the sessions Vitrine runs, in the order they were made.
+ * `titleOf` names a session.
  */
 export function threadLinks(
   current: HostedSession,
   sessions: readonly HostedSession[],
   titleOf: (s: HostedSession) => string,
-): { from: ThreadLink | null; branches: ThreadLink[] } {
+): { from: ThreadLink | null; siblings: ThreadLink[]; branches: ThreadLink[] } {
   const parent = current.parentId
     ? sessions.find((s) => s.claudeSessionId === current.parentId)
     : undefined;
@@ -245,9 +280,14 @@ export function threadLinks(
         ...(current.branchOf?.by ? { by: current.branchOf.by } : {}),
       }
     : null;
-  const branches = sessions
-    .filter((s) => s.parentId && s.parentId === current.claudeSessionId && s.id !== current.id)
-    .sort((a, b) => madeAt(a) - madeAt(b))
-    .map((s) => ({ id: s.claudeSessionId ?? s.id, title: titleOf(s), hosted: s.id }));
-  return { from, branches };
+  const branchesOf = (id: string | null): ThreadLink[] =>
+    sessions
+      .filter((s) => id && s.parentId === id && s.id !== current.id)
+      .sort((a, b) => madeAt(a) - madeAt(b))
+      .map((s) => ({ id: s.claudeSessionId ?? s.id, title: titleOf(s), hosted: s.id }));
+  return {
+    from,
+    siblings: branchesOf(current.parentId ?? null),
+    branches: branchesOf(current.claudeSessionId),
+  };
 }

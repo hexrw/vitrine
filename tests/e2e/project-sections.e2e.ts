@@ -154,7 +154,7 @@ test('project sections: defined on the project page by mouse and by keys, shown 
   await showEntry(page, NOTES);
   await expect(notes.getByRole('button', { name: new RegExp(`^${NOTES}`) })).toHaveAttribute(
     'aria-expanded',
-    'false',
+    'true',
   );
   await expect(notes).toContainText('Empty');
   await showEntry(page, PROOF);
@@ -180,7 +180,6 @@ test('project sections: defined on the project page by mouse and by keys, shown 
   ]);
   await showEntry(page, NOTES);
   await expect(notes).toContainText('Filled');
-  await notes.getByRole('button', { name: new RegExp(`^${NOTES}`) }).click();
   await expect(notes.getByText('removed', { exact: true })).toBeVisible();
   await expect(notes).toContainText('Filled by the session');
   await expect(notes.getByRole('link', { name: 'Edit in the project' })).toHaveAttribute(
@@ -189,7 +188,6 @@ test('project sections: defined on the project page by mouse and by keys, shown 
   );
   await showEntry(page, PROOF);
   await expect(proof).toContainText('Filled');
-  await proof.getByRole('button', { name: new RegExp(`^${PROOF}`) }).press('Enter');
   await expect(proof.getByText('Cart total after the fix')).toBeVisible();
   await showEntry(page, 'Evidence');
   // Its item is in the section, not among the evidence.

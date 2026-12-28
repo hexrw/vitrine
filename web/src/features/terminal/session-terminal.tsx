@@ -14,12 +14,14 @@ import { StartOptionsLine } from '@/components/start-badge';
 import { StatusDot } from '@/components/status-dot';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
+import { ARCHIVED } from '@/lib/glossary';
 import { TERMINAL } from '@/lib/glossary-terminal';
 import { hostedFor, hostedLook, shortPath } from '@/lib/hosted';
 import { kindOffer } from '@/lib/session-kind';
 import { cn } from '@/lib/utils';
 import { whereFull } from '@/lib/where-running';
 import { ContinueButton } from '../session/continue-button';
+import { useHideSession } from '../session/session-actions';
 import { useSessionCan } from '../session/use-continue-here';
 
 const TerminalView = lazy(() => import('./terminal-view'));
@@ -36,6 +38,7 @@ export function SessionTerminal({
   const host = useQuery({ ...boardQuery, select: (b) => b.host }).data;
   const [shown, setShown] = useState(false);
   const { can, cost } = useSessionCan(session, liveWhere);
+  const hide = useHideSession(session);
 
   // Sessions are off on this server, or it cannot be asked: the page says nothing of them.
   if (!list.data) return null;
@@ -78,6 +81,11 @@ export function SessionTerminal({
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {session.archived && (
+            <Button size="sm" variant="outline" disabled={hide.pending} onClick={hide.bringBack}>
+              {ARCHIVED.bringBack}
+            </Button>
+          )}
           {record ? (
             <>
               {terminal && (

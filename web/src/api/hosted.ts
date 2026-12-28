@@ -329,7 +329,7 @@ export function useStopAsk(ref: string) {
   });
 }
 
-/** The session goes on from just before a prompt, in a copy (Rewind to here). */
+/** The session goes on from just before a prompt, in a copy (Rewind to before this). */
 export function useRewindHosted() {
   const client = useQueryClient();
   return useMutation({

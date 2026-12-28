@@ -4,7 +4,8 @@
 //
 // On a phone the chat draws the card that waits in a sheet (features/chat/card-sheet.tsx). A card
 // need not know: it is drawn there as it is, scrolling inside the sheet. Its actions, put in
-// CardActions, then stand in the sheet's footer, always in view.
+// CardActions, then stand in the sheet's footer, always in view, and its title in the sheet's head,
+// on the line of Later.
 import { createContext, type HTMLAttributes, type ReactNode, useContext } from 'react';
 import { createPortal } from 'react-dom';
 import { cn } from '@/lib/utils';
@@ -28,21 +29,25 @@ export function CardFrame({
   title?: ReactNode;
   children?: ReactNode;
 } & Omit<HTMLAttributes<HTMLElement>, 'title'>) {
+  const head = useContext(Head);
+  const heading = title && (
+    <p className={tone === 'waiting' ? 'font-semibold text-waiting-ink' : 'font-medium'}>{title}</p>
+  );
   return (
     <Tag
       className={cn('grid min-w-0 gap-2 rounded-xl px-3.5 py-3', TONE[tone], className)}
       data-card=""
       {...rest}
     >
-      {title && (
-        <p className={tone === 'waiting' ? 'font-semibold text-waiting-ink' : 'font-medium'}>
-          {title}
-        </p>
-      )}
+      {head && heading ? createPortal(heading, head) : heading}
       {children}
     </Tag>
   );
 }
+
+/** The place for a card's title in the head of the sheet that shows it; null anywhere else. */
+const Head = createContext<HTMLElement | null>(null);
+export const CardHead = Head.Provider;
 
 /** The footer of the sheet a card is drawn in; null anywhere else. */
 const Footer = createContext<HTMLElement | null>(null);

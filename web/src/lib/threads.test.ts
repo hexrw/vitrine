@@ -8,8 +8,10 @@ import {
   strayWords,
   type ThreadView,
   threadCounts,
+  threadGroups,
   threadIds,
   threadLinks,
+  threadPath,
   threadRows,
   toggleThread,
   unfoldAround,
@@ -241,13 +243,35 @@ describe("the open session's bar", () => {
   test('names what it was branched from and its own branches, each where it opens', () => {
     expect(links(cart)).toEqual({
       from: null,
+      siblings: [],
       branches: [
         { id: 'c-cache', title: 'CACHE', hosted: 'cache' },
         { id: 'c-layout', title: 'LAYOUT', hosted: 'layout' },
       ],
     });
     expect(links(deep).from).toEqual({ id: 'c-layout', title: 'LAYOUT', hosted: 'layout' });
-    expect(links(notes)).toEqual({ from: null, branches: [] });
+    expect(links(notes)).toEqual({ from: null, siblings: [], branches: [] });
+  });
+
+  test('names the other branches of what it was branched from, never itself', () => {
+    expect(links(layout).siblings).toEqual([{ id: 'c-cache', title: 'CACHE', hosted: 'cache' }]);
+    expect(links(cache).siblings.map((s) => s.hosted)).toEqual(['layout']);
+    expect(links(deep).siblings).toEqual([]);
+  });
+
+  test('the thread in groups, for the menu and a phone’s sheet: only those with a session', () => {
+    const groups = (s: HostedSession) =>
+      threadGroups(s, all, (x) => x.id).map((g) => [g.title, ...g.links.map(threadPath)]);
+    expect(groups(layout)).toEqual([
+      ['Branched from', '/sessions/cart'],
+      ['Also branched from it', '/sessions/cache'],
+      ['Branches', '/sessions/deep'],
+    ]);
+    expect(groups(notes)).toEqual([]);
+    const was = { id: 'c-was', title: 'cart', at: 40 };
+    expect(groups(hosted('rewound', { rewoundFrom: [was] }))).toEqual([
+      ['Before rewind', '/s/c-was'],
+    ]);
   });
 
   test('a parent not among them opens on its own page; one Vitrine does not have, nowhere', () => {

@@ -12,7 +12,7 @@ A paired device works on your sessions as if it sat at the Mac, with your rights
 
 - Use the Sessions page: open sessions, read and send in the chat, type in the terminal.
 - Answer permission prompts, questions and plans.
-- Start a session with **New session**, and wake, stop or archive sessions; **Ask**, **Branch** and **Rewind to here** too.
+- Start a session with **New session**, and wake, stop or archive sessions; **Ask**, **Branch** and **Rewind to before this** too.
 - Use the Inbox and To do.
 - Change the settings that are not the Mac's alone.
 - On a computer in **Advanced mode**: use the other pages too, such as Everything, Projects, Routines and Improvements.

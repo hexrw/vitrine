@@ -604,12 +604,20 @@ function withoutViews(entries: readonly MenuEntry<BarAction>[]): MenuEntry<BarAc
  * The terminal bar's menu for the open session: the row's entries, and what copying from its
  * terminal adds (the last reply as plain text, the selection as shown, how selections copy).
  * `viewsAbove`: the views are listed over it (a phone's sheet), so no entry repeats one.
+ * `controlsInBar`: the bar shows its Mode and Model button beside it, which does both.
  */
 export function barMenu(
   s: HostedSession,
-  ctx: SessionMenuContext & { selection: boolean; asShown: boolean; viewsAbove?: boolean },
+  ctx: SessionMenuContext & {
+    selection: boolean;
+    asShown: boolean;
+    viewsAbove?: boolean;
+    controlsInBar?: boolean;
+  },
 ): MenuEntry<BarAction>[] {
-  const all: MenuEntry<BarAction>[] = sessionMenu(s, { ...ctx, open: true });
+  const all: MenuEntry<BarAction>[] = sessionMenu(s, { ...ctx, open: true }).filter(
+    (e) => !(ctx.controlsInBar && (e.id === 'setMode' || e.id === 'setModel')),
+  );
   const entries = ctx.viewsAbove ? withoutViews(all) : all;
   if (screenless(s)) return entries;
   // Copying as shown is the terminal's own: disabled with why where there is none.

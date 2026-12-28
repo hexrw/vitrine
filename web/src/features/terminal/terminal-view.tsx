@@ -36,7 +36,7 @@ import { attachTakesFocus } from '@/lib/attach-focus';
 import { cleanSelection, type ScreenRow, shownText } from '@/lib/clean-copy';
 import { ERRORS } from '@/lib/glossary-errors';
 import { REMOTE } from '@/lib/glossary-remote';
-import { COPY, KEY_ROW, LIFECYCLE, TERMINAL } from '@/lib/glossary-terminal';
+import { COPY, KEY_ROW, LIFECYCLE, NO_CLAUDE, TERMINAL } from '@/lib/glossary-terminal';
 import { endedLabel, startProblem } from '@/lib/hosted';
 import { laterView } from '@/lib/later-view';
 import { ctrlAfter, type RowEntry, rowKeyBytes, withCtrl } from '@/lib/phone-keys';
@@ -755,6 +755,8 @@ export function TerminalView({
     ended && ended.wakeAhead !== null && ended.wakeAhead !== undefined
       ? LIFECYCLE.wakingAhead(ended.wakeAhead)
       : null;
+  // It ended at once for want of a claude command: that is what there is to say.
+  const cause = problem && !waking && !elsewhere;
   // Brought over (from herdr) and never started here: nothing was ever drawn to show.
   const neverRan = ended !== null && ended.startedAt === null;
 
@@ -914,20 +916,33 @@ export function TerminalView({
               data-ended-note=""
               className={cn('min-w-0 flex-1 text-sm', elsewhere && 'font-medium')}
             >
-              {waking ?? endedNote(ended, exit, elsewhere, neverRan, asleep, where, !!bringBack)}
+              {cause ? (
+                // No Claude Code to run: the cause and the way out, not what waking would do.
+                <span data-start-problem="">
+                  {NO_CLAUDE.cause}{' '}
+                  <Link
+                    to="/guide"
+                    search={{ page: NO_CLAUDE.page }}
+                    title={NO_CLAUDE.how}
+                    data-touch=""
+                    className="whitespace-nowrap text-link"
+                  >
+                    {NO_CLAUDE.link}
+                  </Link>
+                </span>
+              ) : (
+                (waking ?? endedNote(ended, exit, elsewhere, neverRan, asleep, where, !!bringBack))
+              )}
               {leftAsleep && !waking && !elsewhere && (
                 <span className="block text-muted-foreground text-xs" data-left-asleep="">
                   {TERMINAL.leftAsleep}
                 </span>
               )}
             </p>
-            {(action.error || ended.wakeError || (problem && !waking)) && (
-              <p
-                className="basis-full text-destructive text-sm sm:order-last"
-                data-start-problem={problem ? '' : undefined}
-              >
+            {(action.error || ended.wakeError) && (
+              <p className="basis-full text-destructive text-sm sm:order-last">
                 {action.error?.message ??
-                  (ended.wakeError ? LIFECYCLE.wakeFailed(ended.wakeError) : problem)}
+                  (ended.wakeError ? LIFECYCLE.wakeFailed(ended.wakeError) : null)}
               </p>
             )}
             {/* Running elsewhere, the next step is closing it there; the daemon refuses a wake.
@@ -945,6 +960,8 @@ export function TerminalView({
             {!elsewhere && !waking && !bringBack && (
               <Button
                 size="sm"
+                // It fails again until Claude Code is installed: offered, not the thing to press.
+                variant={cause ? 'outline' : 'default'}
                 disabled={action.isPending}
                 onClick={() => run('wake')}
                 className="pointer-coarse:h-11"
