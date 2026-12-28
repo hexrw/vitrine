@@ -69,10 +69,13 @@ import {
 } from '../core/ticket-sources.ts';
 import { inParts, part } from '../core/timed.ts';
 import {
+  bringBackTodo,
   closeOlder,
   closeTodo,
+  DAY_MS,
   leaveAutomation,
   listTodo,
+  putOffTodo,
   reopenTodo,
   todoCounts,
 } from '../core/todo.ts';
@@ -123,7 +126,9 @@ import type {
   SessionWorkResponse,
   SlotConfigResponse,
   StorageResponse,
+  TodoBackResponse,
   TodoCloseResponse,
+  TodoLaterResponse,
   TodoLeaveResponse,
   TodoReopenResponse,
   TodoResponse,
@@ -982,6 +987,39 @@ export function createApp({
     const result = reopenTodo(db, ids);
     if (result.sessions.length > 0) hub.notify(result.sessions);
     return c.json(result satisfies TodoReopenResponse);
+  });
+
+  // Later: the owner puts items off until a time, and brings them back before it.
+  app.post('/api/todo/later', async (c) => {
+    const body = await readBody(c);
+    const ids = todoIds(body?.ids);
+    const until = body?.until;
+    if (
+      !ids ||
+      typeof until !== 'number' ||
+      !Number.isInteger(until) ||
+      Object.keys(body ?? {}).some((key) => key !== 'ids' && key !== 'until')
+    ) {
+      return c.json({ error: 'expected { ids: [record ids], until: epoch ms }' }, 400);
+    }
+    const now = Date.now();
+    if (until <= now || until > now + 366 * DAY_MS) {
+      return c.json({ error: 'until: a time ahead, at most a year' }, 400);
+    }
+    const moved = putOffTodo(db, ids, until, now);
+    if (moved.sessions.length > 0) hub.notify(moved.sessions);
+    return c.json({ later: moved.ids.length, ...moved } satisfies TodoLaterResponse);
+  });
+
+  app.post('/api/todo/back', async (c) => {
+    const body = await readBody(c);
+    const ids = todoIds(body?.ids);
+    if (!ids || Object.keys(body ?? {}).some((key) => key !== 'ids')) {
+      return c.json({ error: 'expected { ids: [record ids] }' }, 400);
+    }
+    const moved = bringBackTodo(db, ids);
+    if (moved.sessions.length > 0) hub.notify(moved.sessions);
+    return c.json({ back: moved.ids.length, ...moved } satisfies TodoBackResponse);
   });
 
   // The owner's Leave it for what Vitrine did not do by itself: a missed run, a held carry-on.

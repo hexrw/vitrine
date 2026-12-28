@@ -54,7 +54,9 @@ import type {
   ActionRecord,
   BoardResponse,
   RecordVersionsResponse,
+  TodoBackResponse,
   TodoCloseResponse,
+  TodoLaterResponse,
   TodoLeaveResponse,
   TodoReopenResponse,
   TodoResponse,
@@ -783,6 +785,44 @@ describe('the API', () => {
     }
     const many = Array.from({ length: 1001 }, () => a.id);
     expect((await post('/api/todo/reopen', { ids: many })).status).toBe(400);
+  });
+
+  test('Later and Back: off the list and the count, then on it again; what is refused', async () => {
+    const sid = 'api';
+    const id = createRecord(db, sid, { kind: 'action', text: 'Water the plants' }, 'agent')!.id;
+    const until = Date.now() + 3_600_000;
+    const counted = async () => {
+      const board = (await get<BoardResponse>('/api/sessions')).body;
+      return { later: board.todo?.later, items: needsYou(board.sessions, [], board.todo).items };
+    };
+    const before = await counted();
+    expect(await post<TodoLaterResponse>('/api/todo/later', { ids: [id], until })).toEqual({
+      status: 200,
+      body: { later: 1, ids: [id], sessions: [sid] },
+    });
+    const { items, later } = (await get<TodoResponse>('/api/todo')).body;
+    expect(items.some((i) => i.record.id === id)).toBe(false);
+    expect(later).toMatchObject([{ record: { id }, laterUntil: until }]);
+    expect((await get<TodoResponse>('/api/todo?view=closed')).body.later).toBeUndefined();
+    expect(await counted()).toEqual({ later: 1, items: before.items - 1 });
+
+    expect(await post<TodoBackResponse>('/api/todo/back', { ids: [id] })).toEqual({
+      status: 200,
+      body: { back: 1, ids: [id], sessions: [sid] },
+    });
+    expect(await counted()).toEqual(before);
+
+    for (const bad of [
+      { ids: [id] },
+      { ids: [], until },
+      { ids: [id], until: Date.now() - 1 },
+      { ids: [id], until: Date.now() + 367 * DAY_MS },
+      { ids: [id], until: '9:00' },
+      { ids: [id], until, note: 'x' },
+    ]) {
+      expect((await post('/api/todo/later', bad)).status).toBe(400);
+    }
+    expect((await post('/api/todo/back', { ids: 'all' })).status).toBe(400);
   });
 
   test('routines and wake-ups: on the open list, counted on the board, left by their key', async () => {

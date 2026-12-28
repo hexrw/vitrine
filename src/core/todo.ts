@@ -20,7 +20,7 @@ import type {
 } from '../shared/types.ts';
 import { heldWords } from './after-sleep.ts';
 import { carryOnPayload, getCarryOn, heldCarryOns } from './after-sleep-store.ts';
-import { goneSessions, undeliveredAnswers, waitingCounts } from './answers.ts';
+import { goneSessions, isHeld, undeliveredAnswers, waitingCounts } from './answers.ts';
 import { FRESH_WINDOW_MS, sessionCaches } from './cache.ts';
 import { refOf } from './card.ts';
 import { atomic, type Db } from './db.ts';
@@ -36,7 +36,7 @@ import {
   type WriteOptions,
 } from './records.ts';
 import { clip } from './redact.ts';
-import { dueReminders, timePrefs } from './reminders.ts';
+import { createReminder, dueReminders, timePrefs } from './reminders.ts';
 import {
   entryPayload,
   getRoutine,
@@ -55,6 +55,14 @@ import { readLive } from './sessions.ts';
 import { getSettings } from './settings.ts';
 import { getSession } from './store.ts';
 import { todoImprovements } from './suggestion-decide.ts';
+import {
+  endPutOff,
+  LATER_GRACE_MS,
+  LATER_VIA,
+  movePutOff,
+  type PutOff,
+  putOffs,
+} from './todo-later.ts';
 
 export const DAY_MS = 86_400_000;
 /** The kinds the To do list holds. */
@@ -85,9 +93,11 @@ export function todoTimes(db: Db): TodoTimes {
   };
 }
 
-/** When an open item expires unless changed. */
-export const expiresAt = (r: WorkRecord, times: TodoTimes) =>
-  r.updatedAt + times.expiryDays * DAY_MS;
+/** When an open item expires unless changed: one put off (`off`) not before it was back a while. */
+export function expiresAt(r: WorkRecord, times: TodoTimes, off?: PutOff | null): number {
+  const at = r.updatedAt + times.expiryDays * DAY_MS;
+  return off ? Math.max(at, (off.until ?? off.endedAt ?? 0) + LATER_GRACE_MS) : at;
+}
 
 /** When a closed item goes for good: closed actions and expired questions; null for the rest. */
 export function purgeAt(r: WorkRecord, times: TodoTimes): number | null {
@@ -225,12 +235,15 @@ export function listTodo(db: Db, view: TodoView, now = Date.now()): TodoResponse
     times,
     now,
   ).map((item) => ({ ...item, session: { ...item.session, gone: gone.get(item.session.id) } }));
-  const items = todoItems(db, records, times, now);
+  const all = todoItems(db, records, times, now);
   return {
     view,
-    items,
+    items: all.filter((i) => i.laterUntil == null),
     ...(view === 'open'
       ? {
+          later: all
+            .filter((i) => i.laterUntil != null)
+            .sort((a, b) => (a.laterUntil ?? 0) - (b.laterUntil ?? 0)),
           waiting: todoItems(db, waiting, times, now),
           waitingGone,
           reminders: dueReminders(db),
@@ -372,7 +385,7 @@ export function todoCounts(db: Db, now = Date.now()): TodoCounts {
     reminders: dueReminders(db).length,
     automation: automationWaiting(db, now).length,
     improvements: todoImprovements(db).length,
-    later: 0,
+    later: [...putOffs(db).values()].filter((off) => off.until !== null).length,
   };
 }
 
@@ -388,17 +401,23 @@ export function todoItems(
     db,
     records.map((r) => r.id),
   );
+  const offs = putOffs(db);
   return records.flatMap((record): TodoItem[] => {
     const session = sessions.get(record.sessionId);
     if (!session) return [];
+    const off = offs.get(record.id);
+    // Back since then, until somebody changes it.
+    const back = off?.backAt != null && off.backAt >= record.updatedAt ? off.backAt : null;
     return [
       {
         record,
         ref: refOf(record),
         versions: versions.get(record.id) ?? 1,
         session,
-        expiresAt: record.closedAt === null ? expiresAt(record, times) : null,
+        expiresAt: record.closedAt === null ? expiresAt(record, times, off) : null,
         purgeAt: purgeAt(record, times),
+        ...(off?.until != null ? { laterUntil: off.until } : {}),
+        ...(back !== null ? { backAt: back } : {}),
       },
     ];
   });
@@ -461,7 +480,56 @@ export function reopenTodo(db: Db, ids: readonly string[], options: WriteOptions
   });
 }
 
-/** Drops every open item nobody changed in the last `days` days, as the owner. */
+export interface Moved {
+  /** The items this moved; the others were skipped. */
+  ids: string[];
+  /** Their sessions. */
+  sessions: string[];
+}
+
+/**
+ * Puts open items off until a time, or gives those that are away another one: each is on the list
+ * again when its reminder fires. Skipped: closed ones, and a question a call waits on now, whose
+ * session stands still.
+ */
+export function putOffTodo(db: Db, ids: readonly string[], until: number, now = Date.now()): Moved {
+  return atomic(db, () => {
+    const offs = putOffs(db);
+    const moved = todoRecords(db, [...new Set(ids)]).filter(
+      (r) => r.closedAt === null && !isHeld(db, r.id, now),
+    );
+    for (const { id } of moved) {
+      const off = offs.get(id);
+      if (off?.until != null) movePutOff(db, off, until, now);
+      else {
+        // Its title says nothing of the item: a session removed for good leaves this row behind.
+        createReminder(
+          db,
+          {
+            kind: 'reminder',
+            title: 'A To do item, put off',
+            at: until,
+            todoId: id,
+            createdBy: 'owner',
+            createdVia: LATER_VIA,
+          },
+          now,
+        );
+      }
+    }
+    return { ids: moved.map((r) => r.id), sessions: [...new Set(moved.map((r) => r.sessionId))] };
+  });
+}
+
+/** Brings items that are away back now, as the owner. */
+export function bringBackTodo(db: Db, ids: readonly string[], now = Date.now()): Moved {
+  return atomic(db, () => {
+    const back = todoRecords(db, endPutOff(db, [...new Set(ids)], 'owner', now));
+    return { ids: back.map((r) => r.id), sessions: [...new Set(back.map((r) => r.sessionId))] };
+  });
+}
+
+/** Drops every open item nobody changed in the last `days` days, as the owner; not those away. */
 export function closeOlder(db: Db, days: number, now = Date.now()): Closed {
   const ids = db
     .select({ id: t.workRecords.id })
@@ -475,7 +543,9 @@ export function closeOlder(db: Db, days: number, now = Date.now()): Closed {
     )
     .all()
     .map((r) => r.id);
-  return closeTodo(db, ids, 'dropped', 'owner', { now });
+  const offs = putOffs(db);
+  const listed = ids.filter((id) => offs.get(id)?.until == null);
+  return closeTodo(db, listed, 'dropped', 'owner', { now });
 }
 
 export interface Swept {
@@ -489,7 +559,8 @@ export interface Swept {
 
 /**
  * The cleanup: open items nobody changed for `todoExpiryDays` expire (written by Vitrine, a
- * version like any change); closed action items and expired questions go for good once
+ * version like any change), but for those put off, or back for less than LATER_GRACE_MS;
+ * closed action items and expired questions go for good once
  * closed longer than the trash's retention. Records of fact (decisions, checks, what the
  * owner did, changes outside version control) are never touched.
  */
@@ -508,7 +579,11 @@ export function sweepTodo(db: Db, now = Date.now()): Swept {
       )
       .all()
       .map((r) => r.id);
+    const offs = putOffs(db);
+    const kept = (off?: PutOff) =>
+      off !== undefined && (off.endedAt === null || off.endedAt + LATER_GRACE_MS > now);
     const expired = stale
+      .filter((id) => !kept(offs.get(id)))
       .map((id) => updateRecord(db, id, { state: 'expired' }, 'system', { now }))
       .filter(isTodo);
     const cutoff = now - times.retentionDays * DAY_MS;
@@ -683,10 +758,14 @@ export function ownerChanges(
   return out;
 }
 
-/** This session's open items that expire within EXPIRY_WARNING_MS. */
+/** This session's open items that expire within EXPIRY_WARNING_MS; not those put off. */
 export function expiringSoon(db: Db, sessionId: string, now = Date.now()): TodoRecord[] {
   const times = todoTimes(db);
-  return openOf(db, sessionId).filter((r) => expiresAt(r, times) - now <= EXPIRY_WARNING_MS);
+  const offs = putOffs(db);
+  return openOf(db, sessionId).filter((r) => {
+    const off = offs.get(r.id);
+    return off?.until == null && expiresAt(r, times, off) - now <= EXPIRY_WARNING_MS;
+  });
 }
 
 /** This session's open items nobody changed for a week. */

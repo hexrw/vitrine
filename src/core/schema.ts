@@ -1499,7 +1499,7 @@ export const reminders = sqliteTable(
     createdBy: text('created_by').notNull(),
     /** The Claude session that made it, for session. */
     createdByRef: text('created_by_ref'),
-    /** page, palette, command, helper, api. */
+    /** page, palette, command, helper, api; later: it brings a To do item back (todo-later.ts). */
     createdVia: text('created_via').notNull(),
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),

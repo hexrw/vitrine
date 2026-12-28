@@ -1606,6 +1606,8 @@ export interface ErrorResponse {
 //   POST   /api/todo/close-older        TodoCloseOlder                -> TodoCloseResponse
 //   POST   /api/todo/reopen             TodoReopen                    -> TodoReopenResponse
 //   POST   /api/todo/leave              TodoLeave                     -> TodoLeaveResponse
+//   POST   /api/todo/later              TodoLater                     -> TodoLaterResponse
+//   POST   /api/todo/back               TodoBack                      -> TodoBackResponse
 
 export interface ViewedResponse {
   ok: true;
@@ -3374,6 +3376,8 @@ export interface RecordVersion {
 //   POST /api/todo/close-older  TodoCloseOlder -> TodoCloseResponse
 //   POST /api/todo/reopen       TodoReopen     -> TodoReopenResponse
 //   POST /api/todo/leave        TodoLeave      -> TodoLeaveResponse (404: nothing of that key)
+//   POST /api/todo/later        TodoLater      -> TodoLaterResponse
+//   POST /api/todo/back         TodoBack       -> TodoBackResponse
 
 export type TodoView = 'open' | 'closed';
 
@@ -3553,6 +3557,37 @@ export interface TodoReopen {
 export interface TodoReopenResponse {
   reopened: number;
   /** The items opened again. */
+  ids: string[];
+  /** Their sessions. */
+  sessions: string[];
+}
+
+/**
+ * Puts open items off until a time ahead, at most a year (1 to 1,000 ids); those away already get
+ * the new time. Skipped: closed ones, and a question a call of its session waits on now.
+ */
+export interface TodoLater {
+  ids: string[];
+  /** Epoch ms. */
+  until: number;
+}
+
+export interface TodoLaterResponse {
+  later: number;
+  /** The items put off. */
+  ids: string[];
+  /** Their sessions. */
+  sessions: string[];
+}
+
+/** Brings items that are away back now: those that are not are skipped. */
+export interface TodoBack {
+  ids: string[];
+}
+
+export interface TodoBackResponse {
+  back: number;
+  /** The items brought back. */
   ids: string[];
   /** Their sessions. */
   sessions: string[];

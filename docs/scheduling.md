@@ -189,6 +189,17 @@ A **reminder** is something for the owner to do at a time: it lands in **To do**
 - **Repeats.** Every day, weekday, week (on chosen days), month, year, or every N days or weeks, kept at its wall-clock time in its zone (09:00 stays 09:00 across a daylight-saving change; a time the change skips becomes the first valid one after it); monthly on the 31st comes on the month's last day and back on the 31st. The next occurrence is made as one comes due (or is done early); one not done by the time the next comes passes (`why: passed`), so To do holds one per reminder.
 - **Who makes them.** The owner (To do's and the Calendar's Remind me…, a click on the Calendar's day or half hour, the palette, a session's row menu, linked to it), the helper, a session with `vitrine remind`, each shown with who made it.
 
+### Later: a To do item put off
+
+An open action item or question can be put off until a time (`POST /api/todo/later`, the owner's alone, at most a year ahead): it leaves To do's list and the "Needs you" count, and comes back by itself.
+
+- **What it is.** A reminder linked to the item (`link_todo_id`), one per item at a time, marked `created_via = later` (`src/core/todo-later.ts`). Nothing about the item is stored twice, and its session is told nothing. No list of reminders, no agenda and no `vitrine remind` shows one, and it raises no notice.
+- **While it is away** (its entry is still to fire) To do's answer has it in `later`, with `laterUntil`, soonest back first, and not in `items`. Another time moves the same reminder.
+- **At its time** the same clock ends the entry as done (late after a gap, as any reminder), and the item is in `items` again with `backAt`, until somebody changes it.
+- **Before its time** it is back at once when the owner says so (`POST /api/todo/back`), when its session changes it (`updateRecord`; the same words written again are no change) and when a call of its session starts to wait on it (`waitForAnswers`). A question a call waits on now cannot be put off: its session stands still. Closing it, by anyone, ends the reminder; reopened, it is on the list.
+- **It does not expire** while it is away, nor in the three days after it came back; Close older items leaves out what is away.
+- **Choices**: 1 hour, this evening, tomorrow at 09:00, Monday at 09:00 (`LATER_CHOICES` and `snoozeUntil` in `src/shared/repeat.ts`), or a time.
+
 ### Quick entry
 
 One line with the time first or last: `tomorrow 9 Review the release notes`, `Check the deploy at 17:00`, `in 2h call back`, `fri 14:00 Release window`, `17 dec 10:00 Offsite planning`, `every weekday 9 Standup notes`. The times are `--at`'s above plus a repeat and a time (`every day 9`, `every weekday 9`, `every mon,thu 10:00`). The longest phrase that is a time wins; a lone number is a time only after "at" ("Fix bug 7" names none); a leading "remind me (to)" is dropped. What it understood shows before saving ("Thu 17 Dec 09:00 · Review the release notes"). It refuses in words: no time found, a time that has passed, no title.
@@ -231,7 +242,7 @@ Times are written in one place, `src/shared/time-format.ts`; the web app's `lib/
 
 ### Tests
 
-`tests/reminder-times.test.ts` (the quick entry's table and refusals with a fixed now, repeats across a daylight-saving change in a named zone, the month's end, snooze choices, the settings' effect on a written time), `tests/reminders.test.ts` (due into To do and the Inbox, Done, each Snooze, repeats, events with their notice and span, lateness after a gap, the routes), `tests/remind-command.test.ts`, `tests/helper.test.ts` (`create_reminder`), `tests/model.test.ts` (the upgrade), `web/src/lib/agenda.test.ts`, `web/src/lib/calendar.test.ts` (the month grid by `weekStart`, a leap February, a daylight-saving change in a named zone, placing in the time grid and the band, each layer's entries, the arrow keys across a month's edge, the period's title by each date format), `tests/e2e/reminders.e2e.ts` and `tests/e2e/calendar.e2e.ts`.
+`tests/reminder-times.test.ts` (the quick entry's table and refusals with a fixed now, repeats across a daylight-saving change in a named zone, the month's end, snooze and later choices, the settings' effect on a written time), `tests/reminders.test.ts` (due into To do and the Inbox, Done, each Snooze, repeats, events with their notice and span, lateness after a gap, To do items put off, the routes), `tests/remind-command.test.ts`, `tests/helper.test.ts` (`create_reminder`), `tests/model.test.ts` (the upgrade), `web/src/lib/agenda.test.ts`, `web/src/lib/calendar.test.ts` (the month grid by `weekStart`, a leap February, a daylight-saving change in a named zone, placing in the time grid and the band, each layer's entries, the arrow keys across a month's edge, the period's title by each date format), `tests/e2e/reminders.e2e.ts` and `tests/e2e/calendar.e2e.ts`.
 
 ## Routines
 
