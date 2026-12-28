@@ -890,6 +890,26 @@ describe('install.sh --desktop', () => {
     for (const path of [app, entry, join(settings, '..')]) expect(existsSync(path)).toBe(false);
   }, 90_000);
 
+  test('a version change alone builds it again, once', async () => {
+    const m = desktopMachine('version');
+    const write = (values: object) =>
+      writeFileSync(join(m.root, 'package.json'), `${JSON.stringify(values, null, 2)}\n`);
+    write({ version: '1.2.3' });
+    expect((await m.install('--desktop', '--yes')).code).toBe(0);
+    expect(m.builds()).toHaveLength(1);
+
+    // Anything else in that file is not in the app.
+    write({ version: '1.2.3', description: 'Said another way' });
+    expect((await m.install('--yes')).out).not.toContain('desktop app');
+    expect(m.builds()).toHaveLength(1);
+
+    write({ version: '1.2.4' });
+    expect((await m.install('--yes')).out).toContain('changed: the desktop app (');
+    expect(m.builds()).toHaveLength(2);
+    expect((await m.install('--yes')).out).not.toContain('desktop app');
+    expect(m.builds()).toHaveLength(2);
+  }, 60_000);
+
   test('without Rust it says what is missing, and the rest is installed', async () => {
     const m = desktopMachine('no-rust', { rust: false });
     const ran = await m.install('--desktop', '--yes');
