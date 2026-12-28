@@ -6761,6 +6761,11 @@ export interface SessionCallsResponse {
   autoAcceptSwitches?: AutoAcceptSwitchRecord[];
   /** What the master agent did to it, newest first (docs/master.md). Absent from older servers. */
   masterActions?: MasterActionRecord[];
+  /**
+   * What the owner did to it from a linked computer in the last 30 days, newest first
+   * (docs/computers.md, "The record"). Absent from older servers.
+   */
+  fromComputers?: ComputerActRecord[];
   /** What sessions sent to it by command, newest first (docs/sessions.md). Absent from older servers. */
   sends?: SessionSendRecord[];
 }
@@ -10924,6 +10929,18 @@ export interface ComputerAction {
   /** The session it was about, on the computer that was asked. */
   sessionId: string | null;
   /** The answer's status; null when none came. */
+  status: number | null;
+}
+
+/** An act on a session here that a linked computer asked for: "from <computer>" in its Activity. */
+export interface ComputerActRecord {
+  id: string;
+  at: number;
+  /** The computer's name, as it last gave it. */
+  computer: string;
+  method: string;
+  path: string;
+  /** The answer's status; null when none was given. */
   status: number | null;
 }
 

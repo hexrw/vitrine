@@ -18,8 +18,14 @@ import {
   writeSync,
 } from 'node:fs';
 import { join } from 'node:path';
-import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
-import type { Computer, ComputerAction, ComputerLevel, MachineKind } from '../shared/types.ts';
+import { and, desc, eq, gt, inArray, isNull, ne } from 'drizzle-orm';
+import type {
+  Computer,
+  ComputerAction,
+  ComputerActRecord,
+  ComputerLevel,
+  MachineKind,
+} from '../shared/types.ts';
 import { isComputerId, knownComputerId } from './computer.ts';
 import { atomic, type Db, newId } from './db.ts';
 import { SEEN_EVERY_MS, tokenHash } from './devices.ts';
@@ -356,6 +362,49 @@ export function computerActions(db: Db, id: string, limit = 20): ComputerAction[
       method,
       path,
       sessionId,
+      status,
+    }));
+}
+
+/** How far back a session's Activity names what came from another computer, and how much of it. */
+const ACTS_DAYS = 30;
+const ACTS_MAX = 100;
+
+/** What was done to a session here from linked computers, by its ids (Claude's and Vitrine's). */
+export function actsFromComputers(
+  db: Db,
+  sessionIds: readonly string[],
+  now = Date.now(),
+): ComputerActRecord[] {
+  const names = new Map(
+    db
+      .select({ id: t.computers.id, name: t.computers.name })
+      .from(t.computers)
+      .all()
+      .map(({ id, name }) => [id, name]),
+  );
+  if (names.size === 0 || sessionIds.length === 0) return [];
+  return db
+    .select()
+    .from(t.computerActions)
+    .where(
+      and(
+        inArray(t.computerActions.computerId, [...names.keys()]),
+        gt(t.computerActions.at, now - ACTS_DAYS * DAY),
+        eq(t.computerActions.direction, 'in'),
+        ne(t.computerActions.method, 'GET'),
+        inArray(t.computerActions.sessionId, [...sessionIds]),
+      ),
+    )
+    .orderBy(desc(t.computerActions.at), desc(t.computerActions.id))
+    .limit(ACTS_MAX)
+    .all()
+    .map(({ id, at, computerId, method, path, status }) => ({
+      id,
+      at,
+      computer: names.get(computerId) ?? '',
+      method,
+      path,
       status,
     }));
 }

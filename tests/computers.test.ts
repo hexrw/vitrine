@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { writeBackup } from '../src/core/backup.ts';
 import { computerId, linkAddress, plainText, readComputer } from '../src/core/computer.ts';
 import {
+  actsFromComputers,
   computerActions,
   computersDoctor,
   dropLinkKey,
@@ -26,9 +27,12 @@ import {
   revokeComputer,
   saveComputer,
   saveLinkKey,
+  setComputerLevel,
   touchComputer,
   updateComputer,
+  VISIT_MS,
   VISITS_KEPT,
+  Visits,
 } from '../src/core/computers.ts';
 import { open } from '../src/core/db.ts';
 
@@ -157,7 +161,63 @@ describe('the keys', () => {
   });
 });
 
+describe('what it may do', () => {
+  test('its level is this computer’s to change while the link stands', () => {
+    saveComputer(db, { computer: other, selfId: SELF, key: makeKey(), now: NOW });
+    const level = () => linkedComputers(db, SELF)[0]?.level;
+    expect(level()).toBe('look');
+    expect(setComputerLevel(db, OTHER, 'host', SELF)).toBe(true);
+    expect(level()).toBe('host');
+    expect(setComputerLevel(db, THIRD, 'work', SELF)).toBe(false);
+    // Under another id the store is another computer's, whose links count for nothing.
+    expect(setComputerLevel(db, OTHER, 'work', THIRD)).toBe(false);
+    revokeComputer(db, OTHER, NOW);
+    expect(setComputerLevel(db, OTHER, 'work', SELF)).toBe(false);
+    // Linked anew, it may do what it is given then.
+    saveComputer(db, { computer: other, selfId: SELF, key: makeKey(), now: NOW });
+    expect(level()).toBe('look');
+  });
+});
+
 describe('what crossed the link', () => {
+  test('a visit goes on while it is read, for each session and computer by itself', () => {
+    const visits = new Visits();
+    const at = (minutes: number) => NOW + minutes * 60_000;
+    expect(visits.begins(OTHER, 'c1', at(0))).toBe(true);
+    expect(visits.begins(OTHER, 'c1', at(4))).toBe(false);
+    expect(visits.begins(OTHER, 'c1', at(8))).toBe(false);
+    expect(visits.begins(OTHER, 'c2', at(8))).toBe(true);
+    expect(visits.begins(OTHER, null, at(8))).toBe(true);
+    expect(visits.begins(THIRD, 'c1', at(8))).toBe(true);
+    expect(visits.begins(OTHER, 'c1', at(8) + VISIT_MS)).toBe(true);
+  });
+
+  test('a session’s Activity names the acts that came from a computer, not its reads', () => {
+    saveComputer(db, { computer: other, selfId: SELF, key: null, now: NOW });
+    const act = (more: { at: number; method?: string; direction?: 'out'; sessionId?: string }) =>
+      recordComputerAction(db, {
+        computerId: OTHER,
+        direction: 'in',
+        method: 'POST',
+        path: '/api/hosted-sessions/h1/stop',
+        sessionId: 'h1',
+        status: 200,
+        ...more,
+      });
+    act({ at: NOW });
+    act({ at: NOW + 1, sessionId: 'c1' });
+    act({ at: NOW + 2, sessionId: 'c2' });
+    act({ at: NOW + 3, method: 'GET' });
+    act({ at: NOW + 4, direction: 'out' });
+    act({ at: NOW - 40 * 86_400_000 });
+    const acts = actsFromComputers(db, ['c1', 'h1'], NOW + 10);
+    expect(acts.map((a) => [a.at - NOW, a.computer, a.method])).toEqual([
+      [1, other.name, 'POST'],
+      [0, other.name, 'POST'],
+    ]);
+    expect(actsFromComputers(db, [], NOW + 10)).toEqual([]);
+  });
+
   const read = (at: number, path = '/api/link/events', status = 200) =>
     recordComputerAction(db, {
       computerId: OTHER,
