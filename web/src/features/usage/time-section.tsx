@@ -3,7 +3,7 @@
 import type { UsageGroupBy, UsageRow } from '@shared/types';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
-import { ArrowDown, ArrowUp, Info } from 'lucide-react';
+import { ArrowDown, ArrowUp } from 'lucide-react';
 import { type ReactNode, useEffect } from 'react';
 import { usageRollupQuery } from '@/api/queries';
 import { Pager } from '@/components/pager';
@@ -114,7 +114,7 @@ function SortHeader({
       scope="col"
       aria-sort={active ? (dir === 'asc' ? 'ascending' : 'descending') : 'none'}
       className={cn(
-        'px-3 pt-3 pb-2 font-normal first:pl-4 last:pr-4',
+        'h-7 px-3 font-normal first:pl-0 last:pr-0',
         column.numeric ? 'text-right' : 'text-left',
       )}
     >
@@ -122,7 +122,7 @@ function SortHeader({
         type="button"
         onClick={() => onSort(column.sort)}
         className={cn(
-          'inline-flex items-center gap-1 rounded-sm outline-none hover:text-foreground phone:min-h-11 phone:min-w-11 focus-visible:ring-[3px] focus-visible:ring-ring/50',
+          'inline-flex items-center gap-1 rounded-sm outline-none hover:text-foreground phone:min-h-11 phone:min-w-11 focus-visible:ring-2 focus-visible:ring-ring',
           active && 'text-foreground',
         )}
       >
@@ -138,7 +138,7 @@ function SortHeader({
   );
 }
 
-const NUM = 'px-3 py-2.5 text-right tabular-nums whitespace-nowrap last:pr-4';
+const NUM = 'px-3 text-right font-mono text-xs tabular-nums whitespace-nowrap last:pr-0';
 
 function Cells({ row }: { row: UsageRow }) {
   return (
@@ -215,8 +215,8 @@ export function TimeSection({
 
   if (unused && rows.length === 0) return null;
   return (
-    <section aria-labelledby="usage-time" className="mt-10">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <section aria-labelledby="usage-time" className="mt-8">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <h2 id="usage-time" className="type-section">
           {USAGE.timeTitle}
         </h2>
@@ -239,7 +239,6 @@ export function TimeSection({
           />
         )}
       </div>
-      <p className="mt-1 text-muted-foreground text-sm">{USAGE.timeIntro}</p>
       {!fits ? (
         <p className="mt-3 text-muted-foreground text-sm">{USAGE.timeTooLong(TIME_TABLE_DAYS)}</p>
       ) : !data ? (
@@ -254,26 +253,23 @@ export function TimeSection({
             />
           )
         ) : (
-          <Skeleton className="mt-3 h-40 w-full rounded-2xl" />
+          <Skeleton className="mt-3 h-40 w-full" />
         )
       ) : (
         <>
           {by === 'workItem' && TICKET_OVERLAP_NOTE && (
-            <p className="mt-4 flex max-w-3xl items-start gap-2 rounded-xl bg-fill px-3.5 py-2.5 text-sm">
-              <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-              {TICKET_OVERLAP_NOTE}
-            </p>
+            <p className="mt-1 max-w-3xl text-muted-foreground text-xs">{TICKET_OVERLAP_NOTE}</p>
           )}
           {rows.length === 0 ? (
             <p className="mt-3 text-muted-foreground text-sm">{USAGE.nothing}</p>
           ) : (
-            <div className="card mt-4 overflow-x-auto">
+            <div className="mt-1 overflow-x-auto">
               <table className="w-full min-w-[52rem] text-sm">
                 <caption className="sr-only">
                   {USAGE.timeCaption(BY_LABEL[by].toLowerCase())}
                 </caption>
                 <thead>
-                  <tr className="text-muted-foreground text-xs">
+                  <tr className="border-b text-muted-foreground text-xs">
                     {COLUMNS.map((column) => (
                       <SortHeader
                         key={column.sort}
@@ -288,11 +284,8 @@ export function TimeSection({
                 </thead>
                 <tbody>
                   {shown.map((row) => (
-                    <tr key={row.key} className="border-t">
-                      <th
-                        scope="row"
-                        className="max-w-0 truncate px-4 py-2.5 text-left font-medium"
-                      >
+                    <tr key={row.key} className="h-(--row-h) hover:bg-fill">
+                      <th scope="row" className="max-w-0 truncate pr-3 text-left font-normal">
                         {rowName(row, by)}
                       </th>
                       <Cells row={row} />
@@ -301,8 +294,8 @@ export function TimeSection({
                 </tbody>
                 {total && (
                   <tfoot>
-                    <tr className="border-t-2 font-semibold">
-                      <th scope="row" className="px-4 py-2.5 text-left font-semibold">
+                    <tr className="h-(--row-h) border-t font-semibold">
+                      <th scope="row" className="pr-3 text-left font-semibold">
                         {USAGE.timeAll}
                       </th>
                       <Cells row={total} />

@@ -564,7 +564,9 @@ test('the day view, usage, projects and a work item', async ({ page }) => {
   await page.getByRole('radio', { name: 'By project' }).click();
   await expect(page).toHaveURL(/by=project/);
   await expect(
-    page.getByRole('main').getByRole('table').getByText(PROJECTS.shop, { exact: true }),
+    page
+      .getByRole('region', { name: 'Working time and turns' })
+      .getByText(PROJECTS.shop, { exact: true }),
   ).toBeVisible();
 
   await page.goto('/projects');

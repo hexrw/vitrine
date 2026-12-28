@@ -1,8 +1,9 @@
 // The Usage page (docs/usage.md): what sessions and their subagents used in a range, at list price,
-// from the usage history the server keeps. Headline figures against the period before, a chart per
-// day or week, what the cost went on, a split by project, model or kind of subagent, the most
-// expensive sessions and subagents, and (?session=) one session's part. Below, working time and
-// turns as a table. With cost turned off in Settings, every figure is tokens.
+// from the usage history the server keeps. It answers what the range cost and what drove it: the one
+// large figure against the period before, a chart per day or week, one table split by project, model
+// or kind of subagent, the most expensive sessions and subagents, the plan's limits, what the cost
+// went on, and (?session=) one session's part. Below, working time and turns as a table. With cost
+// turned off in Settings, every figure is tokens.
 import type { SpendGroup, TopAgent, TopSession, UsageHistoryResponse } from '@shared/types';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
@@ -53,8 +54,12 @@ import { TimeSection } from './time-section';
 
 const SpendChart = lazy(loadSpendChart);
 
-const CARD = 'card';
 const H2 = 'type-section';
+
+/** A line of the page's tables and lists: 28 px (44 under a finger), its hover inside it. */
+const ROW = 'min-h-(--row-h) pointer-coarse:min-h-11';
+/** A figure at a line's right edge: what a machine counted, in the page's ink. */
+const FIGURE = 'shrink-0 text-right font-mono text-xs tabular-nums';
 
 const longDay = (day: string) =>
   formatDate(new Date(`${day}T12:00:00`).getTime(), { weekday: true, year: 'never' });
@@ -66,96 +71,158 @@ function useShowCost(): boolean {
   );
 }
 
+/** The range against the one before it: "12% more than the 7 days before". */
 function ChangeLine({ change, days }: { change: Change | null; days: number }) {
   if (!change) return null;
   const Icon =
     change.direction === 'up' ? ArrowUpRight : change.direction === 'down' ? ArrowDownRight : Minus;
   return (
-    <p className="flex items-center gap-1 text-muted-foreground text-xs">
-      <Icon aria-hidden="true" className="size-3.5 shrink-0" />
+    <span className="inline-flex items-center gap-1">
+      <Icon aria-hidden="true" className="size-3 shrink-0" />
       <span>
         {change.text}
         {change.direction === 'up' || change.direction === 'down' ? ` ${USAGE.vsBefore(days)}` : ''}
       </span>
-    </p>
+    </span>
   );
 }
 
-function Tile({ label, value, children }: { label: string; value: string; children?: ReactNode }) {
-  return (
-    <div className="grid content-start gap-0.5">
-      <dt className="text-muted-foreground text-xs">{label}</dt>
-      <dd className="font-semibold text-[1.375rem] tabular-nums leading-7">{value}</dd>
-      {children && <dd>{children}</dd>}
-    </div>
-  );
-}
-
-/** The range's headline: cost (or tokens), tokens, sessions, working time; the first two against before. */
+/**
+ * The page's answer: what the range cost (its tokens, with cost turned off), the one large figure,
+ * with the range beside it; tokens, sessions and working time follow on the line as facts. Under
+ * it, what the figure is and how it compares.
+ */
 function Headline({
   data,
   cost,
   days,
+  range,
 }: {
-  data: UsageHistoryResponse;
+  /** The answer; null while it loads, and none when there is none to show. */
+  data: UsageHistoryResponse | null | undefined;
   cost: boolean;
   days: number;
+  /** The control that picks the range: it keeps its place and its focus as the answer comes. */
+  range: ReactNode;
 }) {
-  const t = data.total;
-  const p = data.previous.total;
+  const t = data?.total;
+  const p = data?.previous.total;
   return (
-    <dl className="mt-6 grid max-w-5xl grid-cols-2 gap-x-8 gap-y-5 sm:grid-cols-4">
-      {cost && (
-        <Tile label={USAGE.cost} value={money(t.cost)}>
-          <ChangeLine change={changeOf(t.cost, p.cost)} days={days} />
-        </Tile>
-      )}
-      <Tile label={USAGE.tokensTotal} value={tokensShort(allTokens(t))}>
-        <ChangeLine change={changeOf(allTokens(t), allTokens(p))} days={days} />
-      </Tile>
-      <Tile label={USAGE.sessions} value={data.sessions === null ? '—' : String(data.sessions)}>
-        {data.sessions === null && (
-          <p className="text-muted-foreground text-xs">{USAGE.sessionsUnknown}</p>
+    <div data-usage-answer="">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        {data === null && <Skeleton className="h-6 w-20" />}
+        {t && (
+          <p className="font-semibold text-lg tabular-nums">
+            {cost ? money(t.cost) : tokensShort(allTokens(t))}
+          </p>
         )}
-      </Tile>
-      <Tile label={USAGE.work} value={duration(t.workMs)}>
-        <p className="text-muted-foreground text-xs">{USAGE.workNote}</p>
-      </Tile>
-    </dl>
+        {range}
+        {t && (
+          <p className="fact flex flex-wrap items-center gap-x-4 gap-y-1">
+            {cost && <span>{USAGE.tokens(tokensShort(allTokens(t)))}</span>}
+            {data.sessions !== null && <span>{USAGE.sessionsFact(data.sessions)}</span>}
+            <span title={USAGE.workNote}>{USAGE.workFact(duration(t.workMs))}</span>
+          </p>
+        )}
+      </div>
+      {t && p && (
+        <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-muted-foreground text-xs">
+          <span>{cost ? USAGE.cost : USAGE.tokensTotal}</span>
+          <ChangeLine
+            change={cost ? changeOf(t.cost, p.cost) : changeOf(allTokens(t), allTokens(p))}
+            days={days}
+          />
+        </p>
+      )}
+    </div>
   );
 }
 
-/** One thin bar per row, longest first, the figure at its end. */
-function Bars({
+/** One row of a table of what the use went to. */
+interface ShareRow {
+  key: string;
+  name: ReactNode;
+  /** What its bar measures, against the largest row's. */
+  value: number;
+  /** The figure's own share of the whole, in words, where the row has one. */
+  share?: string;
+  tokens?: string;
+  cost?: string;
+  note?: string | null;
+}
+
+/**
+ * What the use went to, most first: the name, its share as a 2 px bar, then the figures on one
+ * right edge. The bar goes where the table is narrow; the figures never do.
+ */
+function ShareTable({
+  caption,
+  first,
   rows,
 }: {
-  rows: readonly {
-    key: string;
-    name: ReactNode;
-    value: number;
-    text: string;
-    note?: string | null;
-  }[];
+  caption: string;
+  first: string;
+  rows: readonly ShareRow[];
 }) {
   const max = Math.max(...rows.map((r) => r.value), 0);
+  const has = (key: 'share' | 'tokens' | 'cost') => rows.some((r) => r[key] !== undefined);
+  const head = 'h-6 font-normal';
+  const num = cn(FIGURE, 'whitespace-nowrap pl-4');
   return (
-    <ol className="grid gap-3">
-      {rows.map((row) => (
-        <li key={row.key} className="grid gap-1">
-          <div className="flex items-baseline justify-between gap-4 text-sm">
-            <span className="min-w-0 truncate">{row.name}</span>
-            <span className="shrink-0 tabular-nums">{row.text}</span>
-          </div>
-          <span className="block h-2 rounded-full bg-fill">
-            <span
-              className="block h-full rounded-full bg-primary"
-              style={{ width: `${max > 0 ? Math.max(0.5, (row.value / max) * 100) : 0}%` }}
-            />
-          </span>
-          {row.note && <span className="text-muted-foreground text-xs">{row.note}</span>}
-        </li>
-      ))}
-    </ol>
+    <div className="@container">
+      <table data-usage-shares="" className="w-full text-sm">
+        <caption className="sr-only">{caption}</caption>
+        <thead>
+          <tr className="border-b text-muted-foreground text-xs">
+            <th scope="col" className={cn(head, 'text-left')}>
+              {first}
+            </th>
+            <th scope="col" className={cn(head, 'w-[30%] pl-4 text-left @max-[26rem]:hidden')}>
+              {USAGE.columns.share}
+            </th>
+            {has('share') && (
+              <th scope="col" className={cn(head, 'w-0 pl-4 text-right')}>
+                <span className="sr-only">{USAGE.columns.share}</span>
+              </th>
+            )}
+            {has('tokens') && (
+              <th scope="col" className={cn(head, 'w-0 pl-4 text-right')}>
+                {USAGE.columns.tokens}
+              </th>
+            )}
+            {has('cost') && (
+              <th scope="col" className={cn(head, 'w-0 pl-4 text-right')}>
+                {USAGE.columns.cost}
+              </th>
+            )}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.key} className="h-(--row-h) hover:bg-fill">
+              <th scope="row" className="max-w-0 truncate text-left font-normal">
+                {row.name}
+                {row.note && (
+                  <span className="ml-2 text-muted-foreground text-xs" title={row.note}>
+                    {row.note}
+                  </span>
+                )}
+              </th>
+              <td className="pl-4 @max-[26rem]:hidden">
+                <span
+                  aria-hidden="true"
+                  className="block h-[2px] bg-mark-quiet"
+                  style={{ width: `${max > 0 ? Math.max(0.5, (row.value / max) * 100) : 0}%` }}
+                />
+              </td>
+              {has('share') && <td className={cn(num, 'text-muted-foreground')}>{row.share}</td>}
+              {has('tokens') && <td className={cn(num, 'text-muted-foreground')}>{row.tokens}</td>}
+              {has('cost') && <td className={num}>{row.cost}</td>}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -164,12 +231,15 @@ function Drivers({ data }: { data: UsageHistoryResponse }) {
   const drivers = driversOf(data.total, data.total.cost - own);
   if (drivers.length === 0) return <p className="text-muted-foreground text-sm">{USAGE.nothing}</p>;
   return (
-    <Bars
+    <ShareTable
+      caption={USAGE.driversTitle}
+      first={USAGE.columns.what}
       rows={drivers.map((d) => ({
         key: d.key,
         name: d.label,
         value: d.share,
-        text: `${money(d.cost)} · ${percentOf(d.share)}`,
+        share: percentOf(d.share),
+        cost: money(d.cost),
         note: d.note,
       }))}
     />
@@ -184,7 +254,7 @@ function splitName(split: UsageSplit, g: SpendGroup): ReactNode {
       <Link
         to="/p/$id"
         params={{ id: g.key }}
-        className="text-foreground no-underline hover:underline"
+        className="text-foreground no-underline hover:underline phone:py-3"
       >
         {g.label ?? g.key}
       </Link>
@@ -211,8 +281,8 @@ function Split({
     split === 'project' ? data.byProject : split === 'model' ? data.byModel : data.byKind;
   const ranked = [...groups].sort((a, b) => measure(b.total, cost) - measure(a.total, cost));
   return (
-    <section aria-labelledby="usage-split" className={cn(CARD, 'card-pad-compact')}>
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+    <section aria-labelledby="usage-split">
+      <div className="mb-1 flex flex-wrap items-center gap-x-3 gap-y-1">
         <h2 id="usage-split" className={H2}>
           {USAGE.splitTitle}
         </h2>
@@ -226,12 +296,15 @@ function Split({
       {ranked.length === 0 ? (
         <p className="text-muted-foreground text-sm">{USAGE.nothing}</p>
       ) : (
-        <Bars
+        <ShareTable
+          caption={`${USAGE.splitTitle} ${USAGE.splits[split]}`}
+          first={USAGE.splits[split]}
           rows={ranked.slice(0, 10).map((g) => ({
             key: g.key || '-',
             name: splitName(split, g),
             value: measure(g.total, cost),
-            text: figure(g.total, cost),
+            tokens: tokensShort(allTokens(g.total)),
+            cost: cost ? money(g.total.cost) : undefined,
           }))}
         />
       )}
@@ -250,50 +323,92 @@ function TopSessions({
   none: string;
 }) {
   return (
-    <section aria-labelledby="usage-top-sessions" className={cn(CARD, 'card-pad-compact')}>
-      <h2 id="usage-top-sessions" className={cn(H2, 'mb-3')}>
+    <section aria-labelledby="usage-top-sessions">
+      <h2 id="usage-top-sessions" className={cn(H2, 'mb-1')}>
         {cost ? USAGE.topSessions : USAGE.topSessionsTokens}
       </h2>
       {rows.length === 0 ? (
         <p className="text-muted-foreground text-sm">{none}</p>
       ) : (
-        <ol className="grid gap-2.5">
+        <ol className="border-t">
           {rows.map((s) => {
             const named = usageSessionName(s);
             return (
-              <li key={s.id} className="flex min-w-0 items-baseline gap-3 text-sm">
-                <span className="min-w-0 flex-1">
-                  {named.link ? (
-                    <Link
-                      from="/usage"
-                      to="/usage"
-                      search={(prev) => ({ ...prev, session: s.id })}
-                      className="block truncate text-foreground no-underline hover:underline phone:py-3"
-                    >
-                      {named.text}
-                    </Link>
-                  ) : (
-                    <span
-                      className="block truncate text-muted-foreground"
-                      title={USAGE.removedNote}
-                      data-removed-session={s.id}
-                    >
-                      {named.text}
-                    </span>
-                  )}
-                  <span className="flex min-w-0 flex-wrap items-center gap-x-2 text-muted-foreground text-xs">
-                    {s.project && <span className="truncate">{s.project}</span>}
-                    {s.agents > 0 && <span>{USAGE.agents(s.agents)}</span>}
-                    <HeavyMark heavy={s.heavy} />
-                  </span>
-                </span>
-                <span className="shrink-0 font-medium tabular-nums">{figure(s.total, cost)}</span>
+              <li key={s.id}>
+                <SpendLine
+                  session={named.link ? s.id : null}
+                  name={named.text}
+                  removed={named.link ? undefined : s.id}
+                  after={s.project}
+                  figure={figure(s.total, cost)}
+                >
+                  <HeavyMark heavy={s.heavy} />
+                  {s.agents > 0 && <span className="fact shrink-0">{USAGE.agents(s.agents)}</span>}
+                </SpendLine>
               </li>
             );
           })}
         </ol>
       )}
     </section>
+  );
+}
+
+/**
+ * One session or subagent by its use, in one line: its name, where it belongs, its marks, its
+ * figure on the right edge. The line is the link to the session's part of the page; without one
+ * (removed for good) it is plain words that say why.
+ */
+function SpendLine({
+  session,
+  name,
+  removed,
+  after,
+  figure,
+  children,
+}: {
+  session: string | null;
+  name: ReactNode;
+  /** The id of the removed session the line names. */
+  removed?: string;
+  after?: ReactNode;
+  figure: string;
+  children?: ReactNode;
+}) {
+  const parts = (
+    <>
+      <span className="min-w-0 truncate" data-removed-session={removed}>
+        {name}
+      </span>
+      {after && (
+        <span className="min-w-0 shrink-[4] truncate text-muted-foreground text-xs">{after}</span>
+      )}
+      <span className="ml-auto flex shrink-0 items-center gap-3 @max-[26rem]:[&>.fact]:hidden">
+        {children}
+        <span className={FIGURE}>{figure}</span>
+      </span>
+    </>
+  );
+  const line = cn(ROW, 'flex w-full min-w-0 items-center gap-2 rounded-sm text-sm');
+  if (!session) {
+    return (
+      <span className={cn(line, 'text-muted-foreground')} title={USAGE.removedNote}>
+        {parts}
+      </span>
+    );
+  }
+  return (
+    <Link
+      from="/usage"
+      to="/usage"
+      search={(prev) => ({ ...prev, session })}
+      className={cn(
+        line,
+        'text-foreground no-underline outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
+      )}
+    >
+      {parts}
+    </Link>
   );
 }
 
@@ -308,45 +423,24 @@ function TopAgents({
   none: string;
 }) {
   return (
-    <section aria-labelledby="usage-top-agents" className={cn(CARD, 'card-pad-compact')}>
-      <h2 id="usage-top-agents" className={cn(H2, 'mb-3')}>
+    <section aria-labelledby="usage-top-agents">
+      <h2 id="usage-top-agents" className={cn(H2, 'mb-1')}>
         {cost ? USAGE.topAgents : USAGE.topAgentsTokens}
       </h2>
       {rows.length === 0 ? (
         <p className="text-muted-foreground text-sm">{none}</p>
       ) : (
-        <ol className="grid gap-2.5">
+        <ol className="border-t">
           {rows.map((a) => {
             const session = usageSessionName({ id: a.sessionId, ...a.session });
             return (
-              <li
-                key={`${a.sessionId}/${a.agentId}`}
-                className="flex min-w-0 items-baseline gap-3 text-sm"
-              >
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate">
-                    <span className="font-medium">{a.kind}</span>
-                    {a.label && <span className="text-muted-foreground"> · {a.label}</span>}
-                  </span>
-                  {session.link ? (
-                    <Link
-                      from="/usage"
-                      to="/usage"
-                      search={(prev) => ({ ...prev, session: a.sessionId })}
-                      className="block truncate text-muted-foreground text-xs no-underline hover:underline phone:py-3.5"
-                    >
-                      {USAGE.ofSession(session.text)}
-                    </Link>
-                  ) : (
-                    <span
-                      className="block truncate text-muted-foreground text-xs"
-                      title={USAGE.removedNote}
-                    >
-                      {USAGE.ofSession(session.text)}
-                    </span>
-                  )}
-                </span>
-                <span className="shrink-0 font-medium tabular-nums">{figure(a.total, cost)}</span>
+              <li key={`${a.sessionId}/${a.agentId}`}>
+                <SpendLine
+                  session={session.link ? a.sessionId : null}
+                  name={a.label ? `${a.kind} · ${a.label}` : a.kind}
+                  after={USAGE.ofSession(session.text)}
+                  figure={figure(a.total, cost)}
+                />
               </li>
             );
           })}
@@ -377,7 +471,7 @@ function CustomRange({
   const id = useId();
   return (
     <form
-      className="flex flex-wrap items-end gap-2"
+      className="mt-2 flex flex-wrap items-end gap-2"
       onSubmit={(e) => {
         e.preventDefault();
         if (ok) onApply(a, b);
@@ -436,6 +530,7 @@ export function UsagePage() {
           label: shortDay(b.key),
           own: Math.max(0, total - subagents),
           subagents,
+          now: b.from <= today && today <= b.to,
         };
       })
     : [];
@@ -444,34 +539,41 @@ export function UsagePage() {
   const tick = (n: number) =>
     cost ? (n === 0 ? '$0' : `$${n >= 10 ? Math.round(n) : n.toFixed(1)}`) : tokensShort(n);
 
+  const ranges = (
+    <Chips
+      label={USAGE.range}
+      value={range.key}
+      options={RANGE_KEYS.map((k) => ({ value: k, label: USAGE.ranges[k] }))}
+      onChange={(next: RangeKey) =>
+        set({
+          range: next === '7d' ? undefined : next,
+          days: undefined,
+          ...(next === 'custom'
+            ? { from: range.from, to: range.to }
+            : { from: undefined, to: undefined }),
+          page: undefined,
+        })
+      }
+    />
+  );
+  const answered = data && !data.nothingYet;
+
   return (
     <PageFrame crumb={USAGE.title} underBoard={false}>
       <PageTitle>{USAGE.title}</PageTitle>
-      <p className="mt-1 max-w-3xl text-muted-foreground">{USAGE.intro}</p>
-      <div className="mt-4 flex flex-wrap items-end gap-x-6 gap-y-3">
-        <Chips
-          label={USAGE.range}
-          value={range.key}
-          options={RANGE_KEYS.map((k) => ({ value: k, label: USAGE.ranges[k] }))}
-          onChange={(next: RangeKey) =>
-            set({
-              range: next === '7d' ? undefined : next,
-              days: undefined,
-              ...(next === 'custom'
-                ? { from: range.from, to: range.to }
-                : { from: undefined, to: undefined }),
-              page: undefined,
-            })
-          }
+      <Headline
+        data={answered ? data : data || error ? undefined : null}
+        cost={cost}
+        days={range.days}
+        range={ranges}
+      />
+      {range.key === 'custom' && (
+        <CustomRange
+          from={range.from}
+          to={range.to}
+          onApply={(from, to) => set({ range: 'custom', from, to, page: undefined })}
         />
-        {range.key === 'custom' && (
-          <CustomRange
-            from={range.from}
-            to={range.to}
-            onApply={(from, to) => set({ range: 'custom', from, to, page: undefined })}
-          />
-        )}
-      </div>
+      )}
 
       {search.session && (
         <SessionPart
@@ -492,75 +594,86 @@ export function UsagePage() {
               void queryClient.refetchQueries({ queryKey: ['usage-rollup'], type: 'active' });
             }}
             retrying={isFetching}
-            className="mt-6 max-w-3xl"
+            className="mt-4 max-w-3xl"
           />
         ) : (
-          <div role="status" aria-label={USAGE.loading} className="mt-6 grid gap-4">
-            <Skeleton className="h-16 w-full max-w-3xl rounded-2xl" />
-            <Skeleton className="h-64 w-full rounded-2xl" />
+          <div role="status" aria-label={USAGE.loading} className="mt-4 grid gap-4">
+            <Skeleton className="h-50 w-full" />
+            <Skeleton className="h-40 w-full" />
           </div>
         )
       ) : data.nothingYet ? (
-        <EmptyLine className="mt-6">{USAGE.nothingYet}</EmptyLine>
+        <EmptyLine className="mt-4">{USAGE.nothingYet}</EmptyLine>
       ) : (
-        <>
-          <Headline data={data} cost={cost} days={range.days} />
-
-          <section aria-labelledby="usage-chart" className={cn(CARD, 'mt-6 card-pad-compact')}>
-            <h2 id="usage-chart" className={cn(H2, 'mb-3')}>
-              {USAGE.chartLabel(
-                `${cost ? USAGE.cost : USAGE.tokensTotal} ${weekly ? USAGE.perWeek.toLowerCase() : USAGE.perDay.toLowerCase()}`,
-              )}
-            </h2>
-            {data.days.length === 0 ? (
-              <p className="py-8 text-center text-muted-foreground">{USAGE.nothing}</p>
-            ) : (
-              <Suspense fallback={<Skeleton className="h-60 w-full rounded-xl" />}>
-                <SpendChart
-                  bars={bars}
-                  names={{ own: USAGE.ownConversations, subagents: USAGE.subagentsPart }}
-                  format={format}
-                  tick={tick}
-                  labelledBy="usage-chart"
-                />
-              </Suspense>
+        <section aria-labelledby="usage-chart" className="mt-4">
+          <h2 id="usage-chart" className={cn(H2, 'mb-1')}>
+            {USAGE.chartLabel(
+              `${cost ? USAGE.cost : USAGE.tokensTotal} ${weekly ? USAGE.perWeek.toLowerCase() : USAGE.perDay.toLowerCase()}`,
             )}
-          </section>
-        </>
+          </h2>
+          {data.days.length === 0 ? (
+            <p className="py-6 text-muted-foreground">{USAGE.nothing}</p>
+          ) : (
+            <Suspense fallback={<Skeleton className="h-50 w-full" />}>
+              <SpendChart
+                bars={bars}
+                names={{ own: USAGE.ownConversations, subagents: USAGE.subagentsPart }}
+                format={format}
+                tick={tick}
+                labelledBy="usage-chart"
+              />
+            </Suspense>
+          )}
+        </section>
       )}
 
-      {/* The spend first; how much of the plan is left under it, whether the spend could be read or not. */}
-      <PlanLimits className="mt-6" />
-
-      {data && !data.nothingYet && (
-        <>
-          <div className="mt-6 grid items-start gap-6 lg:grid-cols-2">
-            {cost && (
-              <section aria-labelledby="usage-drivers" className={cn(CARD, 'card-pad-compact')}>
-                <h2 id="usage-drivers" className={cn(H2, 'mb-4')}>
+      {/* What drove it, then the sessions by cost; beside them where the page is wide, else under
+          them, how much of the plan is left, whether the spend could be read or not. */}
+      <div className="@container/usage mt-4">
+        <div
+          className={cn(
+            'grid items-start gap-x-8 gap-y-6',
+            answered && '@min-[64rem]/usage:grid-cols-[minmax(0,1fr)_32rem]',
+          )}
+        >
+          {answered && (
+            <div className="grid min-w-0 gap-6">
+              <Split
+                data={data}
+                split={split}
+                cost={cost}
+                onSplit={(s) => set({ split: s === 'project' ? undefined : s })}
+              />
+              <div className="@container">
+                <TopSessions rows={data.topSessions} cost={cost} none={noRowsText(data)} />
+              </div>
+              <div className="@container">
+                <TopAgents rows={data.topAgents} cost={cost} none={noRowsText(data)} />
+              </div>
+            </div>
+          )}
+          <div className="grid min-w-0 gap-6">
+            <PlanLimits />
+            {answered && cost && (
+              <section aria-labelledby="usage-drivers">
+                <h2 id="usage-drivers" className={cn(H2, 'mb-1')}>
                   {USAGE.driversTitle}
                 </h2>
                 <Drivers data={data} />
               </section>
             )}
-            <Split
-              data={data}
-              split={split}
-              cost={cost}
-              onSplit={(s) => set({ split: s === 'project' ? undefined : s })}
-            />
-            <TopSessions rows={data.topSessions} cost={cost} none={noRowsText(data)} />
-            <TopAgents rows={data.topAgents} cost={cost} none={noRowsText(data)} />
           </div>
+        </div>
+      </div>
 
-          <div className="mt-4 grid max-w-3xl gap-1 text-muted-foreground text-xs">
-            {cost ? <p>{USAGE.listPriceNote(data.prices.checked)}</p> : <p>{USAGE.tokensOnly}</p>}
-            {range.from < data.sessionsFrom && <p>{USAGE.keptFrom(data.sessionsFrom)}</p>}
-            {data.total.unpriced > 0 && cost && (
-              <p>{USAGE.unpriced(tokensShort(data.total.unpriced))}</p>
-            )}
-          </div>
-        </>
+      {answered && (
+        <div className="mt-6 grid max-w-3xl gap-1 text-muted-foreground text-xs">
+          {cost ? <p>{USAGE.listPriceNote(data.prices.checked)}</p> : <p>{USAGE.tokensOnly}</p>}
+          {range.from < data.sessionsFrom && <p>{USAGE.keptFrom(data.sessionsFrom)}</p>}
+          {data.total.unpriced > 0 && cost && (
+            <p>{USAGE.unpriced(tokensShort(data.total.unpriced))}</p>
+          )}
+        </div>
       )}
 
       <TimeSection
