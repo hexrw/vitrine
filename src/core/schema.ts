@@ -2231,6 +2231,21 @@ export const computers = sqliteTable('computers', {
   revokedAt: integer('revoked_at'),
 });
 
+// A linked computer's keys beside the one in use (src/core/computer-keys.ts), changed each week.
+export const computerKeys = sqliteTable(
+  'computer_keys',
+  {
+    /** SHA-256 of the key, hex. */
+    hash: text('hash').primaryKey(),
+    computerId: text('computer_id')
+      .notNull()
+      .references(() => computers.id),
+    /** When another key took its place; null: given, and not used yet. */
+    replacedAt: integer('replaced_at'),
+  },
+  (table) => [index('computer_keys_computer').on(table.computerId)],
+);
+
 // What crossed the link with a computer: `in`, it asked this one; `out`, this one asked it.
 export const computerActions = sqliteTable(
   'computer_actions',

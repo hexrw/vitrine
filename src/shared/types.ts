@@ -10951,6 +10951,8 @@ export interface ComputerActRecord {
 //                           caller may do there
 //   GET  /api/link/events   server-sent: `change` (LinkChange) when the board should be asked again,
 //                           `ping` ({}) every 15 s; 35 s of silence: it cannot be reached
+//   POST /api/link/key      -> LinkKeyResponse: a new key in place of the one it is asked with, which
+//                           stands until the new one is used, and ten minutes more
 //   POST /api/link/forget   -> { ok: true }: the caller ended the link
 //
 // A field another version does not know is ignored; none is ever renamed or removed.
@@ -10972,6 +10974,11 @@ export interface LinkPairResponse {
   level: ComputerLevel;
   /** It reached the caller at its address with `keyForYou`, and keeps that key. */
   twoWay: boolean;
+}
+
+export interface LinkKeyResponse {
+  /** The key the caller calls it with from now on; said once. */
+  key: string;
 }
 
 export interface LinkBoard {

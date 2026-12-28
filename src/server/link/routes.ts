@@ -8,9 +8,9 @@
 // each other: with no page open on either, neither stream keeps the other one going. And what
 // changed among the linked computers alone is not passed on: each would tell the other for ever.
 import { type Context, Hono } from 'hono';
-import { recordComputerAction, VISIT_MS } from '../../core/computers.ts';
+import { nextKey, readKeyHeader, recordComputerAction, VISIT_MS } from '../../core/computers.ts';
 import type { Db } from '../../core/db.ts';
-import type { LinkChange } from '../../shared/types.ts';
+import type { LinkChange, LinkKeyResponse } from '../../shared/types.ts';
 import type { ChangeHub } from '../app.ts';
 import { LINK_PAIR, LINK_PREFIX } from '../computer-may.ts';
 import { callerOf } from '../gate.ts';
@@ -26,6 +26,7 @@ export const isLinkPath = (path: string): boolean =>
 export const isForget = (path: string): boolean => path === `${LINK_PREFIX}/forget`;
 export const isLinkStream = (path: string): boolean => path === `${LINK_PREFIX}/events`;
 
+const NOT_THIS_KEY = 'A new key is given for the one in use alone.';
 const NOT_LINKED = 'Only a linked computer asks for this, with its key.';
 
 export interface LinkRoutesOptions {
@@ -146,6 +147,23 @@ export function linkApp({
     return new Response(body, {
       headers: { 'Content-Type': 'text/event-stream; charset=utf-8', 'X-Accel-Buffering': 'no' },
     });
+  });
+
+  app.post(`${LINK_PREFIX}/key`, (c) => {
+    const computer = linked(c);
+    if (computer === null) return refused(c);
+    const given = readKeyHeader(c.req.header('authorization') ?? '');
+    const key = given === null ? null : nextKey(db, computer, given.key);
+    recordComputerAction(db, {
+      computerId: computer,
+      at: now(),
+      direction: 'in',
+      method: 'POST',
+      path: c.req.path,
+      status: key === null ? 409 : 200,
+    });
+    if (key === null) return c.json({ error: NOT_THIS_KEY }, 409);
+    return c.json({ key } satisfies LinkKeyResponse);
   });
 
   app.post(`${LINK_PREFIX}/forget`, (c) => {

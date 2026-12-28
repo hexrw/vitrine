@@ -10,12 +10,16 @@
 // With no computer linked nothing here runs: no timer, no request (tests/link-client.test.ts).
 
 import { knownComputerId } from '../../core/computer.ts';
+import { keyDue } from '../../core/computer-keys.ts';
 import {
+  isKey,
   isLevel,
   keyHeader,
   linkedComputers,
   linkKey,
+  linkKeyMadeAt,
   recordComputerAction,
+  saveLinkKey,
   updateComputer,
 } from '../../core/computers.ts';
 import type { Db } from '../../core/db.ts';
@@ -38,6 +42,8 @@ export const LOOK_MS = 5_000;
 /** A look this late: the computer slept. */
 const SLEPT_MS = 15_000;
 const CONNECT_MS = 10_000;
+/** How often the age of a key is looked at while its line is live. */
+const KEY_LOOK_MS = 60 * 60_000;
 const BOARD_MS = 15_000;
 /** The most of one event that is read. */
 const EVENT_MAX = 256 * 1024;
@@ -95,6 +101,8 @@ interface Line {
   askAgain: boolean;
   askTimer: ReturnType<typeof setTimeout> | null;
   askedAt: number;
+  /** When the age of its key is looked at again. */
+  keyLookAt: number;
 }
 
 const REFUSED: Readonly<Record<number, string>> = {
@@ -248,6 +256,7 @@ export class LinkClient {
       askAgain: false,
       askTimer: null,
       askedAt: 0,
+      keyLookAt: 0,
     };
     this.#lines.set(id, line);
     void this.#holdOpen(line).catch((error: unknown) => {
@@ -293,6 +302,7 @@ export class LinkClient {
       }
       if (slept) line.nudge?.();
       this.#save(line);
+      this.#keyLook(line);
     }
   }
 
@@ -378,6 +388,7 @@ export class LinkClient {
         await this.#askBoard(line, ending.signal);
         live = true;
         this.#say(line, 'live');
+        this.#keyLook(line);
       } catch (error) {
         ending.abort();
         await reading.catch(() => {});
@@ -400,16 +411,72 @@ export class LinkClient {
     if (line.state === 'live' || line.asking) line.heardAt = line.quietFrom;
   }
 
-  #ask(line: Line, what: string, timeoutMs: number, signal: AbortSignal, etag?: string | null) {
+  #ask(
+    line: Line,
+    what: string,
+    timeoutMs: number,
+    signal?: AbortSignal,
+    etag?: string | null,
+    method = 'GET',
+  ) {
     const selfId = knownComputerId();
     if (selfId === null) throw new Refused(REFUSED[401] ?? '');
+    // Read each time: another server on this data folder may have changed it, and an old key shuts
+    // the link.
+    const key = linkKey(line.id);
+    if (key === null) throw new Refused(NO_KEY);
+    line.key = key;
     return askOther(`${line.url}${LINK_PREFIX}/${what}`, {
       fetch: this.#options.fetch,
+      method,
       key: keyHeader(selfId, line.key),
       etag,
       timeoutMs,
       signal,
     });
+  }
+
+  /** While a line is live, once an hour: a key a week old is changed. */
+  #keyLook(line: Line): void {
+    const now = this.#now();
+    if (line.over || line.state !== 'live' || now < line.keyLookAt) return;
+    line.keyLookAt = now + KEY_LOOK_MS;
+    if (!keyDue(linkKeyMadeAt(line.id), now)) return;
+    this.#changeKey(line).catch((error: unknown) =>
+      console.error('vitrine: a linked computer’s key was not changed:', error),
+    );
+  }
+
+  /**
+   * Asks for a new key with the one held, keeps it, and uses it at once, which is what makes the
+   * other computer let go of the old one. Until then the old one stands, so whatever goes wrong on
+   * the way leaves the link as it was, and an hour later it is tried again.
+   */
+  async #changeKey(line: Line): Promise<void> {
+    let status: number | null = null;
+    let key: unknown;
+    try {
+      const res = await this.#ask(line, 'key', CONNECT_MS, undefined, null, 'POST');
+      status = res.status;
+      if (res.ok) key = ((await readJson(res)) as { key?: unknown } | null)?.key;
+      else await res.body?.cancel();
+    } catch (error) {
+      if (!(error instanceof NoAnswer)) throw error;
+    }
+    recordComputerAction(this.#options.db, {
+      computerId: line.id,
+      at: this.#now(),
+      direction: 'out',
+      method: 'POST',
+      path: `${LINK_PREFIX}/key`,
+      status,
+    });
+    // The link may have ended, or been made anew, meanwhile.
+    if (!isKey(key) || linkKey(line.id) !== line.key) return;
+    saveLinkKey(line.id, key, undefined, this.#now());
+    line.key = key;
+    const used = await this.#ask(line, 'board', BOARD_MS);
+    await used.body?.cancel();
   }
 
   #levelSaid(line: Line, said: string | null): void {

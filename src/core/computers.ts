@@ -4,7 +4,7 @@
 // A link is two keys, one per direction, each 32 random bytes. The computer that is called keeps
 // only the SHA-256, in the store, as for a device's token (devices.ts). The one that calls keeps the
 // key itself in the data folder's `links.json` (0600): outside the store, so neither a backup nor
-// the Data page holds it. A key lets nobody in when its row is revoked, was made under another id
+// the Data page holds it. Each key is changed weekly (computer-keys.ts). A key lets nobody in when its row is revoked, was made under another id
 // than this computer's (a store restored on another one), or was not used for KEY_IDLE_DAYS.
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import {
@@ -27,6 +27,7 @@ import type {
   MachineKind,
 } from '../shared/types.ts';
 import { isComputerId, knownComputerId } from './computer.ts';
+import { forgetKeys, giveKey, otherKey, takeKey } from './computer-keys.ts';
 import { atomic, type Db, newId } from './db.ts';
 import { SEEN_EVERY_MS, tokenHash } from './devices.ts';
 import { homeDir } from './paths.ts';
@@ -122,10 +123,13 @@ export function saveComputer(
     lastSeenAt: null,
     revokedAt: null,
   };
-  db.insert(t.computers)
-    .values({ id: computer.id, ...row })
-    .onConflictDoUpdate({ target: t.computers.id, set: row })
-    .run();
+  atomic(db, () => {
+    forgetKeys(db, computer.id);
+    db.insert(t.computers)
+      .values({ id: computer.id, ...row })
+      .onConflictDoUpdate({ target: t.computers.id, set: row })
+      .run();
+  });
   return toLinked({ id: computer.id, ...row });
 }
 
@@ -159,7 +163,8 @@ export const keyExpiresAt = (row: Pick<LinkedRow, 'pairedAt' | 'lastSeenAt'>): n
 /**
  * The linked computer that calls with this id and key; null for none. Every live row's hash is
  * compared, in constant time and to the end, so the time taken says nothing about which one, or how
- * much of one, matched (as findDevice).
+ * much of one, matched (as findDevice). A key given and used for the first time is the one in use
+ * from now on; the one before it lets in a little longer.
  */
 export function findComputer(
   db: Db,
@@ -175,7 +180,49 @@ export function findComputer(
     const same = stored.byteLength === given.byteLength && timingSafeEqual(stored, given);
     if (same && row.id === id) found = row;
   }
-  return found === null || now > keyExpiresAt(found) ? null : toLinked(found);
+  if (found !== null) return now > keyExpiresAt(found) ? null : toLinked(found);
+  const row = live(db, selfId)
+    .all()
+    .find((one) => one.id === id);
+  if (!row || row.keyHash === null || now > keyExpiresAt(row)) return null;
+  const hash = tokenHash(key);
+  const what = otherKey(db, id, hash, now);
+  if (what === 'next') takeKey(db, id, hash, now);
+  return what === 'next' || what === 'overlap' ? toLinked(row) : null;
+}
+
+/** Whether a key lets nobody in because a newer one took its place: somebody has a copy of it. */
+export function isOldKey(
+  db: Db,
+  id: string,
+  key: string,
+  { now = Date.now(), selfId = knownComputerId() }: { now?: number; selfId?: string | null } = {},
+): boolean {
+  if (
+    selfId === null ||
+    !live(db, selfId)
+      .all()
+      .some((row) => row.id === id)
+  )
+    return false;
+  return otherKey(db, id, tokenHash(key), now) === 'old';
+}
+
+/** A new key for a computer that asks with the one in use; null when it asks with another. */
+export function nextKey(
+  db: Db,
+  id: string,
+  key: string,
+  selfId = knownComputerId(),
+): string | null {
+  if (selfId === null) return null;
+  const row = live(db, selfId)
+    .all()
+    .find((one) => one.id === id);
+  if (row?.keyHash !== tokenHash(key)) return null;
+  const made = makeKey();
+  giveKey(db, id, tokenHash(made));
+  return made;
 }
 
 /** Notes that a computer called: written at most once a minute. */
@@ -221,6 +268,7 @@ export function setComputerLevel(
 /** Ends a link here: its key lets nobody in, and this computer's key to it is gone. */
 export function revokeComputer(db: Db, id: string, now = Date.now()): boolean {
   dropLinkKey(id);
+  forgetKeys(db, id);
   const done = db
     .update(t.computers)
     .set({ revokedAt: now, keyHash: null })
@@ -233,30 +281,43 @@ export function revokeComputer(db: Db, id: string, now = Date.now()): boolean {
 
 export const linksFile = (home = homeDir()): string => join(home, 'links.json');
 
-/** The keys this computer calls the others with, by their ids. */
-function readLinks(home?: string): Record<string, string> {
+/** The keys this computer calls the others with, by their ids, and when each was given. */
+interface Links {
+  keys: Record<string, string>;
+  made: Record<string, number>;
+}
+
+function readLinks(home?: string): Links {
   let value: unknown;
   try {
     value = JSON.parse(readFileSync(linksFile(home), 'utf8'));
   } catch {
-    return {};
+    return { keys: {}, made: {} };
   }
-  if (typeof value !== 'object' || value === null) return {};
-  const keys = (value as { keys?: unknown }).keys;
-  if (typeof keys !== 'object' || keys === null) return {};
-  return Object.fromEntries(
-    Object.entries(keys).filter((entry) => isComputerId(entry[0]) && isKey(entry[1])),
-  );
+  const entriesOf = (name: keyof Links): [string, unknown][] => {
+    const given = (value as Partial<Record<keyof Links, unknown>> | null)?.[name];
+    return typeof given === 'object' && given !== null
+      ? Object.entries(given).filter(([id]) => isComputerId(id))
+      : [];
+  };
+  return {
+    keys: Object.fromEntries(
+      entriesOf('keys').filter((entry): entry is [string, string] => isKey(entry[1])),
+    ),
+    made: Object.fromEntries(
+      entriesOf('made').filter((entry): entry is [string, number] => Number.isFinite(entry[1])),
+    ),
+  };
 }
 
 /** Written whole to a file of its own (0600), then renamed over the old one. */
-function writeLinks(keys: Record<string, string>, home?: string): void {
+function writeLinks(links: Links, home?: string): void {
   const path = linksFile(home);
   const temporary = `${path}.${process.pid}.tmp`;
   rmSync(temporary, { force: true });
   const fd = openSync(temporary, 'wx', 0o600);
   try {
-    writeSync(fd, `${JSON.stringify({ keys }, null, 2)}\n`);
+    writeSync(fd, `${JSON.stringify(links, null, 2)}\n`);
     fsyncSync(fd);
   } finally {
     closeSync(fd);
@@ -265,15 +326,22 @@ function writeLinks(keys: Record<string, string>, home?: string): void {
 }
 
 /** The key this computer calls another with; null when it holds none. */
-export const linkKey = (id: string, home?: string): string | null => readLinks(home)[id] ?? null;
+export const linkKey = (id: string, home?: string): string | null =>
+  readLinks(home).keys[id] ?? null;
+/** When that key was given; null when it is not known. */
+export const linkKeyMadeAt = (id: string, home?: string): number | null =>
+  readLinks(home).made[id] ?? null;
 
-export function saveLinkKey(id: string, key: string, home?: string): void {
-  writeLinks({ ...readLinks(home), [id]: key }, home);
+export function saveLinkKey(id: string, key: string, home?: string, now = Date.now()): void {
+  const { keys, made } = readLinks(home);
+  writeLinks({ keys: { ...keys, [id]: key }, made: { ...made, [id]: now } }, home);
 }
 
 export function dropLinkKey(id: string, home?: string): void {
-  const { [id]: gone, ...rest } = readLinks(home);
-  if (gone !== undefined) writeLinks(rest, home);
+  const { keys, made } = readLinks(home);
+  const { [id]: gone, ...others } = keys;
+  const { [id]: _, ...times } = made;
+  if (gone !== undefined) writeLinks({ keys: others, made: times }, home);
 }
 
 // ------------------------------------------------------------------ what crossed the link

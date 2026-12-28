@@ -20,7 +20,9 @@ import {
   dropLinkKey,
   isKey,
   isLevel,
+  isOldKey,
   keyHeader,
+  type LinkedRow,
   linkedComputers,
   linkKey,
   makeKey,
@@ -125,6 +127,10 @@ export class LinkPairing {
     return {
       find: (id, key) => {
         const linked = book.find(id, key);
+        if (linked === null && isOldKey(this.#options.db, id, key, { now: this.#now() })) {
+          this.#copyUsed(id);
+          return null;
+        }
         const given = Buffer.from(tokenHash(key), 'hex');
         let tried = false;
         for (const hash of this.#pending) tried = timingSafeEqual(hash, given) || tried;
@@ -377,17 +383,45 @@ export class LinkPairing {
    * no such link; `told` false: it still counts there until it is ended there too, or 30 days pass.
    */
   async end(id: string, from: string): Promise<{ told: boolean } | null> {
-    const { db, fetch } = this.#options;
-    const row = linkedComputers(db).find((one) => one.id === id);
+    const row = linkedComputers(this.#options.db).find((one) => one.id === id);
     if (!row) return null;
     const key = linkKey(id);
-    const me = await this.#options.self.computer();
     this.#over(id);
     this.#tell(row.name, from);
-    if (key === null || row.url === null) return { told: false };
+    return { told: await this.#sayOver(row, key) };
+  }
+
+  /**
+   * Somebody called with a key that a newer one replaced a while ago (computer-keys.ts). The
+   * computer it was given to has the newer one, so this is a copy: the link is shut at once, both
+   * ways, and the owner told. The other computer hears of it as of any end.
+   */
+  #copyUsed(id: string): void {
+    const { db, notify } = this.#options;
+    const row = linkedComputers(db).find((one) => one.id === id);
+    if (!row) return;
+    const key = linkKey(id);
+    this.#over(id);
+    warnOwner(
+      db,
+      `A link was shut: ${row.name}`,
+      'An old key of it was used, which the weekly change had replaced: somebody may have a copy of its keys. Look at that computer before you link the two again, in Settings, Computers.',
+      notify,
+      'computers',
+    );
+    this.#sayOver(row, key).catch((error: unknown) =>
+      console.error('vitrine: a linked computer was not told of the end:', error),
+    );
+  }
+
+  /** Tells the other computer that the link is over, with the key it had; whether it knows. */
+  async #sayOver({ id, url }: LinkedRow, key: string | null): Promise<boolean> {
+    const { db, fetch } = this.#options;
+    if (key === null || url === null) return false;
+    const me = await this.#options.self.computer();
     let status: number | null = null;
     try {
-      const res = await askOther(`${row.url}${LINK_PREFIX}/forget`, {
+      const res = await askOther(`${url}${LINK_PREFIX}/forget`, {
         fetch,
         method: 'POST',
         key: keyHeader(me.id, key),
@@ -407,7 +441,7 @@ export class LinkPairing {
       status,
     });
     // 401: it had ended the link itself.
-    return { told: status === 200 || status === 401 };
+    return status === 200 || status === 401;
   }
 
   /** POST /api/link/forget: the other computer ended the link. */

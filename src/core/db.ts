@@ -819,6 +819,13 @@ export const MIGRATIONS: readonly Migration[] = [
      method TEXT NOT NULL DEFAULT '', path TEXT NOT NULL DEFAULT '', session_id TEXT,
      status INTEGER);
    CREATE INDEX IF NOT EXISTS computer_actions_computer ON computer_actions (computer_id, at);`,
+  // A linked computer's keys beside the one in use (src/core/computer-keys.ts), each as its SHA-256:
+  // one given and not used yet (`replaced_at` null), and those another one replaced, known again
+  // when somebody uses a copy. A table of its own; nothing the daemon reads changes.
+  `CREATE TABLE IF NOT EXISTS computer_keys (
+     hash TEXT PRIMARY KEY, computer_id TEXT NOT NULL REFERENCES computers (id),
+     replaced_at INTEGER);
+   CREATE INDEX IF NOT EXISTS computer_keys_computer ON computer_keys (computer_id);`,
 ];
 
 /** routines' column of its run options, added when missing. */

@@ -10,8 +10,11 @@ import {
   computerActions,
   isKeyHeader,
   linkedComputers,
+  linkKey,
+  linkKeyMadeAt,
   linksFile,
   makeKey,
+  readKeyHeader,
   revokeComputer,
   saveComputer,
   saveLinkKey,
@@ -56,6 +59,8 @@ class Other {
   sessions: unknown[] = [row('h1')];
   id = OTHER;
   name = 'Second';
+  /** The key it gives in place of the one it is asked with; null: an older one, which gives none. */
+  nextKey: string | null = null;
   /** Null: nothing answers. */
   status: number | null = 200;
   streams = new Set<ReadableStreamDefaultController<Uint8Array>>();
@@ -68,6 +73,11 @@ class Other {
     if (this.status === null) throw Object.assign(new Error('x'), { code: 'ConnectionRefused' });
     if (this.status !== 200) return new Response('Unauthorized.\n', { status: this.status });
     if (path === '/api/link/events') return this.#stream(init.signal ?? null);
+    if (path === '/api/link/key') {
+      return this.nextKey === null
+        ? new Response('Forbidden.\n', { status: 403 })
+        : Response.json({ key: this.nextKey });
+    }
     const text = JSON.stringify({
       computer: { id: this.id, name: this.name, kind: 'server', url: null, vitrine: '1', link: 1 },
       now: 1,
@@ -387,6 +397,53 @@ describe('what it says is checked', () => {
       1,
     );
     expect(readBoard({ sessions: [] })).toBeNull();
+  });
+});
+
+describe('the key it calls with', () => {
+  const WEEK = 7 * 86_400_000;
+  const keysSent = () =>
+    other.headers.map((h) => readKeyHeader(h.get('authorization') ?? '')?.key ?? null);
+
+  test('is changed once it is a week old, kept, and used at once', async () => {
+    const first = makeKey();
+    linkIt(first);
+    saveLinkKey(OTHER, first, undefined, Date.now() - WEEK + 60_000);
+    other.nextKey = makeKey();
+    page();
+    await until('live', () => state() === 'live');
+    client.look();
+    await Bun.sleep(20);
+    expect([other.times('key'), linkKey(OTHER)]).toEqual([0, first]);
+    // An hour later it is due; the line stays open meanwhile.
+    late = 61 * 60_000;
+    client.look();
+    late = 0;
+    await until('another key', () => linkKey(OTHER) === other.nextKey);
+    await until('used', () => keysSent().at(-1) === other.nextKey);
+    expect(other.asked.at(-1)).toBe('/api/link/board');
+    expect([other.times('key'), other.times('events'), state()]).toEqual([1, 1, 'live']);
+    expect(Number(linkKeyMadeAt(OTHER))).toBeGreaterThan(Date.now() - 60_000);
+    expect(computerActions(db, OTHER)[0]).toMatchObject({
+      direction: 'out',
+      method: 'POST',
+      path: '/api/link/key',
+      status: 200,
+    });
+  });
+
+  test('stays as it is when none is given, and the link with it', async () => {
+    const first = makeKey();
+    linkIt(first);
+    saveLinkKey(OTHER, first, undefined, Date.now() - 2 * WEEK);
+    page();
+    await until('asked', () => other.times('key') === 1);
+    await Bun.sleep(20);
+    expect([linkKey(OTHER), state()]).toEqual([first, 'live']);
+    // Not asked again with each look.
+    client.look();
+    await Bun.sleep(20);
+    expect(other.times('key')).toBe(1);
   });
 });
 
