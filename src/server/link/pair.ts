@@ -77,6 +77,8 @@ export interface LinkPairingOptions {
   gate: RemoteSwitch;
   /** The links changed: the client follows them. */
   changed?: () => void;
+  /** A link is over: what was heard on it goes. */
+  ended?: (id: string) => void;
   /** The pages hear of a new Inbox line. */
   notify?: () => void;
   /** What the way in is called, for the Inbox's words. */
@@ -371,9 +373,10 @@ export class LinkPairing {
 
   /** Its key lets it in no more, what it holds open ends, and this computer calls it no more. */
   #over(id: string): void {
-    const { db, gate, changed } = this.#options;
+    const { db, gate, changed, ended } = this.#options;
     revokeComputer(db, id, this.#now());
     gate.endDevice(id);
+    ended?.(id);
     changed?.();
   }
 

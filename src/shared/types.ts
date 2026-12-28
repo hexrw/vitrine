@@ -10997,3 +10997,88 @@ export interface LinkChange {
   at: number;
   sessions: string[] | null;
 }
+
+// For this computer's own page (src/server/computer-routes.ts), on the terminal bridge:
+//
+//   GET  /api/computers              -> ComputersResponse; asked again on `only: ['computers']`
+//   POST /api/computers/code         -> ComputerCodeResponse: a code by which another one links
+//   POST /api/computers              ComputerLinkRequest -> ComputerLinkResponse
+//   POST /api/computers/:id/revoke   -> ComputerRevokeResponse; a paired device may, too
+
+/**
+ * live        its rows are as it has them now
+ * connecting  being asked for the first time since a page was opened
+ * away        it cannot be reached: its rows are those of `seenAt`
+ * refused     it answers and does not let this computer in: `why`
+ * inward      it sees this computer, which cannot reach it: no rows
+ */
+export type LinkedComputerState = 'live' | 'connecting' | 'away' | 'refused' | 'inward';
+
+export interface LinkedComputer {
+  id: string;
+  name: string;
+  kind: MachineKind;
+  /** Its address: a row opens at `url` + `path`, in a new tab. Null when it cannot be reached. */
+  url: string | null;
+  /** What it may do on this computer. */
+  level: ComputerLevel;
+  /** It may ask this computer too: it sees the sessions here. */
+  callsHere: boolean;
+  pairedAt: number;
+  /** When it last asked this computer; null when it never did. */
+  lastSeenAt: number | null;
+  /** Until when it is let in here unless it asks again (30 days); null when it is not. */
+  keyUntil: number | null;
+  state: LinkedComputerState;
+  /** `away`, `refused`, `connecting`: until when its rows were right, null when never; else null. */
+  seenAt: number | null;
+  /** Why it is refused or cannot be reached, in a sentence, when there is more to say. */
+  why: string | null;
+  /** Its session daemon runs, as last heard. */
+  daemon: boolean;
+  /** The latest first; the last ones heard while it is away. */
+  sessions: LinkedSession[];
+  /** The last 20 requests on the link, newest first; empty for a paired device. */
+  actions: ComputerAction[];
+}
+
+export interface ComputersResponse {
+  /** This computer: its id once it was linked, and its address while another one can reach it. */
+  self: { id: string | null; name: string; url: string | null };
+  /** The last code made here, never the code itself; null when none. */
+  code: RemoteCodeState | null;
+  /** The first linked first. */
+  computers: LinkedComputer[];
+  now: number;
+}
+
+export interface ComputerCodeResponse {
+  /** Eight characters without look-alikes; shown as two groups of four. */
+  code: string;
+  expiresAt: number;
+  /** What a computer that links by it may do here. */
+  level: ComputerLevel;
+  /** The address to type on the other computer. */
+  url: string | null;
+  now: number;
+}
+
+export interface ComputerLinkRequest {
+  /** The other computer's address, with or without `https://`. */
+  url: string;
+  /** The code it shows, in any case, with or without spaces. */
+  code: string;
+}
+
+/** 400, 429 or 502 with `{ error }`, in words for the page, when linking did not go through. */
+export interface ComputerLinkResponse extends ComputersResponse {
+  /** The computer linked now. */
+  id: string;
+  /** It sees the sessions here too; false: it cannot reach this computer. */
+  twoWay: boolean;
+}
+
+export interface ComputerRevokeResponse extends ComputersResponse {
+  /** The other computer knows. False: it could not be told, and is to be ended there too. */
+  told: boolean;
+}
