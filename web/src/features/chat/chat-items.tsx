@@ -897,7 +897,7 @@ export function ItemRow({
             // row holds for it (gapHolds), and it reaches up over the text's end for a finger.
             <span
               className={cn(
-                'absolute -top-0.5 left-[min(calc(100%-1.75rem),calc(74ch+0.25rem))] flex rounded-lg text-[15px]',
+                'absolute -top-0.5 left-[min(calc(100%-1.75rem),calc(74ch+0.25rem))] flex rounded-lg text-[0.9375rem]',
                 last
                   ? 'pointer-coarse:static pointer-coarse:-mt-2 pointer-coarse:justify-end'
                   : 'pointer-coarse:top-auto pointer-coarse:right-0 pointer-coarse:bottom-0 pointer-coarse:left-auto pointer-coarse:[&>button]:items-end pointer-coarse:[&>button]:pb-0.5',
