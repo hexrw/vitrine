@@ -1,9 +1,9 @@
 ---
 title: "Settings: Desktop app"
-summary: Used by Vitrine’s own app on this computer (its window, its menu bar item, the needs-you panel and its notifications), wherever you change them.
+summary: Used by Vitrine’s own app on this computer (its window, its menu bar item, the needs-you panel, its notifications, the programs it opens a session's folder in and its start at login), wherever you change them.
 section: Settings
 order: 1718
-keywords: [desktop app, settings, preferences, options, shortcut for the needs-you panel, change shortcut, hotkey, keys, notifications, allow, deny, privacy]
+keywords: [desktop app, settings, preferences, options, shortcut for the needs-you panel, change shortcut, hotkey, keys, notifications, allow, deny, privacy, editor, terminal, default editor, start at login, open at login, autostart, launch at startup]
 ---
 
 Open **Settings** (at the foot of the sidebar), choose **Desktop app**, or type a setting's name in **Search settings**. From a terminal: `vitrine settings set <key> <value>`.
@@ -12,5 +12,8 @@ Open **Settings** (at the foot of the sidebar), choose **Desktop app**, or type 
 - **Notifications from the desktop app** (`desktopNotifications`): While the desktop app runs, it sends the system notifications itself: a click opens the session. Counts once the system lets the app send any, and only with **System notifications** on (Settings, Sessions). Default: on. Only on the Mac. Only you change it.
 - **Allow and Deny in a notification** (`notificationAnswers`): A notification about a permission has Allow and Deny when all it asks fits in it: a command, an address or a file to read. A change to a file, anything longer, and what cannot be taken back are answered on its page. Default: on. Only on the Mac. Only you change it.
 - **Hide what a session asks** (`notificationsHide`): The desktop app's notifications name the session alone, for a screen others can see. They then have no Allow and Deny. Default: off. Only on the Mac. Only you change it.
+- **Editor** (`editorProgram`): What the desktop app opens a session's folder, or a file it changed, in. The app offers the editors it finds on this computer; one that is not there counts as the first found. Default: the first found. Only on the Mac. Only you change it.
+- **Terminal** (`terminalProgram`): What it opens a session's folder in with "Open in terminal". Default: the system's own. Only on the Mac. Only you change it.
+- **Start at login** (`openAtLogin`): The desktop app starts when you log in, with its number in the menu bar and no window. It has to run once after you change this. Default: off. Only on the Mac. Only you change it.
 
 Related: [Open Vitrine in its own window](../start/the-desktop-app.md).

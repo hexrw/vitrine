@@ -177,6 +177,7 @@ A Claude Code session has a shell and the `vitrine` command, and may be steered 
 | `config.json` | Host, port, URL, extra host names (`allowedHosts`) and classifier model, written by `install.sh` |
 | `remote.json` | Remote access's switch: on or off, the remote name and the owner's login recorded as it was turned on, and why it went off by itself (0600; [remote.md](remote.md)) |
 | `secrets.env` | Provider tokens and the board access token, mode 0600, written by the Ansible role |
+| `desktop/key` | The key the server proves itself to the desktop app with (0600, `src/server/desktop-key.ts`; [desktop.md](desktop.md), "Security") |
 | `terminals/` | The daemon's socket, pid file, terminal token, SSH agent link and saved screens (see [sessions.md](sessions.md)) |
 | `hooks/<session-id>/` | What the hooks remember per session; `hooks/errors.log` |
 | `icons/` | The icon sets fetched: each set's names and its drawings in a file per first character ([icons.md](icons.md)) |
