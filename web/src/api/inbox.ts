@@ -10,13 +10,13 @@ import type {
   RoutineSaved,
 } from '@shared/types';
 import {
-  type InfiniteData,
   infiniteQueryOptions,
   type QueryKey,
   useMutation,
   useQueryClient,
 } from '@tanstack/react-query';
 import type { InboxFind } from '@/lib/inbox';
+import { type CachedInbox, patchedInbox } from '@/lib/inbox-cache';
 import { api, jsonBody } from './client';
 import { bridgeApi } from './hosted';
 import { ROUTINES_KEY } from './routines';
@@ -43,20 +43,6 @@ export const inboxFindQuery = (find: InboxFind) =>
 /** What a change makes of a notice in a cached list (null: it leaves), by the list's key. */
 type Patch = (n: InboxNotification, key: QueryKey) => InboxNotification | null;
 
-type Cached = InboxResponse | InfiniteData<InboxResponse>;
-
-function patchedPage(
-  page: InboxResponse,
-  change: (n: InboxNotification) => InboxNotification | null,
-): InboxResponse {
-  const notifications = page.notifications.flatMap((n) => change(n) ?? []);
-  return {
-    ...page,
-    notifications,
-    unread: notifications.filter((n) => n.readAt === null).length,
-  };
-}
-
 /** Whether a list shows dismissed notices beside the others: found by words alone. */
 const showsDismissed = (key: QueryKey): boolean => key[1] === 'find' && key[2] === 'any';
 
@@ -71,14 +57,13 @@ function useInboxChange<V>(path: string, body: (value: V) => unknown, patch: (va
       api<InboxChangeResponse>(path, { method: 'POST', body: jsonBody(body(value)) }),
     onMutate: async (value) => {
       await queryClient.cancelQueries({ queryKey: ['inbox'] });
-      const before = queryClient.getQueriesData<Cached>({ queryKey: ['inbox'] });
+      const before = queryClient.getQueriesData<CachedInbox>({ queryKey: ['inbox'] });
       const change = patch(value);
       for (const [key, data] of before) {
         if (!data) continue;
-        const page = (of: InboxResponse) => patchedPage(of, (n) => change(n, key));
-        queryClient.setQueryData<Cached>(
+        queryClient.setQueryData<CachedInbox>(
           key,
-          'pages' in data ? { ...data, pages: data.pages.map(page) } : page(data),
+          patchedInbox(data, (n) => change(n, key)),
         );
       }
       return { before };
