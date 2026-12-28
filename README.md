@@ -7,7 +7,7 @@ Vitrine is a page on your own computer for your Claude Code sessions: it runs th
 Three things to know before you install:
 
 - **It writes into Claude Code's own files:** instructions, skills, hooks, allow rules and a tool, besides a command and two background services. The install prints the list with your real paths and asks before it writes any of it; `./install.sh --uninstall` takes it out again ([the list](#what-it-changes-on-your-machine)).
-- **It uses a little of your Claude plan:** a small model reads the first prompts of each new session ([what runs by itself](#what-runs-by-itself)).
+- **It uses a little of your Claude plan:** a small model reads the first prompts of each new session, and once a month Claude Code audits your instructions, usually for a dollar or two ([what runs by itself, and how to turn it off](#what-runs-by-itself)).
 - **The page has no password,** and it holds what your sessions did, any secret on their screens too. Install it only on a computer that you alone use ([read this before you install](#read-this-before-you-install)).
 
 Then, in a terminal:
@@ -145,6 +145,7 @@ What Vitrine runs on your Claude plan, through your own `claude` login. Every se
 | Carries on a session that the computer's sleep stopped in the middle of an answer | **Carry on after the Mac slept** (Scheduling): Only while the cache is still valid | Yes, one prompt | **Spend per wake-up**: $5 |
 | Wake-ups: a session asks to be woken later and goes on then | **Let Vitrine wake and start sessions by itself** (Scheduling): on | Yes, when a session has set one. It needs no permission prompt for that | 5 in a row, 12 a session a day, 40 a day in all; $5 each, $25 a day |
 | Routines: sessions on a schedule | The same setting: on | Only routines you added or accepted; a new install has none | 30 runs a day, 60 minutes and $5 a run, the same $25 a day |
+| Audits once a month what Claude Code is told here: your instructions and skills, and those of the three projects you use most, with Sonnet. It changes nothing | **Prompt audit** (Improvements): on | Yes, once a calendar month, the first time about ten minutes after the server starts | $1.50 a folder, $5 an audit, less what the week's reviews spent |
 | Reviews the improvements that sessions suggest | **Review suggestions** (Improvements): off, with Opus | Only once you turn it on | $1.50 a batch, 4 batches and $5 a week |
 | Reads how much of your plan is used | **Read plan limits** (Usage): on. **Refresh plan limits by themselves**: off | Only along with a run above. The refresh asks every 10 minutes while a page is open | Sends Claude nothing to answer |
 
