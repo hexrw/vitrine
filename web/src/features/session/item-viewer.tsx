@@ -49,7 +49,7 @@ function Elsewhere({ item }: { item: Item }) {
       : null;
   return (
     <div className="absolute inset-0 grid place-items-center p-4">
-      <div className="grid max-w-md justify-items-center gap-3 rounded-2xl bg-card px-6 py-5 text-center text-foreground">
+      <div className="grid max-w-md justify-items-center gap-3 rounded-lg bg-card px-6 py-5 text-center text-foreground">
         <KindIcon group={groupOf(item.kind)} className="size-6 text-muted-foreground" />
         <p className="break-all text-muted-foreground text-sm">
           {link ? (item.url ?? '') : item.size !== null ? bytes(item.size) : KIND_LABEL[item.kind]}
@@ -101,7 +101,7 @@ function ViewerBody({ item }: { item: Item }) {
             src={url}
             title={item.title ?? KIND_LABEL[item.kind]}
             {...(item.kind === 'html' ? { sandbox: 'allow-scripts' } : {})}
-            className="block size-full rounded-xl border-0 bg-white"
+            className="block size-full rounded-lg border-0 bg-white"
           />
         </div>
       ) : (
@@ -110,7 +110,7 @@ function ViewerBody({ item }: { item: Item }) {
     case 'note':
       return (
         <div className={sheet}>
-          <div className="mx-auto max-w-[76ch] whitespace-pre-wrap break-words rounded-xl bg-card px-5 py-4 text-[0.9375rem] text-foreground leading-6">
+          <div className="mx-auto max-w-[76ch] whitespace-pre-wrap break-words rounded-lg bg-card px-5 py-4 text-base text-foreground leading-6">
             {item.body ?? ''}
           </div>
         </div>

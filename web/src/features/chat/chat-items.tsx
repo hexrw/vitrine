@@ -88,7 +88,7 @@ function Images({
             target="_blank"
             rel="noopener noreferrer"
             aria-label={CHAT.openImage(n + 1)}
-            className="block size-20 overflow-hidden rounded-lg bg-fill outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+            className="block size-20 overflow-hidden rounded-lg bg-fill outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <img
               src={src}
@@ -117,7 +117,7 @@ function Attachments({ files }: { files: ReturnType<typeof attachmentsIn>['files
               target="_blank"
               rel="noopener noreferrer"
               aria-label={BOX.attach.image(f.name)}
-              className="block size-20 overflow-hidden rounded-lg bg-fill outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+              className="block size-20 overflow-hidden rounded-lg bg-fill outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <img
                 src={attachmentUrl(f.hosted, f.name)}
@@ -599,7 +599,7 @@ function Questions({ questions }: { questions: NonNullable<ChatCallItem['questio
     <dl className="grid gap-2.5">
       {questions.map((q) => (
         <div key={q.question} className="grid gap-0.5">
-          <dt className="font-medium">{q.question}</dt>
+          <dt className="font-semibold">{q.question}</dt>
           <dd className={cn(q.answer ? 'text-foreground' : 'text-muted-foreground')}>
             {q.answer ?? CHAT.call.notAnswered}
             {q.notes && <span className="text-muted-foreground"> · {q.notes}</span>}

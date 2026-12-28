@@ -240,7 +240,7 @@ const HomePane = lazy(loadHomePane);
 const WIDE = '(min-width: 48rem)';
 /** A link inside a sentence. */
 const INLINE_LINK =
-  'rounded-sm text-link underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/50';
+  'rounded-sm text-link underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring';
 
 /** The bar is one Tab stop: ← → Home End move between its buttons, Tab leaves it. */
 const BAR_KEYS = oneTabStop({
@@ -1486,7 +1486,7 @@ export function TerminalsPage({
           data-choice={chosen.length > 0 ? '' : undefined}
           className="flex min-h-(--bar-h) shrink-0 items-center gap-2 border-(--glass-line) border-t px-3 py-1 text-sm"
         >
-          <span className="min-w-0 flex-1 truncate font-medium tabular-nums">
+          <span className="min-w-0 flex-1 truncate font-semibold tabular-nums">
             {chosen.length > 0 ? LIFECYCLE.selected(chosen.length) : null}
           </span>
           {archivedShown.length > 0 && (

@@ -41,7 +41,7 @@ export function SessionFacts({
           {session.waitingFor ? `${ASKING}: ${session.waitingFor}` : STATUS_LABEL.waiting}
         </Badge>
       ) : (
-        <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+        <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
           <StatusDot status={session.status} />
           {STATUS_LABEL[session.status]}
           {doing.words && (

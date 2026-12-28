@@ -334,7 +334,7 @@ function AutoLine({
       <span className="min-w-0 flex-1">
         {!counted && (
           <>
-            <span className="font-medium tabular-nums">{CARD.auto.in(left)}</span>
+            <span className="font-semibold tabular-nums">{CARD.auto.in(left)}</span>
             <span className="text-muted-foreground"> · </span>
           </>
         )}

@@ -41,7 +41,7 @@ test('the Overview: the answer block, the story in time order, the index, no vie
   await expect(page.getByRole('heading', { level: 1 })).toContainText(SESSIONS.cart.name);
   const main = page.getByRole('main');
 
-  // The answer block: one line with the verdict and the pull request; the newest video beside it.
+  // The claim with its proof beside it, then the pull request as a line; the evidence as tiles.
   const line = main.locator('[data-answer-line]');
   await expect(line.locator('[data-answer-verdict]')).toContainText('Verified:');
   await expect(line.locator('[data-answer-verdict]')).toContainText('1 ran, 1 seen');
@@ -56,6 +56,16 @@ test('the Overview: the answer block, the story in time order, the index, no vie
   const told = main.locator('[data-answer-summary]');
   await expect(told.getByRole('listitem')).toHaveCount(3);
   await expect(told).not.toContainText('Pull request:');
+  // Each criterion says whether it is met: one of the two is.
+  await expect(line.locator('[data-answer-criterion]')).toHaveCount(2);
+  await expect(line.locator('[data-answer-criterion="met"]')).toHaveCount(1);
+  // One column of 820 px at most, and the index above it: this pane has under 1,100 px.
+  const column = await main.locator('section[aria-labelledby="overview-title"]').boundingBox();
+  expect(column?.width ?? 999).toBeLessThanOrEqual(820);
+  await expect(main.locator('[data-overview-index]')).toHaveAttribute(
+    'data-overview-index',
+    'above',
+  );
   const hero = main.locator('[data-hero-proof]');
   await expect(hero.locator('[data-kind="video"]')).toBeVisible();
   await expect(hero).toContainText(CART_ITEMS.video);

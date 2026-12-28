@@ -62,7 +62,8 @@ export function useSessionTodo(sessionId: string): SessionTodo {
   };
 }
 
-const LIST = 'card divide-y overflow-hidden text-foreground';
+/** Lines in the waiting card, not a card in it. */
+const LIST = 'grid divide-y border-t';
 
 /**
  * The session's open questions and action items as To do's rows (`place` 'session'): each

@@ -16,10 +16,11 @@ import { owed, stateLine } from '@/lib/project-sections';
 import { cn } from '@/lib/utils';
 import { ItemChip, isChip, Strip } from './evidence-strip';
 import { TONE_CLASS } from './record-list';
+import { ROW_TRIGGER } from './row-look';
 
 const Markdown = lazy(loadMarkdown);
 
-const CHIP = 'inline-flex h-5 shrink-0 items-center rounded-full px-2 font-medium text-xs';
+const CHIP = 'inline-flex h-5 shrink-0 items-center text-xs';
 
 /** Its items: pictures and documents in a strip, links and files under it as chips. */
 function SectionItems({ items, label }: { items: readonly Item[]; label: string }) {
@@ -80,22 +81,19 @@ export function ProjectSectionBlock({
         data-row={id}
         data-project-section={section.title}
         aria-label={`${section.title}, ${SECTIONS.one.toLowerCase()}`}
-        className="card mt-3 scroll-mt-20"
+        className="scroll-mt-20"
       >
         <h2>
-          <CollapsibleTrigger
-            data-row-trigger=""
-            className="group/row flex min-h-11 w-full min-w-0 items-center gap-3 rounded-2xl py-1.5 pr-4 pl-3 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset"
-          >
+          <CollapsibleTrigger data-row-trigger="" className={ROW_TRIGGER}>
             <ChevronRight
               aria-hidden="true"
-              className="size-4 shrink-0 text-muted-foreground transition-transform duration-[var(--duration-ui)] ease-spring group-aria-expanded/row:rotate-90"
+              className="size-3 shrink-0 text-muted-foreground group-aria-expanded/row:rotate-90"
             />
             <span className="min-w-0 max-w-[60%] shrink-0 truncate type-section">
               {section.title}
             </span>
             {mine.length > 0 && (
-              <span className="shrink-0 text-muted-foreground text-sm tabular-nums">
+              <span className="fact shrink-0">
                 {mine.length}
                 <span className="sr-only">{mine.length === 1 ? ' item' : ' items'}</span>
               </span>
@@ -110,9 +108,9 @@ export function ProjectSectionBlock({
               className={cn(
                 'ml-auto min-w-0 truncate text-xs',
                 tone
-                  ? cn('rounded-full px-2 py-0.5 font-medium', TONE_CLASS[tone])
+                  ? TONE_CLASS[tone]
                   : owed(section)
-                    ? 'font-medium text-foreground'
+                    ? 'font-semibold text-foreground'
                     : 'text-muted-foreground',
               )}
             >
@@ -120,11 +118,11 @@ export function ProjectSectionBlock({
             </span>
           </CollapsibleTrigger>
         </h2>
-        <CollapsibleContent className="grid gap-4 px-4 pt-1 pb-4 sm:pl-10">
-          <div className="grid max-w-[80ch] gap-3 text-[0.9375rem] leading-6">
+        <CollapsibleContent className="grid gap-4 pt-1 pb-4 sm:pl-6">
+          <div className="grid max-w-[80ch] gap-3 text-base">
             {section.na ? (
               <p className="break-words">
-                <span className="font-medium">{SECTIONS.state.na}: </span>
+                <span className="font-semibold">{SECTIONS.state.na}: </span>
                 {section.na}
               </p>
             ) : section.summary ? (
@@ -137,7 +135,9 @@ export function ProjectSectionBlock({
             )}
             {section.steps.length > 0 && (
               <div>
-                <h3 className="mb-1 font-medium text-muted-foreground text-sm">{SECTIONS.steps}</h3>
+                <h3 className="mb-1 font-semibold text-muted-foreground text-sm">
+                  {SECTIONS.steps}
+                </h3>
                 <ol className="list-decimal space-y-1 pl-5 marker:text-muted-foreground">
                   {section.steps.map((step, i) => (
                     // Steps are a list the session gave in order; the index is its identity.
@@ -174,11 +174,11 @@ export function ProjectSectionBlock({
             )}
           </div>
           {section.instructions.trim() && (
-            <Collapsible className="max-w-[80ch] rounded-xl bg-muted/50 dark:bg-white/[0.03]">
-              <CollapsibleTrigger className="group/ask flex min-h-9 w-full items-center gap-2 rounded-xl px-3 text-left font-medium text-muted-foreground text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
+            <Collapsible className="max-w-[80ch] rounded-lg bg-(--card-nested)">
+              <CollapsibleTrigger className="group/ask flex min-h-9 w-full items-center gap-2 rounded-lg px-3 text-left font-semibold text-muted-foreground text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 <ChevronRight
                   aria-hidden="true"
-                  className="size-3.5 shrink-0 transition-transform duration-[var(--duration-ui)] ease-spring group-aria-expanded/ask:rotate-90"
+                  className="size-3.5 shrink-0 group-aria-expanded/ask:rotate-90"
                 />
                 {SECTIONS.instructionsOf}
               </CollapsibleTrigger>

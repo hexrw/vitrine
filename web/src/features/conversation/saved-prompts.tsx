@@ -125,7 +125,7 @@ export function SavedPicker({
     >
       <Bookmark aria-hidden="true" className="mt-0.5" />
       <span className="grid min-w-0 flex-1">
-        <span className="truncate font-medium">{prompt.name}</span>
+        <span className="truncate font-semibold">{prompt.name}</span>
         <span className="truncate text-muted-foreground text-xs">
           {prompt.text.replace(/\s+/g, ' ').trim()}
         </span>
@@ -318,7 +318,7 @@ export function SaveDialog({
             />
           </div>
           <div className="grid gap-1.5">
-            <span className="font-medium text-sm" id="saved-prompt-where">
+            <span className="font-semibold text-sm" id="saved-prompt-where">
               {SAVED.where}
             </span>
             {project ? (

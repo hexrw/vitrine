@@ -26,6 +26,7 @@ import {
   type Names,
   sessionSuggestions,
 } from '@/lib/improvements';
+import { ROW_TRIGGER } from './row-look';
 
 const NO_NAMES: Names = { sessions: new Map(), projects: new Map() };
 
@@ -58,7 +59,7 @@ function Item({
             aria-expanded={open}
             aria-controls={bodyId}
             onClick={onToggle}
-            className="-mx-1 truncate rounded-md px-1 text-left text-[0.9375rem] leading-6 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            className="-mx-1 truncate rounded-md px-1 text-left text-base outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {row.change}
           </button>
@@ -132,28 +133,23 @@ export function SuggestionsBlock({
         data-row={id}
         data-suggestions-block=""
         aria-label={IMPROVE.block}
-        className="card mt-3 scroll-mt-20"
+        className="scroll-mt-20"
       >
         <SuggestionMenu menu={menu} isOpen={(e) => shown.has(e.id)} onSessionPage run={run} />
         <h2>
-          <CollapsibleTrigger
-            data-row-trigger=""
-            className="group/row flex min-h-11 w-full min-w-0 items-center gap-3 rounded-2xl py-1.5 pr-4 pl-3 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset"
-          >
+          <CollapsibleTrigger data-row-trigger="" className={ROW_TRIGGER}>
             <ChevronRight
               aria-hidden="true"
-              className="size-4 shrink-0 text-muted-foreground transition-transform duration-[var(--duration-ui)] ease-spring group-aria-expanded/row:rotate-90"
+              className="size-3 shrink-0 text-muted-foreground group-aria-expanded/row:rotate-90"
             />
             <span className="shrink-0 type-section">{IMPROVE.block}</span>
-            <span className="shrink-0 text-muted-foreground text-sm tabular-nums">
-              {block.entries.length}
-            </span>
+            <span className="fact shrink-0">{block.entries.length}</span>
             <span className="ml-auto min-w-0 truncate text-muted-foreground text-xs">
               {block.line}
             </span>
           </CollapsibleTrigger>
         </h2>
-        <CollapsibleContent className="px-4 pb-3 sm:pl-10">
+        <CollapsibleContent className="pb-3 sm:pl-6">
           <ul aria-label={IMPROVE.block} className="divide-y">
             {block.entries.map((e) => (
               <Item

@@ -355,7 +355,7 @@ function AttachedChip({
         <FileText aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
       )}
       <span className="grid min-w-0 leading-tight">
-        <span className="truncate font-medium">{file.original}</span>
+        <span className="truncate font-semibold">{file.original}</span>
         <span className={cn('truncate', failed ? 'text-destructive' : 'text-muted-foreground')}>
           {failed
             ? `${A.failed}: ${file.error ?? ''}`
@@ -1513,7 +1513,7 @@ export function PromptBox({
             <Button
               variant="ghost"
               size="sm"
-              className="-my-2.5 h-11 shrink-0 px-2.5 font-medium text-foreground text-xs"
+              className="-my-2.5 h-11 shrink-0 px-2.5 font-semibold text-foreground text-xs"
               title={stopHint}
               data-chat-interrupt=""
               data-phone-line-stop=""

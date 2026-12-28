@@ -32,7 +32,7 @@ export function ImageExhibit({ item, hidden }: { item: Item; hidden: boolean }) 
         data-shot={item.id}
         aria-label={`Enlarge: ${name}`}
         onClick={() => openShot(item.id)}
-        className="press relative grid aspect-[16/10] w-full cursor-zoom-in justify-items-center overflow-hidden rounded-xl bg-muted p-0 shadow-card outline-none ring-1 ring-card-edge hover:shadow-lift focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        className="press relative grid aspect-[16/10] w-full cursor-zoom-in justify-items-center overflow-hidden rounded-lg bg-muted p-0 shadow-card outline-none ring-1 ring-card-edge hover:shadow-lift focus-visible:ring-2 focus-visible:ring-ring"
       >
         {sources ? (
           <img
@@ -52,7 +52,7 @@ export function ImageExhibit({ item, hidden }: { item: Item; hidden: boolean }) 
         {view.fullPage && (
           <span
             aria-hidden="true"
-            className="glass-media absolute right-2 bottom-2 rounded-full px-2 py-0.5 font-medium text-[0.6875rem]"
+            className="glass-media absolute right-2 bottom-2 rounded-full px-2 py-0.5 font-semibold text-xs"
           >
             Full page
           </span>
