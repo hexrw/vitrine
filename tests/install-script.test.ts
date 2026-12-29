@@ -19,7 +19,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir, userInfo } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { child } from './run-cli.ts';
 
@@ -156,7 +156,9 @@ describe('install.sh on Linux', () => {
     expect(ran.out).not.toMatch(/the board|Nothing was changed/);
     expect(ran.out).not.toContain('Run the server yourself');
     // The services of an account stop at its logout unless it lingers: said with the one command.
-    const me = userInfo().username;
+    // The account as the script asks for it: userInfo() has only what USER says, if it is set.
+    const me = (await child(['/usr/bin/id', '-un'])).out.trim();
+    expect(me).not.toBe('');
     const lingers = existsSync(`/var/lib/systemd/linger/${me}`);
     expect(ran.out.includes(`lingering is off for ${me}: `)).toBe(!lingers);
     expect(ran.out.includes(`\n  sudo loginctl enable-linger ${me}\n`)).toBe(!lingers);
