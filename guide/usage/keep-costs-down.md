@@ -3,7 +3,7 @@ title: Keep costs down
 summary: What makes a session expensive, what to do about it, and what Vitrine itself uses of your plan with the switch for each.
 section: Usage and limits
 order: 1105
-keywords: [save money, save tokens, cheaper, expensive, cost, costs, spend less, budget, limit reached, use less of my plan, cache expired, prompt cache, subagents, too much usage, what does vitrine cost]
+keywords: [session expensive, session costs too much, why so expensive, save money, save tokens, cheaper, expensive, cost, costs, spend less, budget, limit reached, use less of my plan, cache expired, prompt cache, subagents, too much usage, what does vitrine cost]
 ---
 
 Claude reads the whole conversation again at every turn. While the session's prompt cache is alive, about an hour after its last turn, that is cheap. After it, the next message pays full price for everything said so far. So long conversations and long pauses cost the most.

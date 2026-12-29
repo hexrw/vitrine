@@ -41,7 +41,7 @@ since: 2026-12
 - Write "the Mac" for the computer Vitrine runs on: on Linux every page says "computer" there by itself. A sentence that names Linux or macOS, or says "on a Mac", is shown as written (`docs/web.md`, "The word for this computer").
 - Invented names only: `mac.example.ts.net`, a project called Shop.
 - Never say something exists that the code does not have. When `docs/` and the code disagree, the code wins.
-- A change a person can see updates its page here, in the same pull request.
+- A change a person can see updates its page here, in the same pull request. A new page gets a line in `start/i-want-to.md`, in the words of somebody who wants it done.
 
 ## Marking, which the tests check
 

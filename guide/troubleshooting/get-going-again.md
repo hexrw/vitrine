@@ -3,7 +3,7 @@ title: Get going again when something is stuck
 summary: What to do when a session is stuck, Vitrine's page does not open, an update went wrong, or data must come back.
 section: Troubleshooting
 order: 1905
-keywords: [stuck, frozen, hangs, does not react, not answering, broken, crashed, server down, page does not open, not working, cannot connect, localhost, recover, repair, fix, undo update, roll back, go back to an earlier version, downgrade, lost, help]
+keywords: [session frozen, session stuck, session disappeared, session is gone, missing session, stuck, frozen, hangs, does not react, not answering, broken, crashed, server down, page does not open, not working, cannot connect, localhost, recover, repair, fix, undo update, roll back, go back to an earlier version, downgrade, lost, help]
 ---
 
 ## A session is stuck

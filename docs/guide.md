@@ -77,4 +77,4 @@ With no page in that folder both tools refuse with `GUIDE_MISSING`, "The guide i
 
 ## Adding or changing a page
 
-A change a person can see updates its page in the same pull request. The `settings/` pages hold each setting's label, key, description and default as the registry has them; a new setting adds its line there.
+A change a person can see updates its page in the same pull request. The `settings/` pages hold each setting's label, key, description and default as the registry has them; a new setting adds its line there. A new page gets a line in `guide/start/i-want-to.md`, the list of what people want to do, and the page of `docs/` about the feature links to it in its first lines.

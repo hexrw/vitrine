@@ -4,7 +4,7 @@ Use your sessions from a phone or another computer. How to, step by step, and wh
 
 ## How it works
 
-Remote access lets a paired phone, or any paired device, use this Mac's sessions from its browser over the owner's private network. It is off until the owner turns it on in Settings on the Mac, and only the Mac turns it on or pairs a device; any paired device may revoke another. Every request still meets the gate first ([architecture.md](architecture.md), "How a request is checked"); this page covers what the switch, the way in and pairing add to it.
+Remote access lets a paired phone, or any paired device, use this Mac's sessions from its browser over the owner's private network. It is off until the owner turns it on in Settings on the Mac, and only the Mac turns it on or pairs a device. The server lets any paired device revoke another; the page on a device has no list to do it from yet, only Forget this device. Every request still meets the gate first ([architecture.md](architecture.md), "How a request is checked"); this page covers what the switch, the way in and pairing add to it.
 
 ## The way in
 
