@@ -12,7 +12,12 @@
 import { type Context, Hono } from 'hono';
 import { nextKey, readKeyHeader, recordComputerAction, VISIT_MS } from '../../core/computers.ts';
 import type { Db } from '../../core/db.ts';
-import type { LinkChange, LinkKeyResponse, LinkWaits } from '../../shared/types.ts';
+import type {
+  LinkChange,
+  LinkKeyResponse,
+  LinkShared as LinkSharedEvent,
+  LinkWaits,
+} from '../../shared/types.ts';
 import type { ChangeHub } from '../app.ts';
 import { LINK_PAIR, LINK_PREFIX } from '../computer-may.ts';
 import { callerOf } from '../gate.ts';
@@ -21,12 +26,17 @@ import type { LinkMine } from './mine.ts';
 import { type LineMode, WAITS } from './modes.ts';
 import { isPending, type LinkPairing } from './pair.ts';
 import { LEVEL_HEADER } from './paths.ts';
+import { type LinkShared, readRequest, SHARED_PATH } from './shared.ts';
 import { WaitsWatch } from './waits.ts';
+import { NoAnswer, readJson } from './wire.ts';
 
 export const isLinkPath = (path: string): boolean =>
   path === LINK_PREFIX || path.startsWith(`${LINK_PREFIX}/`);
 export const isForget = (path: string): boolean => path === `${LINK_PREFIX}/forget`;
 export const isLinkStream = (path: string): boolean => path === `${LINK_PREFIX}/events`;
+
+/** The most of one exchange's request that is read: rowsAfter sends about 1 MB at most. */
+const SHARED_MAX = 4 * 1024 * 1024;
 
 const NOT_THIS_KEY = 'A new key is given for the one in use alone.';
 const NOT_LINKED = 'Only a linked computer asks for this, with its key.';
@@ -36,6 +46,7 @@ export interface LinkRoutesOptions {
   hub: ChangeHub;
   board: LinkBoard;
   mine: LinkMine;
+  shared: LinkShared;
   pairing: LinkPairing;
   /** A linked computer opened its stream: it is there, and may be tried from here. */
   arrived?: (computer: string) => void;
@@ -50,6 +61,7 @@ export function linkApp({
   hub,
   board,
   mine,
+  shared,
   pairing,
   arrived,
   pingMs,
@@ -147,6 +159,7 @@ export function linkApp({
                 },
                 { linked: true },
               );
+        const leave = shared.listen((to) => send('shared', { to } satisfies LinkSharedEvent));
         const beat = setInterval(() => send('ping', {}), pingMs ?? WAITS[mode].pingMs);
         seen.streams++;
         stop = () => {
@@ -154,6 +167,7 @@ export function linkApp({
           open = false;
           clearInterval(beat);
           unsubscribe();
+          leave();
           seen.streams--;
           seen.at = now();
         };
@@ -173,6 +187,22 @@ export function linkApp({
     return new Response(body, {
       headers: { 'Content-Type': 'text/event-stream; charset=utf-8', 'X-Accel-Buffering': 'no' },
     });
+  });
+
+  app.post(SHARED_PATH, async (c) => {
+    const caller = callerOf(c);
+    const computer = linked(c);
+    if (computer === null || caller.kind !== 'computer') return refused(c);
+    // Its rows are its reader's to check, one by one.
+    const body = await readJson(new Response(c.req.raw.body), { max: SHARED_MAX }).catch(
+      (error: unknown) => {
+        if (error instanceof NoAnswer) return null;
+        throw error;
+      },
+    );
+    const asked = readRequest(body);
+    if (asked === null) return c.json({ error: 'expected { have, from, to, rows }' }, 400);
+    return c.json(shared.answer(computer, caller.level, asked));
   });
 
   app.post(`${LINK_PREFIX}/key`, (c) => {

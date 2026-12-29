@@ -6,12 +6,12 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Hono } from 'hono';
+import { blockText } from '../src/core/computer.ts';
 import { type Db, open } from '../src/core/db.ts';
 import { markRead, raiseNotification } from '../src/core/inbox.ts';
 import { closeRecord, createRecord } from '../src/core/records.ts';
 import * as t from '../src/core/schema.ts';
 import {
-  blockText,
   readDialog,
   readMine,
   readNotification,

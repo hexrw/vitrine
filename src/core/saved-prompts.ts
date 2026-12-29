@@ -166,6 +166,28 @@ export function changeSavedPrompt(
   return one(db, id);
 }
 
+/** One as a linked computer has it (src/core/shared-rows.ts): made, or changed to that. */
+export function putSavedPrompt(
+  db: Db,
+  { id, createdAt, ...input }: SavedPromptInput & { id: string; createdAt: number },
+  now = Date.now(),
+): SavedPrompt {
+  const { name = '', text = '', scope = SAVED_EVERYWHERE } = checked(db, input);
+  const fields = { name, text, scope, createdAt, updatedAt: now };
+  atomic(db, () => {
+    const known = db.select().from(t.savedPrompts).where(eq(t.savedPrompts.id, id)).get();
+    const count = db.select({ n: sql<number>`count(*)` }).from(t.savedPrompts).get();
+    if (!known && (count?.n ?? 0) >= SAVED_PROMPTS_MAX) {
+      throw new SavedPromptError(`at most ${SAVED_PROMPTS_MAX} saved prompts`, 409);
+    }
+    db.insert(t.savedPrompts)
+      .values({ id, uses: 0, usedAt: null, ...fields })
+      .onConflictDoUpdate({ target: t.savedPrompts.id, set: fields })
+      .run();
+  });
+  return one(db, id);
+}
+
 /** Deletes a saved prompt. */
 export function deleteSavedPrompt(db: Db, id: string): void {
   one(db, id);

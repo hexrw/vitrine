@@ -10966,6 +10966,9 @@ export interface ComputerActRecord {
 //                           `ping` ({}) every 15 s; 35 s of silence: it cannot be reached. With
 //                           `?quiet=1`, for a computer with no page open: `waits` (LinkWaits) alone,
 //                           when what waits changed, and `ping` every 30 s
+//                           `shared` (LinkShared) on both: that computer has further shared rows
+//   POST /api/link/shared   LinkSharedRequest -> LinkSharedResponse: the person's arrangements, both
+//                           ways in one exchange; from `work` on
 //   POST /api/link/key      -> LinkKeyResponse: a new key in place of the one it is asked with, which
 //                           stands until the new one is used, and ten minutes more
 //   POST /api/link/forget   -> { ok: true }: the caller ended the link
@@ -11043,6 +11046,49 @@ export interface LinkedSession {
 export interface LinkChange {
   at: number;
   sessions: string[] | null;
+}
+
+/** `shared` on the link. */
+export interface LinkShared {
+  /** The place of the last of that computer's shared rows. */
+  to: number;
+}
+
+/**
+ * One of the person's arrangements, the same on every linked computer (src/core/shared-rows.ts).
+ * The later write wins: by `at`, then `n`, then `by`.
+ */
+export interface SharedRow {
+  /** `setting`, `prompt`, `group` or `mark`. */
+  kind: string;
+  key: string;
+  /** Null once it is gone. */
+  value: unknown;
+  gone?: true;
+  at: number;
+  n: number;
+  /** The computer that wrote it, by its id. */
+  by: string;
+}
+
+export interface LinkSharedRequest {
+  /** How far the caller has the rows of the computer it asks. */
+  have: number;
+  /** The caller's own past one place and up to another. */
+  from: number;
+  to: number;
+  rows: SharedRow[];
+}
+
+export interface LinkSharedResponse {
+  /** How far the computer that was asked has the caller's rows, these included. */
+  have: number;
+  /** How many of them were later than its own. */
+  took: number;
+  /** Its own past the caller's `have`, up to `to`; `more`: further ones follow. */
+  to: number;
+  more: boolean;
+  rows: SharedRow[];
 }
 
 /** `waits` on a quiet line: what waits there is another list than it was; `mine` has it. */

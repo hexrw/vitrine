@@ -35,6 +35,7 @@ import {
 } from '../src/server/link/pair.ts';
 import { linkApp } from '../src/server/link/routes.ts';
 import { Self } from '../src/server/link/self.ts';
+import { LinkShared } from '../src/server/link/shared.ts';
 import type { LinkFetch } from '../src/server/link/wire.ts';
 import { CODE_MS, FREE_TRIES, Pairing } from '../src/server/remote/pairing.ts';
 import type { LinkBoard as LinkBoardAnswer, LinkKeyResponse } from '../src/shared/types.ts';
@@ -145,6 +146,11 @@ function computer(name: 'a' | 'b'): One {
       hub,
       board,
       mine: new LinkMine({ db, self, list: async () => null }),
+      shared: new LinkShared({
+        db,
+        hub,
+        client: { mayWorkOn: () => false, post: async () => null },
+      }),
       pairing,
       now: () => clock,
     }),

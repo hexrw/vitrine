@@ -4,7 +4,7 @@
 // characters, what this build does not know left out; an entry that cannot be shown or acted on is
 // dropped. Paths open inside this app or not at all, a link is a web address, a file is named by a
 // key the page asks that computer for (`/api/at/<id>/files/<key>`), never by an address.
-import { isComputerId, plainText } from '../../core/computer.ts';
+import { blockText, isComputerId, plainText } from '../../core/computer.ts';
 import {
   ACTION_KINDS,
   type ActionRecord,
@@ -28,7 +28,6 @@ import {
 /** The most entries of one list, and of a list inside one, that are read. */
 const LIST_READ = 1000;
 const INNER_READ = 100;
-const TEXT_MAX = 20_000;
 const TITLE_MAX = 200;
 const LINE_MAX = 500;
 
@@ -44,17 +43,6 @@ const fields = (value: unknown): Fields | null =>
 
 /** One line of another computer's words. */
 const line = (value: unknown, max = LINE_MAX): string | null => plainText(value, max) || null;
-
-/** Its words over several lines. */
-export function blockText(value: unknown, max = TEXT_MAX): string | null {
-  if (typeof value !== 'string') return null;
-  const text = value
-    .slice(0, max)
-    .replace(/\r\n?/g, '\n')
-    .replace(/[^\P{Cc}\n\t]/gu, '')
-    .replace(/[^\P{Cf}\u200d]/gu, '');
-  return text.trim() === '' ? null : text;
-}
 
 const id = (value: unknown): string | null =>
   typeof value === 'string' && ID.test(value) ? value : null;

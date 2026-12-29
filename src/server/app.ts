@@ -169,6 +169,7 @@ export class ChangeHub {
   /** Those of the linked ones with no page open (src/server/link/modes.ts). */
   readonly #quiet = new Set<Listener>();
   readonly #told = new Set<Told>();
+  readonly #changes = new Set<() => void>();
   readonly #watchers = new Set<(clients: number, pages: number, quiet: number) => void>();
   #timer: ReturnType<typeof setTimeout> | null = null;
   /** The sessions of the notifications waiting; null once one named none. */
@@ -200,6 +201,7 @@ export class ChangeHub {
    * kinds of answers (the heavy slot's `slot`), whatever `sessions` says.
    */
   notify(sessions?: readonly string[], only?: readonly string[]): void {
+    if (!only) for (const fn of this.#changes) fn();
     if (this.#listeners.size === 0) return;
     if (only) {
       this.#only ??= new Set();
@@ -246,6 +248,12 @@ export class ChangeHub {
    */
   tell(name: string, data: unknown): void {
     for (const told of this.#told) told(name, data);
+  }
+
+  /** Calls `fn` at each `notify` but of `only`, whoever listens; it does not count as a client. */
+  onChange(fn: () => void): () => void {
+    this.#changes.add(fn);
+    return () => this.#changes.delete(fn);
   }
 
   /** Calls `fn` with what `tell` is given; it does not count as a client. */

@@ -1,0 +1,275 @@
+// The person's arrangements over a link (docs/computers.md, "The same on every computer"): when a
+// row here is found changed, the linked computers this one may work on are given it and asked for
+// theirs in the same request, and those that listen here are told to ask. The rows and who wins are
+// src/core/shared-rows.ts's.
+//
+//   found    at once after something here said that anything changed, else within ten seconds: a
+//            command in a terminal writes to the store by itself
+//   asked    by the computer that may work on the other one; both do when both may
+//   taken    from one that may only look here too, but for the saved prompts: they are words the
+//            person sends to Claude
+//
+// With no computer linked nothing here runs: no timer, no read.
+import { computerId } from '../../core/computer.ts';
+import { linkedComputers, recordComputerAction } from '../../core/computers.ts';
+import { type Db, storeVersion } from '../../core/db.ts';
+import {
+  forgetPlace,
+  placeOf,
+  reconcile,
+  rowsAfter,
+  setPlace,
+  takeRows,
+  topSeq,
+} from '../../core/shared-rows.ts';
+import { part } from '../../core/timed.ts';
+import type { ComputerLevel, LinkSharedRequest, LinkSharedResponse } from '../../shared/types.ts';
+import type { ChangeHub } from '../app.ts';
+import type { LinkClient } from './client.ts';
+import { LINK_PREFIX } from './paths.ts';
+import { NoAnswer, readJson } from './wire.ts';
+
+export const SHARED_PATH = `${LINK_PREFIX}/shared`;
+/** How often the store is looked at for what another process changed. */
+export const FIND_EVERY_MS = 10_000;
+/** However often something changes, it is looked at no more than this often. */
+const FIND_AGAIN_MS = 1_000;
+const EXCHANGE_MS = 15_000;
+/** The most requests of one exchange; what is left comes with the next. */
+const TURNS_MAX = 50;
+
+const place = (value: unknown): number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0;
+const rowsOf = (value: unknown): unknown[] => (Array.isArray(value) ? value.slice(0, 1000) : []);
+
+/** What came is an exchange's request; null when it is none. */
+export function readRequest(value: unknown): LinkSharedRequest | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const v = value as Record<string, unknown>;
+  if (!Array.isArray(v.rows)) return null;
+  return {
+    have: place(v.have),
+    from: place(v.from),
+    to: place(v.to),
+    rows: rowsOf(v.rows) as LinkSharedRequest['rows'],
+  };
+}
+
+export interface LinkSharedOptions {
+  db: Db;
+  hub: Pick<ChangeHub, 'notify' | 'onChange'>;
+  client: Pick<LinkClient, 'post' | 'mayWorkOn'>;
+  /** This computer's id; tests run two in one process. */
+  self?: () => string;
+  now?: () => number;
+  /** Tests make it short. */
+  everyMs?: number;
+}
+
+export class LinkShared {
+  readonly #options: LinkSharedOptions;
+  readonly #now: () => number;
+  readonly #told = new Set<(to: number) => void>();
+  /** The exchanges that run, and whether another one is wanted after it. */
+  readonly #running = new Map<string, { again: boolean }>();
+  #finding: ReturnType<typeof setInterval> | null = null;
+  #soon: ReturnType<typeof setTimeout> | null = null;
+  #stopHearing: (() => void) | null = null;
+  #version: string | null = null;
+  #stopped = false;
+
+  constructor(options: LinkSharedOptions) {
+    this.#options = options;
+    this.#now = options.now ?? Date.now;
+  }
+
+  /** Runs while a computer is linked; asked at the start and whenever a link came, went or changed. */
+  follow(): void {
+    const linked = this.#stopped ? [] : linkedComputers(this.#options.db);
+    if (linked.length === 0) {
+      this.#rest();
+      return;
+    }
+    // One that may do more here than before is heard from the start (placeOf).
+    for (const { id } of linked) void this.exchange(id);
+    if (this.#finding !== null) return;
+    const { hub, everyMs = FIND_EVERY_MS } = this.#options;
+    this.#finding = setInterval(() => this.find(), everyMs);
+    this.#stopHearing = hub.onChange(() => {
+      this.#soon ??= setTimeout(
+        () => {
+          this.#soon = null;
+          this.find();
+        },
+        Math.min(FIND_AGAIN_MS, everyMs),
+      );
+    });
+    this.find();
+  }
+
+  stop(): void {
+    this.#stopped = true;
+    this.#rest();
+  }
+
+  #rest(): void {
+    if (this.#finding) clearInterval(this.#finding);
+    if (this.#soon) clearTimeout(this.#soon);
+    this.#stopHearing?.();
+    this.#finding = null;
+    this.#soon = null;
+    this.#stopHearing = null;
+    this.#version = null;
+  }
+
+  get idle(): boolean {
+    return this.#finding === null && this.#soon === null && this.#running.size === 0;
+  }
+
+  /** The place of the last row here, for one that begins to listen, and whenever it moves on. */
+  listen(tell: (to: number) => void): () => void {
+    this.#told.add(tell);
+    return () => this.#told.delete(tell);
+  }
+
+  /** Looks for what was changed here, and passes it on. */
+  find(): void {
+    try {
+      if (this.#changed()) this.#passOn();
+    } catch (error) {
+      console.error('vitrine: what is the same on every computer could not be looked at:', error);
+    }
+  }
+
+  #changed(): boolean {
+    const { db, self = computerId } = this.#options;
+    if (storeVersion(db) === this.#version) return false;
+    const found = part('shared rows', () => reconcile(db, self(), this.#now()));
+    this.#version = storeVersion(db);
+    return found > 0;
+  }
+
+  /** `but`: the computer the rows came from, which has them. */
+  #passOn(but: string | null = null): void {
+    const { db, client } = this.#options;
+    const to = topSeq(db);
+    for (const tell of [...this.#told]) tell(to);
+    for (const { id } of linkedComputers(db)) {
+      if (id !== but && client.mayWorkOn(id)) void this.exchange(id);
+    }
+  }
+
+  /** Rows of another computer were taken here: the pages ask again. */
+  #took(from: string): void {
+    this.#version = storeVersion(this.#options.db);
+    this.#options.hub.notify();
+    this.#passOn(from);
+  }
+
+  // ------------------------------------------------------------------- asked by the other one
+
+  /** Answers a computer that may work here: takes its rows, gives those it does not have. */
+  answer(computer: string, level: ComputerLevel, asked: LinkSharedRequest): LinkSharedResponse {
+    const { db } = this.#options;
+    const now = this.#now();
+    if (this.#changed()) this.#passOn(computer);
+    const { got } = placeOf(db, computer, level);
+    const taken = takeRows(db, asked.rows, { texts: level !== 'look', now });
+    // Rows that begin past what is had here would leave a hole: it is told, and sends them again.
+    const have = asked.from <= got ? Math.max(got, asked.to) : got;
+    setPlace(db, computer, { got: have, sent: asked.have }, level);
+    const { rows, to, more } = rowsAfter(db, asked.have);
+    if (taken > 0) {
+      this.#record(computer, 'in', 200);
+      this.#took(computer);
+    }
+    const same = new Set(asked.rows.map((r) => `${r?.kind} ${r?.key} ${r?.at} ${r?.n} ${r?.by}`));
+    const others = rows.filter((r) => !same.has(`${r.kind} ${r.key} ${r.at} ${r.n} ${r.by}`));
+    return { have, took: taken, to, more, rows: others };
+  }
+
+  // ----------------------------------------------------------------------- asking the other one
+
+  /** That computer has rows up to a place: asked for unless they are here. */
+  heard(computer: string, to: number): void {
+    const level = this.#levelHere(computer);
+    if (level !== null && placeOf(this.#options.db, computer, level).got < to) {
+      void this.exchange(computer);
+    }
+  }
+
+  #levelHere(computer: string): ComputerLevel | null {
+    const row = linkedComputers(this.#options.db).find((one) => one.id === computer);
+    return row ? (row.level ?? 'look') : null;
+  }
+
+  /** Gives a computer the rows it does not have and takes those it has, until neither has more. */
+  async exchange(computer: string): Promise<void> {
+    if (this.#stopped || !this.#options.client.mayWorkOn(computer)) return;
+    const running = this.#running.get(computer);
+    if (running) {
+      running.again = true;
+      return;
+    }
+    const mine = { again: true };
+    this.#running.set(computer, mine);
+    try {
+      for (let turn = 0; mine.again && turn < TURNS_MAX && !this.#stopped; turn++) {
+        mine.again = false;
+        if (await this.#turn(computer)) mine.again = true;
+      }
+    } catch (error) {
+      // It is asked again when its line is open again, or something changes.
+      if (!(error instanceof NoAnswer)) {
+        console.error('vitrine: a linked computer’s shared rows:', error);
+      }
+    } finally {
+      this.#running.delete(computer);
+    }
+  }
+
+  /** One request and its answer; whether there is more, either way. */
+  async #turn(computer: string): Promise<boolean> {
+    const { db, client } = this.#options;
+    const level = this.#levelHere(computer);
+    if (level === null) return false;
+    this.#changed();
+    const before = placeOf(db, computer, level);
+    const mine = rowsAfter(db, before.sent);
+    const res = await client.post(computer, 'shared', EXCHANGE_MS, {
+      have: before.got,
+      from: before.sent,
+      to: mine.to,
+      rows: mine.rows,
+    } satisfies LinkSharedRequest);
+    if (res === null || !res.ok) {
+      // It may do less there now, or that one is older: nothing is lost, its line says when.
+      await res?.body?.cancel().catch(() => {});
+      return false;
+    }
+    const said = (await readJson(res)) as Record<string, unknown> | null;
+    // The link may have ended meanwhile, or the level changed.
+    if (said === null || this.#stopped || this.#levelHere(computer) !== level) return false;
+    const now = this.#now();
+    const taken = takeRows(db, rowsOf(said.rows), { texts: level !== 'look', now });
+    const after = { got: place(said.to), sent: place(said.have) };
+    if (after.got !== before.got || after.sent !== before.sent) {
+      setPlace(db, computer, after, level);
+    }
+    if (taken > 0 || place(said.took) > 0) this.#record(computer, 'out', res.status);
+    if (taken > 0) this.#took(computer);
+    const moved = after.got !== before.got || after.sent !== before.sent;
+    return moved && (said.more === true || after.sent < topSeq(db));
+  }
+
+  /** The link is over. */
+  forget(computer: string): void {
+    forgetPlace(this.#options.db, computer);
+  }
+
+  #record(computerId: string, direction: 'in' | 'out', status: number): void {
+    const at = this.#now();
+    const said = { computerId, at, direction, method: 'POST', path: SHARED_PATH, status };
+    recordComputerAction(this.#options.db, said);
+  }
+}

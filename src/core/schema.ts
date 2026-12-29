@@ -2265,3 +2265,42 @@ export const computerActions = sqliteTable(
   },
   (table) => [index('computer_actions_computer').on(table.computerId, table.at)],
 );
+
+// The person's arrangements, the same on every linked computer (src/core/shared-rows.ts): the
+// settings that are the person's, saved prompts, the Sessions list's groups, when home was read.
+export const sharedRows = sqliteTable(
+  'shared_rows',
+  {
+    /** `setting`, `prompt`, `group` or `mark`. */
+    kind: text('kind').notNull(),
+    key: text('key').notNull(),
+    /** JSON, with a project as its repository's address; null once it is gone. */
+    value: text('value'),
+    gone: integer('gone').notNull().default(0),
+    /** 1: it names a project this computer does not have, and is written when it does. */
+    waits: integer('waits').notNull().default(0),
+    /** The clock of its last write: the time, a counter, the computer that wrote it. */
+    at: integer('at').notNull().default(0),
+    n: integer('n').notNull().default(0),
+    by: text('by').notNull().default(''),
+    /** Its place in this store; only ever grows. */
+    seq: integer('seq').notNull().default(0),
+  },
+  (table) => [
+    primaryKey({ columns: [table.kind, table.key] }),
+    index('shared_rows_seq').on(table.seq),
+  ],
+);
+
+// How far a linked computer and this one have each other's shared rows.
+export const sharedSeen = sqliteTable('shared_seen', {
+  computerId: text('computer_id')
+    .primaryKey()
+    .references(() => computers.id),
+  /** Its rows taken here, up to this place in its store. */
+  got: integer('got').notNull().default(0),
+  /** This computer's rows it said it has, up to this place here. */
+  sent: integer('sent').notNull().default(0),
+  /** What it might do here when its rows were last taken (ComputerLevel). */
+  level: text('level').notNull().default('look'),
+});

@@ -121,6 +121,17 @@ export function plainText(value: unknown, max: number): string {
   return chars.length > max ? `${chars.slice(0, max - 1).join('')}…` : line;
 }
 
+/** Another computer's words over several lines: its lines and tabs kept, the rest as above. */
+export function blockText(value: unknown, max = 20_000): string | null {
+  if (typeof value !== 'string') return null;
+  const text = value
+    .slice(0, max)
+    .replace(/\r\n?/g, '\n')
+    .replace(/[^\P{Cc}\n\t]/gu, '')
+    .replace(/[^\P{Cf}\u200d]/gu, '');
+  return text.trim() === '' ? null : text;
+}
+
 /** What another computer says of itself, checked; null when it is not one. */
 export function readComputer(value: unknown): Computer | null {
   if (typeof value !== 'object' || value === null) return null;

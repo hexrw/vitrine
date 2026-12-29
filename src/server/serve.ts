@@ -91,6 +91,7 @@ import { atTarget, relayTarget } from './link/paths.ts';
 import { LinkRelay } from './link/relay.ts';
 import { isForget, isLinkPath, isLinkStream, linkApp } from './link/routes.ts';
 import { Self } from './link/self.ts';
+import { LinkShared } from './link/shared.ts';
 import { LoadLog } from './load-log.ts';
 import { serverAnswers } from './master/acts.ts';
 import { Master, type MasterOptions, masterFolder } from './master/service.ts';
@@ -543,14 +544,27 @@ export function serve({
   // page is open. Nothing runs for it while none is linked.
   const self = new Self({ db, gate: remote, port: () => Number(server.port ?? port) });
   const linkClient = new LinkClient({ db, hub });
+  // The person's arrangements, the same on each (src/core/shared-rows.ts).
+  const linkShared = new LinkShared({ db, hub, client: linkClient });
+  linkClient.hears({
+    live: (id) => void linkShared.exchange(id),
+    shared: (id, to) => linkShared.heard(id, to),
+  });
   linkClient.start();
+  linkShared.follow();
   const linking: LinkPairing = new LinkPairing({
     db,
     self,
     gate: remote,
     way: wayIn.label,
-    changed: () => linkClient.changed(),
-    ended: (id) => linkClient.forget(id),
+    changed: () => {
+      linkClient.changed();
+      linkShared.follow();
+    },
+    ended: (id) => {
+      linkClient.forget(id);
+      linkShared.forget(id);
+    },
     notify: () => hub.notify(),
   });
   const links = linkApp({
@@ -558,6 +572,7 @@ export function serve({
     hub,
     board: new LinkBoard({ db, self }),
     mine: new LinkMine({ db, self }),
+    shared: linkShared,
     pairing: linking,
     arrived: (id) => linkClient.arrived(id),
   });
@@ -918,6 +933,7 @@ export function serve({
       inbox.stop();
       watchTurns(null);
       planLimits.stop();
+      linkShared.stop();
       linkClient.stop();
       slot.close();
       terminals.close();

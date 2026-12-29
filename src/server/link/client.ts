@@ -67,6 +67,14 @@ export interface MineView extends Pick<LinkView, 'state' | 'seenAt' | 'why' | 'l
   said: LinkMine | null;
 }
 
+/** What others do with a line: the shared rows (shared.ts). */
+export interface LineHears {
+  /** It is live, or this computer may do more there than it knew. */
+  live?: (id: string) => void;
+  /** That computer has shared rows up to this place. */
+  shared?: (id: string, to: number) => void;
+}
+
 export interface LinkClientOptions {
   db: Db;
   hub: Pick<ChangeHub, 'pages' | 'onClients' | 'notify'>;
@@ -147,6 +155,7 @@ export class LinkClient {
   #mode: LineMode = 'quiet';
   #closedAt: number | null = null;
   #started = false;
+  #hears: LineHears = {};
 
   constructor(options: LinkClientOptions) {
     this.#options = options;
@@ -180,6 +189,23 @@ export class LinkClient {
   changed(): void {
     if (this.#started) this.#follow();
     this.#tell();
+  }
+
+  hears(hears: LineHears): void {
+    this.#hears = hears;
+  }
+
+  /** Whether this computer may change something there, as far as it knows, and its line is live. */
+  mayWorkOn(id: string): boolean {
+    const line = this.#lines.get(id);
+    return line?.state === 'live' && (line.level === 'work' || line.level === 'host');
+  }
+
+  /** One request of the link itself with a body, on a live line; null when there is none. */
+  async post(id: string, what: string, timeoutMs: number, body: unknown): Promise<Response | null> {
+    const line = this.#lines.get(id);
+    if (line?.state !== 'live') return null;
+    return this.#ask(line, what, timeoutMs, undefined, null, 'POST', JSON.stringify(body));
   }
 
   /** That computer called here, so it is there: a line that waits for its next try is tried now. */
@@ -451,6 +477,7 @@ export class LinkClient {
         await this.#askBoard(line, ending.signal);
         live = true;
         this.#say(line, 'live');
+        this.#hears.live?.(line.id);
         this.#keyLook(line);
       } catch (error) {
         ending.abort();
@@ -484,6 +511,7 @@ export class LinkClient {
     signal?: AbortSignal,
     etag?: string | null,
     method = 'GET',
+    body?: string,
   ) {
     const selfId = knownComputerId();
     if (selfId === null) throw new Refused(REFUSED[401] ?? '');
@@ -496,6 +524,7 @@ export class LinkClient {
       fetch: this.#options.fetch,
       method,
       key: keyHeader(selfId, line.key),
+      body,
       etag,
       timeoutMs,
       signal,
@@ -549,6 +578,7 @@ export class LinkClient {
     const level = isLevel(said) ? said : null;
     if (line.over || line.level === level) return;
     line.level = level;
+    if (line.state === 'live') this.#hears.live?.(line.id);
     this.#tell();
   }
 
@@ -585,6 +615,9 @@ export class LinkClient {
         text = events.pop() ?? '';
         if (text.length > EVENT_MAX) return;
         if (events.some((event) => sign.test(event))) this.#askSoon(line, signal);
+        const shared = events.findLast((event) => /^event: ?shared$/m.test(event));
+        const to = shared && /"to":(\d{1,16})\b/.exec(shared)?.[1];
+        if (to) this.#hears.shared?.(line.id, Number(to));
       }
     } catch {
       // The line broke: the same as its end.

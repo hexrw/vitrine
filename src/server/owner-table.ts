@@ -185,6 +185,10 @@ export const SESSION_TABLE: readonly SessionRow[] = [
   ...secret('a computer that links, with the code shown here', ['POST', '/api/link/pair']),
   ...secret('a linked computer that changes its key, by the one it has', ['POST', '/api/link/key']),
   ...secret('a linked computer that ends the link, by its key', ['POST', '/api/link/forget']),
+  ...secret('a linked computer with the person’s arrangements, by its key', [
+    'POST',
+    '/api/link/shared',
+  ]),
   // The one area here: each route it is relayed to has its own answer, by the computer's level.
   ...secret('a linked computer, by its key, as far as computer-may.ts lets it', [
     'writes',

@@ -196,6 +196,30 @@ export function createGroup(
   });
 }
 
+/**
+ * A group as a linked computer has it (src/core/shared-rows.ts): made, or changed to that. Its
+ * place is the one given there; two groups at one place stand by when they were made.
+ */
+export function putGroup(
+  db: Db,
+  group: { id: string; projectKey: string; name: unknown; position: number; createdAt: number },
+  now = Date.now(),
+): SessionGroup {
+  const { id, position, createdAt } = group;
+  const fields = {
+    projectKey: projectKey(group.projectKey),
+    name: groupName(group.name),
+    position,
+    createdAt,
+    updatedAt: now,
+  };
+  db.insert(t.sessionGroups)
+    .values({ id, parentId: null, ...fields })
+    .onConflictDoUpdate({ target: t.sessionGroups.id, set: fields })
+    .run();
+  return toGroup(getGroup(db, id));
+}
+
 /** A group's new name. */
 export function renameGroup(db: Db, id: string, name: unknown, now = Date.now()): SessionGroup {
   const next = groupName(name);
