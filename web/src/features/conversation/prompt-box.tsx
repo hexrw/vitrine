@@ -1516,15 +1516,15 @@ export function PromptBox({
         // click raises no select event).
         setCaret(event.currentTarget.selectionStart);
       }}
-      className={
+      className={cn(
+        // The placeholder stays on one line: Safari and the desktop app do not make a field tall
+        // enough for one that wraps, and its last line is cut or falls out of the box.
+        'resize-none rounded-none border-0 bg-transparent shadow-none placeholder:truncate focus-visible:ring-0 dark:bg-transparent',
         phone
-          ? cn(
-              'max-h-[164px] min-h-11 resize-none rounded-none border-0 bg-transparent py-2.5 leading-6 shadow-none focus-visible:ring-0 dark:bg-transparent',
-              tall ? 'px-3.5' : 'pr-11 pl-1.5',
-            )
+          ? cn('max-h-[164px] min-h-11 py-2.5 leading-6', tall ? 'px-3.5' : 'pr-11 pl-1.5')
           : // The box's whole width, one line up to eight; the box around it has the edge.
-            'max-h-48 min-h-[2.375rem] resize-none rounded-none border-0 bg-transparent px-3 pt-2.5 pb-1.5 text-base shadow-none focus-visible:ring-0 md:text-base dark:bg-transparent'
-      }
+            'max-h-48 min-h-[2.375rem] px-3 pt-2.5 pb-1.5 text-base md:text-base',
+      )}
     />
   );
   // Speak into the box: in the row under the text at a desk; on a phone at the text's end inside it,

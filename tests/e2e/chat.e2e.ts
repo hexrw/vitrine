@@ -1663,6 +1663,65 @@ test('half a screen: the message box gives its width to the text, the model goes
   expect(problems).toEqual([]);
 });
 
+test('the message box holds what is in it: an unbroken word, forty lines, a placeholder on one line', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  const hosted = await hostedWith(page, 'Spelt', (base) => commands(base, 'spelt', 2));
+  try {
+    // The narrowest box at a desk: the sessions list stands beside the chat.
+    await page.setViewportSize({ width: 768, height: 900 });
+    await page.goto(`/sessions/${hosted.session.id}`);
+    const chat = await showChat(page);
+    const input = chat.locator('[data-chat-input]');
+    const send = chat.getByRole('button', { name: 'Send', exact: true });
+    const held = () =>
+      input.evaluate((el) => {
+        const box = el.closest('[data-desk-row]');
+        const column = box?.parentElement;
+        if (!box || !column) throw new Error('no message box');
+        const field = el.getBoundingClientRect();
+        const outer = box.getBoundingClientRect();
+        const around = column.getBoundingClientRect();
+        return {
+          noSideways: el.scrollWidth <= el.clientWidth,
+          fieldInBox: field.top >= outer.top && field.bottom <= outer.bottom,
+          boxInColumn: outer.left >= around.left && outer.right <= around.right,
+        };
+      });
+    const right = { noSideways: true, fieldInBox: true, boxInColumn: true };
+
+    // Empty, with a placeholder longer than the box: one line high, as with a short one.
+    const tall = () => input.evaluate((el) => el.getBoundingClientRect().height);
+    const says = (words: string) =>
+      input.evaluate((el, w) => el.setAttribute('placeholder', w), words);
+    await says('Short');
+    const oneLine = await tall();
+    await says(
+      'A placeholder with far more to say than one line of the box has room for. '.repeat(3),
+    );
+    expect(await tall()).toBe(oneLine);
+    expect(await held()).toEqual(right);
+
+    for (const text of [
+      'w'.repeat(300),
+      Array.from({ length: 40 }, (_, i) => `line ${i}`).join('\n'),
+    ]) {
+      await input.fill(text);
+      await expect.poll(held).toEqual(right);
+      await expect(send).toBeInViewport({ ratio: 1 });
+    }
+    // Forty lines scroll inside the field.
+    expect(await input.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+    await input.fill('');
+  } finally {
+    await hosted.remove();
+  }
+  expect(problems).toEqual([]);
+});
+
 test('writing: the / menu and @ files, chosen by keys and by mouse, put the right text in the box', async ({
   page,
 }) => {
