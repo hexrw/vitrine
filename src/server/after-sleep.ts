@@ -54,6 +54,8 @@ import {
 } from '../core/schedule-store.ts';
 import { readLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
+import { mayStartByItself } from '../core/start-gate.ts';
+import { tellHeld } from '../core/start-held.ts';
 import { getSession } from '../core/store.ts';
 import { withLifecycle } from '../daemon/archive.ts';
 import { DaemonUnavailable } from '../daemon/client.ts';
@@ -203,6 +205,7 @@ export class AfterSleep {
       (r) => r.hostedId && byId.get(r.hostedId)?.status === 'busy',
     ).length;
     let started = 0;
+    const gate = mayStartByItself('carry-on');
     for (const { row, stop } of found) {
       const view = facts.get(row.id) ?? byId.get(row.id);
       if (view?.state !== 'running') continue;
@@ -228,7 +231,11 @@ export class AfterSleep {
         daySpent: ready ? this.#others.daySpent(now) : 0,
         runningNow: working + this.#others.routinesRunning(),
         startedLast10: recent + started,
+        gate: gate?.why ?? null,
       });
+      if (gate && verdict.do === 'wait' && verdict.why === gate.why) {
+        tellHeld(this.#db, gate, `carrying on “${row.title || 'a session'}”`);
+      }
       if (verdict.do === 'none' || verdict.do === 'wait') continue;
       const payload = {
         stopKey: stop.key,

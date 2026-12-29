@@ -79,6 +79,8 @@ import * as t from '../core/schema.ts';
 import { readLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
 import { readSessionSpend } from '../core/spend.ts';
+import { mayStartByItself } from '../core/start-gate.ts';
+import { tellHeld } from '../core/start-held.ts';
 import { ensureSession, getSession } from '../core/store.ts';
 import { timed } from '../core/timed.ts';
 import { copiedSpendUsd, freshSpend } from '../core/usage-tail.ts';
@@ -617,6 +619,8 @@ export class Scheduler {
       e.targetId && byId.get(e.targetId) ? [byId.get(e.targetId) as HostedSession] : [],
     );
     const facts = new Map(withBoardFacts(this.#db, wanted, now, this.#live).map((v) => [v.id, v]));
+    // This machine under load holds them all, and lets them go by itself (src/core/start-gate.ts).
+    const gate = mayStartByItself('wake');
     for (const entry of due) {
       if (this.#inflight.has(entry.id)) continue;
       if (entry.sessionId && moving.has(entry.sessionId)) continue;
@@ -668,8 +672,12 @@ export class Scheduler {
         runningNow: working.size + this.#routines.running(),
         startedLast10: recent + started,
         coldUsd: cold,
+        gate: gate?.why ?? null,
       });
       if (verdict.do === 'wait') {
+        if (gate && verdict.why === gate.why) {
+          tellHeld(this.#db, gate, `a wake-up of “${row?.title || 'a session'}”`);
+        }
         if (entry.why !== verdict.why) {
           noteWhy(this.#db, entry.id, verdict.why, now);
           changed = true;

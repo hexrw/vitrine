@@ -299,6 +299,13 @@ describe('a due wake-up at a tick', () => {
     ['warm or unknown cost', { coldUsd: null }, {}, { do: 'fire', late: false }],
     ['three woken sessions work', { runningNow: 3 }, {}, { do: 'wait', why: 'at-once' }],
     ['six went out in ten minutes', { startedLast10: 6 }, {}, { do: 'wait', why: 'starts' }],
+    ['this machine under load', { gate: 'load' }, {}, { do: 'wait', why: 'load' }],
+    [
+      'under load with the day’s spend reached: the owner hears of the spend',
+      { gate: 'load', daySpent: 25 },
+      {},
+      { do: 'hold', why: 'day-spend' },
+    ],
   ] as const)('%s', (_name, over, session, verdict) => {
     expect(due(over, session)).toEqual(verdict);
   });
