@@ -233,15 +233,22 @@ test('a session in a browser terminal: start, type, reload, copy, paste, stop, r
 
   // Full window with f takes the window's size; Ctrl+\ there and f again bring the terminal back
   // at this box's size, with nothing left to fit.
-  const rows = () => page.locator('.xterm-rows > div').count();
-  const inPage = await rows();
+  // The bar stays above it, so what it gains is the width of the rail and the list, in columns:
+  // the screen is as wide as the columns the session was given.
+  const size = () =>
+    page.locator('.xterm-screen').evaluate((el) => ({
+      width: el.clientWidth,
+      rows: el.querySelectorAll('.xterm-rows > div').length,
+    }));
+  const inPage = await size();
   await page.keyboard.press('f');
   await expect(page.getByRole('button', { name: 'Leave full window' })).toBeVisible();
-  await expect.poll(rows).toBeGreaterThan(inPage);
+  await expect.poll(async () => (await size()).width).toBeGreaterThan(inPage.width + 300);
+  expect((await size()).rows).toBeGreaterThanOrEqual(inPage.rows);
   await page.keyboard.press('Control+Backslash');
   await page.keyboard.press('f');
   await expect(page.getByRole('button', { name: 'Leave full window' })).toHaveCount(0);
-  await expect.poll(rows).toBe(inPage);
+  await expect.poll(size).toEqual(inPage);
   await expect(page.getByText('Fit to this window')).toHaveCount(0);
 
   // Rename from the terminal bar's menu while the terminal holds the keys: the title is edited in
