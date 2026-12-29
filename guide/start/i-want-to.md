@@ -64,5 +64,7 @@ keywords: [i want to, how do i, how to, index, contents, table of contents, ever
 - spend less: [Keep costs down](../usage/keep-costs-down.md)
 - see how much of my plan is left: [Plan limits](../usage/plan-limits.md)
 - back up or restore: [Back up and restore](../search-and-data/backup-and-restore.md)
+- see replies line by line again: [When replies come a block at a time](../chat/when-replies-come-in-blocks.md)
+- look into the database: [The Data page](../search-and-data/the-data-page.md)
 - fix something that is stuck: [Get going again](../troubleshooting/get-going-again.md)
 - check the install: [vitrine doctor](../troubleshooting/vitrine-doctor.md)
