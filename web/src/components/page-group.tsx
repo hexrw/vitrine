@@ -12,6 +12,9 @@ export const CARDS = 'grid gap-(--session-gap)';
 /** One group: its children are its rows, a hairline between two of them. */
 export const GROUP = 'card page-rows';
 
+/** The same group on what floats (the helper's panel): its line, with the panel's own ground. */
+export const FLOATING_GROUP = 'page-rows rounded-xl border';
+
 /** What a page says over or under a group, in line with its rows' words. */
 export const GROUP_NOTE = 'px-3 text-muted-foreground text-xs';
 

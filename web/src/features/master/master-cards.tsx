@@ -108,7 +108,7 @@ function SentBody({
     <>
       <figure className="min-w-0">
         <figcaption className="sr-only">{CARD.sendText}</figcaption>
-        <pre className="max-h-48 min-w-0 overflow-auto whitespace-pre-wrap rounded-md bg-(--code-bg) px-2.5 py-2 font-mono text-xs [overflow-wrap:anywhere]">
+        <pre className="max-h-48 min-w-0 overflow-auto whitespace-pre-wrap rounded-lg bg-(--code-bg) px-2.5 py-2 font-mono text-xs [overflow-wrap:anywhere]">
           {card.send.text}
         </pre>
       </figure>
@@ -161,7 +161,7 @@ function SendBody({
     <div className="grid gap-2">
       <figure className="grid gap-1">
         <figcaption className="text-muted-foreground text-xs">{CARD.sendText}</figcaption>
-        <pre className="max-h-48 min-w-0 overflow-auto whitespace-pre-wrap rounded-md bg-(--code-bg) px-2.5 py-2 font-mono text-xs [overflow-wrap:anywhere]">
+        <pre className="max-h-48 min-w-0 overflow-auto whitespace-pre-wrap rounded-lg bg-(--code-bg) px-2.5 py-2 font-mono text-xs [overflow-wrap:anywhere]">
           {send.text}
         </pre>
       </figure>

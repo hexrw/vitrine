@@ -26,6 +26,7 @@ import {
 } from '@/api/master';
 import { EmptyLine } from '@/components/empty-state';
 import { PageFrame, PageTitle } from '@/components/page-frame';
+import { GROUP, GROUP_HEADING, GROUP_NOTE } from '@/components/page-group';
 import { MenuEntries, MoreButton, RowMenu, useRowMenu } from '@/components/row-menu';
 import {
   AlertDialog,
@@ -71,6 +72,7 @@ import {
   permissionNote,
   splitInstructions,
 } from '@/lib/master-memory';
+import { cn } from '@/lib/utils';
 
 const QUERY_KEY = ['master', 'memory'] as const;
 const KINDS: MasterMemoryKind[] = ['preference', 'fact', 'decision', 'rule', 'note'];
@@ -131,7 +133,7 @@ export function MemoryPage(): ReactNode {
       key={m.id}
       id={`memory-${m.id}`}
       data-memory={m.id}
-      className="flex items-start gap-2 rounded-sm px-1 py-1 hover:bg-fill"
+      className="flex min-h-(--row-h) items-start gap-2 rounded-sm px-2 py-2 hover:bg-fill"
       {...menu.triggers(m)}
     >
       <div className="min-w-0 grow">
@@ -157,6 +159,7 @@ export function MemoryPage(): ReactNode {
 
   return (
     <PageFrame
+      ground="grouped"
       width="reading"
       crumb={MEMORY_TEXT.title}
       underBoard={false}
@@ -180,7 +183,7 @@ export function MemoryPage(): ReactNode {
       <div className="flex flex-col gap-5">
         <PageTitle>{MEMORY_TEXT.title}</PageTitle>
         {!enabled && (
-          <p className="px-1 text-sm" data-memory-off="">
+          <p className="px-3 text-sm" data-memory-off="">
             {MEMORY_TEXT.off}
           </p>
         )}
@@ -190,9 +193,9 @@ export function MemoryPage(): ReactNode {
           </p>
         )}
         {data && (
-          <section aria-labelledby="memory-instructions" className="grid gap-2">
+          <section aria-labelledby="memory-instructions" className="grid gap-1">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 id="memory-instructions" className="px-1 type-section">
+              <h2 id="memory-instructions" className={GROUP_HEADING}>
                 {MEMORY_TEXT.instructions}
               </h2>
               <Button
@@ -204,23 +207,20 @@ export function MemoryPage(): ReactNode {
                 {MEMORY_TEXT.add}
               </Button>
             </div>
-            <p className="px-1 text-muted-foreground text-xs">
+            <p className={GROUP_NOTE}>
               {instructions.length > 0
                 ? MEMORY_TEXT.instructionsAbout
                 : MEMORY_TEXT.instructionsEmpty}
             </p>
             {instructions.length > 0 && (
-              <ol className="border-t pt-1" aria-label={MEMORY_TEXT.instructions}>
+              <ol className={GROUP} aria-label={MEMORY_TEXT.instructions}>
                 {instructions.map((m) => item(m, instructionLine(m, now)))}
               </ol>
             )}
             {retired.length > 0 && (
               <>
-                <h3 className="px-1 text-muted-foreground text-xs">{MEMORY_TEXT.retired}</h3>
-                <ul
-                  className="border-t pt-1 text-muted-foreground"
-                  aria-label={MEMORY_TEXT.retired}
-                >
+                <h3 className={GROUP_HEADING}>{MEMORY_TEXT.retired}</h3>
+                <ul className={cn(GROUP, 'text-muted-foreground')} aria-label={MEMORY_TEXT.retired}>
                   {retired.map((m) => item(m, instructionLine(m, now)))}
                 </ul>
               </>
@@ -229,9 +229,9 @@ export function MemoryPage(): ReactNode {
         )}
         {data && memories.length === 0 && <EmptyLine>{MEMORY_TEXT.empty}</EmptyLine>}
         {memoryGroups(rest).map((group) => (
-          <section key={group.key} aria-labelledby={`memory-${group.key}`} className="grid gap-2">
+          <section key={group.key} aria-labelledby={`memory-${group.key}`} className="grid gap-1">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 id={`memory-${group.key}`} className="px-1 type-section">
+              <h2 id={`memory-${group.key}`} className={GROUP_HEADING}>
                 {group.title}
               </h2>
               {group.scope === 'project' && group.scopeId && (
@@ -240,9 +240,7 @@ export function MemoryPage(): ReactNode {
                 </Button>
               )}
             </div>
-            <ul className="border-t pt-1">
-              {group.memories.map((m) => item(m, memoryLine(m, now)))}
-            </ul>
+            <ul className={GROUP}>{group.memories.map((m) => item(m, memoryLine(m, now)))}</ul>
           </section>
         ))}
       </div>
