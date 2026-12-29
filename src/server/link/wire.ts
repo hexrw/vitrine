@@ -2,6 +2,13 @@
 // that proves its name (plain http to 127.0.0.1 for a test alone, linkAddress in
 // src/core/computer.ts), never sent on to where an answer points, with a deadline, and its answer
 // read no further than a limit. What comes back is another computer's word: every reader checks it.
+//
+// The other side closes a connection that was quiet for some seconds. A request on its way on one
+// then gets no answer, and nothing tells whether it arrived. Bun asks a GET again by itself, on a
+// new connection, and no other request. So a write is one of two kinds (`repeatable`): one that may
+// go twice is asked once more, and any other goes on a connection opened for it, which is not
+// closing yet, and once. Whoever asked hears of what may have arrived without an answer
+// (NoAnswer.sent), and no write is sent twice that would be done twice.
 export type LinkFetch = (url: string, init: RequestInit) => Promise<Response>;
 
 /** Nothing came back that can be read. `sent`: what was asked may have arrived all the same. */
@@ -28,10 +35,10 @@ export interface AskOptions {
   /** Ends the request, and an answer still being read. */
   signal?: AbortSignal;
   /**
-   * On a connection opened for it. One kept from before may be closing at the other end just then:
-   * Bun asks a GET again on a new one, and any other request fails.
+   * A write that does no more when it is sent twice: it carries a one-time id, or finds the second
+   * time that it was done. Said by the caller, who knows the route; unsaid, a write goes once.
    */
-  ownConnection?: boolean;
+  repeatable?: boolean;
   fetch?: LinkFetch;
 }
 
@@ -51,7 +58,8 @@ const noAnswer = (error: unknown): NoAnswer => {
 
 export async function askOther(url: string, options: AskOptions): Promise<Response> {
   const { method = 'GET', key, body, headers, etag, timeoutMs, signal } = options;
-  const { fetch: ask = fetch, ownConnection = false } = options;
+  const { fetch: ask = fetch, repeatable = false } = options;
+  const write = method !== 'GET';
   const ending = new AbortController();
   const end = () => ending.abort();
   if (signal?.aborted) end();
@@ -61,8 +69,8 @@ export async function askOther(url: string, options: AskOptions): Promise<Respon
     late = true;
     end();
   }, timeoutMs);
-  try {
-    const res = await ask(url, {
+  const send = (ownConnection: boolean) =>
+    ask(url, {
       method,
       headers: {
         ...(key === undefined ? {} : { Authorization: key }),
@@ -81,6 +89,15 @@ export async function askOther(url: string, options: AskOptions): Promise<Respon
       // Whatever the environment says of certificates.
       tls: { rejectUnauthorized: true },
     } as RequestInit);
+  /** The first request of two may have arrived, whatever became of the second. */
+  let before = false;
+  try {
+    const res = await send(write && !repeatable).catch((error: unknown) => {
+      const { why, sent } = noAnswer(error);
+      if (!write || !repeatable || why !== 'network' || !sent || ending.signal.aborted) throw error;
+      before = true;
+      return send(true);
+    });
     if (res.status >= 300 && res.status < 400 && res.status !== 304) {
       res.body?.cancel().catch(() => {});
       throw new NoAnswer('network');
@@ -89,7 +106,8 @@ export async function askOther(url: string, options: AskOptions): Promise<Respon
   } catch (error) {
     signal?.removeEventListener('abort', end);
     if (error instanceof NoAnswer) throw error;
-    throw late ? new NoAnswer('late') : noAnswer(error);
+    const { why, sent } = late ? new NoAnswer('late') : noAnswer(error);
+    throw new NoAnswer(why, sent || before);
   } finally {
     clearTimeout(timer);
   }

@@ -303,6 +303,8 @@ export class LinkDoor {
           headers,
           body: body === undefined || body.byteLength === 0 ? undefined : body,
           timeoutMs: read ? readMs : writeMs,
+          // By its one-time id; a draft or a read mark is the same however often.
+          repeatable: true,
           signal,
         }),
         DIRECT,

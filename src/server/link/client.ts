@@ -37,7 +37,7 @@ import { readMine } from './heard-mine.ts';
 import { againIn, isSilent, LINGER_MS, type LineMode, modeAt, sleptSince, WAITS } from './modes.ts';
 import { LEVEL_HEADER } from './paths.ts';
 import { NOT_YET } from './routes.ts';
-import { askOther, type LinkFetch, NoAnswer, readJson } from './wire.ts';
+import { type AskOptions, askOther, type LinkFetch, NoAnswer, readJson } from './wire.ts';
 
 export const REFUSED_AGAIN_MS = 5 * 60_000;
 export const ASK_EVERY_MS = 1_000;
@@ -216,7 +216,9 @@ export class LinkClient {
     const line = this.#lines.get(id);
     if (line === undefined || (line.state !== 'live' && !line.asking)) return null;
     if (body === undefined) return this.#ask(line, what, timeoutMs);
-    return this.#ask(line, what, timeoutMs, undefined, null, 'POST', JSON.stringify(body));
+    // The shared rows alone: a row that is there already changes nothing.
+    const write = { method: 'POST', body: JSON.stringify(body), repeatable: true };
+    return this.#ask(line, what, timeoutMs, write);
   }
 
   /** That computer called here, so it is there: a line that waits for its next try is tried now. */
@@ -472,7 +474,7 @@ export class LinkClient {
     let live = false;
     try {
       const events = line.mode === 'quiet' ? 'events?quiet=1' : 'events';
-      const res = await this.#ask(line, events, CONNECT_MS, ending.signal);
+      const res = await this.#ask(line, events, CONNECT_MS, { signal: ending.signal });
       if (res.status === NOT_YET) {
         await res.body?.cancel().catch(() => {});
         throw new NotYet();
@@ -523,10 +525,7 @@ export class LinkClient {
     line: Line,
     what: string,
     timeoutMs: number,
-    signal?: AbortSignal,
-    etag?: string | null,
-    method = 'GET',
-    body?: string,
+    more: Pick<AskOptions, 'signal' | 'etag' | 'method' | 'body' | 'repeatable'> = {},
   ) {
     const selfId = knownComputerId();
     if (selfId === null) throw new Refused(REFUSED[401] ?? '');
@@ -536,13 +535,10 @@ export class LinkClient {
     if (key === null) throw new Refused(NO_KEY);
     line.key = key;
     return askOther(`${line.url}${LINK_PREFIX}/${what}`, {
+      ...more,
       fetch: this.#options.fetch,
-      method,
       key: keyHeader(selfId, line.key),
-      body,
-      etag,
       timeoutMs,
-      signal,
     });
   }
 
@@ -566,7 +562,8 @@ export class LinkClient {
     let status: number | null = null;
     let key: unknown;
     try {
-      const res = await this.#ask(line, 'key', CONNECT_MS, undefined, null, 'POST');
+      // Once: each one asked for is another key. Without an answer it is asked for in an hour.
+      const res = await this.#ask(line, 'key', CONNECT_MS, { method: 'POST' });
       status = res.status;
       if (res.ok) key = ((await readJson(res)) as { key?: unknown } | null)?.key;
       else await res.body?.cancel();
@@ -679,7 +676,7 @@ export class LinkClient {
   }
 
   async #askRows(line: Line, signal: AbortSignal): Promise<void> {
-    const res = await this.#ask(line, 'board', BOARD_MS, signal, line.etag);
+    const res = await this.#ask(line, 'board', BOARD_MS, { signal, etag: line.etag });
     if (res.ok || res.status === 304) this.#levelSaid(line, res.headers.get(LEVEL_HEADER));
     if (res.status === 304) {
       this.#heard(line);
@@ -705,7 +702,7 @@ export class LinkClient {
 
   /** What waits there, asked with the board; an older Vitrine does not know the question. */
   async #askMine(line: Line, signal: AbortSignal): Promise<void> {
-    const res = await this.#ask(line, 'mine', BOARD_MS, signal, line.mineEtag);
+    const res = await this.#ask(line, 'mine', BOARD_MS, { signal, etag: line.mineEtag });
     if (res.ok || res.status === 304) this.#levelSaid(line, res.headers.get(LEVEL_HEADER));
     if (res.status === 304) {
       this.#heard(line);
