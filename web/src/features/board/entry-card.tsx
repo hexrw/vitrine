@@ -9,7 +9,6 @@ import { settingsQuery } from '@/api/queries';
 import { BrowserBadge } from '@/components/browser-badge';
 import { CacheMark } from '@/components/cache-mark';
 import { HeavyMark } from '@/components/heavy-mark';
-import { IconMark } from '@/components/icon-mark';
 import { KindCounts } from '@/components/kind-counts';
 import { SessionTitle } from '@/components/session-title';
 import { StatusDot } from '@/components/status-dot';
@@ -24,14 +23,17 @@ import { firstCache } from '@/lib/cache';
 import { ago } from '@/lib/format';
 import { ANSWERS_WAITING, ARCHIVED, PIN, WAITING_FOR_CHECK } from '@/lib/glossary';
 import { topHeavy } from '@/lib/heavy-mark';
+import type { MarkOf } from '@/lib/icons';
 import { displayTitle, lastActive } from '@/lib/names';
 import { NEEDS_TITLE, needsLine, waitedFor } from '@/lib/needs';
 import { checkStateWords } from '@/lib/owners-word';
 import { cn } from '@/lib/utils';
+import { cardTint } from '../terminal/session-card';
 import { CardAnswerButton, CardMoreButton } from './card-menu-host';
 import { CoverImage, Covers } from './covers';
 import { EntryLink } from './entry-link';
 import { entryTitle, sessionsLabel } from './entry-title';
+import { OwnMark, useMarks } from './own-mark';
 
 // The mark of a session a routine started: after the board is drawn, with the hosted sessions.
 const CardRoutineMark = lazy(() => import('./card-routine-mark'));
@@ -69,7 +71,8 @@ function decisionsOf(entry: BoardEntry): { count: number; lastAt: number | null 
   return { count, lastAt };
 }
 
-const FACE = 'bg-muted/70 dark:bg-white/[0.04]';
+/** The ground of what stands where the pictures would: the card's own colour, a little deeper. */
+const FACE = 'bg-black/[0.03] dark:bg-white/[0.04]';
 
 // The parts of a card skip the compiler's memoizing ('use no memo'): the card itself is
 // memoized, and they only render when it does.
@@ -120,7 +123,8 @@ function Ask({ entry, tall }: { entry: BoardEntry; tall: boolean }) {
   return (
     <div
       className={cn(
-        'flex min-w-0 flex-1 flex-col gap-0.5 bg-(--card-nested) px-3.5 text-waiting-ink',
+        'flex min-w-0 flex-1 flex-col gap-0.5 px-3.5 text-waiting-ink',
+        FACE,
         tall ? 'py-2.5' : 'justify-center py-2',
       )}
     >
@@ -150,6 +154,7 @@ function StackLink({
   className?: string;
 }) {
   'use no memo';
+  const markOf = useMarks();
   return (
     <Link
       to="/s/$id"
@@ -160,12 +165,7 @@ function StackLink({
       )}
     >
       <StatusDot status={session.status} className="size-2" />
-      <IconMark
-        icon={session.icon}
-        label={displayTitle(session).name}
-        seed={session.id}
-        size="xs"
-      />
+      <OwnMark mark={markOf(session)} className="size-3.5" />
       <span className="min-w-0 flex-1 truncate">{displayTitle(session).name}</span>
       {session.unread && (
         <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-link" />
@@ -509,36 +509,40 @@ export function CheckMark({ brief }: { brief: CheckBrief }) {
       className={cn(
         'inline-flex items-center gap-0.5',
         brief.state === 'wrong' && 'text-destructive',
-        (brief.state === 'verified' || (brief.state === 'checked' && !brief.recorded)) &&
-          'text-mark-busy',
       )}
     >
-      <Icon aria-hidden="true" className="size-3" />
+      {/* The mark has the state's colour; its words stay in the ink of the facts beside them. */}
+      <Icon
+        aria-hidden="true"
+        className={cn(
+          'size-3',
+          (brief.state === 'verified' || (brief.state === 'checked' && !brief.recorded)) &&
+            'text-mark-busy',
+        )}
+      />
       {checkStateWords(brief)}
     </span>
   );
 }
 
 /** The card's title: a dot when something is new, the ticket in bold, the name, its sessions. */
-function Title({ entry }: { entry: BoardEntry }) {
+function Title({ entry, mark }: { entry: BoardEntry; mark: MarkOf | null }) {
   'use no memo';
   return (
-    <h3 className="flex min-w-0 items-center gap-1.5 font-semibold text-sm leading-5">
+    <h3
+      className={cn(
+        'flex min-w-0 items-center gap-2 text-base leading-5',
+        entry.unread ? 'font-bold' : 'font-[500]',
+      )}
+    >
       {entry.unread && (
         <span className="size-2 shrink-0 rounded-full bg-link">
           <span className="sr-only">Something new: </span>
         </span>
       )}
-      {entry.kind === 'session' && (
-        <IconMark
-          icon={entry.session.icon}
-          label={displayTitle(entry.session).name}
-          seed={entry.session.id}
-          size="sm"
-        />
-      )}
+      {mark && <OwnMark mark={mark} className="size-[1.125rem]" />}
       <span className="min-w-0 truncate">
-        <SessionTitle title={entryTitle(entry)} ticketClassName="font-semibold" />
+        <SessionTitle title={entryTitle(entry)} ticketClassName="font-bold" />
         {entry.kind === 'ticket' && (
           <span className="ml-1.5 font-normal text-muted-foreground text-xs">
             {sessionsLabel(entry.sessions.length)}
@@ -556,9 +560,9 @@ function Title({ entry }: { entry: BoardEntry }) {
   );
 }
 
-const FRAME = 'card group relative overflow-hidden text-card-foreground hover:border-input';
+const FRAME = 'entry-card group relative overflow-hidden text-card-foreground';
 const LINK =
-  'block rounded-lg text-card-foreground no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset';
+  'block rounded-xl text-card-foreground no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset';
 
 /**
  * One session, or one ticket's sessions, on the board. Cards fill their grid column, and every
@@ -583,7 +587,11 @@ export function EntryCard({
 }) {
   const waiting = entry.status === 'waiting';
   const ticket = entry.kind === 'ticket' ? entry : null;
-  const frame = cn(FRAME, waiting && 'border-waiting dark:border-waiting/80');
+  // A session's card takes its icon's colour; a ticket's, which holds several, none.
+  const markOf = useMarks();
+  const mark = entry.kind === 'session' ? markOf(entry.session) : null;
+  const frame = { className: FRAME, 'data-needs': waiting || undefined };
+  const look = (height: number) => ({ ...(mark && cardTint(mark)), height: rem(height) });
   const [cover] = entry.covers;
   // On a touch screen the card's buttons are always there, so they stand beside the title and the
   // facts, which keep clear of them: the menu's 44 px, and Answer's before it on a card that asks.
@@ -592,12 +600,12 @@ export function EntryCard({
 
   if (density === 'compact') {
     return (
-      <div className={frame} style={{ height: rem(cardHeight('compact', row)) }}>
+      <div {...frame} style={look(cardHeight('compact', row))}>
         <EntryLink
           entry={entry}
           className={cn(LINK, 'flex h-full items-center gap-3 pr-3 pl-2.5', beside)}
         >
-          <div className="grid h-10 w-14 shrink-0 place-items-center overflow-hidden rounded-sm bg-muted">
+          <div className="grid h-10 w-14 shrink-0 place-items-center overflow-hidden rounded-sm bg-fill">
             {cover ? (
               <CoverImage src={cover} className="size-full" />
             ) : (
@@ -605,7 +613,7 @@ export function EntryCard({
             )}
           </div>
           <div className="grid min-w-0 flex-1 gap-0.5">
-            <Title entry={entry} />
+            <Title entry={entry} mark={mark} />
             {waiting ? (
               <p className="truncate font-semibold text-waiting-ink text-xs">
                 {needsLine(entry.needs, entry.waitingFor)}
@@ -623,12 +631,12 @@ export function EntryCard({
         />
         <CardMoreButton
           entry={entry}
-          className="top-1/2 right-10 -translate-y-1/2 bg-card text-muted-foreground hover:bg-accent pointer-coarse:right-1 pointer-coarse:bg-transparent pointer-coarse:shadow-none"
+          className="top-1/2 right-10 -translate-y-1/2 bg-(--session-card) text-muted-foreground hover:bg-accent pointer-coarse:right-1 pointer-coarse:bg-transparent pointer-coarse:shadow-none"
         />
         <PinButton
           entry={entry}
           onPin={onPin}
-          className="top-1/2 right-2 -translate-y-1/2 bg-card text-muted-foreground hover:bg-accent"
+          className="top-1/2 right-2 -translate-y-1/2 bg-(--session-card) text-muted-foreground hover:bg-accent"
         />
       </div>
     );
@@ -650,7 +658,7 @@ export function EntryCard({
   }
 
   return (
-    <div className={frame} style={{ height: rem(cardHeight('comfortable', row)) }}>
+    <div {...frame} style={look(cardHeight('comfortable', row))}>
       <EntryLink entry={entry} className={cn(LINK, 'flex h-full flex-col')}>
         {/* Nothing to say in the frame: none, and the title and its facts take the card's middle. */}
         {row !== 'bare' && face && (
@@ -664,7 +672,7 @@ export function EntryCard({
           </div>
         )}
         <div className={cn('grid min-h-0 flex-1 content-center gap-1 px-3.5', beside)}>
-          <Title entry={entry} />
+          <Title entry={entry} mark={mark} />
           {/* At a desk Answer stands over the facts' right end; on touch the whole block keeps clear. */}
           <div className={cn(answerOnCard(entry) !== null && 'pointer-fine:pr-20')}>
             <Meta entry={entry} now={now} rows={2} />

@@ -19,6 +19,10 @@ import {
 import { columnModes, columnsFit, columnTemplate } from '@/lib/columns';
 import { cn } from '@/lib/utils';
 
+/** Over a column's cards: quiet, as a group's heading in the Sessions list. */
+const HEADING =
+  'mb-2 flex h-7 items-center gap-2 px-1 font-semibold text-muted-foreground text-xs phone:text-sm';
+
 /**
  * One column per status, what waits on you first, the pinned cards above them. Open columns
  * share the width evenly and their cards fill it; Idle and Ended fold to narrow rails with
@@ -55,7 +59,7 @@ export function BoardColumns({
     <div ref={ref}>
       {pinned.length > 0 && (
         <section aria-labelledby="column-pinned" data-lane="pinned" className="mb-7">
-          <h2 id="column-pinned" className="mb-3 flex h-7 items-center gap-2 font-semibold text-sm">
+          <h2 id="column-pinned" className={HEADING}>
             <Pin aria-hidden="true" className="size-3.5 text-muted-foreground" />
             Pinned
             <span className="font-normal text-muted-foreground">{countLabel(pinned)}</span>
@@ -88,7 +92,7 @@ export function BoardColumns({
                 data-section-head={status}
                 onClick={() => setOpen(status, true)}
                 className={cn(
-                  'flex w-full items-center gap-2 rounded-md bg-fill px-3 py-2.5 text-left font-semibold text-sm outline-none hover:bg-fill-strong focus-visible:ring-2 focus-visible:ring-ring',
+                  'flex w-full items-center gap-2 card card-press px-3 py-2.5 text-left font-semibold text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring',
                   side && 'min-h-48 flex-col px-0 py-3',
                 )}
               >
@@ -126,7 +130,10 @@ export function BoardColumns({
               data-lane={status}
               className="min-w-0"
             >
-              <h2 id={headingId} className="mb-3 flex h-7 items-center gap-2 font-semibold text-sm">
+              <h2
+                id={headingId}
+                className={cn(HEADING, status === 'waiting' && 'text-waiting-ink')}
+              >
                 <StatusDot status={status} />
                 {STATUS_LABEL[status]}
                 <span className="font-normal text-muted-foreground">{countLabel(list)}</span>
