@@ -67,6 +67,7 @@ What changed in Vitrine, for the person who installs or updates it. How to updat
 - **Nothing starts by itself while the machine is critical.** Routines, wake-ups, sessions that sessions or the Master start and the heavy slot for a new session wait, and run once it has room; your Inbox says so once. What you start yourself is never held: New session tells you on a line and starts. Settings, **This machine’s load**, turns it off and sets the lines.
 - Sessions that other sessions, routines and the Master started: at most 6 run at once, and 3 for each of them. One more is refused with the reason. Settings has both numbers, and a cap for all sessions, yours too, which is off.
 - Before a heavy command Claude reads when the machine is strained and what to do about it, and `vitrine slot status` says how loaded it is.
+- **Long-living sessions.** For work of days or weeks, a session can keep a memory of its own that comes back to it after every compaction and after `/clear`: what it is for and your words exactly, what it learned about its own work, and where the work stands. Switch it on in New session's Start options, in a session's menu, or for every new session in Settings, **Sessions**; it is off until you do. The **Memory** block on the session's page shows and edits all of it. Only you change what it is for: a session proposes, and To do has **Keep** and **Drop**. It does not go on by itself yet. The next install adds a second command to the `SessionStart` hook and two allow rules, for a session's own notes and its proposals.
 
 ## 0.3.1
 

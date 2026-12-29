@@ -17,6 +17,7 @@ import { getHosted, withSdkStatus } from './hosted.ts';
 import { iconField } from './icon-store.ts';
 import { carriesOn } from './limit-stop.ts';
 import { limitSwitches } from './limit-wake.ts';
+import { longHosted } from './long/memory.ts';
 import { withMoves } from './moves.ts';
 import { HOST } from './paths.ts';
 import { type Location, locate, throwawayFolder } from './projects.ts';
@@ -295,6 +296,8 @@ export function withBoardFacts(
     sessions.map((s) => s.id),
   );
 
+  const long = longHosted(db);
+
   return sessions.map((s): HostedSession => {
     const row = s.claudeSessionId ? boardRow.get(s.claudeSessionId) : undefined;
     const ref = s.claudeSessionId ? refs.get(s.claudeSessionId) : undefined;
@@ -368,6 +371,7 @@ export function withBoardFacts(
       routine: routines.get(s.id) ?? null,
       carryOn: held.get(s.id) ?? null,
       limitCarryOn: carriesOn(switches[s.id] ?? null, carriedOn),
+      long: long.has(s.id) ? { mode: 'long' } : null,
     };
   });
 }

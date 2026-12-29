@@ -56,6 +56,7 @@ import { createPortal } from 'react-dom';
 import type { Doing } from '@/api/now';
 import { CacheMark } from '@/components/cache-mark';
 import { IconMark } from '@/components/icon-mark';
+import { LongMark } from '@/components/long-mark';
 import { oneTabStop } from '@/components/one-tab-stop';
 import { MoreButton, type RowMenuControl, useRowMenu } from '@/components/row-menu';
 import { useSkipTarget } from '@/components/skip-links';
@@ -1318,15 +1319,23 @@ function Row({
                 </time>
               }
             >
-              <span data-row-title="" title={tooltip}>
-                {/* A real space after the key, so the row reads "PRJ-123 Coupon rounding" to a
-                    screen reader. */}
-                {ticket && (
-                  <>
-                    <span className="font-normal text-muted-foreground">{ticket}</span>{' '}
-                  </>
-                )}
-                {name}
+              <span
+                data-row-title=""
+                title={tooltip}
+                // The mark keeps its place after a title that is cut off.
+                className={cn(session.long && 'flex min-w-0 items-center gap-1')}
+              >
+                <span className={cn(session.long && 'min-w-0 truncate')}>
+                  {/* A real space after the key, so the row reads "PRJ-123 Coupon rounding" to a
+                      screen reader. */}
+                  {ticket && (
+                    <>
+                      <span className="font-normal text-muted-foreground">{ticket}</span>{' '}
+                    </>
+                  )}
+                  {name}
+                </span>
+                <LongMark long={session.long} />
                 {chosen && <span className="sr-only">, {LIFECYCLE.chosen}</span>}
                 {unseen && <span className="sr-only">, {TERMINAL.unseen}</span>}
               </span>

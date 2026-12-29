@@ -9,6 +9,7 @@ import type {
   AnswerFixed,
   AnswerGone,
   HostedState,
+  LongCharterPart,
   QuestionRecord,
   RecordAuthor,
   SessionStatus,
@@ -29,6 +30,7 @@ import { answerFixed } from './changed-answers.ts';
 import { atomic, type Db } from './db.ts';
 import { givenTitles } from './given-titles.ts';
 import { getHosted } from './hosted.ts';
+import { openProposals } from './long/memory.ts';
 import { notShown } from './moves.ts';
 import {
   createRecord,
@@ -345,9 +347,40 @@ function routineWaiting(
   };
 }
 
+/** What a proposed text of a charter is, before it (src/core/long/memory.ts). */
+const PROPOSED: Readonly<Record<LongCharterPart, string>> = {
+  words: 'Your words, for its charter',
+  purpose: 'What it is for',
+  bounds: 'Its bounds',
+  idle: 'When nothing is left',
+};
+
+/** The changes long-living sessions proposed for their charters. */
+function charterWaiting(db: Db): TodoAutomation[] {
+  const elsewhere = notShown(db);
+  return openProposals(db).flatMap(({ memory, text }): TodoAutomation[] => {
+    const { sessionId, hostedId } = memory;
+    if (!sessionId || elsewhere.has(sessionId)) return [];
+    const title =
+      (hostedId ? getHosted(db, hostedId)?.title : null) ?? getSession(db, sessionId)?.name;
+    return [
+      {
+        key: `charter:${text.id}`,
+        kind: 'charter',
+        title: title ?? 'A session',
+        why: `${PROPOSED[text.part]}: “${clip(text.text, NOTE_SHOWN)}”`,
+        at: text.at,
+        textId: text.id,
+        sessionId,
+        ...(hostedId ? { hostedId } : {}),
+      },
+    ];
+  });
+}
+
 /**
  * What Vitrine does by itself and that waits for the owner, newest first: routines
- * (routineWaiting), wake-ups held and carry-ons held. Read from what is stored; each leaves once it
+ * (routineWaiting), wake-ups held, carry-ons held and proposals for a charter. Read from what is stored; each leaves once it
  * is acted on, here, on its own page or from the command.
  */
 export function automationWaiting(db: Db, now = Date.now()): TodoAutomation[] {
@@ -385,13 +418,14 @@ export function automationWaiting(db: Db, now = Date.now()): TodoAutomation[] {
         why: heldWords(e.why, facts, (ms) => clockText(ms, prefs)),
       };
     }),
+    ...charterWaiting(db),
   ].sort((a, b) => b.at - a.at || (a.key < b.key ? -1 : 1));
 }
 
 /**
  * The owner's Leave it, by the entry's key: a missed run becomes skipped, a held carry-on is
  * cancelled. False when nothing of that key waits, and for a kind whose own acts end it (Decline,
- * Resume, a wake-up's Cancel).
+ * Resume, a wake-up's Cancel, a proposal's Drop).
  */
 export function leaveAutomation(db: Db, key: string, now = Date.now()): boolean {
   const [kind, id] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)];

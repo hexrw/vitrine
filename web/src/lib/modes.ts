@@ -16,6 +16,7 @@ import type { MessageAction } from './branch';
 import type { ComposioAppAction } from './composio-apps';
 import type { InboxAction, InboxPageAction } from './inbox-menu';
 import type { ShortcutId, ShortcutScope } from './keymap';
+import type { LessonAction } from './long';
 import type { PreparedAction } from './prepared-prompts';
 import type { SavedAction } from './saved-prompts';
 import type { BarAction, ChoiceAction, HeadingAction, PageAction } from './session-menu';
@@ -237,7 +238,17 @@ export const MENUS: {
   prepared: Table<PreparedAction>;
   message: Table<MessageAction>;
   saved: Table<SavedAction>;
+  lesson: Table<LessonAction>;
 } = {
+  // A lesson of a long-living session, on its page (lib/long.ts).
+  lesson: {
+    edit: 'both',
+    pin: 'both',
+    unpin: 'both',
+    keep: 'both',
+    drop: 'both',
+    versions: 'both',
+  },
   // The Sessions list's rows and the open session's bar.
   session: {
     open: 'both',
@@ -282,6 +293,9 @@ export const MENUS: {
     limitCarryOn: 'both',
     autoAccept: 'advanced',
     declineAway: 'advanced',
+    // A session of days or weeks; a phone, always simple, makes one normal again.
+    makeLong: 'both',
+    backToNormal: 'both',
     // What an Agent SDK session runs with, which its header shows in both modes.
     setMode: 'both',
     setModel: 'both',
@@ -355,6 +369,8 @@ export const MENUS: {
     // Its page, Routines, is Advanced mode's.
     makeRoutine: 'advanced',
     carryOn: 'both',
+    makeLong: 'both',
+    backToNormal: 'both',
     continueHere: 'both',
     archive: 'both',
     bringBack: 'both',

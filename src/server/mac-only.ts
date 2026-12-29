@@ -275,6 +275,8 @@ export const MAC_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof A
   // What a new session runs in: a terminal, or the Agent SDK.
   'sdkSessions',
   'startBacking',
+  // What comes back to every new session after a compaction, for work with nobody watching.
+  'longDefault',
   // What every session is told of this machine: whether a person sits at it (docs/machine.md).
   'thisComputer',
   // Keep this Mac awake: holds this machine's idle sleep off, and on battery costs its charge.

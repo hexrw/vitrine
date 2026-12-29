@@ -39,19 +39,26 @@ export interface HookSpec {
   /** Tool or source filter; null for none. */
   matcher: string | null;
   /** The argument of `vitrine hook`. */
-  arg:
-    | 'session-start'
-    | 'prompt'
-    | 'post-tool'
-    | 'post-tool-failure'
-    | 'stop'
-    | 'pre-tool'
-    | 'session-end';
+  arg: HookArg;
+  /** A second command of the same event, for an answer of its own beside the first. */
+  also?: HookArg;
 }
+
+export type HookArg =
+  | 'session-start'
+  | 'long-start'
+  | 'prompt'
+  | 'post-tool'
+  | 'post-tool-failure'
+  | 'stop'
+  | 'pre-tool'
+  | 'session-end';
 
 /** The hooks Vitrine installs. */
 export const HOOKS: readonly HookSpec[] = [
-  { event: 'SessionStart', matcher: null, arg: 'session-start' },
+  // long-start: a long-living session's charter and playbook (src/hooks/long.ts), in an answer of
+  // their own, since Claude Code passes at most 10,000 characters of each hook's on whole.
+  { event: 'SessionStart', matcher: null, arg: 'session-start', also: 'long-start' },
   { event: 'UserPromptSubmit', matcher: null, arg: 'prompt' },
   {
     event: 'PostToolUse',
@@ -139,8 +146,9 @@ export const RETIRED_RULES: readonly string[] = ['Bash(vitrine vault *)'];
  * an improvement, `vitrine vault` finds, reads or stores a login the owner keeps in the vault
  * (each use recorded; not `vault run`: VAULT_RULES), `vitrine mail` reads a code, a link or a mail
  * from a mailbox the owner added (read-only, each read recorded), `vitrine access` looks for
- * what a session lacks before it says so and `vitrine presence` says whether the person is at the
- * computer (it reads, and takes nothing but --word and --json): things a session must be able to do
+ * what a session lacks before it says so, `vitrine presence` says whether the person is at the
+ * computer (it reads, and takes nothing but --word and --json), `vitrine lesson` keeps a long-living
+ * session's notes and `vitrine charter propose` asks its owner for a change of its charter: things a session must be able to do
  * by itself (Claude Code asks before any unlisted command in Manual and accept-edits mode). The
  * question tool's rule is here for the same reason:
  * a session's question for the owner must not wait behind a permission prompt first. A rule
@@ -163,6 +171,12 @@ export const ALLOW_RULES: readonly string[] = [
   ...VAULT_RULES,
   'Bash(vitrine access *)',
   'Bash(vitrine presence *)',
+  // A long-living session's notes about its own work, and a change of its charter that waits for the
+  // owner (src/cli/long.ts). Both write this session's memory alone; `lesson import` reads a file of
+  // its own folder only. None for the rest of `vitrine charter`, nor for `session memory export`,
+  // which writes a file where it is told to.
+  'Bash(vitrine lesson *)',
+  'Bash(vitrine charter propose *)',
   // It asks the person, who decides on a page (docs/desktop.md): the command itself opens nothing.
   'Bash(vitrine system *)',
   'Bash(vitrine mail *)',
@@ -199,7 +213,7 @@ const TIMEOUT = 10;
 /** True for a command Vitrine installed: `<path>/vitrine hook <event>`. */
 export const isVitrineCommand = (command: unknown): boolean =>
   typeof command === 'string' &&
-  /(^|[/\s'"])vitrine['"]? hook (session-start|prompt|post-tool-failure|post-tool|stop|pre-tool|session-end)\b/.test(
+  /(^|[/\s'"])vitrine['"]? hook (session-start|long-start|prompt|post-tool-failure|post-tool|stop|pre-tool|session-end)\b/.test(
     command,
   );
 
@@ -220,13 +234,13 @@ interface Group {
   hooks: Handler[];
 }
 
+const argsOf = (spec: HookSpec): HookArg[] => (spec.also ? [spec.arg, spec.also] : [spec.arg]);
+
 function desiredGroup(spec: HookSpec, bin: string): Group {
-  const handler: Handler = {
-    type: 'command',
-    command: hookCommand(bin, spec.arg),
-    timeout: TIMEOUT,
-  };
-  return spec.matcher === null ? { hooks: [handler] } : { matcher: spec.matcher, hooks: [handler] };
+  const hooks = argsOf(spec).map(
+    (arg): Handler => ({ type: 'command', command: hookCommand(bin, arg), timeout: TIMEOUT }),
+  );
+  return spec.matcher === null ? { hooks } : { matcher: spec.matcher, hooks };
 }
 
 export class SettingsError extends Error {}
@@ -455,7 +469,8 @@ export function installHooks(
     const want = desiredGroup(spec, bin);
     const groups = eventGroups(read(out), spec.event) ?? [];
     const found = ours(groups);
-    const only = found.length === 1 ? groups[found[0]?.[0] ?? -1] : undefined;
+    const [at, more] = [...new Set(found.map(([group]) => group))];
+    const only = at !== undefined && more === undefined ? groups[at] : undefined;
     if (only !== undefined && same(only, want)) continue;
     out = removeEvent(out, spec.event);
     const root = read(out);
@@ -510,6 +525,23 @@ export function installedHooks(text: string): string[] {
   const root = read(text);
   return [...HOOKS, ...SLOT_HOOKS]
     .filter((spec) => ours(eventGroups(root, spec.event) ?? []).length > 0)
+    .map((spec) => spec.event);
+}
+
+/** Those of them with every command of theirs: an update may have added a second one. */
+export function wholeHooks(text: string): string[] {
+  if (text.trim() === '') return [];
+  const root = read(text);
+  return [...HOOKS, ...SLOT_HOOKS]
+    .filter((spec) => {
+      const groups = eventGroups(root, spec.event) ?? [];
+      const commands = ours(groups).map(([g, h]) => {
+        const group = groups[g];
+        const handler = isObject(group) && Array.isArray(group.hooks) ? group.hooks[h] : null;
+        return isObject(handler) ? String(handler.command) : '';
+      });
+      return argsOf(spec).every((arg) => commands.some((c) => c.includes(` hook ${arg} `)));
+    })
     .map((spec) => spec.event);
 }
 

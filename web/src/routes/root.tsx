@@ -25,6 +25,7 @@ import { BranchHost } from '@/features/branch/branch-host';
 import { ErrorHosts } from '@/features/errors/error-host';
 import { HelperHost } from '@/features/helper/helper-host';
 import { InboxHost } from '@/features/inbox/inbox-host';
+import { LongHost } from '@/features/long/long-host';
 import { publishMode } from '@/features/mode/mode-store';
 import { PaletteHost } from '@/features/palette/palette-host';
 import { RemindHost } from '@/features/reminders/remind-host';
@@ -198,6 +199,7 @@ export function RootLayout(): ReactNode {
           <HelperHost />
           <RemindHost />
           <BranchHost />
+          <LongHost />
           <AskHost />
           <NotifyHost />
           <InboxHost />

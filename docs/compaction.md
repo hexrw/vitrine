@@ -11,6 +11,7 @@ Claude compacts its own long session at a good moment instead of waiting for Cla
 | Where Claude Code compacts, how full the context is, the reminder rule, handoff paths | `src/core/compact.ts` | Reads of files and settings, and the handoff's write (`saveHandoff`); used by the hooks, the command and the server |
 | Records | `src/core/compact-store.ts`, tables `compact_reminders`, `compact_requests` (migration 20) | The reminders sent, the compactions asked for and how far each got; who started each compaction (`whoCompacted`) |
 | Hooks | `src/hooks/compact.ts`, called once from `src/cli/hook.ts` | The reminder (prompt, post-tool), the end-of-turn nudge (stop), the handoff given back (session-start after a compaction) |
+| A long-living session | `src/core/long/memory.ts` ([long-living.md](long-living.md)) | Its handoffs in the store as well, given back from there, however old, also after `/clear` |
 | Command | `src/cli/compact.ts` | `vitrine compact path`, `vitrine compact FOCUS [--continue]` with the handoff on standard input, `--save-only`, `--cancel`, `--status`, and the detached run (`--run ID`) |
 | Skill | `skills/vitrine-compact/SKILL.md`, one line in `instructions.md` | When to compact, the one command with its here-document, the handoff's sections |
 | Permission | `ALLOW_RULES` in `src/hooks/settings.ts` | `Bash(vitrine compact *)` in `permissions.allow`, written with the hooks (beside `Bash(vitrine wake *)`, [scheduling.md](scheduling.md)) |

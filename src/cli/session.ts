@@ -97,6 +97,7 @@ import type {
 import { type CommandSpec, die, type Input } from './args.ts';
 import { tellOfAct } from './common.ts';
 import { lastSaid, sdkSeen } from './hosted-status.ts';
+import { longWanted, startLong } from './long.ts';
 import { askForSelf, cancelSelf, isOwn, SELF_FLAGS, statusSelf } from './self-control.ts';
 import { archiveAs, doneAs, sendAs, sentFirst } from './sent-by.ts';
 
@@ -472,6 +473,7 @@ async function newCommand(input: Input): Promise<void> {
     ticket: input.str('ticket')?.trim() || null,
     start: !input.flag('no-start'),
   });
+  const long = longWanted(input, settings.longDefault === true);
   const caps = sessionCaps(settings);
   const starter = await mayStart(caps, input.flag('wait'), {
     cwd: folder,
@@ -498,6 +500,7 @@ async function newCommand(input: Input): Promise<void> {
   const started = getHosted(open(), session.id);
   if (input.flag('carry-on')) setLimitSwitch(open(), session.id, true);
   if (started) sentFirst(open(), started, prompt, askedAt);
+  if (long) startLong(open(), session.id, resume, input.str('purpose') ?? null);
   const pid = session.pid === null ? '' : ` (pid ${session.pid})`;
   console.log(`started ${session.id}${pid} in ${session.cwd}`);
   if (starter !== 'owner') {
@@ -1405,6 +1408,18 @@ export const SESSION: CommandSpec[] = [
         help: 'run it in a terminal, whatever the setting startBacking says',
       },
       {
+        name: 'long',
+        type: 'boolean',
+        help: 'make it long-living: its memory comes back after every compaction (default: the setting longDefault)',
+      },
+      { name: 'no-long', type: 'boolean', help: 'a normal session, whatever longDefault says' },
+      {
+        name: 'purpose',
+        type: 'string',
+        metavar: 'TEXT',
+        help: 'with --long: what it is for, the first line of its charter',
+      },
+      {
         name: 'trust',
         type: 'boolean',
         help: "answer Claude Code's folder trust dialog with Yes when it shows (nothing else)",
@@ -1417,6 +1432,7 @@ export const SESSION: CommandSpec[] = [
       'vitrine session new ~/Work/shop -m sonnet -p "Try the checkout on the cheaper model"',
       'vitrine session new ~/Work/sandbox --permission-mode plan --effort high',
       'vitrine session new ~/Work/shop --sdk -p "Fix the coupon total"',
+      'vitrine session new ~/Work/shop --long --purpose "Keep the shop’s tests green"',
       'vitrine session new ~/Work/shop --resume 2bbb1491-7803-4411-9eb1-f6966f81b562',
     ],
     run: newCommand,

@@ -27,6 +27,7 @@ import { boardFactsFiles, withBoardFacts } from '../core/hosted-rows.ts';
 import { forgetDraft } from '../core/kept-drafts.ts';
 import { dropForRemoved } from '../core/lifecycle.ts';
 import { setLimitSwitch } from '../core/limit-wake.ts';
+import { checkedPurpose, LongError, makeLong } from '../core/long/memory.ts';
 import type { ImapOptions } from '../core/mail/imap.ts';
 import { forgetReadMark, listReadMarks } from '../core/read-marks.ts';
 import { repliesOf } from '../core/replies.ts';
@@ -159,6 +160,7 @@ import { KeptAnswer } from './kept-answer.ts';
 import { lifecycleRoutes } from './lifecycle.ts';
 import type { FarTerminal } from './link/far-terminal.ts';
 import { AT_PREFIX, atTarget } from './link/paths.ts';
+import { LONG_AT_COMPUTER } from './long-routes.ts';
 import { MAIL_PREFIX, mailAgentRoutes } from './mail-agent-routes.ts';
 import { MASTER_PREFIX, MASTER_STREAM, masterRoutes } from './master/routes.ts';
 import type { Master } from './master/service.ts';
@@ -361,7 +363,10 @@ export class StartupWatch {
 function statusOf(error: unknown): 400 | 403 | 404 | 409 | 500 | 503 {
   if (error instanceof DaemonUnavailable) return 503;
   const status =
-    error instanceof DaemonError || error instanceof HostedError || error instanceof CloneError
+    error instanceof DaemonError ||
+    error instanceof HostedError ||
+    error instanceof CloneError ||
+    error instanceof LongError
       ? error.status
       : 500;
   return status === 400 || status === 404 || status === 409 || status === 503 ? status : 500;
@@ -690,7 +695,10 @@ export class TerminalBridge {
     app.onError((error, c) => {
       const status = statusOf(error);
       const known =
-        error instanceof DaemonError || error instanceof HostedError || error instanceof CloneError;
+        error instanceof DaemonError ||
+        error instanceof HostedError ||
+        error instanceof CloneError ||
+        error instanceof LongError;
       if (status === 500 && !known) return internalError(c, error);
       return c.json({ error: message(error) }, status);
     });
@@ -781,6 +789,13 @@ export class TerminalBridge {
       }
       const settings = getSettings(db);
       const defaults = startDefaults(settings);
+      const byDefault = settings.longDefault === true;
+      const long = typeof body.long === 'boolean' ? body.long : byDefault;
+      if (long && !byDefault && callerOf(c).kind !== 'local') {
+        return c.json({ error: LONG_AT_COMPUTER }, 403);
+      }
+      // Its charter is refused before anything starts, not after.
+      const purpose = long ? checkedPurpose(text('purpose')) : null;
       // Away from the Mac (a paired device, the board token): the defaults, or a mode that asks more.
       if (asked !== undefined && callerOf(c).kind !== 'local') {
         const refused = remoteStartRefusal(asked, defaults);
@@ -835,6 +850,8 @@ export class TerminalBridge {
       if (typeof body.limitCarryOn === 'boolean') {
         setLimitSwitch(db, session.id, body.limitCarryOn);
       }
+      // Its memory, before Claude is up and asks for it (src/hooks/long.ts).
+      if (long) makeLong(db, { sessionId: resume, hostedId: session.id }, purpose);
       // As `vitrine session new --trust`: answers the folder trust dialog once it shows, also
       // after a login shell kept Claude waiting. It runs on after the answer; a session that never
       // shows the dialog is left alone.

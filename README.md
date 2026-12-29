@@ -98,7 +98,7 @@ Hooks in `settings.json`. The command hooks run `~/.local/bin/vitrine hook <name
 
 | Hook | What it is for |
 |---|---|
-| `SessionStart` | The session's card, also after compaction, with its handoff |
+| `SessionStart` | The session's card, also after compaction, with its handoff; for a long-living session its charter and playbook, in an answer of their own ([docs/long-living.md](docs/long-living.md)) |
 | `UserPromptSubmit` | Your answers waiting for the next prompt, the task-type classifier, compaction reminders |
 | `PostToolUse` | On Bash, file edits and MCP tools: reminders to record changes outside version control and how the work was confirmed, an icon, compaction reminders |
 | `PostToolUseFailure` | On Bash: the same command failing again and again ([docs/improvements.md](docs/improvements.md)) |
@@ -127,6 +127,8 @@ Allow rules in `permissions.allow`, so a session does these without a permission
 | `Bash(vitrine vault add *)` | Store a login it made; your Inbox says so |
 | `Bash(vitrine access *)` | Look for a login, a code, a token or a tool in Vitrine before saying it is missing ([docs/access.md](docs/access.md)) |
 | `Bash(vitrine presence *)` | Ask whether you are at this computer before it does something you would see; it reads and changes nothing ([docs/machine.md](docs/machine.md)) |
+| `Bash(vitrine lesson *)` | Write and tidy a long-living session's own lessons, which are notes and allow it nothing ([docs/long-living.md](docs/long-living.md)) |
+| `Bash(vitrine charter propose *)` | Propose a change of its charter, which waits for your Keep or Drop; the rest of `vitrine charter` has no rule |
 | `Bash(vitrine system *)` | Ask you to let it open a page, its folder or a file of it on your screen; you decide on the board, and the command itself opens nothing ([docs/desktop.md](docs/desktop.md)) |
 | `Bash(vitrine mail *)` | Read a code, a sign-in or reset link or a mail from a mailbox you added, read-only, each read recorded; only while Mailboxes is on (Settings, Vault), and switching it off takes the rule out ([docs/mail.md](docs/mail.md)) |
 | `mcp__vitrine__app_read_*` | Call a reading tool of an app you connected through Composio, each call recorded without its arguments or its result; only while Composio is on (Settings, Composio), and switching it off takes the rule out ([docs/composio.md](docs/composio.md)) |

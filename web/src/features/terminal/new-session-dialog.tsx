@@ -920,7 +920,7 @@ function NewTab({
         // A ticket's prompt is made by the server; a typed one goes as typed.
         ...promptRequest(following, ticket),
         trust,
-        ...startOptions.request(),
+        ...startOptions.request(prompt),
         ...(size ? { cols: size.cols, rows: size.rows } : {}),
       },
       {
@@ -1227,6 +1227,7 @@ function NewTab({
             refusal={refusal ?? folderWhy}
             startOpen={!!seed.title}
             filled={titleTyped?.trim() || null}
+            prompt={prompt}
           >
             <Field id={ids.title} label={TERMINAL.title}>
               <Input

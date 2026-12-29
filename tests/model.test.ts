@@ -2517,3 +2517,47 @@ describe('upgrading to what sessions ask the desktop app to do', () => {
     again.sqlite.close();
   });
 });
+
+describe('upgrading to long-living sessions', () => {
+  // The memory, its texts and its lessons (src/core/long/), one step of new tables alone.
+  const STEP = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('long_memories'));
+  const TABLES = [
+    ['long_memories', schema.longMemories],
+    ['long_texts', schema.longTexts],
+    ['long_lessons', schema.longLessons],
+    ['long_lesson_versions', schema.longLessonVersions],
+  ] as const;
+
+  test('the step is schema 63 and makes only its four tables', () => {
+    expect(STEP).toBe(62);
+    const step = String(MIGRATIONS[STEP]);
+    for (const [name] of TABLES) expect(step).toContain(`CREATE TABLE IF NOT EXISTS ${name}`);
+    expect(step.match(/CREATE TABLE/g)).toHaveLength(4);
+    expect(step).not.toMatch(/ALTER|DROP|RENAME|hosted_sessions/);
+  });
+
+  test('a store from before it gains them, and a second run keeps what they hold', () => {
+    const path = join(HOME, 'before-long.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `${TABLES.map(([name]) => `DROP TABLE ${name};`).join(' ')} PRAGMA user_version = ${STEP};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    for (const [name, table] of TABLES) {
+      expect(describeDb(up.sqlite, name)).toEqual(describeSchema(table));
+    }
+    up.sqlite.exec(`INSERT INTO long_memories (id) VALUES ('m-kept');
+       INSERT INTO long_lessons (id, memory_id) VALUES ('l-kept', 'm-kept');
+       PRAGMA user_version = ${STEP};`);
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query('SELECT id, mode, session_id FROM long_memories').all()).toEqual([
+      { id: 'm-kept', mode: 'long', session_id: null },
+    ]);
+    expect(again.sqlite.query('SELECT id, state, count FROM long_lessons').all()).toEqual([
+      { id: 'l-kept', state: 'kept', count: 1 },
+    ]);
+    again.sqlite.close();
+  });
+});

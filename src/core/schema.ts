@@ -2452,3 +2452,117 @@ export const systemActions = sqliteTable('system_actions', {
   outcome: text('outcome'),
   say: text('say'),
 });
+
+// Long-living sessions (src/core/long/; docs/long-living.md). The children hang on the memory's own
+// id: only `long_memories` names a session.
+
+/** A session's lasting memory: one row for a session that is or was long-living. */
+export const longMemories = sqliteTable(
+  'long_memories',
+  {
+    id: text('id').primaryKey(),
+    /** The Claude session whose memory it is now; null until a new one has started. */
+    sessionId: text('session_id'),
+    /** The hosted record it runs in; null for one Vitrine does not run. */
+    hostedId: text('hosted_id'),
+    /** For a memory a routine's runs share; nothing writes it yet. */
+    routineId: text('routine_id'),
+    /** long or normal (LongMode in src/shared/types.ts); normal keeps everything. */
+    mode: text('mode').notNull().default('long'),
+    modeAt: integer('mode_at').notNull().default(0),
+    /** How it goes, and why it stopped; nothing writes them yet. */
+    state: text('state'),
+    stoppedWhy: text('stopped_why'),
+    stoppedAt: integer('stopped_at'),
+    /** JSON: what is set for this session alone; nothing writes it yet. */
+    options: text('options').notNull().default('{}'),
+    lookedAt: integer('looked_at'),
+    createdAt: integer('created_at').notNull().default(0),
+    updatedAt: integer('updated_at').notNull().default(0),
+  },
+  (table) => [
+    index('long_memories_session').on(table.sessionId),
+    index('long_memories_hosted').on(table.hostedId),
+  ],
+);
+
+/** The charter's texts and the session's handoffs, each change a version of its own. */
+export const longTexts = sqliteTable(
+  'long_texts',
+  {
+    id: text('id').primaryKey(),
+    memoryId: text('memory_id').notNull(),
+    /** purpose, words, bounds, idle (LongCharterPart) or state (a handoff). */
+    part: text('part').notNull().default('purpose'),
+    /** Its number in its part: a version, and for `words` which of the owner's sentences. */
+    n: integer('n').notNull().default(1),
+    text: text('text').notNull().default(''),
+    /** owner or session: who wrote it. A session's stands as `proposed` until the owner keeps it. */
+    by: text('by').notNull().default('owner'),
+    /** kept, proposed, dropped or replaced. */
+    state: text('state').notNull().default('kept'),
+    /** The prompt a quote stands in (its item in the transcript), or the handoff's file. */
+    source: text('source'),
+    /** When the owner said it, for a quote. */
+    saidAt: integer('said_at'),
+    at: integer('at').notNull().default(0),
+    decidedAt: integer('decided_at'),
+  },
+  (table) => [index('long_texts_memory').on(table.memoryId, table.part, table.n)],
+);
+
+/** The playbook: what the session learned about its own work, one row a lesson. */
+export const longLessons = sqliteTable(
+  'long_lessons',
+  {
+    id: text('id').primaryKey(),
+    memoryId: text('memory_id').notNull(),
+    /** Its number in this memory: l4. */
+    n: integer('n').notNull().default(1),
+    /** session; nothing writes another yet. */
+    scope: text('scope').notNull().default('session'),
+    projectId: text('project_id'),
+    /** kept, candidate (waits for the owner), dropped or merged. */
+    state: text('state').notNull().default('kept'),
+    rule: text('rule').notNull().default(''),
+    happened: text('happened').notNull().default(''),
+    /** When it applies (lessonMoment in src/shared/long.ts); null: always. */
+    moment: text('moment'),
+    /** JSON: string[], each a record, a commit or a pull request Vitrine found. */
+    proof: text('proof').notNull().default('[]'),
+    /** How often what it is about was seen. */
+    count: integer('count').notNull().default(1),
+    pinned: integer('pinned').notNull().default(0),
+    by: text('by').notNull().default('session'),
+    /** Why it was dropped. */
+    why: text('why'),
+    mergedInto: text('merged_into'),
+    /** How often its moment came since it was last seen, and when last; nothing counts them yet. */
+    came: integer('came').notNull().default(0),
+    cameAt: integer('came_at'),
+    seenAt: integer('seen_at'),
+    createdAt: integer('created_at').notNull().default(0),
+    updatedAt: integer('updated_at').notNull().default(0),
+  },
+  (table) => [index('long_lessons_memory').on(table.memoryId, table.n)],
+);
+
+/** Every change of a lesson, with who made it. */
+export const longLessonVersions = sqliteTable(
+  'long_lesson_versions',
+  {
+    id: text('id').primaryKey(),
+    lessonId: text('lesson_id').notNull(),
+    n: integer('n').notNull().default(1),
+    /** added, edited, again, pinned, unpinned, dropped, kept or merged. */
+    change: text('change').notNull().default('added'),
+    rule: text('rule').notNull().default(''),
+    happened: text('happened').notNull().default(''),
+    moment: text('moment'),
+    count: integer('count').notNull().default(1),
+    by: text('by').notNull().default('session'),
+    why: text('why'),
+    at: integer('at').notNull().default(0),
+  },
+  (table) => [index('long_lesson_versions_lesson').on(table.lessonId, table.n)],
+);

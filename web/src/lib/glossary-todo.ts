@@ -380,6 +380,13 @@ export const AUTOMATION = {
       did: (name: string) => `${name} carries on`,
       left: (name: string) => `Left ${name} as it is`,
     },
+    charter: {
+      what: 'Proposed for its charter',
+      main: 'Keep',
+      leave: 'Drop',
+      did: (name: string) => `Kept in the charter of ${name}`,
+      left: (name: string) => `Dropped what ${name} proposed`,
+    },
   } satisfies Record<
     TodoAutomationKind,
     {

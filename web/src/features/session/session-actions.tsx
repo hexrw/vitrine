@@ -1,4 +1,10 @@
-import type { CarryOnView, HostedSession, LiveWhere, Session } from '@shared/types';
+import type {
+  CarryOnView,
+  HostedSession,
+  LiveWhere,
+  Session,
+  SessionResponse,
+} from '@shared/types';
 import { useNavigate } from '@tanstack/react-router';
 import {
   Archive,
@@ -9,6 +15,7 @@ import {
   FolderOpen,
   GitPullRequest,
   History,
+  Infinity as InfinityIcon,
   Link as LinkIcon,
   type LucideIcon,
   MoonStar,
@@ -17,6 +24,7 @@ import {
   Repeat,
   Shapes,
   SquareTerminal,
+  Undo2,
 } from 'lucide-react';
 import { Fragment, useState } from 'react';
 import { toast } from 'sonner';
@@ -35,6 +43,8 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { openIconPicker } from '@/features/icons/picker-host';
+import { openLong } from '@/features/long/long-store';
+import { useBackToNormal } from '@/features/long/use-long-mode';
 import { openRemind } from '@/features/reminders/remind-store';
 import { isPairedDevice } from '@/features/remote/caller';
 import { useMode } from '@/hooks/use-mode';
@@ -65,6 +75,8 @@ const PAGE_ICONS: Record<PageAction, LucideIcon> = {
   remind: BellPlus,
   makeRoutine: Repeat,
   carryOn: MoonStar,
+  makeLong: InfinityIcon,
+  backToNormal: Undo2,
   continueHere: History,
   archive: Archive,
   bringBack: ArchiveRestore,
@@ -170,6 +182,7 @@ export function SessionMenu({
   onRename,
   carryOn = null,
   liveWhere = null,
+  long,
 }: {
   session: Session;
   /** The hosted session that runs it: on a phone the menu offers its Chat and Terminal views. */
@@ -180,6 +193,8 @@ export function SessionMenu({
   carryOn?: CarryOnView | null;
   /** Where its Claude session runs outside Vitrine, when the page knows (SessionResponse.liveWhere). */
   liveWhere?: LiveWhere | null;
+  /** Its lasting memory, when the page knows (SessionResponse.long). */
+  long?: SessionResponse['long'];
 }) {
   const modes = useMode();
   const navigate = useNavigate();
@@ -191,6 +206,7 @@ export function SessionMenu({
   const carry = useCarryOnAction();
   const { can, cost } = useSessionCan(session, liveWhere);
   const goOn = useContinueHere();
+  const backToNormal = useBackToNormal();
   const programs = useOpenWith();
   // Rename closes the menu itself, in the same render that draws the field (an entry's select
   // renders at once): the menu's focus trap is gone before the field takes the focus.
@@ -230,6 +246,12 @@ export function SessionMenu({
       case 'carryOn':
         if (carryOn) carry.run(carryOn.id);
         return;
+      case 'makeLong':
+        openLong({ ref: session.id, title: displayTitle(session).name });
+        return;
+      case 'backToNormal':
+        backToNormal(session.id, displayTitle(session).name);
+        return;
       case 'continueHere':
         goOn.run(session);
         return;
@@ -250,6 +272,7 @@ export function SessionMenu({
       rename: onRename !== undefined,
       resume: true,
       carryOn: carryOn?.state === 'held',
+      ...(long === undefined ? {} : { long: long?.mode === 'long' }),
       can,
       cost,
       away: isPairedDevice(),

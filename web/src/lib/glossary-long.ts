@@ -1,0 +1,86 @@
+// The words of a long-living session's memory on its page (docs/long-living.md), loaded with it. What
+// the menus, New session and the card's mark say is LONG in glossary-terminal.ts.
+import type { LongCharterPart } from '@shared/types';
+
+export const LONG_MEMORY = {
+  title: 'Memory',
+  about:
+    'What this long-living session keeps beside its conversation. It comes back after every compaction.',
+  off: 'A normal session now: all of this is kept, and none of it comes back to the session.',
+  tabs: { charter: 'Charter', playbook: 'Playbook', state: 'State' },
+  export: 'Export as Markdown',
+  failed: 'Could not change its memory',
+  notRead: 'Its memory could not be read',
+  reading: 'Reading its memory',
+  save: 'Save',
+  cancel: 'Cancel',
+  edit: 'Edit',
+
+  parts: {
+    purpose: 'What it is for',
+    words: 'Your words, exact',
+    bounds: 'Its bounds',
+    idle: 'When nothing is left',
+  } satisfies Record<LongCharterPart, string>,
+  placeholders: {
+    purpose: 'The job it keeps doing, in a sentence or two',
+    words: 'A sentence it has to hold to, exactly as you mean it',
+    bounds: 'What it stays within, and what it never does by itself',
+    idle: 'What to do when its work is done',
+  } satisfies Record<LongCharterPart, string>,
+  empty: 'Not written yet',
+  addWords: 'Add your words',
+  takeOut: 'Take out',
+  charterNote: 'Only you change this. The session may propose, and you keep or drop.',
+  proposed: 'It proposes',
+  keep: 'Keep',
+  drop: 'Drop',
+  said: (when: string) => `You said it ${when}`,
+  room: (chars: number, max: number) =>
+    `${chars.toLocaleString('en-GB')} of ${max.toLocaleString('en-GB')} characters`,
+
+  playbookNote:
+    'Notes the session wrote about its own work. They allow it nothing: your words and the project’s rules win.',
+  noLessons: 'No lessons yet',
+  addLesson: 'Add a lesson',
+  rule: 'The rule',
+  happened: 'What happened',
+  when: 'When it applies',
+  always: 'Always',
+  seen: (count: number) => `Seen ${count} ${count === 1 ? 'time' : 'times'}`,
+  lastSeen: (when: string) => `last seen ${when}`,
+  hard: 'hard rule',
+  pinned: 'pinned',
+  faded: 'faded: its moment stopped coming',
+  noRoom: 'not loaded: no room',
+  waits: 'waits for your Keep',
+  yours: 'yours',
+  droppedWhy: (why: string | null) => (why ? `dropped: ${why}` : 'dropped'),
+  mergedInto: (ref: string | null) => `merged into ${ref ?? 'another'}`,
+  showDropped: (count: number) => `Show ${count} dropped`,
+  hideDropped: 'Hide the dropped',
+  menu: {
+    edit: 'Edit',
+    pin: 'Pin',
+    unpin: 'Unpin',
+    keep: 'Keep',
+    drop: 'Drop',
+    versions: 'Versions',
+  },
+  versionsOf: (ref: string) => `Versions of ${ref}`,
+  changes: {
+    added: 'Added',
+    edited: 'Edited',
+    again: 'Seen again',
+    pinned: 'Pinned',
+    unpinned: 'Unpinned',
+    dropped: 'Dropped',
+    kept: 'Kept',
+    merged: 'Merged',
+  },
+  by: { owner: 'by you', session: 'by the session' },
+
+  noState: 'No handoff yet. It writes one when it compacts.',
+  written: (when: string) => `Written ${when}`,
+  earlier: 'Earlier handoffs',
+} as const;

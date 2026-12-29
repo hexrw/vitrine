@@ -9,9 +9,9 @@ import {
   allowRules,
   askHooked,
   HOOKS,
-  installedHooks,
   installedRules,
   preToolSees,
+  wholeHooks,
 } from './settings.ts';
 
 export interface InstallCheck {
@@ -47,7 +47,7 @@ export function installCheck(
     composio?: boolean;
   } = {},
 ): InstallCheck {
-  const hooks = new Set(installedHooks(text));
+  const hooks = new Set(wholeHooks(text));
   const chatHooks = new Set(installedChatHooks(text));
   const rules = new Set(installedRules(text));
   const parts: [string, boolean][] = [
