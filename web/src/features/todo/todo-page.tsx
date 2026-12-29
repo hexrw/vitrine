@@ -80,19 +80,25 @@ import { TodoDetail } from './todo-detail';
 import { type ListActs, TodoList } from './todo-list';
 import { hasMenu, TodoLineMenu } from './todo-menu-box';
 import { useTodoChange, useTodoRun } from './todo-run';
+import { onPutBack } from './undo';
 import { detailShown, openMenuOf, useTodoKeys } from './use-todo-keys';
 
 /** How many working sessions the empty page names. */
 const WORKING_SHOWN = 8;
 
-/** Gives a line the focus once it is drawn, and brings it into view. */
+/**
+ * Gives a line the focus and brings it into view: at once, so the next key acts on it, or with the
+ * next frame when it is not drawn yet.
+ */
 function focusLine(key: string | null): void {
   if (key === null) return;
-  requestAnimationFrame(() => {
+  const put = (): boolean => {
     const line = document.querySelector<HTMLElement>(`[data-todo-open="${CSS.escape(key)}"]`);
     line?.focus({ preventScroll: true });
     line?.scrollIntoView({ block: 'nearest' });
-  });
+    return line !== null && document.activeElement === line;
+  };
+  if (!put()) requestAnimationFrame(put);
 }
 
 /** Whether the person works in the list now: a line or its detail has the focus. */
@@ -319,14 +325,17 @@ export function TodoPage() {
       return next;
     });
   const [history, setHistory] = useState<string | null>(null);
-  const change = useTodoChange(
-    () => setClosedHere(true),
-    // Undo: the first of them is current again.
-    (ids) => {
-      setCurrent(ids[0] ?? null);
-      if (!page) focusLine(ids[0] ?? null);
-    },
-  );
+  // Undo: the first of them is current again.
+  const wasPutBack = (ids: readonly string[]) => {
+    setCurrent(ids[0] ?? null);
+    if (!page) focusLine(ids[0] ?? null);
+  };
+  const change = useTodoChange(() => setClosedHere(true), wasPutBack);
+  const heard = useRef(wasPutBack);
+  useEffect(() => {
+    heard.current = wasPutBack;
+  });
+  useEffect(() => onPutBack((ids) => heard.current(ids)), []);
   const run = useTodoRun(change);
   const reminders = useReminderActs();
   const menu = useRowMenu<TodoLine>((a, b) => a.key === b.key);

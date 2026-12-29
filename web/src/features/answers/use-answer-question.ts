@@ -8,7 +8,7 @@ import { useGiveAnswer, useWithdrawAnswer } from '@/api/answers';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { ANSWER, DEFAULTS } from '@/lib/glossary-todo';
 import { type DefaultLine, defaultAnswer, defaultsToast, defaultWay } from '@/lib/todo-default';
-import { toastUndo } from '../todo/undo';
+import { putBack, toastUndo } from '../todo/undo';
 import { dropDraft } from './answer-drafts';
 
 type Asked = Pick<TodoItem['record'], 'id' | 'text'>;
@@ -31,9 +31,10 @@ export function useAnswerQuestion() {
       toastUndo(
         ANSWER.keptToast,
         () =>
-          void withdraw
-            .mutateAsync(question.id)
-            .then(() => toast.success(ANSWER.withdrawnToast), failed),
+          void withdraw.mutateAsync(question.id).then(() => {
+            toast.success(ANSWER.withdrawnToast);
+            putBack([question.id]);
+          }, failed),
         question.text,
       );
     }, failed);
@@ -76,10 +77,10 @@ export function useAnswerQuestion() {
       toastUndo(
         words,
         () =>
-          void Promise.all(kept.map((id) => withdraw.mutateAsync(id))).then(
-            () => toast.success(DEFAULTS.takenBack(kept.length)),
-            failed,
-          ),
+          void Promise.all(kept.map((id) => withdraw.mutateAsync(id))).then(() => {
+            toast.success(DEFAULTS.takenBack(kept.length));
+            putBack(kept);
+          }, failed),
         note,
       );
     },

@@ -22,6 +22,19 @@ export function toastUndo(words: string, run: () => void, description?: string):
   last = { id, run };
 }
 
+const listeners = new Set<(ids: readonly string[]) => void>();
+
+/** Hears which items an Undo put back on the list, wherever they were answered; returns its end. */
+export function onPutBack(listener: (ids: readonly string[]) => void): () => void {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
+
+/** An Undo put these questions back. */
+export function putBack(ids: readonly string[]): void {
+  for (const listener of listeners) listener(ids);
+}
+
 /** Takes back what the newest toast offers to; false when none does. */
 export function undoLast(): boolean {
   const offer = last;
