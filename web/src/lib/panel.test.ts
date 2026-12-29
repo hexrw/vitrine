@@ -467,6 +467,21 @@ describe('what a session asks the desktop app to do', () => {
     expect(queue.map((a) => a.system?.id ?? a.request?.id)).toEqual(['s1', 's2', 's3', 'r1']);
   });
 
+  test('hides no session that asks on its own screen, as To do hides none', () => {
+    const b = { id: 'h-b', claudeSessionId: 'b', title: 'b', state: 'running', status: null };
+    const on = {
+      ...b,
+      dialog: 'trust',
+      archivedAt: null,
+      startedAt: 9,
+    } as unknown as HostedSession;
+    const queue = queueOf(PANEL_START, { ...w, hosted: [on] });
+    expect(queue.filter((a) => a.session.id === 'b').map((a) => a.onScreen ?? false)).toEqual([
+      false,
+      true,
+    ]);
+  });
+
   test('answered, the session’s other asks stay, and the header says what became of it', () => {
     const first = follow(PANEL_START, w, NOW);
     const [ask] = queueOf(first, w);

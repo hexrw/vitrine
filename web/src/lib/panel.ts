@@ -266,7 +266,7 @@ export function queueOf(state: PanelState, from: Waiting): Ask[] {
   // The rows To do adds to those dialogs, by its own function.
   const screens = unlistedAsks(
     from.hosted ?? [],
-    dialogs.map((ask) => ask.dialog),
+    dialogs.flatMap((ask) => (ask.system ? [] : ask.dialog)),
   ).map(screenAskOf);
   const asks = [...dialogs, ...screens].filter(
     (ask) =>
