@@ -20,6 +20,7 @@ import {
   setMode,
   setText,
 } from '../src/core/long/memory.ts';
+import { addItem } from '../src/core/long/queue.ts';
 import { ASK_WORDS, FRAME, OFF_NOTE, wholeBlock } from '../src/core/long/words.ts';
 import { deliver, updateRun } from '../src/core/schedule-store.ts';
 import { recordSend } from '../src/core/session-sends.ts';
@@ -135,12 +136,15 @@ describe('its size', () => {
       proposeText(db, memory, 'words', `Waiting ${i} ${'p'.repeat(280)}`, said);
     }
     for (let i = 0; i < 50; i++) learn(`Rule ${i} x${i} ${'r'.repeat(LESSON_LINE_MAX - 20)}`);
+    for (let i = 0; i < 9; i++)
+      addItem(db, row(), { text: `Step ${i} ${'s'.repeat(230)}` }, 'session');
     const text = (await start('compact')) ?? '';
     expect(text.length).toBeGreaterThan(8500);
     expect(text.length).toBeLessThan(WHOLE);
     expect(text).toContain('Said by the owner, not yet kept');
     expect(text).toMatch(/\d+ more: vitrine charter show/);
-    expect(text).toMatch(/\d+ more: vitrine lesson list$/);
+    expect(text).toMatch(/\d+ more: vitrine lesson list\n\nNEXT, /);
+    expect(text).toMatch(/\d+ more: vitrine next$/);
     // A usual one is far smaller.
     const small = makeLong(db, { sessionId: `${sid}-small`, hostedId: null }, 'Keep it running');
     expect(wholeBlock(db, small).length).toBeLessThan(1200);

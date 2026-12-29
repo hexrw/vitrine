@@ -128,6 +128,7 @@ Allow rules in `permissions.allow`, so a session does these without a permission
 | `Bash(vitrine access *)` | Look for a login, a code, a token or a tool in Vitrine before saying it is missing ([docs/access.md](docs/access.md)) |
 | `Bash(vitrine presence *)` | Ask whether you are at this computer before it does something you would see; it reads and changes nothing ([docs/machine.md](docs/machine.md)) |
 | `Bash(vitrine lesson *)` | Write and tidy a long-living session's own lessons, which are notes and allow it nothing ([docs/long-living.md](docs/long-living.md)) |
+| `Bash(vitrine next *)` | Keep a long-living session's own list of what is left to do, which allows it nothing ([docs/long-living.md](docs/long-living.md)) |
 | `Bash(vitrine charter propose *)` | Propose a change of its charter, which waits for your Keep or Drop; the rest of `vitrine charter` has no rule |
 | `Bash(vitrine system *)` | Ask you to let it open a page, its folder or a file of it on your screen; you decide on the board, and the command itself opens nothing ([docs/desktop.md](docs/desktop.md)) |
 | `Bash(vitrine mail *)` | Read a code, a sign-in or reset link or a mail from a mailbox you added, read-only, each read recorded; only while Mailboxes is on (Settings, Vault), and switching it off takes the rule out ([docs/mail.md](docs/mail.md)) |

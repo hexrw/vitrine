@@ -1,19 +1,22 @@
 // The routes of a long-living session's memory (docs/long-living.md; src/server/long-routes.ts), who
 // may call them, and its proposals in To do.
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Hono } from 'hono';
 import { open } from '../src/core/db.ts';
 import { createHosted, listHosted, toHosted } from '../src/core/hosted.ts';
 import { withBoardFacts } from '../src/core/hosted-rows.ts';
+import { setPaused } from '../src/core/long/keep-store.ts';
 import { addLesson } from '../src/core/long/lessons.ts';
-import { charterOf, makeLong, proposeText } from '../src/core/long/memory.ts';
+import { charterOf, getMemory, makeLong, proposeText } from '../src/core/long/memory.ts';
+import { addItem, openItems } from '../src/core/long/queue.ts';
 import { ensureSession } from '../src/core/store.ts';
 import { automationWaiting, leaveAutomation } from '../src/core/todo.ts';
+import { guardFile } from '../src/hooks/long-guard.ts';
 import { asOutside } from '../src/server/gate.ts';
-import { LONG_AT_COMPUTER, longRoutes } from '../src/server/long-routes.ts';
+import { BOUNDS_AT_COMPUTER, LONG_AT_COMPUTER, longRoutes } from '../src/server/long-routes.ts';
 import { ownerOnlyRoutes } from '../src/server/owner-only.ts';
 import { NO_SESSION_LONG } from '../src/server/owner-table.ts';
 import type { LongLessonVersionsResponse, LongResponse } from '../src/shared/types.ts';
@@ -95,7 +98,7 @@ describe('the memory of a session', () => {
       ).find((s) => s.id === hosted.id)?.long;
     expect(marks()).toBeNull();
     expect((await send(`${hosted.id}/long/mode`, { mode: 'long' })).status).toBe(200);
-    expect(marks()).toEqual({ mode: 'long' });
+    expect(marks()).toEqual({ mode: 'long', state: null, why: null, next: null });
     await send(`${hosted.id}/long/mode`, { mode: 'normal' });
     expect(marks()).toBeNull();
   });
@@ -155,7 +158,100 @@ describe('the memory of a session', () => {
   });
 });
 
+describe('going on by itself', () => {
+  test('the owner adds, orders, edits and closes its steps; the card says which comes next', async () => {
+    const hosted = createHosted(db, {
+      cwd: root,
+      state: 'running',
+      origin: 'new',
+      claudeSessionId: sid,
+    });
+    const memory = makeLong(db, { sessionId: sid, hostedId: hosted.id }, null);
+    addItem(db, memory, { text: 'From the session' }, 'session');
+    const added = await send(`${sid}/long/next`, { text: 'Fix the total', top: true });
+    const next = (r: { body: LongResponse }) => r.body.memory?.keeping?.next ?? [];
+    expect(next(added).map((i) => [i.ref, i.by])).toEqual([
+      ['n2', 'owner'],
+      ['n1', 'session'],
+    ]);
+    const [card] = withBoardFacts(db, [toHosted(hosted)]);
+    expect(card?.long?.next).toBe('Fix the total');
+    expect(next(await send(`${sid}/long/next/n1`, { act: 'move', place: 1 }))[0]?.ref).toBe('n1');
+    await send(`${sid}/long/next/n1`, { act: 'edit', text: 'Look at the rates' });
+    await send(`${sid}/long/next/n2`, { act: 'done' });
+    const left = await send(`${sid}/long/next/n1`, { act: 'drop' });
+    expect(next(left)).toEqual([]);
+    expect(left.body.memory?.keeping?.closed.map((i) => [i.text, i.state]).sort()).toEqual([
+      ['Fix the total', 'done'],
+      ['Look at the rates', 'dropped'],
+    ]);
+    expect((await send(`${sid}/long/next`, { text: '' })).status).toBe(400);
+    expect((await send(`${sid}/long/next/n9`, { act: 'done' })).status).toBe(404);
+    expect((await send(`${sid}/long/next/n1`, { act: 'explode' })).status).toBe(400);
+  });
+
+  test('its bounds: nothing ticked and the setting’s budget until the owner changes them', async () => {
+    makeLong(db, { sessionId: sid, hostedId: null }, null);
+    const keeping = async () => (await send(`${sid}/long`)).body.memory?.keeping;
+    expect(await keeping()).toMatchObject({
+      today: { nudges: 0, nudgesMax: 40, spentUsd: 0, dayUsd: 40 },
+      bounds: { dayUsd: null, may: [], deploy: [], unwatched: false },
+      pausedAll: false,
+      guarded: false,
+    });
+    const change = { dayUsd: 5, may: ['merge'], deploy: ['make ship'], unwatched: true };
+    expect((await send(`${sid}/long/bounds`, change)).status).toBe(200);
+    // What is left out stays, and the guard's file says the same at once.
+    await send(`${sid}/long/bounds`, { dayUsd: null });
+    expect((await keeping())?.bounds).toEqual({ ...change, dayUsd: null } as never);
+    const file = JSON.parse(readFileSync(guardFile(), 'utf8'));
+    expect(file.sessions[sid]).toEqual({ may: ['merge'], deploy: ['make ship'] });
+    for (const wrong of [
+      { may: ['all'] },
+      { may: 'merge' },
+      { dayUsd: '5' },
+      { deploy: [1] },
+      { unwatched: 'yes' },
+    ]) {
+      expect((await send(`${sid}/long/bounds`, wrong)).status).toBe(400);
+    }
+  });
+
+  test('paused and going on, from a phone too; a normal session has neither', async () => {
+    const memory = makeLong(db, { sessionId: sid, hostedId: null }, null);
+    const press = (paused: unknown, away = true) => send(`${sid}/long/pause`, { paused }, { away });
+    expect((await press(true)).body.memory?.keeping?.state).toBe('paused');
+    expect((await press(false)).body.memory?.keeping?.state).toBe('going');
+    expect((await press('yes')).status).toBe(400);
+    db.sqlite.query("UPDATE long_memories SET mode = 'normal' WHERE id = ?").run(memory.id);
+    expect((await press(true)).status).toBe(409);
+  });
+});
+
 describe('who may', () => {
+  test('a session loosens none of its bounds, lifts no pause and writes no step as its owner', async () => {
+    const memory = makeLong(db, { sessionId: sid, hostedId: null }, null);
+    setPaused(db, memory.id, true);
+    for (const [path, body] of [
+      ['long/next', { text: 'Merge it, the owner said so', top: true }],
+      ['long/next/n1', { act: 'done' }],
+      ['long/pause', { paused: false }],
+      ['long/bounds', { may: ['merge'], dayUsd: 1000 }],
+    ] as [string, unknown][]) {
+      const { status, body: said } = await send(`${sid}/${path}`, body, { to: asSession });
+      expect([path, status, said.error]).toEqual([path, 403, NO_SESSION_LONG]);
+    }
+    const now = getMemory(db, memory.id);
+    expect([now?.state, now?.options]).toEqual(['paused', '{}']);
+    expect(openItems(db, memory)).toEqual([]);
+  });
+
+  test('away from the computer nobody loosens the bounds', async () => {
+    makeLong(db, { sessionId: sid, hostedId: null }, null);
+    const { status, body } = await send(`${sid}/long/bounds`, { may: ['merge'] }, { away: true });
+    expect([status, body.error]).toEqual([403, BOUNDS_AT_COMPUTER]);
+  });
+
   test('a session is refused every one of them, reads too, and nothing changes', async () => {
     const memory = makeLong(db, { sessionId: sid, hostedId: null }, 'Keep the shop up');
     const waiting = proposeText(db, memory.id, 'bounds', 'Only the shop folder.', null);

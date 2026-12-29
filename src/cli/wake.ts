@@ -15,6 +15,8 @@ import { createRequest, moveRequest, openRequest, updateRequest } from '../core/
 import { type Db, open } from '../core/db.ts';
 import { getHosted, type HostedRow, TERMINAL_ENV } from '../core/hosted.ts';
 import { locateTranscript } from '../core/indexer.ts';
+import { longLimits } from '../core/long/keep-store.ts';
+import { isLong, memoryOf } from '../core/long/memory.ts';
 import { modelLabel } from '../core/prices.ts';
 import {
   isWakeAs,
@@ -232,7 +234,15 @@ async function set(input: Input): Promise<void> {
   try {
     ensureSession(db, sid, { cwd: process.cwd() });
     const settings = getSettings(db);
+    // A long-living session has a day's number of its own and no end to a row of them: its budget
+    // and its owner's pause bound it (docs/long-living.md).
+    const long = isLong(memoryOf(db, sid));
     const limits = wakeLimits(settings);
+    if (long) {
+      limits.perSessionDay = longLimits(settings).wakesPerDay;
+      limits.perDay = Number.POSITIVE_INFINITY;
+      limits.chainMax = Number.POSITIVE_INFINITY;
+    }
     const where = hostedOf(db, sid);
     const hosted = 'row' in where ? where.row : null;
     if (!hosted && !input.flag('remind-owner')) {
@@ -258,7 +268,16 @@ async function set(input: Input): Promise<void> {
       },
       limits,
     );
-    if (refused) refusalExit(refused.why, refused.setting, settings[refused.setting]);
+    if (refused) {
+      const setting =
+        long && refused.setting === 'wakePerSessionDay' ? 'longWakesPerDay' : refused.setting;
+      refusalExit(refused.why, setting, settings[setting]);
+    }
+    if (long && today.mine + 1 >= limits.perSessionDay / 2) {
+      console.log(
+        `This is wake-up ${today.mine + 1} of ${limits.perSessionDay} today. For a wait that a command can watch, use a background command instead.`,
+      );
+    }
     const id = newWakeId();
     if (!hosted) {
       createWake(

@@ -8,6 +8,7 @@ import type { WakeForecast, WakeUpView } from '../shared/types.ts';
 import { DEFAULT_LIFETIME } from './cache.ts';
 import { atomic, type Db, newId } from './db.ts';
 import type { HostedRow } from './hosted.ts';
+import { longHosted } from './long/memory.ts';
 import {
   coldCost,
   type Gap,
@@ -212,6 +213,8 @@ export function setSince(
   mine: { hostedId: string | null; sessionId: string },
 ): { mine: number; all: number; shared: boolean } {
   const family = mine.hostedId ? wakeFamily(db, mine.hostedId) : null;
+  // Those of long-living sessions count for themselves alone.
+  const long = longHosted(db);
   const rows = db
     .select({ targetId: t.schedules.targetId, ref: t.schedules.createdByRef })
     .from(t.schedules)
@@ -221,7 +224,7 @@ export function setSince(
     mine: rows.filter((r) =>
       family ? r.targetId !== null && family.has(r.targetId) : r.ref === mine.sessionId,
     ).length,
-    all: rows.length,
+    all: rows.filter((r) => !long.has(r.targetId ?? '')).length,
     shared: (family?.size ?? 0) > 1,
   };
 }
