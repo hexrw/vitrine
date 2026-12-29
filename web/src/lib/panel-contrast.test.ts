@@ -74,6 +74,8 @@ describe('grouped rows', () => {
         ['a group', at(t, '--panel-card')],
         ['a hovered row', over(fill.rgb, fill.alpha, at(t, '--panel-card'))],
         // The palette's and the switcher's rows stand on the ground itself (picks.tsx).
+        // A record in a group, and the bar under a terminal that does not run.
+        ['a card in a card', at(t, '--card-nested')],
         ['a chosen result', over(strong.rgb, strong.alpha, at(t, '--panel-ground'))],
       ];
       for (const [name, ground] of grounds) {
