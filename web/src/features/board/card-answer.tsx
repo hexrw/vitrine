@@ -1,7 +1,8 @@
 // A card's Answer (docs/sessions.md, "Answering questions from the board"): the answer box for
 // what the session asks, in a popover over its card. The questions it recorded that are still
-// open, each with its box; else the question dialog Claude Code shows in its terminal; else a way
+// open and hold it up, each with its box; else the question dialog Claude Code shows in its terminal; else a way
 // to the session. Loaded the first time one opens; the board carries only the button.
+import { waitsOnOwner } from '@shared/late-answer';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { ExternalLink } from 'lucide-react';
@@ -18,7 +19,8 @@ export default function CardAnswer({ sessionId }: { sessionId: string }) {
     (item) =>
       item.session.id === sessionId &&
       item.record.kind === 'question' &&
-      item.record.state === 'open',
+      item.record.state === 'open' &&
+      waitsOnOwner(item.record),
   );
   if (todo.isPending) return <Spinner className="m-2" />;
   const elsewhere = (

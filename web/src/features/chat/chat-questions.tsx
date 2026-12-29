@@ -2,6 +2,7 @@
 // ask_owner), each as the one question card with its material and answer box, so the owner
 // answers them where they talk to the session. Nothing while none is open. On a phone each is a
 // card of its own in the chat's sheet (phone-cards.tsx).
+import { waitsOnOwner } from '@shared/late-answer';
 import type { QuestionRecord, TodoSession } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { todoQuery } from '@/api/queries';
@@ -14,11 +15,17 @@ interface OpenQuestion {
   session: TodoSession;
 }
 
-/** The session's own questions still open, in To do's order. */
+/**
+ * The session's own questions still open that hold it up, in To do's order. One it went on without
+ * is answered on its Overview and on To do.
+ */
 export function useOpenQuestions(sessionId: string): OpenQuestion[] {
   const { data } = useQuery(todoQuery('open'));
   return (data?.items ?? []).flatMap(({ record, session }) =>
-    session.id === sessionId && record.kind === 'question' && record.state === 'open'
+    session.id === sessionId &&
+    record.kind === 'question' &&
+    record.state === 'open' &&
+    waitsOnOwner(record)
       ? [{ question: record, session }]
       : [],
   );

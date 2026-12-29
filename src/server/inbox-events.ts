@@ -47,7 +47,7 @@ import { isVitrineFolder } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
 import { timed } from '../core/timed.ts';
 import { openOf } from '../core/todo.ts';
-import { holdsUp } from '../shared/late-answer.ts';
+import { waitsOnOwner } from '../shared/late-answer.ts';
 import { sessionTitle, titleGiven } from '../shared/session-title.ts';
 import type {
   ArchivedWhy,
@@ -512,7 +512,7 @@ export type LastReply = (db: Db, hostedId: string) => { at: number | null; text:
 /** "34 min", "2 h", "2 h 5 min". */
 /** Whether the session waits on an answer: an open question, unless it went on without one. */
 const asksOwner = (db: Db, sessionId: string): boolean =>
-  openOf(db, sessionId).some((r) => r.kind === 'question' && holdsUp(r));
+  openOf(db, sessionId).some((r) => r.kind === 'question' && waitsOnOwner(r));
 
 function workedFor(ms: number): string {
   const minutes = Math.max(1, Math.round(ms / MINUTE));

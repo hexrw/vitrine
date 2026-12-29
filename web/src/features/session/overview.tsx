@@ -1,3 +1,4 @@
+import { waitsOnOwner } from '@shared/late-answer';
 import type {
   ActivityResponse,
   Item,
@@ -36,6 +37,7 @@ import { ago, stamp } from '@/lib/format';
 import { EVIDENCE, NEEDS_YOU, SUMMARY, SUMMARY_FROM } from '@/lib/glossary';
 import { CHECK_LABEL, DID_NOT_PASS, NOTHING_CHECKED, VERIFIED } from '@/lib/glossary-checks';
 import { ANSWER } from '@/lib/glossary-story';
+import { LATE } from '@/lib/glossary-todo';
 import { displayTitle, lastActive } from '@/lib/names';
 import {
   type CriterionLine,
@@ -500,7 +502,8 @@ export function Overview({
   const open: readonly WorkRecord[] = todo?.loaded
     ? todo.items.map((i) => i.record)
     : (work?.records ?? []).filter((r) => r.state === 'open');
-  const questions = open.filter((r) => r.kind === 'question').length;
+  const questions = open.filter((r) => r.kind === 'question' && waitsOnOwner(r)).length;
+  const wentOn = open.some((r) => !waitsOnOwner(r));
   const actions = open.filter((r) => r.kind === 'action').length;
   const reminders = todo?.reminders.length ?? 0;
   const summary = overviewSummary(session.summary, activity?.facts ?? null);
@@ -614,6 +617,14 @@ export function Overview({
           actions={actions}
           todo={todo}
         />
+      )}
+      {wentOn && todo && (
+        <section aria-labelledby="went-on-title" className="card card-pad-compact text-sm">
+          <h2 id="went-on-title" className="type-section">
+            {LATE.section}
+          </h2>
+          <SessionTodoRows todo={todo} quiet />
+        </section>
       )}
       <SessionWaitingAnswers sessionId={session.id} className="card card-pad-compact" />
       <SessionAnswered sessionId={session.id} />

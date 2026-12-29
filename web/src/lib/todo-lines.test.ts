@@ -149,6 +149,24 @@ describe('the open view’s sections', () => {
     expect(countLines(openSections(OPEN, NOW))).toBe(9);
   });
 
+  test('a question its session went on without stands apart, says with what, and is not counted', () => {
+    const wentOn = { text: 'Kept it under the items.', at: NOW };
+    const quiet = item('w', { kind: 'question', defaultAction: 'wait', wentOn });
+    const groups = groupTodo([quiet, item('a')], 'session');
+    const sections = openSections({ ...OPEN, groups }, NOW);
+    expect(sections.map((s) => [s.key, s.lines.map((l) => l.key)])).toContainEqual([
+      'went-on',
+      ['w'],
+    ]);
+    expect(sections.find((s) => s.key === 'session-s')?.lines.map((l) => l.key)).toEqual(['a']);
+    expect(countLines(sections)).toBe(8);
+    const look = lineLook({ kind: 'item', key: 'w', item: quiet }, NOW, false);
+    expect(look.second).toBe('Went on with: Kept it under the items');
+    // Alone in its group, it leaves no empty heading behind.
+    const alone = openSections({ ...OPEN, groups: groupTodo([quiet], 'session') }, NOW);
+    expect(alone.map((s) => s.key)).not.toContain('session-s');
+  });
+
   test('nothing listed, no section', () => {
     const none = { asks: [], screens: [], system: [], automation: [], reminders: [], groups: [] };
     const rest = { checks: [], improvements: [], waiting: [], waitingGone: [] };

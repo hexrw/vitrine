@@ -4,7 +4,7 @@
 import { homedir } from 'node:os';
 import { and, eq, max, notLike } from 'drizzle-orm';
 import { type Noticed, readNoticed } from '../hooks/state.ts';
-import { holdsUp } from '../shared/late-answer.ts';
+import { waitsOnOwner } from '../shared/late-answer.ts';
 import { reportedCheck } from '../shared/owners-check.ts';
 import type { RecordKind, Session, WorkRecord } from '../shared/types.ts';
 import {
@@ -277,8 +277,8 @@ export function briefCard(card: Card): string | null {
   const goal = card.records.find((r) => r.kind === 'goal' && r.state !== 'dropped');
   if (goal) parts.push(`Goal ${refOf(goal)}: ${clip(goal.text, 90)}.`);
   const questions = card.records.filter((r) => r.kind === 'question' && r.state === 'open');
-  const held = questions.filter(holdsUp);
-  const without = questions.filter((q) => !holdsUp(q));
+  const held = questions.filter(waitsOnOwner);
+  const without = questions.filter((q) => !waitsOnOwner(q));
   if (held.length > 0) parts.push(`Waiting on the owner: ${refs(held)}.`);
   if (without.length > 0) parts.push(`You went on without an answer to: ${refs(without)}.`);
   const actions = card.records.filter((r) => r.kind === 'action' && r.state === 'open');

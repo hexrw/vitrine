@@ -2,6 +2,7 @@
 // waits, in sections, each with its mark, its words and its second line; which one is current when
 // the keys move or the current one leaves; what the filter field keeps. docs/web.md, "To do, the
 // frame".
+import { waitsOnOwner } from '@shared/late-answer';
 import { systemAct, systemTarget } from '@shared/system-words';
 import type {
   AnswerGone,
@@ -28,6 +29,7 @@ import {
   ANSWER,
   AUTOMATION,
   IMPROVE_TODO,
+  LATE,
   LATER,
   QUESTION,
   QUESTION_CARD,
@@ -35,6 +37,7 @@ import {
 } from './glossary-todo';
 import { hostedTitle, rowTitle, screenAsk } from './hosted';
 import type { MarkOf } from './icons';
+import { wentOnWords } from './late-answer';
 import { displayTitle } from './names';
 import { checkStateWords } from './owners-word';
 import type { Ask } from './panel';
@@ -110,10 +113,16 @@ export interface TodoOpen {
 
 /**
  * The open view's sections. First what is stopped until it is answered or decided, or came due; then the items,
- * the most urgent group first; then what can wait: finished work to look at, improvements, and the
- * answers on their way.
+ * the most urgent group first; then what can wait: finished work to look at, improvements, the
+ * questions their sessions went on without, and the answers on their way.
  */
 export function openSections(from: TodoOpen, now: number): TodoSection[] {
+  // What a session went on without can wait: apart from the items that hold one up.
+  const groups = from.groups.flatMap((g) => {
+    const items = g.items.filter((i) => waitsOnOwner(i.record));
+    return items.length > 0 ? [{ ...g, items }] : [];
+  });
+  const wentOn = from.groups.flatMap((g) => g.items.filter((i) => !waitsOnOwner(i.record)));
   const total = (items: readonly TodoItem[]) =>
     waitingBySession(items).reduce((n, g) => n + g.items.length, 0);
   const answers = (items: readonly TodoItem[], kind: string): TodoLine[] =>
@@ -164,7 +173,7 @@ export function openSections(from: TodoOpen, now: number): TodoSection[] {
         entry,
       })),
     },
-    ...groupSections(from.groups, now),
+    ...groupSections(groups, now),
     {
       key: 'checks',
       label: WAITING_FOR_CHECK,
@@ -179,6 +188,7 @@ export function openSections(from: TodoOpen, now: number): TodoSection[] {
         entry,
       })),
     },
+    { key: 'went-on', label: LATE.section, lines: wentOn.map(itemLine) },
     {
       key: 'answers',
       label: ANSWER.waitingShort(total(from.waiting)),
@@ -206,9 +216,19 @@ export const groupSections = (groups: readonly TodoGroup[], now: number | null):
     };
   });
 
-/** How many lines wait on the owner: the page's count. Answers on their way do not. */
+/**
+ * How many lines wait on the owner: the page's count. Answers on their way do not, nor does a
+ * question its session went on without.
+ */
 export const countLines = (sections: readonly TodoSection[]): number =>
-  sections.reduce((n, s) => n + s.lines.filter((l) => l.kind !== 'answers').length, 0);
+  sections.reduce(
+    (n, s) =>
+      n +
+      s.lines.filter(
+        (l) => l.kind !== 'answers' && (l.kind !== 'item' || waitsOnOwner(l.item.record)),
+      ).length,
+    0,
+  );
 
 // ------------------------------------------------------------------ a line's words
 
@@ -306,13 +326,16 @@ function itemSecond(item: TodoItem, now: number, named: boolean): string {
   if (r.state !== 'open') {
     return [settledText(r)?.label, sessionWords(item.session)].filter(Boolean).join(' · ');
   }
+  const wentOn = r.kind === 'question' ? wentOnWords(r) : null;
   const own = waitsNow(item, now)
     ? QUESTION_CARD.waiting
-    : named
-      ? null
-      : r.kind === 'question' && r.defaultAction
-        ? `${QUESTION_CARD.meanwhile}: ${r.defaultAction}`
-        : itemKind(item);
+    : wentOn
+      ? `${LATE.row}: ${wentOn}`
+      : named
+        ? null
+        : r.kind === 'question' && r.defaultAction
+          ? `${QUESTION_CARD.meanwhile}: ${r.defaultAction}`
+          : itemKind(item);
   return [
     // Put off before and back at its time, until somebody changes it.
     item.backAt != null ? LATER.since(clockTime(item.backAt)) : null,

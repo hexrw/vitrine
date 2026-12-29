@@ -61,17 +61,10 @@ afterAll(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-function session(id: string, hosted: Partial<typeof t.hostedSessions.$inferInsert> | null = null) {
+/** A session on the board; `hosted`: one Vitrine runs. */
+function session(id: string, hosted = false): string {
   store.ensureSession(db, id, { name: id, cwd: SHOP });
-  if (hosted) {
-    createHosted(db, {
-      cwd: SHOP,
-      claudeSessionId: id,
-      state: 'running',
-      origin: 'new',
-      ...hosted,
-    });
-  }
+  if (hosted) createHosted(db, { cwd: SHOP, claudeSessionId: id, state: 'running', origin: 'new' });
   return id;
 }
 
@@ -154,7 +147,7 @@ describe('when an answer is late', () => {
   });
 
   test('a session put to sleep after it asked; the owner’s own minutes', () => {
-    const sid = session('slept', {});
+    const sid = session('slept', true);
     db.update(t.hostedSessions)
       .set({ state: 'sleeping', sleptAt: NOW - 5 * MIN })
       .where(eq(t.hostedSessions.claudeSessionId, sid))
@@ -270,7 +263,7 @@ describe('what a session is sent', () => {
   };
 
   test('in time: to the byte what it always was, now and with the next prompt', async () => {
-    const sid = session('in-time', {});
+    const sid = session('in-time', true);
     const typed: string[] = [];
     const sender = { prompt: async (_: string, text: string) => void typed.push(text) };
     const now = ask(sid, 'Where?', MIN, RICH);
@@ -290,7 +283,7 @@ describe('what a session is sent', () => {
   });
 
   test('late, sent now: the answer first, then all it needs to remember, in order', async () => {
-    const sid = session('late-now', {});
+    const sid = session('late-now', true);
     const q = ask(sid, 'Where should the cart total go?', 6 * HOUR + 12 * MIN, RICH);
     compacted(sid, NOW - 5 * HOUR, NOW - 2 * HOUR);
     noteQuestion(db, sid, q.id, 'remember', 'Branch cart-total\nTotal.tsx', NOW - 6 * HOUR);

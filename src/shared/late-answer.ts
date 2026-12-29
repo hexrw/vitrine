@@ -35,8 +35,8 @@ export function lateness(
   return late ? { askedMs, compactions, slept, wentOn } : null;
 }
 
-/** Whether a question is open and holds its session up: it did not go on without the answer. */
-export const holdsUp = (r: { kind: string; wentOn?: unknown }): boolean =>
+/** Whether an open item waits on the owner: a question its session went on without does not. */
+export const waitsOnOwner = (r: { kind: string; wentOn?: unknown }): boolean =>
   r.kind !== 'question' || r.wentOn == null;
 
 /** A stretch of time in its two largest units: "45 min", "6 h 12 min", "3 days 4 h". */
