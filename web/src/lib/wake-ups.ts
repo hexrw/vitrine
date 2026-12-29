@@ -3,7 +3,7 @@
 // Scheduled block's lines, the menus' entries. Plain data, no DOM. Words: WAKE_UP in
 // glossary-terminal.ts.
 import type { HostedSession, WakeUpView } from '@shared/types';
-import { clockTime, stamp, tokensWords } from './format';
+import { ago, clockTime, stamp, tokensWords } from './format';
 import { WAKE_UP } from './glossary-terminal';
 
 /** The wake-ups a session has pending, soonest first; none when the server sends none. */
@@ -84,6 +84,30 @@ export function dueWakeUp(s: Pick<HostedSession, 'wakeUps'>, now: number): strin
   return due ? [stateWords(due, now), due.note].filter(Boolean).join(': ') : null;
 }
 
+/** Whether it still waits for something to happen, and is not due yet. */
+export const stillWaits = (w: WakeUpView, now: number): boolean =>
+  !!w.waits && !w.waits.result && w.state === 'active' && w.at > now;
+
+/** "Waits for the checks of pull request 12, until 03:00"; null for one with a time, or due. */
+export const waitWords = (w: WakeUpView, now: number, locale?: string): string | null =>
+  w.waits && stillWaits(w, now)
+    ? WAKE_UP.waitsFor(w.waits.for, whenWords(w.waits.until, now, locale))
+    : null;
+
+/** What a session waits for, as its row's second line says it: the first of its waits. */
+export function waitsLine(s: Pick<HostedSession, 'wakeUps'>, now: number): string | null {
+  const waits = wakeUpsOf(s).find((w) => stillWaits(w, now));
+  return waits ? waitWords(waits, now) : null;
+}
+
+/** What the last look saw, with when; a command's last lines stay on lines of their own. */
+export function lastLook(w: WakeUpView, now: number): string | null {
+  const { waits } = w;
+  if (!waits?.said || waits.lookedAt === null) return null;
+  const words = waits.trouble ? WAKE_UP.lookFailed : WAKE_UP.lastLook;
+  return words(ago(waits.lookedAt, now), waits.said);
+}
+
 /** What Wake now did. */
 export const wokenWords = (w: Pick<WakeUpView, 'as'>): string =>
   w.as === 'branch' ? WAKE_UP.wokenBranch : WAKE_UP.woken;
@@ -110,21 +134,19 @@ export function wakeUpMark(
   const when = whenWords(w.at, now, locale);
   const state = stateWords(w, now);
   const more = wakeUpsOf(s).length - 1;
+  const waits = stillWaits(w, now);
+  const how = WAKE_UP.as[w.as] ?? WAKE_UP.as.same ?? '';
   const label = [
     state,
-    WAKE_UP.detail({
-      when,
-      in: inWords(w.at, now),
-      note: w.note,
-      how: WAKE_UP.as[w.as] ?? WAKE_UP.as.same ?? '',
-      cost: costSentence(w),
-    }),
+    w.waits && waits
+      ? WAKE_UP.waitDetail({ what: w.waits.for, when, note: w.note, how, cost: costSentence(w) })
+      : WAKE_UP.detail({ when, in: inWords(w.at, now), note: w.note, how, cost: costSentence(w) }),
     more > 0 ? WAKE_UP.more(more) : null,
   ]
     .filter(Boolean)
     .join(' ');
   return {
-    short: state && w.at <= now ? WAKE_UP.due : when,
+    short: state && w.at <= now ? WAKE_UP.due : waits ? WAKE_UP.waitShort(when) : when,
     label,
     cost: costShort(w),
     attention: state !== null && (w.state !== 'active' || w.at <= now),

@@ -1266,6 +1266,19 @@ export const WAKE_UP = {
   /** The row's and the bar's mark, short: the time it wakes. */
   wakes: (when: string) => `Wakes ${when}`,
   due: 'Wake-up due',
+  /** One that waits for something to happen: its row's second line, the page's, and the mark. */
+  waitsFor: (what: string, until: string) => `Waits for ${what}, until ${until}`,
+  waitShort: (until: string) => `until ${until}`,
+  waitDetail: (o: { what: string; when: string; note: string; how: string; cost: string | null }) =>
+    `Waits for ${o.what}, until ${o.when} at the latest, then wakes ${o.how}, with its own note: “${o.note}”.${o.cost ? ` ${o.cost}` : ''}`,
+  /** What the last look at it saw, or why it could not be made. */
+  lastLook: (when: string, said: string) => `Last look ${when}: ${said}`,
+  lookFailed: (when: string, said: string) => `The last look, ${when}, failed: ${said}`,
+  waitCheck: 'Runs by itself, with no model:',
+  waitNote: 'Vitrine looks by itself, no model runs. At the last moment it wakes anyway.',
+  /** On the calendar, at its last moment. */
+  waitEnds: (what: string, note: string) => `Waits for ${what} until now at the latest: ${note}`,
+  cancelWait: 'Cancel what it waits for',
   /** Its state when due and not delivered. */
   dueWaiting: 'Wake-up due, waiting for you',
   dueWorking: 'Wake-up due, waiting for it to finish',

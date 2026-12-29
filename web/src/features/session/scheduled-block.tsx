@@ -1,7 +1,8 @@
 // The Scheduled block of a session's page (docs/scheduling.md): first the sleep or the archive it
 // asked for itself and waits for its turn to end (docs/sessions.md, "A session ends itself"), with
 // Cancel; then each wake-up the session asked for
-// and still has pending, with its time, its note, who set it and when, how it will wake and what
+// and still has pending, with its time (or what it waits for, until when, and what the last look
+// saw), its note, who set it and when, how it will wake and what
 // that will re-read, and its two actions as visible buttons: Wake now and Cancel. Under them, its
 // carry-ons after the Mac slept: a held one's words with its Carry on button, and those typed in
 // the last week. Nothing when it has none. The wake-ups' actions are in the session's menus and the
@@ -17,7 +18,15 @@ import { ago, clockTime } from '@/lib/format';
 import { AFTER_SLEEP, SELF_CONTROL, WAKE_UP } from '@/lib/glossary-terminal';
 import { selfControlLine } from '@/lib/self-control';
 import { cn } from '@/lib/utils';
-import { costSentence, inWords, stateWords, whenWords, wokenWords } from '@/lib/wake-ups';
+import {
+  costSentence,
+  inWords,
+  lastLook,
+  stateWords,
+  waitWords,
+  whenWords,
+  wokenWords,
+} from '@/lib/wake-ups';
 import { useCarryOnAction } from './use-carry-on';
 
 export function ScheduledBlock({
@@ -86,11 +95,13 @@ export function ScheduledBlock({
           .sort((a, b) => a.at - b.at)
           .map((w) => {
             const state = stateWords(w, now);
+            const waits = waitWords(w, now);
+            const seen = lastLook(w, now);
             return (
               <li key={w.id} data-wake-up={w.id} className="grid gap-1">
                 <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
-                  <span className="font-semibold tabular-nums">
-                    {WAKE_UP.wakes(whenWords(w.at, now))}
+                  <span className="wrap-anywhere font-semibold tabular-nums">
+                    {waits ?? WAKE_UP.wakes(whenWords(w.at, now))}
                   </span>
                   <span className="text-muted-foreground">
                     {inWords(w.at, now)} · {WAKE_UP.as[w.as] ?? WAKE_UP.as.same} ·{' '}
@@ -102,9 +113,24 @@ export function ScheduledBlock({
                     {state}
                   </p>
                 )}
+                {w.waits?.command && (
+                  <p className="text-muted-foreground text-xs">
+                    {WAKE_UP.waitCheck}{' '}
+                    <code className="wrap-anywhere font-mono">{w.waits.command}</code>
+                  </p>
+                )}
+                {seen && (
+                  <p className="wrap-anywhere whitespace-pre-line text-muted-foreground text-xs">
+                    {seen}
+                  </p>
+                )}
                 <p className="text-sm">“{w.note}”</p>
                 <p className="text-muted-foreground text-xs">
-                  {[WAKE_UP.setBy(w.setBy, ago(w.setAt, now)), costSentence(w)]
+                  {[
+                    WAKE_UP.setBy(w.setBy, ago(w.setAt, now)),
+                    waits ? WAKE_UP.waitNote : null,
+                    costSentence(w),
+                  ]
                     .filter(Boolean)
                     .join(' · ')}
                 </p>
@@ -113,7 +139,7 @@ export function ScheduledBlock({
                     {WAKE_UP.wakeNow}
                   </Button>
                   <Button size="sm" variant="ghost" onClick={() => run(w, 'cancel')}>
-                    {WAKE_UP.cancelName}
+                    {waits ? WAKE_UP.cancelWait : WAKE_UP.cancelName}
                   </Button>
                 </div>
               </li>

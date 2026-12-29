@@ -4,8 +4,12 @@ import {
   costSentence,
   costShort,
   inWords,
+  lastLook,
   nextWakeUp,
   stateWords,
+  stillWaits,
+  waitsLine,
+  waitWords,
   wakeUpMark,
   wakeUpPrompt,
   wokenWords,
@@ -131,5 +135,48 @@ describe('a wake-up’s prompt in the chat', () => {
     expect(
       wakeUpPrompt('Check the deploy [Vitrine wake-up w-3f2a9c1d · x at 1:00 · due 2:00]'),
     ).toBeNull();
+  });
+});
+
+describe('one that waits for something to happen', () => {
+  const waits: NonNullable<WakeUpView['waits']> = {
+    for: 'the checks of pull request 12',
+    kind: 'pull',
+    until: NOW + 6 * HOUR,
+    looks: 4,
+    lookedAt: NOW - 2 * 60_000,
+    said: '3 of 8 checks still run',
+    trouble: false,
+    result: null,
+  };
+  const waiting = wake({ at: NOW + 6 * HOUR, waits });
+
+  test('its row says what for and until when; its mark until when', () => {
+    expect(waitsLine({ wakeUps: [waiting] }, NOW)).toMatch(
+      /^Waits for the checks of pull request 12, until (18:02|6:02 PM)$/,
+    );
+    const mark = wakeUpMark({ wakeUps: [waiting] }, NOW, 'en-GB');
+    expect(mark?.short).toBe('until 18:02');
+    expect(mark?.attention).toBe(false);
+    expect(mark?.label).toStartWith(
+      'Waits for the checks of pull request 12, until 18:02 at the latest, then wakes as it is, with its own note: “Check the deploy”.',
+    );
+  });
+
+  test('the last look, and one that failed, with when', () => {
+    expect(lastLook(waiting, NOW)).toMatch(/^Last look 2\D.*: 3 of 8 checks still run$/);
+    const failed = { ...waits, trouble: true, said: 'gh: no network' };
+    expect(lastLook(wake({ waits: failed }), NOW)).toMatch(
+      /^The last look, .+, failed: gh: no net/,
+    );
+    expect(lastLook(wake(), NOW)).toBeNull();
+  });
+
+  test('once it has happened, or its last moment came, it is due like any other', () => {
+    const happened = wake({ at: NOW, waits: { ...waits, result: 'happened' } });
+    expect(stillWaits(happened, NOW)).toBe(false);
+    expect(waitWords(happened, NOW)).toBeNull();
+    expect(wakeUpMark({ wakeUps: [happened] }, NOW)?.short).toBe('Wake-up due');
+    expect(waitsLine({ wakeUps: [wake()] }, NOW)).toBeNull();
   });
 });

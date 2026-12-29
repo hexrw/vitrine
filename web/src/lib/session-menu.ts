@@ -33,7 +33,7 @@ import { type ChosenControls, sdkControls } from './sdk-controls';
 import { continueEntry, type SessionCan, sessionCan } from './session-can';
 import type { GroupChoices } from './session-groups';
 import { noTerminal, paneOf, removeWords } from './session-kind';
-import { nextWakeUp, whenWords } from './wake-ups';
+import { nextWakeUp, stillWaits, whenWords } from './wake-ups';
 
 export type SessionAction =
   | 'open'
@@ -535,6 +535,7 @@ function wakeUpEntries(s: HostedSession, ctx: SessionMenuContext): MenuEntry<Ses
   const busy = running && s.status === 'busy';
   const waits = running && s.status === 'waiting';
   const branch = w.as === 'branch';
+  const now = ctx.now ?? Date.now();
   return [
     {
       id: 'wakeUpNow',
@@ -555,7 +556,7 @@ function wakeUpEntries(s: HostedSession, ctx: SessionMenuContext): MenuEntry<Ses
     },
     {
       id: 'cancelWakeUp',
-      label: WAKE_UP.cancel(whenWords(w.at, ctx.now ?? Date.now())),
+      label: stillWaits(w, now) ? WAKE_UP.cancelWait : WAKE_UP.cancel(whenWords(w.at, now)),
       name: WAKE_UP.cancelName,
       group: 'state',
     },

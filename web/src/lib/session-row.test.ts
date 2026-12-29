@@ -120,6 +120,17 @@ describe('secondLine: only a session with something to say has one', () => {
     expect(line(cut)).toEqual({ text: LIFECYCLE.interrupted, tone: 'plain' });
   });
 
+  test('what a session waits for, while it rests or sleeps; not while it works', () => {
+    const waits = { for: 'run 77 to end', kind: 'run', until: NOW + HOUR, result: null };
+    const wakeUps = [
+      { id: 'w-1', at: NOW + HOUR, as: 'same', state: 'active', note: 'Go on', waits },
+    ] as unknown as HostedSession['wakeUps'];
+    const said = { text: expect.stringMatching(/^Waits for run 77 to end, until /), tone: 'plain' };
+    expect(line({ state: 'running', status: 'idle', wakeUps })).toEqual(said as never);
+    expect(line({ sleptWhy: 'wake-up', sleptAt: NOW, wakeUps })).toEqual(said as never);
+    expect(line({ state: 'running', status: 'busy', wakeUps })?.text).not.toContain('Waits for');
+  });
+
   test('no second line, and no line of a comfortable list, says Idle or Sleeping', () => {
     for (const quiet of [
       { state: 'running', status: 'idle' },

@@ -296,8 +296,15 @@ describe('what each layer contributes', () => {
         title: 'Deploy check',
         start: L(2026, 12, 16, 14),
         ref: { kind: 'session', hostedId: 'h-1' },
+        note: 'check the deploy',
       }),
     ]);
+    // One that waits for something stands at its last moment, and says so.
+    const waits = { for: 'run 77 to end', result: null } as WakeUpView['waits'];
+    const waiting = { ...wake('w-3', L(2026, 12, 16, 14)), waits } as WakeUpView;
+    expect(wakeUpItems([{ ...session, wakeUps: [waiting] }], from, to)[0]?.note).toBe(
+      'Waits for run 77 to end until now at the latest: check the deploy',
+    );
   });
 
   test('routine runs: past ones with their outcome, coming ones from the rule, each opening its routine', () => {

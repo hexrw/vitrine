@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import type { HostedAutoAccept, HostedSession, Session } from '@shared/types';
+import type { HostedAutoAccept, HostedSession, Session, WakeUpView } from '@shared/types';
 import { grouped, keyHint, MENU_GROUPS, type MenuEntry } from './row-menu';
 import type { GroupChoices } from './session-groups';
 import {
@@ -253,6 +253,16 @@ describe('a row’s menu, by state', () => {
     expect(entry(menu, 'cancelWakeUp')?.name).toBe('Cancel the wake-up');
     const busy = sessionMenu(hosted({ status: 'busy', wakeUps: [wakeUp] }), ctx());
     expect(entry(busy, 'wakeUpNow')?.disabled).toBe('it is working');
+    // One that waits for something has no time to name.
+    const waits = { for: 'run 77 to end', result: null } as WakeUpView['waits'];
+    const waiting = sessionMenu(
+      hosted({ wakeUps: [{ ...wakeUp, waits }] as WakeUpView[] }),
+      ctx({ now: at - 3_600_000 }),
+    );
+    expect(entry(waiting, 'cancelWakeUp')).toMatchObject({
+      label: 'Cancel what it waits for',
+      name: 'Cancel the wake-up',
+    });
     // One in a branch interrupts nothing.
     const branch = { ...wakeUp, as: 'branch' };
     const both = sessionMenu(hosted({ status: 'busy', wakeUps: [branch] }), ctx());
