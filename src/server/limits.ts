@@ -43,7 +43,7 @@ import {
 import { AccountsFile, type FileAccount } from '../core/agent/limits-file.ts';
 import type { Db } from '../core/db.ts';
 import { dayKey, raiseNotification } from '../core/inbox.ts';
-import { heldByPlan, planShareRules, type Unattended } from '../core/plan-share.ts';
+import { heldByPlan, heldLine, planShareRules, type Unattended } from '../core/plan-share.ts';
 import { timePrefs } from '../core/reminders.ts';
 import * as t from '../core/schema.ts';
 import { getSettings } from '../core/settings.ts';
@@ -888,7 +888,7 @@ export const togetherLines = (
   prefs: TimePrefs = {},
 ): string[] => together.flatMap((t) => togetherWords(t, (at) => resetClock(at, now, prefs)) ?? []);
 
-export const agoText = (at: number, now: number): string => {
+const agoText = (at: number, now: number): string => {
   const min = Math.max(0, Math.round((now - at) / 60_000));
   return min < 60 ? `${min} min ago` : `${Math.round(min / 60)} h ago`;
 };
@@ -945,4 +945,28 @@ export async function planLimitsLines(
       : [planLimitsLine(db, now)];
   if (file.problem) lines.push(`accounts file not used: ${file.problem}`);
   return lines;
+}
+
+/** `vitrine usage`, and what the helper reads, as lines: each account's windows, all of them together, what waits. */
+export function usageLines(
+  d: Pick<LimitsNow, 'accounts' | 'together'>,
+  o: {
+    now: number;
+    held: PlanHeld | null;
+    keepFrom: number;
+    prefs?: TimePrefs;
+    whose?: 'you' | 'the owner';
+  },
+): string[] {
+  const { now, prefs = {} } = o;
+  const accounts = d.accounts.flatMap((a) => [
+    `${a.label ?? 'The account in use'}${a.active && d.accounts.length > 1 ? ' (active)' : ''}, read ${agoText(a.readAt, now)}`,
+    ...a.windows.map((w) => `  ${windowLine(w, now, prefs)}`),
+  ]);
+  const waits = o.held
+    ? `Work that starts by itself: ${heldLine(o.held, (at) => resetClock(at, now, prefs), o.whose).replace('Held', 'held')}`
+    : o.keepFrom > 0
+      ? `Work that starts by itself runs; it waits once ${o.keepFrom}% of the 5-hour window is used (planKeepFrom)`
+      : 'Work that starts by itself runs, whatever is used (planKeepFrom is 0)';
+  return [...accounts, ...togetherLines(d.together, now, prefs), waits];
 }

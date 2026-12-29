@@ -1335,6 +1335,10 @@ export const WAKE_UP = {
     now: 'Carry on now',
     nowNote: 'Types the prompt to go on now, whatever the caps and the limit',
     cancel: 'Do not carry on after the limit',
+    carriedOn: 'Told to carry on',
+    /** The palette's entry for each session that waits for a limit's reset. */
+    palette: (title: string) => `Carry on now, before the plan limit resets: ${title}`,
+    paletteWords: 'continue resume held stopped usage limit reset wake',
   },
   /** The switch in a session's menu, and New session's start option. */
   carryOnSwitch: 'Carry on after a limit',

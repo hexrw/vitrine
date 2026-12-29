@@ -2,46 +2,12 @@
 // window comes to at this rate, and whether work that starts by itself waits. From the readings
 // Vitrine keeps: it asks nobody and changes nothing, so a session may run it too.
 import { open } from '../core/db.ts';
-import { heldByPlan, heldLine, planShareRules } from '../core/plan-share.ts';
+import { heldByPlan, planShareRules } from '../core/plan-share.ts';
 import { timePrefs } from '../core/reminders.ts';
 import { getSettings } from '../core/settings.ts';
-import {
-  agoText,
-  type LimitsNow,
-  planLimitsLine,
-  readLimitsNow,
-  resetClock,
-  togetherLines,
-  windowLine,
-} from '../server/limits.ts';
-import type { TimePrefs } from '../shared/time-format.ts';
-import type { PlanHeld } from '../shared/types.ts';
+import { planLimitsLine, readLimitsNow, usageLines } from '../server/limits.ts';
 import type { CommandSpec, Input } from './args.ts';
 import { insideSession } from './common.ts';
-
-/** The answer as lines: each account's windows, all of them together, what waits. */
-export function usageLines(
-  d: Pick<LimitsNow, 'accounts' | 'together'>,
-  o: {
-    now: number;
-    held: PlanHeld | null;
-    keepFrom: number;
-    prefs?: TimePrefs;
-    whose?: 'you' | 'the owner';
-  },
-): string[] {
-  const { now, prefs = {} } = o;
-  const accounts = d.accounts.flatMap((a) => [
-    `${a.label ?? 'The account in use'}${a.active && d.accounts.length > 1 ? ' (active)' : ''}, read ${agoText(a.readAt, now)}`,
-    ...a.windows.map((w) => `  ${windowLine(w, now, prefs)}`),
-  ]);
-  const waits = o.held
-    ? `Work that starts by itself: ${heldLine(o.held, (at) => resetClock(at, now, prefs), o.whose).replace('Held', 'held')}`
-    : o.keepFrom > 0
-      ? `Work that starts by itself runs; it waits once ${o.keepFrom}% of the 5-hour window is used (planKeepFrom)`
-      : 'Work that starts by itself runs, whatever is used (planKeepFrom is 0)';
-  return [...accounts, ...togetherLines(d.together, now, prefs), waits];
-}
 
 async function run(input: Input): Promise<void> {
   const db = open();

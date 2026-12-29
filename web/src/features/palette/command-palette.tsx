@@ -54,6 +54,7 @@ import {
   Sun,
   Tags,
   Ticket,
+  TimerReset,
   Trash2,
   Upload,
   Vault,
@@ -61,6 +62,7 @@ import {
 import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { herdrStatusQuery, hostedSessionsQuery } from '@/api/hosted';
+import { useWakeUpAction } from '@/api/lifecycle';
 import { searchQuery } from '@/api/page-queries';
 import { boardQuery, projectsQuery, settingsQuery } from '@/api/queries';
 import { lockVault } from '@/api/vault';
@@ -127,7 +129,7 @@ import {
 } from '@/lib/glossary-reminders';
 import { REMOTE_PALETTE } from '@/lib/glossary-remote';
 import { ROUTINES } from '@/lib/glossary-routines';
-import { AFTER_SLEEP, TERMINAL } from '@/lib/glossary-terminal';
+import { AFTER_SLEEP, TERMINAL, WAKE_UP } from '@/lib/glossary-terminal';
 import {
   ADD_MAILBOX,
   EXPORT_VAULT,
@@ -155,6 +157,7 @@ import { sessionMark } from '@/lib/session-tint';
 import { findShortcuts } from '@/lib/shortcuts';
 import { activeAtOf, nextNeedingYou, shortAgo, sortSessions, stateOf } from '@/lib/terminal-list';
 import { cn } from '@/lib/utils';
+import { nextWakeUp } from '@/lib/wake-ups';
 import { entryTitle } from '../board/entry-title';
 import { lastBoardSearch } from '../board/last-search';
 import { setHelperOpen } from '../helper/helper-store';
@@ -362,6 +365,7 @@ export default function CommandPalette({
     run();
   };
   const carryOn = useCarryOnAction();
+  const wakeUp = useWakeUpAction();
   // What had the focus before the palette opened: the New session dialog gives it back there.
   const before = useRef<Element | null>(null);
   const toNewSession = (search: { new: true; project?: string; from?: 'github' }) =>
@@ -1035,6 +1039,28 @@ export default function CommandPalette({
           words: `${AFTER_SLEEP.paletteWords} ${h.cwd}`,
           icon: MoonStar,
           run: then(() => carryOn.run(held)),
+        },
+      ];
+    }),
+    // After a plan limit: each session Vitrine is to carry on, now rather than at the reset.
+    ...hostedList.flatMap((h) => {
+      const next = nextWakeUp(h);
+      if (!next?.limit) return [];
+      return [
+        {
+          id: `carry-on:limit:${h.id}`,
+          label: WAKE_UP.limit.palette(hostedTitle(h)),
+          words: `${WAKE_UP.limit.paletteWords} ${h.cwd}`,
+          icon: TimerReset,
+          run: then(() =>
+            wakeUp.mutate(
+              { id: next.id, action: 'now' },
+              {
+                onSuccess: () => toast.success(WAKE_UP.limit.carriedOn),
+                onError: (e) => toast.error(WAKE_UP.failed, { description: e.message }),
+              },
+            ),
+          ),
         },
       ];
     }),
