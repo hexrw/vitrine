@@ -65,6 +65,7 @@ const envOf = (which: Which): Record<string, string> => ({
   VITRINE_COMPUTER_NAME: which === 'first' ? 'First' : 'Second',
   VITRINE_LINK_LOOPBACK: '1',
   VITRINE_PROVIDER_SYNC: 'off',
+  VITRINE_MOVES_SWEEP_MS: '1000',
   VITRINE_TAILSCALE_BIN: NO_PROGRAM,
   VITRINE_IOREG_BIN: NO_PROGRAM,
   VITRINE_PMSET_BIN: NO_PROGRAM,
@@ -118,12 +119,16 @@ async function startServer(which: Which): Promise<void> {
 const pieces: string[] = [];
 /** How many more pieces pass. */
 let pass = Number.POSITIVE_INFINITY;
+/** Nothing passes any more once the second was asked to start the session. */
+let deafAfterStart = false;
+let deaf = false;
 const line = Bun.serve({
   hostname: '127.0.0.1',
   port: 0,
   idleTimeout: 0,
   async fetch(req) {
     const url = new URL(req.url);
+    if (deaf) return new Response('gone', { status: 502 });
     if (req.method === 'PUT') {
       if (pass <= 0) return new Response('gone', { status: 502 });
       pass--;
@@ -136,7 +141,8 @@ const line = Bun.serve({
     const res = await fetch(to, { method: req.method, headers, body, signal: req.signal }).catch(
       () => null,
     );
-    return res ?? new Response('gone', { status: 502 });
+    if (deafAfterStart && url.pathname.endsWith('/start')) deaf = true;
+    return deaf || !res ? new Response('gone', { status: 502 }) : res;
   },
 });
 
@@ -476,6 +482,49 @@ describe('a session moved to a linked computer', () => {
     expect(notifications.map((n) => n.title)).toContain('Not moved to Second: The footer');
   }, 60_000);
 
+  test('kept here though nobody knows whether it arrived: the copy there is put aside', async () => {
+    deafAfterStart = true;
+    expect((await begin('first', { folder: there })).status).toBe(200);
+    await until(
+      'its word does not come',
+      async () => (await move('first'))?.canKeepHere === true && deaf,
+      30_000,
+      () => move('first'),
+    );
+    await until('it runs there', async () => (await board('second')).includes(sid));
+    // It may run there: until the person says otherwise it does not wake here.
+    const [row] = (await hosted('first')).filter((s) => s.claudeSessionId === sid);
+    const wake = await asked('first', 'POST', `/api/hosted-sessions/${row?.id}/wake`);
+    expect(wake.status).toBe(409);
+    await page('first', 'POST', `/api/sessions/${sid}/move/keep`);
+    expect((await move('first'))?.state).toBe('kept');
+    await until('it runs here', async () =>
+      (await hosted('first')).some((s) => s.claudeSessionId === sid && s.status === 'idle'),
+    );
+    deafAfterStart = false;
+    deaf = false;
+    await until('the second has heard of it', async () =>
+      rows<{ state: string }>('second', 'SELECT state FROM moves ORDER BY started_at DESC').every(
+        (r) => r.state === 'undone',
+      ),
+    );
+    expect(await board('second')).not.toContain(sid);
+    expect(transcripts('second')).toEqual([]);
+    expect(existsSync(there)).toBe(false);
+    expect(rows('first', 'SELECT * FROM moves WHERE owed = 1')).toEqual([]);
+    // The parts are gone; what the copy's page held there is kept in one file, and the row names it.
+    expect(readdirSync(join(homeOf('first'), 'moves'))).toEqual([]);
+    const [folder = '', ...more] = readdirSync(join(homeOf('second'), 'moves'));
+    expect([more, readdirSync(join(homeOf('second'), 'moves', folder))]).toEqual([[], ['before']]);
+    const [last] = rows<{ kept: string }>(
+      'second',
+      'SELECT kept FROM moves ORDER BY started_at DESC LIMIT 1',
+    );
+    const files = JSON.parse(last?.kept ?? '[]') as string[];
+    expect(files.length > 0 && files.every((path) => existsSync(path))).toBe(true);
+    rmSync(join(homeOf('second'), 'moves', folder), { recursive: true });
+  }, 90_000);
+
   test('cut after the second piece it goes on where it was, and arrives whole', async () => {
     await cutAfterTwo();
     const before = readFileSync(transcripts('first')[0] ?? '');
@@ -559,10 +608,12 @@ describe('a session moved to a linked computer', () => {
     await give('first', 'host');
     const back = await plan('second');
     expect([back.inTheWay, back.folder]).toEqual([[], realpathSync(repos.here)]);
-    const res = await begin('second');
+    // Asked to finish what it is at first: a prompt of its own, and then it goes.
+    const res = await begin('second', { when: 'wrap-up' });
     expect(`${res.status} ${res.ok ? '' : await res.text()}`).toBe('200 ');
-    const gone = readFileSync(transcripts('second')[0] ?? '');
     await over('second');
+    const gone = readFileSync(transcripts('second')[0] ?? '');
+    expect(gone.toString()).toContain('this session is about to move to another computer');
 
     expect(transcripts('first')).toHaveLength(1);
     expect(readFileSync(transcripts('first')[0] ?? '').equals(gone)).toBe(true);

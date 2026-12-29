@@ -380,8 +380,9 @@ export async function unpackConversation(
   }
 }
 
-const KEPT = 'went-on-';
-/** Whether a file of `aside` holds lines written after the conversation had arrived. */
+/** How the name of such a file begins; a move's tidying leaves it. */
+export const KEPT = 'went-on-';
+/** Whether a file of `aside` holds what was written after the session had arrived. */
 export const isKept = (name: string): boolean => name.startsWith(KEPT);
 
 /**

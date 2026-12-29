@@ -10,7 +10,7 @@ import { mkdir, open, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { atomic, type Db } from '../../core/db.ts';
 import { withSdkStatus } from '../../core/hosted.ts';
-import { type RaiseResult, raiseQuietly } from '../../core/inbox.ts';
+import { raiseQuietly } from '../../core/inbox.ts';
 import { markSlept } from '../../core/lifecycle.ts';
 import { packConversation } from '../../core/move/conversation.ts';
 import { dropMoveRefs } from '../../core/move/git.ts';
@@ -404,7 +404,12 @@ export class MoveOut {
       if (!row) return;
       const move = recordOf(row);
       const act = nextAct(move);
-      if (act.act === 'nothing') return this.#ended(row);
+      if (act.act === 'nothing') {
+        // Kept here: no step takes the pack back.
+        if (row.state === 'kept') await tidySession(moveDir(id));
+        this.#ended(row);
+        return;
+      }
       try {
         if (act.act === 'ask') await this.#ask(row);
         else if (act.act === 'undo') {
@@ -441,9 +446,9 @@ export class MoveOut {
   }
 
   /** The last word on a move that did not work: the person may have gone meanwhile. */
-  #ended(row: MoveRow): RaiseResult | null {
-    if (row.state !== 'undone' || row.why === 'cancelled') return null;
-    return raiseQuietly(
+  #ended(row: MoveRow): void {
+    if (row.state !== 'undone' || row.why === 'cancelled') return;
+    raiseQuietly(
       this.#db,
       {
         kind: 'remote-access',

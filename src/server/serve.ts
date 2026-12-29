@@ -112,7 +112,8 @@ import { type BridgeSocket, TerminalBridge } from './terminals.ts';
 
 /** How long after a start several notices of one kind are one (src/core/inbox.ts foldTogether). */
 const START_NOTICES_MS = 60_000;
-/** How often a move that nobody finished, or that a computer still has to hear of, is looked at. */
+/** How often a move that nobody finished, or that a computer still has to hear of, is looked at; the
+ * environment's VITRINE_MOVES_SWEEP_MS is for tests. */
 const MOVES_SWEEP_MS = 60_000;
 /** Between two steps of the hourly purge. */
 const PURGE_PAUSE_MS = 100;
@@ -564,7 +565,7 @@ export function serve({
   const movesLeft = setInterval(() => {
     moves.in.sweep();
     moves.out.sweep().catch((error: unknown) => console.error('vitrine: moves:', error));
-  }, MOVES_SWEEP_MS);
+  }, Number(process.env.VITRINE_MOVES_SWEEP_MS) || MOVES_SWEEP_MS);
   const board = new LinkBoard({ db, self });
   const links = linkApp({ db, hub, board, pairing: linking, moves: moves.in });
   const terminals: TerminalBridge = new TerminalBridge({

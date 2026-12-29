@@ -69,13 +69,15 @@ async function codeOf(run: Promise<unknown>): Promise<unknown> {
 /** All a pack must leave as it was: the branch, every ref, the index's bytes, the stash, the files. */
 async function footprint(folder: string) {
   const index = join(folder, (await git(folder, 'rev-parse', '--git-path', 'index')).trim());
+  // First: a plain `git status` may write the times it found into the index.
+  const status = await statusOf(folder);
   return {
     head: await git(folder, 'rev-parse', 'HEAD'),
     branch: await git(folder, 'branch', '--show-current'),
     refs: await git(folder, 'for-each-ref'),
     stash: await git(folder, 'stash', 'list'),
     index: createHash('sha256').update(readFileSync(index)).digest('hex'),
-    status: await statusOf(folder),
+    status,
   };
 }
 

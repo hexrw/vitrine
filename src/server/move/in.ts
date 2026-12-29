@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import type { Db } from '../../core/db.ts';
 import { getHosted, liveRecordOf, updateHosted, withSdkStatus } from '../../core/hosted.ts';
 import { unarchive } from '../../core/lifecycle.ts';
-import { claudeWorktree } from '../../core/move/conversation.ts';
+import { claudeWorktree, KEPT } from '../../core/move/conversation.ts';
 import {
   PACK_LIST,
   partsOf,
@@ -559,7 +559,7 @@ export class MoveIn {
         if (row.there === 'arrived') {
           // It ran here for a while: what its page gained is kept beside its conversation.
           const said = exportRecords(db, row.sessionId, { exact: true });
-          const file = join(moveDir(id), 'before', 'kept-records.json');
+          const file = join(moveDir(id), 'before', `${KEPT}records.json`);
           await mkdir(join(moveDir(id), 'before'), { recursive: true, mode: 0o700 });
           await writeFile(file, JSON.stringify(said), { mode: 0o600 });
           kept.push(file);
@@ -571,7 +571,8 @@ export class MoveIn {
         }
         kept.push(...(await this.#takeOut(id)));
       }
-      if (kept.length === 0) await tidySession(moveDir(id), arrival);
+      // The parts go; what is nowhere else stays, by its name (isKept).
+      await tidySession(moveDir(id), arrival);
       setMove(db, id, {
         state: 'undone',
         at: Date.now(),
