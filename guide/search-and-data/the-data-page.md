@@ -12,6 +12,6 @@ keywords: [data page, database, tables, rows, sql, query, sqlite, raw data, expo
 2. Choose a table at the left. "Find in text columns" finds rows by a word, and a column's filter compares its values.
 3. Open a row to see all of it with the rows that belong to it. It can be copied as JSON.
 
-The SQL tab takes one `SELECT` at a time and stops it after 5 seconds. In a terminal: `vitrine sql "SELECT title FROM sessions LIMIT 5"`. What you have written and not sent is not read there.
+The SQL tab takes one `SELECT` at a time and stops it after 5 seconds. In a terminal: `vitrine sql "SELECT name, project FROM sessions LIMIT 5"`. What you have written and not sent is not read there.
 
 To take your data elsewhere, make a [backup](backup-and-restore.md).
