@@ -23,6 +23,7 @@ import type { Db } from './db.ts';
 import { needsBriefs } from './decisions.ts';
 import { givenTitles } from './given-titles.ts';
 import { withBoardFacts } from './hosted-rows.ts';
+import { notShown } from './moves.ts';
 import { openCounts, openQuestionCounts } from './records.ts';
 import { clip } from './redact.ts';
 import * as t from './schema.ts';
@@ -159,6 +160,8 @@ export function desktopNow(
     const { id, kind, tool } = request;
     held.set(request.sessionId, { id, kind, tool, whole: wholeOf(request, settings) });
   }
+  // One that has moved to another computer waits there, as on the board (listSessions).
+  const elsewhere = notShown(db);
   const rows: Row[] = db
     .select({
       id: t.sessions.id,
@@ -173,7 +176,8 @@ export function desktopNow(
       archived: t.sessions.archived,
     })
     .from(t.sessions)
-    .all();
+    .all()
+    .filter((row) => !elsewhere.has(row.id));
   const questions = openQuestionCounts(db);
   const actions = openCounts(db, 'action');
   const checks = checkBriefs(db, null);

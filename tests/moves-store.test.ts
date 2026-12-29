@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Db, open } from '../src/core/db.ts';
+import { desktopNow } from '../src/core/desktop.ts';
 import { createHosted, getHosted, toHosted } from '../src/core/hosted.ts';
 import { withBoardFacts } from '../src/core/hosted-rows.ts';
 import { indexSession } from '../src/core/indexer.ts';
@@ -24,9 +25,11 @@ import {
   underWay,
   wakeRefusal,
 } from '../src/core/moves.ts';
+import { createRecord } from '../src/core/records.ts';
 import * as t from '../src/core/schema.ts';
 import { importHistory } from '../src/core/sessions.ts';
 import { listSessions } from '../src/core/store.ts';
+import { listTodo } from '../src/core/todo.ts';
 
 const ROOT = mkdtempSync(join(tmpdir(), 'vitrine-moves-'));
 const kept = { home: process.env.VITRINE_HOME, claude: process.env.CLAUDE_CONFIG_DIR };
@@ -149,6 +152,19 @@ describe('where a session is', () => {
     expect(importHistory(db)).toBe(0);
     expect(wakeRefusal(db, SID)).toBe('Moved to Second on 3 January 2027: open it there');
     expect(movedOf(db, SID)).toMatchObject({ computer: { id: 'c2', name: 'Second' }, url: null });
+  });
+
+  test('gone: what it left open waits there, not here', () => {
+    const record = createRecord(db, SID, { kind: 'question', text: 'Which one?' }, 'agent');
+    const waits = () => [
+      listTodo(db, 'open').items.map((i) => i.record.id),
+      desktopNow(db, []).count,
+    ];
+    expect(waits()).toEqual([[record?.id], 1]);
+    const id = move('out', { step: 5 });
+    expect(waits()).toEqual([[record?.id], 1]);
+    setMove(db, id, { state: 'over', step: 9, there: 'arrived', post: post(1) });
+    expect(waits()).toEqual([[], 0]);
   });
 
   test('coming back it stays away until it has arrived, and is then here again', () => {

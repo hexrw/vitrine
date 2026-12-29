@@ -26,6 +26,7 @@ import { refOf } from './card.ts';
 import { atomic, type Db } from './db.ts';
 import { givenTitles } from './given-titles.ts';
 import { getHosted } from './hosted.ts';
+import { notShown } from './moves.ts';
 import {
   createRecord,
   findByKey,
@@ -215,15 +216,19 @@ export function listTodo(db: Db, view: TodoView, now = Date.now()): TodoResponse
           isNotNull(t.workRecords.closedAt),
           gte(t.workRecords.closedAt, now - times.retentionDays * DAY_MS),
         );
+  // What a session that has moved to another computer left open is done there.
+  const elsewhere: ReadonlySet<string> = view === 'open' ? notShown(db) : new Set();
   const ids = db
-    .select({ id: t.workRecords.id })
+    .select({ id: t.workRecords.id, session: t.workRecords.sessionId })
     .from(t.workRecords)
     .where(where)
     .orderBy(desc(t.workRecords.updatedAt), desc(t.workRecords.id))
     .all()
+    .filter((r) => !elsewhere.has(r.session))
     .map((r) => r.id);
   const records = todoRecords(db, ids);
-  const undelivered = view === 'open' ? undeliveredAnswers(db) : [];
+  const undelivered =
+    view === 'open' ? undeliveredAnswers(db).filter((q) => !elsewhere.has(q.sessionId)) : [];
   // An answer for a session that is gone waits for no prompt: apart, not on its way.
   const gone = goneSessions(
     db,
