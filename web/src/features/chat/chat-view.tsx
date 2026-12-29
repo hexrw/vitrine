@@ -1207,6 +1207,7 @@ export default function ChatView({
           {inSheet && (
             <PhoneCards
               sessionId={sessionId}
+              cwd={cwd}
               active={active}
               request={card?.kind === 'request' ? card.request : null}
               pending={live?.sdk?.pending ?? 0}

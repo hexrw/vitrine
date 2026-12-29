@@ -250,7 +250,7 @@ export function SessionMenu({
     return (
       <>
         <Button
-          variant="outline"
+          variant="ghost"
           size="icon-sm"
           data-session-menu=""
           aria-haspopup="dialog"
