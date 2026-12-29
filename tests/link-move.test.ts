@@ -34,7 +34,15 @@ import type {
   SessionResponse,
 } from '../src/shared/types.ts';
 import { cleanUp, dirtyWork, git, statusOf, testRoot, twoCheckouts } from './move-repositories.ts';
-import { type Daemon, MAIN, type Sandbox, sandbox, startDaemon, vitrine } from './sessions-env.ts';
+import {
+  type Daemon,
+  MAIN,
+  type Sandbox,
+  sandbox,
+  startDaemon,
+  vitrine,
+  writeFakeClaude,
+} from './sessions-env.ts';
 
 type Which = 'first' | 'second';
 interface Computer {
@@ -433,6 +441,39 @@ describe('a session moved to a linked computer', () => {
     ]);
     expect(await statusOf(repos.here)).toBe(status);
     expect(await git(repos.here, 'for-each-ref', 'refs/vitrine')).toBe('');
+  }, 60_000);
+
+  test('a start that fails there takes everything back, says why, and it runs here', async () => {
+    pass = Number.POSITIVE_INFINITY;
+    const { fakeClaude } = computers.second.box;
+    writeFileSync(
+      fakeClaude,
+      '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "99.0.0 (Claude Code)"; exit 0; fi\necho "No conversation found"\nexit 1\n',
+    );
+    try {
+      expect((await begin('first', { folder: there })).status).toBe(200);
+      await until(
+        'it is taken back',
+        async () => (await move('first'))?.state === 'undone',
+        40_000,
+        () => move('first'),
+      );
+    } finally {
+      writeFakeClaude(fakeClaude);
+    }
+    const now = await move('first');
+    expect(now?.why).toContain('Claude Code ended there with 1');
+    await until('it runs here', async () =>
+      (await hosted('first')).some((s) => s.claudeSessionId === sid && s.status === 'idle'),
+    );
+    expect([existsSync(there), transcripts('second')]).toEqual([false, []]);
+    expect((await hosted('second')).filter((s) => s.claudeSessionId === sid)).toEqual([]);
+    expect(rows('second', 'SELECT * FROM work_records')).toEqual([]);
+    expect(readdirSync(join(homeOf('second'), 'moves'))).toEqual([]);
+    expect(await git(repos.there, 'worktree', 'list')).not.toContain('shop-footer');
+    expect(await git(repos.there, 'branch', '--list', 'feature/*')).toBe('');
+    const { notifications } = await page<InboxResponse>('first', 'GET', '/api/inbox');
+    expect(notifications.map((n) => n.title)).toContain('Not moved to Second: The footer');
   }, 60_000);
 
   test('cut after the second piece it goes on where it was, and arrives whole', async () => {
