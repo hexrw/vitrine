@@ -115,6 +115,8 @@ describe('help', () => {
         'mark',
         'type',
         'card',
+        'charter',
+        'lesson',
         'ls',
         'edit',
         'rm',
