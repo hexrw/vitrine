@@ -139,7 +139,8 @@ describe('vitrine routine', () => {
     );
     expect((await asOwner(['show', 'Morning review'])).err).toBe('');
     expect((await asOwner(['show', 'Morning review'])).out).toEndWith(', done: one is stale\n');
-  });
+    // About a dozen runs of the command, one after the other: over the default five seconds on a slow machine.
+  }, 20_000);
 
   test('permissions, model and effort: shown, kept over an edit; bypass refused', async () => {
     const add = (...options: string[]) =>
