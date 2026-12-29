@@ -681,6 +681,9 @@ describe('the reads’ steps', () => {
     expect(stepLabel({ tool: 'session_changes', subject: 'Docs', count: 3 })).toBe(
       'Read what “Docs” changed: 3 files',
     );
+    expect(stepLabel({ tool: 'list_answers', subject: 'Docs', count: 2 })).toBe(
+      'Read what you answered “Docs”: 2 answers',
+    );
     expect(stepLabel({ tool: 'waiting_on_me', count: 1 })).toBe('Read what waits on you: 1 thing');
   });
 });
