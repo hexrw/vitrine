@@ -249,6 +249,7 @@ export class MoveOut {
           repository: null,
           folder: { path: found.top, state: 'free' },
           freeBytes: null,
+          folds: false,
           conversation: 'none',
           elsewhere: false,
           record: 'none',
