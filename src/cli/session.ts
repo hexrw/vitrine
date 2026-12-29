@@ -28,10 +28,21 @@ import { dropForRemoved } from '../core/lifecycle.ts';
 import { localUrl } from '../core/paths.ts';
 import { forgetReadMark } from '../core/read-marks.ts';
 import { withSelfReasons } from '../core/self-control.ts';
+import {
+  type Caps,
+  capLine,
+  capRefusal,
+  runningNow,
+  type Starter,
+  sessionCaps,
+  starterOf,
+} from '../core/session-cap.ts';
 import { withThreads } from '../core/session-links.ts';
-import { runsInside, titleNow } from '../core/session-sends.ts';
+import { runsInside, senderOf, titleNow } from '../core/session-sends.ts';
 import { readLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
+import { mayStartByItself } from '../core/start-gate.ts';
+import { tellHeld } from '../core/start-held.ts';
 import { newSessionPrompt } from '../core/ticket-start.ts';
 import { whereLine, whereNow, whereOf, wherePhrase } from '../core/where-running.ts';
 import { archiveSessions, withLifecycle } from '../daemon/archive.ts';
@@ -367,6 +378,41 @@ function sleepCommand(input: Input): void {
 
 // --------------------------------------------------------------------- new
 
+/** How often `--wait` asks again; tests make it short. */
+const waitMs = () => Number(process.env.VITRINE_START_POLL_MS) || 5000;
+
+/**
+ * Whether a session may be started now: the caps on running sessions, and for one started from
+ * inside a Claude Code session this machine's load (src/core/start-gate.ts), which `wait` waits
+ * out. The owner at a shell is only told of the load.
+ */
+async function mayStart(caps: Caps, wait: boolean, what: string): Promise<Starter> {
+  const db = open();
+  const starter = starterOf(senderOf(db, { id: '', claudeSessionId: null, title: null }));
+  let hold = mayStartByItself('session');
+  if (hold && starter === 'owner') console.error(`${hold.words}: started all the same`);
+  else if (hold) {
+    tellHeld(db, hold, `a new session a session asked for (${what})`);
+    if (!wait) {
+      die(
+        `held: ${hold.words}. Nothing was started and nothing is queued. Do the work here, or run this again with --wait and run_in_background: true: it starts the session once the machine has room.`,
+        2,
+      );
+    }
+    console.log(`held: ${hold.words}; starts once the machine has room`);
+    while (hold) {
+      await Bun.sleep(waitMs());
+      hold = mayStartByItself('session');
+      if (hold) tellHeld(db, hold, `a new session a session asked for (${what})`);
+    }
+  }
+  if (starter === 'owner' && caps.all === 0) return starter;
+  const running = runningNow(db, await daemon(() => call('list', {})));
+  const over = capRefusal(caps, running, starter);
+  if (over) die(over, 2);
+  return starter;
+}
+
 async function newCommand(input: Input): Promise<void> {
   const folder = resolve(input.str('folder') ?? '.');
   try {
@@ -406,6 +452,8 @@ async function newCommand(input: Input): Promise<void> {
     ticket: input.str('ticket')?.trim() || null,
     start: !input.flag('no-start'),
   });
+  const caps = sessionCaps(settings);
+  const starter = await mayStart(caps, input.flag('wait'), input.str('title') ?? folder);
   const askedAt = Date.now();
   const session = await daemon(() =>
     call('create', {
@@ -424,6 +472,10 @@ async function newCommand(input: Input): Promise<void> {
   if (started) sentFirst(open(), started, prompt, askedAt);
   const pid = session.pid === null ? '' : ` (pid ${session.pid})`;
   console.log(`started ${session.id}${pid} in ${session.cwd}`);
+  if (starter !== 'owner') {
+    const running = runningNow(open(), await daemon(() => call('list', {})));
+    console.log(capLine(caps, running, starter));
+  }
   if (prompt && prompt !== typed) console.log(`starts on the ticket: ${prompt}`);
   if (backing === 'chat') {
     // No terminal to attach to, and none that asks about the folder: it was checked before.
@@ -1205,6 +1257,12 @@ export const SESSION: CommandSpec[] = [
         '--no-start) and the setting ticketStartsWork on, the session starts on it at once with ' +
         'the setting ticketStartPrompt, its key, title and link filled in from what Vitrine knows ' +
         'of it; a --prompt always comes first.',
+      'From inside a Claude Code session the start is held while this machine is critical (load ' +
+        'or memory; `vitrine presence` says): it exits 2 and nothing is queued, or with --wait ' +
+        '(run it in the background) it waits and then starts. It is also refused, with exit 2 ' +
+        'and the count, over the caps on running sessions: 3 that one session started and 6 that ' +
+        'sessions, routines and the Master started together, unless Settings, This machine’s ' +
+        'load, says otherwise. The answer to a start says how many run of how many.',
     ],
     args: [{ name: 'folder', help: 'the folder claude works in' }],
     options: [
@@ -1216,6 +1274,11 @@ export const SESSION: CommandSpec[] = [
         type: 'string',
         metavar: 'KEY',
         help: 'the ticket it is for: with no --prompt it starts on it at once (ticketStartPrompt)',
+      },
+      {
+        name: 'wait',
+        type: 'boolean',
+        help: 'from inside a session: while this machine is under load, wait for it to have room',
       },
       {
         name: 'no-start',

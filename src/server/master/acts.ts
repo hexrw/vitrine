@@ -8,9 +8,11 @@
 import { deliverNow } from '../../core/answers.ts';
 import type { Db } from '../../core/db.ts';
 import { setKeepAwake } from '../../core/lifecycle.ts';
+import { capRefusal, runningNow, sessionCaps } from '../../core/session-cap.ts';
 import { readLive } from '../../core/sessions.ts';
 import { getSettings } from '../../core/settings.ts';
 import { createWorktree } from '../../core/start.ts';
+import { mayStartByItself } from '../../core/start-gate.ts';
 import { newSessionPrompt } from '../../core/ticket-start.ts';
 import { archiveSessions, putToSleep } from '../../daemon/archive.ts';
 import { call, hello, promptSender } from '../../daemon/client.ts';
@@ -45,6 +47,8 @@ export interface StartInput {
   ticket?: string | null;
   /** What it runs in, asked for by name; absent: the setting startBacking. */
   backing?: HostedBacking;
+  /** Started at once by the master, with no card the owner pressed: held and capped as such. */
+  byItself?: boolean;
 }
 
 export interface MasterActs {
@@ -131,6 +135,18 @@ export function daemonActs(
         hello: () => hello(socket),
       });
       if (notSdk) throw new Error(notSdk);
+      if (input.byItself) {
+        // Not pressed by the owner: held while this machine is under load, and counted.
+        const hold = mayStartByItself('session');
+        if (hold) {
+          throw new Error(
+            `Held: ${hold.words}. Nothing was started; the owner may start it by hand, or ask again later.`,
+          );
+        }
+        const running = runningNow(db, await call('list', {}, opts));
+        const over = capRefusal(sessionCaps(settings), running, 'master');
+        if (over) throw new Error(over);
+      }
       const session = await call(
         'create',
         {

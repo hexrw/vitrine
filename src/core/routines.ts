@@ -119,7 +119,7 @@ export function limitsOf(r: RoutineRow, l: RoutineLimits) {
   };
 }
 
-export type StartWhy = 'off' | 'routine-day' | 'day' | 'spend' | 'at-once';
+export type StartWhy = 'off' | 'routine-day' | 'day' | 'spend' | 'at-once' | 'sessions';
 
 export interface StartRefusal {
   why: StartWhy;

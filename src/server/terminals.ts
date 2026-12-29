@@ -33,6 +33,7 @@ import { GitHubAccess } from '../core/repositories.ts';
 import { resumableList } from '../core/resumable.ts';
 import { searchResumable } from '../core/resume-search.ts';
 import { secret } from '../core/secrets.ts';
+import { capRefusal, runningNow, sessionCaps } from '../core/session-cap.ts';
 import {
   createGroup,
   forgetMember,
@@ -797,6 +798,12 @@ export class TerminalBridge {
         own: this.#options.ownFeatures,
       });
       if (notSdk) return c.json({ error: notSdk }, 409);
+      // The owner's own cap, off until they set one: they started it, so nothing else holds it.
+      const caps = sessionCaps(settings);
+      if (caps.all > 0) {
+        const over = capRefusal(caps, runningNow(db, await call('list', {}, opts)), 'owner');
+        if (over) return c.json({ error: over }, 409);
+      }
       // A ticket named and no prompt: the ticket's first prompt is made here (ticket-start.ts),
       // passed as `prompt`, which every daemon's `create` takes.
       const resume = text('resume');

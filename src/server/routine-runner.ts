@@ -66,10 +66,19 @@ import {
 import { runCommand } from '../core/run.ts';
 import { sayHere } from '../core/say.ts';
 import { MINUTE, type ScheduleWhy } from '../core/schedule.ts';
-import { gapAround, moveEntry, noteWhy, type ScheduleRow } from '../core/schedule-store.ts';
+import {
+  gapAround,
+  gapSince,
+  moveEntry,
+  noteWhy,
+  type ScheduleRow,
+} from '../core/schedule-store.ts';
 import * as t from '../core/schema.ts';
+import { capRefusal, runningNow, sessionCaps } from '../core/session-cap.ts';
 import { readLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
+import { mayStartByItself } from '../core/start-gate.ts';
+import { tellHeld } from '../core/start-held.ts';
 import { getSession } from '../core/store.ts';
 import { withLifecycle } from '../daemon/archive.ts';
 import { DaemonUnavailable } from '../daemon/client.ts';
@@ -110,12 +119,16 @@ export interface RoutineRunnerOptions {
   };
 }
 
+/** Said of a run that waited for this machine to have room. */
+const LATE_BY_LOAD = 'late: this machine was under load';
+
 const WHY_OF: Record<StartRefusal['why'], ScheduleWhy> = {
   off: 'off',
   'routine-day': 'routine-runs',
   day: 'day-runs',
   spend: 'day-spend',
   'at-once': 'at-once',
+  sessions: 'at-once',
 };
 
 const LATE_WORDS = {
@@ -210,6 +223,16 @@ export class RoutineRunner {
     });
   }
 
+  /** A run that would start a session over the cap on running sessions (src/core/session-cap.ts). */
+  #overCap(r: RoutineRow, byId: Map<string, HostedSession>): StartRefusal | null {
+    if (r.action !== 'start') return null;
+    const goesOn = r.sessionMode === 'continued' && byId.get(r.continueHostedId ?? '');
+    if (goesOn && goesOn.state === 'running') return null;
+    const caps = sessionCaps(getSettings(this.#db));
+    const words = capRefusal(caps, runningNow(this.#db, [...byId.values()]), `routine:${r.id}`);
+    return words ? { why: 'sessions', words, setting: 'startedSessionsAtOnce', wait: false } : null;
+  }
+
   // ---------------------------------------------------------------- the tick
 
   #dueEntries(now: number): ScheduleRow[] {
@@ -275,6 +298,8 @@ export class RoutineRunner {
     now: number,
   ): Promise<boolean> {
     let changed = false;
+    // This machine under load holds what came due (src/core/start-gate.ts), never a Run now.
+    const gate = mayStartByItself('routine');
     for (const entry of due) {
       const r = entry.targetId ? getRoutine(this.#db, entry.targetId) : null;
       if (!r || r.state === 'deleted' || r.state === 'dismissed' || r.state !== 'active') {
@@ -298,7 +323,11 @@ export class RoutineRunner {
         if (entry.why !== 'starting') noteWhy(this.#db, entry.id, 'starting', now);
         continue;
       }
-      const late = p.trigger === 'schedule' && now - dueAt > entry.lateMs;
+      const behind = p.trigger === 'schedule' && now - dueAt > entry.lateMs;
+      // A run that was held did not miss its time: it runs once it may, whatever `missed` says,
+      // unless the clock stopped meanwhile.
+      const waited = entry.why === 'load' && !gapSince(this.#db, dueAt);
+      const late = behind && !waited;
       const gap = late ? gapAround(this.#db, dueAt) : null;
       const lateWhy = late
         ? `late: ${LATE_WORDS[gap?.why === 'asleep' ? 'asleep' : 'down']}`
@@ -355,9 +384,16 @@ export class RoutineRunner {
         changed = true;
         continue;
       }
-      const refused = this.#refusal(r, p.trigger !== 'now', byId, now);
+      if (gate && p.trigger !== 'now') {
+        if (entry.why !== gate.why) noteWhy(this.#db, entry.id, gate.why, now);
+        tellHeld(this.#db, gate, `the routine ${r.name}`);
+        continue;
+      }
+      const refused =
+        this.#refusal(r, p.trigger !== 'now', byId, now) ??
+        (p.trigger === 'now' ? null : this.#overCap(r, byId));
       if (refused?.wait) {
-        if (entry.why !== 'at-once') noteWhy(this.#db, entry.id, 'at-once', now);
+        if (entry.why !== 'at-once' && !waited) noteWhy(this.#db, entry.id, 'at-once', now);
         continue;
       }
       if (refused) {
@@ -393,8 +429,8 @@ export class RoutineRunner {
         countedAt: now,
         outcome: 'running',
         attempt: p.attempt,
-        late: late ? 1 : 0,
-        why: lateWhy,
+        late: behind ? 1 : 0,
+        why: lateWhy ?? (behind ? LATE_BY_LOAD : null),
       });
       changed = true;
       void this.#begin(r, run, byId);
