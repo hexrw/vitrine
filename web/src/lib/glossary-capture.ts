@@ -8,6 +8,8 @@ export const CAPTURE = {
   session: (folder: string) => `New session in ${folder}`,
   send: 'Send',
   keys: 'Enter sends, Shift+Enter starts a new line, Escape hides.',
+  /** What Escape does, beside its key. */
+  hides: 'hides',
   nowhere: 'Turn the Master on, or start a session in a folder first: then a prompt can go there.',
   failed: 'Could not send it',
   sent: { master: 'Sent to the Master', session: 'A new session has it' },
