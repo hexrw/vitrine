@@ -207,7 +207,16 @@ describe('a line’s look', () => {
 
   test('a request held here says its question before the list read last knows it', () => {
     const early = dialog({ kind: 'question', tool: 'AskUserQuestion', action: null, asking: null });
-    const questions = [{ question: 'Where to?', header: null, multiSelect: false, options: [] }];
+    const questions = [
+      {
+        question: 'Where to?',
+        header: null,
+        multiSelect: false,
+        options: [],
+        answer: null,
+        notes: null,
+      },
+    ];
     expect(dialogWords(early, { kind: 'question', questions })).toBe('Where to?');
     expect(dialogWords(early, { kind: 'plan', questions: null })).toMatch(/^Claude has a plan/);
   });
