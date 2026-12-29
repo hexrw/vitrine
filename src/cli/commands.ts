@@ -48,7 +48,7 @@ const ORDER = [
   'hooks', 'hook', 'mcp',
   'slot status', 'slot queue', 'slot acquire', 'slot release', 'slot keep', 'slot unkeep',
   'slot count', 'slot on', 'slot off',
-  'classify', 'compact', 'compact path', 'wake', 'remind', 'routine', 'suggest',
+  'classify', 'compact', 'compact path', 'wake', 'wake-check', 'remind', 'routine', 'suggest',
   'access', 'vault run', 'vault code', 'vault find', 'vault list', 'vault get', 'vault add',
   'mail boxes', 'mail folders', 'mail list', 'mail search', 'mail read', 'mail code', 'mail link',
   'system open-url', 'system open-folder', 'system show-file', 'system run', 'system list', 'system log', 'system cancel',

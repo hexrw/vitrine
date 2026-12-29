@@ -1,13 +1,17 @@
 // `vitrine wake`: a session asks to be woken later with a note to itself (docs/scheduling.md).
 //   wake (--in DURATION | --at WHEN) [--as same|compacted|fresh|branch] [--focus TEXT]
 //        [--remind-owner] NOTE
+//   wake (--when-file PATH | --when-session ID [idle|ended|waiting] | --when-run ID |
+//         --when-pr N [checks|merged|comment]) [--by WHEN] [--as ...] NOTE
+//   wake-check COMMAND NOTE [--every DURATION] [--by WHEN] [--as ...]     (src/cli/wake-when.ts)
 //   wake --list [--all] [--json]       wake --cancel ID|all
 // It writes its row itself, as `vitrine notify` does; the server's clock (src/server/scheduler.ts)
 // delivers it. Only a session Vitrine runs ($VITRINE_TERMINAL) can be woken, and only itself; one
 // that is not hosted may have its note passed to the owner instead (--remind-owner). Before it sets
 // anything it reads how large the session's context is and how long its prompt cache lives, and
 // says what the wake will read again and what to do about it (the context rule, wakePlan).
-// Exit codes: 0 set, 2 refused by a cap or the switch, 3 not a session Vitrine runs, 1 otherwise.
+// Exit codes: 0 set, 2 refused by a cap or the switch, 3 not a session Vitrine runs, 4 nothing set
+// since what it waits for has happened already, 1 otherwise.
 import { spawn } from 'node:child_process';
 import { sessionCaches, transcriptCache } from '../core/cache.ts';
 import { checkHandoff, handoffDir, readContext, saveHandoff } from '../core/compact.ts';
@@ -45,10 +49,12 @@ import { selfCommand } from '../core/self-command.ts';
 import { threadOf } from '../core/session-links.ts';
 import { getSettings } from '../core/settings.ts';
 import { addItem, ensureSession, getSession } from '../core/store.ts';
+import { readWait, saidLine, type WakeWait, waitWords } from '../core/wake-when.ts';
 import { parseDuration, parseWhen } from '../shared/when.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 import { sessionId } from './common.ts';
 import { readStdin } from './compact.ts';
+import { askedWait, EXIT_ALREADY, lastMoment, waitFor } from './wake-when.ts';
 
 const EXIT_REFUSED = 2;
 const EXIT_NOT_HOSTED = 3;
@@ -104,6 +110,8 @@ export function contextLines(
     ruleOn: boolean;
     /** For a branch: the place it takes in the session's thread, from 1. */
     place?: number;
+    /** It waits for something to happen: `at` is the last moment, and it may come any time before. */
+    waits?: boolean;
   },
 ): string[] {
   const out: string[] = [];
@@ -121,6 +129,10 @@ export function contextLines(
     out.push(
       `Context: ${k(f.tokens)} tokens; ${cache} is still alive at ${clock(f.at)}, so ${plan.as === 'branch' ? 'the branch reads it cheaply, as this session would. This session stays up' : 'this session stays up and the wake reads it cheaply'}. Nothing to do.`,
     );
+  } else if (f.waits && plan.as === 'same') {
+    out.push(
+      `Context: ${k(f.tokens)} tokens. This session stays up while ${cache} lives, and a wake till then is cheap; after that it sleeps, and the wake reads it all again${cost ? `, for${cost}` : ''}.`,
+    );
   } else {
     const over = plan.over
       ? f.ruleOn && f.tokens > f.threshold
@@ -128,14 +140,15 @@ export function contextLines(
         : ', more than a wake-up may spend to read again,'
       : '';
     out.push(
-      `Context: ${k(f.tokens)} tokens${over} and ${cache} will be gone by then: reading it all again would cost${cost || ' an unknown amount (no price for its model)'}.`,
+      `Context: ${k(f.tokens)} tokens${over} and ${cache} will be gone by ${f.waits ? 'its last moment' : 'then'}: reading it all again would cost${cost || ' an unknown amount (no price for its model)'}.`,
     );
   }
   if (plan.as === 'same') {
     if (!plan.warm) {
-      out.push(
-        `Woken as it is${plan.by === 'rule' && f.tokens !== null ? ` (${k(f.tokens)} is under the ${k(f.threshold)} threshold)` : ''}. This session sleeps when your turn ends.`,
-      );
+      if (!f.waits)
+        out.push(
+          `Woken as it is${plan.by === 'rule' && f.tokens !== null ? ` (${k(f.tokens)} is under the ${k(f.threshold)} threshold)` : ''}. This session sleeps when your turn ends.`,
+        );
       if (f.tokens !== null && f.tokens >= 100_000) {
         out.push(
           'Cheaper: --as compacted (compacts once your turn ends, your note kept in the handoff; a handoff on standard input keeps more) or --as fresh (a new session in this folder gets your note and handoff).',
@@ -198,7 +211,10 @@ function dueAt(input: Input, now: number): number {
   const inText = input.str('in');
   const atText = input.str('at');
   if ((inText === undefined) === (atText === undefined)) {
-    die('give one of --in DURATION (45m, 2h, 1h30m) or --at WHEN (14:00, "tomorrow 9:00")', 1);
+    die(
+      'give one of --in DURATION (45m, 2h, 1h30m), --at WHEN (14:00, "tomorrow 9:00"), --when-pr, --when-run, --when-file or --when-session',
+      1,
+    );
   }
   if (inText !== undefined) {
     const ms = parseDuration(inText);
@@ -212,19 +228,26 @@ function dueAt(input: Input, now: number): number {
 }
 
 /** The handoff for compacted: the one given on standard input with the note added, or the note alone. */
-function handoffBody(given: Uint8Array | null, id: string, at: number, note: string): Uint8Array {
-  const wake = `## Wake-up ${id}\n\nThis session asked to be woken on ${when(at)} with this note:\n\n> ${note}\n`;
+function handoffBody(given: Uint8Array | null, id: string, at: string, note: string): Uint8Array {
+  const wake = `## Wake-up ${id}\n\nThis session asked to be woken ${at} with this note:\n\n> ${note}\n`;
   if (given) return Buffer.from(`${Buffer.from(given).toString('utf8').trimEnd()}\n\n${wake}`);
   return Buffer.from(
     `# Handoff: waiting for a wake-up\n\n${wake}\nThe conversation's own summary follows the compaction; this handoff only keeps the note.\n`,
   );
 }
 
-async function set(input: Input): Promise<void> {
+async function set(input: Input, command: string | null = null): Promise<void> {
   const sid = sessionId(input);
   const now = Date.now();
-  const at = dueAt(input, now);
-  const note = cleanNote(input.str('note') ?? '');
+  const asks = askedWait(input, command);
+  if (asks.when && (input.str('in') !== undefined || input.str('at') !== undefined)) {
+    die('--in and --at are times: with something to wait for, its last moment is --by', 1);
+  }
+  if (!asks.when && input.str('by') !== undefined) {
+    die('--by is the last moment of a wait for something: give a time with --in or --at', 1);
+  }
+  const at = asks.when ? lastMoment(input.str('by'), now) : dueAt(input, now);
+  const note = cleanNote(asks.note);
   if (!note) die('give the note: what to do when woken, as a sentence for yourself', 1);
   const askedRaw = input.str('as');
   const asked = askedRaw === undefined ? null : isWakeAs(askedRaw) ? askedRaw : null;
@@ -259,15 +282,38 @@ async function set(input: Input): Promise<void> {
       limits,
     );
     if (refused) refusalExit(refused.why, refused.setting, settings[refused.setting]);
+    let wait: WakeWait | null = null;
+    if (asks.when) {
+      const every = command === null ? undefined : input.str('every');
+      const found = await waitFor(asks.when, { db, sid, hosted, settings, now, by: at, every });
+      if ('already' in found) {
+        console.log(
+          `Nothing set, for it has happened already: ${saidLine(found.already.said)}. Go on now.`,
+        );
+        process.exitCode = EXIT_ALREADY;
+        return;
+      }
+      wait = found.wait;
+    }
     const id = newWakeId();
     if (!hosted) {
       createWake(
         db,
-        { id, action: 'notify', hostedId: null, sessionId: sid, at, note, chain: 1, payload: null },
+        {
+          id,
+          action: 'notify',
+          hostedId: null,
+          sessionId: sid,
+          at,
+          note,
+          chain: 1,
+          payload: null,
+          wait,
+        },
         now,
       );
       console.log(
-        `Set: at ${when(at)} (in ${fromNow(at - now)}) the owner gets your note in their Inbox, from this session; ` +
+        `Set: ${wait ? `once it happens (it waits for ${waitWords(wait.on)}), else at ` : 'at '}${when(at)} (in ${fromNow(at - now)}) the owner gets your note in their Inbox, from this session; ` +
           'this session is not woken, since Vitrine does not run it. End your turn saying what you wait for and that the owner will pass it on. ' +
           `vitrine wake --cancel ${id} takes it back.`,
       );
@@ -319,6 +365,10 @@ async function set(input: Input): Promise<void> {
       model: context?.model ?? null,
     };
     const lines: string[] = [];
+    // When it is woken, in words, for the handoff.
+    const due = wait
+      ? `once this has happened: ${waitWords(wait.on)}; else on ${when(at)},`
+      : `on ${when(at)}`;
     if (plan.as === 'compacted' || plan.as === 'fresh') {
       const given = await readStdin();
       if (given) {
@@ -338,7 +388,7 @@ async function set(input: Input): Promise<void> {
             `A compaction of this session is already scheduled (focus "${already.focus}"): the wake-up waits for it.`,
           );
         } else {
-          const path = saveHandoff(dir, sid, handoffBody(given, id, at, note));
+          const path = saveHandoff(dir, sid, handoffBody(given, id, due, note));
           const request = createRequest(db, sid, {
             focus,
             continueAfter: false,
@@ -376,13 +426,22 @@ async function set(input: Input): Promise<void> {
     }
     createWake(
       db,
-      { id, action: 'wake', hostedId: hosted.id, sessionId: sid, at, note, chain, payload },
+      { id, action: 'wake', hostedId: hosted.id, sessionId: sid, at, note, chain, payload, wait },
       now,
     );
+    const whose = plan.as === 'branch' ? 'The branch gets' : 'You get';
     console.log(
       [
-        `Wake-up ${id} set for ${when(at)} (in ${fromNow(at - now)}), ${AS_WORDS[plan.as]}. ${plan.as === 'branch' ? 'The branch gets' : 'You get'} your note then, marked as your own wake-up.`,
-        'End your turn now, saying in one line what you wait for and when you will be back.',
+        ...(wait
+          ? [
+              `Wake-up ${id} waits for ${waitWords(wait.on)}, until ${when(at)} (${fromNow(at - now)} at most), ${AS_WORDS[plan.as]}. Now: ${saidLine(wait.said ?? '')}.`,
+              `Vitrine looks by itself, no model running. ${whose} your note once it has happened, with what was seen, or at that last moment, told that it did not.`,
+              'End your turn now, saying in one line what you wait for.',
+            ]
+          : [
+              `Wake-up ${id} set for ${when(at)} (in ${fromNow(at - now)}), ${AS_WORDS[plan.as]}. ${whose} your note then, marked as your own wake-up.`,
+              'End your turn now, saying in one line what you wait for and when you will be back.',
+            ]),
         ...contextLines(plan, {
           tokens: context?.tokens ?? null,
           lifetimeMs,
@@ -390,6 +449,7 @@ async function set(input: Input): Promise<void> {
           at,
           threshold,
           ruleOn,
+          waits: wait !== null,
           ...(plan.as === 'branch' ? { place: branchPlace(db, sid) } : {}),
         }),
         ...lines,
@@ -416,7 +476,13 @@ function line(row: ScheduleRow, now: number, title?: string | null): string {
           : `in ${fromNow(at - now)}`;
   const how =
     row.action === 'notify' ? 'to the owner' : `${AS_WORDS[p.as]}${p.sleeps ? ', sleeps' : ''}`;
-  return `${row.id}  ${when(at)} (${state})  ${how}  chain ${row.chain}${title ? `  [${title}]` : ''}  "${row.note ?? ''}"`;
+  const wait = readWait(row);
+  const time = !wait
+    ? when(at)
+    : wait.result
+      ? `waited for ${waitWords(wait.on)}: ${saidLine(wait.result.said, 200)}`
+      : `waits for ${waitWords(wait.on)}, until ${when(wait.by)}; ${wait.trouble ? 'the last look failed' : 'last look'}: ${saidLine(wait.said ?? '', 200)}`;
+  return `${row.id}  ${time} (${state})  ${how}  chain ${row.chain}${title ? `  [${title}]` : ''}  "${row.note ?? ''}"`;
 }
 
 function list(input: Input): void {
@@ -457,6 +523,14 @@ function list(input: Input): void {
   }
 }
 
+/** What a cancelled wake-up was to come for. */
+function was(row: ScheduleRow): string {
+  const wait = readWait(row);
+  return wait
+    ? `waited for ${waitWords(wait.on)}`
+    : `was due ${when(row.nextAt ?? Number(row.rule))}`;
+}
+
 function cancel(input: Input): void {
   const sid = sessionId(input);
   const ref = input.str('cancel') ?? '';
@@ -482,9 +556,7 @@ function cancel(input: Input): void {
       ) {
         console.log('its compaction, not started yet, is cancelled too');
       }
-      console.log(
-        `cancelled ${row.id} (was due ${when(row.nextAt ?? Number(row.rule))}): "${row.note ?? ''}"`,
-      );
+      console.log(`cancelled ${row.id} (${was(row)}): "${row.note ?? ''}"`);
     }
   } finally {
     db.sqlite.close();
@@ -494,18 +566,56 @@ function cancel(input: Input): void {
 async function wake(input: Input): Promise<void> {
   if (input.str('cancel') !== undefined) return cancel(input);
   if (input.flag('list')) return list(input);
+  if (input.str('when-exit') !== undefined) {
+    die(
+      'a check command has a command of its own, since vitrine wake never stops at a permission prompt: ' +
+        'vitrine wake-check "<command>" "<note>" [--every 2m] [--by 6h]',
+      1,
+    );
+  }
   return set(input);
 }
+
+const wakeCheck = (input: Input): Promise<void> => set(input, input.str('command') ?? '');
+
+/** The options both commands share: the last moment, how to wake, what the summary keeps. */
+const SHARED: NonNullable<CommandSpec['options']> = [
+  {
+    name: 'as',
+    type: 'string',
+    choices: ['same', 'compacted', 'fresh', 'branch'],
+    help: 'how to wake: as it is, compacted first, as a fresh session, or as a branch of this one (default: by the context)',
+  },
+  {
+    name: 'focus',
+    type: 'string',
+    help: 'with --as compacted: what the summary should keep (default: the note)',
+  },
+  {
+    name: 'remind-owner',
+    type: 'boolean',
+    help: 'in a session Vitrine does not run: the note goes to the owner’s Inbox at the time',
+  },
+  {
+    name: 'by',
+    type: 'string',
+    metavar: 'WHEN',
+    help: 'the last moment of a wait for something (6h, "tomorrow 9:00"; default 12h, at most 7 days): you are woken then anyway, told it did not happen',
+  },
+];
 
 export const WAKE: CommandSpec[] = [
   {
     name: 'wake',
     group: 'run',
-    summary: 'Be woken later with a note to yourself: this session, at a time, once',
+    summary: 'Be woken later with a note to yourself: at a time, or when something has happened',
     details: [
-      'For a wait of more than about ten minutes on something no command can watch: a CI run or ' +
-        'deploy, a review, a limit that resets at a known time, a later check the owner asked ' +
-        'for. Not for polling, waiting on the owner, waits under ten minutes or repeating jobs; ' +
+      'For a wait of more than about ten minutes: a CI run or deploy, a review, another session, ' +
+        'a limit that resets at a known time, a later check the owner asked for. Wait for the ' +
+        'thing itself where you can (--when-pr, --when-run, --when-file, --when-session, or a ' +
+        'check command with vitrine wake-check): Vitrine looks, no model runs meanwhile, and ' +
+        'you are woken when it has happened, or at the last moment (--by) and told it did not. ' +
+        'A time (--in, --at) is for what nothing can look at. Not for polling, waiting on the owner, waits under ten minutes or repeating jobs; ' +
         'not from a subagent. After setting it, end your turn saying what you wait for.',
       'At the time Vitrine types your note into this session, marked as your own wake-up (never ' +
         'as the owner’s, and carrying no approval of theirs), waking it first if it sleeps. A ' +
@@ -523,13 +633,15 @@ export const WAKE: CommandSpec[] = [
         'puts it to sleep when the turn ends.',
       'Caps (Settings, Scheduling; only the owner changes them): pending per session, per ' +
         'session and per day, wake-ups in a row with no word from the owner, the shortest delay, ' +
-        'the furthest date, spend per wake-up and per day at list price. A session Vitrine does ' +
+        'the furthest date, spend per wake-up and per day at list price. A wait counts once, ' +
+        'however long. A session Vitrine does ' +
         'not run cannot be woken: --remind-owner passes the note to the owner’s Inbox at the time.',
       'Exit status: 0 set, 2 refused by a cap or the switch (the answer names the setting), 3 not ' +
-        'a session Vitrine runs, 1 anything else.',
+        'a session Vitrine runs, 4 nothing set since it has happened already (go on), 1 ' +
+        'anything else.',
     ],
     session: true,
-    args: [{ name: 'note', count: '?', help: 'what to do when woken, as a sentence for yourself' }],
+    args: [{ name: 'note', count: '*', help: 'what to do when woken, as a sentence for yourself' }],
     options: [
       {
         name: 'in',
@@ -544,21 +656,36 @@ export const WAKE: CommandSpec[] = [
         help: 'a time: 14:00, "tomorrow 9:00", "fri 14:30", "17 dec 10:00", "2026-12-17 09:00"',
       },
       {
-        name: 'as',
+        name: 'when-pr',
         type: 'string',
-        choices: ['same', 'compacted', 'fresh', 'branch'],
-        help: 'how to wake: as it is, compacted first, as a fresh session, or as a branch of this one (default: by the context)',
+        metavar: 'N',
+        help: 'when the pull request’s checks have ended; with a word before the note: checks, merged, comment. A branch’s name for its checks',
       },
       {
-        name: 'focus',
+        name: 'when-run',
         type: 'string',
-        help: 'with --as compacted: what the summary should keep (default: the note)',
+        metavar: 'ID',
+        help: 'when this CI run (a GitLab pipeline) has ended',
       },
       {
-        name: 'remind-owner',
-        type: 'boolean',
-        help: 'in a session Vitrine does not run: the note goes to the owner’s Inbox at the time',
+        name: 'when-file',
+        type: 'string',
+        metavar: 'PATH',
+        help: 'when the file appears, or changes if it is there: in this session’s folder or worktree',
       },
+      {
+        name: 'when-session',
+        type: 'string',
+        metavar: 'ID',
+        help: 'when another session rests; with a word before the note: idle, ended, waiting (it asks a question)',
+      },
+      {
+        name: 'when-exit',
+        type: 'string',
+        metavar: 'COMMAND',
+        help: 'when a command exits 0: that is vitrine wake-check',
+      },
+      ...SHARED,
       { name: 'list', type: 'boolean', help: 'this session’s wake-ups pending' },
       { name: 'all', type: 'boolean', help: 'with --list: every session’s' },
       { name: 'json', type: 'boolean', help: 'with --list: as JSON' },
@@ -572,11 +699,50 @@ export const WAKE: CommandSpec[] = [
     examples: [
       'vitrine wake --in 2h "Check whether the deploy of PR 412 finished; if green, run the smoke check"',
       'vitrine wake --at "tomorrow 9:00" "The API limit has reset: rerun the import"',
+      'vitrine wake --when-pr 412 "Read the failed checks and fix them; if green, ask for a review"',
+      'vitrine wake --when-pr 412 merged --by 2d "Deploy it and run the smoke check"',
+      'vitrine wake --when-session 3f2a9c1d "Read what it found and go on with the import"',
       `vitrine wake --in 3h --as compacted "Review comments on PR 412" <<'END_HANDOFF'\n# Handoff ...\nEND_HANDOFF`,
       'vitrine wake --at 18:00 --as branch "Check the nightly import and write down what failed"',
       'vitrine wake --list',
       'vitrine wake --cancel w-3f2a9c1d',
     ],
     run: wake,
+  },
+  {
+    name: 'wake-check',
+    group: 'run',
+    summary: 'Be woken with a note to yourself once a command exits 0',
+    details: [
+      'Vitrine runs the command by itself in this session’s folder, with /bin/sh, no profile, a ' +
+        'short environment and this session’s PATH, at most 20 seconds at a time: about every ' +
+        'minute (--every, at least 30s), less often the longer it takes, down to every five ' +
+        'minutes. It exits 0 once what you wait for is there, and its last lines come with your ' +
+        'note. It should look and change nothing. No model runs meanwhile.',
+      'The first run is now: a command that cannot run is refused, one that exits 0 already sets ' +
+        'nothing. Refused too: what Vitrine never runs by itself (Settings, Sessions), Claude, ' +
+        'and heavy work, which waits for the heavy slot.',
+      'It asks for permission as any command you run does. Everything else, --list and --cancel ' +
+        'too, is vitrine wake’s.',
+    ],
+    session: true,
+    args: [
+      { name: 'command', help: 'the check, in quotes: one line for /bin/sh' },
+      { name: 'note', count: '*', help: 'what to do when woken, as a sentence for yourself' },
+    ],
+    options: [
+      {
+        name: 'every',
+        type: 'string',
+        metavar: 'DURATION',
+        help: 'how often to run it at first: 30s, 2m (default 1m)',
+      },
+      ...SHARED,
+    ],
+    examples: [
+      'vitrine wake-check "curl -fsS https://staging.example.com/health" "Run the smoke check"',
+      'vitrine wake-check "test -s out/report.csv" --every 2m --by 6h "Read the report and post it"',
+    ],
+    run: wakeCheck,
   },
 ];
