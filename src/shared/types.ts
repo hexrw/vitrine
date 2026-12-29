@@ -2270,9 +2270,17 @@ export interface SettingOption {
   label: string;
 }
 
+/** Whose a setting is: the computer's it was made on, or the person's on each of their computers. */
+export type SettingOwner = 'computer' | 'person';
+
 interface SettingBase {
   key: keyof AppSettings;
   group: SettingGroupId;
+  /**
+   * person: copied to and from the linked computers (docs/computers.md, "The same on every
+   * computer"). Every setting has one; optional: older servers do not send it.
+   */
+  of?: SettingOwner;
   /**
    * The titled section of its group it sits in, in plain words: every setting of a long group has
    * one, none of a short group. Sections come in the order the registry first names them.

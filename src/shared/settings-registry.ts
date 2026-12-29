@@ -16,7 +16,13 @@ import {
   PERMISSION_OPTION,
 } from './start-options.ts';
 import { TICKET_START_TEMPLATE } from './ticket-start.ts';
-import type { AppSettings, SettingDefinition, SettingGroup, SettingOption } from './types.ts';
+import type {
+  AppSettings,
+  SettingDefinition,
+  SettingGroup,
+  SettingOption,
+  SettingOwner,
+} from './types.ts';
 
 /** A language tag: en, en-US, zh-Hant-TW. */
 export const LANGUAGE_PATTERN = '^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$';
@@ -146,10 +152,20 @@ const SIDEBAR_OPTIONS: SettingOption[] = [
   { value: 'settings', label: 'Settings' },
 ];
 
-/** A definition without its key: the key is its name in DEFINITIONS. */
+/**
+ * A definition without its key: the key is its name in DEFINITIONS. Each says whose it is (`of`).
+ *
+ *   person    how the pages look, read and are ordered. With linked computers it is the same on each
+ *             (src/core/shared-rows.ts), so another computer may change it here
+ *   computer  what Vitrine does, keeps, spends, asks or holds back on this computer, and whatever
+ *             names something on it (a path, the id of a session or a project). Never copied; all
+ *             that is Mac-only (src/server/mac-only.ts) is one of these
+ *
+ * In doubt: the computer's.
+ */
 type Definition = SettingDefinition extends infer D
   ? D extends SettingDefinition
-    ? Omit<D, 'key'>
+    ? Omit<D, 'key' | 'of'> & { of: SettingOwner }
     : never
   : never;
 
@@ -161,6 +177,7 @@ const days = (
   fallback: number,
 ): Definition => ({
   group,
+  of: 'computer',
   type: 'number',
   label,
   description,
@@ -183,6 +200,7 @@ const startChoice = (
   description: string,
 ): Definition => ({
   group: 'sessions',
+  of: 'computer',
   section: 'Starting a session',
   type: 'choice',
   label,
@@ -200,6 +218,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   // ------------------------------------------------------------------------ mode
   advancedMode: {
     group: 'mode',
+    of: 'person',
     type: 'boolean',
     label: 'Advanced mode',
     description:
@@ -209,6 +228,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   // ------------------------------------------------------------------ appearance
   theme: {
     group: 'appearance',
+    of: 'person',
     type: 'choice',
     label: 'Theme',
     description: 'Light, dark, or whatever the system uses.',
@@ -221,6 +241,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   accent: {
     group: 'appearance',
+    of: 'person',
     type: 'choice',
     label: 'Accent',
     description: 'The colour of buttons, links, the focus ring and the chosen row.',
@@ -234,6 +255,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   glass: {
     group: 'appearance',
+    of: 'person',
     type: 'choice',
     label: 'Glass',
     description:
@@ -247,6 +269,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   uiDensity: {
     group: 'appearance',
+    of: 'person',
     type: 'choice',
     label: 'Density',
     description: 'Row heights and paddings in lists, tables, cards and menus.',
@@ -258,6 +281,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   textSize: {
     group: 'appearance',
+    of: 'person',
     type: 'choice',
     label: 'Text size',
     description: 'The size of text across Vitrine; spacing grows with it.',
@@ -272,6 +296,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   chatWidth: {
     group: 'appearance',
+    of: 'person',
     type: 'choice',
     label: 'Chat width',
     description:
@@ -286,6 +311,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   reduceMotion: {
     group: 'appearance',
+    of: 'person',
     type: 'choice',
     label: 'Reduce motion',
     description: 'Animations as the system asks, always reduced, or always on.',
@@ -298,6 +324,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   timeFormat: {
     group: 'appearance',
+    of: 'person',
     type: 'choice',
     label: 'Clock',
     description:
@@ -311,6 +338,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   dateFormat: {
     group: 'appearance',
+    of: 'person',
     type: 'choice',
     label: 'Date format',
     description: 'How dates are written everywhere in Vitrine.',
@@ -326,6 +354,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   // -------------------------------------------------------------------- terminal
   terminalFont: {
     group: 'terminal',
+    of: 'person',
     type: 'choice',
     label: 'Font',
     description:
@@ -345,6 +374,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   terminalFontName: {
     group: 'terminal',
+    of: 'person',
     type: 'text',
     label: 'Custom font',
     description:
@@ -356,6 +386,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   terminalFontSize: {
     group: 'terminal',
+    of: 'person',
     type: 'number',
     label: 'Font size',
     description: 'In pixels; a phone shows it one pixel smaller.',
@@ -367,6 +398,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   terminalLineHeight: {
     group: 'terminal',
+    of: 'person',
     type: 'number',
     label: 'Line height',
     description: 'The height of a line, as a multiple of the font size.',
@@ -377,6 +409,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   terminalCursor: {
     group: 'terminal',
+    of: 'person',
     type: 'choice',
     label: 'Cursor',
     description: 'The shape of the cursor where you type.',
@@ -389,6 +422,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   terminalCursorBlink: {
     group: 'terminal',
+    of: 'person',
     type: 'boolean',
     label: 'Blinking cursor',
     description: 'The cursor blinks while the terminal has the keys.',
@@ -396,6 +430,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   terminalScrollback: {
     group: 'terminal',
+    of: 'person',
     type: 'number',
     label: 'Scrollback',
     description: 'Lines a terminal keeps above its screen to scroll back to.',
@@ -407,6 +442,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   terminalTheme: {
     group: 'terminal',
+    of: 'person',
     type: 'choice',
     label: 'Colours',
     description: 'The app’s own light or dark, or a theme of its own that stays the same in both.',
@@ -422,6 +458,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   // ---------------------------------------------------------------------- layout
   startPage: {
     group: 'layout',
+    of: 'person',
     type: 'choice',
     label: 'Opens on',
     description: 'The page Vitrine’s address opens.',
@@ -434,6 +471,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   sidebarOrder: {
     group: 'layout',
+    of: 'person',
     type: 'list',
     label: 'Sidebar order',
     description: 'The order of the sidebar’s pages; the system pages stay at its foot.',
@@ -444,6 +482,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   sidebarHidden: {
     group: 'layout',
+    of: 'person',
     type: 'list',
     label: 'Hidden from the sidebar',
     description: 'Pages the sidebar leaves out; their keys and links still open them.',
@@ -457,6 +496,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   // ----------------------------------------------------------------------- board
   defaultView: {
     group: 'board',
+    of: 'person',
     type: 'choice',
     label: 'Opens as',
     description:
@@ -473,6 +513,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   boardSort: {
     group: 'board',
+    of: 'person',
     type: 'choice',
     label: 'Order cards by',
     description: 'Everything’s order in a browser that has not chosen its own.',
@@ -485,6 +526,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   density: {
     group: 'board',
+    of: 'person',
     type: 'choice',
     label: 'Card density',
     description:
@@ -497,6 +539,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   hiddenProjects: {
     group: 'board',
+    of: 'computer',
     type: 'list',
     label: 'Projects in Everything',
     description: 'Projects Everything leaves out (their ids); their sessions stay in Vitrine.',
@@ -509,6 +552,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   // -------------------------------------------------------------------- sessions
   sessionsGroup: {
     group: 'sessions',
+    of: 'person',
     section: 'The list',
     type: 'choice',
     label: 'Group by',
@@ -523,6 +567,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   sessionsOrder: {
     group: 'sessions',
+    of: 'person',
     section: 'The list',
     type: 'choice',
     label: 'Order',
@@ -539,6 +584,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   sessionsDensity: {
     group: 'sessions',
+    of: 'person',
     section: 'The list',
     type: 'choice',
     label: 'List density',
@@ -552,6 +598,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   sessionDefaultView: {
     group: 'sessions',
+    of: 'person',
     section: 'Chat',
     type: 'choice',
     label: 'Open a session on',
@@ -565,6 +612,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   chatHookNotes: {
     group: 'sessions',
+    of: 'person',
     section: 'Chat',
     type: 'choice',
     label: 'Show the notes Vitrine’s hooks add',
@@ -579,6 +627,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   voiceInput: {
     group: 'sessions',
+    of: 'computer',
     section: 'Voice',
     type: 'choice',
     label: 'Voice input',
@@ -594,6 +643,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   voiceLanguages: {
     group: 'sessions',
+    of: 'person',
     section: 'Voice',
     type: 'list',
     label: 'Voice languages',
@@ -607,6 +657,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   iconFetch: {
     group: 'sessions',
+    of: 'computer',
     section: 'The list',
     type: 'boolean',
     label: 'Fetch icons',
@@ -616,6 +667,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   sessionNotifications: {
     group: 'sessions',
+    of: 'computer',
     section: 'When a session wants you',
     type: 'boolean',
     label: 'System notifications',
@@ -625,6 +677,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   sessionSleepAfterHours: {
     group: 'sessions',
+    of: 'computer',
     section: 'Sleep and archive',
     type: 'number',
     label: 'Sleep when idle for',
@@ -638,6 +691,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   sessionEagerResume: {
     group: 'sessions',
+    of: 'computer',
     section: 'After a restart',
     type: 'number',
     label: 'Resume after a forced restart',
@@ -652,6 +706,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   sessionRestartWithinHours: {
     group: 'sessions',
+    of: 'computer',
     section: 'After a restart',
     type: 'number',
     label: 'Only if cut off within',
@@ -665,6 +720,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   sessionContinueAfterRestart: {
     group: 'sessions',
+    of: 'computer',
     section: 'After a restart',
     type: 'boolean',
     label: 'Continue interrupted work by itself',
@@ -676,6 +732,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   // never the helper's or the master's: it changes what every session is told.
   thisComputer: {
     group: 'sessions',
+    of: 'computer',
     section: 'Where Vitrine runs',
     type: 'choice',
     label: 'This computer',
@@ -694,6 +751,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   // helper's or the master's.
   keepMacAwake: {
     group: 'sessions',
+    of: 'computer',
     section: 'The Mac’s own sleep',
     type: 'choice',
     label: 'Keep this Mac awake',
@@ -711,6 +769,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   keepAwakeOnBattery: {
     group: 'sessions',
+    of: 'computer',
     section: 'The Mac’s own sleep',
     type: 'boolean',
     label: 'Keep this Mac awake on battery too',
@@ -721,6 +780,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   ticketStartsWork: {
     group: 'sessions',
+    of: 'computer',
     section: 'Starting a session',
     type: 'boolean',
     label: 'Start work on the ticket',
@@ -730,6 +790,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   ticketStartPrompt: {
     group: 'sessions',
+    of: 'computer',
     section: 'Starting a session',
     type: 'text',
     label: 'Ticket’s first prompt',
@@ -752,6 +813,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   ),
   startAddDirs: {
     group: 'sessions',
+    of: 'computer',
     section: 'Starting a session',
     type: 'list',
     label: 'New sessions: other folders',
@@ -765,6 +827,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   sdkSessions: {
     group: 'sessions',
+    of: 'computer',
     section: 'Starting a session',
     type: 'boolean',
     label: 'Sessions through the Agent SDK',
@@ -775,6 +838,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   startBacking: {
     group: 'sessions',
+    of: 'computer',
     section: 'Starting a session',
     type: 'choice',
     label: 'New sessions: runs in',
@@ -786,6 +850,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   coldSendWarn: {
     group: 'sessions',
+    of: 'computer',
     section: 'Costs',
     type: 'boolean',
     label: 'Ask before a costly send',
@@ -795,6 +860,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   coldSendAt: {
     group: 'sessions',
+    of: 'computer',
     section: 'Costs',
     type: 'number',
     label: 'Ask from',
@@ -808,6 +874,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   askSpendUsd: {
     group: 'sessions',
+    of: 'computer',
     section: 'Costs',
     type: 'number',
     label: 'Spend per question',
@@ -822,6 +889,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   askSpendDayUsd: {
     group: 'sessions',
+    of: 'computer',
     section: 'Costs',
     type: 'number',
     label: 'Spend per day, all questions',
@@ -836,6 +904,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   sessionArchiveAfterDays: {
     group: 'sessions',
+    of: 'computer',
     section: 'Sleep and archive',
     type: 'number',
     label: 'Archive when untouched for',
@@ -849,6 +918,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   sessionSelfControl: {
     group: 'sessions',
+    of: 'computer',
     section: 'Sleep and archive',
     type: 'boolean',
     label: 'Sessions may put themselves to sleep and archive themselves',
@@ -867,6 +937,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   ),
   videoRetentionDays: {
     group: 'retention',
+    of: 'computer',
     type: 'number',
     label: 'Move old videos to the trash',
     description:
@@ -887,6 +958,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   ),
   todoRemindAfterDays: {
     group: 'retention',
+    of: 'computer',
     type: 'number',
     label: 'Remind sessions of open items after',
     description:
@@ -907,6 +979,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   // ---------------------------------------------------------------------- helper
   helper: {
     group: 'helper',
+    of: 'computer',
     type: 'boolean',
     label: 'Helper',
     description:
@@ -916,6 +989,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   helperModel: {
     group: 'helper',
+    of: 'computer',
     type: 'choice',
     label: 'Helper model',
     description:
@@ -930,6 +1004,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   helperQuietMinutes: {
     group: 'helper',
+    of: 'computer',
     type: 'number',
     label: 'Start afresh after',
     description:
@@ -942,6 +1017,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   helperAfterQuiet: {
     group: 'helper',
+    of: 'computer',
     type: 'choice',
     label: 'New conversation starts',
     description:
@@ -954,6 +1030,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   helperDailyBudgetUsd: {
     group: 'helper',
+    of: 'computer',
     type: 'number',
     label: 'Daily limit',
     description:
@@ -967,6 +1044,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   helperKeepDays: {
     group: 'helper',
+    of: 'computer',
     type: 'number',
     label: 'Keep conversations for',
     description:
@@ -984,6 +1062,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   // instruction must not reach them.
   master: {
     group: 'master',
+    of: 'computer',
     section: 'Basics',
     type: 'boolean',
     label: 'Master',
@@ -994,6 +1073,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   masterModel: {
     group: 'master',
+    of: 'computer',
     section: 'Basics',
     type: 'choice',
     label: 'Master model',
@@ -1009,6 +1089,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   masterActs: {
     group: 'master',
+    of: 'computer',
     section: 'What it may do',
     type: 'choice',
     label: 'Master acts',
@@ -1024,6 +1105,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   masterConfirm: {
     group: 'master',
+    of: 'computer',
     section: 'What it may do',
     type: 'choice',
     label: 'When the master acts',
@@ -1038,6 +1120,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   masterEventsPerHour: {
     group: 'master',
+    of: 'computer',
     section: 'Limits',
     type: 'number',
     label: 'Master entries on events an hour',
@@ -1052,6 +1135,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   masterEventsPerDay: {
     group: 'master',
+    of: 'computer',
     section: 'Limits',
     type: 'number',
     label: 'Master entries on events a day',
@@ -1066,6 +1150,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   masterDailyBudgetUsd: {
     group: 'master',
+    of: 'computer',
     section: 'Limits',
     type: 'number',
     label: 'Master daily limit',
@@ -1080,6 +1165,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   masterSendsPerSessionHour: {
     group: 'master',
+    of: 'computer',
     section: 'Limits',
     type: 'number',
     label: 'Master sends per session an hour',
@@ -1094,6 +1180,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   masterKeepDays: {
     group: 'master',
+    of: 'computer',
     section: 'Memory',
     type: 'number',
     label: 'Keep earlier master conversations for',
@@ -1108,6 +1195,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   masterMemory: {
     group: 'master',
+    of: 'computer',
     section: 'Memory',
     type: 'boolean',
     label: 'Master memory',
@@ -1118,6 +1206,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   masterMemoryNotes: {
     group: 'master',
+    of: 'computer',
     section: 'Memory',
     type: 'boolean',
     label: 'Notes when a conversation closes',
@@ -1128,6 +1217,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   masterOwnRules: {
     group: 'master',
+    of: 'computer',
     section: 'Memory',
     type: 'boolean',
     label: 'Master keeps its own instructions',
@@ -1138,6 +1228,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   masterCheckIns: {
     group: 'master',
+    of: 'computer',
     section: 'Check-ins',
     type: 'boolean',
     label: 'Check-ins',
@@ -1148,6 +1239,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   masterCheckInTimes: {
     group: 'master',
+    of: 'computer',
     section: 'Check-ins',
     type: 'list',
     label: 'Check-in times',
@@ -1163,6 +1255,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   // ----------------------------------------------------------------------- inbox
   inboxMuted: {
     group: 'inbox',
+    of: 'computer',
     type: 'list',
     label: 'Muted kinds',
     description:
@@ -1179,6 +1272,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   inboxQuiet: {
     group: 'inbox',
+    of: 'person',
     type: 'list',
     label: 'Quiet kinds',
     description:
@@ -1194,6 +1288,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   inboxMutedSessions: {
     group: 'inbox',
+    of: 'computer',
     type: 'list',
     label: 'Muted sessions',
     description:
@@ -1207,6 +1302,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   inboxFinishedAfterMinutes: {
     group: 'inbox',
+    of: 'computer',
     type: 'number',
     label: 'Tell of finished work after',
     description:
@@ -1220,6 +1316,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   inboxToasts: {
     group: 'inbox',
+    of: 'person',
     type: 'boolean',
     label: 'Show new warnings',
     description: 'A new warning shows once in the corner of the page you are on.',
@@ -1227,6 +1324,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   inboxKeepDays: {
     group: 'inbox',
+    of: 'computer',
     type: 'number',
     label: 'Keep notifications for',
     description: 'A notification goes for good this many days after it last came in.',
@@ -1241,6 +1339,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   // ------------------------------------------------------------------ compaction
   compactReminders: {
     group: 'compaction',
+    of: 'computer',
     type: 'boolean',
     label: 'Self-compaction',
     description:
@@ -1249,6 +1348,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   compactRemindAt: {
     group: 'compaction',
+    of: 'computer',
     type: 'number',
     label: 'Remind from',
     description:
@@ -1261,6 +1361,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   compactRemindEvery: {
     group: 'compaction',
+    of: 'computer',
     type: 'number',
     label: 'Remind again every',
     description:
@@ -1273,6 +1374,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   compactContinue: {
     group: 'compaction',
+    of: 'computer',
     type: 'boolean',
     label: 'Continue after compacting',
     description:
@@ -1281,6 +1383,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   compactHandoffDir: {
     group: 'compaction',
+    of: 'computer',
     type: 'text',
     label: 'Handoffs folder',
     description:
@@ -1293,6 +1396,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   // ----------------------------------------------------------------------- usage
   usageFlag: {
     group: 'usage',
+    of: 'computer',
     section: 'Heavy use and cost',
     type: 'choice',
     label: 'Flag heavy use',
@@ -1308,6 +1412,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   usageFlagFloorUsd: {
     group: 'usage',
+    of: 'computer',
     section: 'Heavy use and cost',
     type: 'number',
     label: 'Never flag below',
@@ -1321,6 +1426,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   usageShowCost: {
     group: 'usage',
+    of: 'person',
     section: 'Heavy use and cost',
     type: 'boolean',
     label: 'Show cost',
@@ -1330,6 +1436,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   usageSessionKeepDays: {
     group: 'usage',
+    of: 'computer',
     section: 'How long it is kept',
     type: 'number',
     label: 'Keep each session’s usage for',
@@ -1344,6 +1451,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   usageDayKeepDays: {
     group: 'usage',
+    of: 'computer',
     section: 'How long it is kept',
     type: 'number',
     label: 'Keep daily totals for',
@@ -1358,6 +1466,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   planLimits: {
     group: 'usage',
+    of: 'computer',
     section: 'Plan limits',
     type: 'boolean',
     label: 'Read plan limits',
@@ -1367,6 +1476,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   planLimitsRefresh: {
     group: 'usage',
+    of: 'computer',
     section: 'Plan limits',
     type: 'boolean',
     label: 'Refresh plan limits by themselves',
@@ -1376,6 +1486,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   planLimitsWarnAt: {
     group: 'usage',
+    of: 'computer',
     section: 'Plan limits',
     type: 'number',
     label: 'Warn about a plan limit at',
@@ -1389,6 +1500,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   planLimitsAccountsFile: {
     group: 'usage',
+    of: 'computer',
     section: 'Plan limits',
     type: 'text',
     label: 'Accounts file',
@@ -1404,6 +1516,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   // -------------------------------------------------------- permission prompts
   autoAccept: {
     group: 'permissions',
+    of: 'computer',
     type: 'choice',
     label: 'Accept by themselves',
     description:
@@ -1419,6 +1532,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   autoAcceptWaitSeconds: {
     group: 'permissions',
+    of: 'computer',
     type: 'number',
     label: 'Wait first',
     description:
@@ -1432,6 +1546,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   autoAcceptSessions: {
     group: 'permissions',
+    of: 'computer',
     type: 'choice',
     label: 'For which sessions',
     description:
@@ -1446,6 +1561,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   autoAcceptNever: {
     group: 'permissions',
+    of: 'computer',
     type: 'list',
     label: 'Never accept',
     description:
@@ -1460,6 +1576,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   // ------------------------------------------------------------------ scheduling
   schedulerRuns: {
     group: 'scheduling',
+    of: 'computer',
     section: 'All scheduled work',
     type: 'boolean',
     label: 'Let Vitrine wake and start sessions by itself',
@@ -1470,6 +1587,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   wakePendingPerSession: {
     group: 'scheduling',
+    of: 'computer',
     section: 'Wake-ups',
     type: 'number',
     label: 'Wake-ups pending per session',
@@ -1484,6 +1602,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   wakePerSessionDay: {
     group: 'scheduling',
+    of: 'computer',
     section: 'Wake-ups',
     type: 'number',
     label: 'Wake-ups per session per day',
@@ -1498,6 +1617,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   wakePerDay: {
     group: 'scheduling',
+    of: 'computer',
     section: 'Wake-ups',
     type: 'number',
     label: 'Wake-ups per day, all sessions',
@@ -1511,6 +1631,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   wakeMinMinutes: {
     group: 'scheduling',
+    of: 'computer',
     section: 'Wake-ups',
     type: 'number',
     label: 'Shortest delay',
@@ -1525,6 +1646,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   wakeMaxDays: {
     group: 'scheduling',
+    of: 'computer',
     section: 'Wake-ups',
     type: 'number',
     label: 'Furthest ahead',
@@ -1538,6 +1660,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   wakeChainMax: {
     group: 'scheduling',
+    of: 'computer',
     section: 'Wake-ups',
     type: 'number',
     label: 'Wake-ups in a row',
@@ -1552,6 +1675,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   wakeSpendUsd: {
     group: 'scheduling',
+    of: 'computer',
     section: 'Wake-ups',
     type: 'number',
     label: 'Spend per wake-up',
@@ -1566,6 +1690,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   scheduledSpendDayUsd: {
     group: 'scheduling',
+    of: 'computer',
     section: 'All scheduled work',
     type: 'number',
     label: 'Spend per day, all scheduled work',
@@ -1580,6 +1705,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   scheduledAtOnce: {
     group: 'scheduling',
+    of: 'computer',
     section: 'All scheduled work',
     type: 'number',
     label: 'Woken sessions working at once',
@@ -1593,6 +1719,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   scheduledStartsPer10Min: {
     group: 'scheduling',
+    of: 'computer',
     section: 'All scheduled work',
     type: 'number',
     label: 'Wake-ups per 10 minutes',
@@ -1607,6 +1734,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   afterSleep: {
     group: 'scheduling',
+    of: 'computer',
     section: 'All scheduled work',
     type: 'choice',
     label: 'Carry on after the Mac slept',
@@ -1622,6 +1750,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   routineRunsPerDay: {
     group: 'scheduling',
+    of: 'computer',
     section: 'Routines',
     type: 'number',
     label: 'Routine runs a day',
@@ -1636,6 +1765,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   routineMaxWorkMinutes: {
     group: 'scheduling',
+    of: 'computer',
     section: 'Routines',
     type: 'number',
     label: 'Longest routine run',
@@ -1650,6 +1780,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   routineSpendUsd: {
     group: 'scheduling',
+    of: 'computer',
     section: 'Routines',
     type: 'number',
     label: 'Spend per routine run',
@@ -1664,6 +1795,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   routineScriptMinutes: {
     group: 'scheduling',
+    of: 'computer',
     section: 'Routines',
     type: 'number',
     label: 'Longest script run',
@@ -1678,6 +1810,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   routineWhenReads: {
     group: 'scheduling',
+    of: 'computer',
     section: 'Routines',
     type: 'number',
     label: 'Schedules read by the model a day',
@@ -1692,6 +1825,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   reminderPerSessionDay: {
     group: 'scheduling',
+    of: 'computer',
     section: 'Reminders',
     type: 'number',
     label: 'Reminders per session a day',
@@ -1706,6 +1840,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   reminderPerDay: {
     group: 'scheduling',
+    of: 'computer',
     section: 'Reminders',
     type: 'number',
     label: 'Reminders from sessions a day',
@@ -1719,6 +1854,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   weekStart: {
     group: 'scheduling',
+    of: 'person',
     section: 'Calendar',
     type: 'choice',
     label: 'Week starts on',
@@ -1735,6 +1871,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   // ------------------------------------------- the task-type classifier (src/core/classify.ts)
   classifier: {
     group: 'sessions',
+    of: 'computer',
     section: 'The list',
     type: 'boolean',
     label: 'Task-type classifier',
@@ -1746,6 +1883,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   // ------------------------- Vitrine's block in CLAUDE.md (src/hooks/follow-settings.ts writes it)
   instructions: {
     group: 'sessions',
+    of: 'computer',
     section: 'Instructions',
     type: 'choice',
     label: 'Instructions for Claude',
@@ -1762,6 +1900,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   // -------------------------------------------------------- questions (docs/questions.md)
   questionTool: {
     group: 'sessions',
+    of: 'computer',
     section: 'Questions',
     type: 'boolean',
     label: 'Question tool',
@@ -1772,6 +1911,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   questionToolOnly: {
     group: 'sessions',
+    of: 'computer',
     section: 'Questions',
     type: 'boolean',
     label: 'Only Vitrine’s questions',
@@ -1782,6 +1922,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   questionWaitSeconds: {
     group: 'sessions',
+    of: 'computer',
     section: 'Questions',
     type: 'number',
     label: 'Wait for an answer',
@@ -1798,6 +1939,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   // --------------------------------------------------------------- improvements
   improvements: {
     group: 'improvements',
+    of: 'computer',
     section: 'Suggestions',
     type: 'boolean',
     label: 'Let sessions suggest improvements',
@@ -1808,6 +1950,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   promptAudit: {
     group: 'improvements',
+    of: 'computer',
     section: 'Suggestions',
     type: 'boolean',
     label: 'Prompt audit',
@@ -1818,6 +1961,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   improveReviewer: {
     group: 'improvements',
+    of: 'computer',
     section: 'Suggestions',
     type: 'boolean',
     label: 'Review suggestions',
@@ -1828,6 +1972,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   improveModel: {
     group: 'improvements',
+    of: 'computer',
     section: 'Suggestions',
     type: 'choice',
     label: 'Reviewer model',
@@ -1842,6 +1987,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   improveBatchMin: {
     group: 'improvements',
+    of: 'computer',
     section: 'Batches',
     type: 'number',
     label: 'Batch once this many wait',
@@ -1856,6 +2002,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   improveMaxWaitDays: {
     group: 'improvements',
+    of: 'computer',
     section: 'Batches',
     type: 'number',
     label: 'Or once the oldest waited',
@@ -1870,6 +2017,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   improveMinHours: {
     group: 'improvements',
+    of: 'computer',
     section: 'Batches',
     type: 'number',
     label: 'Hours between batches',
@@ -1883,6 +2031,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   improveRunsPerWeek: {
     group: 'improvements',
+    of: 'computer',
     section: 'Batches',
     type: 'number',
     label: 'Batches a week',
@@ -1897,6 +2046,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   improveRunUsd: {
     group: 'improvements',
+    of: 'computer',
     section: 'Spending',
     type: 'number',
     label: 'Spend per batch',
@@ -1911,6 +2061,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   improveBudgetWeekUsd: {
     group: 'improvements',
+    of: 'computer',
     section: 'Spending',
     type: 'number',
     label: 'Spend per week',
@@ -1925,6 +2076,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   improveRunAt: {
     group: 'improvements',
+    of: 'computer',
     section: 'Batches',
     type: 'text',
     label: 'Start batches at',
@@ -1938,6 +2090,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   improveApply: {
     group: 'improvements',
+    of: 'computer',
     section: 'Applying',
     type: 'boolean',
     label: 'Apply approved changes',
@@ -1948,6 +2101,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   improvePrune: {
     group: 'improvements',
+    of: 'computer',
     section: 'Applying',
     type: 'boolean',
     label: 'Prune loop-added rules',
@@ -1962,6 +2116,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   // instruction must not reach them (docs/vault.md).
   vault: {
     group: 'vault',
+    of: 'computer',
     type: 'boolean',
     label: 'Vault',
     description:
@@ -1971,6 +2126,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   vaultLockMinutes: {
     group: 'vault',
+    of: 'computer',
     type: 'number',
     label: 'Lock the vault after',
     description: 'How long the unlocked vault stays open without use before it locks itself.',
@@ -1983,6 +2139,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   vaultBw: {
     group: 'vault',
+    of: 'computer',
     type: 'text',
     label: 'Bitwarden command',
     description:
@@ -1995,6 +2152,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   mailboxes: {
     group: 'vault',
+    of: 'computer',
     type: 'boolean',
     label: 'Mailboxes',
     description:
@@ -2004,6 +2162,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   composio: {
     group: 'composio',
+    of: 'computer',
     type: 'boolean',
     label: 'Composio',
     description:
@@ -2013,6 +2172,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   composioCallsPerHour: {
     group: 'composio',
+    of: 'computer',
     type: 'number',
     label: 'Calls a session may make in an hour',
     description:
@@ -2026,6 +2186,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   composioCallsPerDay: {
     group: 'composio',
+    of: 'computer',
     type: 'number',
     label: 'Calls all sessions may make in a day',
     description:
@@ -2043,6 +2204,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   // helper's or a session's: these keys are taken from every program here.
   panelShortcut: {
     group: 'desktop',
+    of: 'computer',
     type: 'text',
     label: 'Shortcut for the needs-you panel',
     description:
