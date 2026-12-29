@@ -12067,3 +12067,178 @@ export interface DesktopOutcomeRequest {
   /** What a saved action answered. */
   output?: string;
 }
+
+// ---------------------------------------------------------------------------------- worktrees
+
+/**
+ * The one word on a worktree (docs/worktrees.md). safe: nothing is lost with it; work: commits or
+ * files that are nowhere else; in-use: a session, a dev server or a lock holds it; unknown: it could
+ * not be read, or nobody could say whether its commits were merged.
+ */
+export type WorktreeVerdict = 'safe' | 'work' | 'in-use' | 'unknown';
+
+/** What goes with a worktree when it is removed, each ticked by itself. */
+export const WORKTREE_LOSSES = ['commits', 'files', 'ignored'] as const;
+export type WorktreeLoss = (typeof WORKTREE_LOSSES)[number];
+
+/** A session that works or worked in a worktree. */
+export interface WorktreeSession {
+  id: string;
+  title: string | null;
+  /** resting: asleep, and wakes in this folder. ended: stopped, or not known to run. */
+  state: 'running' | 'resting' | 'ended' | 'archived';
+  lastAt: number | null;
+}
+
+/** A changed or untracked file: git's two letters for it, and its path in the worktree. */
+export interface WorktreeFile {
+  status: string;
+  path: string;
+}
+
+export interface WorktreeCommit {
+  sha: string;
+  subject: string;
+}
+
+export interface Worktree {
+  path: string;
+  name: string;
+  /** The project's own checkout, which is never removed. */
+  main: boolean;
+  /** Null when no branch is checked out. */
+  branch: string | null;
+  head: string | null;
+  /** How many files changed or are untracked; null when git did not say. */
+  changed: number | null;
+  /** The first of them. */
+  files: WorktreeFile[];
+  /** Files git ignores that are neither rebuilt by a tool nor the same in the main checkout. */
+  ignored: string[];
+  /** Commits on neither the project's main branch here nor origin's; null when git did not say. */
+  ahead: number | null;
+  /** Commits of the main branch it does not have. */
+  behind: number | null;
+  /** The first of those ahead, newest first. */
+  commits: WorktreeCommit[];
+  merged: 'yes' | 'no' | 'unknown';
+  /** The pull request that merged it, when the forge said so. */
+  pull: { number: number; url: string } | null;
+  /** Newest work first, those that hold it before the rest; at most a few. */
+  sessions: WorktreeSession[];
+  sessionCount: number;
+  /** When a session last worked in it; null when none is known. */
+  usedAt: number | null;
+  /** Stashes made on its branch: they stay in the repository. */
+  stashes: number;
+  /** The one word; null for the main checkout. */
+  verdict: WorktreeVerdict | null;
+  /** The word's reason, one line. */
+  why: string;
+  /** Why it cannot be removed from here whatever is ticked; null when it can. */
+  held: string | null;
+  /** What must be ticked before it is removed; empty for a safe one. */
+  losses: WorktreeLoss[];
+  /** Stands for what was read: a removal of a worktree that changed since is refused. */
+  mark: string;
+}
+
+/** A project's checkout with its worktrees. */
+export interface WorktreeCheckout {
+  project: { id: string; name: string };
+  path: string;
+  /** What they are compared with (origin/main); null when the project has no main branch known. */
+  base: string | null;
+  /** The main checkout first, then the others by name. */
+  trees: Worktree[];
+  /** There are more than are listed. */
+  more: number;
+  /** The command for a new worktree of the project; null when none is set. */
+  setup: string | null;
+  /** Why the list could not be read. */
+  problem: string | null;
+}
+
+/** A worktree removed in the last hour, which can be made again. */
+export interface WorktreeRemoved {
+  id: string;
+  projectId: string;
+  path: string;
+  name: string;
+  /** Null: it was on no branch, and comes back on its commit. */
+  branch: string | null;
+  at: number;
+  /** Until when it is offered. */
+  until: number;
+}
+
+/**
+ * GET /api/worktrees (?project=ID; ?merged=ask asks the forge which pull requests are merged): the
+ * worktrees of each project that has any beside its main checkout.
+ */
+export interface WorktreesResponse {
+  checkouts: WorktreeCheckout[];
+  removed: WorktreeRemoved[];
+  now: number;
+}
+
+/** GET /api/worktrees/size?project=ID&path=PATH: what a worktree takes, counted when asked. */
+export interface WorktreeSize {
+  /** Null when it could not be counted in time. */
+  bytes: number | null;
+  /** The part in folders a tool makes again (node_modules, dist), and their names. */
+  builtBytes: number;
+  built: string[];
+  at: number;
+}
+
+/** POST /api/worktrees/remove (the owner's, on this computer). */
+export interface WorktreeRemoveRequest {
+  project: string;
+  path: string;
+  /** The `mark` of what was shown. */
+  mark: string;
+  /** What the owner ticked. */
+  giveUp?: WorktreeLoss[];
+  /** Its branch too; only when it is merged. */
+  deleteBranch?: boolean;
+}
+export interface WorktreeRemoveResponse {
+  /** What was freed; null when it was not counted. */
+  freed: number | null;
+  branchDeleted: boolean;
+  /** What brings it back; null when its branch went too. */
+  undo: WorktreeRemoved | null;
+}
+
+/** POST /api/worktrees/undo (the owner's, on this computer): makes a removed worktree again. */
+export interface WorktreeUndoRequest {
+  id: string;
+}
+export interface WorktreeUndoResponse {
+  path: string;
+}
+
+/** PUT /api/worktrees/setup (the owner's, on this computer): the command for a new worktree. */
+export interface WorktreeSetupRequest {
+  project: string;
+  command: string | null;
+}
+export interface WorktreeSetupResponse {
+  setup: string | null;
+}
+
+/** Another session whose worktree changes the same files. */
+export interface WorktreeOverlap {
+  session: { id: string; title: string | null };
+  /** The first of the files, by name. */
+  files: string[];
+  count: number;
+}
+
+/** GET /api/worktrees/overlaps: by session, who else is changing its files (names, never content). */
+export interface WorktreeOverlapsResponse {
+  sessions: Record<string, WorktreeOverlap[]>;
+  /** When git was last read; null when it never was. */
+  at: number | null;
+}
