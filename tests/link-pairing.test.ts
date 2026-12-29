@@ -38,7 +38,7 @@ import {
 import { linkApp } from '../src/server/link/routes.ts';
 import { Self } from '../src/server/link/self.ts';
 import { LinkShared } from '../src/server/link/shared.ts';
-import type { LinkFetch } from '../src/server/link/wire.ts';
+import { askOther, type LinkFetch } from '../src/server/link/wire.ts';
 import { CODE_MS, FREE_TRIES, Pairing } from '../src/server/remote/pairing.ts';
 import type { LinkBoard as LinkBoardAnswer, LinkKeyResponse } from '../src/shared/types.ts';
 
@@ -87,8 +87,12 @@ let proxy: (host: string, headers: Headers) => void = () => {};
 /** Run once, before the next board is asked for: what else a computer asks in the middle. */
 let before: ((url: string, init: RequestInit) => Promise<void>) | null = null;
 
+/** Takes the requests in place of the other computer: a test that needs a real connection. */
+let wire: LinkFetch | null = null;
+
 /** Carries a request to the computer its address names, as its remote proxy would. */
 const carry: LinkFetch = async (url, init) => {
+  if (wire) return wire(url, init);
   const { host, pathname } = new URL(url);
   const first = pathname.endsWith('/board') ? before : null;
   if (first) before = null;
@@ -169,6 +173,7 @@ function computer(name: 'a' | 'b'): One {
 beforeEach(() => {
   clock += 3_600_000;
   proxy = () => {};
+  wire = null;
   a = computer('a');
   b = computer('b');
 });
@@ -439,6 +444,39 @@ describe('ending a link', () => {
     b.remote.off();
     expect(await as(a, () => a.pairing.end(id, 'from Settings'))).toEqual({ told: false });
     expect([linksOf(a).length, linksOf(b).length]).toEqual([0, 1]);
+  });
+
+  // The other computer's server closes a connection that was quiet for some seconds. A POST that is
+  // on its way on one then gets no answer, and Bun, which asks a GET again, does not ask it again.
+  test('it is told on a connection of its own, not on one that may be closing', async () => {
+    const { id } = await link();
+    const seen: string[] = [];
+    const there = Bun.listen<{ asked: number }>({
+      hostname: '127.0.0.1',
+      port: 0,
+      socket: {
+        open(socket) {
+          socket.data = { asked: 0 };
+        },
+        data(socket, sent) {
+          socket.data.asked++;
+          seen.push(`${socket.data.asked} ${sent.toString().split(' HTTP/')[0]}`);
+          if (socket.data.asked > 1) socket.end();
+          else socket.write('HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}');
+        },
+      },
+    });
+    const at = `http://127.0.0.1:${there.port}`;
+    wire = (url, init) => fetch(`${at}${new URL(url).pathname}`, init);
+    try {
+      // What the link asked before leaves a connection open.
+      await (await askOther(`${at}/api/link/board`, { timeoutMs: 5000 })).text();
+      expect(await as(a, () => a.pairing.end(id, 'from Settings'))).toEqual({ told: true });
+    } finally {
+      there.stop(true);
+    }
+    expect(seen).toEqual(['1 GET /api/link/board', '1 POST /api/link/forget']);
+    expect(linksOf(a)).toEqual([]);
   });
 
   test('its open stream ends with it', async () => {

@@ -446,6 +446,8 @@ export class LinkPairing {
         method: 'POST',
         key: keyHeader(me.id, key),
         timeoutMs: FORGET_MS,
+        // Said once: unheard, the link stays there, and the key to it still opens.
+        ownConnection: true,
       });
       status = res.status;
       await res.body?.cancel();

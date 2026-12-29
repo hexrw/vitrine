@@ -27,6 +27,11 @@ export interface AskOptions {
   timeoutMs: number;
   /** Ends the request, and an answer still being read. */
   signal?: AbortSignal;
+  /**
+   * On a connection opened for it. One kept from before may be closing at the other end just then:
+   * Bun asks a GET again on a new one, and any other request fails.
+   */
+  ownConnection?: boolean;
   fetch?: LinkFetch;
 }
 
@@ -46,7 +51,7 @@ const noAnswer = (error: unknown): NoAnswer => {
 
 export async function askOther(url: string, options: AskOptions): Promise<Response> {
   const { method = 'GET', key, body, headers, etag, timeoutMs, signal } = options;
-  const { fetch: ask = fetch } = options;
+  const { fetch: ask = fetch, ownConnection = false } = options;
   const ending = new AbortController();
   const end = () => ending.abort();
   if (signal?.aborted) end();
@@ -72,6 +77,7 @@ export async function askOther(url: string, options: AskOptions): Promise<Respon
       // which in Bun makes one of a 304 too.
       redirect: 'manual',
       signal: ending.signal,
+      ...(ownConnection ? { keepalive: false } : {}),
       // Whatever the environment says of certificates.
       tls: { rejectUnauthorized: true },
     } as RequestInit);
