@@ -19,8 +19,10 @@ import {
   Link as LinkIcon,
   type LucideIcon,
   MoonStar,
+  Pause,
   Pencil,
   Pin,
+  Play,
   Repeat,
   Shapes,
   SquareTerminal,
@@ -45,6 +47,7 @@ import { toastFailure } from '@/features/errors/toast-failure';
 import { openIconPicker } from '@/features/icons/picker-host';
 import { openLong } from '@/features/long/long-store';
 import { useBackToNormal } from '@/features/long/use-long-mode';
+import { useLongPause } from '@/features/long/use-pause';
 import { openRemind } from '@/features/reminders/remind-store';
 import { isPairedDevice } from '@/features/remote/caller';
 import { useMode } from '@/hooks/use-mode';
@@ -77,6 +80,8 @@ const PAGE_ICONS: Record<PageAction, LucideIcon> = {
   carryOn: MoonStar,
   makeLong: InfinityIcon,
   backToNormal: Undo2,
+  pauseLong: Pause,
+  goOnLong: Play,
   continueHere: History,
   archive: Archive,
   bringBack: ArchiveRestore,
@@ -207,6 +212,7 @@ export function SessionMenu({
   const { can, cost } = useSessionCan(session, liveWhere);
   const goOn = useContinueHere();
   const backToNormal = useBackToNormal();
+  const pauseLong = useLongPause();
   const programs = useOpenWith();
   // Rename closes the menu itself, in the same render that draws the field (an entry's select
   // renders at once): the menu's focus trap is gone before the field takes the focus.
@@ -252,6 +258,10 @@ export function SessionMenu({
       case 'backToNormal':
         backToNormal(session.id, displayTitle(session).name);
         return;
+      case 'pauseLong':
+      case 'goOnLong':
+        pauseLong(session.id, displayTitle(session).name, id === 'pauseLong');
+        return;
       case 'continueHere':
         goOn.run(session);
         return;
@@ -272,7 +282,7 @@ export function SessionMenu({
       rename: onRename !== undefined,
       resume: true,
       carryOn: carryOn?.state === 'held',
-      ...(long === undefined ? {} : { long: long?.mode === 'long' }),
+      ...(long === undefined ? {} : { long: long?.mode === 'long', longState: long?.state }),
       can,
       cost,
       away: isPairedDevice(),

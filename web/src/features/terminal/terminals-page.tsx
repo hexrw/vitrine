@@ -209,6 +209,8 @@ import {
 } from '@/lib/threads';
 import { cn } from '@/lib/utils';
 import { nextWakeUp, wokenWords } from '@/lib/wake-ups';
+import { PausedAll } from '../long/paused-all';
+import { usePauseAll } from '../long/use-pause';
 import { RemoveForGoodDialog } from '../session/remove-for-good-dialog';
 import { Keys, onMac } from '../shortcuts/keys-view';
 import { ACTIVITY_KEY, ActivityDock, DOCK_WIDTH, TERMINAL_MIN, useWidth } from './activity-dock';
@@ -457,6 +459,7 @@ export function TerminalsPage({
   // A grouping and order this browser has not chosen follow the owner's settings.
   const settingsRead = useQuery(settingsQuery);
   const settings = settingsRead.data?.settings;
+  const pauseAll = usePauseAll();
   // Chat | Terminal: two views of the open session (features/chat/pane-switch.tsx).
   const chatInput = useRef<HTMLTextAreaElement>(null);
   // On a phone a session opens on its chat unless this browser chose the terminal (docs/web.md,
@@ -1367,9 +1370,12 @@ export function TerminalsPage({
             : null
         }
         density={settingsRead.data?.settings.sessionsDensity ?? 'compact'}
+        pauseAll={sessions.some((s) => s.long) ? pauseAll : null}
         notice={
           list.data &&
-          !daemon && (
+          (daemon ? (
+            <PausedAll all={pauseAll} shown={sessions.some((s) => s.long)} />
+          ) : (
             <div
               role="status"
               className="mx-3 my-2 border-mark-waiting border-l-2 pl-2 text-waiting-ink text-xs"
@@ -1379,7 +1385,7 @@ export function TerminalsPage({
                 <Phrase>{TERMINAL.daemonCommand}</Phrase> {TERMINAL.daemonAfter}
               </p>
             </div>
-          )
+          ))
         }
         view={view}
         onView={setView}

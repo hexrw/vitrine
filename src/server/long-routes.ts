@@ -7,7 +7,7 @@ import type { Context, Hono } from 'hono';
 import type { Db } from '../core/db.ts';
 import { getHosted, hostedIdsOf } from '../core/hosted.ts';
 import { memoryMarkdown, viewOf } from '../core/long/export.ts';
-import { type LongOptions, setOptions, setPaused } from '../core/long/keep-store.ts';
+import { type LongOptions, setOptions, setPaused, wordOf } from '../core/long/keep-store.ts';
 import { keepingOf } from '../core/long/keep-view.ts';
 import {
   addLesson,
@@ -41,6 +41,7 @@ import type {
   LongLessonVersionsResponse,
   LongMode,
   LongResponse,
+  LongWord,
 } from '../shared/types.ts';
 import { callerOf } from './gate.ts';
 import { refreshGuard } from './long/keeper.ts';
@@ -80,9 +81,12 @@ interface Whose {
 }
 
 /** Whether a session has a lasting memory, and whether it is in use: what its page asks before it reads it. */
-export function longModeOf(db: Db, sessionId: string): { mode: LongMode } | null {
+export function longModeOf(
+  db: Db,
+  sessionId: string,
+): { mode: LongMode; state: LongWord | null } | null {
   const memory = memoryOf(db, sessionId);
-  return memory ? { mode: memory.mode as LongMode } : null;
+  return memory ? { mode: memory.mode as LongMode, state: wordOf(memory) } : null;
 }
 
 export function longRoutes(

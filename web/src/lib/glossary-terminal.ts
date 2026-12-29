@@ -1333,6 +1333,9 @@ export const WAKE_UP = {
     n === 1 ? '1 wake-up, cancelled when archived' : `${n} wake-ups, cancelled when archived`,
 } as const;
 
+/** What finds Pause all long-living in the palette. */
+export const LONG_PALETTE_WORDS = 'long-living stop hold resume go on by itself nudge budget';
+
 /** Long-living sessions (docs/long-living.md): the menus, New session and the mark on a card. */
 export const LONG = {
   name: 'Long-living',
@@ -1341,12 +1344,12 @@ export const LONG = {
   title: (title: string) => `Make “${title}” long-living`,
   makeButton: 'Make long-living',
   about:
-    'For work of days or weeks. It keeps what it is for in your words, what it learned, and where the work stands; all three come back to it after every compaction. You read and change them on its page.',
+    'For work of days or weeks. What it is for in your words, what it learned and where the work stands come back to it after every compaction. While it has steps left it goes on by itself when you are not there, within the budget in Settings, Sessions. You read, change and pause all of it on its page.',
   purpose: 'What is it for?',
   purposeAbout: 'The job it keeps doing, in a sentence or two. You can write it later on its page.',
   before: (purpose: string) => `Its memory from before comes back as it was: “${purpose}”`,
   startAbout:
-    'Keeps a memory of its own for work of days or weeks, which comes back after every compaction.',
+    'Keeps a memory of its own for work of days or weeks, and goes on by itself while it has steps left.',
   made: (title: string) => `“${title}” is long-living`,
   normal: 'Back to normal',
   normalNote: 'Keeps its memory, which no longer comes back to it',
@@ -1355,6 +1358,16 @@ export const LONG = {
   undo: 'Undo',
   cancel: 'Cancel',
   failed: 'Could not change it',
+  pause: 'Pause going on by itself',
+  pauseNote: 'Nothing is typed into it and no wake-up of its own wakes it',
+  goOn: 'Go on by itself',
+  paused: (title: string) => `“${title}” is paused`,
+  goesOn: (title: string) => `“${title}” goes on by itself`,
+  pauseAll: 'Pause all long-living',
+  goOnAll: 'Have all long-living go on',
+  allPaused: 'All long-living sessions are paused',
+  allGoOn: 'Long-living sessions go on by themselves',
+  goOnShort: 'Go on',
 } as const;
 
 /**

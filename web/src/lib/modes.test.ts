@@ -14,7 +14,7 @@ import { COMPUTERS_PALETTE } from './glossary-computers';
 import { REMOTE_PALETTE } from './glossary-remote';
 import { inboxMenu, inboxPageMenu } from './inbox-menu';
 import { KEYMAP, SCOPES } from './keymap';
-import { lessonMenu } from './long';
+import { lessonMenu, stepMenu } from './long';
 import {
   COLUMN,
   columnShows,
@@ -109,6 +109,7 @@ const BUILT: Record<string, MenuName | keyof typeof PAGE_MENUS> = {
   messageMenu: 'message',
   savedMenu: 'saved',
   lessonMenu: 'lesson',
+  stepMenu: 'longStep',
   improvementMenu: 'improvement',
   changeMenu: 'change',
   memoryMenu: 'memory',
@@ -306,6 +307,7 @@ const MENU_ENTRIES: Record<MenuName, string[]> = {
     ...preparedMenu({ index: 0, count: 2 }, { sendRefusal: null, saved: true }),
     ...preparedMenu({ index: 1, count: 2 }, { sendRefusal: 'Not now.', saved: false }),
   ]),
+  longStep: withSubs([...stepMenu(1, 2), ...stepMenu(2, 2)]),
   lesson: withSubs(
     (['kept', 'candidate', 'dropped', 'merged'] as const).flatMap((state) => [
       ...lessonMenu({ state, pinned: false }),

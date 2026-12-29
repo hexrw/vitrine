@@ -1,11 +1,15 @@
 // A long-living session's memory (src/server/long-routes.ts): its page's query and the owner's
 // writes. The routes take a Claude session's id or a hosted record's.
 import type {
+  LongBoundsRequest,
   LongCharterRequest,
   LongLessonChange,
   LongLessonRequest,
   LongLessonVersionsResponse,
   LongModeRequest,
+  LongNextChange,
+  LongNextRequest,
+  LongPauseRequest,
   LongResponse,
 } from '@shared/types';
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -36,20 +40,25 @@ export type LongWrite =
   | { to: 'mode'; body: LongModeRequest }
   | { to: 'charter'; body: LongCharterRequest }
   | { to: 'lessons'; body: LongLessonRequest }
-  | { to: 'lesson'; lesson: string; body: LongLessonChange };
+  | { to: 'lesson'; lesson: string; body: LongLessonChange }
+  | { to: 'next'; body: LongNextRequest }
+  | { to: 'step'; step: string; body: LongNextChange }
+  | { to: 'pause'; body: LongPauseRequest }
+  | { to: 'bounds'; body: LongBoundsRequest };
+
+/** Where a write goes, under the session's own path. */
+function placeOf(write: LongWrite): string {
+  if (write.to === 'lesson') return `/lessons/${encodeURIComponent(write.lesson)}`;
+  if (write.to === 'step') return `/next/${encodeURIComponent(write.step)}`;
+  return `/${write.to}`;
+}
 
 /** Changes a session's memory; what shows it is asked again. */
 export function useLongWrite() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ id, write }: { id: string; write: LongWrite }) =>
-      api<LongResponse>(
-        path(
-          id,
-          write.to === 'lesson' ? `/lessons/${encodeURIComponent(write.lesson)}` : `/${write.to}`,
-        ),
-        { method: 'POST', body: jsonBody(write.body) },
-      ),
+      api<LongResponse>(path(id, placeOf(write)), { method: 'POST', body: jsonBody(write.body) }),
     onSuccess: async (answer, { id }) => {
       client.setQueryData(longQuery(id).queryKey, answer);
       await Promise.all(

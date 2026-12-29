@@ -1,9 +1,9 @@
 // A long-living session's memory on its page, as plain data (docs/long-living.md): what a lesson's
 // second line says and which acts it offers.
 import { lessonMoment } from '@shared/long';
-import type { LongLesson } from '@shared/types';
-import { ago } from './format';
-import { LONG_MEMORY } from './glossary-long';
+import type { LongItem, LongKeeping, LongLesson } from '@shared/types';
+import { ago, stamp } from './format';
+import { LONG_MEMORY, LONG_NEXT, longLine } from './glossary-long';
 import type { MenuEntry } from './row-menu';
 
 export type LessonAction = 'edit' | 'pin' | 'unpin' | 'keep' | 'drop' | 'versions';
@@ -57,3 +57,55 @@ export function lessonFacts(lesson: LongLesson, now: number): string {
     .filter(Boolean)
     .join(' · ');
 }
+
+// ------------------------------------------------------------------ what is left to do
+
+export type StepAction = 'first' | 'later' | 'edit' | 'done' | 'drop';
+
+/** A step's menu, by its place among those left. */
+export function stepMenu(place: number, count: number): MenuEntry<StepAction>[] {
+  const entry = (id: StepAction, group: MenuEntry['group'] = 'organise') => ({
+    id,
+    label: LONG_NEXT.menu[id],
+    group,
+  });
+  return [
+    entry('done', 'state'),
+    entry('edit'),
+    ...(place > 1 ? [entry('first')] : []),
+    ...(place < count ? [entry('later')] : []),
+    entry('drop', 'danger'),
+  ];
+}
+
+/** A step's second line: its number, whose it is, and what holds it. */
+export function stepFacts(item: LongItem, now: number): string {
+  return [
+    item.ref,
+    item.by === 'owner' ? LONG_NEXT.yours : null,
+    item.state === 'doing' ? LONG_NEXT.started : null,
+    item.held === 'owner' && item.waits ? LONG_NEXT.waitsFor(item.waits) : null,
+    item.held === 'time' && item.until !== null
+      ? LONG_NEXT.notBefore(stamp(item.until, now))
+      : null,
+    item.state === 'done' ? [LONG_NEXT.done, item.proof].filter(Boolean).join(' · ') : null,
+    item.state === 'dropped' ? [LONG_NEXT.dropped, item.why].filter(Boolean).join(': ') : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+const usd = (n: number): string => `$${n.toFixed(2)}`;
+
+/** How it stands, with why; while all are paused, that. */
+export const keepingLine = (k: LongKeeping): string =>
+  k.pausedAll && k.state !== 'paused' && k.state !== 'stopped'
+    ? LONG_NEXT.pausedAll
+    : longLine(k.state, k.why);
+
+/** What it used today: how often it went on, and what that cost. */
+export const todayLine = ({ today }: LongKeeping): string =>
+  [
+    LONG_NEXT.today(today.nudges, today.nudgesMax),
+    LONG_NEXT.spent(usd(today.spentUsd), usd(today.dayUsd)),
+  ].join(' · ');

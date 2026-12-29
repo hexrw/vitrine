@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import type { HostedAutoAccept, HostedSession, Session } from '@shared/types';
+import type { HostedAutoAccept, HostedSession, LongWord, Session } from '@shared/types';
 import { grouped, keyHint, MENU_GROUPS, type MenuEntry } from './row-menu';
 import type { GroupChoices } from './session-groups';
 import {
@@ -905,6 +905,29 @@ describe('the session page’s menu (/s/$id)', () => {
       label: 'Carry on',
       note: 'Types one prompt so it carries on from where it stopped, whatever the cache',
     });
+  });
+
+  test('Pause, or Go on once it is paused or stopped; neither before the clock looked at it', () => {
+    const words = ['pauseLong', 'goOnLong'];
+    const row = (state?: LongWord | null) =>
+      sessionMenu(hosted({ long: { mode: 'long', state } }), ctx({ away: true }))
+        .map((e) => e.id)
+        .filter((id) => words.includes(id));
+    const own = (longState?: LongWord | null) =>
+      pageMenu(
+        { ...page, archived: false },
+        { rename: false, resume: false, long: true, longState },
+      )
+        .map((e) => e.id)
+        .filter((id) => words.includes(id));
+    for (const of of [row, own]) {
+      expect(of('going')).toEqual(['pauseLong']);
+      expect(of('waiting')).toEqual(['pauseLong']);
+      expect(of('paused')).toEqual(['goOnLong']);
+      expect(of('stopped')).toEqual(['goOnLong']);
+      expect(of(null)).toEqual([]);
+      expect(of(undefined)).toEqual([]);
+    }
   });
 
   test('Make long-living… or Back to normal, once the server says which it is', () => {

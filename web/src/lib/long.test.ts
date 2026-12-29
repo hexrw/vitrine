@@ -1,7 +1,7 @@
 // What a long-living session's page and New session say of its memory (lib/long.ts, lib/long-start.ts).
 import { describe, expect, test } from 'bun:test';
-import type { LongLesson } from '@shared/types';
-import { lessonFacts, lessonMenu } from './long';
+import type { LongItem, LongKeeping, LongLesson } from '@shared/types';
+import { keepingLine, lessonFacts, lessonMenu, stepFacts, stepMenu, todayLine } from './long';
 import { longRequest, PURPOSE_FROM_PROMPT, purposeOf } from './long-start';
 
 const NOW = Date.UTC(2026, 11, 29, 12);
@@ -70,5 +70,75 @@ describe('New session', () => {
     expect(longRequest(true, false, ' ')).toEqual({ long: true });
     expect(longRequest(false, true, 'Keep it up')).toEqual({ long: false });
     expect(longRequest(null, true, 'Keep it up')).toEqual({ purpose: 'Keep it up' });
+  });
+});
+
+describe('what is left to do', () => {
+  const step = (over: Partial<LongItem> = {}): LongItem => ({
+    id: 'x',
+    ref: 'n4',
+    text: 'Fix the total',
+    state: 'open',
+    by: 'session',
+    waits: null,
+    until: null,
+    held: null,
+    proof: null,
+    why: null,
+    createdAt: NOW,
+    closedAt: null,
+    ...over,
+  });
+  const keeping = (over: Partial<LongKeeping> = {}): LongKeeping => ({
+    state: 'going',
+    why: 'just-ended',
+    since: NOW,
+    pausedAll: false,
+    next: [],
+    closed: [],
+    today: { nudges: 3, nudgesMax: 40, spentUsd: 1.2, dayUsd: 40 },
+    bounds: { dayUsd: null, may: [], deploy: [], unwatched: false },
+    needsTick: false,
+    guarded: true,
+    ...over,
+  });
+
+  test('a step moves only where there is a place to move to', () => {
+    const ids = (place: number, count: number) => stepMenu(place, count).map((e) => e.id);
+    expect(ids(1, 1)).toEqual(['done', 'edit', 'drop']);
+    expect(ids(1, 3)).toEqual(['done', 'edit', 'later', 'drop']);
+    expect(ids(2, 3)).toEqual(['done', 'edit', 'first', 'later', 'drop']);
+    expect(ids(3, 3)).toEqual(['done', 'edit', 'first', 'drop']);
+  });
+
+  test('its second line says what holds it, and only while it does', () => {
+    expect(stepFacts(step(), NOW)).toBe('n4');
+    expect(stepFacts(step({ by: 'owner', state: 'doing' }), NOW)).toBe('n4 · yours · started');
+    expect(stepFacts(step({ waits: 'q3', held: 'owner' }), NOW)).toBe('n4 · waits for q3');
+    expect(stepFacts(step({ waits: 'q3', held: null }), NOW)).toBe('n4');
+    expect(stepFacts(step({ state: 'done', proof: 'v7' }), NOW)).toBe('n4 · done · v7');
+    expect(stepFacts(step({ state: 'dropped', why: 'not needed' }), NOW)).toBe(
+      'n4 · dropped: not needed',
+    );
+  });
+
+  test('how it stands, why, and what it used today', () => {
+    expect(keepingLine(keeping())).toBe('Going on: its turn just ended');
+    expect(keepingLine(keeping({ state: 'waiting', why: 'quiet' }))).toBe('Waits: quiet hours');
+    expect(keepingLine(keeping({ state: 'stopped', why: 'budget' }))).toBe(
+      'Stopped: today’s budget is used',
+    );
+    expect(keepingLine(keeping({ state: 'paused', why: 'paused' }))).toBe('Paused');
+    expect(keepingLine(keeping({ state: null, why: null }))).toBe('Not looked at yet');
+    // All paused is said first, but a stop of its own keeps its reason.
+    expect(keepingLine(keeping({ pausedAll: true }))).toBe('All long-living sessions are paused.');
+    expect(keepingLine(keeping({ pausedAll: true, state: 'stopped', why: 'login' }))).toBe(
+      'Stopped: Claude Code is not logged in',
+    );
+    // A reason of a newer server is shown as it is.
+    expect(keepingLine(keeping({ state: 'waiting', why: 'too hot' }))).toBe('Waits: too hot');
+    expect(todayLine(keeping())).toBe(
+      'went on by itself 3 of 40 times today · $1.20 of $40.00 today',
+    );
   });
 });

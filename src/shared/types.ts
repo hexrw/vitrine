@@ -1550,7 +1550,7 @@ export interface SessionResponse {
    * Its lasting memory (docs/long-living.md) is there to read, and whether it is in use; null for a
    * session that never was long-living. Absent from older servers.
    */
-  long?: { mode: LongMode } | null;
+  long?: { mode: LongMode; state?: LongWord | null } | null;
   /** What it was branched from; null for a session that is no branch. Absent from older servers. */
   branchOf?: ThreadSession | null;
   /** The sessions branched from it that Vitrine has, in the order they were made. */

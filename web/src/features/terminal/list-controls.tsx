@@ -33,7 +33,7 @@ import { useMode } from '@/hooks/use-mode';
 import { useSaveSetting } from '@/hooks/use-save-setting';
 import type { FilterGroup } from '@/lib/filter-menu';
 import { SESSIONS_PAGE } from '@/lib/glossary';
-import { TERMINAL } from '@/lib/glossary-terminal';
+import { LONG, TERMINAL } from '@/lib/glossary-terminal';
 import { partShows } from '@/lib/modes';
 import {
   aliveCount,
@@ -65,6 +65,7 @@ export function ListControls({
   ready,
   heading: Heading = 'h2',
   notice,
+  pauseAll = null,
   onNew,
   density,
   view,
@@ -87,6 +88,8 @@ export function ListControls({
   heading?: 'h1' | 'h2';
   /** Under the bar, before the chips. */
   notice?: ReactNode;
+  /** Pausing every long-living session; null while there is none. */
+  pauseAll?: { paused: boolean; set: (paused: boolean) => void } | null;
   /** New session, from the button given; none while no session can be started. */
   onNew: ((from: HTMLElement) => void) | null;
   density: 'compact' | 'comfortable';
@@ -330,6 +333,18 @@ export function ListControls({
                   ))}
                 </DropdownMenuRadioGroup>
                 <DropdownMenuSeparator />
+                {pauseAll && (
+                  <>
+                    <DropdownMenuCheckboxItem
+                      className={TOUCH_ITEM}
+                      checked={pauseAll.paused}
+                      onCheckedChange={pauseAll.set}
+                    >
+                      {LONG.pauseAll}
+                    </DropdownMenuCheckboxItem>
+                    <DropdownMenuSeparator />
+                  </>
+                )}
                 <DropdownMenuSub>
                   <DropdownMenuSubTrigger inset className={TOUCH_ITEM}>
                     {TERMINAL.filters}

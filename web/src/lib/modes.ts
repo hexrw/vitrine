@@ -16,7 +16,7 @@ import type { MessageAction } from './branch';
 import type { ComposioAppAction } from './composio-apps';
 import type { InboxAction, InboxPageAction } from './inbox-menu';
 import type { ShortcutId, ShortcutScope } from './keymap';
-import type { LessonAction } from './long';
+import type { LessonAction, StepAction } from './long';
 import type { PreparedAction } from './prepared-prompts';
 import type { SavedAction } from './saved-prompts';
 import type { BarAction, ChoiceAction, HeadingAction, PageAction } from './session-menu';
@@ -186,6 +186,8 @@ export const PALETTE = {
   'improve-apply-all': 'mac',
   'improve-prune-now': 'mac',
   vault: 'vault',
+  // Offered while a session is long-living.
+  'long-pause-all': 'both',
   'vault-lock': 'vault',
   'vault-new-entry': 'vault',
   'vault-new-mailbox': 'vault',
@@ -239,6 +241,7 @@ export const MENUS: {
   message: Table<MessageAction>;
   saved: Table<SavedAction>;
   lesson: Table<LessonAction>;
+  longStep: Table<StepAction>;
 } = {
   // A lesson of a long-living session, on its page (lib/long.ts).
   lesson: {
@@ -249,6 +252,8 @@ export const MENUS: {
     drop: 'both',
     versions: 'both',
   },
+  // A step a long-living session has left, on its page: in both modes, as its memory is.
+  longStep: { first: 'both', later: 'both', edit: 'both', done: 'both', drop: 'both' },
   // The Sessions list's rows and the open session's bar.
   session: {
     open: 'both',
@@ -294,6 +299,8 @@ export const MENUS: {
     // A session of days or weeks; a phone, always simple, makes one normal again.
     makeLong: 'both',
     backToNormal: 'both',
+    pauseLong: 'both',
+    goOnLong: 'both',
     // What an Agent SDK session runs with, which its header shows in both modes.
     setMode: 'both',
     setModel: 'both',
@@ -369,6 +376,8 @@ export const MENUS: {
     carryOn: 'both',
     makeLong: 'both',
     backToNormal: 'both',
+    pauseLong: 'both',
+    goOnLong: 'both',
     continueHere: 'both',
     archive: 'both',
     bringBack: 'both',
