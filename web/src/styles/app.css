@@ -2503,9 +2503,9 @@ html[data-phone] [data-phone-row] > button[data-size] {
   background-clip: content-box;
 }
 
-/* Reading in the chat: both voices, a plan and what is written, a size over the interface's. A phone
-   reads at 16 px already. */
-html:not([data-phone]) [data-chat-view] {
+/* Reading and writing in a conversation, a session's, the Master's and the helper's: both voices, a
+   plan and what is written, a size over the interface's. A phone reads at 16 px already. */
+html:not([data-phone]) [data-reading] {
   --text-base: 0.9375rem;
   --chat-leading: 1.4375rem;
 }

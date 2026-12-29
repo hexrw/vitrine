@@ -854,6 +854,7 @@ export default function ChatView({
     <section
       aria-label={labelled ? CHAT.conversation : undefined}
       data-chat-view=""
+      data-reading=""
       className={cn('relative flex min-h-0 min-w-0 flex-1 flex-col bg-card', className)}
       onKeyDown={(event) => {
         // Find open: Esc closes it from anywhere in the chat but the box (where Esc interrupts).

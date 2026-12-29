@@ -315,6 +315,7 @@ export function MasterPage(): ReactNode {
         <ol
           ref={list}
           aria-label={MASTER_TEXT.title}
+          data-reading=""
           className={cn('grid gap-4', messages.length === 0 && 'hidden')}
         >
           {messages.map((m) =>
@@ -334,7 +335,10 @@ export function MasterPage(): ReactNode {
           )}
         </ol>
 
-        <div className="sticky bottom-0 -mx-1 mt-auto grid gap-2 bg-background p-1 pb-3">
+        <div
+          data-reading=""
+          className="sticky bottom-0 -mx-1 mt-auto grid gap-2 bg-background p-1 pb-3"
+        >
           {follow.showJump && (
             <JumpToEnd onJump={follow.jump} className="absolute right-1 -top-11" />
           )}

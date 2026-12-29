@@ -292,6 +292,7 @@ export function HelperPanel({
 
   return (
     <section
+      data-reading=""
       aria-label={HELPER}
       hidden={!open}
       // A page it opens leaves the focus here (src/routes/root.tsx).
@@ -420,7 +421,7 @@ export function HelperPanel({
           </p>
         )}
         {/* One row that grows, its buttons inside its edge, as a session's message box. */}
-        <div className="flex items-end gap-1 rounded-xl border border-input bg-background p-1 has-[textarea:focus-visible]:border-ring">
+        <div className="message-field flex items-end gap-1 rounded-xl p-1">
           <Textarea
             ref={input}
             rows={1}
@@ -431,7 +432,7 @@ export function HelperPanel({
             placeholder={HELPER_TEXT.placeholder}
             onChange={(event) => setText(event.target.value)}
             onKeyDown={onInputKey}
-            className="max-h-40 min-h-8 resize-none border-0 bg-transparent px-2 py-1.5 text-[0.9375rem] shadow-none focus-visible:ring-0 md:text-[0.9375rem] phone:text-base dark:bg-transparent"
+            className="max-h-40 min-h-8 resize-none border-0 bg-transparent px-2 py-1.5 text-base shadow-none focus-visible:ring-0 md:text-base dark:bg-transparent"
           />
           <VoiceButton field={input} text={text} className="size-8" />
           {answering ? (
@@ -579,7 +580,7 @@ function Message({
 }) {
   if (message.role === 'owner') {
     return (
-      <li className="grid grid-cols-[var(--gutter-w)_minmax(0,1fr)] rounded-xl bg-fill py-2 pr-3 text-[0.9375rem] leading-[1.4375rem] phone:text-base phone:leading-6">
+      <li className="grid grid-cols-[var(--gutter-w)_minmax(0,1fr)] rounded-xl bg-fill py-2 pr-3 text-base leading-(--chat-leading)">
         <span aria-hidden="true" className="text-center font-mono text-muted-foreground">
           ›
         </span>
@@ -601,7 +602,7 @@ function Message({
         </ul>
       )}
       {message.text ? (
-        <p className="whitespace-pre-wrap pl-(--gutter-w) text-[0.9375rem] leading-[1.4375rem] [overflow-wrap:anywhere] phone:text-base phone:leading-6">
+        <p className="whitespace-pre-wrap pl-(--gutter-w) text-base leading-(--chat-leading) [overflow-wrap:anywhere]">
           {message.text}
         </p>
       ) : (
