@@ -306,6 +306,18 @@ What it does not prevent, and does not see: the caller is what its environment s
 
 Tests: `tests/session-sends.test.ts`, the sender's case in `tests/session-cli.test.ts`, `web/src/lib/session-sends.test.ts`, and a case each in `tests/e2e/chat.e2e.ts`, `tool-calls.e2e.ts` and `inbox.e2e.ts`.
 
+## How many may run
+
+`src/core/session-cap.ts`. A start over a cap is refused with the count and the setting; nothing is queued.
+
+| Cap | Setting | Default | Asked at |
+|---|---|---|---|
+| Running that sessions, routines and the master started, together | `startedSessionsAtOnce` | 6 | `vitrine session new` in a session, a routine's run at its time, the master's start with no card |
+| Of these, started by one | `startedSessionsEach` | 3 | the same |
+| Running, whoever started them | `sessionsAtOnce` | 0: none | the same, New session and `vitrine session new` in a shell |
+
+Running is the daemon's word: a session that sleeps or ended does not count, and waking one is not refused. Who started one is read from what each start leaves: a send with `via` `new` or `start` from a session ([Sent by command](#sent-by-command)), a routine's run while it is open (once it ended, its session waiting to be read must not hold up the next run), an act of the master's marked `right-away`. A card the owner pressed and Run now are the owner's own starts. Wake-ups have caps of their own ([scheduling.md](scheduling.md)). After a start `vitrine session new` tells a session how many run of how many.
+
 ## The browser bridge
 
 The endpoints and frames are documented in `src/shared/types.ts` under "hosted sessions". Typing into a terminal runs commands as the owner, so `TerminalBridge` refuses any request that fails one of these checks (`#refuse` in `src/server/terminals.ts`, tested in `tests/terminal-bridge.test.ts`):
