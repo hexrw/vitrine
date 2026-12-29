@@ -260,6 +260,18 @@ describe('a session', () => {
     expect(text).not.toContain('Private');
   });
 
+  test('asks for one whose script runs shell commands, and the owner reads that', async () => {
+    const text = 'on run argv\n\tdo shell script "id " & quoted form of (item 1 of argv)\nend run';
+    await added({ text });
+    await added({ name: 'Plain' });
+    for (const target of ['Say hello', 'Plain']) {
+      const asked = { action: 'run', target, values: { to: 'you' }, why: 'x' };
+      await call('POST', `${AGENT}/request`, asked);
+    }
+    const { waiting } = (await call('GET', '/api/system/requests')).body;
+    expect(waiting.map((ask: { shell: boolean }) => ask.shell)).toEqual([true, false]);
+  });
+
   test('asks for one by its name, and gets its whole answer once the owner let it', async () => {
     await added();
     const asked = { action: 'run', target: 'Say hello', values: { to: 'you' }, why: 'x' };

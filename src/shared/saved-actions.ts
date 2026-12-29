@@ -33,6 +33,10 @@ export const SAVED_KINDS: Readonly<
   },
 };
 
+/** Whether a script runs shell commands, which whoever reads or allows it is told. */
+export const runsShell = (text: string): boolean =>
+  /\bdo[\s¬]+shell[\s¬]+script\b|\bdoShellScript\b/i.test(text);
+
 export const SAVED_ARG_TYPES: Readonly<Record<SavedArgType, string>> = {
   text: 'Text',
   number: 'Whole number',

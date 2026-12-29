@@ -31,6 +31,7 @@ export function SystemAskCard({
       <p className="whitespace-pre-wrap break-all rounded-lg bg-fill px-3 py-2 font-mono text-xs">
         {systemTarget(ask)}
       </p>
+      {ask.shell && <p>{SYSTEM_ASKS.shell}</p>}
       {ask.why && (
         <p className="break-words text-muted-foreground">
           {SYSTEM_ASKS.why} {ask.why}

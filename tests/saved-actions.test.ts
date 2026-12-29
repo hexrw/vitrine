@@ -40,7 +40,7 @@ import {
   requestById,
   WAITING_MAX,
 } from '../src/core/system-requests.ts';
-import { SAVED_STARTERS } from '../src/shared/saved-actions.ts';
+import { runsShell, SAVED_STARTERS } from '../src/shared/saved-actions.ts';
 import { ruleWords, systemReach, systemTarget } from '../src/shared/system-words.ts';
 import type { PresenceWord, SavedAction, SavedDraft, SystemRequest } from '../src/shared/types.ts';
 
@@ -335,6 +335,23 @@ describe('a session', () => {
     addSaved(db, typing);
     expect(offeredActions(db)).toEqual([]);
     expect(asks()).toMatchObject({ state: 'refused', say: NOT_OFFERED });
+  });
+
+  test('never asks for a script that hands what it is given to a shell as it is', () => {
+    const text = (rest: string) => `on run argv\n\tdo shell script "open " & ${rest}\nend run`;
+    const raw = { ...HELLO, text: text('item 1 of argv') };
+    expect(checkDraft(raw)).toContain('quoted form of');
+    expect(checkDraft({ ...raw, sessions: false })).toMatchObject({ text: raw.text });
+    expect(checkDraft({ ...raw, text: raw.text.replace('do shell', 'do  shell ¬\n') })).toContain(
+      'quoted form of',
+    );
+    const quoted = text('quoted form of (item 1 of argv)');
+    expect(checkDraft({ ...raw, text: quoted })).toMatchObject({ sessions: true });
+    // With no input there is nothing to hand on.
+    expect(checkDraft({ ...raw, text: text('"x"'), args: [] })).toMatchObject({ sessions: true });
+    const jxa = 'function run(argv) { app.doShellScript("open " + argv[0]) }';
+    expect(checkDraft({ ...raw, kind: 'jxa', text: jxa })).toContain('quoted form of');
+    expect([quoted, jxa, HELLO.text].map(runsShell)).toEqual([true, true, false]);
   });
 
   test('asks for a command only when that names its program by its whole path', () => {

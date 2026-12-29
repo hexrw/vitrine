@@ -1,4 +1,4 @@
-import { MADE_UP, SAVED_ARG_TYPES, SAVED_KINDS } from '@shared/saved-actions';
+import { MADE_UP, runsShell, SAVED_ARG_TYPES, SAVED_KINDS } from '@shared/saved-actions';
 import type { SavedArg, SavedArgType, SavedDraft, SavedKind } from '@shared/types';
 import { useId, useState } from 'react';
 import { toast } from 'sonner';
@@ -214,6 +214,7 @@ export function SavedActionEditor({
               value={text}
               onChange={(e) => set({ text: e.target.value })}
             />
+            {runsShell(text) && <p data-runs-shell="">{WORDS.shell}</p>}
           </div>
           <Inputs args={args} onChange={(next) => set({ args: next })} />
           <Flag

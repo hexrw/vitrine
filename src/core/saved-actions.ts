@@ -10,7 +10,7 @@
 import { createHash } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 import { and, asc, eq, isNull, like, or, sql } from 'drizzle-orm';
-import { MADE_UP, SAVED_ARG_TYPES, SAVED_KINDS } from '../shared/saved-actions.ts';
+import { MADE_UP, runsShell, SAVED_ARG_TYPES, SAVED_KINDS } from '../shared/saved-actions.ts';
 import type {
   OfferedAction,
   SavedAction,
@@ -171,7 +171,8 @@ function byName(text: string): boolean {
 export function neverForSessions({
   kind,
   text,
-}: Pick<SavedDraft, 'text'> & { kind?: SavedKind }): string | null {
+  args = [],
+}: Pick<SavedDraft, 'text'> & Partial<Pick<SavedDraft, 'kind' | 'args'>>): string | null {
   const low = text.toLowerCase();
   if (
     HANDS.some((word) => low.includes(word)) ||
@@ -184,6 +185,10 @@ export function neverForSessions({
   }
   if (MADE_AS_IT_RUNS.test(text)) {
     return 'It runs a text that is made only as it runs, so sessions cannot ask for it. You can still run it.';
+  }
+  // A rule takes any value, so one that a shell reads as it is would be any command.
+  if (args.length > 0 && runsShell(text) && !/\bquoted[\s¬]+form[\s¬]+of\b/i.test(text)) {
+    return 'It hands what it is given to a shell without “quoted form of”, so a value could be a command of its own, and sessions cannot ask for it. You can still run it.';
   }
   // The app refuses it once more (desktop/src-tauri/src/system/saved.rs).
   return kind === 'command' && byName(text)

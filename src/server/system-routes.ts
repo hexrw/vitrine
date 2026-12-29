@@ -22,7 +22,7 @@ import { allowedNames, LOOPBACK_NAMES, serverNames } from '../core/host-names.ts
 import { computerChoice, machineState } from '../core/machine.ts';
 import { MachineReader } from '../core/machine-reads.ts';
 import { listenPort } from '../core/paths.ts';
-import { offeredActions } from '../core/saved-actions.ts';
+import { offeredActions, offeredAs } from '../core/saved-actions.ts';
 import * as t from '../core/schema.ts';
 import { startOf } from '../core/session-starts.ts';
 import { getSettings } from '../core/settings.ts';
@@ -42,6 +42,7 @@ import {
   waitingRequests,
 } from '../core/system-requests.ts';
 import { type FindSession, sessionByProcess } from '../core/vault/caller.ts';
+import { runsShell } from '../shared/saved-actions.ts';
 import type {
   PresenceWord,
   SystemAgentListResponse,
@@ -262,7 +263,10 @@ export function systemRoutes(
     const session = c.req.query('session') || undefined;
     const waiting = waitingRequests(db).filter((r) => !session || r.sessionId === session);
     return c.json({
-      waiting: named(waiting),
+      waiting: named(waiting).map((ask) => ({
+        ...ask,
+        shell: ask.action === 'run' && runsShell(offeredAs(db, ask.fixed)?.text ?? ''),
+      })),
       record: named(latestRequests(db, { session, over: true, limit: RECORD })),
       appOpen: desktop.open(),
     } satisfies SystemRequestsResponse);

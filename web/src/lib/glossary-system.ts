@@ -11,6 +11,8 @@ export const SYSTEM_ASKS = {
   asked: 'Asked to open something here',
   /** The session's own line, never Vitrine's word. */
   why: 'The session says:',
+  /** Of a saved action that is a script. */
+  shell: 'This script runs shell commands.',
   once: 'Allow once',
   session: 'Allow in this session',
   project: 'Allow in this project',

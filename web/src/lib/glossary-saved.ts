@@ -47,6 +47,8 @@ export const SAVED_ACTIONS = {
     kind: 'Kind',
     does: 'What it does, in your words',
     text: 'Text',
+    shell:
+      'This script runs shell commands. An input goes to one only through “quoted form of”, or it could be a command itself.',
     inputs: 'Inputs',
     inputsAbout:
       'Up to three. A value is handed over beside the text and never becomes part of it.',

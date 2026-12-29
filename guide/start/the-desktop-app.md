@@ -127,7 +127,7 @@ On a Mac, the first time an action controls another program, the system asks whe
 
 Turn on **Sessions may ask for it** on the action. Every session then sees its name and its inputs, not its text, and can ask you to run it. You see the name and every value, and answer as for a page or a folder. If you allow it for a session or a project, it runs without a question until its text changes, or a program or script it names does, or you turn this off or remove the line under **What sessions may do here**. While you are away it waits, unless you turn on **Also while I am away**.
 
-An action that types or clicks in other programs, or is about passwords or administrator's rights, cannot be turned on for sessions. You can still run it yourself.
+An action that types or clicks in other programs, or is about passwords or administrator's rights, cannot be turned on for sessions. Nor can a command that names its program without a whole path (write `/usr/bin/say`, not "say"), or a script that hands an input to `do shell script` without `quoted form of`: a session could then have something else run. You can still run it yourself.
 
 ## Drop a file on a session
 

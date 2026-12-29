@@ -11067,6 +11067,8 @@ export interface SystemRequest {
 /** A request as the owner's pages list it. */
 export interface SystemAsk extends SystemRequest {
   session: DesktopSession;
+  /** The saved action asked for is a script that runs shell commands. */
+  shell?: boolean;
 }
 
 /** GET /api/system/requests: those that wait, oldest first, and the newest that no longer do. */
