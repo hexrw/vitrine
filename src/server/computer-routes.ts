@@ -3,7 +3,8 @@
 // trust, so they are this board's own page's on this computer alone: refused to a paired device
 // (src/server/mac-only.ts), to a command without a page's headers, and to a request made below a
 // Claude Code session whatever headers it wrote (owner-only.ts). So is letting a linked computer do
-// more here. Ending a link, or letting one do less, only takes away: a paired device may, since the
+// more here. While it cannot be told who asks, these three do nothing, though the request reads as
+// the page's: a session can make the trace fail and write the header. Ending a link, or letting one do less, only takes away: a paired device may, since the
 // phone must be able to when the laptop is gone.
 import type { Context, Hono } from 'hono';
 import { computerName, knownComputerId } from '../core/computer.ts';
@@ -30,6 +31,8 @@ import type { LinkClient } from './link/client.ts';
 import type { LinkDoor } from './link/door.ts';
 import { LinkError, type LinkPairing } from './link/pair.ts';
 import type { Self } from './link/self.ts';
+import { callerTold } from './owner-only.ts';
+import { NOT_TOLD } from './peers.ts';
 import { fromOwnPage } from './remote/own-page.ts';
 import { smallBody } from './remote/routes.ts';
 
@@ -122,6 +125,12 @@ export function minesResponse({
 export function computerRoutes(app: Hono, options: ComputerRoutesOptions): void {
   const { linking } = options;
   const pageOnly = (c: Context) => c.json({ error: sayHere(COMPUTERS_PAGE_ONLY) }, 403);
+  /** Why what gives a computer something here is not done for this caller; null when it may be. */
+  const mayNotGive = (c: Context) => {
+    if (!fromOwnPage(c)) return pageOnly(c);
+    // Not a 5xx, after which a page may ask again by itself (peers.ts); its page shows a 409's words.
+    return callerTold(c.req.raw) ? null : c.json({ error: NOT_TOLD }, 409);
+  };
   /** What crossed the link is told on this computer, as a paired device's record is. */
   const all = (c: Context) => computersResponse(options, { record: callerOf(c).kind === 'local' });
 
@@ -139,7 +148,8 @@ export function computerRoutes(app: Hono, options: ComputerRoutesOptions): void 
   app.get(`${COMPUTERS_PREFIX}/mine`, (c) => c.json(minesResponse(options)));
 
   app.post(`${COMPUTERS_PREFIX}/code`, async (c) => {
-    if (!fromOwnPage(c)) return pageOnly(c);
+    const no = mayNotGive(c);
+    if (no) return no;
     const { level = 'look' } = (await smallBody(c)) ?? {};
     if (!isLevel(level)) return c.json({ error: LEVEL_WANTED }, 400);
     if (!linking.reachable) return c.json({ error: sayHere(NOT_REACHED) }, 409);
@@ -154,7 +164,8 @@ export function computerRoutes(app: Hono, options: ComputerRoutesOptions): void 
   });
 
   app.post(COMPUTERS_PREFIX, async (c) => {
-    if (!fromOwnPage(c)) return pageOnly(c);
+    const no = mayNotGive(c);
+    if (no) return no;
     const body = await smallBody(c);
     const { url, code } = body ?? {};
     if (typeof url !== 'string' || typeof code !== 'string') {
@@ -175,8 +186,10 @@ export function computerRoutes(app: Hono, options: ComputerRoutesOptions): void 
     const { level } = (await smallBody(c)) ?? {};
     if (!isLevel(level)) return c.json({ error: LEVEL_WANTED }, 400);
     const row = linkedComputers(options.db).find((one) => one.id === c.req.param('id'));
-    if (row && raises(row.level, level) && !fromOwnPage(c)) {
-      return kind === 'device' ? c.json({ error: sayHere(ONLY_ON_MAC) }, 403) : pageOnly(c);
+    if (row && raises(row.level, level)) {
+      if (kind === 'device') return c.json({ error: sayHere(ONLY_ON_MAC) }, 403);
+      const no = mayNotGive(c);
+      if (no) return no;
     }
     if (!row || !linking.setLevel(row.id, level)) return c.json({ error: NOT_LINKED }, 404);
     return c.json(all(c));

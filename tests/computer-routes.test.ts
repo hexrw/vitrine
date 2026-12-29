@@ -15,6 +15,7 @@ import { COMPUTERS_PAGE_ONLY } from '../src/server/computer-routes.ts';
 import { DEVICE_COOKIE, ONLY_ON_MAC } from '../src/server/gate.ts';
 import { linksFolder } from '../src/server/link/heard.ts';
 import { NO_SESSION_LINKS, toPage } from '../src/server/owner-table.ts';
+import { NOT_TOLD } from '../src/server/peers.ts';
 import type { WayIn } from '../src/server/remote/way-in.ts';
 import { type Running, serve } from '../src/server/serve.ts';
 import type {
@@ -67,13 +68,21 @@ let base = '';
 let token = '';
 /** Whose process makes the requests: the owner's, or a Claude Code session's. */
 let session = false;
+/** How many of the next looks at who asks tell nothing: the trace failed though the caller is here. */
+let blind = 0;
 
 beforeAll(() => {
   running = serve({
     host: '127.0.0.1',
     port: 0,
     way,
-    findSession: async () => (session ? { sessionId: 'c1', cwd: null, pid: 1 } : null),
+    findSession: async () => {
+      if (blind > 0) {
+        blind--;
+        return 'gone';
+      }
+      return session ? { sessionId: 'c1', cwd: null, pid: 1 } : null;
+    },
     findAccount: async () => 'this',
     helper: none,
     master: none,
@@ -374,5 +383,38 @@ describe('the linked computers, for the page', () => {
     expect(over).toBe(true);
     expect((await board()).status).toBe(401);
     expect((await page('POST', `/api/computers/${OTHER}/revoke`)).status).toBe(404);
+  });
+});
+
+describe('what gives another computer something here', () => {
+  test('is refused while it cannot be told who asks, though it reads as this page’s', async () => {
+    link(THIRD);
+    const level = async () => (await list()).computers.find((one) => one.id === THIRD)?.level;
+    const { code: was } = await list();
+    const raise = () => page('POST', `/api/computers/${THIRD}/level`, { level: 'host' });
+    expect((await page('POST', '/api/remote/on', { acknowledged: true })).status).toBe(200);
+    try {
+      for (const ask of [
+        () => page('POST', '/api/computers/code', { level: 'host' }),
+        () => page('POST', '/api/computers', { url: 'https://x.example', code: 'ABCDEFGH' }),
+        raise,
+      ]) {
+        blind = Number.POSITIVE_INFINITY;
+        const res = await ask();
+        blind = 0;
+        expect([res.status, await errorOf(res)]).toEqual([409, NOT_TOLD]);
+      }
+      expect([(await list()).code, await level()]).toEqual([was, 'look']);
+      // Busy for a moment is no refusal: it is looked at once more.
+      blind = 1;
+      expect([(await raise()).status, await level()]).toEqual([200, 'host']);
+      // What takes away is never held up by it.
+      blind = Number.POSITIVE_INFINITY;
+      const lower = await page('POST', `/api/computers/${THIRD}/level`, { level: 'work' });
+      const end = await page('POST', `/api/computers/${THIRD}/revoke`);
+      expect([lower.status, end.status]).toEqual([200, 200]);
+    } finally {
+      blind = 0;
+    }
   });
 });
