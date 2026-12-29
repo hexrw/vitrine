@@ -1,5 +1,9 @@
 # This computer and its person
 
+Sessions ask whether you are at the computer before they show something on it. How to, step by step, and what to do when it does not work: [Commands you use](../guide/commands/commands-for-you.md), [Keep this Mac awake](../guide/remote/keep-this-mac-awake.md).
+
+## How it works
+
 What the computer Vitrine runs on is, and whether its person is at it now, so that an agent can ask before it puts a window in front of somebody's work. Agents ask with `vitrine presence`; nothing is enforced, and no hook reads it.
 
 | Path | Owns |

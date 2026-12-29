@@ -1,5 +1,9 @@
 # Project sections
 
+A project asks each of its sessions for something, such as release notes. How to, step by step, and what to do when it does not work: [Projects and their sections](../guide/projects/projects-and-sections.md).
+
+## How it works
+
 A **project section** is a section of every session's page that a project defines: a title, the owner's instructions, when it is expected and what it needs. Every session of the project is told about it and fills it: a summary, steps, items, or why it does not apply. Release notes in a few lines, or a video and the steps that show how a change was tested, are the kind of thing it is for.
 
 A session's page already groups items in sections (`--section "Before"`, a free heading the session picks). A project section is a section the project defines for every session: its items go in it with the same `--section "<title>"`, it carries the owner's instructions and a summary, and it shows as a block of its own beside Verified rather than among the evidence.

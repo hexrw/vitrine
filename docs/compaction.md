@@ -1,5 +1,9 @@
 # Self-compaction
 
+A long session shortens its own conversation at a good moment and writes down where it is. How to, step by step, and what to do when it does not work: [Compaction and handoffs](../guide/sessions/compaction-and-handoffs.md), [Settings: Compaction](../guide/settings/compaction.md).
+
+## How it works
+
 Claude compacts its own long session at a good moment instead of waiting for Claude Code to do it: past a threshold, Vitrine's hooks remind Claude how full the context is; once the task at hand is finished (or Claude is about to wait on the person), Claude runs one command, `vitrine compact "<focus>"` with the handoff as a here-document; Vitrine saves the handoff, types `/compact <focus>` into the session after the turn ends, and the session-start hook gives the compacted session its handoff back. Claude Code's own automatic compaction stays as the last backstop.
 
 | Part | Code | Owns |

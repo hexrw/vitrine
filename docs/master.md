@@ -1,5 +1,9 @@
 # The master agent
 
+One chat that knows all your sessions and manages them for you. How to, step by step, and what to do when it does not work: [The master](../guide/agents/the-master.md), [The master's memory and instructions](../guide/agents/the-masters-memory.md), [Settings: Master](../guide/settings/master.md).
+
+## How it works
+
 One long-lived chat, on its own page (**Master**: the sidebar's foot, the palette, G then M), that knows every session Vitrine can reach and manages the ones Vitrine runs: it starts, resumes, wakes, stops, puts to sleep, compacts, archives, keeps awake and renames sessions, types its own marked messages into them, and offers answers to their questions, permission prompts and plans as cards. It also answers questions about the app itself and changes the owner's preferences with the helper's own tools ([The helper's tools](#the-helpers-tools)). It runs in the web server through the Agent SDK, beside the helper and on the same driver, with no shell, no files and no web: its tools are the whole of what it can do.
 
 | Path | Owns |

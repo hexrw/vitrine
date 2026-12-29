@@ -4,6 +4,7 @@ What changed in Vitrine, for the person who installs or updates it. How to updat
 
 ## Unreleased
 
+- **The guide has a page for each thing you can do**, and "I want to …" lists them, each line leading to the steps. New are: Vitrine away from home, moving a session to another computer, leaving a session to work alone, keeping costs down, getting going again when something is stuck, every keyboard shortcut, and what the commands do that you see sessions run. The README is shorter and leads there.
 - **A new look for the whole app.** State is a mark on every line: an orange diamond waits on you, green works, red failed; "Idle" is no longer written. Pages have one 40 px bar, the pages' icons stand in a rail that never folds, and Cmd+B folds the sessions list only. Type is the system's own on Apple devices and IBM Plex elsewhere, bundled with the app.
 - **The Sessions list is made of cards**, one a session, set apart, each with its icon and a very light background in the icon's colour. The state's mark stands at the right with the age, and what asks you something wears an orange edge. On a phone the cards are larger, and the list opens with its name.
 - **Everything, Projects, Usage, Search, Skills and the other list pages** stand on the same grey as the Sessions list: sessions and projects are cards in their icon's colour, the rest is rows in rounded groups. On a phone each opens with its name, large.

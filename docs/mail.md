@@ -1,5 +1,9 @@
 # Mailboxes
 
+Sessions read sign-in codes and links from a mailbox you add. How to, step by step, and what to do when it does not work: [Mailboxes for sessions](../guide/vault/mailboxes.md).
+
+## How it works
+
 Sessions read the mail of the mailboxes the owner gives them, with `vitrine mail` (below), while the vault is on and unlocked and the setting **Mailboxes** is on (Settings, Vault; off by default). Built: the mailbox as a kind of vault entry, a read-only IMAP reader, the extractor that finds a verification code or sign-in link in one mail, the command with its routes, the owner's side on the Vault page (adding, testing and showing a mailbox), and how sessions learn of mailboxes (below, "How sessions learn of them").
 
 Files: the command `src/cli/mail.ts`, its routes `src/server/mail-agent-routes.ts`, the reader `src/core/mail/imap.ts`, MIME decoding `src/core/mail/mime.ts`, the code finder `src/core/mail/codes.ts`, the provider presets `src/shared/mail-presets.ts` (re-exported by `src/core/mail/providers.ts`; the page reads the same data), the owner's Test `src/core/mail/check.ts`, the extractor `src/core/mail/extract.ts`, HTML as text `src/core/mail/html.ts`, the sender and its registrable domain `src/core/mail/sender.ts`, the words, formats and host lists `src/core/mail/formats.ts`. The page: `web/src/features/vault/mailbox-dialog.tsx`, its logic `web/src/lib/mailbox.ts`. Tests: `tests/vault-mailbox-test.test.ts` (the Test routes), `web/src/lib/mailbox.test.ts`, `tests/mail-cli.test.ts` and `tests/mail-routes.test.ts` (invented mails in `tests/mail-agent-env.ts`) and `tests/mail-imap.test.ts` against the scripted server in `tests/imap-stub.ts`, `tests/mail-extract.test.ts` over the invented mails in `tests/mail-fixtures.ts`, the entry kind in `tests/vault.test.ts`.

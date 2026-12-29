@@ -1,5 +1,9 @@
 # Linked computers
 
+See what the sessions of your other computer do, and move one there. How to, step by step, and what to do when it does not work: [A server and this computer](../guide/remote/link-two-computers.md), [Move a session to another computer](../guide/remote/move-a-session.md).
+
+## How it works
+
 Vitrine on two computers, a laptop and a server say, each whole by itself: its own store, its own session daemon, its own terminals. Linked, each shows the other's sessions beside its own, live. A session has one home, the computer it runs on, and is changed there. How far one computer may go on the other is a level the other one keeps: look, work or host. A row opens the session on its own computer, in a new tab, where this browser is paired as any device is ([remote.md](remote.md)); the server can also use it from here ("Acting from here"), which the pages do not yet. What waits for the person on the other computer is read over the link, the person's arrangements are the same on both where each may work on the other, and one system notification comes where the person is; the pages show none of it yet.
 
 Nothing here runs while no computer is linked: no timer, no request, no file (`tests/link-client.test.ts`, `tests/computer-routes.test.ts`).

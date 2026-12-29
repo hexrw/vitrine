@@ -1,5 +1,9 @@
 # The iPhone app
 
+Vitrine on an iPhone or iPad, as an app. How to, step by step, and what to do when it does not work: [The iPhone app](../guide/iphone/the-iphone-app.md), [Pair a phone or another device](../guide/remote/pair-a-device.md).
+
+## How it works
+
 A small native shell for iPhone and iPad: one screen that is Apple's web view (WKWebView) showing the Vitrine that runs on your Mac, reached over your private network at its HTTPS address ([remote.md](remote.md)). It holds no server, no store and no copy of any session; everything you see is the Mac's page, with the pairing cookie the page sets. It needs remote access on and the device paired, as the browser does.
 
 What it adds over Safari: its own icon and name, a first screen that asks for the Mac's address, links to other sites opened in the system browser, and a native "Cannot reach your Mac" screen that tries again by itself.
