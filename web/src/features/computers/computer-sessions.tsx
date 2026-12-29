@@ -88,7 +88,7 @@ function SessionRow({ row }: { row: ComputerRow }) {
   const place = [project, branch].filter(Boolean).join(' · ');
   const line = (
     <Line
-      mark={<StatusDot status={dim ? 'ended' : row.dot} />}
+      mark={<StatusDot status={dim ? 'ended' : asks ? 'waiting' : row.dot} />}
       second={asks ? [says, place].filter(Boolean).join(' · ') : undefined}
       tone="waiting"
       quiet={says}

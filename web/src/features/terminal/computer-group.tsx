@@ -7,6 +7,7 @@
 import { ArrowUpRight, ChevronRight } from 'lucide-react';
 import { Line, lineClass } from '@/components/line';
 import { computerState, type ComputerGroup as Group } from '@/lib/computer-rows';
+import { ago } from '@/lib/format';
 import { whenLabel } from '@/lib/format-when';
 import { GROUPS, TERMINAL } from '@/lib/glossary-terminal';
 import { cn } from '@/lib/utils';
@@ -54,9 +55,12 @@ export function ComputerGroup({
             </span>
           )}
           {group.lastSeenAt !== null && (
-            <span className="ml-auto min-w-0 truncate text-muted-foreground text-xs">
+            <span
+              title={whenLabel(group.lastSeenAt, now)}
+              className="ml-auto min-w-0 shrink-[9] truncate text-muted-foreground text-xs"
+            >
               <span className="sr-only">, </span>
-              {GROUPS.lastSeen(whenLabel(group.lastSeenAt, now))}
+              {GROUPS.lastSeen(ago(group.lastSeenAt, now))}
             </span>
           )}
         </button>
