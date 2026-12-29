@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
+import { ownerVerdict } from '@shared/owners-check';
 import type { CheckRun, HumanActionRecord, VerificationRecord, WorkRecord } from '@shared/types';
 import { CHECK_LABEL, DID_NOT_PASS, NOTHING_CHECKED } from './glossary-checks';
-import { labelOf, seenRun, stateLine, verdictOf, verifiedView } from './verified';
+import { labelOf, seenRun, stateLine, verifiedView } from './verified';
 
 let n = 0;
 const base = (at: number) => ({
@@ -162,8 +163,29 @@ describe("the owner's word", () => {
   });
 
   test("the owner's own Not right counts; a rejection the session recorded does not", () => {
-    expect(verdictOf([said(1, 'rejected', 'agent')])).toBeNull();
-    expect(verdictOf([said(1, 'checked', 'agent')])?.category).toBe('checked');
-    expect(verdictOf([said(1, 'checked'), said(2, 'rejected')])?.category).toBe('rejected');
+    expect(ownerVerdict([said(1, 'rejected', 'agent')])).toBeNull();
+    expect(ownerVerdict([said(1, 'checked', 'agent')])?.category).toBe('checked');
+    expect(ownerVerdict([said(1, 'checked'), said(2, 'rejected')])?.category).toBe('rejected');
+  });
+
+  test('a later report takes no place of the owner’s own check, until a newer check passed', () => {
+    const own = said(2, 'checked');
+    const report = said(4, 'checked', 'agent');
+    expect(ownerVerdict([own, report])).toBe(own);
+    expect(ownerVerdict([own, check(3, 'a'), report])).toBe(report);
+    // After their Not right, what the session says they told it is shown, for them to confirm.
+    expect(ownerVerdict([said(2, 'rejected'), report])).toBe(report);
+  });
+
+  test('a report the owner says is not theirs: no word, and shown until they say something', () => {
+    const report: HumanActionRecord = {
+      ...said(2, 'checked', 'agent'),
+      state: 'retracted',
+      ownerWord: { word: 'disputed', at: 3 },
+    };
+    const view = verifiedView([check(1, 'a'), report]);
+    expect(view).toMatchObject({ verdict: null, verdictStands: false });
+    expect(view?.disputed).toBe(report);
+    expect(verifiedView([check(1, 'a'), report, said(4, 'checked')])?.disputed).toBeNull();
   });
 });

@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, type Page, test } from '@playwright/test';
 import type {
+  BoardResponse,
   ProjectsResponse,
   RecordKind,
   SessionResponse,
@@ -202,7 +203,7 @@ async function asSession(page: Page, sessionId: string, args: string[]) {
   );
 }
 
-test('a check the session recorded as the owner’s is told as its record, until the owner says so', async ({
+test('a check the session says the owner did is told as its report, until the owner confirms it', async ({
   page,
 }) => {
   const { id } = SESSIONS.invoices;
@@ -210,18 +211,43 @@ test('a check the session recorded as the owner’s is told as its record, until
   await page.goto(`/s/${id}#verified`);
   const verified = block(page);
   const word = verified.locator('[data-verdict]');
-  await expect(word).toContainText('The session recorded that you checked it');
+  await expect(word).toContainText('The session says you checked it: looks right');
   await expect(word).toContainText('They counted the rows of March');
-  await expect(verified).not.toContainText('You checked it: looks right');
+  await expect(word).not.toContainText('You checked it: looks right');
   await expect(verified.getByRole('button', { name: /^Verified/ })).toContainText(
-    'Recorded as checked by you',
+    'Reported as checked by you',
   );
   const { stdout } = await asSession(page, id, ['verified']);
-  expect(stdout).toContain('- Recorded: They counted the rows of March');
+  expect(stdout).toContain('Reported as checked by you, until you confirm it on the page:');
+  expect(stdout).toContain('- They counted the rows of March');
 
-  await verified.getByRole('button', { name: 'Looks right' }).click();
+  // Confirm says what Looks right would, so that one is not beside it.
+  await expect(verified.getByRole('button', { name: 'Looks right' })).toHaveCount(0);
+  await verified.getByRole('button', { name: 'Confirm', exact: true }).click();
   await expect(word).toContainText('You checked it: looks right');
-  await expect(verified).not.toContainText('Recorded as checked by you');
+  await expect(word).toContainText('They counted the rows of March');
+  await expect(word).toContainText('Reported by the session');
+  await expect(verified).not.toContainText('Reported as checked by you');
+  await expect(verified.getByRole('button', { name: 'Looks right' })).toBeVisible();
+});
+
+test('a report that is not what the owner said is taken back, and the session waits as before', async ({
+  page,
+}) => {
+  const { id } = SESSIONS.invoices;
+  await asSession(page, id, ['human', 'They opened every invoice', '--checked', '--asked']);
+  await page.goto(`/s/${id}#verified`);
+  const verified = block(page);
+  await verified.getByRole('button', { name: 'That is not what I said' }).click();
+  await expect(verified.locator('[data-disputed]')).toContainText('They opened every invoice');
+  await expect(verified.locator('[data-verdict]')).toHaveCount(0);
+  await expect(verified.getByRole('button', { name: 'Confirm', exact: true })).toHaveCount(0);
+  await expect(verified.getByRole('button', { name: 'Looks right' })).toBeVisible();
+  const report = (await recordsOf(page, id)).find((r) => r.text === 'They opened every invoice');
+  expect(report).toMatchObject({ state: 'retracted', ownerWord: { word: 'disputed' } });
+  const res = await page.request.get('/api/sessions');
+  const { sessions } = (await res.json()) as BoardResponse;
+  expect(sessions.find((s) => s.id === id)?.checks).toMatchObject({ waiting: true });
 });
 
 /** Adds a record to a session, as the page's own writes do; its id. */
