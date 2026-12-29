@@ -37,6 +37,7 @@ export function PageFrame({
   actions,
   session = null,
   width = 'list',
+  ground = 'page',
   children,
 }: {
   /**
@@ -60,6 +61,12 @@ export function PageFrame({
   session?: SwitcherCurrent | null;
   /** A list page's width (most pages), a reading page's, narrower, or the whole pane. */
   width?: 'list' | 'reading' | 'pane';
+  /**
+   * What the page stands on: its own white, for a page that is read, or the frame's grey
+   * (`grouped`), for one of lists, whose groups and cards are set off it (app.css, "The pages"). On
+   * a phone a grouped page opens with its name large, unless it is under another page.
+   */
+  ground?: 'page' | 'grouped';
   children: React.ReactNode;
 }) {
   // The simple mode has no Everything: the pages under it sit under Sessions (lib/modes.ts).
@@ -79,6 +86,7 @@ export function PageFrame({
           ),
         ]
       : []);
+  const large = ground === 'grouped' && !back && above.length === 0;
   // The page's title draws into the bar's heading, or is the heading itself (title-slot.ts).
   const [bar, setBar] = useState<HTMLElement | null>(null);
   const [taken, setTaken] = useState<'bar' | 'page' | null>(null);
@@ -91,7 +99,13 @@ export function PageFrame({
   return (
     // On a phone the page's one scrolling region, the bar held at its top (app.css, "Scrolling
     // on a phone"); at a desk no box at all, and the document scrolls.
-    <div data-page-scroll="page" data-scroll-restoration-id="page" className="contents">
+    <div
+      data-page-scroll="page"
+      data-scroll-restoration-id="page"
+      data-ground={ground === 'grouped' ? ground : undefined}
+      data-large-title={large ? '' : undefined}
+      className="contents"
+    >
       <AppHeader actions={actions} session={session}>
         {back && <div className={cn('shrink-0', above.length > 0 && 'sm:hidden')}>{back}</div>}
         {above.length > 0 && (

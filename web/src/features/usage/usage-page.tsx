@@ -14,6 +14,7 @@ import { DatePicker } from '@/components/date-picker';
 import { EmptyLine } from '@/components/empty-state';
 import { HeavyMark } from '@/components/heavy-mark';
 import { PageFrame, PageTitle } from '@/components/page-frame';
+import { GROUP, GROUP_HEADING, PAGE_ROW } from '@/components/page-group';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -54,10 +55,8 @@ import { TimeSection } from './time-section';
 
 const SpendChart = lazy(loadSpendChart);
 
-const H2 = 'type-section';
-
-/** A line of the page's tables and lists: 28 px (44 under a finger), its hover inside it. */
-const ROW = 'min-h-(--row-h) pointer-coarse:min-h-11';
+/** What says that a list has nothing in it, where its group would be. */
+const NOTHING = 'card px-3 py-2.5 text-muted-foreground text-sm';
 /** A figure at a line's right edge: what a machine counted, in the page's ink. */
 const FIGURE = 'shrink-0 text-right font-mono text-xs tabular-nums';
 
@@ -106,7 +105,7 @@ function Headline({
   range: ReactNode;
 }) {
   return (
-    <div data-usage-answer="">
+    <div data-usage-answer="" className="px-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
         {data === null && <Skeleton className="h-6 w-20" />}
         {data && (
@@ -154,7 +153,7 @@ interface ShareRow {
 }
 
 /**
- * What the use went to, most first: the name, its share as a 2 px bar, then the figures on one
+ * What the use went to, most first: the name, its share as a thin bar, then the figures on one
  * right edge. The bar goes where the table is narrow; the figures never do.
  */
 function ShareTable({
@@ -168,11 +167,11 @@ function ShareTable({
 }) {
   const max = Math.max(...rows.map((r) => r.value), 0);
   const has = (key: 'share' | 'tokens' | 'cost') => rows.some((r) => r[key] !== undefined);
-  const head = 'h-6 font-normal';
+  const head = 'h-7 font-normal';
   const num = cn(FIGURE, 'whitespace-nowrap pl-4');
   return (
-    <div className="@container">
-      <table data-usage-shares="" className="w-full text-sm">
+    <div className="card @container overflow-hidden">
+      <table data-usage-shares="" className="page-table w-full text-sm">
         <caption className="sr-only">{caption}</caption>
         <thead>
           <tr className="border-b text-muted-foreground text-xs">
@@ -213,7 +212,7 @@ function ShareTable({
               <td className="pl-4 @max-[26rem]:hidden">
                 <span
                   aria-hidden="true"
-                  className="block h-[2px] bg-mark-quiet"
+                  className="block h-1 rounded-full bg-mark-quiet"
                   style={{ width: `${max > 0 ? Math.max(0.5, (row.value / max) * 100) : 0}%` }}
                 />
               </td>
@@ -231,7 +230,7 @@ function ShareTable({
 function Drivers({ data }: { data: UsageHistoryResponse }) {
   const own = data.byKind.find((g) => g.key === '')?.total.cost ?? 0;
   const drivers = driversOf(data.total, data.total.cost - own);
-  if (drivers.length === 0) return <p className="text-muted-foreground text-sm">{USAGE.nothing}</p>;
+  if (drivers.length === 0) return <p className={NOTHING}>{USAGE.nothing}</p>;
   return (
     <ShareTable
       caption={USAGE.driversTitle}
@@ -284,8 +283,8 @@ function Split({
   const ranked = [...groups].sort((a, b) => measure(b.total, cost) - measure(a.total, cost));
   return (
     <section aria-labelledby="usage-split">
-      <div className="mb-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h2 id="usage-split" className={H2}>
+      <div className="mb-1 flex flex-wrap items-center gap-x-1 gap-y-1">
+        <h2 id="usage-split" className={GROUP_HEADING}>
           {USAGE.splitTitle}
         </h2>
         <Chips
@@ -296,7 +295,7 @@ function Split({
         />
       </div>
       {ranked.length === 0 ? (
-        <p className="text-muted-foreground text-sm">{USAGE.nothing}</p>
+        <p className={NOTHING}>{USAGE.nothing}</p>
       ) : (
         <ShareTable
           caption={`${USAGE.splitTitle} ${USAGE.splits[split]}`}
@@ -326,13 +325,13 @@ function TopSessions({
 }) {
   return (
     <section aria-labelledby="usage-top-sessions">
-      <h2 id="usage-top-sessions" className={cn(H2, 'mb-1')}>
+      <h2 id="usage-top-sessions" className={GROUP_HEADING}>
         {cost ? USAGE.topSessions : USAGE.topSessionsTokens}
       </h2>
       {rows.length === 0 ? (
-        <p className="text-muted-foreground text-sm">{none}</p>
+        <p className={NOTHING}>{none}</p>
       ) : (
-        <ol className="border-t">
+        <ol className={GROUP}>
           {rows.map((s) => {
             const named = usageSessionName(s);
             return (
@@ -391,10 +390,12 @@ function SpendLine({
       </span>
     </>
   );
-  const line = cn(ROW, 'flex w-full min-w-0 items-center gap-2 rounded-sm text-sm');
   if (!session) {
     return (
-      <span className={cn(line, 'text-muted-foreground')} title={USAGE.removedNote}>
+      <span
+        className={cn(PAGE_ROW, 'gap-2 text-muted-foreground hover:bg-transparent')}
+        title={USAGE.removedNote}
+      >
         {parts}
       </span>
     );
@@ -404,10 +405,7 @@ function SpendLine({
       from="/usage"
       to="/usage"
       search={(prev) => ({ ...prev, session })}
-      className={cn(
-        line,
-        'text-foreground no-underline outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
-      )}
+      className={cn(PAGE_ROW, 'gap-2')}
     >
       {parts}
     </Link>
@@ -426,13 +424,13 @@ function TopAgents({
 }) {
   return (
     <section aria-labelledby="usage-top-agents">
-      <h2 id="usage-top-agents" className={cn(H2, 'mb-1')}>
+      <h2 id="usage-top-agents" className={GROUP_HEADING}>
         {cost ? USAGE.topAgents : USAGE.topAgentsTokens}
       </h2>
       {rows.length === 0 ? (
-        <p className="text-muted-foreground text-sm">{none}</p>
+        <p className={NOTHING}>{none}</p>
       ) : (
-        <ol className="border-t">
+        <ol className={GROUP}>
           {rows.map((a) => {
             const session = usageSessionName({ id: a.sessionId, ...a.session });
             return (
@@ -561,7 +559,7 @@ export function UsagePage() {
   const answered = data && !data.nothingYet;
 
   return (
-    <PageFrame crumb={USAGE.title} underBoard={false}>
+    <PageFrame crumb={USAGE.title} underBoard={false} ground="grouped">
       <PageTitle>{USAGE.title}</PageTitle>
       <Headline
         data={answered ? data : data || error ? undefined : null}
@@ -600,31 +598,33 @@ export function UsagePage() {
           />
         ) : (
           <div role="status" aria-label={USAGE.loading} className="mt-4 grid gap-4">
-            <Skeleton className="h-50 w-full" />
-            <Skeleton className="h-40 w-full" />
+            <Skeleton className="h-56 w-full rounded-xl" />
+            <Skeleton className="h-40 w-full rounded-xl" />
           </div>
         )
       ) : data.nothingYet ? (
         <EmptyLine className="mt-4">{USAGE.nothingYet}</EmptyLine>
       ) : (
         <section aria-labelledby="usage-chart" className="mt-4">
-          <h2 id="usage-chart" className={cn(H2, 'mb-1')}>
+          <h2 id="usage-chart" className={GROUP_HEADING}>
             {USAGE.chartLabel(
               `${cost ? USAGE.cost : USAGE.tokensTotal} ${weekly ? USAGE.perWeek.toLowerCase() : USAGE.perDay.toLowerCase()}`,
             )}
           </h2>
           {data.days.length === 0 ? (
-            <p className="py-6 text-muted-foreground">{USAGE.nothing}</p>
+            <p className={NOTHING}>{USAGE.nothing}</p>
           ) : (
-            <Suspense fallback={<Skeleton className="h-50 w-full" />}>
-              <SpendChart
-                bars={bars}
-                names={{ own: USAGE.ownConversations, subagents: USAGE.subagentsPart }}
-                format={format}
-                tick={tick}
-                labelledBy="usage-chart"
-              />
-            </Suspense>
+            <div className="card p-3">
+              <Suspense fallback={<Skeleton className="h-50 w-full" />}>
+                <SpendChart
+                  bars={bars}
+                  names={{ own: USAGE.ownConversations, subagents: USAGE.subagentsPart }}
+                  format={format}
+                  tick={tick}
+                  labelledBy="usage-chart"
+                />
+              </Suspense>
+            </div>
           )}
         </section>
       )}
@@ -634,12 +634,12 @@ export function UsagePage() {
       <div className="@container/usage mt-4">
         <div
           className={cn(
-            'grid items-start gap-x-8 gap-y-6',
+            'grid items-start gap-x-5 gap-y-5',
             answered && '@min-[64rem]/usage:grid-cols-[minmax(0,1fr)_32rem]',
           )}
         >
           {answered && (
-            <div className="grid min-w-0 gap-6">
+            <div className="grid min-w-0 gap-5">
               <Split
                 data={data}
                 split={split}
@@ -654,11 +654,11 @@ export function UsagePage() {
               </div>
             </div>
           )}
-          <div className="grid min-w-0 gap-6">
+          <div className="grid min-w-0 gap-5">
             <PlanLimits />
             {answered && cost && (
               <section aria-labelledby="usage-drivers">
-                <h2 id="usage-drivers" className={cn(H2, 'mb-1')}>
+                <h2 id="usage-drivers" className={GROUP_HEADING}>
                   {USAGE.driversTitle}
                 </h2>
                 <Drivers data={data} />
@@ -669,7 +669,7 @@ export function UsagePage() {
       </div>
 
       {answered && (
-        <div className="mt-6 grid max-w-3xl gap-1 text-muted-foreground text-xs">
+        <div className="mt-3 grid max-w-3xl gap-1 px-3 text-muted-foreground text-xs">
           {cost ? <p>{USAGE.listPriceNote(data.prices.checked)}</p> : <p>{USAGE.tokensOnly}</p>}
           {range.from < data.sessionsFrom && <p>{USAGE.keptFrom(data.sessionsFrom)}</p>}
           {data.total.unpriced > 0 && cost && (

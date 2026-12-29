@@ -1907,6 +1907,132 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
 }
 
 /*
+ * The pages: grouped rows and cards on the frame's ground (Usage, the Master and the helper,
+ * Everything, Day by day, Search, Skills, Projects, a ticket, the Calendar, the Vault, Data, Storage,
+ * Trash, the Guide). One rule for all of them. A page of lists stands on the frame's grey
+ * (`ground="grouped"` of components/page-frame.tsx), as the Sessions list does. What has a colour of
+ * its own, a session or a project, is a card with a thin tint of it (`session-card`, `entry-card`);
+ * everything else is rows in one rounded group with a hairline between two of them (`page-rows`).
+ */
+:is(html, [data-slot="sidebar-inset"]):has([data-ground="grouped"]) {
+  background: var(--glass);
+}
+/* A field on the grey is a white one, as in the system's own lists. */
+:root:not(.dark)
+  [data-ground="grouped"]
+  :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"]) {
+  background-color: var(--card);
+}
+/* A list with nothing in it keeps its group, with the one line that says what comes there. */
+[data-ground="grouped"] [data-empty-line]:not(.card *, [data-slot="dialog-content"] *) {
+  border: 1px solid var(--card-edge);
+  border-radius: var(--card-radius);
+  background: var(--card);
+  padding-inline: 0.75rem;
+}
+/* On a phone a list page opens with its name, large, at the left edge of what it lists, on its own
+   ground with no line under it; the session switcher stands with the page's actions. */
+html[data-phone] [data-large-title] > [data-app-header] {
+  border-bottom-color: transparent;
+}
+html[data-phone] [data-large-title] > [data-app-header] > div:has(h1, [data-page-name]) {
+  order: -1;
+  padding-left: 0.75rem;
+}
+html[data-phone] [data-large-title] > [data-app-header] [data-page-name] {
+  font-size: 1.375rem;
+  font-weight: 700;
+  line-height: 1.75rem;
+  letter-spacing: -0.015em;
+}
+
+/* One group of rows, with `card` for its line, corner and fill. Its rows are 40 px, 56 with a second
+   line (50 and 66 on a phone, a session card's heights); a row's corner is 8 px, 4 px inside the
+   group's 12, so a hovered or chosen row is a rounded fill, as in a sidebar. The hairline between
+   two rows starts and ends with their words and gives way beside a filled one. */
+.page-rows {
+  --radius: 0.625rem;
+  --row-h: 2.5rem;
+  --row-two-h: 3.5rem;
+  padding: 0.25rem;
+}
+html[data-phone] .page-rows {
+  --row-h: 3.125rem;
+  --row-two-h: 4.125rem;
+}
+.page-rows > * {
+  position: relative;
+}
+.page-rows > * + *::before {
+  content: "";
+  position: absolute;
+  inset: 0 0.625rem auto;
+  height: 1px;
+  background: var(--border);
+  pointer-events: none;
+}
+.page-rows > :has(> [aria-current])::before,
+.page-rows > :has(> [aria-current]) + *::before {
+  background: transparent;
+}
+@media (hover: hover) {
+  .page-rows > :hover::before,
+  .page-rows > :hover + *::before {
+    background: transparent;
+  }
+}
+
+/* A table in a `card`: its rows are 36 px (44 on a phone), a hairline between two, its first and last
+   columns set in as a group's rows are. */
+.page-table {
+  --row-h: 2.25rem;
+}
+html[data-phone] .page-table {
+  --row-h: 2.75rem;
+}
+.page-table :is(th, td):first-child {
+  padding-left: 0.75rem;
+}
+.page-table :is(th, td):last-child {
+  padding-right: 0.75rem;
+}
+.page-table :is(tbody tr + tr, tfoot tr) > * {
+  border-top: 1px solid var(--border);
+}
+
+/* A card that is one link or one button: hovered, the grey of a hovered row over its own ground. */
+@utility card-press {
+  @media (hover: hover) {
+    &:hover {
+      background-image: linear-gradient(var(--fill), var(--fill));
+    }
+  }
+}
+
+/* A session on Everything or in a day: the same colour, shares and edge as its card in the Sessions list, on a
+   card that also holds pictures, so the edge is a border round them. Only one that is a link answers
+   the pointer. A ticket's card holds several
+   sessions and has no colour of its own. What waits wears the same orange edge as there. */
+@utility entry-card {
+  --session-share: var(--session-tint-rest);
+  border: 1px solid var(--session-edge);
+  border-radius: var(--card-radius);
+  background-color: color-mix(
+    in srgb,
+    var(--session-tint, var(--session-card)) var(--session-share),
+    var(--session-card)
+  );
+  @media (hover: hover) {
+    &:has(> a):hover {
+      --session-share: var(--session-tint-hover);
+    }
+  }
+  &[data-needs="true"] {
+    border-color: color-mix(in srgb, var(--mark-waiting) 50%, transparent);
+  }
+}
+
+/*
  * Reduced motion: as the system asks (Reduce motion: System), always (On) or never (Off).
  * Transitions and animations end at once and pressed controls stay still.
  */

@@ -9,6 +9,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronRight, RotateCw } from 'lucide-react';
 import { type ReactNode, useId, useState } from 'react';
 import { forgetPlanLimitsAccount, planLimitsQuery, refreshPlanLimits } from '@/api/queries';
+import { GROUP, GROUP_HEADING, GROUP_NOTE } from '@/components/page-group';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -96,7 +97,7 @@ export function PlanLimits({ className }: { className?: string }) {
         className={cn('grid min-w-0 gap-1', className)}
       >
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <h2 id={id} className="type-section">
+          <h2 id={id} className={GROUP_HEADING}>
             {fold ? <FoldTrigger open={open}>{words.title}</FoldTrigger> : words.title}
           </h2>
           {fold && !(open && several) && (
@@ -123,14 +124,14 @@ export function PlanLimits({ className }: { className?: string }) {
           )}
         </div>
         {waitUntil !== null && (
-          <p id={`${id}-wait`} className="text-muted-foreground text-xs sm:text-right">
+          <p id={`${id}-wait`} className="px-3 text-muted-foreground text-xs sm:text-right">
             {words.refreshWait(clockTime(waitUntil))}
           </p>
         )}
         {!data ? (
-          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-10 w-full rounded-xl" />
         ) : state ? (
-          <p className="text-muted-foreground text-sm">{state}</p>
+          <p className="card px-3 py-2.5 text-muted-foreground text-sm">{state}</p>
         ) : (
           <CollapsibleContent>
             {several && shown ? (
@@ -141,7 +142,7 @@ export function PlanLimits({ className }: { className?: string }) {
           </CollapsibleContent>
         )}
         {data?.limits && data.reason && data.reason !== 'off' && (
-          <p className="text-muted-foreground text-xs">{words.lastFailed}</p>
+          <p className={GROUP_NOTE}>{words.lastFailed}</p>
         )}
       </section>
     </Collapsible>
@@ -168,13 +169,13 @@ function FoldTrigger({ open, children }: { open: boolean; children: ReactNode })
 function LimitList({ rows }: { rows: LimitRow[] }) {
   const words = USAGE.limits;
   return (
-    <ul className="border-t">
+    <ul className={GROUP}>
       {rows.map((r) => (
         <li
           key={r.key}
           data-limit-window={r.key}
           data-tone={r.tone}
-          className="flex min-h-(--row-h) flex-wrap items-center gap-x-3 text-sm"
+          className="flex min-h-(--row-h) flex-wrap items-center gap-x-3 px-2 text-sm"
         >
           <span className="w-32 shrink-0 truncate" title={r.label}>
             {r.label}
@@ -229,7 +230,7 @@ function AccountGroups({ data, whole }: { data: PlanLimitsResponse; whole: boole
   return (
     <div className="grid gap-2">
       {combined && (
-        <p data-plan-limits-combined={combined.percent} className="text-sm">
+        <p data-plan-limits-combined={combined.percent} className="px-3 text-sm">
           {combined.text}
         </p>
       )}
@@ -250,7 +251,7 @@ function AccountGroups({ data, whole }: { data: PlanLimitsResponse; whole: boole
               data-active={a.active ? 'true' : undefined}
               className="grid"
             >
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <div className="flex min-h-7 flex-wrap items-center gap-x-2 gap-y-1 px-3">
                 <h3 className="text-sm">
                   <FoldTrigger open={open}>{name}</FoldTrigger>
                 </h3>
@@ -274,7 +275,7 @@ function AccountGroups({ data, whole }: { data: PlanLimitsResponse; whole: boole
                 )}
               </div>
               {failed === a.key && (
-                <p role="alert" className="text-destructive text-xs">
+                <p role="alert" className="px-3 text-destructive text-xs">
                   {words.forgetFailed}
                 </p>
               )}

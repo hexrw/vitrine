@@ -6,6 +6,7 @@ import { useEffect, useId, useState } from 'react';
 import { dataRowsQuery } from '@/api/page-queries';
 import { dataTablesQuery } from '@/api/queries';
 import { PageFrame, PageTitle } from '@/components/page-frame';
+import { GROUP_HEADING, GROUP_NOTE } from '@/components/page-group';
 import { Pager } from '@/components/pager';
 import { Button } from '@/components/ui/button';
 import {
@@ -79,7 +80,7 @@ function TableList({
                 aria-current={active ? 'true' : undefined}
                 onClick={() => onPick(t.name)}
                 className={cn(
-                  'flex h-(--row-h) w-full items-center justify-between gap-3 rounded-sm px-2 text-left font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
+                  'flex h-8 w-full items-center justify-between gap-3 rounded-md px-2.5 text-left font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
                   active ? 'bg-fill-strong' : 'hover:bg-fill',
                 )}
               >
@@ -117,7 +118,7 @@ function RowSearch({ value, onChange }: { value: string; onChange: (q: string) =
         placeholder="Find in text columns"
         value={text}
         onChange={(event) => setText(event.target.value)}
-        className="h-8 pl-8"
+        className="h-8 pl-8 phone:h-11"
       />
     </div>
   );
@@ -319,7 +320,7 @@ export function DataPage() {
   useDocumentTitle('Data');
   if (!isPairedDevice()) return <DataTables />;
   return (
-    <PageFrame crumb="Data" underBoard={false}>
+    <PageFrame crumb="Data" underBoard={false} ground="grouped">
       <PageTitle>Data</PageTitle>
       <p className="mt-1">
         <OnMac>{null}</OnMac>
@@ -367,9 +368,9 @@ function DataTables() {
     });
 
   return (
-    <PageFrame crumb="Data" underBoard={false}>
+    <PageFrame crumb="Data" underBoard={false} ground="grouped">
       <PageTitle>Data</PageTitle>
-      <p className="px-2 text-muted-foreground text-xs">
+      <p className={GROUP_NOTE}>
         The database, read-only: nothing on this page can change it.
         {data && (
           <>
@@ -390,7 +391,7 @@ function DataTables() {
       ) : !data ? (
         <div role="status" aria-label="Loading the tables" className="mt-3 grid gap-3">
           <Skeleton className="h-8 w-48" />
-          <Skeleton className="h-96 w-full" />
+          <Skeleton className="h-96 w-full rounded-xl" />
         </div>
       ) : (
         <Tabs
@@ -403,11 +404,11 @@ function DataTables() {
             <TabsTrigger value="sql">SQL</TabsTrigger>
           </TabsList>
           <TabsContent value="browse" className="mt-2">
-            <div className="grid items-start gap-6 lg:grid-cols-[15rem_minmax(0,1fr)]">
+            <div className="grid items-start gap-4 lg:grid-cols-[15rem_minmax(0,1fr)]">
               <TableList tables={tables} current={tableName} onPick={pick} />
               <div className="grid min-w-0 gap-3">
                 <div className="flex flex-wrap items-baseline gap-x-3 gap-y-2">
-                  <h2 id={`${id}-table`} className="type-section max-lg:hidden">
+                  <h2 id={`${id}-table`} className={cn(GROUP_HEADING, 'max-lg:hidden')}>
                     {tableName}
                   </h2>
                   <Select value={tableName} onValueChange={pick}>
@@ -441,7 +442,9 @@ function DataTables() {
                     }}
                   />
                 ) : (
-                  <p className="text-muted-foreground">The database has no tables.</p>
+                  <p className="card px-3 py-2.5 text-muted-foreground">
+                    The database has no tables.
+                  </p>
                 )}
               </div>
             </div>

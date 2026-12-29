@@ -17,7 +17,13 @@ export function SkillsTabs({
   updates?: number;
 }) {
   const tab = (on: boolean) =>
-    cn(TAB, on ? 'font-semibold text-foreground' : 'text-muted-foreground hover:text-foreground');
+    cn(
+      TAB,
+      // On a phone the open one is the page's name, large, as every list page's.
+      on
+        ? 'font-semibold text-foreground phone:pl-1 phone:font-bold phone:text-[1.375rem] phone:tracking-[-0.015em]'
+        : 'text-muted-foreground hover:text-foreground',
+    );
   const skills = (
     <Link
       to="/skills/{-$id}"

@@ -18,7 +18,11 @@ const nameOf = (path: string) => path.split('/').pop() ?? path;
 function FileViewer({ id, path, onClose }: { id: string; path: string; onClose: () => void }) {
   const file = useQuery(skillFileQuery(id, path));
   return (
-    <section aria-label={path} data-skill-file={path} className="mt-3 border-y">
+    <section
+      aria-label={path}
+      data-skill-file={path}
+      className="mt-3 overflow-hidden rounded-lg border"
+    >
       <div className="flex min-w-0 items-center gap-2 bg-fill/60 py-1 pr-1 pl-3">
         <p className="min-w-0 flex-1 truncate text-sm">{path}</p>
         {file.data && (

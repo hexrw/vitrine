@@ -14,6 +14,7 @@ import { pluginsQuery } from '@/api/skills';
 import { AppHeader } from '@/components/app-header';
 import { EmptyLine, EmptyState } from '@/components/empty-state';
 import { ListDetail } from '@/components/list-detail';
+import { GROUP } from '@/components/page-group';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { onlyOnMac } from '@/features/remote/caller';
@@ -116,7 +117,7 @@ function MarketplaceOverview({
           <h2 id="plugin-marketplaces" className="type-section">
             {PLUGINS.marketplaces}
           </h2>
-          <ul className="grid grid-cols-[minmax(0,1fr)] gap-2">
+          <ul className={cn(GROUP, 'grid grid-cols-[minmax(0,1fr)]')}>
             {data.marketplaces.map((m) => {
               const installed = data.plugins.filter(
                 (p) => p.marketplace === m.name && p.state !== 'available',
@@ -124,7 +125,7 @@ function MarketplaceOverview({
               return (
                 <li
                   key={m.name}
-                  className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 border-b py-2"
+                  className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 rounded-sm px-2 py-2"
                 >
                   <div className="grid min-w-0 gap-0.5 text-sm">
                     <span className="break-words font-medium">{m.name}</span>
@@ -261,11 +262,11 @@ export function PluginsPage({ id }: { id: string | null }) {
           onLeave={backToList}
         />
       )}
-      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-1.5 pb-1.5">
+      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-2 pb-2 phone:px-3">
         {list.isPending ? (
           <div role="status" aria-label="Loading" className="grid gap-1 p-1">
             {[0, 1, 2, 3, 4, 5].map((i) => (
-              <Skeleton key={i} className="h-12 " />
+              <Skeleton key={i} className="h-12 rounded-lg" />
             ))}
           </div>
         ) : list.error ? (
@@ -308,7 +309,7 @@ export function PluginsPage({ id }: { id: string | null }) {
   const pane = (
     <section
       aria-label={current ? PLUGINS.pane(pluginLabel(current)) : PLUGINS.overview}
-      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background"
     >
       {id && current && list.data ? (
         <PluginDetail
@@ -356,7 +357,11 @@ export function PluginsPage({ id }: { id: string | null }) {
 
   return (
     // On a phone the bar at the bottom takes its part of the height (--phone-bar, app.css).
-    <div className="flex h-dvh min-h-0 flex-col phone:h-[calc(100dvh-var(--phone-bar))]">
+    <div
+      data-ground="grouped"
+      data-large-title=""
+      className="flex h-dvh min-h-0 flex-col phone:h-[calc(100dvh-var(--phone-bar))]"
+    >
       <AppHeader>
         <SkillsTabs current="plugins" updates={updateCount(plugins)} />
       </AppHeader>

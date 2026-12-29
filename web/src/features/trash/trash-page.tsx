@@ -9,6 +9,7 @@ import { trashQuery } from '@/api/queries';
 import { EmptyLine } from '@/components/empty-state';
 import { KindIcon } from '@/components/kind-icon';
 import { PageFrame, PageTitle } from '@/components/page-frame';
+import { GROUP, GROUP_NOTE } from '@/components/page-group';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -31,6 +32,7 @@ import { fileUrl } from '@/lib/files';
 import { ago } from '@/lib/format';
 import { EMPTY } from '@/lib/glossary';
 import { groupOf, KIND_LABEL } from '@/lib/kinds';
+import { cn } from '@/lib/utils';
 
 const DAY = 86_400_000;
 
@@ -148,6 +150,7 @@ export function TrashPage() {
     <PageFrame
       crumb="Trash"
       underBoard={false}
+      ground="grouped"
       count={items.length > 0 ? items.length : undefined}
       actions={
         items.length > 0 && (
@@ -171,7 +174,7 @@ export function TrashPage() {
       }
     >
       <PageTitle>Trash</PageTitle>
-      <p className="px-1 text-muted-foreground text-xs">
+      <p className={GROUP_NOTE}>
         {data
           ? `Removed items stay here ${data.retentionDays} days, then they and their files are deleted for good.`
           : 'Removed items stay here for a while before they are deleted for good.'}{' '}
@@ -192,7 +195,7 @@ export function TrashPage() {
       {!data ? (
         <div role="status" aria-label="Loading the trash" className="mt-2 grid gap-1">
           {[0, 1, 2].map((i) => (
-            <Skeleton key={i} className="h-(--row-two-h)" />
+            <Skeleton key={i} className="h-14 rounded-xl" />
           ))}
         </div>
       ) : items.length === 0 ? (
@@ -200,12 +203,12 @@ export function TrashPage() {
           {EMPTY.trash}
         </EmptyLine>
       ) : (
-        <ul className="mt-2 border-t pt-1">
+        <ul className={cn(GROUP, 'mt-2')}>
           {items.map((item) => (
             <li
               key={item.id}
               data-trash={item.id}
-              className="flex min-h-(--row-two-h) flex-wrap items-center gap-x-3 gap-y-1 rounded-sm px-1 py-0.5 hover:bg-fill"
+              className="flex min-h-(--row-two-h) flex-wrap items-center gap-x-3 gap-y-1 rounded-sm px-2 py-1 hover:bg-fill phone:py-2"
             >
               <Thumb item={item} />
               <div className="min-w-0 flex-[1_1_16rem]">

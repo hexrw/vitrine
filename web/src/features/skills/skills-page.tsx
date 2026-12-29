@@ -161,11 +161,11 @@ export function SkillsPage({ id: param }: { id: string | null }) {
         />
       )}
       {/* Rows truncate to the list's width: it never scrolls sideways, at any width. */}
-      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-1.5 pb-1.5">
+      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-2 pb-2 phone:px-3">
         {list.isPending ? (
           <div role="status" aria-label="Loading" className="grid gap-1 p-1">
             {[0, 1, 2, 3, 4, 5].map((i) => (
-              <Skeleton key={i} className="h-12 " />
+              <Skeleton key={i} className="h-12 rounded-lg" />
             ))}
           </div>
         ) : list.error ? (
@@ -210,7 +210,7 @@ export function SkillsPage({ id: param }: { id: string | null }) {
       aria-label={
         trashOpen ? SKILLS.trashTitle : current ? SKILLS.pane(current.name) : SKILLS.overview
       }
-      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background"
     >
       {trashOpen ? (
         <SkillTrash now={now} onBack={() => go(null)} onOpen={(to) => go(to)} />
@@ -261,7 +261,11 @@ export function SkillsPage({ id: param }: { id: string | null }) {
 
   return (
     // On a phone the bar at the bottom takes its part of the height (--phone-bar, app.css).
-    <div className="flex h-dvh min-h-0 flex-col phone:h-[calc(100dvh-var(--phone-bar))]">
+    <div
+      data-ground="grouped"
+      data-large-title=""
+      className="flex h-dvh min-h-0 flex-col phone:h-[calc(100dvh-var(--phone-bar))]"
+    >
       <AppHeader>
         <SkillsTabs current="skills" updates={updateCount(plugins.data?.plugins ?? [])} />
       </AppHeader>

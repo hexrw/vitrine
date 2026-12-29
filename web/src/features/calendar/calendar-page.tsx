@@ -189,6 +189,7 @@ export function CalendarPage() {
     <PageFrame
       crumb={CALENDAR_PAGE}
       underBoard={false}
+      ground="grouped"
       actions={
         <div className="flex flex-wrap gap-2">
           <Button
@@ -231,7 +232,11 @@ export function CalendarPage() {
           </div>
         )}
         {grid && (
-          <h2 className="min-w-0 type-section" aria-live="polite" data-calendar-title="">
+          <h2
+            className="min-w-0 font-semibold text-lg phone:text-base"
+            aria-live="polite"
+            data-calendar-title=""
+          >
             {title}
           </h2>
         )}

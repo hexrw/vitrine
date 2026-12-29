@@ -6,6 +6,7 @@ import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import { type ReactNode, useEffect } from 'react';
 import { usageRollupQuery } from '@/api/queries';
+import { GROUP_HEADING } from '@/components/page-group';
 import { Pager } from '@/components/pager';
 import { Skeleton } from '@/components/ui/skeleton';
 import { InlineError } from '@/features/errors/error-box';
@@ -113,10 +114,7 @@ function SortHeader({
     <th
       scope="col"
       aria-sort={active ? (dir === 'asc' ? 'ascending' : 'descending') : 'none'}
-      className={cn(
-        'h-7 px-3 font-normal first:pl-0 last:pr-0',
-        column.numeric ? 'text-right' : 'text-left',
-      )}
+      className={cn('h-8 px-3 font-normal', column.numeric ? 'text-right' : 'text-left')}
     >
       <button
         type="button"
@@ -138,7 +136,7 @@ function SortHeader({
   );
 }
 
-const NUM = 'px-3 text-right font-mono text-xs tabular-nums whitespace-nowrap last:pr-0';
+const NUM = 'px-3 text-right font-mono text-xs tabular-nums whitespace-nowrap';
 
 function Cells({ row }: { row: UsageRow }) {
   return (
@@ -216,8 +214,8 @@ export function TimeSection({
   if (unused && rows.length === 0) return null;
   return (
     <section aria-labelledby="usage-time" className="mt-8">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h2 id="usage-time" className="type-section">
+      <div className="flex flex-wrap items-center gap-x-1 gap-y-1">
+        <h2 id="usage-time" className={GROUP_HEADING}>
           {USAGE.timeTitle}
         </h2>
         {fits && (
@@ -240,7 +238,9 @@ export function TimeSection({
         )}
       </div>
       {!fits ? (
-        <p className="mt-3 text-muted-foreground text-sm">{USAGE.timeTooLong(TIME_TABLE_DAYS)}</p>
+        <p className="card mt-1 px-3 py-2.5 text-muted-foreground text-sm">
+          {USAGE.timeTooLong(TIME_TABLE_DAYS)}
+        </p>
       ) : !data ? (
         error ? (
           !failedAbove && (
@@ -253,18 +253,20 @@ export function TimeSection({
             />
           )
         ) : (
-          <Skeleton className="mt-3 h-40 w-full" />
+          <Skeleton className="mt-3 h-40 w-full rounded-xl" />
         )
       ) : (
         <>
           {by === 'workItem' && TICKET_OVERLAP_NOTE && (
-            <p className="mt-1 max-w-3xl text-muted-foreground text-xs">{TICKET_OVERLAP_NOTE}</p>
+            <p className="mb-1 max-w-3xl px-3 text-muted-foreground text-xs">
+              {TICKET_OVERLAP_NOTE}
+            </p>
           )}
           {rows.length === 0 ? (
-            <p className="mt-3 text-muted-foreground text-sm">{USAGE.nothing}</p>
+            <p className="card mt-1 px-3 py-2.5 text-muted-foreground text-sm">{USAGE.nothing}</p>
           ) : (
-            <div className="mt-1 overflow-x-auto">
-              <table className="w-full min-w-[52rem] text-sm">
+            <div className="card mt-1 overflow-x-auto">
+              <table className="page-table w-full min-w-[52rem] text-sm">
                 <caption className="sr-only">
                   {USAGE.timeCaption(BY_LABEL[by].toLowerCase())}
                 </caption>
@@ -294,7 +296,7 @@ export function TimeSection({
                 </tbody>
                 {total && (
                   <tfoot>
-                    <tr className="h-(--row-h) border-t font-semibold">
+                    <tr className="h-(--row-h) font-semibold">
                       <th scope="row" className="pr-3 text-left font-semibold">
                         {USAGE.timeAll}
                       </th>
@@ -308,7 +310,7 @@ export function TimeSection({
           {rows.length > PAGE_SIZE && (
             <nav
               aria-label={USAGE.timePages}
-              className="mt-3 flex flex-wrap items-center justify-between gap-3 text-sm"
+              className="mt-3 flex flex-wrap items-center justify-between gap-3 px-3 text-sm"
             >
               <p className="text-muted-foreground tabular-nums">
                 {pageRange(page * PAGE_SIZE, shown.length, sorted.length)}

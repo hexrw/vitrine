@@ -7,6 +7,7 @@ import { ApiError } from '@/api/client';
 import { projectQuery } from '@/api/queries';
 import { EmptyLine } from '@/components/empty-state';
 import { PageFrame, PageTitle } from '@/components/page-frame';
+import { CARDS, GROUP, GROUP_HEADING, PAGE_ROW } from '@/components/page-group';
 import { SessionLine } from '@/components/session-line';
 import { Button } from '@/components/ui/button';
 import {
@@ -34,8 +35,6 @@ import { ProjectSectionsPart } from './project-sections';
 import { projectPlace } from './projects-page';
 import { TicketSourcesSection } from './ticket-sources';
 
-const LIST = 'border-t pt-1';
-const HEADING = 'mb-1 px-1 type-section';
 const SESSIONS_SHOWN = 10;
 const ROWS_SHOWN = 8;
 
@@ -58,18 +57,18 @@ function NewestEvidence({ project }: { project: ProjectResponse }) {
   if (shots.length === 0) return null;
   return (
     <section aria-labelledby="project-evidence" className="mt-6">
-      <h2 id="project-evidence" className={HEADING}>
+      <h2 id="project-evidence" className={GROUP_HEADING}>
         Newest evidence
       </h2>
-      <ul className="-mx-1 flex snap-x gap-3 overflow-x-auto px-1 pb-2 [scrollbar-width:thin]">
+      <ul className="-mx-1 flex snap-x gap-3 overflow-x-auto px-1 pt-1 pb-2 [scrollbar-width:thin]">
         {shots.map(({ key, session }) => (
           <li key={key} className="w-44 shrink-0 snap-start sm:w-52">
             <Link
               to="/s/$id"
               params={{ id: session.id }}
-              className="grid gap-1 rounded-md text-foreground no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="grid gap-1.5 rounded-lg text-foreground no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <span className="block aspect-[16/10] overflow-hidden rounded-md bg-muted ring-1 ring-card-edge">
+              <span className="block aspect-[16/10] overflow-hidden rounded-lg bg-card ring-1 ring-card-edge">
                 <img
                   src={fileUrl(key)}
                   alt=""
@@ -91,11 +90,7 @@ function WorkItemRow({ item, now }: { item: WorkItemSummary; now: number }) {
   return (
     <li>
       <WorkItemHover item={item}>
-        <Link
-          to="/w/$id"
-          params={{ id: item.id }}
-          className="flex min-h-(--row-h) items-center gap-3 rounded-sm px-1 text-foreground text-sm no-underline outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:min-h-11"
-        >
+        <Link to="/w/$id" params={{ id: item.id }} className={PAGE_ROW}>
           <span className="shrink-0 font-mono text-xs">{item.key}</span>
           <RecordTitle title={item.title} className="min-w-0 flex-1 truncate" />
           <SyncWarning error={item.syncError} />
@@ -114,7 +109,7 @@ function WorkItemRow({ item, now }: { item: WorkItemSummary; now: number }) {
 
 function PullRequestRow({ pr }: { pr: PullRequestSummary }) {
   return (
-    <li className="flex min-h-(--row-h) flex-wrap items-center gap-x-3 gap-y-1 rounded-sm px-1 text-sm hover:bg-fill pointer-coarse:min-h-11">
+    <li className="flex min-h-(--row-h) flex-wrap items-center gap-x-3 gap-y-1 rounded-sm px-2 text-sm hover:bg-fill phone:py-2">
       <GitPullRequest aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
       <PullRequestHover pr={pr}>
         <a
@@ -147,7 +142,7 @@ function Capped<T>({
   const [all, setAll] = useState(false);
   return (
     <>
-      <ul className={LIST}>{(all ? list : list.slice(0, ROWS_SHOWN)).map(render)}</ul>
+      <ul className={GROUP}>{(all ? list : list.slice(0, ROWS_SHOWN)).map(render)}</ul>
       {list.length > ROWS_SHOWN && (
         <Button variant="ghost" size="sm" className="mt-2" onClick={() => setAll((a) => !a)}>
           {all ? 'Show fewer' : `Show all ${list.length} ${noun}`}
@@ -176,7 +171,7 @@ export function ProjectPage({ id }: { id: string }) {
 
   if (!data) {
     return (
-      <PageFrame crumb="Project" underBoard={false} parents={projects}>
+      <PageFrame crumb="Project" underBoard={false} parents={projects} ground="grouped">
         {error ? (
           <PageError
             error={error}
@@ -220,6 +215,7 @@ export function ProjectPage({ id }: { id: string }) {
     <PageFrame
       crumb={project.name}
       underBoard={false}
+      ground="grouped"
       parents={projects}
       actions={
         <>
@@ -263,14 +259,14 @@ export function ProjectPage({ id }: { id: string }) {
       <NewestEvidence project={data} />
 
       <section aria-labelledby="project-sessions" className="mt-6">
-        <h2 id="project-sessions" className={HEADING}>
+        <h2 id="project-sessions" className={GROUP_HEADING}>
           Sessions <span className="fact font-normal">{data.sessions.length}</span>
         </h2>
         {sessions.length === 0 ? (
           <EmptyLine>{EMPTY.projectSessions}</EmptyLine>
         ) : (
           <>
-            <ul className={LIST}>
+            <ul className={CARDS}>
               {shown.map((session) => (
                 <SessionLine key={session.id} session={session} now={now} showProject={false} />
               ))}
@@ -291,7 +287,7 @@ export function ProjectPage({ id }: { id: string }) {
 
       <div className="mt-6 grid items-start gap-x-8 gap-y-6 xl:grid-cols-2">
         <section aria-labelledby="project-tickets" className="min-w-0">
-          <h2 id="project-tickets" className={HEADING}>
+          <h2 id="project-tickets" className={GROUP_HEADING}>
             Tickets <span className="fact font-normal">{data.workItems.length}</span>
           </h2>
           {data.workItems.length > 0 ? (
@@ -305,7 +301,7 @@ export function ProjectPage({ id }: { id: string }) {
           )}
         </section>
         <section aria-labelledby="project-prs" className="min-w-0">
-          <h2 id="project-prs" className={HEADING}>
+          <h2 id="project-prs" className={GROUP_HEADING}>
             Pull requests <span className="fact font-normal">{data.pullRequests.length}</span>
           </h2>
           {data.pullRequests.length > 0 ? (

@@ -224,6 +224,27 @@ test('Sessions is home: the list full width with its filter and New session; a r
   }
 });
 
+test('the list pages open with their name, large, on the ground of their lists', async ({
+  page,
+}) => {
+  for (const path of ['/everything', '/projects', '/search', '/usage', '/trash', '/guide']) {
+    await page.goto(path);
+    const header = page.locator('header[data-app-header]');
+    const name = header.locator('[data-page-name]');
+    await expect(name, path).toBeVisible();
+    await settled(page);
+    await expect(name, path).toHaveCSS('font-size', '22px');
+    // At the left edge of what the page lists, before the bar's buttons.
+    expect((await name.boundingBox())?.x, path).toBe(16);
+    // One ground from the top of the bar down: the frame's.
+    const ground = await page
+      .locator('[data-slot="sidebar-inset"]')
+      .evaluate((el) => getComputedStyle(el).backgroundColor);
+    await expect(header, path).toHaveCSS('background-color', ground);
+    expect(await sideways(page), path).toBeLessThanOrEqual(0);
+  }
+});
+
 test('Everything: a card’s one button stands beside its words, 44 px, with Pin in its sheet', async ({
   page,
 }) => {

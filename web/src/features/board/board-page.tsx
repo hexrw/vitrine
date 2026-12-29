@@ -306,7 +306,7 @@ export function BoardPage({
   }
 
   return (
-    <PageFrame>
+    <PageFrame ground="grouped">
       <Suspense fallback={null}>
         <BoardKeys options={keyOptions} api={keys} />
       </Suspense>
@@ -412,11 +412,11 @@ export function BoardSkeleton({ bare = false }: { bare?: boolean }) {
       <Skeleton className="mb-2 h-8 w-32" />
       <div className="mb-6 grid grid-cols-[repeat(auto-fill,minmax(232px,1fr))] gap-3">
         {[0, 1, 2, 3].map((i) => (
-          <Skeleton key={i} className="h-[198px] max-sm:[&:nth-child(n+2)]:hidden" />
+          <Skeleton key={i} className="h-[198px] rounded-xl max-sm:[&:nth-child(n+2)]:hidden" />
         ))}
       </div>
-      <Skeleton className="mb-6 h-11" />
-      <Skeleton className="h-11" />
+      <Skeleton className="mb-6 h-11 rounded-xl" />
+      <Skeleton className="h-11 rounded-xl" />
     </div>
   );
 }
