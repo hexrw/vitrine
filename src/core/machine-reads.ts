@@ -167,10 +167,15 @@ async function loginSessions(run: typeof runCommand): Promise<LoginSession[] | n
   return shown === null ? null : parseLoginSessions(shown);
 }
 
-/** This account's name, or its number where the system has no name for it (some containers). */
-function accountName(): string {
+/**
+ * This account's name, or its number, which loginctl takes as well: where the system has no name
+ * for it (some containers), and where `USER` is not set, which is all Bun reads the name from; it
+ * says `unknown` then.
+ */
+export function accountName(read: () => { username: string; uid: number } = userInfo): string {
   try {
-    return userInfo().username;
+    const { username, uid } = read();
+    return username === '' || username === 'unknown' ? String(uid) : username;
   } catch {
     return String(process.getuid?.() ?? '');
   }

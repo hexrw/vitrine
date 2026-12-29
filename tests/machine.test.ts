@@ -30,6 +30,7 @@ import {
   sessionIdle,
 } from '../src/core/machine.ts';
 import {
+  accountName,
   MachineReader,
   READS_KEPT_MS,
   readLinger,
@@ -328,6 +329,15 @@ describe('lingering, without which the services stop at logout', () => {
     }
     expect(parseLinger('')).toBe(null);
     expect(parseLinger('Failed to connect to bus: No such file or directory')).toBe(null);
+  });
+
+  test('asked for the account by its name, or by its number where no name is known', () => {
+    expect(accountName(() => ({ username: 'me', uid: 1000 }))).toBe('me');
+    expect(accountName(() => ({ username: 'unknown', uid: 1000 }))).toBe('1000');
+    const none = () => {
+      throw new Error('no such user');
+    };
+    expect(accountName(none)).toBe(String(process.getuid?.()));
   });
 
   test("the doctor's line: what it means, and the one command where it is off", async () => {
