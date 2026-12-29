@@ -152,6 +152,15 @@ export const INBOX = {
 /** A kind's name; a kind this build does not know reads as a note. */
 export const kindLabel = (kind: string): string => inboxKind(kind)?.label ?? 'Note';
 
+/** A permission prompt declined while the owner was away (docs/chat.md), allowed from its notice. */
+export const DECLINED = {
+  allow: 'Allow it now and tell the session',
+  allowNote:
+    'The session is told, and woken when it sleeps. That one command then runs once without asking, within the hour.',
+  allowed: 'Allowed: the session is told',
+  failed: 'Could not allow it',
+} as const;
+
 /** Settings, Inbox: what becomes of each kind. */
 export const INBOX_KIND_CHOICE = {
   title: 'Kinds of notification',

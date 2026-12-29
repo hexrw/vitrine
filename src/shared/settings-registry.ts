@@ -6,7 +6,7 @@
 import { CHECK_IN_TIME, CHECK_IN_TIMES_MAX } from './check-ins.ts';
 import { type DesktopProgram, EDITORS, FIRST_FOUND, TERMINALS } from './desktop-programs.ts';
 import { INBOX_KINDS, MUTED_BY_DEFAULT, OWNER_KINDS, QUIET_BY_DEFAULT } from './inbox-kinds.ts';
-import { NEVER_RUN, NEVER_RUN_CHARS, NEVER_RUN_MAX } from './never-run.ts';
+import { NEVER_RUN, NEVER_RUN_CHARS, NEVER_RUN_MAX } from './never-run-list.ts';
 import { SIDEBAR_ITEMS } from './sidebar-items.ts';
 import {
   ADD_DIRS_OPTION,
@@ -100,7 +100,7 @@ export const SETTING_GROUPS: SettingGroup[] = [
     id: 'permissions',
     label: 'Permission prompts',
     description:
-      'What becomes of Claude Code’s permission prompts while nobody watches: accepted by themselves after a wait, or declined while you are away, each off until you turn it on. And the commands no session runs, whatever its permission mode.',
+      'What becomes of Claude Code’s permission prompts while nobody watches: accepted by themselves after a wait, or declined while you are away, each off until you turn it on. And the commands no session runs at all.',
   },
   {
     id: 'scheduling',
@@ -1543,7 +1543,7 @@ const DEFINITIONS: {
   autoAccept: {
     group: 'permissions',
     of: 'computer',
-    section: 'Accept by themselves',
+    section: 'Accepting prompts',
     type: 'choice',
     label: 'Accept by themselves',
     description:
@@ -1560,7 +1560,7 @@ const DEFINITIONS: {
   autoAcceptWaitSeconds: {
     group: 'permissions',
     of: 'computer',
-    section: 'Accept by themselves',
+    section: 'Accepting prompts',
     type: 'number',
     label: 'Wait first',
     description:
@@ -1575,7 +1575,7 @@ const DEFINITIONS: {
   autoAcceptSessions: {
     group: 'permissions',
     of: 'computer',
-    section: 'Accept by themselves',
+    section: 'Accepting prompts',
     type: 'choice',
     label: 'For which sessions',
     description:
@@ -1591,7 +1591,7 @@ const DEFINITIONS: {
   autoAcceptNever: {
     group: 'permissions',
     of: 'computer',
-    section: 'Accept by themselves',
+    section: 'Accepting prompts',
     type: 'list',
     label: 'Never accept',
     description:
@@ -1606,7 +1606,7 @@ const DEFINITIONS: {
   declineUnanswered: {
     group: 'permissions',
     of: 'computer',
-    section: 'Decline while you are away',
+    section: 'Declining while you are away',
     type: 'boolean',
     label: 'Decline what nobody answers',
     description:
@@ -1617,11 +1617,11 @@ const DEFINITIONS: {
   declineAfterMinutes: {
     group: 'permissions',
     of: 'computer',
-    section: 'Decline while you are away',
+    section: 'Declining while you are away',
     type: 'number',
     label: 'Decline after',
     description:
-      'How long a prompt waits first. Claude Code lets go of a prompt in a terminal after 10 minutes, so there it is declined just before that when this is longer.',
+      'How long a prompt waits for you before that. Claude Code lets go of a prompt in a terminal after 10 minutes, so there it is declined just before that when this is longer.',
     default: 15,
     min: 1,
     max: 240,
@@ -1632,7 +1632,7 @@ const DEFINITIONS: {
   declineExcept: {
     group: 'permissions',
     of: 'computer',
-    section: 'Decline while you are away',
+    section: 'Declining while you are away',
     type: 'list',
     label: 'Sessions left waiting',
     description:
@@ -1647,11 +1647,11 @@ const DEFINITIONS: {
   neverRun: {
     group: 'permissions',
     of: 'computer',
-    section: 'Never run',
+    section: 'Commands never run',
     type: 'list',
     label: 'Never run',
     description:
-      'Commands no session on this Mac runs, in any permission mode, Bypass included: the session is told to ask you. A line is a command as you would type it, * is any text.',
+      'Commands no session on this Mac runs, one with Bypass permissions neither: it is told to ask you. A line is a command as you would type it, * is any text.',
     default: [...NEVER_RUN],
     ordered: false,
     pattern: `^[^\\u0000-\\u001f]{1,${NEVER_RUN_CHARS}}$`,

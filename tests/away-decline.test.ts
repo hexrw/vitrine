@@ -31,7 +31,7 @@ const { ChatLive } = await import('../src/server/chat-live.ts');
 const { DEVICE_MAY_SETTINGS, MAC_ONLY_SETTINGS, sessionMayChange } = await import(
   '../src/server/mac-only.ts'
 );
-const { NEVER_RUN } = await import('../src/shared/never-run.ts');
+const { NEVER_RUN } = await import('../src/shared/never-run-list.ts');
 const { settingOf } = await import('../src/shared/settings-registry.ts');
 
 const MIN = 60_000;
@@ -201,7 +201,8 @@ describe('the owner’s Allow', () => {
 
   test('tells the session, and that one call runs once without asking', async () => {
     const id = await declined('npm publish');
-    expect((await allow(id)).status).toBe(204);
+    const answer = await allow(id);
+    expect([answer.status, await answer.json()]).toEqual([200, { allowed: true }]);
     expect(s.sent).toHaveLength(1);
     expect(s.sent[0]?.[0]).toBe('h1');
     expect(s.sent[0]?.[1]).toContain('(Bash: npm publish)');
@@ -236,7 +237,7 @@ describe('the owner’s Allow', () => {
     };
     expect(allowedCall(s.db, call, s.clock.now)).toBeNull();
     s.daemon.down = false;
-    expect((await allow(id)).status).toBe(204);
+    expect((await allow(id)).status).toBe(200);
     expect(allowedCall(s.db, call, s.clock.now + GRANT_MS - 1)?.accept).toBe(true);
     expect(allowedCall(s.db, call, s.clock.now + GRANT_MS)).toBeNull();
     expect((await allow('none')).status).toBe(404);

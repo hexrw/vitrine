@@ -62,6 +62,7 @@ import {
   useOpenHosted,
   useWakeUpAction,
 } from '@/api/lifecycle';
+import { usePatchSettings } from '@/api/mutations';
 import { doingFrom, useNowData, useRunningPoller } from '@/api/now';
 import { boardQuery, settingsQuery, todoQuery } from '@/api/queries';
 import { switchBacking } from '@/api/sdk';
@@ -695,6 +696,8 @@ export function TerminalsPage({
     chosen.length > 0,
   );
 
+  // Whose prompts are declined while the owner is away is a setting: the sessions left waiting.
+  const patchSettings = usePatchSettings();
   // Accept prompts by itself: the session whose switch asks to be turned on (null: no question).
   const [accepting, setAccepting] = useState<{ session: HostedSession; via: AutoAcceptVia } | null>(
     null,
@@ -813,6 +816,19 @@ export function TerminalsPage({
     // On lets the session act without being asked: it asks once, naming it. Off does not ask.
     autoAccept: (s, on, via) =>
       on ? setAccepting({ session: s, via }) : switchAccept(s, false, via),
+    declineAway: (s, on) => {
+      const left = (settings?.declineExcept ?? []).filter((of) => of !== s.id);
+      patchSettings.mutate(
+        { declineExcept: on ? left : [...left, s.id] },
+        {
+          onSuccess: () => {
+            void client.invalidateQueries({ queryKey: HOSTED_KEY });
+            toast.success((on ? AUTO.declined : AUTO.leftWaiting)(hostedTitle(s)));
+          },
+          onError: fail(`${AUTO.failed}: ${hostedTitle(s)}`),
+        },
+      );
+    },
     view: (s, view) => {
       showView(s, view);
       if (s.id === id) return;

@@ -135,6 +135,8 @@ export interface SessionListActions {
    * `via` says where it was asked for (the record of who switched it).
    */
   autoAccept(session: HostedSession, on: boolean, via: AutoAcceptVia): void;
+  /** Its prompts declined while the owner is away, or left waiting for them. */
+  declineAway(session: HostedSession, on: boolean): void;
   /** Opens the session on its chat or its terminal (the bar's Chat | Terminal). */
   view(session: HostedSession, view: PaneView): void;
   /** Esc, as the prompt box's Interrupt: stops what Claude is doing. */

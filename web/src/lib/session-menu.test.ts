@@ -540,6 +540,15 @@ describe('the chat view’s entries', () => {
     expect(entry(sessionMenu(archived, ctx()), 'autoAccept')).toBeUndefined();
   });
 
+  test('declining its prompts while the owner is away: a switch, there while the setting is on', () => {
+    const of = (declinedWhenAway: boolean | null | undefined, away = false) =>
+      entry(sessionMenu(hosted({ declinedWhenAway }), ctx({ away })), 'declineAway');
+    expect([of(undefined), of(null)]).toEqual([undefined, undefined]);
+    expect(of(true)).toMatchObject({ checked: true, disabled: null, group: 'state' });
+    expect(of(false)?.checked).toBe(false);
+    expect(of(true, true)?.disabled).toBeTruthy();
+  });
+
   test('the bar’s menu has them too', () => {
     const bar = barMenu(hosted({ status: 'busy', autoAccept: auto() }), {
       ...ctx({ open: true, view: 'terminal' }),

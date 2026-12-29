@@ -1,12 +1,8 @@
 // The never-run list (src/shared/never-run.ts): which commands its lines find, and which that look
 // like them they leave alone. Starts nothing.
 import { describe, expect, test } from 'bun:test';
-import {
-  NEVER_RUN,
-  NEVER_RUN_CHARS,
-  neverRunLine,
-  neverRunProblem,
-} from '../src/shared/never-run.ts';
+import { neverRunLine, neverRunProblem } from '../src/shared/never-run.ts';
+import { NEVER_RUN, NEVER_RUN_CHARS } from '../src/shared/never-run-list.ts';
 import { readLine, simpleCommands, unmark } from '../src/shared/shell-line.ts';
 
 const HOME = '/Users/me';

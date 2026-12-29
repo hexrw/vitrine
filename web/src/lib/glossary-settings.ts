@@ -12,6 +12,28 @@ export const SETTINGS = {
   neverBuiltIn: 'Always waits for you',
   neverBuiltInAbout:
     'Whatever you choose above, a prompt that does one of these is never accepted by itself:',
+  /** The sessions whose prompts wait however long the owner is away. */
+  leftWaiting: {
+    none: 'None: switch it in a session’s menu.',
+    remove: 'Decline its prompts too',
+    removeOf: (title: string) => `Decline the prompts of “${title}” too`,
+  },
+  /** The never-run list's editor. */
+  neverRun: {
+    lines: 'Commands never run, one per line',
+    hint: 'A line is a command as you would type it: rm -r ~, git push --force. Its words may stand in any order with others between them, * is any text, and a folder is that folder however it is written. curl | sudo sh is a download run as root.',
+    save: 'Save the list',
+    defaults: 'Use the default list',
+    saved: 'Never run: list saved',
+    empty: 'Empty: sessions run every command their permission mode lets them.',
+    notHooked:
+      'Not in place yet: Claude Code asks Vitrine before a command only once its hook is there. Run vitrine hooks install in a terminal.',
+    try: 'Try a command',
+    tryPlaceholder: 'Such as sudo rm -rf ~/',
+    tryNote: 'Nothing runs. It is read as in a project’s folder in your home folder.',
+    caught: (line: string) => `Refused, by the line “${line}”`,
+    passes: 'Not on the list: runs as the session’s permission mode has it',
+  },
   wordAdd: 'Add',
   wordAddLabel: (setting: string) => `Add to ${setting}`,
   wordPlaceholder: 'Such as deploy or .env',

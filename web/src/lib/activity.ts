@@ -37,6 +37,7 @@ export interface HeldCalls {
   autoAccepts?: AutoAcceptRecord[];
   /** Who switched its "Accept prompts by itself" on or off, newest first; absent from an older server. */
   autoAcceptSwitches?: AutoAcceptSwitchRecord[];
+  refusals?: RefusalRecord[];
   /** What the master agent did to it, newest first; absent from an older server. */
   masterActions?: MasterActionRecord[];
   /** What sessions sent to it by command, newest first; absent from an older server. */
@@ -74,6 +75,7 @@ export function mergeCalls(
     selfCompact: answer.selfCompact ?? null,
     autoAccepts: answer.autoAccepts ?? [],
     autoAcceptSwitches: answer.autoAcceptSwitches ?? [],
+    refusals: answer.refusals ?? [],
     masterActions: answer.masterActions ?? [],
     sends: answer.sends ?? [],
   };

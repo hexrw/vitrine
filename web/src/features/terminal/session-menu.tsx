@@ -53,6 +53,7 @@ import {
   Shapes,
   ShieldCheck,
   ShieldQuestion,
+  ShieldX,
   Smartphone,
   Split,
   Square,
@@ -141,6 +142,7 @@ export const SESSION_ICONS: Partial<Record<DrawnAction, LucideIcon>> = {
   carryOn: MoonStar,
   keepAwake: Coffee,
   autoAccept: ShieldCheck,
+  declineAway: ShieldX,
   setMode: ShieldQuestion,
   setModel: Cpu,
   withoutTerminal: MessageSquareCode,
@@ -298,6 +300,9 @@ export function useSessionRunner(
         if (s.autoAccept?.kinds === 'nothing') {
           void navigate({ to: '/settings', search: { q: settingOf('autoAccept')?.label ?? '' } });
         } else actions.autoAccept(s, s.autoAccept?.switch !== true, via);
+        return;
+      case 'declineAway':
+        actions.declineAway(s, s.declinedWhenAway !== true);
         return;
       case 'setMode':
         if (arg) control(s, 'mode', arg);

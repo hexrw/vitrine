@@ -1286,6 +1286,21 @@ export function settleInbox(
 
 // --------------------------------------------------------------------- sweep
 
+/** Nor do they stay among those whose prompts wait however long (`declineExcept`, hosted ids). */
+function forgetLeftWaiting(db: Db): void {
+  const left = getSettings(db).declineExcept ?? [];
+  if (left.length === 0) return;
+  const there = db
+    .select({ id: t.hostedSessions.id })
+    .from(t.hostedSessions)
+    .where(inArray(t.hostedSessions.id, left))
+    .all()
+    .map((r) => r.id);
+  if (there.length < left.length) {
+    setSettings(db, { declineExcept: left.filter((id) => there.includes(id)) });
+  }
+}
+
 /** Sessions the store no longer has leave the muted ones: nothing can be raised about them. */
 function forgetMutedSessions(db: Db): void {
   const muted = getSettings(db).inboxMutedSessions ?? [];
@@ -1311,6 +1326,7 @@ export function sweepInbox(db: Db, now = Date.now()): number {
   const days = getSettings(db).inboxKeepDays ?? 30;
   return atomic(db, () => {
     forgetMutedSessions(db);
+    forgetLeftWaiting(db);
     db.delete(t.notificationRaises)
       .where(lt(t.notificationRaises.at, now - RATE_WINDOW_MS))
       .run();

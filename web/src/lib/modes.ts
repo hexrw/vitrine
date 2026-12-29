@@ -280,6 +280,7 @@ export const MENUS: {
     makeRoutine: 'advanced',
     keepAwake: 'both',
     autoAccept: 'advanced',
+    declineAway: 'advanced',
     // What an Agent SDK session runs with, which its header shows in both modes.
     setMode: 'both',
     setModel: 'both',

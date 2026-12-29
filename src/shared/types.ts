@@ -5017,6 +5017,11 @@ export interface HostedSession {
    */
   autoAccept?: HostedAutoAccept | null;
   /**
+   * Its permission prompts are declined while the person is away (docs/chat.md): true, or false for
+   * one left waiting (`declineExcept`). Null while the setting is off; absent from older servers.
+   */
+  declinedWhenAway?: boolean | null;
+  /**
    * The group the owner put it in on the Sessions list (SessionGroup); null in none. Added by the
    * web server; absent from older ones.
    */
@@ -9086,6 +9091,14 @@ export interface RefusalRecord {
   target: string | null;
   /** The line of the list it is on; null for a prompt nobody answered. */
   line: string | null;
+}
+
+/**
+ * POST /api/hosted-sessions/declined/:id/allow: the owner allows a prompt declined while they were
+ * away; the session is told. 404 when it is allowed already, 409 when the session cannot be told.
+ */
+export interface DeclinedAllowResponse {
+  allowed: true;
 }
 
 /** GET /api/never-run: what the page needs beside the list itself (the setting `neverRun`). */

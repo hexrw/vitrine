@@ -19,7 +19,7 @@ import { unarchive } from '../core/lifecycle.ts';
 import { allowedPrompt, declinedText, tellDeclined } from '../core/refusal-notices.ts';
 import { declinedById, grantDeclined, ungrant } from '../core/refusals.ts';
 import { getSettings } from '../core/settings.ts';
-import type { ChatRequest, PresenceWord } from '../shared/types.ts';
+import type { ChatRequest, DeclinedAllowResponse, PresenceWord } from '../shared/types.ts';
 import type { ChatLive } from './chat-live.ts';
 
 const MINUTE = 60_000;
@@ -148,6 +148,7 @@ export class AwayDecline {
 export function awayDeclineRoutes(app: Hono, decline: Pick<AwayDecline, 'allow'>): void {
   app.post('/api/hosted-sessions/declined/:id/allow', async (c: Context) => {
     const refused = await decline.allow(c.req.param('id') ?? '');
-    return refused ? c.json({ error: refused.error }, refused.status) : c.body(null, 204);
+    if (refused) return c.json({ error: refused.error }, refused.status);
+    return c.json({ allowed: true } satisfies DeclinedAllowResponse);
   });
 }

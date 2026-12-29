@@ -143,6 +143,7 @@ const makeBridge = () =>
     chat,
     ownFeatures: [SDK_FEATURE],
     vaultFindSession: async () => above,
+    awayDecline: { allow: async () => null },
   });
 let bridge = makeBridge();
 

@@ -5,7 +5,7 @@
 // the file away turns nothing off.
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { NEVER_RUN, NEVER_RUN_CHARS, NEVER_RUN_MAX } from '../shared/never-run.ts';
+import { NEVER_RUN, NEVER_RUN_CHARS, NEVER_RUN_MAX } from '../shared/never-run-list.ts';
 import { homeDir } from './paths.ts';
 
 export const neverRunPath = (): string => join(homeDir(), 'never-run.json');

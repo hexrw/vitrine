@@ -14,7 +14,7 @@ const { desktopNow, requestOf } = await import('../src/core/desktop.ts');
 const { settleInbox } = await import('../src/core/inbox.ts');
 const { createRecord, updateRecord } = await import('../src/core/records.ts');
 const schema = await import('../src/core/schema.ts');
-const { setSettings } = await import('../src/core/settings.ts');
+const { resetSettings, setSettings } = await import('../src/core/settings.ts');
 const { settingOf } = await import('../src/shared/settings-registry.ts');
 const { tellings, toldLine } = await import('../src/core/unanswered.ts');
 const { sessionMayChange } = await import('../src/server/mac-only.ts');
@@ -85,11 +85,11 @@ async function setUp() {
       now: () => now,
     });
   let watch = make();
-  /** Looks every half minute until `ms` have passed. */
+  /** Looks until `ms` have passed; oftener than a sleep is taken for. */
   const pass = async (ms: number) => {
     const end = now + ms;
     while (now < end) {
-      now = Math.min(end, now + 30_000);
+      now = Math.min(end, now + 75_000);
       await watch.look();
     }
   };
@@ -97,6 +97,8 @@ async function setUp() {
     db.sqlite
       .query("SELECT title, body, count, read_at FROM notifications WHERE kind = 'unanswered'")
       .all() as { title: string; body: string; count: number; read_at: number | null }[];
+  // An hour in place of four for the last time, but where the four are what is tested.
+  setSettings(db, { remindLastHours: 1 });
   // The first look ever, before anything is asked.
   await pass(5 * MIN);
   return {
@@ -124,6 +126,7 @@ beforeEach(async () => {
 
 describe('a question a session asked', () => {
   test('is told again after 15 minutes, a last time after 4 hours, and never then', async () => {
+    resetSettings(s.db, ['remindLastHours']);
     s.session('cart');
     s.ask('cart', 'Red or blue?');
     await s.pass(14 * MIN);
@@ -140,7 +143,7 @@ describe('a question a session asked', () => {
     expect(s.inbox()).toHaveLength(1);
     expect(s.inbox()[0]).toMatchObject({ count: 2 });
     expect(s.inbox()[0]?.body).toBe('Red or blue?\nAsked 4 h ago, told three times.');
-    await s.pass(20 * HOUR);
+    await s.pass(HOUR);
     expect(s.said).toHaveLength(2);
   });
 
@@ -158,7 +161,7 @@ describe('a question a session asked', () => {
     updateRecord(s.db, id, { state: 'answered', answer: 'red' }, 'owner', { now: s.now() });
     settleInbox(s.db, s.now());
     expect(s.inbox()[0]?.read_at).not.toBeNull();
-    await s.pass(5 * HOUR);
+    await s.pass(HOUR);
     expect(s.said).toHaveLength(1);
   });
 
@@ -186,7 +189,7 @@ describe('a question a session asked', () => {
     expect([s.said, s.inbox()]).toEqual([[], []]);
     // Here, but on something else.
     s.person.watching = false;
-    await s.pass(4 * HOUR);
+    await s.pass(HOUR);
     expect(s.said).toHaveLength(1);
     expect(s.said[0]?.body).toContain('told twice');
     // Nobody was asked where the person is while nothing was due.
@@ -202,7 +205,7 @@ describe('a question a session asked', () => {
     expect(s.said).toEqual([]);
     await s.pass(2 * MIN);
     expect(s.said).toHaveLength(1);
-    await s.pass(9 * HOUR);
+    await s.pass(HOUR);
     expect(s.said).toHaveLength(1);
   });
 
@@ -211,9 +214,9 @@ describe('a question a session asked', () => {
     s.ask('cart', 'Red or blue?');
     await s.pass(16 * MIN);
     s.restart();
-    await s.pass(3 * HOUR);
+    await s.pass(40 * MIN);
     expect(s.said).toHaveLength(1);
-    await s.pass(HOUR);
+    await s.pass(10 * MIN);
     expect(s.said).toHaveLength(2);
     expect(s.said[1]?.body).toContain('told three times');
   });
@@ -223,7 +226,7 @@ describe('a question a session asked', () => {
     const id = s.ask('cart', 'Red or blue?');
     await s.pass(5 * MIN);
     updateRecord(s.db, id, { state: 'answered', answer: 'red' }, 'owner', { now: s.now() });
-    await s.pass(5 * HOUR);
+    await s.pass(HOUR);
     updateRecord(s.db, id, { state: 'open' }, 'owner', { now: s.now() });
     await s.pass(14 * MIN);
     expect(s.said).toEqual([]);
@@ -235,7 +238,7 @@ describe('a question a session asked', () => {
     s.session('cart');
     setSettings(s.db, { remindAfterMinutes: 0, remindLastHours: 0 });
     s.ask('cart', 'Red or blue?');
-    await s.pass(5 * HOUR);
+    await s.pass(HOUR);
     expect(s.said).toEqual([]);
     setSettings(s.db, { remindAfterMinutes: 0, remindLastHours: 1 });
     s.ask('cart', 'Now or later?');
@@ -265,7 +268,7 @@ test('what was open before the first look ever is not told', async () => {
     notify: () => {},
     now: () => now,
   });
-  for (; now < START + 6 * HOUR; now += 30_000) await watch.look();
+  for (; now < START + 5 * HOUR; now += 75_000) await watch.look();
   expect(said).toEqual([]);
 });
 

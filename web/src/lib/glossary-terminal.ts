@@ -1051,6 +1051,10 @@ export const AUTO = {
     `It will answer: ${what.charAt(0).toLowerCase()}${what.slice(1)}, after ${seconds === 0 ? 'no wait' : `${seconds} s`}. Questions, plans and what the never list holds still wait for you.`,
   confirm: 'Switch on',
   cancel: 'Cancel',
+  /** The other switch, there while the setting "Decline what nobody answers" is on. */
+  declineLabel: 'Decline prompts while I am away',
+  declined: (title: string) => `${title}: prompts are declined while you are away`,
+  leftWaiting: (title: string) => `${title}: prompts wait for you`,
 } as const;
 
 /**

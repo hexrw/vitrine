@@ -5,7 +5,7 @@ import type { InboxAct, InboxNotification } from '@shared/types';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { useRestoreRoutine } from '@/api/inbox';
-import { useCarryOn, useWakeUpAction } from '@/api/lifecycle';
+import { useAllowDeclined, useCarryOn, useWakeUpAction } from '@/api/lifecycle';
 import { useRoutineCall } from '@/api/routines';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { ACTS } from '@/lib/inbox-acts';
@@ -22,6 +22,7 @@ export function useInboxActs({
   const routine = useRoutineCall();
   const wake = useWakeUpAction();
   const carryOn = useCarryOn();
+  const allow = useAllowDeclined();
   const restore = useRestoreRoutine();
   const going = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -37,6 +38,8 @@ export function useInboxActs({
         return wake.mutateAsync({ id, action: 'now' });
       case 'carryOn':
         return carryOn.mutateAsync(id);
+      case 'allow':
+        return allow.mutateAsync(id);
     }
   };
   const run = async (n: InboxNotification, act: InboxAct): Promise<void> => {

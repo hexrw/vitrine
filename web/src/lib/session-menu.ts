@@ -65,6 +65,7 @@ export type SessionAction =
   | 'makeRoutine'
   | 'keepAwake'
   | 'autoAccept'
+  | 'declineAway'
   | 'setMode'
   | 'setModel'
   | SwitchAction
@@ -266,6 +267,7 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
           checked: s.keepAwake === true,
         },
     archived ? null : autoAcceptEntry(s, ctx.away === true),
+    archived ? null : declineAwayEntry(s, ctx.away === true),
     // Through the Agent SDK: its permission mode and its model, as its header's menus.
     ...(archived
       ? []
@@ -506,6 +508,21 @@ function autoAcceptEntry(s: HostedSession, away: boolean): MenuEntry<SessionActi
     group: 'state',
     checked: all || auto.switch,
     disabled: away ? ONLY_ON_MAC : all ? AUTO.switchAll : null,
+  };
+}
+
+/**
+ * "Decline prompts while I am away" for this session: a switch while the setting is on, and nothing
+ * while it is off, since a session cannot be the only one.
+ */
+function declineAwayEntry(s: HostedSession, away: boolean): MenuEntry<SessionAction> | null {
+  if (typeof s.declinedWhenAway !== 'boolean') return null;
+  return {
+    id: 'declineAway',
+    label: AUTO.declineLabel,
+    group: 'state',
+    checked: s.declinedWhenAway,
+    disabled: away ? ONLY_ON_MAC : null,
   };
 }
 

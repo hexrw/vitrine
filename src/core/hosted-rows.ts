@@ -26,6 +26,7 @@ import { openSelf, selfView, withSelfReasons } from './self-control.ts';
 import { groupMembership } from './session-groups.ts';
 import { withThreads } from './session-links.ts';
 import { readLive } from './sessions.ts';
+import { getSettings } from './settings.ts';
 import { heavyMarks } from './spend.ts';
 import { part } from './timed.ts';
 import { type LiveProcess, whereSoon } from './where-running.ts';
@@ -212,6 +213,7 @@ export function withBoardFacts(
     sessions.map((s) => s.id),
   );
   const accepting = part('auto accept', () => hostedAutoAccept(db, sessions));
+  const { declineUnanswered: declines, declineExcept: leftWaiting = [] } = getSettings(db);
   // Each Claude session's own transcript, for how full its context is (read again when it changed).
   const transcriptOf = new Map(
     (claudeIds.length === 0
@@ -350,6 +352,7 @@ export function withBoardFacts(
       answersWaiting: s.claudeSessionId ? (waiting.get(s.claudeSessionId) ?? 0) : 0,
       groupId: groupOf.get(s.id) ?? null,
       autoAccept: accepting.get(s.id) ?? null,
+      declinedWhenAway: declines ? !leftWaiting.includes(s.id) : null,
       ...iconField(row?.icon),
       wakeUps: (wakes.get(s.id) ?? []).map((w) => ({
         ...wakeView(w),

@@ -16,6 +16,7 @@
 //                   is in it (`~/*`); here `*` is one folder's name, and `/Users/*` is `/Users` too
 //   sudo x          only with another user's rights
 //   a | b           a command whose output b runs or reads
+import { NEVER_RUN_CHARS } from './never-run-list.ts';
 import {
   dropLeading,
   type PlacedCommand,
@@ -25,35 +26,6 @@ import {
   shellRun,
   unmark,
 } from './shell-line.ts';
-
-/** What is on the list until the owner changes it: only what no agent is ever wanted to do. */
-export const NEVER_RUN: readonly string[] = [
-  // Erasing a disk or a volume.
-  'diskutil erase*',
-  'diskutil partitionDisk*',
-  'mkfs*',
-  'newfs_*',
-  'dd of=/dev/*',
-  // Removing everything, the home folder, or all of a user's.
-  'rm -r /',
-  'rm -r ~',
-  'rm -r /Users/*',
-  'rm -r /home/*',
-  // A fork bomb, by any name.
-  ':(){ :|:& };:',
-  // Turning off System Integrity Protection or the firewall.
-  'csrutil disable',
-  'pfctl -d',
-  'socketfilterfw --setglobalstate off',
-  'ufw disable',
-  'systemctl stop firewalld',
-  // Running a download as root.
-  'curl | sudo sh',
-  'wget | sudo sh',
-];
-
-export const NEVER_RUN_MAX = 50;
-export const NEVER_RUN_CHARS = 200;
 
 /** Where a command would run. */
 export interface NeverRunPlace {
