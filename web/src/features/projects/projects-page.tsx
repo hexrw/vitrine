@@ -46,7 +46,7 @@ export function ProjectsPage() {
         <EmptyLine icon={FolderKanban}>{EMPTY.projects}</EmptyLine>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[40rem] text-sm">
+          <table className="w-full min-w-[40rem] text-sm phone:min-w-0">
             <caption className="sr-only">Projects</caption>
             <thead>
               <tr className="h-7 border-b text-muted-foreground text-xs">
@@ -56,13 +56,13 @@ export function ProjectsPage() {
                 <th scope="col" className="px-3 text-right font-normal">
                   Sessions
                 </th>
-                <th scope="col" className="px-3 text-right font-normal">
+                <th scope="col" className="px-3 text-right phone:hidden font-normal">
                   Not ended
                 </th>
-                <th scope="col" className="px-3 text-right font-normal">
+                <th scope="col" className="px-3 text-right phone:hidden font-normal">
                   Tickets
                 </th>
-                <th scope="col" className="px-3 text-right font-normal">
+                <th scope="col" className="px-3 text-right phone:hidden font-normal">
                   Pull requests
                 </th>
                 <th scope="col" className="px-1 text-right font-normal">
@@ -83,6 +83,7 @@ export function ProjectsPage() {
                     <Link
                       to="/p/$id"
                       params={{ id: p.id }}
+                      data-touch=""
                       className="inline-flex max-w-full items-center gap-2 text-inherit no-underline hover:underline"
                     >
                       <IconMark icon={p.icon} label={p.name} seed={p.name} size="xs" />
@@ -94,15 +95,15 @@ export function ProjectsPage() {
                     </span>
                   </th>
                   <td className={NUM}>{p.sessions}</td>
-                  <td className={NUM}>
+                  <td className={cn(NUM, 'phone:hidden')}>
                     {p.liveSessions > 0 ? (
                       p.liveSessions
                     ) : (
                       <span className="text-muted-foreground">0</span>
                     )}
                   </td>
-                  <td className={NUM}>{p.workItems}</td>
-                  <td className={NUM}>{p.pullRequests}</td>
+                  <td className={cn(NUM, 'phone:hidden')}>{p.workItems}</td>
+                  <td className={cn(NUM, 'phone:hidden')}>{p.pullRequests}</td>
                   <td className="fact whitespace-nowrap px-1 text-right">
                     {p.lastActiveAt ? ago(p.lastActiveAt, now) : '–'}
                   </td>
