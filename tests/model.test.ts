@@ -1789,6 +1789,7 @@ describe('upgrading to shared rows', () => {
   );
 
   test('a store gains both empty tables, and what they copy stays as it was', () => {
+    expect(STEP).toBe(58);
     expect(String(MIGRATIONS[STEP])).not.toMatch(/ALTER|DROP|hosted_sessions/);
     const path = join(HOME, 'before-shared-rows.db');
     const before = open(path);
@@ -1817,6 +1818,7 @@ describe('upgrading to keys changed each week', () => {
   );
 
   test('a store with a linked computer gains the empty table, and the link stays', () => {
+    expect(STEP).toBe(57);
     expect(String(MIGRATIONS[STEP])).not.toMatch(/ALTER|DROP|hosted_sessions/);
     const path = join(HOME, 'before-computer-keys.db');
     const before = open(path);
@@ -1841,6 +1843,7 @@ describe('upgrading to moves between computers', () => {
   const STEP = MIGRATIONS.findIndex((m) => String(m).includes('CREATE TABLE IF NOT EXISTS moves'));
 
   test('a store gains the empty table, keeps the rest, and a second run changes nothing', () => {
+    expect(STEP).toBe(59);
     expect(String(MIGRATIONS[STEP])).not.toMatch(/ALTER|DROP|hosted_sessions/);
     const path = join(HOME, 'before-moves.db');
     const before = open(path);
