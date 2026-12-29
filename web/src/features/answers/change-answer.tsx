@@ -188,6 +188,8 @@ export function ChangeAnswer({
             variant="outline"
             data-act="change"
             aria-label={`${CHANGE.name}: ${question.text}`}
+            // Says it opens something: a chat that follows its end then keeps this row in place.
+            aria-expanded={false}
             onClick={() => setOpen(true)}
             className="justify-self-start phone:h-11"
           >
