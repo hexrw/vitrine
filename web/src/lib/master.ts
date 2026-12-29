@@ -236,9 +236,23 @@ export function noteTitle(note: MasterNote): string {
       return NOTE.heavy(title);
     case 'cache':
       return NOTE.cache(title);
+    case 'told':
+      return NOTE.told(title);
+    case 'asked':
+      return NOTE.asked(title);
     default:
       return NOTE.ended(title);
   }
+}
+
+/** Under a session's question to the master: a line, and the answer once there is one. */
+export function askedAnswer(message: MasterMessage): { line: string; text: string | null } | null {
+  if (message.note?.kind !== 'asked') return null;
+  if (message.state === 'answering') return { line: NOTE.answering, text: null };
+  const text = message.state === 'done' ? message.text.trim() : '';
+  return text
+    ? { line: NOTE.answer, text }
+    : { line: NOTE.notAnswered(message.error ?? null), text: null };
 }
 
 /**

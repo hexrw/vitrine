@@ -288,6 +288,13 @@ export const NOTE = {
   failed: (title: string) => `${title} stopped`,
   heavy: (title: string) => `${title} costs more than usual`,
   cache: (title: string) => `${title}: answers wait, its cache is about to go`,
+  /** What a session wrote to the master itself (vitrine master tell, ask). */
+  told: (title: string) => `${title} wrote to the master`,
+  asked: (title: string) => `${title} asked the master`,
+  /** Under a session's question: the master's answer, or what stands in its place. */
+  answer: 'The master answered',
+  answering: 'The master is answering…',
+  notAnswered: (why: string | null) => `Not answered${why ? `: ${why}` : ''}`,
   /** Under an event's answer card with no suggestion of its own. */
   chooseOnCard: 'Choose on the card: nothing is answered until you do.',
   open: 'Open',
@@ -302,6 +309,8 @@ export const NOTE = {
     failed: 'Stopped',
     heavy: 'Costs more than usual',
     cache: 'Answers wait, its cache is about to go',
+    told: 'Wrote to the master',
+    asked: 'Asked the master',
   } satisfies Record<MasterNote['kind'], string | null>,
   /** On a long one there. */
   showAll: 'Show all',
@@ -364,6 +373,9 @@ export const MASTER_ACTIVITY = {
       answer_question: 'Question answered through the master',
       answer_permission: 'Permission answered through the master',
       answer_plan: 'Plan answered through the master',
+      told: 'A message to the master',
+      asked: 'A question to the master',
+      answered: 'The master’s answer, typed in',
     };
     return words[tool] ?? `The master: ${tool}`;
   },
@@ -373,6 +385,7 @@ export const MASTER_ACTIVITY = {
     'right-away': 'the master, acting right away',
     owner: 'Send as mine',
     undo: 'put back',
+    session: 'this session ran vitrine master',
   } as Record<string, string>,
   undone: 'put back since',
 } as const;
