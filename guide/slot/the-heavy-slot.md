@@ -40,7 +40,9 @@ In Advanced mode the foot of the sidebar shows how many slots are held while one
 ```bash
 vitrine slot status        # who holds each slot, who waits
 vitrine slot count 2       # or auto
+vitrine slot queue         # who waits, in order
 vitrine slot keep 120      # keep a dev server up to look at
+vitrine slot unkeep        # let it end by itself again
 vitrine slot release
 ```
 

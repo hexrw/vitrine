@@ -1,5 +1,9 @@
 # Data and sync
 
+Pull requests and tickets show beside the sessions that work on them, and one archive holds all of Vitrine's data. How to, step by step, and what to do when it does not work: [Tickets and connections](../guide/projects/tickets-and-connections.md), [Back up and restore](../guide/search-and-data/backup-and-restore.md), [Storage and the trash](../guide/search-and-data/storage-and-trash.md).
+
+## How it works
+
 Most of what the board shows is read from somewhere else: Claude Code's own files, git, and the pull request and ticket providers. The store keeps what only Vitrine knows (published items, work records, the owner's choices) and a mirror of the rest that can be rebuilt.
 
 ## Claude Code's files
@@ -89,6 +93,10 @@ Work records (`goal`, `criterion`, `decision`, `verification`, `untracked`, `que
 - Logins (`src/core/providers/credentials.ts`, the one place each provider resolves its login: `githubLogin`, `gitlabLogin`, `jiraSites`, and the helpers): Vitrine's own secrets first (the environment, then `<data>/secrets.env`, read by `src/core/secrets.ts` at each use), then the logins added in Settings, Connections (`<data>/connections.json`, `src/core/connections.ts`; see below), then the `gh` and `glab` logins, which `VITRINE_TOKEN_HELPERS=off` turns off. The secrets and the file are read afresh at each use; a helper's answer is cached ten minutes. A token is only ever sent to its own host and is never printed, logged or stored in the database. The environment variables stay for servers and scripts; for a person the app (or `vitrine connections`) is the way.
 - Tests: `tests/providers.test.ts` answers with fakes shaped like each API's real answers, `tests/sync.test.ts` runs the sync over a real store with those fakes, `tests/issue-keys.test.ts` covers the prefixes. Nothing reaches the network.
 
+### Keys of a repository's own issues
+
+Some projects name their own GitHub or GitLab issues with a key: `WEB-142` is issue #142 of the project's repository. Vitrine infers that prefix once per project, when at least two of its keys appear in a session together with the repository's issue of the same number (and no Jira or Linear URL ever claimed the prefix); from then on those keys are the repository's issues and sync like any other. `vitrine issue-keys` lists each project's prefix and who set it (`vitrine doctor` too); `vitrine issue-keys <project> <PREFIX>` sets it, `none` turns it off and `auto` lets Vitrine infer it again. Inference never changes what was set by hand.
+
 ## Ticket sources and connections
 
 - **Per project** (`src/core/ticket-sources.ts`, `GET`/`PUT /api/projects/:id/ticket-sources`, the project page's Ticket sources): GitHub on, off or automatic; Jira on, off or automatic, with the site, the project key and a JQL filter (searched instead of the key). Automatic: GitHub when the project's origin is on GitHub; Jira when a site is connected and a project key is known, set or suggested. The suggestion is the prefix most of the project's key-style tickets share, leaving out Linear's and the prefix that stands for the repository's own issues (`issue_key_prefix`); the site is the one set, else the one its Jira tickets' links name when connected, else the first. The answer says what each source searches, or why it cannot.
@@ -126,3 +134,9 @@ The database snapshot is written into the data folder as `.backup-<time>-<pid>.d
 Every streamed body lets go of what it holds when it is cancelled (an event stream's subscription and timer, a backup's snapshot). A HEAD runs the GET route and Hono drops its body unread, so `src/server/head.ts` cancels that body, in the app and in the terminal bridge.
 
 The Data page reads the store through `src/core/data.ts` and `data-sqlite.ts`. Free SQL there is held to one SELECT, WITH or EXPLAIN statement, run read-only in a child process (`vitrine sql --json`) that is stopped at the time limit. No value in the database is a secret; a column named like one would be masked, and `tests/data.test.ts` fails when one appears.
+
+## Settings and the raw data over the API
+
+A value a setting does not take is refused, naming what it takes. Inside a Claude Code session `vitrine settings set` and `reset` refuse the settings that hold sessions (accepting permission prompts, spending and scheduling limits, how sessions start, the master, the vault, which notices show) and those that are the same on every linked computer (how the pages look and are ordered): the owner changes those on the Settings page or in their own terminal. The same through the API: `GET /api/settings`, `PATCH /api/settings` (one or several), `POST /api/settings/reset` (`{ "keys": [...] }`, or every setting), `GET /api/settings/registry`. Writes must come from this server's own pages on this machine (or carry the board access token), and a session's are refused: it uses the command. The registry, `src/shared/settings-registry.ts`, is the one list of them.
+
+The API also serves a read-only view of the database (`/api/data/*`: tables, rows, one row with its related rows, and SELECT queries run by `vitrine sql` with a 5 s limit), disk use by session, project and kind (`/api/storage`), and a backup download (`/api/backup`); `src/shared/types.ts` documents them. The `videoRetentionDays` setting (off by default) moves videos older than that to the trash in the hourly purge, except those of pinned sessions; the trash's own retention deletes them later.

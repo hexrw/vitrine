@@ -1,5 +1,9 @@
 # The desktop app
 
+Vitrine in a window of its own, with what waits on you in the menu bar. How to, step by step, and what to do when it does not work: [Open Vitrine in its own window](../guide/start/the-desktop-app.md), [Settings: Desktop app](../guide/settings/desktop.md).
+
+## How it works
+
 A small native app for macOS and Linux: a window that shows the page this computer's Vitrine already serves, exactly as a browser does, an item in the menu bar that says what waits on you, a small panel to answer it from any program, notifications that can be answered, and the way from a session to its folder in the person's own programs. It is built with Tauri 2 and uses the system's own web view (WKWebView, or WebKitGTK 4.1 on Linux). It holds no server, no session daemon, no store and no copy of anything. The two services `install.sh` set up go on under launchd or systemd, whether the app is open or not.
 
 What it adds over a browser tab: what waits in the menu bar with no tab open, notifications with a click and buttons, the panel behind a shortcut, `vitrine://` links, its own window, icon and place in the Dock, a page of its own with **Start Vitrine** when the server is down, and one window however often it is launched.

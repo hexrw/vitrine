@@ -1,5 +1,9 @@
 # Releasing
 
+Bring your own Vitrine up to date, or go back to the version before. How to, step by step, and what to do when it does not work: [Install, update or remove Vitrine](../guide/start/install-update-remove.md), [Get going again when something is stuck](../guide/troubleshooting/get-going-again.md).
+
+## How it works
+
 An install is a checkout of this repository with a built `dist/vitrine` and `web/dist`, two services and a data folder. Releasing means updating the checkout and running `install.sh`, directly or through Ansible. The step-by-step procedure is the `vitrine-release` skill; the short form, with what is live after which step, is [dev/release.md](dev/release.md).
 
 ## install.sh

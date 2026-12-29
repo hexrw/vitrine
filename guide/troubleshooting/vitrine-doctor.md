@@ -46,4 +46,4 @@ A line with `NOT` in it is something to fix.
 | callers: NOT told | Install lsof: without it Vitrine cannot tell a session's request, or another account's, from yours. Linux seldom needs it: Vitrine reads `/proc` there |
 | callers: told with lsof, which did not say who asked | Once, while the computer was busy: nothing. If it says so again and again, run `lsof -nP -iTCP` in a terminal and see whether it hangs: until it answers, Vitrine cannot tell a session's request from yours |
 
-More: [A session will not start](a-session-will-not-start.md), [A phone cannot connect](a-phone-cannot-connect.md).
+More: [Get going again when something is stuck](get-going-again.md), [A session will not start](a-session-will-not-start.md), [A phone cannot connect](a-phone-cannot-connect.md).

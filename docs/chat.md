@@ -1,5 +1,9 @@
 # The chat view
 
+Read a session's conversation, write to it and answer its prompts, without its terminal. How to, step by step, and what to do when it does not work: [Send a message](../guide/chat/send-a-message.md), [Answer permission prompts](../guide/chat/answer-permission-prompts.md), [Accept prompts by itself](../guide/chat/accept-prompts-by-itself.md), [Plans and questions](../guide/chat/plans-and-questions.md), [Prepared and saved prompts](../guide/chat/prepared-and-saved-prompts.md), [When replies come a block at a time](../guide/chat/when-replies-come-in-blocks.md).
+
+## How it works
+
 A session's conversation as a chat, beside its terminal. One process runs the session, as it always did: Claude Code in a terminal the session daemon owns (`docs/sessions.md`), or a terminal Vitrine does not run at all. The chat is a second view of it, built from what the transcript holds and what Claude Code's hooks say while it works; what the owner writes in it is typed into the terminal. Nothing is stored and the daemon is not involved beyond its existing calls.
 
 | Part | Comes from |

@@ -21,12 +21,27 @@ The archive holds the database, every stored file, the projects' folders with th
 
 ## Restore
 
-Stop Vitrine's server first, then:
+A restore replaces what Vitrine holds now, so Vitrine must stand still. Every session it runs goes to sleep; none is lost.
+
+1. Stop Vitrine. On a Mac:
 
 ```bash
-vitrine restore ~/vitrine-backup.tar
+launchctl bootout gui/$(id -u)/com.vitrine.server
+launchctl bootout gui/$(id -u)/com.vitrine.sessions
 ```
 
-It restores into an empty store. `--force` replaces the current one, keeping it aside in the data folder (`before-restore-<time>`). A vault comes back locked.
+On Linux: `systemctl --user stop vitrine.service vitrine-sessions.service`.
 
-Moving to a new machine: install Vitrine there, back up here, restore there.
+2. Restore: `vitrine restore ~/vitrine-backup.tar --force`. What it replaces is kept in the data folder, in `before-restore-<time>`, and the command prints where. Without `--force` it restores only into an empty store.
+3. Start Vitrine again: run `./install.sh` in its folder.
+4. Open the page. A vault comes back locked: your master password opens it.
+
+If it says that the server "keeps the store open", step 1 has not worked yet.
+
+## Move to a new machine
+
+1. On the old machine, run `vitrine backup ~/vitrine-backup.tar` and copy the file to the new one.
+2. On the new one, [install Vitrine](../start/install-update-remove.md), then restore there with the steps above.
+3. Add your logins again under **Connections**: no backup holds them.
+
+The conversations themselves are Claude Code's files, not Vitrine's, and are not in the archive. A session whose conversation is not on the new machine can be read there and not continued. To take a single session along, whole, [move it](../remote/move-a-session.md).

@@ -1,5 +1,9 @@
 # The heavy slot
 
+Only a few heavy commands run at once, so the computer keeps enough memory. How to, step by step, and what to do when it does not work: [The heavy slot](../guide/slot/the-heavy-slot.md).
+
+## How it works
+
 A limited number of heavy processes at a time on this machine, across every Claude Code session: a dev server, an end-to-end run, a test run, a build or an install. Up to the count's number of sessions each hold a slot while they run one (one on a small machine); the others wait their turn in one queue instead of starting theirs alongside. Off by default.
 
 | Path | Owns |

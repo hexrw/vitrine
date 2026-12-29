@@ -1,5 +1,9 @@
 # The vault
 
+Logins and 2FA codes for you and your sessions, in one encrypted file. How to, step by step, and what to do when it does not work: [The vault and 2FA codes](../guide/vault/the-vault.md), [Settings: Vault](../guide/settings/vault.md).
+
+## How it works
+
 Logins and 2FA secrets kept by Vitrine in one encrypted file, managed by the owner and used by sessions through `vitrine vault`, by preference without seeing them. Here: the file, unlock and lock, vaults and entries, 2FA codes, the record of uses, the page's routes, the Vault page ("The page"), the vault's file in the store's backup and the commands for sessions ("For sessions"), and the Vaultwarden accesses kept beside them ("Vaultwarden").
 
 Off by default: the `vault` setting (Settings, Vault) turns it on.

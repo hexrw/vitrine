@@ -17,6 +17,7 @@ Vitrine's command is `vitrine`. Most commands are for sessions to publish their 
 | `vitrine presence` | Whether you are at this computer now, as agents ask before they show a window or start long heavy work, and what this computer is (**This computer** in **Settings**, **Sessions**) |
 | `vitrine access "<what>"` | Whether Vitrine has a login, a code, a token or a tool ([vitrine access](../vault/vitrine-access.md)) |
 | `vitrine connections` | The GitHub, GitLab, Jira and Composio logins, and where each comes from |
+| `vitrine issue-keys` | The ticket keys each project's own issues go by, such as WEB-142; `vitrine issue-keys <project> WEB` sets one |
 | `vitrine sql "SELECT …"` | One read-only statement on the store; what you have written and not sent, and what you asked with Ask, are not read there |
 
 ## Settings
@@ -39,6 +40,7 @@ Vitrine's command is `vitrine`. Most commands are for sessions to publish their 
 | `vitrine sync --providers` | Reads pull requests and tickets once, now |
 | `vitrine import-history --days 30` | Adds past sessions from Claude Code's transcripts ([Bring in older sessions](../start/install-update-remove.md#bring-in-older-sessions)) |
 | `vitrine setup-browser` | Installs the browser screenshots and recordings use |
+| `vitrine reindex` | Makes the small previews of pictures stored before Vitrine had them |
 | `vitrine update` | Brings Vitrine up to date; `--check` only says whether an update waits ([Install, update or remove Vitrine](../start/install-update-remove.md)) |
 | `vitrine uninstall` | Takes Vitrine off this machine ([Install, update or remove Vitrine](../start/install-update-remove.md)) |
 
@@ -46,4 +48,4 @@ Vitrine's command is `vitrine`. Most commands are for sessions to publish their 
 
 `vitrine remind --at "tomorrow 9" "Review the release notes"` and `vitrine routine add …` ([Reminders and events](../scheduling/reminders.md), [Routines](../scheduling/routines.md)).
 
-Sessions: [Session commands](session-commands.md).
+Sessions: [Session commands](session-commands.md). What a session runs by itself: [Commands sessions run](commands-sessions-run.md).

@@ -1,5 +1,9 @@
 # Scheduling and wake-ups
 
+Work that goes on later by itself: a session that wakes, a task every morning, a reminder for you. How to, step by step, and what to do when it does not work: [Leave a session to work alone](../guide/sessions/leave-a-session-to-work-alone.md), [Wake-ups a session sets itself](../guide/scheduling/wake-ups.md), [Routines](../guide/scheduling/routines.md), [Reminders and events](../guide/scheduling/reminders.md), [Carry on after the Mac slept](../guide/scheduling/after-the-mac-slept.md).
+
+## How it works
+
 A session Vitrine runs can ask to be woken at a time with a note to itself (`vitrine wake`), end its turn, and be woken then in the same conversation, folder and tools, its note typed as a prompt marked as its own. The scheduler that does it is a clock in the web server in front of the session daemon's existing calls; nothing in the daemon changes.
 
 | Part | Code | Owns |

@@ -1,5 +1,9 @@
 # Questions for the owner
 
+Answer what a session asks you, and change an answer later. How to, step by step, and what to do when it does not work: [To do and questions](../guide/todo/to-do-and-questions.md), [Plans and questions](../guide/chat/plans-and-questions.md), [Answer what waits, one by one](../guide/todo/answer-one-by-one.md).
+
+## How it works
+
 A session asks the owner what only they can answer, with what they need to decide without the transcript: a longer description, options with a tooltip and an explanation each, and pictures, diagrams and tables. It asks through Vitrine's `ask_owner` tool or `vitrine question`; either way the question is one question record (`docs/data-and-sync.md`, "Work records"), answered from To do, the session's page, the Inbox or the chat, and the answer goes back to the session.
 
 ## The record

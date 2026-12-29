@@ -1,5 +1,9 @@
 # The Inbox
 
+Read what happened, and choose what you are told of. How to, step by step, and what to do when it does not work: [The Inbox and notifications](../guide/todo/the-inbox.md), [Settings: Inbox](../guide/settings/inbox.md).
+
+## How it works
+
 What happened and is worth knowing, as notifications the owner reads, dismisses and forgets. Nothing in it waits on anybody.
 
 | Path | Owns |

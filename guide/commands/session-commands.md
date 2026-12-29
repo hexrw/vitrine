@@ -20,6 +20,7 @@ keywords: [vitrine session, session commands, attach, prompt from terminal, scri
 | `vitrine session branch <id>` | Starts a copy of its conversation as a session of its own: `--name`, `--prompt`, `--at` ends it at an earlier message; not from inside a session ([Branch a session](../sessions/branch-a-session.md)) |
 | `vitrine session ask <id> "<question>"` | Prints an answer from a copy that is not saved, and its cost; the session is not touched; not from inside a session ([Ask a session](../sessions/ask-a-session.md)) |
 | `vitrine session switch <id> --to sdk` | Moves it out of its terminal, or back with `--to terminal` ([Run a session without a terminal](../sessions/run-without-a-terminal.md)) |
+| `vitrine session move <id> --to <computer>` | Sends it to a linked computer, where it goes on; `--plan` only shows what would go; not from inside a session ([Move a session](../remote/move-a-session.md)) |
 | `vitrine session stop <id>` | Ends it; `vitrine session wake` resumes it later |
 | `vitrine session wake <id>` | Resumes a sleeping or exited session |
 | `vitrine session rename <id> "<title>"` | Changes its title |

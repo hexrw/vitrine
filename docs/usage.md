@@ -1,5 +1,9 @@
 # Usage
 
+See what sessions cost and how much of your plan is left, and spend less. How to, step by step, and what to do when it does not work: [Usage and cost](../guide/usage/usage-and-cost.md), [Plan limits and several accounts](../guide/usage/plan-limits.md), [Keep costs down](../guide/usage/keep-costs-down.md).
+
+## How it works
+
 What Vitrine keeps of the owner's Claude usage, how it prices it, how it notices a session (or one subagent) that uses far more than the owner's sessions usually do, and how much of the plan's limits is used. The code: `src/core/prices.ts` (the price table), `extract.ts` (what a transcript says), `history.ts` (what is stored), `spend.ts` (reading it back, priced), `usage-tail.ts` (a working session's unread end), `heavy.ts` (the flag), `src/core/agent/limits.ts` and `src/server/limits.ts` (the plan's limits), `src/server/usage-routes.ts`, the Usage page in `web/src/features/usage/`.
 
 ## What is collected, and from where

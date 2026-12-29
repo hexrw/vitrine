@@ -1,5 +1,9 @@
 # Improvements
 
+Sessions suggest what the next ones should be told, and you decide. How to, step by step, and what to do when it does not work: [Improvements](../guide/improvements/improvements.md), [Settings: Improvements](../guide/settings/improvements.md).
+
+## How it works
+
 A suggestion is something a session thinks future sessions should be told: mostly a change to the global or a project's instructions, sometimes a skill, a setting or a hook. Sessions file them; the owner (and later a reviewer) decides what becomes of them. Most sessions should suggest nothing: a suggestion is for what a different session, on different work, would get wrong in the same way.
 
 ## The command
