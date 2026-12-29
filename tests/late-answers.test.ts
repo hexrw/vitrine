@@ -21,7 +21,7 @@ import { briefCard, buildCard } from '../src/core/card.ts';
 import { compactionTimes } from '../src/core/compactions.ts';
 import { type Db, open } from '../src/core/db.ts';
 import { desktopNow } from '../src/core/desktop.ts';
-import { newState } from '../src/core/extract.ts';
+import { Extractor, newState } from '../src/core/extract.ts';
 import { createHosted } from '../src/core/hosted.ts';
 import {
   LATE_CONTEXT_MAX,
@@ -38,6 +38,7 @@ import * as t from '../src/core/schema.ts';
 import { setSettings } from '../src/core/settings.ts';
 import * as store from '../src/core/store.ts';
 import { listTodo, putOffTodo, todoCounts } from '../src/core/todo.ts';
+import { parseLine, triage } from '../src/core/transcript.ts';
 import { lateness, spanWords, timesWords } from '../src/shared/late-answer.ts';
 import type { QuestionRecord } from '../src/shared/types.ts';
 
@@ -144,6 +145,31 @@ describe('when an answer is late', () => {
     // Since it asked: the first came before.
     expect(reread(q.id).compactions).toBe(3);
     expect(compactionTimes(db, [])).toEqual(new Map());
+  });
+
+  test('the indexer keeps the times of the conversation’s own compactions, the newest fifty', () => {
+    const boundary = (n: number, isSidechain = false) => ({
+      type: 'system',
+      subtype: 'compact_boundary',
+      isSidechain,
+      compactMetadata: { trigger: 'auto', postTokens: 9000 },
+      timestamp: new Date(NOW + n * MIN).toISOString(),
+    });
+    const read = (lines: unknown[], agentId: string | null = null) => {
+      const extractor = new Extractor(newState(), { agentId });
+      for (const value of lines) {
+        const raw = JSON.stringify(value);
+        if (triage(Buffer.from(raw), extractor.want).action !== 'parse') continue;
+        const line = parseLine(raw);
+        if (line) extractor.line(line);
+      }
+      extractor.finish();
+      return extractor.state.compactions;
+    };
+    expect(read([boundary(1), boundary(2, true), boundary(3)])).toEqual([NOW + MIN, NOW + 3 * MIN]);
+    expect(read([boundary(1)], 'a1b2c3')).toBeUndefined();
+    const many = read(Array.from({ length: 60 }, (_, n) => boundary(n)));
+    expect([many?.length, many?.[0]]).toEqual([50, NOW + 10 * MIN]);
   });
 
   test('a session put to sleep after it asked; the owner’s own minutes', () => {

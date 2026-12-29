@@ -900,6 +900,10 @@ export class Extractor {
     const at = line.at ?? this.state.lastAt ?? 0;
     this.#waited = false;
     this.#cache?.line(line);
+    if (this.#main && !line.sidechain && line.records.some((r) => r.kind === 'compact')) {
+      const { compactions = [] } = this.state;
+      this.state.compactions = [...compactions, at].slice(-COMPACTIONS_KEPT);
+    }
     for (const record of line.records) this.#record(record, at);
     if (line.type === 'assistant') {
       const real = line.records.some((r) => r.kind === 'assistant' && !r.model?.startsWith('<'));
@@ -1035,11 +1039,7 @@ export class Extractor {
         if (this.#main) this.#command(record.name, record.queued, at);
         return;
       case 'compact':
-        // The cache tracker follows it too (see line()).
-        if (this.#main) {
-          const { compactions = [] } = this.state;
-          this.state.compactions = [...compactions, at].slice(-COMPACTIONS_KEPT);
-        }
+        // Followed by the cache tracker, and kept with its time (see line()).
         return;
     }
   }
