@@ -4777,6 +4777,8 @@ export interface HostedSession {
   /** When a rule or the owner last put it to sleep, and why; null when nothing did since. */
   sleptAt?: number | null;
   sleptWhy?: HostedSleptWhy | null;
+  /** It is on its way to a linked computer, or from one; absent while it is not. */
+  moving?: SessionMove;
   /** When it was archived, and why; null while it is not archived. */
   archivedAt?: number | null;
   archivedWhy?: ArchivedWhy | null;
@@ -11083,6 +11085,118 @@ export interface AtFailure {
  * inward      it sees this computer, which cannot reach it: no rows
  */
 export type LinkedComputerState = 'live' | 'connecting' | 'away' | 'refused' | 'inward';
+
+// Moving a session to a linked computer (docs/computers.md, "Moving a session").
+
+export interface SessionMoveLine {
+  /** A word for the code: what it is about. */
+  what: string;
+  /** A sentence for the person, to show as it is. */
+  text: string;
+}
+
+export interface SessionMoveFile {
+  path: string;
+  bytes: number;
+  files: number;
+  /** Counting stopped here: it is larger. */
+  more?: boolean;
+}
+
+/** What a move would do; nothing is done by asking. */
+export interface SessionMovePlan {
+  computer: { id: string; name: string };
+  /** The folder it would have there; null when that computer did not say. */
+  folder: string | null;
+  /** Any of these, and it cannot be moved. */
+  inTheWay: SessionMoveLine[];
+  /** What may stop it at the start there; it is then taken back. */
+  doubts: SessionMoveLine[];
+  goes: SessionMoveLine[];
+  stays: SessionMoveLine[];
+  lost: SessionMoveLine[];
+  /** Files with a box each, off: `.env` and its like. The ticked ones are `take`. */
+  offered: SessionMoveFile[];
+  /** Routines that go on in this session: they are paused as it leaves. */
+  asked: { id: string; name: string }[];
+  /** The conversation is large: offer to compact it first. */
+  compactFirst: boolean;
+  /** What is sent, at most. */
+  bytes: number;
+}
+
+/** A move under way, or how the last one ended. */
+export interface SessionMove {
+  id: string;
+  sessionId: string;
+  /** The other computer. */
+  computer: { id: string; name: string };
+  direction: 'out' | 'in';
+  /**
+   * going: on its way; undoing: being taken back; undone: it is here as before; over: it is there;
+   * kept: kept here though the other computer did not say whether it had arrived.
+   */
+  state: 'going' | 'undoing' | 'undone' | 'over' | 'kept';
+  /** 1 stop, 2 to 4 pack, 5 send, 6 unpack there, 7 start there, 8 switch, 9 tidy. */
+  step: number;
+  /** "Moving to office-server: sending 12 MB of 40 MB", for the session's row. */
+  words: string;
+  /** Why it waits, or why it was taken back; null while there is nothing to say. */
+  why: string | null;
+  /** trust: Claude Code asks there whether the folder is trusted; the person answers it there. */
+  waits: 'trust' | null;
+  sent: { done: number; all: number } | null;
+  startedAt: number;
+  canCancel: boolean;
+  /** Offer "Keep it here": the other computer does not say whether it arrived. */
+  canKeepHere: boolean;
+  /** Files an undo did not delete, because they hold something that is nowhere else. */
+  kept: string[];
+}
+
+/** The way to a session that has moved to another computer. */
+export interface SessionMoved {
+  sessionId: string;
+  computer: { id: string; name: string };
+  movedAt: number;
+  /** "Moved to office-server on 3 January". */
+  words: string;
+  /** Its page there; null when the computers are no longer linked, or this one has no address. */
+  url: string | null;
+}
+
+/** GET /api/sessions/:id/move */
+export interface SessionMoveResponse {
+  /** The move under way, else the last one; null when it never moved from here or to here. */
+  move: SessionMove | null;
+  moved: SessionMoved | null;
+  /** With `?to=<computer>`; else null. */
+  plan: SessionMovePlan | null;
+}
+
+/** POST /api/sessions/:id/move */
+export interface SessionMoveRequest {
+  /** The linked computer's id. */
+  computer: string;
+  /** now: when its turn ends; wrap-up: it is asked to finish what it is at first. */
+  when?: 'now' | 'wrap-up';
+  /** The folder to make there; else the one the plan named. */
+  folder?: string;
+  /** Files of the plan's `offered` that go along; from this computer's own page alone. */
+  take?: string[];
+}
+
+/** Why a move did not begin (409): what is in the way, when it is that. */
+export interface SessionMoveRefusal {
+  error: string;
+  plan?: SessionMovePlan;
+}
+
+/** What every route of a session that has moved answers here: 410. */
+export interface SessionMovedAnswer {
+  error: string;
+  moved: SessionMoved;
+}
 
 export interface LinkedComputer {
   id: string;

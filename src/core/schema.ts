@@ -2246,6 +2246,45 @@ export const computerKeys = sqliteTable(
   (table) => [index('computer_keys_computer').on(table.computerId)],
 );
 
+// A session's move to a linked computer or from one (src/core/moves.ts): one row on each of the two,
+// kept for good. `state`, `step`, `there` and `count` are MoveRecord's (src/core/move/plan.ts).
+export const moves = sqliteTable(
+  'moves',
+  {
+    /** Made by the computer the session leaves; the same on both. */
+    id: text('id').primaryKey(),
+    sessionId: text('session_id').notNull(),
+    /** The other computer, and its name when the move began. */
+    computerId: text('computer_id').notNull(),
+    computerName: text('computer_name').notNull().default(''),
+    /** `out`: it leaves this computer; `in`: it comes here. */
+    direction: text('direction').notNull().default('out'),
+    count: integer('count').notNull().default(1),
+    state: text('state').notNull().default('going'),
+    step: integer('step').notNull().default(1),
+    there: text('there'),
+    why: text('why'),
+    startedAt: integer('started_at').notNull().default(0),
+    /** When the state or the step last changed. */
+    at: integer('at').notNull().default(0),
+    /** What was asked for, JSON (MoveAsked). */
+    asked: text('asked').notNull().default('{}'),
+    /** The pack's list, JSON (SessionPack): as far as it is packed. */
+    pack: text('pack'),
+    /** Where each part goes, JSON (SessionArrival); on the computer it comes to. */
+    arrival: text('arrival'),
+    sentBytes: integer('sent_bytes').notNull().default(0),
+    allBytes: integer('all_bytes').notNull().default(0),
+    /** The way to the session once it has left, JSON (Signpost). */
+    post: text('post'),
+    /** Files an undo did not delete, JSON (paths). */
+    kept: text('kept'),
+    /** 1: the other computer still has to be told that it is not to go on. */
+    owed: integer('owed').notNull().default(0),
+  },
+  (table) => [index('moves_session').on(table.sessionId)],
+);
+
 // What crossed the link with a computer: `in`, it asked this one; `out`, this one asked it.
 export const computerActions = sqliteTable(
   'computer_actions',

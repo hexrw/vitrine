@@ -124,6 +124,8 @@ export const MOVE_COLUMNS: Readonly<Record<string, MoveWord>> = {
   'composio_calls.hosted_id': 'stays',
   'device_actions.session_id': 'stays',
   'computer_actions.session_id': 'stays',
+  // Each of the two computers writes its own.
+  'moves.session_id': 'stays',
   // The master of this computer's, and what it did.
   'master_actions.session_id': 'stays',
   'master_actions.hosted_id': 'stays',

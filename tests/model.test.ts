@@ -1809,6 +1809,36 @@ describe('upgrading to keys changed each week', () => {
   });
 });
 
+describe('upgrading to moves between computers', () => {
+  const STEP = MIGRATIONS.findIndex((m) => String(m).includes('CREATE TABLE IF NOT EXISTS moves'));
+
+  test('a store gains the empty table, keeps the rest, and a second run changes nothing', () => {
+    expect(String(MIGRATIONS[STEP])).not.toMatch(/ALTER|DROP|hosted_sessions/);
+    const path = join(HOME, 'before-moves.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `DROP TABLE moves;
+       INSERT INTO sessions (id, name) VALUES ('s1', 'Kept');
+       PRAGMA user_version = ${STEP};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(up.sqlite.query('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION });
+    expect(describeDb(up.sqlite, 'moves')).toEqual(describeSchema(schema.moves));
+    expect(up.sqlite.query('SELECT name FROM sessions').all()).toEqual([{ name: 'Kept' }]);
+    up.sqlite.exec(
+      `INSERT INTO moves (id, session_id, computer_id) VALUES ('m1', 's1', 'c1');
+       PRAGMA user_version = ${STEP};`,
+    );
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query('SELECT id, state, step, owed FROM moves').all()).toEqual([
+      { id: 'm1', state: 'going', step: 1, owed: 0 },
+    ]);
+    again.sqlite.close();
+  });
+});
+
 describe('upgrading to linked computers', () => {
   const STEP = MIGRATIONS.findIndex((m) =>
     String(m).includes('CREATE TABLE IF NOT EXISTS computers'),
