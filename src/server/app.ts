@@ -181,8 +181,11 @@ export class ChangeHub {
   readonly #listeners = new Set<Listener>();
   /** Those of them that are no page here but a linked computer's (src/server/link/routes.ts). */
   readonly #linked = new Set<Listener>();
+  /** Those of the linked ones with no page open (src/server/link/modes.ts). */
+  readonly #quiet = new Set<Listener>();
   readonly #told = new Set<Told>();
-  readonly #watchers = new Set<(clients: number, pages: number) => void>();
+  readonly #changes = new Set<() => void>();
+  readonly #watchers = new Set<(clients: number, pages: number, quiet: number) => void>();
   #timer: ReturnType<typeof setTimeout> | null = null;
   /** The sessions of the notifications waiting; null once one named none. */
   #pending: Set<string> | null = new Set();
@@ -195,7 +198,12 @@ export class ChangeHub {
 
   /** Who listens: the open pages, and the linked computers that show this one's sessions. */
   get clients(): number {
-    return this.#listeners.size;
+    return this.#listeners.size - this.#quiet.size;
+  }
+
+  /** Linked computers that only wait to hear that something waits: no reason to look each second. */
+  get quiet(): number {
+    return this.#quiet.size;
   }
 
   /** The pages alone: what goes out to others, or is fetched for a person who looks, asks this. */
@@ -208,6 +216,7 @@ export class ChangeHub {
    * kinds of answers (the heavy slot's `slot`), whatever `sessions` says.
    */
   notify(sessions?: readonly string[], only?: readonly string[]): void {
+    if (!only) for (const fn of this.#changes) fn();
     if (this.#listeners.size === 0) return;
     if (only) {
       this.#only ??= new Set();
@@ -232,13 +241,18 @@ export class ChangeHub {
     }, this.delayMs);
   }
 
-  /** `linked`: it is a linked computer that listens, not a page. */
-  subscribe(listener: Listener, { linked = false }: { linked?: boolean } = {}): () => void {
+  /** `linked`: it is a linked computer that listens, not a page; `quiet`: with no page open there. */
+  subscribe(
+    listener: Listener,
+    { linked = false, quiet = false }: { linked?: boolean; quiet?: boolean } = {},
+  ): () => void {
     this.#listeners.add(listener);
-    if (linked) this.#linked.add(listener);
+    if (linked || quiet) this.#linked.add(listener);
+    if (quiet) this.#quiet.add(listener);
     this.#announce();
     return () => {
       this.#linked.delete(listener);
+      this.#quiet.delete(listener);
       if (this.#listeners.delete(listener)) this.#announce();
     };
   }
@@ -251,14 +265,23 @@ export class ChangeHub {
     for (const told of this.#told) told(name, data);
   }
 
+  /** Calls `fn` at each `notify` but of `only`, whoever listens; it does not count as a client. */
+  onChange(fn: () => void): () => void {
+    this.#changes.add(fn);
+    return () => this.#changes.delete(fn);
+  }
+
   /** Calls `fn` with what `tell` is given; it does not count as a client. */
   onTold(fn: Told): () => void {
     this.#told.add(fn);
     return () => this.#told.delete(fn);
   }
 
-  /** Calls `fn` with the number of listeners, and of pages among them, whenever it changes. */
-  onClients(fn: (clients: number, pages: number) => void): () => void {
+  /**
+   * Calls `fn` with the number of listeners, of pages among them, and of the quiet ones beside
+   * them, whenever it changes.
+   */
+  onClients(fn: (clients: number, pages: number, quiet: number) => void): () => void {
     this.#watchers.add(fn);
     return () => this.#watchers.delete(fn);
   }
@@ -269,7 +292,7 @@ export class ChangeHub {
   }
 
   #announce(): void {
-    for (const fn of this.#watchers) fn(this.clients, this.pages);
+    for (const fn of this.#watchers) fn(this.clients, this.pages, this.quiet);
   }
 }
 

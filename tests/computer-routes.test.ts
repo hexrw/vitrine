@@ -15,6 +15,7 @@ import { COMPUTERS_PAGE_ONLY } from '../src/server/computer-routes.ts';
 import { DEVICE_COOKIE, ONLY_ON_MAC } from '../src/server/gate.ts';
 import { linksFolder } from '../src/server/link/heard.ts';
 import { NO_SESSION_LINKS, toPage } from '../src/server/owner-table.ts';
+import { NOT_TOLD } from '../src/server/peers.ts';
 import type { WayIn } from '../src/server/remote/way-in.ts';
 import { type Running, serve } from '../src/server/serve.ts';
 import type {
@@ -28,6 +29,7 @@ const HOME = mkdtempSync(join(tmpdir(), 'vitrine-computer-routes-'));
 const NAME = 'mac.tailnet.example';
 const LOGIN = 'owner@example.com';
 const OTHER = '22222222-2222-4222-8222-222222222222';
+const THIRD = '33333333-3333-4333-8333-333333333333';
 const ENV = {
   VITRINE_HOME: HOME,
   CLAUDE_CONFIG_DIR: join(HOME, 'claude'),
@@ -66,13 +68,21 @@ let base = '';
 let token = '';
 /** Whose process makes the requests: the owner's, or a Claude Code session's. */
 let session = false;
+/** How many of the next looks at who asks tell nothing: the trace failed though the caller is here. */
+let blind = 0;
 
 beforeAll(() => {
   running = serve({
     host: '127.0.0.1',
     port: 0,
     way,
-    findSession: async () => (session ? { sessionId: 'c1', cwd: null, pid: 1 } : null),
+    findSession: async () => {
+      if (blind > 0) {
+        blind--;
+        return 'gone';
+      }
+      return session ? { sessionId: 'c1', cwd: null, pid: 1 } : null;
+    },
     findAccount: async () => 'this',
     helper: none,
     master: none,
@@ -131,11 +141,11 @@ const remote = (method: string, path: string, cookie: string | null, body?: unkn
   });
 const errorOf = async (res: Response) => ((await res.json()) as { error: string }).error;
 const list = async () => (await (await page('GET', '/api/computers')).json()) as ComputersResponse;
-const link = () => {
+const link = (id = OTHER) => {
   const db = open();
   const key = makeKey();
   saveComputer(db, {
-    computer: { id: OTHER, name: 'Second', kind: 'server', url: null },
+    computer: { id, name: 'Second', kind: 'server', url: null },
     selfId: computerId(),
     key,
   });
@@ -244,6 +254,7 @@ describe('the linked computers, for the page', () => {
         ['GET', '/api/computers'],
         ['POST', '/api/computers'],
         ['POST', '/api/computers/code'],
+        ['POST', `/api/computers/${OTHER}/level`],
         ['POST', `/api/computers/${OTHER}/revoke`],
       ] as const) {
         const res = await page(method, path, method === 'GET' ? undefined : {});
@@ -257,6 +268,67 @@ describe('the linked computers, for the page', () => {
     } finally {
       session = false;
     }
+  });
+
+  test('a code gives the level chosen with it, and look when none is', async () => {
+    const made = await page('POST', '/api/computers/code', { level: 'host' });
+    expect((await made.json()) as ComputerCodeResponse).toMatchObject({ level: 'host' });
+    const wrong = await page('POST', '/api/computers/code', { level: 'owner' });
+    expect([wrong.status, await errorOf(wrong)]).toEqual([400, "level: 'look', 'work' or 'host'"]);
+    const plain = await page('POST', '/api/computers/code');
+    expect((await plain.json()) as ComputerCodeResponse).toMatchObject({ level: 'look' });
+  });
+
+  test('more is given on this computer’s own page alone; anyone of the owner’s gives less', async () => {
+    const db = open();
+    const { token: cookie } = createDevice(db, { name: 'Phone', login: LOGIN });
+    db.sqlite.close();
+    const key = link(THIRD);
+    const path = `/api/computers/${THIRD}/level`;
+    const level = async () => (await list()).computers[0]?.level;
+    expect(await level()).toBe('look');
+    // A paired device, a command, the computer itself over its link.
+    const device = await remote('POST', path, cookie, { level: 'work' });
+    expect([device.status, await errorOf(device)]).toEqual([403, ONLY_ON_MAC]);
+    const command = await page('POST', path, { level: 'work' }, { command: true });
+    expect([command.status, await errorOf(command)]).toEqual([
+      403,
+      expect.stringContaining(COMPUTERS_PAGE_ONLY.slice(0, 40)),
+    ]);
+    const itself = await fetch(`${base}${path}`, {
+      method: 'POST',
+      headers: { Host: 'localhost', Authorization: keyHeader(THIRD, key) },
+      body: JSON.stringify({ level: 'host' }),
+    });
+    expect(itself.status).toBe(403);
+    expect(await level()).toBe('look');
+    // This computer's page: and the Inbox says so.
+    const raised = await page('POST', path, { level: 'host' });
+    expect(((await raised.json()) as ComputersResponse).computers[0]?.level).toBe('host');
+    const inbox = await (await fetch(`${base}/api/inbox`)).text();
+    expect(inbox).toContain('A linked computer may do more here: Second');
+    // Its stream ends as it is given less, by a device too; it may come back at once.
+    const headers = { Host: 'localhost', Authorization: keyHeader(THIRD, key) };
+    const events = await fetch(`${base}/api/link/events`, { headers });
+    const reader = (events.body as ReadableStream<Uint8Array>).getReader();
+    await reader.read();
+    const lowered = await remote('POST', path, cookie, { level: 'look' });
+    expect(((await lowered.json()) as ComputersResponse).computers[0]?.level).toBe('look');
+    const over = await Promise.race([
+      reader.read().then(
+        ({ done }) => done,
+        () => true,
+      ),
+      Bun.sleep(2000).then(() => false),
+    ]);
+    expect(over).toBe(true);
+    const board = await fetch(`${base}/api/link/board`, { headers });
+    expect([board.status, board.headers.get('x-vitrine-level')]).toEqual([200, 'look']);
+    expect((await page('POST', path, { level: 'all' })).status).toBe(400);
+    expect(
+      (await page('POST', `/api/computers/${computerId()}/level`, { level: 'look' })).status,
+    ).toBe(404);
+    expect((await page('POST', `/api/computers/${THIRD}/revoke`)).status).toBe(200);
   });
 
   test('what cannot be linked is said in words', async () => {
@@ -311,5 +383,38 @@ describe('the linked computers, for the page', () => {
     expect(over).toBe(true);
     expect((await board()).status).toBe(401);
     expect((await page('POST', `/api/computers/${OTHER}/revoke`)).status).toBe(404);
+  });
+});
+
+describe('what gives another computer something here', () => {
+  test('is refused while it cannot be told who asks, though it reads as this page’s', async () => {
+    link(THIRD);
+    const level = async () => (await list()).computers.find((one) => one.id === THIRD)?.level;
+    const { code: was } = await list();
+    const raise = () => page('POST', `/api/computers/${THIRD}/level`, { level: 'host' });
+    expect((await page('POST', '/api/remote/on', { acknowledged: true })).status).toBe(200);
+    try {
+      for (const ask of [
+        () => page('POST', '/api/computers/code', { level: 'host' }),
+        () => page('POST', '/api/computers', { url: 'https://x.example', code: 'ABCDEFGH' }),
+        raise,
+      ]) {
+        blind = Number.POSITIVE_INFINITY;
+        const res = await ask();
+        blind = 0;
+        expect([res.status, await errorOf(res)]).toEqual([409, NOT_TOLD]);
+      }
+      expect([(await list()).code, await level()]).toEqual([was, 'look']);
+      // Busy for a moment is no refusal: it is looked at once more.
+      blind = 1;
+      expect([(await raise()).status, await level()]).toEqual([200, 'host']);
+      // What takes away is never held up by it.
+      blind = Number.POSITIVE_INFINITY;
+      const lower = await page('POST', `/api/computers/${THIRD}/level`, { level: 'work' });
+      const end = await page('POST', `/api/computers/${THIRD}/revoke`);
+      expect([lower.status, end.status]).toEqual([200, 200]);
+    } finally {
+      blind = 0;
+    }
   });
 });

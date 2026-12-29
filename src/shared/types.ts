@@ -2302,9 +2302,17 @@ export interface SettingOption {
   label: string;
 }
 
+/** Whose a setting is: the computer's it was made on, or the person's on each of their computers. */
+export type SettingOwner = 'computer' | 'person';
+
 interface SettingBase {
   key: keyof AppSettings;
   group: SettingGroupId;
+  /**
+   * person: copied to and from the linked computers (docs/computers.md, "The same on every
+   * computer"), so no Claude Code session may change it. Every setting has one; optional: older servers do not send it.
+   */
+  of?: SettingOwner;
   /**
    * The titled section of its group it sits in, in plain words: every setting of a long group has
    * one, none of a short group. Sections come in the order the registry first names them.
@@ -4323,15 +4331,18 @@ export interface GateResponse {
 
 // ---------------------------------------------------------------- remote access
 //
-// docs/remote.md. Every route but pairing's, "who am I" and "forget this device" is Mac-only
-// (src/server/mac-only.ts) and answers only this board's own page on this machine.
+// docs/remote.md. Every route but pairing's, "who am I", "forget this device", and the devices'
+// list with Revoke is Mac-only (src/server/mac-only.ts) and answers only this board's own page on
+// this machine.
 //
 //   GET  /api/remote                       -> RemoteStatusResponse: on or off, the address, why not
 //   POST /api/remote/on    RemoteOnRequest -> RemoteStatusResponse (on, or off with its refusal)
 //   POST /api/remote/off                   -> RemoteStatusResponse
 //   POST /api/remote/pair-code             -> RemotePairCodeResponse; 409 while remote access is off
-//   GET  /api/remote/devices               -> RemoteDevicesResponse
-//   POST /api/remote/devices/:id/revoke    -> RemoteDevicesResponse; 404 for no such live device
+//   GET  /api/remote/devices               -> RemoteDevicesResponse; to a paired device without what
+//                                             each one did (`actions` and `opened` empty)
+//   POST /api/remote/devices/:id/revoke    -> RemoteDevicesResponse; 404 for no such live device; any
+//                                             paired device may cut another off
 //
 // From a remote caller through the way in (the gate lets an unpaired one reach these two only):
 //   GET  /api/remote/whoami                -> RemoteWhoamiResponse (from this machine too)
@@ -6851,6 +6862,11 @@ export interface SessionCallsResponse {
   autoAcceptSwitches?: AutoAcceptSwitchRecord[];
   /** What the master agent did to it, newest first (docs/master.md). Absent from older servers. */
   masterActions?: MasterActionRecord[];
+  /**
+   * What the owner did to it from a linked computer in the last 30 days, newest first
+   * (docs/computers.md, "The record"). Absent from older servers.
+   */
+  fromComputers?: ComputerActRecord[];
   /** What sessions sent to it by command, newest first (docs/sessions.md). Absent from older servers. */
   sends?: SessionSendRecord[];
 }
@@ -11071,7 +11087,13 @@ export interface DesktopAsking extends DesktopSession {
 
 // ------------------------------------------------------------ linked computers (docs/computers.md)
 
-/** What a linked computer may do on the one it calls, set there; `look` is the only one given yet. */
+/**
+ * What a linked computer may do on the one it calls, set there (src/server/computer-may.ts):
+ *
+ *   look   titles, states and what waits
+ *   work   read, prompt, answer, stop and wake its sessions, and use their terminals: close to a shell
+ *   host   start sessions and routines there, too
+ */
 export type ComputerLevel = 'look' | 'work' | 'host';
 
 /** A computer as it tells the computers linked with it about itself. */
@@ -11102,12 +11124,37 @@ export interface ComputerAction {
   status: number | null;
 }
 
+/** An act on a session here that a linked computer asked for: "from <computer>" in its Activity. */
+export interface ComputerActRecord {
+  id: string;
+  at: number;
+  /** The computer's name, as it last gave it. */
+  computer: string;
+  method: string;
+  path: string;
+  /** The answer's status; null when none was given. */
+  status: number | null;
+}
+
 // On the link, `Authorization: Vitrine-Computer <the caller's id>.<its key>` (src/server/link/):
 //
 //   POST /api/link/pair     LinkPairRequest -> LinkPairResponse; the code instead of a key
-//   GET  /api/link/board    -> LinkBoard (ETag, gzip)
+//   GET  /api/link/board    -> LinkBoard (ETag, gzip); the header X-Vitrine-Level says what the
+//                           caller may do there
+//   GET  /api/link/mine     -> LinkMine (ETag, gzip): what waits for the person on that computer; at
+//                           `look` the numbers alone
 //   GET  /api/link/events   server-sent: `change` (LinkChange) when the board should be asked again,
-//                           `ping` ({}) every 15 s; 35 s of silence: it cannot be reached
+//                           `ping` ({}) every 15 s; 35 s of silence: it cannot be reached. With
+//                           `?quiet=1`, for a computer with no page open: `waits` (LinkWaits) alone,
+//                           when what waits changed, and `ping` every 30 s
+//                           `shared` (LinkShared) on both: that computer has further shared rows, for
+//                           one that may work there
+//   GET  /api/link/presence -> LinkPresence: whether the person is at that computer, one word
+//   POST /api/link/shared   LinkSharedRequest -> LinkSharedResponse: the person's arrangements, both
+//                           ways in one exchange; from `work` on, on both computers
+//   POST /api/link/key      -> LinkKeyResponse: a new key in place of the one it is asked with, which
+//                           stands until the new one is used, and ten minutes more; 409 for one
+//                           that is not in use, or is less than 5 days
 //   POST /api/link/forget   -> { ok: true }: the caller ended the link
 //
 // A field another version does not know is ignored; none is ever renamed or removed.
@@ -11129,6 +11176,11 @@ export interface LinkPairResponse {
   level: ComputerLevel;
   /** It reached the caller at its address with `keyForYou`, and keeps that key. */
   twoWay: boolean;
+}
+
+export interface LinkKeyResponse {
+  /** The key the caller calls it with from now on; said once. */
+  key: string;
 }
 
 export interface LinkBoard {
@@ -11180,12 +11232,135 @@ export interface LinkChange {
   sessions: string[] | null;
 }
 
+/** Whether the person is at the computer that is asked, and nothing of when or how it is known. */
+export interface LinkPresence {
+  word: PresenceWord;
+}
+
+/** `shared` on the link. */
+export interface LinkShared {
+  /** The place of the last of that computer's shared rows. */
+  to: number;
+}
+
+/**
+ * One of the person's arrangements, the same on every linked computer (src/core/shared-rows.ts).
+ * The later write wins: by `at`, then `n`, then `by`.
+ */
+export interface SharedRow {
+  /** `setting`, `prompt`, `group` or `mark`. */
+  kind: string;
+  key: string;
+  /** Null once it is gone. */
+  value: unknown;
+  gone?: true;
+  at: number;
+  n: number;
+  /** The computer that wrote it, by its id. */
+  by: string;
+}
+
+export interface LinkSharedRequest {
+  /** How far the caller has the rows of the computer it asks. */
+  have: number;
+  /** The caller's own past one place and up to another. */
+  from: number;
+  to: number;
+  rows: SharedRow[];
+}
+
+export interface LinkSharedResponse {
+  /** How far the computer that was asked has the caller's rows, these included. */
+  have: number;
+  /** How many of them were later than its own. */
+  took: number;
+  /** Its own past the caller's `have`, up to `to`; `more`: further ones follow. */
+  to: number;
+  more: boolean;
+  rows: SharedRow[];
+}
+
+/** `waits` on a quiet line: what waits there is another list than it was; `mine` has it. */
+export interface LinkWaits {
+  at: number;
+}
+
+/** How much waits for the person on a computer: all that one at `look` is told. */
+export interface MineCounts {
+  /** The number "Needs you" shows there (src/shared/needs-you.ts). */
+  needs: number;
+  /** Sessions that ask right now: Claude Code's own dialogs. */
+  asking: number;
+  /** Open questions. */
+  questions: number;
+  /** Open action items. */
+  actions: number;
+  /** Reminders that came due and are not done. */
+  reminders: number;
+  /** Unread in the Inbox. */
+  unread: number;
+}
+
+/** To do's open view as a linked computer is sent it, as `GET /api/todo` answers there. */
+export type MineTodo = Required<
+  Pick<TodoResponse, 'items' | 'waiting' | 'waitingGone' | 'dialogs' | 'reminders'>
+> &
+  Pick<TodoResponse, 'expiryDays' | 'retentionDays'>;
+
+/** What waits for the person on the computer that is asked. */
+export interface LinkMine {
+  computer: Pick<Computer, 'id' | 'name'>;
+  /** That computer's clock as it answered. */
+  now: number;
+  counts: MineCounts;
+  /** Null for a computer that may only look. */
+  todo: MineTodo | null;
+  /** The unread notifications, newest first; null for a computer that may only look. */
+  inbox: InboxNotification[] | null;
+}
+
 // For this computer's own page (src/server/computer-routes.ts), on the terminal bridge:
 //
 //   GET  /api/computers              -> ComputersResponse; asked again on `only: ['computers']`
-//   POST /api/computers/code         -> ComputerCodeResponse: a code by which another one links
+//   GET  /api/computers/mine         -> ComputersMineResponse; asked again on the same
+//   POST /api/computers/code         ComputerCodeRequest -> ComputerCodeResponse: a code by which
+//                                    another one links
 //   POST /api/computers              ComputerLinkRequest -> ComputerLinkResponse
+//   POST /api/computers/:id/level    ComputerLevelRequest -> ComputersResponse; a paired device may
+//                                    give less, never more
 //   POST /api/computers/:id/revoke   -> ComputerRevokeResponse; a paired device may, too
+
+// What a page here asks of a linked computer, by that computer's own route (src/server/link/door.ts):
+//
+//   GET|POST|PUT|PATCH|DELETE /api/at/<computer's id>/<path there>, as in
+//   /api/at/<id>/api/sessions/<session> or /api/at/<id>/files/<key>
+//
+// The answer is the route's own, its status too, an event stream as it comes; or AtFailure. Each
+// write has a one-time id, `X-Vitrine-Once` (8 to 128 of A-Z a-z 0-9 - _): the same request again
+// under the same id, within ten minutes, is not done again and gets the first answer.
+
+/**
+ * When no route of the other computer answered.
+ *
+ * unlinked  404  no such linked computer
+ * inward    409  this computer has no way to it
+ * refused   409  it lets this computer in no more
+ * level     409  what this computer may do there does not reach that
+ * never     409  no computer has that done on another
+ * away      502  it cannot be reached; nothing arrived
+ * unknown   502  a write was sent and no answer came: it may have arrived. The same request under
+ *                `once` finds out, and does not do it twice
+ */
+export interface AtFailure {
+  /** In words, for the page. */
+  error: string;
+  at: {
+    computer: string;
+    why: 'unlinked' | 'inward' | 'refused' | 'level' | 'never' | 'away' | 'unknown';
+    /** A write's one-time id, the page's or one made for it; null for a read. */
+    once: string | null;
+  };
+}
 
 /**
  * live        its rows are as it has them now
@@ -11204,6 +11379,11 @@ export interface LinkedComputer {
   url: string | null;
   /** What it may do on this computer. */
   level: ComputerLevel;
+  /**
+   * What this computer may do there, as that one last said on an open line; null (or absent, an
+   * older server) while it has not. Its own page changes it.
+   */
+  levelThere?: ComputerLevel | null;
   /** It may ask this computer too: it sees the sessions here. */
   callsHere: boolean;
   pairedAt: number;
@@ -11232,6 +11412,62 @@ export interface ComputersResponse {
   /** The first linked first. */
   computers: LinkedComputer[];
   now: number;
+}
+
+/** An entry of a linked computer's lists, with the computer it lives on. */
+export type OnComputer<T> = T & {
+  /** That computer's id: what is done to the entry goes to `/api/at/<id>/...`. */
+  computer: string;
+};
+
+/** `MineTodo` as this computer's page gets it: each entry says which computer it is on. */
+export interface ComputerTodo {
+  items: OnComputer<TodoItem>[];
+  waiting: OnComputer<TodoItem>[];
+  waitingGone: OnComputer<TodoItem>[];
+  dialogs: OnComputer<TodoDialog>[];
+  reminders: OnComputer<ReminderEntry>[];
+  expiryDays: number;
+  retentionDays: number;
+}
+
+/** What waits for the person on one linked computer, as last heard. */
+export interface ComputerMine {
+  id: string;
+  name: string;
+  kind: MachineKind;
+  /** Its address, as in `LinkedComputer`. */
+  url: string | null;
+  state: LinkedComputerState;
+  /** `state` is not `live`: until when this was right, null when never; else null. */
+  seenAt: number | null;
+  /** Why it is refused or cannot be reached, when there is more to say. */
+  why: string | null;
+  /** What this computer may do there, while known: an act needs `work`. */
+  levelThere: ComputerLevel | null;
+  /** That computer's clock less this one's (ms), as it last answered: its times are by its own. */
+  ahead: number;
+  /** Null: it has not said, or its Vitrine is too old to. */
+  counts: MineCounts | null;
+  /** Null as well while this computer may only look there. */
+  todo: ComputerTodo | null;
+  inbox: OnComputer<InboxNotification>[] | null;
+}
+
+/** What waits on every linked computer; this one's own is where it always was. */
+export interface ComputersMineResponse {
+  /** The first linked first. */
+  computers: ComputerMine[];
+  now: number;
+}
+
+/** What the computer that links by the code may do here; none: `look`. */
+export interface ComputerCodeRequest {
+  level?: ComputerLevel;
+}
+
+export interface ComputerLevelRequest {
+  level: ComputerLevel;
 }
 
 export interface ComputerCodeResponse {

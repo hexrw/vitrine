@@ -52,6 +52,7 @@ import { onWhereChange, refreshWhere } from '../core/where-running.ts';
 import { withLifecycle } from '../daemon/archive.ts';
 import { call, DaemonUnavailable, hello } from '../daemon/client.ts';
 import { herdrInstalled, herdrPanes, importHerdr } from '../daemon/herdr.ts';
+import { Notifier } from '../daemon/notify.ts';
 import { accountCheck, asksAccount } from './account.ts';
 import { AfterSleep } from './after-sleep.ts';
 import { ChangeHub, createApp } from './app.ts';
@@ -84,9 +85,16 @@ import { lifecycleSweep } from './lifecycle.ts';
 import { PlanLimitsService, readAlone } from './limits.ts';
 import { LinkBoard } from './link/board.ts';
 import { LinkClient } from './link/client.ts';
+import { LinkDoor } from './link/door.ts';
+import { LinkMine } from './link/mine.ts';
+import { storeLookMs } from './link/modes.ts';
+import { LinkNotices } from './link/notices.ts';
 import { LinkPairing } from './link/pair.ts';
-import { isLinkPath, isLinkStream, linkApp } from './link/routes.ts';
+import { atTarget, relayTarget } from './link/paths.ts';
+import { LinkRelay } from './link/relay.ts';
+import { isForget, isLinkPath, isLinkStream, linkApp } from './link/routes.ts';
 import { Self } from './link/self.ts';
+import { LinkShared } from './link/shared.ts';
 import { LoadLog } from './load-log.ts';
 import { serverAnswers } from './master/acts.ts';
 import { Master, type MasterOptions, masterFolder } from './master/service.ts';
@@ -204,6 +212,7 @@ export function watchChanges({
   sync();
 
   let poll: ReturnType<typeof setInterval> | null = null;
+  let pollEvery: number | null = null;
   let seen = dataVersion(db);
   const check = () => {
     const version = dataVersion(db);
@@ -217,20 +226,20 @@ export function watchChanges({
       hub.notify(undefined, ['slot']);
     }
   };
-  const onClients = (clients: number, pages: number) => {
+  const onClients = (clients: number, pages: number, quiet: number) => {
     indexer?.setClients(clients);
     // A linked computer shows nothing the providers know.
     providers?.setClients(pages);
-    if (clients > 0 && !poll) {
-      seen = dataVersion(db);
-      poll = setInterval(() => timed('change poll', check), pollMs);
-    } else if (clients === 0 && poll) {
-      clearInterval(poll);
-      poll = null;
-    }
+    // One with no page open has the store looked at seldom (src/server/link/modes.ts).
+    const every = storeLookMs({ clients, quiet }, pollMs);
+    if (every === pollEvery) return;
+    if (pollEvery === null) seen = dataVersion(db);
+    if (poll) clearInterval(poll);
+    poll = every === null ? null : setInterval(() => timed('change poll', check), every);
+    pollEvery = every;
   };
   const stopWatchingClients = hub.onClients(onClients);
-  onClients(hub.clients, hub.pages);
+  onClients(hub.clients, hub.pages, hub.quiet);
   const stopWhere = onWhereChange(() => hub.notify());
 
   return () => {
@@ -539,21 +548,54 @@ export function serve({
     notify: () => hub.notify(),
   });
   // Linked computers (src/server/link/, docs/computers.md): linking by a code of its own, and what
-  // a linked one asks of this one; and this computer's own lines to the others, open while a page
-  // is. Nothing runs for it while none is linked.
+  // a linked one asks of this one; and this computer's own lines to the others, quiet while no
+  // page is open. Nothing runs for it while none is linked.
   const self = new Self({ db, gate: remote, port: () => Number(server.port ?? port) });
   const linkClient = new LinkClient({ db, hub });
+  // The person's arrangements, the same on each (src/core/shared-rows.ts).
+  const linkShared = new LinkShared({ db, hub, client: linkClient });
+  // What begins to wait on another one, told here when the person is here.
+  const linkNotices = new LinkNotices({
+    db,
+    self,
+    client: linkClient,
+    notifier: new Notifier(() => getSettings(db).systemNotifications !== false),
+  });
+  linkClient.hears({
+    mine: (id, before, after) =>
+      void linkNotices
+        .heard(id, before, after)
+        .catch((error: unknown) => console.error('vitrine: a notification:', error)),
+    live: (id) => void linkShared.exchange(id),
+    shared: (id, to) => linkShared.heard(id, to),
+  });
   linkClient.start();
+  linkShared.follow();
   const linking: LinkPairing = new LinkPairing({
     db,
     self,
     gate: remote,
     way: wayIn.label,
-    changed: () => linkClient.changed(),
-    ended: (id) => linkClient.forget(id),
+    changed: () => {
+      linkClient.changed();
+      linkShared.follow();
+    },
+    ended: (id) => {
+      linkClient.forget(id);
+      linkShared.forget(id);
+    },
     notify: () => hub.notify(),
   });
-  const links = linkApp({ db, hub, board: new LinkBoard({ db, self }), pairing: linking });
+  const links = linkApp({
+    db,
+    hub,
+    board: new LinkBoard({ db, self }),
+    mine: new LinkMine({ db, self }),
+    shared: linkShared,
+    self,
+    pairing: linking,
+    arrived: (id) => linkClient.arrived(id),
+  });
   const terminals: TerminalBridge = new TerminalBridge({
     db,
     host,
@@ -574,7 +616,13 @@ export function serve({
     remote,
     remoteAccess,
     pairing,
-    computers: { db, self, linking, client: linkClient },
+    computers: {
+      db,
+      self,
+      linking,
+      client: linkClient,
+      door: new LinkDoor({ db, gate: remote, client: linkClient }),
+    },
     vaultFindSession: findSession,
   });
   // The names Host may give, read once as the server starts: a change to config.json or the
@@ -628,7 +676,7 @@ export function serve({
       // Recorded also when the route failed or was cut off: the attempt, without a status.
       if (
         !['GET', 'HEAD', 'OPTIONS'].includes(req.method.toUpperCase()) &&
-        !followsOwner(pathname)
+        !followsOwner(atTarget(pathname)?.path ?? pathname)
       ) {
         try {
           recordDeviceAction(db, {
@@ -652,7 +700,7 @@ export function serve({
     answer: Response | undefined | Promise<Response | undefined>,
   ) => {
     // The answer to the request that ends the link is the last one it gets.
-    if (req.method === 'POST') return answer;
+    if (isForget(new URL(req.url).pathname)) return answer;
     const res = await answerWhileOn(remote, computer, answer, { direct });
     if (res === null) return endedAnswer();
     return res && heldAnswer(remote, computer, res, { direct });
@@ -701,6 +749,8 @@ export function serve({
       srv.timeout(req, 0);
       return links.fetch(req, srv);
     }
+    // A route here that a linked computer asks for comes back as a request of its own.
+    if (relayTarget(path) !== null) return relay.answer(req, srv);
     if (isLinkPath(path)) {
       // Linking waits while the other computer's address is tried.
       srv.timeout(req, 30);
@@ -718,11 +768,17 @@ export function serve({
     else return loadLog.request(req.method, path, () => app.fetch(req, srv));
     return app.fetch(req, srv);
   }
+  const relay = new LinkRelay<typeof server>({
+    db,
+    gate: (inner, peer) => gate(inner, gateContext, peer),
+    route: (inner, srv) => route(inner, srv),
+  });
   const routes = [
     ...routesOf(app),
     ...terminals.routes,
     ...routesOf(openRemote),
     ...routesOf(links),
+    ...relay.routes,
   ];
   loadLog.nameRoutes(routes);
   // VITRINE_PROVIDER_SYNC=off: no background refresh (tests, demos); a manual sync still runs.
@@ -902,6 +958,7 @@ export function serve({
       inbox.stop();
       watchTurns(null);
       planLimits.stop();
+      linkShared.stop();
       linkClient.stop();
       slot.close();
       terminals.close();

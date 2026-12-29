@@ -16,6 +16,7 @@ import {
 } from '../core/calls.ts';
 import { sessionWindow } from '../core/compact.ts';
 import { selfCompactOf } from '../core/compact-store.ts';
+import { actsFromComputers } from '../core/computers.ts';
 import type { Db } from '../core/db.ts';
 import { hostedIdsOf } from '../core/hosted.ts';
 import { locateTranscript } from '../core/indexer.ts';
@@ -82,6 +83,7 @@ export function callRoutes(app: Hono, db: Db): void {
       autoAcceptSwitches: switchesOf(db, answer.sessionId),
       masterActions: actionsOf(db, answer.sessionId, hostedIds),
       sends: sendsOf(db, answer.sessionId),
+      fromComputers: actsFromComputers(db, [answer.sessionId, ...hostedIds]),
     };
     if (answer.missing) return { ...answer, ...accepted };
     let state = answer.state;

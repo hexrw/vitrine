@@ -12,6 +12,100 @@ export const DECIDE_READ =
 export const DECIDE_DEVICE =
   'may a paired device do this? Yes: DEVICE_WRITES (tests/gate-routes.ts). No: a row in MAC_ONLY (src/server/mac-only.ts)';
 
+/** What a new route is told that no row of a linked computer's table names. */
+export const DECIDE_COMPUTER =
+  'may a linked computer have this run here? Yes: a row in RELAY_MAY (src/server/computer-may.ts) at the level that gives it, `work` or `host`. No, or in doubt: `never` there. Until then it is refused at every level';
+
+/**
+ * Never a linked computer's, whatever its level, by the row of the table in docs/computers.md ("What
+ * it may do"): the routes each of them stands for. tests/gate.test.ts asks for each at every level.
+ */
+export const COMPUTER_NEVER: readonly (readonly [what: string, routes: readonly string[]])[] = [
+  [
+    'the vault',
+    [
+      'GET /api/vault',
+      'POST /api/vault/unlock',
+      'GET /api/vault/entries',
+      'POST /api/vault/entries/:id/reveal',
+      'POST /api/vault/agent/get',
+      'GET /api/access',
+    ],
+  ],
+  [
+    'logins and tokens',
+    [
+      `GET ${HOSTED}/token`,
+      'GET /api/connections',
+      'PUT /api/connections/:provider',
+      'POST /api/mail/agent/read',
+      'GET /api/usage/limits',
+    ],
+  ],
+  [
+    'Composio',
+    [
+      'PUT /api/connections/composio',
+      'GET /api/composio/agent/tools',
+      'POST /api/composio/agent/call',
+    ],
+  ],
+  ['the backup', ['GET /api/backup']],
+  [
+    'Data and SQL',
+    ['GET /api/data/tables', 'GET /api/data/tables/:table/rows', 'POST /api/data/query'],
+  ],
+  ['remote access', ['GET /api/remote', 'POST /api/remote/on', 'POST /api/remote/off']],
+  [
+    'pairing',
+    [
+      'POST /api/remote/pair-code',
+      'POST /api/remote/pair',
+      'GET /api/remote/devices',
+      'POST /api/remote/devices/:id/revoke',
+      'POST /api/computers/code',
+      'POST /api/computers',
+      'POST /api/link/pair',
+    ],
+  ],
+  ['levels', ['POST /api/computers/:id/level', 'POST /api/computers/:id/revoke']],
+  ['hooks', ['POST /api/hooks/:event', 'GET /api/chat/hooks', `POST ${HOSTED}/chat/hooks/install`]],
+  [
+    'skills and plugins',
+    ['GET /api/skills', 'POST /api/skills/:id/switch', 'POST /api/skills/plugins/:id/install'],
+  ],
+  ['the accept switch', [`PUT ${ONE}/auto-accept`]],
+  [
+    'deleting for good',
+    [
+      `DELETE ${ONE}`,
+      `POST ${HOSTED}/remove`,
+      'DELETE /api/trash',
+      'DELETE /api/trash/:id',
+      'DELETE /api/work-items/:id',
+      'DELETE /api/suggestions/:id',
+    ],
+  ],
+  ['the slot’s configuration', ['GET /api/slot/config', 'PATCH /api/slot/config']],
+  ['the settings', ['PATCH /api/settings', 'POST /api/settings/reset']],
+  [
+    'going on to a third computer',
+    [
+      'GET /api/computers',
+      'GET /api/computers/mine',
+      'GET /api/link/board',
+      'GET /api/link/mine',
+      'GET /api/link/presence',
+      'POST /api/link/shared',
+      'GET /api/link/events',
+      'GET /api/link/relay/*',
+      'POST /api/link/relay/*',
+      'GET /api/at/:computer/*',
+      'POST /api/at/:computer/*',
+    ],
+  ],
+];
+
 /** What a new `app.all` is told. */
 export const DECIDE_ALL =
   'app.all answers every method, a write too, and no table asks for it: register each method by itself';
@@ -139,7 +233,10 @@ export const SESSION_READS: readonly string[] = [
   // Those with a proof of their own: a linked computer's key, the vault's page and its command,
   // `vitrine mail`, `vitrine access`, Composio's relay.
   '/api/link/board',
+  '/api/link/mine',
+  '/api/link/presence',
   '/api/link/events',
+  '/api/link/relay/*',
   '/api/vault',
   '/api/vault/vaults',
   '/api/vault/entries',
@@ -166,6 +263,8 @@ export const SESSION_NEVER_READS: readonly string[] = [
   '/api/helper/stream',
   // The sessions of the linked computers: what a session reads ends at its own computer.
   '/api/computers',
+  '/api/computers/mine',
+  '/api/at/:computer/*',
   // The store's rows, those conversations among them; `vitrine sql` reads the rest of them.
   '/api/data/tables/:table/rows',
   '/api/data/tables/:table/row',
@@ -306,6 +405,11 @@ export const DEVICE_WRITES: readonly string[] = [
   'POST /api/reminders/:id/cancel',
   'POST /api/suggestions/:id/withdraw',
   'DELETE /api/suggestions/:id',
+  // What a linked computer is asked from here: the gate looks at the route there (macOnlyRoute)
+  'POST /api/at/:computer/*',
+  'PUT /api/at/:computer/*',
+  'PATCH /api/at/:computer/*',
+  'DELETE /api/at/:computer/*',
   // Projects, their providers, settings (the route refuses the Mac-only ones), usage (the route
   // refuses a device)
   'PUT /api/projects/:id/ticket-sources',

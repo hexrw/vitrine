@@ -826,6 +826,27 @@ export const MIGRATIONS: readonly Migration[] = [
   `INSERT OR IGNORE INTO settings (key, value, updated_at)
      SELECT 'systemNotifications', value, updated_at FROM settings
      WHERE key = 'sessionNotifications';`,
+  // A linked computer's keys beside the one in use (src/core/computer-keys.ts), each as its SHA-256:
+  // one given and not used yet (`replaced_at` null), and those another one replaced, known again
+  // when somebody uses a copy. A table of its own; nothing the daemon reads changes.
+  `CREATE TABLE IF NOT EXISTS computer_keys (
+     hash TEXT PRIMARY KEY, computer_id TEXT NOT NULL REFERENCES computers (id),
+     replaced_at INTEGER);
+   CREATE INDEX IF NOT EXISTS computer_keys_computer ON computer_keys (computer_id);`,
+  // The person's arrangements on every linked computer (src/core/shared-rows.ts): a copy of each
+  // with the clock it was written at (`at`, `n`, `by`), a tombstone for one that is gone, its place
+  // in this store (`seq`), and `waits` for one that names a project this computer does not have.
+  // shared_seen: how far each linked computer and this one have each other's rows. Tables of their
+  // own; nothing the daemon reads changes.
+  `CREATE TABLE IF NOT EXISTS shared_rows (
+     kind TEXT NOT NULL, key TEXT NOT NULL, value TEXT, gone INTEGER NOT NULL DEFAULT 0,
+     waits INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL DEFAULT 0,
+     n INTEGER NOT NULL DEFAULT 0, "by" TEXT NOT NULL DEFAULT '',
+     seq INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (kind, key));
+   CREATE INDEX IF NOT EXISTS shared_rows_seq ON shared_rows (seq);
+   CREATE TABLE IF NOT EXISTS shared_seen (
+     computer_id TEXT PRIMARY KEY REFERENCES computers (id), got INTEGER NOT NULL DEFAULT 0,
+     sent INTEGER NOT NULL DEFAULT 0, level TEXT NOT NULL DEFAULT 'look');`,
 ];
 
 /** routines' column of its run options, added when missing. */

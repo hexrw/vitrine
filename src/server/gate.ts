@@ -6,7 +6,8 @@
 //             nothing stands in front of the server, every request the gate lets in.
 //   device    a paired device through the remote proxy, by its id (checks 3 to 8 passed).
 //   computer  a linked computer (docs/computers.md), by its key, whatever way it came: two of them
-//             on one machine call over loopback. Held to its own table (computer-may.ts).
+//             on one machine call over loopback. Held to its own table (computer-may.ts); a route
+//             it has run here (link/relay.ts) meets every check again, as a request of its own.
 //   unpaired  a remote caller without a paired device: only the app's shell answers it (check 7).
 //   outside   beyond this machine while remote access is off: through a proxy of the install's
 //             own, or a listen address beyond loopback (README, "On a server"). Without the
@@ -70,7 +71,8 @@ import type {
   GateRefusedName,
   GateResponse,
 } from '../shared/types.ts';
-import { computerMay, LINK_PAIR } from './computer-may.ts';
+import { computerMay, LINK_PAIR, relayMay } from './computer-may.ts';
+import { FOR_HEADER, relayTarget } from './link/paths.ts';
 import { macOnlyRoute, pathForms } from './mac-only.ts';
 import { ownersRead } from './owner-table.ts';
 
@@ -112,8 +114,17 @@ export function sameOrigin(origin: string, host: string): boolean {
 export type Caller =
   | { kind: 'local' }
   | { kind: 'device'; device: string }
-  /** `direct`: over loopback, not through the remote proxy. */
-  | { kind: 'computer'; computer: string; level: ComputerLevel; direct: boolean }
+  /**
+   * `direct`: over loopback, not through the remote proxy. `device`: it says that a device paired
+   * with it asks, which only ever takes away (a device sizes no terminal).
+   */
+  | {
+      kind: 'computer';
+      computer: string;
+      level: ComputerLevel;
+      direct: boolean;
+      device?: true;
+    }
   | { kind: 'unpaired' }
   /** `otherAccount`: from this machine, by a process of another account. */
   | { kind: 'outside'; otherAccount?: true };
@@ -186,6 +197,8 @@ export interface Asked {
   readonly direct: boolean;
   /** Remote access as it is at this request; null while it is off. */
   readonly remote: RemoteOn | null;
+  /** The route a linked computer's request was relayed to, met as a request of its own (asRelayed). */
+  readonly relayed: boolean;
   /** The linked computer whose key it carries. */
   computer: { id: string; level: ComputerLevel } | null;
   /** The paired device check 7 found. */
@@ -242,16 +255,26 @@ const notThroughFunnel: GateCheck = (a) =>
 const aLinkedComputer: GateCheck = (a, { computers }) => {
   const header = a.req.headers.get('authorization');
   if (!isKeyHeader(header)) return null;
-  if (fromBrowser(a.req) || isWebSocket(a.req)) return refuse('computer', 403, null);
+  // Of the WebSockets, a terminal's alone, and only relayed: its table says at which level.
+  const target = a.relayed ? a.path : relayTarget(a.path);
+  if (fromBrowser(a.req) || (isWebSocket(a.req) && !isTerminal(target))) {
+    return refuse('computer', 403, null);
+  }
   const given = readKeyHeader(header);
   const found = given === null ? null : (computers?.find(given.id, given.key) ?? null);
   if (found === null) return refuse('computer', 401, null);
   const { id, level } = found;
-  if (level === null || !computerMay(level, a.method, a.path)) return refuse('computer', 403, null);
+  const may =
+    level !== null &&
+    (a.relayed ? relayMay(level, a.method, a.path) : computerMay(level, a.method, a.path));
+  if (level === null || !may) return refuse('computer', 403, null);
   if (!a.direct && a.remote === null) return refuse('computer', 403, null);
   a.computer = { id, level };
   return null;
 };
+
+const isTerminal = (path: string | null): boolean =>
+  path !== null && /^\/api\/hosted-sessions\/[^/]+\/terminal$/.test(path);
 
 /** Whether a request carries what only a browser sends: no program that links computers does. */
 export function fromBrowser(req: Request): boolean {
@@ -310,7 +333,7 @@ const fromThisServersPages: GateCheck = (a) => {
   const h = a.req.headers;
   const origin = h.get('origin');
   if (origin === null) {
-    if (isWebSocket(a.req))
+    if (isWebSocket(a.req) && a.computer === null)
       return { status: 403, check: 'origin', header: 'origin', reason: NO_ORIGIN };
     if (viaRemote(a) && !READS.has(a.method) && a.computer === null && !linking(a)) {
       return refuse('origin', 403, 'origin');
@@ -380,9 +403,10 @@ const notMacOnly: GateCheck = (a) =>
 
 // 9. A page this server did not serve cannot read the per-install terminal token, which only GET
 // /api/hosted-sessions/token hands out under the checks above. The bridge's routes carry it, in
-// X-Vitrine-Token or, on the WebSocket, which cannot set headers, as `?token=`.
+// X-Vitrine-Token or, on the WebSocket, which cannot set headers, as `?token=`. A linked computer
+// has none and is given none: no page can send its key, which says more than the token does.
 const theTerminalToken: GateCheck = (a, { bridge }) => {
-  if (!bridge?.needsToken(a.path)) return null;
+  if (a.computer !== null || !bridge?.needsToken(a.path)) return null;
   const h = a.req.headers;
   const given =
     h.get('x-vitrine-token') ??
@@ -411,6 +435,20 @@ export const CHECKS: readonly (readonly [GateCheckName, GateCheck])[] = [
   ['token', theTerminalToken],
 ];
 
+/** Requests made here for a route a linked computer asked for (link/relay.ts). */
+const relayed = new WeakSet<Request>();
+
+/**
+ * Marks a request as the route a linked computer's request named, before it meets the gate in its
+ * turn: then its key reaches that route, if its level does, and not only the link's own. False,
+ * and no mark, unless the gate let the first one in as a linked computer's.
+ */
+export function asRelayed(outer: Request, inner: Request): boolean {
+  if (admitted.get(outer)?.kind !== 'computer') return false;
+  relayed.add(inner);
+  return true;
+}
+
 const LOCAL: Caller = { kind: 'local' };
 const OUTSIDE: Caller = { kind: 'outside' };
 const UNPAIRED: Caller = { kind: 'unpaired' };
@@ -426,6 +464,7 @@ export function decide(req: Request, context: GateContext, peer: string | null =
     peer,
     direct: isDirect(req.headers, peer),
     remote: context.remote?.on ?? null,
+    relayed: relayed.has(req),
     computer: null,
     device: null,
   };
@@ -437,7 +476,8 @@ export function decide(req: Request, context: GateContext, peer: string | null =
   if (asked.computer !== null) {
     const { id, level } = asked.computer;
     context.computers?.seen(id);
-    return { kind: 'computer', computer: id, level, direct: asked.direct };
+    const device = req.headers.get(FOR_HEADER) === 'device' ? { device: true as const } : {};
+    return { kind: 'computer', computer: id, level, direct: asked.direct, ...device };
   }
   if (asked.direct) return LOCAL;
   if (asked.remote === null) return OUTSIDE;

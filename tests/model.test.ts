@@ -1783,6 +1783,60 @@ describe("upgrading to the gate's paired devices", () => {
   });
 });
 
+describe('upgrading to shared rows', () => {
+  const STEP = MIGRATIONS.findIndex((m) =>
+    String(m).includes('CREATE TABLE IF NOT EXISTS shared_rows'),
+  );
+
+  test('a store gains both empty tables, and what they copy stays as it was', () => {
+    expect(String(MIGRATIONS[STEP])).not.toMatch(/ALTER|DROP|hosted_sessions/);
+    const path = join(HOME, 'before-shared-rows.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `DROP TABLE shared_seen;
+       DROP TABLE shared_rows;
+       INSERT INTO settings (key, value, updated_at) VALUES ('theme', '"dark"', 1);
+       PRAGMA user_version = ${STEP};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(up.sqlite.query('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION });
+    expect(describeDb(up.sqlite, 'shared_rows')).toEqual(describeSchema(schema.sharedRows));
+    expect(describeDb(up.sqlite, 'shared_seen')).toEqual(describeSchema(schema.sharedSeen));
+    expect(up.sqlite.query('SELECT count(*) AS n FROM shared_rows').get()).toEqual({ n: 0 });
+    expect(up.sqlite.query("SELECT value FROM settings WHERE key = 'theme'").get()).toEqual({
+      value: '"dark"',
+    });
+    up.sqlite.close();
+  });
+});
+
+describe('upgrading to keys changed each week', () => {
+  const STEP = MIGRATIONS.findIndex((m) =>
+    String(m).includes('CREATE TABLE IF NOT EXISTS computer_keys'),
+  );
+
+  test('a store with a linked computer gains the empty table, and the link stays', () => {
+    expect(String(MIGRATIONS[STEP])).not.toMatch(/ALTER|DROP|hosted_sessions/);
+    const path = join(HOME, 'before-computer-keys.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `DROP TABLE computer_keys;
+       INSERT INTO computers (id, name, key_hash) VALUES ('c1', 'Second', 'abc');
+       PRAGMA user_version = ${STEP};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(up.sqlite.query('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION });
+    expect(describeDb(up.sqlite, 'computer_keys')).toEqual(describeSchema(schema.computerKeys));
+    expect(up.sqlite.query('SELECT count(*) AS n FROM computer_keys').get()).toEqual({ n: 0 });
+    expect(up.sqlite.query('SELECT name, key_hash FROM computers').all()).toEqual([
+      { name: 'Second', key_hash: 'abc' },
+    ]);
+    up.sqlite.close();
+  });
+});
+
 describe('upgrading to linked computers', () => {
   const STEP = MIGRATIONS.findIndex((m) =>
     String(m).includes('CREATE TABLE IF NOT EXISTS computers'),
@@ -1799,6 +1853,7 @@ describe('upgrading to linked computers', () => {
     const before = open(path);
     before.sqlite.exec(
       `DROP TABLE computer_actions;
+       DROP TABLE computer_keys;
        DROP TABLE computers;
        INSERT INTO settings (key, value, updated_at) VALUES ('theme', '"dark"', 1);
        PRAGMA user_version = ${STEP};`,

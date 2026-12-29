@@ -7,25 +7,38 @@
 // this computer's own links) does not work for it. That is also what ends two computers that watch
 // each other: with no page open on either, neither stream keeps the other one going. And what
 // changed among the linked computers alone is not passed on: each would tell the other for ever.
+// With no page open there it listens quietly (`?quiet=1`, modes.ts): it hears only that what waits
+// here changed, and this computer looks at its store every ten seconds for it, not each second.
 import { type Context, Hono } from 'hono';
-import { recordComputerAction } from '../../core/computers.ts';
+import { readKeyHeader, recordComputerAction, VISIT_MS } from '../../core/computers.ts';
 import type { Db } from '../../core/db.ts';
-import type { LinkChange } from '../../shared/types.ts';
+import type {
+  LinkChange,
+  LinkKeyResponse,
+  LinkPresence,
+  LinkShared as LinkSharedEvent,
+  LinkWaits,
+} from '../../shared/types.ts';
 import type { ChangeHub } from '../app.ts';
 import { LINK_PAIR, LINK_PREFIX } from '../computer-may.ts';
 import { callerOf } from '../gate.ts';
 import type { LinkBoard } from './board.ts';
+import type { LinkMine } from './mine.ts';
+import { type LineMode, WAITS } from './modes.ts';
 import { isPending, type LinkPairing } from './pair.ts';
-
-/** How often a quiet stream says it is there; the other side takes 35 s of silence for the end. */
-export const PING_MS = 15_000;
-/** A read this long after the last one, with no stream open, is another visit in the record. */
-const VISIT_MS = 5 * 60_000;
+import { LEVEL_HEADER } from './paths.ts';
+import type { Self } from './self.ts';
+import { type LinkShared, readRequest, SHARED_MAX, SHARED_PATH } from './shared.ts';
+import { WaitsWatch } from './waits.ts';
+import { NoAnswer, readJson } from './wire.ts';
 
 export const isLinkPath = (path: string): boolean =>
   path === LINK_PREFIX || path.startsWith(`${LINK_PREFIX}/`);
+export const isForget = (path: string): boolean => path === `${LINK_PREFIX}/forget`;
 export const isLinkStream = (path: string): boolean => path === `${LINK_PREFIX}/events`;
 
+const NOT_THIS_KEY = 'A new key is given for the one in use alone, once it is some days old.';
+const NOT_FOR_LOOK = 'It may only look here: what is the person’s own is not shared with it.';
 const NOT_LINKED = 'Only a linked computer asks for this, with its key.';
 /** Its key is only being tried: the other computer has linked, and this one has not heard so yet. */
 export const NOT_YET = 425;
@@ -34,8 +47,15 @@ export interface LinkRoutesOptions {
   db: Db;
   hub: ChangeHub;
   board: LinkBoard;
+  mine: LinkMine;
+  shared: LinkShared;
   pairing: LinkPairing;
+  self: Pick<Self, 'presence'>;
+  /** A linked computer opened its stream: it is there, and may be tried from here. */
+  arrived?: (computer: string) => void;
+  /** Tests make them short. */
   pingMs?: number;
+  waitsEveryMs?: number;
   now?: () => number;
 }
 
@@ -43,11 +63,17 @@ export function linkApp({
   db,
   hub,
   board,
+  mine,
+  shared,
   pairing,
-  pingMs = PING_MS,
+  self,
+  arrived,
+  pingMs,
+  waitsEveryMs,
   now = Date.now,
 }: LinkRoutesOptions): Hono {
   const app = new Hono();
+  const waits = new WaitsWatch({ hub, read: () => mine.key(), everyMs: waitsEveryMs, now });
   /** Each computer's visit: its open streams, and when it last asked. */
   const visits = new Map<string, { streams: number; at: number }>();
 
@@ -85,13 +111,35 @@ export function linkApp({
 
   app.post(LINK_PAIR, (c) => pairing.answer(c));
 
-  app.get(`${LINK_PREFIX}/board`, (c) => {
+  app.get(`${LINK_PREFIX}/board`, async (c) => {
     const caller = callerOf(c);
     if (caller.kind === 'computer' && isPending(caller.computer)) return board.empty(c);
     const computer = linked(c);
     if (computer === null) return refused(c);
     visit(computer, c.req.path);
-    return board.respond(c);
+    const answer = await board.respond(c);
+    // What it may do here, for its page to offer no more; beside the answer, whose version is one
+    // for every computer.
+    if (caller.kind === 'computer') answer.headers.set(LEVEL_HEADER, caller.level);
+    return answer;
+  });
+
+  app.get(`${LINK_PREFIX}/mine`, async (c) => {
+    const caller = callerOf(c);
+    const computer = linked(c);
+    if (computer === null || caller.kind !== 'computer') return refused(c);
+    visit(computer, c.req.path);
+    const answer = await mine.respond(c, caller.level);
+    answer.headers.set(LEVEL_HEADER, caller.level);
+    return answer;
+  });
+
+  // One word and no more: where the person is told what waits (notices.ts).
+  app.get(`${LINK_PREFIX}/presence`, async (c) => {
+    const computer = linked(c);
+    if (computer === null) return refused(c);
+    visit(computer, c.req.path);
+    return c.json({ word: (await self.presence()).word } satisfies LinkPresence);
   });
 
   app.get(`${LINK_PREFIX}/events`, (c) => {
@@ -102,6 +150,7 @@ export function linkApp({
     const computer = linked(c);
     if (computer === null) return refused(c);
     const seen = visit(computer, c.req.path);
+    const mode: LineMode = c.req.query('quiet') === '1' ? 'quiet' : 'open';
     const encoder = new TextEncoder();
     let stop = () => {};
     const body = new ReadableStream<Uint8Array>({
@@ -117,19 +166,26 @@ export function linkApp({
             stop();
           }
         };
-        const unsubscribe = hub.subscribe(
-          (at, sessions, only) => {
-            if (only === null) send('change', { at, sessions } satisfies LinkChange);
-          },
-          { linked: true },
+        const unsubscribe =
+          mode === 'quiet'
+            ? waits.watch(() => send('waits', { at: now() } satisfies LinkWaits))
+            : hub.subscribe(
+                (at, sessions, only) => {
+                  if (only === null) send('change', { at, sessions } satisfies LinkChange);
+                },
+                { linked: true },
+              );
+        const leave = shared.listen(computer, (to) =>
+          send('shared', { to } satisfies LinkSharedEvent),
         );
-        const beat = setInterval(() => send('ping', {}), pingMs);
+        const beat = setInterval(() => send('ping', {}), pingMs ?? WAITS[mode].pingMs);
         seen.streams++;
         stop = () => {
           if (!open) return;
           open = false;
           clearInterval(beat);
           unsubscribe();
+          leave();
           seen.streams--;
           seen.at = now();
         };
@@ -140,6 +196,7 @@ export function linkApp({
           } catch {}
         });
         send('ping', {});
+        arrived?.(computer);
       },
       cancel() {
         stop();
@@ -148,6 +205,40 @@ export function linkApp({
     return new Response(body, {
       headers: { 'Content-Type': 'text/event-stream; charset=utf-8', 'X-Accel-Buffering': 'no' },
     });
+  });
+
+  app.post(SHARED_PATH, async (c) => {
+    const computer = linked(c);
+    if (computer === null) return refused(c);
+    // Its rows are its reader's to check, one by one.
+    const body = await readJson(new Response(c.req.raw.body), { max: SHARED_MAX }).catch(
+      (error: unknown) => {
+        if (error instanceof NoAnswer) return null;
+        throw error;
+      },
+    );
+    const asked = readRequest(body);
+    if (asked === null) return c.json({ error: 'expected { have, from, to, rows }' }, 400);
+    // The level it has now: it may have gone down while the body was on its way.
+    const answer = shared.answer(computer, asked);
+    return answer === null ? c.json({ error: NOT_FOR_LOOK }, 403) : c.json(answer);
+  });
+
+  app.post(`${LINK_PREFIX}/key`, (c) => {
+    const computer = linked(c);
+    if (computer === null) return refused(c);
+    const given = readKeyHeader(c.req.header('authorization') ?? '');
+    const key = given === null ? null : pairing.nextKey(computer, given.key);
+    recordComputerAction(db, {
+      computerId: computer,
+      at: now(),
+      direction: 'in',
+      method: 'POST',
+      path: c.req.path,
+      status: key === null ? 409 : 200,
+    });
+    if (key === null) return c.json({ error: NOT_THIS_KEY }, 409);
+    return c.json({ key } satisfies LinkKeyResponse);
   });
 
   app.post(`${LINK_PREFIX}/forget`, (c) => {

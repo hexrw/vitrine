@@ -6,7 +6,7 @@ import type { Db } from '../../core/db.ts';
 import { computerChoice, machineState } from '../../core/machine.ts';
 import { MachineReader } from '../../core/machine-reads.ts';
 import { getSettings } from '../../core/settings.ts';
-import type { Computer } from '../../shared/types.ts';
+import type { Computer, MachineKind, PresenceWord } from '../../shared/types.ts';
 import type { RemoteSwitch } from '../gate.ts';
 
 /** How long what kind of computer this is stands before the system is asked again. */
@@ -36,6 +36,14 @@ export class Self {
     const { gate, port } = this.#options;
     if (gate.on !== null) return `https://${gate.on.name}`;
     return loopbackLinks() ? `http://127.0.0.1:${port()}` : null;
+  }
+
+  /** Whether its person is at it now, read when asked (docs/machine.md). */
+  async presence(): Promise<{ word: PresenceWord; kind: MachineKind }> {
+    const { at, reads } = await this.#reader.read();
+    const choice = computerChoice(getSettings(this.#options.db));
+    const { word, kind } = machineState(choice, reads, { keptAwake: null, at });
+    return { word, kind };
   }
 
   async computer(): Promise<Computer> {

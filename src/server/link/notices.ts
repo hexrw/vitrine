@@ -1,0 +1,170 @@
+// One system notification, on the computer the person is at (docs/computers.md, "One notification").
+// A session that stops to ask on a linked computer is told here when the person is here, or nearer
+// to this one than to that one: this computer asks how near they are there, one word, and only when
+// something new waits. The computer it waits on tells its own person by itself, as ever
+// (src/daemon/notify.ts), and is the one that does whenever the two do not reach each other.
+import { linkedComputers } from '../../core/computers.ts';
+import type { Db } from '../../core/db.ts';
+import { localUrl } from '../../core/paths.ts';
+import { getSettings } from '../../core/settings.ts';
+import type { Notice, Notifier } from '../../daemon/notify.ts';
+import { sessionTitle } from '../../shared/session-title.ts';
+import type { LinkMine, MachineKind, PresenceWord, TodoSession } from '../../shared/types.ts';
+import type { LinkClient } from './client.ts';
+import type { Self } from './self.ts';
+import { NoAnswer, readJson } from './wire.ts';
+
+/** How near the person is to a computer. Not known counts as nearer than away, as in machine.ts. */
+const NEAR: Readonly<Record<PresenceWord, number>> = {
+  here: 4,
+  near: 3,
+  unknown: 2,
+  away: 1,
+  nobody: 0,
+};
+
+export interface Presence {
+  word: PresenceWord;
+  kind: MachineKind;
+}
+
+/**
+ * Which of two computers tells the person what waits on one of them (`home`): the one they are
+ * nearer to; equally near, the person's own before a server; else the one it waits on. Null: that
+ * one could not be asked, and each tells its own. Both computers come to the same answer.
+ */
+export function notifiesOn(home: Presence | null, other: Presence | null): 'home' | 'other' {
+  if (home === null || other === null) return 'home';
+  const nearer = NEAR[other.word] - NEAR[home.word];
+  if (nearer !== 0) return nearer > 0 ? 'other' : 'home';
+  return other.kind === 'own' && home.kind === 'server' ? 'other' : 'home';
+}
+
+/** A session that stands still until the person answers. */
+export interface Ask {
+  key: string;
+  /** The Claude session's id. */
+  session: string;
+  title: string;
+  /** What it asks, in a line. */
+  body: string;
+}
+
+/** As the first word of a program's argument: never read as an option of it. */
+const titleOf = (session: TodoSession): string =>
+  sessionTitle({ ...session, cwd: null }).replace(/^[\s-]+/, '') || 'A session';
+
+const LINE = 140;
+const oneLine = (text: string): string => {
+  const line = text.replace(/\s+/g, ' ').trim();
+  return line.length > LINE ? `${line.slice(0, LINE - 1)}…` : line;
+};
+
+/** The dialogs and open questions there; a computer told only the numbers knows none by name. */
+export function asksOf({ todo }: Pick<LinkMine, 'todo'>): Ask[] {
+  if (todo === null) return [];
+  const dialogs = todo.dialogs.map(({ session, kind, asking, tool, action, waitingFor }) => ({
+    key: `d:${session.id}:${asking?.callId ?? `${kind} ${tool} ${action} ${waitingFor}`}`,
+    session: session.id,
+    title: titleOf(session),
+    body: oneLine(
+      asking?.questions[0]?.question ?? waitingFor ?? 'Claude is waiting for an answer',
+    ),
+  }));
+  const questions = todo.items.flatMap(({ record, session }) =>
+    record.kind === 'question'
+      ? [
+          {
+            key: `q:${record.id}`,
+            session: session.id,
+            title: titleOf(session),
+            body: oneLine(record.text),
+          },
+        ]
+      : [],
+  );
+  return [...dialogs, ...questions];
+}
+
+/** What began to wait between two answers: by name where both say, else how many more. */
+export function newAsks(
+  before: Pick<LinkMine, 'todo' | 'counts'> | null,
+  after: Pick<LinkMine, 'todo' | 'counts'>,
+): { asks: Ask[]; count: number } {
+  if (before === null) return { asks: [], count: 0 };
+  if (before.todo === null || after.todo === null) {
+    const waits = ({ counts }: Pick<LinkMine, 'counts'>) => counts.asking + counts.questions;
+    return { asks: [], count: Math.max(0, waits(after) - waits(before)) };
+  }
+  const known = new Set(asksOf(before).map((ask) => ask.key));
+  const asks = asksOf(after).filter((ask) => !known.has(ask.key));
+  return { asks, count: asks.length };
+}
+
+/** The one notification for all of it. */
+export function noticeOf(
+  computer: { id: string; name: string },
+  { asks, count }: { asks: readonly Ask[]; count: number },
+): Omit<Notice, 'url'> {
+  const [first] = asks;
+  if (first && new Set(asks.map((ask) => ask.session)).size === 1) {
+    return {
+      session: `${computer.id}:${first.session}`,
+      title: `${first.title} needs you`,
+      body: `On ${computer.name}: ${first.body}`,
+    };
+  }
+  return {
+    session: computer.id,
+    title: count === 1 ? `A session on ${computer.name} needs you` : `${count} things need you`,
+    body: first
+      ? `On ${computer.name}: ${oneLine(asks.map((ask) => ask.title).join(', '))}`
+      : `On ${computer.name}`,
+  };
+}
+
+/** A computer's word, as it came. */
+export const readWord = (value: unknown): PresenceWord | null => {
+  const word = (value as { word?: unknown } | null)?.word;
+  return typeof word === 'string' && Object.hasOwn(NEAR, word) ? (word as PresenceWord) : null;
+};
+
+const ASK_MS = 5_000;
+
+export interface LinkNoticesOptions {
+  db: Db;
+  self: Pick<Self, 'presence'>;
+  client: Pick<LinkClient, 'request'>;
+  notifier: Pick<Notifier, 'notify'>;
+}
+
+export class LinkNotices {
+  constructor(private readonly options: LinkNoticesOptions) {}
+
+  /** What waits on a linked computer is another list than it was. */
+  async heard(id: string, before: LinkMine | null, after: LinkMine): Promise<void> {
+    const { db, self, notifier } = this.options;
+    const news = newAsks(before, after);
+    if (news.count === 0 || getSettings(db).systemNotifications === false) return;
+    const computer = linkedComputers(db).find((one) => one.id === id);
+    if (!computer) return;
+    const here = await self.presence();
+    // At a server nobody sits: it is never the nearer one.
+    if (here.word === 'nobody') return;
+    const word = await this.#wordThere(id);
+    if (notifiesOn(word && { word, kind: computer.kind }, here) !== 'other') return;
+    notifier.notify({ ...noticeOf(computer, news), url: `${localUrl()}/todo` });
+  }
+
+  async #wordThere(id: string): Promise<PresenceWord | null> {
+    try {
+      const res = await this.options.client.request(id, 'presence', ASK_MS);
+      if (res?.ok) return readWord(await readJson(res, { max: 4096 }));
+      await res?.body?.cancel();
+      return null;
+    } catch (error) {
+      if (error instanceof NoAnswer) return null;
+      throw error;
+    }
+  }
+}
