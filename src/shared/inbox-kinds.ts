@@ -309,6 +309,35 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     ownerMarks: true,
   },
   {
+    kind: 'auto-declined',
+    label: 'Declined while away',
+    description:
+      'A permission prompt nobody answered was declined while you were away (Settings, Permission prompts). Allow it now lets the session run that one command and tells it so.',
+    severity: 'notice',
+    on: true,
+    from: 'vitrine',
+    ownerMarks: true,
+  },
+  {
+    kind: 'never-run',
+    label: 'Never run',
+    description:
+      'A session tried a command on your never-run list and was refused; once per session and line of the list.',
+    severity: 'warning',
+    on: true,
+    from: 'vitrine',
+    ownerMarks: true,
+  },
+  {
+    kind: 'unanswered',
+    label: 'Still waiting for you',
+    description:
+      'A question or a permission prompt nobody answered, told again after a while and a last time some hours later (Settings, Sessions).',
+    severity: 'notice',
+    on: true,
+    from: 'vitrine',
+  },
+  {
     kind: 'session-sent',
     label: 'Session to session',
     description:

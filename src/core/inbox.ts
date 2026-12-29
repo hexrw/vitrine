@@ -59,8 +59,10 @@ import type {
 import { atomic, type Db, newId } from './db.ts';
 import { givenTitleOf } from './given-titles.ts';
 import { findRecord, getRecord } from './records.ts';
+import { declinedCall } from './refusals.ts';
 import * as t from './schema.ts';
 import { getSettings, setSettings } from './settings.ts';
+import { answered } from './unanswered.ts';
 
 export const DAY_MS = 86_400_000;
 /** A title is one line of at most this many characters. */
@@ -826,6 +828,11 @@ export function actsOf(
         .get();
       return only('carryOn', held?.id);
     }
+    case 'auto-declined': {
+      // `<session>:<call>`: the newest decline of that call, until the owner allows it.
+      const [of = '', call = ''] = id.split(':');
+      return only('allow', declinedCall(db, of, call)?.id);
+    }
     default:
       return undefined;
   }
@@ -1193,6 +1200,7 @@ const SETTLES: readonly string[] = [
   'wake-held',
   'after-sleep',
   'plugin-update',
+  'unanswered',
   // About a session, over once that was looked at.
   'done',
   'note',
@@ -1235,6 +1243,8 @@ function isSettled(db: Db, row: Row, behind: () => ReadonlySet<string>, now: num
       return actsOf(db, row, now)?.length === 0;
     case 'routine-waiting':
       return runRow(db, id)?.outcome !== 'waiting';
+    case 'unanswered':
+      return answered(db, id);
     case 'plugin-update':
       return row.aboutId !== null && !behind().has(row.aboutId);
     default:

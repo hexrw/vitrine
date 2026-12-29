@@ -34,6 +34,7 @@ import * as t from './schema.ts';
 import { getSettings } from './settings.ts';
 import { waitingRequests, workCount } from './system-requests.ts';
 import { todoCounts } from './todo.ts';
+import { tellings } from './unanswered.ts';
 
 /** The longest line of what a session asks. */
 const LINE = 80;
@@ -119,6 +120,14 @@ export function sessionNames(db: Db, ids: readonly string[]): (id: string) => De
   const named = new Map(rows.map((row) => [row.id, nameOf(row)]));
   return (id) => named.get(id) ?? { id, hostedId: null, project: null, title: id };
 }
+
+/**
+ * A held request's name for the app. Told again (unanswered.ts), it has another: the app shows a
+ * notification for a request it has not seen, and takes the older one back, whatever its build.
+ */
+const requestName = (id: string, told: number): string => (told > 1 ? `${id}~${told}` : id);
+/** The request such a name stands for. */
+export const requestOf = (name: string): string => name.replace(/~\d+$/, '');
 
 /** What a session that asks on its own screen says, in the words the pages use for it. */
 const onScreen = (s: HostedSession): DesktopAsking => ({
@@ -242,6 +251,7 @@ export function desktopNow(
     .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
   const named = working.slice(0, WORKING);
   const nameOf = namesOf(db, [...waiting, ...askers, ...named]);
+  const again = tellings(db);
   const needs = needsBriefs(
     db,
     waiting.map((r) => ({
@@ -258,12 +268,17 @@ export function desktopNow(
         .map((row): DesktopAsking => {
           const asks = needs.get(row.id);
           const request = held.get(row.id);
+          const told = again.get(`d:${row.id}:${row.statusAt}`) ?? 1;
+          const since = asks?.since ?? row.statusAt;
           return {
             ...nameOf(row),
             kind: asks?.kind ?? 'input',
             text: line(asks?.text ?? row.waitingFor ?? 'Waiting for your input'),
-            since: asks?.since ?? row.statusAt,
-            ...(request && app ? { request } : {}),
+            // With no request to name anew, a millisecond per telling makes it a new one to the app.
+            since: since === null ? null : since + told - 1,
+            ...(request && app
+              ? { request: { ...request, id: requestName(request.id, told) } }
+              : {}),
           };
         })
         .sort((a, b) => (b.since ?? 0) - (a.since ?? 0)),

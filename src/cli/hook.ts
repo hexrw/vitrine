@@ -74,6 +74,7 @@ import { chosenIcon } from '../core/icon-store.ts';
 import { raiseQuietly } from '../core/inbox.ts';
 import { MASTER_CLAIMED_NOTE, MASTER_NOTE, matchSend } from '../core/master-sends.ts';
 import { movedOf, noteStarted, signpostOf } from '../core/moves.ts';
+import { neverRunLines } from '../core/never-run-file.ts';
 import { claudeDir, dbPath, homeDir, listenHost, listenPort } from '../core/paths.ts';
 import { listRecords } from '../core/records.ts';
 import * as t from '../core/schema.ts';
@@ -922,8 +923,10 @@ async function hooksCommand(input: Input): Promise<void> {
     // Composio's apps (docs/composio.md): their reading tools' allow rule, and the vitrine MCP
     // entry, which relays them, kept while Composio is on even with the question tool off.
     const composio = stored?.composio === true;
+    // The never-run list: its hook on Bash, while a line is on it (the default list has some).
+    const never = install && neverRunLines().length > 0;
     const edit = install
-      ? (t: string) => chat(installHooks(t, bin, { slot, ask, vault, mail, composio }))
+      ? (t: string) => chat(installHooks(t, bin, { slot, ask, never, vault, mail, composio }))
       : (t: string) => chat(uninstallHooks(t));
     const mcp = await syncMcpEntry(ask || composio, bin, { dryRun });
     const backup = backupPath(file);
@@ -931,7 +934,7 @@ async function hooksCommand(input: Input): Promise<void> {
       // What would change, part by part, for install.sh to show before it asks.
       const before = existsSync(file) ? readFileSync(realpathSync(file), 'utf8') : '';
       const after = edit(before);
-      const parts = settingsPlan(before, after, { bin, slot, ask });
+      const parts = settingsPlan(before, after, { bin, slot, ask, never });
       if (parts.length > 0 && install && existsSync(file) && !existsSync(backup)) {
         parts.push(`copy ${file} to ${backup} first`);
       }
@@ -994,7 +997,8 @@ export const HOOK: CommandSpec[] = [
         '(vitrine vault) goes in only while the vault setting is on; installing with it off ' +
         'takes it out. While "Coordinate ' +
         'heavy commands" is on (Settings, or vitrine slot on), the heavy slot\'s hooks too ' +
-        '(PreToolUse on Bash and SessionEnd); installing with it off takes them out. While the ' +
+        '(PreToolUse on Bash and SessionEnd); installing with it off takes them out. PreToolUse ' +
+        'on Bash is there too while the never-run list has a line. While the ' +
         'questionTool setting is on, PreToolUse also sees AskUserQuestion (refused while ' +
         'questionToolOnly is on), and ask_owner is registered with Claude Code as a user-scope ' +
         'MCP server (claude mcp add --scope user vitrine -- <bin> mcp); off, or on uninstall, ' +

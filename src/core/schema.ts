@@ -958,7 +958,10 @@ export const autoAccepts = sqliteTable(
     tool: text('tool').notNull(),
     /** The command, the file, the address; clipped and redacted. */
     target: text('target'),
-    /** edits, commands or everything: the kind the setting accepted. */
+    /**
+     * edits, commands or everything: the kind the setting accepted. Or a refusal, in the forms of
+     * src/core/refusals.ts.
+     */
     rule: text('rule').notNull(),
   },
   (table) => [index('auto_accepts_session').on(table.sessionId, table.at)],

@@ -5,7 +5,14 @@
 // to the install is expected at once; tests/hook-settings.test.ts fails when the install writes
 // something this does not check. A module of its own because chat-hooks.ts imports settings.ts.
 import { CHAT_HOOKS, installedChatHooks } from './chat-hooks.ts';
-import { allowRules, askHooked, HOOKS, installedHooks, installedRules } from './settings.ts';
+import {
+  allowRules,
+  askHooked,
+  HOOKS,
+  installedHooks,
+  installedRules,
+  preToolSees,
+} from './settings.ts';
 
 export interface InstallCheck {
   /** Every part the install writes, by name: an event, or `allow <rule>`. */
@@ -18,7 +25,8 @@ export interface InstallCheck {
  * The parts of an install and which of them `text` (settings.json) lacks. `chat`: whether the
  * install writes the chat view's hooks, which it does only for a server on this machine
  * (chatHooksEdit); `ask`: whether it writes the question tool's PreToolUse on AskUserQuestion
- * (questionTool); `vault`: whether it writes the vault's allow rules (the vault setting); `mail`:
+ * (questionTool); `never`: whether it writes PreToolUse on Bash for the never-run list (one with a
+ * line on it); `vault`: whether it writes the vault's allow rules (the vault setting); `mail`:
  * the mailboxes' (the mailboxes setting); `composio`: the relayed reading tools' (composio).
  */
 export function installCheck(
@@ -26,10 +34,18 @@ export function installCheck(
   {
     chat = true,
     ask = true,
+    never = false,
     vault = false,
     mail = false,
     composio = false,
-  }: { chat?: boolean; ask?: boolean; vault?: boolean; mail?: boolean; composio?: boolean } = {},
+  }: {
+    chat?: boolean;
+    ask?: boolean;
+    never?: boolean;
+    vault?: boolean;
+    mail?: boolean;
+    composio?: boolean;
+  } = {},
 ): InstallCheck {
   const hooks = new Set(installedHooks(text));
   const chatHooks = new Set(installedChatHooks(text));
@@ -46,6 +62,8 @@ export function installCheck(
     ]),
     // The question tool's PreToolUse on AskUserQuestion, while its setting is on.
     ...(ask ? [['PreToolUse (AskUserQuestion)', askHooked(text)] as [string, boolean]] : []),
+    // The never-run list's, on Bash, while a line is on it.
+    ...(never ? [['PreToolUse (Bash)', preToolSees(text, 'Bash')] as [string, boolean]] : []),
   ];
   return {
     expected: parts.map(([name]) => name),

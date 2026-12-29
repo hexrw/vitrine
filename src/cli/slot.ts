@@ -20,7 +20,7 @@ import { MAX_COUNT, parseCount, readConfig, writeConfig } from '../core/slot-con
 import { countReason, RULE } from '../core/slot-count.ts';
 import { slotNames, slotView, viewSessions } from '../core/slot-view.ts';
 import { followSlot } from '../hooks/follow-settings.ts';
-import { installedHooks } from '../hooks/settings.ts';
+import { slotHooked } from '../hooks/settings.ts';
 import type { SlotHolder, SlotResponse } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 import { refuseInSession } from './common.ts';
@@ -319,7 +319,7 @@ function toggle(on: boolean): void {
   const file = join(claudeDir(), 'settings.json');
   let hooked = false;
   try {
-    hooked = installedHooks(readFileSync(file, 'utf8')).includes('PreToolUse');
+    hooked = slotHooked(readFileSync(file, 'utf8'));
   } catch {
     hooked = false;
   }

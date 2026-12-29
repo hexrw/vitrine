@@ -1,15 +1,19 @@
 // The heavy slot's hooks (src/core/slot.ts), loaded on their own by main.ts so a shell command
 // waits only for this module, not for the whole command:
-//   pre-tool     PreToolUse on Bash: a light command goes through untouched (the configuration
-//                file and a match, nothing else); a heavy one is recorded when its session holds
+//   pre-tool     PreToolUse on Bash: a command on the never-run list is refused, whether the slot is
+//                on or not and whatever the session's permission mode; a light one goes through
+//                untouched (two small files and a match, nothing else); a heavy one is recorded when its session holds
 //                a slot, granted when a slot is free, refused with what to do otherwise
 //   session-end  SessionEnd: frees the slot the ending session held (unless kept), stopping what
 //                was recorded for it, and drops its place in the queue
 // Both fail open: whatever goes wrong goes to <data>/hooks/errors.log and the command runs.
 
+import { homedir } from 'node:os';
+import { neverRunLines } from '../core/never-run-file.ts';
 import { logSlotError, Slot, whoIs } from '../core/slot.ts';
 import { classify, compile, readConfig } from '../core/slot-config.ts';
 import { ASK_ENV, askGuard } from '../hooks/ask-guard.ts';
+import { neverRunLine, neverRunRefusal } from '../shared/never-run.ts';
 
 type Data = Record<string, unknown>;
 
@@ -20,6 +24,42 @@ const HELPER_ENV = 'VITRINE_HELPER';
 const usableId = (sid: unknown): sid is string =>
   typeof sid === 'string' && /^[\w.-]+$/.test(sid) && !/^\.+$/.test(sid);
 
+const denied = (reason: string): string =>
+  JSON.stringify({
+    hookSpecificOutput: {
+      hookEventName: 'PreToolUse',
+      permissionDecision: 'deny',
+      permissionDecisionReason: reason,
+    },
+  });
+
+/**
+ * The refusal of a command on the never-run list, or null. The session's record and the Inbox are
+ * written only then, by modules loaded only then; when they cannot be, it is refused all the same.
+ */
+async function neverRun(data: Data, command: string): Promise<string | null> {
+  const cwd = typeof data.cwd === 'string' ? data.cwd : null;
+  const place = { home: process.env.HOME || homedir(), cwd };
+  const line = neverRunLine(command, neverRunLines(), place);
+  if (line === null) return null;
+  try {
+    if (usableId(data.session_id)) {
+      const [{ open }, { hostedFor }, { tellNeverRun }] = await Promise.all([
+        import('../core/db.ts'),
+        import('../core/answers.ts'),
+        import('../core/refusal-notices.ts'),
+      ]);
+      const db = open();
+      const sessionId = data.session_id;
+      const hostedId = hostedFor(db, sessionId)?.id ?? null;
+      tellNeverRun(db, { sessionId, hostedId, tool: 'Bash', input: { command } }, line);
+    }
+  } catch (error) {
+    logSlotError('never-run', error);
+  }
+  return denied(neverRunRefusal(line));
+}
+
 /** What the hook prints for Claude Code (a PreToolUse hookSpecificOutput), or null for nothing. */
 export async function preTool(data: Data): Promise<string | null> {
   if (data.tool_name !== 'Bash') return null;
@@ -27,6 +67,8 @@ export async function preTool(data: Data): Promise<string | null> {
   const command =
     input && typeof input === 'object' ? (input as Data).command : (undefined as unknown);
   if (typeof command !== 'string' || !command.trim()) return null;
+  const never = await neverRun(data, command);
+  if (never) return never;
   const config = readConfig();
   if (!config.enabled) return null;
   const heavy = classify(command, compile(config));
@@ -45,14 +87,8 @@ export async function preTool(data: Data): Promise<string | null> {
     }
     const answer = slot.request(me, heavy, command);
     if (answer.outcome === 'held') return null;
-    const out =
-      answer.outcome === 'granted'
-        ? { hookEventName: 'PreToolUse', additionalContext: answer.text }
-        : {
-            hookEventName: 'PreToolUse',
-            permissionDecision: 'deny',
-            permissionDecisionReason: answer.text,
-          };
+    if (answer.outcome !== 'granted') return denied(answer.text);
+    const out = { hookEventName: 'PreToolUse', additionalContext: answer.text };
     return JSON.stringify({ hookSpecificOutput: out });
   } finally {
     slot.close();

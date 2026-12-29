@@ -6,6 +6,7 @@
 import { CHECK_IN_TIME, CHECK_IN_TIMES_MAX } from './check-ins.ts';
 import { type DesktopProgram, EDITORS, FIRST_FOUND, TERMINALS } from './desktop-programs.ts';
 import { INBOX_KINDS, MUTED_BY_DEFAULT, OWNER_KINDS, QUIET_BY_DEFAULT } from './inbox-kinds.ts';
+import { NEVER_RUN, NEVER_RUN_CHARS, NEVER_RUN_MAX } from './never-run.ts';
 import { SIDEBAR_ITEMS } from './sidebar-items.ts';
 import {
   ADD_DIRS_OPTION,
@@ -99,7 +100,7 @@ export const SETTING_GROUPS: SettingGroup[] = [
     id: 'permissions',
     label: 'Permission prompts',
     description:
-      'Accept Claude Code’s permission prompts by themselves after a wait, so a session nobody watches does not stand still. Off until you choose what to accept.',
+      'What becomes of Claude Code’s permission prompts while nobody watches: accepted by themselves after a wait, or declined while you are away, each off until you turn it on. And the commands no session runs, whatever its permission mode.',
   },
   {
     id: 'scheduling',
@@ -1542,6 +1543,7 @@ const DEFINITIONS: {
   autoAccept: {
     group: 'permissions',
     of: 'computer',
+    section: 'Accept by themselves',
     type: 'choice',
     label: 'Accept by themselves',
     description:
@@ -1558,6 +1560,7 @@ const DEFINITIONS: {
   autoAcceptWaitSeconds: {
     group: 'permissions',
     of: 'computer',
+    section: 'Accept by themselves',
     type: 'number',
     label: 'Wait first',
     description:
@@ -1572,6 +1575,7 @@ const DEFINITIONS: {
   autoAcceptSessions: {
     group: 'permissions',
     of: 'computer',
+    section: 'Accept by themselves',
     type: 'choice',
     label: 'For which sessions',
     description:
@@ -1587,6 +1591,7 @@ const DEFINITIONS: {
   autoAcceptNever: {
     group: 'permissions',
     of: 'computer',
+    section: 'Accept by themselves',
     type: 'list',
     label: 'Never accept',
     description:
@@ -1595,6 +1600,63 @@ const DEFINITIONS: {
     ordered: false,
     pattern: '^[^\\u0000-\\u001f]{1,200}$',
     maxItems: 50,
+    helper: 'never',
+  },
+
+  declineUnanswered: {
+    group: 'permissions',
+    of: 'computer',
+    section: 'Decline while you are away',
+    type: 'boolean',
+    label: 'Decline what nobody answers',
+    description:
+      'While you are away from this Mac, a permission prompt nobody answered is answered with No, so the session goes on with what needs no permission. The Inbox says what was declined and lets you allow it then. Never a question, a plan or a prompt that is accepted by itself.',
+    default: false,
+    helper: 'never',
+  },
+  declineAfterMinutes: {
+    group: 'permissions',
+    of: 'computer',
+    section: 'Decline while you are away',
+    type: 'number',
+    label: 'Decline after',
+    description:
+      'How long a prompt waits first. Claude Code lets go of a prompt in a terminal after 10 minutes, so there it is declined just before that when this is longer.',
+    default: 15,
+    min: 1,
+    max: 240,
+    step: 1,
+    unit: 'minutes',
+    helper: 'never',
+  },
+  declineExcept: {
+    group: 'permissions',
+    of: 'computer',
+    section: 'Decline while you are away',
+    type: 'list',
+    label: 'Sessions left waiting',
+    description:
+      'Sessions (their ids) whose prompts wait for you however long you are away: switched in a session’s menu.',
+    default: [],
+    ordered: false,
+    pattern: '^[\\w-]{1,64}$',
+    itemWords: 'session ids',
+    maxItems: 500,
+    helper: 'never',
+  },
+  neverRun: {
+    group: 'permissions',
+    of: 'computer',
+    section: 'Never run',
+    type: 'list',
+    label: 'Never run',
+    description:
+      'Commands no session on this Mac runs, in any permission mode, Bypass included: the session is told to ask you. A line is a command as you would type it, * is any text.',
+    default: [...NEVER_RUN],
+    ordered: false,
+    pattern: `^[^\\u0000-\\u001f]{1,${NEVER_RUN_CHARS}}$`,
+    itemWords: 'commands',
+    maxItems: NEVER_RUN_MAX,
     helper: 'never',
   },
 
@@ -1958,6 +2020,36 @@ const DEFINITIONS: {
     max: 100,
     step: 1,
     unit: 'seconds',
+    helper: 'never',
+  },
+  remindAfterMinutes: {
+    group: 'sessions',
+    of: 'computer',
+    section: 'Questions',
+    type: 'number',
+    label: 'Tell me again after',
+    description:
+      'A question or a permission prompt still open after this long is told once more, with a notification and in the Inbox. Not while you are at this Mac with it on the screen. 0: never.',
+    default: 15,
+    min: 0,
+    max: 1440,
+    step: 1,
+    unit: 'minutes',
+    helper: 'never',
+  },
+  remindLastHours: {
+    group: 'sessions',
+    of: 'computer',
+    section: 'Questions',
+    type: 'number',
+    label: 'And a last time after',
+    description:
+      'Still open after this long, it is told a last time, and then never again: it waits in To do. 0: no last time.',
+    default: 4,
+    min: 0,
+    max: 168,
+    step: 1,
+    unit: 'hours',
     helper: 'never',
   },
 

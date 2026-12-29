@@ -64,7 +64,11 @@ export const HOOKS: readonly HookSpec[] = [
   { event: 'Stop', matcher: null, arg: 'stop' },
 ];
 
-/** The heavy slot's hooks (src/core/slot.ts), installed while it is on. */
+/**
+ * The heavy slot's hooks (src/core/slot.ts), installed while it is on. The never-run list
+ * (src/shared/never-run.ts) is looked at by the same PreToolUse on Bash, which is installed while
+ * either is on: one process before a command, whichever asks.
+ */
 export const SLOT_HOOKS: readonly HookSpec[] = [
   { event: 'PreToolUse', matcher: 'Bash', arg: 'pre-tool' },
   { event: 'SessionEnd', matcher: null, arg: 'session-end' },
@@ -74,11 +78,12 @@ export const SLOT_HOOKS: readonly HookSpec[] = [
 export const ASK_TOOL = 'AskUserQuestion';
 
 /**
- * The hooks an install writes: always HOOKS; the heavy slot's while it is on; PreToolUse on
- * AskUserQuestion too while the question tool is on (`ask`), in the same group as the slot's.
+ * The hooks an install writes: always HOOKS; the heavy slot's while it is on; PreToolUse on Bash
+ * too while the never-run list has a line (`never`), and on AskUserQuestion while the question
+ * tool is on (`ask`), all in one group.
  */
-export function hookSpecs({ slot = false, ask = false } = {}): HookSpec[] {
-  const matcher = [slot ? 'Bash' : null, ask ? ASK_TOOL : null].filter(Boolean).join('|');
+export function hookSpecs({ slot = false, ask = false, never = false } = {}): HookSpec[] {
+  const matcher = [slot || never ? 'Bash' : null, ask ? ASK_TOOL : null].filter(Boolean).join('|');
   return [
     ...HOOKS,
     ...(matcher ? [{ event: 'PreToolUse', matcher, arg: 'pre-tool' as const }] : []),
@@ -86,7 +91,7 @@ export function hookSpecs({ slot = false, ask = false } = {}): HookSpec[] {
   ];
 }
 
-/** Whether Vitrine's PreToolUse hook sees a tool (Bash for the heavy slot) in these settings. */
+/** Whether Vitrine's PreToolUse hook sees a tool (Bash for the heavy slot and the never-run list) in these settings. */
 export function preToolSees(text: string, tool: string): boolean {
   if (text.trim() === '') return false;
   const groups = eventGroups(read(text), 'PreToolUse') ?? [];
@@ -99,6 +104,10 @@ export function preToolSees(text: string, tool: string): boolean {
     );
   });
 }
+
+/** Whether the heavy slot's hooks are in these settings: SessionEnd is the slot's alone. */
+export const slotHooked = (text: string): boolean =>
+  preToolSees(text, 'Bash') && installedHooks(text).includes('SessionEnd');
 
 /** Whether Vitrine's PreToolUse hook sees AskUserQuestion (the question tool's refusal). */
 export const askHooked = (text: string): boolean => preToolSees(text, ASK_TOOL);
@@ -425,19 +434,19 @@ function removeRules(text: string, rules: readonly string[]): string {
 /**
  * settings.json text with Vitrine's hooks in it; the same text when they already are. `slot`:
  * the heavy slot's hooks too; without it they are taken out. `ask`: PreToolUse sees
- * AskUserQuestion (hookSpecs). Vitrine's allow rules go in too; `vault`: the vault's with them,
+ * AskUserQuestion, and with `never` Bash for the never-run list (hookSpecs). Vitrine's allow rules go in too; `vault`: the vault's with them,
  * without it it is taken out; `mail`: the mailboxes' the same; `composio`: the relayed reading
  * tools' the same (allowRules). The rules an earlier Vitrine wrote go (RETIRED_RULES).
  */
 export function installHooks(
   text: string,
   bin: string,
-  { slot = false, ask = false, vault = false, mail = false, composio = false } = {},
+  { slot = false, ask = false, never = false, vault = false, mail = false, composio = false } = {},
 ): string {
   let out = text.trim() === '' ? '{}\n' : text;
   read(out);
   const format = formatOf(out);
-  const specs = hookSpecs({ slot, ask });
+  const specs = hookSpecs({ slot, ask, never });
   for (const spec of SLOT_HOOKS) {
     if (!specs.some((s) => s.event === spec.event)) out = removeEvent(out, spec.event);
   }
@@ -550,11 +559,20 @@ export function editSettingsFile(
   return { changed: true, backup };
 }
 
+/** Whether the never-run list is looked at before a command: Vitrine's hook on Bash is in this file. */
+export function neverRunHooked(path: string): boolean {
+  try {
+    return preToolSees(existsSync(path) ? readFileSync(path, 'utf8') : '', 'Bash');
+  } catch {
+    return false;
+  }
+}
+
 /** What the heavy slot needs to know of a settings file: whether its hook is in it. */
 export function slotHookStatus(path: string): { settings: string; installed: boolean } {
   try {
     const text = existsSync(path) ? readFileSync(path, 'utf8') : '';
-    return { settings: path, installed: installedHooks(text).includes('PreToolUse') };
+    return { settings: path, installed: slotHooked(text) };
   } catch {
     return { settings: path, installed: false };
   }

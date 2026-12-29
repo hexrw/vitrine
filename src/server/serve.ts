@@ -34,10 +34,11 @@ import { claudeDir, homeDir, listenHost, listenPort } from '../core/paths.ts';
 import { readPlugins } from '../core/plugins.ts';
 import { AUDIT_SWEEP_MS } from '../core/prompt-audit.ts';
 import { sweepReadMarks } from '../core/read-marks.ts';
+import { allowedCall, grantFor, spendAllow } from '../core/refusals.ts';
 import { GitHubAccess, type GitHubAccessOptions } from '../core/repositories.ts';
 import { secret } from '../core/secrets.ts';
 import { liveSignature, readLive, syncLive } from '../core/sessions.ts';
-import { getSettings } from '../core/settings.ts';
+import { followNeverRun, getSettings } from '../core/settings.ts';
 import { skillPlaces } from '../core/skills.ts';
 import { sweepSkillsTrash } from '../core/skills-manage.ts';
 import { applyVideoRetention } from '../core/storage.ts';
@@ -51,13 +52,15 @@ import { sweepTodo } from '../core/todo.ts';
 import { accountBehind, type FindAccount, type FindSession } from '../core/vault/caller.ts';
 import { onWhereChange, refreshWhere } from '../core/where-running.ts';
 import { withLifecycle } from '../daemon/archive.ts';
-import { call, DaemonUnavailable, hello } from '../daemon/client.ts';
+import { call, DaemonUnavailable, hello, promptSender } from '../daemon/client.ts';
 import { herdrInstalled, herdrPanes, importHerdr } from '../daemon/herdr.ts';
 import { Notifier } from '../daemon/notify.ts';
+import type { AutoAcceptRule } from '../shared/types.ts';
 import { accountCheck, asksAccount } from './account.ts';
 import { AfterSleep } from './after-sleep.ts';
 import { ChangeHub, createApp } from './app.ts';
 import { MacAwake, type MacAwakeOptions } from './awake/keeper.ts';
+import { AwayDecline } from './away-decline.ts';
 import { ChatLive } from './chat-live.ts';
 import { isChatStream, longRequest } from './chat-routes.ts';
 import { compressor } from './compress.ts';
@@ -118,6 +121,7 @@ import { SelfControl } from './self-control.ts';
 import { ServerSlot } from './slot-routes.ts';
 import { ownNames } from './system-routes.ts';
 import { type BridgeSocket, TerminalBridge } from './terminals.ts';
+import { Unanswered } from './unanswered.ts';
 
 /** How long after a start several notices of one kind are one (src/core/inbox.ts foldTogether). */
 const START_NOTICES_MS = 60_000;
@@ -349,13 +353,18 @@ export function serve({
   });
   const indexer = new Indexer({ db, onChange: (ids) => hub.notify(ids) });
   const sync = new ProviderSync(db, { onChange: (ids) => hub.notify(ids) });
+  // A prompt was accepted by itself: by the owner's Allow for that very call, declined while they
+  // were away (src/core/refusals.ts), which is then used up; else by the setting, which says so.
+  const accepted = (input: Record<string, unknown>, rule: AutoAcceptRule) => {
+    if (!spendAllow(db, input)) tellAccepted(db, input, rule, (ids) => hub.notify(ids));
+  };
   // What sessions do now, from their hooks; a held request's session status from its live file.
   const chat = new ChatLive({
     notify: (ids) => hub.notify(ids),
     status: (id) => readLive().get(id)?.status ?? null,
     // Prompts accepted by themselves, by the setting; each kept and told (src/core/auto-accept.ts).
-    auto: (input) => verdictFor(db, input),
-    onAuto: (input, rule) => tellAccepted(db, input, rule, (ids) => hub.notify(ids)),
+    auto: (input) => allowedCall(db, input) ?? verdictFor(db, input),
+    onAuto: accepted,
   });
   // The sessions the daemon runs through the Agent SDK, read into the same live state.
   const sdkSessions = new SdkSessions({
@@ -366,8 +375,12 @@ export function serve({
       policy: policyOf(db),
       session: { hosted: true, on: switchedOn(db, [id]).has(id) },
       cwd,
+      granted: (tool, input) => {
+        const of = getHosted(db, id)?.claudeSessionId;
+        return Boolean(of && grantFor(db, of, tool, input));
+      },
     }),
-    onAuto: (input, rule) => tellAccepted(db, input, rule, (ids) => hub.notify(ids)),
+    onAuto: accepted,
   });
   sdkSessions.start();
   // The gate's refusals: a line each in the log, within its caps, and a count for the doctor.
@@ -394,6 +407,12 @@ export function serve({
   // that was cut off left in the store.
   const lease = new DesktopLease(db);
   lease.settle();
+  // The never-run list as the setting has it, in the file the hook before each command reads.
+  try {
+    followNeverRun(db);
+  } catch (error) {
+    console.error('vitrine: the never-run list could not be written:', error);
+  }
   const app = createApp({
     db,
     hub,
@@ -606,6 +625,25 @@ export function serve({
   });
   linkClient.start();
   linkShared.follow();
+  // What nobody answered, told again (unanswered.ts), by the way the first notification came.
+  const unanswered = new Unanswered({
+    db,
+    presence: () => self.presence(),
+    watched: (id) => chat.watched(id),
+    lease,
+    notifier: new Notifier(() => getSettings(db).systemNotifications !== false),
+    notify: (ids) => hub.notify(ids),
+  });
+  unanswered.start();
+  // Prompts nobody answers, declined while the person is away (away-decline.ts). Off by default.
+  const awayDecline = new AwayDecline({
+    db,
+    chat,
+    presence: () => self.presence(),
+    sender: promptSender(),
+    notify: (ids) => hub.notify(ids),
+  });
+  awayDecline.start();
   const linking: LinkPairing = new LinkPairing({
     db,
     self,
@@ -648,6 +686,7 @@ export function serve({
     hub,
     scheduler,
     afterSleep,
+    awayDecline,
     selfControl,
     whenReader,
     github: new GitHubAccess(github),
@@ -1011,6 +1050,8 @@ export function serve({
       await scheduler.stop();
       await afterSleep.settle();
       inbox.stop();
+      unanswered.stop();
+      awayDecline.stop();
       watchTurns(null);
       planLimits.stop();
       linkShared.stop();

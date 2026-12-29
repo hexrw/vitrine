@@ -78,6 +78,15 @@ export interface SdkSource {
   answer(requestId: string, given: ChatAnswer): Promise<ChatAnswerResponse>;
   /** Not this one: it waits for a person, whatever the setting. */
   keep(requestId: string): boolean;
+  /** The call a request it holds is about, whole; null for another's, or one that is no tool's. */
+  callOf(requestId: string): HeldCall | null;
+}
+
+/** The call a held request is about, as Claude Code asked: whole, where a card shows it cut. */
+export interface HeldCall {
+  tool: string;
+  input: Obj;
+  cwd: string | null;
 }
 
 interface Held {
@@ -562,6 +571,21 @@ export class ChatLive {
   async respond(requestId: string, given: ChatAnswer): Promise<ChatAnswerResponse> {
     const source = this.#sdkHolding(requestId);
     return source ? source.answer(requestId, given) : this.answer(requestId, given);
+  }
+
+  /** The call a held request is about; null once it is over. */
+  callOf(requestId: string): HeldCall | null {
+    const source = this.#sdkHolding(requestId);
+    if (source) return source.callOf(requestId);
+    const live = [...this.#sessions.values()].find((l) => l.held?.request.id === requestId);
+    if (!live?.held) return null;
+    const { request, input, hookInput } = live.held;
+    return { tool: request.tool, input, cwd: str(hookInput.cwd) };
+  }
+
+  /** Whether a page shows this session's chat now. */
+  watched(sessionId: string): boolean {
+    return (this.#listeners.get(sessionId)?.size ?? 0) > 0;
   }
 
   /** Not this prompt: it waits for a person, whatever the setting. */
