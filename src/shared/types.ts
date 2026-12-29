@@ -5756,6 +5756,13 @@ export interface HostedSessionCreate {
   /** false: no first prompt is made for the ticket, the session opens and waits. Default true. */
   startWork?: boolean;
   /**
+   * Long-living or not (docs/long-living.md); absent, the setting longDefault says. From a paired
+   * device `true` is refused (403) unless that setting says the same. An older server ignores it.
+   */
+  long?: boolean;
+  /** With a long-living session: what it is for, the first line of its charter. */
+  purpose?: string | null;
+  /**
    * The start options for this session (src/shared/start-options.ts), the whole record: absent,
    * the defaults (the settings startPermissionMode, startEffort, startAddDirs). Refused (409) when
    * any is other than Claude Code's own default and the session daemon runs a build without the

@@ -149,6 +149,10 @@ export const NO_SESSION_QUERIES = refusal(
   'use vitrine sql, which reads the same store but for their own conversations',
 );
 /** The rest, and a route no row names. */
+export const NO_SESSION_LONG = refusal(
+  'makes a session long-living, changes its charter and edits its playbook here',
+  'propose a change with vitrine charter propose, and keep your own notes with vitrine lesson',
+);
 export const NO_SESSION_ACTS = refusal(
   'does this here, on the page',
   'ask them to, or use the vitrine command where it has one for it (vitrine --help), which records it as yours',
@@ -266,6 +270,17 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     ['POST', '/api/sessions/:id/move/keep'],
   ),
   ...owner(NO_SESSION_SWITCHES, ['POST', `${ONE}/backing`]),
+  // What the owner told it, its notes and handoffs: a session reads its own with the command.
+  ...owner(
+    NO_SESSION_LONG,
+    ['GET', '/api/sessions/:id/long'],
+    ['GET', '/api/sessions/:id/long/export'],
+    ['GET', '/api/sessions/:id/long/lessons/:lesson'],
+    ['POST', '/api/sessions/:id/long/mode'],
+    ['POST', '/api/sessions/:id/long/charter'],
+    ['POST', '/api/sessions/:id/long/lessons'],
+    ['POST', '/api/sessions/:id/long/lessons/:lesson'],
+  ),
   ...owner(
     NO_SESSION_SENDS,
     ['POST', HOSTED],

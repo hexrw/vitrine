@@ -313,6 +313,14 @@ export const RELAY_MAY: readonly RelayRow[] = [
   },
   {
     may: 'never',
+    what: 'a long-living session’s memory: seen and changed on its own computer',
+    rules: [
+      ['all', `${CARD}/long`],
+      ['all', `${CARD}/long/*`],
+    ],
+  },
+  {
+    may: 'never',
     what: 'hooks, skills and plugins',
     rules: [
       ['all', '/api/hooks/*'],

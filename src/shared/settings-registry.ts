@@ -860,6 +860,17 @@ const DEFINITIONS: {
     options: BACKINGS.map(({ value, label }) => ({ value, label })),
     helper: 'never',
   },
+  longDefault: {
+    group: 'sessions',
+    of: 'computer',
+    section: 'Long-living sessions',
+    type: 'boolean',
+    label: 'New sessions are long-living',
+    description:
+      'A long-living session keeps a memory of its own for work of days or weeks: what it is for in your words, what it learned, and where the work stands come back to it after every compaction. New session and a session’s menu change it for one.',
+    default: false,
+    helper: 'never',
+  },
   coldSendWarn: {
     group: 'sessions',
     of: 'computer',

@@ -275,6 +275,10 @@ export const SESSION_NEVER_READS: readonly string[] = [
   '/api/at/:computer/*',
   // What moving a session would do: it asks the other computer.
   '/api/sessions/:id/move',
+  // What the owner told a long-living session, and its handoffs: `vitrine charter` shows its own.
+  '/api/sessions/:id/long',
+  '/api/sessions/:id/long/export',
+  '/api/sessions/:id/long/lessons/:lesson',
   // The store's rows, those conversations among them; `vitrine sql` reads the rest of them.
   '/api/data/tables/:table/rows',
   '/api/data/tables/:table/row',
@@ -313,6 +317,11 @@ export const DEVICE_WRITES: readonly string[] = [
   'POST /api/sessions/:id/move',
   'POST /api/sessions/:id/move/cancel',
   'POST /api/sessions/:id/move/keep',
+  // A long-living session's memory; the mode only back to normal (the route refuses the other way).
+  'POST /api/sessions/:id/long/mode',
+  'POST /api/sessions/:id/long/charter',
+  'POST /api/sessions/:id/long/lessons',
+  'POST /api/sessions/:id/long/lessons/:lesson',
   // /api/hosted-sessions: a session's life
   `POST ${HOSTED}`,
   `POST ${HOSTED}/archive`,

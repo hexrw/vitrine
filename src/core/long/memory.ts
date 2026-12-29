@@ -267,6 +267,10 @@ function checkText(text: string): string {
   return own;
 }
 
+/** The purpose of a session that is about to start, or null for none; throws when it cannot be kept. */
+export const checkedPurpose = (text: string | null): string | null =>
+  text?.trim() ? checkText(text) : null;
+
 /** Refuses a charter that would not come back whole: only the owner shortens their words. */
 function checkRoom(charter: Charter): void {
   const { length } = charterText(charter);
