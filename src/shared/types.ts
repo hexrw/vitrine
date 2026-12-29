@@ -11317,6 +11317,8 @@ export interface ComputerActRecord {
 //                           when what waits changed, and `ping` every 30 s
 //                           `shared` (LinkShared) on both: that computer has further shared rows, for
 //                           one that may work there
+//                           `tells` (LinkTells) on both, with each `ping` while it is so: the person is
+//                           at that computer and is told there what begins to wait on this one
 //   GET  /api/link/presence -> LinkPresence: whether the person is at that computer, one word
 //   POST /api/link/shared   LinkSharedRequest -> LinkSharedResponse: the person's arrangements, both
 //                           ways in one exchange; from `work` on, on both computers
@@ -11403,6 +11405,16 @@ export interface LinkChange {
 /** Whether the person is at the computer that is asked, and nothing of when or how it is known. */
 export interface LinkPresence {
   word: PresenceWord;
+  /**
+   * That computer held its own notifications back just now, since the one that asks said that it
+   * tells the person (`tells`): what began to wait there is that one's to tell. Left out: it did not.
+   */
+  quiet?: boolean;
+}
+
+/** `tells` on the link: whether the person is told there what begins to wait on this computer. */
+export interface LinkTells {
+  on: boolean;
 }
 
 /** `shared` on the link. */

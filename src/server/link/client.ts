@@ -34,10 +34,20 @@ import type { ChangeHub } from '../app.ts';
 import { LINK_PREFIX } from '../computer-may.ts';
 import { dropKept, type HeardMine, type Kept, readBoard, readKept, writeKept } from './heard.ts';
 import { readMine } from './heard-mine.ts';
-import { againIn, isSilent, LINGER_MS, type LineMode, modeAt, sleptSince, WAITS } from './modes.ts';
+import {
+  againIn,
+  GAP_MS,
+  isSilent,
+  LINGER_MS,
+  type LineMode,
+  leadsNowhere,
+  modeAt,
+  sleptSince,
+  WAITS,
+} from './modes.ts';
 import { LEVEL_HEADER } from './paths.ts';
 import { NOT_YET } from './routes.ts';
-import { askOther, type LinkFetch, NoAnswer, readJson } from './wire.ts';
+import { type AskOptions, askOther, type LinkFetch, NoAnswer, readJson } from './wire.ts';
 
 export const REFUSED_AGAIN_MS = 5 * 60_000;
 export const ASK_EVERY_MS = 1_000;
@@ -68,7 +78,7 @@ export interface MineView extends Pick<LinkView, 'state' | 'seenAt' | 'why' | 'l
   said: LinkMine | null;
 }
 
-/** What others do with a line: the shared rows (shared.ts), the notifications (notices.ts). */
+/** What others do with a line: the shared rows (shared.ts), the notifications (notices.ts, held-back.ts). */
 export interface LineHears {
   /** What waits there is another list than it was; `before` null: heard for the first time. */
   mine?: (id: string, before: LinkMine | null, after: LinkMine) => void;
@@ -76,6 +86,8 @@ export interface LineHears {
   live?: (id: string) => void;
   /** That computer has shared rows up to this place. */
   shared?: (id: string, to: number) => void;
+  /** The person is at that computer, which tells them what waits here; false: no longer, or its line ended. */
+  tells?: (id: string, on: boolean) => void;
 }
 
 export interface LinkClientOptions {
@@ -86,6 +98,7 @@ export interface LinkClientOptions {
   /** Tests make them short. */
   againMs?: readonly number[];
   lingerMs?: number;
+  gapMs?: number;
   askEveryMs?: number;
   lookMs?: number;
 }
@@ -98,6 +111,14 @@ interface Line {
   mode: LineMode;
   state: 'connecting' | 'live' | 'away' | 'refused';
   why: string | null;
+  /** When the line that was live ended; null while one stands. It shows as live for GAP_MS more. */
+  endedAt: number | null;
+  /** That computer called here while a line was open or a try was on its way: tried again at once. */
+  called: boolean;
+  /** Its stream was asked for and is not open yet. */
+  opening: boolean;
+  /** It said last that it tells the person what waits here. */
+  tells: boolean;
   /** When anything was last heard on it, or its rows' file says. */
   heardAt: number | null;
   /** The same, or when it was last opened: silence counts from here. */
@@ -142,6 +163,9 @@ const AWAY: Readonly<Record<NoAnswer['why'], string | null>> = {
   size: NOT_READ,
   certificate: 'What answers at its address does not prove its name.',
 };
+
+/** Whether something is heard on it now. */
+const stands = (line: Line): boolean => line.state === 'live' && line.endedAt === null;
 
 /** What ended a line that the other computer, or this one, will not take up by itself. */
 class Refused extends Error {}
@@ -200,10 +224,16 @@ export class LinkClient {
     this.#hears = hears;
   }
 
+  /** Whether its line stands now: one that ended a moment ago shows as live still (GAP_MS). */
+  stands(id: string): boolean {
+    const line = this.#lines.get(id);
+    return line !== undefined && stands(line);
+  }
+
   /** Whether this computer may change something there, as far as it knows, and its line is live. */
   mayWorkOn(id: string): boolean {
     const line = this.#lines.get(id);
-    return line?.state === 'live' && (line.level === 'work' || line.level === 'host');
+    return !!line && stands(line) && (line.level === 'work' || line.level === 'host');
   }
 
   /** One request of the link itself on a live line, a write when it has a body; null without one. */
@@ -214,14 +244,29 @@ export class LinkClient {
     body?: unknown,
   ): Promise<Response | null> {
     const line = this.#lines.get(id);
-    if (line === undefined || (line.state !== 'live' && !line.asking)) return null;
+    if (line === undefined || !(stands(line) || line.asking)) return null;
     if (body === undefined) return this.#ask(line, what, timeoutMs);
-    return this.#ask(line, what, timeoutMs, undefined, null, 'POST', JSON.stringify(body));
+    // The shared rows alone: a row that is there already changes nothing.
+    const write = { method: 'POST', body: JSON.stringify(body), repeatable: true };
+    return this.#ask(line, what, timeoutMs, write);
   }
 
-  /** That computer called here, so it is there: a line that waits for its next try is tried now. */
+  /**
+   * That computer called here, so it is there: a line that waits for its next try is tried now, and
+   * what was open to it before it went, and leads nowhere, is given up for a new one.
+   */
   arrived(id: string): void {
-    this.#lines.get(id)?.nudge?.();
+    const line = this.#lines.get(id);
+    if (line === undefined) return;
+    if (line.nudge) {
+      line.nudge();
+      return;
+    }
+    const open = { quietFrom: line.quietFrom, stands: stands(line) };
+    const nowhere = leadsNowhere(open, this.#now(), WAITS[line.mode]);
+    if (open.stands && !nowhere) return;
+    line.called = true;
+    if (nowhere && (open.stands || line.opening)) line.ending?.abort();
   }
 
   /** The link is over: what was heard of its sessions goes. */
@@ -341,6 +386,10 @@ export class LinkClient {
       mode: this.#mode,
       state: 'connecting',
       why: null,
+      endedAt: null,
+      called: false,
+      opening: false,
+      tells: false,
       heardAt: kept?.at || null,
       quietFrom: this.#now(),
       board: kept && { daemon: kept.daemon, sessions: kept.sessions },
@@ -437,8 +486,8 @@ export class LinkClient {
       let wait: number;
       try {
         await this.#listen(line);
-        // It was live and ended: `away` is said only once the next try fails, so that a server
-        // restarted there is no line gone here.
+        // It was live and ended: `away` is said only once a try fails and GAP_MS are over, so that a
+        // server restarted there is no line gone here.
         tries = 0;
         wait = againIn(waits, 0);
       } catch (error) {
@@ -446,12 +495,19 @@ export class LinkClient {
           this.#say(line, 'refused', error.message);
           wait = REFUSED_AGAIN_MS;
         } else if (error instanceof NoAnswer || error instanceof NotYet) {
-          if (error instanceof NoAnswer) this.#say(line, 'away', AWAY[error.why]);
+          if (error instanceof NoAnswer && !line.called && this.#isGone(line)) {
+            this.#say(line, 'away', AWAY[error.why]);
+          }
           wait = againIn(waits, tries);
           tries++;
         } else throw error;
       }
       if (line.over) return;
+      if (line.called) {
+        line.called = false;
+        tries = 0;
+        wait = 0;
+      }
       await new Promise<void>((resolve) => {
         const timer = setTimeout(resolve, wait);
         line.nudge = () => {
@@ -464,15 +520,23 @@ export class LinkClient {
     }
   }
 
+  /** Whether a try that failed says that it is away: not in the moments after its line ended. */
+  #isGone(line: Line): boolean {
+    if (line.state !== 'live' || line.endedAt === null) return true;
+    return this.#now() - line.endedAt >= (this.#options.gapMs ?? GAP_MS);
+  }
+
   /** Opens the line and reads it to its end; what stopped it before it was live is thrown. */
   async #listen(line: Line): Promise<void> {
     const ending = new AbortController();
     line.ending = ending;
     line.quietFrom = this.#now();
+    line.opening = true;
     let live = false;
     try {
       const events = line.mode === 'quiet' ? 'events?quiet=1' : 'events';
-      const res = await this.#ask(line, events, CONNECT_MS, ending.signal);
+      const res = await this.#ask(line, events, CONNECT_MS, { signal: ending.signal });
+      line.opening = false;
       if (res.status === NOT_YET) {
         await res.body?.cancel().catch(() => {});
         throw new NotYet();
@@ -491,6 +555,8 @@ export class LinkClient {
         // The rows after the stream: a change in between is heard on it.
         await this.#askBoard(line, ending.signal);
         live = true;
+        line.endedAt = null;
+        line.called = false;
         this.#say(line, 'live');
         this.#hears.live?.(line.id);
         this.#keyLook(line);
@@ -505,6 +571,9 @@ export class LinkClient {
     } finally {
       ending.abort();
       line.ending = null;
+      line.opening = false;
+      if (live) line.endedAt = this.#now();
+      if (line.tells) this.#tellsSaid(line, false);
       if (line.askTimer) clearTimeout(line.askTimer);
       line.askTimer = null;
     }
@@ -513,20 +582,15 @@ export class LinkClient {
   #heard(line: Line): void {
     line.quietFrom = this.#now();
     // Its rows are only right again once the board was read: until then `heardAt` stays.
-    if (line.mode === 'open' && (line.state === 'live' || line.asking)) {
-      line.heardAt = line.quietFrom;
-    }
-    if (line.state === 'live' && line.mine) line.mine.at = line.quietFrom;
+    if (line.mode === 'open' && (stands(line) || line.asking)) line.heardAt = line.quietFrom;
+    if (stands(line) && line.mine) line.mine.at = line.quietFrom;
   }
 
   #ask(
     line: Line,
     what: string,
     timeoutMs: number,
-    signal?: AbortSignal,
-    etag?: string | null,
-    method = 'GET',
-    body?: string,
+    more: Pick<AskOptions, 'signal' | 'etag' | 'method' | 'body' | 'repeatable'> = {},
   ) {
     const selfId = knownComputerId();
     if (selfId === null) throw new Refused(REFUSED[401] ?? '');
@@ -536,13 +600,10 @@ export class LinkClient {
     if (key === null) throw new Refused(NO_KEY);
     line.key = key;
     return askOther(`${line.url}${LINK_PREFIX}/${what}`, {
+      ...more,
       fetch: this.#options.fetch,
-      method,
       key: keyHeader(selfId, line.key),
-      body,
-      etag,
       timeoutMs,
-      signal,
     });
   }
 
@@ -566,7 +627,8 @@ export class LinkClient {
     let status: number | null = null;
     let key: unknown;
     try {
-      const res = await this.#ask(line, 'key', CONNECT_MS, undefined, null, 'POST');
+      // Once: each one asked for is another key. Without an answer it is asked for in an hour.
+      const res = await this.#ask(line, 'key', CONNECT_MS, { method: 'POST' });
       status = res.status;
       if (res.ok) key = ((await readJson(res)) as { key?: unknown } | null)?.key;
       else await res.body?.cancel();
@@ -587,6 +649,11 @@ export class LinkClient {
     line.key = key;
     const used = await this.#ask(line, 'board', BOARD_MS);
     await used.body?.cancel();
+  }
+
+  #tellsSaid(line: Line, on: boolean): void {
+    line.tells = on;
+    this.#hears.tells?.(line.id, on);
   }
 
   #levelSaid(line: Line, said: string | null): void {
@@ -633,6 +700,8 @@ export class LinkClient {
         const shared = events.findLast((event) => /^event: ?shared$/m.test(event));
         const to = shared && /"to":(\d{1,16})\b/.exec(shared)?.[1];
         if (to) this.#hears.shared?.(line.id, Number(to));
+        const tells = events.findLast((event) => /^event: ?tells$/m.test(event));
+        if (tells && !line.over) this.#tellsSaid(line, /"on": ?true\b/.test(tells));
       }
     } catch {
       // The line broke: the same as its end.
@@ -679,7 +748,7 @@ export class LinkClient {
   }
 
   async #askRows(line: Line, signal: AbortSignal): Promise<void> {
-    const res = await this.#ask(line, 'board', BOARD_MS, signal, line.etag);
+    const res = await this.#ask(line, 'board', BOARD_MS, { signal, etag: line.etag });
     if (res.ok || res.status === 304) this.#levelSaid(line, res.headers.get(LEVEL_HEADER));
     if (res.status === 304) {
       this.#heard(line);
@@ -705,7 +774,7 @@ export class LinkClient {
 
   /** What waits there, asked with the board; an older Vitrine does not know the question. */
   async #askMine(line: Line, signal: AbortSignal): Promise<void> {
-    const res = await this.#ask(line, 'mine', BOARD_MS, signal, line.mineEtag);
+    const res = await this.#ask(line, 'mine', BOARD_MS, { signal, etag: line.mineEtag });
     if (res.ok || res.status === 304) this.#levelSaid(line, res.headers.get(LEVEL_HEADER));
     if (res.status === 304) {
       this.#heard(line);

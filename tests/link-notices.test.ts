@@ -182,6 +182,10 @@ describe('told here', () => {
       db,
       self: { presence: async () => here },
       client: {
+        mayWorkOn: () => false,
+        mine: () => {
+          throw new Error('not asked here');
+        },
         request: async (_, what) => {
           asked++;
           expect(what).toBe('presence');

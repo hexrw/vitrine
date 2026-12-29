@@ -87,6 +87,7 @@ import { PlanLimitsService, readAlone } from './limits.ts';
 import { LinkBoard } from './link/board.ts';
 import { LinkClient } from './link/client.ts';
 import { LinkDoor } from './link/door.ts';
+import { HeldBack } from './link/held-back.ts';
 import { LinkMine } from './link/mine.ts';
 import { storeLookMs } from './link/modes.ts';
 import { LinkNotices } from './link/notices.ts';
@@ -589,6 +590,8 @@ export function serve({
     client: linkClient,
     notifier: new Notifier(() => getSettings(db).systemNotifications !== false),
   });
+  // And what waits here, told there alone while the person is there.
+  const heldBack = new HeldBack({ db, self, lease });
   linkClient.hears({
     mine: (id, before, after) =>
       void linkNotices
@@ -596,6 +599,10 @@ export function serve({
         .catch((error: unknown) => console.error('vitrine: a notification:', error)),
     live: (id) => void linkShared.exchange(id),
     shared: (id, to) => linkShared.heard(id, to),
+    tells: (id, on) =>
+      void heldBack
+        .said(id, on)
+        .catch((error: unknown) => console.error('vitrine: who notifies:', error)),
   });
   linkClient.start();
   linkShared.follow();
@@ -632,6 +639,8 @@ export function serve({
     pairing: linking,
     moves: moves.in,
     arrived: (id) => linkClient.arrived(id),
+    tells: (id) => linkNotices.tells(id),
+    heldFor: (id) => heldBack.heldFor(id),
   });
   const terminals: TerminalBridge = new TerminalBridge({
     db,

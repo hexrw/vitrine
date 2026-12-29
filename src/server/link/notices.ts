@@ -3,6 +3,11 @@
 // to this one than to that one: this computer asks how near they are there, one word, and only when
 // something new waits. The computer it waits on tells its own person by itself, as ever
 // (src/daemon/notify.ts), and is the one that does whenever the two do not reach each other.
+//
+// So that it does not tell them too, this computer says on that one's stream that the person is here
+// and is told here (`tells`), and that one holds its own back (held-back.ts). Said only while it is
+// so, and kept to: what that one may have been silent about is told here, also when it does not
+// answer, or the person has moved since.
 import { linkedComputers } from '../../core/computers.ts';
 import type { Db } from '../../core/db.ts';
 import { localUrl } from '../../core/paths.ts';
@@ -12,6 +17,7 @@ import { sessionTitle } from '../../shared/session-title.ts';
 import type { LinkMine, MachineKind, PresenceWord, TodoSession } from '../../shared/types.ts';
 import type { LinkClient } from './client.ts';
 import type { Self } from './self.ts';
+import { stillCounts, wordUntil } from './told.ts';
 import { NoAnswer, readJson } from './wire.ts';
 
 /** How near the person is to a computer. Not known counts as nearer than away, as in machine.ts. */
@@ -129,17 +135,49 @@ export const readWord = (value: unknown): PresenceWord | null => {
   return typeof word === 'string' && Object.hasOwn(NEAR, word) ? (word as PresenceWord) : null;
 };
 
+/** Whether a notification shows here at all: on Linux it takes notify-send (src/daemon/notify.ts). */
+export const canShow = (): boolean =>
+  process.platform !== 'linux' ||
+  Boolean(process.env.VITRINE_NOTIFY_LOG) ||
+  Bun.which('notify-send', { PATH: `${process.env.PATH ?? ''}:/usr/local/bin:/usr/bin:/bin` }) !==
+    null;
+
 const ASK_MS = 5_000;
 
 export interface LinkNoticesOptions {
   db: Db;
   self: Pick<Self, 'presence'>;
-  client: Pick<LinkClient, 'request'>;
+  client: Pick<LinkClient, 'request' | 'mayWorkOn' | 'mine'>;
   notifier: Pick<Notifier, 'notify'>;
+  shows?: () => boolean;
+  now?: () => number;
 }
 
 export class LinkNotices {
-  constructor(private readonly options: LinkNoticesOptions) {}
+  /** Until when each linked computer was told that the person is told here. */
+  readonly #said = new Map<string, number>();
+  readonly #now: () => number;
+
+  constructor(private readonly options: LinkNoticesOptions) {
+    this.#now = options.now ?? Date.now;
+  }
+
+  /**
+   * What that computer is told with each sign of life (routes.ts): the person is at this one, and
+   * is told here what begins to wait there. Only while this one hears of it by name, over a line
+   * that stands, and may show it.
+   */
+  async tells(id: string): Promise<boolean> {
+    const { db, self, client, shows = canShow } = this.options;
+    const can =
+      client.mayWorkOn(id) &&
+      client.mine(id).said !== null &&
+      getSettings(db).systemNotifications !== false &&
+      shows();
+    const on = can && (await self.presence()).word === 'here';
+    this.#said.set(id, wordUntil(this.#said.get(id) ?? 0, on, this.#now()));
+    return on;
+  }
 
   /** What waits on a linked computer is another list than it was. */
   async heard(id: string, before: LinkMine | null, after: LinkMine): Promise<void> {
@@ -151,15 +189,22 @@ export class LinkNotices {
     const here = await self.presence();
     // At a server nobody sits: it is never the nearer one.
     if (here.word === 'nobody') return;
-    const word = await this.#wordThere(id);
-    if (notifiesOn(word && { word, kind: computer.kind }, here) !== 'other') return;
+    const there = await this.#askThere(id);
+    // Whether that one left it to this one: its own word, else by what it was told last.
+    const left = there?.quiet ?? stillCounts(this.#said.get(id) ?? 0, this.#now());
+    const { kind } = computer;
+    if (!left && notifiesOn(there && { word: there.word, kind }, here) !== 'other') return;
     notifier.notify({ ...noticeOf(computer, news), url: `${localUrl()}/todo` });
   }
 
-  async #wordThere(id: string): Promise<PresenceWord | null> {
+  async #askThere(id: string): Promise<{ word: PresenceWord; quiet: boolean } | null> {
     try {
       const res = await this.options.client.request(id, 'presence', ASK_MS);
-      if (res?.ok) return readWord(await readJson(res, { max: 4096 }));
+      if (res?.ok) {
+        const said = await readJson(res, { max: 4096 });
+        const word = readWord(said);
+        return word && { word, quiet: (said as { quiet?: unknown }).quiet === true };
+      }
       await res?.body?.cancel();
       return null;
     } catch (error) {

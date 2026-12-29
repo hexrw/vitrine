@@ -17,6 +17,7 @@ import type {
   LinkKeyResponse,
   LinkPresence,
   LinkShared as LinkSharedEvent,
+  LinkTells,
   LinkWaits,
 } from '../../shared/types.ts';
 import type { ChangeHub } from '../app.ts';
@@ -55,6 +56,10 @@ export interface LinkRoutesOptions {
   self: Pick<Self, 'presence'>;
   /** A linked computer opened its stream: it is there, and may be tried from here. */
   arrived?: (computer: string) => void;
+  /** Whether the person is told here what begins to wait on that computer (notices.ts). */
+  tells?: (computer: string) => Promise<boolean>;
+  /** Whether this computer's own notifications were held back for that one (held-back.ts). */
+  heldFor?: (computer: string) => boolean;
   /** Sessions that move here (src/server/move/). */
   moves?: MoveIn;
   /** Tests make them short. */
@@ -72,6 +77,8 @@ export function linkApp({
   pairing,
   self,
   arrived,
+  tells,
+  heldFor,
   moves,
   pingMs,
   waitsEveryMs,
@@ -139,12 +146,14 @@ export function linkApp({
     return answer;
   });
 
-  // One word and no more: where the person is told what waits (notices.ts).
+  // One word, and whether it was left to that computer to tell the person (notices.ts).
   app.get(`${LINK_PREFIX}/presence`, async (c) => {
     const computer = linked(c);
     if (computer === null) return refused(c);
     visit(computer, c.req.path);
-    return c.json({ word: (await self.presence()).word } satisfies LinkPresence);
+    const { word } = await self.presence();
+    const quiet = heldFor?.(computer) === true;
+    return c.json({ word, ...(quiet ? { quiet } : {}) } satisfies LinkPresence);
   });
 
   app.get(`${LINK_PREFIX}/events`, (c) => {
@@ -183,7 +192,20 @@ export function linkApp({
         const leave = shared.listen(computer, (to) =>
           send('shared', { to } satisfies LinkSharedEvent),
         );
-        const beat = setInterval(() => send('ping', {}), pingMs ?? WAITS[mode].pingMs);
+        // With each sign of life while it is so, and once when it no longer is.
+        let told = false;
+        const tell = async () => {
+          const on = (await tells?.(computer)) === true;
+          if (on || told) send('tells', { on } satisfies LinkTells);
+          told = on;
+        };
+        const alive = () => {
+          send('ping', {});
+          tell().catch((error: unknown) =>
+            console.error('vitrine: where the person is told could not be said:', error),
+          );
+        };
+        const beat = setInterval(alive, pingMs ?? WAITS[mode].pingMs);
         seen.streams++;
         stop = () => {
           if (!open) return;
@@ -200,7 +222,7 @@ export function linkApp({
             controller.close();
           } catch {}
         });
-        send('ping', {});
+        alive();
         arrived?.(computer);
       },
       cancel() {

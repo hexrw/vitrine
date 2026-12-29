@@ -85,7 +85,7 @@ export interface LinkDoorOptions {
   db: Db;
   /** The gate's switch: what is held open ends with the link. */
   gate: RemoteSwitch;
-  client: Pick<LinkClient, 'view'>;
+  client: Pick<LinkClient, 'stands'>;
   fetch?: LinkFetch;
   now?: () => number;
   /** Tests make them short. */
@@ -159,9 +159,9 @@ export class LinkDoor {
       const value = c.req.header(name);
       if (value !== undefined) headers[name] = value;
     }
-    // While its line is not live, a write is not sent on trust: a computer that is off would leave
-    // the page not knowing whether it arrived.
-    if (!read && client.view(row.id).state !== 'live' && !(await this.#there(row, authorization))) {
+    // While its line does not stand, a write is not sent on trust: a computer that is off would
+    // leave the page not knowing whether it arrived.
+    if (!read && !client.stands(row.id) && !(await this.#there(row, authorization))) {
       return fail('away');
     }
     return this.#send(row, authorization, {
@@ -303,6 +303,8 @@ export class LinkDoor {
           headers,
           body: body === undefined || body.byteLength === 0 ? undefined : body,
           timeoutMs: read ? readMs : writeMs,
+          // By its one-time id; a draft or a read mark is the same however often.
+          repeatable: true,
           signal,
         }),
         DIRECT,

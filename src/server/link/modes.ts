@@ -54,6 +54,14 @@ export function modeAt(
   return closedAt !== null && now - closedAt < lingerMs ? 'open' : 'quiet';
 }
 
+/**
+ * How long a line that ended and is not open again yet shows nothing: a server that restarts is no
+ * computer gone. The first try that fails after it says `away`; within ten seconds in both modes.
+ */
+export const GAP_MS = 5_000;
+/** A try this old whose stream did not open began before the other computer was back. */
+export const OLD_TRY_MS = 2_000;
+
 /** How long until a line that ended is opened again, after `tries` that failed. */
 export const againIn = (waits: Pick<Waits, 'againMs'>, tries: number): number =>
   waits.againMs[Math.min(tries, waits.againMs.length - 1)] ?? 0;
@@ -65,6 +73,17 @@ export const sleptSince = (lookedAt: number, now: number, lookMs: number): boole
 /** Whether nothing was heard for too long. */
 export const isSilent = (quietFrom: number, now: number, waits: Pick<Waits, 'silenceMs'>) =>
   now - quietFrom > waits.silenceMs;
+
+/**
+ * Whether what is open leads nowhere, once the other computer called here: a line on which its last
+ * ping is overdue, or a try that should have been answered. It calls as it starts, so it may have
+ * fallen over without a word, and what was open to it before then is heard on no more.
+ */
+export const leadsNowhere = (
+  { quietFrom, stands }: { quietFrom: number; stands: boolean },
+  now: number,
+  waits: Pick<Waits, 'pingMs'>,
+): boolean => now - quietFrom > OLD_TRY_MS + (stands ? waits.pingMs : 0);
 
 /** How often a server looks whether another process wrote to its store, by who listens. */
 export const STORE_LOOK_MS = 1_000;
