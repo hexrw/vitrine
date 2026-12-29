@@ -123,7 +123,7 @@ test('On with the way in ready: the warning once, the address, a code and its co
     await expect(
       page.locator('[data-remote-address-block]').getByRole('button', { name: 'Copy' }),
     ).toBeVisible();
-    await page.getByRole('button', { name: 'Pair a device' }).click();
+    await page.getByRole('button', { name: 'Pair a device', exact: true }).click();
     const code = page.locator('[data-pair-code]');
     await expect(code.locator('code')).toHaveText(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/);
     await expect(code).toContainText(/[0-4]:[0-5][0-9] left/);

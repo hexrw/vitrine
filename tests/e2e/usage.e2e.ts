@@ -7,6 +7,7 @@
 // plan limits asks first.
 import { expect, type Page, test } from '@playwright/test';
 import type { SessionSpendResponse, UsageHistoryResponse } from '../../src/shared/types.ts';
+import { choosePage } from './column.ts';
 import { SESSIONS } from './fixture.ts';
 import { resetState } from './reset.ts';
 import { wholeAnswer } from './whole-answer.ts';
@@ -66,13 +67,8 @@ test('a click on Usage while the server restarts: an error page within seconds, 
         ? route.abort('connectionrefused')
         : route.continue(),
   );
-  // At 1280 px the column's row holds eight pages, Search and More: Usage is in More.
-  await page.getByRole('button', { name: 'More pages' }).click();
   const clicked = Date.now();
-  await page
-    .getByRole('list', { name: 'More pages' })
-    .getByRole('link', { name: /^Usage/ })
-    .click();
+  await choosePage(page, 'Usage');
   const failed = page.getByRole('heading', { name: 'Vitrine’s server is not answering' });
   await expect(failed).toBeVisible({ timeout: 8000 });
   expect(Date.now() - clicked).toBeLessThan(8000);

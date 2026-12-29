@@ -153,7 +153,7 @@ test('before a first item the page says how it fills, and offers nothing to answ
   page,
 }) => {
   const none = { items: [], dialogs: [], waiting: [], waitingGone: [] };
-  const empty = { ...none, reminders: [], improvements: [] };
+  const empty = { ...none, automation: [], reminders: [], improvements: [] };
   await page.route(/\/api\/todo\?/, async (route) => {
     const response = await wholeAnswer(route);
     await route.fulfill({ response, json: { ...(await response.json()), ...empty } });

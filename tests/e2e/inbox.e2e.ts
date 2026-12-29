@@ -7,6 +7,7 @@
 import { type APIRequestContext, expect, type Page, test } from '@playwright/test';
 import type { HostedSession, InboxResponse, InboxSend } from '../../src/shared/types.ts';
 import { SESSIONS } from './fixture.ts';
+import { keysReady } from './keys.ts';
 import { resetState } from './reset.ts';
 
 test.beforeAll(resetState);
@@ -519,6 +520,7 @@ test('acting in place: Y runs a missed routine and the notice is read and settle
   });
   await page.goto('/inbox');
   await expect(detail(page).getByRole('button', { name: 'Run now' })).toBeVisible();
+  await keysReady(page);
   await page.keyboard.press('y');
   await expect(page.getByText('Daily review started')).toBeVisible();
   expect(calls).toEqual(['/api/routines/r-1/run']);

@@ -913,7 +913,8 @@ test('carry on after the Mac slept: three choices in Scheduling, the cache’s o
 test('a long group stands in titled sections; their names in the index jump to each', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
+  // A low window: at 900 px several sections show at once.
+  await page.setViewportSize({ width: 1440, height: 560 });
   await page.goto('/settings?group=sessions');
   const main = page.getByRole('main');
   const links = main.getByRole('list', { name: 'Sections of Sessions' });
@@ -937,6 +938,7 @@ test('a long group stands in titled sections; their names in the index jump to e
     main.getByRole('switch', { name: 'Task-type classifier', exact: true }),
   ).toBeVisible();
   // The index fits the window, however long the group's list of sections is.
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/settings?group=sessions');
   const index = page.getByRole('navigation', { name: 'Groups of settings' });
   const at = await index.boundingBox();

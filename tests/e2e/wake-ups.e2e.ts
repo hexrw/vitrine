@@ -419,7 +419,8 @@ test('a session archives itself: shown while its turn runs, Cancel, then archive
       .poll(async () => (await s.find(made.id))?.archivedWhy ?? null, { timeout: 45_000 })
       .toBe('self');
     await expect.poll(async () => (await s.find(made.id))?.state).toBe('sleeping');
-    await page.goto('/inbox');
+    // Its kind alone: among the others it may stand in a day's folded line of quiet ones.
+    await page.goto('/inbox?kind=archived');
     const notice = page
       .locator('li[data-notification]')
       .filter({ hasText: 'Coupon form archived itself' });

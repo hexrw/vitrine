@@ -310,7 +310,10 @@ test('a starter, a duplicate and a session fill New routine in; nothing is made 
   await expect(dialog.getByLabel('Folder')).toHaveValue('');
   await expect(dialog.locator('[data-routine-understood]')).toContainText('Every month at');
   await expect(dialog.getByLabel('Notify me')).toHaveText('When there is something to say');
+  // Until the list has faded out Escape is still its own.
+  await expect(page.locator('[data-slot="select-content"]')).toHaveCount(0);
   await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
 
   // Duplicate…: a new routine with the same rule, made only by its button.
   await line(review.name)
