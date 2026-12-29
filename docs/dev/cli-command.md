@@ -14,7 +14,7 @@
 | For | File |
 |---|---|
 | People | `guide/commands/commands-for-you.md` or `session-commands.md`, and the feature's own guide page |
-| Everyone | the README's section of the feature |
+| Everyone who reads the README | only a new area: its row in the README's table of the guide |
 | Sessions | the skill it belongs to in `skills/`; `instructions.md` only when every session must know it |
 | Developers | the feature's page in `docs/` |
 

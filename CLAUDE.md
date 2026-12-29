@@ -123,4 +123,4 @@ One change is one branch from `origin/main` in its own worktree and one pull req
 
 ## Before touching an area
 
-How the parts fit: `docs/architecture.md`, `data-and-sync.md`, `testing.md`, `releasing.md`, `slot.md`. The page: `web.md`, `icons.md`, `guide.md`. Sessions: `sessions.md`, `chat.md`, `compaction.md`, `scheduling.md`, `questions.md`, `project-sections.md`. What gathers things: `inbox.md`, `improvements.md`, `usage.md`, `skills.md`. Agents in the server: `helper.md`, `master.md`. Secrets: `vault.md`, `mail.md`, `access.md`, `composio.md`. Other devices: `remote.md`, `computers.md`, `machine.md`, `ios.md`, `desktop.md`.
+How the parts fit: `docs/architecture.md`, `data-and-sync.md`, `records.md`, `testing.md`, `releasing.md`, `slot.md`. The page: `web.md`, `icons.md`, `guide.md`. Sessions: `sessions.md`, `chat.md`, `compaction.md`, `scheduling.md`, `questions.md`, `project-sections.md`. What gathers things: `inbox.md`, `improvements.md`, `usage.md`, `skills.md`. Agents in the server: `helper.md`, `master.md`. Secrets: `vault.md`, `mail.md`, `access.md`, `composio.md`. Other devices: `remote.md`, `computers.md`, `machine.md`, `ios.md`, `desktop.md`.
