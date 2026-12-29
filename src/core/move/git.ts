@@ -588,6 +588,24 @@ export type GitLeft = Pick<WorkState, 'head' | 'indexTree' | 'filesTree'> & {
   branch: string | null;
 };
 
+/**
+ * Whether a working tree is exactly as a session left it. Leaves nothing in the repository but loose
+ * objects git clears by itself.
+ */
+export async function asLeft(top: string, left: GitLeft, key: string): Promise<boolean> {
+  const root = await rootOf(top);
+  if (!root || root.top !== realpathSync(top)) return false;
+  const ref = `${moveRef(key)}-look`;
+  try {
+    const now = await keepState(root.top, ref);
+    return (
+      now.head === left.head && now.indexTree === left.indexTree && now.filesTree === left.filesTree
+    );
+  } finally {
+    await dropRef(root.top, ref);
+  }
+}
+
 const tipOf = (repo: string, branch: string) =>
   ask(repo, ['rev-parse', '--verify', '-q', `refs/heads/${branch}^{commit}`]);
 

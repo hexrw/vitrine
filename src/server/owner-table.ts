@@ -65,6 +65,10 @@ export const NO_SESSION_SWITCHES = refusal(
   'moves a session between a terminal and the Agent SDK',
   'ask them to, on the session’s page',
 );
+export const NO_SESSION_MOVES = refusal(
+  'moves a session to another computer',
+  'ask them to, with Move to in its menu, or with vitrine session move in their own terminal',
+);
 /** These a session does with the command, which records who did it and tells the owner. */
 export const NO_SESSION_SENDS = refusal(
   'does this here, as themselves',
@@ -185,6 +189,16 @@ export const SESSION_TABLE: readonly SessionRow[] = [
   ...secret('a computer that links, with the code shown here', ['POST', '/api/link/pair']),
   ...secret('a linked computer that changes its key, by the one it has', ['POST', '/api/link/key']),
   ...secret('a linked computer that ends the link, by its key', ['POST', '/api/link/forget']),
+  ...secret(
+    'a linked computer at level Host that moves a session here, by its key',
+    ['POST', '/api/link/moves/facts'],
+    ['POST', '/api/link/moves'],
+    ['PUT', '/api/link/moves/:id/parts/:name'],
+    ['POST', '/api/link/moves/:id/unpack'],
+    ['POST', '/api/link/moves/:id/start'],
+    ['POST', '/api/link/moves/:id/arrived'],
+    ['POST', '/api/link/moves/:id/cancel'],
+  ),
   // The one area here: each route it is relayed to has its own answer, by the computer's level.
   ...secret('a linked computer, by its key, as far as computer-may.ts lets it', [
     'writes',
@@ -215,6 +229,14 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     ['POST', '/api/master/cards/:id'],
   ),
   ...owner(NO_SESSION_ACCEPTS, ['PUT', `${ONE}/auto-accept`]),
+  // Itself or another; its plan too, which asks the other computer.
+  ...owner(
+    NO_SESSION_MOVES,
+    ['GET', '/api/sessions/:id/move'],
+    ['POST', '/api/sessions/:id/move'],
+    ['POST', '/api/sessions/:id/move/cancel'],
+    ['POST', '/api/sessions/:id/move/keep'],
+  ),
   ...owner(NO_SESSION_SWITCHES, ['POST', `${ONE}/backing`]),
   ...owner(
     NO_SESSION_SENDS,

@@ -14,6 +14,8 @@ import type { LinkChange, LinkKeyResponse } from '../../shared/types.ts';
 import type { ChangeHub } from '../app.ts';
 import { LINK_PAIR, LINK_PREFIX } from '../computer-may.ts';
 import { callerOf } from '../gate.ts';
+import type { MoveIn } from '../move/in.ts';
+import { linkMoves } from '../move/routes.ts';
 import type { LinkBoard } from './board.ts';
 import { isPending, type LinkPairing } from './pair.ts';
 import { LEVEL_HEADER } from './paths.ts';
@@ -34,6 +36,8 @@ export interface LinkRoutesOptions {
   hub: ChangeHub;
   board: LinkBoard;
   pairing: LinkPairing;
+  /** Sessions that move here (src/server/move/). */
+  moves?: MoveIn;
   pingMs?: number;
   now?: () => number;
 }
@@ -43,6 +47,7 @@ export function linkApp({
   hub,
   board,
   pairing,
+  moves,
   pingMs = PING_MS,
   now = Date.now,
 }: LinkRoutesOptions): Hono {
@@ -172,6 +177,8 @@ export function linkApp({
     pairing.forgotten(computer);
     return c.json({ ok: true });
   });
+
+  if (moves) linkMoves(app, { db, moves, linked });
 
   return app;
 }

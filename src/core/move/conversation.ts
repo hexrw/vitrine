@@ -52,7 +52,7 @@ export function projectFolderName(path: string): string {
 export const longFolder = (path: string): boolean => encodeCwd(path).length > NAME_MAX;
 
 /** A folder that may not be there yet, with the links of those that are followed, as it will read. */
-function futureFolder(path: string): string {
+export function futureFolder(path: string): string {
   if (present(path) || path === dirname(path)) return realFolder(path);
   return join(futureFolder(dirname(path)), basename(path));
 }

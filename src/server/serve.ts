@@ -92,6 +92,11 @@ import { Self } from './link/self.ts';
 import { LoadLog } from './load-log.ts';
 import { serverAnswers } from './master/acts.ts';
 import { Master, type MasterOptions, masterFolder } from './master/service.ts';
+import { Far } from './move/far.ts';
+import { MoveIn } from './move/in.ts';
+import { MoveOut } from './move/out.ts';
+import { isMovePath } from './move/routes.ts';
+import { LINK_MOVES } from './move/words.ts';
 import { Pairing } from './remote/pairing.ts';
 import { isOpenRemotePath, openRemoteApp, REMOTE_PREFIX, warnOwner } from './remote/routes.ts';
 import { RemoteAccess } from './remote/switch.ts';
@@ -107,6 +112,8 @@ import { type BridgeSocket, TerminalBridge } from './terminals.ts';
 
 /** How long after a start several notices of one kind are one (src/core/inbox.ts foldTogether). */
 const START_NOTICES_MS = 60_000;
+/** How often a move that nobody finished, or that a computer still has to hear of, is looked at. */
+const MOVES_SWEEP_MS = 60_000;
 /** Between two steps of the hourly purge. */
 const PURGE_PAUSE_MS = 100;
 
@@ -550,7 +557,16 @@ export function serve({
     ended: (id) => linkClient.forget(id),
     notify: () => hub.notify(),
   });
-  const links = linkApp({ db, hub, board: new LinkBoard({ db, self }), pairing: linking });
+  // Sessions moved to a linked computer, and from one (src/server/move/): each goes on where its row
+  // in the store says, after a restart too.
+  const moving = { db, notify: (ids?: readonly string[]) => hub.notify(ids) };
+  const moves = { out: new MoveOut({ ...moving, far: new Far(db) }), in: new MoveIn(moving) };
+  const movesLeft = setInterval(() => {
+    moves.in.sweep();
+    moves.out.sweep().catch((error: unknown) => console.error('vitrine: moves:', error));
+  }, MOVES_SWEEP_MS);
+  const board = new LinkBoard({ db, self });
+  const links = linkApp({ db, hub, board, pairing: linking, moves: moves.in });
   const terminals: TerminalBridge = new TerminalBridge({
     db,
     host,
@@ -578,6 +594,7 @@ export function serve({
       client: linkClient,
       door: new LinkDoor({ db, gate: remote, client: linkClient }),
     },
+    moves,
     vaultFindSession: findSession,
   });
   // The names Host may give, read once as the server starts: a change to config.json or the
@@ -707,12 +724,14 @@ export function serve({
     // A route here that a linked computer asks for comes back as a request of its own.
     if (relayTarget(path) !== null) return relay.answer(req, srv);
     if (isLinkPath(path)) {
-      // Linking waits while the other computer's address is tried.
-      srv.timeout(req, 30);
+      // Linking waits while the other computer's address is tried; a move looks at a repository.
+      srv.timeout(req, path.startsWith(LINK_MOVES) ? 120 : 30);
       return loadLog.request(req.method, path, () => links.fetch(req, srv));
     }
     // The other computer may take its time over the code (PAIR_MS, src/server/link/pair.ts).
     if (path === COMPUTERS_PREFIX && req.method === 'POST') srv.timeout(req, 60);
+    // Both computers look at what a move would do.
+    if (isMovePath(path)) srv.timeout(req, 120);
     if (terminals.handles(path))
       return loadLog.request(req.method, path, () => terminals.fetch(req, srv));
     if (path === '/api/events' || longRequest(path)) srv.timeout(req, 0);
@@ -877,6 +896,8 @@ export function serve({
     Number(process.env.VITRINE_LIFECYCLE_SWEEP_MS) || 10 * 60_000,
   );
   scheduler.start();
+  moves.in.resume();
+  moves.out.resume();
   remoteAccess.start().catch((error: unknown) => console.error('vitrine: remote access:', error));
   remoteAccess.watch();
   const url = `http://${host}:${server.port}`;
@@ -894,6 +915,9 @@ export function serve({
       remoteAccess.stop();
       clearInterval(purging);
       clearInterval(auditing);
+      clearInterval(movesLeft);
+      moves.in.stop();
+      await moves.out.stop();
       purgeOver = true;
       stopLoopWatch();
       setTaskSink(null);

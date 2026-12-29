@@ -159,6 +159,9 @@ import { AT_PREFIX, atTarget } from './link/paths.ts';
 import { MAIL_PREFIX, mailAgentRoutes } from './mail-agent-routes.ts';
 import { MASTER_PREFIX, MASTER_STREAM, masterRoutes } from './master/routes.ts';
 import type { Master } from './master/service.ts';
+import type { MoveIn } from './move/in.ts';
+import type { MoveOut } from './move/out.ts';
+import { isMovePath, moveRoutes } from './move/routes.ts';
 import { guardRoutes, type OwnerGuard, ownerGuard } from './owner-only.ts';
 import { TERMINAL_PATH } from './owner-table.ts';
 import { type FitOwner, fitSizeAllowed, PhoneFits } from './phone-fit.ts';
@@ -259,6 +262,8 @@ export interface TerminalBridgeOptions {
   tickets?: TicketSearch;
   /** The linked computers (src/server/link/); their page's routes are not there without. */
   computers?: ComputerRoutesOptions;
+  /** Moving a session to one of them, or from one (src/server/move/). */
+  moves?: { out: MoveOut; in: MoveIn };
   /**
    * How Settings' Jira connections check a login (tests hand their own fetch, DNS and log), and
    * where gh's and glab's logins are asked (Connections and `vitrine access`; tests hand their own).
@@ -423,7 +428,8 @@ export class TerminalBridge {
       this.#options.computers !== undefined &&
       (path === COMPUTERS_PREFIX ||
         path.startsWith(`${COMPUTERS_PREFIX}/`) ||
-        path.startsWith(`${AT_PREFIX}/`))
+        path.startsWith(`${AT_PREFIX}/`) ||
+        isMovePath(path))
     ) {
       return true;
     }
@@ -1010,6 +1016,7 @@ export class TerminalBridge {
     }
     // The linked computers for this computer's page (src/server/computer-routes.ts).
     if (this.#options.computers) computerRoutes(app, this.#options.computers);
+    if (this.#options.moves) moveRoutes(app, { db, ...this.#options.moves });
     // The vault's page routes: owner-only on top of these checks (src/server/vault-routes.ts).
     vaultRoutes(app, db, this.#vault, { imap: this.#options.mailImap, warden: this.#warden });
     // The vault's routes for `vitrine vault`: a command on this machine, never a page.

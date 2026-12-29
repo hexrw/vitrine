@@ -95,6 +95,11 @@ export const COMPUTER_NEVER: readonly (readonly [what: string, routes: readonly 
       'GET /api/link/board',
       'GET /api/link/events',
       'GET /api/link/relay/*',
+      'POST /api/link/moves',
+      'GET /api/sessions/:id/move',
+      'POST /api/sessions/:id/move',
+      'POST /api/sessions/:id/move/cancel',
+      'POST /api/sessions/:id/move/keep',
       'POST /api/link/relay/*',
       'GET /api/at/:computer/*',
       'POST /api/at/:computer/*',
@@ -230,6 +235,7 @@ export const SESSION_READS: readonly string[] = [
   // `vitrine mail`, `vitrine access`, Composio's relay.
   '/api/link/board',
   '/api/link/events',
+  '/api/link/moves/:id',
   '/api/link/relay/*',
   '/api/vault',
   '/api/vault/vaults',
@@ -258,6 +264,8 @@ export const SESSION_NEVER_READS: readonly string[] = [
   // The sessions of the linked computers: what a session reads ends at its own computer.
   '/api/computers',
   '/api/at/:computer/*',
+  // What moving a session would do: it asks the other computer.
+  '/api/sessions/:id/move',
   // The store's rows, those conversations among them; `vitrine sql` reads the rest of them.
   '/api/data/tables/:table/rows',
   '/api/data/tables/:table/row',
@@ -281,6 +289,10 @@ export const DEVICE_WRITES: readonly string[] = [
   'PUT /api/sessions/:id/icon',
   'DELETE /api/sessions/:id/icon',
   'POST /api/sessions/:id/records',
+  // To a linked computer, which the person linked and lets take sessions; no `.env` goes for a device.
+  'POST /api/sessions/:id/move',
+  'POST /api/sessions/:id/move/cancel',
+  'POST /api/sessions/:id/move/keep',
   // /api/hosted-sessions: a session's life
   `POST ${HOSTED}`,
   `POST ${HOSTED}/archive`,

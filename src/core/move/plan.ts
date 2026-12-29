@@ -217,7 +217,10 @@ export function planMove(here: SourceFacts, there: TargetFacts): MovePlan {
   }
   const git = work?.kind === 'git' ? work : null;
   if (git?.origin && there.repository?.state === 'missing') {
-    stop('repository', `${name} has no clone of ${git.origin} and cannot make one`);
+    stop(
+      'repository',
+      `${name} knows no clone of ${git.origin}: clone it there first, or name a folder beside the clone it has`,
+    );
   }
 
   // What goes, and how much of it.
