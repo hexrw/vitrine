@@ -328,7 +328,7 @@ export function AnswerComposer({
         {more}
       </CardActions>
       {notes.length > 0 && (
-        <p id={noteId} className="text-waiting-ink text-xs">
+        <p id={noteId} className="text-muted-foreground text-xs">
           {notes.join(' ')}
         </p>
       )}

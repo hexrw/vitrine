@@ -515,6 +515,7 @@
   --text-base--line-height: 1.375rem;
   --text-lg: 1.125rem;
   --text-lg--line-height: 1.5rem;
+  --font-weight-medium: 600;
 }
 /* A phone is held further from the eye and read with a thumb on it: one step up. */
 :root[data-phone] {
@@ -736,6 +737,7 @@
   [data-slot="badge"],
   [data-slot="tabs-trigger"],
   [data-slot="kbd"],
+  [data-slot="label"],
   [data-slot^="toggle"],
   [data-variant][data-size] {
     --font-weight-medium: var(--font-weight-normal);
