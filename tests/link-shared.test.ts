@@ -251,6 +251,33 @@ describe('with a computer that may only look here', () => {
 });
 
 describe('one request', () => {
+  test('however often another computer says it has more, it is asked at a pace', async () => {
+    a.link(b);
+    b.link(a);
+    await quiet();
+    a.answers = { have: 0, took: 0, to: 1, more: false, rows: [] };
+    const { asked } = a;
+    const from = performance.now();
+    for (let i = 0; i < 100; i++) {
+      a.shared.heard(b.id, 9_000_000_000_000 + i);
+      await Bun.sleep(1);
+    }
+    // A test's pace is 20 ms: one exchange each time, of two requests at most.
+    expect(a.asked - asked).toBeLessThan(2 * ((performance.now() - from) / 20 + 2));
+  });
+
+  test('with more rows than one ever sends is none, asked or answered', async () => {
+    const rows = Array.from({ length: 201 }, () => ({}));
+    expect(readRequest({ have: 0, from: 0, to: 9, rows })).toBeNull();
+    a.link(b);
+    b.link(a);
+    await quiet();
+    const row = { kind: 'setting', key: 'theme', value: 'dark', at: Date.now(), n: 0, by: b.id };
+    a.answers = { have: 0, took: 0, to: 9, more: false, rows: rows.map(() => row) };
+    await a.shared.exchange(b.id);
+    expect(theme(a)).toBe('system');
+  });
+
   test('a hole is told: rows that begin past what is had are sent again', () => {
     b.link(a);
     const row = { kind: 'setting', key: 'theme', value: 'dark', at: 5, n: 0, by: a.id };

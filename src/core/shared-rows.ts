@@ -13,16 +13,26 @@
 // and not after. A change carries the time it was made, not the time it was found, where its table
 // says when. `seq` is each row's place in this store alone, by which another computer says how far
 // it has them.
-import { and, asc, eq, gt, max } from 'drizzle-orm';
-import { SAVED_EVERYWHERE } from '../shared/saved-prompts.ts';
+//
+// The other computer may be the one that was broken into, so what it leaves here has an end: of a
+// value the fields known here, checked and clipped before it is kept, also while it waits for its
+// project; so many rows of each sort (WAITING_MAX, GONE_MAX, SAVED_PROMPTS_MAX, GROUPS_MAX); and a
+// clock far ahead counts as now.
+import { and, asc, count, desc, eq, gt, lt, max, type SQL } from 'drizzle-orm';
+import { SAVED_EVERYWHERE, SAVED_NAME_MAX } from '../shared/saved-prompts.ts';
 import { settingOf } from '../shared/settings-registry.ts';
 import type { ComputerLevel, SettingsPatch, SharedRow } from '../shared/types.ts';
 import { blockText, isComputerId, plainText } from './computer.ts';
 import { raises } from './computers.ts';
 import { atomic, type Db } from './db.ts';
-import { deleteSavedPrompt, putSavedPrompt, SavedPromptError } from './saved-prompts.ts';
+import {
+  checkSavedPrompt,
+  deleteSavedPrompt,
+  putSavedPrompt,
+  SavedPromptError,
+} from './saved-prompts.ts';
 import * as t from './schema.ts';
-import { GroupError, putGroup, removeGroup } from './session-groups.ts';
+import { GroupError, groupName, putGroup, removeGroup } from './session-groups.ts';
 import { checkSetting, resetSettings, SettingsError, setSettings } from './settings.ts';
 
 // -------------------------------------------------------------------------------- the clock
@@ -38,8 +48,19 @@ export interface Clock {
 
 /** A counter goes no further; the next write is a millisecond later. */
 const COUNT_MAX = 1_000_000;
-/** A clock further ahead than this is no clock. */
-const AHEAD_MAX = 366 * 86_400_000;
+/**
+ * A clock further ahead than this counts as now: it is taken, and what is changed after it here is
+ * later. A clock that is off by a time zone is within it.
+ */
+const AHEAD_MAX = 86_400_000;
+
+/** The most rows kept that wait for a project this computer does not have. */
+export const WAITING_MAX = 200;
+/**
+ * The most kept of what is gone, once others send some; the oldest go first. A computer that did
+ * not hear of one of those may bring that row back.
+ */
+export const GONE_MAX = 1000;
 
 /** Which was written later: above 0, `a`; 0, they are one write. */
 export const compare = (a: Clock, b: Clock): number =>
@@ -67,10 +88,11 @@ interface Shelf {
   /** Everything here that is; null: here, but not to be copied as it stands. */
   read(db: Db): Map<string, Here | null>;
   /**
-   * Writes one another computer sent. Its value as it is kept here; null when it names a project
-   * this computer does not have yet. What does not fit is thrown (SettingsError and the like).
+   * Writes one another computer sent, and gives its value as it is kept here: `waits`, when it names
+   * a project this computer does not have yet, and nothing was written. What does not fit is thrown,
+   * also of one that waits (SettingsError and the like).
    */
-  put(db: Db, key: string, value: unknown, now: number): string | null;
+  put(db: Db, key: string, value: unknown, now: number): { value: string; waits: boolean };
   drop(db: Db, key: string, now: number): void;
 }
 
@@ -120,7 +142,7 @@ const settings: Shelf = {
     if (!def) throw new SettingsError(`no setting ${key}`);
     const kept = checkSetting(def, value, true);
     setSettings(db, { [key]: kept } as SettingsPatch);
-    return JSON.stringify(kept);
+    return { value: JSON.stringify(kept), waits: false };
   },
   drop: (db, key) => void resetSettings(db, [key]),
 };
@@ -145,19 +167,22 @@ const prompts: Shelf = {
   },
   put(db, key, value, now) {
     const v = object(value);
-    const name = plainText(v.name, 200);
-    const text = blockText(v.text) ?? '';
+    const { name = '', text = '' } = checkSavedPrompt(db, {
+      name: plainText(v.name, SAVED_NAME_MAX),
+      text: blockText(v.text) ?? '',
+    });
     const createdAt = moment(v.createdAt, now);
-    const scope =
-      v.scope === SAVED_EVERYWHERE ? v.scope : remotes(db).id.get(String(v.scope ?? ''));
-    if (scope === undefined) {
-      if (typeof v.scope !== 'string' || !REMOTE.test(v.scope)) {
-        throw new SavedPromptError('scope: everywhere or a repository');
-      }
-      return null;
+    const said = JSON.stringify({ name, text, scope: v.scope, createdAt });
+    if (v.scope === SAVED_EVERYWHERE) {
+      putSavedPrompt(db, { id: key, name, text, scope: SAVED_EVERYWHERE, createdAt }, now);
+      return { value: said, waits: false };
     }
-    const kept = putSavedPrompt(db, { id: key, name, text, scope: String(scope), createdAt }, now);
-    return JSON.stringify({ name: kept.name, text: kept.text, scope: v.scope, createdAt });
+    if (typeof v.scope !== 'string' || !REMOTE.test(v.scope)) {
+      throw new SavedPromptError('scope: everywhere or a repository');
+    }
+    const scope = remotes(db).id.get(v.scope);
+    if (scope !== undefined) putSavedPrompt(db, { id: key, name, text, scope, createdAt }, now);
+    return { value: said, waits: scope === undefined };
   },
   drop(db, key) {
     if (prompts.read(db).has(key)) deleteSavedPrompt(db, key);
@@ -186,21 +211,26 @@ const groups: Shelf = {
   },
   put(db, key, value, now) {
     const v = object(value);
+    const name = groupName(v.name);
     const project = typeof v.project === 'string' ? v.project : '';
-    let projectKey = project;
-    if (!project.startsWith('f:')) {
-      if (!REMOTE.test(project)) throw new GroupError('project: a repository or a folder name');
-      const id = remotes(db).id.get(project);
-      if (id === undefined) return null;
-      projectKey = `p:${id}`;
+    const folder = project.startsWith('f:');
+    if (!folder && !REMOTE.test(project)) {
+      throw new GroupError('project: a repository or a folder name');
     }
     const position =
       typeof v.position === 'number' && Number.isInteger(v.position)
         ? Math.max(0, Math.min(v.position, 10_000))
         : 0;
     const createdAt = moment(v.createdAt, now);
-    const kept = putGroup(db, { id: key, projectKey, name: v.name, position, createdAt }, now);
-    return JSON.stringify({ name: kept.name, project, position, createdAt });
+    const id = folder ? null : remotes(db).id.get(project);
+    if (id !== undefined) {
+      const projectKey = id === null ? project : `p:${id}`;
+      putGroup(db, { id: key, projectKey, name, position, createdAt }, now);
+    }
+    return {
+      value: JSON.stringify({ name, project, position, createdAt }),
+      waits: id === undefined,
+    };
   },
   drop(db, key, now) {
     if (groups.read(db).has(key)) removeGroup(db, key, now);
@@ -227,7 +257,7 @@ const marks: Shelf = {
       .values({ name: key, at })
       .onConflictDoUpdate({ target: t.ownerMarks.name, set: { at } })
       .run();
-    return JSON.stringify(at);
+    return { value: JSON.stringify(at), waits: false };
   },
   drop() {},
 };
@@ -244,6 +274,17 @@ const isKind = (value: unknown): value is SharedKind => KINDS.some((kind) => kin
 /** Whether a row of this kind and key is one that is copied; every other is refused, both ways. */
 export const isShared = (kind: unknown, key: unknown): boolean =>
   isKind(kind) && typeof key === 'string' && SHELVES[kind].may(key);
+
+/** What `run` gives; null when what came does not fit, as this build has it. */
+function fitting<T>(run: () => T): T | null {
+  try {
+    return run();
+  } catch (error) {
+    if ([SettingsError, SavedPromptError, GroupError].some((no) => error instanceof no))
+      return null;
+    throw error;
+  }
+}
 
 // ------------------------------------------------------------------------- what changed here
 
@@ -326,12 +367,14 @@ export function reconcile(db: Db, self: string, now = Date.now()): number {
     const seen = latest(rows);
     for (const { kind, key, what, value, at } of changes) {
       if (what === 'ready') {
-        const kept = SHELVES[kind].put(db, key, JSON.parse(value ?? 'null'), now);
-        if (kept === null) continue;
-        db.update(t.sharedRows)
-          .set({ value: kept, waits: 0 })
-          .where(and(eq(t.sharedRows.kind, kind), eq(t.sharedRows.key, key)))
-          .run();
+        const row = and(eq(t.sharedRows.kind, kind), eq(t.sharedRows.key, key));
+        const put = fitting(() => SHELVES[kind].put(db, key, JSON.parse(value ?? 'null'), now));
+        // One that does not fit after all would be found again each time: it goes.
+        if (put === null) db.delete(t.sharedRows).where(row).run();
+        else {
+          const waits = put.waits ? 1 : 0;
+          db.update(t.sharedRows).set({ value: put.value, waits }).where(row).run();
+        }
         continue;
       }
       const gone = what === 'gone' ? 1 : 0;
@@ -386,10 +429,10 @@ export function readSharedRow(value: unknown, now = Date.now()): SharedRow | nul
   const v = object(value);
   const { kind, key, at, n, by } = v;
   if (!isShared(kind, key) || !isComputerId(by)) return null;
-  if (typeof at !== 'number' || !Number.isInteger(at) || at < 0 || at > now + AHEAD_MAX)
-    return null;
+  if (typeof at !== 'number' || !Number.isInteger(at) || at < 0) return null;
   if (typeof n !== 'number' || !Number.isInteger(n) || n < 0 || n > COUNT_MAX) return null;
-  const row = { kind: String(kind), key: String(key), at, n, by };
+  const time = at > now + AHEAD_MAX ? now : at;
+  const row = { kind: String(kind), key: String(key), at: time, n, by };
   return v.gone === true ? { ...row, value: null, gone: true } : { ...row, value: v.value ?? null };
 }
 
@@ -405,6 +448,7 @@ export function takeRows(
 ): number {
   return atomic(db, () => {
     let taken = 0;
+    let waiting = numberOf(db, eq(t.sharedRows.waits, 1));
     for (const one of given) {
       const row = readSharedRow(one, now);
       if (row === null || !isKind(row.kind)) continue;
@@ -417,26 +461,43 @@ export function takeRows(
       if (known && compare(known, row) >= 0) continue;
       const shelf = SHELVES[kind];
       const clock = { at, n, by };
-      try {
-        if (row.gone) {
-          shelf.drop(db, key, now);
-          keep(db, { kind, key, value: null, gone: 1, waits: 0, ...clock }, now);
-        } else {
-          const kept = shelf.put(db, key, row.value, now);
-          const value = kept ?? JSON.stringify(row.value);
-          keep(db, { kind, key, value, gone: 0, waits: kept === null ? 1 : 0, ...clock }, now);
-        }
-        taken++;
-      } catch (error) {
-        // Not as this build has it: left as it was here.
-        const fits = [SettingsError, SavedPromptError, GroupError].some(
-          (no) => error instanceof no,
-        );
-        if (!fits) throw error;
+      if (row.gone) {
+        shelf.drop(db, key, now);
+        keep(db, { kind, key, value: null, gone: 1, waits: 0, ...clock }, now);
+      } else {
+        const put = fitting(() => shelf.put(db, key, row.value, now));
+        // Not as this build has it, or one too many: left as it was here.
+        if (put === null || (put.waits && !known?.waits && waiting >= WAITING_MAX)) continue;
+        const waits = put.waits ? 1 : 0;
+        keep(db, { kind, key, value: put.value, gone: 0, waits, ...clock }, now);
+        waiting += waits;
       }
+      waiting -= known?.waits ?? 0;
+      taken++;
     }
+    if (taken > 0) dropOldestGone(db);
     return taken;
   });
+}
+
+const numberOf = (db: Db, which: SQL): number =>
+  db.select({ n: count() }).from(t.sharedRows).where(which).get()?.n ?? 0;
+
+/** Of what is gone the last GONE_MAX stay. */
+function dropOldestGone(db: Db): void {
+  const gone = eq(t.sharedRows.gone, 1);
+  const oldest = db
+    .select({ seq: t.sharedRows.seq })
+    .from(t.sharedRows)
+    .where(gone)
+    .orderBy(desc(t.sharedRows.seq))
+    .limit(1)
+    .offset(GONE_MAX - 1)
+    .get();
+  if (oldest)
+    db.delete(t.sharedRows)
+      .where(and(gone, lt(t.sharedRows.seq, oldest.seq)))
+      .run();
 }
 
 // ------------------------------------------------------------------- how far each has the other
@@ -466,7 +527,16 @@ export function setPlace(db: Db, computer: string, place: Place, level: Computer
     .run();
 }
 
-/** The link is over. */
+/**
+ * The link is over. What waits here for a project may be that computer's alone, whatever it says of
+ * who wrote it: all of it goes, and those still linked are heard from the start, so theirs is back.
+ */
 export function forgetPlace(db: Db, computer: string): void {
-  db.delete(t.sharedSeen).where(eq(t.sharedSeen.computerId, computer)).run();
+  atomic(db, () => {
+    db.delete(t.sharedSeen).where(eq(t.sharedSeen.computerId, computer)).run();
+    const waits = eq(t.sharedRows.waits, 1);
+    if (numberOf(db, waits) === 0) return;
+    db.delete(t.sharedRows).where(waits).run();
+    db.update(t.sharedSeen).set({ got: 0 }).run();
+  });
 }

@@ -15,11 +15,19 @@ import {
   listSavedPrompts,
 } from '../src/core/saved-prompts.ts';
 import * as t from '../src/core/schema.ts';
-import { createGroup, listGroups, removeGroup, renameGroup } from '../src/core/session-groups.ts';
+import {
+  createGroup,
+  GROUPS_MAX,
+  listGroups,
+  removeGroup,
+  renameGroup,
+} from '../src/core/session-groups.ts';
 import { getSettings, resetSettings, setSettings } from '../src/core/settings.ts';
 import {
   type Clock,
   compare,
+  forgetPlace,
+  GONE_MAX,
   isShared,
   placeOf,
   readSharedRow,
@@ -29,6 +37,7 @@ import {
   takeRows,
   tick,
   topSeq,
+  WAITING_MAX,
 } from '../src/core/shared-rows.ts';
 import { MAC_ONLY_SETTINGS } from '../src/server/mac-only.ts';
 import { SETTINGS } from '../src/shared/settings-registry.ts';
@@ -387,17 +396,16 @@ describe('what is never copied', () => {
     expect([taken, seen(b).theme, seen(b).accent]).toEqual([1, 'light', 'teal']);
   });
 
-  test('its clock: a year ahead at most, whole, and of a computer', () => {
+  test('its clock: whole, and of a computer; more than a day ahead it counts as now', () => {
     const row = { kind: 'setting', key: 'theme', value: 'dark', at: T, n: 0, by: A };
     expect(readSharedRow(row, T)).toEqual(row);
-    for (const wrong of [
-      { at: T + 400 * 86_400_000 },
-      { at: -1 },
-      { at: 1.5 },
-      { n: 2_000_000 },
-      { n: '1' },
-      { by: 'x' },
-    ]) {
+    const ahead = (ms: number) => readSharedRow({ ...row, at: T + ms }, T)?.at;
+    expect([ahead(24 * HOUR), ahead(24 * HOUR + 1), ahead(300 * 24 * HOUR)]).toEqual([
+      T + 24 * HOUR,
+      T,
+      T,
+    ]);
+    for (const wrong of [{ at: -1 }, { at: 1.5 }, { n: 2_000_000 }, { n: '1' }, { by: 'x' }]) {
       expect([wrong, readSharedRow({ ...row, ...wrong }, T)]).toEqual([wrong, null]);
     }
   });
@@ -413,6 +421,133 @@ describe('what is never copied', () => {
     expect(takeRows(b.db, [row], { now })).toBe(1);
     expect(listSavedPrompts(b.db)[0]).toMatchObject({ name: 'x', text: 'run this' });
     expect(reconcile(b.db, B, now)).toBe(0);
+  });
+});
+
+describe('what another computer may leave here', () => {
+  const NOWHERE = 'r:github.com/acme/unknown';
+  const rows = () => b.db.select().from(t.sharedRows).all();
+  const row = (kind: string, key: string, value: unknown, more = {}) => {
+    return { kind, key, value, at: now + 1, n: 0, by: A, ...more };
+  };
+  const gone = (key: string) => row('prompt', key, null, { gone: true });
+
+  test('of a row that waits for its project, the fields known here and no more', () => {
+    const junk = 'x'.repeat(5_000_000);
+    const taken = takeRows(
+      b.db,
+      [
+        row('group', 'g1', { name: junk, project: NOWHERE, position: 1e9, junk }),
+        row('prompt', 'p1', { name: junk, text: `run ${junk}`, scope: NOWHERE, junk }),
+        // What would not fit its table is not kept for later either.
+        row('group', 'g2', { project: NOWHERE }),
+        row('prompt', 'p2', { name: 'x', text: ' ', scope: NOWHERE }),
+      ],
+      { now },
+    );
+    expect([
+      taken,
+      rows()
+        .map((r) => r.key)
+        .sort(),
+    ]).toEqual([2, ['g1', 'p1']]);
+    const of = (key: string) => JSON.parse(rows().find((r) => r.key === key)?.value ?? '');
+    expect(Object.keys(of('g1')).sort()).toEqual(['createdAt', 'name', 'position', 'project']);
+    expect(Object.keys(of('p1')).sort()).toEqual(['createdAt', 'name', 'scope', 'text']);
+    expect(JSON.stringify(of('g1')).length).toBeLessThan(300);
+    expect(JSON.stringify(of('p1')).length).toBeLessThan(21_000);
+  });
+
+  test('so many rows and no more, and a later one of the person’s is still taken', () => {
+    const many = (n: number, one: (i: number) => unknown) =>
+      Array.from({ length: n }, (_, i) => one(i));
+    const count = (is: (r: ReturnType<typeof rows>[number]) => boolean) => rows().filter(is).length;
+    takeRows(
+      b.db,
+      many(3000, (i) => gone(`never-${i}`)),
+      { now },
+    );
+    expect(count((r) => r.gone === 1)).toBeLessThanOrEqual(GONE_MAX);
+    // Made and removed again, over and over.
+    const made = many(1500, (i) => [
+      row('prompt', `m-${i}`, { name: 'x', text: 'x', scope: 'global' }),
+      { ...gone(`m-${i}`), n: 1 },
+    ]).flat();
+    takeRows(b.db, made, { now });
+    expect(count((r) => r.gone === 1)).toBeLessThanOrEqual(GONE_MAX);
+    takeRows(
+      b.db,
+      many(900, (i) => row('group', `w-${i}`, { name: 'x', project: NOWHERE })),
+      { now },
+    );
+    expect(count((r) => r.waits === 1)).toBeLessThanOrEqual(WAITING_MAX);
+    takeRows(
+      b.db,
+      many(900, (i) => row('group', `g-${i}`, { name: 'x', project: 'f:x' })),
+      { now },
+    );
+    expect(listGroups(b.db).length).toBeLessThanOrEqual(GROUPS_MAX);
+    expect(rows().length).toBeLessThanOrEqual(GONE_MAX + WAITING_MAX + GROUPS_MAX);
+    const last = [
+      row('setting', 'theme', 'dark'),
+      row('prompt', 'mine', { name: 'Mine', text: 'x', scope: 'global' }),
+    ];
+    expect(takeRows(b.db, last, { now })).toBe(2);
+  });
+
+  test('no setting of the person’s takes a value without end', () => {
+    const long = 'a'.repeat(100_000);
+    for (const def of SETTINGS.filter((s) => s.of === 'person')) {
+      const lists = [Array.from({ length: 5000 }, (_, i) => `a${i}`), [long]];
+      for (const value of [long, ...lists]) {
+        takeRows(b.db, [row('setting', def.key, value)], { now });
+        const kept = rows().find((r) => r.key === def.key)?.value ?? '';
+        expect([def.key, kept.length < 5000]).toEqual([def.key, true]);
+      }
+    }
+  });
+
+  test('a row kept that does not fit goes, and holds up no other', () => {
+    b.db
+      .insert(t.sharedRows)
+      .values({
+        kind: 'group',
+        key: 'g1',
+        value: '{"project":"r:github.com/acme/shop"}',
+        waits: 1,
+        seq: 1,
+      })
+      .run();
+    on(b, theme('dark'));
+    expect(rows().map((r) => r.key)).toEqual(['theme']);
+    expect(reconcile(b.db, B, clock(b))).toBe(0);
+  });
+
+  for (const days of [1, 366]) {
+    test(`a clock ${days} days ahead stops no later change, here or on a third computer`, () => {
+      const far = { at: now + days * 24 * HOUR, by: '44444444-4444-4444-8444-444444444444' };
+      expect(takeRows(b.db, [row('setting', 'theme', 'dark', far)], { now })).toBe(1);
+      on(b, theme('light'));
+      // The third one's clock is five seconds behind.
+      a.ahead = -5000;
+      expect([send(b, a), seen(a).theme]).toEqual([1, 'light']);
+    });
+  }
+
+  test('what waits goes with a link, and the computers still linked are asked for theirs again', () => {
+    const THIRD = '33333333-3333-4333-8333-333333333333';
+    for (const id of [A, THIRD]) {
+      b.db.insert(t.computers).values({ id, name: 'Other' }).run();
+      setPlace(b.db, id, { got: 9, sent: 4 }, 'work');
+    }
+    takeRows(b.db, [row('group', 'g1', { name: 'x', project: NOWHERE }), gone('p1')], { now });
+    forgetPlace(b.db, A);
+    expect(rows().map((r) => r.key)).toEqual(['p1']);
+    expect(placeOf(b.db, THIRD, 'work')).toEqual({ got: 0, sent: 4 });
+    // Nothing waited: nothing is asked for again.
+    setPlace(b.db, THIRD, { got: 9, sent: 4 }, 'work');
+    forgetPlace(b.db, A);
+    expect(placeOf(b.db, THIRD, 'work')).toEqual({ got: 9, sent: 4 });
   });
 });
 

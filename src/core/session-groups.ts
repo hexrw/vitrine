@@ -4,7 +4,7 @@
 // holds); a hosted session is in one group at most. One level today: `parent_id` stays null and
 // waits for nesting. Kept apart from hosted_sessions, which the daemon reads; a session removed
 // drops its row here, and a row whose session is gone is never sent.
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { SessionGroup } from '../shared/types.ts';
 import { atomic, type Db, newId } from './db.ts';
 import * as t from './schema.ts';
@@ -21,6 +21,8 @@ export class GroupError extends Error {
 
 /** A group's name: one line, at most this long. */
 export const GROUP_NAME_MAX = 80;
+/** Past so many groups none is taken from a linked computer (putGroup). */
+export const GROUPS_MAX = 500;
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it finds
 const CONTROL = /[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g;
@@ -213,6 +215,11 @@ export function putGroup(
     createdAt,
     updatedAt: now,
   };
+  const known = db.select().from(t.sessionGroups).where(eq(t.sessionGroups.id, id)).get();
+  const count = db.select({ n: sql<number>`count(*)` }).from(t.sessionGroups).get();
+  if (!known && (count?.n ?? 0) >= GROUPS_MAX) {
+    throw new GroupError(`at most ${GROUPS_MAX} groups from a linked computer`, 409);
+  }
   db.insert(t.sessionGroups)
     .values({ id, parentId: null, ...fields })
     .onConflictDoUpdate({ target: t.sessionGroups.id, set: fields })

@@ -19,6 +19,7 @@ import { type Db, storeVersion } from '../../core/db.ts';
 import {
   forgetPlace,
   placeOf,
+  ROWS_MAX,
   reconcile,
   rowsAfter,
   setPlace,
@@ -40,21 +41,26 @@ const FIND_AGAIN_MS = 1_000;
 const EXCHANGE_MS = 15_000;
 /** The most requests of one exchange; what is left comes with the next. */
 const TURNS_MAX = 50;
+/** The most of one message that is read, either way: rowsAfter sends about 1 MB at most. */
+export const SHARED_MAX = 4 * 1024 * 1024;
 
 const place = (value: unknown): number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0;
-const rowsOf = (value: unknown): unknown[] => (Array.isArray(value) ? value.slice(0, 1000) : []);
+/** The rows of a message; null when it has none, or more than one ever sends. */
+const rowsOf = (value: unknown): unknown[] | null =>
+  Array.isArray(value) && value.length <= ROWS_MAX ? value : null;
 
 /** What came is an exchange's request; null when it is none. */
 export function readRequest(value: unknown): LinkSharedRequest | null {
   if (typeof value !== 'object' || value === null) return null;
   const v = value as Record<string, unknown>;
-  if (!Array.isArray(v.rows)) return null;
+  const rows = rowsOf(v.rows);
+  if (rows === null) return null;
   return {
     have: place(v.have),
     from: place(v.from),
     to: place(v.to),
-    rows: rowsOf(v.rows) as LinkSharedRequest['rows'],
+    rows: rows as LinkSharedRequest['rows'],
   };
 }
 
@@ -75,6 +81,8 @@ export class LinkShared {
   readonly #told = new Set<{ computer: string; tell: (to: number) => void }>();
   /** The exchanges that run, and whether another one is wanted after it. */
   readonly #running = new Map<string, { again: boolean }>();
+  /** When the last exchange with each was over. */
+  readonly #ended = new Map<string, number>();
   #finding: ReturnType<typeof setInterval> | null = null;
   #soon: ReturnType<typeof setTimeout> | null = null;
   #stopHearing: (() => void) | null = null;
@@ -215,7 +223,10 @@ export class LinkShared {
     return row?.level === 'work' || row?.level === 'host' ? row.level : null;
   }
 
-  /** Gives a computer the rows it does not have and takes those it has, until neither has more. */
+  /**
+   * Gives a computer the rows it does not have and takes those it has, until neither has more; and
+   * begins that no more than once in FIND_AGAIN_MS, however often it says that it has some.
+   */
   async exchange(computer: string): Promise<void> {
     if (this.#stopped || this.#levelHere(computer) === null) return;
     if (!this.#options.client.mayWorkOn(computer)) return;
@@ -227,6 +238,11 @@ export class LinkShared {
     const mine = { again: true };
     this.#running.set(computer, mine);
     try {
+      const { everyMs = FIND_EVERY_MS } = this.#options;
+      const rest =
+        Math.min(FIND_AGAIN_MS, everyMs) -
+        (performance.now() - (this.#ended.get(computer) ?? -Infinity));
+      if (rest > 0) await Bun.sleep(rest);
       for (let turn = 0; mine.again && turn < TURNS_MAX && !this.#stopped; turn++) {
         mine.again = false;
         if (await this.#turn(computer)) mine.again = true;
@@ -238,6 +254,7 @@ export class LinkShared {
       }
     } finally {
       this.#running.delete(computer);
+      this.#ended.set(computer, performance.now());
     }
   }
 
@@ -260,11 +277,13 @@ export class LinkShared {
       await res?.body?.cancel().catch(() => {});
       return false;
     }
-    const said = (await readJson(res)) as Record<string, unknown> | null;
+    const said = (await readJson(res, { max: SHARED_MAX })) as Record<string, unknown> | null;
+    const rows = rowsOf(said?.rows);
     // The link may have ended meanwhile, or the level changed.
-    if (said === null || this.#stopped || this.#levelHere(computer) !== level) return false;
+    if (said === null || rows === null) return false;
+    if (this.#stopped || this.#levelHere(computer) !== level) return false;
     const now = this.#now();
-    const taken = takeRows(db, rowsOf(said.rows), { now });
+    const taken = takeRows(db, rows, { now });
     const after = { got: place(said.to), sent: place(said.have) };
     if (after.got !== before.got || after.sent !== before.sent) {
       setPlace(db, computer, after, level);
@@ -278,6 +297,7 @@ export class LinkShared {
   /** The link is over. */
   forget(computer: string): void {
     forgetPlace(this.#options.db, computer);
+    this.#ended.delete(computer);
   }
 
   #record(computerId: string, direction: 'in' | 'out', status: number): void {

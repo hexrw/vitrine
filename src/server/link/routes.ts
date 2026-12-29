@@ -28,7 +28,7 @@ import { type LineMode, WAITS } from './modes.ts';
 import { isPending, type LinkPairing } from './pair.ts';
 import { LEVEL_HEADER } from './paths.ts';
 import type { Self } from './self.ts';
-import { type LinkShared, readRequest, SHARED_PATH } from './shared.ts';
+import { type LinkShared, readRequest, SHARED_MAX, SHARED_PATH } from './shared.ts';
 import { WaitsWatch } from './waits.ts';
 import { NoAnswer, readJson } from './wire.ts';
 
@@ -36,9 +36,6 @@ export const isLinkPath = (path: string): boolean =>
   path === LINK_PREFIX || path.startsWith(`${LINK_PREFIX}/`);
 export const isForget = (path: string): boolean => path === `${LINK_PREFIX}/forget`;
 export const isLinkStream = (path: string): boolean => path === `${LINK_PREFIX}/events`;
-
-/** The most of one exchange's request that is read: rowsAfter sends about 1 MB at most. */
-const SHARED_MAX = 4 * 1024 * 1024;
 
 const NOT_THIS_KEY = 'A new key is given for the one in use alone, once it is some days old.';
 const NOT_FOR_LOOK = 'It may only look here: what is the person’s own is not shared with it.';
