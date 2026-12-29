@@ -40,7 +40,7 @@ files=$( { git diff --name-only --diff-filter=d origin/main; git ls-files -o --e
 **Heavy**, one at a time on the whole machine, with the heavy slot where it is on (`vitrine slot acquire`, `vitrine slot release`):
 
 ```sh
-scripts/pinned-bun test tests/gate.test.ts                   # a file that starts servers or the command; how to tell is below
+scripts/pinned-bun test tests/gate.test.ts                   # a file that starts servers or the command; it says so itself
 bun run build:web                                            # web/dist: needed by a spec, the demo and the size check
 bunx playwright test tests/e2e/todo.e2e.ts --project=chromium --workers=1   # one spec, on a fresh web/dist
 bun run demo-seed /tmp/vitrine-demo                          # a demo store; prints how to serve it
@@ -48,7 +48,7 @@ bun run build                                                # web/dist and dist
 bun install && (cd web && bun install)                       # commit bun.lock and web/bun.lock with a package change
 ```
 
-- A test file is heavy when this prints its name: `grep -lE "run-cli|sessions-env|serve\(" tests/<name>.test.ts`. That is 4 files in 10.
+- A test file is heavy when it, or a helper it imports, starts a process or opens a port: half of `tests/`. `bun test` refuses one while your session does not hold the slot (`tests/heavy-preload.ts`), and says what to do. The list the slot's hook reads is `.vitrine/heavy-tests.txt`; after adding a heavy file, `scripts/pinned-bun tests/heavy.ts --write` (`tests/heavy-tests.test.ts` checks it).
 - Never here, only in CI: a whole suite or folder of tests, a whole-project `tsc`, a lint of everything.
 - First load after a web change, on a fresh build, under 200 kB gzipped:
 
@@ -60,7 +60,7 @@ cd web/dist && grep -oE '(src|href)="/assets/[^"]+\.js"' index.html | cut -d'"' 
 ## Rules
 
 **The store and the two services**
-- Migrations are append-only: a new entry at the end of `MIGRATIONS` in `src/core/db.ts`, mirrored in `schema.ts`, because an entry's position is the schema number of every store out there. Two branches that each added one: the second to merge moves its own to the end and changes its number. New columns are nullable or have a default, since the previous build still writes.
+- Migrations are append-only: a new entry at the end of `MIGRATIONS` in `src/core/db.ts`, mirrored in `schema.ts`, because an entry's position is the schema number of every store out there; `tests/shipped-migrations.test.ts` pins those that shipped. Two branches that each added one: the second to merge moves its own to the end and changes its number. New columns are nullable or have a default, since the previous build still writes.
 - The daemon runs the build it was started with, often for weeks, so a new server must work with an older daemon: only optional fields and new methods in `src/daemon/protocol.ts`, and `PROTOCOL` stays. A change in `src/daemon/` or what it imports is live only after a restart that puts people's sessions to sleep; say so in the pull request.
 - `src/shared/types.ts` only grows: a new field is optional, none is renamed or removed. Pages, servers and daemons of different builds talk to each other.
 - No synchronous child process (`spawnSync`, `execSync`): it can freeze Bun for good. Use `runCommand` (`src/core/run.ts`); in tests `child()` or `makeCli().run`.
@@ -72,7 +72,7 @@ cd web/dist && grep -oE '(src|href)="/assets/[^"]+\.js"' index.html | cut -d'"' 
 
 **The page**
 - One way to draw a thing: `Line`, `StateShape`, `PageFrame`, `ListDetail`, `EmptyLine` (`web/src/components/`), `CardFace` for a session, `Group` and `Row` as in Settings, stock shadcn controls (`components/ui/`, never edited). Colours and sizes are tokens in `styles/app.css`. Orange means "waits on you"; a state has a shape or a word too, never colour alone.
-- `web/src/lib/` imports nothing from `components/` or `features/` and uses no DOM types: its tests are typechecked without either, and a `.ts` that reaches a `.tsx` fails CI with TS6142.
+- `web/src/lib/` imports nothing from `components/` or `features/` and uses no DOM types: its tests are typechecked without either, and a `.ts` that reaches a `.tsx` fails CI with TS6142. `web/src/lib/imports.test.ts` names the line.
 - Every label comes from a glossary (`web/src/lib/glossary*.ts`) or the settings registry: one word per concept. Specs find things by these words, so search `tests/e2e` for the old ones.
 - The first load stays under 200 kB: pages load through `lazyRouteComponent`, heavy parts through `web/src/lazy.ts`, and what the shell imports is loaded whole.
 - `@xterm/xterm` and `@xterm/addon-webgl` are pinned and patched (`web/patches/`); an upgrade makes the patch again.

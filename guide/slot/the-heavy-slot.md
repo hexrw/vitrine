@@ -20,6 +20,15 @@ Or in a terminal: `vitrine slot on`, then `vitrine hooks install`.
 
 Before each shell command a session runs, Vitrine checks it against the **Patterns** (dev servers, test runs, builds, installs, deploys; edit them in Settings, or **Back to the defaults**). A light command goes through untouched. A heavy one gets a slot while one is free; once every slot is held, it is refused with what to do, and the session waits with `vitrine slot acquire`. A hold ends when the session releases it, after 3 hours, when its session ends, or when nothing heavy ran for a while.
 
+### Tests that start servers
+
+A test run counts as heavy by its command (`npm run test:integration`), so a single test file that starts a server passes as light. List such files in `.vitrine/heavy-tests.txt` at the root of your repository, one path a line, and a run of any of them takes the slot:
+
+```text
+tests/api.test.ts
+tests/checkout.test.ts
+```
+
 ## How many at once
 
 **Heavy commands at once**: automatic by default (one per 16 GB of memory and per 4 performance cores, whichever is fewer: one on a 16 GB laptop), or a number from 1 to 8. More lets heavy commands run side by side; on a small machine that is how memory runs out.

@@ -26,7 +26,7 @@ What each recipe leans on:
 | [../web.md](../web.md) | Routes, the design system, the glossary, where an action lives, the first load's budget |
 | [../slot.md](../slot.md) | The heavy slot, which decides whose build or browser run goes next |
 
-The other pages of `docs/` each describe one feature; `ls docs` names them, and `CLAUDE.md` says which matter most.
+`tests/docs-links.test.ts` fails on a link or a heading that is gone, here, in `guide/`, in `README.md` and in `CLAUDE.md`. The other pages of `docs/` each describe one feature; `ls docs` names them, and `CLAUDE.md` says which matter most.
 
 To find the file that owns something, read first lines: nearly every file of `src/` and `web/src/lib/` opens with a comment saying what it holds and which page of `docs/` describes it.
 

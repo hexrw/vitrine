@@ -67,7 +67,7 @@ export const NO_SESSION_SWITCHES = refusal(
 );
 export const NO_SESSION_MOVES = refusal(
   'moves a session to another computer',
-  'ask them to, with Move to in its menu, or with vitrine session move in their own terminal',
+  'ask them to, with vitrine session move in their own terminal',
 );
 /** These a session does with the command, which records who did it and tells the owner. */
 export const NO_SESSION_SENDS = refusal(

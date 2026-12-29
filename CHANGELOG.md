@@ -50,6 +50,10 @@ What changed in Vitrine, for the person who installs or updates it. How to updat
 - `vitrine doctor` starts with a verdict: whether Vitrine works, and which of its lines to look at. The timings it printed are behind `--timings`. `vitrine --help` starts with the commands a person runs first.
 - Usage, the Inbox, Everything and the helper say on a new install what will show there, or offer a newcomer's questions. While Tailscale is missing, Settings, Remote access, numbers every step to your phone.
 - When a session writes down that you checked its work, its page now says so as the session's report: "The session says you checked it: looks right". It counts as your check once you press **Confirm** there, and until then the session stays under Waiting for your check. **That is not what I said** takes the report back and tells the session. Checks that sessions wrote down before this update read as reports too; nothing is deleted.
+- **Heavy slot: test files that start servers.** A repository can list them in `.vitrine/heavy-tests.txt`, one path a line, and a session's run of one takes the slot as a dev server does.
+- `vitrine --help` lists `system propose` with the other `system` commands; it stood above everything else.
+- On a Mac the `vitrine` program carries a valid signature. The build left one that no longer fitted the file, and macOS may kill such a program as it starts.
+- What `vitrine session move` and the server say when a session may not move one no longer names a menu entry that does not exist.
 
 ## 0.3.1
 

@@ -12,10 +12,12 @@
 // A kind's `patterns` is null while the owner has not edited it: the defaults below apply, and
 // a newer release's defaults reach it. Each pattern is a regular expression matched against one
 // simple command of the shell line, as `normalisations` leaves it (wrappers and `VAR=value`
-// dropped, the program's folder dropped, past wrapper scripts given by path). Nothing here
-// starts a process or opens a database.
+// dropped, the program's folder dropped, past wrapper scripts given by path). A repository can
+// name test files of its own that are heavy (heavy-tests.ts). Nothing here starts a process or
+// opens a database.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { folderAfter, runsHeavyTest } from './heavy-tests.ts';
 import { homeDir } from './paths.ts';
 import { type SimpleCommand, simpleCommands } from './shell-line.ts';
 import { isWrapperScript, runtimeOf } from './wrapper-script.ts';
@@ -543,6 +545,17 @@ function expandVariables(segment: string, vars: Map<string, string>): string | n
   return words.map(put).join(' ');
 }
 
+/** The options that have a program run in another folder. */
+const IN_FOLDER = /^(?:--prefix|-C|--cwd|--dir)(?:=(.*))?$/;
+
+/** The folder a simple command runs in, when an option of its own names one (`--cwd web`). */
+function folderOf(segment: string, dir: string): string | null {
+  const words = segment.split(' ');
+  const at = words.findIndex((word) => IN_FOLDER.test(word));
+  if (at < 0) return dir;
+  return folderAfter(dir, IN_FOLDER.exec(words[at] ?? '')?.[1] ?? words[at + 1] ?? '.');
+}
+
 /** One simple command as the patterns see it first (see `normalisations`). */
 export const normalise = (segment: string): string => normalisations(segment)[0] ?? '';
 
@@ -611,33 +624,48 @@ function nestedLines({ words, input }: SimpleCommand): string[] {
  * another program's argument (`grep -n x install.sh`, `sed -n 1,40p setup.sh`) never counts, and
  * single quotes and quoted here-documents are data. Looks into what a shell is given to run
  * (`nestedLines`), puts in the variables the line sets itself, and checks each simple command.
- * `VITRINE_SLOT=light` anywhere makes the line light, `VITRINE_SLOT=heavy` heavy.
+ * `VITRINE_SLOT=light` anywhere makes the line light, `VITRINE_SLOT=heavy` heavy. `cwd` is the
+ * folder the line starts in: a test file that repository lists as heavy is a test run.
  */
-export function classify(command: string, kinds: readonly Compiled[]): Heavy | null {
+export function classify(
+  command: string,
+  kinds: readonly Compiled[],
+  cwd: string | null = null,
+): Heavy | null {
   if (new RegExp(`(^|\\s)${OVERRIDE}=(light|off|0)(\\s|$)`).test(command)) return null;
   if (new RegExp(`(^|\\s)${OVERRIDE}=(heavy|on|1)(\\s|$)`).test(command)) {
     return { kind: null, phrase: 'a command marked heavy' };
   }
-  return classifyLine(command, kinds, new Map(), 0);
+  return classifyLine(command, kinds, new Map(), cwd, 0);
 }
 
 function classifyLine(
   line: string,
   kinds: readonly Compiled[],
   vars: Map<string, string>,
+  cwd: string | null,
   depth: number,
 ): Heavy | null {
+  let dir = cwd;
   for (const command of simpleCommands(line)) {
     if (depth < 4) {
       for (const inner of nestedLines(command)) {
-        const heavy = classifyLine(inner, kinds, vars, depth + 1);
+        const heavy = classifyLine(inner, kinds, vars, dir, depth + 1);
         if (heavy) return heavy;
       }
     }
     const segment = expandVariables(command.words.map(asWord).join(' '), vars);
     if (segment === null) continue;
+    if (/^cd( |$)/.test(segment)) {
+      const target = segment.split(' ').filter((word) => word !== '--')[1];
+      dir = folderAfter(dir, target === 'Q' ? command.words.at(-1) : target);
+    }
+    const folder = dir && folderOf(segment, dir);
     for (const seg of normalisations(segment)) {
       if (HELP.test(seg)) break;
+      if (folder && kinds.some((kind) => kind.id === 'tests') && runsHeavyTest(seg, folder)) {
+        return { kind: 'tests', phrase: KIND_NAMES.tests.phrase };
+      }
       for (const kind of kinds) {
         if (kind.rules.some((rule) => rule.test(seg))) {
           return { kind: kind.id, phrase: KIND_NAMES[kind.id].phrase };

@@ -35,8 +35,9 @@ import { UPDATE } from './update.ts';
 import { VAULT } from './vault.ts';
 import { WAKE } from './wake.ts';
 
+/** The order the help lists the commands in; each has its place (tests/command-order.test.ts). */
 // biome-ignore format: a list
-const ORDER = [
+export const ORDER = [
   'add', 'shot', 'record', 'batch', 'diagram', 'link', 'note', 'summary', 'set',
   'goal', 'criterion', 'decision', 'verify', 'untracked', 'question', 'action', 'action list',
   'action sweep', 'answer', 'answers', 'notify', 'human', 'mark', 'type', 'icon', 'verified', 'section', 'card',
@@ -51,7 +52,7 @@ const ORDER = [
   'classify', 'compact', 'compact path', 'wake', 'remind', 'routine', 'suggest',
   'access', 'vault run', 'vault code', 'vault find', 'vault list', 'vault get', 'vault add',
   'mail boxes', 'mail folders', 'mail list', 'mail search', 'mail read', 'mail code', 'mail link',
-  'system open-url', 'system open-folder', 'system show-file', 'system run', 'system list', 'system log', 'system cancel',
+  'system open-url', 'system open-folder', 'system show-file', 'system run', 'system propose', 'system list', 'system log', 'system cancel',
   'master status', 'master on', 'master off', 'master tell', 'master ask', 'master answer',
   'session list', 'session new', 'session attach', 'session prompt', 'session keys',
   'session wait', 'session read', 'session stop', 'session sleep', 'session archive', 'session unarchive', 'session switch', 'session branch', 'session move', 'session ask', 'session wake', 'session rename', 'session rm',
