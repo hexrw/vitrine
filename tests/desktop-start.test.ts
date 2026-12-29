@@ -21,7 +21,7 @@ interface Click {
  * The page on this platform, in the main window or the panel's; `click` gives the addresses a click
  * on a link had it open.
  */
-function page(mac: boolean, { panel = false } = {}) {
+function page(mac: boolean, { panel = false, hides = 'hide_panel' } = {}) {
   const opened: string[] = [];
   const called: string[] = [];
   const passed: unknown[][] = [];
@@ -49,7 +49,7 @@ function page(mac: boolean, { panel = false } = {}) {
   }
   const text = SCRIPT.replace('VERSION', '"1.2.3"')
     .replace('ON_MAC', String(mac))
-    .replace('IN_PANEL', String(panel));
+    .replace('SMALL_HIDES', panel ? JSON.stringify(hides) : 'null');
   new Function('window', 'location', 'Element', text)(
     window,
     new URL(`http://localhost:4747/${panel ? 'panel' : 'sessions/abc'}`),
@@ -191,6 +191,10 @@ describe('the desktop app’s start script', () => {
     const panel = page(true, { panel: true });
     panel.says('vitrine-panel-hide');
     expect(panel.called).toEqual(['hide_panel']);
+    const capture = page(true, { panel: true, hides: 'hide_capture' });
+    capture.says('vitrine-panel-hide');
+    expect(capture.called).toEqual(['hide_capture']);
+    expect(capture.bridge).toBeUndefined();
     const main = page(true);
     main.says('vitrine-panel-hide');
     expect(main.called).toEqual([]);

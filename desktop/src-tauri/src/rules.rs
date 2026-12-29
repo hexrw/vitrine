@@ -170,13 +170,13 @@ const LINK_SCHEME: &str = "vitrine";
 pub enum Link {
     /// `vitrine://sessions/<id>`: that session's page.
     Session(String),
-    /// `vitrine://panel`
-    Panel,
+    /// `vitrine://panel` and `vitrine://capture`: that small window, empty as its shortcut shows it.
+    Small(Small),
     /// `vitrine://open`
     Open,
 }
 
-/// A link as another program gave it; None for one that is anything but the three above. Nothing
+/// A link as another program gave it; None for one that is anything but those above. Nothing
 /// may hang on it: no text, no user, no port, and no `..` that reading it would take away.
 pub fn link(text: &str) -> Option<Link> {
     let url = Url::parse(text.trim()).ok()?;
@@ -190,7 +190,8 @@ pub fn link(text: &str) -> Option<Link> {
         return None;
     }
     match (url.host_str()?, url.path()) {
-        ("panel", "" | "/") => Some(Link::Panel),
+        ("panel", "" | "/") => Some(Link::Small(Small::Panel)),
+        ("capture", "" | "/") => Some(Link::Small(Small::Capture)),
         ("open", "" | "/") => Some(Link::Open),
         ("sessions", path) => {
             let id = path.strip_prefix('/')?;
@@ -230,29 +231,73 @@ pub fn page(address: &Url, path: &str) -> Option<Url> {
     (url.origin() == address.origin()).then_some(url)
 }
 
-/// The panel's page.
-const PANEL_PATH: &str = "/panel";
-
-pub fn panel_page(address: &Url) -> Url {
-    let mut url = address.clone();
-    url.set_path(PANEL_PATH);
-    url
+/// The app's two small windows without a title bar, over the others: what waits on the person, and a
+/// box for a prompt. Each shows one page of the server.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Small {
+    Panel,
+    Capture,
 }
 
-/// Whether a load in the panel's window goes ahead: its one page, and a frame's own content. A click
+impl Small {
+    pub const ALL: [Small; 2] = [Small::Panel, Small::Capture];
+
+    /// The window's name, by which a capability names it, and its page's.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Small::Panel => "panel",
+            Small::Capture => "capture",
+        }
+    }
+
+    pub fn of(label: &str) -> Option<Small> {
+        Small::ALL.into_iter().find(|small| small.label() == label)
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Small::Panel => "Needs you",
+            Small::Capture => "Quick capture",
+        }
+    }
+
+    /// In points.
+    pub const fn size(self) -> (f64, f64) {
+        match self {
+            Small::Panel => (420.0, 560.0),
+            Small::Capture => (560.0, 260.0),
+        }
+    }
+
+    /// The one command its page may call, which hides it.
+    pub fn hides(self) -> &'static str {
+        match self {
+            Small::Panel => "hide_panel",
+            Small::Capture => "hide_capture",
+        }
+    }
+
+    pub fn page(self, address: &Url) -> Url {
+        let mut url = address.clone();
+        url.set_path(self.label());
+        url
+    }
+}
+
+/// Whether a load in a small window goes ahead: its one page, and a frame's own content. A click
 /// on a link to any other page of Vitrine asks for a new window instead (start.js), which opens in
 /// the main one (new_window). A load says nothing of who asked, so one that is refused here opens
 /// nothing elsewhere: a session's page in a frame could otherwise lead the main window about.
-pub fn panel_may_load(url: &Url, address: &Url) -> bool {
+pub fn small_may_load(small: Small, url: &Url, address: &Url) -> bool {
     match url.scheme() {
-        "http" => url.origin() == address.origin() && url.path() == PANEL_PATH,
+        "http" => url.origin() == address.origin() && url.path() == small.page(address).path(),
         "about" => matches!(url.path(), "blank" | "srcdoc"),
         "blob" | "data" => true,
         _ => false,
     }
 }
 
-/// The origin whose page may call `hide_panel` in the panel and the commands of the main window, as
+/// The origin whose page may hide a small window and call the commands of the main window, as
 /// the run-time capabilities name it: a URL pattern, in which the colons of `[::1]` would each
 /// start a name.
 pub fn install_origin(address: &Url) -> String {
@@ -372,7 +417,7 @@ pub fn shortcut_words(text: &str) -> String {
     text.replace("Option", "Alt").replace("Command", "Super")
 }
 
-/// How the panel's shortcut is with this app.
+/// How a small window's shortcut is with this app.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Keys {
     /// Not asked for yet.
@@ -410,7 +455,7 @@ pub fn has_shortcuts(var: impl Fn(&str) -> Option<String>) -> bool {
     set("WAYLAND_DISPLAY").is_none() && set("XDG_SESSION_TYPE").as_deref() != Some("wayland")
 }
 
-/// Who asks for the panel. Nothing else ever shows it: no new request, no start.
+/// Who asks for a small window. Nothing else ever shows one: no new request, no start.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum By {
     Shortcut,
@@ -514,10 +559,7 @@ pub struct Screen {
     pub free: Area,
 }
 
-/// The panel's size, in points.
-pub const PANEL_SIZE: (f64, f64) = (420.0, 560.0);
-
-/// Where the panel's top left corner goes: near the top, in the middle, of the screen the pointer
+/// Where a small window's top left corner goes: near the top, in the middle, of the screen the pointer
 /// is on (the first one when it is on none); None without a screen.
 pub fn place(
     pointer: Option<(f64, f64)>,
@@ -552,8 +594,8 @@ pub fn may_act(focused: bool, last: Option<Duration>) -> bool {
 #[cfg(debug_assertions)]
 #[derive(Debug, PartialEq)]
 pub enum Order {
-    /// `panel`: as the shortcut does.
-    Panel,
+    /// `panel` and `capture`: as the shortcut does.
+    Small(Small),
     /// `menu 3`: a click on the menu's third row, separators counted.
     Menu(usize),
     /// `link vitrine://open`: as another program opens it.
@@ -597,7 +639,7 @@ pub enum Order {
 pub fn order(line: &str) -> Option<Order> {
     let (word, rest) = line.trim().split_once(' ').unwrap_or((line.trim(), ""));
     match (word, rest.trim()) {
-        ("panel", "") => Some(Order::Panel),
+        ("panel" | "capture", "") => Small::of(word).map(Order::Small),
         ("choose", "") => Some(Order::Choose),
         ("notices", "") => Some(Order::Notices),
         ("programs", "") => Some(Order::Programs),
@@ -858,8 +900,8 @@ mod tests {
                 format!("vitrine://sessions/{id}"),
                 Some(Link::Session(id.into())),
             ),
-            (" vitrine://panel ".into(), Some(Link::Panel)),
-            ("vitrine://panel/".into(), Some(Link::Panel)),
+            (" vitrine://panel ".into(), Some(Link::Small(Small::Panel))),
+            ("vitrine://panel/".into(), Some(Link::Small(Small::Panel))),
             ("vitrine://open".into(), Some(Link::Open)),
         ] {
             assert_eq!(link(&given), asks, "{given}");
@@ -927,7 +969,10 @@ mod tests {
     #[test]
     fn the_panel_s_window_loads_its_one_page() {
         let address = url("http://localhost:4747");
-        assert_eq!(panel_page(&address), url("http://localhost:4747/panel"));
+        assert_eq!(
+            Small::Panel.page(&address),
+            url("http://localhost:4747/panel")
+        );
         for to in [
             "http://localhost:4747/panel",
             "http://localhost:4747/panel?from=1#a",
@@ -935,7 +980,7 @@ mod tests {
             "about:srcdoc",
             "data:text/html,frame",
         ] {
-            assert!(panel_may_load(&url(to), &address), "{to}");
+            assert!(small_may_load(Small::Panel, &url(to), &address), "{to}");
         }
         for to in [
             "http://localhost:4747/",
@@ -948,7 +993,7 @@ mod tests {
             "tauri://localhost/",
             "vitrine://panel",
         ] {
-            assert!(!panel_may_load(&url(to), &address), "{to}");
+            assert!(!small_may_load(Small::Panel, &url(to), &address), "{to}");
         }
     }
 
@@ -976,7 +1021,7 @@ mod tests {
             let address = url(address);
             let pattern: UrlPattern = install_origin(&address).parse().unwrap();
             let form = page(&address, "/sessions?new=1").unwrap();
-            for own in [panel_page(&address), form] {
+            for own in [Small::Panel.page(&address), form] {
                 assert!(pattern.test(&own), "{own}");
                 assert!(is_install(&own, &address), "{own}");
             }
@@ -1103,6 +1148,34 @@ mod tests {
     }
 
     #[test]
+    fn the_capture_window_loads_its_page_and_not_the_panel_s() {
+        let address = url("http://localhost:4747/");
+        for small in Small::ALL {
+            assert_eq!(Small::of(small.label()), Some(small));
+            for page in Small::ALL {
+                let may = small_may_load(small, &page.page(&address), &address);
+                assert_eq!(may, small == page, "{small:?} {page:?}");
+            }
+        }
+        assert_eq!(Small::of("main"), None);
+        assert_eq!(
+            Small::Capture.page(&address),
+            url("http://localhost:4747/capture")
+        );
+        let capture = Link::Small(Small::Capture);
+        assert_eq!(link("vitrine://capture"), Some(capture));
+        // It brings no text.
+        for no in [
+            "vitrine://capture?text=x",
+            "vitrine://capture/x",
+            "vitrine://capture#x",
+        ] {
+            assert_eq!(link(no), None, "{no}");
+        }
+        assert_eq!(order("capture\n"), Some(Order::Small(Small::Capture)));
+    }
+
+    #[test]
     fn the_shortcut_only_shows_and_hides_the_panel() {
         let (soon, late) = (Duration::from_secs(60), Duration::from_secs(61));
         let shows = |reload| Turn::Show { reload };
@@ -1173,19 +1246,22 @@ mod tests {
             free: area(-1920.0, -200.0, 1920.0, 1080.0),
         };
         let screens = [first, second];
-        let at = |pointer| place(pointer, &screens, PANEL_SIZE);
+        let at = |pointer| place(pointer, &screens, Small::Panel.size());
         assert_eq!(at(Some((10.0, 10.0))), Some((510.0, 73.0)));
         assert_eq!(at(Some((-5.0, 300.0))), Some((-1170.0, -96.0)));
         // Nowhere known: the first screen.
         assert_eq!(at(Some((9000.0, 0.0))), at(Some((0.0, 0.0))));
         assert_eq!(at(None), at(Some((0.0, 0.0))));
-        assert_eq!(place(None, &[], PANEL_SIZE), None);
+        assert_eq!(place(None, &[], Small::Panel.size()), None);
         // One too small for it: its free corner.
         let small = Screen {
             whole: area(0.0, 0.0, 400.0, 300.0),
             free: area(0.0, 20.0, 400.0, 280.0),
         };
-        assert_eq!(place(None, &[small], PANEL_SIZE), Some((0.0, 20.0)));
+        assert_eq!(
+            place(None, &[small], Small::Panel.size()),
+            Some((0.0, 20.0))
+        );
     }
 
     #[test]
@@ -1200,7 +1276,7 @@ mod tests {
 
     #[test]
     fn a_test_s_orders() {
-        assert_eq!(order("panel\n"), Some(Order::Panel));
+        assert_eq!(order("panel\n"), Some(Order::Small(Small::Panel)));
         assert_eq!(order("menu 3"), Some(Order::Menu(3)));
         assert_eq!(
             order("link vitrine://open"),

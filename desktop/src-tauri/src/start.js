@@ -2,7 +2,8 @@
 (() => {
   // The page can tell that it is in the app, and which version.
   window.__VITRINE_DESKTOP__ = VERSION;
-  const inPanel = IN_PANEL;
+  // The command that hides a small window (the panel, quick capture); null in the main window.
+  const hides = SMALL_HIDES;
 
   // A link to another site opens in the default browser (new_window in rules.rs), but only
   // window.open asks for that on every platform: a plain link asks to load in place, and on a Mac
@@ -13,8 +14,8 @@
     const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
     if (!link || link.hasAttribute('download') || event.button > 1) return;
     const { href, origin, protocol, pathname } = new URL(link.href, location.href);
-    if (inPanel && origin === location.origin && pathname !== location.pathname) {
-      // The panel's window shows its one page (panel_may_load): any other page of Vitrine opens in
+    if (hides && origin === location.origin && pathname !== location.pathname) {
+      // A small window shows its one page (small_may_load): any other page of Vitrine opens in
       // the main window. The page's own router leaves a click alone that is dealt with.
       event.preventDefault();
       window.open(href, '_blank', 'noopener');
@@ -42,7 +43,7 @@
   // path from the session's folder; which folder and which program is not the page's to say. Last, a
   // drop (drops.rs): the app says `vitrine-dropped` on the window with the place, and the page asks
   // what was dropped, once, and for the content of a file of it.
-  if (!inPanel) {
+  if (!hides) {
     const ask = (command) => () => window.__TAURI_INTERNALS__.invoke(command);
     const tell = (command, given) => window.__TAURI_INTERNALS__.invoke(command, given);
     window.__VITRINE_DESKTOP_BRIDGE__ = Object.freeze({
@@ -59,11 +60,12 @@
     });
   }
 
-  // Escape in the panel: its page says so with this event, and the app hides the window and gives
-  // the keyboard back. The one command the panel's page may call.
-  if (inPanel) {
+  // Escape in a small window, or a prompt sent from the capture window: its page says so with this
+  // event, and the app hides the window and gives the keyboard back. The one command such a page may
+  // call.
+  if (hides) {
     window.addEventListener('vitrine-panel-hide', () => {
-      window.__TAURI_INTERNALS__.invoke('hide_panel').catch(() => {});
+      window.__TAURI_INTERNALS__.invoke(hides).catch(() => {});
     });
   }
 })();

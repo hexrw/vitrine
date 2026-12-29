@@ -527,6 +527,7 @@ mod tests {
                 hide: false,
             }),
             shortcut: None,
+            capture: None,
             login: None,
             work: 0,
         }
