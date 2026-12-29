@@ -26,6 +26,7 @@ import { findHosted, HostedError, hasTerminal, listHosted, toHosted } from '../c
 import { boardFactsFiles, withBoardFacts } from '../core/hosted-rows.ts';
 import { forgetDraft } from '../core/kept-drafts.ts';
 import { dropForRemoved } from '../core/lifecycle.ts';
+import { setLimitSwitch } from '../core/limit-wake.ts';
 import type { ImapOptions } from '../core/mail/imap.ts';
 import { forgetReadMark, listReadMarks } from '../core/read-marks.ts';
 import { repliesOf } from '../core/replies.ts';
@@ -821,6 +822,9 @@ export class TerminalBridge {
         },
         opts,
       );
+      if (typeof body.limitCarryOn === 'boolean') {
+        setLimitSwitch(db, session.id, body.limitCarryOn);
+      }
       // As `vitrine session new --trust`: answers the folder trust dialog once it shows, also
       // after a login shell kept Claude waiting. It runs on after the answer; a session that never
       // shows the dialog is left alone.

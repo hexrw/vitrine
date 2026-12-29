@@ -286,6 +286,7 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     ['POST', `${ONE}/wake`],
     ['POST', `${ONE}/open`],
     ['POST', `${ONE}/keep-awake`],
+    ['POST', `${ONE}/carry-on-after-limit`],
     ['POST', `${ONE}/continue`],
     ['POST', `${ONE}/compact`],
     ['POST', `${HOSTED}/after-sleep/:id/carry-on`],

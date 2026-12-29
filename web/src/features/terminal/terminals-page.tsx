@@ -59,6 +59,7 @@ import {
   useCompactHosted,
   useContinueHosted,
   useKeepAwake,
+  useLimitCarryOn,
   useOpenHosted,
   useWakeUpAction,
 } from '@/api/lifecycle';
@@ -655,6 +656,7 @@ export function TerminalsPage({
       : undefined;
   const openHosted = useOpenHosted();
   const keepAwake = useKeepAwake();
+  const limitCarryOn = useLimitCarryOn();
   const continueHosted = useContinueHosted();
   const archiveHosted = useArchiveHosted();
   const sendAnswer = useSendAnswer();
@@ -826,6 +828,11 @@ export function TerminalsPage({
       keepAwake.mutate(
         { id: s.id, on },
         { onError: fail(`${LIFECYCLE.keepAwake}: ${hostedTitle(s)}`) },
+      ),
+    limitCarryOn: (s, on) =>
+      limitCarryOn.mutate(
+        { id: s.id, on },
+        { onError: fail(`${WAKE_UP.carryOnSwitch}: ${hostedTitle(s)}`) },
       ),
     rename: (s, title) =>
       rename.mutate(

@@ -4967,6 +4967,12 @@ export interface HostedSession {
   /** Claude's own status from its live session file; null when not running or not known yet. */
   status: SessionStatus | null;
   waitingFor: string | null;
+  /**
+   * After a plan limit it is told once to go on, a minute after the reset: its own switch
+   * (POST /api/hosted-sessions/:id/carry-on-after-limit), else the setting limitCarryOn. Absent
+   * from an older server.
+   */
+  limitCarryOn?: boolean;
   /** Viewers attached now; 0 when the daemon is not running. */
   viewers: number;
   /**
@@ -5816,6 +5822,8 @@ export interface HostedSessionCreate {
   ticket?: string | { key: string; title?: string | null; url?: string | null } | null;
   /** false: no first prompt is made for the ticket, the session opens and waits. Default true. */
   startWork?: boolean;
+  /** Its own switch Carry on after a limit, from the start; absent: it follows limitCarryOn. */
+  limitCarryOn?: boolean;
   /**
    * The start options for this session (src/shared/start-options.ts), the whole record: absent,
    * the defaults (the settings startPermissionMode, startEffort, startAddDirs). Refused (409) when
@@ -9369,6 +9377,8 @@ export interface RoutineView {
   acceptedAt: number | null;
   /** When it next runs; null on demand, paused, proposed or done. */
   nextAt: number | null;
+  /** That time has come and waits while the plan's share is kept; absent when it does not. */
+  held?: PlanHeld;
   /** Its latest run, if any. */
   lastRun: RoutineRunView | null;
   /** Its runs today, against its own cap. */

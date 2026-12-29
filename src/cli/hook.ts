@@ -102,6 +102,7 @@ import { chatHooksEdit, installedChatHooks } from '../hooks/chat-hooks.ts';
 import { compactNote } from '../hooks/compact.ts';
 import { correctionNote, failureNote } from '../hooks/improve.ts';
 import { settingsPlan } from '../hooks/install-plan.ts';
+import { limitsPromptNote } from '../hooks/limits.ts';
 import { claudeJsonPath, syncMcpEntry } from '../hooks/question-tool.ts';
 import { type Notice, notices, ruleContext } from '../hooks/rules.ts';
 import { endOfWorkNote, noteTold, sectionsBlock } from '../hooks/sections.ts';
@@ -326,6 +327,16 @@ function wakeNews(sid: string, text: string): string | null {
     return wakePromptNote(open(), sid, text);
   } catch (error) {
     logError('wake', error);
+    return null;
+  }
+}
+
+/** The plan's limits, when use runs ahead (src/hooks/limits.ts), once per period. Never fails it. */
+async function limitsNews(sid: string): Promise<string | null> {
+  try {
+    return await limitsPromptNote(open(), sid);
+  } catch (error) {
+    logError('limits', error);
     return null;
   }
 }
@@ -703,6 +714,7 @@ async function prompt(data: Data): Promise<string | null> {
     iconNews(sid, { prompt: str(data.prompt) ?? '' }),
     wakeNews(sid, str(data.prompt) ?? ''),
     selfDropped(sid, str(data.prompt) ?? ''),
+    await limitsNews(sid),
     await correctionNews(sid, str(data.prompt) ?? '', said),
     await settleNews(sid, str(data.prompt) ?? '', said),
   );

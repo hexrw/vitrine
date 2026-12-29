@@ -176,6 +176,23 @@ describe('a row', () => {
   });
 });
 
+test('one held for the plan’s limits says until when and why', () => {
+  const held = {
+    why: 'plan-share' as const,
+    about: 'five-hour' as const,
+    until: NOW + HOUR,
+    left: 12,
+    ahead: null,
+  };
+  const r = routine({ nextAt: NOW - HOUR, held });
+  expect(nextWords(r, NOW, fmt)).toBe(
+    `Held until ${fmt.when(NOW + HOUR)}: 12% of the 5-hour window is left, kept for you`,
+  );
+  expect(nextWords({ ...r, held: { ...held, left: 0, until: null } }, NOW, fmt)).toBe(
+    'Held until the plan has room: the 5-hour window is used up',
+  );
+});
+
 describe('the order', () => {
   test('what needs the owner first (proposals, then paused after failures), then by the next run', () => {
     const list = [

@@ -96,6 +96,8 @@ export interface MasterContext {
   caller?: Caller;
   /** The conversation's earlier messages, oldest first, without this answer (undo_last_change). */
   earlier?: () => MasterMessage[];
+  /** Why no session may be started at once now (the plan's share kept for the owner), or null. */
+  planHeld?: () => string | null;
   /** Writes an earlier message again (an undo marks its change lines) and shows it. */
   save?: (message: MasterMessage) => void;
 }
@@ -1069,6 +1071,8 @@ async function startRightAway(
     key,
   );
   if (!verdict.now || verdict.by !== 'right-away') return null;
+  // The plan's share is kept for the owner: a card, which their press starts at any time.
+  if (ctx.planHeld?.()) return null;
   if (step) ctx.message.steps.push(step);
   const card = addCard(ctx.db, {
     messageId: ctx.message.id,
@@ -1088,6 +1092,10 @@ async function startRightAway(
     note: 'Started now (the owner chose Act right away); the chat shows it with Stop and archive it.',
   };
 }
+
+/** Why a session to start is a card. */
+const pressWhy = (ctx: MasterContext): string =>
+  ctx.planHeld?.() ?? 'a session always starts on your press';
 
 /** What a new session may be asked to run in: a terminal, or the Agent SDK. */
 const KINDS = ['terminal', 'sdk'] as const;
@@ -1170,7 +1178,7 @@ async function runStartSession(
       kind: 'resume',
       state: 'open',
       payload,
-      why: 'a session always starts on your press',
+      why: pressWhy(ctx),
       now,
     });
     ctx.changed();
@@ -1224,7 +1232,7 @@ async function runStartSession(
     kind: 'start',
     state: 'open',
     payload,
-    why: ticketNever ?? 'a session always starts on your press',
+    why: ticketNever ?? pressWhy(ctx),
     now,
   });
   ctx.message.steps.push(step);

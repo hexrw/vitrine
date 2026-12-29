@@ -33,7 +33,7 @@ import { type ChosenControls, sdkControls } from './sdk-controls';
 import { continueEntry, type SessionCan, sessionCan } from './session-can';
 import type { GroupChoices } from './session-groups';
 import { noTerminal, paneOf, removeWords } from './session-kind';
-import { nextWakeUp, whenWords } from './wake-ups';
+import { nextWakeUp, wakeUpActs } from './wake-ups';
 
 export type SessionAction =
   | 'open'
@@ -64,6 +64,7 @@ export type SessionAction =
   | 'remind'
   | 'makeRoutine'
   | 'keepAwake'
+  | 'limitCarryOn'
   | 'autoAccept'
   | 'setMode'
   | 'setModel'
@@ -264,6 +265,16 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
           label: LIFECYCLE.keepAwake,
           group: 'state',
           checked: s.keepAwake === true,
+        },
+    // An older server has no such switch.
+    archived || s.limitCarryOn === undefined
+      ? null
+      : {
+          id: 'limitCarryOn',
+          label: WAKE_UP.carryOnSwitch,
+          group: 'state',
+          note: WAKE_UP.carryOnSwitchAbout,
+          checked: s.limitCarryOn,
         },
     archived ? null : autoAcceptEntry(s, ctx.away === true),
     // Through the Agent SDK: its permission mode and its model, as its header's menus.
@@ -534,13 +545,15 @@ function wakeUpEntries(s: HostedSession, ctx: SessionMenuContext): MenuEntry<Ses
   const running = s.state === 'running';
   const busy = running && s.status === 'busy';
   const waits = running && s.status === 'waiting';
-  const branch = w.as === 'branch';
+  // Neither touches the session itself, whatever it does now.
+  const branch = w.as === 'branch' || w.as === 'start';
+  const acts = wakeUpActs(w, ctx.now ?? Date.now());
   return [
     {
       id: 'wakeUpNow',
-      label: WAKE_UP.wakeNow,
+      label: acts.now,
       group: 'state',
-      note: branch ? WAKE_UP.wakeBranchNote : WAKE_UP.wakeNowNote,
+      note: acts.note,
       disabled: !ctx.daemon
         ? ROW_MENU.noDaemon
         : branch
@@ -555,7 +568,7 @@ function wakeUpEntries(s: HostedSession, ctx: SessionMenuContext): MenuEntry<Ses
     },
     {
       id: 'cancelWakeUp',
-      label: WAKE_UP.cancel(whenWords(w.at, ctx.now ?? Date.now())),
+      label: acts.cancel,
       name: WAKE_UP.cancelName,
       group: 'state',
     },

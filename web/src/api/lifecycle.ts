@@ -58,6 +58,19 @@ export function useKeepAwake() {
   });
 }
 
+/** Carry on after a limit: the session's own switch, over the setting limitCarryOn. */
+export function useLimitCarryOn() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, on }: { id: string; on: boolean }) =>
+      hostedApi<HostedSessionResponse>(path(id, 'carry-on-after-limit'), post({ on })).then(
+        (r) => r.session,
+      ),
+    onSuccess: (session) => patchList(client, session),
+    onSettled: () => client.invalidateQueries({ queryKey: HOSTED_KEY }),
+  });
+}
+
 /** Continue: the short prompt to a session a forced restart cut off in the middle of a turn. */
 export function useContinueHosted() {
   const client = useQueryClient();

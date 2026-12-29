@@ -1287,7 +1287,13 @@ export const WAKE_UP = {
     'day-spend': 'today’s spend for scheduled work is reached',
     'wake-spend': 're-reading it would cost more than a wake-up may',
     failed: 'the note could not be typed',
+    'plan-share': 'your plan’s limits',
+    'limit-again': 'the plan limit stopped it again right after it carried on',
+    'no-reset': 'when the plan limit resets is not known',
   } as Record<string, string>,
+  /** Due, and held so that some of the 5-hour window stays the person's. */
+  dueHeld: (until: string | null) =>
+    until ? `Waits for your plan’s limits until ${until}` : 'Waits for your plan’s limits',
   /** The same for one in a branch. */
   branchFailed: 'the branch could not be made',
   /** How it wakes. */
@@ -1296,6 +1302,7 @@ export const WAKE_UP = {
     compacted: 'compacted first',
     fresh: 'as a fresh session',
     branch: 'as a branch',
+    start: 'starts a session',
   } as Record<string, string>,
   /** What the wake will read again. */
   rereads: (tokens: string) => `re-reads ${tokens}`,
@@ -1318,6 +1325,27 @@ export const WAKE_UP = {
   setBy: (who: string, when: string) =>
     `Set by ${who === 'session' ? 'this session' : who} ${when}`,
   chain: (n: number) => `wake-up ${n} in a row`,
+  /** One Vitrine made: a plan limit stopped the session (docs/scheduling.md). */
+  limit: {
+    stopped: 'Stopped by the plan limit',
+    carriesOn: (when: string) => `Stopped by the plan limit; carries on at ${when}`,
+    detail: (o: { stopped: string; when: string; in: string; cost: string | null }) =>
+      `A plan limit stopped it at ${o.stopped}. Vitrine tells it to go on at ${o.when} (${o.in}), a minute after the reset.${o.cost ? ` ${o.cost}` : ''}`,
+    setBy: (when: string) => `Set by Vitrine ${when}`,
+    now: 'Carry on now',
+    nowNote: 'Types the prompt to go on now, whatever the caps and the limit',
+    cancel: 'Do not carry on after the limit',
+  },
+  /** The switch in a session's menu, and New session's start option. */
+  carryOnSwitch: 'Carry on after a limit',
+  carryOnSwitchAbout:
+    'When a plan limit stops it, Vitrine tells it once to go on, a minute after the reset.',
+  /** One that starts a session another one asked for. */
+  startCost: 'A new session starts; this one is not woken.',
+  startNow: 'Start it now',
+  startNowNote: 'Starts the session it asked for now, whatever the plan has left',
+  startCancel: 'Do not start the session it asked for',
+  started: 'Started the session it asked for',
   /** The menus' entries. */
   wakeNow: 'Wake now with its note',
   wakeNowNote: 'Types its note into the session now, whatever the caps',

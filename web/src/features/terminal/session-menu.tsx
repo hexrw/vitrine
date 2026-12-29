@@ -60,6 +60,7 @@ import {
   SquareCheck,
   SquareTerminal,
   TextQuote,
+  TimerReset,
   Trash2,
   Undo2,
 } from 'lucide-react';
@@ -140,6 +141,7 @@ export const SESSION_ICONS: Partial<Record<DrawnAction, LucideIcon>> = {
   cancelSelf: Undo2,
   carryOn: MoonStar,
   keepAwake: Coffee,
+  limitCarryOn: TimerReset,
   autoAccept: ShieldCheck,
   setMode: ShieldQuestion,
   setModel: Cpu,
@@ -292,6 +294,9 @@ export function useSessionRunner(
         return;
       case 'keepAwake':
         actions.keepAwake(s, s.keepAwake !== true);
+        return;
+      case 'limitCarryOn':
+        actions.limitCarryOn(s, s.limitCarryOn !== true);
         return;
       case 'autoAccept':
         // While the setting accepts nothing, the way to it: a switch would do nothing.

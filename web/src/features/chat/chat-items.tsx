@@ -202,7 +202,9 @@ export function PromptBubble({
         ) : wakeUp ? (
           <p className="flex items-center gap-1.5 text-muted-foreground text-xs">
             <AlarmClock aria-hidden="true" className="size-3.5" />
-            {CHAT.wakeUp(here(wakeUp.asked), here(wakeUp.due))}
+            {wakeUp.limit
+              ? CHAT.limitCarryOn(here(wakeUp.asked))
+              : CHAT.wakeUp(here(wakeUp.asked), here(wakeUp.due))}
           </p>
         ) : carryOn ? (
           <p className="flex items-center gap-1.5 text-muted-foreground text-xs">

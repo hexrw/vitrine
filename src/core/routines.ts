@@ -24,6 +24,7 @@ import type {
   AppSettings,
   HostedRoutineMark,
   HostedStartOptions,
+  PlanHeld,
   RoutineAction,
   RoutineCalendarItem,
   RoutineMissed,
@@ -1175,6 +1176,8 @@ export function routineView(
   settings: Partial<AppSettings>,
   now: number,
   prefs: TimePrefs = {},
+  /** What holds back a run that starts by itself now (src/server/plan-gate.ts). */
+  held: PlanHeld | null = null,
 ): RoutineView {
   const own = limitsOf(r, routineLimits(settings));
   const next = routineEntries(db, r.id, ['active']).find((e) => entryPayload(e).trigger !== 'now');
@@ -1209,6 +1212,8 @@ export function routineView(
     updatedAt: r.updatedAt,
     acceptedAt: r.acceptedAt,
     nextAt: next?.nextAt ?? null,
+    // It came due and waits for the plan's kept share.
+    ...(next?.why === 'plan-share' && held ? { held } : {}),
     lastRun: last ? runView(last) : null,
     runsToday: runsStartedSince(db, dayStart(now), r.id).length,
     permissionMode: modeOf(r),

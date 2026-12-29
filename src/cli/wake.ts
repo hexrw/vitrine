@@ -90,6 +90,7 @@ const AS_WORDS: Record<WakeAs, string> = {
   compacted: 'compacted first',
   fresh: 'as a fresh session',
   branch: 'as a branch',
+  start: 'starts a session',
 };
 
 /** The lines that tell the session what the wake will read again, and what it can do about it. */

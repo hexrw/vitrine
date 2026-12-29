@@ -55,7 +55,7 @@ import { call, DaemonUnavailable, hello } from '../daemon/client.ts';
 import { herdrInstalled, herdrPanes, importHerdr } from '../daemon/herdr.ts';
 import { Notifier } from '../daemon/notify.ts';
 import { accountCheck, asksAccount } from './account.ts';
-import { AfterSleep } from './after-sleep.ts';
+import { AfterSleep, planLimitHit } from './after-sleep.ts';
 import { ChangeHub, createApp } from './app.ts';
 import { MacAwake, type MacAwakeOptions } from './awake/keeper.ts';
 import { ChatLive } from './chat-live.ts';
@@ -83,7 +83,8 @@ import { PromptAudit } from './improve/audit.ts';
 import { Reviewer, type ReviewerOptions } from './improve/service.ts';
 import { InboxEvents } from './inbox-events.ts';
 import { lifecycleSweep } from './lifecycle.ts';
-import { PlanLimitsService, readAlone } from './limits.ts';
+import { LimitCarryOn } from './limit-carry-on.ts';
+import { PlanLimitsService, readAlone, resetClock, spentReset } from './limits.ts';
 import { LinkBoard } from './link/board.ts';
 import { LinkClient } from './link/client.ts';
 import { LinkDoor } from './link/door.ts';
@@ -105,6 +106,7 @@ import { MoveIn } from './move/in.ts';
 import { MoveOut } from './move/out.ts';
 import { isMovePath } from './move/routes.ts';
 import { LINK_MOVES } from './move/words.ts';
+import type { Gate } from './plan-gate.ts';
 import { Pairing } from './remote/pairing.ts';
 import { isOpenRemotePath, openRemoteApp, REMOTE_PREFIX, warnOwner } from './remote/routes.ts';
 import { RemoteAccess } from './remote/switch.ts';
@@ -390,6 +392,11 @@ export function serve({
     readAlone: () => readAlone({ ...helperOptions, folder: helperFolder() }),
   });
   watchTurns(planLimits.watcher());
+  // What starts by itself asks here first (docs/scheduling.md, "The plan's share kept for you").
+  const planGate: Gate = (kind, now) => {
+    planLimits.look();
+    return planLimits.held(kind, now);
+  };
   // Who sends the system notifications (desktop-lease.ts): right from the start, whatever a server
   // that was cut off left in the store.
   const lease = new DesktopLease(db);
@@ -458,6 +465,13 @@ export function serve({
     folder: masterFolder(),
     // A check-in holds two hours after the helper met the usage limits, as the reviewer does.
     limitSeen: () => helper.limitWarnedAt(),
+    // Nor does it start anything by itself while the plan's share is kept for the owner.
+    planHeld: (kind) => {
+      const now = Date.now();
+      const held = planGate(kind, now);
+      const time = (at: number) => resetClock(at, now, timePrefs(getSettings(db)));
+      return held && `${heldLine(held, time).replace('Held', 'held')}; your press starts it now`;
+    },
     // Answer cards go through To do's own functions: the held requests, the answers' delivery.
     answers: serverAnswers(db, chat, (ids) => hub.notify(ids)),
     ...masterOptions,
@@ -509,6 +523,7 @@ export function serve({
   const afterSleep: AfterSleep = new AfterSleep({
     db,
     notify: (ids) => hub.notify(ids),
+    limitHit: (now) => planLimitHit(db, now) || planGate('carry-on', now) !== null,
     others: {
       daySpent: (now) => scheduler.scheduledSpentToday(now),
       routinesRunning: () => scheduler.routines.running(),
@@ -522,6 +537,12 @@ export function serve({
     index: (sid, cwd) => void indexer.request(sid, cwd),
     afterSleep,
     selfControl,
+    gate: planGate,
+    limitCarryOn: new LimitCarryOn({
+      db,
+      stopped: (stop) => planLimits.stopped(stop),
+      resetKnown: (stop, now) => spentReset(db, stop.window, now),
+    }),
     // The master's scheduled check-ins ride on this clock (docs/master.md, "Check-ins").
     // So do messages waiting for a session's turn to end (send_when_idle).
     checkIns: async (now, settled) => {

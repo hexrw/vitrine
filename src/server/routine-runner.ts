@@ -77,7 +77,7 @@ import { DaemonUnavailable } from '../daemon/client.ts';
 import { defaultsRefusal, startOptionsRefusal } from '../daemon/protocol.ts';
 import { isDefaultStart, startDefaults } from '../shared/start-options.ts';
 import { clockText } from '../shared/time-format.ts';
-import type { AppSettings, HostedSession } from '../shared/types.ts';
+import type { AppSettings, HostedSession, PlanHeld } from '../shared/types.ts';
 import { resetClock } from './limits.ts';
 import { type Gate, storeGate } from './plan-gate.ts';
 import { tidyRuns } from './routine-tidy.ts';
@@ -187,6 +187,11 @@ export class RoutineRunner {
     } catch {
       return null;
     }
+  }
+
+  /** What holds back a run through Claude now, for the routines' pages; null when nothing does. */
+  heldNow(now: number): PlanHeld | null {
+    return this.#gate('routine', now);
   }
 
   /** What a run has spent so far at list price (to its end once ended), or null when not known. */

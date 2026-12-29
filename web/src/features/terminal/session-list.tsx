@@ -130,6 +130,8 @@ export interface SessionListActions {
   /** Out of the archive, still asleep. */
   bringBack(session: HostedSession): void;
   keepAwake(session: HostedSession, on: boolean): void;
+  /** Told once to go on when a plan limit that stopped it has reset. */
+  limitCarryOn(session: HostedSession, on: boolean): void;
   /**
    * The session's own switch: its permission prompts accepted by themselves. On asks first;
    * `via` says where it was asked for (the record of who switched it).

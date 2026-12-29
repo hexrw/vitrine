@@ -205,6 +205,11 @@ export interface MasterOptions {
   eventsEveryMs?: number;
   /** The helper's newest usage-limit warning: a check-in holds two hours after one, as the reviewer. */
   limitSeen?: () => number | null;
+  /**
+   * Why work of this kind may not start by itself now, in words, or null (src/server/plan-gate.ts):
+   * a scheduled check-in, a session it would start at once.
+   */
+  planHeld?: (kind: 'check-in' | 'master') => string | null;
 }
 
 const startOfDay = (ms: number) => new Date(ms).setHours(0, 0, 0, 0);
@@ -614,6 +619,7 @@ export class Master {
     const ctx = {
       db,
       now: () => this.#now(),
+      planHeld: () => this.#o.planHeld?.('master') ?? null,
       hosted: this.#o.hosted,
       notify: () => this.#o.notify(),
       message,
@@ -1098,6 +1104,7 @@ export class Master {
     if (spentSince(db, startOfDay(now)).costUsd >= s.cap) return 'budget';
     if (this.#limitNear(now)) return 'limit';
     if (by === 'schedule') {
+      if (this.#o.planHeld?.('check-in')) return 'limit';
       const sent = lastCheckIn(db, (c) => c.outcome === 'sent');
       if (sent && now - sent.at < APART_MS) return 'recent';
     }

@@ -279,6 +279,7 @@ export const MENUS: {
     // Its page, Routines, is Advanced mode's.
     makeRoutine: 'advanced',
     keepAwake: 'both',
+    limitCarryOn: 'both',
     autoAccept: 'advanced',
     // What an Agent SDK session runs with, which its header shows in both modes.
     setMode: 'both',
