@@ -140,7 +140,11 @@ export function TodoRow({
                 {ended && <span>{SESSION_ENDED}</span>}
                 {r.kind === 'action' && r.where && <Where where={r.where} />}
               </p>
-              <h3 id={titleId} className="break-words type-card-title">
+              <h3
+                id={titleId}
+                // Under a line that says it, it is there for a screen reader alone.
+                className={cn('break-words type-card-title', line && 'sr-only')}
+              >
                 {r.text}
               </h3>
             </div>
