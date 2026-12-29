@@ -14,6 +14,7 @@ import { COMPUTERS_PALETTE } from './glossary-computers';
 import { REMOTE_PALETTE } from './glossary-remote';
 import { inboxMenu, inboxPageMenu } from './inbox-menu';
 import { KEYMAP, SCOPES } from './keymap';
+import { lessonMenu } from './long';
 import {
   COLUMN,
   columnShows,
@@ -107,6 +108,7 @@ const BUILT: Record<string, MenuName | keyof typeof PAGE_MENUS> = {
   preparedMenu: 'prepared',
   messageMenu: 'message',
   savedMenu: 'saved',
+  lessonMenu: 'lesson',
   improvementMenu: 'improvement',
   changeMenu: 'change',
   memoryMenu: 'memory',
@@ -156,6 +158,8 @@ const MENU_ENTRIES: Record<MenuName, string[]> = {
     ...sessionMenu(hosted(), ctx({ open: true, list: 'shown' })),
     ...sessionMenu(hosted({ status: 'busy' }), ctx({ open: true, view: 'terminal' })),
     ...sessionMenu(hosted({ backing: 'chat' }), ctx({ open: true, view: 'chat' })),
+    ...sessionMenu(hosted({ long: null }), ctx()),
+    ...sessionMenu(hosted({ long: { mode: 'long' } }), ctx()),
     ...sessionMenu(hosted({ state: 'sleeping', status: null }), ctx()),
     ...sessionMenu(hosted({ state: 'sleeping', archivedAt: 1 }), ctx()),
     // A carry-on held after the Mac slept: Carry on.
@@ -302,6 +306,12 @@ const MENU_ENTRIES: Record<MenuName, string[]> = {
     ...preparedMenu({ index: 0, count: 2 }, { sendRefusal: null, saved: true }),
     ...preparedMenu({ index: 1, count: 2 }, { sendRefusal: 'Not now.', saved: false }),
   ]),
+  lesson: withSubs(
+    (['kept', 'candidate', 'dropped', 'merged'] as const).flatMap((state) => [
+      ...lessonMenu({ state, pinned: false }),
+      ...lessonMenu({ state, pinned: true }),
+    ]),
+  ),
   saved: withSubs([
     ...savedMenu({ scope: 'global' }, { project: 'p1' }),
     ...savedMenu({ scope: 'p1' }, { project: null }),

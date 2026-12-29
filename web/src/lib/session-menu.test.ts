@@ -280,6 +280,25 @@ describe('a row’s menu, by state', () => {
     expect(ids(sessionMenu(hosted({ selfControl: null }), ctx()))).not.toContain('cancelSelf');
   });
 
+  test('long-living: made at the computer alone, back to normal from a phone too', () => {
+    const of = (over: Partial<HostedSession>, away = false) =>
+      sessionMenu(hosted(over), ctx({ away })).filter((e) =>
+        ['makeLong', 'backToNormal'].includes(e.id),
+      );
+    expect(of({ long: null })).toMatchObject([
+      { id: 'makeLong', label: 'Make long-living…', group: 'state', disabled: null },
+    ]);
+    expect(of({ long: null }, true)).toMatchObject([
+      { id: 'makeLong', disabled: 'Only on the Mac.' },
+    ]);
+    const long = of({ long: { mode: 'long' } }, true);
+    expect(long).toMatchObject([{ id: 'backToNormal', label: 'Back to normal' }]);
+    expect(long[0]?.disabled ?? null).toBeNull();
+    // A server that does not know them, and an archived session: neither.
+    expect(of({})).toEqual([]);
+    expect(of({ long: null, archivedAt: 1 })).toEqual([]);
+  });
+
   test('a held carry-on: Carry on, after the wake-ups, refused where the route refuses', () => {
     const carryOn = {
       id: 'c-0123456789abcdef',
@@ -886,6 +905,16 @@ describe('the session page’s menu (/s/$id)', () => {
       label: 'Carry on',
       note: 'Types one prompt so it carries on from where it stopped, whatever the cache',
     });
+  });
+
+  test('Make long-living… or Back to normal, once the server says which it is', () => {
+    const long = (value: boolean, archived = false) =>
+      pageMenu({ ...page, archived }, { rename: false, resume: false, long: value })
+        .map((e) => e.id)
+        .filter((id) => id === 'makeLong' || id === 'backToNormal');
+    expect(long(false)).toEqual(['makeLong']);
+    expect(long(true)).toEqual(['backToNormal']);
+    expect(long(true, true)).toEqual([]);
   });
 
   test('Rename with its key where the page renames in place, the resume command where asked', () => {

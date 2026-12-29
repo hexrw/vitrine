@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { ApiError } from '@/api/client';
 import { useMarkViewed } from '@/api/item-mutations';
 import { activityQuery } from '@/api/page-queries';
@@ -18,6 +18,7 @@ import { looking } from '@/features/terminal/looking';
 import { HeavyNotice } from '@/features/usage/heavy-notice';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { usePhoneLayout } from '@/hooks/use-phone';
+import { loadLongBlock } from '@/lazy';
 import { CHAT } from '@/lib/glossary-chat';
 import { ERRORS } from '@/lib/glossary-errors';
 import { ROW_MENU } from '@/lib/glossary-menus';
@@ -44,6 +45,8 @@ import { SessionViews, useHostedRecord, useOpenPane } from './session-views';
 import { useContinueHere, useSessionCan } from './use-continue-here';
 import { useExhibitKeys } from './use-exhibit-keys';
 import { runOpen, useOpenWith } from './use-open-with';
+
+const LongBlock = lazy(() => loadLongBlock().then((m) => ({ default: m.LongBlock })));
 
 const isNotFound = (error: unknown): boolean => error instanceof ApiError && error.notFound;
 
@@ -226,6 +229,7 @@ export function SessionPage({ id }: { id: string }) {
             onRename={() => setRenaming(true)}
             carryOn={data.carryOns?.find((c) => c.state === 'held') ?? null}
             liveWhere={data.liveWhere}
+            long={data.long}
           />
         </>
       }
@@ -269,6 +273,11 @@ export function SessionPage({ id }: { id: string }) {
             {/* Hosted, its terminal is the bar's Terminal view; otherwise where it runs, or
                 Continue in Vitrine. */}
             {!hosted && <SessionTerminal session={session} liveWhere={data.liveWhere} />}
+            {data.long && (
+              <Suspense fallback={null}>
+                <LongBlock sessionId={session.id} />
+              </Suspense>
+            )}
             <ScheduledBlock
               selfControl={data.selfControl}
               wakeUps={data.wakeUps}

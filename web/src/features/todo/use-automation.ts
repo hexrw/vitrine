@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { useCarryOn, useWakeUpAction } from '@/api/lifecycle';
+import { useLongWrite } from '@/api/long';
 import { useRoutineCall } from '@/api/routines';
 import { useLeaveTodo } from '@/api/todo';
 import { toastFailure } from '@/features/errors/toast-failure';
@@ -19,6 +20,7 @@ export function useAutomationActs(): {
   const wake = useWakeUpAction();
   const carryOn = useCarryOn();
   const leave = useLeaveTodo();
+  const charter = useLongWrite();
   const [busy, setBusy] = useState(false);
   const call = (a: TodoAutomation, main: boolean): Promise<unknown> | null => {
     switch (a.kind) {
@@ -40,6 +42,13 @@ export function useAutomationActs(): {
       case 'carry-on':
         if (!main) return leave.mutateAsync(a.key);
         return a.scheduleId ? carryOn.mutateAsync(a.scheduleId) : null;
+      case 'charter':
+        return a.sessionId && a.textId
+          ? charter.mutateAsync({
+              id: a.sessionId,
+              write: { to: 'charter', body: { act: main ? 'keep' : 'drop', id: a.textId } },
+            })
+          : null;
     }
   };
   return {

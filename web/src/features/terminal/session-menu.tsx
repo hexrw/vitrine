@@ -33,6 +33,7 @@ import {
   FolderOutput,
   FolderPlus,
   FoldVertical,
+  Infinity as InfinityIcon,
   Keyboard,
   LayoutGrid,
   type LucideIcon,
@@ -97,6 +98,8 @@ import { openAsk } from '../ask/ask-store';
 import { openBranch } from '../branch/branch-store';
 import { openIconPicker } from '../icons/picker-host';
 import { useSessionInbox } from '../inbox/inbox-mark';
+import { openLong } from '../long/long-store';
+import { useBackToNormal } from '../long/use-long-mode';
 import { useOfferActions } from '../palette/page-actions';
 import { openRemind } from '../reminders/remind-store';
 import { isPairedDevice } from '../remote/caller';
@@ -141,6 +144,8 @@ export const SESSION_ICONS: Partial<Record<DrawnAction, LucideIcon>> = {
   carryOn: MoonStar,
   keepAwake: Coffee,
   autoAccept: ShieldCheck,
+  makeLong: InfinityIcon,
+  backToNormal: Undo2,
   setMode: ShieldQuestion,
   setModel: Cpu,
   withoutTerminal: MessageSquareCode,
@@ -207,6 +212,7 @@ export function useSessionRunner(
   const navigate = useNavigate();
   const carryOn = useCarryOnAction();
   const control = useSdkControl();
+  const backToNormal = useBackToNormal();
   return (s: HostedSession, id: SessionAction | BarAction, arg?: string): void => {
     switch (id) {
       case 'open':
@@ -328,6 +334,12 @@ export function useSessionRunner(
         return;
       case 'branch':
         openBranch({ ref: s.id, title: hostedTitle(s), session: s, point: null });
+        return;
+      case 'makeLong':
+        openLong({ ref: s.id, title: hostedTitle(s) });
+        return;
+      case 'backToNormal':
+        backToNormal(s.id, hostedTitle(s));
         return;
       case 'ask':
         openAsk({ ref: s.id, title: hostedTitle(s), session: s });

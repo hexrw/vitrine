@@ -1333,6 +1333,30 @@ export const WAKE_UP = {
     n === 1 ? '1 wake-up, cancelled when archived' : `${n} wake-ups, cancelled when archived`,
 } as const;
 
+/** Long-living sessions (docs/long-living.md): the menus, New session and the mark on a card. */
+export const LONG = {
+  name: 'Long-living',
+  markAbout: 'Long-living: it keeps a memory of its own, which comes back after every compaction',
+  make: 'Make long-living…',
+  title: (title: string) => `Make “${title}” long-living`,
+  makeButton: 'Make long-living',
+  about:
+    'For work of days or weeks. It keeps what it is for in your words, what it learned, and where the work stands; all three come back to it after every compaction. You read and change them on its page.',
+  purpose: 'What is it for?',
+  purposeAbout: 'The job it keeps doing, in a sentence or two. You can write it later on its page.',
+  before: (purpose: string) => `Its memory from before comes back as it was: “${purpose}”`,
+  startAbout:
+    'Keeps a memory of its own for work of days or weeks, which comes back after every compaction.',
+  made: (title: string) => `“${title}” is long-living`,
+  normal: 'Back to normal',
+  normalNote: 'Keeps its memory, which no longer comes back to it',
+  normalNow: (title: string) => `“${title}” is a normal session again`,
+  keptAll: 'Its memory stays on its page.',
+  undo: 'Undo',
+  cancel: 'Cancel',
+  failed: 'Could not change it',
+} as const;
+
 /**
  * What a session asked for itself, once its turn has ended (docs/sessions.md, "A session ends
  * itself"): the mark on its row and bar, the Scheduled block's line and its Cancel.

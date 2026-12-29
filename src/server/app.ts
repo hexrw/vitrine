@@ -157,7 +157,7 @@ import { inboxRoutes } from './inbox-routes.ts';
 import { KeptAnswer } from './kept-answer.ts';
 import type { PlanLimitsService } from './limits.ts';
 import type { LoadLog } from './load-log.ts';
-import { longRoutes } from './long-routes.ts';
+import { longModeOf, longRoutes } from './long-routes.ts';
 import { machineRoutes } from './machine-routes.ts';
 import { ownerOnlyRoutes } from './owner-only.ts';
 import { reminderRoutes } from './reminder-routes.ts';
@@ -726,6 +726,7 @@ export function createApp({
       })),
       selfControl: asked ? selfView(asked) : null,
       carryOns: carryOnViews(db, id, Date.now()),
+      long: longModeOf(db, id),
       ...threadFacts(db, id),
     } satisfies SessionResponse);
   });

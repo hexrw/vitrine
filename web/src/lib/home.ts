@@ -205,8 +205,8 @@ function todoLines(todo: HomeTodo, kinds: 'first' | 'last'): HomeLine[] {
         what: AUTOMATION.kinds[a.kind].what,
         text: a.why || null,
         at: a.at,
-        // A wake-up or a carry-on held is its session's; a routine stands under its own name.
-        ...(a.kind === 'wake-held' || a.kind === 'carry-on'
+        // A wake-up or a carry-on held, and a proposal, is its session's; a routine stands under its own name.
+        ...(a.kind === 'wake-held' || a.kind === 'carry-on' || a.kind === 'charter'
           ? { session: a.sessionId ?? automationKey(a) }
           : {}),
       }),

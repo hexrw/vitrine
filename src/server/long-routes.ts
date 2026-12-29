@@ -31,7 +31,12 @@ import {
 } from '../core/long/memory.ts';
 import { getSession } from '../core/store.ts';
 import { CHARTER_PARTS } from '../shared/long.ts';
-import type { LongCharterPart, LongLessonVersionsResponse, LongResponse } from '../shared/types.ts';
+import type {
+  LongCharterPart,
+  LongLessonVersionsResponse,
+  LongMode,
+  LongResponse,
+} from '../shared/types.ts';
 import { callerOf } from './gate.ts';
 
 const AT = '/api/sessions/:id/long';
@@ -61,6 +66,12 @@ interface Whose {
   sessionId: string | null;
   hostedId: string | null;
   title: string;
+}
+
+/** Whether a session has a lasting memory, and whether it is in use: what its page asks before it reads it. */
+export function longModeOf(db: Db, sessionId: string): { mode: LongMode } | null {
+  const memory = memoryOf(db, sessionId);
+  return memory ? { mode: memory.mode as LongMode } : null;
 }
 
 export function longRoutes(

@@ -29,9 +29,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
+import { Textarea } from '@/components/ui/textarea';
+import { isPairedDevice } from '@/features/remote/caller';
 import { WordsEditor } from '@/features/settings/words-editor';
 import { useSettled } from '@/hooks/use-settled';
-import { TERMINAL } from '@/lib/glossary-terminal';
+import { ONLY_ON_MAC } from '@/lib/glossary';
+import { LONG, TERMINAL } from '@/lib/glossary-terminal';
+import { longRequest, purposeOf } from '@/lib/long-start';
 import {
   backingRequest,
   backingRow,
@@ -67,13 +72,17 @@ const ROW_LIST = 'min-w-56 [&_[data-radix-select-viewport]]:min-w-0';
 
 /** The part's state: what is chosen for this session, and the record a create sends. */
 export function useStartOptions() {
-  const sdkOn = useQuery(settingsQuery).data?.settings.sdkSessions === true;
+  const settings = useQuery(settingsQuery).data?.settings;
+  const sdkOn = settings?.sdkSessions === true;
+  const longByDefault = settings?.longDefault === true;
   // With the setting on, asked each time the dialog opens: an answer from before says it is off.
   const staleTime = sdkOn ? 0 : startOptionsQuery.staleTime;
   const info = useQuery({ ...startOptionsQuery, staleTime }).data;
   const [chosen, setChosen] = useState<HostedStartOptions | null>(null);
   const [backing, setBacking] = useState<HostedBacking | null>(null);
   const [model, setModel] = useState<string>(CLAUDE_DEFAULT);
+  const [longChosen, setLong] = useState<boolean | null>(null);
+  const [purpose, setPurpose] = useState<string | null>(null);
   const runsIn = backingRow(backing, sdkOn, info);
   return {
     info,
@@ -83,20 +92,32 @@ export function useStartOptions() {
     setBacking,
     model,
     setModel,
+    /** Long-living (docs/long-living.md): as chosen, else as the setting has it, and what it is for. */
+    long: longChosen ?? longByDefault,
+    longByDefault,
+    setLong,
+    purpose,
+    setPurpose,
     /**
      * For the create's body: `startOptions` when the server said what the defaults are,
-     * `backing`, the kind the Runs in row shows, while there is that row, and a model chosen.
+     * `backing`, the kind the Runs in row shows, while there is that row, a model chosen, and
+     * whether it is long-living, its purpose the first prompt unless one was typed.
      */
-    request: (): {
+    request: (
+      prompt = '',
+    ): {
       startOptions?: HostedStartOptions;
       backing?: HostedBacking;
       model?: string;
+      long?: boolean;
+      purpose?: string;
     } => {
       const record = startRequest(chosen, info);
       return {
         ...(record === undefined ? {} : { startOptions: record }),
         ...backingRequest(runsIn),
         ...modelRequest(model),
+        ...longRequest(longChosen, longByDefault, purposeOf(purpose, prompt)),
       };
     },
   };
@@ -219,11 +240,55 @@ function ModeNote({ state }: { state: ReturnType<typeof useStartOptions> }) {
   );
 }
 
+/** Long-living: the switch, and once it is on what the session is for. */
+function LongPart({
+  state,
+  prompt,
+  id,
+}: {
+  state: ReturnType<typeof useStartOptions>;
+  prompt: string;
+  id: string;
+}) {
+  // Made at the computer that runs it; there the setting may be on for every new session.
+  const away = isPairedDevice() && !state.longByDefault;
+  return (
+    <div className="grid min-w-0 gap-2 sm:col-span-2" data-testid="start-long">
+      <div className="flex items-center gap-3">
+        <Switch
+          id={id}
+          checked={state.long}
+          disabled={away}
+          aria-describedby={`${id}-about`}
+          onCheckedChange={state.setLong}
+        />
+        <Label htmlFor={id}>{LONG.name}</Label>
+      </div>
+      <p id={`${id}-about`} className="text-muted-foreground text-xs">
+        {away ? ONLY_ON_MAC : LONG.startAbout}
+      </p>
+      {state.long && (
+        <div className="grid gap-1.5">
+          <Label htmlFor={`${id}-purpose`}>{LONG.purpose}</Label>
+          <Textarea
+            id={`${id}-purpose`}
+            rows={2}
+            value={purposeOf(state.purpose, prompt)}
+            placeholder={LONG.purposeAbout}
+            onChange={(event) => state.setPurpose(event.target.value)}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function StartOptionsPart({
   state,
   refusal = null,
   startOpen = false,
   filled = null,
+  prompt = '',
   children,
 }: {
   state: ReturnType<typeof useStartOptions>;
@@ -236,6 +301,8 @@ export function StartOptionsPart({
   startOpen?: boolean;
   /** What the fields before the options hold, for the closed part's line. */
   filled?: string | null;
+  /** The first prompt as it stands: what a long-living session is for, until that is typed. */
+  prompt?: string;
   /** The dialog's own fields, before the options. */
   children?: ReactNode;
 }) {
@@ -270,7 +337,7 @@ export function StartOptionsPart({
             className="ml-auto min-w-0 text-right text-muted-foreground max-sm:line-clamp-2 max-sm:whitespace-normal sm:truncate"
             data-testid="start-options-summary"
           >
-            {[filled, part.summary].filter(Boolean).join(' · ')}
+            {[filled, state.long ? LONG.name : null, part.summary].filter(Boolean).join(' · ')}
           </span>
           <ChevronRight
             aria-hidden="true"
@@ -414,6 +481,7 @@ export function StartOptionsPart({
               </div>
             );
           })}
+          <LongPart state={state} prompt={prompt} id={`${base}-long`} />
           <p className="text-muted-foreground text-xs sm:col-span-2">{TERMINAL.startOptionsKept}</p>
         </div>
       </CollapsibleContent>

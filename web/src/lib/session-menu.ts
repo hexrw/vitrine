@@ -19,6 +19,7 @@ import {
   COPY,
   GROUPS,
   LIFECYCLE,
+  LONG,
   PHONE_FIT,
   SELF_CONTROL,
   TERMINAL,
@@ -34,6 +35,9 @@ import { continueEntry, type SessionCan, sessionCan } from './session-can';
 import type { GroupChoices } from './session-groups';
 import { noTerminal, paneOf, removeWords } from './session-kind';
 import { nextWakeUp, whenWords } from './wake-ups';
+
+/** Long-living or a normal session again (docs/long-living.md). */
+export type LongAction = 'makeLong' | 'backToNormal';
 
 export type SessionAction =
   | 'open'
@@ -65,6 +69,7 @@ export type SessionAction =
   | 'makeRoutine'
   | 'keepAwake'
   | 'autoAccept'
+  | LongAction
   | 'setMode'
   | 'setModel'
   | SwitchAction
@@ -266,6 +271,8 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
           checked: s.keepAwake === true,
         },
     archived ? null : autoAcceptEntry(s, ctx.away === true),
+    // Undefined from a server that does not know them.
+    archived || s.long === undefined ? null : longEntry(s.long !== null, ctx.away === true),
     // Through the Agent SDK: its permission mode and its model, as its header's menus.
     ...(archived
       ? []
@@ -508,6 +515,12 @@ function autoAcceptEntry(s: HostedSession, away: boolean): MenuEntry<SessionActi
     disabled: away ? ONLY_ON_MAC : all ? AUTO.switchAll : null,
   };
 }
+
+/** Make long-living…, which a paired device cannot, or Back to normal, which it can. */
+const longEntry = (long: boolean, away: boolean): MenuEntry<LongAction> =>
+  long
+    ? { id: 'backToNormal', label: LONG.normal, group: 'state', note: LONG.normalNote }
+    : { id: 'makeLong', label: LONG.make, group: 'state', disabled: away ? ONLY_ON_MAC : null };
 
 /**
  * Cancel for the sleep or the archive it asked for itself (docs/sessions.md, "A session ends
@@ -862,6 +875,7 @@ export type PageAction =
   | 'remind'
   | 'makeRoutine'
   | 'carryOn'
+  | LongAction
   | 'continueHere'
   | 'archive'
   | 'bringBack';
@@ -871,7 +885,8 @@ export type PageAction =
  * page renames the title in place (its R), the resume command where no button beside the menu
  * copies it, its link, its pull request, in the desktop app its folder in the person's own programs,
  * Change icon…, the row's Remind me…, Carry on while a
- * carry-on is held after the Mac slept (its Scheduled block's button), Continue in Vitrine for one
+ * carry-on is held after the Mac slept (its Scheduled block's button), Make long-living… or Back to
+ * normal, Continue in Vitrine for one
  * not in Vitrine (disabled, saying why, while it runs elsewhere), then Archive or Bring back.
  * features/session/session-actions.tsx runs them.
  */
@@ -881,6 +896,8 @@ export function pageMenu(
     rename: boolean;
     resume: boolean;
     carryOn?: boolean;
+    /** Whether it is long-living; absent: the server does not say. */
+    long?: boolean;
     /** What can be done with it (session-can.ts), and what continuing it here costs. */
     can?: SessionCan | null;
     cost?: string | null;
@@ -910,6 +927,7 @@ export function pageMenu(
     offer.carryOn
       ? { id: 'carryOn', label: AFTER_SLEEP.carryOn, group: 'state', note: AFTER_SLEEP.carryOnNote }
       : null,
+    s.archived || offer.long === undefined ? null : longEntry(offer.long, offer.away === true),
     continueEntry(offer.can, offer.cost),
     // No Remove for good here: an archived session's page offers Bring back (its archived line
     // and this menu); the Sessions page's Archived view and the board's offer Remove for good.
