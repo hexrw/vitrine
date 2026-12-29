@@ -13,9 +13,14 @@ import { isPairedDevice } from '@/features/remote/caller';
 import { useNow } from '@/hooks/use-now';
 import { ago } from '@/lib/format';
 import { SYSTEM_RULES } from '@/lib/glossary-system';
+import { matchesText } from '@/lib/settings-page';
 import { recordLine } from '@/lib/system-asks';
 
-export function SystemRules() {
+/** What the search finds the section by. */
+export const SYSTEM_RULES_WORDS = `${SYSTEM_RULES.title} ${SYSTEM_RULES.about} ${SYSTEM_RULES.record} allow list permission`;
+
+/** `query`: the Settings page's search. */
+export function SystemRules({ query = '' }: { query?: string }) {
   const now = useNow();
   const here = !isPairedDevice();
   const rules = useQuery({ ...systemRulesQuery, enabled: here }).data?.rules;
@@ -26,6 +31,7 @@ export function SystemRules() {
     <section
       aria-label={SYSTEM_RULES.title}
       data-system-rules=""
+      data-match={(query !== '' && matchesText(SYSTEM_RULES_WORDS, query)) || undefined}
       className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-1 text-sm"
     >
       <div className="max-w-[70ch]">
@@ -56,6 +62,7 @@ export function SystemRules() {
                   <Button
                     size="sm"
                     variant="outline"
+                    className="pointer-coarse:h-11"
                     aria-label={SYSTEM_RULES.removeLabel(words)}
                     disabled={remove.isPending}
                     onClick={() =>

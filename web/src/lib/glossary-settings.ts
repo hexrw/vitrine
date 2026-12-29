@@ -179,13 +179,17 @@ export const THIS_COMPUTER = {
   failed: 'What this computer is could not be read.',
 } as const;
 
-/** The field that records the shortcut for the needs-you panel (the setting panelShortcut). */
+/** The field that records the shortcut of one of the app's two small windows. */
 export const SHORTCUT_FIELD = {
   /** While the field has the focus. */
   recording:
     'Press the new combination. Escape keeps this one, Backspace goes back to the default.',
   /** Under the field at rest: the rule takes pairs other programs use, such as Ctrl+Shift+C. */
-  free: 'Pick a combination no other program uses: while the app runs, only the panel gets it.',
+  free: (opens: string) =>
+    `Pick a combination no other program uses: while the app runs, only ${opens} gets it.`,
+  /** What each one opens, in that sentence. */
+  panel: 'the panel',
+  capture: 'quick capture',
   /** Keys held, and more to come. */
   held: (keys: string) => `${keys}+…`,
   refused: (why: string) => `Not saved: ${why}.`,

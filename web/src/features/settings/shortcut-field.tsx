@@ -12,6 +12,7 @@ import { onMac } from '../shortcuts/keys-view';
 export function ShortcutField({
   id,
   usual: byDefault,
+  opens = SHORTCUT_FIELD.panel,
   value,
   onSave,
   onReset,
@@ -19,6 +20,8 @@ export function ShortcutField({
   id: string;
   /** The default. */
   usual: string;
+  /** What it opens, in the words under the field. */
+  opens?: string;
   /** Empty for the default. */
   value: string;
   onSave: (shortcut: string) => void;
@@ -34,7 +37,7 @@ export function ShortcutField({
     ? SHORTCUT_FIELD.refused(why)
     : focused
       ? SHORTCUT_FIELD.recording
-      : SHORTCUT_FIELD.free;
+      : SHORTCUT_FIELD.free(opens);
 
   const press = (event: KeyboardEvent<HTMLInputElement>) => {
     const pressed = recordKey(event, mac);

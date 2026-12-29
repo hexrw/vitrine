@@ -72,7 +72,7 @@ import { COMPUTERS, COMPUTERS_WORDS } from '@/lib/glossary-computers';
 import { INBOX_KIND_CHOICE } from '@/lib/glossary-inbox';
 import { MODE } from '@/lib/glossary-mode';
 import { REMOTE, REMOTE_WORDS } from '@/lib/glossary-remote';
-import { KEEP_MAC_AWAKE, SETTINGS, SETTINGS_PAGE, THIS_COMPUTER } from '@/lib/glossary-settings';
+import { KEEP_MAC_AWAKE, SETTINGS, SETTINGS_PAGE, SHORTCUT_FIELD, THIS_COMPUTER } from '@/lib/glossary-settings';
 import { SLOT } from '@/lib/glossary-terminal';
 import { KEEP_MAC_AWAKE_ANCHOR, keepAwakeLine } from '@/lib/keep-awake';
 import { machineLine } from '@/lib/machine';
@@ -116,7 +116,7 @@ import { BROWSER_NOTIFICATIONS_WORDS, BrowserNotificationsRow } from './notifica
 import { AppearancePreview, TerminalPreview } from './previews';
 import { PROVIDERS_TITLE, PROVIDERS_WORDS, ProvidersSection } from './providers-section';
 import { RemoteSection } from './remote-section';
-import { SavedActions } from './saved-actions';
+import { SAVED_ACTIONS_WORDS, SavedActions } from './saved-actions';
 import {
   Group,
   GroupSections,
@@ -128,7 +128,7 @@ import {
 import { ShortcutField } from './shortcut-field';
 import { SidebarEditor } from './sidebar-editor';
 import { SLOT_WORDS, SlotSection } from './slot-section';
-import { SystemRules } from './system-rules';
+import { SYSTEM_RULES_WORDS, SystemRules } from './system-rules';
 import { UNINSTALL_WORDS, UninstallRow } from './uninstall-row';
 import { WordsEditor } from './words-editor';
 
@@ -543,6 +543,7 @@ const EXTRA: Partial<Record<string, readonly string[]>> = {
   composio: [
     `${COMPOSIO.key} ${COMPOSIO.region} ${COMPOSIO_PALETTE.words} ${COMPOSIO_APPS.connectWords}`,
   ],
+  desktop: [SAVED_ACTIONS_WORDS, SYSTEM_RULES_WORDS],
   permissions: [
     SETTINGS.autoAcceptWarning,
     `${SETTINGS.neverBuiltIn} ${NEVER_ACCEPT.map((n) => n.label).join(' ')}`,
@@ -1637,6 +1638,7 @@ function Groups({
                 <ShortcutField
                   id={id}
                   usual={CAPTURE_SHORTCUT}
+                  opens={SHORTCUT_FIELD.capture}
                   value={settings.captureShortcut ?? ''}
                   onSave={(next) =>
                     ctx.save(
@@ -1677,8 +1679,8 @@ function Groups({
         }}
         after={
           <>
-            <SavedActions />
-            <SystemRules />
+            <SavedActions query={query} />
+            <SystemRules query={query} />
           </>
         }
       />

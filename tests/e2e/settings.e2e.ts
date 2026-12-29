@@ -782,6 +782,28 @@ test('the search finds the page’s own sections by their rows and common names,
   await expect(providers.locator('[data-match]', { hasText: 'GitHub CLI' })).toBeVisible();
 });
 
+test('the search finds the desktop app’s Actions and what sessions may do here, each alone', async ({
+  page,
+}) => {
+  await page.goto('/settings');
+  const search = page.getByRole('searchbox', {
+    name: 'Search the settings by name or description',
+  });
+  const actions = page.getByRole('region', { name: 'Actions', exact: true });
+  const rules = page.getByRole('region', { name: 'What sessions may do here', exact: true });
+  await search.fill('applescript');
+  await expect(actions.getByRole('button', { name: 'New action' })).toBeVisible();
+  await expect(rules).toBeHidden();
+  await search.fill('allow list');
+  await expect(rules).toBeVisible();
+  await expect(actions).toBeHidden();
+  // Neither stands under a setting of the group that the search found.
+  await search.fill('start at login');
+  await expect(page.getByRole('switch', { name: 'Start at login' })).toBeVisible();
+  await expect(actions).toBeHidden();
+  await expect(rules).toBeHidden();
+});
+
 test('a link to a setting: its group, or the search with its row in view', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const main = page.getByRole('main');

@@ -27,6 +27,7 @@ import { useNow } from '@/hooks/use-now';
 import { ago } from '@/lib/format';
 import { SAVED_ACTIONS } from '@/lib/glossary-saved';
 import { draftOf, emptyDraft, lastLine, startersFor } from '@/lib/saved-actions';
+import { matchesText } from '@/lib/settings-page';
 import { SavedActionEditor } from './saved-action-editor';
 import { SavedActionRun } from './saved-action-run';
 
@@ -41,7 +42,12 @@ function Remove({ action }: { action: SavedAction }) {
   return (
     <AlertDialog>
       <AlertDialogTrigger asChild>
-        <Button size="sm" variant="outline" aria-label={SAVED_ACTIONS.removeLabel(action.name)}>
+        <Button
+          size="sm"
+          variant="outline"
+          className="pointer-coarse:h-11"
+          aria-label={SAVED_ACTIONS.removeLabel(action.name)}
+        >
           {SAVED_ACTIONS.remove}
         </Button>
       </AlertDialogTrigger>
@@ -107,6 +113,7 @@ function List({
             <Button
               size="sm"
               variant="outline"
+              className="pointer-coarse:h-11"
               aria-label={SAVED_ACTIONS.runLabel(action.name)}
               disabled={note !== null || !kinds.includes(action.kind)}
               onClick={() => onRun(action)}
@@ -116,6 +123,7 @@ function List({
             <Button
               size="sm"
               variant="outline"
+              className="pointer-coarse:h-11"
               aria-label={SAVED_ACTIONS.editLabel(action.name)}
               onClick={() => onEdit({ id: action.id, draft: draftOf(action) })}
             >
@@ -161,6 +169,7 @@ function Examples({
               <Button
                 size="sm"
                 variant="outline"
+                className="pointer-coarse:h-11"
                 aria-label={SAVED_ACTIONS.lookLabel(draft.name)}
                 onClick={() => onEdit({ id: null, draft })}
               >
@@ -174,7 +183,17 @@ function Examples({
   );
 }
 
-export function SavedActions() {
+/** What the search finds the section by: its words, every kind's name and the owner's flag. */
+export const SAVED_ACTIONS_WORDS = [
+  SAVED_ACTIONS.title,
+  SAVED_ACTIONS.about,
+  ...Object.values(SAVED_KINDS).map((kind) => kind.name),
+  SAVED_ACTIONS.editor.sessions,
+  'saved script automation',
+].join(' ');
+
+/** `query`: the Settings page's search. */
+export function SavedActions({ query = '' }: { query?: string }) {
   const here = !isPairedDevice();
   const data = useQuery({ ...savedActionsQuery, enabled: here }).data;
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -184,6 +203,7 @@ export function SavedActions() {
     <section
       aria-label={SAVED_ACTIONS.title}
       data-saved-actions=""
+      data-match={(query !== '' && matchesText(SAVED_ACTIONS_WORDS, query)) || undefined}
       className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-1 text-sm"
     >
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2 pr-1">
@@ -194,6 +214,7 @@ export function SavedActions() {
         <Button
           size="sm"
           variant="outline"
+          className="pointer-coarse:h-11"
           onClick={() => setEditing({ id: null, draft: emptyDraft(data.kinds) })}
         >
           {SAVED_ACTIONS.add}
