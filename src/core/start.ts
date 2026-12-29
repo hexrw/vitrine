@@ -48,6 +48,7 @@ import { locate, throwawayFolder } from './projects.ts';
 import { toProjectRef } from './refs.ts';
 import { runCommand } from './run.ts';
 import * as t from './schema.ts';
+import { setupOf } from './worktree-setup.ts';
 
 /** Where Claude Code keeps the worktrees it makes, under a repository's main checkout. */
 export const WORKTREES_DIR = join('.claude', 'worktrees');
@@ -647,6 +648,7 @@ export async function startInfo(db: Db, projectId: string): Promise<HostedStartR
     folders,
     where: folders.some((f) => f.git) ? usualWhere(db, projectId) : 'folder',
     recentPrompts: recentPrompts(db, projectId),
+    setup: setupOf(db, projectId),
   };
 }
 

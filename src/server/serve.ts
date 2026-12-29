@@ -125,6 +125,8 @@ import { ServerSlot } from './slot-routes.ts';
 import { ownNames } from './system-routes.ts';
 import { type BridgeSocket, TerminalBridge } from './terminals.ts';
 import { Unanswered } from './unanswered.ts';
+import { WORKTREES_PATH } from './worktree-routes.ts';
+import { OverlapWatch } from './worktree-watch.ts';
 
 /** How long after a start several notices of one kind are one (src/core/inbox.ts foldTogether). */
 const START_NOTICES_MS = 60_000;
@@ -441,6 +443,7 @@ export function serve({
     planLimits,
     findSession,
     awake: { state: () => awake.state(), changed: () => void awake.evaluate() },
+    worktrees: { heavy: () => slot.get(false)?.state().holds ?? [] },
     ...(github?.credentials ? { credentials: github.credentials } : {}),
   });
   // Hosted sessions' terminals: REST and a WebSocket relayed to the session daemon. The pages
@@ -870,6 +873,9 @@ export function serve({
       return loadLog.request(req.method, path, () => terminals.fetch(req, srv));
     if (path === '/api/events' || longRequest(path)) srv.timeout(req, 0);
     else if (path === '/api/providers/sync') srv.timeout(req, 600);
+    // A folder of many files is counted, and removed, slowly (worktree-routes.ts).
+    else if (path.startsWith(`${WORKTREES_PATH}/`)) srv.timeout(req, 0);
+    else if (path === WORKTREES_PATH) srv.timeout(req, 120);
     // The When box's model read may take its whole 20 s timeout (routine-when.ts).
     else if (path === '/api/routines/read-when') srv.timeout(req, 30);
     // The server goes along as the app's env: the Skills page's changes check the peer's address.
@@ -891,13 +897,19 @@ export function serve({
   loadLog.nameRoutes(routes);
   // VITRINE_PROVIDER_SYNC=off: no background refresh (tests, demos); a manual sync still runs.
   const background = process.env.VITRINE_PROVIDER_SYNC !== 'off';
+  // Who else is changing the same files (docs/worktrees.md).
+  const overlaps = new OverlapWatch(db, () => hub.notify());
+  overlaps.start();
   const stopWatching = watchChanges({
     db,
     hub,
     indexer,
     sync: background ? sync : undefined,
     slot,
-    sessionsChanged: () => void awake.evaluate(),
+    sessionsChanged: () => {
+      void awake.evaluate();
+      overlaps.sessionsChanged();
+    },
   });
   // What the Inbox hears from the server itself (src/server/inbox-events.ts): a new schema, the
   // daemon started anew, sessions it resumed, plugins behind, caches about to run out.
@@ -1056,6 +1068,7 @@ export function serve({
       clearInterval(purging);
       clearInterval(auditing);
       clearInterval(movesLeft);
+      overlaps.stop();
       moves.in.stop();
       await moves.out.stop();
       clearInterval(lapsing);

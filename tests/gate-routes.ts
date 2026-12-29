@@ -175,6 +175,10 @@ export const SESSION_READS: readonly string[] = [
   '/api/usage/history',
   '/api/usage/limits',
   '/api/storage',
+  // What `vitrine worktrees` shows a session as well: names and sizes, never content.
+  '/api/worktrees',
+  '/api/worktrees/size',
+  '/api/worktrees/overlaps',
   '/api/guide',
   '/api/guide/search',
   '/api/guide/page',

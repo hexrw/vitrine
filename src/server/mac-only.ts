@@ -53,6 +53,10 @@ export const MAC_ONLY: readonly RouteRule[] = [
   ['writes', '/api/skills/*'],
   ['writes', '/api/projects/:id/sections'],
   ['writes', '/api/projects/:id/sections/*'],
+  // Removing a worktree, making one again, a project's setup command: files on this computer.
+  ['POST', '/api/worktrees/remove'],
+  ['POST', '/api/worktrees/undo'],
+  ['PUT', '/api/worktrees/setup'],
   // Claude Code's hooks report here from this machine only (chat-routes.ts, hookRefused).
   ['all', '/api/hooks/*'],
   // The last human check on what agents run: a session's accept switch (the autoAccept settings
@@ -214,6 +218,10 @@ export const DEVICE_MAY: readonly RouteRule[] = [
   ['GET', '/api/days'],
   ['GET', '/api/search'],
   ['GET', '/api/storage'],
+  // A project's worktrees, their sizes and who else changes the same files: names, no content.
+  ['GET', '/api/worktrees'],
+  ['GET', '/api/worktrees/size'],
+  ['GET', '/api/worktrees/overlaps'],
   ['GET', '/api/guide'],
   ['GET', '/api/guide/*'],
   ['all', '/api/icons'],

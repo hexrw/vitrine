@@ -20,6 +20,7 @@ import {
   Database,
   FileText,
   FolderKanban,
+  GitBranch,
   HardDrive,
   Inbox,
   Keyboard,
@@ -142,6 +143,7 @@ import {
   VAULT_PALETTE_WORDS,
 } from '@/lib/glossary-vault';
 import { VOICE } from '@/lib/glossary-voice';
+import { WORKTREES } from '@/lib/glossary-worktrees';
 import { hitTarget, KIND_TITLE } from '@/lib/hits';
 import { hostedLook, hostedTitle, rowTitle, shortPath } from '@/lib/hosted';
 import { hitMark, type MarkOf, projectMark } from '@/lib/icons';
@@ -554,6 +556,13 @@ export default function CommandPalette({
       icon: HardDrive,
       hint: hintOf('goStorage'),
       run: then(() => void navigate({ to: '/storage' })),
+    },
+    {
+      id: 'worktrees',
+      label: WORKTREES.palette,
+      words: 'branches folders remove clean up merged disk space',
+      icon: GitBranch,
+      run: then(() => void navigate({ to: '/storage', hash: 'worktrees' })),
     },
     {
       id: 'guide',

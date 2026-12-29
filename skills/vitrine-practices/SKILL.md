@@ -17,7 +17,7 @@ Five habits that make finished work easy to trust, each one command. They are yo
 
 ## 1. Check what the ticket says
 
-A ticket holds what its author believed when they wrote it. Before you build, pick out what it states as fact (what is broken and why, what exists, what is missing, its numbers) and look at the code, the data or the logs. Look, too, for something that already does the job. Record what changes what you build, and tell the user before you build on a claim that did not hold.
+A ticket holds what its author believed when they wrote it. Before you build, pick out what it states as fact (what is broken and why, what exists, what is missing, its numbers) and look at the code, the data or the logs. Look, too, for something that already does the job. When other sessions work in the same repository, `vitrine worktrees --project . --conflicts` names the files more than one of them is changing. Record what changes what you build, and tell the user before you build on a claim that did not hold.
 
 ```bash
 vitrine decision "PRJ-123 says every coupon fails; the code shows only percentage coupons do" \

@@ -16,6 +16,7 @@ import { useOfferActions } from '@/features/palette/page-actions';
 import { isPairedDevice } from '@/features/remote/caller';
 import { looking } from '@/features/terminal/looking';
 import { HeavyNotice } from '@/features/usage/heavy-notice';
+import { OverlapNote } from '@/features/worktrees/overlap-note';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { usePhoneLayout } from '@/hooks/use-phone';
 import { loadLongBlock } from '@/lazy';
@@ -270,6 +271,7 @@ export function SessionPage({ id }: { id: string }) {
             {/* How Vitrine started it (its start options), under its folder. */}
             {hosted && <KindLine session={hosted} className="mt-3 px-1" />}
             {hosted && <StartOptionsLine options={hosted.startOptions} className="mt-3 px-1" />}
+            <OverlapNote overlaps={data.overlaps} className="mt-3 px-1" />
             {/* Hosted, its terminal is the bar's Terminal view; otherwise where it runs, or
                 Continue in Vitrine. */}
             {!hosted && <SessionTerminal session={session} liveWhere={data.liveWhere} />}

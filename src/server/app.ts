@@ -83,6 +83,7 @@ import {
 import { sessionUsage, USAGE_ROWS_MAX, usageRollup } from '../core/usage.ts';
 import { type FindSession, traceOverAt } from '../core/vault/caller.ts';
 import { whereSoon } from '../core/where-running.ts';
+import { overlapsWith } from '../core/worktree-overlaps.ts';
 import { archiveSessions } from '../daemon/archive.ts';
 import { DaemonError } from '../daemon/client.ts';
 import { renameSession } from '../daemon/rename.ts';
@@ -171,6 +172,7 @@ import { skillRoutes } from './skill-routes.ts';
 import { suggestionRoutes } from './suggestion-routes.ts';
 import { appInstalled, type SystemRouteOptions, systemRoutes } from './system-routes.ts';
 import { usageRoutes } from './usage-routes.ts';
+import { type WorktreeRouteOptions, worktreeRoutes } from './worktree-routes.ts';
 
 /**
  * `sessions`: the sessions that changed, or null when it may be anything. `only`: the kinds of
@@ -349,6 +351,8 @@ export interface AppOptions {
   machine?: MachineReader;
   /** This machine's load (load-watch.ts); one that never reads when not given. */
   load?: LoadWatch;
+  /** The worktrees' routes: what the heavy slot's holders run, and git's stand-ins (tests). */
+  worktrees?: Partial<Pick<WorktreeRouteOptions, 'heavy' | 'git'>>;
   /** Whether the desktop app is on this computer; its settings' folder tells when not given. */
   desktopInstalled?: () => boolean;
   /** Where this Vitrine answers itself, remote access's name too (system-routes.ts). */
@@ -615,6 +619,7 @@ export function createApp({
   sync = new ProviderSync(db, { onChange: (ids) => hub.notify(ids) }),
   skillPlaces,
   skillToken,
+  worktrees,
   chat = new ChatLive(),
   boardToken = () => secret('boardToken'),
   gateLog = new GateLog(),
@@ -723,6 +728,7 @@ export function createApp({
       items,
       now: Date.now(),
       work: browse.sessionWork(db, id),
+      overlaps: overlapsWith(id),
       liveWhere: session.status === 'ended' ? null : whereSoon(readLive().get(id)),
       sections: sessionSections(db, id, items),
       wakeUps: wakes.map((w) => ({
@@ -1562,6 +1568,8 @@ export function createApp({
   // ------------------------------------------------------- project sections
 
   sectionRoutes(app, db, { token: skillToken, notify: () => hub.notify() });
+  // A project's worktrees: what may go, how large, who else changes the same files.
+  worktreeRoutes(app, db, { token: skillToken, notify: () => hub.notify(), ...worktrees });
 
   app.all('/api/*', (c) => c.json({ error: 'not found' }, 404));
 

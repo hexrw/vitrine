@@ -11,6 +11,7 @@ import type {
   SessionsNowResponse,
   TodoDialog,
 } from '@shared/types';
+import { overlapSentence } from '@shared/worktree-words';
 import { cacheState, cacheWords } from './cache';
 import { contextFigure, contextMeaning } from './context';
 import { stamp } from './format';
@@ -97,9 +98,10 @@ export function asksNow(dialog: TodoDialog | null | undefined): string | null {
 
 /**
  * The row's second line, or null for a session with nothing to say: idle, asleep, archived, and
- * waiting for nothing to happen (docs/scheduling.md). A working one always has it, so its row keeps its height between two things it does. In the waiting
- * ink where it waits on the owner, else muted: the mark says what failed. `line`: rowLine's words;
- * `asks`: what it asks, when its dialog is known (asksNow).
+ * waiting for nothing to happen (docs/scheduling.md). A working one always has it, so its row keeps
+ * its height between two things it does. In the waiting ink where it waits on the owner, else muted:
+ * the mark says what failed. `line`: rowLine's words; `asks`: what it asks, when its dialog is known
+ * (asksNow).
  */
 export function secondLine(
   s: HostedSession,
@@ -110,17 +112,19 @@ export function secondLine(
   if (rowFailed(s, now)) return { text: endedLabel(s), tone: 'plain' };
   const state = stateOf(s);
   if (state === 'needs') return { text: asks ?? line.text, tone: 'waiting' };
+  const shared = overlapSentence(s.overlaps);
   if (state === 'working' || state === 'elsewhere' || wakeWords(s)) {
-    return { text: line.text, tone: 'plain' };
+    return { text: [line.text, shared].filter(Boolean).join(' · '), tone: 'plain' };
   }
   // Its state is the mark's to say, so neither of these names it.
   const due = isArchived(s) ? null : dueWakeUp(s, now);
   if (due) return { text: due, tone: 'plain' };
   const restart = restartWords(s);
   if (restart?.interrupted) return { text: restart.words, tone: 'plain' };
-  // What it waits for to go on by itself: it rests or sleeps meanwhile.
-  const waits = isArchived(s) ? null : waitsLine(s, now);
-  return waits ? { text: waits, tone: 'plain' } : null;
+  if (isArchived(s)) return null;
+  // What it waits for to go on by itself, resting or asleep, and the files another one changes too.
+  const quiet = [waitsLine(s, now), shared].filter(Boolean).join(' · ');
+  return quiet ? { text: quiet, tone: 'plain' } : null;
 }
 
 /**
@@ -346,6 +350,7 @@ export function rowDetails(
     state,
     doing?.browser && line.text !== USING_BROWSER ? USING_BROWSER : null,
     restart && !restart.interrupted ? restart.words : null,
+    overlapSentence(s.overlaps),
     rowPlace(s, byProject),
     ...FACT_ORDER[stateOf(s)].map((fact) => known[fact]),
     TERMINAL.activeAgo(stamp(activeAtOf(s), now)),

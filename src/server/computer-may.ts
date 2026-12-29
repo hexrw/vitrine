@@ -292,11 +292,13 @@ export const RELAY_MAY: readonly RelayRow[] = [
   },
   {
     may: 'never',
-    what: 'the store: its backup, the Data page and SQL, what it takes on the disk',
+    what: 'the store: its backup, the Data page and SQL, what it takes on the disk; the worktrees',
     rules: [
       ['all', '/api/backup'],
       ['all', '/api/data/*'],
       ['all', '/api/storage'],
+      ['all', '/api/worktrees'],
+      ['all', '/api/worktrees/*'],
     ],
   },
   {

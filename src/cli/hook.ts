@@ -39,7 +39,8 @@
 //                  a word on recording how the work was confirmed; once the project's
 //                  sections the session still owes; once, at the first tool call of its
 //                  second real prompt's turn or after it set its goal, a word asking it
-//                  to pick its icon; a woken session's spend
+//                  to pick its icon; a woken session's spend; once for each file it edits, that
+//                  another session's worktree changes the same one (src/hooks/overlap.ts)
 //   post-tool-failure
 //                  a Bash command failed: the improvements' word once its third failure comes
 //                  (src/hooks/improve.ts; the prompt hook says the owner's correction's word, the
@@ -110,6 +111,7 @@ import { correctionNote, failureNote } from '../hooks/improve.ts';
 import { settingsPlan } from '../hooks/install-plan.ts';
 import { limitsPromptNote } from '../hooks/limits.ts';
 import { longNews, longStart } from '../hooks/long.ts';
+import { overlapNote } from '../hooks/overlap.ts';
 import { claudeJsonPath, syncMcpEntry } from '../hooks/question-tool.ts';
 import { type Notice, notices, ruleContext } from '../hooks/rules.ts';
 import { endOfWorkNote, noteTold, sectionsBlock } from '../hooks/sections.ts';
@@ -809,6 +811,16 @@ export function reminder(fresh: Notice[]): string {
   );
 }
 
+/** The file just edited is also being changed by another session, once a file. */
+function overlapNews(sid: string, data: Data): string | null {
+  try {
+    return overlapNote(sid, data);
+  } catch (error) {
+    logError('overlap', error);
+    return null;
+  }
+}
+
 async function postTool(data: Data): Promise<string | null> {
   const sid = str(data.session_id);
   if (!usableId(sid)) return null;
@@ -827,6 +839,7 @@ async function postTool(data: Data): Promise<string | null> {
     pullRequestSaid(sid, data),
     sectionsAfterPullRequest(sid, data),
     selfFromSubagent(sid, data),
+    overlapNews(sid, data),
     str(data.agent_id) ? null : iconNews(sid, goalSet(data) ? 'goal' : 'tool'),
     str(data.agent_id) ? null : wakeSpend(sid),
   ]

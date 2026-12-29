@@ -153,6 +153,10 @@ export const NO_SESSION_LONG = refusal(
   'makes a session long-living, changes its charter and edits its playbook here',
   'propose a change with vitrine charter propose, and keep your own notes with vitrine lesson',
 );
+export const NO_SESSION_WORKTREES = refusal(
+  'removes a worktree, makes one again or sets a project’s setup command',
+  'ask them to, on the project’s page; vitrine worktrees shows which can go',
+);
 export const NO_SESSION_ACTS = refusal(
   'does this here, on the page',
   'ask them to, or use the vitrine command where it has one for it (vitrine --help), which records it as yours',
@@ -362,6 +366,7 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     ['POST', '/api/providers/sync'],
     ['POST', '/api/usage/limits/forget'],
   ),
+  ...owner(NO_SESSION_WORKTREES, ['writes', '/api/worktrees/*']),
   ...owner(
     NO_SESSION_REMOVES,
     ['DELETE', '/api/trash'],

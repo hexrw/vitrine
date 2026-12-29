@@ -10,6 +10,7 @@
 //   announced       the session was told what run 1 chose; announced-2... for later runs
 //   told-improve, improve-correction-1/-2, improve-failure, fail-<hash>
 //                   the improvements' nudges (src/hooks/improve.ts)
+//   overlap-<hash>  the session was told that another one changes this file (src/hooks/overlap.ts)
 //
 // Creating a file with the 'wx' flag is what makes "once" hold when hooks run
 // in parallel: only one of them gets to create it.

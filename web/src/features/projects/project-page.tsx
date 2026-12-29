@@ -22,6 +22,7 @@ import { PageError } from '@/features/errors/error-page';
 import { GoneWays } from '@/features/errors/gone-ways';
 import { ChangeIconButton } from '@/features/icons/change-icon-button';
 import { IconPickerHost, openIconPicker } from '@/features/icons/picker-host';
+import { WorktreeGroup } from '@/features/worktrees/worktree-group';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { fileUrl } from '@/lib/files';
@@ -316,6 +317,7 @@ export function ProjectPage({ id }: { id: string }) {
         </section>
       </div>
 
+      <WorktreeGroup project={project.id} now={now} className="mt-6" />
       <TicketSourcesSection project={project.id} />
       <ProjectSectionsPart project={project.id} name={project.name} />
     </PageFrame>

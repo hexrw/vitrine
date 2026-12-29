@@ -140,3 +140,5 @@ tests/wake-hook.test.ts
 tests/wake-when-command.test.ts
 tests/what-follows.test.ts
 tests/whole-output.test.ts
+tests/worktrees-command.test.ts
+tests/worktrees-git.test.ts
