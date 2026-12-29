@@ -25,8 +25,8 @@ const at = (t: Record<string, string>, name: string): Rgb => {
   if (!value) throw new Error(`no token ${name}`);
   return parseColour(value).rgb;
 };
-/** What a control stands on: the page, a card, a card inside a card. */
-const SURFACES = ['--background', '--card', '--card-nested'] as const;
+/** What a control stands on: the page, the frame's grey, a card, a card inside a card. */
+const SURFACES = ['--background', '--glass', '--card', '--card-nested'] as const;
 
 describe('words: 4.5:1', () => {
   test('a chart’s axes take the muted ink, which holds on a card in both themes', () => {
@@ -100,6 +100,42 @@ describe('a line of any list, on the frame, the page and what floats', () => {
       }
     }
     expect(below).toEqual([]);
+  });
+});
+
+describe('a page of lists: its words on the frame’s grey and in a group, 4.5:1', () => {
+  test('ink, facts, links, what failed and what waits, at rest and on a filled row, both themes', () => {
+    const below: string[] = [];
+    for (const [theme, t] of [
+      ['light', LIGHT],
+      ['dark', DARK],
+    ] as const) {
+      for (const surface of ['--glass', '--card'] as const) {
+        for (const fill of [null, '--fill', '--fill-strong']) {
+          const { rgb, alpha } = parseColour(fill ? (t[fill] ?? '') : '#000000');
+          const ground = fill ? over(rgb, alpha, at(t, surface)) : at(t, surface);
+          for (const ink of [
+            '--foreground',
+            '--muted-foreground',
+            '--waiting-ink',
+            '--link',
+            '--destructive',
+          ]) {
+            // An open row stands in a group, but for Data's tables, which hold no link (4.27 there).
+            if (surface === '--glass' && fill === '--fill-strong' && ink === '--link') continue;
+            const ratio = contrast(at(t, ink), ground);
+            if (ratio < 4.5)
+              below.push(`${theme}: ${ink} on ${surface} ${fill}: ${ratio.toFixed(2)}`);
+          }
+        }
+      }
+    }
+    expect(below).toEqual([]);
+  });
+
+  test('the ground is the frame’s, the group a card', () => {
+    expect(APP_CSS).toMatch(/:has\(\[data-ground="grouped"\]\) \{\s*background: var\(--glass\);/);
+    expect(read('components/page-group.tsx')).toContain("export const GROUP = 'card page-rows'");
   });
 });
 

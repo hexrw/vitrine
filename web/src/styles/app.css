@@ -1868,8 +1868,8 @@ html[data-phone] .page-rows {
   background: var(--border);
   pointer-events: none;
 }
-.page-rows > :has(> [data-chosen="true"], > [aria-current])::before,
-.page-rows > :has(> [data-chosen="true"], > [aria-current]) + *::before {
+.page-rows > :has(> [aria-current])::before,
+.page-rows > :has(> [aria-current]) + *::before {
   background: transparent;
 }
 @media (hover: hover) {

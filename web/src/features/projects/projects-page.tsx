@@ -110,7 +110,7 @@ export function ProjectsPage() {
                   <td className="grid place-items-center p-0">
                     <OwnMark mark={mark} className="size-(--session-icon)" />
                   </td>
-                  <th scope="row" className="min-w-0 text-left font-normal">
+                  <th scope="row" className="min-w-0 p-0 text-left font-normal">
                     {/* The whole card leads to the project: the link's area is the card's. */}
                     <Link
                       to="/p/$id"
@@ -128,7 +128,13 @@ export function ProjectsPage() {
                       {off && ' · hidden from the board'}
                     </span>
                   </th>
-                  <td className={NUM}>{p.sessions}</td>
+                  <td className={cn(NUM, 'phone:text-muted-foreground phone:text-xs')}>
+                    {p.sessions}
+                    {/* A phone's cards have no headings over them: the count says what it counts. */}
+                    <span className="hidden phone:inline">
+                      {p.sessions === 1 ? ' session' : ' sessions'}
+                    </span>
+                  </td>
                   <td className={cn(NUM, 'phone:hidden', p.liveSessions === 0 && QUIET)}>
                     {p.liveSessions}
                   </td>
