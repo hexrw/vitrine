@@ -18,6 +18,7 @@ import {
   namedLines,
   nextView,
   noticeMark,
+  noticeOwner,
   noticeSecond,
   parseInboxSearch,
   pictureBy,
@@ -29,6 +30,7 @@ import {
   toastKey,
   toastsToShow,
 } from './inbox';
+import { marksOf } from './session-tint';
 
 const at = (day: number, hour: number) => new Date(2026, 11, day, hour, 0).getTime();
 const NOW = at(10, 15);
@@ -499,5 +501,41 @@ describe('the session that sent a notice', () => {
     expect(senderOfNotice(note('own', 0, own))).toBeNull();
     expect(senderOfNotice(note('app', 0, { from: 'vitrine', fromSession: null }))).toBeNull();
     expect(senderOfNotice(note('gone', 0, { from: 'session', fromSession: null }))).toBeNull();
+  });
+});
+
+describe('whose a notice is, as the mark at its left', () => {
+  const bug = { name: 'lucide:bug', color: 'violet', by: 'agent' } as const;
+  const shop = { id: 'p1', name: 'shop', forge: null, forgeHost: null, repoPath: null };
+  const marks = marksOf(
+    [{ id: 'cart', name: 'Fix the cart', cwd: '/x', ticket: null, icon: bug } as never],
+    [shop],
+  );
+  const owner = (fields: Partial<InboxNotification>) =>
+    noticeOwner(note('CI is red', 0, fields), marks);
+
+  test('the session it is about, with the icon the board has for it', () => {
+    expect(owner({ sessionId: 'cart' })).toEqual({
+      icon: bug,
+      label: 'Fix the cart',
+      seed: 'cart',
+    });
+  });
+
+  test('a session the board does not hold goes by the name the notice has for it', () => {
+    const about = { type: 'session', id: 'old', label: 'Rename the settings', path: null } as const;
+    expect(owner({ sessionId: 'old', about })?.label).toBe('Rename the settings');
+    expect(owner({ fromSession: { id: 'gone', label: 'Import images' } })).toEqual({
+      icon: null,
+      label: 'Import images',
+      seed: 'gone',
+    });
+  });
+
+  test('else its project’s; none for Vitrine’s own', () => {
+    const about = { type: 'project', id: 'p1', label: 'shop', path: null } as const;
+    expect(owner({ about })?.seed).toBe('shop');
+    expect(owner({ about: { ...about, type: 'routine' } })).toBeNull();
+    expect(owner({})).toBeNull();
   });
 });

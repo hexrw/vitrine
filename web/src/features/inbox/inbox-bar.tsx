@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { FilterMenu } from '@/components/filter-menu';
+import { ListName } from '@/components/group-list';
 import { MenuEntries, RowMenu, useRowMenu } from '@/components/row-menu';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -158,28 +159,27 @@ export function SearchField({
 /** The page's name and how many are unread, at the bar's left; or the search in their place. */
 export function BarName({
   unread,
+  large = true,
   search,
   children,
 }: {
   unread: number;
+  /** Off on a phone's detail (`ListName`). */
+  large?: boolean;
   search?: ReactNode;
   children?: ReactNode;
 }) {
   return (
     <>
-      <h1
-        data-page-name=""
-        tabIndex={-1}
-        className={cn(
-          'min-w-0 truncate font-semibold text-sm outline-none',
-          search !== undefined && 'sr-only',
-        )}
+      <ListName
+        large={large && search === undefined}
+        className={cn(search !== undefined && 'sr-only')}
       >
         {INBOX_PAGE}
-      </h1>
+      </ListName>
       {search}
       {unread > 0 && search === undefined && (
-        <span className="fact shrink-0">
+        <span className="fact shrink-0 phone:text-sm">
           <span className="sr-only">{INBOX.unread}: </span>
           {unread}
         </span>

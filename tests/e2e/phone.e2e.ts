@@ -929,7 +929,7 @@ test('the Inbox: a notice opens on a page of its own, Back to its line; what it 
   await expect(
     note.getByRole('button', { name: /^Dismiss/ }).filter({ visible: true }),
   ).toHaveCount(0);
-  expect(Math.round((await note.boundingBox())?.height ?? 999)).toBe(56);
+  expect(Math.round((await note.boundingBox())?.height ?? 999)).toBe(66);
   await note.locator('[data-inbox-row]').tap();
   const link = page.locator('[data-inbox-detail]').getByRole('link', { name: about.label });
   await expect(link).toBeVisible();

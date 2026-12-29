@@ -11,8 +11,9 @@ import type {
   Item,
 } from '@shared/types';
 import { dayTitle, isoDay } from './days';
-
+import type { MarkOf } from './icons';
 import type { InboxSearch } from './route-search';
+import type { Marks } from './session-tint';
 
 export { type InboxSearch, parseInboxSearch } from './route-search';
 
@@ -181,6 +182,21 @@ export function noticeSecond(
   }
   const { about } = n;
   return about?.type === 'session' && !n.title.includes(about.label) ? about.label : kind;
+}
+
+/**
+ * Whose a notice is, as the mark at its left: the session's it is about or came through, the one on
+ * that session's card in the Sessions list, else its project's. Null for Vitrine's own.
+ */
+export function noticeOwner(
+  n: Pick<InboxNotification, 'title' | 'about' | 'sessionId' | 'fromSession'>,
+  marks: Marks,
+): MarkOf | null {
+  const { about, fromSession, sessionId } = n;
+  const id = sessionId ?? fromSession?.id;
+  if (!id) return about?.type === 'project' ? marks.project(about.id) : null;
+  const named = about?.type === 'session' && about.id === id ? about : fromSession;
+  return marks.session(id, named?.id === id ? named.label : n.title);
 }
 
 /** What a session published or opened, as the server counts it: "3 pictures, 1 video, PR #12". */

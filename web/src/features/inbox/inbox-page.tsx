@@ -32,6 +32,7 @@ import { boardQuery, inboxQuery, settingsQuery } from '@/api/queries';
 import { AppHeader } from '@/components/app-header';
 import { BarBack } from '@/components/bar-back';
 import { EmptyLine } from '@/components/empty-state';
+import { GROUP_PAD } from '@/components/group-list';
 import { ListDetail } from '@/components/list-detail';
 import {
   MenuEntries,
@@ -92,6 +93,7 @@ import { menuIn, pageShows } from '@/lib/modes';
 import { titleText } from '@/lib/names';
 import { focusAfter } from '@/lib/row-menu';
 import { UNDO_TOAST_MS } from '@/lib/swipe';
+import { cn } from '@/lib/utils';
 import { BarActions, BarName, openFilters, SearchField, Views } from './inbox-bar';
 import { type DetailActions, FoldDetail, NoticeDetail } from './inbox-detail';
 import { InboxList, type LineActions, type ListGroup, type ListView } from './inbox-list';
@@ -851,7 +853,12 @@ export function InboxPage() {
       among: find?.view === 'any',
     };
     return (
-      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-2 pb-3">
+      <div
+        className={cn(
+          'list-ground min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden',
+          GROUP_PAD,
+        )}
+      >
         {tools && views('hidden h-9 items-center @max-[36rem]/pane:flex phone:h-12')}
         {only}
         <InboxList groups={groups} open={folds} view={listView}>
@@ -859,7 +866,7 @@ export function InboxPage() {
             <Button
               variant="outline"
               size="sm"
-              className="mt-3 ml-1 pointer-coarse:h-11"
+              className="mt-3 ml-(--group-heading-pad) pointer-coarse:h-11"
               disabled={found.isFetching}
               onClick={showMore}
             >
@@ -885,7 +892,7 @@ export function InboxPage() {
             : INBOX.empty;
   /** No line to show: what the page is for, or the way out of what hides them. */
   const none = (
-    <div className="min-w-0 flex-1 px-3 py-2 phone:px-4">
+    <div className="list-ground min-w-0 flex-1 px-3 py-2 phone:px-4">
       {tools && views('hidden h-9 items-center @max-[36rem]/pane:flex phone:h-12')}
       {only}
       <EmptyLine
@@ -949,7 +956,7 @@ export function InboxPage() {
           }
         >
           <BarBack label={INBOX.back} onBack={back} />
-          <BarName unread={0} />
+          <BarName unread={0} large={false} />
         </AppHeader>
       ) : (
         <AppHeader
@@ -993,10 +1000,10 @@ export function InboxPage() {
           <div
             role="status"
             aria-label={find ? INBOX.finding : INBOX.loading}
-            className="grid flex-1 content-start gap-1 p-2"
+            className="list-ground grid flex-1 content-start gap-(--session-gap) p-2 phone:px-3"
           >
             {[0, 1, 2].map((i) => (
-              <Skeleton key={i} className="h-(--row-two-h) rounded-sm" />
+              <Skeleton key={i} className="h-(--group-two-h) rounded-(--list-radius)" />
             ))}
           </div>
         ) : shown.length === 0 && page === null ? (

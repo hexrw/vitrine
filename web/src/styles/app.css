@@ -1297,12 +1297,14 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
   background-color: var(--session-card);
   box-shadow: inset 0 0 0 1px var(--session-edge);
 }
-/* The hairlines, over each row but the first; none beside a row that has a ground of its own. */
+/* The hairlines, over each row but the first (`data-lines="all"`: over that too, for rows that go on
+   under another); none beside a row that has a ground of its own. */
 @utility row-lines {
   & > li {
     position: relative;
   }
-  & > li + li::before {
+  & > li + li::before,
+  &[data-lines="all"] > li:first-child::before {
     content: "";
     position: absolute;
     top: 0;
