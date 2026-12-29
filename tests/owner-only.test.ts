@@ -9,7 +9,9 @@ import { join } from 'node:path';
 import { Hono } from 'hono';
 import { open } from '../src/core/db.ts';
 import { createHosted, updateHosted } from '../src/core/hosted.ts';
+import { createRecord, getRecord } from '../src/core/records.ts';
 import { getSettings } from '../src/core/settings.ts';
+import { ensureSession } from '../src/core/store.ts';
 import type { FindSession, ProcessSession } from '../src/core/vault/caller.ts';
 import { SDK_FEATURE } from '../src/daemon/protocol.ts';
 import { ChangeHub, createApp } from '../src/server/app.ts';
@@ -772,6 +774,48 @@ describe('a session’s records, signed as the owner here, and deleting a sugges
     // Another connection: the walk's answer is kept by port.
     for (const [method, path, why] of OWNER_RECORDS)
       expect([path, (await ask(method, at(path), {})).error === why]).toEqual([path, false]);
+  });
+});
+
+describe('a check the session reports the owner did', () => {
+  test('a session cannot confirm it for them; the owner does', async () => {
+    const sid = SESSION.sessionId;
+    ensureSession(db, sid);
+    const report = createRecord(
+      db,
+      sid,
+      { kind: 'human', text: 'Saw 35.70 on their phone', category: 'checked', asked: true },
+      'agent',
+    );
+    const path = `/api/records/${report?.id}`;
+    // An app of its own: the owner's connection is remembered by port, and the case before this
+    // one ended as the owner on the same one.
+    const own = createApp({ db, hub, webRoot: join(root, 'web'), findSession: async () => above });
+    const say = async (ownerWord: string) => {
+      const res = await own.request(
+        path,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ownerWord }),
+        },
+        LOOPBACK,
+      );
+      const said = (await res.json()) as { error?: string };
+      return { status: res.status, error: said.error ?? null };
+    };
+    const word = () => {
+      const r = getRecord(db, report?.id ?? '');
+      return r?.kind === 'human' ? (r.ownerWord?.word ?? null) : 'gone';
+    };
+    above = SESSION;
+    for (const ownerWord of ['confirmed', 'disputed']) {
+      expect(await say(ownerWord)).toEqual({ status: 403, error: NO_SESSION_RECORDS });
+    }
+    expect(word()).toBeNull();
+    above = null;
+    expect(await say('confirmed')).toEqual({ status: 200, error: null });
+    expect(word()).toBe('confirmed');
   });
 });
 

@@ -282,13 +282,13 @@ export interface SessionCard extends Session {
 
 /**
  * The state of a session's checks. verified: a passing check that ran or was seen; read: its
- * passing checks only read the code; checked: the owner said it looks right (or the session
- * recorded that they checked it); wrong: the owner said it is not right. The owner's word
- * counts while no check is newer than it.
+ * passing checks only read the code; checked: the owner said it looks right (with `recorded`,
+ * only the session says so, and it still waits for them); wrong: the owner said it is not right.
+ * The owner's word counts while no check is newer than it.
  */
 export interface CheckBrief {
   state: 'verified' | 'read' | 'checked' | 'wrong';
-  /** `checked` on the session's word: it recorded that the owner checked it, who did not say so here. */
+  /** `checked` on the session's word alone: it reported that the owner checked it, who did not confirm it. */
   recorded?: boolean;
   /** Reported done (a summary, a goal met or a line for the owner to check) and not looked at yet. */
   waiting: boolean;
@@ -3225,7 +3225,17 @@ export interface HumanActionRecord extends RecordBase {
   asked: boolean;
   /** Id of a record of the same session it concerns: a question it answers, a criterion or check it covers. */
   relatesTo: string | null;
+  /**
+   * What the owner said on the page of a check the session reported they did: confirmed (their
+   * own word from then on), or disputed (not what they said; the record is retracted). Null until
+   * they say. `createdBy` and `createdAt` keep who reported it and when. Optional: older servers
+   * do not send it.
+   */
+  ownerWord?: { word: OwnerWord; at: number } | null;
 }
+
+/** The owner's answer to a check the session reported they did. */
+export type OwnerWord = 'confirmed' | 'disputed';
 
 /**
  * Something the session needs the owner to do outside the conversation: `text` is its title in
@@ -3384,6 +3394,8 @@ export interface WorkRecordPatch {
   category?: HumanActionCategory;
   asked?: boolean;
   relatesTo?: string | null;
+  /** The owner's answer to a check the session reported they did; only the owner's own write has it. */
+  ownerWord?: OwnerWord;
   actionKind?: ActionKind;
   to?: string | null;
   draft?: string | null;
