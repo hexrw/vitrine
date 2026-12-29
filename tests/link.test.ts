@@ -32,6 +32,7 @@ import type {
   LinkBoard,
   LinkedComputer,
   LinkSharedResponse,
+  MachineResponse,
   SessionCallsResponse,
   SessionResponse,
   SettingsResponse,
@@ -179,6 +180,10 @@ function put(home: string, id: string, title: string): void {
       .run(),
   );
 }
+
+/** What the second one lets the first one do there, whatever a test before left. */
+const givenThere = (level: ComputerLevel) =>
+  page('second', 'POST', `/api/computers/${knownComputerId(homes.first)}/level`, { level });
 
 const theme = (which: 'first' | 'second') =>
   page<SettingsResponse>(which, 'GET', '/api/settings').then((r) => r.settings.theme);
@@ -332,11 +337,13 @@ describe('two linked computers', () => {
     const Authorization = keyHeader(String(knownComputerId(homes.first)), key);
     const said = await fetch(`${base('second')}/api/link/mine`, { headers: { Authorization } });
     expect(await said.text()).not.toContain('Which of the two?');
+    // The word its own page has, and no more: `unknown` where neither tool answers, `nobody` on a
+    // machine without a screen.
     const word = await fetch(`${base('second')}/api/link/presence`, { headers: { Authorization } });
-    expect(await word.json()).toEqual({ word: 'unknown' });
+    const { machine } = await page<MachineResponse>('second', 'GET', '/api/machine');
+    expect(await word.json()).toEqual({ word: machine.word });
 
-    const level = { level: 'work' };
-    await page('second', 'POST', `/api/computers/${knownComputerId(homes.first)}/level`, level);
+    await givenThere('work');
     await until('the entry itself', async () => (await mine())?.todo?.items.length === 1);
     expect((await mine())?.todo?.items[0]).toMatchObject({
       computer: knownComputerId(homes.second),
@@ -352,6 +359,7 @@ describe('two linked computers', () => {
 
   test('the person’s arrangements: changed apart and joined, the later one is on both', async () => {
     // The first one still lets the second one only look: nothing goes either way.
+    await givenThere('work');
     await page('second', 'PATCH', '/api/settings', { accent: 'pink' });
     await Bun.sleep(2500);
     const alone = await page<SettingsResponse>('first', 'GET', '/api/settings');
@@ -379,6 +387,7 @@ describe('two linked computers', () => {
   }, 80_000);
 
   test('a row that is never copied is not taken, whoever sends it', async () => {
+    await givenThere('work');
     const key = String(linkKey(String(knownComputerId(homes.second)), homes.first));
     const id = String(knownComputerId(homes.first));
     const row = { kind: 'setting', at: Date.now() + 1000, n: 0, by: id };
@@ -401,8 +410,7 @@ describe('two linked computers', () => {
     expect(said.rows.map((r) => r.key).sort()).toEqual(['accent', 'theme']);
     const { settings } = await page<SettingsResponse>('second', 'GET', '/api/settings');
     expect(settings).toMatchObject({ autoAccept: 'nothing', startPermissionMode: 'default' });
-    const level = { level: 'look' };
-    await page('second', 'POST', `/api/computers/${id}/level`, level);
+    await givenThere('look');
   }, 20_000);
 
   describe('a session there, from here', () => {
