@@ -41,6 +41,7 @@ import {
   useUndoBatch,
 } from '@/api/suggestions';
 import { EmptyState } from '@/components/empty-state';
+import { GROUP_PAD, GROUP_ROWS, UNDER_ROW } from '@/components/group-list';
 import { ListDetail } from '@/components/list-detail';
 import { oneTabStop } from '@/components/one-tab-stop';
 import {
@@ -74,6 +75,7 @@ import { isPairedDevice } from '@/features/remote/caller';
 import { OnMac } from '@/features/remote/on-mac';
 import { useShortcuts } from '@/features/shortcuts/registry';
 import { copyText } from '@/features/terminal/clipboard';
+import { useMarks } from '@/hooks/use-marks';
 import { loadNewSessionDialog } from '@/lazy';
 import { ago } from '@/lib/format';
 import { DECIDE, IMPROVE } from '@/lib/glossary-improvements';
@@ -100,6 +102,7 @@ import {
   nextWaiting,
   offersApply,
   resultLine,
+  suggestionOwner,
   targetWords,
   verdictCounts,
   verdictLine,
@@ -796,6 +799,7 @@ export function BatchesView({
   askApply?: boolean;
 }) {
   const router = useRouter();
+  const marks = useMarks();
   const query = useQuery(improveBatchesQuery);
   const status = useQuery(improveStatusQuery);
   const applyOn = status.data?.apply === true;
@@ -985,14 +989,20 @@ export function BatchesView({
   }, [askApply, asked, firstApproved, applyOn, away]);
 
   if (query.isError) {
-    return <p className="px-3 py-3 text-destructive text-sm">{DECIDE.batchesFailed}</p>;
+    return (
+      <p className="list-ground flex-1 px-3 py-3 text-destructive text-sm">
+        {DECIDE.batchesFailed}
+      </p>
+    );
   }
   if (!query.data) return null;
   if (batches.length === 0) {
     return (
-      <EmptyState icon={Layers} title={DECIDE.noBatches} className="mx-auto">
-        <p>{DECIDE.noBatchesAbout}</p>
-      </EmptyState>
+      <div className="list-ground flex min-w-0 flex-1">
+        <EmptyState icon={Layers} title={DECIDE.noBatches} className="mx-auto">
+          <p>{DECIDE.noBatchesAbout}</p>
+        </EmptyState>
+      </div>
     );
   }
   const detail = (c: ImproveChange) => (
@@ -1034,6 +1044,7 @@ export function BatchesView({
     return (
       <li key={e.id} data-change-line={e.id} data-change-state={e.state} {...menu.triggers(e)}>
         <ImprovementLine
+          owner={suggestionOwner(e, names, marks, c.sessions[0] ?? e.sessionId)}
           state={e.state}
           words={words}
           second={[
@@ -1058,7 +1069,7 @@ export function BatchesView({
           onMenu={(button) => menu.openAt(e, button, 'button')}
           button={{ 'data-change-focus': e.id }}
         >
-          {inline && open && <div className="py-2 pr-2 pl-7">{detail(c)}</div>}
+          {inline && open && <div className={UNDER_ROW}>{detail(c)}</div>}
         </ImprovementLine>
       </li>
     );
@@ -1066,7 +1077,10 @@ export function BatchesView({
 
   const list = (inline: boolean) => (
     <div
-      className="relative grid w-full min-w-0 content-start gap-4 overflow-y-auto px-2 py-2"
+      className={cn(
+        'list-ground relative grid w-full min-w-0 content-start gap-4 overflow-y-auto pt-2',
+        GROUP_PAD,
+      )}
       data-page-list='[data-change-focus][aria-current="true"]'
       {...ROW_KEYS}
     >
@@ -1088,9 +1102,9 @@ export function BatchesView({
             key={b.run.id}
             data-batch={b.run.id}
             aria-label={DECIDE.batch(ago(b.run.startedAt, now))}
-            className="grid min-w-0 gap-1"
+            className="grid min-w-0 gap-1.5"
           >
-            <header className="grid gap-1 px-1">
+            <header className="grid gap-1 px-(--group-heading-pad)">
               <div className="grid min-w-0">
                 <h2 className="type-section" data-batch-head="">
                   {head.title}
@@ -1127,9 +1141,13 @@ export function BatchesView({
               </div>
             </header>
             {b.changes.length === 0 ? (
-              <p className="px-1 text-muted-foreground text-sm">{DECIDE.noChanges}</p>
+              <p className="px-(--group-heading-pad) text-muted-foreground text-sm">
+                {DECIDE.noChanges}
+              </p>
             ) : (
-              <ul aria-label={DECIDE.changes}>{b.changes.map((c) => line(c, inline))}</ul>
+              <ul aria-label={DECIDE.changes} className={GROUP_ROWS}>
+                {b.changes.map((c) => line(c, inline))}
+              </ul>
             )}
             <Others entries={b.others} now={now} />
           </section>

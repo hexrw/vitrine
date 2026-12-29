@@ -1,16 +1,20 @@
-// A line of the Improvements page's lists: a suggestion's or a proposed change's state in the
-// gutter, its words, when it came, and under them where it goes and which session it came from. The
-// line that has the focus is the current one, whose detail stands beside the list; in a narrow
-// frame a press opens the detail under it, or in the list's place (components/list-detail.tsx).
+// A row of the Improvements page's lists (components/group-list.tsx): the mark of the session a
+// suggestion or a proposed change came from, its words, its state's mark and when it came, and under
+// the words where it goes and that session's name. The line that has the focus is the current one,
+// whose detail stands beside the list; in a narrow frame a press opens the detail under it, or in
+// the list's place (components/list-detail.tsx).
 
 import type { SuggestionState } from '@shared/types';
-import { ChevronLeft } from 'lucide-react';
+import { ChevronLeft, Lightbulb } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { LINE_GRID, Line, type LineTone } from '@/components/line';
+import { KindSign, ROW_MORE, rowTint } from '@/components/group-list';
+import type { LineTone } from '@/components/line';
 import { MoreButton } from '@/components/row-menu';
 import { type Shape, StateShape } from '@/components/state-shape';
 import { Button } from '@/components/ui/button';
+import { CardFace, cardLink } from '@/features/terminal/session-card';
 import { formatDateTime } from '@/lib/format';
+import type { MarkOf } from '@/lib/icons';
 import { stateWord } from '@/lib/improvements';
 import { shortAgo } from '@/lib/terminal-list';
 import { cn } from '@/lib/utils';
@@ -30,6 +34,7 @@ const SHAPE: Partial<Record<SuggestionState, Shape>> = {
 };
 
 export function ImprovementLine({
+  owner,
   state,
   words,
   second,
@@ -44,6 +49,8 @@ export function ImprovementLine({
   children,
   button,
 }: {
+  /** Whose it is (`suggestionOwner`); null: nobody's, and a lamp stands there. */
+  owner: MarkOf | null;
   state: SuggestionState;
   words: string;
   second: string;
@@ -65,10 +72,9 @@ export function ImprovementLine({
   return (
     <>
       <div
-        className={cn(
-          'group/row relative flex items-center rounded-sm',
-          open ? 'bg-fill-strong phone:bg-transparent' : 'hover:bg-fill',
-        )}
+        data-active={open}
+        style={rowTint(owner)}
+        className="group/row group-row flex items-center"
       >
         <button
           type="button"
@@ -79,18 +85,16 @@ export function ImprovementLine({
           title={words}
           onFocus={() => onPick(false)}
           onClick={() => onPick(true)}
-          className={cn(
-            LINE_GRID,
-            'min-h-(--row-two-h) flex-1 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:pr-12',
-          )}
+          className={cn(cardLink(true), 'flex-1 pointer-coarse:pr-12')}
         >
-          <Line
-            mark={<StateShape shape={SHAPE[state] ?? 'asleep'} label={stateWord(state)} />}
-            facts={
+          <CardFace
+            mark={owner}
+            picked={owner === null && <KindSign icon={Lightbulb} />}
+            state={<StateShape shape={SHAPE[state] ?? 'asleep'} label={stateWord(state)} />}
+            age={
               <time
                 dateTime={new Date(when).toISOString()}
                 title={formatDateTime(when, { weekday: true })}
-                className="pointer-fine:group-focus-within/row:opacity-0 pointer-fine:group-hover/row:opacity-0 group-has-[[data-row-more][data-state=open]]/row:opacity-0"
               >
                 {shortAgo(when, now)}
               </time>
@@ -99,14 +103,9 @@ export function ImprovementLine({
             tone={tone}
           >
             {words}
-          </Line>
+          </CardFace>
         </button>
-        <MoreButton
-          name={words}
-          expanded={menuOpen}
-          onOpen={onMenu}
-          className="absolute top-0.5 right-1 size-7 opacity-0 focus-visible:opacity-100 group-focus-within/row:opacity-100 group-hover/row:opacity-100 data-[state=open]:opacity-100 pointer-coarse:top-0 pointer-coarse:right-0 pointer-coarse:size-11 pointer-coarse:opacity-100"
-        />
+        <MoreButton name={words} expanded={menuOpen} onOpen={onMenu} className={ROW_MORE} />
       </div>
       {children}
     </>
