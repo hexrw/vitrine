@@ -14,6 +14,7 @@ import { toast } from 'sonner';
 import { settingsQuery } from '@/api/queries';
 import { type RoutineCall, routinesQuery, useRoutineCall } from '@/api/routines';
 import { AppHeader } from '@/components/app-header';
+import { BarBack } from '@/components/bar-back';
 import { EmptyLine } from '@/components/empty-state';
 import { Line, lineClass } from '@/components/line';
 import { ListDetail } from '@/components/list-detail';
@@ -344,7 +345,6 @@ export function RoutinesPage() {
         act={act}
         busy={call.isPending}
         menu={menu}
-        onBack={leaveDetail}
         under={under}
       />
     );
@@ -457,6 +457,7 @@ export function RoutinesPage() {
           </>
         }
       >
+        {phone && chosen && <BarBack label={ROUTINES.back} onBack={leaveDetail} />}
         <h1
           data-page-name=""
           tabIndex={-1}

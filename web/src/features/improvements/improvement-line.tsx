@@ -2,7 +2,9 @@
 // gutter, its words, when it came, and under them where it goes and which session it came from. The
 // line that has the focus is the current one, whose detail stands beside the list; in a narrow
 // frame a press opens the detail under it, or in the list's place (components/list-detail.tsx).
+
 import type { SuggestionState } from '@shared/types';
+import { ChevronLeft } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { LINE_GRID, Line, type LineTone } from '@/components/line';
 import { MoreButton } from '@/components/row-menu';
@@ -65,7 +67,7 @@ export function ImprovementLine({
       <div
         className={cn(
           'group/row relative flex items-center rounded-sm',
-          open ? 'bg-fill-strong' : 'hover:bg-fill',
+          open ? 'bg-fill-strong phone:bg-transparent' : 'hover:bg-fill',
         )}
       >
         <button
@@ -124,11 +126,12 @@ export function DetailPane({
   return (
     <div className="min-w-0 flex-1 overflow-y-auto px-6 py-4 phone:px-4">
       <Button
-        variant="outline"
+        variant="ghost"
         size="sm"
-        className="mb-3 in-data-[list-detail=beside]:hidden"
+        className="mb-3 -ml-2 in-data-[list-detail=beside]:hidden pointer-coarse:h-11"
         onClick={onBack}
       >
+        <ChevronLeft aria-hidden="true" />
         {back}
       </Button>
       {children}

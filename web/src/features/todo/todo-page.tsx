@@ -1,11 +1,12 @@
 import type { SessionCard, TodoItem, TodoView } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useRouter, useSearch } from '@tanstack/react-router';
-import { ArrowUp, ChevronLeft } from 'lucide-react';
+import { ArrowUp } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { hostedSessionsQuery } from '@/api/hosted';
 import { boardQuery, todoQuery } from '@/api/queries';
 import { AppHeader } from '@/components/app-header';
+import { BarBack } from '@/components/bar-back';
 import { EmptyLine } from '@/components/empty-state';
 import { Line, lineClass } from '@/components/line';
 import { ListDetail } from '@/components/list-detail';
@@ -616,16 +617,7 @@ export function TodoPage() {
             )
           }
         >
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            data-todo-back=""
-            className="size-11 shrink-0"
-            aria-label={TODO_PAGE_WORDS.back}
-            onClick={back}
-          >
-            <ChevronLeft aria-hidden="true" />
-          </Button>
+          <BarBack label={TODO_PAGE_WORDS.back} onBack={back} />
           <BarName count={undefined} />
           <span className="fact">
             {ids.indexOf(at ?? '') + 1} / {ids.length}

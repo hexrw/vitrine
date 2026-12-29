@@ -445,7 +445,7 @@ export function ImprovementsPage() {
         onValueChange={(v) => setTabTo(v as PageTab)}
         className={cn('overflow-x-auto', className)}
       >
-        <TabsList aria-label={DECIDE.views} className="h-7 gap-0.5 bg-transparent p-0 phone:h-11">
+        <TabsList aria-label={DECIDE.views} className="h-7! gap-0.5 bg-transparent p-0 phone:h-11!">
           {states.map((t) => (
             <TabsTrigger key={t.tab} value={t.tab} data-tab={t.tab} className={TAB}>
               {t.label}{' '}

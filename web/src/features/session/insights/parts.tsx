@@ -74,7 +74,7 @@ export function Chips<T extends string>({
         const option = options.find((o) => o.value === next);
         if (option) onChange(option.value);
       }}
-      className={cn('flex-wrap', className)}
+      className={cn('flex-wrap phone:gap-y-4', className)}
     >
       {options.map((o) => (
         <ToggleGroupItem

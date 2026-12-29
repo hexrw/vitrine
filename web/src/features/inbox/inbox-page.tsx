@@ -12,7 +12,6 @@ import {
   AlarmClock,
   BellOff,
   Check,
-  ChevronLeft,
   Copy,
   Inbox,
   Mail,
@@ -31,6 +30,7 @@ import { inboxFindQuery, useDismiss, useMarkRead, useRestoreInbox } from '@/api/
 import { usePatchSettings } from '@/api/mutations';
 import { boardQuery, inboxQuery, settingsQuery } from '@/api/queries';
 import { AppHeader } from '@/components/app-header';
+import { BarBack } from '@/components/bar-back';
 import { EmptyLine } from '@/components/empty-state';
 import { ListDetail } from '@/components/list-detail';
 import {
@@ -851,7 +851,7 @@ export function InboxPage() {
     };
     return (
       <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-2 pb-3">
-        {tools && views('hidden pt-2 @max-[36rem]/pane:flex')}
+        {tools && views('hidden h-9 items-center @max-[36rem]/pane:flex phone:h-12')}
         {only}
         <InboxList groups={groups} open={folds} view={listView}>
           {more && (
@@ -885,7 +885,7 @@ export function InboxPage() {
   /** No line to show: what the page is for, or the way out of what hides them. */
   const none = (
     <div className="min-w-0 flex-1 px-3 py-2 phone:px-4">
-      {tools && views('hidden pb-2 @max-[36rem]/pane:flex')}
+      {tools && views('hidden h-9 items-center @max-[36rem]/pane:flex phone:h-12')}
       {only}
       <EmptyLine
         icon={Inbox}
@@ -947,15 +947,7 @@ export function InboxPage() {
             )
           }
         >
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="size-11 shrink-0"
-            aria-label={INBOX.back}
-            onClick={back}
-          >
-            <ChevronLeft aria-hidden="true" />
-          </Button>
+          <BarBack label={INBOX.back} onBack={back} />
           <BarName unread={0} />
         </AppHeader>
       ) : (

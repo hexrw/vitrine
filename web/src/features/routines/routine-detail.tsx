@@ -4,7 +4,6 @@
 import type { RoutineView } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { ChevronLeft } from 'lucide-react';
 import { routineQuery } from '@/api/routines';
 import { CodeBlock } from '@/components/code-block';
 import { MoreButton, type RowMenuControl } from '@/components/row-menu';
@@ -42,7 +41,6 @@ export function RoutineDetail({
   act,
   busy,
   menu,
-  onBack,
   under,
 }: {
   r: RoutineView;
@@ -52,7 +50,6 @@ export function RoutineDetail({
   /** An action is on its way. */
   busy: boolean;
   menu: RowMenuControl<RoutineView>;
-  onBack: () => void;
   /** Under its line, in the list's own scroll. */
   under: boolean;
 }) {
@@ -77,18 +74,6 @@ export function RoutineDetail({
         )}
       >
         <header className="grid gap-2">
-          {!under && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={onBack}
-              className="-ml-2 justify-self-start in-data-[list-detail=beside]:hidden pointer-coarse:h-11"
-            >
-              <ChevronLeft aria-hidden="true" />
-              {ROUTINES.back}
-            </Button>
-          )}
           <div className="grid gap-0.5">
             <h2
               id={DETAIL_TITLE}
@@ -110,7 +95,12 @@ export function RoutineDetail({
               <span aria-hidden="true">·</span>
               <span>{row.next}</span>
               {proposer && 'claude' in proposer && (
-                <Link to="/s/$id" params={{ id: proposer.claude }} className="text-link">
+                <Link
+                  to="/s/$id"
+                  params={{ id: proposer.claude }}
+                  data-touch=""
+                  className="text-link"
+                >
                   {ROUTINE_HISTORY.session}
                 </Link>
               )}

@@ -106,7 +106,8 @@ function LineRow({ line, named, look }: { line: TodoLine; named: boolean; look: 
       <div
         className={cn(
           'group/row relative rounded-sm',
-          current ? 'bg-fill-strong' : 'hover:bg-fill',
+          // A phone shows no detail beside the list, so none of its lines is the open one.
+          current ? 'bg-fill-strong phone:bg-transparent' : 'hover:bg-fill',
         )}
       >
         <button
@@ -119,7 +120,8 @@ function LineRow({ line, named, look }: { line: TodoLine; named: boolean; look: 
           className={cn(
             LINE_GRID,
             'min-h-(--row-two-h) w-full rounded-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
-            more && 'pointer-coarse:pr-12',
+            // Beside a line's menu, and as far from the edge without one: the times share an edge.
+            'pointer-coarse:pr-12',
           )}
         >
           <Line
