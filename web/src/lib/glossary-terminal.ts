@@ -905,6 +905,8 @@ export const SLOT = {
   patterns: 'Patterns',
   patternsHint:
     'One regular expression a line, matched against each command of a shell line, with wrappers such as npx, nohup and FOO=1 left out.',
+  repositoryTests:
+    'A repository can also list its own heavy test files in .vitrine/heavy-tests.txt, one path a line.',
   savePatterns: 'Save',
   resetPatterns: 'Back to the defaults',
   editPatterns: 'Edit',
