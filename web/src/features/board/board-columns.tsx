@@ -142,6 +142,7 @@ export function BoardColumns({
                     type="button"
                     aria-label={`Fold ${STATUS_LABEL[status]} to a rail`}
                     title="Fold to a rail"
+                    data-touch=""
                     data-section-head={status}
                     onClick={() => setOpen(status, false)}
                     className="ml-auto grid size-7 place-items-center rounded-sm text-muted-foreground outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring"

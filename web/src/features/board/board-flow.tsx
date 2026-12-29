@@ -160,6 +160,7 @@ function SectionHeading({
             aria-expanded={open}
             aria-controls={open ? `cards-${id}` : undefined}
             data-section-head={id}
+            data-touch=""
             onClick={() => onToggle(id)}
             className={cn(shape, ring)}
           >
@@ -239,7 +240,7 @@ export function BoardFlow({
                         [next]?.focus({ preventScroll: true }),
                     );
                   }}
-                  className="mt-3 flex h-9 items-center gap-1.5 rounded-md bg-fill px-3 font-semibold text-sm outline-none hover:bg-fill-strong focus-visible:ring-2 focus-visible:ring-ring"
+                  className="mt-3 flex h-9 items-center gap-1.5 rounded-md phone:h-11 bg-fill px-3 font-semibold text-sm outline-none hover:bg-fill-strong focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   Show all {section.entries.length}
                   <ChevronDown aria-hidden="true" className="size-4 text-muted-foreground" />

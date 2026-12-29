@@ -53,7 +53,7 @@ function groupName(group: StorageGroup, by: 'kind' | 'project' | 'session'): Rea
       <Link
         to="/p/$id"
         params={{ id: group.key }}
-        className="text-foreground no-underline hover:underline phone:py-3"
+        className="text-foreground no-underline hover:underline phone:inline-block phone:max-w-full phone:truncate phone:py-3 phone:align-top"
       >
         {group.label ?? group.key}
       </Link>
@@ -63,7 +63,7 @@ function groupName(group: StorageGroup, by: 'kind' | 'project' | 'session'): Rea
     <Link
       to="/s/$id"
       params={{ id: group.key }}
-      className="text-foreground no-underline hover:underline phone:py-3"
+      className="text-foreground no-underline hover:underline phone:inline-block phone:max-w-full phone:truncate phone:py-3 phone:align-top"
     >
       {group.label ?? <span className="text-muted-foreground">Unnamed session</span>}
     </Link>
@@ -149,7 +149,7 @@ function Largest({ items, now }: { items: readonly StorageItem[]; now: number })
                   {item.trashed ? (
                     <Link
                       to="/trash"
-                      className="min-w-0 truncate text-foreground no-underline hover:underline"
+                      className="min-w-0 truncate text-foreground no-underline hover:underline phone:py-3"
                     >
                       {item.title ?? KIND_LABEL[item.kind]}
                     </Link>
@@ -158,7 +158,7 @@ function Largest({ items, now }: { items: readonly StorageItem[]; now: number })
                       to="/s/$id"
                       params={{ id: item.sessionId }}
                       hash={`item-${item.itemId}`}
-                      className="min-w-0 truncate text-foreground no-underline hover:underline"
+                      className="min-w-0 truncate text-foreground no-underline hover:underline phone:py-3"
                     >
                       {item.title ?? KIND_LABEL[item.kind]}
                     </Link>
