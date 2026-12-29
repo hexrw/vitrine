@@ -665,7 +665,7 @@ function MoreInAdvanced({ id, sections }: { id: SettingGroupId; sections: readon
   return (
     <div
       data-more-settings=""
-      className="grouped-row flex min-h-11 flex-wrap items-center justify-between gap-x-6 gap-y-2 px-3 py-2"
+      className="grouped-row flex min-h-(--group-row-h) flex-wrap items-center justify-between gap-x-6 gap-y-2 px-3 py-1.5"
     >
       <div className="min-w-0 flex-[1_1_18rem]">
         <p className="text-sm">{SETTINGS.moreInAdvanced}</p>
@@ -876,6 +876,7 @@ export function SettingsPage({
     <PageFrame
       crumb={SETTINGS_PAGE}
       underBoard={false}
+      ground="grouped"
       // A phone's one group is a page of its own under Settings: Back by name, its name in the bar.
       back={alone && <BarBack name={SETTINGS_PAGE} onBack={back} />}
     >
@@ -885,7 +886,6 @@ export function SettingsPage({
           them on a narrow one, where their box is none, so the chooser sticks to the page. */}
       <div
         data-settings={alone && group !== CHANGED_ENTRY ? 'one' : ''}
-        data-grouped-page=""
         className={cn(indexed && 'xl:grid xl:grid-cols-[12.5rem_minmax(0,1fr)] xl:gap-x-10')}
       >
         <div className="max-xl:contents xl:sticky xl:top-[calc(var(--bar-h)+0.75rem)] xl:flex xl:max-h-[calc(100dvh-var(--bar-h)-1.5rem)] xl:flex-col xl:gap-3 xl:self-start">

@@ -27,7 +27,7 @@ export function DesktopNoticesLine() {
   if (!state) return null;
   return (
     <div
-      className="flex min-h-11 flex-wrap items-center justify-between gap-x-6 gap-y-2 px-3 py-1.5"
+      className="flex min-h-(--group-row-h) flex-wrap items-center justify-between gap-x-6 gap-y-2 px-3 py-1.5"
       data-desktop-notices={state}
     >
       <p className="text-muted-foreground text-xs" role="status">

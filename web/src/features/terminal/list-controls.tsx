@@ -198,9 +198,10 @@ export function ListControls({
       >
         <Heading
           data-page-name={Heading === 'h1' ? '' : undefined}
+          // On a phone a page that opens with its name, large, on its own ground (app.css).
+          data-large-name=""
           tabIndex={-1}
-          // On a phone a page that opens with its name, large, as its own ground.
-          className="truncate font-semibold text-sm outline-none phone:font-bold phone:text-[1.375rem] phone:leading-7 phone:tracking-[-0.015em]"
+          className="truncate font-semibold text-sm outline-none"
         >
           {SESSIONS_PAGE}
         </Heading>

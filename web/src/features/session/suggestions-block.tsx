@@ -133,7 +133,7 @@ export function SuggestionsBlock({
         data-row={id}
         data-suggestions-block=""
         aria-label={IMPROVE.block}
-        className="panel-group scroll-mt-20"
+        className="grouped grouped-rows scroll-mt-20"
       >
         <SuggestionMenu menu={menu} isOpen={(e) => shown.has(e.id)} onSessionPage run={run} />
         <h2>

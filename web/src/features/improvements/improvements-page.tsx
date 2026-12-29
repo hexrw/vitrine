@@ -294,7 +294,7 @@ export function ImprovementsPage() {
   );
 
   const list = (inline: boolean) => (
-    <div className="list-ground flex min-h-0 w-full min-w-0 flex-col">
+    <div className="bg-(--group-ground) flex min-h-0 w-full min-w-0 flex-col">
       <search
         aria-label={IMPROVE.filters}
         className="flex shrink-0 items-center gap-2 px-2 pt-2 phone:px-3"
@@ -373,7 +373,7 @@ export function ImprovementsPage() {
 
   /** A view that is a page of its own, not a list with a detail. */
   const pane = (children: ReactNode) => (
-    <div className="list-ground min-w-0 flex-1 overflow-y-auto px-3 pt-1 pb-10 phone:px-4">
+    <div className="bg-(--group-ground) min-w-0 flex-1 overflow-y-auto px-3 pt-1 pb-10 phone:px-4">
       {children}
     </div>
   );
@@ -483,7 +483,7 @@ export function ImprovementsPage() {
         {all.length > 0 && <span className="fact shrink-0 phone:text-sm">{all.length}</span>}
         {!phone && tabs('ml-1 min-w-0')}
       </AppHeader>
-      {phone && tabs('list-ground shrink-0 px-2 py-0.5')}
+      {phone && tabs('bg-(--group-ground) shrink-0 px-2 py-0.5')}
       <div id="main" tabIndex={-1} className="flex min-h-0 flex-1 outline-none">
         {body()}
       </div>

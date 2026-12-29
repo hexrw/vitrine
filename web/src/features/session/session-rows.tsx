@@ -240,7 +240,7 @@ function RowHeader({
   const count = row.type === 'activity' ? null : row.count;
   const viewLabel = grid ? 'Show as a strip' : 'Show the whole grid';
   return (
-    <div className="flex min-h-(--panel-row-h) items-center gap-1 has-[>button]:pr-1.5">
+    <div className="flex min-h-(--group-row-h) items-center gap-1 has-[>button]:pr-1.5">
       <h3 className="min-w-0 flex-1">
         <CollapsibleTrigger
           data-row-trigger=""
@@ -758,7 +758,7 @@ export function SessionRows({
           id={row.key}
           data-row={row.key}
           aria-label={row.label}
-          className="panel-rows scroll-mt-20"
+          className="grouped-rows scroll-mt-20"
         >
           <RowHeader
             row={row}
@@ -820,11 +820,11 @@ export function SessionRows({
   };
 
   // One group, a row for each block; open, a row holds its block under a line.
-  const list = 'panel-group min-w-0';
+  const list = 'grouped grouped-rows min-w-0';
 
   const evidenceBlock = (
     <>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-3 pl-(--panel-pad)">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-3 pl-(--group-pad)">
         <h2 className="type-section">
           {EVIDENCE}{' '}
           <span className="font-normal text-muted-foreground tabular-nums">{items.length}</span>
@@ -856,7 +856,7 @@ export function SessionRows({
         {evidence.length > 0 ? (
           evidence.map(renderRow)
         ) : (
-          <p className="px-(--panel-pad) py-3 text-muted-foreground">
+          <p className="px-(--group-pad) py-3 text-muted-foreground">
             {items.length > 0 ? (
               'Nothing of this kind.'
             ) : allItems.length > 0 ? (
@@ -1008,6 +1008,7 @@ export function SessionRows({
         value={shown}
         onValueChange={choose}
         data-overview=""
+        data-ground="grouped"
         // One column of 820 px, in the middle of the pane as the chat's; from INDEX_BESIDE the
         // index stands at its left, in the margin while that has the room, else it is a row of tabs
         // that scrolls inside itself, and the column never grows past the screen for a wide entry

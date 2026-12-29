@@ -18,7 +18,7 @@ export const pickCard = (two = false): string =>
 
 /** Any other result: 36 px, 44 under a finger, 48 on a phone. */
 export const PICK_ROW =
-  'h-9 gap-2 rounded-sm px-(--session-pad) py-0 data-[selected=true]:bg-fill-strong pointer-coarse:h-11 phone:h-(--panel-row-h)';
+  'h-9 gap-2 rounded-sm px-(--session-pad) py-0 data-[selected=true]:bg-fill-strong pointer-coarse:h-11 phone:h-(--group-row-h)';
 
 /** A row's icon, in the column of the cards' marks. */
 export function PickIcon({ children }: { children: ReactNode }) {

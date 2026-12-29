@@ -7,11 +7,11 @@ import type { TodoView } from '@shared/types';
 import { Bell, Check, Lightbulb, type LucideIcon, Repeat, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import {
-  GROUP_HEADING,
   GROUP_PAD,
   GROUP_ROWS,
   GROUP_SECTION,
   KindSign,
+  LIST_HEADING,
   ROW_MORE,
   rowTint,
 } from '@/components/group-list';
@@ -23,11 +23,11 @@ import { StateShape } from '@/components/state-shape';
 import { Checkbox } from '@/components/ui/checkbox';
 import { CardFace, cardLink } from '@/features/terminal/session-card';
 import { useMarks } from '@/hooks/use-marks';
+import type { Marks } from '@/lib/card-mark';
 import { formatDateTime } from '@/lib/format';
 import { whenLabel } from '@/lib/format-when';
 import { TODO_PAGE } from '@/lib/glossary';
 import { TODO_PAGE_WORDS } from '@/lib/glossary-todo';
-import type { Marks } from '@/lib/card-mark';
 import { shortAgo } from '@/lib/terminal-list';
 import { lineLook, lineMark, type TodoLine, type TodoSection } from '@/lib/todo-lines';
 import { type TodoAction, todoMain } from '@/lib/todo-menu';
@@ -147,7 +147,7 @@ function LineRow({
         data-chosen={chosen}
         style={rowTint(mark)}
         // Without a menu nothing takes the time's place on hover, so it stays.
-        className={cn('group-row', more && 'group/row')}
+        className={cn('tinted-row', more && 'group/row')}
       >
         <button
           type="button"
@@ -244,7 +244,7 @@ export function TodoList({
           {section.label !== null && (
             <h2
               data-todo-session={section.session?.id}
-              className={cn(GROUP_HEADING, '[&_a]:text-inherit')}
+              className={cn(LIST_HEADING, '[&_a]:text-inherit')}
             >
               <span className="min-w-0 truncate">
                 {section.session ? <Source session={section.session} inMenu /> : section.label}

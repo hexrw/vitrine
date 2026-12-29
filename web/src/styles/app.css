@@ -1093,7 +1093,7 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
  * A muted fill on a card (a code block, a picture's stand-in, a day of another month): in dark the
  * token is the card's own colour, so on a card it takes the fill's grey, or it would not show.
  */
-.dark .card {
+.dark :is(.card, .grouped) {
   --muted: var(--fill);
 }
 
@@ -1102,12 +1102,12 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
  * card's faint hairline), and lines that show on it. A picture keeps the clearer edge, since a
  * dark one would run into the card; so does a nested card in light, where both fills are white.
  */
-.card .card {
+:is(.card, .grouped) .card {
   --card: var(--card-nested);
   --border: var(--card-nested-line);
 }
-:root:not(.dark) .card .card,
-.card .ring-card-edge {
+:root:not(.dark) :is(.card, .grouped) .card,
+:is(.card, .grouped) .ring-card-edge {
   --card-edge: var(--card-edge-inner);
 }
 /* The stock Card takes the one card's edge and corner. */
@@ -1262,107 +1262,9 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
   }
 }
 
-/*
- * Grouped lists: To do, the Inbox, Routines, Improvements and the home pane (components/group-list.tsx).
- * The list stands on the frame (`list-ground`); each of its groups is one rounded sheet
- * (`row-group`) whose rows (`group-row`) are parted by a hairline that starts where their words do.
- * A row holds what a session's card holds, in the same places (features/terminal/session-card.tsx),
- * a little taller. At rest it has no colour but its mark's; hovered, and open beside its detail, it
- * takes the colour of the session or project it belongs to by the shares of a session's card, else
- * the grey of one, and is a rounded row inside the sheet.
- */
-:root {
-  --group-one-h: 2.5rem;
-  --group-two-h: 3.5rem;
-  --group-inset: 0.25rem;
-  --group-radius: 0.75rem;
-  --group-heading-pad: calc(var(--group-inset) + var(--session-pad));
-}
-:root[data-phone] {
-  --group-one-h: var(--session-one-h);
-  --group-two-h: var(--session-two-h);
-  --group-radius: 0.875rem;
-}
-@utility list-ground {
-  background-color: var(--glass);
-}
-@utility row-group {
-  /* What a row's own classes read (`cardLink`), at a group's measures whatever the List density. */
-  --session-two-h: var(--group-two-h);
-  --list-row-h: var(--group-one-h);
-  --list-radius: calc(var(--group-radius) - var(--group-inset));
-  overflow: clip;
-  padding: var(--group-inset);
-  border-radius: var(--group-radius);
-  background-color: var(--session-card);
-  box-shadow: inset 0 0 0 1px var(--session-edge);
-}
-/* The hairlines, over each row but the first (`data-lines="all"`: over that too, for rows that go on
-   under another); none beside a row that has a ground of its own. */
-@utility row-lines {
-  & > li {
-    position: relative;
-  }
-  & > li + li::before,
-  &[data-lines="all"] > li:first-child::before {
-    content: "";
-    position: absolute;
-    top: 0;
-    right: var(--session-pad);
-    left: var(--list-indent);
-    height: 1px;
-    background-color: var(--border);
-    pointer-events: none;
-  }
-  @media (hover: hover) {
-    & > li:has(> .group-row:hover) + li::before {
-      opacity: 0;
-    }
-  }
-  :where(:root:not([data-phone])) & > li:has(> .group-row[data-active="true"]) + li::before {
-    opacity: 0;
-  }
-}
-@utility group-row {
-  --session-share: 0%;
-  position: relative;
-  border-radius: var(--list-radius);
-  background-color: color-mix(
-    in srgb,
-    var(--session-tint, var(--icon-slate)) var(--session-share),
-    var(--session-card)
-  );
-  @media (hover: hover) {
-    &:hover {
-      --session-share: var(--session-tint-hover);
-    }
-  }
-  /* On a phone the detail is a page of its own, so no row of the list is the open one. */
-  :where(:root:not([data-phone])) &[data-active="true"] {
-    --session-share: var(--session-tint-open);
-    box-shadow: inset 0 0 0 1px
-      color-mix(in srgb, var(--session-tint, var(--icon-slate)) 45%, transparent);
-  }
-  &[data-chosen="true"] {
-    background-color: color-mix(in srgb, var(--ring) var(--session-tint-open), var(--session-card));
-    box-shadow: inset 0 0 0 1px var(--ring);
-  }
-}
 /* The needs-you panel's bar and the session's card under it stand on one ground (panel-page.tsx). */
 [data-over-card] {
   border-bottom-color: transparent;
-}
-/* A phone's list page opens with its name, large, on the list's own ground: no line under the bar,
-   and what else the bar holds at its right (features/terminal/list-controls.tsx has the same). */
-:where(html[data-phone] [data-app-header]:has([data-large-name])) {
-  border-bottom-color: transparent;
-}
-:where(html[data-phone] [data-app-header]:has([data-large-name]) > *) {
-  order: 1;
-}
-:where(html[data-phone] [data-app-header] > :has([data-large-name])) {
-  order: 0;
-  padding-left: 0.75rem;
 }
 
 .press,
@@ -1907,15 +1809,53 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
 }
 
 /*
- * The pages: grouped rows and cards on the frame's ground (Usage, the Master and the helper,
- * Everything, Day by day, Search, Skills, Projects, a ticket, the Calendar, the Vault, Data, Storage,
- * Trash, the Guide). One rule for all of them. A page of lists stands on the frame's grey
- * (`ground="grouped"` of components/page-frame.tsx), as the Sessions list does. What has a colour of
- * its own, a session or a project, is a card with a thin tint of it (`session-card`, `entry-card`);
- * everything else is rows in one rounded group with a hairline between two of them (`page-rows`).
+ * Grouped lists: the one way a page, a pane, a dialog and a phone's sheet set out what they list.
+ *
+ * On a grey ground stand groups, each a card (`grouped`), and in a group one row under another with
+ * a hairline between two that starts where the words do. The ground is a page's own
+ * (`data-ground="grouped"`, set by components/page-frame.tsx) or what holds the groups takes
+ * --group-ground; on what floats (`grouped-float`) both are a step up. The rows are the children of a
+ * `grouped-rows`, or say so themselves (`grouped-row`) where some come and go. They run from edge to
+ * edge in a form and in a sheet; in a list whose rows open something (`grouped-inset`) they stand 4 px
+ * inside, so the hovered or open one is a rounded fill, as in a sidebar. A row is 40 px, 56 with a
+ * second line, on a phone 50 and 66, a session card's heights. A group's name stands over its rows'
+ * words (`grouped-head`; GROUP_HEADING of components/page-group.tsx). Where rows are led by an icon,
+ * --group-words says how far in their words stand.
+ *
+ * What has a colour of its own, a session or a project, is a card with a thin tint of it instead
+ * (`session-card`, `entry-card`). Words hold 4.5:1 and marks 3:1 on every one of these grounds
+ * (lib/group-contrast.test.ts).
  */
+:root {
+  --group-ground: var(--glass);
+  --group-card: var(--session-card);
+  --group-nested: #f7f7f9;
+  --group-row-h: 2.5rem;
+  --group-two-h: 3.5rem;
+  --group-pad: 0.75rem;
+  --group-inset: 0.25rem;
+  /* Over the marks of a session's row, 4 px inside its group. */
+  --group-heading-pad: calc(var(--group-inset) + var(--session-pad));
+}
+:root.dark {
+  --group-nested: #2c2c2f;
+}
+@media (pointer: coarse) {
+  :root {
+    --group-row-h: 2.75rem;
+  }
+}
+:root[data-phone] {
+  --group-row-h: 3.125rem;
+  --group-two-h: 4.125rem;
+}
 :is(html, [data-slot="sidebar-inset"]):has([data-ground="grouped"]) {
-  background: var(--glass);
+  background: var(--group-ground);
+}
+/* Every card of such a page has a group's fill. */
+[data-ground="grouped"] {
+  --card: var(--group-card);
+  --card-nested: var(--group-nested);
 }
 /* A field on the grey is a white one, as in the system's own lists. */
 :root:not(.dark)
@@ -1924,61 +1864,128 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
   background-color: var(--card);
 }
 /* A list with nothing in it keeps its group, with the one line that says what comes there. */
-[data-ground="grouped"] [data-empty-line]:not(.card *, [data-slot="dialog-content"] *) {
+[data-ground="grouped"]
+  [data-empty-line]:not(:is(.card, .grouped) *, [data-slot="dialog-content"] *) {
   border: 1px solid var(--card-edge);
   border-radius: var(--card-radius);
   background: var(--card);
   padding-inline: 0.75rem;
 }
-/* On a phone a list page opens with its name, large, at the left edge of what it lists, on its own
-   ground with no line under it; the session switcher stands with the page's actions. */
-html[data-phone] [data-large-title] > [data-app-header] {
-  border-bottom-color: transparent;
+@layer components {
+  .grouped-float {
+    --group-card: var(--glass-thick);
+    --card-edge: var(--glass-line);
+  }
+  .dark .grouped-float {
+    --group-ground: #1c1c1e;
+    --group-nested: #252528;
+  }
+  .grouped {
+    --card: var(--group-card);
+    --card-nested: var(--group-nested);
+    --radius: 0.5rem;
+    --group-line-start: var(--group-words, var(--group-pad));
+    --group-line-end: 0px;
+    --group-line-top: 0px;
+    min-width: 0;
+    overflow: clip;
+    border: 1px solid var(--card-edge);
+    border-radius: var(--card-radius);
+    background-color: var(--group-card);
+  }
+  .grouped-head {
+    padding-inline: calc(var(--group-pad) + 1px);
+  }
+  .grouped-rows > *,
+  .grouped-row {
+    position: relative;
+  }
+  /* `data-lines="all"`: over the first row too, for rows that go on under another. */
+  .grouped-rows > * + *::before,
+  .grouped-rows[data-lines="all"] > :first-child::before,
+  .grouped-row::before {
+    content: "";
+    position: absolute;
+    top: var(--group-line-top);
+    right: var(--group-line-end);
+    left: var(--group-line-start);
+    height: 1px;
+    background: var(--border);
+    pointer-events: none;
+  }
+  /* This line lies on the row above, so the first row's falls outside the group, which clips it:
+     whichever row is first, as a search leaves some out. */
+  .grouped-row::before {
+    top: -1px;
+  }
+  /* 4 px with the group's own line, and a row's corner is 8 px, 4 px inside the group's 12. What a
+     `Line` and a session's card read, at a group's measures whatever the List density. */
+  .grouped-inset {
+    --radius: 0.625rem;
+    --row-h: var(--group-row-h);
+    --row-two-h: var(--group-two-h);
+    --list-row-h: var(--group-row-h);
+    --session-two-h: var(--group-two-h);
+    --list-radius: calc(var(--card-radius) - var(--group-inset));
+    --group-line-start: var(--session-pad);
+    --group-line-end: var(--session-pad);
+    /* On the row above: a row with a ground of its own (`tinted-row`) would cover it. */
+    --group-line-top: -1px;
+    padding: calc(var(--group-inset) - 1px);
+  }
+  /* No hairline beside a row that is filled. */
+  .grouped-inset > :has(> [aria-current])::before,
+  .grouped-inset > :has(> [aria-current]) + *::before,
+  :root:not([data-phone])
+    :is(.grouped-inset, .grouped-inset .grouped-rows)
+    > :has(> .tinted-row[data-active="true"])
+    + *::before {
+    opacity: 0;
+  }
+  @media (hover: hover) {
+    :is(.grouped-inset, .grouped-inset .grouped-rows) > :hover::before,
+    :is(.grouped-inset, .grouped-inset .grouped-rows) > :hover + *::before {
+      opacity: 0;
+    }
+  }
 }
-html[data-phone] [data-large-title] > [data-app-header] > div:has(h1, [data-page-name]) {
-  order: -1;
-  padding-left: 0.75rem;
+/* A row that is a button fills the group from edge to edge. */
+.grouped-row[data-variant][data-size] {
+  border-radius: 0;
 }
-html[data-phone] [data-large-title] > [data-app-header] [data-page-name] {
-  font-size: 1.375rem;
-  font-weight: 700;
-  line-height: 1.75rem;
-  letter-spacing: -0.015em;
+/* The Overview's groups hold reading, so their padding is a step wider than a form's. */
+[data-overview] {
+  --group-pad: 1rem;
 }
 
-/* One group of rows, with `card` for its line, corner and fill. Its rows are 40 px, 56 with a second
-   line (50 and 66 on a phone, a session card's heights); a row's corner is 8 px, 4 px inside the
-   group's 12, so a hovered or chosen row is a rounded fill, as in a sidebar. The hairline between
-   two rows starts and ends with their words and gives way beside a filled one. */
-.page-rows {
-  --radius: 0.625rem;
-  --row-h: 2.5rem;
-  --row-two-h: 3.5rem;
-  padding: 0.25rem;
-}
-html[data-phone] .page-rows {
-  --row-h: 3.125rem;
-  --row-two-h: 4.125rem;
-}
-.page-rows > * {
+/* A row of a grouped list that belongs to a session or a project (components/group-list.tsx) holds
+   what a session's card holds, in the same places. At rest it has no colour but its mark's; hovered,
+   and open beside its detail, it takes the colour of what it belongs to by the shares of a session's
+   card, else the grey of one. */
+@utility tinted-row {
+  --session-share: 0%;
+  --radius: 0.5rem;
   position: relative;
-}
-.page-rows > * + *::before {
-  content: "";
-  position: absolute;
-  inset: 0 0.625rem auto;
-  height: 1px;
-  background: var(--border);
-  pointer-events: none;
-}
-.page-rows > :has(> [aria-current])::before,
-.page-rows > :has(> [aria-current]) + *::before {
-  background: transparent;
-}
-@media (hover: hover) {
-  .page-rows > :hover::before,
-  .page-rows > :hover + *::before {
-    background: transparent;
+  border-radius: var(--list-radius);
+  background-color: color-mix(
+    in srgb,
+    var(--session-tint, var(--icon-slate)) var(--session-share),
+    var(--session-card)
+  );
+  @media (hover: hover) {
+    &:hover {
+      --session-share: var(--session-tint-hover);
+    }
+  }
+  /* On a phone the detail is a page of its own, so no row of the list is the open one. */
+  :where(:root:not([data-phone])) &[data-active="true"] {
+    --session-share: var(--session-tint-open);
+    box-shadow: inset 0 0 0 1px
+      color-mix(in srgb, var(--session-tint, var(--icon-slate)) 45%, transparent);
+  }
+  &[data-chosen="true"] {
+    background-color: color-mix(in srgb, var(--ring) var(--session-tint-open), var(--session-card));
+    box-shadow: inset 0 0 0 1px var(--ring);
   }
 }
 
@@ -2032,67 +2039,6 @@ html[data-phone] .page-table {
   }
 }
 
-/*
- * Grouped rows: New session, a session's Overview and Activity.
- *
- * As the system's own forms and lists: a grey ground (--panel-ground), on it groups in the page's
- * colour with a hairline and the card's corner, in a group one row under another with a line
- * between two that starts where the words do. On a page the ground is the frame's; in a dialog
- * (`panel-float`) a card is what floats, and its ground a step under it. Every ink that stands on
- * them holds 4.5:1 and every mark 3:1 (lib/panel-contrast.test.ts).
- */
-:root {
-  --panel-ground: var(--glass);
-  --panel-card: var(--background);
-  --panel-line: var(--card-edge);
-  --panel-row-h: 2.5rem;
-  --panel-pad: 0.75rem;
-}
-@media (pointer: coarse) {
-  :root {
-    --panel-row-h: 2.75rem;
-  }
-}
-:root[data-phone] {
-  --panel-row-h: 3rem;
-}
-@layer components {
-  .panel-float {
-    --panel-card: var(--glass-thick);
-    --panel-line: var(--glass-line);
-  }
-  .dark .panel-float {
-    --panel-ground: #1c1c1e;
-  }
-  .panel-group {
-    --radius: 0.5rem;
-    overflow: clip;
-    border: 1px solid var(--panel-line);
-    border-radius: var(--card-radius);
-    background-color: var(--panel-card);
-  }
-  /* `panel-rows`: rows inside a group that stand in an element of their own. */
-  :is(.panel-group, .panel-rows) > * {
-    position: relative;
-  }
-  :is(.panel-group, .panel-rows) > * + *::before {
-    content: "";
-    position: absolute;
-    inset-block-start: 0;
-    inset-inline: var(--panel-pad) 0;
-    height: 1px;
-    background: var(--panel-line);
-    pointer-events: none;
-  }
-}
-/* A session's Overview stands on the ground whole, not in a box of it: the pane is the ground while
-   it shows. Its groups hold reading, so their padding is a step wider than a form's. */
-[data-slot="sidebar-inset"]:has([data-overview]) {
-  background: var(--panel-ground);
-}
-[data-overview] {
-  --panel-pad: 1rem;
-}
 /* A session among the results of the palette and the switcher (features/switcher/picks.tsx), under
    the keys: its own colour stays, a little stronger, and the accent rings it. Outside any layer, so
    it wins over the stock row's fill. */
@@ -2494,56 +2440,8 @@ html[data-phone]
 }
 
 /*
- * Settings, a session’s chat, a phone’s Back and its sheets.
- *
- * Settings and a phone's sheets are grouped as the system's are: a card per group (`grouped`) on a
- * grey ground, its rows (`grouped-row`) divided by a hairline that starts at the words' edge, its
- * name over the words (`grouped-head`). A page that is made of groups says so (`data-grouped-page`)
- * and stands on the frame's grey.
+ * Settings, a session’s chat, a phone’s Back and its large names.
  */
-:root {
-  --grouped-card: #ffffff;
-  --sheet-ground: #efeff3;
-  --sheet-card: #ffffff;
-}
-:root.dark {
-  --grouped-card: #222225;
-  --sheet-ground: #1c1c1e;
-  --sheet-card: #2c2c2e;
-}
-[data-slot="sidebar-inset"]:has([data-grouped-page]) {
-  background: var(--glass);
-}
-.grouped {
-  --card: var(--grouped-card);
-  min-width: 0;
-  overflow: clip;
-  border: 1px solid var(--card-edge);
-  border-radius: var(--card-radius);
-  background: var(--grouped-card);
-}
-.grouped-head {
-  padding-inline: calc(0.75rem + 1px);
-}
-.grouped-row {
-  position: relative;
-}
-/* The line lies over the row, so the first row's falls outside the card, which clips it: whichever
-   row is first, as a search leaves some out. */
-.grouped-row::before {
-  content: "";
-  position: absolute;
-  top: -1px;
-  right: 0;
-  left: var(--grouped-line, 0.75rem);
-  height: 1px;
-  background: var(--border);
-  pointer-events: none;
-}
-/* A row that is a button fills the card from edge to edge. */
-.grouped-row[data-variant][data-size] {
-  border-radius: 0;
-}
 /* A phone's one group is a page of its own: its name is in the bar, so its heading stays for a
    screen reader and the focus alone. */
 html[data-phone] [data-settings="one"] [data-group] h2 {
@@ -2556,29 +2454,27 @@ html[data-phone] [data-settings="one"] [data-group] h2 {
 
 /* The bar of a phone's page: Back or a large name first, then the page's own, then the way to
    another session and the page's actions. */
-html[data-phone] [data-app-header]:has([data-bar-back]) > [data-session-switcher],
 html[data-phone]
-  [data-page-scroll="page"]:has([data-large-title])
-  > [data-app-header]
+  [data-app-header]:has([data-bar-back], [data-large-name])
   > [data-session-switcher] {
   order: 1;
 }
 html[data-phone] [data-app-header] > [data-header-actions] {
   order: 2;
 }
-/* A page that is a list opens with its name, large, on its own ground, with no line under it. */
-html[data-phone] [data-page-scroll="page"]:has([data-large-title]) > [data-app-header] {
-  border-bottom-color: transparent;
-  padding-left: 1rem;
-}
-html[data-phone]
-  [data-page-scroll="page"]:has([data-large-title])
-  > [data-app-header]
-  [data-page-name] {
+/* A page that is a list opens with its name, large (`data-large-name`), at the left edge of what it
+   lists, on the list's own ground with no line under the bar. */
+html[data-phone] [data-large-name] {
   font-size: 1.375rem;
   font-weight: 700;
   line-height: 1.75rem;
   letter-spacing: -0.015em;
+}
+html[data-phone] [data-app-header]:has([data-large-name]) {
+  border-bottom-color: transparent;
+}
+html[data-phone] [data-app-header] > div:has([data-large-name]) {
+  padding-left: 0.75rem;
 }
 
 /*
@@ -2627,15 +2523,4 @@ html:not([data-phone]) [data-chat-view] {
 /* On a phone the line that tells of it has the corner of the box under it. */
 html[data-phone] [data-card-line][data-variant][data-size] {
   border-radius: 1rem;
-}
-
-/*
- * A phone's sheet of actions: grouped as Settings is, on a ground of its own; the line between two
- * rows starts after their icon.
- */
-[data-sheet-grouped] {
-  --background: var(--sheet-ground);
-  --grouped-card: var(--sheet-card);
-  --card-edge: var(--glass-line);
-  --grouped-line: 2.75rem;
 }

@@ -89,7 +89,7 @@ export function ActivityDock({
         aria-label={PANEL.title}
         data-activity-dock=""
         style={{ width: DOCK_WIDTH }}
-        className="flex min-h-0 shrink-0 flex-col border-l bg-(--panel-ground)"
+        className="flex min-h-0 shrink-0 flex-col border-l bg-(--group-ground)"
       >
         <div className="flex h-9 shrink-0 items-center gap-2 border-b pr-1 pl-3">
           <h2 className="min-w-0 flex-1 truncate font-semibold text-sm">{PANEL.title}</h2>
@@ -113,7 +113,7 @@ export function ActivityDock({
         side={bottom ? 'bottom' : 'right'}
         data-activity-dock=""
         className={cn(
-          'panel-float gap-0 bg-(--panel-ground) p-0',
+          'grouped-float gap-0 bg-(--group-ground) p-0',
           bottom ? 'h-[80dvh] rounded-t-lg' : 'w-full sm:max-w-md',
         )}
       >

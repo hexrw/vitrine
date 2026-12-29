@@ -998,7 +998,7 @@ export function BatchesView({
 
   if (query.isError) {
     return (
-      <p className="list-ground flex-1 px-3 py-3 text-destructive text-sm">
+      <p className="bg-(--group-ground) flex-1 px-3 py-3 text-destructive text-sm">
         {DECIDE.batchesFailed}
       </p>
     );
@@ -1006,7 +1006,7 @@ export function BatchesView({
   if (!query.data) return null;
   if (batches.length === 0) {
     return (
-      <div className="list-ground flex min-w-0 flex-1">
+      <div className="bg-(--group-ground) flex min-w-0 flex-1">
         <EmptyState icon={Layers} title={DECIDE.noBatches} className="mx-auto">
           <p>{DECIDE.noBatchesAbout}</p>
         </EmptyState>
@@ -1086,7 +1086,7 @@ export function BatchesView({
   const list = (inline: boolean) => (
     <div
       className={cn(
-        'list-ground relative grid w-full min-w-0 content-start gap-4 overflow-y-auto pt-2',
+        'bg-(--group-ground) relative grid w-full min-w-0 content-start gap-4 overflow-y-auto pt-2',
         GROUP_PAD,
       )}
       data-page-list='[data-change-focus][aria-current="true"]'

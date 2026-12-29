@@ -25,11 +25,11 @@ export const FIELD = 'h-9 pointer-coarse:h-11';
 /** A text field: as FIELD, its text 16 px to a finger (iOS zooms into smaller text on focus). */
 export const TEXT_FIELD = `${FIELD} pointer-coarse:text-base`;
 /**
- * A row of a group (`panel-group`, styles/app.css) that is one button: what it sets at its left,
- * what is set and an arrow at its right, and the whole row to press.
+ * A row of a group (`grouped`, styles/app.css) that is one button: what it sets at its left, what is
+ * set and an arrow at its right, and the whole row to press.
  */
 export const ROW =
-  'h-(--panel-row-h) w-full min-w-0 justify-start gap-2 px-(--panel-pad) py-0 font-normal text-foreground text-sm shadow-none focus-visible:ring-2 focus-visible:ring-inset';
+  'h-(--group-row-h) w-full min-w-0 justify-start gap-2 rounded-none px-(--group-pad) py-0 font-normal text-foreground text-sm shadow-none focus-visible:ring-2 focus-visible:ring-inset';
 /** What is set, in a ROW: the second ink, cut before it reaches the name. */
 export const ROW_VALUE =
   'ml-auto flex min-w-0 items-center justify-end gap-1.5 text-right text-muted-foreground';
@@ -46,7 +46,7 @@ export function RowName({ children }: { children: ReactNode }) {
 /** A row still waiting for what it shows, as high as it will be. */
 export function RowWaits() {
   return (
-    <div className="flex h-(--panel-row-h) items-center justify-between px-(--panel-pad)">
+    <div className="flex h-(--group-row-h) items-center justify-between px-(--group-pad)">
       <Skeleton className="h-4 w-16" />
       <Skeleton className="h-4 w-28" />
     </div>

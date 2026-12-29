@@ -73,10 +73,10 @@ const ROW_LINK =
 
 /** A row of the answer block: its icon, the words, the facts at one right edge. */
 const LINE =
-  'grid min-h-(--panel-row-h) min-w-0 grid-cols-[var(--gutter-w)_minmax(0,1fr)_auto] items-center gap-x-2 px-(--panel-pad) text-sm';
+  'grid min-h-(--group-row-h) min-w-0 grid-cols-[var(--gutter-w)_minmax(0,1fr)_auto] items-center gap-x-2 px-(--group-pad) text-sm';
 /** The last row of a group, which leads to all of it. */
 const MORE_ROW =
-  'flex h-9 w-full items-center rounded-md px-(--panel-pad) text-left text-link text-xs outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:h-11';
+  'flex h-(--group-row-h) w-full items-center px-(--group-pad) text-left text-link text-xs outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset';
 
 /** The one summary, six lines (four on a phone) until asked for the rest, and where it came from. */
 function Summary({ summary }: { summary: OverviewSummary }) {
@@ -213,7 +213,7 @@ function WorkLines({
       : null,
   ].filter((p) => p !== null);
   return (
-    <div data-answer-work="" className="panel-rows min-w-0">
+    <div data-answer-work="" className="grouped-rows min-w-0">
       {ownPr && (
         <div className={LINE}>
           <GitPullRequest
@@ -259,7 +259,7 @@ function WorkLines({
           type="button"
           data-touch=""
           onClick={openRow('links')}
-          className={cn(MORE_ROW, 'pl-[calc(var(--panel-pad)+var(--gutter-w)+0.5rem)]')}
+          className={cn(MORE_ROW, 'pl-[calc(var(--group-pad)+var(--gutter-w)+0.5rem)]')}
         >
           {rest.join(', ')}
         </button>
@@ -382,7 +382,7 @@ function EvidenceTiles({ items }: { items: readonly Item[] }) {
           </button>
         )}
       </div>
-      <div className="panel-group min-w-0 p-3">
+      <div className="grouped grouped-rows min-w-0 p-3">
         <div data-hero-proof="" className="grid min-w-0 grid-cols-4 gap-3 phone:grid-cols-2">
           {tiles.map((item) => (
             <Tile key={item.id} item={item} />
@@ -409,14 +409,14 @@ function FilesChanged({
   return (
     <div data-answer-files="" className="min-w-0">
       <h2 className={GROUP_NAME}>{ANSWER.files}</h2>
-      <div className="panel-group min-w-0">
-        <ul className="panel-rows min-w-0">
+      <div className="grouped grouped-rows min-w-0">
+        <ul className="grouped-rows min-w-0">
           {files.map((file) => {
             const { dir, name } = splitPath(file.path);
             return (
               <li
                 key={file.path}
-                className="grid min-h-9 min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-(--panel-pad)"
+                className="grid min-h-(--group-row-h) min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-(--group-pad)"
               >
                 <span title={file.path} className="flex min-w-0 font-mono text-xs">
                   <span className="min-w-0 truncate text-muted-foreground">{dir}</span>
@@ -617,10 +617,10 @@ export function Overview({
       <SessionWaitingAnswers sessionId={session.id} className="card card-pad-compact" />
 
       {/* One group: the claim, and beside it what stands behind it; then where the work is. */}
-      <div data-answer-line="" className="panel-group @container min-w-0">
+      <div data-answer-line="" className="grouped grouped-rows @container min-w-0">
         <div
           className={cn(
-            'grid min-w-0 gap-x-8 gap-y-3 p-(--panel-pad)',
+            'grid min-w-0 gap-x-8 gap-y-3 p-(--group-pad)',
             proved && '@2xl:grid-cols-[minmax(0,1fr)_17rem]',
           )}
         >

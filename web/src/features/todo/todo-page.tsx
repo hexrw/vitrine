@@ -8,7 +8,7 @@ import { boardQuery, todoQuery } from '@/api/queries';
 import { AppHeader } from '@/components/app-header';
 import { BarBack } from '@/components/bar-back';
 import { EmptyLine } from '@/components/empty-state';
-import { GROUP_HEADING, GROUP_ROWS, GROUP_SECTION, rowTint } from '@/components/group-list';
+import { GROUP_ROWS, GROUP_SECTION, LIST_HEADING, rowTint } from '@/components/group-list';
 import { ListDetail } from '@/components/list-detail';
 import { MoreButton, useRowMenu } from '@/components/row-menu';
 import { StateShape } from '@/components/state-shape';
@@ -139,7 +139,7 @@ function NothingWaits({
       {view === 'open' && !first && <p className="text-muted-foreground">{TODO_ABOUT}</p>}
       {working.length > 0 && (
         <section aria-label={HOME.workingNow} className={GROUP_SECTION}>
-          <h2 className={GROUP_HEADING}>{HOME.workingNow}</h2>
+          <h2 className={LIST_HEADING}>{HOME.workingNow}</h2>
           <ul className={GROUP_ROWS}>
             {working.map((s) => {
               const mark = marks.session(s.id, displayTitle(s).name);
@@ -149,7 +149,7 @@ function NothingWaits({
                     to="/s/$id"
                     params={{ id: s.id }}
                     style={rowTint(mark)}
-                    className={cn(cardLink(false), 'group-row')}
+                    className={cn(cardLink(false), 'tinted-row')}
                   >
                     <CardFace mark={mark} state={<StateShape shape="working" />} age={s.project}>
                       {titleText(s)}
@@ -510,7 +510,7 @@ export function TodoPage() {
     );
   const over = viewsAt('hidden h-9 px-2 @max-[36rem]/pane:flex phone:h-12');
   const listOf = (inline: boolean): ReactNode => (
-    <div className="list-ground flex min-h-0 min-w-0 flex-1 flex-col">
+    <div className="bg-(--group-ground) flex min-h-0 min-w-0 flex-1 flex-col">
       {over}
       {query !== null && (
         <FindField
@@ -668,14 +668,14 @@ export function TodoPage() {
           <div
             role="status"
             aria-label="Loading the list"
-            className="list-ground grid flex-1 content-start gap-(--session-gap) p-2 phone:px-3"
+            className="bg-(--group-ground) grid flex-1 content-start gap-(--session-gap) p-2 phone:px-3"
           >
             {[0, 1, 2].map((i) => (
               <Skeleton key={i} className="h-(--group-two-h) rounded-(--list-radius)" />
             ))}
           </div>
         ) : none ? (
-          <div className="list-ground flex min-w-0 flex-1 flex-col overflow-y-auto">
+          <div className="bg-(--group-ground) flex min-w-0 flex-1 flex-col overflow-y-auto">
             {over}
             <NothingWaits
               view={place}

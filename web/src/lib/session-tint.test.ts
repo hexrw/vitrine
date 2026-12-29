@@ -5,9 +5,9 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { defaultColor, ICON_COLORS, markLook } from '@shared/icons';
 import type { SessionCard } from '@shared/types';
+import { marksOf } from './card-mark';
 import { CONTEXT_INK, type ContextStep } from './context';
 import { contrast, over, parseColour, type Rgb } from './contrast';
-import { marksOf } from './card-mark';
 import { sessionMark, tintOf } from './session-tint';
 
 const APP_CSS = readFileSync(new URL('../styles/app.css', import.meta.url), 'utf8');
@@ -216,13 +216,11 @@ describe('a grouped list (To do, the Inbox, Routines, Improvements)', () => {
 
   // Hovered, open and chosen, a row has a session's card's ground, read above for every colour.
   test('a row takes its colour by a card’s shares, and none at rest', () => {
-    const row = rule('group-row');
+    const row = rule('tinted-row');
     expect(row).toContain('--session-share: 0%;');
     expect(row).toContain('var(--session-tint, var(--icon-slate)) var(--session-share)');
     expect(row).toContain('--session-share: var(--session-tint-hover);');
     expect(row).toContain('--session-share: var(--session-tint-open);');
-    expect(rule('row-group')).toContain('background-color: var(--session-card);');
-    expect(rule('list-ground')).toContain('background-color: var(--glass);');
   });
 
   for (const { scheme, at } of THEMES) {

@@ -92,7 +92,7 @@ function List({
         <li
           key={action.id}
           data-saved-action={action.id}
-          className="grouped-row flex min-h-11 flex-wrap items-center justify-between gap-x-6 gap-y-2 px-3 py-1.5"
+          className="grouped-row flex min-h-(--group-row-h) flex-wrap items-center justify-between gap-x-6 gap-y-2 px-3 py-1.5"
         >
           <div className="grid min-w-0 flex-[1_1_16rem]">
             <p className="break-words">{action.name}</p>
@@ -158,7 +158,7 @@ function Examples({
           {starters.map((draft) => (
             <li
               key={draft.name}
-              className="grouped-row flex min-h-11 flex-wrap items-center justify-between gap-x-6 gap-y-2 px-3 py-1.5"
+              className="grouped-row flex min-h-(--group-row-h) flex-wrap items-center justify-between gap-x-6 gap-y-2 px-3 py-1.5"
             >
               <div className="grid min-w-0 flex-[1_1_16rem]">
                 <p className="break-words">{draft.name}</p>

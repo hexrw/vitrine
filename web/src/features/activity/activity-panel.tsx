@@ -136,11 +136,11 @@ function Thumb({
 
 /** One call's row: 32 px, 44 under a finger. */
 const ROW =
-  'flex min-h-8 min-w-0 items-center gap-2 px-(--panel-pad) text-sm pointer-coarse:min-h-11';
+  'flex min-h-8 min-w-0 items-center gap-2 px-(--group-pad) text-sm pointer-coarse:min-h-11';
 /** What a group of the panel is called, over it. */
-const NAME = 'px-(--panel-pad) font-semibold text-muted-foreground text-xs';
+const NAME = 'grouped-head font-semibold text-muted-foreground text-xs';
 /** A sentence in a group with nothing to list. */
-const NOTHING = 'px-(--panel-pad) py-3 text-muted-foreground text-sm';
+const NOTHING = 'px-(--group-pad) py-3 text-muted-foreground text-sm';
 
 function CallRow({
   call,
@@ -206,7 +206,7 @@ function CallRow({
         {time && <span className="fact shrink-0">{time}</span>}
       </button>
       {open && (
-        <div className="grid min-w-0 gap-2 pt-2 pr-(--panel-pad) pb-3 pl-[calc(var(--panel-pad)+1.5rem)]">
+        <div className="grid min-w-0 gap-2 pt-2 pr-(--group-pad) pb-3 pl-[calc(var(--group-pad)+1.5rem)]">
           {call.note && <p className="text-muted-foreground text-xs">{call.note}</p>}
           <TextBlock label={PANEL.input} text={call.input} />
           {call.output !== null && (
@@ -355,7 +355,7 @@ function CallList({
               type="button"
               aria-expanded={shown}
               onClick={() => setFolded(new Map(folded).set(key, shown))}
-              className="flex min-h-7 items-center gap-1 rounded-sm pl-[calc(var(--panel-pad)+1.5rem)] text-left text-muted-foreground text-xs outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:min-h-11"
+              className="flex min-h-7 items-center gap-1 rounded-sm pl-[calc(var(--group-pad)+1.5rem)] text-left text-muted-foreground text-xs outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:min-h-11"
             >
               <ChevronRight aria-hidden="true" className={cn('size-3', shown && 'rotate-90')} />
               {PANEL.callCount(node.children.length)}
@@ -364,7 +364,7 @@ function CallList({
             {shown && (
               <ol
                 aria-label={`${PANEL.subagent}: ${node.agent.description ?? node.agent.id}`}
-                className="ml-[calc(var(--panel-pad)+0.5rem)] grid min-w-0 border-(--panel-line) border-l pl-1"
+                className="ml-[calc(var(--group-pad)+0.5rem)] grid min-w-0 border-card-edge border-l pl-1"
               >
                 {node.children.map(row)}
               </ol>
@@ -414,7 +414,7 @@ function Browser({
     return <p className={NOTHING}>{PANEL.noBrowser}</p>;
   }
   return (
-    <div className="grid min-w-0 gap-4 px-(--panel-pad) py-2.5">
+    <div className="grid min-w-0 gap-4 px-(--group-pad) py-2.5">
       {view.captures.length > 0 && (
         <section aria-label={PANEL.captures} className="grid gap-1.5">
           <h3 className="font-semibold text-muted-foreground text-xs">{PANEL.captures}</h3>
@@ -481,7 +481,7 @@ function Notes({ held }: { held: HeldCalls }) {
   const notes = [!held.live ? PANEL.ended : null, held.cut ? PANEL.cut : null].filter(Boolean);
   if (notes.length === 0) return null;
   return (
-    <p className="px-(--panel-pad) pt-2 pb-1 text-muted-foreground text-xs">{notes.join(' ')}</p>
+    <p className="px-(--group-pad) pt-2 pb-1 text-muted-foreground text-xs">{notes.join(' ')}</p>
   );
 }
 
@@ -603,19 +603,19 @@ export default function ActivityPanel({
     return (
       <div data-activity-panel="" className={cn('grid min-w-0 gap-4', className)}>
         {stateSection}
-        <section aria-label={PANEL.calls} className="grid min-w-0 gap-1.5 [--panel-pad:0.75rem]">
+        <section aria-label={PANEL.calls} className="grid min-w-0 gap-1.5 [--group-pad:0.75rem]">
           <h3 className={NAME}>{PANEL.calls}</h3>
-          <div className="max-h-[28rem] min-w-0 overflow-y-auto overflow-x-hidden rounded-md border border-(--panel-line) py-1">
+          <div className="max-h-[28rem] min-w-0 overflow-y-auto overflow-x-hidden rounded-md border border-card-edge py-1">
             {calls}
           </div>
         </section>
         {browserCount > 0 && browserPart && (
           <section
             aria-label={PANEL.browser}
-            className="grid min-w-0 gap-1.5 [--panel-pad:0.75rem]"
+            className="grid min-w-0 gap-1.5 [--group-pad:0.75rem]"
           >
             <h3 className={NAME}>{PANEL.browser}</h3>
-            <div className="min-w-0 rounded-md border border-(--panel-line)">{browserPart}</div>
+            <div className="min-w-0 rounded-md border border-card-edge">{browserPart}</div>
           </section>
         )}
         {viewer}
@@ -628,9 +628,9 @@ export default function ActivityPanel({
       value={tab}
       onValueChange={setTab}
       data-activity-panel=""
-      // Groups on the grey ground, as every grouped list (styles/app.css, `panel-group`).
+      // Groups on the grey ground, as every grouped list (styles/app.css, `grouped`).
       className={cn(
-        'flex min-h-0 min-w-0 flex-1 flex-col gap-2 bg-(--panel-ground) pt-2',
+        'flex min-h-0 min-w-0 flex-1 flex-col gap-2 bg-(--group-ground) pt-2',
         className,
       )}
     >
@@ -655,7 +655,7 @@ export default function ActivityPanel({
         value="calls"
         className="mt-0 min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-2 pb-2"
       >
-        <div className="panel-group min-w-0">
+        <div className="grouped grouped-rows min-w-0">
           <div className="min-w-0 py-1">{calls}</div>
         </div>
       </TabsContent>
@@ -663,7 +663,7 @@ export default function ActivityPanel({
         value="browser"
         className="mt-0 min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-2 pb-2"
       >
-        <div className="panel-group min-w-0">{browserPart ?? calls}</div>
+        <div className="grouped grouped-rows min-w-0">{browserPart ?? calls}</div>
       </TabsContent>
       {viewer}
     </Tabs>

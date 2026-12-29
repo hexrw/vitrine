@@ -284,7 +284,7 @@ export function NewSessionDialog({
         }}
         // Everything but the actions scrolls; the actions stay at the foot, below it.
         // Held by its top at a desk, so New and Resume, and what opens in them, do not move it.
-        className="panel-float flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden bg-(--panel-ground) p-0 sm:top-[12dvh] sm:max-h-[84dvh] sm:max-w-[40rem] sm:translate-y-0 pointer-coarse:[&>[data-slot=dialog-close]]:top-2 pointer-coarse:[&>[data-slot=dialog-close]]:right-2 pointer-coarse:[&>[data-slot=dialog-close]]:grid pointer-coarse:[&>[data-slot=dialog-close]]:size-11 pointer-coarse:[&>[data-slot=dialog-close]]:place-items-center"
+        className="grouped-float flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden bg-(--group-ground) p-0 sm:top-[12dvh] sm:max-h-[84dvh] sm:max-w-[40rem] sm:translate-y-0 pointer-coarse:[&>[data-slot=dialog-close]]:top-2 pointer-coarse:[&>[data-slot=dialog-close]]:right-2 pointer-coarse:[&>[data-slot=dialog-close]]:grid pointer-coarse:[&>[data-slot=dialog-close]]:size-11 pointer-coarse:[&>[data-slot=dialog-close]]:place-items-center"
       >
         <div
           data-dialog-body=""
@@ -605,7 +605,7 @@ function ProjectSource({ ids, tab, known, choice, onEnter }: ProjectProps) {
   const repositoryProblem = placeNow?.repositoryProblem ?? null;
   if (mode !== 'github' && mode !== 'other' && !choice.clonedHere) return null;
   return (
-    <div className="grid min-w-0 gap-2.5 p-(--panel-pad)">
+    <div className="grid min-w-0 gap-2.5 p-(--group-pad)">
       {mode === 'github' && (
         <GitHubSource
           source={choice.github}
@@ -1021,7 +1021,7 @@ function NewTab({
                   enter();
                 }
               }}
-              className="max-h-[40dvh] min-h-26 rounded-(--card-radius) bg-(--panel-card) py-2.5 pr-11 text-base md:text-base phone:min-h-28 dark:bg-(--panel-card)"
+              className="max-h-[40dvh] min-h-26 rounded-(--card-radius) bg-(--group-card) py-2.5 pr-11 text-base md:text-base phone:min-h-28 dark:bg-(--group-card)"
             />
             <VoiceButton
               field={promptBox}
@@ -1031,7 +1031,7 @@ function NewTab({
           </div>
           {promptIsTickets(following, ticketWords) && (
             // One quiet line: what the words do, and where they are set.
-            <p className="px-(--panel-pad) text-muted-foreground text-xs">
+            <p className="px-(--group-pad) text-muted-foreground text-xs">
               {TERMINAL.ticketStarts}{' '}
               <Link
                 to="/settings"
@@ -1052,7 +1052,7 @@ function NewTab({
       <fieldset
         aria-label={TERMINAL.startFacts}
         data-start-facts=""
-        className="panel-group min-w-0"
+        className="grouped grouped-rows min-w-0"
       >
         <ProjectFact ids={projectIds} tab="new" known={known} choice={choice} onEnter={enter} />
         <ProjectSource ids={projectIds} tab="new" known={known} choice={choice} onEnter={enter} />
@@ -1075,7 +1075,7 @@ function NewTab({
           <fieldset
             id={`${ids.where}-choices`}
             aria-label={TERMINAL.where}
-            className="min-w-0 p-(--panel-pad)"
+            className="min-w-0 p-(--group-pad)"
           >
             {mode === 'project' && info.error ? (
               <p role="alert" className="text-destructive text-sm">
@@ -1150,13 +1150,13 @@ function NewTab({
       </fieldset>
 
       {mode !== 'github' && !opening && asksTrust && (
-        <div className="panel-group min-w-0">
+        <div className="grouped grouped-rows min-w-0">
           <Trust
             id={ids.trust}
             checked={trust}
             asks
             onChange={setTrust}
-            className="p-(--panel-pad)"
+            className="p-(--group-pad)"
           />
         </div>
       )}
@@ -1166,13 +1166,13 @@ function NewTab({
             <div className="grid min-w-0 gap-1">
               <p
                 aria-hidden="true"
-                className="px-(--panel-pad) font-semibold text-muted-foreground text-xs"
+                className="grouped-head font-semibold text-muted-foreground text-xs"
               >
                 {TERMINAL.recentPrompts}
               </p>
               {/* The latest first prompts, one line each: a click takes one. A phone shows the latest
                 alone until the rest are asked for. */}
-              <ul aria-label={TERMINAL.recentPrompts} className="panel-group min-w-0">
+              <ul aria-label={TERMINAL.recentPrompts} className="grouped grouped-rows min-w-0">
                 {recentShown.map((text) => (
                   <li key={text} className="min-w-0">
                     <button
@@ -1181,7 +1181,7 @@ function NewTab({
                       aria-label={TERMINAL.takePrompt(text)}
                       aria-pressed={prompt === text}
                       onClick={() => setPrompt(text)}
-                      className="flex h-9 w-full min-w-0 items-center gap-2 rounded-md px-(--panel-pad) text-left text-sm outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-pressed:bg-tint aria-pressed:text-tint-ink pointer-coarse:h-11 phone:h-(--panel-row-h)"
+                      className="flex h-(--group-row-h) w-full min-w-0 items-center gap-2 px-(--group-pad) text-left text-sm outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-pressed:bg-tint aria-pressed:text-tint-ink"
                     >
                       <History
                         aria-hidden="true"
@@ -1197,7 +1197,7 @@ function NewTab({
                       type="button"
                       variant="ghost"
                       size="sm"
-                      className="h-9 w-full justify-start px-(--panel-pad) text-muted-foreground pointer-coarse:h-11 phone:h-(--panel-row-h)"
+                      className="h-(--group-row-h) w-full justify-start rounded-none px-(--group-pad) text-muted-foreground"
                       onClick={() => setEveryRecent(true)}
                     >
                       {TERMINAL.moreRecent(recent.length - 1)}
@@ -1234,7 +1234,7 @@ function NewTab({
       {error && !refusal && (
         <p
           role="alert"
-          className="rounded-(--card-radius) bg-destructive/10 px-(--panel-pad) py-2 text-destructive text-sm"
+          className="rounded-(--card-radius) bg-destructive/10 px-(--group-pad) py-2 text-destructive text-sm"
         >
           {error.message}
         </p>
@@ -1904,7 +1904,7 @@ function ResumeTab({
       }}
     >
       {/* Whose sessions are listed. */}
-      <div className="panel-group min-w-0">
+      <div className="grouped grouped-rows min-w-0">
         <ProjectFact
           ids={projectIds}
           tab="resume"
@@ -2096,8 +2096,8 @@ function ResumeTab({
       )}
       {cwd && (
         <>
-          <div className="panel-group min-w-0">
-            <div className="flex min-w-0 items-center gap-3 px-(--panel-pad) py-1.5">
+          <div className="grouped grouped-rows min-w-0">
+            <div className="flex min-w-0 items-center gap-3 px-(--group-pad) py-1.5">
               <Label htmlFor={ids.title} className="shrink-0 font-normal text-sm">
                 {TERMINAL.title}
               </Label>
@@ -2113,13 +2113,13 @@ function ResumeTab({
             <StartFacts state={startOptions} />
           </div>
           {!trustDefault && (
-            <div className="panel-group min-w-0">
+            <div className="grouped grouped-rows min-w-0">
               <Trust
                 id={ids.trust}
                 checked={trust}
                 asks
                 onChange={setTrust}
-                className="p-(--panel-pad)"
+                className="p-(--group-pad)"
               />
             </div>
           )}
@@ -2133,7 +2133,7 @@ function ResumeTab({
       {(createWorktree.error ?? create.error) && !refusal && (
         <p
           role="alert"
-          className="rounded-(--card-radius) bg-destructive/10 px-(--panel-pad) py-2 text-destructive text-sm"
+          className="rounded-(--card-radius) bg-destructive/10 px-(--group-pad) py-2 text-destructive text-sm"
         >
           {(createWorktree.error ?? create.error)?.message}
         </p>

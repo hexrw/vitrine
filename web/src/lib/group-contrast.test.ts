@@ -1,12 +1,14 @@
-// The grounds of grouped rows (`panel-group` in app.css: New session, a session's Overview and
-// Activity) and what stands on them: every word 4.5:1 and every mark 3:1, on the ground, on a group,
-// and on a row hovered or chosen in it, on a page and in a dialog, in both themes and with each
-// accent. The colours are read from app.css, so a new value fails here.
+// The grounds of a grouped list (`grouped` in app.css: every page of lists, Settings, New session, a
+// session's Overview and Activity, a phone's sheets) and what stands on them: every word 4.5:1 and
+// every mark 3:1, on the ground, on a group, and on a row hovered or chosen in it, on a page and on
+// what floats, in both themes and with each accent. The colours are read from app.css, so a new value
+// fails here.
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { contrast, over, parseColour, type Rgb } from './contrast';
 
-const APP_CSS = readFileSync(new URL('../styles/app.css', import.meta.url), 'utf8');
+const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+const APP_CSS = read('styles/app.css');
 
 type Tokens = Record<string, string>;
 
@@ -24,8 +26,8 @@ function tokens(selector: string): Tokens {
 
 const LIGHT = tokens(':root');
 const DARK = { ...LIGHT, ...tokens(':root.dark') };
-const FLOAT = tokens('  .panel-float');
-const FLOAT_DARK = { ...FLOAT, ...tokens('  .dark .panel-float') };
+const FLOAT = tokens('  .grouped-float');
+const FLOAT_DARK = { ...FLOAT, ...tokens('  .dark .grouped-float') };
 
 const colour = (t: Tokens, name: string) => {
   let value = t[name];
@@ -52,16 +54,29 @@ const PLACES: [string, Tokens][] = [
 const WORDS = [
   '--foreground',
   '--muted-foreground',
+  '--glass-ink-soft',
   '--waiting-ink',
   '--destructive',
   '--link',
 ] as const;
 const MARKS = ['--mark-busy', '--mark-waiting', '--mark-quiet', '--ring'] as const;
 
-describe('grouped rows', () => {
+describe('a grouped list', () => {
+  test('its ground is the frame’s, its groups cards, drawn one way everywhere', () => {
+    expect(LIGHT['--group-ground']).toBe('var(--glass)');
+    expect(LIGHT['--group-card']).toBe('var(--session-card)');
+    expect(APP_CSS).toMatch(
+      /:has\(\[data-ground="grouped"\]\) \{\s*background: var\(--group-ground\);/,
+    );
+    expect(APP_CSS).toMatch(/\n {2}\.grouped \{[^}]*background-color: var\(--group-card\);/);
+    expect(read('components/page-group.tsx')).toContain(
+      "export const GROUP = 'grouped grouped-rows grouped-inset'",
+    );
+  });
+
   test('a dialog’s ground is told from its groups, as a page’s is', () => {
-    for (const [, t] of PLACES) expect(at(t, '--panel-ground')).not.toEqual(at(t, '--panel-card'));
-    expect(FLOAT_DARK['--panel-ground']).toBeDefined();
+    for (const [, t] of PLACES) expect(at(t, '--group-ground')).not.toEqual(at(t, '--group-card'));
+    expect(FLOAT_DARK['--group-ground']).toBeDefined();
   });
 
   test('words 4.5:1 and marks 3:1 on the ground, a group, a hovered row and a chosen result, everywhere', () => {
@@ -70,13 +85,23 @@ describe('grouped rows', () => {
       const fill = colour(t, '--fill');
       const strong = colour(t, '--fill-strong');
       const grounds: [string, Rgb][] = [
-        ['the ground', at(t, '--panel-ground')],
-        ['a group', at(t, '--panel-card')],
-        ['a hovered row', over(fill.rgb, fill.alpha, at(t, '--panel-card'))],
+        ['the ground', at(t, '--group-ground')],
+        ['a group', at(t, '--group-card')],
+        ['a hovered row', over(fill.rgb, fill.alpha, at(t, '--group-card'))],
+        // A list whose rows stay open beside what they lead to stands on a page.
+        ...(place.startsWith('a page')
+          ? [
+              ['an open row', over(strong.rgb, strong.alpha, at(t, '--group-card'))] as [
+                string,
+                Rgb,
+              ],
+            ]
+          : []),
+        ['a hovered row on the ground', over(fill.rgb, fill.alpha, at(t, '--group-ground'))],
         // The palette's and the switcher's rows stand on the ground itself (picks.tsx).
         // A record in a group, and the bar under a terminal that does not run.
-        ['a card in a card', at(t, '--card-nested')],
-        ['a chosen result', over(strong.rgb, strong.alpha, at(t, '--panel-ground'))],
+        ['a card in a card', at(t, '--group-nested')],
+        ['a chosen result', over(strong.rgb, strong.alpha, at(t, '--group-ground'))],
       ];
       for (const [name, ground] of grounds) {
         for (const [inks, least] of [
@@ -84,7 +109,7 @@ describe('grouped rows', () => {
           [MARKS, 3],
         ] as const) {
           for (const ink of inks) {
-            // No link stands in a result.
+            // No link stands in a result, nor in an open row on the ground (Data's tables).
             if (ink === '--link' && name === 'a chosen result') continue;
             const ratio = contrast(at(t, ink), ground);
             if (ratio < least) below.push(`${place}, ${name}: ${ink} ${ratio.toFixed(2)}`);
@@ -107,9 +132,28 @@ describe('grouped rows', () => {
         const own = accent ? tokens(`:root${place.endsWith('dark') ? '.dark' : ''}${accent}`) : {};
         const t = { ...base, ...own };
         const tint = colour(t, '--tint');
-        const ground = over(tint.rgb, tint.alpha, at(t, '--panel-card'));
+        const ground = over(tint.rgb, tint.alpha, at(t, '--group-card'));
         const ratio = contrast(at(t, '--tint-ink'), ground);
         if (ratio < 4.5) below.push(`${place} ${accent}: ${ratio.toFixed(2)}`);
+      }
+    }
+    expect(below).toEqual([]);
+  });
+
+  test('Back’s words, in the colour of links, on the ground and in a group, with every accent', () => {
+    const below: string[] = [];
+    for (const accent of ['blue', 'teal', 'pink', 'graphite']) {
+      for (const [place, base] of PLACES) {
+        // Blue is the root's own; graphite's links are too.
+        const own =
+          accent === 'blue' || accent === 'graphite'
+            ? {}
+            : tokens(`:root${place.endsWith('dark') ? '.dark' : ''}[data-accent="${accent}"]`);
+        const t = { ...base, ...own };
+        for (const surface of ['--group-ground', '--group-card']) {
+          const ratio = contrast(at(t, '--link'), at(t, surface));
+          if (ratio < 4.5) below.push(`${place} ${accent} on ${surface}: ${ratio.toFixed(2)}`);
+        }
       }
     }
     expect(below).toEqual([]);

@@ -90,7 +90,7 @@ const COUNT =
 // The More sheet's groups: a card each, its name over the words, a row of 48 px an entry.
 const MORE_HEADING = 'grouped-head font-semibold text-muted-foreground text-xs';
 const MORE_ROW =
-  'grouped-row h-auto min-h-12 w-full justify-start gap-3 whitespace-normal px-3 py-2 text-left font-normal text-base focus-visible:ring-inset';
+  'grouped-row h-auto min-h-(--group-row-h) w-full justify-start gap-3 whitespace-normal px-3 py-2 text-left font-normal text-base focus-visible:ring-inset';
 
 /** The one menu of the session the page shows, in its bar. */
 const SESSION_MENU = '[data-session-menu]';
@@ -276,9 +276,8 @@ export function PhoneBar(): ReactNode {
         <SheetContent
           side="bottom"
           data-phone-more=""
-          data-sheet-grouped=""
           aria-describedby={undefined}
-          className="max-h-[85dvh] gap-0 overflow-y-auto rounded-t-2xl pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+          className="grouped-float [--group-words:2.75rem] max-h-[85dvh] gap-0 overflow-y-auto rounded-t-2xl bg-(--group-ground) pb-[max(0.5rem,env(safe-area-inset-bottom))]"
         >
           <SheetHeader className="px-3 pb-2.5">
             <SheetTitle className="grouped-head">{PHONE.moreTitle}</SheetTitle>

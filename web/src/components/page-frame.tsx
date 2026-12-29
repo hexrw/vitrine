@@ -63,7 +63,7 @@ export function PageFrame({
   width?: 'list' | 'reading' | 'pane';
   /**
    * What the page stands on: its own white, for a page that is read, or the frame's grey
-   * (`grouped`), for one of lists, whose groups and cards are set off it (app.css, "The pages"). On
+   * (`grouped`), for one of lists, whose groups and cards are set off it (app.css, "Grouped lists"). On
    * a phone a grouped page opens with its name large, unless it is under another page.
    */
   ground?: 'page' | 'grouped';
@@ -103,7 +103,6 @@ export function PageFrame({
       data-page-scroll="page"
       data-scroll-restoration-id="page"
       data-ground={ground === 'grouped' ? ground : undefined}
-      data-large-title={large ? '' : undefined}
       className="contents"
     >
       <AppHeader actions={actions} session={session}>
@@ -126,11 +125,16 @@ export function PageFrame({
           </Breadcrumb>
         )}
         {taken === 'page' ? (
-          <p data-page-name="" className={NAME}>
+          <p data-page-name="" data-large-name={large ? '' : undefined} className={NAME}>
             {name}
           </p>
         ) : (
-          <h1 data-page-name="" tabIndex={-1} className={NAME}>
+          <h1
+            data-page-name=""
+            data-large-name={large ? '' : undefined}
+            tabIndex={-1}
+            className={NAME}
+          >
             {/* A place of its own: the name going away clears its parent, a title already in too. */}
             <span ref={setBar} />
             {taken ? null : <span>{name}</span>}

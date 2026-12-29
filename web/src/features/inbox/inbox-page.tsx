@@ -855,7 +855,7 @@ export function InboxPage() {
     return (
       <div
         className={cn(
-          'list-ground min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden',
+          'bg-(--group-ground) min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden',
           GROUP_PAD,
         )}
       >
@@ -892,7 +892,7 @@ export function InboxPage() {
             : INBOX.empty;
   /** No line to show: what the page is for, or the way out of what hides them. */
   const none = (
-    <div className="list-ground min-w-0 flex-1 px-3 py-2 phone:px-4">
+    <div className="bg-(--group-ground) min-w-0 flex-1 px-3 py-2 phone:px-4">
       {tools && views('hidden h-9 items-center @max-[36rem]/pane:flex phone:h-12')}
       {only}
       <EmptyLine
@@ -1000,7 +1000,7 @@ export function InboxPage() {
           <div
             role="status"
             aria-label={find ? INBOX.finding : INBOX.loading}
-            className="list-ground grid flex-1 content-start gap-(--session-gap) p-2 phone:px-3"
+            className="bg-(--group-ground) grid flex-1 content-start gap-(--session-gap) p-2 phone:px-3"
           >
             {[0, 1, 2].map((i) => (
               <Skeleton key={i} className="h-(--group-two-h) rounded-(--list-radius)" />

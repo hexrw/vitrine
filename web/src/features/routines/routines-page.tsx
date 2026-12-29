@@ -359,7 +359,7 @@ export function RoutinesPage() {
     <nav
       aria-label={ROUTINES.list}
       data-routines=""
-      className="list-ground flex min-h-0 w-full min-w-0 flex-col"
+      className="bg-(--group-ground) flex min-h-0 w-full min-w-0 flex-col"
     >
       {filtering && (
         <div className="shrink-0 px-2 pt-2">
@@ -403,7 +403,7 @@ export function RoutinesPage() {
             className="grid gap-(--session-gap) py-2"
           >
             {[0, 1, 2, 3].map((i) => (
-              <Skeleton key={i} className="h-(--group-one-h) rounded-(--list-radius)" />
+              <Skeleton key={i} className="h-(--group-row-h) rounded-(--list-radius)" />
             ))}
           </div>
         ) : ids.length === 0 ? (
@@ -491,7 +491,7 @@ export function RoutinesPage() {
         )}
       </AppHeader>
       {today && !today.on && (
-        <p className="list-ground border-b px-3 py-2 text-sm" data-routines-off="">
+        <p className="bg-(--group-ground) border-b px-3 py-2 text-sm" data-routines-off="">
           {ROUTINES.off(switchName)}{' '}
           <Link to="/settings" search={{ q: switchName }} className="text-link">
             {ROUTINES.openSettings}
@@ -500,7 +500,7 @@ export function RoutinesPage() {
       )}
       <div id="main" tabIndex={-1} className="flex min-h-0 flex-1 outline-none">
         {none ? (
-          <div className="list-ground min-w-0 flex-1 overflow-y-auto px-3 pt-2 pb-10">
+          <div className="bg-(--group-ground) min-w-0 flex-1 overflow-y-auto px-3 pt-2 pb-10">
             <p className="max-w-[70ch] px-1 py-2 text-muted-foreground text-sm">
               {ROUTINES.description}
             </p>
@@ -526,7 +526,7 @@ export function RoutinesPage() {
                     type="button"
                     data-routine-starter={s.id}
                     onClick={() => openNew(starterForm(s, Date.now()))}
-                    className={cn(cardLink(true), 'group-row w-full')}
+                    className={cn(cardLink(true), 'tinted-row w-full')}
                   >
                     <CardFace
                       mark={null}

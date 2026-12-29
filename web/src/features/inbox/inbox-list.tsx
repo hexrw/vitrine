@@ -7,10 +7,10 @@ import type { InboxNotification } from '@shared/types';
 import { Bell, ChevronDown, Layers, Repeat, Undo2, X } from 'lucide-react';
 import { type FocusEvent, type ReactNode, useId } from 'react';
 import {
-  GROUP_HEADING,
   GROUP_ROWS,
   GROUP_SECTION,
   KindSign,
+  LIST_HEADING,
   rowTint,
 } from '@/components/group-list';
 import { oneTabStop } from '@/components/one-tab-stop';
@@ -22,12 +22,12 @@ import { Button } from '@/components/ui/button';
 import { isPairedDevice } from '@/features/remote/caller';
 import { CardFace, cardLink } from '@/features/terminal/session-card';
 import { useMarks } from '@/hooks/use-marks';
+import type { Marks } from '@/lib/card-mark';
 import { formatDateTime } from '@/lib/format';
 import { INBOX, kindLabel } from '@/lib/glossary-inbox';
 import { type InboxLine, kindsOf, noticeMark, noticeOwner, noticeSecond } from '@/lib/inbox';
 import { settled } from '@/lib/inbox-acts';
 import { canDismiss } from '@/lib/inbox-menu';
-import type { Marks } from '@/lib/card-mark';
 import { cn } from '@/lib/utils';
 
 /** What a line can do; the page has the functions (inbox-page.tsx). */
@@ -105,7 +105,7 @@ function NoticeLine({ n, view, marks }: { n: InboxNotification; view: ListView; 
       {...swipe.row}
     >
       {swipe.strip}
-      <div data-active={current} style={rowTint(owner)} className="group/row group-row">
+      <div data-active={current} style={rowTint(owner)} className="group/row tinted-row">
         <button
           type="button"
           data-inbox-row={n.id}
@@ -201,7 +201,7 @@ function FoldLine({
   const current = view.current === line.fold;
   return (
     <li>
-      <div data-inbox-fold={line.fold} data-active={current} className="group/row group-row">
+      <div data-inbox-fold={line.fold} data-active={current} className="group/row tinted-row">
         <button
           type="button"
           data-inbox-row={line.fold}
@@ -249,7 +249,7 @@ function FoldLine({
         </div>
       </div>
       {/* Its notices are rows of the same sheet, each with a hairline over it. */}
-      <ul id={listId} hidden={!open} className="row-lines" data-lines="all">
+      <ul id={listId} hidden={!open} className="grouped-rows" data-lines="all">
         {open && line.items.map((n) => <NoticeLine key={n.id} n={n} view={view} marks={marks} />)}
       </ul>
     </li>
@@ -292,7 +292,7 @@ export function InboxList({
             data-inbox-group={group.key}
             className={cn('relative', GROUP_SECTION)}
           >
-            <h2 id={id} className={cn(GROUP_HEADING, group.onDismiss && 'pr-28')}>
+            <h2 id={id} className={cn(LIST_HEADING, group.onDismiss && 'pr-28')}>
               <span className="truncate">{group.title}</span>
               <span aria-hidden="true" className="font-normal tabular-nums">
                 {group.count}

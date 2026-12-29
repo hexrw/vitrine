@@ -74,7 +74,7 @@ export function ImprovementLine({
       <div
         data-active={open}
         style={rowTint(owner)}
-        className="group/row group-row flex items-center"
+        className="group/row tinted-row flex items-center"
       >
         <button
           type="button"

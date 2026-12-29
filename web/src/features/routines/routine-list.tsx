@@ -7,10 +7,10 @@ import type { RoutineView } from '@shared/types';
 import { Repeat } from 'lucide-react';
 import type { ReactNode } from 'react';
 import {
-  GROUP_HEADING,
   GROUP_ROWS,
   GROUP_SECTION,
   KindSign,
+  LIST_HEADING,
   ROW_MORE,
   rowTint,
 } from '@/components/group-list';
@@ -56,7 +56,7 @@ export function RoutineList({
       data-routine-group={group.key}
       className={GROUP_SECTION}
     >
-      <h2 id={`routines-${group.key}`} className={GROUP_HEADING}>
+      <h2 id={`routines-${group.key}`} className={LIST_HEADING}>
         {group.label}
         <span className="font-normal tabular-nums">{group.routines.length}</span>
       </h2>
@@ -117,7 +117,7 @@ function RoutineLine({
       <div
         data-active={open}
         style={rowTint(mark)}
-        className="group/row group-row flex items-center"
+        className="group/row tinted-row flex items-center"
         {...menu.triggers(r)}
       >
         <button

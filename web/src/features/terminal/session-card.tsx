@@ -1,9 +1,10 @@
 // A session as a card of the Sessions list, for this computer's sessions (session-list.tsx) and a
-// linked one's (computer-group.tsx), and of the home pane and the needs-you panel; the rows of the
-// grouped lists (components/group-list.tsx) hold the same parts. At its left who it is: its mark, in the middle of the card's
-// height, and its title on one line. At its right how it is: the state's mark and its age, in one
-// column down the list. A second line only when it has something to say. The card's colour is its
-// mark's (lib/session-tint.ts), laid on thinly by the `session-card` utility in styles/app.css.
+// linked one's (computer-group.tsx), of the home pane, the needs-you panel, the palette, the switcher
+// and a project's page; the rows of To do and its like (components/group-list.tsx) hold the same parts.
+// At its left who it is: its mark, in the middle of the card's height, and its title on one line. At
+// its right how it is: the state's mark and its age, in one column down the list. A second line only
+// when it has something to say. The card's colour is its mark's (lib/session-tint.ts), laid on thinly
+// by the `session-card` utility in styles/app.css.
 import type { CSSProperties, ReactNode } from 'react';
 import { IconMark } from '@/components/icon-mark';
 import type { LineTone } from '@/components/line';

@@ -166,10 +166,10 @@ export function StoryView({
     <div data-story="" className="grid gap-5">
       {storyDays(steps, now).map(({ day, title, steps: ofDay }) => (
         <div key={day} data-story-day={day} className="min-w-0">
-          <h2 className="px-(--panel-pad) pb-1.5 font-semibold text-muted-foreground text-xs">
+          <h2 className="grouped-head pb-1.5 font-semibold text-muted-foreground text-xs">
             {title}
           </h2>
-          <div className="panel-group min-w-0 px-(--panel-pad) py-3.5">
+          <div className="grouped grouped-rows min-w-0 px-(--group-pad) py-3.5">
             <ol aria-label={`${STORY.title}, ${title}`} className="grid">
               {ofDay.map((step) => (
                 <Step

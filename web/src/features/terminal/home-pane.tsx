@@ -150,7 +150,7 @@ export default function HomePane({ intro }: { intro?: ReactNode }) {
   });
 
   return (
-    <div data-home="" className="list-ground min-h-0 flex-1 overflow-y-auto">
+    <div data-home="" className="bg-(--group-ground) min-h-0 flex-1 overflow-y-auto">
       {/* One column from the list's edge, 880 px at most beside its side padding. */}
       <div className="grid max-w-[58rem] grid-cols-[minmax(0,1fr)] gap-6 px-6 pt-2 pb-6 max-sm:px-3">
         {intro}

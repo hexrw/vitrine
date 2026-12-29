@@ -53,7 +53,7 @@ function Details({
   asking?: boolean;
 }) {
   return (
-    <div className="grid min-w-0 gap-2 pt-1 pr-(--panel-pad) pb-3 pl-[calc(var(--panel-pad)+1.25rem)]">
+    <div className="grid min-w-0 gap-2 pt-1 pr-(--group-pad) pb-3 pl-[calc(var(--group-pad)+1.25rem)]">
       {group.key === 'waiting' && (
         <HeldRequest
           sessionId={sessionId}
@@ -130,7 +130,7 @@ function GroupRow({
         aria-controls={id}
         onClick={() => setOpen(!open)}
         title={[group.summary, group.aside].filter(Boolean).join(' · ')}
-        className="flex min-h-9 w-full min-w-0 items-center gap-2 rounded-sm px-(--panel-pad) text-left text-sm outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:min-h-11"
+        className="flex min-h-(--group-row-h) w-full min-w-0 items-center gap-2 px-(--group-pad) text-left text-sm outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       >
         <Tone group={group} />
         <span className="w-[5.5rem] shrink-0 truncate text-muted-foreground text-xs">
@@ -212,7 +212,7 @@ export function StateSection({
     <section
       aria-label={STATE.section}
       data-state-section=""
-      className={cn('grid min-w-0 gap-1 [--panel-pad:0.75rem]', className)}
+      className={cn('grid min-w-0 gap-1 [--group-pad:0.75rem]', className)}
     >
       <h3 className="min-w-0">
         <button
@@ -220,7 +220,7 @@ export function StateSection({
           aria-expanded={open}
           aria-controls={listId}
           onClick={() => setOpen(!open)}
-          className="flex w-full min-w-0 items-center gap-1.5 rounded-sm px-(--panel-pad) py-1 text-left font-semibold text-muted-foreground text-xs outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:min-h-11"
+          className="flex w-full min-w-0 items-center gap-1.5 rounded-sm px-(--group-pad) py-1 text-left font-semibold text-muted-foreground text-xs outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:min-h-11"
         >
           <ChevronRight
             aria-hidden="true"
@@ -238,7 +238,7 @@ export function StateSection({
         </button>
       </h3>
       {open && (
-        <ul id={listId} className="panel-group min-w-0">
+        <ul id={listId} className="grouped grouped-rows min-w-0">
           {groups.map((group) => (
             <GroupRow
               key={group.key}

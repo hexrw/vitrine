@@ -1,11 +1,12 @@
-// A grouped list, as To do, the Inbox, Routines and Improvements draw theirs: on the frame's grey,
-// a heading over each group and the group one rounded sheet of rows with a hairline between them.
-// A row holds what a session's card in the Sessions list holds, in the same places (`CardFace`,
-// `cardLink`): at its left whose it is, at its right how it is and since when. The look is the
-// `list-ground`, `row-group`, `row-lines` and `group-row` utilities in styles/app.css. docs/web.md,
-// "Grouped lists".
+// A grouped list whose rows belong to a session or a project, as To do, the Inbox, Routines and
+// Improvements draw theirs: on the frame's grey, a heading over each group and the group one sheet of
+// rows with a hairline between them (components/page-group.tsx). A row holds what a session's card in
+// the Sessions list holds, in the same places (`CardFace`, `cardLink`): at its left whose it is, at its
+// right how it is and since when. Its look is `tinted-row` in styles/app.css. docs/web.md, "Grouped
+// lists".
 import type { LucideIcon } from 'lucide-react';
 import type { CSSProperties, ReactNode } from 'react';
+import { GROUP, GROUP_HEADING } from '@/components/page-group';
 import { cardTint } from '@/features/terminal/session-card';
 import type { MarkOf } from '@/lib/icons';
 import { cn } from '@/lib/utils';
@@ -14,10 +15,12 @@ import { cn } from '@/lib/utils';
 export const GROUP_PAD = 'px-2 pb-3 phone:px-3';
 export const GROUP_SECTION = 'pt-2';
 /** A group's name over its rows' marks, as a heading of the Sessions list. */
-export const GROUP_HEADING =
-  'flex h-7 min-w-0 items-center gap-1.5 pr-2 pl-(--group-heading-pad) font-semibold text-muted-foreground text-xs phone:h-11 phone:text-sm';
-/** The group's list of rows. */
-export const GROUP_ROWS = 'row-group row-lines';
+export const LIST_HEADING = cn(
+  GROUP_HEADING,
+  'h-7 min-w-0 pr-2 pl-(--group-heading-pad) phone:h-11',
+);
+/** The group's list of rows, its hairlines starting where their words do. */
+export const GROUP_ROWS = `${GROUP} [--group-line-start:var(--list-indent)]`;
 /** What stands under a row starts where its words do. */
 export const UNDER_ROW = 'pt-1 pr-3 pb-4 pl-(--list-indent)';
 /** Where a row's menu button stands: over the age at a desk, beside it under a finger. */
@@ -46,7 +49,7 @@ export function ListName({
   className,
 }: {
   children: ReactNode;
-  /** Off on a phone's detail, a page under the list. */
+  /** Off on a phone's detail, a page under the list (`data-large-name`, styles/app.css). */
   large?: boolean;
   className?: string;
 }): ReactNode {
@@ -55,11 +58,7 @@ export function ListName({
       data-page-name=""
       data-large-name={large ? '' : undefined}
       tabIndex={-1}
-      className={cn(
-        'min-w-0 truncate font-semibold text-sm outline-none',
-        large && 'phone:font-bold phone:text-[1.375rem] phone:leading-7 phone:tracking-[-0.015em]',
-        className,
-      )}
+      className={cn('min-w-0 truncate font-semibold text-sm outline-none', className)}
     >
       {children}
     </h1>

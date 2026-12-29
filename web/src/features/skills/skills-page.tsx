@@ -263,7 +263,6 @@ export function SkillsPage({ id: param }: { id: string | null }) {
     // On a phone the bar at the bottom takes its part of the height (--phone-bar, app.css).
     <div
       data-ground="grouped"
-      data-large-title=""
       className="flex h-dvh min-h-0 flex-col phone:h-[calc(100dvh-var(--phone-bar))]"
     >
       <AppHeader>

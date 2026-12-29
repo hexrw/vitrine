@@ -81,7 +81,7 @@ export function ProjectSectionBlock({
         data-row={id}
         data-project-section={section.title}
         aria-label={`${section.title}, ${SECTIONS.one.toLowerCase()}`}
-        className="panel-group scroll-mt-20"
+        className="grouped grouped-rows scroll-mt-20"
       >
         <h2>
           <CollapsibleTrigger data-row-trigger="" className={ROW_TRIGGER}>

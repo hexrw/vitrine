@@ -111,9 +111,9 @@ export function GroupList({
   onJump: (id: string) => void;
 }): ReactNode {
   const line =
-    'flex min-h-12 items-center gap-3 px-3 text-foreground no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset active:bg-fill';
+    'flex min-h-(--group-row-h) items-center gap-3 px-3 text-foreground no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset active:bg-fill';
   return (
-    <nav aria-label={SETTINGS.groupsLabel} data-large-title="" className="grid gap-5">
+    <nav aria-label={SETTINGS.groupsLabel} className="grid gap-5">
       {changed > 0 && (
         <div className="grouped">
           <ChangedEntry count={changed} current={false} onJump={onJump} className={line} />

@@ -40,9 +40,8 @@ export function SheetMenu({
         side="bottom"
         showCloseButton={false}
         data-sheet-menu=""
-        data-sheet-grouped=""
         aria-describedby={undefined}
-        className="max-h-[85dvh] gap-0 rounded-t-2xl pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+        className="grouped-float [--group-words:2.75rem] max-h-[85dvh] gap-0 rounded-t-2xl bg-(--group-ground) pb-[max(0.75rem,env(safe-area-inset-bottom))]"
         onCloseAutoFocus={(event) => {
           // An entry that handed the focus on (a dialog, a field) keeps it there.
           const active = document.activeElement;
@@ -62,7 +61,7 @@ export function SheetMenu({
             <Button
               variant="ghost"
               data-sheet-cancel=""
-              className="grouped-row h-12 w-full font-semibold text-base focus-visible:ring-inset"
+              className="grouped-row h-(--group-row-h) w-full font-semibold text-base focus-visible:ring-inset"
               onClick={() => onOpenChange(false)}
             >
               {PHONE.cancel}
@@ -166,7 +165,7 @@ function SheetItem<Id extends string>({
       aria-disabled={off || undefined}
       aria-pressed={entry.checked}
       className={cn(
-        'grouped-row h-auto min-h-12 w-full justify-start gap-3 whitespace-normal px-3 py-2 text-left font-normal text-base focus-visible:ring-inset',
+        'grouped-row h-auto min-h-(--group-row-h) w-full justify-start gap-3 whitespace-normal px-3 py-2 text-left font-normal text-base focus-visible:ring-inset',
         off && 'opacity-60',
         danger && 'text-destructive hover:text-destructive',
       )}

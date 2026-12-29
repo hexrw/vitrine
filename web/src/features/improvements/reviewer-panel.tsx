@@ -120,7 +120,7 @@ export function ReviewerPanel({
         {status.runs.length === 0 ? (
           <p className="text-muted-foreground">{DECIDE.noRuns}</p>
         ) : (
-          <div className="row-group">
+          <div className="grouped page-table">
             <Table>
               <TableHeader>
                 <TableRow>

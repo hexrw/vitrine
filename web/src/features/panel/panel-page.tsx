@@ -301,7 +301,7 @@ export function PanelPage(): ReactNode {
         </div>
       </header>
       {ask && (
-        <div className="list-ground shrink-0 border-b pb-2">
+        <div className="bg-(--group-ground) shrink-0 border-b pb-2">
           <div className={COLUMN}>
             <Who ask={ask} hosted={hosted} now={now} id={who} />
           </div>

@@ -49,7 +49,7 @@ export function SystemRules({ query = '' }: { query?: string }) {
                 <li
                   key={rule.id}
                   data-system-rule={rule.id}
-                  className="grouped-row flex min-h-11 flex-wrap items-center justify-between gap-x-6 gap-y-2 px-3 py-1.5"
+                  className="grouped-row flex min-h-(--group-row-h) flex-wrap items-center justify-between gap-x-6 gap-y-2 px-3 py-1.5"
                 >
                   <div className="grid min-w-0 flex-[1_1_16rem]">
                     <p className="break-words">{words}</p>

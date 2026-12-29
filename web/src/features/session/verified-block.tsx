@@ -360,7 +360,12 @@ export function VerifiedBlock({
         : 'checked';
   return (
     <Collapsible open={open} onOpenChange={onOpenChange} asChild>
-      <section id={id} data-row={id} aria-label={VERIFIED} className="panel-group scroll-mt-20">
+      <section
+        id={id}
+        data-row={id}
+        aria-label={VERIFIED}
+        className="grouped grouped-rows scroll-mt-20"
+      >
         <h2>
           <CollapsibleTrigger data-row-trigger="" className={ROW_TRIGGER}>
             <ChevronRight

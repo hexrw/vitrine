@@ -8,12 +8,9 @@ import { contrast, over, parseColour, type Rgb } from './contrast';
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const APP_CSS = read('styles/app.css');
 
-/** Where app.css has the grouped pages, the chat's box and the sheets, with tokens of their own. */
-const GROUPED = APP_CSS.indexOf(' * Settings, a session’s chat, a phone’s Back and its sheets.');
-
-/** The tokens one rule of app.css sets, the first of that selector after `from`. */
-function tokens(selector: string, from = 0): Record<string, string> {
-  const start = APP_CSS.indexOf(`${selector} {`, from);
+/** The tokens one rule of app.css sets. */
+function tokens(selector: string): Record<string, string> {
+  const start = APP_CSS.indexOf(`${selector} {`);
   if (start < 0) throw new Error(`no rule ${selector}`);
   const body = APP_CSS.slice(start, APP_CSS.indexOf('}', start));
   return Object.fromEntries(
@@ -28,8 +25,8 @@ const at = (t: Record<string, string>, name: string): Rgb => {
   if (!value) throw new Error(`no token ${name}`);
   return parseColour(value).rgb;
 };
-/** What a control stands on: the page, a card, a card inside a card. */
-const SURFACES = ['--background', '--card', '--card-nested'] as const;
+/** What a control stands on: the page, the frame's grey, a card, a card inside a card. */
+const SURFACES = ['--background', '--glass', '--card', '--card-nested'] as const;
 
 describe('words: 4.5:1', () => {
   test('a chart’s axes take the muted ink, which holds on a card in both themes', () => {
@@ -106,109 +103,19 @@ describe('a line of any list, on the frame, the page and what floats', () => {
   });
 });
 
-describe('grouped pages and sheets', () => {
-  const light = { ...LIGHT, ...tokens(':root', GROUPED) };
-  const dark = { ...DARK, ...tokens(':root', GROUPED), ...tokens(':root.dark', GROUPED) };
-  // A page of groups stands on the frame, its cards on --grouped-card; a phone's sheet has a ground
-  // and cards of its own, whose inks are those of what floats.
-  test('words hold 4.5:1 and marks 3:1 on the ground and on the cards, in both themes', () => {
-    expect(GROUPED).toBeGreaterThan(0);
-    const below: string[] = [];
-    for (const [theme, t] of [
-      ['light', light],
-      ['dark', dark],
-    ] as const) {
-      const fill = parseColour(t['--fill'] ?? '');
-      for (const surface of ['--glass', '--grouped-card', '--sheet-ground', '--sheet-card']) {
-        const rest = at(t, surface);
-        for (const ground of [rest, over(fill.rgb, fill.alpha, rest)]) {
-          for (const [ink, least] of [
-            ['--foreground', 4.5],
-            ['--muted-foreground', 4.5],
-            ['--glass-ink-soft', 4.5],
-            ['--waiting-ink', 4.5],
-            ['--destructive', 4.5],
-            ['--mark-quiet', 3],
-            ['--mark-waiting', 3],
-            ['--mark-busy', 3],
-          ] as const) {
-            const ratio = contrast(at(t, ink), ground);
-            if (ratio < least) below.push(`${theme}: ${ink} on ${surface}: ${ratio.toFixed(2)}`);
-          }
-        }
-      }
-    }
-    expect(below).toEqual([]);
-  });
-
+describe('what waits on the owner, at the foot of a chat', () => {
   test('the edge of what waits holds 3:1 on the grey under it and on its own card, in both themes', () => {
     const share = Number(
       /\[data-chat-foot\]:has\([^{]+\{\s*--waiting-edge: color-mix\(in srgb, var\(--mark-waiting\) (\d+)%, var\(--input\)\);/.exec(
         APP_CSS,
       )?.[1],
     );
-    for (const t of [light, dark]) {
+    for (const t of [LIGHT, DARK]) {
       const edge = over(at(t, '--mark-waiting'), share / 100, at(t, '--input'));
       for (const beside of ['--glass', '--glass-thick'] as const) {
         expect(contrast(edge, at(t, beside))).toBeGreaterThanOrEqual(3);
       }
     }
-  });
-
-  test('Back’s words, in the colour of links, on a bar and on a card, with every accent', () => {
-    const below: string[] = [];
-    for (const accent of ['blue', 'teal', 'pink', 'graphite']) {
-      const own = (theme: string) =>
-        accent === 'blue' || accent === 'graphite'
-          ? {}
-          : tokens(`:root${theme}[data-accent="${accent}"]`);
-      for (const [theme, t] of [
-        ['light', { ...light, ...own('') }],
-        ['dark', { ...dark, ...own('.dark') }],
-      ] as const) {
-        for (const surface of ['--glass', '--grouped-card', '--sheet-card']) {
-          const ratio = contrast(at(t, '--link'), at(t, surface));
-          if (ratio < 4.5) below.push(`${theme} ${accent} on ${surface}: ${ratio.toFixed(2)}`);
-        }
-      }
-    }
-    expect(below).toEqual([]);
-  });
-});
-
-describe('a page of lists: its words on the frame’s grey and in a group, 4.5:1', () => {
-  test('ink, facts, links, what failed and what waits, at rest and on a filled row, both themes', () => {
-    const below: string[] = [];
-    for (const [theme, t] of [
-      ['light', LIGHT],
-      ['dark', DARK],
-    ] as const) {
-      for (const surface of ['--glass', '--card'] as const) {
-        for (const fill of [null, '--fill', '--fill-strong']) {
-          const { rgb, alpha } = parseColour(fill ? (t[fill] ?? '') : '#000000');
-          const ground = fill ? over(rgb, alpha, at(t, surface)) : at(t, surface);
-          for (const ink of [
-            '--foreground',
-            '--muted-foreground',
-            '--waiting-ink',
-            '--link',
-            '--destructive',
-          ]) {
-            // An open row stands in a group, but for Data's tables, which hold no link (4.27 there).
-            if (surface === '--glass' && fill === '--fill-strong' && ink === '--link') continue;
-            const ratio = contrast(at(t, ink), ground);
-            if (ratio < 4.5)
-              below.push(`${theme}: ${ink} on ${surface} ${fill}: ${ratio.toFixed(2)}`);
-          }
-        }
-      }
-    }
-    expect(below).toEqual([]);
-  });
-
-  test('the ground is the frame’s, the group a card', () => {
-    expect(APP_CSS).toMatch(/:has\(\[data-ground="grouped"\]\) \{\s*background: var\(--glass\);/);
-    expect(read('components/page-group.tsx')).toContain("export const GROUP = 'card page-rows'");
   });
 });
 

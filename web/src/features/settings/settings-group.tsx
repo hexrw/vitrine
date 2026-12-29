@@ -146,7 +146,7 @@ export function Row({
       data-match={match || (only && changed) || undefined}
       data-setting={settings}
       data-changed={changed || undefined}
-      className="grouped-row flex min-h-11 flex-wrap items-center justify-between gap-x-6 gap-y-2 px-3 py-1.5 phone:gap-x-3 phone:gap-y-1 phone:py-2.5"
+      className="grouped-row flex min-h-(--group-row-h) flex-wrap items-center justify-between gap-x-6 gap-y-2 px-3 py-1.5 phone:gap-x-3 phone:gap-y-1 phone:py-2.5"
     >
       <div className="min-w-0 flex-[1_1_18rem] phone:contents">
         <div className="relative min-w-0 phone:flex-[1_1_8rem]">

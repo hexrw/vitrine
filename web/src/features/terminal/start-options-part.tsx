@@ -57,7 +57,7 @@ const TOUCH = 'pointer-coarse:min-h-11';
  */
 const ROW_SELECT = cn(
   ROW,
-  'border-0 hover:bg-fill data-[size=sm]:h-(--panel-row-h) dark:bg-transparent dark:hover:bg-fill [&>svg:last-child]:hidden',
+  'border-0 hover:bg-fill data-[size=sm]:h-(--group-row-h) dark:bg-transparent dark:hover:bg-fill [&>svg:last-child]:hidden',
 );
 const Arrow = () => (
   <ChevronsUpDown aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
@@ -210,7 +210,7 @@ function ModeNote({ state }: { state: ReturnType<typeof useStartOptions> }) {
     <p
       data-mode-note=""
       className={cn(
-        'px-(--panel-pad) pb-2.5 text-xs',
+        'px-(--group-pad) pb-2.5 text-xs',
         mode.warn || refused ? 'text-destructive' : 'text-muted-foreground',
       )}
     >
@@ -253,7 +253,7 @@ export function StartOptionsPart({
   const part = startPart(chosen, info, runsIn);
   const change = (next: HostedStartOptions) => setChosen(next);
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="panel-group min-w-0">
+    <Collapsible open={open} onOpenChange={setOpen} className="grouped grouped-rows min-w-0">
       <CollapsibleTrigger asChild>
         <Button
           type="button"
@@ -261,7 +261,7 @@ export function StartOptionsPart({
           size="sm"
           aria-label={TERMINAL.startOptions}
           title={TERMINAL.startOptionsAbout}
-          className={cn(ROW, 'h-auto min-h-(--panel-row-h) py-1.5 text-left')}
+          className={cn(ROW, 'h-auto min-h-(--group-row-h) py-1.5 text-left')}
           data-testid="start-options"
         >
           <span className="shrink-0">{TERMINAL.startOptions}</span>
@@ -280,13 +280,13 @@ export function StartOptionsPart({
       </CollapsibleTrigger>
       {part.note && (
         <p
-          className="px-(--panel-pad) py-2 text-muted-foreground text-xs"
+          className="px-(--group-pad) py-2 text-muted-foreground text-xs"
           data-testid="start-options-note"
         >
           {part.note}
         </p>
       )}
-      <CollapsibleContent className="grid min-w-0 gap-3.5 p-(--panel-pad)">
+      <CollapsibleContent className="grid min-w-0 gap-3.5 p-(--group-pad)">
         {children && (
           // Two beside each other from 640 px: one under the other they filled the window.
           <div className={cn('grid min-w-0 items-start gap-x-5 gap-y-3', 'sm:grid-cols-2')}>
