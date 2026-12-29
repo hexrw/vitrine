@@ -6,8 +6,11 @@
 import {
   CHECK_IN_AFTER_MS,
   CHECK_INS_IN_ROW,
+  FAILED_PROMPTS,
+  GOES_ON,
   IDLE_NUDGES,
   type KeepWhy,
+  LIMIT_SLACK_MS,
   NUDGE_AFTER_MS,
   NUDGE_EVERY_MS,
   OWNER_HERE_MS,
@@ -145,11 +148,21 @@ export interface KeepFacts {
     goal: boolean;
     /** Its permissions ask for nothing, and its owner did not allow that with nobody watching. */
     unwatched: boolean;
+    /** Claude Code does not call the guard that holds what it may not do alone. */
+    unguarded: boolean;
+    /** Its owner cut its last response off, and wrote nothing since. */
+    interrupted: boolean;
+    /** A wake-up it asked for is still to come. */
+    wakeAt: number | null;
   };
-  /** When the owner last typed in it or wrote to it. */
+  /** When its owner last wrote to it. */
   ownerAt: number;
+  /** When its owner last wrote to it, typed in it or changed a draft for it. */
+  hereAt: number;
   /** When its last turn ended; null when it has not had one. */
   endedAt: number | null;
+  /** When something was last typed into it, by whoever. */
+  promptedAt: number;
   /** What ended it in place of a reply; `cut`: the computer slept, the connection broke. */
   error: 'login' | 'billing' | 'model' | 'cut' | null;
   /** A usage limit is hit: until when. */
@@ -170,6 +183,8 @@ export interface KeepFacts {
     /** The last check-ins in a row. */
     checkIns: number;
     checkedAt: number | null;
+    /** The last ones in a row that could not be typed. */
+    failed: number;
   };
   failing: boolean;
   repeating: boolean;
@@ -222,6 +237,11 @@ function stopOver(f: KeepFacts): boolean {
       return f.ownerAt > since || f.queueAt > since;
     case 'compaction':
       return f.ownerAt > since || f.compaction === 'done';
+    // Put right with a command of Claude Code's own (/login, /model), which is no prompt.
+    case 'login':
+    case 'billing':
+    case 'model':
+      return f.hereAt > since;
     default:
       return f.ownerAt > since;
   }
@@ -239,9 +259,10 @@ export function heldBack(f: KeepFacts): KeepWhy | null {
   if (f.session.running && f.session.status !== 'idle')
     return f.session.status === 'busy' ? 'working' : f.session.status ? 'dialog' : 'starting';
   if (f.session.draft) return 'draft';
-  if (f.now - f.ownerAt < OWNER_HERE_MS) return 'owner-here';
+  if (f.now - f.hereAt < OWNER_HERE_MS) return 'owner-here';
   if (f.quiet) return 'quiet';
   if (f.session.unwatched) return 'unwatched';
+  if (f.session.unguarded) return 'unguarded';
   if (f.limitUntil !== null && f.limitUntil > f.now) return 'limit';
   return null;
 }
@@ -262,6 +283,7 @@ export function decideKeep(f: KeepFacts): KeepVerdict {
   if (s.running && s.status === null) return nothing('starting');
   if (!s.running && s.sentToSleep) return nothing('asleep');
   if (s.goal) return nothing('goal');
+  if (s.interrupted) return nothing('interrupted');
   if (f.endedAt === null) return nothing('nothing-left');
 
   // A login, a bill or a model that only the owner can put right.
@@ -276,24 +298,73 @@ export function decideKeep(f: KeepFacts): KeepVerdict {
   if (f.compaction === 'under-way') return wait('compacting');
   if (f.compaction === 'again') return { do: 'compact' };
 
-  if (f.background > 0) {
+  // Looked at three times in a row without anything done, it holds nothing back any more.
+  if (f.background > 0 && nudges.checkIns < CHECK_INS_IN_ROW) {
     const since = Math.max(f.endedAt, nudges.checkedAt ?? 0);
-    if (nudges.checkIns >= CHECK_INS_IN_ROW || f.now - since < CHECK_IN_AFTER_MS)
-      return wait('background');
-    return { do: 'check-in' };
+    return f.now - since < CHECK_IN_AFTER_MS ? wait('background') : { do: 'check-in' };
   }
+  if (s.wakeAt !== null && f.error !== 'cut') return wait('wake-up');
 
   if (f.error !== 'cut') {
     if (f.left.kind === 'owner') return { do: 'stop', why: 'owner' };
     if (f.left.kind === 'time') return wait('time');
     if (f.left.kind === 'none') return wait('nothing-left');
   }
+  if (nudges.failed >= FAILED_PROMPTS) return { do: 'stop', why: 'unreachable' };
   if (f.failing) return { do: 'stop', why: 'failure' };
   if (nudges.idle >= IDLE_NUDGES || f.repeating) return { do: 'stop', why: 'no-progress' };
-  if (f.now - f.endedAt < NUDGE_AFTER_MS) return wait('just-ended');
+  if (f.now - Math.max(f.endedAt, f.promptedAt) < NUDGE_AFTER_MS) return wait('just-ended');
   if (nudges.lastAt !== null && f.now - nudges.lastAt < NUDGE_EVERY_MS) return wait('spacing');
   if (nudges.today >= nudges.max) return wait('day-nudges');
   return { do: 'nudge' };
+}
+
+/**
+ * How a session stands after a tick, or null when it stands as before: only its owner ends a pause,
+ * and only what ended it a stop.
+ */
+export function wordAfter(
+  f: KeepFacts,
+  v: KeepVerdict,
+): { word: LongWord; why: string | null } | null {
+  if (v.do === 'stop') return { word: 'stopped', why: v.why };
+  if (v.do !== 'nothing' && v.do !== 'wait') return { word: 'going', why: null };
+  if (f.was.word === 'paused' || f.was.word === 'stopped') return null;
+  // The owner is about to leave it, and there is work: it goes on after they did.
+  const soon = v.why === 'owner-here' && (f.left.kind === 'next' || f.left.kind === 'criterion');
+  return { word: soon || GOES_ON.includes(v.why) ? 'going' : 'waiting', why: v.why };
+}
+
+// ------------------------------------------------------------------ a usage limit
+
+/** With no reading of the plan after it, a usage limit holds this long. */
+const LIMIT_HOLDS_MS = 5 * HOUR;
+
+/**
+ * Until when a usage limit holds a session back; null when none does. `hitAt`: when its last response
+ * was refused for one. The active account's reading decides once it is newer: that account may be
+ * another one by now. A little is added, so that Claude Code's own going on comes first.
+ */
+export function limitUntil(
+  limits: PlanLimits | null,
+  hitAt: number | null,
+  now: number,
+): number | null {
+  // One model's own window holds back only a session that ran into it.
+  const reached = (limits?.windows ?? []).filter(
+    (w) =>
+      (w.usedPercent >= 100 || w.severity === 'critical') &&
+      (hitAt !== null || w.key === 'five_hour' || w.key === 'seven_day'),
+  );
+  const holds = reached
+    .map((w) => w.resetsAt ?? (w.readAt ?? limits?.readAt ?? 0) + LIMIT_HOLDS_MS)
+    .filter((at) => at + LIMIT_SLACK_MS > now);
+  if (holds.length > 0) return Math.max(...holds) + LIMIT_SLACK_MS;
+  if (hitAt === null) return null;
+  // Read after it and no window is full, or the one that was has reset since.
+  const known = limits !== null && (limits.readAt > hitAt || reached.length > 0);
+  const until = known ? hitAt + LIMIT_SLACK_MS : hitAt + LIMIT_HOLDS_MS + LIMIT_SLACK_MS;
+  return until > now ? until : null;
 }
 
 // ------------------------------------------------------------------ what it says
@@ -314,8 +385,6 @@ export interface NudgeNotes {
   battery: boolean;
   /** 80 % of today's budget is used, and more. */
   nearBudget: boolean;
-  /** A compaction is still to come. */
-  compacting: boolean;
 }
 
 const notesText = (n: NudgeNotes): string[] => [
@@ -327,9 +396,6 @@ const notesText = (n: NudgeNotes): string[] => [
     ? [
         `These helpers ended without finishing: ${n.lost.join('; ')}. Check their notes before starting them again.`,
       ]
-    : []),
-  ...(n.compacting
-    ? ['Your compaction did not happen yet and is tried again: start no new helpers.']
     : []),
   ...(n.battery ? ['On battery: start nothing that runs longer than 20 minutes.'] : []),
   ...(n.nearBudget ? ['80 % of today’s budget is used.'] : []),

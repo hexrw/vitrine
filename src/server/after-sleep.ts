@@ -40,6 +40,7 @@ import { getHosted, type HostedRow, hasTerminal, listHosted } from '../core/host
 import { withBoardFacts } from '../core/hosted-rows.ts';
 import { raiseNotification } from '../core/inbox.ts';
 import { locateTranscript } from '../core/indexer.ts';
+import { longHosted } from '../core/long/memory.ts';
 import { timePrefs } from '../core/reminders.ts';
 import { sayHere } from '../core/say.ts';
 import { DAY, type Gap, MINUTE, wakeLimits } from '../core/schedule.ts';
@@ -162,8 +163,10 @@ export class AfterSleep {
     const settings = getSettings(this.#db);
     const choice = afterSleepChoice(settings);
     if (choice === 'off') return false;
+    // A long-living session is carried on by its own clock (src/server/long/keeper.ts).
+    const long = longHosted(this.#db);
     const rows = listHosted(this.#db).filter(
-      (r) => r.state === 'running' && r.archivedAt === null && r.claudeSessionId,
+      (r) => r.state === 'running' && r.archivedAt === null && r.claudeSessionId && !long.has(r.id),
     );
     // The looks of sessions that no longer run (asleep, archived, removed) are dropped: a session
     // that runs again is read afresh.

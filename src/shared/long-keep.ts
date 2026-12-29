@@ -17,12 +17,15 @@ export type KeepWhy =
   | 'starting'
   | 'asleep'
   | 'goal'
+  | 'interrupted'
+  | 'wake-up'
   // held back for a while
   | 'clock'
   | 'owner-here'
   | 'draft'
   | 'quiet'
   | 'unwatched'
+  | 'unguarded'
   | 'limit'
   | 'compacting'
   | 'background'
@@ -45,12 +48,14 @@ export type StopWhy =
   | 'login'
   | 'billing'
   | 'model'
-  | 'compaction';
+  | 'compaction'
+  | 'unreachable';
 
 /** Those in which it is about to go on by itself: the computer and the session stay up for it. */
 export const GOES_ON: readonly KeepWhy[] = [
   'working',
   'starting',
+  'goal',
   'clock',
   'compacting',
   'background',
@@ -74,7 +79,8 @@ export const CHECK_IN_AFTER_MS = 50 * MINUTE;
 export const CHECK_INS_IN_ROW = 3;
 /** After a usage limit reset: Claude Code's own going on comes first. */
 export const LIMIT_SLACK_MS = 3 * MINUTE;
-/** Nudges without work, equal replies, failures of one command and compactions that end it. */
+/** Prompts that could not be typed, nudges without work, equal replies, failures and compactions that end it. */
+export const FAILED_PROMPTS = 2;
 export const IDLE_NUDGES = 2;
 export const SAME_REPLIES = 3;
 export const SAME_FAILURES = 3;

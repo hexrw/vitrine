@@ -3,14 +3,15 @@
 // happened to it (`long_events`) and its nudges, each an entry of kind `long` in `schedules` with its
 // run in `schedule_runs`, whose spend is its own budget's. The rules are keep.ts.
 import { createHash } from 'node:crypto';
-import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, or } from 'drizzle-orm';
-import { DEPLOY_MAX, isLongMay, type KeepWhy, type StopWhy } from '../../shared/long-keep.ts';
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt } from 'drizzle-orm';
+import { DEPLOY_MAX, isLongMay, isQuiet } from '../../shared/long-keep.ts';
 import type { AppSettings, LongMay, LongWord } from '../../shared/types.ts';
 import { atomic, type Db, newId } from '../db.ts';
 import { hostedIdsOf } from '../hosted.ts';
 import { redact } from '../redact.ts';
-import { LONG_KIND, type RunRow, type ScheduleRow } from '../schedule-store.ts';
+import { addRun, LONG_KIND, type RunRow, type ScheduleRow, updateRun } from '../schedule-store.ts';
 import * as t from '../schema.ts';
+import { getSettings } from '../settings.ts';
 import { spentByItself } from './keep.ts';
 import { getMemory, LongError, type MemoryRow } from './memory.ts';
 
@@ -126,7 +127,7 @@ export function setWord(
   db: Db,
   memory: Pick<MemoryRow, 'id' | 'state' | 'stoppedWhy'>,
   word: LongWord | null,
-  why: KeepWhy | StopWhy | null,
+  why: string | null,
   now = Date.now(),
 ): boolean {
   if (memory.state === word && memory.stoppedWhy === why) return false;
@@ -172,10 +173,32 @@ export function goingHosted(db: Db): Set<string> {
   return found;
 }
 
+/**
+ * Hosted records whose long-living session is not to be woken now either, by a wake-up it set: it or
+ * all of them are paused, its quiet hours, or a bound on what it spends was reached.
+ */
+export function heldWakes(db: Db, now: number): Map<string, 'paused' | 'day-spend'> {
+  const held = new Map<string, 'paused' | 'day-spend'>();
+  const memories = longMemories(db);
+  if (memories.length === 0) return held;
+  const { pausedAll, quiet } = longLimits(getSettings(db));
+  const rest = pausedAll || isQuiet(quiet, now);
+  for (const m of memories) {
+    const spent = m.state === 'stopped' && SPENT.includes(m.stoppedWhy ?? '');
+    const why = rest || m.state === 'paused' ? 'paused' : spent ? 'day-spend' : null;
+    if (!why) continue;
+    const ids = m.sessionId ? hostedIdsOf(db, m.sessionId) : m.hostedId ? [m.hostedId] : [];
+    for (const id of ids) held.set(id, why);
+  }
+  return held;
+}
+const SPENT: readonly string[] = ['budget', 'budget-all', 'week', 'five-hour'];
+
 // ------------------------------------------------------------------ what happened
 
 export type EventRow = typeof t.longEvents.$inferSelect;
 export type EventKind =
+  | 'owner'
   | 'turn-end'
   | 'nudge'
   | 'check-in'
@@ -362,6 +385,42 @@ export const openNudge = (db: Db, hostedIds: readonly string[]): RunRow | null =
         .orderBy(desc(t.scheduleRuns.startedAt))
         .get()?.run ?? null);
 
+/** A run of any kind is still open for these: a nudge's, or a wake-up's the session set itself. */
+export const hasOpenRun = (db: Db, hostedIds: readonly string[]): boolean =>
+  hostedIds.length > 0 &&
+  db
+    .select({ id: t.scheduleRuns.id })
+    .from(t.scheduleRuns)
+    .where(
+      and(
+        inArray(t.scheduleRuns.hostedId, [...hostedIds]),
+        isNotNull(t.scheduleRuns.startedAt),
+        isNull(t.scheduleRuns.endedAt),
+      ),
+    )
+    .get() !== undefined;
+
+/**
+ * Ends an open nudge's run at `total` and has another of the same nudge begin there: what it goes on
+ * to spend after midnight is the new day's.
+ */
+export function rollRun(db: Db, run: RunRow, total: number, now: number): void {
+  atomic(db, () => {
+    updateRun(db, run.id, { endedAt: now, why: 'next day', spendEnd: total });
+    addRun(db, {
+      scheduleId: run.scheduleId,
+      dueAt: now,
+      outcome: 'fired',
+      why: 'next day',
+      hostedId: run.hostedId,
+      sessionId: run.sessionId,
+      firedAt: now,
+      startedAt: now,
+      spendBase: total,
+    });
+  });
+}
+
 /**
  * What a session spent since `since` in turns its owner did not start: nudges, and the wake-ups it
  * set itself. `total`: its whole spend now.
@@ -378,12 +437,7 @@ export function ownSpend(
     .select({ base: r.spendBase, end: r.spendEnd, endedAt: r.endedAt, startedAt: r.startedAt })
     .from(r)
     .where(
-      and(
-        inArray(r.hostedId, [...hostedIds]),
-        isNotNull(r.startedAt),
-        isNotNull(r.spendBase),
-        or(gte(r.startedAt, since), isNull(r.endedAt)),
-      ),
+      and(inArray(r.hostedId, [...hostedIds]), isNotNull(r.spendBase), gte(r.startedAt, since)),
     )
     .all();
   return spentByItself(

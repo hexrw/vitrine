@@ -6,6 +6,7 @@
 import type { Db } from '../../core/db.ts';
 import { listHosted, liveRecordOf, statusOf } from '../../core/hosted.ts';
 import { AWAKE_OFF, decideAwake, keepAwakeChoice } from '../../core/keep-awake.ts';
+import { goingHosted } from '../../core/long/keep-store.ts';
 import { sayHere } from '../../core/say.ts';
 import { readLive } from '../../core/sessions.ts';
 import { getSettings } from '../../core/settings.ts';
@@ -13,13 +14,17 @@ import type { KeepAwakeState, PowerSource } from '../../shared/types.ts';
 import { type AwakeHold, ChildHold } from './hold.ts';
 import { PowerReader } from './power.ts';
 
-/** Hosted sessions running now whose Claude is busy by its live file. */
+/**
+ * Hosted sessions running now whose Claude is busy by its live file, and the long-living ones that
+ * are about to go on by themselves: the minutes before that must not put the computer to sleep.
+ */
 export function hostedWorking(db: Db, live = readLive()): number {
+  const goesOn = goingHosted(db);
   return listHosted(db).filter(
     (row) =>
-      row.state === 'running' &&
       row.archivedAt === null &&
-      statusOf(liveRecordOf(row, live)) === 'busy',
+      (goesOn.has(row.id) ||
+        (row.state === 'running' && statusOf(liveRecordOf(row, live)) === 'busy')),
   ).length;
 }
 

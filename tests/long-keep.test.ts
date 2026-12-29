@@ -9,13 +9,16 @@ import {
   type KeepFacts,
   type KeepVerdict,
   lastWordText,
+  limitUntil,
   type NudgeNotes,
   nudgeText,
   paceOf,
   sameReplies,
   spentByItself,
+  wordAfter,
   workLeft,
 } from '../src/core/long/keep.ts';
+import { CONTINUE_PROMPT } from '../src/daemon/restart.ts';
 import { ownerTyped } from '../src/hooks/improve.ts';
 import { isQuiet, quietHours } from '../src/shared/long-keep.ts';
 import type { LongItem, PlanLimits } from '../src/shared/types.ts';
@@ -64,10 +67,15 @@ function facts({ session, nudges, spend, ...more }: Change = {}): KeepFacts {
       draft: false,
       goal: false,
       unwatched: false,
+      unguarded: false,
+      interrupted: false,
+      wakeAt: null,
       ...session,
     },
     ownerAt: NOW - 3 * HOUR,
+    hereAt: more.ownerAt ?? NOW - 3 * HOUR,
     endedAt: NOW - 5 * MIN,
+    promptedAt: NOW - HOUR,
     error: null,
     limitUntil: null,
     spend: { usd: 1, dayUsd: 40, allUsd: 1, allDayUsd: 80, ...spend },
@@ -75,7 +83,16 @@ function facts({ session, nudges, spend, ...more }: Change = {}): KeepFacts {
     bounds: { weekAhead: 10, fiveHourMax: 80 },
     compaction: 'none',
     background: 0,
-    nudges: { today: 0, max: 40, lastAt: null, idle: 0, checkIns: 0, checkedAt: null, ...nudges },
+    nudges: {
+      today: 0,
+      max: 40,
+      lastAt: null,
+      idle: 0,
+      checkIns: 0,
+      checkedAt: null,
+      failed: 0,
+      ...nudges,
+    },
     failing: false,
     repeating: false,
     left: { kind: 'next', item: step(1), more: 0 },
@@ -115,14 +132,17 @@ describe('what the clock does for a session', () => {
     ],
     ['asleep otherwise', { session: { running: false, status: null } }, 'nudge'],
     ['on a goal of Claude Code’s own', { session: { goal: true } }, 'nothing: goal'],
+    ['cut off by its owner', { session: { interrupted: true } }, 'nothing: interrupted'],
     ['without a turn yet', { endedAt: null }, 'nothing: nothing-left'],
     // 2: the owner first, and the hours they want quiet
     ['right after the computer woke', { settled: false }, 'wait: clock'],
     ['a draft in its box', { session: { draft: true } }, 'wait: draft'],
     ['the owner wrote 9 minutes ago', { ownerAt: NOW - 9 * MIN }, 'wait: owner-here'],
     ['the owner wrote 10 minutes ago', { ownerAt: NOW - 10 * MIN }, 'nudge'],
+    ['the owner types a draft in the chat', { hereAt: NOW - MIN }, 'wait: owner-here'],
     ['quiet hours', { quiet: true }, 'wait: quiet'],
     ['permissions that ask for nothing', { session: { unwatched: true } }, 'wait: unwatched'],
+    ['no guard in Claude Code', { session: { unguarded: true } }, 'wait: unguarded'],
     // 3: a usage limit
     ['a usage limit that is not over', { limitUntil: NOW + MIN }, 'wait: limit'],
     ['a usage limit that is over', { limitUntil: NOW }, 'nudge'],
@@ -148,11 +168,13 @@ describe('what the clock does for a session', () => {
         endedAt: NOW - 2 * HOUR,
         nudges: { checkIns: 3, checkedAt: NOW - HOUR },
       },
-      'wait: background',
+      'nudge',
     ],
     ['helpers and nothing else left', { background: 1, left: NONE }, 'wait: background'],
+    ['a wake-up of its own to come', { session: { wakeAt: NOW + HOUR } }, 'wait: wake-up'],
     // 8: work is left
     ['its turn ended a minute ago', { endedAt: NOW - MIN }, 'wait: just-ended'],
+    ['a prompt was typed a minute ago', { promptedAt: NOW - MIN }, 'wait: just-ended'],
     ['nudged 9 minutes ago', { nudges: { lastAt: NOW - 9 * MIN } }, 'wait: spacing'],
     ['nudged 10 minutes ago', { nudges: { lastAt: NOW - 10 * MIN } }, 'nudge'],
     ['nudged 40 times today', { nudges: { today: 40 } }, 'wait: day-nudges'],
@@ -199,6 +221,7 @@ describe('when it stops', () => {
     ['a login that is gone', { error: 'login' }, 'stop: login'],
     ['a bill', { error: 'billing' }, 'stop: billing'],
     ['a model that is not there', { error: 'model' }, 'stop: model'],
+    ['two prompts that could not be typed', { nudges: { failed: 2 } }, 'stop: unreachable'],
     ['three compactions that failed', { compaction: 'failed' }, 'stop: compaction'],
     // Nobody is told of a bound that held nothing back.
     [
@@ -238,6 +261,12 @@ describe('when it stops', () => {
     ['a failure, the steps changed', stopped('failure', { queueAt: NOW }), 'go'],
     ['a login, nobody wrote', stopped('login', { queueAt: NOW }), 'nothing: stopped'],
     ['a login, the owner wrote', stopped('login', { ownerAt: NOW }), 'go'],
+    ['a login, the owner typed /login', stopped('login', { hereAt: NOW }), 'go'],
+    [
+      'no progress, the owner only typed',
+      stopped('no-progress', { hereAt: NOW }),
+      'nothing: stopped',
+    ],
     ['compactions, one happened', stopped('compaction', { compaction: 'done' }), 'go'],
     ['compactions, none did', stopped('compaction', { compaction: 'failed' }), 'nothing: stopped'],
     ['all paused meanwhile', stopped('budget', { pausedAll: true }), 'nothing: paused-all'],
@@ -258,6 +287,27 @@ describe('when it stops', () => {
       [{ limitUntil: NOW + 1 }, 'limit'],
     ];
     for (const [change, why] of held) expect(heldBack(facts(change)) as string).toBe(why);
+  });
+});
+
+describe('how it stands after a tick', () => {
+  const after = (change: Change) => {
+    const f = facts(change);
+    const now = wordAfter(f, decideKeep(f));
+    return now && [now.word, now.why];
+  };
+  test('going while it is about to go on, waiting otherwise, and a pause or a stop stays', () => {
+    expect(after({})).toEqual(['going', null]);
+    expect(after({ endedAt: NOW })).toEqual(['going', 'just-ended']);
+    expect(after({ session: { status: 'busy' } })).toEqual(['going', 'working']);
+    expect(after({ left: NONE })).toEqual(['waiting', 'nothing-left']);
+    expect(after({ limitUntil: NOW + 1 })).toEqual(['waiting', 'limit']);
+    expect(after({ ownerAt: NOW })).toEqual(['going', 'owner-here']);
+    expect(after({ ownerAt: NOW, left: NONE })).toEqual(['waiting', 'owner-here']);
+    expect(after({ left: OWNER })).toEqual(['stopped', 'owner']);
+    expect(after({ was: { word: 'paused', why: 'paused', at: 0 } })).toBeNull();
+    // All paused must not lose why one of them had stopped.
+    expect(after({ was: { word: 'stopped', why: 'week', at: 0 }, pausedAll: true })).toBeNull();
   });
 });
 
@@ -320,6 +370,25 @@ describe('the bounds', () => {
     expect(paceOf(null, NOW)).toBeNull();
   });
 
+  test('a usage limit holds until its reset and three minutes more, on the account that is active', () => {
+    const full = (resetsAt: number | null, readAt: number): PlanLimits => ({
+      readAt,
+      windows: [
+        { key: 'five_hour', kind: 'session', label: '5 h', usedPercent: 100, resetsAt },
+      ] as PlanLimits['windows'],
+    });
+    const hit = NOW - HOUR;
+    expect(limitUntil(full(NOW + HOUR, NOW), hit, NOW)).toBe(NOW + HOUR + 3 * MIN);
+    // Just reset: Claude Code's own going on comes first.
+    expect(limitUntil(full(NOW - MIN, NOW - HOUR), hit, NOW)).toBe(NOW + 2 * MIN);
+    expect(limitUntil(full(NOW - 3 * MIN, NOW - 2 * HOUR), hit, NOW)).toBeNull();
+    // Another account became the active one since.
+    expect(limitUntil(limits(40, HOUR), hit, NOW)).toBeNull();
+    // Nothing read since: it holds five hours.
+    expect(limitUntil(limits(40, HOUR, hit - 1), hit, NOW)).toBe(NOW + 4 * HOUR + 3 * MIN);
+    expect(limitUntil(null, null, NOW)).toBeNull();
+  });
+
   test('its own spend is what the runs cover, each dollar once', () => {
     expect(spentByItself([], 10)).toBe(0);
     // One closed, one still open; the owner's turns between them are not its own.
@@ -368,7 +437,6 @@ describe('what it says', () => {
     lost: [],
     battery: false,
     nearBudget: false,
-    compacting: false,
   };
   const next = {
     kind: 'next',
@@ -400,9 +468,14 @@ describe('what it says', () => {
     expect(text).toContain('The computer slept 02:10 to 06:40.');
     expect(text).toContain('Your last response was cut off');
     expect(text).toContain('These helpers ended without finishing: the tests of the cart.');
-    expect(text).toContain('start no new helpers');
     expect(text).toContain('On battery');
     expect(text).toContain('80 % of today’s budget is used.');
+  });
+
+  test('nor does what Vitrine types after a compaction or a restart', () => {
+    expect(ownerTyped('Continue from the handoff.', null)).toBe(false);
+    expect(ownerTyped(CONTINUE_PROMPT, null)).toBe(false);
+    expect(ownerTyped('Continue from the handoff. And merge it.', null)).toBe(true);
   });
 
   test('none of them reads as the owner’s words, whatever a step says', () => {

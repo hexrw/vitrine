@@ -202,6 +202,15 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     from: 'vitrine',
   },
   {
+    kind: 'long-stopped',
+    label: 'Long-living session stopped',
+    description:
+      'A long-living session does not go on by itself any more: it needs your answer, a budget or your plan’s pace was reached, nothing came of its work, or something is wrong that only you can put right. One per session, the newest replacing the older.',
+    severity: 'warning',
+    on: true,
+    from: 'vitrine',
+  },
+  {
     kind: 'wake-limit',
     label: 'Wake-up limit',
     description:

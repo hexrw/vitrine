@@ -39,6 +39,7 @@ import { withBoardFacts } from '../core/hosted-rows.ts';
 import { raiseNotification } from '../core/inbox.ts';
 import { locateTranscript } from '../core/indexer.ts';
 import { markSlept } from '../core/lifecycle.ts';
+import { heldWakes } from '../core/long/keep-store.ts';
 import { underWay } from '../core/moves.ts';
 import { homeDir } from '../core/paths.ts';
 import { fireReminders, type Raised, timePrefs } from '../core/reminders.ts';
@@ -96,6 +97,7 @@ import { clockText } from '../shared/time-format.ts';
 import type { HostedBranchResponse, HostedSession } from '../shared/types.ts';
 import type { AfterSleep } from './after-sleep.ts';
 import { type BranchAsked, branchSession } from './branch.ts';
+import type { LongKeeper } from './long/keeper.ts';
 import { RoutineRunner, type RoutineRunnerOptions } from './routine-runner.ts';
 import type { SelfControl } from './self-control.ts';
 import { startKind } from './start-kind.ts';
@@ -155,6 +157,8 @@ export interface SchedulerOptions {
   routines?: Pick<RoutineRunnerOptions, 'run' | 'env' | 'minuteMs' | 'graceMs'>;
   /** Carrying on a session the Mac's sleep stopped mid-response (src/server/after-sleep.ts). */
   afterSleep?: Pick<AfterSleep, 'tick'>;
+  /** Long-living sessions going on by themselves (src/server/long/keeper.ts). */
+  longKeeper?: Pick<LongKeeper, 'tick'>;
   /** Sessions that asked to sleep or be archived once their turn ends (src/server/self-control.ts). */
   selfControl?: Pick<SelfControl, 'tick'>;
   /**
@@ -247,12 +251,14 @@ export class Scheduler {
   #inflight = new Map<string, Promise<void>>();
   readonly #routines: RoutineRunner;
   readonly #afterSleep: SchedulerOptions['afterSleep'];
+  readonly #longKeeper: SchedulerOptions['longKeeper'];
   readonly #selfControl: SchedulerOptions['selfControl'];
   readonly #everyTick: () => void;
   readonly #checkIns: SchedulerOptions['checkIns'];
 
   constructor(options: SchedulerOptions) {
     this.#afterSleep = options.afterSleep;
+    this.#longKeeper = options.longKeeper;
     this.#selfControl = options.selfControl;
     this.#everyTick = options.everyTick ?? (() => {});
     this.#db = options.db;
@@ -386,6 +392,12 @@ export class Scheduler {
         return false;
       });
       if (ended) this.#notify();
+      // Long-living sessions, after those that asked to end: one that goes to sleep is not nudged.
+      const kept = await this.#longKeeper?.tick(now, settled).catch((error: unknown) => {
+        console.error(error);
+        return false;
+      });
+      if (kept) this.#notify();
       // The master's check-ins (src/server/master/service.ts): a failure never stops the clock.
       if (this.#checkIns) {
         try {
@@ -601,6 +613,8 @@ export class Scheduler {
     if (due.length === 0) return false;
     // Those of a session on its way to another computer wait: they fire where it then is.
     const moving = underWay(this.#db);
+    // A long-living session that is paused, or reached a bound, is not woken until that is over.
+    const resting = heldWakes(this.#db, now);
     const settings = getSettings(this.#db);
     const limits = wakeLimits(settings);
     let changed = false;
@@ -620,6 +634,14 @@ export class Scheduler {
     for (const entry of due) {
       if (this.#inflight.has(entry.id)) continue;
       if (entry.sessionId && moving.has(entry.sessionId)) continue;
+      const rests = resting.get(entry.targetId ?? '');
+      if (rests) {
+        if (entry.why !== rests) {
+          noteWhy(this.#db, entry.id, rests, now);
+          changed = true;
+        }
+        continue;
+      }
       if (entry.action === 'notify') {
         changed = this.#notifyOwner(entry, now, settled) || changed;
         continue;

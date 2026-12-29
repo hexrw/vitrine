@@ -1,0 +1,620 @@
+// Long-living sessions going on by themselves on the server's clock (src/server/long/keeper.ts, called
+// from src/server/scheduler.ts) against a fake session daemon, an injected clock and transcripts in a
+// temporary folder, never by waiting: one prompt a turn, across a restart and a gap; a draft, a pause
+// and a limit waited for; the budget and what is its own spend; each stop told once; a compaction that
+// was given up; and the same session left alone by what carries others on after the computer slept.
+import { afterAll, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { SessionDoings } from '../src/core/calls.ts';
+import { type CompactRequest, createRequest, updateRequest } from '../src/core/compact-store.ts';
+import { type Db, open } from '../src/core/db.ts';
+import {
+  createHosted,
+  getHosted,
+  type HostedRow,
+  toHosted,
+  updateHosted,
+} from '../src/core/hosted.ts';
+import {
+  addEvent,
+  eventData,
+  eventsOf,
+  setOptions,
+  setPaused,
+  turnEnd,
+} from '../src/core/long/keep-store.ts';
+import { getMemory, type MemoryRow, makeLong } from '../src/core/long/memory.ts';
+import { addItem } from '../src/core/long/queue.ts';
+import { createRecord } from '../src/core/records.ts';
+import { MINUTE } from '../src/core/schedule.ts';
+import { createWake, getSchedule } from '../src/core/schedule-store.ts';
+import { hostedSessions } from '../src/core/schema.ts';
+import { setSettings } from '../src/core/settings.ts';
+import { ensureSession } from '../src/core/store.ts';
+import { guardFile } from '../src/hooks/long-guard.ts';
+import { AfterSleep } from '../src/server/after-sleep.ts';
+import { LongKeeper } from '../src/server/long/keeper.ts';
+import { Scheduler, type SchedulerDaemon } from '../src/server/scheduler.ts';
+import type { AppSettings, HostedSession, PlanLimits } from '../src/shared/types.ts';
+
+// Each test runs dozens of ticks against a store on disk.
+setDefaultTimeout(30_000);
+const HOME = realpathSync(mkdtempSync(join(tmpdir(), 'vitrine-long-keeper-')));
+process.env.VITRINE_HOME = join(HOME, 'data');
+process.env.CLAUDE_CONFIG_DIR = join(HOME, 'claude');
+const db: Db = open();
+const FILES = join(HOME, 'transcripts');
+const STATE = join(HOME, 'scheduler.json');
+mkdirSync(FILES, { recursive: true });
+const HOUR = 60 * MINUTE;
+const T0 = new Date(2026, 2, 2, 3, 0).getTime();
+const CWD = '/Users/me/Work/shop';
+
+afterAll(() => {
+  db.sqlite.close();
+  rmSync(HOME, { recursive: true, force: true });
+});
+
+type Status = 'busy' | 'idle' | 'waiting';
+
+/** A session daemon in memory: the records' states and what was typed. */
+class FakeDaemon implements SchedulerDaemon {
+  typed: { id: string; text: string }[] = [];
+  stopped: string[] = [];
+  status = new Map<string, Status>();
+  drafts = new Map<string, string>();
+  refuses: string | null = null;
+  async list(): Promise<HostedSession[]> {
+    return db
+      .select()
+      .from(hostedSessions)
+      .all()
+      .map((r) => this.view(r));
+  }
+  view(r: HostedRow): HostedSession {
+    return {
+      ...toHosted(r),
+      status: r.state === 'running' ? (this.status.get(r.id) ?? 'idle') : null,
+    };
+  }
+  async prompt(id: string, text: string): Promise<HostedSession> {
+    if (this.refuses) throw new Error(this.refuses);
+    this.typed.push({ id, text });
+    updateHosted(db, id, { state: 'running', promptedAt: clock.now });
+    return this.view(getHosted(db, id) as HostedRow);
+  }
+  async stop(id: string): Promise<unknown> {
+    this.stopped.push(id);
+    updateHosted(db, id, { state: 'sleeping' });
+    return {};
+  }
+  async read(id: string) {
+    return { draft: this.drafts.get(id) ?? null };
+  }
+  async send(): Promise<unknown> {
+    return {};
+  }
+  async create(): Promise<HostedSession> {
+    throw new Error('starts none');
+  }
+}
+
+const clock = { now: T0 };
+let daemon: FakeDaemon;
+let spent: Map<string, number>;
+let doings: Map<string, SessionDoings>;
+let plan: PlanLimits | null;
+let compactions: CompactRequest[];
+let guarded = true;
+let n = 0;
+
+const NOTHING: SessionDoings = {
+  calls: [],
+  background: [],
+  goal: false,
+  mode: 'default',
+  nextAt: null,
+};
+
+function clockwork() {
+  const common = {
+    db,
+    notify: () => {},
+    daemon,
+    now: () => clock.now,
+    spend: (sid: string) => spent.get(sid) ?? 0,
+    live: () => new Map() as never,
+    settleMs: 1,
+  };
+  const transcript = (sid: string) => join(FILES, `${sid}.jsonl`);
+  const keeper = new LongKeeper({
+    ...common,
+    transcript,
+    doings: (sid) => doings.get(sid) ?? NOTHING,
+    limits: () => plan,
+    compact: (request) => void compactions.push(request),
+    guarded: () => guarded,
+  });
+  const afterSleep = new AfterSleep({ ...common, transcript });
+  return {
+    keeper,
+    scheduler: new Scheduler({ ...common, stateFile: STATE, afterSleep, longKeeper: keeper }),
+  };
+}
+let work: ReturnType<typeof clockwork>;
+
+/** Time passes in steps of the clock's own, so that it sees no gap. */
+async function pass(ms: number): Promise<void> {
+  const until = clock.now + ms;
+  while (clock.now < until) {
+    clock.now = Math.min(until, clock.now + MINUTE);
+    await work.scheduler.tick();
+    await work.keeper.settle();
+  }
+}
+
+interface Session {
+  sid: string;
+  row: HostedRow;
+  memory: MemoryRow;
+}
+const now = (s: Session) => getMemory(db, s.memory.id) as MemoryRow;
+const stands = (s: Session) => [now(s).state, now(s).stoppedWhy];
+
+function transcriptOf(sid: string, at: number, last: Record<string, unknown> = {}): void {
+  const entry = {
+    type: 'assistant',
+    uuid: `a-${at}`,
+    timestamp: new Date(at).toISOString(),
+    message: { role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: '.' }] },
+    ...last,
+  };
+  writeFileSync(join(FILES, `${sid}.jsonl`), `${JSON.stringify(entry)}\n`);
+}
+
+/** A long-living session in a terminal whose turn ended at T0, with these steps left. */
+function session(steps: string[] = ['Fix the checkout total']): Session {
+  const sid = `keeper-${++n}`;
+  ensureSession(db, sid, { cwd: CWD, name: `Shop ${n}` });
+  const row = createHosted(db, {
+    cwd: CWD,
+    title: `Shop ${n}`,
+    state: 'running',
+    origin: 'new',
+    claudeSessionId: sid,
+  });
+  const memory = makeLong(db, { sessionId: sid, hostedId: row.id }, 'Keep the shop up', T0 - HOUR);
+  for (const text of steps) addItem(db, memory, { text }, 'session', T0 - HOUR);
+  addEvent(db, memory.id, 'owner', { at: T0 - HOUR });
+  const s = { sid, row, memory };
+  ends(s);
+  return s;
+}
+
+/** Its turn ends now; `did`: a call it made in it. */
+function ends(s: Session, did: string | null = null, said = `Turn at ${clock.now}`): void {
+  if (did) {
+    const before = doings.get(s.sid) ?? NOTHING;
+    const call = { name: did, target: null, at: clock.now - 1, failed: false };
+    doings.set(s.sid, { ...before, calls: [...before.calls, call] });
+  }
+  turnEnd(db, s.memory.id, { background: 0, said }, clock.now);
+  transcriptOf(s.sid, clock.now);
+}
+
+const inbox = () =>
+  db.sqlite
+    .query("SELECT title, body, count FROM notifications WHERE kind = 'long-stopped'")
+    .all() as { title: string; body: string; count: number }[];
+const texts = (s: Session) => daemon.typed.filter((p) => p.id === s.row.id).map((p) => p.text);
+const settings = (s: Partial<AppSettings>) => setSettings(db, s);
+
+beforeEach(() => {
+  db.sqlite.exec(
+    `DELETE FROM schedule_runs; DELETE FROM schedules; DELETE FROM clock_gaps;
+     DELETE FROM hosted_sessions; DELETE FROM notifications; DELETE FROM settings;
+     DELETE FROM long_memories; DELETE FROM long_queue; DELETE FROM long_events;
+     DELETE FROM compact_requests;`,
+  );
+  rmSync(STATE, { force: true });
+  daemon = new FakeDaemon();
+  spent = new Map();
+  doings = new Map();
+  plan = null;
+  compactions = [];
+  guarded = true;
+  clock.now = T0;
+  work = clockwork();
+});
+
+describe('a session with work left', () => {
+  test('gets one prompt two minutes after its turn ended, which says it is Vitrine’s', async () => {
+    const s = session();
+    await pass(MINUTE);
+    expect(texts(s)).toEqual([]);
+    expect(stands(s)).toEqual(['going', 'just-ended']);
+    await pass(MINUTE);
+    const [text = ''] = texts(s);
+    expect(text).toStartWith('[Vitrine · long-living · carrying on, 1 of 40 today] Not a message');
+    expect(text).toContain('Next: n1 "Fix the checkout total"');
+    // It works on it: nothing more is typed, however long that takes.
+    daemon.status.set(s.row.id, 'busy');
+    await pass(20 * MINUTE);
+    expect(texts(s)).toHaveLength(1);
+  });
+
+  test('the next one comes ten minutes later at the earliest, and never twice for one turn', async () => {
+    const s = session();
+    await pass(2 * MINUTE);
+    clock.now += 1000;
+    ends(s, 'Edit');
+    await pass(9 * MINUTE);
+    expect(texts(s)).toHaveLength(1);
+    await pass(2 * MINUTE);
+    expect(texts(s)).toHaveLength(2);
+    // Without a turn after it, what came of it is not known: it is asked again, not in a burst.
+    await pass(8 * MINUTE);
+    expect(texts(s)).toHaveLength(2);
+  });
+
+  test('a restart of the server types nothing again', async () => {
+    const s = session();
+    await pass(2 * MINUTE);
+    work = clockwork();
+    await pass(5 * MINUTE);
+    expect(texts(s)).toHaveLength(1);
+  });
+
+  test('after the computer slept: one, on the second tick, that says so', async () => {
+    const s = session();
+    await pass(MINUTE);
+    clock.now += 4 * HOUR;
+    await work.scheduler.tick();
+    await work.keeper.settle();
+    expect(texts(s)).toEqual([]);
+    await pass(MINUTE);
+    expect(texts(s)).toHaveLength(1);
+    await pass(5 * MINUTE);
+    expect(texts(s)).toHaveLength(1);
+  });
+
+  test('two sessions are not started on the same tick', async () => {
+    const [a, b] = [session(), session()];
+    await pass(2 * MINUTE);
+    expect(texts(a).length + texts(b).length).toBe(1);
+    await pass(MINUTE);
+    expect(texts(a).length + texts(b).length).toBe(2);
+  });
+
+  test('a session that is not long-living, or whose owner made it a normal one, gets none', async () => {
+    const s = session();
+    db.sqlite.query("UPDATE long_memories SET mode = 'normal' WHERE id = ?").run(s.memory.id);
+    await pass(20 * MINUTE);
+    expect(daemon.typed).toEqual([]);
+  });
+
+  test('one that sleeps because the daemon stopped is woken by the prompt', async () => {
+    const s = session();
+    updateHosted(db, s.row.id, { state: 'sleeping' });
+    await pass(3 * MINUTE);
+    expect(texts(s)).toHaveLength(1);
+  });
+
+  test('a response cut off by the computer’s sleep is carried on here, whatever afterSleep says', async () => {
+    settings({ afterSleep: 'always' });
+    const s = session([]);
+    transcriptOf(s.sid, clock.now, {
+      isApiErrorMessage: true,
+      apiError: 'computer_slept',
+      error: 'server_error',
+    });
+    await pass(3 * MINUTE);
+    expect(texts(s)).toHaveLength(1);
+    expect(texts(s)[0]).toContain('Your last response was cut off');
+  });
+});
+
+describe('what it waits for', () => {
+  test('a draft in its box, and the owner’s words, and then goes on', async () => {
+    const s = session();
+    daemon.drafts.set(s.row.id, 'Also look at');
+    await pass(20 * MINUTE);
+    expect([texts(s), stands(s)]).toEqual([[], ['waiting', 'draft']]);
+    daemon.drafts.delete(s.row.id);
+    addEvent(db, s.memory.id, 'owner', { at: clock.now });
+    await pass(9 * MINUTE);
+    expect(texts(s)).toEqual([]);
+    await pass(2 * MINUTE);
+    expect(texts(s)).toHaveLength(1);
+  });
+
+  test('a draft being typed in the chat', async () => {
+    const s = session();
+    const typing = (at: number) =>
+      db.sqlite
+        .query('INSERT OR REPLACE INTO chat_drafts (hosted_id, text, text_at) VALUES (?, ?, ?)')
+        .run(s.row.id, 'Also', at);
+    typing(T0 + 5 * MINUTE);
+    await pass(14 * MINUTE);
+    expect(texts(s)).toEqual([]);
+    await pass(2 * MINUTE);
+    expect(texts(s)).toHaveLength(1);
+  });
+
+  test('paused, one and all: nothing is typed, nor woken by a wake-up of its own', async () => {
+    const s = session();
+    setPaused(db, s.memory.id, true, clock.now);
+    const wake = (id: string) =>
+      createWake(db, {
+        id,
+        action: 'wake',
+        hostedId: s.row.id,
+        sessionId: s.sid,
+        at: clock.now + MINUTE,
+        note: 'Look at the run',
+        chain: 1,
+        payload: null,
+      });
+    wake('w-0000000a');
+    await pass(20 * MINUTE);
+    expect(texts(s)).toEqual([]);
+    expect(getSchedule(db, 'w-0000000a')?.why).toBe('paused');
+    settings({ longPaused: true });
+    setPaused(db, s.memory.id, false, clock.now);
+    await pass(20 * MINUTE);
+    expect(texts(s)).toEqual([]);
+    settings({ longPaused: false });
+    await pass(3 * MINUTE);
+    expect(texts(s).length).toBeGreaterThan(0);
+  });
+
+  test('a wake-up it asked for: that one is typed, no nudge beside it', async () => {
+    const s = session();
+    createWake(db, {
+      id: 'w-0000000b',
+      action: 'wake',
+      hostedId: s.row.id,
+      sessionId: s.sid,
+      at: clock.now + 30 * MINUTE,
+      note: 'Look at the run',
+      chain: 1,
+      payload: null,
+    });
+    await pass(29 * MINUTE);
+    expect([texts(s), stands(s)]).toEqual([[], ['waiting', 'wake-up']]);
+    await pass(2 * MINUTE);
+    expect(texts(s)).toHaveLength(1);
+    expect(texts(s)[0]).toContain('w-0000000b');
+  });
+
+  test('a usage limit, until its reset and three minutes more', async () => {
+    const s = session();
+    transcriptOf(s.sid, clock.now, {
+      isApiErrorMessage: true,
+      apiError: 'usage_limit_reached',
+      error: 'rate_limit',
+    });
+    const reset = T0 + HOUR;
+    plan = {
+      readAt: T0 + 1,
+      windows: [
+        { key: 'five_hour', kind: 'session', label: '5 h', usedPercent: 100, resetsAt: reset },
+      ] as PlanLimits['windows'],
+    };
+    await pass(HOUR + 2 * MINUTE);
+    expect([texts(s), stands(s)]).toEqual([[], ['waiting', 'limit']]);
+    await pass(2 * MINUTE);
+    expect(texts(s)).toHaveLength(1);
+  });
+
+  test('permissions that ask for nothing, until the owner allows that with nobody watching', async () => {
+    const s = session();
+    doings.set(s.sid, { ...NOTHING, mode: 'bypassPermissions' });
+    await pass(20 * MINUTE);
+    expect([texts(s), stands(s)]).toEqual([[], ['waiting', 'unwatched']]);
+    setOptions(db, now(s), { unwatched: true });
+    await pass(MINUTE);
+    expect(texts(s)).toHaveLength(1);
+  });
+
+  test('Don’t ask, as it was started, the same', async () => {
+    const s = session();
+    doings.set(s.sid, { ...NOTHING, mode: null });
+    db.sqlite
+      .query('UPDATE hosted_sessions SET start_options = ? WHERE id = ?')
+      .run(JSON.stringify({ permissionMode: 'dontAsk' }), s.row.id);
+    await pass(20 * MINUTE);
+    expect([texts(s), stands(s)]).toEqual([[], ['waiting', 'unwatched']]);
+  });
+
+  test('the guard in Claude Code’s settings; what is ticked is in its file', async () => {
+    const s = session();
+    guarded = false;
+    setOptions(db, now(s), { may: ['merge'] });
+    await pass(20 * MINUTE);
+    expect([texts(s), stands(s)]).toEqual([[], ['waiting', 'unguarded']]);
+    expect(JSON.parse(readFileSync(guardFile(), 'utf8'))).toEqual({
+      sessions: { [s.sid]: { may: ['merge'], deploy: [] } },
+    });
+  });
+});
+
+describe('its budget', () => {
+  test('counts the turns Vitrine started and not the owner’s, stops at the end of a turn, goes on the next day', async () => {
+    const s = session();
+    spent.set(s.sid, 100);
+    await pass(2 * MINUTE);
+    expect(texts(s)).toHaveLength(1);
+    // The owner writes: what follows is theirs, however much it is.
+    spent.set(s.sid, 105);
+    addEvent(db, s.memory.id, 'owner', { at: clock.now + 1 });
+    await pass(MINUTE);
+    spent.set(s.sid, 400);
+    ends(s, 'Edit');
+    await pass(12 * MINUTE);
+    expect(texts(s)).toHaveLength(2);
+    // Its own turn spends what is left of the 40 dollars.
+    spent.set(s.sid, 436);
+    daemon.status.set(s.row.id, 'busy');
+    await pass(2 * MINUTE);
+    expect(stands(s)[0]).toBe('going');
+    ends(s, 'Edit');
+    daemon.status.set(s.row.id, 'idle');
+    await pass(MINUTE);
+    expect(stands(s)).toEqual(['stopped', 'budget']);
+    expect(inbox()).toHaveLength(1);
+    expect(inbox()[0]?.body).toContain('$41.00 of $40.00');
+    // It sleeps, and the night brings nothing more.
+    await pass(5 * MINUTE);
+    expect(getHosted(db, s.row.id)?.state).toBe('sleeping');
+    const typed = texts(s).length;
+    await pass(20 * MINUTE);
+    expect([texts(s).length, inbox()[0]?.count]).toEqual([typed, 1]);
+    clock.now = new Date(2026, 2, 3, 0, 1).getTime();
+    await pass(5 * MINUTE);
+    expect(texts(s)).toHaveLength(typed + 1);
+  });
+
+  test('of a run that goes on over midnight only what came after counts for the new day', async () => {
+    clock.now = new Date(2026, 2, 2, 23, 50).getTime();
+    const s = session();
+    spent.set(s.sid, 0);
+    ends(s);
+    await pass(2 * MINUTE);
+    daemon.status.set(s.row.id, 'busy');
+    spent.set(s.sid, 39);
+    await pass(20 * MINUTE);
+    spent.set(s.sid, 45);
+    ends(s, 'Edit');
+    daemon.status.set(s.row.id, 'idle');
+    await pass(3 * MINUTE);
+    expect(stands(s)[0]).toBe('going');
+  });
+
+  test('its own number on its page wins over the setting; all together have theirs', async () => {
+    const [a, b] = [session(), session()];
+    setOptions(db, now(a), { dayUsd: 5 });
+    settings({ longAllDayUsd: 20 });
+    await pass(3 * MINUTE);
+    spent.set(a.sid, 6);
+    spent.set(b.sid, 15);
+    ends(a, 'Edit');
+    ends(b, 'Edit');
+    await pass(MINUTE);
+    expect(stands(a)).toEqual(['stopped', 'budget']);
+    expect(stands(b)).toEqual(['stopped', 'budget-all']);
+  });
+});
+
+describe('when it stops', () => {
+  /** A turn after each prompt in which nothing is done. */
+  const idles = async (s: Session, times: number) => {
+    for (let i = 0; i < times; i++) {
+      await pass(11 * MINUTE);
+      clock.now += 1000;
+      ends(s, 'Read', `Looked at part ${i} of ${'cart checkout total tax rounding'.split(' ')[i]}`);
+    }
+  };
+
+  test('two prompts without work: told once; the owner’s words have it go on', async () => {
+    const s = session();
+    await idles(s, 2);
+    await pass(15 * MINUTE);
+    expect(stands(s)).toEqual(['stopped', 'no-progress']);
+    expect(inbox()).toHaveLength(1);
+    expect(inbox()[0]).toMatchObject({ title: `Stopped: Shop ${n}`, count: 1 });
+    expect(texts(s).filter((t) => t.includes('carrying on'))).toHaveLength(2);
+    addEvent(db, s.memory.id, 'owner', { at: clock.now });
+    await pass(13 * MINUTE);
+    expect(stands(s)[0]).toBe('going');
+    expect(texts(s).filter((t) => t.includes('carrying on'))).toHaveLength(3);
+  });
+
+  test('work after each keeps it going', async () => {
+    const s = session();
+    for (let i = 0; i < 4; i++) {
+      await pass(11 * MINUTE);
+      ends(s, 'Edit');
+    }
+    await pass(11 * MINUTE);
+    expect(texts(s)).toHaveLength(5);
+    const worked = eventsOf(db, s.memory.id, ['nudge']).map((e) => eventData(e).worked);
+    expect(worked.slice(0, 4)).toEqual([true, true, true, true]);
+  });
+
+  test('every step waits for the owner’s answer', async () => {
+    const s = session([]);
+    const q = createRecord(db, s.sid, { kind: 'question', text: 'Which tax rule?' }, 'agent');
+    addItem(db, now(s), { text: 'Fix the total', waits: `q${q?.position}` }, 'session', T0);
+    await pass(3 * MINUTE);
+    expect(stands(s)).toEqual(['stopped', 'owner']);
+    expect(inbox()[0]?.body).toContain(`It needs you for q${q?.position}: Fix the total`);
+    expect(texts(s).filter((t) => t.includes('carrying on'))).toEqual([]);
+  });
+
+  test('a login that is gone; and a prompt that cannot be typed, twice', async () => {
+    const s = session();
+    transcriptOf(s.sid, clock.now, { isApiErrorMessage: true, error: 'authentication_failed' });
+    await pass(MINUTE);
+    expect(stands(s)).toEqual(['stopped', 'login']);
+    const other = session();
+    daemon.refuses = 'the folder is gone';
+    await pass(30 * MINUTE);
+    expect(stands(other)).toEqual(['stopped', 'unreachable']);
+    expect(
+      inbox()
+        .map((i) => i.body)
+        .join(),
+    ).toContain('the folder is gone');
+  });
+
+  test('nothing left is no stop: it waits, and nobody is told', async () => {
+    const s = session([]);
+    await pass(20 * MINUTE);
+    expect([stands(s), texts(s), inbox()]).toEqual([['waiting', 'nothing-left'], [], []]);
+  });
+});
+
+describe('a compaction that was given up', () => {
+  const asked = (s: Session, state: 'failed' | 'compacted') => {
+    const request = createRequest(
+      db,
+      s.sid,
+      {
+        focus: 'the checkout',
+        continueAfter: true,
+        handoff: '/tmp/handoff.md',
+        itemId: null,
+        host: 'vitrine',
+        target: s.row.id,
+        tokens: 200_000,
+      },
+      clock.now,
+    );
+    updateRequest(db, request?.id ?? '', { state, reason: 'not idle' }, clock.now);
+  };
+
+  test('is asked for again from the same handoff, before anything else is typed', async () => {
+    const s = session();
+    asked(s, 'failed');
+    await pass(MINUTE);
+    expect(compactions).toHaveLength(1);
+    expect(compactions[0]).toMatchObject({
+      focus: 'the checkout',
+      handoff: '/tmp/handoff.md',
+      continueAfter: true,
+      target: s.row.id,
+    });
+    await pass(MINUTE);
+    expect(texts(s)).toEqual([]);
+  });
+
+  test('the third time it stops', async () => {
+    const s = session();
+    for (let i = 0; i < 3; i++) asked(s, 'failed');
+    await pass(MINUTE);
+    expect([stands(s), compactions]).toEqual([['stopped', 'compaction'], []]);
+  });
+});

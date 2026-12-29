@@ -326,6 +326,20 @@ export interface CopiedConversation {
   copyPath: string;
 }
 
+/** Whether another session, or the session itself, once sent it these words by command. */
+export const sentByCommand = (db: Db, sessionId: string, text: string): boolean =>
+  db
+    .select({ id: t.sessionSends.id })
+    .from(t.sessionSends)
+    .where(
+      and(
+        sentTo(db, sessionId),
+        ne(t.sessionSends.sender, 'owner'),
+        eq(t.sessionSends.textHash, promptHash(text)),
+      ),
+    )
+    .get() !== undefined;
+
 /**
  * The prompts of a session's transcript, oldest first, without those another session or the session
  * itself sent it by command. By their words alone, whenever they were sent: words a command once

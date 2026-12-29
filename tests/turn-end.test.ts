@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { statusNow, turnEnded } from '../src/cli/hosted-status.ts';
 import { type Db, open } from '../src/core/db.ts';
 import { createHosted, getHosted, type HostedRow, updateHosted } from '../src/core/hosted.ts';
-import { turnOver } from '../src/core/turn-end.ts';
+import { endOfTurn, turnOver } from '../src/core/turn-end.ts';
 
 const HOME = mkdtempSync(join(tmpdir(), 'vitrine-turn-end-'));
 const LIVE = join(HOME, 'claude', 'sessions');
@@ -36,15 +36,45 @@ describe('the end of a transcript', () => {
     expect(turnOver([user('Go'), reply('end_turn')])).toBe(true);
     expect(turnOver([user('Go'), { type: 'assistant', isApiErrorMessage: true }])).toBe(true);
     expect(turnOver([user('Summary', { isCompactSummary: true })])).toBe(true);
-    // What comes after the reply and is no turn changes nothing.
-    expect(turnOver([reply('end_turn'), { type: 'system', subtype: 'turn_duration' }])).toBe(true);
+    // Without a reason on the reply, the line that says how long the turn took ends it.
+    expect(turnOver([reply(null), { type: 'system', subtype: 'turn_duration' }])).toBe(true);
+    // A command of Claude Code's own, which nothing answers.
+    expect(turnOver([user('<command-name>/model</command-name>')])).toBe(true);
+    expect(turnOver([user('<local-command-stdout>Set</local-command-stdout>')])).toBe(true);
   });
 
   test('a tool that runs, a prompt nobody answered yet and no transcript do not', () => {
     expect(turnOver([user('Go'), reply('tool_use', RUNS)])).toBe(false);
     expect(turnOver([reply('end_turn'), user('One more thing')])).toBe(false);
     expect(turnOver([reply(null)])).toBe(false);
+    expect(turnOver([reply(null, RUNS), { subtype: 'turn_duration' }])).toBe(false);
     expect(turnOver([])).toBe(false);
+  });
+});
+
+describe('how the last turn ended', () => {
+  const failed = (error: string, apiError?: string) =>
+    endOfTurn([{ type: 'assistant', isApiErrorMessage: true, error, apiError }]).error;
+
+  test('what only the owner can put right, a usage limit, and all else', () => {
+    expect(failed('authentication_failed')).toBe('login');
+    expect(failed('billing_error')).toBe('billing');
+    expect(failed('model_not_found')).toBe('model');
+    expect(failed('rate_limit', 'usage_limit_reached')).toBe('limit');
+    expect(failed('server_error', 'computer_slept')).toBe('cut');
+    expect(failed('constructor')).toBe('cut');
+    expect(endOfTurn([reply('end_turn')]).error).toBeNull();
+  });
+
+  test('the person stopped it', () => {
+    const stopped = [{ type: 'text', text: '[Request interrupted by user for tool use]' }];
+    expect(endOfTurn([reply('tool_use', RUNS), user(stopped)]).interrupted).toBe(true);
+    expect(endOfTurn([user('Go'), reply('end_turn')])).toEqual({
+      over: true,
+      at: null,
+      error: null,
+      interrupted: false,
+    });
   });
 });
 
