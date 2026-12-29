@@ -526,6 +526,7 @@ vitrine session read 3f2a --lines 40      # --conversation: without the input bo
 vitrine session stop 3f2a                 # wake resumes it; rm forgets it
 vitrine session switch 3f2a --to sdk      # goes on without a terminal; --to terminal brings it back
 vitrine session branch 3f2a               # a copy of the conversation as a session of its own; --at ends it earlier
+vitrine session move 3f2a --to office-server  # to a linked computer, whole; --plan says what would go and moves nothing
 vitrine session ask 3f2a "What is left?"  # answered by a copy that is never saved; the session is not touched
 vitrine session archive 3f2a 9c1d         # out of the list and the board, asleep; unarchive brings back
 vitrine session archive --why "Shipped"   # run by a session on itself: archived once its turn has ended
