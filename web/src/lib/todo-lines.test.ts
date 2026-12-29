@@ -20,6 +20,7 @@ import {
   groupSections,
   lineLook,
   lineMark,
+  lineSessionId,
   openSections,
   searchLines,
   stepLine,
@@ -274,6 +275,12 @@ describe('whose a line is, as the mark at its left', () => {
     expect(of('system')?.seed).toBe('y');
     expect(of('check')?.seed).toBe('c');
     expect(of('answers')?.seed).toBe('w');
+  });
+
+  test('the session a line leads to is the one it is marked with', () => {
+    for (const line of lines) {
+      expect(lineSessionId(line) ?? undefined).toBe(lineMark(line, marks)?.seed);
+    }
   });
 
   test('a session that asks before Claude has started: the mark of its card', () => {
