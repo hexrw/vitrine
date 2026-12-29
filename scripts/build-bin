@@ -5,6 +5,11 @@
 # the tree is not clean), so `vitrine --version` says it without asking git; outside a git checkout
 # there is none and the version stands alone.
 #
+# On macOS the binary is signed again, ad hoc: what --compile writes keeps a signature that no
+# longer fits the file (codesign --verify --strict: "code or signature have been modified"), and
+# macOS may kill such a program as it starts. A binary whose signature does not verify fails the
+# build. Nothing may change the file after that.
+#
 #   scripts/build-bin [outfile]      default: dist/vitrine
 set -eu
 
@@ -24,6 +29,16 @@ fi
 rm -f "$OUT"
 cd "$ROOT"
 "$BUN" build --compile --minify --define "VITRINE_COMMIT=\"$COMMIT\"" src/cli/main.ts --outfile "$OUT"
+
+if [ "$(uname -s)" = Darwin ]; then
+  if ! SIGNED=$(codesign --force --sign - --identifier vitrine "$OUT" 2>&1 &&
+    codesign --verify --strict "$OUT" 2>&1); then
+    rm -f "$OUT"
+    echo "build-bin: the signature of $OUT does not verify; removed it. codesign said: $SIGNED" >&2
+    exit 1
+  fi
+fi
+
 SAYS=$("$OUT" --version 2>&1) || SAYS="exit $?: $SAYS"
 case $SAYS in
   *"built with Bun $PIN") echo "$SAYS" ;;
