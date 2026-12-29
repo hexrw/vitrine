@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { filtersOn, filtersText } from './filter-menu';
+import { computerGroup, filtersOn, filtersText } from './filter-menu';
 
 const kind = (value: string) => ({
   label: 'Kind',
@@ -47,5 +47,50 @@ describe('a page’s Filters menu', () => {
       'Kind: Questions, Group: By project',
     );
     expect(filtersText([kind('gone')])).toBe('Kind: gone');
+  });
+});
+
+describe('the filter by computer', () => {
+  const choices = [
+    { value: 'all', label: 'All computers' },
+    { value: 'here', label: 'Desk' },
+    { value: 'b', label: 'Server' },
+  ];
+  const rows = [{ computerId: 'b' }, { computerId: 'b' }, { computerId: 'c' }];
+  const made = (value: string, given = choices) =>
+    computerGroup({ choices: given, value, here: 4, rows, onChange: () => {} });
+
+  test('is there only while a computer is linked', () => {
+    expect(made('all', [])).toBeNull();
+  });
+
+  test('says how many sessions each choice keeps', () => {
+    expect(made('all')?.options.map((o) => [o.label, o.count])).toEqual([
+      ['All computers', 7],
+      ['Desk', 4],
+      ['Server', 2],
+    ]);
+  });
+
+  test('counts as on, and is named, while one computer is chosen', () => {
+    const [all, server] = [made('all'), made('b')];
+    if (!all || !server) throw new Error('no filter');
+    expect(filtersOn([all])).toBe(0);
+    expect(filtersOn([server])).toBe(1);
+    expect(filtersText([server])).toBe('Computer: Server');
+  });
+
+  test('hands on what is chosen', () => {
+    let chosen = '';
+    computerGroup({
+      choices,
+      value: 'all',
+      here: 0,
+      rows,
+      onChange: (next) => {
+        chosen = next;
+      },
+    })?.onChange('b');
+    expect(chosen).toBe('b');
   });
 });

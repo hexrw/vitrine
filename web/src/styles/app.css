@@ -2033,6 +2033,80 @@ html[data-phone] .page-table {
 }
 
 /*
+ * Grouped rows: New session, a session's Overview and Activity.
+ *
+ * As the system's own forms and lists: a grey ground (--panel-ground), on it groups in the page's
+ * colour with a hairline and the card's corner, in a group one row under another with a line
+ * between two that starts where the words do. On a page the ground is the frame's; in a dialog
+ * (`panel-float`) a card is what floats, and its ground a step under it. Every ink that stands on
+ * them holds 4.5:1 and every mark 3:1 (lib/panel-contrast.test.ts).
+ */
+:root {
+  --panel-ground: var(--glass);
+  --panel-card: var(--background);
+  --panel-line: var(--card-edge);
+  --panel-row-h: 2.5rem;
+  --panel-pad: 0.75rem;
+}
+@media (pointer: coarse) {
+  :root {
+    --panel-row-h: 2.75rem;
+  }
+}
+:root[data-phone] {
+  --panel-row-h: 3rem;
+}
+@layer components {
+  .panel-float {
+    --panel-card: var(--glass-thick);
+    --panel-line: var(--glass-line);
+  }
+  .dark .panel-float {
+    --panel-ground: #1c1c1e;
+  }
+  .panel-group {
+    --radius: 0.5rem;
+    overflow: clip;
+    border: 1px solid var(--panel-line);
+    border-radius: var(--card-radius);
+    background-color: var(--panel-card);
+  }
+  /* `panel-rows`: rows inside a group that stand in an element of their own. */
+  :is(.panel-group, .panel-rows) > * {
+    position: relative;
+  }
+  :is(.panel-group, .panel-rows) > * + *::before {
+    content: "";
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline: var(--panel-pad) 0;
+    height: 1px;
+    background: var(--panel-line);
+    pointer-events: none;
+  }
+}
+/* A session's Overview stands on the ground whole, not in a box of it: the pane is the ground while
+   it shows. Its groups hold reading, so their padding is a step wider than a form's. */
+[data-slot="sidebar-inset"]:has([data-overview]) {
+  background: var(--panel-ground);
+}
+[data-overview] {
+  --panel-pad: 1rem;
+}
+/* A session among the results of the palette and the switcher (features/switcher/picks.tsx), under
+   the keys: its own colour stays, a little stronger, and the accent rings it. Outside any layer, so
+   it wins over the stock row's fill. */
+[data-pick][data-selected="true"] {
+  --session-share: var(--session-tint-hover);
+  background-color: color-mix(
+    in srgb,
+    var(--session-tint, var(--icon-slate)) var(--session-share),
+    var(--session-card)
+  );
+  box-shadow: inset 0 0 0 2px var(--ring);
+}
+
+/*
  * Reduced motion: as the system asks (Reduce motion: System), always (On) or never (Off).
  * Transitions and animations end at once and pressed controls stay still.
  */

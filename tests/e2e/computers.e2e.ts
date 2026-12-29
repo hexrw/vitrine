@@ -14,7 +14,10 @@ import type {
   ComputerLinkResponse,
   ComputerRevokeResponse,
   ComputersResponse,
+  HostedSessionResponse,
+  ProjectsResponse,
 } from '../../src/shared/types.ts';
+import { openListFilters } from './column.ts';
 import { resetState } from './reset.ts';
 
 const HOME = mkdtempSync(join(tmpdir(), 'vitrine-e2e-second-'));
@@ -106,6 +109,48 @@ test('two computers are linked by a code; a change there is here; a row opens th
     const line = listed.locator('[data-computer-link]').filter({ hasText: row?.title });
     await expect(line).toHaveAttribute('href', `${second.url}${row?.path}`);
     await expect(line).toHaveAttribute('target', '_blank');
+
+    // Filters has the computers while one is linked: the other's sessions alone, then this one's
+    // alone, then, the chip taken off, both.
+    const { projects } = await ask<ProjectsResponse>(page, 'GET', '/api/projects');
+    const cwd = projects.flatMap((p) => p.roots).find((r) => r.path)?.path;
+    const { session: here } = await ask<HostedSessionResponse>(
+      page,
+      'POST',
+      '/api/hosted-sessions',
+      { cwd, title: 'Stays on the first', cols: 100, rows: 30 },
+    );
+    try {
+      const own = page.locator('[data-session-link]').filter({ hasText: 'Stays on the first' });
+      await expect(own).toBeVisible();
+      const only = async (name: string) => {
+        await openListFilters(page);
+        await page
+          .getByRole('group', { name: 'Computer', exact: true })
+          .getByRole('menuitemradio', { name })
+          .click();
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
+        await expect(page.getByRole('menu')).toHaveCount(0);
+      };
+      await only('Second');
+      await expect(own).toHaveCount(0);
+      await expect(line).toBeVisible();
+      await only('First');
+      await expect(listed).toHaveCount(0);
+      await expect(own).toBeVisible();
+      await page
+        .locator('[data-list-chips]')
+        .getByRole('button', { name: 'Remove the filter First' })
+        .click();
+      await expect(own).toBeVisible();
+      await expect(line).toBeVisible();
+    } finally {
+      const { token } = await ask<{ token: string }>(page, 'GET', '/api/hosted-sessions/token');
+      await page.request.delete(`/api/hosted-sessions/${here.id}`, {
+        headers: { 'X-Vitrine-Token': token },
+      });
+    }
 
     // The open page hears of a change there by a kind of its own.
     await page.evaluate(() => {

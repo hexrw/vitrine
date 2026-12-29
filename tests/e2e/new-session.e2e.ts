@@ -136,8 +136,8 @@ test('new sessions: a new worktree for a ticket from a project heading, then one
     const whereButton = dialog.locator('[data-where-fact]');
     await expect(whereButton).toHaveAccessibleName('Where: Folder');
 
-    // What Claude starts on comes first, with the focus, 14 px on four lines; under it one line of
-    // buttons: the project, where, the model, the permissions, the ticket.
+    // What Claude starts on comes first, with the focus, 14 px on four lines; under it one group,
+    // a row for each: the project, where, the model, the permissions, the ticket.
     const firstPrompt = dialog.getByRole('textbox', { name: 'First prompt' });
     await expect(firstPrompt).toBeFocused();
     await expect(firstPrompt).toHaveCSS('font-size', '14px');
@@ -146,11 +146,27 @@ test('new sessions: a new worktree for a ticket from a project heading, then one
     await expect(facts.getByRole('combobox', { name: 'Model' })).toContainText('Default model');
     await expect(facts.getByRole('combobox', { name: 'Permissions' })).toBeVisible();
     await expect(facts.getByRole('combobox', { name: 'Ticket' })).toContainText('No ticket');
+    // Measured once the dialog has opened: it grows to its size.
+    await dialog.evaluate((el) =>
+      Promise.allSettled(el.getAnimations().map((a) => a.finished)).then(() => undefined),
+    );
     const above = await firstPrompt.boundingBox();
     const place = await facts.boundingBox();
     expect((above?.y ?? 9999) + (above?.height ?? 0)).toBeLessThanOrEqual(place?.y ?? 0);
-    // One line: every button as high as the line.
-    expect(place?.height ?? 99).toBeLessThanOrEqual(29);
+    // One under the other, each 40 px high and as wide as the group, a hairline round them.
+    const rows = await facts.locator('button:not([data-combo-clear])').evaluateAll((all) =>
+      all.map((el) => {
+        const { x, y, width, height } = el.getBoundingClientRect();
+        return { x, y, width, height };
+      }),
+    );
+    expect(rows).toHaveLength(5);
+    for (const [i, row] of rows.entries()) {
+      expect(Math.abs(row.height - 40)).toBeLessThanOrEqual(1);
+      expect(Math.abs(row.width - ((place?.width ?? 0) - 2))).toBeLessThanOrEqual(1);
+      if (i > 0) expect(row.y).toBeGreaterThanOrEqual((rows[i - 1]?.y ?? 9999) + 39);
+    }
+    await expect(facts).toHaveCSS('border-top-left-radius', '12px');
     // A known project's folder is trusted: nothing is asked of it.
     await expect(dialog.getByRole('checkbox', { name: 'Trust this folder' })).toHaveCount(0);
     // Where's choices, by the keyboard alone: Enter on its button opens them.
@@ -1003,13 +1019,14 @@ test('start options: the part opens on the defaults, and a choice goes with the 
     // restart line.
     await expect(summary).toHaveText('Effort: default');
     await expect(dialog.getByTestId('start-options-note')).toHaveCount(0);
-    // The model and the permissions are buttons of the line under the prompt, side by side.
+    // The model and the permissions are rows of the group under the prompt, one under the other.
     const permissions = dialog.getByRole('combobox', { name: 'Permissions' });
     await expect(permissions).toContainText('Default mode');
     const model = dialog.getByRole('combobox', { name: 'Model' });
-    const [left, right] = [await model.boundingBox(), await permissions.boundingBox()];
-    expect(Math.abs((left?.y ?? 0) - (right?.y ?? 999))).toBeLessThanOrEqual(1);
-    expect(right?.x ?? 0).toBeGreaterThan((left?.x ?? 0) + (left?.width ?? 0));
+    const [over, under] = [await model.boundingBox(), await permissions.boundingBox()];
+    expect(Math.abs((over?.x ?? 0) - (under?.x ?? 999))).toBeLessThanOrEqual(1);
+    expect(Math.abs((over?.width ?? 0) - (under?.width ?? 999))).toBeLessThanOrEqual(1);
+    expect(under?.y ?? 0).toBeGreaterThanOrEqual((over?.y ?? 9999) + (over?.height ?? 0));
     await dialog.getByTestId('start-options').click();
     await expect(dialog.getByTestId('start-runs-in')).toHaveCount(0);
     await expect(dialog.getByRole('combobox', { name: 'Effort' })).toContainText(

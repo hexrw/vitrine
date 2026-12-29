@@ -16,7 +16,7 @@ import { owed, stateLine } from '@/lib/project-sections';
 import { cn } from '@/lib/utils';
 import { ItemChip, isChip, Strip } from './evidence-strip';
 import { TONE_CLASS } from './record-list';
-import { ROW_TRIGGER } from './row-look';
+import { ROW_BODY, ROW_TRIGGER } from './row-look';
 
 const Markdown = lazy(loadMarkdown);
 
@@ -81,7 +81,7 @@ export function ProjectSectionBlock({
         data-row={id}
         data-project-section={section.title}
         aria-label={`${section.title}, ${SECTIONS.one.toLowerCase()}`}
-        className="scroll-mt-20"
+        className="panel-group scroll-mt-20"
       >
         <h2>
           <CollapsibleTrigger data-row-trigger="" className={ROW_TRIGGER}>
@@ -118,7 +118,7 @@ export function ProjectSectionBlock({
             </span>
           </CollapsibleTrigger>
         </h2>
-        <CollapsibleContent className="grid gap-4 pt-1 pb-4 sm:pl-6">
+        <CollapsibleContent className={cn(ROW_BODY, 'grid gap-4 pt-3')}>
           <div className="grid max-w-[80ch] gap-3 text-base">
             {section.na ? (
               <p className="break-words">
@@ -174,7 +174,7 @@ export function ProjectSectionBlock({
             )}
           </div>
           {section.instructions.trim() && (
-            <Collapsible className="max-w-[80ch] rounded-lg bg-(--card-nested)">
+            <Collapsible className="max-w-[80ch] rounded-md bg-(--card-nested)">
               <CollapsibleTrigger className="group/ask flex min-h-9 w-full items-center gap-2 rounded-lg px-3 text-left font-semibold text-muted-foreground text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 <ChevronRight
                   aria-hidden="true"

@@ -80,6 +80,11 @@ export interface TerminalFilters {
   cache?: boolean;
   /** Only those that run through the Agent SDK. Optional likewise. */
   noTerminal?: boolean;
+  /**
+   * One computer's sessions: `here`, or a linked one's id (lib/computers.ts ComputerFilter); absent:
+   * every computer's. The page applies it, over the sessions of all of them.
+   */
+  computer?: string;
 }
 
 export interface TerminalView {
@@ -162,7 +167,8 @@ export const hasFilters = (f: TerminalFilters): boolean =>
   f.query.trim() !== '' ||
   f.quick !== 'all' ||
   f.cache === true ||
-  f.noTerminal === true;
+  f.noTerminal === true ||
+  f.computer !== undefined;
 
 /** How many sessions' caches are alive at `now`. */
 export const aliveCount = (sessions: readonly HostedSession[], now = Date.now()): number =>
@@ -623,6 +629,7 @@ export function parseView(raw: string | null, defaults: ListDefaults = DEFAULT_V
       quick: pick(QUICK_FILTERS, filters.quick) ?? 'all',
       cache: filters.cache === true,
       noTerminal: filters.noTerminal === true,
+      ...(typeof filters.computer === 'string' ? { computer: filters.computer } : {}),
     },
     collapsed: strings(data.collapsed),
   };

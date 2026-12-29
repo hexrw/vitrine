@@ -54,6 +54,7 @@ import { stateLine, verifiedView } from '@/lib/verified';
 import { pullRequestChips, type StatusChip, workItemChips, worstChip } from '@/lib/work-status';
 import { Tile } from './evidence-strip';
 import { NeedsBadge, NeedsDetail } from './needs-panel';
+import { GROUP_NAME } from './row-look';
 import { useHideSession } from './session-actions';
 import { SessionHeading } from './session-heading';
 import { type SessionTodo, SessionTodoRows } from './session-todo';
@@ -70,9 +71,12 @@ const openRow = (key: string) => () => {
 const ROW_LINK =
   'rounded-sm text-link outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring';
 
-/** A line of the answer block: the gutter, the words, the facts at one right edge. */
+/** A row of the answer block: its icon, the words, the facts at one right edge. */
 const LINE =
-  'grid min-h-(--row-h) min-w-0 grid-cols-[var(--gutter-w)_minmax(0,1fr)_auto] items-center gap-x-2 text-sm pointer-coarse:min-h-11';
+  'grid min-h-(--panel-row-h) min-w-0 grid-cols-[var(--gutter-w)_minmax(0,1fr)_auto] items-center gap-x-2 px-(--panel-pad) text-sm';
+/** The last row of a group, which leads to all of it. */
+const MORE_ROW =
+  'flex h-9 w-full items-center rounded-md px-(--panel-pad) text-left text-link text-xs outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:h-11';
 
 /** The one summary, six lines (four on a phone) until asked for the rest, and where it came from. */
 function Summary({ summary }: { summary: OverviewSummary }) {
@@ -209,7 +213,7 @@ function WorkLines({
       : null,
   ].filter((p) => p !== null);
   return (
-    <div data-answer-work="" className="grid min-w-0">
+    <div data-answer-work="" className="panel-rows min-w-0">
       {ownPr && (
         <div className={LINE}>
           <GitPullRequest
@@ -255,7 +259,7 @@ function WorkLines({
           type="button"
           data-touch=""
           onClick={openRow('links')}
-          className={cn(ROW_LINK, 'ml-[calc(var(--gutter-w)+0.5rem)] w-fit py-1 text-xs')}
+          className={cn(MORE_ROW, 'pl-[calc(var(--panel-pad)+var(--gutter-w)+0.5rem)]')}
         >
           {rest.join(', ')}
         </button>
@@ -364,24 +368,26 @@ function EvidenceTiles({ items }: { items: readonly Item[] }) {
   const tiles = proofTiles(items);
   if (tiles.length === 0) return null;
   return (
-    <div className="grid min-w-0 gap-2">
-      <div className="flex items-baseline gap-2">
-        <h2 className="type-section">{EVIDENCE}</h2>
+    <div className="min-w-0">
+      <div className={cn(GROUP_NAME, 'flex items-baseline gap-2')}>
+        <h2>{EVIDENCE}</h2>
         {items.length > tiles.length && (
           <button
             type="button"
             data-touch=""
             onClick={openRow('evidence')}
-            className={cn(ROW_LINK, 'text-xs')}
+            className={cn(ROW_LINK, 'font-normal text-xs')}
           >
             {ANSWER.showAll(items.length)}
           </button>
         )}
       </div>
-      <div data-hero-proof="" className="grid min-w-0 grid-cols-4 gap-2 phone:grid-cols-2">
-        {tiles.map((item) => (
-          <Tile key={item.id} item={item} />
-        ))}
+      <div className="panel-group min-w-0 p-3">
+        <div data-hero-proof="" className="grid min-w-0 grid-cols-4 gap-3 phone:grid-cols-2">
+          {tiles.map((item) => (
+            <Tile key={item.id} item={item} />
+          ))}
+        </div>
       </div>
     </div>
   );
@@ -401,38 +407,37 @@ function FilesChanged({
   const { files, more } = changedFiles(diff);
   if (files.length === 0) return null;
   return (
-    <div data-answer-files="" className="grid min-w-0">
-      <h2 className="type-section pb-1">{ANSWER.files}</h2>
-      <ul className="grid min-w-0">
-        {files.map((file) => {
-          const { dir, name } = splitPath(file.path);
-          return (
-            <li key={file.path} className={LINE}>
-              <span aria-hidden="true" />
-              <span title={file.path} className="flex min-w-0 font-mono text-xs">
-                <span className="min-w-0 truncate text-muted-foreground">{dir}</span>
-                <span className="shrink-0">{name}</span>
-              </span>
-              <span className="fact grid grid-cols-[repeat(2,minmax(5ch,auto))] gap-1 text-right">
-                <span className="text-(--code-inserted)">
-                  {file.added === null ? '' : `+${file.added}`}
+    <div data-answer-files="" className="min-w-0">
+      <h2 className={GROUP_NAME}>{ANSWER.files}</h2>
+      <div className="panel-group min-w-0">
+        <ul className="panel-rows min-w-0">
+          {files.map((file) => {
+            const { dir, name } = splitPath(file.path);
+            return (
+              <li
+                key={file.path}
+                className="grid min-h-9 min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-(--panel-pad)"
+              >
+                <span title={file.path} className="flex min-w-0 font-mono text-xs">
+                  <span className="min-w-0 truncate text-muted-foreground">{dir}</span>
+                  <span className="shrink-0">{name}</span>
                 </span>
-                <span className="text-(--code-deleted)">
-                  {file.removed === null ? '' : `−${file.removed}`}
+                <span className="fact grid grid-cols-[repeat(2,minmax(5ch,auto))] gap-1 text-right">
+                  <span className="text-(--code-inserted)">
+                    {file.added === null ? '' : `+${file.added}`}
+                  </span>
+                  <span className="text-(--code-deleted)">
+                    {file.removed === null ? '' : `−${file.removed}`}
+                  </span>
                 </span>
-              </span>
-            </li>
-          );
-        })}
-      </ul>
-      <button
-        type="button"
-        data-touch=""
-        onClick={openRow('changes')}
-        className={cn(ROW_LINK, 'ml-[calc(var(--gutter-w)+0.5rem)] w-fit py-1 text-xs')}
-      >
-        {more > 0 ? ANSWER.moreFiles(more) : ANSWER.changes}
-      </button>
+              </li>
+            );
+          })}
+        </ul>
+        <button type="button" data-touch="" onClick={openRow('changes')} className={MORE_ROW}>
+          {more > 0 ? ANSWER.moreFiles(more) : ANSWER.changes}
+        </button>
+      </div>
     </div>
   );
 }
@@ -515,8 +520,8 @@ export function Overview({
   const hide = useHideSession(session);
 
   return (
-    <section aria-labelledby="overview-title" className="grid min-w-0 gap-4">
-      <div className="min-w-0">
+    <section aria-labelledby="overview-title" className="grid min-w-0 gap-5">
+      <div className="min-w-0 px-1">
         <div className="flex items-center gap-2">
           <ChangeIconButton
             target={{
@@ -609,16 +614,13 @@ export function Overview({
           todo={todo}
         />
       )}
-      <SessionWaitingAnswers
-        sessionId={session.id}
-        className="rounded-lg border bg-(--card-nested) px-3 py-2.5"
-      />
+      <SessionWaitingAnswers sessionId={session.id} className="card card-pad-compact" />
 
-      {/* The claim, and beside it what stands behind it; then where the work is. */}
-      <div data-answer-line="" className="@container grid min-w-0 gap-4">
+      {/* One group: the claim, and beside it what stands behind it; then where the work is. */}
+      <div data-answer-line="" className="panel-group @container min-w-0">
         <div
           className={cn(
-            'grid min-w-0 gap-x-8 gap-y-3',
+            'grid min-w-0 gap-x-8 gap-y-3 p-(--panel-pad)',
             proved && '@2xl:grid-cols-[minmax(0,1fr)_17rem]',
           )}
         >
@@ -671,7 +673,12 @@ function WaitingBlock({
     actions > 0 ? count(actions, 'action item', 'action items') : null,
   ].filter((c) => c !== null);
   return (
-    <CardFrame as="section" tone="waiting" aria-labelledby="waiting-title" className="text-sm">
+    <CardFrame
+      as="section"
+      tone="waiting"
+      aria-labelledby="waiting-title"
+      className="rounded-(--card-radius) py-3 text-sm"
+    >
       <h2 id="waiting-title" className="type-section">
         {NEEDS_YOU}
         {counts.length > 0 && (

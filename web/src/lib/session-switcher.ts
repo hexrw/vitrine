@@ -69,14 +69,16 @@ export function listShown(src: ListSource, query = src.view.filters.query): List
 /**
  * The view the switcher lists by: the column's, with what was typed in the switcher added to the
  * list's own words (each must be found, as in the column's filter), and every group open: a fold
- * is the column's, and a switcher hides nothing it would make you unfold.
+ * is the column's, and a switcher hides nothing it would make you unfold. It lists this computer's
+ * sessions, so the column's choice of a computer is not its.
  */
 export function switcherView(view: TerminalView, typed: string): TerminalView {
   const query = [view.filters.query, typed]
     .map((w) => w.trim())
     .filter(Boolean)
     .join(' ');
-  return { ...view, filters: { ...view.filters, query }, collapsed: [] };
+  const { computer: _, ...filters } = view.filters;
+  return { ...view, filters: { ...filters, query }, collapsed: [] };
 }
 
 export interface SwitcherSection {

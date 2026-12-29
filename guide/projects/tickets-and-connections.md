@@ -23,7 +23,7 @@ Each login shows where it comes from, who it is and which projects use it (**Use
 
 ## Ticket sources of a project
 
-New session's **Ticket** button, in the line under the first prompt, searches each project's tickets as you type. On the project's page, under **Ticket sources**:
+New session's **Ticket**, the last row of the group under the first prompt, searches each project's tickets as you type. On the project's page, under **Ticket sources**:
 
 - **GitHub**: the repository's issues and pull requests.
 - **Jira**: a **Site** and a **Project key**, or a **JQL filter**.

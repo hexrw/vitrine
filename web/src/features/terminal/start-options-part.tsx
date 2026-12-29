@@ -1,6 +1,6 @@
-// How a session of the New session dialog starts. The model and the permission mode are buttons of
-// the line under the first prompt (StartFacts); the rest is the Start options part: closed by
-// default, one line of what will apply (prefilled with the defaults in Settings, Sessions),
+// How a session of the New session dialog starts. The model and the permission mode are rows of
+// the group under the first prompt (StartFacts); the rest is the Start options part, a group of its
+// own: closed by default, one line of what will apply (prefilled with the defaults in Settings, Sessions),
 // changeable for this one session. The
 // options and their words come from src/shared/start-options.ts; what it sends is the whole
 // record (web/src/lib/start-options.ts), checked again by the server and the daemon. While the
@@ -15,7 +15,7 @@ import {
 } from '@shared/start-options';
 import type { HostedBacking, HostedStartOptions } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, ChevronsUpDown } from 'lucide-react';
 import { type ReactNode, useId, useState } from 'react';
 import { folderStartQuery, startOptionsQuery } from '@/api/hosted';
 import { settingsQuery } from '@/api/queries';
@@ -46,14 +46,24 @@ import {
   withStartOption,
 } from '@/lib/start-options';
 import { cn } from '@/lib/utils';
-import { FACT } from './dialog-parts';
+import { ROW, ROW_VALUE, RowName } from './dialog-parts';
 
 const FOLDER = new RegExp(FOLDER_PATTERN);
 /** 44 px for a finger; a minimum, as the stock trigger's own height is the stronger rule. */
 const TOUCH = 'pointer-coarse:min-h-11';
-/** A select drawn as one of the line's buttons. */
-// The edge of the buttons beside it, not a field's.
-const FACT_SELECT = cn(FACT, 'border-border! data-[size=sm]:h-7', TOUCH);
+/**
+ * A select drawn as a row of the group: no edge and no fill of its own but the group's, and the
+ * arrow of the rows beside it (Arrow) in place of the field's.
+ */
+const ROW_SELECT = cn(
+  ROW,
+  'border-0 hover:bg-fill data-[size=sm]:h-(--panel-row-h) dark:bg-transparent dark:hover:bg-fill [&>svg:last-child]:hidden',
+);
+const Arrow = () => (
+  <ChevronsUpDown aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+);
+/** Its list, under what is set and as wide as its words. */
+const ROW_LIST = 'min-w-56 [&_[data-radix-select-viewport]]:min-w-0';
 
 /** The part's state: what is chosen for this session, and the record a create sends. */
 export function useStartOptions() {
@@ -113,8 +123,8 @@ const PERMISSIONS = PERMISSION_OPTION;
 const REST = START_OPTIONS.filter((o) => o.key !== PERMISSIONS.key);
 
 /**
- * The model and the permission mode, each a button that says what applies and opens its choices.
- * What a chosen mode means is under the line (ModeNote).
+ * The model and the permission mode, each a row that says what applies and opens its choices. What
+ * a chosen mode means is under its row (ModeNote).
  */
 export function StartFacts({ state }: { state: ReturnType<typeof useStartOptions> }) {
   const { info, chosen, setChosen, runsIn, model, setModel } = state;
@@ -123,58 +133,75 @@ export function StartFacts({ state }: { state: ReturnType<typeof useStartOptions
   const { value } = startPart(chosen, info, runsIn);
   return (
     <>
-      <Select value={model} onValueChange={setModel}>
-        <SelectTrigger
-          size="sm"
-          aria-label={TERMINAL.startModel}
-          title={TERMINAL.startModelAbout}
-          data-testid="start-model"
-          className={FACT_SELECT}
+      <div className="min-w-0">
+        <Select value={model} onValueChange={setModel}>
+          <SelectTrigger
+            size="sm"
+            aria-label={TERMINAL.startModel}
+            title={TERMINAL.startModelAbout}
+            data-testid="start-model"
+            className={ROW_SELECT}
+          >
+            <RowName>{TERMINAL.startModel}</RowName>
+            <span className={ROW_VALUE}>
+              <span className="min-w-0 truncate">
+                <SelectValue>{modelFact(model)}</SelectValue>
+              </span>
+            </span>
+            <Arrow />
+          </SelectTrigger>
+          <SelectContent position="popper" align="end" className={ROW_LIST}>
+            {SESSION_MODELS.map((m) => (
+              <SelectItem key={m.value} value={m.value} className={TOUCH}>
+                {m.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="min-w-0">
+        <Select
+          value={choiceValue(value, PERMISSIONS)}
+          onValueChange={(next) => setChosen(withStartOption(value, PERMISSIONS, next))}
         >
-          <SelectValue>{modelFact(model)}</SelectValue>
-        </SelectTrigger>
-        <SelectContent>
-          {SESSION_MODELS.map((m) => (
-            <SelectItem key={m.value} value={m.value} className={TOUCH}>
-              {m.label}
+          <SelectTrigger
+            size="sm"
+            aria-label={PERMISSIONS.label}
+            title={PERMISSIONS.description}
+            className={ROW_SELECT}
+          >
+            <RowName>{PERMISSIONS.label}</RowName>
+            <span className={ROW_VALUE}>
+              <span className="min-w-0 truncate">
+                <SelectValue>{modeFact(value)}</SelectValue>
+              </span>
+            </span>
+            <Arrow />
+          </SelectTrigger>
+          <SelectContent position="popper" align="end" className={ROW_LIST}>
+            <SelectItem value={CLAUDE_DEFAULT} className={TOUCH}>
+              {PERMISSIONS.defaultLabel}
             </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      <Select
-        value={choiceValue(value, PERMISSIONS)}
-        onValueChange={(next) => setChosen(withStartOption(value, PERMISSIONS, next))}
-      >
-        <SelectTrigger
-          size="sm"
-          aria-label={PERMISSIONS.label}
-          title={PERMISSIONS.description}
-          className={FACT_SELECT}
-        >
-          <SelectValue>{modeFact(value)}</SelectValue>
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value={CLAUDE_DEFAULT} className={TOUCH}>
-            {PERMISSIONS.defaultLabel}
-          </SelectItem>
-          {PERMISSIONS.choices.map((c) => (
-            <SelectItem
-              key={c.value}
-              value={c.value}
-              disabled={optionRefusal(PERMISSIONS, c.value, runsIn) !== null}
-              className={TOUCH}
-            >
-              {c.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+            {PERMISSIONS.choices.map((c) => (
+              <SelectItem
+                key={c.value}
+                value={c.value}
+                disabled={optionRefusal(PERMISSIONS, c.value, runsIn) !== null}
+                className={TOUCH}
+              >
+                {c.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <ModeNote state={state} />
+      </div>
     </>
   );
 }
 
-/** What the permission mode chosen for this session means, under the line of buttons. */
-export function ModeNote({ state }: { state: ReturnType<typeof useStartOptions> }) {
+/** What the permission mode chosen for this session means, under its row. */
+function ModeNote({ state }: { state: ReturnType<typeof useStartOptions> }) {
   const { value } = startPart(state.chosen, state.info, state.runsIn);
   const mode = PERMISSIONS.choices.find((c) => c.value === value.permissionMode);
   if (!state.info || !mode) return null;
@@ -182,7 +209,10 @@ export function ModeNote({ state }: { state: ReturnType<typeof useStartOptions> 
   return (
     <p
       data-mode-note=""
-      className={cn('text-xs', mode.warn || refused ? 'text-destructive' : 'text-muted-foreground')}
+      className={cn(
+        'px-(--panel-pad) pb-2.5 text-xs',
+        mode.warn || refused ? 'text-destructive' : 'text-muted-foreground',
+      )}
     >
       {mode.label}: {refused ?? mode.description}
     </p>
@@ -223,7 +253,7 @@ export function StartOptionsPart({
   const part = startPart(chosen, info, runsIn);
   const change = (next: HostedStartOptions) => setChosen(next);
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="grid min-w-0 gap-2">
+    <Collapsible open={open} onOpenChange={setOpen} className="panel-group min-w-0">
       <CollapsibleTrigger asChild>
         <Button
           type="button"
@@ -231,29 +261,32 @@ export function StartOptionsPart({
           size="sm"
           aria-label={TERMINAL.startOptions}
           title={TERMINAL.startOptionsAbout}
-          className={`h-auto min-w-0 justify-start gap-1.5 px-1 py-1 text-left font-normal ${TOUCH}`}
+          className={cn(ROW, 'h-auto min-h-(--panel-row-h) py-1.5 text-left')}
           data-testid="start-options"
         >
-          <ChevronRight
-            aria-hidden="true"
-            className={`size-3.5 shrink-0 ${open ? 'rotate-90' : ''}`}
-          />
-          <span className="shrink-0 font-medium">{TERMINAL.startOptions}</span>
+          <span className="shrink-0">{TERMINAL.startOptions}</span>
           {/* On a phone two lines: one held the kind and cut the options off. */}
           <span
-            className="min-w-0 text-muted-foreground max-sm:line-clamp-2 max-sm:whitespace-normal sm:truncate"
+            className="ml-auto min-w-0 text-right text-muted-foreground max-sm:line-clamp-2 max-sm:whitespace-normal sm:truncate"
             data-testid="start-options-summary"
           >
             {[filled, part.summary].filter(Boolean).join(' · ')}
           </span>
+          <ChevronRight
+            aria-hidden="true"
+            className={cn('size-3.5 shrink-0 text-muted-foreground', open && 'rotate-90')}
+          />
         </Button>
       </CollapsibleTrigger>
       {part.note && (
-        <p className="text-muted-foreground text-xs" data-testid="start-options-note">
+        <p
+          className="px-(--panel-pad) py-2 text-muted-foreground text-xs"
+          data-testid="start-options-note"
+        >
           {part.note}
         </p>
       )}
-      <CollapsibleContent className="grid min-w-0 gap-3 sm:ps-6">
+      <CollapsibleContent className="grid min-w-0 gap-3.5 p-(--panel-pad)">
         {children && (
           // Two beside each other from 640 px: one under the other they filled the window.
           <div className={cn('grid min-w-0 items-start gap-x-5 gap-y-3', 'sm:grid-cols-2')}>

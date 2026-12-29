@@ -285,17 +285,12 @@ export function RecordList({
               key={record.id}
               data-record={record.id}
               tabIndex={-1}
-              className="grid scroll-mt-24 gap-1.5 rounded-md bg-(--card-nested) px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="grid scroll-mt-24 gap-1.5 rounded-md bg-(--card-nested) px-3.5 py-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
               {...(item ? menu.triggers(item) : {})}
             >
               <div className="flex items-start gap-2.5">
                 <StateChip record={record} />
-                <p
-                  className={cn(
-                    'min-w-0 flex-1 break-words font-semibold leading-5',
-                    record.kind === 'goal' && 'text-base',
-                  )}
-                >
+                <p className="min-w-0 flex-1 break-words font-semibold text-base">
                   {record.kind === 'criterion' && <span className="sr-only">Criterion: </span>}
                   {record.text}
                 </p>
