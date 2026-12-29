@@ -49,7 +49,10 @@ export function checkEnv(
   self: LookDeps['self'],
 ): Record<string, string> {
   const env: Record<string, string> = {};
-  for (const key of KEPT_ENV) if (base[key]) env[key] = base[key];
+  for (const key of KEPT_ENV) {
+    const value = base[key];
+    if (value) env[key] = value;
+  }
   env.PATH = path || env.PATH || '/usr/bin:/bin:/usr/sbin:/sbin';
   if (self.sessionId) env.CLAUDE_CODE_SESSION_ID = self.sessionId;
   if (self.terminal) env.VITRINE_TERMINAL = self.terminal;
@@ -87,7 +90,7 @@ async function commandLook(
   deps: LookDeps,
 ): Promise<Look> {
   let over = () => {};
-  let group: number | null = null;
+  const group: { pid: number | null } = { pid: null };
   try {
     const ran = await (deps.run ?? runCommand)(scriptArgv(on.command), {
       cwd: folder,
@@ -95,16 +98,16 @@ async function commandLook(
       timeoutMs: LOOK_LIMIT_MS,
       maxBytes: 1 << 20,
       onStart: (pid) => {
-        group = pid;
+        group.pid = pid;
         over = deps.started?.(pid) ?? over;
       },
     });
     return readRan(ran);
   } finally {
     // What it left in the background goes too: a check every minute must not pile up processes.
-    if (group !== null) {
+    if (group.pid !== null) {
       try {
-        process.kill(-group, 'SIGKILL');
+        process.kill(-group.pid, 'SIGKILL');
       } catch {
         // nothing left, as nearly always
       }

@@ -114,7 +114,13 @@ function hosted(state: 'running' | 'sleeping' = 'running', title = 'Shop'): Host
   return createHosted(db, { cwd: HOME, title, state, origin: 'new', claudeSessionId: sid });
 }
 
-const PULL: WakeOn = { kind: 'pull', ref: '12', goal: 'checks', forge: 'github', mark: null };
+const PULL = {
+  kind: 'pull',
+  ref: '12',
+  goal: 'checks',
+  forge: 'github',
+  mark: null,
+} as const satisfies WakeOn;
 const NO: Look = { is: 'no', said: '3 of 8 checks still run' };
 const YES: Look = { is: 'yes', said: 'the checks ended: 7 passed, 1 failed (lint)' };
 

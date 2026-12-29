@@ -47,8 +47,19 @@ const HOUR = 60 * MINUTE;
 const NOW = new Date(2026, 11, 16, 12, 2).getTime();
 const clock = (ms: number) => new Date(ms).toTimeString().slice(0, 5);
 
-const PULL: WakeOn = { kind: 'pull', ref: '12', goal: 'checks', forge: 'github', mark: null };
-const CHECK: WakeOn = { kind: 'command', command: 'test -s out', path: null, everyMs: MINUTE };
+const PULL = {
+  kind: 'pull',
+  ref: '12',
+  goal: 'checks',
+  forge: 'github',
+  mark: null,
+} as const satisfies WakeOn;
+const CHECK = {
+  kind: 'command',
+  command: 'test -s out',
+  path: null,
+  everyMs: MINUTE,
+} as const satisfies WakeOn;
 const NOT_YET: Look = { is: 'no', said: '3 of 8 checks still run' };
 const wait = (on: WakeOn = PULL, by = NOW + HOUR): WakeWait =>
   newWait(on, { folder: '/Users/me/Work/shop', by, now: NOW, first: NOT_YET });
