@@ -147,7 +147,7 @@ export function desktopRoutes(
       const done = answerRequest(db, request, { allow: answer === 'allow' });
       if (typeof done === 'string') return c.json({ error: CHANGED }, 409);
       notify?.([done.sessionId]);
-      return c.json({ outcome: 'answered' } satisfies ChatAnswerResponse);
+      return c.json({ outcome: 'answered', ended: null } satisfies ChatAnswerResponse);
     }
     const asked = live.requests().find((r) => r.id === request);
     if (!asked || wholeOf(asked, getSettings(db)) !== whole) return c.json({ error: CHANGED }, 409);

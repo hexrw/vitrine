@@ -141,7 +141,7 @@ beforeEach(() => {
   );
   rmSync(join(dir, 'claude'), { recursive: true, force: true });
   db.insert(t.projects)
-    .values({ id: 'p-shop', key: 'shop', name: 'Shop', createdAt: 1, updatedAt: 1 })
+    .values({ id: 'p-shop', name: 'Shop', createdAt: 1, updatedAt: 1 })
     .onConflictDoNothing()
     .run();
   db.insert(t.projectRoots)
@@ -182,10 +182,11 @@ describe('a session', () => {
   });
 
   test('asks by the command alone, never from a page', async () => {
-    for (const headers of [
+    const pages: Record<string, string>[] = [
       { Origin: 'http://localhost:4747' },
       { 'Sec-Fetch-Site': 'same-origin' },
-    ]) {
+    ];
+    for (const headers of pages) {
       expect((await call('sys-a', 'POST', ASK, URL_5173, headers)).status).toBe(403);
     }
   });
@@ -341,7 +342,10 @@ describe('the owner', () => {
     const answer = (whole: string) =>
       call(null, 'POST', '/api/desktop/answer', { request: request.id, answer: 'allow', whole });
     expect((await answer('http://localhost:5173/')).status).toBe(409);
-    expect((await answer('http://localhost:5173/cart')).status).toBe(200);
+    expect(await answer('http://localhost:5173/cart')).toMatchObject({
+      status: 200,
+      body: { outcome: 'answered', ended: null },
+    });
     expect((await answer('http://localhost:5173/cart')).status).toBe(409);
     expect((await call(null, 'GET', '/api/system/rules')).body.rules).toEqual([]);
     expect((await status()).work).toBe(1);
