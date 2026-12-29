@@ -28,6 +28,7 @@ import {
 } from './paths.ts';
 import { staysRemoved, transcriptWrittenAt } from './removed.ts';
 import * as t from './schema.ts';
+import { keepStart, startsKept } from './session-starts.ts';
 import { deriveProject, deriveTicket, earliest, nowMs, transcriptStart } from './store.ts';
 import { syncSession } from './work.ts';
 
@@ -398,10 +399,12 @@ function mirrorDiffers(db: Db, live: ReadonlyMap<string, LiveRecord>): boolean {
       ),
     )
     .all();
+  const starts = startsKept(db, [...live.keys()]);
   let found = 0;
   for (const row of rows) {
     const rec = live.get(row.id);
     if (rec) found++;
+    if (rec?.cwd && !starts.has(row.id)) return true;
     if (rec ? Object.keys(changes(row, mirrored(row, rec))).length > 0 : hasEnded(row)) return true;
   }
   if (found < live.size) return true;
@@ -445,8 +448,10 @@ export function syncLive(db: Db): boolean {
         .map((row) => [row.id, row]),
     );
     changed = forgetOwnFolders(db, known);
+    const starts = startsKept(db, [...live.keys()]);
     for (const [id, rec] of live) {
       const row = known.get(id);
+      if (row && !starts.has(id)) keepStart(db, id, rec.cwd);
       if (!row) {
         // Removed for good: back only once its transcript is written again (resumed).
         if (staysRemoved(db, id, transcriptWrittenAt(id, rec.cwd), rec.cwd)) continue;
@@ -469,6 +474,7 @@ export function syncLive(db: Db): boolean {
           })
           .run();
         syncSession(db, id);
+        keepStart(db, id, rec.cwd);
         changed = true;
         continue;
       }

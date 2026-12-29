@@ -2210,6 +2210,17 @@ export const chatDrafts = sqliteTable('chat_drafts', {
 
 // What sessions ask the desktop app to do on this computer (src/core/system-requests.ts).
 
+/**
+ * Where a session started, written once as the server first knew it (src/core/session-starts.ts):
+ * what a rule of the allow list hangs on, since the row in `sessions` follows the session's word.
+ */
+export const sessionStarts = sqliteTable('session_starts', {
+  sessionId: text('session_id').primaryKey(),
+  folder: text('folder').notNull().default(''),
+  /** The main checkout around the folder, or the folder itself. */
+  root: text('root').notNull().default(''),
+});
+
 /** Every request a session made, those refused and those a rule let through included. */
 export const systemRequests = sqliteTable(
   'system_requests',
@@ -2217,7 +2228,9 @@ export const systemRequests = sqliteTable(
     id: text('id').primaryKey(),
     /** The Claude session that asked, as the server traced it. */
     sessionId: text('session_id').notNull().default(''),
+    /** The project it started in, and that project's checkout (src/core/session-starts.ts). */
     projectId: text('project_id'),
+    root: text('root').notNull().default(''),
     /** One of the named actions (SystemAction in src/shared/types.ts). */
     action: text('action').notNull().default(''),
     /** Where a folder or a file opens: editor, terminal or files; null for the others. */
@@ -2265,8 +2278,10 @@ export const systemRules = sqliteTable('system_rules', {
   fixed: text('fixed').notNull().default(''),
   /** For this session alone; null for a project's. */
   sessionId: text('session_id'),
-  /** For every session of this project; null for one session's. */
+  /** For every session that started in this project; null for one session's. */
   projectId: text('project_id'),
+  /** The checkout they started in: a rule holds for no other folder, of the same project either. */
+  root: text('root').notNull().default(''),
   uses: integer('uses').notNull().default(0),
   createdAt: integer('created_at').notNull().default(0),
   usedAt: integer('used_at'),

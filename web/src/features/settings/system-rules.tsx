@@ -46,7 +46,8 @@ export function SystemRules() {
               >
                 <div className="grid min-w-0 flex-[1_1_16rem] gap-0.5">
                   <p className="break-words">{words}</p>
-                  <p className="text-muted-foreground text-xs">
+                  <p className="break-words text-muted-foreground text-xs">
+                    {rule.root && `${SYSTEM_RULES.where(rule.root)}, `}
                     {SYSTEM_RULES.made(ago(rule.createdAt, now))},{' '}
                     {SYSTEM_RULES.used(rule.uses, rule.usedAt ? ago(rule.usedAt, now) : null)}
                   </p>

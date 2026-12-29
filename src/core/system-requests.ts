@@ -351,16 +351,21 @@ export function settle(db: Db, now = Date.now()): boolean {
 
 // --------------------------------------------------------------- the allow list
 
-/** Whom a request is from, for a rule: its session, and its project when it has one. */
+/**
+ * Whom a request is from, for a rule: its session, the project it started in when it has one, and
+ * that project's checkout. As the server wrote them down (session-starts.ts), never as the session's
+ * row has them now: a session can change that row.
+ */
 interface From {
   sessionId: string;
   projectId: string | null;
+  root: string;
 }
 
 /** The rule that covers this action on exactly this for this session; the session's own first. */
 export function ruleFor(
   db: Db,
-  { sessionId, projectId }: From,
+  { sessionId, projectId, root }: From,
   { action, fixed }: Pick<Checked, 'action' | 'fixed'>,
   now = Date.now(),
 ): Rule | null {
@@ -371,6 +376,7 @@ export function ruleFor(
       and(
         eq(t.systemRules.action, action),
         eq(t.systemRules.fixed, fixed),
+        eq(t.systemRules.root, root),
         or(
           eq(t.systemRules.sessionId, sessionId),
           projectId === null ? undefined : eq(t.systemRules.projectId, projectId),
@@ -403,6 +409,7 @@ export const listRules = (
       reach: reachOf(rule),
       name: nameOf(rule),
       sessionId: rule.sessionId,
+      root: rule.root,
       createdAt: rule.createdAt,
       usedAt: rule.usedAt,
       uses: rule.uses,
@@ -592,6 +599,7 @@ function keepRule(db: Db, row: Row, reach: 'session' | 'project', now: number): 
       and(
         eq(t.systemRules.action, row.action),
         eq(t.systemRules.fixed, row.fixed),
+        eq(t.systemRules.root, row.root),
         reach === 'session'
           ? eq(t.systemRules.sessionId, row.sessionId)
           : eq(t.systemRules.projectId, row.projectId ?? ''),
@@ -608,6 +616,7 @@ function keepRule(db: Db, row: Row, reach: 'session' | 'project', now: number): 
       id,
       action: row.action,
       fixed: row.fixed,
+      root: row.root,
       ...whom,
       uses: 1,
       createdAt: now,

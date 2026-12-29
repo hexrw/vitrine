@@ -11101,6 +11101,8 @@ export interface SystemRule {
   /** The saved action's name, for `run`; null when it is gone. */
   runs?: string | null;
   sessionId: string | null;
+  /** The checkout its sessions started in: it holds for no other, of the same project either. */
+  root: string;
   createdAt: number;
   usedAt: number | null;
   uses: number;

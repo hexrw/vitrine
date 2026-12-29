@@ -38,6 +38,8 @@ export const SYSTEM_RULES = {
   removeLabel: (rule: string) => `Remove: ${rule}`,
   removed: 'Removed: they ask you again',
   failed: 'Could not remove it',
+  /** The checkout whose sessions it is for. */
+  where: (root: string) => `In ${root}`,
   made: (when: string) => `allowed ${when}`,
   used: (n: number, when: string | null) =>
     n === 0 || !when ? 'not used yet' : `used ${n} ${n === 1 ? 'time' : 'times'}, last ${when}`,

@@ -812,9 +812,13 @@ export const MIGRATIONS: readonly Migration[] = [
      WHERE key = 'sessionNotifications';`,
   // What sessions ask the desktop app to do on this computer (src/core/system-requests.ts;
   // docs/desktop.md, "What a session may ask for"): each request with who decided it and what came
-  // of it, and the owner's allow list. Tables of their own; nothing the daemon reads changes.
-  `CREATE TABLE IF NOT EXISTS system_requests (
+  // of it, the owner's allow list, and where each session started, on which that list's rules hang
+  // (src/core/session-starts.ts). Tables of their own; nothing the daemon reads changes.
+  `CREATE TABLE IF NOT EXISTS session_starts (
+     session_id TEXT PRIMARY KEY, folder TEXT NOT NULL DEFAULT '', root TEXT NOT NULL DEFAULT '');
+   CREATE TABLE IF NOT EXISTS system_requests (
      id TEXT PRIMARY KEY, session_id TEXT NOT NULL DEFAULT '', project_id TEXT,
+     root TEXT NOT NULL DEFAULT '',
      action TEXT NOT NULL DEFAULT '', place TEXT, target TEXT NOT NULL DEFAULT '',
      folder TEXT NOT NULL DEFAULT '', fixed TEXT NOT NULL DEFAULT '', why TEXT NOT NULL DEFAULT '',
      state TEXT NOT NULL DEFAULT 'waiting', ready INTEGER NOT NULL DEFAULT 0, decided_by TEXT,
@@ -824,8 +828,8 @@ export const MIGRATIONS: readonly Migration[] = [
    CREATE INDEX IF NOT EXISTS system_requests_session ON system_requests (session_id, created_at);
    CREATE TABLE IF NOT EXISTS system_rules (
      id TEXT PRIMARY KEY, action TEXT NOT NULL DEFAULT '', fixed TEXT NOT NULL DEFAULT '',
-     session_id TEXT, project_id TEXT, uses INTEGER NOT NULL DEFAULT 0,
-     created_at INTEGER NOT NULL DEFAULT 0, used_at INTEGER);`,
+     session_id TEXT, project_id TEXT, root TEXT NOT NULL DEFAULT '',
+     uses INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL DEFAULT 0, used_at INTEGER);`,
   // The owner's saved actions (src/core/saved-actions.ts; docs/desktop.md, "Saved actions"). A table
   // of its own; nothing the daemon reads changes.
   `CREATE TABLE IF NOT EXISTS system_actions (

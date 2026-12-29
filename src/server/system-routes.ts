@@ -19,12 +19,12 @@ import type { Context, Hono } from 'hono';
 import type { Db } from '../core/db.ts';
 import { sessionNames } from '../core/desktop.ts';
 import { allowedNames, LOOPBACK_NAMES, serverNames } from '../core/host-names.ts';
-import { getHosted } from '../core/hosted.ts';
 import { computerChoice, machineState } from '../core/machine.ts';
 import { MachineReader } from '../core/machine-reads.ts';
 import { listenPort } from '../core/paths.ts';
 import { offeredActions } from '../core/saved-actions.ts';
 import * as t from '../core/schema.ts';
+import { startOf } from '../core/session-starts.ts';
 import { getSettings } from '../core/settings.ts';
 import {
   ACTIONS,
@@ -137,11 +137,12 @@ export function systemRoutes(
     if (above === 'gone') return c.json({ error: CALLER_GONE }, CALLER_GONE_STATUS);
     if (above === null) return c.json({ error: NO_SESSION_HERE, code: 'no-session' }, 403);
     const row = db
-      .select({ id: t.sessions.id, projectId: t.sessions.projectId, cwd: t.sessions.cwd })
+      .select({ id: t.sessions.id, cwd: t.sessions.cwd })
       .from(t.sessions)
       .where(eq(t.sessions.id, above.sessionId))
       .get();
-    return row ?? c.json({ error: UNKNOWN }, 409);
+    if (!row) return c.json({ error: UNKNOWN }, 409);
+    return { id: row.id, cwd: above.cwd ?? row.cwd };
   };
 
   const noteOf = (request: SystemRequest): string | null =>
@@ -164,15 +165,16 @@ export function systemRoutes(
     if (!action) return c.json({ error: `A session may ask for: ${ACTIONS.join(', ')}.` }, 400);
     const word = await presenceNow(db, machine);
     settle(db);
+    const { folder, root, projectId } = startOf(db, from.id, from.cwd);
     const request = askSystem(
       db,
-      { sessionId: from.id, projectId: from.projectId },
+      { sessionId: from.id, projectId, root },
       { action, place: said?.place, target: said?.target, values: said?.values, why: said?.why },
       {
         word,
         installed: desktop.open() || desktop.installed(),
         own: own(),
-        folder: getHosted(db, from.id)?.cwd ?? from.cwd,
+        folder,
       },
     );
     if (!request) return c.json({ error: TOO_MANY }, 429);
@@ -225,12 +227,35 @@ export function systemRoutes(
 
   // -------------------------------------------------------------- the owner's side
 
+  /** These projects' names, by id. */
+  const projectNames = (ids: readonly (string | null)[]) => {
+    const names = new Map(
+      db
+        .select({ id: t.projects.id, name: t.projects.name })
+        .from(t.projects)
+        .where(
+          inArray(
+            t.projects.id,
+            ids.filter((id) => id !== null),
+          ),
+        )
+        .all()
+        .map((p) => [p.id, p.name]),
+    );
+    return (id: string | null) => names.get(id ?? '') ?? null;
+  };
+
   const named = (requests: readonly SystemRequest[]): SystemAsk[] => {
     const nameOf = sessionNames(
       db,
       requests.map((r) => r.sessionId),
     );
-    return requests.map((r) => ({ ...r, session: nameOf(r.sessionId) }));
+    // With the project a yes would reach, whatever name the session goes by now.
+    const projectOf = projectNames(requests.map((r) => r.projectId));
+    return requests.map((r) => ({
+      ...r,
+      session: { ...nameOf(r.sessionId), project: projectOf(r.projectId) },
+    }));
   };
 
   app.get('/api/system/requests', (c) => {
@@ -280,26 +305,10 @@ export function systemRoutes(
         .all()
         .map((s) => s.id),
     );
-    const projects = new Map(
-      db
-        .select({ id: t.projects.id, name: t.projects.name })
-        .from(t.projects)
-        .where(
-          inArray(
-            t.projects.id,
-            rows.flatMap((r) => r.project ?? []),
-          ),
-        )
-        .all()
-        .map((p) => [p.id, p.name]),
-    );
+    const projectOf = projectNames(rows.map((r) => r.project));
     return c.json({
       rules: listRules(db, ({ sessionId, projectId }) =>
-        sessionId
-          ? known.has(sessionId)
-            ? nameOf(sessionId).title
-            : null
-          : (projects.get(projectId ?? '') ?? null),
+        sessionId ? (known.has(sessionId) ? nameOf(sessionId).title : null) : projectOf(projectId),
       ),
     } satisfies SystemRulesResponse);
   });

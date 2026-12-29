@@ -55,9 +55,9 @@ symlinkSync(dir, join(shop, 'up'));
 
 const OWN = { port: 4747, names: ['mac.tail1.ts.net'] };
 const NOW = 1_800_000_000_000;
-const A = { sessionId: 'sys-a', projectId: 'p-shop' };
-const B = { sessionId: 'sys-b', projectId: 'p-shop' };
-const C = { sessionId: 'sys-c', projectId: null };
+const A = { sessionId: 'sys-a', projectId: 'p-shop', root: shop };
+const B = { sessionId: 'sys-b', projectId: 'p-shop', root: shop };
+const C = { sessionId: 'sys-c', projectId: null, root: shop };
 const at = (
   now = NOW,
   word: PresenceWord = 'here',
@@ -319,6 +319,10 @@ describe('the allow list', () => {
     expect(passes(B, { action: 'open-folder', place: 'terminal' }, at(LATER))).toBe(true);
     expect(passes(B, { action: 'open-folder', place: 'editor' }, at(LATER))).toBe(false);
     expect(passes(C, { action: 'open-folder', place: 'terminal' }, at(LATER))).toBe(false);
+    // Another checkout of the project is another folder.
+    settleAll();
+    const copy = { sessionId: 'sys-c', projectId: 'p-shop', root: `${shop}-2` };
+    expect(passes(copy, { action: 'open-folder', place: 'terminal' }, at(LATER))).toBe(false);
     const none = ask(C, url(DEV));
     expect(answerRequest(db, none.id, { allow: true, remember: 'project' }, NOW)).toBe(
       'no-project',

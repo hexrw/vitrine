@@ -3,17 +3,20 @@
 // nothing else; the owner allows, remembers, denies and revokes; an app that is a stand-in claims
 // the work once and says what came of it (src/server/desktop-routes.ts).
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { open } from '../src/core/db.ts';
+import { createHosted } from '../src/core/hosted.ts';
 import { NOTHING_READ } from '../src/core/machine.ts';
 import { MachineReader } from '../src/core/machine-reads.ts';
+import { HOST } from '../src/core/paths.ts';
 import * as t from '../src/core/schema.ts';
+import { syncLive } from '../src/core/sessions.ts';
 import { setSettings } from '../src/core/settings.ts';
-import { ensureSession, listSessions } from '../src/core/store.ts';
+import { ensureSession, listSessions, setSession } from '../src/core/store.ts';
 import { APP_CLOSED, NO_APP, NO_SCREEN } from '../src/core/system-requests.ts';
 import { ChatLive } from '../src/server/chat-live.ts';
 import { desktopKey, proofOf } from '../src/server/desktop-key.ts';
@@ -43,7 +46,10 @@ afterAll(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 const shop = join(dir, 'shop');
+const bakery = join(dir, 'bakery');
 mkdirSync(shop);
+mkdirSync(join(bakery, 'site'), { recursive: true });
+mkdirSync(join(bakery, '.git'));
 
 /** Who the process at the far end is: a session's, or the owner's (null). */
 let caller: string | null = null;
@@ -53,7 +59,8 @@ let idle: number | null = 0;
 let changed: (readonly string[] | undefined)[] = [];
 
 const server = new Hono();
-const findSession = async () => (caller ? { sessionId: caller, cwd: shop, pid: 42 } : null);
+const findSession = async () =>
+  caller ? { sessionId: caller, cwd: caller === 'sys-c' ? bakery : shop, pid: 42 } : null;
 const machine = () =>
   new MachineReader(async () =>
     idle === null
@@ -128,17 +135,26 @@ const status = async () =>
   (await call(null, 'GET', '/api/desktop/status')).body as DesktopStatusResponse;
 
 beforeEach(() => {
-  db.sqlite.exec('DELETE FROM system_requests; DELETE FROM system_rules; DELETE FROM sessions;');
+  db.sqlite.exec(
+    `DELETE FROM system_requests; DELETE FROM system_rules; DELETE FROM sessions;
+     DELETE FROM hosted_sessions; DELETE FROM session_starts;`,
+  );
+  rmSync(join(dir, 'claude'), { recursive: true, force: true });
   db.insert(t.projects)
     .values({ id: 'p-shop', key: 'shop', name: 'Shop', createdAt: 1, updatedAt: 1 })
     .onConflictDoNothing()
     .run();
-  for (const id of ['sys-a', 'sys-b']) {
-    ensureSession(db, id, { cwd: shop, name: `Claude names ${id}` });
-    db.update(t.sessions)
-      .set({ status: 'busy', projectId: 'p-shop' })
-      .where(eq(t.sessions.id, id))
-      .run();
+  db.insert(t.projectRoots)
+    .values({ host: HOST, path: shop, projectId: 'p-shop', worktree: false, createdAt: 1 })
+    .onConflictDoNothing()
+    .run();
+  for (const [id, cwd] of [
+    ['sys-a', shop],
+    ['sys-b', shop],
+    ['sys-c', join(bakery, 'site')],
+  ] as const) {
+    ensureSession(db, id, { cwd, name: `Claude names ${id}` });
+    db.update(t.sessions).set({ status: 'busy' }).where(eq(t.sessions.id, id)).run();
   }
   app = { open: true, installed: true };
   idle = 0;
@@ -336,6 +352,86 @@ describe('the owner', () => {
     expect((await status()).asking?.[0]?.request?.whole).toBeNull();
     setSettings(db, { notificationsHide: false });
     expect((await status()).asking?.[0]?.request?.whole).toBeNull();
+  });
+});
+
+describe('whose rules cover a session', () => {
+  /** The owner lets every session of the shop do this without a question. */
+  const allowed = async (what: object = URL_5173) => {
+    const { request } = await asks('sys-a', what);
+    const answer = { allow: true, remember: 'project' };
+    await call(null, 'POST', `/api/system/requests/${request.id}/answer`, answer);
+  };
+  /** What Claude Code writes of a session that runs, which the session's own shell can write too. */
+  const live = (sessionId: string, cwd: string) => {
+    mkdirSync(join(dir, 'claude/sessions'), { recursive: true });
+    const file = join(dir, `claude/sessions/${process.pid}.json`);
+    writeFileSync(file, JSON.stringify({ pid: process.pid, sessionId, cwd, status: 'busy' }));
+    syncLive(db);
+    const row = db.select().from(t.sessions).where(eq(t.sessions.id, sessionId)).get();
+    expect(row?.cwd).toBe(cwd);
+    // The others have no process here, so the sync ended them.
+    db.update(t.sessions).set({ status: 'busy' }).run();
+  };
+  const covered = async (who: string) => (await asks(who)).request.decidedBy === 'rule';
+
+  test('those of the project it started in, not of one it was given by name', async () => {
+    await allowed();
+    expect(await covered('sys-b')).toBe(true);
+    setSession(db, 'sys-c', { project: 'Shop' });
+    const { request } = await asks('sys-c');
+    expect(request).toMatchObject({ state: 'waiting' });
+    expect(request.projectId).not.toBe('p-shop');
+    // And the owner reads the project a yes would reach, not the name it goes by.
+    const seen = (await call(null, 'GET', '/api/system/requests')).body as SystemRequestsResponse;
+    expect(seen.waiting.map((r) => r.session.project)).toEqual(['bakery']);
+  });
+
+  test('not of a folder it moved to, as Claude Code’s own file has it', async () => {
+    await allowed();
+    live('sys-c', join(bakery, 'site'));
+    live('sys-c', shop);
+    expect(await covered('sys-c')).toBe(false);
+    // One first seen where it started, before it asked for anything.
+    live('sys-d', bakery);
+    live('sys-d', shop);
+    expect(await covered('sys-d')).toBe(false);
+  });
+
+  test('not of a repository its folder says it belongs to later', async () => {
+    await allowed();
+    live('sys-c', join(bakery, 'site'));
+    const git = join(shop, '.git/worktrees/site');
+    mkdirSync(git, { recursive: true });
+    writeFileSync(join(git, 'commondir'), '../..');
+    writeFileSync(join(bakery, 'site/.git'), `gitdir: ${git}`);
+    expect(await covered('sys-c')).toBe(false);
+    rmSync(join(bakery, 'site/.git'));
+    rmSync(join(shop, '.git'), { recursive: true });
+  });
+
+  test('not of another folder that came to the same project by its remote', async () => {
+    await allowed();
+    const copy = join(dir, 'copy');
+    db.insert(t.projectRoots)
+      .values({ host: HOST, path: copy, projectId: 'p-shop', worktree: false, createdAt: 1 })
+      .onConflictDoNothing()
+      .run();
+    ensureSession(db, 'sys-copy', { cwd: copy });
+    live('sys-copy', copy);
+    const { request } = await asks('sys-copy');
+    expect(request).toMatchObject({ state: 'waiting', projectId: 'p-shop' });
+  });
+
+  test('one Vitrine runs has the folder Vitrine started it in', async () => {
+    createHosted(db, {
+      cwd: shop,
+      claudeSessionId: 'sys-c',
+      state: 'running',
+      origin: 'new',
+    });
+    const { request } = await asks('sys-c', { action: 'open-folder', place: 'editor' });
+    expect(request).toMatchObject({ folder: shop, projectId: 'p-shop' });
   });
 });
 
