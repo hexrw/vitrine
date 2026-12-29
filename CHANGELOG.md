@@ -4,6 +4,15 @@ What changed in Vitrine, for the person who installs or updates it. How to updat
 
 ## Unreleased
 
+- **A new look for the whole app.** State is a mark in a narrow gutter at the left of every line: an orange diamond waits on you, green works, red failed. No row is tinted and "Idle" is no longer written. Pages have one 40 px bar, the pages' icons stand in a rail that never folds, and Cmd+B folds the sessions list only. Type is IBM Plex Sans and IBM Plex Mono in four sizes, bundled with the app.
+- The chat reads as a transcript in one column: your prompts are bands, tool calls are single lines, diffs stand open. `[` and `]` jump between your prompts.
+- **To do, Inbox, Routines and Improvements** are each a list with the chosen line's detail beside it, with the same keys: `j` and `k` move, Enter opens or answers, `e` closes, `z` undoes, `/` finds, `.` opens the line's menu.
+- To do: every close offers Undo; **Later** puts an item away until a time; a question the session already proposed an answer to takes it in one press; reminders that came due, routines that wait for a decision and improvements to decide are listed and counted with the rest.
+- Inbox: a notice is acted on in place; housekeeping kinds stay listed and no longer count as unread; notices whose matter is over mark themselves read; dismissed notices can be found again; a session that worked ten minutes or more and that you have not looked at raises a notice; one session can be muted.
+- Routines: a run says what it found, on its line and in History; a routine can tell you only when there is something to say; each can have its own permission mode (never Bypass), model and effort; the next five times show, the next one can be skipped, and a new routine whose time passed while the computer slept runs once, late; starters and Duplicate; sessions of runs past the last ten are archived, and Delete and Decline offer Undo.
+- New session: Enter in the prompt starts the session, Shift+Enter adds a line.
+- Settings shows one group at a time, with a search over its index and a list of what you changed.
+- Cmd+Enter no longer allows a long command in the instant its end comes into view.
 - Once a month Vitrine has Claude Code audit what it is told on this computer, your instructions and skills and those of the three projects you use most, and lists what is outdated, contradictory or points at nothing under Improvements. It changes nothing, and it is on by default: it uses your Claude usage, usually a dollar or two, within the reviewer's spending settings. **Audit now** on the Reviewer view starts one; **Prompt audit** in Settings, Improvements, turns it off.
 - What the `vitrine` command prints reaches a program that reads it through a pipe whole. Before, output past 64 KB could be cut, so `vitrine settings --json | jq` sometimes failed.
 - An update that changes only the version builds the desktop app again. Before, the app kept the old version until something under `desktop/` changed.
