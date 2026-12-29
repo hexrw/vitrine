@@ -1,5 +1,6 @@
 // A session as a card of the Sessions list, for this computer's sessions (session-list.tsx) and a
-// linked one's (computer-group.tsx). At its left who it is: its mark, in the middle of the card's
+// linked one's (computer-group.tsx), and of the home pane and the needs-you panel; the rows of the
+// grouped lists (components/group-list.tsx) hold the same parts. At its left who it is: its mark, in the middle of the card's
 // height, and its title on one line. At its right how it is: the state's mark and its age, in one
 // column down the list. A second line only when it has something to say. The card's colour is its
 // mark's (lib/session-tint.ts), laid on thinly by the `session-card` utility in styles/app.css.
@@ -50,8 +51,9 @@ export function CardFace({
   quiet,
   unread = false,
 }: {
-  mark: MarkOf;
-  /** In the mark's place: the tick of a card chosen for an action on several. */
+  /** Whose it is; null for a row that belongs to no session and no project. */
+  mark: MarkOf | null;
+  /** In the mark's place: the tick of a card chosen for an action on several, or such a row's sign. */
   picked?: ReactNode;
   /** The state's shape, beside the age: "waits" and "since 34 minutes" are one fact. */
   state: ReactNode;
@@ -82,7 +84,7 @@ export function CardFace({
           second ? 'row-span-2' : 'in-data-[list-density=comfortable]:row-span-2',
         )}
       >
-        {picked || <IconMark {...mark} size="line" className="size-(--session-icon)" />}
+        {picked || (mark && <IconMark {...mark} size="line" className="size-(--session-icon)" />)}
       </span>
       <span
         data-line-words=""

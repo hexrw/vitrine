@@ -5,6 +5,7 @@ import type { SessionCard, TodoView } from '@shared/types';
 import { Link } from '@tanstack/react-router';
 import { Check, ExternalLink, RotateCcw, SquareTerminal, Undo2, X } from 'lucide-react';
 import { type ReactNode, useId, useState } from 'react';
+import { UNDER_ROW } from '@/components/group-list';
 import { MoreButton, type RowMenuControl } from '@/components/row-menu';
 import { Button } from '@/components/ui/button';
 import { WaitingAnswers } from '@/features/answers/waiting-answers';
@@ -400,7 +401,7 @@ export function TodoDetail({
       className={cn(
         'min-w-0 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
         inline
-          ? 'pt-1 pr-2 pb-4 pl-(--gutter-w)'
+          ? UNDER_ROW
           : // What a key or a script brings into view stops clear of the edge, its focus ring too.
             'flex-1 scroll-py-2 overflow-y-auto px-6 pt-4 pb-6 phone:px-4',
       )}

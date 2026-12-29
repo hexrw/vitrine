@@ -771,7 +771,7 @@ test('links in rows a finger can press: a To do item’s session, a Usage sessio
   const list = page.getByRole('main').locator('[data-page-list]');
   expect(await tall(list.locator('h2 a[href^="/s/"]').first())).toBeGreaterThanOrEqual(44);
   // A line is taller than a finger needs, and so is what opens its menu.
-  expect((await list.locator('li[data-todo]').first().boundingBox())?.height).toBe(56);
+  expect((await list.locator('li[data-todo]').first().boundingBox())?.height).toBe(66);
   expect(await tall(list.locator('[data-row-more]').first())).toBeGreaterThanOrEqual(44);
   // Its terminal is in the row's menu, not a 14 px icon beside the link.
   await expect(list.locator('a[href^="/sessions/"]').filter({ visible: true })).toHaveCount(0);
@@ -848,7 +848,7 @@ test('To do: a line opens its detail as a page of its own, Back returns to the l
   await page.goto('/todo?view=closed');
   const first = main.locator('li[data-todo]').first();
   await expect(first).toBeVisible();
-  expect((await first.boundingBox())?.height).toBe(56);
+  expect((await first.boundingBox())?.height).toBe(66);
   await first.getByRole('button', { name: /: more$/ }).tap();
   await expect(
     page.locator('[data-sheet-menu]').getByRole('button', { name: 'Reopen' }),
