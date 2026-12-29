@@ -146,10 +146,11 @@ function computer(name: 'a' | 'b'): One {
       hub,
       board,
       mine: new LinkMine({ db, self, list: async () => null }),
+      self,
       shared: new LinkShared({
         db,
         hub,
-        client: { mayWorkOn: () => false, post: async () => null },
+        client: { mayWorkOn: () => false, request: async () => null },
       }),
       pairing,
       now: () => clock,

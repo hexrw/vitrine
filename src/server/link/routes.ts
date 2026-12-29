@@ -15,6 +15,7 @@ import type { Db } from '../../core/db.ts';
 import type {
   LinkChange,
   LinkKeyResponse,
+  LinkPresence,
   LinkShared as LinkSharedEvent,
   LinkWaits,
 } from '../../shared/types.ts';
@@ -26,6 +27,7 @@ import type { LinkMine } from './mine.ts';
 import { type LineMode, WAITS } from './modes.ts';
 import { isPending, type LinkPairing } from './pair.ts';
 import { LEVEL_HEADER } from './paths.ts';
+import type { Self } from './self.ts';
 import { type LinkShared, readRequest, SHARED_PATH } from './shared.ts';
 import { WaitsWatch } from './waits.ts';
 import { NoAnswer, readJson } from './wire.ts';
@@ -48,6 +50,7 @@ export interface LinkRoutesOptions {
   mine: LinkMine;
   shared: LinkShared;
   pairing: LinkPairing;
+  self: Pick<Self, 'presence'>;
   /** A linked computer opened its stream: it is there, and may be tried from here. */
   arrived?: (computer: string) => void;
   /** Tests make them short. */
@@ -63,6 +66,7 @@ export function linkApp({
   mine,
   shared,
   pairing,
+  self,
   arrived,
   pingMs,
   waitsEveryMs,
@@ -128,6 +132,14 @@ export function linkApp({
     const answer = await mine.respond(c, caller.level);
     answer.headers.set(LEVEL_HEADER, caller.level);
     return answer;
+  });
+
+  // One word and no more: where the person is told what waits (notices.ts).
+  app.get(`${LINK_PREFIX}/presence`, async (c) => {
+    const computer = linked(c);
+    if (computer === null) return refused(c);
+    visit(computer, c.req.path);
+    return c.json({ word: (await self.presence()).word } satisfies LinkPresence);
   });
 
   app.get(`${LINK_PREFIX}/events`, (c) => {

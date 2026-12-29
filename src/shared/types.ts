@@ -10967,6 +10967,7 @@ export interface ComputerActRecord {
 //                           `?quiet=1`, for a computer with no page open: `waits` (LinkWaits) alone,
 //                           when what waits changed, and `ping` every 30 s
 //                           `shared` (LinkShared) on both: that computer has further shared rows
+//   GET  /api/link/presence -> LinkPresence: whether the person is at that computer, one word
 //   POST /api/link/shared   LinkSharedRequest -> LinkSharedResponse: the person's arrangements, both
 //                           ways in one exchange; from `work` on
 //   POST /api/link/key      -> LinkKeyResponse: a new key in place of the one it is asked with, which
@@ -11046,6 +11047,11 @@ export interface LinkedSession {
 export interface LinkChange {
   at: number;
   sessions: string[] | null;
+}
+
+/** Whether the person is at the computer that is asked, and nothing of when or how it is known. */
+export interface LinkPresence {
+  word: PresenceWord;
 }
 
 /** `shared` on the link. */

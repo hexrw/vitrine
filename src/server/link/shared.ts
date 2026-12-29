@@ -58,7 +58,7 @@ export function readRequest(value: unknown): LinkSharedRequest | null {
 export interface LinkSharedOptions {
   db: Db;
   hub: Pick<ChangeHub, 'notify' | 'onChange'>;
-  client: Pick<LinkClient, 'post' | 'mayWorkOn'>;
+  client: Pick<LinkClient, 'request' | 'mayWorkOn'>;
   /** This computer's id; tests run two in one process. */
   self?: () => string;
   now?: () => number;
@@ -236,7 +236,7 @@ export class LinkShared {
     this.#changed();
     const before = placeOf(db, computer, level);
     const mine = rowsAfter(db, before.sent);
-    const res = await client.post(computer, 'shared', EXCHANGE_MS, {
+    const res = await client.request(computer, 'shared', EXCHANGE_MS, {
       have: before.got,
       from: before.sent,
       to: mine.to,

@@ -26,6 +26,8 @@ export const COMPUTER_MAY: readonly (readonly [ComputerLevel, string, string])[]
   ['look', 'GET', `${LINK_PREFIX}/events`],
   // What waits for the person here: the numbers alone at `look` (link/mine.ts).
   ['look', 'GET', `${LINK_PREFIX}/mine`],
+  // Whether the person is at this computer: here, near, away, nobody, or not known.
+  ['look', 'GET', `${LINK_PREFIX}/presence`],
   // A new key in place of the one it calls with, each week.
   ['look', 'POST', `${LINK_PREFIX}/key`],
   // The person's arrangements, both ways (src/core/shared-rows.ts): never one that is the

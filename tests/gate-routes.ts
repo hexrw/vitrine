@@ -95,6 +95,8 @@ export const COMPUTER_NEVER: readonly (readonly [what: string, routes: readonly 
       'GET /api/computers/mine',
       'GET /api/link/board',
       'GET /api/link/mine',
+      'GET /api/link/presence',
+      'POST /api/link/shared',
       'GET /api/link/events',
       'GET /api/link/relay/*',
       'POST /api/link/relay/*',
@@ -232,6 +234,7 @@ export const SESSION_READS: readonly string[] = [
   // `vitrine mail`, `vitrine access`, Composio's relay.
   '/api/link/board',
   '/api/link/mine',
+  '/api/link/presence',
   '/api/link/events',
   '/api/link/relay/*',
   '/api/vault',

@@ -52,6 +52,7 @@ import { onWhereChange, refreshWhere } from '../core/where-running.ts';
 import { withLifecycle } from '../daemon/archive.ts';
 import { call, DaemonUnavailable, hello } from '../daemon/client.ts';
 import { herdrInstalled, herdrPanes, importHerdr } from '../daemon/herdr.ts';
+import { Notifier } from '../daemon/notify.ts';
 import { accountCheck, asksAccount } from './account.ts';
 import { AfterSleep } from './after-sleep.ts';
 import { ChangeHub, createApp } from './app.ts';
@@ -86,6 +87,7 @@ import { LinkClient } from './link/client.ts';
 import { LinkDoor } from './link/door.ts';
 import { LinkMine } from './link/mine.ts';
 import { storeLookMs } from './link/modes.ts';
+import { LinkNotices } from './link/notices.ts';
 import { LinkPairing } from './link/pair.ts';
 import { atTarget, relayTarget } from './link/paths.ts';
 import { LinkRelay } from './link/relay.ts';
@@ -546,7 +548,18 @@ export function serve({
   const linkClient = new LinkClient({ db, hub });
   // The person's arrangements, the same on each (src/core/shared-rows.ts).
   const linkShared = new LinkShared({ db, hub, client: linkClient });
+  // What begins to wait on another one, told here when the person is here.
+  const linkNotices = new LinkNotices({
+    db,
+    self,
+    client: linkClient,
+    notifier: new Notifier(() => getSettings(db).sessionNotifications !== false),
+  });
   linkClient.hears({
+    mine: (id, before, after) =>
+      void linkNotices
+        .heard(id, before, after)
+        .catch((error: unknown) => console.error('vitrine: a notification:', error)),
     live: (id) => void linkShared.exchange(id),
     shared: (id, to) => linkShared.heard(id, to),
   });
@@ -573,6 +586,7 @@ export function serve({
     board: new LinkBoard({ db, self }),
     mine: new LinkMine({ db, self }),
     shared: linkShared,
+    self,
     pairing: linking,
     arrived: (id) => linkClient.arrived(id),
   });

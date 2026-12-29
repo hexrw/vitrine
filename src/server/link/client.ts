@@ -67,8 +67,10 @@ export interface MineView extends Pick<LinkView, 'state' | 'seenAt' | 'why' | 'l
   said: LinkMine | null;
 }
 
-/** What others do with a line: the shared rows (shared.ts). */
+/** What others do with a line: the shared rows (shared.ts), the notifications (notices.ts). */
 export interface LineHears {
+  /** What waits there is another list than it was; `before` null: heard for the first time. */
+  mine?: (id: string, before: LinkMine | null, after: LinkMine) => void;
   /** It is live, or this computer may do more there than it knew. */
   live?: (id: string) => void;
   /** That computer has shared rows up to this place. */
@@ -201,10 +203,16 @@ export class LinkClient {
     return line?.state === 'live' && (line.level === 'work' || line.level === 'host');
   }
 
-  /** One request of the link itself with a body, on a live line; null when there is none. */
-  async post(id: string, what: string, timeoutMs: number, body: unknown): Promise<Response | null> {
+  /** One request of the link itself on a live line, a write when it has a body; null without one. */
+  async request(
+    id: string,
+    what: string,
+    timeoutMs: number,
+    body?: unknown,
+  ): Promise<Response | null> {
     const line = this.#lines.get(id);
-    if (line?.state !== 'live') return null;
+    if (line === undefined || (line.state !== 'live' && !line.asking)) return null;
+    if (body === undefined) return this.#ask(line, what, timeoutMs);
     return this.#ask(line, what, timeoutMs, undefined, null, 'POST', JSON.stringify(body));
   }
 
@@ -713,8 +721,10 @@ export class LinkClient {
     this.#heard(line);
     const at = this.#now();
     line.mineEtag = res.headers.get('etag');
+    const before = line.mine?.said ?? null;
     line.mine = { at, ahead: said.now - at, said };
     line.dirty = true;
+    this.#hears.mine?.(line.id, before, said);
     this.#tell();
   }
 }

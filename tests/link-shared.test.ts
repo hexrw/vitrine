@@ -39,7 +39,7 @@ class One {
       everyMs: 20,
       client: {
         mayWorkOn: () => this.reachable && this.level !== 'look',
-        post: async (_, __, ___, body) => {
+        request: async (_, __, ___, body) => {
           this.asked++;
           const asked = readRequest(JSON.parse(JSON.stringify(body)));
           if (!asked || !this.other?.other) return null;
