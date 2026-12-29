@@ -28,8 +28,8 @@ import {
 import { createRecord } from '../src/core/records.ts';
 import * as t from '../src/core/schema.ts';
 import { importHistory } from '../src/core/sessions.ts';
-import { listSessions } from '../src/core/store.ts';
-import { listTodo } from '../src/core/todo.ts';
+import { ensureSession, listSessions } from '../src/core/store.ts';
+import { listTodo, putOffTodo } from '../src/core/todo.ts';
 
 const ROOT = mkdtempSync(join(tmpdir(), 'vitrine-moves-'));
 const kept = { home: process.env.VITRINE_HOME, claude: process.env.CLAUDE_CONFIG_DIR };
@@ -166,6 +166,17 @@ describe('where a session is', () => {
     expect(waits()).toEqual([[record.id], 1]);
     setMove(db, id, { state: 'over', step: 9, there: 'arrived', post: post(1) });
     expect(waits()).toEqual([[], 0]);
+  });
+
+  test('gone: one put off is not taken from the count of what waits here', () => {
+    const later = createRecord(db, SID, { kind: 'question', text: 'Which one?' }, 'agent');
+    ensureSession(db, 'stays-here', {});
+    createRecord(db, 'stays-here', { kind: 'question', text: 'And here?' }, 'agent');
+    putOffTodo(db, [later?.id ?? ''], Date.now() + 3_600_000);
+    expect(desktopNow(db, []).count).toBe(1);
+    move('out', { state: 'over', step: 9, there: 'arrived', post: post(1) });
+    expect(listTodo(db, 'open').later).toEqual([]);
+    expect(desktopNow(db, []).count).toBe(1);
   });
 
   test('coming back it stays away until it has arrived, and is then here again', () => {

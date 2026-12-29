@@ -15,6 +15,8 @@ export const LATER_VIA = 'later';
 export const LATER_GRACE_MS = 3 * DAY;
 
 export interface PutOff {
+  /** The session the item is of. */
+  sessionId: string;
   reminderId: string;
   entryId: string;
   /** Away until then; null once it is back. */
@@ -35,6 +37,7 @@ export function putOffs(db: Db): Map<string, PutOff> {
   const rows = db
     .select({
       id: t.workRecords.id,
+      sessionId: t.workRecords.sessionId,
       reminderId: t.reminders.id,
       entryId: t.schedules.id,
       state: t.schedules.state,

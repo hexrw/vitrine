@@ -387,11 +387,15 @@ export function leaveAutomation(db: Db, key: string, now = Date.now()): boolean 
 
 /** How many of each the open view lists beside the sessions' own items (BoardResponse.todo). */
 export function todoCounts(db: Db, now = Date.now()): TodoCounts {
+  // Those of a session that has moved to another computer are not among the open ones either.
+  const elsewhere = notShown(db);
   return {
     reminders: dueReminders(db).length,
     automation: automationWaiting(db, now).length,
     improvements: todoImprovements(db).length,
-    later: [...putOffs(db).values()].filter((off) => off.until !== null).length,
+    later: [...putOffs(db).values()].filter(
+      (off) => off.until !== null && !elsewhere.has(off.sessionId),
+    ).length,
   };
 }
 
