@@ -65,7 +65,7 @@ export function OwnerBubble({
         )}
         {children}
       </div>
-      <span className="fact flex h-(--chat-leading) items-center gap-1 pr-2.5 pl-2">{aside}</span>
+      <span className="fact flex h-(--chat-leading) items-center gap-1 px-2">{aside}</span>
     </div>
   );
 }
