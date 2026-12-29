@@ -26,6 +26,7 @@ import {
   computerMay,
   LINK_PAIR,
   RELAY_MAY,
+  relayAnswer,
   relayReach,
 } from '../src/server/computer-may.ts';
 import {
@@ -1424,8 +1425,17 @@ describe('the server with remote access on (test only)', () => {
 
   test('may a computer at Look, Work, Host have it run here? Every route is answered for', async () => {
     const routes = own();
-    const undecided = routes.filter((r) => relayReach(r.method, r.path) === null).map(named);
-    expect(undecided.map((route) => `${route}: ${DECIDE_COMPUTER}`)).toEqual([]);
+    // By the path it is registered under: a row for `:id` answers for no fixed path beside it, though
+    // a request for that one looks the same (computer-may.ts, relayAnswer).
+    const undecided = (of: readonly { method: string; path: string }[]) =>
+      of.filter((r) => relayAnswer(r.method, r.path) === null).map(named);
+    expect(undecided(routes).map((route) => `${route}: ${DECIDE_COMPUTER}`)).toEqual([]);
+    const later = [
+      { method: 'GET', path: '/api/sessions/export' },
+      { method: 'GET', path: '/api/projects/logins' },
+      { method: 'POST', path: '/api/reminders/import' },
+    ];
+    expect(undecided(later)).toEqual(later.map(named));
     // What a level gives is a route that exists, by the name it is registered under.
     const given = RELAY_MAY.filter(({ may }) => may !== 'never').flatMap(({ rules }) => rules);
     const names = routes.map(named);

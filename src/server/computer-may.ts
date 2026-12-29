@@ -2,7 +2,8 @@
 // refuse by default. The gate asks them for every request that carries a link's key
 // (src/server/gate.ts, check `computer`), with the level this computer keeps for the one calling. A
 // route no row names is refused at every level, so a new one is, too; tests/gate.test.ts asks for
-// each route the server registers, at each level, and fails for one no row answers for.
+// each route the server registers, at each level, and fails for one no row answers for by the path
+// it is registered under (`relayAnswer`).
 //
 //   look   titles, states, what waits, and that something changed: the wire's own routes alone
 //   work   conversations, cards, files and usage; answering, prompting, a terminal, stopping,
@@ -16,7 +17,7 @@
 import { LEVELS } from '../core/computers.ts';
 import type { ComputerLevel } from '../shared/types.ts';
 import { AT_PREFIX, LINK_PREFIX, relayTarget } from './link/paths.ts';
-import { macOnlyRoute, matches, pathForms, type RouteRule } from './mac-only.ts';
+import { covers, macOnlyRoute, matches, pathForms, type RouteRule } from './mac-only.ts';
 
 export { LINK_PAIR, LINK_PREFIX } from './link/paths.ts';
 
@@ -386,6 +387,19 @@ export function relayReach(method: string, path: string): Reach | null {
     if (rules.some((rule) => matches(rule, method, path))) reach = may;
   }
   return reach;
+}
+
+/**
+ * What the rows say of a route as registered: those for its own path, or for an area it is in, the
+ * strictest of them; null when there is none. Asked by the test over every route: a row for `:id`
+ * would give a later fixed path beside it as well (`/api/sessions/export`), and nobody would have
+ * decided that (as routeAnswer in mac-only.ts).
+ */
+export function relayAnswer(method: string, path: string): Reach | null {
+  if (!/^\/(api|files)\//.test(path) || macOnlyRoute(method, path)) return 'never';
+  const found = RELAY_MAY.filter(({ rules }) => rules.some((rule) => covers(rule, method, path)));
+  const at = Math.max(...found.map(({ may }) => STRICTER.indexOf(may)));
+  return STRICTER[at] ?? null;
 }
 
 const reaches = (level: ComputerLevel, from: Reach | null): boolean =>
