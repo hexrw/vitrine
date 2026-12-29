@@ -240,7 +240,6 @@ export function SentBubble({
     <OwnerBubble
       text={text}
       tone={failed ? 'failed' : 'sent'}
-      className="gap-1"
       data-chat-sent={sent.starting ? 'starting' : sent.state}
     >
       <Attachments files={files} />
