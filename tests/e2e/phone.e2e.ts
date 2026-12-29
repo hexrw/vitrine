@@ -995,7 +995,8 @@ test('scrolling: on Sessions the list scrolls; its bar and the bar at the bottom
     for (const title of ['Scroll one', 'Scroll two', 'Scroll three', 'Scroll four']) {
       made.push(await s.start(title));
     }
-    await page.setViewportSize({ width: 390, height: 340 });
+    // Four lines of 44 px and their heading need 220 px: more than the bars leave of this.
+    await page.setViewportSize({ width: 390, height: 290 });
     await page.goto('/sessions');
     const list = page.locator('[data-page-scroll="list"]');
     await expect(list).toBeVisible();
