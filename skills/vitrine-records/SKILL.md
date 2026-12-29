@@ -77,7 +77,7 @@ Record it the moment the user tells you, in their terms: approved, rejected or c
 - Never infer it from silence or from a missing objection.
 - Answers given through Claude Code's own question dialog, plan approval and permission prompts are read from the transcript; do not record those.
 - An answer the user gives in Vitrine arrives as a prompt or with their next prompt, naming the question ("Vitrine: the owner answers your question q1 (record …)"); Vitrine has already marked q1 answered: act on it, record nothing for it.
-- When acceptance rests on the user's own check, record it as theirs (`vitrine human --checked --re c1`), not as your `vitrine verify`. The card shows it as their check.
+- When acceptance rests on the user's own check, record it as theirs (`vitrine human --checked --re c1`), not as your `vitrine verify`. It shows as your report of it, and counts as their check only once they press **Confirm** on the session's page; until then the session still waits for their check.
 
 ## Task types
 

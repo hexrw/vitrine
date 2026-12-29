@@ -42,7 +42,7 @@ Open items expire after **Expire open items after** (`todoExpiryDays`, 30 days) 
 
 ## Check finished work
 
-A session's page opens with its **Verified** block: what was checked and how. Press **Looks right**, or **Not right** with a note; the session hears it at its next prompt. When you told a session in the chat that you checked its work, the block says "The session recorded that you checked it" with its words, and the card "Recorded as checked by you": press **Looks right** to make it your own word.
+A session's page opens with its **Verified** block: what was checked and how. Press **Looks right**, or **Not right** with a note; the session hears it at its next prompt. When you told a session in the chat that you checked its work, the block says "The session says you checked it: looks right" with its words, and the card "Reported as checked by you". It counts as your check, and the session stops waiting for one, once you press **Confirm** there. **That is not what I said** takes the report back and tells the session.
 
 ## Put something off
 
