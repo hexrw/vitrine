@@ -189,7 +189,8 @@ function SwitcherRow({
             icon={s.icon}
             label={name}
             seed={s.claudeSessionId ?? s.id}
-            className="mr-1 inline-grid size-[0.875rem] align-middle"
+            size="line"
+            className="mr-1 inline-grid align-[-2px]"
           />
         )}
         {ticket && (

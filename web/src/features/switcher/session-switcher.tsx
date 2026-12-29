@@ -75,7 +75,7 @@ export function SessionSwitcher({
                         icon={current.icon}
                         label={current.title}
                         seed={current.seed}
-                        className="size-[0.875rem]"
+                        size="line"
                       />
                     )}
                     <span data-switcher-title="" className="min-w-0 truncate font-semibold">

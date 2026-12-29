@@ -641,7 +641,7 @@ function GroupHeading({
             className={cn('size-3 text-muted-foreground', !group.collapsed && 'rotate-90')}
           />
         </span>
-        {project?.icon && <IconMark {...projectMark(project)} className="mr-0.5 size-[0.875rem]" />}
+        {project?.icon && <IconMark {...projectMark(project)} size="line" className="mr-0.5" />}
         <span className="min-w-0 truncate font-semibold">{group.label}</span>
         {group.key === NEEDS_KEY ? (
           // In words: To do counts more than the sessions that ask now, so a bare number would read
@@ -1316,7 +1316,8 @@ function Row({
                     icon={session.icon}
                     label={name}
                     seed={session.claudeSessionId ?? session.id}
-                    className="mr-1 inline-grid size-[0.875rem] align-middle"
+                    size="line"
+                    className="mr-1 inline-grid align-[-2px]"
                   />
                 )}
                 {/* A real space after the key, so the row reads "PRJ-123 Coupon rounding" to a

@@ -30,14 +30,17 @@ const DRAWN: Record<Shape, string> = {
   working: 'size-[0.5rem] rounded-full bg-mark-busy',
   idle: `size-[0.5rem] ${RING}`,
   asleep: 'h-[1.5px] w-[0.5rem] bg-mark-quiet',
-  failed: 'text-destructive',
+  failed: '',
   elsewhere: `grid size-[0.625rem] place-items-center ${RING}`,
-  done: 'text-mark-quiet',
+  done: '',
 };
 
 function inside(shape: Shape): ReactNode {
-  if (shape === 'failed') return <X className="size-[0.75rem]" strokeWidth={2.25} />;
-  if (shape === 'done') return <Check className="size-[0.75rem]" strokeWidth={2.25} />;
+  // The colour on the drawing itself: a menu's line sets the colour of an icon that has none.
+  if (shape === 'failed')
+    return <X className="size-[0.75rem] text-destructive" strokeWidth={2.25} />;
+  if (shape === 'done')
+    return <Check className="size-[0.75rem] text-mark-quiet" strokeWidth={2.25} />;
   if (shape === 'elsewhere') return <span className="size-[3px] rounded-full bg-mark-quiet" />;
   return null;
 }

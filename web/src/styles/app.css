@@ -131,6 +131,8 @@
   --busy: #1f9d55;
   --waiting: #e06c00;
   --waiting-wash: #fdf1e3;
+  /* The edge of what waits, the one lifted thing on a page: seen before it is read, both themes. */
+  --waiting-edge: color-mix(in srgb, var(--mark-waiting) 60%, var(--input));
   --waiting-ink: #8a4300;
   --idle: #7b847f;
   --ended: #c3cac6;
@@ -729,6 +731,8 @@
    * a button's data-variant too, so it is left out of the filled ones.
    */
   .rounded-full,
+  [cmdk-group-heading],
+  [data-slot$="-menu-label"],
   [data-slot="badge"],
   [data-slot="tabs-trigger"],
   [data-slot="kbd"],
@@ -1055,15 +1059,21 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
   [data-icon-mark="icon"] {
     background: color-mix(in srgb, currentColor var(--icon-tile), transparent);
   }
+  [data-icon-mark="icon"][data-icon-size="line"] {
+    --icon-part: 100%;
+    background: none;
+  }
+  /* Nothing chosen: no colour of its own, which would say something. */
   [data-icon-mark="default"] {
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 38%, transparent);
+    --icon-ink: var(--muted-foreground);
+    box-shadow: inset 0 0 0 1px var(--input);
   }
   /* The drawing (an icon, or a default's letter), as a mask: an SVG drawn as an image can neither
      run nor load anything. */
   [data-icon-mark] > [data-icon-glyph] {
-    width: 62%;
-    height: 62%;
-    background: currentColor;
+    width: var(--icon-part, 62%);
+    height: var(--icon-part, 62%);
+    background: var(--icon-ink, currentColor);
     -webkit-mask: var(--glyph) center / contain no-repeat;
     mask: var(--glyph) center / contain no-repeat;
   }
@@ -1251,14 +1261,15 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
   line-height: 1.3;
   letter-spacing: -0.01em;
 }
+/* On the scale: the text's title one step up, its sections by weight and the room above them. */
 .prose-report h1 {
-  font-size: 1.2em;
+  font-size: var(--text-lg);
 }
-.prose-report h2 {
-  font-size: 1.1em;
+.prose-report :is(h2, h3, h4, h5, h6) {
+  font-size: 1em;
 }
 .prose-report :is(h3, h4, h5, h6) {
-  font-size: 1em;
+  margin-top: 1em;
 }
 .prose-report ul {
   list-style: disc;
@@ -1285,7 +1296,7 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
   background: var(--fill);
   padding: 0.08em 0.3em;
   font-family: var(--font-mono);
-  font-size: 0.93em;
+  font-size: var(--prose-code, var(--text-sm));
 }
 .prose-report pre {
   overflow-x: auto;
@@ -1311,6 +1322,7 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
   border-top: 1px solid var(--border);
 }
 .prose-report .prose-table {
+  --prose-code: var(--text-xs);
   overflow-x: auto;
 }
 .prose-report table {
@@ -1346,6 +1358,7 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
 }
 /* A subagent's step in the chat view: the same reading, smaller. */
 .prose-report.chat-prose-small {
+  --prose-code: var(--text-xs);
   font-size: var(--text-sm);
   line-height: var(--text-sm--line-height);
 }
