@@ -1,5 +1,10 @@
 import { describe, expect, test } from 'bun:test';
-import type { ComputersResponse, LinkedComputer, LinkedSession } from '@shared/types';
+import type {
+  ComputerLevel,
+  ComputersResponse,
+  LinkedComputer,
+  LinkedSession,
+} from '@shared/types';
 import { computerGroups } from './computer-rows';
 import {
   codeNow,
@@ -109,7 +114,13 @@ describe('a linked computer’s state', () => {
 
   test('what it may do here, and until when', () => {
     expect(mayLine(computer(), when)).toContain('until at 9000');
-    expect(mayLine(computer({ keyUntil: null }), when)).toBe(COMPUTERS.may);
+    expect(mayLine(computer({ keyUntil: null }), when)).toBe(`${COMPUTERS.may.look}.`);
+    // As far as its level here goes, and no less than that.
+    const at = (level: ComputerLevel) => mayLine(computer({ level }), when);
+    expect(at('look')).toContain('look at the sessions here, until');
+    expect(at('work')).toContain('use their terminals');
+    expect(at('work')).not.toContain('start');
+    expect(at('host')).toContain('start new ones, until');
     expect(mayLine(computer({ callsHere: false, keyUntil: null }), when)).toBe(
       COMPUTERS.mayNothing,
     );

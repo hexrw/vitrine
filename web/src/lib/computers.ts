@@ -60,11 +60,12 @@ export function stateLine(
 
 /** What the other computer may do here, and until when it is let in. */
 export function mayLine(
-  computer: Pick<LinkedComputer, 'callsHere' | 'keyUntil'>,
+  computer: Pick<LinkedComputer, 'callsHere' | 'keyUntil' | 'level'>,
   when: When,
 ): string {
   if (!computer.callsHere) return COMPUTERS.mayNothing;
-  return computer.keyUntil === null ? COMPUTERS.may : COMPUTERS.mayUntil(when(computer.keyUntil));
+  const may = COMPUTERS.may[computer.level];
+  return computer.keyUntil === null ? `${may}.` : COMPUTERS.mayUntil(may, when(computer.keyUntil));
 }
 
 /** What ending the link stops, for the question before it. */

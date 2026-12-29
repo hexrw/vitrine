@@ -2,7 +2,7 @@
 // computer's sessions, and the palette's entries. What the server refuses, and why a computer
 // cannot be reached, comes from the server in a sentence of its own. "This Mac" is the computer
 // Vitrine runs on; the other one is never called a Mac.
-import type { LinkedComputerState, MachineKind } from '@shared/types';
+import type { ComputerLevel, LinkedComputerState, MachineKind } from '@shared/types';
 
 /** What a computer is, after its name. */
 const KIND: Readonly<Record<MachineKind, string>> = {
@@ -92,9 +92,14 @@ export const COMPUTERS = {
   linkedOn: (kind: MachineKind, when: string) =>
     `${kind === 'server' ? 'A server' : 'Your own computer'}, linked ${when}`,
   notRead: 'The linked computers could not be read. Reload the page to try again.',
-  may: 'It may look at the sessions here.',
-  mayUntil: (when: string) =>
-    `It may look at the sessions here, until ${when} unless it asks again before then.`,
+  /** What it may do here, by the level this computer gave it; a full stop or a date follows. */
+  may: {
+    look: 'It may look at the sessions here',
+    work: 'It may read the sessions here, answer and prompt them, use their terminals and stop them',
+    host: 'It may read the sessions here, answer and prompt them, use their terminals, stop them and start new ones',
+  } satisfies Record<ComputerLevel, string>,
+  mayUntil: (may: string, when: string) =>
+    `${may}, until ${when} unless it asks again before then.`,
   mayNothing: 'It may do nothing here.',
 
   // Ending a link.
