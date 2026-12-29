@@ -4,7 +4,7 @@ import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Db } from '../src/core/db.ts';
-import type { MergedAsker } from '../src/core/worktree-forge.ts';
+import type { MergedAsker, MergedSaid } from '../src/core/worktree-forge.ts';
 import type { GitAnswer } from '../src/core/worktree-git.ts';
 import { changingFile, overlapsNow, overlapsWith } from '../src/core/worktree-overlaps.ts';
 import { WorktreeSizes } from '../src/core/worktree-size.ts';
@@ -38,7 +38,8 @@ afterAll(fake.clean);
 const merged: MergedAsker = async (_, branches) => {
   asked++;
   const pull = { number: 12, url: 'https://github.com/acme/shop/pull/12' };
-  return new Map(branches.map(({ branch }) => [branch, { merged: 'yes', pull, note: null }]));
+  const yes: MergedSaid = { merged: 'yes', pull, note: null };
+  return new Map(branches.map(({ branch }) => [branch, yes]));
 };
 
 function call(answers: Record<string, GitAnswer> = {}) {
@@ -146,6 +147,7 @@ describe('the owner’s changes', () => {
     const list = (await ask('GET', '/api/worktrees?project=p1')).body;
     expect(list.removed).toMatchObject([{ name: 'cart', branch: 'worktree-cart' }]);
     expect(JSON.stringify(list.removed)).not.toContain('checkout');
+    expect(list.setup).toBeNull();
     const undo = await ask('POST', '/api/worktrees/undo', { headers: OWNER, body: { id: 'nope' } });
     expect(undo).toMatchObject({ status: 404, body: { error: expect.stringContaining('undone') } });
     const setup = { project: 'p1', command: 'npm ci' };

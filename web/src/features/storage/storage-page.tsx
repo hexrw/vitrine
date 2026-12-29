@@ -31,6 +31,7 @@ import { Switch } from '@/components/ui/switch';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { onlyOnMac } from '@/features/remote/caller';
 import { OnMac } from '@/features/remote/on-mac';
+import { WorktreeGroup } from '@/features/worktrees/worktree-group';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { ago, bytes } from '@/lib/format';
@@ -418,6 +419,9 @@ function StorageBody({
         </h2>
         <Largest items={data.largest} now={now} />
       </section>
+
+      {/* Not in Vitrine's own folder, but where a person looks for what takes space. */}
+      <WorktreeGroup sizes now={now} className="mt-5" />
 
       <div className="mt-5 grid grid-cols-1 items-start gap-5 xl:grid-cols-2">
         <section aria-labelledby="storage-cleanup">

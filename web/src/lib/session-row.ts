@@ -11,6 +11,7 @@ import type {
   SessionsNowResponse,
   TodoDialog,
 } from '@shared/types';
+import { overlapSentence } from '@shared/worktree-words';
 import { cacheState, cacheWords } from './cache';
 import { contextFigure, contextMeaning } from './context';
 import { stamp } from './format';
@@ -110,14 +111,16 @@ export function secondLine(
   if (rowFailed(s, now)) return { text: endedLabel(s), tone: 'plain' };
   const state = stateOf(s);
   if (state === 'needs') return { text: asks ?? line.text, tone: 'waiting' };
+  const shared = overlapSentence(s.overlaps);
   if (state === 'working' || state === 'elsewhere' || wakeWords(s)) {
-    return { text: line.text, tone: 'plain' };
+    return { text: [line.text, shared].filter(Boolean).join(' · '), tone: 'plain' };
   }
   // Its state is the mark's to say, so neither of these names it.
   const due = isArchived(s) ? null : dueWakeUp(s, now);
   if (due) return { text: due, tone: 'plain' };
   const restart = restartWords(s);
-  return restart?.interrupted ? { text: restart.words, tone: 'plain' } : null;
+  if (restart?.interrupted) return { text: restart.words, tone: 'plain' };
+  return shared && !isArchived(s) ? { text: shared, tone: 'plain' } : null;
 }
 
 /**
@@ -343,6 +346,7 @@ export function rowDetails(
     state,
     doing?.browser && line.text !== USING_BROWSER ? USING_BROWSER : null,
     restart && !restart.interrupted ? restart.words : null,
+    overlapSentence(s.overlaps),
     rowPlace(s, byProject),
     ...FACT_ORDER[stateOf(s)].map((fact) => known[fact]),
     TERMINAL.activeAgo(stamp(activeAtOf(s), now)),

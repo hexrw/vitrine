@@ -26,7 +26,6 @@ import {
   readWorktreeList,
 } from './worktree-git.ts';
 import { type SessionPlace, sessionPlaces, sessionsByTree } from './worktree-sessions.ts';
-import { setupOf } from './worktree-setup.ts';
 import { verdictOf } from './worktree-verdict.ts';
 
 /** Most worktrees of one checkout that are read; the rest are counted. */
@@ -306,7 +305,6 @@ export async function readCheckout(
     base: null,
     trees: [],
     more: 0,
-    setup: setupOf(db, checkout.project.id),
     problem: null,
   } satisfies WorktreeCheckout;
   const list = await git(checkout.path, ['worktree', 'list', '--porcelain']);

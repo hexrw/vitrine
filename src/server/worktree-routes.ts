@@ -15,7 +15,7 @@ import {
   removeWorktree,
   undoRemoval,
 } from '../core/worktree-remove.ts';
-import { removedTrees, setSetup } from '../core/worktree-setup.ts';
+import { removedTrees, setSetup, setupOf } from '../core/worktree-setup.ts';
 import { WorktreeSizes } from '../core/worktree-size.ts';
 import {
   listProjectWorktrees,
@@ -131,7 +131,12 @@ export function worktreeRoutes(
     const removed = removedTrees(db, deps.now())
       .filter((r) => !project || r.projectId === project)
       .map(({ checkout: _, head: __, ...r }) => r);
-    return c.json({ checkouts, removed, now: deps.now() } satisfies WorktreesResponse);
+    return c.json({
+      checkouts,
+      removed,
+      ...(project ? { setup: setupOf(db, project) } : {}),
+      now: deps.now(),
+    } satisfies WorktreesResponse);
   });
 
   app.get(`${WORKTREES_PATH}/size`, async (c) => {

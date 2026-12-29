@@ -33,3 +33,11 @@ export function overlapsLine(
   const others = rest.length > 0 ? `; and in ${rest.length} more` : '';
   return `${overlapWords(first)}${others}`;
 }
+
+/** The same as a sentence of its own. */
+export function overlapSentence(
+  overlaps: readonly WorktreeOverlap[] | null | undefined,
+): string | null {
+  const line = overlapsLine(overlaps);
+  return line && line.charAt(0).toUpperCase() + line.slice(1);
+}

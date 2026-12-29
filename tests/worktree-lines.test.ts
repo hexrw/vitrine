@@ -36,7 +36,6 @@ const checkout = (more: Partial<WorktreeCheckout>): WorktreeCheckout => ({
   base: 'origin/main',
   trees: [],
   more: 0,
-  setup: null,
   problem: null,
   ...more,
 });

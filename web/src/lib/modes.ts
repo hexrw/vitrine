@@ -153,6 +153,7 @@ export const PALETTE = {
   usage: 'both',
   data: 'mac',
   storage: 'advanced',
+  worktrees: 'advanced',
   guide: 'both',
   settings: 'both',
   // Settings' Remote access, and Pair a device there: in both modes, as the group is.

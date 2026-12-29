@@ -5865,6 +5865,8 @@ export interface HostedStartResponse {
   where: HostedStartWhere;
   /** The first prompts of its latest sessions, newest first, each once. */
   recentPrompts: string[];
+  /** Its command for a new worktree, which the owner runs in it (docs/worktrees.md); null when none is set. */
+  setup?: string | null;
 }
 
 /** A new worktree, made as `claude --worktree <name>` makes one. */
@@ -12157,8 +12159,6 @@ export interface WorktreeCheckout {
   trees: Worktree[];
   /** There are more than are listed. */
   more: number;
-  /** The command for a new worktree of the project; null when none is set. */
-  setup: string | null;
   /** Why the list could not be read. */
   problem: string | null;
 }
@@ -12183,6 +12183,8 @@ export interface WorktreeRemoved {
 export interface WorktreesResponse {
   checkouts: WorktreeCheckout[];
   removed: WorktreeRemoved[];
+  /** With a project: its command for a new worktree, null when none is set. */
+  setup?: string | null;
   now: number;
 }
 

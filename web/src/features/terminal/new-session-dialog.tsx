@@ -85,6 +85,7 @@ import {
   useCreateWorktree,
 } from '@/api/hosted';
 import { boardQuery, projectsQuery, settingsQuery } from '@/api/queries';
+import { CopyButton } from '@/components/copy-button';
 import { IconMark } from '@/components/icon-mark';
 import { LINE_GRID, Line } from '@/components/line';
 import { StateShape } from '@/components/state-shape';
@@ -125,6 +126,7 @@ import { modEnter } from '@/lib/composing';
 import { chooseFolder, desktopBridge } from '@/lib/desktop-app';
 import { ago } from '@/lib/format';
 import { TERMINAL } from '@/lib/glossary-terminal';
+import { WORKTREES } from '@/lib/glossary-worktrees';
 import { folderName, hostedTitle, shortPath } from '@/lib/hosted';
 import {
   defaultProject,
@@ -1128,6 +1130,23 @@ function NewTab({
               />
             )}
           </fieldset>
+        )}
+        {/* What the project's new worktrees need first: shown, and never run by Vitrine. */}
+        {mode === 'project' && where?.kind === 'new' && info.data?.setup && (
+          <div data-worktree-setup="" className="flex min-w-0 items-center gap-2 px-3 py-2 text-sm">
+            <div className="min-w-0 flex-1">
+              <p className="text-muted-foreground text-xs">{WORKTREES.setupHint}</p>
+              <code className="block truncate font-mono text-xs" title={info.data.setup}>
+                {info.data.setup}
+              </code>
+            </div>
+            <CopyButton
+              text={info.data.setup}
+              what="the setup command"
+              label={WORKTREES.setupCopy}
+              className="pointer-coarse:size-11"
+            />
+          </div>
         )}
         {mode !== 'github' && !opening && <StartFacts state={startOptions} />}
         {mode !== 'github' && (

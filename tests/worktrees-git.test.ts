@@ -27,7 +27,7 @@ import {
 } from '../src/core/worktree-remove.ts';
 import { WorktreeSizes } from '../src/core/worktree-size.ts';
 import { listProjectWorktrees, readerDeps } from '../src/core/worktrees.ts';
-import { child } from './child.ts';
+import { child } from './run-cli.ts';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'vitrine-worktrees-git-')));
 const before = process.env.VITRINE_HOME;
