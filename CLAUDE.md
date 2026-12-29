@@ -72,7 +72,7 @@ cd web/dist && grep -oE '(src|href)="/assets/[^"]+\.js"' index.html | cut -d'"' 
 
 **The page**
 - One way to draw a thing: `Line`, `StateShape`, `PageFrame`, `ListDetail`, `EmptyLine` (`web/src/components/`), `CardFace` for a session, `Group` and `Row` as in Settings, stock shadcn controls (`components/ui/`, never edited). Colours and sizes are tokens in `styles/app.css`. Orange means "waits on you"; a state has a shape or a word too, never colour alone.
-- `web/src/lib/` imports nothing from `components/` or `features/` and uses no DOM types: its tests are typechecked without either, and a `.ts` that reaches a `.tsx` fails CI with TS6142.
+- `web/src/lib/` imports nothing from `components/` or `features/` and uses no DOM types: its tests are typechecked without either, and a `.ts` that reaches a `.tsx` fails CI with TS6142. `web/src/lib/imports.test.ts` names the line.
 - Every label comes from a glossary (`web/src/lib/glossary*.ts`) or the settings registry: one word per concept. Specs find things by these words, so search `tests/e2e` for the old ones.
 - The first load stays under 200 kB: pages load through `lazyRouteComponent`, heavy parts through `web/src/lazy.ts`, and what the shell imports is loaded whole.
 - `@xterm/xterm` and `@xterm/addon-webgl` are pinned and patched (`web/patches/`); an upgrade makes the patch again.
