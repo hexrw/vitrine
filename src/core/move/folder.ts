@@ -121,6 +121,8 @@ export const FOLDER_PART = 'folder.tar';
 export interface FolderPack {
   kind: 'folder';
   archive: Part;
+  /** The folder here. */
+  top: string;
   /** One hash of all that went (treeHash): for a move back. */
   hash: string;
   /** The `.env` files that went, by name. */
@@ -152,7 +154,7 @@ export async function packFolder({
     leave: leaving(take),
     maxBytes: max,
   });
-  return { kind: 'folder', archive: part, hash, take: [...take] };
+  return { kind: 'folder', archive: part, top: facts.top, hash, take: [...take] };
 }
 
 /** Where a folder goes there, written down before anything is done. */

@@ -211,6 +211,17 @@ describe('the branch there', () => {
     expect(four.arrival.branch).toMatchObject({ name: 'main-moved-3', instead: 'main' });
   });
 
+  test('held by a worktree whose folder was removed by hand: free again', async () => {
+    const two = await twoCheckouts();
+    await dirtyWork(two.here);
+    const top = join(two.base, 'removed');
+    await carry(two.here, { repo: two.there, top });
+    rmSync(top, { recursive: true });
+    const again = await carry(two.here, { repo: two.there, top });
+    expect(again.arrival.branch).toMatchObject({ name: 'feature/footer', instead: null });
+    expect(await statusOf(top)).toBe(await statusOf(two.here));
+  });
+
   test('none here (a detached HEAD): none there', async () => {
     const two = await twoCheckouts();
     await git(two.here, 'checkout', '--quiet', '--detach');

@@ -101,6 +101,26 @@ On the terminal bridge (the terminal token).
 
 **A list of this computer's sessions** takes them from `useComputerRows(ready)`, with the choices of a filter by computer; both are empty while none is linked. `ready` is true once the list's own sessions stand, so the first load asks nothing of it.
 
+## Moving a session: the core
+
+`src/core/move/` packs a session on the computer it leaves and unpacks it on the one it goes to, as functions over folders and a store. Nothing calls it yet: no route, no command and no page moves a session.
+
+| File | What it does |
+|---|---|
+| `plan.ts` | What stands in the way, goes, stays and is lost, from facts of both computers (`planMove`); the nine steps as functions over one record (`nextAct`, `stepDone`, `stepFailed`, `cancelMove`, `otherSaid`, `keepHere`); the signpost's shape. Pure |
+| `conversation.ts` | Claude Code's file of the conversation and the `<id>/` folder beside it, byte for byte, into the project folder of the new folder; that folder's name (`projectFolderName`), for a path over 200 characters too |
+| `git.ts` | Commits no remote has, the index and the files in one bundle; put back as uncommitted work. Nothing is pushed |
+| `folder.ts` | A folder in no repository, as an archive up to 1 GB, never a home folder |
+| `records.ts` | The word for each column that names a session (`MOVE_COLUMNS`), the rows that go as one JSON document, their import in one transaction |
+| `parts.ts` | A part and its SHA-256, trees of files in a tar, `MoveError` and its codes |
+| `pack.ts` | All of it together: `packSession`, `placeSession`, `unpackSession`, `undoSession`, `settleSession`, `tidySession` |
+
+- **Placed first, then done.** `placeSession` works out every path, branch and replaced file and refuses what cannot go there. Its answer is plain data, to be written down before `unpackSession` begins; `undoSession` needs that alone, however far the unpack got, and does no harm twice.
+- **Nothing written since is deleted.** An undo leaves a worktree somebody has worked in, and keeps a conversation that went on, and says where (`kept`).
+- **Awake in one place.** Once the start on the other computer was asked for, only its word lets the session wake here again (`mayWakeHere`).
+- **A new column that names a session** needs its word in `MOVE_COLUMNS` beside its rule in `SESSION_COLUMNS`; `tests/move-records.test.ts` fails without it. A table of the word `goes` is exported by that word alone, so look at what its rows hold: nothing secret may go.
+- **Usage is counted once.** What is read from the transcript is read again on the other computer and dropped here by `leaveRecords`. The transcript stays, so the importers must be kept from the session in the same transaction, or they read it all again.
+
 ## Two on one machine
 
 For a test, or a look: two data folders, two Claude Code folders, two ports, and `VITRINE_LINK_LOOPBACK=1` on both, which lets a link go over plain http to `127.0.0.1` and lets a code be made with remote access off. No install sets it.
@@ -112,8 +132,8 @@ VITRINE_LINK_LOOPBACK=1 VITRINE_COMPUTER_NAME=Second VITRINE_HOME=/tmp/second \
 
 ## Tests
 
-`tests/computer.test.ts`, `tests/computers.test.ts` (the id, the keys, the record), `tests/gate.test.ts` (the check, every route), `tests/link-pairing.test.ts` (linking and ending, both sides in one process), `tests/link-board.test.ts` (the rows), `tests/link-client.test.ts` (the lines), `tests/computer-routes.test.ts` (the page's routes), `tests/link.test.ts` (two processes), `tests/e2e/computers.e2e.ts` (two servers, two browsers; the second case through Settings), `web/src/lib/computers.test.ts` (the states, the rows, the filter, a shown code).
+`tests/computer.test.ts`, `tests/computers.test.ts` (the id, the keys, the record), `tests/gate.test.ts` (the check, every route), `tests/link-pairing.test.ts` (linking and ending, both sides in one process), `tests/link-board.test.ts` (the rows), `tests/link-client.test.ts` (the lines), `tests/computer-routes.test.ts` (the page's routes), `tests/link.test.ts` (two processes), `tests/e2e/computers.e2e.ts` (two servers, two browsers; the second case through Settings), `web/src/lib/computers.test.ts` (the states, the rows, the filter, a shown code). A session's move: `tests/move-conversation.test.ts`, `tests/move-git.test.ts` (real git in temporary repositories), `tests/move-records.test.ts`, `tests/move-plan.test.ts` (each step broken once) and `tests/move.test.ts` (a whole move there and back on one machine).
 
 ## Not built yet
 
-Acting on a session from the other computer (the levels `work` and `host`), changing the keys each week, choosing a level, the person's arrangements in step, moving a session.
+Acting on a session from the other computer (the levels `work` and `host`), changing the keys each week, choosing a level, the person's arrangements in step, moving a session (its core is there, see above; nothing carries the parts, starts the session there or offers it).

@@ -468,7 +468,8 @@ export interface GitPack {
   bundle: Part;
   /** The ignored files that were named to go; null when none were. */
   taken: Part | null;
-  /** The session's folder inside the working tree ('': its root). */
+  /** The working tree's root here, and the session's folder inside it ('': the root). */
+  top: string;
   sub: string;
   origin: string | null;
   /** The branch's own remote branch, such as origin/feature. */
@@ -525,6 +526,7 @@ export async function packGit({
       moveId,
       bundle: await partOf(dir, BUNDLE_PART),
       taken: taken?.part ?? null,
+      top,
       sub: facts.sub,
       origin: facts.origin,
       upstream: branch
@@ -594,6 +596,8 @@ async function checkedOut(repo: string, except: string | null): Promise<Set<stri
   const found = new Set<string>();
   const list = await must(repo, ['worktree', 'list', '--porcelain']);
   for (const block of list.split('\n\n')) {
+    // One whose folder is gone holds its branch no longer (unpackGit clears it away).
+    if (/^prunable/m.test(block)) continue;
     const path = /^worktree (.*)$/m.exec(block)?.[1];
     const branch = /^branch refs\/heads\/(.*)$/m.exec(block)?.[1];
     if (branch && path !== except) found.add(branch);
@@ -786,7 +790,7 @@ async function writeBlobs(top: string, changes: readonly TreeChange[]): Promise<
   const put = async (change: TreeChange, bytes: Uint8Array | null) => {
     const at = await folderFor(top, change.path);
     if (change.mode === '120000') {
-      await symlink(Buffer.from(bytes ?? []).toString('utf8'), at);
+      await symlink(Buffer.from(bytes ?? new Uint8Array()).toString('utf8'), at);
       return;
     }
     if (bytes) await writeFile(at, bytes, { flag: 'wx' });
@@ -928,6 +932,7 @@ export async function unpackGit(
       : branch.was
         ? ['--', top, branch.name]
         : ['--no-track', '-b', branch.name, '--', top, work.head];
+    await git(repo, ['worktree', 'prune']);
     await must(repo, ['worktree', 'add', ...as], act);
     await restoreState(realpathSync(top), work);
   }

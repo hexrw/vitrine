@@ -613,9 +613,13 @@ export interface Signpost {
   computerName: string;
   movedAt: number;
   count: number;
-  /** The folder it had here, and what that held when it left (null: nothing was carried). */
+  /** The folder it had here. */
   folder: string;
-  left: ({ kind: 'git' } & GitLeft) | ({ kind: 'folder' } & FolderLeft) | null;
+  /** The working tree's root or the plain folder, and what it held; null: nothing was carried. */
+  left:
+    | ({ kind: 'git'; top: string } & GitLeft)
+    | ({ kind: 'folder'; top: string } & FolderLeft)
+    | null;
 }
 
 /** “Moved to office-server on 3 January”. */

@@ -8,7 +8,7 @@
 // of its new place, whose name is Claude Code's own (projectFolderName).
 import { createReadStream, readdirSync, statSync } from 'node:fs';
 import { link, mkdir, rm, stat, utimes } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { encodeCwd } from '../indexer.ts';
 import { realFolder } from '../paths.ts';
@@ -50,6 +50,12 @@ export function projectFolderName(path: string): string {
 
 /** Whether the path's project folder carries the hash above. */
 export const longFolder = (path: string): boolean => encodeCwd(path).length > NAME_MAX;
+
+/** A folder that may not be there yet, with the links of those that are followed, as it will read. */
+function futureFolder(path: string): string {
+  if (present(path) || path === dirname(path)) return realFolder(path);
+  return join(futureFolder(dirname(path)), basename(path));
+}
 
 const projectsOf = (claudeDir: string) => join(claudeDir, 'projects');
 
@@ -249,8 +255,8 @@ export interface ConversationArrival {
 }
 
 /**
- * Works out where a packed conversation goes for `folder`, which must exist (its links are
- * followed, as Claude Code does), and refuses when it cannot: `exists` when the id is there
+ * Works out where a packed conversation goes for `folder`, there already or not (links on its way
+ * are followed, as Claude Code does), and refuses when it cannot: `exists` when the id is there
  * already, `ambiguous` when two other project folders hold it. A session that moves back (`back`)
  * replaces what is there when that is its beginning (`diverged` otherwise). Changes nothing.
  */
@@ -270,7 +276,7 @@ export async function placeConversation({
   back?: boolean;
 }): Promise<ConversationArrival> {
   const sessionId = checkId(pack.sessionId);
-  const project = projectFolderName(realFolder(folder));
+  const project = projectFolderName(futureFolder(folder));
   const holding = projectsHolding(claudeDir, sessionId);
   const others = holding.filter((name) => name !== project);
   if (others.length > 1) {
@@ -374,6 +380,10 @@ export async function unpackConversation(
   }
 }
 
+const KEPT = 'went-on-';
+/** Whether a file of `aside` holds lines written after the conversation had arrived. */
+export const isKept = (name: string): boolean => name.startsWith(KEPT);
+
 /**
  * Takes an arrived conversation out again and puts back what lay there before, however far the
  * unpack got; done twice it does nothing more. Lines Claude Code has written in it since are
@@ -390,13 +400,13 @@ export async function undoConversation(
   let kept: string | null = null;
   if (present(transcript)) {
     const wentOn = (await hashFile(transcript)).sha256 !== pack.transcript.sha256;
-    if (wentOn) kept = await putAside(transcript, aside, `went-on-${Date.now()}.jsonl`);
+    if (wentOn) kept = await putAside(transcript, aside, `${KEPT}${Date.now()}.jsonl`);
     else await rm(transcript);
   }
   const files = transcript.slice(0, -'.jsonl'.length);
   // Not put aside yet: what is there is still the old one.
   if (!before?.files || present(before.files)) {
-    if (kept) await putAside(files, aside, `went-on-${Date.now()}-files`);
+    if (kept) await putAside(files, aside, `${KEPT}${Date.now()}-files`);
     else await rm(files, { recursive: true, force: true });
   }
   if (before?.files && present(before.files)) await relocate(before.files, files);
