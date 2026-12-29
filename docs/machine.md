@@ -12,7 +12,7 @@ What the computer Vitrine runs on is, and whether its person is at it now, so th
 
 ## Nothing is recorded or sent
 
-The system is read when somebody asks: the command, the doctor, or the route (the Settings page asks every half minute while it is open). No answer goes into the store, a log or a session's page. The route answers whoever may read the other settings' reads, a paired device among them; nothing is sent anywhere by itself. The last input is a number of seconds, never which key, app or window.
+The system is read when somebody asks: the command, the doctor, or the route (the Settings page asks every half minute while it is open). No answer goes into the store, a log or a session's page. The route answers whoever may read the other settings' reads, a paired device among them; nothing is sent anywhere by itself. A linked computer may ask for the word alone (`GET /api/link/presence`, [computers.md](computers.md#one-notification)), and does when something begins to wait. The last input is a number of seconds, never which key, app or window.
 
 ## What this computer is
 
