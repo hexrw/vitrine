@@ -1,12 +1,24 @@
-// The routines as lines, under their headings (lib/routines.ts, routineGroups): the last run's
-// outcome in the gutter, the name, what that run did, and at the right when it runs next; 32 px a
-// line, and a second one only for what waits on the owner. In a list wide enough the rule has a
-// column of its own. Each line opens its detail, and has its menu.
+// The routines as rows (components/group-list.tsx), under their headings (lib/routines.ts,
+// routineGroups): at the left the mark of the project it runs in, then the name and what the last
+// run did, at the right that run's outcome and when it runs next; a second line only for what waits
+// on the owner. In a list wide enough the rule has a column of its own. Each row opens its detail,
+// and has its menu.
 import type { RoutineView } from '@shared/types';
+import { Repeat } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { LINE_GRID, LIST_GROUP, LIST_HEADING, Line } from '@/components/line';
+import {
+  GROUP_HEADING,
+  GROUP_ROWS,
+  GROUP_SECTION,
+  KindSign,
+  ROW_MORE,
+  rowTint,
+} from '@/components/group-list';
 import { MoreButton, type RowMenuControl } from '@/components/row-menu';
 import { StateShape } from '@/components/state-shape';
+import { CardFace, cardLink } from '@/features/terminal/session-card';
+import { useMarks } from '@/hooks/use-marks';
+import type { MarkOf } from '@/lib/icons';
 import { type RoutineFormat, type RoutineGroup, routineRow } from '@/lib/routines';
 import { cn } from '@/lib/utils';
 
@@ -36,22 +48,24 @@ export function RoutineList({
   /** The open line's detail, where it stands under its line; null where it has its own place. */
   under: ReactNode;
 }) {
+  const marks = useMarks();
   return groups.map((group) => (
     <section
       key={group.key}
       aria-labelledby={`routines-${group.key}`}
       data-routine-group={group.key}
-      className={LIST_GROUP}
+      className={GROUP_SECTION}
     >
-      <h2 id={`routines-${group.key}`} className={LIST_HEADING}>
+      <h2 id={`routines-${group.key}`} className={GROUP_HEADING}>
         {group.label}
-        <span className="fact font-normal">{group.routines.length}</span>
+        <span className="font-normal tabular-nums">{group.routines.length}</span>
       </h2>
-      <ul>
+      <ul className={GROUP_ROWS}>
         {group.routines.map((r) => (
           <RoutineLine
             key={r.id}
             r={r}
+            mark={marks.project(r.projectId)}
             open={r.id === current}
             now={now}
             fmt={fmt}
@@ -69,6 +83,7 @@ export function RoutineList({
 
 function RoutineLine({
   r,
+  mark,
   open,
   now,
   fmt,
@@ -78,6 +93,8 @@ function RoutineLine({
   children,
 }: {
   r: RoutineView;
+  /** Its project's; null for one that runs in none. */
+  mark: MarkOf | null;
   open: boolean;
   now: number;
   fmt: RoutineFormat;
@@ -98,10 +115,9 @@ function RoutineLine({
   return (
     <li data-routine={r.id} data-needs-owner={row.needsOwner ? '' : undefined}>
       <div
-        className={cn(
-          'group/row relative flex items-center rounded-sm',
-          open ? 'bg-fill-strong' : 'hover:bg-fill',
-        )}
+        data-active={open}
+        style={rowTint(mark)}
+        className="group/row group-row flex items-center"
         {...menu.triggers(r)}
       >
         <button
@@ -112,52 +128,59 @@ function RoutineLine({
           // Enter and the space bar click with no detail: the keys go on into the detail.
           onClick={(event) => onOpen(r, event.detail === 0 ? 'key' : 'pointer')}
           className={cn(
-            LINE_GRID,
-            'flex-1 rounded-sm outline-none [-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:pr-12',
-            second ? 'min-h-(--row-two-h)' : 'min-h-8 pointer-coarse:min-h-11',
+            cardLink(!!second?.text),
+            'flex-1 [-webkit-touch-callout:none] pointer-coarse:pr-12',
           )}
         >
-          <Line
-            mark={<StateShape shape={row.mark.shape} label={row.mark.label} />}
+          <CardFace
+            mark={mark}
+            picked={mark === null && <KindSign icon={Repeat} />}
+            state={<StateShape shape={row.mark.shape} label={row.mark.label} />}
             second={second?.text}
             tone={second?.tone}
-            // The next run's place is the menu's on hover and focus: a finger has both.
-            facts={
-              <span className="flex items-center gap-3">
-                <span className="hidden w-48 truncate @2xl/routines:block">{row.rule}</span>
-                {row.mode && <span data-routine-mode="">{row.mode}</span>}
-                <span
-                  data-routine-next=""
-                  className="min-w-12 text-right pointer-fine:group-focus-within/row:opacity-0 pointer-fine:group-hover/row:opacity-0 group-has-[[data-row-more][data-state=open]]/row:opacity-0"
-                >
-                  {row.nextShort}
-                </span>
+            age={
+              <span data-routine-next="" className="inline-block min-w-12">
+                {row.nextShort}
               </span>
             }
           >
             <span className="flex min-w-0 items-baseline gap-2">
               <span
                 data-routine-name=""
-                className={cn('truncate', beside ? 'w-2/5 shrink-0' : 'min-w-0')}
+                className={cn(
+                  'truncate',
+                  beside ? 'w-1/2 shrink-0 @2xl/routines:w-2/5' : 'min-w-0 flex-1',
+                )}
               >
                 {row.name}
               </span>
               {beside && (
                 <span
                   data-routine-said=""
-                  className="min-w-0 truncate text-muted-foreground text-xs"
+                  className="min-w-0 flex-1 truncate font-normal text-muted-foreground text-xs"
                 >
                   {row.said}
                 </span>
               )}
+              <span className="hidden w-48 shrink-0 truncate font-normal text-muted-foreground text-xs @2xl/routines:block">
+                {row.rule}
+              </span>
+              {row.mode && (
+                <span
+                  data-routine-mode=""
+                  className="shrink-0 font-normal text-muted-foreground text-xs"
+                >
+                  {row.mode}
+                </span>
+              )}
             </span>
-          </Line>
+          </CardFace>
         </button>
         <MoreButton
           name={r.name}
           expanded={menu.isOpenFor(r)}
           onOpen={(button) => menu.openAt(r, button, 'button')}
-          className="absolute top-1 right-1 size-6 opacity-0 focus-visible:opacity-100 group-focus-within/row:opacity-100 group-hover/row:opacity-100 data-[state=open]:opacity-100 pointer-coarse:top-0 pointer-coarse:right-0 pointer-coarse:size-11 pointer-coarse:opacity-100"
+          className={ROW_MORE}
         />
       </div>
       {children}

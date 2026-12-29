@@ -83,11 +83,11 @@ test('the list and its detail by keys: move, filter, open, the runs', async ({ p
   await expect(line(review.name).locator('[data-routine-said]')).toContainText('2 h ago');
   await expect(line(backup.name)).toContainText('Paused itself after 3 failed runs');
 
-  // The first line stands near the bar; a line that waits for nobody is 32 px.
+  // The first line stands near the bar; a line that waits for nobody is 40 px.
   const first = await lines.first().boundingBox();
   expect(first?.y).toBeGreaterThanOrEqual(48);
   expect(first?.y).toBeLessThanOrEqual(80);
-  expect((await line(review.name).boundingBox())?.height).toBeCloseTo(32, 0);
+  expect((await line(review.name).boundingBox())?.height).toBeCloseTo(40, 0);
 
   // The first line is current on arrival; j and k change the detail at once.
   await expect(title).toHaveText(proposal.name);

@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { routineQuery } from '@/api/routines';
 import { CodeBlock } from '@/components/code-block';
+import { UNDER_ROW } from '@/components/group-list';
 import { MoreButton, type RowMenuControl } from '@/components/row-menu';
 import { StateShape } from '@/components/state-shape';
 import { Button } from '@/components/ui/button';
@@ -64,13 +65,13 @@ export function RoutineDetail({
       data-routine-detail={r.id}
       className={cn(
         'min-w-0 flex-1',
-        under ? 'mb-2 border-b pl-5' : 'min-h-0 overflow-y-auto overflow-x-hidden',
+        under ? UNDER_ROW : 'min-h-0 overflow-y-auto overflow-x-hidden',
       )}
     >
       <div
         className={cn(
           'grid max-w-[52rem] grid-cols-[minmax(0,1fr)] gap-5',
-          under ? 'px-2 pt-2 pb-5' : 'px-6 pt-4 pb-10 phone:px-4',
+          !under && 'px-6 pt-4 pb-10 phone:px-4',
         )}
       >
         <header className="grid gap-2">
