@@ -16,6 +16,8 @@
 //                  session's action items and questions, which expire soon, what the
 //                  owner said of its checks ("Looks right", "Not right"), and once a day
 //                  how many of its open items waited unchanged for todoRemindAfterDays;
+//                  once per question open for questionNoteAfterHours without a note, to note
+//                  what a late answer will need or to say that the session went on;
 //                  the icon's word on a later prompt when its due turn used no tool;
 //                  the session's own wake-ups (src/hooks/wake.ts): a wake-up's prompt said
 //                  for what it is, notes that came due while it worked or waited, its spend;
@@ -124,7 +126,8 @@ import {
   writeState,
 } from '../hooks/state.ts';
 import { wakePromptNote, wakeToolNote } from '../hooks/wake.ts';
-import type { HumanActionRecord } from '../shared/types.ts';
+import { spanWords } from '../shared/late-answer.ts';
+import type { HumanActionRecord, QuestionRecord } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 import { sessionId, tellOfAct, warn } from './common.ts';
 import { runSlotHook } from './slot-hook.ts';
@@ -245,6 +248,36 @@ export function oldItemsNews(db: Db, sid: string, now = Date.now()): string | nu
   return oldItemsNote(old.length, days);
 }
 
+/** The most questions the note about open ones names. */
+const UNNOTED_SHOWN = 3;
+
+/**
+ * As a turn starts: the session's questions open longer than questionNoteAfterHours (2 by default,
+ * 0 never) with neither a note for a late answer nor word that it went on, each said once. Off with
+ * the other reminders about open items (todoRemindAfterDays at 0).
+ */
+export function unnotedNews(db: Db, sid: string, now = Date.now()): string | null {
+  const { questionNoteAfterHours: hours = 2, todoRemindAfterDays: days = 3 } = getSettings(db);
+  if (hours <= 0 || days <= 0) return null;
+  const old = openOf(db, sid)
+    .filter((r): r is QuestionRecord => r.kind === 'question')
+    .filter((q) => !q.remember && !q.wentOn && now - q.createdAt > hours * 3_600_000)
+    .filter((q) => readState(sid, `unnoted-${q.id}`) === null)
+    .slice(0, UNNOTED_SHOWN)
+    .filter((q) => claim(sid, `unnoted-${q.id}`));
+  const [first] = old;
+  if (!first) return null;
+  const open = (q: QuestionRecord) => spanWords(now - q.createdAt);
+  const which =
+    old.length === 1
+      ? `your question ${refOf(first)} has been open for ${open(first)}`
+      : `your questions ${old.map((q) => `${refOf(q)} (${open(q)})`).join(', ')} are still open`;
+  return (
+    `Vitrine: ${which}: attach what you will need to remember (vitrine question ${refOf(first)} ` +
+    `remember "..."), or say that you went on (vitrine question ${refOf(first)} went-on "...").`
+  );
+}
+
 /** What the owner said of the session's checks on its page: "Looks right", "Not right: ...". */
 export function verdictNote(texts: readonly string[]): string | null {
   return fit(
@@ -282,8 +315,8 @@ export function reportNote(records: readonly HumanActionRecord[]): string | null
  * The prompt hook's word on action items and checks, each thing once: what the owner changed
  * (each version told once), what expires soon (once per expiry), each "Looks right" or
  * "Not right" the owner gave the session's checks, their answer to a check it reported they
- * did, and, once a day, how many of its open items have waited unchanged for
- * todoRemindAfterDays.
+ * did, once a day, how many of its open items have waited unchanged for todoRemindAfterDays, and,
+ * once per question, one open for hours without a note for a late answer.
  */
 function todoNews(sid: string, now = Date.now()): string | null {
   const db = open();
@@ -304,6 +337,7 @@ function todoNews(sid: string, now = Date.now()): string | null {
       verdictNote(verdicts.map((h) => h.text)),
       reportNote(answered),
       oldItemsNews(db, sid, now),
+      unnotedNews(db, sid, now),
     ]
       .filter(Boolean)
       .join('\n') || null

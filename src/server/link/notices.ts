@@ -13,6 +13,7 @@ import type { Db } from '../../core/db.ts';
 import { localUrl } from '../../core/paths.ts';
 import { getSettings } from '../../core/settings.ts';
 import type { Notice, Notifier } from '../../daemon/notify.ts';
+import { waitsOnOwner } from '../../shared/late-answer.ts';
 import { sessionTitle } from '../../shared/session-title.ts';
 import type { LinkMine, MachineKind, PresenceWord, TodoSession } from '../../shared/types.ts';
 import type { LinkClient } from './client.ts';
@@ -78,7 +79,7 @@ export function asksOf({ todo }: Pick<LinkMine, 'todo'>): Ask[] {
     ),
   }));
   const questions = todo.items.flatMap(({ record, session }) =>
-    record.kind === 'question'
+    record.kind === 'question' && waitsOnOwner(record)
       ? [
           {
             key: `q:${record.id}`,

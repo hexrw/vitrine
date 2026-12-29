@@ -12,6 +12,7 @@ import { listInbox } from '../../core/inbox.ts';
 import { liveSignature } from '../../core/sessions.ts';
 import { inParts, part } from '../../core/timed.ts';
 import { listTodo } from '../../core/todo.ts';
+import { waitsOnOwner } from '../../shared/late-answer.ts';
 import type {
   ComputerLevel,
   HostedSession,
@@ -41,13 +42,16 @@ export function mineNow(db: Db, hosted: readonly HostedSession[], now = Date.now
   const inbox = listInbox(db, null, now);
   const { count, asking } = part('needs you', () => desktopNow(db, hosted));
   const { items, waiting = [], waitingGone = [], reminders = [] } = open;
-  const questions = items.filter((item) => item.record.kind === 'question').length;
+  const questions = items.filter(
+    (i) => i.record.kind === 'question' && waitsOnOwner(i.record),
+  ).length;
+  const actions = items.filter((i) => i.record.kind === 'action').length;
   return {
     counts: {
       needs: count,
       asking: asking.length,
       questions,
-      actions: items.length - questions,
+      actions,
       reminders: reminders.length,
       unread: inbox.unread,
     },

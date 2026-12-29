@@ -413,7 +413,10 @@ const DEVICE_MAY_GROUPS: readonly (readonly [why: string, keys: readonly (keyof 
       'What a session the owner starts for a ticket is told first: a device may type the same.',
       ['ticketStartsWork', 'ticketStartPrompt'],
     ],
-    ['How long a question waits for its answer in the chat.', ['questionWaitSeconds']],
+    [
+      'How long a question waits for its answer in the chat, when an answer is late, and when a session is asked for a note on it.',
+      ['questionWaitSeconds', 'answerLateAfterMinutes', 'questionNoteAfterHours'],
+    ],
     [
       'When a session is told its context fills up, and where it writes its handoff.',
       [

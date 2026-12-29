@@ -281,6 +281,8 @@ function fieldsOf(r: WorkRecord): [string, string | null][] {
       [f.options, r.options?.length ? r.options.join(', ') : null],
       [f.answer, r.answer],
       [f.delivery, deliveryWord(r.delivery)],
+      [f.remember, r.remember?.text ?? null],
+      [f.wentOn, r.wentOn?.text ?? null],
       [f.closedWhy, r.closedWhy ?? null],
     ];
   }

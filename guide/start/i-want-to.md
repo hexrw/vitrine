@@ -26,6 +26,7 @@ keywords: [i want to, how do i, how to, index, contents, table of contents, ever
 - approve its plan, or send it back: [Plans and questions](../chat/plans-and-questions.md)
 - keep prompts I use often: [Prepared and saved prompts](../chat/prepared-and-saved-prompts.md)
 - answer its question, or change my answer: [To do and questions](../todo/to-do-and-questions.md#answer-a-question)
+- answer after the session went on without me: [Answer after a long time](../todo/to-do-and-questions.md#answer-after-a-long-time)
 - see what waits on me in every session: [To do](../todo/to-do-and-questions.md)
 - answer everything in one go: [One by one](../todo/answer-one-by-one.md)
 - know what happened while I was gone: [The Inbox](../todo/the-inbox.md)

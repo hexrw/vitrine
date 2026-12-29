@@ -1831,6 +1831,16 @@ export interface AppSettings {
    */
   todoRemindAfterDays?: number;
   /**
+   * Minutes after a question was asked from when its answer counts as late, 1 to 1440: the session
+   * gets it with the question, its own notes and what it did since. Default 30.
+   */
+  answerLateAfterMinutes?: number;
+  /**
+   * Hours a question may be open before its session is told, once, to note what it will need for a
+   * late answer or to say that it went on, 0 to 168; 0 never. Default 2.
+   */
+  questionNoteAfterHours?: number;
+  /**
    * Days a deleted skill stays in Vitrine's skills trash, 1 to 3650; then the hourly sweep removes
    * it for good. Default 30. Always sent; optional only so older fixtures compile.
    */
@@ -3285,6 +3295,20 @@ export interface QuestionRecord extends RecordBase {
   change?: { at: number; why: string | null } | null;
   /** Where the owner gave `answer`; absent when nothing says (closed otherwise, an older one). */
   answerFrom?: AnswerFrom | null;
+  // For an answer that comes late (docs/questions.md, "A late answer"). Absent when there is
+  // nothing to say, and from older servers.
+  /** What the session noted for its later self (`--remember`): shown to the owner, sent back to it alone. */
+  remember?: SessionNote | null;
+  /** The session went on without the answer: what it did, and why. The question stays open. */
+  wentOn?: SessionNote | null;
+  /** How many times the session's conversation was compacted since it asked. */
+  compactions?: number;
+}
+
+/** What a session wrote about its own question, and when. */
+export interface SessionNote {
+  text: string;
+  at: number;
 }
 
 /**
@@ -3627,7 +3651,8 @@ export interface TodoSession {
   archived?: boolean;
   /**
    * Answers can no longer reach it (set on the open view's `waitingGone`): archived, or the folder
-   * it ran in is gone. Absent elsewhere and from older servers.
+   * it ran in is gone; the latter on the open view's questions too. Absent elsewhere and from older
+   * servers.
    */
   gone?: AnswerGone | null;
 }

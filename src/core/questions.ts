@@ -13,6 +13,7 @@ import { inArray } from 'drizzle-orm';
 import type { ItemKind, QuestionAttachmentInput, QuestionRecord } from '../shared/types.ts';
 import { ATTACHMENT_MAX, kindOf } from './attachments.ts';
 import { atomic, type Db } from './db.ts';
+import { sessionNote } from './late-answers.ts';
 import { RICH_LIMITS } from './question-rich.ts';
 import {
   checkAttachedItems,
@@ -58,6 +59,8 @@ export interface AskInput {
   multiple?: boolean;
   freeText?: boolean;
   attachments?: AskAttachment[];
+  /** What the session notes for its later self, sent back to it with a late answer (late-answers.ts). */
+  remember?: string | null;
 }
 
 /** A question that cannot be asked as given: the message says which part and why. */
@@ -214,6 +217,7 @@ export async function askQuestions(
       if (a.kind === 'file') resolved.set(a, fileAttachment(a, folder, cwd, where));
     }
     try {
+      if (q.remember != null) sessionNote('remember', q.remember);
       // Every file as a stand-in item: the shape and the limits are checked, the store is not.
       checkNewRecord(
         recordInput(q, (f) => {
@@ -264,7 +268,9 @@ export async function askQuestions(
         return id ? { kind: 'item', itemId: id, title: f.title ?? null } : null;
       });
       try {
-        const record = createRecord(db, sessionId, input, 'agent');
+        const record = createRecord(db, sessionId, input, 'agent', {
+          internal: q.remember != null ? { remember: sessionNote('remember', q.remember) } : {},
+        });
         if (record?.kind !== 'question') throw new AskError('no such session');
         return record;
       } catch (error) {

@@ -104,6 +104,7 @@ describe('ask_owner', () => {
     expect(schema.properties.questions.maxItems).toBe(4);
     expect(schema.properties.questions.items.additionalProperties).toBe(false);
     expect(schema.properties.questions.items.properties.detail.maxLength).toBe(4000);
+    expect(schema.properties.questions.items.properties.remember.maxLength).toBe(1500);
     expect((await s.request('no/such')).error.code).toBe(-32601);
     await s.close();
   });
@@ -115,6 +116,7 @@ describe('ask_owner', () => {
       [{ questions: Array(5).fill(q) }, /questions: at most 4/],
       [{ questions: [{ ...q, question: 'x'.repeat(2001) }] }, /question: at most 2000/],
       [{ questions: [{ ...q, session: 'someone-else' }] }, /unknown field session/],
+      [{ questions: [{ ...q, remember: 'x'.repeat(1501) }] }, /remember: at most 1500/],
       [{ questions: [q], session_id: 'someone-else' }, /unknown field session_id/],
       [
         { questions: [{ ...q, options: [{ label: 'A', tip: 'x'.repeat(151) }] }] },

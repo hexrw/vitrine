@@ -36,6 +36,7 @@ import { keyHint } from '@/lib/row-menu';
 import { defaultAnswer, defaultOf, defaultWay } from '@/lib/todo-default';
 import { cn } from '@/lib/utils';
 import { draftOf, keepDraft } from './answer-drafts';
+import { OwnNotes, Standing } from './session-notes';
 import { useAnswerQuestion } from './use-answer-question';
 
 const QuestionRich = lazy(loadQuestionRich);
@@ -393,7 +394,8 @@ export const explainChoice = (choice: ChoiceView) => (
 
 /**
  * The one card for a question a session recorded, under its title (the caller's): the longer
- * description, its attachments, the wait and the default meanwhile, then the answer box. The
+ * description, its attachments, the wait and the default meanwhile, how it stands when its answer
+ * comes late and what the session noted for itself, then the answer box. The
  * answer closes the question and goes to the session now or with its next prompt; one kept for
  * the next prompt can be undone from the toast. Without a target (not answerable here, or not
  * known yet) it shows the material without the box.
@@ -429,6 +431,8 @@ export function QuestionAnswerBox({
           )}
         </div>
       )}
+      <Standing question={question} target={target} />
+      <OwnNotes question={question} />
       {target && question.state === 'open' && (
         <QuestionAnswer question={question} target={target} view={view} more={more} />
       )}
