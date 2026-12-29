@@ -5,6 +5,7 @@
 // from anywhere, as when the laptop is gone.
 import type {
   ComputerCodeResponse,
+  ComputerLevel,
   ComputersResponse,
   LinkedComputer,
   LinkedComputerState,
@@ -18,6 +19,7 @@ import {
   computersCodeQuery,
   computersQuery,
   useComputerCode,
+  useComputerLevel,
   useEndLink,
   useLinkComputer,
 } from '@/api/computers';
@@ -43,12 +45,16 @@ import { ComputerSessions } from '@/features/computers/computer-sessions';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { errorView } from '@/features/errors/view';
 import { isPairedDevice } from '@/features/remote/caller';
+import { useReturnFocus } from '@/hooks/use-return-focus';
 import {
   codeNow,
   computerLabel,
   endBody,
+  LEVELS,
+  levelLine,
   linkedLine,
   mayLine,
+  raiseLine,
   recordLine,
   refusalWords,
   stateLine,
@@ -59,6 +65,7 @@ import { COMPUTERS, COMPUTERS_ROWS } from '@/lib/glossary-computers';
 import { REMOTE } from '@/lib/glossary-remote';
 import { codeTries, shownCode, typedCode } from '@/lib/remote';
 import { matchesText } from '@/lib/settings-page';
+import { Segmented } from './controls';
 import { Records, useNow } from './remote-section';
 import { Group, Row } from './settings-group';
 
@@ -410,6 +417,8 @@ function ComputerItem({
   ending: boolean;
   onEnd: (computer: LinkedComputer, name: string) => void;
 }) {
+  // Set on this computer alone, for one that is let in here.
+  const sets = !isPairedDevice() && computer.callsHere;
   return (
     <li
       className="grid grid-cols-[var(--gutter-w)_minmax(0,1fr)] gap-x-1 py-3 pr-1"
@@ -432,7 +441,7 @@ function ComputerItem({
             <p className="text-muted-foreground text-xs" data-computer-line>
               {stateLine(computer, when)}
             </p>
-            <p className="text-muted-foreground text-xs">{mayLine(computer, when)}</p>
+            {!sets && <p className="text-muted-foreground text-xs">{mayLine(computer, when)}</p>}
           </div>
           <AlertDialog>
             <AlertDialogTrigger asChild>
@@ -454,6 +463,7 @@ function ComputerItem({
             </AlertDialogContent>
           </AlertDialog>
         </div>
+        {sets && <LevelRow computer={computer} name={name} when={when} />}
         <ComputerSessions computer={computer} list={list} when={when} />
         {/* The record is told on the Mac alone. */}
         {!isPairedDevice() && (
@@ -467,5 +477,101 @@ function ComputerItem({
         )}
       </div>
     </li>
+  );
+}
+
+const LEVEL_CHOICES = LEVELS.map((value) => ({ value, label: COMPUTERS.levels[value].name }));
+
+/** What it may do here: one of three, each more than the one before; more is asked about first. */
+function LevelRow({
+  computer,
+  name,
+  when,
+}: {
+  computer: LinkedComputer;
+  name: string;
+  when: (ms: number) => string;
+}) {
+  const change = useComputerLevel();
+  const [asked, setAsked] = useState<ComputerLevel | null>(null);
+  const set = (level: ComputerLevel) =>
+    change.mutate(
+      { id: computer.id, level },
+      {
+        onError: (error) => {
+          const said = refusalWords(error);
+          if (said) toast.error(COMPUTERS.levelFailed, { description: said });
+          else toastFailure(COMPUTERS.level, error);
+        },
+      },
+    );
+  return (
+    <div
+      className="flex min-h-11 flex-wrap items-center justify-between gap-x-8 gap-y-2 py-1"
+      data-computer-level={computer.level}
+    >
+      <div className="min-w-0 flex-[1_1_18rem]">
+        <p className="text-sm leading-5">{COMPUTERS.level}</p>
+        <p className="text-muted-foreground text-xs" role="status">
+          {levelLine(computer.level)}
+        </p>
+        {computer.keyUntil !== null && (
+          <p className="text-muted-foreground text-xs">
+            {COMPUTERS.letInUntil(when(computer.keyUntil))}
+          </p>
+        )}
+      </div>
+      <Segmented
+        label={`${COMPUTERS.level}: ${name}`}
+        value={computer.level}
+        options={LEVEL_CHOICES}
+        onChange={(level) => {
+          if (change.isPending || level === computer.level) return;
+          if (raiseLine(computer.level, level)) setAsked(level);
+          else set(level);
+        }}
+      />
+      {asked && (
+        <RaiseDialog
+          name={name}
+          from={computer.level}
+          to={asked}
+          onClose={() => setAsked(null)}
+          onRaise={() => set(asked)}
+        />
+      )}
+    </div>
+  );
+}
+
+/** Drawn while it asks. */
+function RaiseDialog({
+  name,
+  from,
+  to,
+  onClose,
+  onRaise,
+}: {
+  name: string;
+  from: ComputerLevel;
+  to: ComputerLevel;
+  onClose: () => void;
+  onRaise: () => void;
+}) {
+  const returnFocus = useReturnFocus();
+  const level = COMPUTERS.levels[to].name;
+  return (
+    <AlertDialog open onOpenChange={(open) => !open && onClose()}>
+      <AlertDialogContent onCloseAutoFocus={returnFocus}>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{COMPUTERS.raiseTitle(name, level)}</AlertDialogTitle>
+          <AlertDialogDescription>{raiseLine(from, to)}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>{COMPUTERS.cancel}</AlertDialogCancel>
+          <AlertDialogAction onClick={onRaise}>{COMPUTERS.raise(level)}</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }

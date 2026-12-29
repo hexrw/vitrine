@@ -210,3 +210,53 @@ test('Settings, Computers: a refusal in words, linked by its form, its sessions 
     await context.close();
   }
 });
+
+test('Settings, Computers: what the other one may do here, raised after a question and lowered', async ({
+  page,
+  browser,
+}) => {
+  const context = await browser.newContext({ baseURL: second.url });
+  const there = await context.newPage();
+  try {
+    await there.goto('/sessions');
+    await page.goto('/sessions');
+    const made = await ask<ComputerCodeResponse>(there, 'POST', '/api/computers/code');
+    await ask<ComputerLinkResponse>(page, 'POST', '/api/computers', {
+      url: made.url,
+      code: made.code,
+    });
+
+    // Found by the words a person types.
+    await page.goto('/settings?q=what+it+may+do+here');
+    const row = page.locator('[data-computer] [data-computer-level]');
+    const may = row.getByRole('radiogroup', { name: 'What it may do here: Second' });
+    await expect(may.getByRole('radio', { name: 'Look' })).toBeChecked();
+    await expect(row).toContainText('See which sessions are here and what waits.');
+
+    // More is asked about first; Cancel leaves it, and the focus is back on the choice.
+    const work = may.getByRole('radio', { name: 'Work' });
+    const question = page.getByRole('alertdialog', { name: 'Let Second do more here: Work?' });
+    await work.click();
+    await expect(question).toContainText('this is close to a shell on this computer');
+    await question.getByRole('button', { name: 'Cancel' }).click();
+    await expect(question).toHaveCount(0);
+    await expect(work).toBeFocused();
+    await expect(row).toHaveAttribute('data-computer-level', 'look');
+    await work.click();
+    await question.getByRole('button', { name: 'Allow Work' }).click();
+    await expect(work).toBeChecked();
+    await expect(row).toContainText('Read and answer the sessions here');
+    expect((await other(page))?.level).toBe('work');
+
+    // Less is set at once.
+    await may.getByRole('radio', { name: 'Look' }).click();
+    await expect(row).toHaveAttribute('data-computer-level', 'look');
+    await expect(question).toHaveCount(0);
+    await expect(row).toContainText('See which sessions are here and what waits.');
+    expect((await other(page))?.level).toBe('look');
+  } finally {
+    const linked = await other(page).catch(() => undefined);
+    if (linked) await ask(page, 'POST', `/api/computers/${linked.id}/revoke`);
+    await context.close();
+  }
+});

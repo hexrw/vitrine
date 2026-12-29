@@ -4,6 +4,7 @@
 // what shows it is asked again when a linked computer says something new.
 import type {
   ComputerCodeResponse,
+  ComputerLevel,
   ComputerLinkRequest,
   ComputerLinkResponse,
   ComputerRevokeResponse,
@@ -51,6 +52,19 @@ export function useLinkComputer() {
         body: jsonBody(request),
       }),
     onSuccess: ({ id: _id, twoWay: _twoWay, ...list }) => client.setQueryData(COMPUTERS_KEY, list),
+  });
+}
+
+/** What a linked computer may do here, set on this computer's own page. */
+export function useComputerLevel() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, level }: { id: string; level: ComputerLevel }) =>
+      bridgeApi<ComputersResponse>(`/api/computers/${encodeURIComponent(id)}/level`, {
+        method: 'POST',
+        body: jsonBody({ level }),
+      }),
+    onSuccess: (list) => client.setQueryData(COMPUTERS_KEY, list),
   });
 }
 

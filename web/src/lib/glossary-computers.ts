@@ -13,7 +13,7 @@ const KIND: Readonly<Record<MachineKind, string>> = {
 export const COMPUTERS = {
   title: 'Computers',
   about:
-    'Link this Mac with another computer that runs Vitrine, such as a server, and see here what its sessions are doing, live. A link only looks: each session stays on its own computer and opens there.',
+    'Link this Mac with another computer that runs Vitrine, such as a server, and see here what its sessions are doing, live. A link only looks until you let it do more, and each session stays on its own computer and opens there.',
   /** On a paired device, which may end a link and make none. */
   aboutDevice:
     'The computers linked with the Mac this device is paired with. They are linked only on the Mac itself; a link can be ended here too.',
@@ -30,7 +30,7 @@ export const COMPUTERS = {
   // Letting another one in.
   letIn: 'Let another computer in',
   letInHint:
-    'Makes a code to type on the other computer, in its Settings under Computers. That computer then sees the titles and the states of the sessions here. The link lets it read no conversation, answer nothing and change nothing.',
+    'Makes a code to type on the other computer, in its Settings under Computers. That computer then sees the titles and the states of the sessions here. The link lets it read no conversation, answer nothing and change nothing, until you let it do more under Linked computers.',
   letInNeedsOn: 'Turn remote access on first: without it no other computer can reach this Mac.',
   makeCode: 'Make a code',
   newCode: 'New code',
@@ -102,6 +102,21 @@ export const COMPUTERS = {
     `${may}, until ${when} unless it asks again before then.`,
   mayNothing: 'It may do nothing here.',
 
+  // What it may do here, chosen on this computer.
+  level: 'What it may do here',
+  levels: {
+    look: { name: 'Look', does: 'See which sessions are here and what waits' },
+    work: {
+      name: 'Work',
+      does: 'Read and answer the sessions here, and type into them: a prompt makes Claude run things, so this is close to a shell on this computer',
+    },
+    host: { name: 'Host', does: 'Also start sessions here and receive a moved one' },
+  } satisfies Record<ComputerLevel, { name: string; does: string }>,
+  letInUntil: (when: string) => `Let in until ${when} unless it asks again before then.`,
+  raiseTitle: (name: string, level: string) => `Let ${name} do more here: ${level}?`,
+  raise: (level: string) => `Allow ${level}`,
+  levelFailed: 'What it may do here was not changed',
+
   // Ending a link.
   end: 'End the link',
   endTitle: (name: string) => `End the link with ${name}?`,
@@ -170,7 +185,11 @@ export const COMPUTERS_ROWS = {
   self: `${COMPUTERS.self} ${COMPUTERS.title} ${COMPUTERS.about} link linked pair machine laptop second name`,
   letIn: `${COMPUTERS.letIn} ${COMPUTERS.letInHint} link pair server machine`,
   link: `${COMPUTERS.link} ${COMPUTERS.address} ${COMPUTERS.code} pair connect add server machine`,
-  linked: `${COMPUTERS.linkedOnes} ${COMPUTERS.linkedOnesHint} ${COMPUTERS.end} server machine`,
+  linked: `${COMPUTERS.linkedOnes} ${COMPUTERS.linkedOnesHint} ${COMPUTERS.end} ${COMPUTERS.level} level ${Object.values(
+    COMPUTERS.levels,
+  )
+    .map((level) => `${level.name} ${level.does}`)
+    .join(' ')} move server machine`,
 } as const;
 
 export const COMPUTERS_WORDS: readonly string[] = Object.values(COMPUTERS_ROWS);

@@ -197,7 +197,7 @@ On the terminal bridge (the terminal token).
 
 ## On the pages
 
-**Settings, Computers** (group `computers`, after Remote access, in both modes): what the others see of this computer, Let another computer in, Link a computer, and the linked ones with their state, what each may do here, its sessions, what crossed the link and End the link. It loads with Settings, which asks `GET /api/computers` once as it opens; the list is asked again on `only: ['computers']`, on a change that names no session, and every 3 seconds while a code is shown, since a wrong try sends no event. A refusal (400, 409, 429, 502) is shown in the server's own sentence, any other failure in the page's (`refusalWords`). A paired device sees the linked ones and End the link alone, without the record. The palette has Computers, and on this computer Link a computer and Let another computer in.
+**Settings, Computers** (group `computers`, after Remote access, in both modes): what the others see of this computer, Let another computer in, Link a computer, and the linked ones with their state, What it may do here (Look, Work or Host, each with a sentence; `levelLine`), its sessions, what crossed the link and End the link. A higher level is asked about once, with what it adds (`raiseLine`); a lower one is set at once. It loads with Settings, which asks `GET /api/computers` once as it opens; the list is asked again on `only: ['computers']`, on a change that names no session, and every 3 seconds while a code is shown, since a wrong try sends no event. A refusal (400, 409, 429, 502) is shown in the server's own sentence, any other failure in the page's (`refusalWords`). A paired device sees the linked ones and End the link alone, without the record; what each may do here is a line of text there. The palette has Computers, and on this computer Link a computer and Let another computer in.
 
 **The rows.** `rowsOf` and `computerRows` turn the answer into rows: an id unique over every computer, the state as the Sessions page words it (a session that runs outside Vitrine there counts as running), the address it opens at, and `lastSeenAt` while its computer is away or refuses. The address is the one typed at linking plus a path of the shape `/sessions/<id>` or `/s/<id>`; anything else gives no link. Two computers of one name are told apart by their address.
 
@@ -278,4 +278,4 @@ VITRINE_LINK_LOOPBACK=1 VITRINE_COMPUTER_NAME=Second VITRINE_HOME=/tmp/second \
 
 ## Not built yet
 
-The pages for acting on a session of the other computer, for choosing a level and for what waits there; the dialog that moves a session; a notification held back on the computer the person is not at, and cloning a repository the other computer lacks.
+The pages for acting on a session of the other computer and for what waits there; the dialog that moves a session; a notification held back on the computer the person is not at, and cloning a repository the other computer lacks.

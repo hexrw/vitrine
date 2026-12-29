@@ -161,8 +161,8 @@ export const sessionMoveCommand: CommandSpec = {
     'It is moved when its turn has ended. Each step is printed; the command ends with 0 only once ' +
       'the session runs there. Until then a step that fails is taken back and the session wakes here. ' +
       'Ctrl+C ends the printing, not the move: --cancel does that.',
-    'The other computer lets this one start sessions there (level Host, in its Settings, Computers), ' +
-      'and has a clone of the repository.',
+    'The other computer lets this one start sessions there (Host, in its Settings, Computers, ' +
+      'What it may do here), and has a clone of the repository.',
     'Only the owner moves a session: refused inside a Claude Code session.',
   ],
   args: [{ name: 'id', help: 'the session: its id or a prefix of it, or its Claude session id' }],

@@ -165,7 +165,7 @@ export function planMove(here: SourceFacts, there: TargetFacts): MovePlan {
   if (there.level !== 'host') {
     stop(
       'level',
-      `${name} does not take sessions from this computer: raise its level to Host there, in Settings, Computers`,
+      `${name} does not take sessions from this computer: raise its level to Host there, in Settings, Computers, What it may do here`,
     );
   }
   if (there.claude === null) stop('claude', `Claude Code was not found on ${name}`);

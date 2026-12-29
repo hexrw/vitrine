@@ -14,10 +14,13 @@ import {
   endBody,
   filterNow,
   firstRows,
+  LEVELS,
+  levelLine,
   linkedLine,
   listRows,
   mayLine,
   passesComputer,
+  raiseLine,
   recordLine,
   refusalWords,
   rowState,
@@ -26,9 +29,14 @@ import {
   stateLine,
   stateWord,
 } from './computers';
-import { COMPUTERS, COMPUTERS_PALETTE, COMPUTERS_WORDS } from './glossary-computers';
+import {
+  COMPUTERS,
+  COMPUTERS_PALETTE,
+  COMPUTERS_ROWS,
+  COMPUTERS_WORDS,
+} from './glossary-computers';
 import { REMOTE } from './glossary-remote';
-import { matchesRow } from './settings-page';
+import { matchesRow, matchesText } from './settings-page';
 
 const session = (over: Partial<LinkedSession> = {}): LinkedSession => ({
   key: 'h:one',
@@ -124,6 +132,28 @@ describe('a linked computer’s state', () => {
     expect(mayLine(computer({ callsHere: false, keyUntil: null }), when)).toBe(
       COMPUTERS.mayNothing,
     );
+  });
+
+  test('a level says what it lets it do; raising one asks about what is new alone', () => {
+    const { look, work, host } = COMPUTERS.levels;
+    expect(LEVELS.map(levelLine)).toEqual([
+      `${look.does}.`,
+      `${work.does}.`,
+      `${work.does}. ${host.does}.`,
+    ]);
+    expect(raiseLine('look', 'work')).toBe(`${work.does}.`);
+    expect(raiseLine('look', 'host')).toBe(`${work.does}. ${host.does}.`);
+    expect(raiseLine('work', 'host')).toBe(`${host.does}.`);
+    // Less, or the same: no question.
+    expect(raiseLine('host', 'work')).toBeNull();
+    expect(raiseLine('work', 'look')).toBeNull();
+    expect(raiseLine('look', 'look')).toBeNull();
+  });
+
+  test('Settings finds the linked computers by what they may do', () => {
+    for (const words of ['level', 'work', 'host', 'move', 'what it may do']) {
+      expect(matchesText(COMPUTERS_ROWS.linked, words)).toBe(true);
+    }
   });
 
   test('ending a link says what stops, by what it did', () => {

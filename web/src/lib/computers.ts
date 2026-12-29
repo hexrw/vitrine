@@ -4,6 +4,7 @@
 // a link is made only of the address typed when the two were linked and a session's own path.
 import type {
   ComputerAction,
+  ComputerLevel,
   ComputerLinkResponse,
   ComputersResponse,
   LinkedComputer,
@@ -66,6 +67,25 @@ export function mayLine(
   if (!computer.callsHere) return COMPUTERS.mayNothing;
   const may = COMPUTERS.may[computer.level];
   return computer.keyUntil === null ? `${may}.` : COMPUTERS.mayUntil(may, when(computer.keyUntil));
+}
+
+/** What a linked computer may be let do here, the least first: each has what the one before has. */
+export const LEVELS: readonly ComputerLevel[] = ['look', 'work', 'host'];
+
+const does = (levels: readonly ComputerLevel[]): string =>
+  levels.map((level) => `${COMPUTERS.levels[level].does}.`).join(' ');
+
+/** What a level lets it do here; Host stands on Work, so it says both. */
+export const levelLine = (level: ComputerLevel): string =>
+  does(level === 'host' ? ['work', 'host'] : [level]);
+
+/**
+ * What it could do here beyond what it may now, for the question before a level is raised; null
+ * for one that gives no more, which is set without a question.
+ */
+export function raiseLine(from: ComputerLevel, to: ComputerLevel): string | null {
+  const more = LEVELS.slice(LEVELS.indexOf(from) + 1, LEVELS.indexOf(to) + 1);
+  return more.length > 0 ? does(more) : null;
 }
 
 /** What ending the link stops, for the question before it. */

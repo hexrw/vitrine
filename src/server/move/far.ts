@@ -130,7 +130,7 @@ export class Far {
       if (status === 401 || status === 421) throw noLonger(name);
       if (status === 403) {
         throw new FarError(
-          `${name} does not take sessions from this computer: raise its level to Host there, in Settings, Computers`,
+          `${name} does not take sessions from this computer: raise its level to Host there, in Settings, Computers, What it may do here`,
           false,
           status,
         );
