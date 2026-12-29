@@ -20,6 +20,10 @@ Vitrine is one Bun program (`src/cli/main.ts`, compiled to `dist/vitrine` by `sc
 | Hooks | `src/hooks/`, run by `vitrine hook` | Claude Code hooks `install.sh` adds to `~/.claude/settings.json`: the card after compaction, the task-type classifier, reminders to record changes outside version control and how the work was confirmed, what the owner did with the session's action items and said of its checks; and `http` hooks to the server for the chat view (the reply's lines, the cards). Listed in [What it changes on your machine](../README.md#what-it-changes-on-your-machine) |
 | Helper | `src/server/helper/`, `src/core/agent/` | A small Claude conversation in the web server that finds sessions, opens pages, changes settings and proposes sessions. See [The helper](../README.md#the-helper) |
 | Master agent | `src/server/master/`, `src/core/agent/` | One chat in the web server that knows every session and manages them: starts, wakes, stops, puts to sleep, compacts, archives, keeps awake and renames, as cards you press or at once when you pick the session with @. See [The master agent](../README.md#the-master-agent) |
+| Remote access | `src/server/remote/`, `src/core/devices.ts` | A paired phone or laptop uses this Vitrine over a private network ([remote.md](remote.md)) |
+| Linked computers | `src/server/link/`, `src/server/move/`, `src/core/move/` | Two Vitrines show each other's sessions and move one from one to the other ([computers.md](computers.md)) |
+| Desktop app | `desktop/` | A Tauri window onto the installed server, a menu bar item, notifications ([desktop.md](desktop.md)) |
+| iPhone app | `ios/` | A web view onto the server of a paired computer ([ios.md](ios.md)) |
 | Ansible | `ansible/`, run by `./deploy` | Installs on this or other machines, with secrets from an encrypted vault |
 | User guide | `guide/` | The person's documentation, one task per page with front matter; searched and read by the helper and the master, and by `vitrine guide`. See [The user guide](../README.md#the-user-guide) |
 
@@ -30,37 +34,47 @@ Vitrine is one Bun program (`src/cli/main.ts`, compiled to `dist/vitrine` by `sc
 | Web server | `vitrine serve`; launchd `com.vitrine.server` or systemd `vitrine.service` | `src/server/` | JSON API, server-sent events (`/api/events`), stored files with range requests, the built web app. Mirrors Claude Code's live sessions, runs the indexer and the provider sync, relays hosted sessions to the daemon |
 | Session daemon | `vitrine session daemon`; launchd `com.vitrine.sessions` or systemd `vitrine-sessions.service` | `src/daemon/` | One pseudo-terminal per hosted session, its screen kept in a headless xterm.js, the viewers attached to it; for a session through the Agent SDK, its query and `claude` child in place of a terminal. Serves a Unix socket |
 | Command | `vitrine <command>`, run by agents and people | `src/cli/` | Publishes items and records straight into the store, runs captures, talks to the daemon for `vitrine session ...` |
-| Hooks | Claude Code, through `vitrine hook session-start`, `prompt`, `post-tool`; `pre-tool` and `session-end` while the heavy slot is on | `src/cli/hook.ts`, `src/cli/slot-hook.ts`, `src/hooks/` | Short-lived. Inject a session's card and its project's sections ([project-sections.md](project-sections.md)), start the classifier, say when a prompt was typed by the master agent and not the owner ([master.md](master.md)), remind about changes outside version control, tell a hosted session's record its Claude session id; grant or refuse the heavy slot ([slot.md](slot.md)). Never fail a command, always exit 0; failures go to `<data>/hooks/errors.log` |
+| Hooks | Claude Code, through `vitrine hook session-start`, `prompt`, `post-tool`, `post-tool-failure`, `stop`; `pre-tool` while the question tool or the heavy slot is on, `session-end` while the slot is | `src/cli/hook.ts`, `src/cli/slot-hook.ts`, `src/hooks/` | Short-lived. Inject a session's card and its project's sections ([project-sections.md](project-sections.md)), start the classifier, say when a prompt was typed by the master agent and not the owner ([master.md](master.md)), remind about changes outside version control, tell a hosted session's record its Claude session id; grant or refuse the heavy slot ([slot.md](slot.md)). Never fail a command, always exit 0; failures go to `<data>/hooks/errors.log` |
 | Classifier | the `prompt` hook, detached | `src/core/classify.ts` | One `claude -p` call that picks a session's task type |
-| Helper | the web server, one per owner message | `src/server/helper/`, `src/core/agent/` | One `claude` process through the Agent SDK per message, resumed by session id, closed when the answer ends; Vitrine's tools run in the server ([helper.md](helper.md)) |
+| Helper, master agent, improvements' reviewer | the web server, one per turn | `src/server/helper/`, `master/`, `improve/`, `src/core/agent/` | One `claude` process through the Agent SDK per turn, resumed by session id, closed when the answer ends; Vitrine's tools run in the server ([helper.md](helper.md), [master.md](master.md), [improvements.md](improvements.md)) |
+| Tool server | Claude Code, one per session: `vitrine mcp` | `src/cli/mcp.ts` | `ask_owner`, and the tools of the apps connected through Composio, over standard input and output |
+| Desktop app | the person, or their login | `desktop/src-tauri/` | Windows that load the server's pages, the menu bar item, the notifications |
 | Capture | `vitrine shot`, `vitrine record` | `src/cli/capture.ts`, `capture/` (`run.mjs`, `layer.mjs`, `band.mjs`) | Node and Playwright drive a headless Chromium; the command converts and publishes what it made ([Recordings](#recordings)) |
 
-```mermaid
-flowchart LR
-  browser["Browser: the web app"] -->|"HTTP, events, one WebSocket per open terminal"| server["Web server"]
-  server -->|"Unix socket"| daemon["Session daemon"]
-  cli["vitrine command"] -->|"Unix socket"| daemon
-  daemon -->|"PTY"| claude["claude in a login shell"]
-  claude -->|"SessionStart and other hooks"| hooks["vitrine hook"]
-  hooks -->|"detached"| classifier["Classifier: claude -p"]
-  server --> store[("data/vitrine.db and data/files")]
-  daemon --> store
-  cli --> store
-  hooks --> store
-  server -.->|"reads"| claudedir["Claude Code's folder: live session files, transcripts"]
-  daemon -.->|"reads"| claudedir
-  cli -.->|"reads"| claudedir
-  server -->|"read-only HTTPS"| providers["GitHub, GitLab, Jira"]
-  cli -->|"read-only HTTPS: vitrine sync --providers"| providers
-  cli -->|"node"| capture["capture/run.mjs and Chromium"]
+```
+ browser tab   desktop app window    phone or laptop          linked computer
+      |        (page + bridge to     through tailscale serve  (its own Vitrine)
+      |         the Rust shell)      (a paired device)               |
+      |               |                    |                         |
+      +-------+-------+---------+----------+-------------------------+
+              |  HTTP, event streams, a WebSocket per open terminal
+              v
+   +----------------------- web server (vitrine serve) ----------------------+
+   | gate.ts: who asks, may they?  ->  app.ts and *-routes.ts                |
+   | terminals.ts (bridge)   scheduler, indexer, provider sync, life cycle   |
+   | helper, master, reviewer: one `claude` per turn, their tools in here    |
+   +------+------------------------+--------------------------------+--------+
+          | Unix socket            | reads and writes               | HTTPS
+          v                        v                                v
+   session daemon ---------> data/vitrine.db, data/files/   GitHub, GitLab, Jira (read-only),
+   (restarted only on              ^        ^               Composio, mailboxes (IMAP),
+    purpose)                       |        |               a linked computer's server
+          | a PTY, or the          |        |
+          | Agent SDK              |        +---- vitrine command (agents and people),
+          v                        |              which also talks to the daemon's socket
+   `claude`, one per session --> vitrine hook (command hooks: card, reminders, slot)
+          |
+          +--> http hooks to the web server (chat lines, permission prompts)
+
+   Server, daemon and command read Claude Code's own folder: live session files, transcripts.
 ```
 
 What talks to what:
 
-- The command and the hooks write to the store themselves. The store is SQLite in WAL mode with a 15 s busy timeout, so several processes write to it, and two may open a new one at once (`tests/open-at-once.test.ts`). A transaction that writes begins with BEGIN IMMEDIATE (`atomic`): one begun as a reader fails at once with "database is locked" when another process wrote before its first write, whatever the timeout. The server notices writes by others through `PRAGMA data_version`, which it polls once a second while a browser holds the event stream open, and then tells the pages what changed.
+- The command and the hooks write to the store themselves. The store is SQLite in WAL mode with a 15 s busy timeout, so several processes write to it, and two may open a new one at once (`tests/open-at-once.test.ts`). A transaction that writes begins with BEGIN IMMEDIATE (`atomic`): one begun as a reader fails at once with "database is locked" when another process wrote before its first write, whatever the timeout. The server notices writes by others through `PRAGMA data_version` ([Live updates](#live-updates)).
 - The session daemon runs a hosted session of the kind `chat` through the Agent SDK, in its own process, with the SDK's `claude` as a child it talks to over pipes. It keeps the last messages and the requests waiting for the owner, and streams both to the server as JSON over the same socket. The SDK is loaded with the first such session ([sessions.md](sessions.md#in-the-daemon)).
 - A session's tool calls (the Activity panel) are read from its transcripts only when a page asks, from where the last read stopped (`src/core/calls.ts`); nothing reads them while no page is open.
-- With no browser connected the server does almost nothing: a file watcher on Claude Code's sessions folder and a sweep of it every 2 s (a few `stat` calls) for processes that died and changes the watch missed (`src/server/serve.ts`, `tests/idle.test.ts`).
+- With no browser connected the server does little: a file watcher on Claude Code's sessions folder, a sweep of it every 2 s (a few `stat` calls) for processes that died and changes the watch missed (`src/server/serve.ts`, `tests/idle.test.ts`), and the slow timers of what must run unwatched: the scheduler, the life cycle, routines, moves, the hourly purge, the prompt audit. The tasks that may be slow go through `timed` (`src/core/timed.ts`), so the log names them.
 - The server never owns a terminal. It relays REST calls and terminal WebSockets to the daemon's socket (`src/server/terminals.ts`), so restarting or rebuilding the server leaves every terminal running. Without a daemon it answers the list from the store and refuses actions with 503.
 - The daemon writes the `hosted_sessions` rows and reads Claude Code's live session files for each running session's status. The hosted terminal's own SessionStart hook writes the Claude session id into the record directly.
 - Provider requests are reads only, through one HTTP client (`src/core/providers/http.ts`). The server's background sync makes them, and so does `vitrine sync --providers`.
@@ -68,13 +82,47 @@ What talks to what:
 - Keep this Mac awake (off by default) is the web server's: while its condition holds, one child of the server holds the machine's idle sleep off (`caffeinate -i -w <server pid>` on macOS, which ends with the server's process), started and stopped as the condition changes; a restart of the server drops it for a few seconds. The daemon has no part in it ([remote.md](remote.md#while-the-mac-sleeps)).
 - No process waits on a synchronous spawn. A command the server, the daemon, a hook or the `vitrine` command waits for (git, `ffmpeg`, a token helper, `ps`, the installed binary) runs through `runCommand` in `src/core/run.ts`: an awaited child in a process group of its own, stopped with that group when its deadline passes. A few older call sites still call `Bun.spawn` and handle the wait themselves: `git()` in `src/core/diff.ts`, the classifier, the Data page's query, the capture runner. `tests/no-blocking-spawn.test.ts` fails on any synchronous spawn.
 
+## Live updates
+
+Pages do not poll. Each browser holds one event stream, `/api/events`, shared by its tabs, and asks again for what a change made stale.
+
+1. **Something changes.** A route calls `hub.notify(sessionIds)` (`ChangeHub` in `src/server/app.ts`); without ids it means "anything", with `only` a kind of answer alone, such as `['slot']`.
+2. **A write by another process** (the daemon, a command, a hook) has no route: the server looks at `PRAGMA data_version` every second while a page listens, every ten while only a quiet linked computer does, and not at all while nobody does.
+3. **Bursts become one event**, 200 ms after the first.
+4. **The page marks its cached answers stale** and asks again for those on screen, at a pace by their size (`web/src/api/live.ts`, `web/src/lib/live.ts`). An unchanged answer comes back as a 304.
+
+An open chat has a stream of its own (its conversation and what Claude does now), and so have the master and the helper; an open terminal has a WebSocket. More: [web.md](web.md#where-code-goes).
+
+## Between two computers
+
+Each linked computer runs its own whole Vitrine, with its own store. Nothing is merged but the person's own arrangements (`src/core/shared-rows.ts`).
+
+| What | How |
+|---|---|
+| Who may ask for what | A key each way; a level per link (Look, Work, Host), set on the computer that is asked: `src/server/computer-may.ts` |
+| Its sessions here, live | This server holds a line to the other's event stream and asks for its board: `src/server/link/client.ts`, `modes.ts` |
+| Acting on one from a page here | The page asks this server at `/api/at/<computer>/<route>` (`link/door.ts`), which asks the other at `/api/link/relay/<route>` (`link/relay.ts`), where the route meets that computer's gate as a request of its own |
+| Moving a session | Packed here, unpacked there, under the same id: `src/core/move/`, `src/server/move/` |
+
+The two may run different versions, so what crosses is checked on arrival and unknown fields are left out. All of it: [computers.md](computers.md).
+
+## The desktop app's bridge
+
+The app loads the server's pages, the same as a browser. Three things join the two:
+
+- **From the page to the app:** `desktop/src-tauri/src/start.js` runs before the page's scripts and sets `window.__VITRINE_DESKTOP__` (the app's version) and, in the main window, `window.__VITRINE_DESKTOP_BRIDGE__` (what the page may ask: a folder dialog, a session's folder in an editor, the notifications). The page uses both through `web/src/lib/desktop-app.ts`. A page checks that a function is there, since the app may be older than the server. What each window may ask is a capability, allowed in Rust at run time.
+- **From the app to the server:** `GET /api/desktop/status` for the menu bar item and the notifications, and a few words back (a button pressed, work claimed, its outcome): `src/server/desktop-routes.ts`.
+- **Proof:** what the app acts on carries an HMAC made with a key in the data folder (`desktop-key.ts`), so another program answering on the port cannot make it open anything.
+
+The iPhone app has no bridge: it is a web view with the pairing cookie ([ios.md](ios.md)).
+
 ## How a request is checked
 
 Every request to the web server meets the gate first (`gate` in `src/server/gate.ts`, the first line of `fetch` in `src/server/serve.ts`), whatever it asks for: the app's routes, the terminal bridge and the helper, the hooks' intake, the built UI and `/files`, the event streams and the terminal WebSocket's upgrade. It decides once who is asking, and keeps the answer for the routes behind it (`callerOf`):
 
 | Verdict | Who |
 |---|---|
-| `local` | This machine: a loopback peer and no proxy header (`Forwarded`, `X-Forwarded-For`, `-Host`, `-Proto`, `X-Real-IP` or any `Tailscale-*`), not found to be another account's (below). Every request today, unless something stands in front of the server |
+| `local` | This machine: a loopback peer and no proxy header (`Forwarded`, `X-Forwarded-For`, `-Host`, `-Proto`, `X-Real-IP` or any `Tailscale-*`), not found to be another account's (below). |
 | `device` | A paired device through the remote proxy, by its id: checks 3 to 8 passed |
 | `computer` | A linked computer, by the key it sends, whatever way it came: only what its level names in `src/server/computer-may.ts` answers it ([computers.md](computers.md)) |
 | `unpaired` | A remote caller without a paired device: only the app's shell (the built UI's files, which hold no data), pairing's two routes (`GET /api/remote/whoami`, `POST /api/remote/pair`) and the one that links a computer by a code (`POST /api/link/pair`) answer it |
@@ -127,7 +175,7 @@ What each caller sends:
 | Caller | Host | Origin |
 |---|---|---|
 | The board in a browser | `localhost:<port>` or `127.0.0.1:<port>`, as opened, or the host of `VITRINE_URL` | none on its reads, its own on writes, always on the WebSocket |
-| The `vitrine` command (`doctor`, `restore`'s check that the server is down) | `localhost:<port>` (`localUrl`), never `VITRINE_URL`'s host | none |
+| The `vitrine` command, for what only the server holds or checks: `vault`, `mail`, `access`, `system`, `session move`, `presence`, `mcp`, `doctor`, `restore`'s check that the server is down | `localhost:<port>` or `127.0.0.1:<port>` (`localUrl`, `hookBase`), never `VITRINE_URL`'s host | none |
 | Claude Code's chat hooks | `127.0.0.1:<port>` | none |
 | `tailscale serve` set up by hand | the tailnet name the browser opened, passed through: allowed as `VITRINE_URL`'s host (the Ansible role sets it), else add it to the extra names; the caller is `outside` | the page's |
 | Vite's dev server | the page's, `localhost:5173` | the page's |
