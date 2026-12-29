@@ -14,6 +14,8 @@ When Claude asks you something with choices, the chat shows it as a card. Each c
 2. Or choose **Something else** and type **Your own answer**.
 3. Press **Send answers**. With several questions, the words beside it say how many are answered and which are left.
 
+You can change an answer later: open the answered card and press **Change answer** ([Change an answer you gave](../todo/to-do-and-questions.md#change-an-answer-you-gave)).
+
 To leave it unanswered, press **Skip the question…**; you can say why, and Claude reads it.
 
 ## A plan to approve

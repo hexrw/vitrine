@@ -34,6 +34,18 @@ When the question says what the session does meanwhile, **Go with its default** 
 
 An answer kept for the next prompt shows on To do under the items, on the session's page and in its bar, with **Send now**, **Edit** and **Withdraw**; the session's row counts them. An answer you have begun is kept while you look at another line.
 
+## Change an answer you gave
+
+You changed your mind about something you answered, and the session has heard it already:
+
+1. Open the session's page and **You answered**, or find the question under **Closed** in To do, or its answered card in the chat.
+2. Press **Change answer**. The question's own form opens with the answer you gave.
+3. Change it, say why if you like, and send it: **Tell it now** or **Send with the next prompt**. A session that does not run is not woken unless you press **Wake it and tell it**.
+
+The session is told that you changed your mind, with both answers. It does not forget the first one, and what it did with it stays done until it redoes it. Both answers stay in the list. **Withdraw**, while the change still waits, brings the answer before it back.
+
+A permission cannot be changed, since the command has run, and neither can a plan: stop the session and write what to do. An action item you marked done has **Reopen**.
+
 ## Close an action item
 
 **Mark done** or **Drop**; the next line is then the current one. **Undo** in the message at the edge of the window takes it back for ten seconds, and so does Z; it cannot where a session was waiting for the answer, since it has heard it. To close several, tick the box that shows in front of a line under the pointer (or press X) and use the buttons over the list. **Closed** lists them newest first; **Reopen** is on each. **Close older items…** in the page's menu drops every open item nobody changed for as many days as you type.

@@ -82,6 +82,36 @@ Without the session: archiving a session, or removing a hosted session for good,
 
 Wherever a closed item shows, its line says how it was settled, from the record (`settledBy`): in Vitrine (an answer given there, Mark done, Drop), in the chat (closed by `vitrine human --re`, kept as `closedVia: chat` in its data), by the session (with its reason), dropped because the session was archived or removed (`closedVia: archived`, the reason in `closedWhy`), or expired. A change of state forgets the last closing's reason.
 
+## Changing an answer
+
+The owner may change an answer its session has heard (`changeAnswer`, `src/core/changed-answers.ts`). The session is told; it cannot un-know the first answer, and what it did with it stays done until it redoes it. So the pages say "Change answer", never that an answer is taken back.
+
+- **State.** The question stays `answered` and keeps its `closedAt`. `answer` is the one that stands, `earlier` those before it (oldest first: the words, when, from where), `change` when and why, `answerFrom` where it was given (`page`, `phone`, `computer`, `master`, `command`, `claude`). All of it is in the record's `data`; each change is a version too.
+- **Told how.** As any answer: `delivery` starts again, `sending` for now, `waiting` for the next prompt. Now, one prompt:
+
+  > Vitrine: the owner changed their answer to your question q3 (record …), "…". Go by the new answer. Work done on the one before may need redoing: check it, and say what you redo and what cannot be undone. Their answer before: "…". Why they changed it: "…". Their new answer: …
+
+  With the next prompt, the hook's note says the same of that question. The page offers now or the next prompt for a session that runs; for one asleep, exited or archived the default is the next prompt, whatever its cache, and **Wake it and tell it** is a choice (`changePlan` in `web/src/lib/change-answer.ts`).
+- **Once.** Each press carries an id, kept with the change: the same id again answers as the first did, changes nothing and sends nothing, after a restart too.
+- **Still waiting.** An answer the session has not heard is edited or withdrawn, not changed. A changed answer that waits can be edited; withdrawn, the answer before it stands again with how it had travelled, and the question does not open.
+- **Reopened and answered anew**, it is a new answer, not a change.
+
+| What | Changed? |
+|---|---|
+| A question on record, answered in Vitrine, in the chat, or marked answered | yes |
+| A question of Claude Code's own card (AskUserQuestion) | yes; its first change makes its record, with its options, the first answer and its call (`ask` in `data`) |
+| A question closed without an answer (dropped, expired) | no: `no-answer` |
+| A permission | no, `acted`: the command ran, or it did not |
+| A plan | no, `plan`: the session went on from it; stop it and write what to do |
+| Any, with the session on another computer or its folder gone | no: `moved`, `folder` |
+| An action item marked done | Reopen |
+
+`givenAnswers` lists what the owner answered a session, newest first: its closed questions, the questions of Claude Code's own cards, and the permissions and plans decided there (from the transcript, `activity_decisions`), each with why it cannot be changed (`AnswerFixed`) or null.
+
+Where: the list on a session's Overview ("You answered", with a search), under the answered cards of the chat (Claude Code's own and `ask_owner`'s), To do's Closed view (by session, kind and search) and the menu of an answered question; the same on a phone. `vitrine answers` lists them and changes nothing. The Master lists them (`list_answers`) and proposes a change as a card the owner presses (docs/master.md). The needs-you panel has none of it: it holds what waits.
+
+Only the owner changes an answer: a session is refused, its own questions included, a paired device may as it may answer, a linked computer needs Work.
+
 ## The card
 
 One component draws a question for the owner: `QuestionAnswerBox` (`web/src/features/answers/answer-box.tsx`), under a title its place draws. It shows on To do, on the session's page (its open questions at the top and the Conversation section's chat), above the chat's box of a hosted session (`web/src/features/chat/chat-questions.tsx`) and in a board card's Answer. What it shows is decided in `web/src/lib/question-card.ts`; its words are `QUESTION_CARD` in `web/src/lib/glossary-todo.ts`. A question without supporting material looks as before.
