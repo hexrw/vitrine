@@ -80,7 +80,7 @@ So that the owner can manage many sessions from the chat without opening them, t
 | `session_card { id }` | Goals, criteria, open questions (with the id `answer_question` takes), open action items, checks with their results, decisions | 10 of each (3 goals), 300 characters each, the rest counted |
 | `session_changes { id }` | Files created or edited (the most edited first, relative to its folder), commits, branch, pull requests with state, checks and review, from the store (no provider call); line counts are not kept | 30 files, 3 pull requests |
 | `list_answers { id, about? }` | What the owner answered a session, newest first: recorded questions, the questions of Claude Code's own cards, permissions and plans, each with the answer that stands, the ones before it, and why it cannot be changed (`cannotChange`); `about` keeps those that hold its words | 30 answers, 300 characters each, the rest counted |
-| `waiting_on_me {}` | Everything waiting on the owner, oldest first: held permission prompts, plans and question dialogs (`request`), recorded questions (`question`), each with its exact prompt and the card kind that answers it; dialogs only the session's screen answers with no card | 20 entries, 1,500 characters a prompt |
+| `waiting_on_me {}` | Everything waiting on the owner, oldest first: held permission prompts, plans and question dialogs (`request`), recorded questions (`question`; `sessionWentOnWith` when its session went on without the answer), each with its exact prompt and the card kind that answers it; dialogs only the session's screen answers with no card | 20 entries, 1,500 characters a prompt |
 
 The answers themselves stay cards ([Answers for the owner](#answers-for-the-owner)).
 
