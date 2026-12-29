@@ -22,6 +22,9 @@ const OWNER_MOVES =
   'only the owner moves a session: with Move to in its menu, or with vitrine session move outside a Claude Code session';
 const LOOK_MS = 700;
 
+/** Either answer of a session's move: the plan is null when none was asked for. */
+type MoveAnswer = Partial<SessionMoveResponse & Pick<SessionMoveRefusal, 'error'>>;
+
 /** The Claude session the person named: by a hosted record, or by its own id. */
 function sessionNamed(db: Db, ref: string): string {
   if (getSession(db, ref)) return ref;
@@ -57,7 +60,7 @@ async function ask(
   method: 'GET' | 'POST',
   path: string,
   body?: object,
-): Promise<{ ok: boolean; answer: Partial<SessionMoveResponse> & Partial<SessionMoveRefusal> }> {
+): Promise<{ ok: boolean; answer: MoveAnswer }> {
   let res: Response;
   try {
     res = await fetch(`${base()}${path}`, {
@@ -72,7 +75,7 @@ async function ask(
   } catch {
     die(`cannot reach Vitrine at ${base()}: is its server running? (vitrine doctor)`, 1);
   }
-  return { ok: res.ok, answer: (await res.json().catch(() => ({}))) as SessionMoveResponse };
+  return { ok: res.ok, answer: (await res.json().catch(() => ({}))) as MoveAnswer };
 }
 
 function printPlan(plan: SessionMovePlan): void {
