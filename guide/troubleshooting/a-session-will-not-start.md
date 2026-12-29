@@ -27,4 +27,4 @@ Look at what the session's row or pane says.
 - A session waiting on you (a permission, a question) shows it in its chat and in To do.
 - Start options (**New sessions: permissions**, **New sessions: effort**, **New sessions: other folders**) apply only once the session service runs a version that has them; until then a session that asks for them is refused in words.
 
-Still stuck: [Check Vitrine with vitrine doctor](vitrine-doctor.md).
+Still stuck: [Get going again when something is stuck](get-going-again.md), [Check Vitrine with vitrine doctor](vitrine-doctor.md).

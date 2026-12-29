@@ -36,7 +36,7 @@ On Linux: `systemctl --user stop vitrine.service vitrine-sessions.service`.
 3. Start Vitrine again: run `./install.sh` in its folder.
 4. Open the page. A vault comes back locked: your master password opens it.
 
-"the server keeps the store open: stop it first" means that step 1 has not worked yet.
+If it says that the server "keeps the store open", step 1 has not worked yet.
 
 ## Move to a new machine
 

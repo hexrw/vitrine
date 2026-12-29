@@ -37,6 +37,8 @@ A line under each says what it searches, or why not. **Connect a Jira site** or 
 vitrine connections
 pbpaste | vitrine connections add github     # in your own terminal: refused inside a session
 vitrine connections test
+vitrine connections move github.com           # copy a login from the environment into Vitrine
+vitrine connections remove example.atlassian.net
 ```
 
 Other apps (a mailbox, a calendar, a chat): [Composio's apps](composio-apps.md).

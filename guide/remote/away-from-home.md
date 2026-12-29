@@ -33,4 +33,4 @@ Your sessions run on your Mac. Your phone, or another computer, can show and ans
 
 ## When the Mac cannot stay on
 
-Install Vitrine on a computer that is always on, such as a server at home, and [link the two](link-two-computers.md). A session you started on the laptop can [move there](move-a-session.md) before you leave.
+Install Vitrine on a computer that is always on, such as a server at home ([how, in the README](https://github.com/hexrw/vitrine#on-a-server)), and [link the two](link-two-computers.md). A session you started on the laptop can [move there](move-a-session.md) before you leave.
