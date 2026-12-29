@@ -12,6 +12,7 @@ import {
   type Locator,
   type Page,
 } from '@playwright/test';
+import { column } from './column.ts';
 import {
   ACTIONS,
   CART_GOAL,
@@ -157,6 +158,37 @@ const itemMenu = (scope: Locator | Page, title: string) =>
 /** The address the server runs at, for pages opened outside the test's own context. */
 const baseURL = () => String(test.info().project.use.baseURL);
 
+/**
+ * A fade between two pages, 3 s long. The app's own is none, which leaves the page out of the
+ * pointer's reach for a frame or two.
+ */
+const LONG_FADE = `
+  @keyframes held { from { opacity: 1; } to { opacity: 1; } }
+  ::view-transition-group(root), ::view-transition-old(root), ::view-transition-new(root) {
+    animation: held 3s;
+  }`;
+
+test('a press whose release comes under a change of page still clicks', async ({ page }) => {
+  await board(page);
+  await page.addStyleTag({ content: LONG_FADE });
+  const link = column(page).getByRole('link', { name: 'Search everything', exact: true });
+  const box = await link.boundingBox();
+  if (!box) throw new Error('the Search link has no box');
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  // The page changes between the press and its release, which then lands on <html>.
+  const covered = await page.evaluate(
+    async ([x, y]) => {
+      await document.startViewTransition(() => {}).ready;
+      return document.elementFromPoint(x, y) === document.documentElement;
+    },
+    [box.x + box.width / 2, box.y + box.height / 2] as [number, number],
+  );
+  expect(covered).toBe(true);
+  await page.mouse.up();
+  await expect(page).toHaveURL(/\/search/);
+});
+
 test('the board shows each session in its group, with the unread ones marked', async ({ page }) => {
   await board(page);
   const waiting = await group(page, 'Asking now');
@@ -187,11 +219,9 @@ test('the board shows each session in its group, with the unread ones marked', a
   await tab.mouse.move(80, 80);
   await expect.poll(() => viewed.length).toBe(1);
   await tab.close();
-  // The fade is stretched for this one change of page, so the press below comes during it on a
+  // This one change of page is given a fade, a long one, so the press below comes during it on a
   // slow machine too; the style goes once the press is made.
-  const longFade = await page.addStyleTag({
-    content: '::view-transition-old(root), ::view-transition-new(root) { animation-duration: 3s; }',
-  });
+  const longFade = await page.addStyleTag({ content: LONG_FADE });
   await card(working, SESSIONS.cart.name).click();
   // A mouse click right after arriving reaches the page under the cross-fade. The mouse is moved
   // by hand: a locator's click would wait until nothing covers the link, hiding the swallowed click.
