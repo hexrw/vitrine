@@ -11,7 +11,9 @@
 //                      the turn go on, nor while background work runs; reads only compact.json
 //                      until then.
 //   session-start      after a compaction (source "compact"), the session's newest handoff, once
-//                      per version of the file.
+//                      per version of the file. A long-living session's comes from the store
+//                      (src/core/long/memory.ts), however old, after every compaction and after
+//                      /clear; its charter and playbook in an answer of their own (long.ts).
 // Neither the reminders nor the nudge say anything while a compaction of the session is scheduled
 // or under way. A session Vitrine cannot type /compact into (compactPlace: neither a Vitrine
 // terminal nor a herdr pane, read from the environment the hook inherits) gets the same reminders
@@ -23,7 +25,7 @@
 // compact-<epoch>-<level> (a reminder claimed once), compact-stop-<epoch>-<level> (the same at
 // the end of a turn),
 // handoff-restored (the handoff version given back last).
-import { readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import {
   type CompactPoint,
   compactPlace,
@@ -42,7 +44,9 @@ import {
 import { addReminder, listRequests, openRequest, requestHandoff } from '../core/compact-store.ts';
 import { open } from '../core/db.ts';
 import { nestedSession } from '../core/hosted.ts';
+import { isLong, type StateRow, statesOf } from '../core/long/memory.ts';
 import { getSettings } from '../core/settings.ts';
+import { memoryAtStart } from './long.ts';
 import { claim, readState, writeState } from './state.ts';
 
 type Data = Record<string, unknown>;
@@ -61,7 +65,9 @@ export const HANDOFF_NOTE_MAX = 8_000;
 export async function compactNote(event: string, data: Data): Promise<string | null> {
   if (event === 'prompt' || event === 'post-tool') return reminder(data);
   if (event === 'stop') return stopNudge(data);
-  if (event === 'session-start' && data.source === 'compact') return restore(data);
+  if (event === 'session-start' && (data.source === 'compact' || data.source === 'clear')) {
+    return restore(data, data.source);
+  }
   return null;
 }
 
@@ -204,17 +210,24 @@ async function stopNudge(data: Data): Promise<string | null> {
  * newest in the handoffs folder for this session, written in the last 12 hours, each version
  * once. Whole when it fits in HANDOFF_NOTE_MAX, else its start and where the rest is.
  */
-async function restore(data: Data): Promise<string | null> {
+async function restore(data: Data, source: 'compact' | 'clear'): Promise<string | null> {
   const sid = str(data.session_id);
   if (!usableId(sid)) return null;
   const cwd = str(data.cwd) ?? process.cwd();
   const db = open();
+  const memory = await memoryAtStart(db, sid, source);
+  const state = memory && isLong(memory) ? statesOf(db, memory.id, 1)[0] : undefined;
+  if (source === 'clear' && !state) return null;
   const since = Date.now() - HANDOFF_MAX_AGE_MS;
   const asked = requestHandoff(db, sid, since);
   const found =
     asked ??
     latestHandoff(handoffDir(cwd, getSettings(db).compactHandoffDir ?? '').dir, sid, since);
-  if (!found) return null;
+  // A handoff from before the session was long-living may be newer than the last one in the store.
+  if (state && !(found && found.mtimeMs > state.at + STORE_LAG_MS)) {
+    return (await nestedSession(sid)) ? null : stateText(state, source);
+  }
+  if (!found || source === 'clear') return null;
   const version = `${found.path}:${found.mtimeMs}`;
   if (readState(sid, 'handoff-restored') === version) return null;
   if (await nestedSession(sid)) return null;
@@ -235,5 +248,33 @@ async function restore(data: Data): Promise<string | null> {
   return (
     `${head} It is long: read the whole file before doing anything else. Its start:\n\n` +
     `${text.slice(0, room)}\n\n[cut here; the rest is in ${found.path}]`
+  );
+}
+
+/** A handoff's file is written a moment before the store has it. */
+const STORE_LAG_MS = 5000;
+
+const agoWords = (ms: number): string => {
+  const minutes = Math.max(0, Math.round(ms / 60_000));
+  if (minutes < 120) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  return hours < 48 ? `${hours} hours ago` : `${Math.round(hours / 24)} days ago`;
+};
+
+/** A long-living session's state: its last handoff from the store, whole when it fits. */
+export function stateText(state: StateRow, source: 'compact' | 'clear', now = Date.now()): string {
+  const head =
+    `Vitrine: STATE, the last handoff of this long-living session, written ${agoWords(now - state.at)}. ` +
+    `${source === 'clear' ? 'The conversation was cleared and the work goes on: this' : 'It'} is the ` +
+    'source of truth for where the work stands; continue from it.';
+  const room = HANDOFF_NOTE_MAX - head.length - 200;
+  if (state.text.length <= room) return `${head}\n\n${state.text}`;
+  const rest =
+    state.path && existsSync(state.path)
+      ? state.path
+      : 'vitrine session memory export --part state';
+  return (
+    `${head} It is long: read the rest before doing anything else (${rest}). Its start:\n\n` +
+    `${state.text.slice(0, room - rest.length)}\n\n[cut here]`
   );
 }

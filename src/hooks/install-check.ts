@@ -5,7 +5,7 @@
 // to the install is expected at once; tests/hook-settings.test.ts fails when the install writes
 // something this does not check. A module of its own because chat-hooks.ts imports settings.ts.
 import { CHAT_HOOKS, installedChatHooks } from './chat-hooks.ts';
-import { allowRules, askHooked, HOOKS, installedHooks, installedRules } from './settings.ts';
+import { allowRules, askHooked, HOOKS, installedRules, wholeHooks } from './settings.ts';
 
 export interface InstallCheck {
   /** Every part the install writes, by name: an event, or `allow <rule>`. */
@@ -31,7 +31,7 @@ export function installCheck(
     composio = false,
   }: { chat?: boolean; ask?: boolean; vault?: boolean; mail?: boolean; composio?: boolean } = {},
 ): InstallCheck {
-  const hooks = new Set(installedHooks(text));
+  const hooks = new Set(wholeHooks(text));
   const chatHooks = new Set(installedChatHooks(text));
   const rules = new Set(installedRules(text));
   const parts: [string, boolean][] = [

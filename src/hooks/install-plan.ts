@@ -34,7 +34,10 @@ function hookWords(
   for (const spec of [...hookSpecs({ slot, ask }), ...SLOT_HOOKS]) {
     if (words.has(spec.event)) continue;
     const on = spec.matcher ? ` on ${spec.matcher}` : '';
-    words.set(spec.event, `hook ${spec.event}${on}: runs ${bin} hook ${spec.arg}`);
+    words.set(
+      spec.event,
+      `hook ${spec.event}${on}: runs ${bin} hook ${spec.arg}${spec.also ? ` and hook ${spec.also}` : ''}`,
+    );
   }
   for (const spec of CHAT_HOOKS) {
     words.set(spec.event, `hook ${spec.event}: posts to this install's server, for the chat view`);

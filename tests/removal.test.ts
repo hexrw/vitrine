@@ -270,10 +270,7 @@ describe('removing a session for good', () => {
     ).id;
     planted.set('long_texts:own', plant('long_texts', { memory_id: memory }));
     planted.set('long_lessons:own', plant('long_lessons', { id: 'l-own', memory_id: memory }));
-    planted.set(
-      'long_lesson_versions:own',
-      plant('long_lesson_versions', { lesson_id: 'l-own' }),
-    );
+    planted.set('long_lesson_versions:own', plant('long_lesson_versions', { lesson_id: 'l-own' }));
     plant('long_lessons', { id: 'l-other', memory_id: 'another' });
     const wake = plant('schedules', { kind: 'wake', session_id: sid, target_kind: 'hosted' });
     const wakeId = (

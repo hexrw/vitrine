@@ -43,6 +43,7 @@ import {
 import { type Db, open } from '../core/db.ts';
 import { getHosted, hasTerminal, liveRecordOf, statusOf } from '../core/hosted.ts';
 import { locateTranscript } from '../core/indexer.ts';
+import { keepState } from '../core/long/memory.ts';
 import { sessionUrl } from '../core/paths.ts';
 import { runCommand } from '../core/run.ts';
 import { selfCommand } from '../core/self-command.ts';
@@ -172,7 +173,10 @@ async function takeHandoff(input: Input, db: Db, sid: string): Promise<string | 
   const wrong = checkHandoff(body);
   if (wrong) die(wrong, 1);
   const path = saveHandoff(where, sid, body);
-  const lines = Buffer.from(body).toString('utf8').trimEnd().split('\n').length;
+  const text = Buffer.from(body).toString('utf8');
+  // A long-living session's comes back from the store (docs/long-living.md).
+  keepState(db, sid, text, path);
+  const lines = text.trimEnd().split('\n').length;
   console.log(`Handoff saved: ${path} (${lines} line${lines === 1 ? '' : 's'})`);
   return path;
 }

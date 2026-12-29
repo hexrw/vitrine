@@ -7,6 +7,8 @@
 //                  with the owner's instructions (src/hooks/sections.ts); in a terminal the
 //                  session daemon runs ($VITRINE_TERMINAL), tells its record the Claude
 //                  session id
+//   long-start     the second answer to the same event: a long-living session's charter and
+//                  playbook (src/hooks/long.ts); nothing for any other session
 // A claude started from inside another session (a `claude -p` that a tool call or a subagent
 // ran; see nestedSession) gets none of it: no card, no report, no classifier, no reminders.
 //   prompt         adds the owner's answers that wait for the session's next prompt, once
@@ -25,7 +27,8 @@
 //                  that Vitrine has no record of it (src/core/master-sends.ts)
 //                  and, when the session has open questions or action items, which they are and how
 //                  to close one the owner settled (src/hooks/settle.ts): only when the open list
-//                  changed, after a compaction or /clear, or 20 of the owner's prompts after
+//                  changed, after a compaction or /clear, or 20 of the owner's prompts after;
+//                  what the owner changed of a long-living session's memory (src/hooks/long.ts)
 //   stop           once a turn, the open questions the owner's words recorded this turn may have
 //                  settled, not twice in a row for the same ones (src/hooks/settle.ts), and
 //                  self-compaction's nudge (src/hooks/compact.ts)
@@ -102,6 +105,7 @@ import { chatHooksEdit, installedChatHooks } from '../hooks/chat-hooks.ts';
 import { compactNote } from '../hooks/compact.ts';
 import { correctionNote, failureNote } from '../hooks/improve.ts';
 import { settingsPlan } from '../hooks/install-plan.ts';
+import { longNews, longStart } from '../hooks/long.ts';
 import { claudeJsonPath, syncMcpEntry } from '../hooks/question-tool.ts';
 import { type Notice, notices, ruleContext } from '../hooks/rules.ts';
 import { endOfWorkNote, noteTold, sectionsBlock } from '../hooks/sections.ts';
@@ -695,7 +699,7 @@ async function prompt(data: Data): Promise<string | null> {
     return masterNews(matchSend(open(), str(data.prompt) ?? '', Date.now(), false));
   }
   const said = matchSend(open(), str(data.prompt) ?? '', Date.now());
-  const told = joined(
+  const first = joined(
     masterNews(said),
     answersNews(sid, str(data.prompt) ?? ''),
     pendingAnnouncement(sid),
@@ -706,6 +710,7 @@ async function prompt(data: Data): Promise<string | null> {
     await correctionNews(sid, str(data.prompt) ?? '', said),
     await settleNews(sid, str(data.prompt) ?? '', said),
   );
+  const told = joined(first, await memoryNews(sid, first?.length ?? 0));
   const { started, running, typed } = attempts(sid);
   if (typed || running || started >= MAX_ATTEMPTS) return told;
   const text = str(data.prompt) ?? '';
@@ -824,8 +829,19 @@ function pullRequestSaid(sid: string, data: Data): string | null {
   return note && claim(sid, 'told-pr') ? note : null;
 }
 
+/** What changed of a long-living session's memory; an error in it never costs the other notes. */
+async function memoryNews(sid: string, said: number): Promise<string | null> {
+  try {
+    return await longNews(open(), sid, said);
+  } catch (error) {
+    logError('long', error);
+    return null;
+  }
+}
+
 const EVENTS: Record<string, { name: string; run: (data: Data) => Promise<string | null> }> = {
   'session-start': { name: 'SessionStart', run: sessionStart },
+  'long-start': { name: 'SessionStart', run: longStart },
   prompt: { name: 'UserPromptSubmit', run: prompt },
   'post-tool': { name: 'PostToolUse', run: postTool },
   'post-tool-failure': { name: 'PostToolUseFailure', run: postToolFailure },
@@ -1059,7 +1075,7 @@ export const HOOK: CommandSpec[] = [
     args: [
       {
         name: 'event',
-        help: 'session-start, prompt, post-tool, post-tool-failure, stop, pre-tool or session-end',
+        help: 'session-start, long-start, prompt, post-tool, post-tool-failure, stop, pre-tool or session-end',
       },
     ],
     run: hook,
