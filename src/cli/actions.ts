@@ -124,8 +124,16 @@ function show(db: Db, r: TodoRecord, now: number): void {
     field('key', r.key);
     if (r.draft !== null) console.log(`draft:\n${r.draft}`);
   } else {
+    if (r.detail) console.log(`detail:\n${r.detail}`);
+    for (const label of r.options ?? []) {
+      const choice = r.choices?.find((c) => c.label === label);
+      field('option', choice?.tip ? `${label}: ${choice.tip}` : label);
+      if (choice?.detail) console.log(choice.detail);
+    }
     field('default', r.defaultAction);
     field('answer', r.answer);
+    if (r.remember) console.log(`your note for a late answer:\n${r.remember.text}`);
+    if (r.wentOn) console.log(`went on with:\n${r.wentOn.text}`);
   }
 }
 

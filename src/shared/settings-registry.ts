@@ -1960,6 +1960,36 @@ const DEFINITIONS: {
     unit: 'seconds',
     helper: 'never',
   },
+  answerLateAfterMinutes: {
+    group: 'sessions',
+    of: 'computer',
+    section: 'Questions',
+    type: 'number',
+    label: 'An answer is late after',
+    description:
+      'A late answer reaches its session with the whole question, its own notes and what it did since, so it can remember. One given after a compaction or a sleep, or once the session went on, is always late.',
+    default: 30,
+    min: 1,
+    max: 1440,
+    step: 1,
+    unit: 'minutes',
+    helper: 'never',
+  },
+  questionNoteAfterHours: {
+    group: 'sessions',
+    of: 'computer',
+    section: 'Questions',
+    type: 'number',
+    label: 'Ask for a note on an open question after',
+    description:
+      'A session whose question is open this long is told once, as a turn starts, to note what a late answer will need, or to say that it went on. 0 never does.',
+    default: 2,
+    min: 0,
+    max: 168,
+    step: 1,
+    unit: 'hours',
+    helper: 'never',
+  },
 
   // --------------------------------------------------------------- improvements
   improvements: {

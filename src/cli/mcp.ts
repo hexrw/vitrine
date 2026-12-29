@@ -55,6 +55,13 @@ export const ASK_DESCRIPTION =
   'files of this folder), Mermaid diagrams, small tables. Say what you do meanwhile. Waits ' +
   'briefly; a later answer arrives as a prompt. Not from a subagent.';
 
+/** What belongs in a question's `remember`, for the model that writes it. */
+const REMEMBER_ABOUT =
+  'For your later self, sent back to you with a late answer, when you may have been compacted: ' +
+  'what you were doing and why this came up; what each option makes you do next (files, ' +
+  'commands, branch); what you do if no answer comes, and when; where to pick the thread up (the ' +
+  'handoff, a file, a commit)';
+
 const INSTRUCTIONS =
   'Questions for the owner go through ask_owner (capture first, one decision per question).';
 const APPS_INSTRUCTIONS =
@@ -201,6 +208,7 @@ export const ASK_SCHEMA = {
           multiple: { type: 'boolean', description: 'Several options may be chosen' },
           options_only: { type: 'boolean', description: 'No answer of their own' },
           attachments: { type: 'array', maxItems: L.attachments, items: attachment },
+          remember: text(L.remember, REMEMBER_ABOUT),
         },
         required: ['question', 'default'],
         additionalProperties: false,
@@ -302,6 +310,7 @@ export function askInputOf(args: unknown): AskInput[] {
       'multiple',
       'options_only',
       'attachments',
+      'remember',
     ]);
     const options = list(q.options, `${name}.options`, L.options).map((o, i) => {
       const at = `${name}.options[${i}]`;
@@ -330,6 +339,7 @@ export function askInputOf(args: unknown): AskInput[] {
       attachments: list(q.attachments, `${name}.attachments`, L.attachments).map((a, k) =>
         attachmentOf(a, `${name}.attachments[${k}]`),
       ),
+      remember: str(q.remember, `${name}.remember`, L.remember)?.trim() || null,
     };
   });
 }

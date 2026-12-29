@@ -334,6 +334,9 @@ interface Pending {
 /** A tool call still waiting for its result: id, tool, when, what it does (redacted). */
 export type OpenCall = [string, string, number, string | null];
 
+/** How many of the newest compactions a transcript's state keeps the time of. */
+const COMPACTIONS_KEPT = 50;
+
 export interface CarryState {
   cwd: string | null;
   branch: string | null;
@@ -369,6 +372,8 @@ export interface CarryState {
   interrupt: { key: string; at: number } | null;
   /** Recent slash commands (name, time, queued), to count one recorded twice once. */
   commands: [string, number, boolean][];
+  /** When the main conversation was compacted, the newest last (src/core/compactions.ts); absent before parser states kept it. */
+  compactions?: number[];
   /** The main conversation's prompt cache (src/core/cache.ts). */
   cache: CacheCarry;
 }
@@ -1030,7 +1035,11 @@ export class Extractor {
         if (this.#main) this.#command(record.name, record.queued, at);
         return;
       case 'compact':
-        // Followed by the cache tracker (see line()).
+        // The cache tracker follows it too (see line()).
+        if (this.#main) {
+          const { compactions = [] } = this.state;
+          this.state.compactions = [...compactions, at].slice(-COMPACTIONS_KEPT);
+        }
         return;
     }
   }

@@ -186,6 +186,9 @@ async function runSessionCard(ctx: MasterContext, args: { id: string }) {
       question: r.id,
       text: line(r.text, ITEM_CHARS),
       since: r.createdAt,
+      ...(r.kind === 'question' && r.wentOn
+        ? { sessionWentOnWith: line(r.wentOn.text, ITEM_CHARS) }
+        : {}),
     })),
     openActionItems: shown(actions, (r) => ({
       text: line(r.text, ITEM_CHARS),

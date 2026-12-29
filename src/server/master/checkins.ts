@@ -17,6 +17,7 @@ import * as t from '../../core/schema.ts';
 import { allOpen } from '../../core/todo.ts';
 import { LATER_VIA } from '../../core/todo-later.ts';
 import { CHECK_IN_CARDS, CHECK_IN_WORDS } from '../../shared/check-ins.ts';
+import { holdsUp } from '../../shared/late-answer.ts';
 import { usedNow } from '../../shared/plan-accounts.ts';
 import { clockText, type TimePrefs } from '../../shared/time-format.ts';
 import type {
@@ -185,7 +186,7 @@ export function checkInFacts(i: FactsInput): CheckInFacts {
   f.cards = [...waitingCards, ...failedCards].slice(0, CHECK_IN_CARDS);
 
   const open = allOpen(db);
-  f.questions = count(open.filter((r) => r.kind === 'question'));
+  f.questions = count(open.filter((r) => r.kind === 'question' && holdsUp(r)));
   f.actions = count(open.filter((r) => r.kind === 'action'));
 
   f.checks = db

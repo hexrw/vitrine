@@ -47,6 +47,7 @@ import { isVitrineFolder } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
 import { timed } from '../core/timed.ts';
 import { openOf } from '../core/todo.ts';
+import { holdsUp } from '../shared/late-answer.ts';
 import { sessionTitle, titleGiven } from '../shared/session-title.ts';
 import type {
   ArchivedWhy,
@@ -509,6 +510,10 @@ export interface FinishedFacts {
 export type LastReply = (db: Db, hostedId: string) => { at: number | null; text: string } | null;
 
 /** "34 min", "2 h", "2 h 5 min". */
+/** Whether the session waits on an answer: an open question, unless it went on without one. */
+const asksOwner = (db: Db, sessionId: string): boolean =>
+  openOf(db, sessionId).some((r) => r.kind === 'question' && holdsUp(r));
+
 function workedFor(ms: number): string {
   const minutes = Math.max(1, Math.round(ms / MINUTE));
   if (minutes < 60) return `${minutes} min`;
@@ -662,7 +667,7 @@ export class FinishedWatch {
     const attached = hasTerminal(h) ? (h.lastAttachedAt ?? 0) : 0;
     if (Math.max(lookedAt(db, sid), attached, h.inputAt ?? 0) >= ended) return false;
     if (facts.requests.some((r) => r.sessionId === sid)) return false;
-    if (keptDraft(db, h.id) || openOf(db, sid).some((r) => r.kind === 'question')) return false;
+    if (keptDraft(db, h.id) || asksOwner(db, sid)) return false;
     if (ofRoutine(db, h.id, turn.startedAt) || isBranch(db, sid)) return false;
     if (!sessionKnown(db, sid)) return false;
     const reply = this.lastReply(db, h.id);
