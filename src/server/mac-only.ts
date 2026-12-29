@@ -296,6 +296,9 @@ export const MAC_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof A
   'masterSendsPerSessionHour',
   'improveReviewer',
   'afterSleep',
+  'limitCarryOn',
+  'planKeepFrom',
+  'planKeepWeekAhead',
   'wakeChainMax',
   'routineScriptMinutes',
   // Keeps the machine from overload, as the heavy slot's configuration does.
@@ -413,6 +416,7 @@ const DEVICE_MAY_GROUPS: readonly (readonly [why: string, keys: readonly (keyof 
         'compactHandoffDir',
       ],
     ],
+    ["When a session is told that the plan's limits run out.", ['planLimitsTell']],
     ["Reading the plan's limits sends Claude nothing.", ['planLimits', 'planLimitsRefresh']],
     [
       'How long things are kept; a device may empty the trash as it is.',
