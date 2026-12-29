@@ -57,6 +57,8 @@ async function api(page: Page) {
 
 test('a row’s menu: Done, Bring back, Keep awake, Shift+F10, the more button, two rows, 390 px', async ({
   page,
+  browser,
+  baseURL,
 }) => {
   const problems: string[] = [];
   page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
@@ -270,13 +272,39 @@ test('a row’s menu: Done, Bring back, Keep awake, Shift+F10, the more button, 
     await page.keyboard.press('Escape');
     await page.goto('/sessions');
 
-    // 390 px: the "more" button shows without a hover and opens the menu.
+    // On a phone the "more" button shows without a hover and opens the menu.
+    const phone = await browser.newContext({
+      baseURL,
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+    });
+    try {
+      const small = await phone.newPage();
+      await small.goto('/sessions');
+      const phoneMore = small
+        .getByRole('navigation', { name: 'Sessions running in Vitrine' })
+        .getByRole('button', { name: 'Menu one: more' });
+      await expect(phoneMore).toBeVisible();
+      expect(await phoneMore.evaluate((el) => getComputedStyle(el).opacity)).toBe('1');
+      expect((await phoneMore.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+      await phoneMore.tap();
+      await expect(
+        small
+          .getByRole('menu', { name: 'Actions for Menu one' })
+          .or(small.getByRole('dialog', { name: 'Actions for Menu one' })),
+      ).toBeVisible();
+    } finally {
+      await phone.close();
+    }
+    // A window of 390 px with a mouse: it takes the time's place under the pointer, and its menu
+    // stands inside the window.
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/sessions');
-    const phoneMore = nav.getByRole('button', { name: 'Menu one: more' });
-    await expect(phoneMore).toBeVisible();
-    expect(await phoneMore.evaluate((el) => getComputedStyle(el).opacity)).toBe('1');
-    await phoneMore.click();
+    const narrowMore = nav.getByRole('button', { name: 'Menu one: more' });
+    await rowOf(one.id).hover();
+    await expect(narrowMore).toHaveCSS('opacity', '1');
+    await narrowMore.click();
     await expect(menu).toHaveAccessibleName('Actions for Menu one');
     await atRest(menu);
     const box = await menu.boundingBox();
@@ -287,12 +315,17 @@ test('a row’s menu: Done, Bring back, Keep awake, Shift+F10, the more button, 
     await page.goto(`/sessions/${one.id}`);
     const title = page.locator('[data-terminal-title]');
     await expect(title).toHaveText('Menu one');
-    const fits = await title.evaluate((el) => ({
-      width: el.clientWidth,
-      whole: el.scrollWidth <= el.clientWidth,
-    }));
+    const fits = await title.evaluate((el) => {
+      const whole = el.scrollWidth <= el.clientWidth;
+      // The room it has: what a long title would show of itself.
+      const words = el.textContent;
+      el.textContent = 'A title of many words '.repeat(6);
+      const room = el.clientWidth;
+      el.textContent = words;
+      return { whole, room };
+    });
     expect(fits).toMatchObject({ whole: true });
-    expect(fits.width).toBeGreaterThanOrEqual(96);
+    expect(fits.room).toBeGreaterThanOrEqual(96);
     expect(problems).toEqual([]);
   } finally {
     for (const m of made) await s.remove(m.id);
