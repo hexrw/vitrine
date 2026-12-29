@@ -34,13 +34,14 @@ import { UNINSTALL } from './uninstall.ts';
 import { UPDATE } from './update.ts';
 import { VAULT } from './vault.ts';
 import { WAKE } from './wake.ts';
+import { WORKTREES } from './worktrees.ts';
 
 // biome-ignore format: a list
 const ORDER = [
   'add', 'shot', 'record', 'batch', 'diagram', 'link', 'note', 'summary', 'set',
   'goal', 'criterion', 'decision', 'verify', 'untracked', 'question', 'action', 'action list',
   'action sweep', 'answer', 'answers', 'notify', 'human', 'mark', 'type', 'icon', 'verified', 'section', 'card',
-  'ls', 'edit', 'rm', 'url', 'open', 'sql', 'issue-keys', 'guide', 'presence',
+  'ls', 'edit', 'rm', 'url', 'open', 'sql', 'issue-keys', 'guide', 'presence', 'worktrees',
   'serve', 'sync', 'import-history', 'reindex', 'backup', 'restore', 'setup-browser', 'doctor',
   'update', 'uninstall',
   'settings', 'settings get', 'settings set', 'settings reset',
@@ -61,7 +62,7 @@ const ORDER = [
 export const COMMANDS: CommandSpec[] = [
   ...PUBLISH, ...CAPTURE, ...BATCH, ...RECORDS, ...ACTIONS, ...NOTIFY, ...ADMIN, ...HOOK, ...SLOT,
   ...SESSION, sessionMoveCommand, ...SETTINGS_COMMANDS, ...CONNECTIONS_COMMANDS, ...COMPACT, ...SECTION_COMMANDS, ...ICON, ...WAKE, ...REMIND, ...ROUTINE, ...MCP, ...SUGGEST, ...MASTER, ...MASTER_TALK, ...VAULT, ...MAIL, ...UPDATE, ...UNINSTALL,
-  ...GUIDE, ...PRESENCE, ...SYSTEM,
+  ...GUIDE, ...PRESENCE, ...SYSTEM, ...WORKTREES,
   ...accessCommands(() => COMMANDS),
 ].sort(
   (a, b) => ORDER.indexOf(a.name) - ORDER.indexOf(b.name),
