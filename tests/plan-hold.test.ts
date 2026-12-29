@@ -1,0 +1,466 @@
+// The plan's limits on the scheduler's tick (src/server/plan-gate.ts, limit-carry-on.ts,
+// scheduler.ts, routine-runner.ts; docs/scheduling.md) against a fake session daemon, an injected
+// clock and transcripts in a temporary folder: work that starts by itself held back, told once and
+// run at the reset, what the person starts never held; a session a limit stopped carried on once,
+// by its switch or the setting, its Cancel, a prompt typed first, a second stop within the hour.
+import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { type Db, open } from '../src/core/db.ts';
+import { createHosted, getHosted, type HostedRow, toHosted } from '../src/core/hosted.ts';
+import { LIMIT_NOTE } from '../src/core/limit-stop.ts';
+import { limitSwitches, limitWakeId, setLimitSwitch } from '../src/core/limit-wake.ts';
+import {
+  createRoutine,
+  type NewRoutine,
+  queueRunNow,
+  routineEntries,
+  runsOf,
+} from '../src/core/routines.ts';
+import { MINUTE, newWakeId, type WakePayload } from '../src/core/schedule.ts';
+import { createWake, getSchedule, openWakes, wakeView } from '../src/core/schedule-store.ts';
+import { hostedSessions } from '../src/core/schema.ts';
+import { setSettings } from '../src/core/settings.ts';
+import { ensureSession } from '../src/core/store.ts';
+import type { CreateParams } from '../src/daemon/protocol.ts';
+import { LimitCarryOn } from '../src/server/limit-carry-on.ts';
+import { KEPT_KEY } from '../src/server/limits.ts';
+import { Scheduler, type SchedulerDaemon } from '../src/server/scheduler.ts';
+import type { HostedSession, PlanLimitWindow } from '../src/shared/types.ts';
+
+const HOME = mkdtempSync(join(tmpdir(), 'vitrine-plan-hold-'));
+process.env.VITRINE_HOME = HOME;
+process.env.CLAUDE_CONFIG_DIR = join(HOME, 'claude');
+const db: Db = open();
+const STATE = join(HOME, 'scheduler.json');
+const FILES = join(HOME, 'transcripts');
+mkdirSync(FILES, { recursive: true });
+const HOUR = 60 * MINUTE;
+const TICK = 15_000;
+const T0 = new Date(2026, 2, 2, 12, 0).getTime();
+const RESET = T0 + 3 * HOUR;
+
+afterAll(() => {
+  db.sqlite.close();
+  rmSync(HOME, { recursive: true, force: true });
+});
+
+class FakeDaemon implements SchedulerDaemon {
+  typed: { id: string; text: string }[] = [];
+  created: CreateParams[] = [];
+  status = new Map<string, 'busy' | 'idle' | 'waiting'>();
+  async list(): Promise<HostedSession[]> {
+    return db
+      .select()
+      .from(hostedSessions)
+      .all()
+      .map((r) => this.view(r));
+  }
+  view(r: HostedRow): HostedSession {
+    return {
+      ...toHosted(r),
+      status: r.state === 'running' ? (this.status.get(r.id) ?? 'idle') : null,
+    };
+  }
+  async prompt(id: string, text: string): Promise<HostedSession> {
+    this.typed.push({ id, text });
+    return this.view(getHosted(db, id) as HostedRow);
+  }
+  async stop(): Promise<unknown> {
+    return {};
+  }
+  async read() {
+    return { draft: null };
+  }
+  async send(): Promise<unknown> {
+    return {};
+  }
+  async create(params: CreateParams): Promise<HostedSession> {
+    this.created.push(params);
+    return this.view(
+      createHosted(db, { cwd: params.cwd, title: params.title, state: 'running', origin: 'new' }),
+    );
+  }
+}
+
+const clock = { now: T0 };
+let daemon: FakeDaemon;
+let scheduler: Scheduler;
+let told: string[];
+
+function start(): Scheduler {
+  return new Scheduler({
+    db,
+    notify: () => {},
+    daemon,
+    now: () => clock.now,
+    spend: () => 0,
+    live: () => new Map() as never,
+    stateFile: STATE,
+    settleMs: 1,
+    limitCarryOn: new LimitCarryOn({
+      db,
+      transcript: (sid) => join(FILES, `${sid}.jsonl`),
+      stopped: (stop) => told.push(stop.key),
+    }),
+  });
+}
+
+/** Ticks a normal interval on, or, with `at`, with the clock run steadily up to a time. */
+async function tick(at?: number) {
+  clock.now = at === undefined ? clock.now + TICK : at - TICK;
+  if (at !== undefined) {
+    // The tick before it: a gap here would hold everything for one more.
+    writeFileSync(STATE, JSON.stringify({ lastTickAt: at - TICK }));
+    clock.now = at;
+  }
+  const report = await scheduler.tick();
+  await scheduler.settle();
+  return report;
+}
+
+let n = 0;
+function hosted(title = 'Shop'): HostedRow {
+  n++;
+  const sid = `claude-${n}`;
+  ensureSession(db, sid, { cwd: '/Users/me/Work/shop' });
+  const made = createHosted(db, {
+    cwd: '/Users/me/Work/shop',
+    title,
+    state: 'running',
+    origin: 'new',
+    claudeSessionId: sid,
+  });
+  return made;
+}
+
+/** The last reading the store keeps: the active account's 5-hour window. */
+function reading(usedPercent: number, resetsAt = RESET) {
+  const five: PlanLimitWindow = {
+    key: 'five_hour',
+    kind: 'five-hour',
+    label: '5-hour',
+    usedPercent,
+    resetsAt,
+  };
+  const limits = { readAt: clock.now, windows: [five] };
+  const kept = {
+    limits,
+    accounts: [{ key: 'ada@example.com', label: null, limits }],
+    active: 'ada@example.com',
+  };
+  db.sqlite
+    .query('INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES (?, ?, ?)')
+    .run(KEPT_KEY, JSON.stringify(kept), clock.now);
+}
+
+const inbox = () =>
+  db.sqlite
+    .query(
+      "SELECT title, body, count FROM notifications WHERE kind = 'plan-held' ORDER BY created_at",
+    )
+    .all() as { title: string; body: string; count: number }[];
+
+function wake(row: HostedRow, at: number, payload: Partial<WakePayload> = {}) {
+  return createWake(
+    db,
+    {
+      id: newWakeId(),
+      action: 'wake',
+      hostedId: row.id,
+      sessionId: row.claudeSessionId ?? '',
+      at,
+      note: 'look at the build',
+      chain: 1,
+      payload: { as: 'same', by: 'rule', sleeps: false, ...payload },
+    },
+    clock.now,
+  );
+}
+
+const line = (entry: unknown) => `${JSON.stringify(entry)}\n`;
+const typedBy = (at: number, text = 'go on') =>
+  line({
+    type: 'user',
+    uuid: `u-${at}`,
+    timestamp: new Date(at).toISOString(),
+    message: { role: 'user', content: text },
+  });
+/** The session's transcript ends with a request the 5-hour limit refused at `at`. */
+function limited(row: HostedRow, at: number, resetsAt = RESET, key = `e-${at}`) {
+  const refused = line({
+    type: 'assistant',
+    uuid: key,
+    timestamp: new Date(at).toISOString(),
+    error: 'rate_limit',
+    isApiErrorMessage: true,
+    quotaLimits: {
+      status: 'rejected',
+      resetsAt: Math.round(resetsAt / 1000),
+      rateLimitType: 'five_hour',
+    },
+    message: { role: 'assistant', model: '<synthetic>', content: [] },
+  });
+  const path = join(FILES, `${row.claudeSessionId}.jsonl`);
+  appendFileSync(path, typedBy(at - MINUTE) + refused);
+  return path;
+}
+
+beforeEach(async () => {
+  db.sqlite.exec(
+    'DELETE FROM schedule_runs; DELETE FROM schedules; DELETE FROM clock_gaps; DELETE FROM routine_runs; DELETE FROM routines; DELETE FROM session_sends; DELETE FROM hosted_sessions; DELETE FROM notifications; DELETE FROM settings',
+  );
+  rmSync(STATE, { force: true });
+  daemon = new FakeDaemon();
+  told = [];
+  clock.now = T0;
+  scheduler = start();
+  await tick();
+});
+
+describe('work that starts by itself', () => {
+  test('a wake-up past the share: told once with its time, typed at the reset', async () => {
+    const row = hosted();
+    reading(88);
+    const w = wake(row, T0 + MINUTE);
+    await tick(T0 + MINUTE);
+    await tick();
+    await tick();
+    expect(daemon.typed).toEqual([]);
+    expect(getSchedule(db, w.id)).toMatchObject({ state: 'active', why: 'plan-share' });
+    expect(wakeView(getSchedule(db, w.id) ?? w)).toMatchObject({
+      why: 'plan-share',
+      heldUntil: RESET,
+    });
+    expect(inbox()).toEqual([
+      {
+        title: 'Wake-up waits for your plan’s limits: Shop',
+        body: expect.stringContaining(
+          'waits: 12% of the 5-hour window is left, kept for you. It runs by itself at 15:00.',
+        ),
+        count: 1,
+      },
+    ]);
+    await tick(RESET);
+    expect(daemon.typed).toHaveLength(1);
+    expect(getSchedule(db, w.id)).toMatchObject({ state: 'done' });
+  });
+
+  test('under the share, with the setting off, or with no reading, nothing waits', async () => {
+    const row = hosted();
+    reading(80);
+    wake(row, T0 + MINUTE);
+    await tick(T0 + MINUTE);
+    expect(daemon.typed).toHaveLength(1);
+    reading(99);
+    setSettings(db, { planKeepFrom: 0 });
+    wake(row, clock.now + TICK);
+    await tick();
+    expect(daemon.typed).toHaveLength(2);
+    setSettings(db, { planKeepFrom: 85 });
+    db.sqlite.query('DELETE FROM settings WHERE key = ?').run(KEPT_KEY);
+    wake(row, clock.now + TICK);
+    await tick();
+    expect(daemon.typed).toHaveLength(3);
+    expect(inbox()).toEqual([]);
+  });
+
+  test('the owner’s Wake now never waits', async () => {
+    const row = hosted();
+    reading(95);
+    const w = wake(row, T0 + MINUTE);
+    await tick(T0 + MINUTE);
+    expect(await scheduler.wakeNow(w.id)).toMatchObject({ entry: { state: 'done' } });
+    expect(daemon.typed).toHaveLength(1);
+  });
+
+  test('a session another one wanted: started at the reset, whatever that one does then', async () => {
+    const asker = hosted('Planner');
+    daemon.status.set(asker.id, 'busy');
+    reading(90);
+    const w = wake(asker, T0 + MINUTE, {
+      as: 'start',
+      start: {
+        cwd: '/Users/me/Work/shop',
+        title: 'Coupon form',
+        prompt: 'Build the coupon form',
+        resume: null,
+        model: 'opus',
+        backing: 'terminal',
+      },
+    });
+    await tick(T0 + MINUTE);
+    expect(daemon.created).toEqual([]);
+    expect(inbox().map((i) => i.title)).toEqual([
+      'Not started yet, for your plan’s limits: Coupon form',
+    ]);
+    await tick(RESET);
+    expect(daemon.created).toEqual([
+      expect.objectContaining({
+        title: 'Coupon form',
+        prompt: 'Build the coupon form',
+        model: 'opus',
+      }),
+    ]);
+    expect(daemon.typed).toEqual([]);
+    const sent = db.sqlite.query('SELECT sender, from_hosted_id FROM session_sends').all();
+    expect(sent).toEqual([{ sender: 'session', from_hosted_id: asker.id }]);
+    expect(getSchedule(db, w.id)?.state).toBe('done');
+  });
+});
+
+describe('routines', () => {
+  const daily = (over: Partial<NewRoutine> = {}): NewRoutine => ({
+    name: 'Daily review',
+    action: 'start',
+    prompt: 'Review what changed',
+    cwd: '/Users/me/Work/shop',
+    when: { kind: 'once', at: T0 + MINUTE },
+    missed: 'skip',
+    createdBy: 'owner',
+    createdVia: 'command',
+    ...over,
+  });
+
+  test('held, told once, and run at the reset: waiting is no missed time', async () => {
+    reading(88);
+    const r = createRoutine(db, daily(), T0);
+    await tick(T0 + MINUTE);
+    await tick();
+    expect(daemon.created).toEqual([]);
+    expect(routineEntries(db, r.id)[0]).toMatchObject({ state: 'active', why: 'plan-share' });
+    expect(inbox().map((i) => [i.title, i.count])).toEqual([
+      ['Daily review waits for your plan’s limits', 1],
+    ]);
+    await tick(RESET);
+    expect(daemon.created).toHaveLength(1);
+    expect(runsOf(db, r.id, 5)).toEqual([
+      expect.objectContaining({
+        outcome: 'running',
+        late: 0,
+        why: 'waited for the plan’s limits',
+      }),
+    ]);
+  });
+
+  test('Run now does not wait, nor does one that runs a command', async () => {
+    reading(99);
+    const r = createRoutine(db, daily({ when: { kind: 'once', at: T0 + HOUR } }), T0);
+    queueRunNow(db, r, clock.now);
+    createRoutine(
+      db,
+      daily({ name: 'Backup', action: 'run', command: 'true', prompt: null, cwd: HOME }),
+      T0,
+    );
+    await tick(T0 + MINUTE);
+    expect(daemon.created).toHaveLength(1);
+    expect(inbox()).toEqual([]);
+  });
+});
+
+describe('after a plan limit', () => {
+  test('off by default: nothing is made, but the readings hear of the stop once', async () => {
+    const row = hosted();
+    limited(row, T0 + TICK, RESET, 'e-1');
+    await tick(T0 + MINUTE);
+    await tick();
+    expect(openWakes(db, null)).toEqual([]);
+    expect(told).toEqual(['e-1']);
+  });
+
+  test('marked: one wake-up a minute after the reset, typed once as Vitrine’s', async () => {
+    const row = hosted();
+    setLimitSwitch(db, row.id, true);
+    limited(row, T0 + TICK, RESET, 'e-1');
+    await tick(T0 + MINUTE);
+    scheduler = start(); // a restart makes no second
+    await tick();
+    const [w] = openWakes(db, null);
+    expect(openWakes(db, null)).toHaveLength(1);
+    expect(w).toMatchObject({
+      id: limitWakeId(row.id, 'e-1'),
+      nextAt: RESET + MINUTE,
+      createdBy: 'vitrine',
+      state: 'active',
+    });
+    expect(w && wakeView(w).limit).toEqual({ stoppedAt: T0 + TICK, window: 'five_hour' });
+    await tick(RESET + MINUTE);
+    await tick();
+    expect(daemon.typed).toHaveLength(1);
+    expect(daemon.typed[0]?.text).toBe(
+      `[Vitrine wake-up ${w?.id} · made by Vitrine, a plan limit stopped this session at 12:00 · due 15:01] ${LIMIT_NOTE}`,
+    );
+  });
+
+  test('the setting covers every session, and a session’s own switch wins over it', async () => {
+    setSettings(db, { limitCarryOn: true });
+    const [on, off] = [hosted('On'), hosted('Off')];
+    setLimitSwitch(db, off.id, false);
+    limited(on, T0 + TICK);
+    limited(off, T0 + TICK);
+    await tick(T0 + MINUTE);
+    expect(openWakes(db, null).map((w) => w.targetId)).toEqual([on.id]);
+  });
+
+  test('the owner typed first: dropped, nothing is typed at the reset', async () => {
+    const row = hosted();
+    setLimitSwitch(db, row.id, true);
+    const path = limited(row, T0 + TICK);
+    await tick(T0 + MINUTE);
+    appendFileSync(path, typedBy(T0 + 2 * MINUTE));
+    await tick(T0 + 3 * MINUTE);
+    expect(openWakes(db, null)).toEqual([]);
+    await tick(RESET + MINUTE);
+    expect(daemon.typed).toEqual([]);
+  });
+
+  test('cancelled stays cancelled; the switch off drops it, on again puts it back', async () => {
+    const row = hosted();
+    setLimitSwitch(db, row.id, true);
+    limited(row, T0 + TICK, RESET, 'e-1');
+    await tick(T0 + MINUTE);
+    const id = limitWakeId(row.id, 'e-1');
+    setLimitSwitch(db, row.id, false);
+    await tick();
+    expect(getSchedule(db, id)?.state).toBe('cancelled');
+    setLimitSwitch(db, row.id, true);
+    await tick();
+    expect(getSchedule(db, id)).toMatchObject({ state: 'active', nextAt: RESET + MINUTE });
+    scheduler.cancel(id);
+    await tick();
+    expect(getSchedule(db, id)?.state).toBe('cancelled');
+  });
+
+  test('stopped again within the hour: told, held, never tried by itself', async () => {
+    const row = hosted();
+    setLimitSwitch(db, row.id, true);
+    limited(row, T0 + TICK, RESET, 'e-1');
+    await tick(T0 + MINUTE);
+    await tick(RESET + MINUTE);
+    limited(row, RESET + 20 * MINUTE, RESET + 5 * HOUR, 'e-2');
+    await tick(RESET + 21 * MINUTE);
+    await tick();
+    expect(getSchedule(db, limitWakeId(row.id, 'e-2'))).toMatchObject({
+      state: 'held',
+      why: 'limit-again',
+    });
+    expect(inbox()).toEqual([
+      {
+        title: 'Not carried on after the plan limit: Shop',
+        body: expect.stringContaining('stopped it again within an hour'),
+        count: 1,
+      },
+    ]);
+    await tick(RESET + 5 * HOUR + 2 * MINUTE);
+    expect(daemon.typed).toHaveLength(1);
+  });
+
+  test('a switch of a session that is gone goes with the next one set', () => {
+    const [a, b] = [hosted(), hosted()];
+    setLimitSwitch(db, a.id, true);
+    db.sqlite.query('DELETE FROM hosted_sessions WHERE id = ?').run(a.id);
+    setLimitSwitch(db, b.id, false);
+    expect(limitSwitches(db)).toEqual({ [b.id]: false });
+  });
+});

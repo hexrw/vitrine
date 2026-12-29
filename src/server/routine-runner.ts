@@ -24,6 +24,7 @@ import type { Db } from '../core/db.ts';
 import { getHosted, hasTerminal, liveRecordOf } from '../core/hosted.ts';
 import { type AboutRef, raiseNotification } from '../core/inbox.ts';
 import { markSlept } from '../core/lifecycle.ts';
+import { heldWhy } from '../core/plan-share.ts';
 import { timePrefs } from '../core/reminders.ts';
 import { hostedReplies } from '../core/replies.ts';
 import {
@@ -77,6 +78,8 @@ import { defaultsRefusal, startOptionsRefusal } from '../daemon/protocol.ts';
 import { isDefaultStart, startDefaults } from '../shared/start-options.ts';
 import { clockText } from '../shared/time-format.ts';
 import type { AppSettings, HostedSession } from '../shared/types.ts';
+import { resetClock } from './limits.ts';
+import { type Gate, storeGate } from './plan-gate.ts';
 import { tidyRuns } from './routine-tidy.ts';
 import type { SchedulerDaemon } from './scheduler.ts';
 import { startKind } from './start-kind.ts';
@@ -95,6 +98,8 @@ export interface RoutineRunnerOptions {
   /** A Claude session's spend so far at list price. */
   spend: (sessionId: string) => number;
   live?: typeof readLive;
+  /** Why a run may not start by itself now (src/server/plan-gate.ts). */
+  gate?: Gate;
   /** Runs a command (runCommand; tests may wrap it). */
   run?: typeof runCommand;
   /** The environment a command run's clean one is taken from (the server's). */
@@ -131,6 +136,7 @@ export class RoutineRunner {
   readonly #now: () => number;
   readonly #spend: (sessionId: string) => number;
   readonly #live: typeof readLive;
+  readonly #gate: Gate;
   readonly #run: typeof runCommand;
   readonly #env: Record<string, string | undefined>;
   readonly #minuteMs: number;
@@ -146,6 +152,7 @@ export class RoutineRunner {
     this.#now = o.now;
     this.#spend = o.spend;
     this.#live = o.live ?? readLive;
+    this.#gate = o.gate ?? storeGate(o.db);
     this.#run = o.run ?? runCommand;
     this.#env = o.env ?? process.env;
     this.#minuteMs = o.minuteMs ?? MINUTE;
@@ -298,7 +305,9 @@ export class RoutineRunner {
         if (entry.why !== 'starting') noteWhy(this.#db, entry.id, 'starting', now);
         continue;
       }
-      const late = p.trigger === 'schedule' && now - dueAt > entry.lateMs;
+      // One the plan's kept share held back was not missed: it waited here for its time.
+      const kept = entry.why === 'plan-share';
+      const late = p.trigger === 'schedule' && !kept && now - dueAt > entry.lateMs;
       const gap = late ? gapAround(this.#db, dueAt) : null;
       const lateWhy = late
         ? `late: ${LATE_WORDS[gap?.why === 'asleep' ? 'asleep' : 'down']}`
@@ -382,6 +391,27 @@ export class RoutineRunner {
         changed = true;
         continue;
       }
+      // Run now never waits; a command asks nothing of the plan.
+      const held =
+        p.trigger === 'now' ? null : this.#gate(r.action === 'run' ? 'script' : 'routine', now);
+      if (held) {
+        if (!kept) {
+          noteWhy(this.#db, entry.id, held.why, now);
+          this.#raise(
+            'plan-held',
+            `${r.name} waits for your plan’s limits`,
+            `Its ${this.#clock(dueAt)} run waits: ${heldWhy(held)}. ${
+              held.until === null
+                ? 'It runs by itself once the plan has room again.'
+                : `It runs by itself at ${resetClock(held.until, now, timePrefs(getSettings(this.#db)))}.`
+            }\n\nRun now, on its page, does not wait. How much is kept is in Settings, Scheduling (planKeepFrom).`,
+            `plan-held:${entry.id}`,
+            { routineId: r.id },
+          );
+          changed = true;
+        }
+        continue;
+      }
       if (!close(null)) continue;
       next();
       const run = addRoutineRun(this.#db, {
@@ -394,7 +424,7 @@ export class RoutineRunner {
         outcome: 'running',
         attempt: p.attempt,
         late: late ? 1 : 0,
-        why: lateWhy,
+        why: kept ? 'waited for the plan’s limits' : lateWhy,
       });
       changed = true;
       void this.#begin(r, run, byId);

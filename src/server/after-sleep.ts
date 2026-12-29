@@ -102,6 +102,20 @@ const SEEK_AGAIN_MS = MINUTE;
 /** A plan limit read with no reset time holds for this long after it was read. */
 const LIMIT_HOLDS_MS = 5 * 60 * MINUTE;
 
+/**
+ * A transcript's end as entries, from the last turn of its main chain on (endEntries): the last
+ * 64 KB, and up to 1 MB when that holds no turn. Empty when it cannot be read.
+ */
+export function transcriptEnd(path: string): unknown[] {
+  let read = tail(path, FIRST_READ);
+  let entries = read ? endEntries(read.text.toString('utf8'), read.whole) : [];
+  if (entries.length === 0 && read && !read.whole) {
+    read = tail(path, LAST_READ);
+    entries = read ? endEntries(read.text.toString('utf8'), read.whole) : [];
+  }
+  return entries;
+}
+
 /** A plan limit is hit now, by the last reading of the active account (src/server/limits.ts). */
 export function planLimitHit(db: Db, now: number): boolean {
   const kept = loadKept(db);
@@ -295,13 +309,7 @@ export class AfterSleep {
     look.size = size;
     look.mtime = mtime;
     look.stop = null;
-    let read = tail(look.path, FIRST_READ);
-    let entries = read ? endEntries(read.text.toString('utf8'), read.whole) : [];
-    if (entries.length === 0 && read && !read.whole) {
-      read = tail(look.path, LAST_READ);
-      entries = read ? endEntries(read.text.toString('utf8'), read.whole) : [];
-    }
-    look.stop = sleepStop(entries, gaps(), !hasTerminal(row));
+    look.stop = sleepStop(transcriptEnd(look.path), gaps(), !hasTerminal(row));
     return look.stop;
   }
 

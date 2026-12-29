@@ -13,6 +13,10 @@
 //     to tell the session, the whole of it ends the run, tells the Inbox and puts the session to
 //     sleep once its turn ends.
 //
+// A session a plan limit stopped gets its wake-up here first (src/server/limit-carry-on.ts); and
+// nothing starts by itself while the plan's share is kept for the owner: every due entry asks the
+// gate (src/server/plan-gate.ts), waits while it says why, and is told once.
+//
 // A wake-up asked for with `--as branch` types nothing into its session: at the time the session's
 // conversation is copied into a branch (branchSession), which starts with the note.
 //
@@ -41,6 +45,7 @@ import { locateTranscript } from '../core/indexer.ts';
 import { markSlept } from '../core/lifecycle.ts';
 import { underWay } from '../core/moves.ts';
 import { homeDir } from '../core/paths.ts';
+import { heldWhy } from '../core/plan-share.ts';
 import { fireReminders, type Raised, timePrefs } from '../core/reminders.ts';
 import {
   clockGap,
@@ -76,6 +81,7 @@ import {
   wakePayload,
 } from '../core/schedule-store.ts';
 import * as t from '../core/schema.ts';
+import { recordSend } from '../core/session-sends.ts';
 import { readLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
 import { readSessionSpend } from '../core/spend.ts';
@@ -93,9 +99,12 @@ import {
 import { type CacheVerdict, coldSend } from '../shared/cold-send.ts';
 import { startDefaults } from '../shared/start-options.ts';
 import { clockText } from '../shared/time-format.ts';
-import type { HostedBranchResponse, HostedSession } from '../shared/types.ts';
+import type { HostedBranchResponse, HostedSession, PlanHeld } from '../shared/types.ts';
 import type { AfterSleep } from './after-sleep.ts';
 import { type BranchAsked, branchSession } from './branch.ts';
+import type { LimitCarryOn } from './limit-carry-on.ts';
+import { resetClock } from './limits.ts';
+import { type Gate, storeGate } from './plan-gate.ts';
 import { RoutineRunner, type RoutineRunnerOptions } from './routine-runner.ts';
 import type { SelfControl } from './self-control.ts';
 import { startKind } from './start-kind.ts';
@@ -155,6 +164,10 @@ export interface SchedulerOptions {
   routines?: Pick<RoutineRunnerOptions, 'run' | 'env' | 'minuteMs' | 'graceMs'>;
   /** Carrying on a session the Mac's sleep stopped mid-response (src/server/after-sleep.ts). */
   afterSleep?: Pick<AfterSleep, 'tick'>;
+  /** Carrying on a session a plan limit stopped (src/server/limit-carry-on.ts). */
+  limitCarryOn?: Pick<LimitCarryOn, 'tick'>;
+  /** Why work may not start by itself now; default from the plan limits the store keeps. */
+  gate?: Gate;
   /** Sessions that asked to sleep or be archived once their turn ends (src/server/self-control.ts). */
   selfControl?: Pick<SelfControl, 'tick'>;
   /**
@@ -248,12 +261,16 @@ export class Scheduler {
   readonly #routines: RoutineRunner;
   readonly #afterSleep: SchedulerOptions['afterSleep'];
   readonly #selfControl: SchedulerOptions['selfControl'];
+  readonly #limitCarryOn: SchedulerOptions['limitCarryOn'];
+  readonly #gate: Gate;
   readonly #everyTick: () => void;
   readonly #checkIns: SchedulerOptions['checkIns'];
 
   constructor(options: SchedulerOptions) {
     this.#afterSleep = options.afterSleep;
     this.#selfControl = options.selfControl;
+    this.#limitCarryOn = options.limitCarryOn;
+    this.#gate = options.gate ?? storeGate(options.db);
     this.#everyTick = options.everyTick ?? (() => {});
     this.#db = options.db;
     this.#notify = options.notify;
@@ -275,6 +292,7 @@ export class Scheduler {
       now: this.#now,
       spend: this.#spend,
       live: this.#live,
+      gate: this.#gate,
       ...options.routines,
       others: {
         working: (byId) => this.#wakesWorking(byId),
@@ -393,6 +411,12 @@ export class Scheduler {
         } catch (error) {
           console.error('vitrine: master check-in:', error);
         }
+      }
+      // Sessions a plan limit stopped get their wake-up, before what came due is looked at.
+      try {
+        if (this.#limitCarryOn?.tick(now, settled)) this.#notify();
+      } catch (error) {
+        console.error('vitrine: carrying on after a plan limit:', error);
       }
       const open = openWakes(this.#db, null);
       if (open.length === 0 && openRuns(this.#db).length === 0) return report;
@@ -617,6 +641,7 @@ export class Scheduler {
       e.targetId && byId.get(e.targetId) ? [byId.get(e.targetId) as HostedSession] : [],
     );
     const facts = new Map(withBoardFacts(this.#db, wanted, now, this.#live).map((v) => [v.id, v]));
+    const kept = this.#gate('wake', now);
     for (const entry of due) {
       if (this.#inflight.has(entry.id)) continue;
       if (entry.sessionId && moving.has(entry.sessionId)) continue;
@@ -634,7 +659,8 @@ export class Scheduler {
       const p = wakePayload(entry);
       // A branch interrupts nothing: it is copied up to the last finished reply, whatever the
       // session does now and wherever it runs.
-      const branch = p.as === 'branch';
+      // Nor does a session it wanted started: that one is new.
+      const branch = p.as === 'branch' || p.as === 'start';
       const running = view?.state === 'running' && !branch;
       const status = view?.status ?? null;
       let draft: boolean | null = null;
@@ -643,7 +669,11 @@ export class Scheduler {
         draft = !!(await this.#daemon.read(view.id).catch(() => ({ draft: null }))).draft;
       }
       const cold =
-        p.as === 'fresh' || !view || cacheAt(view, now, branch) === 'warm' || !view.context
+        p.as === 'fresh' ||
+        p.as === 'start' ||
+        !view ||
+        cacheAt(view, now, branch) === 'warm' ||
+        !view.context
           ? null
           : coldCost(
               view.context.tokens,
@@ -668,8 +698,11 @@ export class Scheduler {
         runningNow: working.size + this.#routines.running(),
         startedLast10: recent + started,
         coldUsd: cold,
+        held: kept?.why ?? null,
       });
-      if (verdict.do === 'wait') {
+      if (verdict.do === 'wait' && verdict.why === 'plan-share' && kept) {
+        changed = this.#keepBack(entry, p, kept, now) || changed;
+      } else if (verdict.do === 'wait') {
         if (entry.why !== verdict.why) {
           noteWhy(this.#db, entry.id, verdict.why, now);
           changed = true;
@@ -698,6 +731,36 @@ export class Scheduler {
       }
     }
     return changed;
+  }
+
+  /**
+   * A due entry held back by the plan's kept share: why and until when are kept with it, for its
+   * row, and the Inbox is told once per entry. It is asked again at each tick, and runs by itself.
+   */
+  #keepBack(entry: ScheduleRow, p: WakePayload, held: PlanHeld, now: number): boolean {
+    const first = p.heldUntil === undefined;
+    if (!first && entry.why === held.why && p.heldUntil === held.until) return false;
+    setPayload(this.#db, entry.id, { ...p, heldUntil: held.until }, now);
+    noteWhy(this.#db, entry.id, held.why, now);
+    if (!first) return true;
+    const title = entry.targetId ? (getHosted(this.#db, entry.targetId)?.title ?? null) : null;
+    const runs =
+      held.until === null
+        ? 'It runs by itself once the plan has room again.'
+        : `It runs by itself at ${resetClock(held.until, now, timePrefs(getSettings(this.#db)))}.`;
+    const what = p.start
+      ? `The session “${p.start.title ?? p.start.cwd}” that “${title ?? 'a session'}” wanted to start`
+      : `The wake-up of “${title ?? 'a session'}”, due ${this.#clockText(entry.nextAt ?? now)},`;
+    this.#raise({
+      kind: 'plan-held',
+      title: p.start
+        ? `Not started yet, for your plan’s limits: ${p.start.title ?? p.start.cwd}`
+        : `Wake-up waits for your plan’s limits: ${title ?? 'a session'}`,
+      body: `${what} waits: ${heldWhy(held)}. ${runs}\n\n${p.start ? '' : `Its note: ${entry.note ?? ''}\n\n`}Do it now, or cancel it, from the session’s menu. How much is kept is in Settings, Scheduling (planKeepFrom).`,
+      sessionId: entry.sessionId,
+      key: `plan-held:${entry.id}`,
+    });
+    return true;
   }
 
   #track(id: string, work: Promise<unknown>): void {
@@ -806,15 +869,17 @@ export class Scheduler {
     const view = withTranscript(seen);
     const sid = view.claudeSessionId ?? row.claudeSessionId;
     const gap = late ? gapAround(this.#db, entry.nextAt ?? now) : null;
-    const fresh = p.as === 'fresh';
+    const fresh = p.as === 'fresh' || p.as === 'start';
     const branch = p.as === 'branch';
+    // It waited for the plan's kept share: that, and no sleep of the Mac, is why it is late.
+    const kept = p.heldUntil !== undefined;
     const run = deliver(
       this.#db,
       entry,
       {
         firedAt: now,
         outcome: fresh ? 'fresh' : branch ? BRANCHED : late ? 'late' : 'fired',
-        why: by === 'owner' ? 'owner' : gap ? gap.why : null,
+        why: by === 'owner' ? 'owner' : kept ? 'plan-share' : gap ? gap.why : null,
         chain: entry.chain,
         hostedId: row.id,
         // A branch's own are known once it is made.
@@ -828,10 +893,22 @@ export class Scheduler {
     );
     if (!run) return null;
     const marker = wakeMarker(
-      { id: entry.id, createdAt: entry.createdAt, dueAt: entry.nextAt ?? now },
+      {
+        id: entry.id,
+        createdAt: entry.createdAt,
+        dueAt: entry.nextAt ?? now,
+        ...(p.limit ? { limitAt: p.limit.at } : {}),
+      },
       p.as,
     );
     try {
+      if (p.start) {
+        const made = await this.#startHeld(entry, p.start);
+        // A session of its own from here on: neither its spend nor its work is a wake-up's.
+        const at = this.#now();
+        updateRun(this.#db, run.id, { hostedId: made.id, startedAt: at, endedAt: at });
+        return made;
+      }
       if (branch) {
         const { session: made } = await this.#branch({
           ref: row.id,
@@ -892,6 +969,41 @@ export class Scheduler {
       if (by === 'owner') throw error;
       return null;
     }
+  }
+
+  /**
+   * Starts the session another one asked for while the plan's share was kept, as `vitrine session
+   * new` would have: with the owner's defaults, and recorded as started by the one that asked.
+   */
+  async #startHeld(
+    entry: ScheduleRow,
+    start: NonNullable<WakePayload['start']>,
+  ): Promise<HostedSession> {
+    const ask = async () => (this.#daemon.hello ? this.#daemon.hello() : null);
+    const refused = await defaultsRefusal(getSettings(this.#db), ask);
+    if (refused) throw new Error(refused);
+    const made = await this.#daemon.create({
+      cwd: start.cwd,
+      title: start.title,
+      prompt: start.prompt,
+      resume: start.resume,
+      ...(start.model ? { model: start.model } : {}),
+      ...(start.backing === 'chat' ? { backing: start.backing } : {}),
+    });
+    const target = getHosted(this.#db, made.id);
+    if (target) {
+      const sender = {
+        by: 'session' as const,
+        sessionId: entry.createdByRef,
+        hostedId: entry.targetId,
+        title: entry.targetId ? (getHosted(this.#db, entry.targetId)?.title ?? null) : null,
+      };
+      const sending = start.prompt
+        ? { via: 'new' as const, text: start.prompt }
+        : { via: 'start' as const };
+      recordSend(this.#db, target, sender, sending, this.#now());
+    }
+    return made;
   }
 
   #indexSafe(sid: string, cwd: string | null): void {
@@ -964,7 +1076,8 @@ export class Scheduler {
       throw error;
     }
     const [faceted] = withBoardFacts(this.#db, [view], this.#now(), this.#live);
-    if (wakePayload(entry).as !== 'branch') {
+    const { as } = wakePayload(entry);
+    if (as !== 'branch' && as !== 'start') {
       if (faceted?.liveElsewhere)
         return { refused: 'it runs in another terminal: close it there first' };
       if (view.state === 'running' && view.status === 'busy')
