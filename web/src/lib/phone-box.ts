@@ -178,9 +178,11 @@ export function deskPlusEntries(
 /** The field's height with one line in it (px); a second line adds 24. */
 const ONE_LINE = 46;
 
-/** The text's width in the row of one line: less "+" and Send with their gaps, and the paddings. */
-export const lineRoom = (row: number, plus: boolean): number =>
-  row - (plus ? 52 : 0) - 52 - /* the field's edges, its start, the microphone */ 58;
+/**
+ * The text's width in the row of one line, which is the field: less its start ("+" and 6 px, or 14
+ * px alone), the microphone and Send.
+ */
+export const lineRoom = (row: number, plus: boolean): number => row - (plus ? 50 : 14) - 44 - 44;
 
 /**
  * Whether the buttons stand under the text. They go there as the text wraps beside them, and come

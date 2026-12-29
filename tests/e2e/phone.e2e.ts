@@ -1554,6 +1554,9 @@ test.describe('the chat’s prompt row on a phone', () => {
       const beside = await boxes();
       expect(beside.field.height).toBeLessThanOrEqual(48);
       expect(Math.abs(beside.plus.y - beside.field.y)).toBeLessThanOrEqual(2);
+      // One field holds all three: the text starts where "+" ends and stops where Send starts.
+      expect(Math.abs(beside.field.x - beside.plus.x - beside.plus.width)).toBeLessThanOrEqual(1);
+      expect(Math.abs(beside.field.x + beside.field.width - beside.send.x)).toBeLessThanOrEqual(1);
       await input.focus();
       await input.fill('Lay out the cart again with the totals at its right');
       const under = await boxes();

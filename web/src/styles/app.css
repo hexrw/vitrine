@@ -2273,3 +2273,36 @@ html[data-phone]
   line-height: 1.75rem;
   letter-spacing: -0.015em;
 }
+
+/*
+ * The message box (features/conversation/prompt-box.tsx): one field, its buttons inside it, their
+ * corners stepping down from its own. It has the edge of every other field, and the accent's while
+ * its text has the focus.
+ */
+.message-field {
+  --field-edge: var(--input);
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--field-edge);
+}
+.dark .message-field {
+  --field-edge: color-mix(in srgb, var(--mark-quiet) 75%, transparent);
+}
+.message-field:has(textarea:focus) {
+  --field-edge: var(--ring);
+  box-shadow:
+    inset 0 0 0 1px var(--field-edge),
+    0 0 0 3px color-mix(in srgb, var(--ring) 30%, transparent);
+}
+/* On a phone a button in it is 44 px to the finger and drawn as 32, 6 px in from the field's edge. */
+html[data-phone] [data-phone-row] > button[data-size] {
+  border-radius: 1rem;
+  padding: 6px;
+  background-clip: content-box;
+}
+
+/* Reading in the chat: both voices, a plan and what is written, a size over the interface's. A phone
+   reads at 16 px already. */
+html:not([data-phone]) [data-chat-view] {
+  --text-base: 0.9375rem;
+  --chat-leading: 1.4375rem;
+}

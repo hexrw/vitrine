@@ -435,8 +435,7 @@ function toPage(from: HTMLElement): void {
 /** A button inside the box at a desk: 28 px, in the middle of its first line, at its foot after. */
 const BOX_BUTTON = 'my-[5px] size-8 shrink-0';
 /** Over the field's first and last 8 px, clear of its corners, in the field's own colour. */
-const BOX_EDGE =
-  'pointer-events-none absolute inset-x-2 h-2 bg-card dark:bg-linear-to-b dark:from-input/30 dark:to-input/30';
+const BOX_EDGE = 'pointer-events-none absolute inset-x-2 h-2 bg-card';
 
 let ruler: CanvasRenderingContext2D | null = null;
 /** How wide a line of text stands in this field (px). */
@@ -1473,8 +1472,8 @@ export function PromptBox({
       className={
         phone
           ? cn(
-              'max-h-[164px] min-h-11 resize-none rounded-lg bg-card py-[9px] pl-3 leading-6 shadow-none',
-              tall ? 'pr-3' : 'pr-10',
+              'max-h-[164px] min-h-11 resize-none rounded-none border-0 bg-transparent py-2.5 leading-6 shadow-none focus-visible:ring-0 dark:bg-transparent',
+              tall ? 'px-3.5' : 'pr-11 pl-1.5',
             )
           : // One line of 22 px in the box's 40, up to eight; the box around it has the edge.
             'max-h-48 min-h-[2.375rem] flex-1 resize-none self-stretch rounded-none border-0 bg-transparent px-1 py-2 text-base shadow-none focus-visible:ring-0 md:text-base dark:bg-transparent'
@@ -1482,7 +1481,7 @@ export function PromptBox({
     />
   );
   // Speak into the box: beside it at a desk, at its end inside it on a phone, and beside Send while
-  // the buttons stand under it (44 px and the row's gap below the field).
+  // the buttons stand under it (44 px below the text).
   const voice = (
     <VoiceButton
       field={own}
@@ -1490,7 +1489,7 @@ export function PromptBox({
       disabled={state === 'trust'}
       className={
         phone
-          ? cn('absolute size-11', tall ? 'right-13 -bottom-[50px]' : 'right-0 bottom-0')
+          ? cn('absolute size-11', tall ? 'right-11 -bottom-11' : 'right-0 bottom-0')
           : BOX_BUTTON
       }
     />
@@ -1613,7 +1612,7 @@ export function PromptBox({
       )}
     </>
   );
-  // The row: "+", the text box, and Send or Interrupt; 44 px each.
+  // The row is the field: "+", the text box, and Send or Interrupt inside its one edge; 44 px each.
   const phoneRow = (
     <div
       ref={phoneRowRef}
@@ -1621,13 +1620,13 @@ export function PromptBox({
       data-tall={tall ? '' : undefined}
       // The same elements in both forms, moved by their order alone: the field keeps the focus and
       // the caret, and words being spoken go on.
-      className={cn('flex items-end gap-x-2 gap-y-1.5', tall && 'flex-wrap')}
+      className={cn('message-field flex items-end rounded-2xl', tall && 'flex-wrap')}
     >
       {plus.length > 0 && (
         <Button
-          variant="secondary"
+          variant="ghost"
           size="icon"
-          className="size-11 shrink-0"
+          className="size-11 shrink-0 text-muted-foreground"
           aria-label={BOX.phone.plus}
           title={BOX.phone.plus}
           aria-haspopup="dialog"
@@ -1639,13 +1638,20 @@ export function PromptBox({
           <Plus aria-hidden="true" className="size-5" />
         </Button>
       )}
-      <div className={cn('relative min-w-0', tall ? 'order-first basis-full' : 'flex-1')}>
+      <div
+        className={cn(
+          'relative min-w-0',
+          tall ? 'order-first basis-full' : 'flex-1',
+          // With no "+" before it the text starts further in from the field's corner.
+          !tall && plus.length === 0 && 'pl-2',
+        )}
+      >
         {input}
-        {/* Past six lines the text scrolls: it ends this far from the box's edges, not at them. */}
+        {/* Past six lines the text scrolls: it ends this far from the field's edge, not at it. */}
         {tall && (
           <>
             <span aria-hidden="true" className={cn(BOX_EDGE, 'top-px')} />
-            <span aria-hidden="true" className={cn(BOX_EDGE, 'bottom-px')} />
+            <span aria-hidden="true" className={cn(BOX_EDGE, 'bottom-0')} />
           </>
         )}
         {voice}
@@ -1684,7 +1690,7 @@ export function PromptBox({
     <div
       ref={dropBox}
       className={cn(
-        'relative grid gap-1.5 rounded-lg',
+        'relative grid gap-1.5 rounded-xl phone:rounded-2xl',
         dragging && 'ring-2 ring-ring/50 ring-offset-4 ring-offset-card',
       )}
       data-prompt-box=""
@@ -1790,7 +1796,7 @@ export function PromptBox({
       ) : (
         <div
           data-desk-row=""
-          className="flex min-h-10 min-w-0 items-end gap-1 rounded-lg border border-input bg-card px-1.5 has-[textarea:focus]:border-ring has-[textarea:focus]:ring-[3px] has-[textarea:focus]:ring-ring/30"
+          className="message-field flex min-h-10 min-w-0 items-end gap-1 rounded-xl px-[7px] py-px"
         >
           {jump && <JumpToEnd onJump={jump} className={cn(BOX_BUTTON, 'shadow-none sm:hidden')} />}
           {deskPlus.length > 0 && (

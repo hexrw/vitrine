@@ -396,8 +396,8 @@ test('the chat view: switch and keys, a streamed reply, send, queue, interrupt, 
       .first()
       .evaluate(measured);
     expect(Math.abs(bubble.left - prose.left)).toBeLessThanOrEqual(1);
-    expect([bubble.size, bubble.line]).toEqual(['14px', '22px']);
-    expect([prose.size, prose.line]).toEqual(['14px', '22px']);
+    expect([bubble.size, bubble.line]).toEqual(['15px', '23px']);
+    expect([prose.size, prose.line]).toEqual(['15px', '23px']);
     // A reply's more button stands there too, beside its first line, not at the column's edge.
     const more = await chat
       .locator('[data-chat-rows] > li', { has: page.locator('[data-chat-text]') })
