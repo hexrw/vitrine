@@ -305,7 +305,7 @@ describe('its sessions in the Sessions list', () => {
   });
 
   test('one that ended there has the dash, and says that it ended', () => {
-    expect(rows({}, { state: 'archived' as LinkedSession['state'] })[0]).toMatchObject({
+    expect(rows({}, { state: 'archived' })[0]).toMatchObject({
       state: 'sleeping',
       word: 'Ended',
     });

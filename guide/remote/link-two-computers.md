@@ -28,6 +28,7 @@ When Vitrine runs on two computers of yours, link them. Each then shows what the
 
 - "Linked with" and the computer's name, with who sees what: "You see its sessions here, and it sees yours." When it goes one way, it says why.
 - Under **Linked computers**, on both, the other computer with its state and **Sessions there now**: each session's title, its state and what it waits for. They change as they change there.
+- In the **Sessions** list, under your own, the same sessions below the other computer's name ("On office-server").
 - The Inbox on both says "A computer was linked". If that was not you, end the link.
 
 Press a session's title to open it on its own computer, in a new tab. The first time, that computer asks to pair this browser, as it does with any device ([Pair a phone or another device](pair-a-device.md)). There you read it, answer it and write to it as usual.

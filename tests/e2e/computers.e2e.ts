@@ -103,6 +103,11 @@ test('two computers are linked by a code; a change there is here; a row opens th
     expect((await other(there))?.name).toBe('First');
     const row = (await other(page))?.sessions.find((s) => s.sessionId === second.session);
     expect(row?.title).toBe('Tidy the second computer');
+    // The Sessions list has it too, under its computer's name: a link to its page there.
+    const listed = page.getByRole('region', { name: 'On Second', exact: true });
+    const line = listed.locator('[data-computer-link]').filter({ hasText: row?.title });
+    await expect(line).toHaveAttribute('href', `${second.url}${row?.path}`);
+    await expect(line).toHaveAttribute('target', '_blank');
 
     // The open page hears of a change there by a kind of its own.
     await page.evaluate(() => {
@@ -131,6 +136,8 @@ test('two computers are linked by a code; a change there is here; a row opens th
     await expect.poll(async () => (await other(page))?.state, { timeout: 15_000 }).toBe('away');
     expect((await other(page))?.sessions.map((s) => s.title)).toContain('Changed on the second');
     expect((await other(page))?.seenAt).not.toBeNull();
+    await expect(listed.getByRole('heading', { level: 2 })).toContainText('last seen');
+    await expect(listed.locator('[data-computer-link]')).toContainText('Changed on the second');
     await startSecond(port);
     await expect.poll(async () => (await other(page))?.state, { timeout: 40_000 }).toBe('live');
 
@@ -142,6 +149,7 @@ test('two computers are linked by a code; a change there is here; a row opens th
     expect(ended).toMatchObject({ told: true, computers: [] });
     await there.goto('/sessions');
     expect(await other(there)).toBeUndefined();
+    await expect(listed).toHaveCount(0);
   } finally {
     await context.close();
   }

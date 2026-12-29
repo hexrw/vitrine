@@ -203,6 +203,8 @@ On the terminal bridge (the terminal token).
 
 **A list of this computer's sessions** takes them from `useComputerRows(ready)`, with the choices of a filter by computer; both are empty while none is linked. `ready` is true once the list's own sessions stand, so the first load asks nothing of it.
 
+**The Sessions list** has them after this computer's own groups, a heading per computer that folds ("On office-server"), also while this computer has no session to list (`listRows`, then `computerGroups` in `lib/computer-rows.ts`; drawn by `features/terminal/computer-group.tsx`). Each is a line with its state's mark that opens the session there in a new tab. While that computer is away its lines stand in grey, none of them asks or works, and the heading says when they were last right. The list's filters and the filter by computer do not reach them yet.
+
 ## Moving a session
 
 A session goes to a linked computer whole: it stops here, its conversation, its folder's work and its page go over the link, and it starts there under the same id. Here a signpost stays. `src/server/move/` does it; the packing, the rules and the words are `src/core/move/`.
