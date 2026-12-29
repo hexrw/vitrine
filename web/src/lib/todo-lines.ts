@@ -32,10 +32,12 @@ import {
   QUESTION_CARD,
   SESSION_ENDED,
 } from './glossary-todo';
-import { hostedTitle, screenAsk } from './hosted';
+import { hostedTitle, rowTitle, screenAsk } from './hosted';
+import type { MarkOf } from './icons';
 import { displayTitle } from './names';
 import { checkStateWords } from './owners-word';
 import type { Ask } from './panel';
+import { type Marks, sessionMark } from './session-tint';
 import { systemDialog } from './system-asks';
 import {
   automationKey,
@@ -46,6 +48,7 @@ import {
   settledText,
   type TodoGroup,
   type TodoPlace,
+  todoSessionTitle,
 } from './todo';
 import { urgencyReason } from './todo-order';
 
@@ -245,6 +248,38 @@ export function itemKind(item: TodoItem): string {
   const r = item.record;
   if (r.kind === 'question') return QUESTION;
   return r.to ? `${ACTION_KIND[r.actionKind]}, to ${r.to}` : ACTION_KIND[r.actionKind];
+}
+
+/**
+ * Whose a line is, as the mark at its left: its session's, the one on that session's card in the
+ * Sessions list. Null for what no session asks: a routine, a reminder of the owner's, a batch.
+ */
+export function lineMark(line: TodoLine, marks: Marks): MarkOf | null {
+  const of = (session: TodoSession) => marks.session(session.id, todoSessionTitle(session).name);
+  switch (line.kind) {
+    case 'dialog':
+      return of(line.ask.session);
+    case 'screen':
+      return sessionMark(line.hosted, rowTitle(line.hosted).name);
+    case 'system':
+      return of(systemDialog(line.ask).session);
+    case 'automation':
+      return line.entry.sessionId ? marks.session(line.entry.sessionId, line.entry.title) : null;
+    case 'reminder': {
+      const { sessionId, sessionTitle } = line.entry.links;
+      return sessionId ? marks.session(sessionId, sessionTitle ?? line.entry.title) : null;
+    }
+    case 'item':
+      return of(line.item.session);
+    case 'check':
+      return marks.session(line.card.id, displayTitle(line.card).name);
+    case 'answers': {
+      const session = line.items[0]?.session;
+      return session ? of(session) : null;
+    }
+    case 'improvement':
+      return null;
+  }
 }
 
 const waitsNow = (item: TodoItem, now: number): boolean =>

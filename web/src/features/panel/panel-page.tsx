@@ -3,12 +3,13 @@
 // bars (routes/root.tsx), for a window of about 420 by 560 and the keyboard alone. The queue is
 // lib/panel.ts. Nothing here acts as the page loads or from its address, and every answer goes
 // through the calls the cards make anywhere else.
-import type { ChatAnswer, ChatAnswerResponse } from '@shared/types';
+import type { ChatAnswer, ChatAnswerResponse, HostedSession } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useCanGoBack, useRouter } from '@tanstack/react-router';
 import { ArrowLeft, SquareArrowOutUpRight } from 'lucide-react';
 import { type ReactNode, type Ref, useEffect, useId, useRef, useState } from 'react';
 import { boardQuery } from '@/api/queries';
+import { rowTint } from '@/components/group-list';
 import { StateShape } from '@/components/state-shape';
 import { Button } from '@/components/ui/button';
 import { Kbd } from '@/components/ui/kbd';
@@ -18,7 +19,9 @@ import { ScreenDialogBox } from '@/features/answers/waiting-dialog';
 import { RequestCard } from '@/features/chat/request-card';
 import { dialogOpen, useShortcuts } from '@/features/shortcuts/registry';
 import { SystemAskCard } from '@/features/system/system-ask-card';
+import { CardFace, cardLink } from '@/features/terminal/session-card';
 import { useDocumentTitle } from '@/hooks/use-document-title';
+import { useMarks } from '@/hooks/use-marks';
 import { boardTally } from '@/lib/board';
 import { PANEL_HIDE } from '@/lib/desktop-app';
 import { PANEL } from '@/lib/glossary-panel';
@@ -38,6 +41,7 @@ import {
   systemText,
   turnOf,
 } from '@/lib/panel';
+import { sessionMark } from '@/lib/session-tint';
 import { shortAgo } from '@/lib/terminal-list';
 import { todoSessionTitle } from '@/lib/todo';
 import { cn } from '@/lib/utils';
@@ -108,30 +112,50 @@ function OpenLink({ ask, ref }: { ask: Ask; ref: Ref<HTMLAnchorElement> }) {
   );
 }
 
-/** Which session asks, where it is and since when, in the bar. */
-function Who({ ask, now, id }: { ask: Ask; now: number; id: string }) {
-  const title = todoSessionTitle(ask.session);
-  const name = [title.ticket, title.name].filter(Boolean).join(' ');
+/** Which session asks, where it is and since when: its card in the Sessions list, under the bar. */
+function Who({
+  ask,
+  hosted,
+  now,
+  id,
+}: {
+  ask: Ask;
+  /** The session Vitrine runs: one that asks before Claude has started is on no board yet. */
+  hosted: HostedSession | undefined;
+  now: number;
+  id: string;
+}) {
+  const { ticket, name } = todoSessionTitle(ask.session);
+  const whole = [ticket, name].filter(Boolean).join(' ');
   const waited = waitedFor(ask.since, now);
+  const marks = useMarks();
+  const mark =
+    ask.onScreen && hosted ? sessionMark(hosted, name) : marks.session(ask.session.id, name);
+  const { project } = ask.session;
   return (
     <div
-      className="flex min-w-0 flex-1 items-baseline gap-2"
       data-panel-session={ask.session.id}
-      title={ask.session.project ? `${name}\n${ask.session.project}` : name}
+      data-needs="true"
+      title={project ? `${whole}\n${project}` : whole}
+      style={rowTint(mark)}
+      className={cn('session-card', cardLink(!!project))}
     >
-      <h2 id={id} className="min-w-0 truncate font-semibold text-sm">
-        {name}
-      </h2>
-      {ask.session.project && (
-        <span className="min-w-0 shrink-[4] truncate text-muted-foreground text-xs">
-          {ask.session.project}
-        </span>
-      )}
-      {waited && (
-        <span className="fact ml-auto shrink-0" title={PANEL.since(waited)} data-panel-since="">
-          {ask.since === null ? waited : shortAgo(ask.since, now)}
-        </span>
-      )}
+      <CardFace
+        mark={mark}
+        state={<StateShape shape="waiting" />}
+        second={project}
+        age={
+          waited && (
+            <span title={PANEL.since(waited)} data-panel-since="">
+              {ask.since === null ? waited : shortAgo(ask.since, now)}
+            </span>
+          )
+        }
+      >
+        <h2 id={id} className="truncate">
+          {whole}
+        </h2>
+      </CardFace>
     </div>
   );
 }
@@ -176,6 +200,7 @@ export function PanelPage(): ReactNode {
   if (to !== state) setState(to);
   const queue = loaded ? queueOf(to, from) : [];
   const ask = queue.find((a) => a.key === to.shown?.key) ?? null;
+  const hosted = ask ? from.hosted?.find((h) => h.id === ask.session.hostedId) : undefined;
   const shown = ask?.key ?? null;
   const more = queue.length > 1;
 
@@ -239,7 +264,8 @@ export function PanelPage(): ReactNode {
       onClickCapture={settled}
       className="flex h-dvh w-full min-w-0 flex-col outline-none"
     >
-      <header className="bar">
+      {/* With a session under it the bar and the session's card are one grey, one line under both. */}
+      <header className="bar" data-over-card={ask ? '' : undefined}>
         <div className={cn(COLUMN, 'flex items-center gap-2')}>
           {back && (
             <Button
@@ -264,7 +290,7 @@ export function PanelPage(): ReactNode {
               PANEL.waiting(turn)
             )}
           </h1>
-          {ask ? <Who ask={ask} now={now} id={who} /> : <span className="flex-1" />}
+          <span className="flex-1" />
           {ask && (
             <Button asChild variant="ghost" size="icon-sm" className="-mr-1.5 shrink-0">
               <Link to="/" target={TAB} aria-label={PANEL.openVitrine} title={PANEL.openVitrine}>
@@ -274,6 +300,13 @@ export function PanelPage(): ReactNode {
           )}
         </div>
       </header>
+      {ask && (
+        <div className="list-ground shrink-0 border-b pb-2">
+          <div className={COLUMN}>
+            <Who ask={ask} hosted={hosted} now={now} id={who} />
+          </div>
+        </div>
+      )}
       <div
         ref={region}
         className={cn(
@@ -292,7 +325,7 @@ export function PanelPage(): ReactNode {
             // The window is the card: it has no edge and no ground of its own. The page's own part
             // scrolls, and a plan leaves room for its buttons.
             className={cn(
-              'min-w-0 outline-none **:data-request-card:max-h-none **:data-request-card:rounded-none **:data-request-card:border-0 **:data-request-card:bg-transparent **:data-request-card:shadow-none **:data-plan-text:max-h-[34dvh] **:data-[asked=edit]:max-h-[30dvh]',
+              'min-w-0 outline-none **:data-request-card:max-h-none **:data-request-card:rounded-none **:data-request-card:border-0 **:data-request-card:bg-transparent **:data-request-card:shadow-none **:data-plan-text:max-h-[30dvh] **:data-[asked=edit]:max-h-[28dvh]',
               !ask.request && !ask.system && 'p-3',
             )}
           >
@@ -308,7 +341,7 @@ export function PanelPage(): ReactNode {
                 <RequestCard
                   key={ask.key}
                   request={ask.request}
-                  cwd={from.hosted?.find((h) => h.id === ask.session.hostedId)?.cwd}
+                  cwd={hosted?.cwd}
                   keyed={keyed}
                   onAnswered={heard(ask)}
                 />

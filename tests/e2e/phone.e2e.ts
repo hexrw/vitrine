@@ -795,7 +795,7 @@ test('links in rows a finger can press: a To do item’s session, a Usage sessio
   const list = page.getByRole('main').locator('[data-page-list]');
   expect(await tall(list.locator('h2 a[href^="/s/"]').first())).toBeGreaterThanOrEqual(44);
   // A line is taller than a finger needs, and so is what opens its menu.
-  expect((await list.locator('li[data-todo]').first().boundingBox())?.height).toBe(56);
+  expect((await list.locator('li[data-todo]').first().boundingBox())?.height).toBe(66);
   expect(await tall(list.locator('[data-row-more]').first())).toBeGreaterThanOrEqual(44);
   // Its terminal is in the row's menu, not a 14 px icon beside the link.
   await expect(list.locator('a[href^="/sessions/"]').filter({ visible: true })).toHaveCount(0);
@@ -843,9 +843,17 @@ test('To do: a line opens its detail as a page of its own, Back returns to the l
   const line = todoLine(page, ACTIONS.cart.title);
   await expect(line).toBeVisible();
   await expect(detail).toHaveCount(0);
+  // The list opens with the page's name, large, in a bar with no line under it; its detail does not.
+  const head = page.locator('header[data-app-header]');
+  const name = head.locator('[data-page-name]');
+  await expect(name).toHaveCSS('font-size', '22px');
+  await expect(head).toHaveCSS('border-bottom-color', 'rgba(0, 0, 0, 0)');
+  expect((await head.boundingBox())?.height).toBe(48);
+  expect(Math.round((await name.boundingBox())?.x ?? 0)).toBe(16);
   await line.locator('[data-todo-open]').tap();
   await expect(page).toHaveURL(/item=/);
   await expect(detail).toBeVisible();
+  await expect(name).toHaveCSS('font-size', '15px');
   await expect(line).toBeHidden();
   for (const name of ['Mark done', 'Drop', 'Copy the draft']) {
     const button = detail.getByRole('button', { name });
@@ -872,7 +880,7 @@ test('To do: a line opens its detail as a page of its own, Back returns to the l
   await page.goto('/todo?view=closed');
   const first = main.locator('li[data-todo]').first();
   await expect(first).toBeVisible();
-  expect((await first.boundingBox())?.height).toBe(56);
+  expect((await first.boundingBox())?.height).toBe(66);
   await first.getByRole('button', { name: /: more$/ }).tap();
   await expect(
     page.locator('[data-sheet-menu]').getByRole('button', { name: 'Reopen' }),
@@ -953,7 +961,7 @@ test('the Inbox: a notice opens on a page of its own, Back to its line; what it 
   await expect(
     note.getByRole('button', { name: /^Dismiss/ }).filter({ visible: true }),
   ).toHaveCount(0);
-  expect(Math.round((await note.boundingBox())?.height ?? 999)).toBe(56);
+  expect(Math.round((await note.boundingBox())?.height ?? 999)).toBe(66);
   await note.locator('[data-inbox-row]').tap();
   const link = page.locator('[data-inbox-detail]').getByRole('link', { name: about.label });
   await expect(link).toBeVisible();

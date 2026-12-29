@@ -28,7 +28,7 @@ const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** The count beside To do in the sidebar. */
 const badge = (page: Page) => page.locator('[data-sidebar="menu-badge"]', { hasText: 'Needs you' });
 
-test('the list starts in the first 80 px, a line is 46 px, the first one is current beside its detail', async ({
+test('the list starts in the first 80 px, a line is 56 px, the first one is current beside its detail', async ({
   page,
 }) => {
   const first = page.getByRole('main').locator('[data-todo-line]').first();
@@ -43,7 +43,16 @@ test('the list starts in the first 80 px, a line is 46 px, the first one is curr
     .boundingBox();
   // Under the bar (40 px) and the views (36), which show while something is closed.
   expect(heading?.y ?? 900).toBeLessThanOrEqual(82);
-  expect((await first.boundingBox())?.height).toBe(46);
+  expect((await first.boundingBox())?.height).toBe(56);
+  // Whose it is leads the line, how it is stands at its right: as on a session's card.
+  const [mark, words, facts] = await Promise.all(
+    ['[data-session-icon]', '[data-line-words]', '[data-line-facts]'].map((part) =>
+      first.locator(part).boundingBox(),
+    ),
+  );
+  expect(Math.round(mark?.width ?? 0)).toBe(18);
+  expect((mark?.x ?? 0) + (mark?.width ?? 0)).toBeLessThan(words?.x ?? 0);
+  expect((words?.x ?? 0) + (words?.width ?? 0)).toBeLessThan((facts?.x ?? 0) + 1);
   await expect(current).toHaveCount(1);
   await expect(first.locator('[aria-current="true"]')).toHaveCount(1);
   // The list's own width, its detail in the rest; one detail, whatever is listed.
@@ -303,7 +312,7 @@ test('to do: items from two sessions, a draft copied, its history, done, and the
   await expect(todoLine(page, ACTIONS.cart.title)).toContainText('Done in Vitrine');
   const expired = todoLine(page, ACTIONS.expired.title);
   await expect(expired).toContainText('Expired');
-  expect((await expired.boundingBox())?.height).toBe(46);
+  expect((await expired.boundingBox())?.height).toBe(56);
   const gone = await openTodo(page, ACTIONS.expired.title);
   await expect(gone.getByRole('button', { name: 'Reopen' })).toBeVisible();
   await expect(gone.getByRole('button', { name: /^History/ })).toBeVisible();

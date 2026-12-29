@@ -8,6 +8,7 @@ import { Scissors, Settings } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { improveRulesQuery, improveStatusQuery, usePruneNow } from '@/api/suggestions';
+import { GROUP_ROWS } from '@/components/group-list';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -141,11 +142,12 @@ export function RulesView({ now, ask }: { now: number; ask?: boolean }) {
         {data.rules.length === 0 ? (
           <p className="text-muted-foreground">{RULES.none}</p>
         ) : (
-          <ul className="border-t">
+          // No mark leads these, so their hairlines start at the words, on the sheet's edge.
+          <ul className={cn(GROUP_ROWS, '[--list-indent:var(--session-pad)]')}>
             {data.rules
               .map((e) => ruleRow(e, now, ago(e.appliedAt, now)))
               .map((r) => (
-                <li key={r.id} data-rule={r.id} className="grid gap-1 border-b py-2">
+                <li key={r.id} data-rule={r.id} className="grid gap-1 px-(--session-pad) py-2">
                   <p className="whitespace-pre-wrap break-words font-mono text-xs">{r.text}</p>
                   <p className="break-all text-muted-foreground text-xs">{r.where}</p>
                   <p className={cn('text-xs', r.due && 'text-foreground')}>{r.facts.join(' · ')}</p>

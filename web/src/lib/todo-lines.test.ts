@@ -11,6 +11,7 @@ import type {
   TodoSession,
 } from '@shared/types';
 import type { Ask } from './panel';
+import { marksOf } from './session-tint';
 import { groupTodo } from './todo';
 import {
   countLines,
@@ -18,6 +19,7 @@ import {
   dialogWords,
   groupSections,
   lineLook,
+  lineMark,
   openSections,
   searchLines,
   stepLine,
@@ -250,6 +252,41 @@ describe('a line’s look', () => {
     ];
     expect(dialogWords(early, { kind: 'question', questions })).toBe('Where to?');
     expect(dialogWords(early, { kind: 'plan', questions: null })).toMatch(/^Claude has a plan/);
+  });
+});
+
+describe('whose a line is, as the mark at its left', () => {
+  const bug = { name: 'lucide:bug', color: 'violet', by: 'agent' } as const;
+  const marks = marksOf(
+    [{ id: 'd', name: 'Session d', cwd: '/x', ticket: null, icon: bug } as unknown as SessionCard],
+    [],
+  );
+  const lines = openSections(OPEN, NOW).flatMap((s) => s.lines);
+  const of = (kind: string) => {
+    const line = lines.find((l) => l.kind === kind);
+    if (!line) throw new Error(`no ${kind}`);
+    return lineMark(line, marks);
+  };
+
+  test('its session’s, with the icon the board has for it', () => {
+    expect(of('dialog')).toEqual({ icon: bug, label: 'Session d', seed: 'd' });
+    expect(of('item')).toEqual({ icon: null, label: 'Session s', seed: 's' });
+    expect(of('system')?.seed).toBe('y');
+    expect(of('check')?.seed).toBe('c');
+    expect(of('answers')?.seed).toBe('w');
+  });
+
+  test('a session that asks before Claude has started: the mark of its card', () => {
+    expect(of('screen')).toEqual({ icon: null, label: 'Print the labels', seed: 'h1' });
+  });
+
+  test('none for a routine, a batch and a reminder about no session', () => {
+    expect(of('automation')).toBeNull();
+    expect(of('improvement')).toBeNull();
+    expect(of('reminder')).toBeNull();
+    const about = { sessionId: 'd', sessionTitle: 'Session d' };
+    const entry = { ...OPEN.reminders[0], links: about } as unknown as ReminderEntry;
+    expect(lineMark({ kind: 'reminder', key: 'r', entry }, marks)?.icon).toEqual(bug);
   });
 });
 

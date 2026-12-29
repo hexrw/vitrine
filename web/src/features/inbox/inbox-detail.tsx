@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { Fragment, type ReactNode, useId } from 'react';
 import { routineQuery } from '@/api/routines';
+import { UNDER_ROW } from '@/components/group-list';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { isPairedDevice } from '@/features/remote/caller';
@@ -107,15 +108,12 @@ function Frame({
     <section
       {...data}
       aria-labelledby={titleId}
-      className={cn(
-        'flex min-w-0 flex-col',
-        inline ? 'pt-1 pb-3 pl-[calc(var(--gutter-w)+0.5rem)]' : 'min-h-0 flex-1',
-      )}
+      className={cn('flex min-w-0 flex-col', inline ? UNDER_ROW : 'min-h-0 flex-1')}
     >
       <div
         className={cn(
           'grid min-h-0 grid-cols-[minmax(0,1fr)] content-start gap-3',
-          inline ? 'pr-2' : 'overflow-y-auto overflow-x-hidden px-6 pt-4 phone:px-4',
+          !inline && 'overflow-y-auto overflow-x-hidden px-6 pt-4 phone:px-4',
         )}
       >
         {children}
@@ -123,7 +121,7 @@ function Frame({
       <div
         className={cn(
           'flex shrink-0 flex-wrap items-center gap-1.5 pt-3',
-          inline ? 'pr-2' : 'px-6 pb-4 phone:px-4',
+          !inline && 'px-6 pb-4 phone:px-4',
         )}
       >
         {buttons}

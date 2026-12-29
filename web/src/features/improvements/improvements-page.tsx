@@ -12,6 +12,7 @@ import { suggestionsQuery } from '@/api/suggestions';
 import { AppHeader } from '@/components/app-header';
 import { EmptyLine, EmptyState } from '@/components/empty-state';
 import { FilterMenu } from '@/components/filter-menu';
+import { GROUP_PAD, GROUP_ROWS, ListName, UNDER_ROW } from '@/components/group-list';
 import { ListDetail } from '@/components/list-detail';
 import { oneTabStop } from '@/components/one-tab-stop';
 import { useRowMenu } from '@/components/row-menu';
@@ -32,6 +33,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { OnMac } from '@/features/remote/on-mac';
 import { useShortcuts } from '@/features/shortcuts/registry';
 import { useDocumentTitle } from '@/hooks/use-document-title';
+import { useMarks } from '@/hooks/use-marks';
 import { useNow } from '@/hooks/use-now';
 import { usePhoneLayout } from '@/hooks/use-phone';
 import type { FilterGroup } from '@/lib/filter-menu';
@@ -52,6 +54,7 @@ import {
   NO_FILTERS,
   shownSuggestions,
   stateChoices,
+  suggestionOwner,
 } from '@/lib/improvements';
 import { stepTo } from '@/lib/inbox';
 import { sessionName } from '@/lib/names';
@@ -118,6 +121,9 @@ const TAB =
 
 export function ImprovementsPage() {
   useDocumentTitle(IMPROVE.page);
+  const marks = useMarks();
+  // A change of a batch is open: on a phone that is a page under the list, as a suggestion is.
+  const [deep, setDeep] = useState(false);
   const now = useNow();
   const router = useRouter();
   const phone = usePhoneLayout();
@@ -288,8 +294,11 @@ export function ImprovementsPage() {
   );
 
   const list = (inline: boolean) => (
-    <div className="flex min-h-0 w-full min-w-0 flex-col">
-      <search aria-label={IMPROVE.filters} className="flex shrink-0 items-center gap-2 px-2 pt-2">
+    <div className="list-ground flex min-h-0 w-full min-w-0 flex-col">
+      <search
+        aria-label={IMPROVE.filters}
+        className="flex shrink-0 items-center gap-2 px-2 pt-2 phone:px-3"
+      >
         <Input
           type="search"
           value={filters.q}
@@ -301,7 +310,7 @@ export function ImprovementsPage() {
         <FilterMenu groups={groups} className="shrink-0" />
       </search>
       <div
-        className="relative min-h-0 flex-1 overflow-y-auto px-2 py-2"
+        className={cn('relative min-h-0 flex-1 overflow-y-auto pt-2', GROUP_PAD)}
         data-page-list='[data-suggestion-row][aria-current="true"]'
         {...ROW_KEYS}
       >
@@ -318,13 +327,14 @@ export function ImprovementsPage() {
               : IMPROVE.noneIn(states.find((t) => t.tab === tab)?.label ?? '')}
           </EmptyLine>
         ) : (
-          <ul aria-label={IMPROVE.page}>
+          <ul aria-label={IMPROVE.page} className={GROUP_ROWS}>
             {shown.map((e) => {
               const row = improvementRow(e, names);
               const open = inline ? picked === e.id : current?.id === e.id;
               return (
                 <li key={e.id} data-suggestion={e.id} {...menu.triggers(e)}>
                   <ImprovementLine
+                    owner={suggestionOwner(e, names, marks)}
                     state={e.state}
                     words={row.change}
                     second={[
@@ -350,7 +360,7 @@ export function ImprovementsPage() {
                     onMenu={(button) => menu.openAt(e, button, 'button')}
                     button={{ 'data-suggestion-row': e.id }}
                   >
-                    {inline && open && <div className="py-2 pr-2 pl-7">{detail(e)}</div>}
+                    {inline && open && <div className={UNDER_ROW}>{detail(e)}</div>}
                   </ImprovementLine>
                 </li>
               );
@@ -363,7 +373,9 @@ export function ImprovementsPage() {
 
   /** A view that is a page of its own, not a list with a detail. */
   const pane = (children: ReactNode) => (
-    <div className="min-w-0 flex-1 overflow-y-auto px-3 pt-1 pb-10 phone:px-4">{children}</div>
+    <div className="list-ground min-w-0 flex-1 overflow-y-auto px-3 pt-1 pb-10 phone:px-4">
+      {children}
+    </div>
   );
 
   const body = () => {
@@ -390,6 +402,7 @@ export function ImprovementsPage() {
           first={search.batch}
           ask={search.ask === 'rest'}
           askApply={search.ask === 'apply'}
+          onDetail={setDeep}
         />
       );
     }
@@ -466,17 +479,11 @@ export function ImprovementsPage() {
   return (
     <div className="flex h-dvh min-h-0 flex-col phone:h-[calc(100dvh-var(--phone-bar))]">
       <AppHeader>
-        <h1
-          data-page-name=""
-          tabIndex={-1}
-          className="min-w-0 truncate font-semibold text-sm outline-none"
-        >
-          {IMPROVE.page}
-        </h1>
-        {all.length > 0 && <span className="fact shrink-0">{all.length}</span>}
+        <ListName large={!deep && picked === null}>{IMPROVE.page}</ListName>
+        {all.length > 0 && <span className="fact shrink-0 phone:text-sm">{all.length}</span>}
         {!phone && tabs('ml-1 min-w-0')}
       </AppHeader>
-      {phone && tabs('shrink-0 border-b px-2 py-0.5')}
+      {phone && tabs('list-ground shrink-0 px-2 py-0.5')}
       <div id="main" tabIndex={-1} className="flex min-h-0 flex-1 outline-none">
         {body()}
       </div>

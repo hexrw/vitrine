@@ -124,10 +124,12 @@ test('the home pane: Needs you, what works, what is new, Mark all seen, and a se
     const workingAt = await box(working);
     expect(workingAt.y).toBeGreaterThanOrEqual(needsAt.y + needsAt.height);
     expect(Math.abs(workingAt.x - needsAt.x)).toBeLessThan(1);
-    // Lines, no cards: 46 px each, 880 px at most, their times on one edge.
+    // The Sessions list's own cards: 52 px each, 880 px at most, their times on one edge.
     await expect(home.locator('.card')).toHaveCount(0);
     expect(needsAt.width).toBeLessThanOrEqual(880);
-    expect(Math.round((await box(card)).height)).toBe(46);
+    expect(Math.round((await box(card)).height)).toBe(52);
+    await expect(card.locator('.session-card [data-session-icon]')).toHaveCount(1);
+    await expect(working.locator('.session-card').first()).toBeVisible();
     const edges = await needs
       .locator('time')
       .evaluateAll((times) => times.map((t) => Math.round(t.getBoundingClientRect().right)));

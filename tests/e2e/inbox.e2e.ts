@@ -84,11 +84,11 @@ test('the Inbox: the count, open to read, dismiss, dismiss every read one, mute 
   await expect(row(page, 'Deployed the shop to staging')).toContainText('×2');
   await expect(row(page, 'CI is red on main')).toContainText(SESSIONS.cart.name);
 
-  // The first line under the bar, two lines of words in 46 px, the list 440 px wide; the newest is
+  // The first line under the bar, two lines of words in 56 px, the list 440 px wide; the newest is
   // current on arrival, its text beside the list, and stays unread until the person comes to it.
   const first = await page.locator('[data-inbox-row]').first().boundingBox();
   expect(first?.y ?? 999).toBeLessThanOrEqual(80);
-  expect(Math.round(first?.height ?? 0)).toBe(46);
+  expect(Math.round(first?.height ?? 0)).toBe(56);
   const list = await page
     .locator('[data-list-detail="beside"] [data-slot="resizable-panel"]')
     .first()

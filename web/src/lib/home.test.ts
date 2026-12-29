@@ -3,6 +3,7 @@ import type { HostedSession, Milestone, SessionCard, TodoDialog, TodoItem } from
 import {
   type HomeTodo,
   holdsUp,
+  homeMark,
   homeShows,
   lineTitle,
   type NeedsCard,
@@ -18,6 +19,7 @@ import {
   wallTiles,
 } from './home';
 import { needsYou } from './needs-you';
+import { marksOf } from './session-tint';
 
 const DAY = 86_400_000;
 const NOW = new Date(2026, 11, 18, 15, 0).getTime();
@@ -217,7 +219,7 @@ describe('what waits, one line each', () => {
     ]);
     expect(lines[2]).toMatchObject({
       what: 'Missed run',
-      todo: { key: 'automation-missed:r1', title: 'Morning brief' },
+      todo: { key: 'automation-missed:r1', title: 'Morning brief', kind: 'automation' },
     });
     // One item is put off: the board's cards still hold it, To do's list does not.
     const board = [...BOARD, card('s5', { openActions: 1 })];
@@ -226,6 +228,31 @@ describe('what waits, one line each', () => {
     // A held wake-up is said once.
     const held = hosted('w', { wakeUps: [{ id: 'w1', at: NOW, state: 'held', why: null }] });
     expect(stoppedOrDue([held], NOW, new Set(['w1']))).toEqual([]);
+  });
+
+  test('a line has the mark of its session’s card, and none where no session asks', () => {
+    const bug = { name: 'lucide:bug', color: 'violet', by: 'agent' } as const;
+    const marks = marksOf([card('s1', { icon: bug })], []);
+    const todo = {
+      automation: [
+        { key: 'missed:r1', kind: 'missed', title: 'Morning brief', why: 'Asleep', at: NOW },
+        { key: 'held:w', kind: 'wake-held', title: 'Import', why: '', at: NOW, sessionId: 'c7' },
+      ],
+      improvements: [{ runId: 'b1', waiting: 2, global: 0, at: NOW }],
+    } as unknown as HomeTodo;
+    const run = RUN.map((s) => ({ ...s, cwd: '/work/shop' }));
+    const lines = needsLines(CARDS, BOARD, run, todo);
+    const seeds = lines.map((l) => [l.key, homeMark(l, marks)?.seed ?? null]);
+    expect(Object.fromEntries(seeds)).toMatchObject({
+      'dialog-s1': 's1',
+      'screen-t': 't',
+      'automation-missed:r1': null,
+      'automation-held:w': 'c7',
+      'check-s4': 's4',
+      'improvement-b1': null,
+    });
+    const asked = lines.find((l) => l.key === 'dialog-s1');
+    expect(asked && homeMark(asked, marks)?.icon).toEqual(bug);
   });
 
   test('what stopped or came due is not among them: crashed first, then the wake-ups', () => {

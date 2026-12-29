@@ -4,9 +4,10 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { defaultColor, ICON_COLORS, markLook } from '@shared/icons';
+import type { SessionCard } from '@shared/types';
 import { CONTEXT_INK, type ContextStep } from './context';
 import { contrast, over, parseColour, type Rgb } from './contrast';
-import { sessionMark, tintOf } from './session-tint';
+import { marksOf, sessionMark, tintOf } from './session-tint';
 
 const APP_CSS = readFileSync(new URL('../styles/app.css', import.meta.url), 'utf8');
 const LIST = readFileSync(
@@ -61,6 +62,47 @@ describe('whose colour a card has', () => {
     // The row draws both from the one mark.
     expect(LIST).toContain('style={cardTint(mark)}');
     expect(LIST).toContain('mark={mark}');
+  });
+});
+
+describe('a mark by a session’s or a project’s id, for a list that names it', () => {
+  const bug = { name: 'lucide:bug', color: 'violet', by: 'agent' } as const;
+  const shelf = { name: 'lucide:library', color: 'olive', by: 'owner' } as const;
+  const shop = { id: 'p1', name: 'shop', forge: null, forgeHost: null, repoPath: null };
+  const card = (id: string, over: Partial<SessionCard> = {}) =>
+    ({
+      id,
+      name: 'Fix the cart',
+      cwd: '/x',
+      ticket: null,
+      projectId: 'p1',
+      ...over,
+    }) as SessionCard;
+
+  test('the one its card in the Sessions list draws', () => {
+    const marks = marksOf([card('c1', { icon: bug }), card('c2')], [{ ...shop, icon: shelf }]);
+    const project = { ...shop, icon: shelf };
+    for (const [id, icon] of [
+      ['c1', bug],
+      ['c2', null],
+    ] as const) {
+      expect(marks.session(id, 'An older name')).toEqual(
+        sessionMark({ id: 'h1', claudeSessionId: id, icon, project }, 'Fix the cart'),
+      );
+    }
+  });
+
+  test('a session the board does not hold keeps its letter and its colour', () => {
+    const mark = marksOf([], []).session('c9', 'Rename the settings');
+    expect(mark).toEqual({ icon: null, label: 'Rename the settings', seed: 'c9' });
+    expect(tintOf(mark)).toBe(`var(--icon-${defaultColor('c9')})`);
+  });
+
+  test('a project’s own; none for one nobody knows', () => {
+    const marks = marksOf([], [{ ...shop, icon: shelf }]);
+    expect(marks.project('p1')).toEqual({ icon: shelf, label: 'shop', seed: 'shop' });
+    expect(marks.project('p2')).toBeNull();
+    expect(marks.project(null)).toBeNull();
   });
 });
 
@@ -162,4 +204,42 @@ describe('the tint is slight, and says no state', () => {
     expect(needs).toContain('var(--mark-waiting)');
     expect(needs).not.toMatch(/background|--session-share|--session-tint:/);
   });
+});
+
+describe('a grouped list (To do, the Inbox, Routines, Improvements)', () => {
+  const rule = (name: string) => {
+    const start = APP_CSS.indexOf(`@utility ${name} {`);
+    expect(start).toBeGreaterThan(0);
+    return APP_CSS.slice(start, APP_CSS.indexOf('\n}\n', start));
+  };
+
+  // Hovered, open and chosen, a row has a session's card's ground, read above for every colour.
+  test('a row takes its colour by a card’s shares, and none at rest', () => {
+    const row = rule('group-row');
+    expect(row).toContain('--session-share: 0%;');
+    expect(row).toContain('var(--session-tint, var(--icon-slate)) var(--session-share)');
+    expect(row).toContain('--session-share: var(--session-tint-hover);');
+    expect(row).toContain('--session-share: var(--session-tint-open);');
+    expect(rule('row-group')).toContain('background-color: var(--session-card);');
+    expect(rule('list-ground')).toContain('background-color: var(--glass);');
+  });
+
+  for (const { scheme, at } of THEMES) {
+    test(`${scheme}: words 4.5:1, marks and every icon 3:1, on the sheet and on its ground`, () => {
+      const least: [string, number][] = [
+        ...['--foreground', '--muted-foreground', '--waiting-ink', '--destructive', '--link'].map(
+          (ink): [string, number] => [ink, 4.5],
+        ),
+        ...['--mark-waiting', '--mark-busy', '--mark-quiet'].map((m): [string, number] => [m, 3]),
+        ...ICON_COLORS.map((color): [string, number] => [`--icon-${color}`, 3]),
+      ];
+      const below = ['--session-card', '--glass'].flatMap((ground) =>
+        least
+          .map(([ink, ratio]) => ({ ink, ratio, has: contrast(at(ink), at(ground)) }))
+          .filter(({ ratio, has }) => has < ratio)
+          .map(({ ink, has }) => `${ink} on ${ground}: ${has.toFixed(2)}`),
+      );
+      expect(below).toEqual([]);
+    });
+  }
 });

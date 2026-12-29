@@ -16,7 +16,7 @@ import { type RoutineCall, routinesQuery, useRoutineCall } from '@/api/routines'
 import { AppHeader } from '@/components/app-header';
 import { BarBack } from '@/components/bar-back';
 import { EmptyLine } from '@/components/empty-state';
-import { Line, lineClass } from '@/components/line';
+import { GROUP_PAD, GROUP_ROWS, KindSign, ListName } from '@/components/group-list';
 import { ListDetail } from '@/components/list-detail';
 import { MenuEntries, RowMenu, useRowMenu } from '@/components/row-menu';
 import { Button } from '@/components/ui/button';
@@ -25,6 +25,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { useOfferActions } from '@/features/palette/page-actions';
 import { useShortcuts } from '@/features/shortcuts/registry';
+import { CardFace, cardLink } from '@/features/terminal/session-card';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { undoToastAt, usePhoneLayout } from '@/hooks/use-phone';
@@ -358,7 +359,7 @@ export function RoutinesPage() {
     <nav
       aria-label={ROUTINES.list}
       data-routines=""
-      className="flex min-h-0 w-full min-w-0 flex-col"
+      className="list-ground flex min-h-0 w-full min-w-0 flex-col"
     >
       {filtering && (
         <div className="shrink-0 px-2 pt-2">
@@ -385,15 +386,24 @@ export function RoutinesPage() {
           />
         </div>
       )}
-      <div className="@container/routines min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-2 pb-2">
+      <div
+        className={cn(
+          '@container/routines min-h-0 flex-1 overflow-y-auto overflow-x-hidden',
+          GROUP_PAD,
+        )}
+      >
         {error ? (
           <p className="px-1 py-3 text-destructive text-sm" role="alert">
             {ROUTINES.failed.load}: {error.message}
           </p>
         ) : isPending ? (
-          <div role="status" aria-label={ROUTINES.loading} className="grid gap-1 py-2">
+          <div
+            role="status"
+            aria-label={ROUTINES.loading}
+            className="grid gap-(--session-gap) py-2"
+          >
             {[0, 1, 2, 3].map((i) => (
-              <Skeleton key={i} className="h-8 rounded-sm" />
+              <Skeleton key={i} className="h-(--group-one-h) rounded-(--list-radius)" />
             ))}
           </div>
         ) : ids.length === 0 ? (
@@ -463,13 +473,9 @@ export function RoutinesPage() {
         }
       >
         {phone && chosen && <BarBack label={ROUTINES.back} onBack={leaveDetail} />}
-        <h1
-          data-page-name=""
-          tabIndex={-1}
-          className="min-w-0 shrink-0 truncate font-semibold text-sm outline-none"
-        >
+        <ListName large={!(phone && chosen)} className="shrink-0">
           {ROUTINES_PAGE}
-        </h1>
+        </ListName>
         {today && (
           <span className="fact truncate" data-routines-today="" title={ROUTINES.todayAbout}>
             {ROUTINES.todayRuns(today.runs, today.runsMax)}
@@ -481,7 +487,7 @@ export function RoutinesPage() {
         )}
       </AppHeader>
       {today && !today.on && (
-        <p className="border-b px-3 py-2 text-sm" data-routines-off="">
+        <p className="list-ground border-b px-3 py-2 text-sm" data-routines-off="">
           {ROUTINES.off(switchName)}{' '}
           <Link to="/settings" search={{ q: switchName }} className="text-link">
             {ROUTINES.openSettings}
@@ -490,7 +496,7 @@ export function RoutinesPage() {
       )}
       <div id="main" tabIndex={-1} className="flex min-h-0 flex-1 outline-none">
         {none ? (
-          <div className="min-w-0 flex-1 overflow-y-auto px-3 pt-2 pb-10">
+          <div className="list-ground min-w-0 flex-1 overflow-y-auto px-3 pt-2 pb-10">
             <p className="max-w-[70ch] px-1 py-2 text-muted-foreground text-sm">
               {ROUTINES.description}
             </p>
@@ -505,18 +511,28 @@ export function RoutinesPage() {
             >
               {ROUTINES.empty}
             </EmptyLine>
-            <ul aria-label={ROUTINES.starters} data-routine-starters="" className="max-w-3xl">
+            <ul
+              aria-label={ROUTINES.starters}
+              data-routine-starters=""
+              className={cn(GROUP_ROWS, 'mt-2 max-w-3xl')}
+            >
               {ROUTINE_STARTERS.map((s) => (
                 <li key={s.id}>
                   <button
                     type="button"
                     data-routine-starter={s.id}
                     onClick={() => openNew(starterForm(s, Date.now()))}
-                    className={lineClass({ two: true })}
+                    className={cn(cardLink(true), 'group-row w-full')}
                   >
-                    <Line second={s.brings} facts={s.when}>
+                    <CardFace
+                      mark={null}
+                      picked={<KindSign icon={Repeat} />}
+                      state={null}
+                      second={s.brings}
+                      age={s.when}
+                    >
                       {s.name}
-                    </Line>
+                    </CardFace>
                   </button>
                 </li>
               ))}

@@ -1262,6 +1262,109 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
   }
 }
 
+/*
+ * Grouped lists: To do, the Inbox, Routines, Improvements and the home pane (components/group-list.tsx).
+ * The list stands on the frame (`list-ground`); each of its groups is one rounded sheet
+ * (`row-group`) whose rows (`group-row`) are parted by a hairline that starts where their words do.
+ * A row holds what a session's card holds, in the same places (features/terminal/session-card.tsx),
+ * a little taller. At rest it has no colour but its mark's; hovered, and open beside its detail, it
+ * takes the colour of the session or project it belongs to by the shares of a session's card, else
+ * the grey of one, and is a rounded row inside the sheet.
+ */
+:root {
+  --group-one-h: 2.5rem;
+  --group-two-h: 3.5rem;
+  --group-inset: 0.25rem;
+  --group-radius: 0.75rem;
+  --group-heading-pad: calc(var(--group-inset) + var(--session-pad));
+}
+:root[data-phone] {
+  --group-one-h: var(--session-one-h);
+  --group-two-h: var(--session-two-h);
+  --group-radius: 0.875rem;
+}
+@utility list-ground {
+  background-color: var(--glass);
+}
+@utility row-group {
+  /* What a row's own classes read (`cardLink`), at a group's measures whatever the List density. */
+  --session-two-h: var(--group-two-h);
+  --list-row-h: var(--group-one-h);
+  --list-radius: calc(var(--group-radius) - var(--group-inset));
+  overflow: clip;
+  padding: var(--group-inset);
+  border-radius: var(--group-radius);
+  background-color: var(--session-card);
+  box-shadow: inset 0 0 0 1px var(--session-edge);
+}
+/* The hairlines, over each row but the first (`data-lines="all"`: over that too, for rows that go on
+   under another); none beside a row that has a ground of its own. */
+@utility row-lines {
+  & > li {
+    position: relative;
+  }
+  & > li + li::before,
+  &[data-lines="all"] > li:first-child::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    right: var(--session-pad);
+    left: var(--list-indent);
+    height: 1px;
+    background-color: var(--border);
+    pointer-events: none;
+  }
+  @media (hover: hover) {
+    & > li:has(> .group-row:hover) + li::before {
+      opacity: 0;
+    }
+  }
+  :where(:root:not([data-phone])) & > li:has(> .group-row[data-active="true"]) + li::before {
+    opacity: 0;
+  }
+}
+@utility group-row {
+  --session-share: 0%;
+  position: relative;
+  border-radius: var(--list-radius);
+  background-color: color-mix(
+    in srgb,
+    var(--session-tint, var(--icon-slate)) var(--session-share),
+    var(--session-card)
+  );
+  @media (hover: hover) {
+    &:hover {
+      --session-share: var(--session-tint-hover);
+    }
+  }
+  /* On a phone the detail is a page of its own, so no row of the list is the open one. */
+  :where(:root:not([data-phone])) &[data-active="true"] {
+    --session-share: var(--session-tint-open);
+    box-shadow: inset 0 0 0 1px
+      color-mix(in srgb, var(--session-tint, var(--icon-slate)) 45%, transparent);
+  }
+  &[data-chosen="true"] {
+    background-color: color-mix(in srgb, var(--ring) var(--session-tint-open), var(--session-card));
+    box-shadow: inset 0 0 0 1px var(--ring);
+  }
+}
+/* The needs-you panel's bar and the session's card under it stand on one ground (panel-page.tsx). */
+[data-over-card] {
+  border-bottom-color: transparent;
+}
+/* A phone's list page opens with its name, large, on the list's own ground: no line under the bar,
+   and what else the bar holds at its right (features/terminal/list-controls.tsx has the same). */
+:where(html[data-phone] [data-app-header]:has([data-large-name])) {
+  border-bottom-color: transparent;
+}
+:where(html[data-phone] [data-app-header]:has([data-large-name]) > *) {
+  order: 1;
+}
+:where(html[data-phone] [data-app-header] > :has([data-large-name])) {
+  order: 0;
+  padding-left: 0.75rem;
+}
+
 .press,
 [data-variant][data-size],
 [data-slot="toggle"] {
