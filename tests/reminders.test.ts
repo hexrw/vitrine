@@ -10,6 +10,9 @@ import { Hono } from 'hono';
 import { type Db, open } from '../src/core/db.ts';
 import { createHosted } from '../src/core/hosted.ts';
 import { listInbox } from '../src/core/inbox.ts';
+import { archive } from '../src/core/lifecycle.ts';
+import { waitForAnswers } from '../src/core/questions.ts';
+import { createRecord, getRecord, updateRecord } from '../src/core/records.ts';
 import {
   agenda,
   cancelReminder,
@@ -18,12 +21,25 @@ import {
   dueReminders,
   editReminder,
   getReminder,
+  matchReminders,
   type NewReminder,
   reminderRefusal,
   snoozeReminder,
 } from '../src/core/reminders.ts';
+import { removeSessions } from '../src/core/removal.ts';
 import { ensureSession } from '../src/core/store.ts';
-import { listTodo } from '../src/core/todo.ts';
+import {
+  bringBackTodo,
+  closeOlder,
+  closeTodo,
+  DAY_MS,
+  expiringSoon,
+  listTodo,
+  putOffTodo,
+  reopenTodo,
+  sweepTodo,
+  todoCounts,
+} from '../src/core/todo.ts';
 import { reminderRoutes } from '../src/server/reminder-routes.ts';
 import { Scheduler, type SchedulerDaemon } from '../src/server/scheduler.ts';
 import { snoozeUntil } from '../src/shared/repeat.ts';
@@ -226,6 +242,176 @@ describe('a reminder', () => {
     expect(reminderRefusal({ ...base, url: 'javascript:alert(1)' }, T0)).toBe(
       'a link is an http or https address',
     );
+  });
+});
+
+describe('a To do item put off', () => {
+  const SID = 's-later';
+  const item = (text: string, kind: 'action' | 'question' = 'action', at = clock.now) => {
+    const record = createRecord(db, SID, { kind, text }, 'agent', { now: at });
+    if (!record) throw new Error('no record');
+    return record.id;
+  };
+  const list = () => listTodo(db, 'open', clock.now);
+  const open = () => list().items.map((i) => i.record.id);
+  const away = () => (list().later ?? []).map((i) => [i.record.id, i.laterUntil]);
+  const links = () =>
+    db.sqlite
+      .query<{ link_todo_id: string | null }, []>('SELECT link_todo_id FROM reminders')
+      .all()
+      .map((row) => row.link_todo_id);
+
+  beforeEach(() => {
+    db.sqlite.exec('DELETE FROM question_waits; DELETE FROM work_records;');
+    ensureSession(db, SID, {});
+  });
+
+  test('is away until its time and in no list of reminders, then back, and nothing is raised', async () => {
+    const [id, other] = [item('Reply to the review'), item('Rotate the key')];
+    expect(putOffTodo(db, [id], T0 + HOUR, clock.now)).toEqual({ ids: [id], sessions: [SID] });
+    expect(open()).toEqual([other]);
+    expect(away()).toEqual([[id, T0 + HOUR]]);
+    expect(todoCounts(db, clock.now)).toMatchObject({ reminders: 0, later: 1 });
+    expect(agenda(db, clock.now)).toEqual([]);
+    expect(matchReminders(db, 'm-')).toEqual([]);
+
+    const s = scheduler();
+    await arrive(s, T0 + HOUR - MIN);
+    expect(away()).toHaveLength(1);
+    await tickAt(s, T0 + HOUR + 10_000);
+    expect(away()).toEqual([]);
+    expect(open().sort()).toEqual([id, other].sort());
+    const back = () => list().items.find((i) => i.record.id === id);
+    expect(back()?.backAt).toBe(T0 + HOUR + 10_000);
+    expect(list().items.find((i) => i.record.id === other)?.backAt).toBeUndefined();
+    expect(todoCounts(db, clock.now)).toMatchObject({ reminders: 0, later: 0 });
+    expect(dueReminders(db)).toEqual([]);
+    expect(listInbox(db, null, clock.now).notifications).toEqual([]);
+    // Changed since: it says so no more.
+    updateRecord(db, id, { draft: 'Fixed.' }, 'agent', { now: clock.now + MIN });
+    expect(back()?.backAt).toBeUndefined();
+  });
+
+  test('a time that passed while the clock had stopped: back on the next settled tick', async () => {
+    const id = item('Read the report');
+    putOffTodo(db, [id], T0 + HOUR, clock.now);
+    const s = scheduler();
+    await tickAt(s, T0);
+    await tickAt(s, T0 + 9 * HOUR);
+    expect(away()).toHaveLength(1);
+    await tickAt(s, T0 + 9 * HOUR + 15_000);
+    expect(list().items).toMatchObject([{ record: { id }, backAt: T0 + 9 * HOUR + 15_000 }]);
+    expect(listInbox(db, null, clock.now).notifications).toEqual([]);
+  });
+
+  test('another time moves its one reminder; Back brings it back before; off again later', () => {
+    const id = item('Call the bank');
+    putOffTodo(db, [id], T0 + HOUR, clock.now);
+    putOffTodo(db, [id], T0 + 3 * HOUR, clock.now);
+    expect(away()).toEqual([[id, T0 + 3 * HOUR]]);
+    expect(links()).toEqual([id]);
+    expect(bringBackTodo(db, [id, 'nope'], clock.now)).toEqual({ ids: [id], sessions: [SID] });
+    expect(list().items).toMatchObject([{ record: { id } }]);
+    expect(list().items[0]?.backAt).toBeUndefined();
+    expect(bringBackTodo(db, [id], clock.now)).toEqual({ ids: [], sessions: [] });
+    putOffTodo(db, [id], T0 + 2 * HOUR, clock.now);
+    expect(away()).toEqual([[id, T0 + 2 * HOUR]]);
+  });
+
+  test('its session changes it: back at once; the same words again, or the owner’s edit: not', () => {
+    const id = item('Post the note');
+    putOffTodo(db, [id], T0 + HOUR, clock.now);
+    updateRecord(db, id, { text: 'Post the note' }, 'agent', { now: clock.now });
+    updateRecord(db, id, { why: 'They asked' }, 'owner', { now: clock.now });
+    expect(away()).toHaveLength(1);
+    updateRecord(db, id, { draft: 'Shipped.' }, 'agent', { now: clock.now });
+    expect(away()).toEqual([]);
+    expect(open()).toEqual([id]);
+  });
+
+  test('a call starts to wait on it: back at once, and it cannot be put off meanwhile', async () => {
+    const id = item('Blue or green?', 'question');
+    putOffTodo(db, [id], Date.now() + HOUR);
+    const stop = new AbortController();
+    const waited = waitForAnswers(db, [id], { seconds: 60, signal: stop.signal, pollMs: 5 });
+    await Bun.sleep(10);
+    expect(away()).toEqual([]);
+    expect(putOffTodo(db, [id], Date.now() + HOUR)).toEqual({ ids: [], sessions: [] });
+    stop.abort();
+    await waited;
+    expect(putOffTodo(db, [id], Date.now() + HOUR).ids).toEqual([id]);
+  });
+
+  test('closing it, by the owner or its session, ends that; reopened, it is on the list', async () => {
+    const [mine, theirs] = [item('One'), item('Two')];
+    putOffTodo(db, [mine, theirs], T0 + HOUR, clock.now);
+    closeTodo(db, [mine], 'dropped', 'owner', { now: clock.now });
+    updateRecord(db, theirs, { state: 'done' }, 'agent', { now: clock.now });
+    expect(todoCounts(db, clock.now).later).toBe(0);
+    reopenTodo(db, [mine], { now: clock.now });
+    expect(open()).toEqual([mine]);
+    await arrive(scheduler(), T0 + HOUR + MIN);
+    expect(list().items[0]?.backAt).toBeUndefined();
+    expect(putOffTodo(db, [theirs], T0 + 2 * HOUR, clock.now).ids).toEqual([]);
+  });
+
+  test('it does not expire while away, nor in the three days after; older ones leave it alone', async () => {
+    const id = item('Plan the move');
+    const until = T0 + 40 * DAY_MS;
+    putOffTodo(db, [id], until, clock.now);
+    clock.now = T0 + 35 * DAY_MS;
+    expect(list().later?.[0]?.expiresAt).toBe(until + 3 * DAY_MS);
+    expect(expiringSoon(db, SID, clock.now)).toEqual([]);
+    expect(sweepTodo(db, clock.now).expired).toEqual([]);
+    expect(closeOlder(db, 7, clock.now).closed).toBe(0);
+
+    await arrive(scheduler(), until);
+    expect(list().items).toMatchObject([{ record: { id }, expiresAt: until + 3 * DAY_MS }]);
+    expect(expiringSoon(db, SID, until).map((r) => r.id)).toEqual([id]);
+    expect(sweepTodo(db, until + 2.9 * DAY_MS).expired).toEqual([]);
+    expect(sweepTodo(db, until + 3.1 * DAY_MS).expired.map((r) => r.id)).toEqual([id]);
+
+    // Brought back by hand past its day: the same three days.
+    clock.now = T0;
+    const other = item('Tidy the board');
+    putOffTodo(db, [other], until, clock.now);
+    bringBackTodo(db, [other], T0 + 35 * DAY_MS);
+    expect(sweepTodo(db, T0 + 37 * DAY_MS).expired).toEqual([]);
+    expect(sweepTodo(db, T0 + 39 * DAY_MS).expired.map((r) => r.id)).toEqual([other]);
+  });
+
+  test('twenty at once, soonest back first', async () => {
+    const ids = Array.from({ length: 20 }, (_, n) => item(`Item ${n}`));
+    putOffTodo(db, ids.slice(0, 10), T0 + 2 * HOUR, clock.now);
+    putOffTodo(db, ids.slice(10), T0 + HOUR, clock.now);
+    expect(away().map(([, until]) => until)).toEqual([
+      ...Array(10).fill(T0 + HOUR),
+      ...Array(10).fill(T0 + 2 * HOUR),
+    ]);
+    expect(todoCounts(db, clock.now).later).toBe(20);
+    expect(open()).toEqual([]);
+    await arrive(scheduler(), T0 + 2 * HOUR + MIN);
+    expect(open()).toHaveLength(20);
+    expect(listInbox(db, null, clock.now).notifications).toEqual([]);
+  });
+
+  test('a session removed for good: the link is cleared, and what is left says and raises nothing', async () => {
+    const gone = item('Ask about the invoice 4711');
+    putOffTodo(db, [gone], T0 + HOUR, clock.now);
+    archive(db, [SID], 'owner');
+    db.sqlite.query("UPDATE sessions SET status = 'ended' WHERE id = ?").run(SID);
+    expect(removeSessions(db, [SID]).sessions).toEqual([SID]);
+    expect(getRecord(db, gone)).toBeNull();
+    expect(links()).toEqual([null]);
+    // Had its entry still been to come.
+    db.sqlite.exec(
+      "UPDATE schedules SET state = 'active', next_at = 1; UPDATE reminders SET deleted_at = NULL",
+    );
+    expect(JSON.stringify(db.sqlite.query('SELECT * FROM reminders').all())).not.toContain('4711');
+    expect(agenda(db, clock.now)).toEqual([]);
+    await tickAt(scheduler(), T0 + MIN);
+    expect(dueReminders(db)).toEqual([]);
+    expect(listInbox(db, null, clock.now).notifications).toEqual([]);
   });
 });
 

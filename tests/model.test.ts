@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { getTableName, is } from 'drizzle-orm';
 import { getTableConfig, SQLiteColumn, SQLiteTable } from 'drizzle-orm/sqlite-core';
 import { type Db, MIGRATIONS, open, SCHEMA_VERSION } from '../src/core/db.ts';
+import { editRoutine } from '../src/core/routines.ts';
 import * as schema from '../src/core/schema.ts';
 import { setSettings } from '../src/core/settings.ts';
 import * as store from '../src/core/store.ts';
@@ -1238,6 +1239,44 @@ describe('upgrading to routines', () => {
     expect(again.sqlite.query('SELECT count(*) AS n FROM routine_runs').get()).toEqual({ n: 0 });
     again.sqlite.close();
   });
+
+  test('a store with routines gains their options, null, keeps the routines, and a second run keeps what they hold', () => {
+    // Found by what it does, so another migration added after it moves nothing here.
+    const step = MIGRATIONS.findIndex(
+      (m) => typeof m === 'function' && m.toString().includes('addRoutineOptions'),
+    );
+    expect(step).toBeGreaterThan(0);
+    const path = join(HOME, 'before-routine-options.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `ALTER TABLE routines DROP COLUMN options;
+       INSERT INTO routines (id, name, action, prompt, cwd, rule_kind, missed, state, created_by,
+         created_via, created_at, updated_at)
+         VALUES ('r-1', 'Daily review', 'start', 'Review', '${HOME}', 'demand', 'skip',
+         'active', 'owner', 'page', 1, 1);
+       PRAGMA user_version = ${step};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(up.sqlite.query('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION });
+    const held = 'SELECT id, name, options FROM routines';
+    expect(up.sqlite.query(held).all()).toEqual([
+      { id: 'r-1', name: 'Daily review', options: null },
+    ]);
+    // A key this build does not know stays, over an edit as over the step run again.
+    const options = '{"effort":"high","later":1}';
+    up.sqlite.exec(`UPDATE routines SET options = '${options}'; PRAGMA user_version = ${step};`);
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query(held).all()).toEqual([{ id: 'r-1', name: 'Daily review', options }]);
+    expect(editRoutine(again, 'r-1', { name: 'Evening review' }, 2)).toMatchObject({
+      routine: { name: 'Evening review', options },
+    });
+    expect(again.sqlite.query(held).all()).toEqual([
+      { id: 'r-1', name: 'Evening review', options },
+    ]);
+    again.sqlite.close();
+  });
 });
 
 describe('upgrading to improvements', () => {
@@ -2248,7 +2287,7 @@ describe('upgrading to what follows the owner', () => {
   });
 
   test('a store with drafts and no picks gains the column, schema 54, and keeps the drafts', () => {
-    expect(SCHEMA_VERSION).toBe(54);
+    expect(String(MIGRATIONS[53])).toContain('addDraftPicks');
     const path = join(HOME, 'before-draft-picks.db');
     const before = open(path);
     before.sqlite.exec(

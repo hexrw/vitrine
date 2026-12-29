@@ -32,7 +32,7 @@ import { Indexer, locateTranscript } from '../core/indexer.ts';
 import { sweepDrafts } from '../core/kept-drafts.ts';
 import { claudeDir, homeDir, listenHost, listenPort } from '../core/paths.ts';
 import { readPlugins } from '../core/plugins.ts';
-import { AUDIT_UP_MS } from '../core/prompt-audit.ts';
+import { AUDIT_SWEEP_MS } from '../core/prompt-audit.ts';
 import { sweepReadMarks } from '../core/read-marks.ts';
 import { GitHubAccess, type GitHubAccessOptions } from '../core/repositories.ts';
 import { secret } from '../core/secrets.ts';
@@ -453,7 +453,7 @@ export function serve({
     } catch (error) {
       console.error(error);
     }
-  }, AUDIT_UP_MS);
+  }, AUDIT_SWEEP_MS);
   // The scheduler's clock (src/server/scheduler.ts): sessions' wake-ups, delivered through the
   // session daemon's calls; every 15 s (VITRINE_SCHEDULER_TICK_MS for tests) and once at start.
   // Carrying on a session the Mac's sleep stopped mid-response (src/server/after-sleep.ts), on the
@@ -681,6 +681,9 @@ export function serve({
     notify: () => hub.notify(),
     onClients: (fn) => hub.onClients(fn),
     clients: () => hub.clients,
+    // For work that finished with nobody looking: as the daemon lists them.
+    hosted: () => call('list', {}, { timeoutMs: 5000 }),
+    requests: () => chat.requests(),
     // herdr's Claude panes, read-only, for the first notice that some could be imported; only
     // where herdr is on the machine and the terminals are on.
     herdr: async () =>

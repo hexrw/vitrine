@@ -329,10 +329,17 @@ export function startDefaults(settings: Partial<AppSettings>): HostedStartOption
   return out as HostedStartOptions;
 }
 
-/** One line of what applies: "Permissions: Claude Code’s default · Effort: default". */
-export function startSummary(options: HostedStartOptions | null | undefined): string {
+/**
+ * One line of what applies: "Permissions: Claude Code’s default · Effort: default". `without`: the
+ * options said elsewhere beside it.
+ */
+export function startSummary(
+  options: HostedStartOptions | null | undefined,
+  without: readonly StartOption['key'][] = [],
+): string {
   const parts: string[] = [];
   for (const option of START_OPTIONS) {
+    if (without.includes(option.key)) continue;
     const value = options?.[option.key];
     if (option.kind === 'choice') {
       const choice = typeof value === 'string' ? choiceOf(option, value) : undefined;

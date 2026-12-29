@@ -25,6 +25,6 @@ One that came due while the Mac was asleep or Vitrine was not running still come
 
 ## The Calendar
 
-The **Calendar** page (under **More pages**, the three dots at the top of the sidebar, G then L, or the palette; Advanced mode) shows reminders and events by agenda, **Month**, **Week** or **Day**, with **Layers** for sessions' **Wake-ups**, **Routine runs** and action items' expiry. Click an empty day or half hour to make an entry there; **New event…** makes an event. From the simple view, **Calendar** at the top of To do opens the page.
+The **Calendar** page (an icon in the sidebar, or under **More pages**, the three dots, G then L, or the palette; Advanced mode) shows reminders and events by agenda, **Month**, **Week** or **Day**, with **Layers** for sessions' **Wake-ups**, **Routine runs** and action items' expiry. Click an empty day or half hour to make an entry there; **New event…** makes an event. From the simple view, **Calendar** at the top of To do opens the page.
 
 Sessions can set reminders for you too (`vitrine remind`), within a daily cap (Settings, **Scheduling**). Each shows who made it.

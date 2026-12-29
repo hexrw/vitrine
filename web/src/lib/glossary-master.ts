@@ -21,7 +21,8 @@ export const MASTER_TEXT = {
   thinking: 'Thinking…',
   newConversation: 'New conversation',
   menu: 'More',
-  keys: 'Enter sends · Shift+Enter adds a line · @ picks a session · ⌥Enter sends as yours',
+  keys: (mac: boolean) =>
+    `Enter sends · Shift+Enter adds a line · @ picks a session · ${mac ? '⌥Enter' : 'Alt+Enter'} sends as yours`,
   keysAnswering: 'Esc stops the answer',
   pick: 'Pick a session',
   pickSearch: 'Find a session…',
@@ -29,12 +30,10 @@ export const MASTER_TEXT = {
   removePick: (title: string) => `Remove ${title}`,
   picked: 'Picked',
   empty: 'Ask about every session at once, start one, or pick one with @ and tell it what to do.',
-  suggestions: [
-    'What is waiting on me?',
-    'Which sessions are working?',
-    'Start a session in a project',
-    'What can you do?',
-  ],
+  /** On arrival, before the first message: what waits and what works. */
+  arrival: 'What waits on you and what works now',
+  quiet: 'Nothing waits on you and nothing works now.',
+  moreSessions: (n: number) => `${n} more in Sessions`,
   today: (cost: string, cap: string) => `${cost} of ${cap} today`,
   model: (name: string) => name.charAt(0).toUpperCase() + name.slice(1),
   /** The stop switch in the header: Master acts. */
@@ -73,12 +72,10 @@ export const MASTER_TEXT = {
 export const MEMORY_TEXT = {
   /** The page's title and the Master page's menu entry; the palette says MASTER_MEMORY (glossary.ts). */
   title: 'Memory',
-  about:
-    'What the master remembers about how you work. It reads the pinned and most used when a conversation starts, and finds the rest when it needs them.',
   off: 'Master memory is off: the master keeps nothing and reads nothing. Turn it on in Settings, under Master.',
   offShort: 'Master memory is off',
   empty:
-    'Nothing is remembered yet. Tell the master a preference or a decision in its chat and it keeps it here.',
+    'Nothing is remembered yet. Tell the master a preference or a decision in its chat: it keeps it here and uses it in every conversation.',
   back: 'Master',
   everywhere: 'Everywhere',
   project: (name: string) => `Project ${name}`,
@@ -124,7 +121,6 @@ export const MEMORY_TEXT = {
   ruleTitle: 'Keep a rule',
   keep: 'Keep',
   undo: 'Undo',
-  keys: 'Right-click a memory, or Shift+F10 or the menu key on it, for Edit, Pin and Delete',
   /** The master's own instructions (memories of kind rule kept everywhere), first on the page. */
   instructions: 'Instructions the master follows',
   instructionsAbout:

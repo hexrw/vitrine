@@ -1,5 +1,5 @@
-// The Settings page's group index: every group of the page, in its order, beside the one group
-// shown on a wide screen (with the sections of a long one under its name), as a chooser at the top
+// The Settings page's group index: what is changed, then every group of the page under five
+// headings, in the page's order, beside the one group shown on a wide screen (with the sections of a long one under its name), as a chooser at the top
 // of a narrow one, and on a phone as a page of its own (GroupList). Choosing a group shows it, its
 // heading taking the focus; while a search shows several, it follows the scroll and jumps to one.
 // It comes first in the tab order; ] and [ step through the groups (the page's keys, listed in the
@@ -14,7 +14,14 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { SETTINGS } from '@/lib/glossary-settings';
-import { anchorOf, groupHref, type PageGroup, sectionAnchor } from '@/lib/settings-page';
+import {
+  anchorOf,
+  CHANGED_ENTRY,
+  groupHref,
+  type PageGroup,
+  sectionAnchor,
+  underHeadings,
+} from '@/lib/settings-page';
 import { cn } from '@/lib/utils';
 
 /**
@@ -61,34 +68,83 @@ export function showMatch(words: string): void {
   if (box.top < 0 || box.bottom > window.innerHeight) row.scrollIntoView({ block: 'center' });
 }
 
-/** A phone's Settings with no group chosen: the groups, one row each. */
+/** The index's first entry: how many settings differ from their defaults, and the way to them. */
+function ChangedEntry({
+  count,
+  current,
+  onJump,
+  className,
+}: {
+  count: number;
+  current: boolean;
+  onJump: (id: string) => void;
+  className: string;
+}): ReactNode {
+  return (
+    <a
+      href={groupHref(CHANGED_ENTRY)}
+      data-index-changed={count}
+      data-group-link={CHANGED_ENTRY}
+      aria-label={SETTINGS.changedLabel(count)}
+      aria-current={current ? 'location' : undefined}
+      onClick={(event) => {
+        event.preventDefault();
+        onJump(CHANGED_ENTRY);
+      }}
+      className={className}
+    >
+      <span className="min-w-0 flex-1 truncate">{SETTINGS.changed}</span>
+      <span className="fact shrink-0">{count}</span>
+    </a>
+  );
+}
+
+/** A phone's Settings with no group chosen: the groups under their headings, a line each. */
 export function GroupList({
   groups,
+  changed,
   onJump,
 }: {
   groups: readonly PageGroup[];
+  /** How many settings differ from their defaults. */
+  changed: number;
   onJump: (id: string) => void;
 }): ReactNode {
+  const line =
+    'flex min-h-11 items-center gap-3 rounded-sm px-1 text-foreground no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset active:bg-fill';
   return (
-    <nav aria-label={SETTINGS.groupsLabel}>
-      <ul className="card divide-y overflow-hidden">
-        {groups.map((g) => (
-          <li key={g.id}>
-            <a
-              href={groupHref(g.id)}
-              data-group-link={g.id}
-              onClick={(event) => {
-                event.preventDefault();
-                onJump(g.id);
-              }}
-              className="flex min-h-12 items-center gap-3 px-4 py-2.5 text-foreground no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset active:bg-fill"
-            >
-              <span className="min-w-0 flex-1">{g.label}</span>
-              <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-            </a>
-          </li>
-        ))}
-      </ul>
+    <nav aria-label={SETTINGS.groupsLabel} className="grid gap-4">
+      {changed > 0 && (
+        <ChangedEntry count={changed} current={false} onJump={onJump} className={line} />
+      )}
+      {underHeadings(groups).map((h) => (
+        <div key={h.heading}>
+          <p className="border-b px-1 pb-1 text-muted-foreground text-xs">
+            {SETTINGS.headings[h.heading]}
+          </p>
+          <ul aria-label={SETTINGS.headings[h.heading]}>
+            {h.groups.map((g) => (
+              <li key={g.id}>
+                <a
+                  href={groupHref(g.id)}
+                  data-group-link={g.id}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    onJump(g.id);
+                  }}
+                  className={line}
+                >
+                  <span className="min-w-0 flex-1">{g.label}</span>
+                  <ChevronRight
+                    aria-hidden="true"
+                    className="size-4 shrink-0 text-muted-foreground"
+                  />
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
     </nav>
   );
 }
@@ -105,7 +161,7 @@ function SectionEntries({
     <ul
       aria-label={SETTINGS.sectionsLabel(group.label)}
       data-section-links=""
-      className="mt-0.5 mb-1 ml-3 grid gap-0.5 border-l pl-2"
+      className="mb-1 ml-3 grid border-l pl-1"
     >
       {sections.map((title) => {
         const anchor = sectionAnchor(group.id, title);
@@ -119,7 +175,7 @@ function SectionEntries({
                 event.preventDefault();
                 jumpToSection(anchor);
               }}
-              className="block rounded-lg px-2 py-1 text-muted-foreground text-xs outline-none transition-colors hover:bg-fill hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              className="block truncate rounded-sm px-2 py-1 text-muted-foreground text-xs no-underline outline-none hover:bg-fill hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
             >
               {title}
             </a>
@@ -132,12 +188,15 @@ function SectionEntries({
 
 export function GroupIndex({
   groups,
+  changed = 0,
   current,
   sections = [],
   onJump,
 }: {
   /** The page's groups, or those the search leaves on it. */
   groups: readonly PageGroup[];
+  /** How many settings differ from their defaults; 0 while a search shows several groups. */
+  changed?: number;
   current: string | null;
   /** The names of the current group's sections, when it has them. */
   sections?: readonly string[];
@@ -149,44 +208,63 @@ export function GroupIndex({
   const chosen = useRef<string | null>(null);
   const dismissed = useRef(false);
   if (groups.length === 0) return null;
-  const at = current && groups.some((g) => g.id === current) ? current : (groups[0]?.id ?? '');
+  const onChanged = current === CHANGED_ENTRY;
+  const at =
+    onChanged || (current && groups.some((g) => g.id === current))
+      ? (current ?? '')
+      : (groups[0]?.id ?? '');
+  const line = (chosen: boolean) =>
+    cn(
+      'flex h-7 items-center gap-2 rounded-sm px-2 text-sm no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
+      // The open line as in any list; a hovered one keeps its softer ink, so the two are told apart.
+      chosen
+        ? 'bg-fill-strong font-semibold text-foreground'
+        : 'text-muted-foreground hover:bg-fill',
+    );
   return (
     <>
       <nav
         aria-label={SETTINGS.groupsLabel}
-        // Its own height at the page's top, where it starts lower than it sticks: it ends in the window.
-        className="-mx-1 sticky top-20 hidden max-h-[calc(100dvh-10rem)] self-start overflow-y-auto px-1 pb-1 xl:block"
+        className="hidden min-h-0 overflow-y-auto pb-1 xl:grid xl:content-start xl:gap-3"
       >
-        <p className="px-3 pb-2 font-medium text-muted-foreground text-xs">{SETTINGS.groups}</p>
-        <ul className="grid gap-0.5">
-          {groups.map((g) => (
-            <li key={g.id}>
-              <a
-                href={groupHref(g.id)}
-                aria-current={g.id === at ? 'location' : undefined}
-                onClick={(event) => {
-                  event.preventDefault();
-                  onJump(g.id);
-                }}
-                // The current group as the sidebar marks its chosen row: the blue tint, a blue
-                // label and weight; a hovered one the grey fill (docs/web.md, design system).
-                className={cn(
-                  'block rounded-lg px-3 py-[0.3125rem] text-sm outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50',
-                  g.id === at
-                    ? 'bg-tint font-medium text-tint-ink'
-                    : 'text-muted-foreground hover:bg-fill hover:text-foreground',
-                )}
-              >
-                {g.label}
-              </a>
-              {g.id === at && sections.length > 0 && (
-                <SectionEntries group={g} sections={sections} />
-              )}
-            </li>
-          ))}
-        </ul>
+        {changed > 0 && (
+          <ChangedEntry
+            count={changed}
+            current={onChanged}
+            onJump={onJump}
+            className={line(onChanged)}
+          />
+        )}
+        {underHeadings(groups).map((h) => (
+          <div key={h.heading}>
+            <p className="px-2 pb-1 text-muted-foreground text-xs">
+              {SETTINGS.headings[h.heading]}
+            </p>
+            <ul aria-label={SETTINGS.headings[h.heading]}>
+              {h.groups.map((g) => (
+                <li key={g.id}>
+                  <a
+                    href={groupHref(g.id)}
+                    data-index-group={g.id}
+                    aria-current={g.id === at ? 'location' : undefined}
+                    onClick={(event) => {
+                      event.preventDefault();
+                      onJump(g.id);
+                    }}
+                    className={line(g.id === at)}
+                  >
+                    <span className="min-w-0 truncate">{g.label}</span>
+                  </a>
+                  {g.id === at && sections.length > 0 && (
+                    <SectionEntries group={g} sections={sections} />
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
       </nav>
-      <div className="sticky top-16 z-20 -mx-1 py-2 xl:hidden">
+      <div className="sticky top-(--bar-h) z-20 -mx-1 bg-background px-1 py-2 xl:hidden">
         <Select
           value={at}
           onValueChange={(id) => {
@@ -198,7 +276,7 @@ export function GroupIndex({
             dismissed.current = false;
           }}
         >
-          <SelectTrigger aria-label={SETTINGS.groupsLabel} className="glass w-full sm:w-72">
+          <SelectTrigger aria-label={SETTINGS.groupsLabel} className="w-full sm:w-72">
             <SelectValue />
           </SelectTrigger>
           <SelectContent
@@ -216,6 +294,9 @@ export function GroupIndex({
               onJump(id);
             }}
           >
+            {changed > 0 && (
+              <SelectItem value={CHANGED_ENTRY}>{SETTINGS.changedLabel(changed)}</SelectItem>
+            )}
             {groups.map((g) => (
               <SelectItem key={g.id} value={g.id}>
                 {g.label}

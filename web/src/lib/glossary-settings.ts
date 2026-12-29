@@ -44,13 +44,31 @@ export const SETTINGS = {
   languageRefused: (word: string) => `“${word}” is not a language tag: write it as en or en-US.`,
   wordAdded: (word: string) => `“${word}” added`,
   wordRemoved: (word: string) => `“${word}” removed`,
-  lead: 'Saved for every browser that opens this Vitrine; a change shows in every open tab.',
   loading: 'Loading the settings',
   search: 'Search settings',
   searchLabel: 'Search the settings by name or description',
   clearSearch: 'Clear the search',
   /** The group index: the groups beside the page (a chooser at its top on a narrow screen). */
-  groups: 'Groups',
+  /** The headings the groups stand under. */
+  headings: {
+    you: 'You',
+    sessions: 'Sessions',
+    'comes-in': 'What comes in',
+    connections: 'Connections',
+    computer: 'This computer',
+  },
+  /** The index's first entry: every setting that is not at its default. */
+  changed: 'Changed',
+  changedLabel: (n: number) => `Changed, ${n}`,
+  changedAbout: 'Every setting that is not at its default, under its group.',
+  changedNone: 'Every setting is at its default.',
+  /** The bar in a changed setting's gutter, in words. */
+  isChanged: 'Not at its default',
+  /** After a description cut to one line. */
+  more: 'More',
+  less: 'Less',
+  moreAbout: (setting: string) => `More about ${setting}`,
+  lessAbout: (setting: string) => `Less about ${setting}`,
   groupsLabel: 'Groups of settings',
   /** The list of a long group's sections, under its name in the index. */
   sectionsLabel: (group: string) => `Sections of ${group}`,
@@ -69,7 +87,7 @@ export const SETTINGS = {
   inAdvanced: (groups: readonly string[]) => `Found in Advanced mode: ${groups.join(', ')}.`,
   reset: 'Reset',
   resetTo: (value: string) => `Reset to ${value}`,
-  /** The same for a setting that is a list, whose items are in the button's tooltip. */
+  /** The same for a setting that is a list; its items follow. */
   resetToDefaults: 'Reset to defaults',
   resetLabel: (setting: string, value: string) => `Reset ${setting} to ${value}`,
   resetAll: 'Reset all',

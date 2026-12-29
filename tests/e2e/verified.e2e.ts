@@ -18,6 +18,7 @@ import type {
 } from '../../src/shared/types.ts';
 import { CART_ITEMS, CHECKS, SESSIONS } from './fixture.ts';
 import { resetState } from './reset.ts';
+import { openLine } from './todo-frame.ts';
 
 test.beforeAll(resetState);
 
@@ -150,17 +151,13 @@ test('verified: the block, a line to copy, Not right with a note, the board and 
   // To do: the same session, in its own group; it opens the checks, ready to answer.
   await page.goto('/todo');
   const group = page.getByRole('main').getByRole('region', { name: 'Waiting for your check' });
-  // One folded line while there are items to do; open by itself when the checks are all there is.
-  await expect(group.getByRole('button', { name: /^Waiting for your check/ })).toBeVisible();
-  if ((await group.getByRole('listitem').count()) === 0) {
-    await group.getByRole('button', { name: /^Waiting for your check/ }).click();
-  }
   await expect(group.getByRole('listitem')).toHaveCount(1);
   await expect(group).toContainText(SESSIONS.invoices.name);
   const badge = page.locator('[data-sidebar="menu-badge"]', { hasText: 'Needs you' });
   await expect(badge).toHaveText(/^Needs you: \d+$/);
   const open = Number(((await badge.textContent()) ?? '').replace(/\D/g, ''));
-  await group.getByRole('link', { name: 'Look at the checks' }).click();
+  const checks = await openLine(page, group.getByRole('listitem'));
+  await checks.getByRole('link', { name: 'Look at the checks' }).click();
   await expect(page).toHaveURL(new RegExp(`/s/${SESSIONS.invoices.id}#verified$`));
   const theirs = block(page);
   await expect(theirs.getByRole('button', { name: /^Verified/ })).toHaveAttribute(

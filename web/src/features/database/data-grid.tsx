@@ -83,7 +83,7 @@ export function CellValue({ column, value }: { column: DataColumn; value: DataVa
     case 'number':
       return <span title={view.hint}>{view.text}</span>;
     case 'json':
-      return <span className="font-mono text-[0.75rem] text-muted-foreground">{view.text}</span>;
+      return <span className="font-mono text-xs text-muted-foreground">{view.text}</span>;
     default:
       return <span>{view.text}</span>;
   }
@@ -153,10 +153,10 @@ export function DataGrid({
   const headers = table.getHeaderGroups()[0]?.headers ?? [];
 
   return (
-    <div className="card max-h-[calc(100dvh-15rem)] min-h-40 overflow-auto [&_[data-slot=table-container]]:overflow-visible">
-      <Table className="text-[0.8125rem]">
+    <div className="max-h-[calc(100dvh-13rem)] min-h-40 overflow-auto border-y [&_[data-slot=table-container]]:overflow-visible">
+      <Table className="text-sm">
         <caption className="sr-only">{caption}</caption>
-        <TableHeader className="sticky top-0 z-10 bg-card shadow-[inset_0_-1px_0_var(--border)]">
+        <TableHeader className="sticky top-0 z-10 bg-background shadow-[inset_0_-1px_0_var(--border)]">
           <TableRow className="hover:bg-transparent">
             {onOpenRow && (
               <TableHead className="w-9 px-2">
@@ -189,7 +189,7 @@ export function DataGrid({
                       onClick={() => header.column.toggleSorting(undefined, false)}
                       title={gc.column.type ? `${gc.name}, ${gc.column.type}` : gc.name}
                       className={cn(
-                        'group/head inline-flex items-center gap-1 rounded-md px-1 py-0.5 font-medium outline-none enabled:hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50',
+                        'group/head inline-flex items-center gap-1 rounded-md px-1 py-0.5 font-medium outline-none enabled:hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring',
                         sorted ? 'text-foreground' : 'text-muted-foreground',
                       )}
                     >
@@ -225,7 +225,7 @@ export function DataGrid({
                       event.stopPropagation();
                       onOpenRow(row.original);
                     }}
-                    className="grid size-6 place-items-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                    className="grid size-6 place-items-center rounded-sm text-muted-foreground outline-none hover:bg-fill hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <PanelRightOpen aria-hidden="true" className="size-3.5" />
                   </button>

@@ -108,7 +108,7 @@ The Plugins view (`/skills/plugins`, `/skills/plugins/<plugin>@<marketplace>`, t
 | Running Claude Code's plugin commands | `src/core/plugin-commands.ts` |
 | The endpoints | `src/server/plugin-routes.ts`, mounted by `skillRoutes` before `/api/skills/:id` |
 | The contract | `src/shared/types.ts`, section "plugins" |
-| The view | `web/src/features/skills/plugins-page.tsx`, `plugin-list.tsx`, `plugin-detail.tsx`, `plugin-parts.tsx`, `plugin-actions.tsx`, `split-view.tsx` (the split and tabs both views share); its logic in `web/src/lib/plugins-list.ts`, its words in `glossary-skills.ts` (`PLUGINS`) |
+| The view | `web/src/features/skills/plugins-page.tsx`, `plugin-list.tsx`, `plugin-detail.tsx`, `plugin-parts.tsx`, `plugin-actions.tsx`, `skills-tabs.tsx`, `components/list-detail.tsx` (the split and tabs both views share); its logic in `web/src/lib/plugins-list.ts`, its words in `glossary-skills.ts` (`PLUGINS`) |
 
 From Claude Code's documentation (code.claude.com/docs/en: plugins/loading, plugins/marketplace-reference, plugins/manifest-reference, plugins/cli-reference, plugins/install, settings-reference, env-vars), as read in December 2026:
 

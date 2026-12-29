@@ -281,7 +281,7 @@ describe("the board's list", () => {
     const on = app();
     const unread = async () => ((await (await ask(on)).json()) as BoardResponse).inbox?.unread ?? 0;
     const was = await unread();
-    raiseNotification(db, { kind: 'store', title: 'Store at schema 18', key: 'store:18' });
+    raiseNotification(db, { kind: 'note', title: 'The build is up', key: 'build' });
     expect(await unread()).toBe(was + 1);
   });
 });

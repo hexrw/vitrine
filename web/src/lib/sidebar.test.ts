@@ -1,7 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 import { SIDEBAR_ITEMS } from '@shared/sidebar-items';
 import type { SidebarItem } from '@shared/types';
-import { moveBy, moveOnto, sidebarLayout, sidebarOrder, sidebarSections } from './sidebar';
+import {
+  moveBy,
+  moveOnto,
+  ownOrder,
+  sidebarLayout,
+  sidebarOrder,
+  sidebarSections,
+} from './sidebar';
 
 const MAIN: SidebarItem[] = [
   'board',
@@ -121,4 +128,10 @@ describe('moving a page', () => {
     expect(sidebarSections(moveOnto(order, 'board', 'usage')).main.at(-1)).toBe('board');
     expect(moveOnto(order, 'board', 'trash')).toEqual(order);
   });
+});
+
+test('an order of the owner’s own: not the usual one, which the settings give where none is set', () => {
+  for (const usual of [undefined, null, [], [...SIDEBAR_ITEMS]])
+    expect(ownOrder(usual)).toBe(false);
+  expect(ownOrder(['todo', 'board'])).toBe(true);
 });

@@ -1,0 +1,435 @@
+// The lines of the To do page (features/todo/todo-page.tsx), as plain data: one line per thing that
+// waits, in sections, each with its mark, its words and its second line; which one is current when
+// the keys move or the current one leaves; what the filter field keeps. docs/web.md, "To do, the
+// frame".
+import type {
+  AnswerGone,
+  ChatRequest,
+  HostedSession,
+  ReminderEntry,
+  SessionCard,
+  TodoAutomation,
+  TodoDialog,
+  TodoImprovements,
+  TodoItem,
+  TodoSession,
+} from '@shared/types';
+import { waitingBySession } from './answers';
+import { clockTime } from './format';
+import { WAITING_FOR_CHECK } from './glossary';
+import { CARD } from './glossary-chat';
+import { REMINDERS } from './glossary-reminders';
+import {
+  ACTION_KIND,
+  ANSWER,
+  AUTOMATION,
+  IMPROVE_TODO,
+  LATER,
+  QUESTION,
+  QUESTION_CARD,
+  SESSION_ENDED,
+} from './glossary-todo';
+import { hostedTitle, screenAsk } from './hosted';
+import { displayTitle } from './names';
+import { checkStateWords } from './owners-word';
+import type { Ask } from './panel';
+import {
+  automationKey,
+  improvementKey,
+  reminderKey,
+  sessionEnded,
+  sessionWords,
+  settledText,
+  type TodoGroup,
+  type TodoPlace,
+} from './todo';
+import { urgencyReason } from './todo-order';
+
+export type TodoLine =
+  /** Claude Code's own dialog, or a request held for the owner. */
+  | { kind: 'dialog'; key: string; ask: Ask }
+  /** A session that asks on its own screen before Claude has started. */
+  | { kind: 'screen'; key: string; hosted: HostedSession }
+  /** A routine, a wake-up or a carry-on that waits for a decision. */
+  | { kind: 'automation'; key: string; entry: TodoAutomation }
+  | { kind: 'reminder'; key: string; entry: ReminderEntry }
+  /** An open or a closed question or action item. */
+  | { kind: 'item'; key: string; item: TodoItem }
+  /** A session reported done that waits for the owner's look. */
+  | { kind: 'check'; key: string; card: SessionCard }
+  | { kind: 'improvement'; key: string; entry: TodoImprovements }
+  /** A session's answers on their way to it: nothing to do, so not counted. */
+  | { kind: 'answers'; key: string; items: TodoItem[]; gone: AnswerGone | null };
+
+export interface TodoSection {
+  key: string;
+  /** Its heading; null for the one section of an ungrouped list. */
+  label: string | null;
+  /** The session its items are of: the heading leads to it, and its lines do not name it. */
+  session?: TodoSession;
+  /** Why it stands where it does, at the heading's right. */
+  reason?: string | null;
+  lines: TodoLine[];
+}
+
+export const itemLine = (item: TodoItem): TodoLine => ({
+  kind: 'item',
+  key: item.record.id,
+  item,
+});
+
+export interface TodoOpen {
+  asks: readonly Ask[];
+  screens: readonly HostedSession[];
+  automation: readonly TodoAutomation[];
+  reminders: readonly ReminderEntry[];
+  /** The open items' groups, in their order (arrangeTodo). */
+  groups: readonly TodoGroup[];
+  checks: readonly SessionCard[];
+  improvements: readonly TodoImprovements[];
+  waiting: readonly TodoItem[];
+  waitingGone: readonly TodoItem[];
+}
+
+/**
+ * The open view's sections. First what is stopped until it is answered or decided, or came due; then the items,
+ * the most urgent group first; then what can wait: finished work to look at, improvements, and the
+ * answers on their way.
+ */
+export function openSections(from: TodoOpen, now: number): TodoSection[] {
+  const total = (items: readonly TodoItem[]) =>
+    waitingBySession(items).reduce((n, g) => n + g.items.length, 0);
+  const answers = (items: readonly TodoItem[], kind: string): TodoLine[] =>
+    waitingBySession(items).map((g) => ({
+      kind: 'answers',
+      key: `${kind}-${g.sessionId}`,
+      items: g.items,
+      gone: kind === 'left' ? (g.items[0]?.session.gone ?? 'archived') : null,
+    }));
+  const sections: TodoSection[] = [
+    {
+      key: 'asks',
+      label: ANSWER.dialogs,
+      lines: [
+        ...from.asks.map(
+          (ask): TodoLine => ({ kind: 'dialog', key: `dialog-${ask.session.id}`, ask }),
+        ),
+        ...from.screens.map(
+          (hosted): TodoLine => ({ kind: 'screen', key: `screen-${hosted.id}`, hosted }),
+        ),
+      ],
+    },
+    {
+      key: 'automation',
+      label: AUTOMATION.section,
+      lines: from.automation.map((entry) => ({
+        kind: 'automation',
+        key: automationKey(entry),
+        entry,
+      })),
+    },
+    {
+      key: 'reminders',
+      label: REMINDERS.todoSection,
+      lines: from.reminders.map((entry) => ({
+        kind: 'reminder',
+        key: reminderKey(entry),
+        entry,
+      })),
+    },
+    ...groupSections(from.groups, now),
+    {
+      key: 'checks',
+      label: WAITING_FOR_CHECK,
+      lines: from.checks.map((card) => ({ kind: 'check', key: `check-${card.id}`, card })),
+    },
+    {
+      key: 'improvements',
+      label: IMPROVE_TODO.section,
+      lines: from.improvements.map((entry) => ({
+        kind: 'improvement',
+        key: improvementKey(entry),
+        entry,
+      })),
+    },
+    {
+      key: 'answers',
+      label: ANSWER.waitingShort(total(from.waiting)),
+      lines: answers(from.waiting, 'answers'),
+    },
+    {
+      key: 'left',
+      label: ANSWER.left(total(from.waitingGone)),
+      lines: answers(from.waitingGone, 'left'),
+    },
+  ];
+  return sections.filter((s) => s.lines.length > 0);
+}
+
+/** Groups of items as sections, each with why its first item stands there (open items alone). */
+export const groupSections = (groups: readonly TodoGroup[], now: number | null): TodoSection[] =>
+  groups.map((g) => {
+    const first = g.items[0];
+    return {
+      key: g.key,
+      label: g.label,
+      session: g.session,
+      reason: first && now !== null && g.label !== null ? urgencyReason(first, now) : null,
+      lines: g.items.map(itemLine),
+    };
+  });
+
+/** How many lines wait on the owner: the page's count. Answers on their way do not. */
+export const countLines = (sections: readonly TodoSection[]): number =>
+  sections.reduce((n, s) => n + s.lines.filter((l) => l.kind !== 'answers').length, 0);
+
+// ------------------------------------------------------------------ a line's words
+
+/** Tools whose call is a file: its path is named by its end, a folder and the file. */
+const ON_FILE = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'Read']);
+const fileEnd = (path: string): string => path.split('/').slice(-2).join('/');
+
+/**
+ * What a dialog asks, in one line: its question, its plan, the call it wants allowed, or what it
+ * waits for. A request held here (`request`) knows its questions before To do's list does.
+ */
+export function dialogWords(
+  d: TodoDialog,
+  request: Pick<ChatRequest, 'kind' | 'questions'> | null = null,
+): string {
+  if (request?.kind === 'plan' || d.tool === 'ExitPlanMode') return CARD.plan;
+  const question = request?.questions?.[0]?.question ?? d.asking?.questions[0]?.question;
+  if (d.kind === 'question') return question ?? d.waitingFor ?? ANSWER.otherWait;
+  const what = d.action && d.tool && ON_FILE.has(d.tool) ? fileEnd(d.action) : d.action;
+  const call = [d.tool, what].filter(Boolean).join(': ');
+  return call || d.waitingFor || (d.kind === 'permission' ? ANSWER.permission : ANSWER.otherWait);
+}
+
+/** A line's first words. */
+export function lineText(line: TodoLine): string {
+  switch (line.kind) {
+    case 'dialog':
+      return dialogWords(line.ask.dialog, line.ask.request);
+    case 'screen':
+      return screenAsk(line.hosted);
+    case 'automation':
+    case 'reminder':
+      return line.entry.title;
+    case 'item':
+      return line.item.record.text;
+    case 'check':
+      return displayTitle(line.card).name;
+    case 'improvement':
+      return IMPROVE_TODO.line(line.entry.waiting, line.entry.global);
+    case 'answers':
+      return ANSWER.waitingShort(line.items.length);
+  }
+}
+
+/** "Send a message, to Design", "Question": what an item asks for. */
+export function itemKind(item: TodoItem): string {
+  const r = item.record;
+  if (r.kind === 'question') return QUESTION;
+  return r.to ? `${ACTION_KIND[r.actionKind]}, to ${r.to}` : ACTION_KIND[r.actionKind];
+}
+
+const waitsNow = (item: TodoItem, now: number): boolean =>
+  item.record.kind === 'question' && (item.record.waitingUntil ?? 0) > now;
+
+/**
+ * An item's second line. Its session, unless the heading over it says it (`named` false): then
+ * what the heading leaves out, the wait or the default of a question, what an action asks for.
+ */
+function itemSecond(item: TodoItem, now: number, named: boolean): string {
+  const r = item.record;
+  if (r.state !== 'open') {
+    return [settledText(r)?.label, sessionWords(item.session)].filter(Boolean).join(' · ');
+  }
+  const own = waitsNow(item, now)
+    ? QUESTION_CARD.waiting
+    : named
+      ? null
+      : r.kind === 'question' && r.defaultAction
+        ? `${QUESTION_CARD.meanwhile}: ${r.defaultAction}`
+        : itemKind(item);
+  return [
+    // Put off before and back at its time, until somebody changes it.
+    item.backAt != null ? LATER.since(clockTime(item.backAt)) : null,
+    own,
+    named ? sessionWords(item.session) : null,
+    sessionEnded(item.session) ? SESSION_ENDED : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+export interface LineLook {
+  text: string;
+  second: string;
+  /** The second line's ink (LineTone in components/line.tsx). */
+  tone: 'plain' | 'waiting';
+  /** Its mark (components/state-shape.tsx): a diamond while a session stands still for it. */
+  shape: 'waiting' | 'idle' | 'done' | 'asleep';
+  /** Its time (ms); null when nothing says. */
+  at: number | null;
+  /** It is put off: when it comes back, in place of its age. */
+  until?: number;
+}
+
+/** How a line is drawn. `named`: it says its session, which no heading over it does. */
+export function lineLook(line: TodoLine, now: number, named = true): LineLook {
+  const text = lineText(line);
+  const ring = { text, tone: 'plain', shape: 'idle' } as const;
+  switch (line.kind) {
+    case 'dialog': {
+      const { session, since } = line.ask;
+      return {
+        ...ring,
+        // The mark says that it waits; whose it is, is a plain fact.
+        second: sessionWords(session),
+        shape: 'waiting',
+        at: since ?? null,
+      };
+    }
+    case 'screen':
+      return {
+        ...ring,
+        second: hostedTitle(line.hosted),
+        shape: 'waiting',
+        at: line.hosted.startedAt,
+      };
+    case 'automation': {
+      const { entry } = line;
+      // Held back, the session stands still; a routine only waits.
+      const still = entry.kind === 'wake-held' || entry.kind === 'carry-on';
+      return {
+        ...ring,
+        second: [AUTOMATION.kinds[entry.kind].what, entry.why].filter(Boolean).join(' · '),
+        tone: still ? 'waiting' : 'plain',
+        shape: still ? 'waiting' : 'idle',
+        at: entry.at,
+      };
+    }
+    case 'reminder':
+      return {
+        ...ring,
+        second: line.entry.links.sessionTitle
+          ? REMINDERS.about(line.entry.links.sessionTitle)
+          : REMINDERS.kinds[line.entry.kind],
+        at: line.entry.at,
+      };
+    case 'item': {
+      const { item } = line;
+      const r = item.record;
+      const second = itemSecond(item, now, named);
+      if (r.state !== 'open') {
+        const settled = r.state === 'done' || r.state === 'answered';
+        return { ...ring, second, shape: settled ? 'done' : 'asleep', at: r.closedAt };
+      }
+      const waits = waitsNow(item, now);
+      return {
+        ...ring,
+        second,
+        tone: waits ? 'waiting' : 'plain',
+        shape: waits ? 'waiting' : 'idle',
+        at: r.updatedAt,
+        ...(item.laterUntil != null ? { until: item.laterUntil } : {}),
+      };
+    }
+    case 'check': {
+      const { card } = line;
+      return {
+        ...ring,
+        second: [card.checks ? checkStateWords(card.checks) : null, card.project]
+          .filter(Boolean)
+          .join(' · '),
+        at: card.checks?.at ?? null,
+      };
+    }
+    case 'improvement':
+      return { ...ring, second: IMPROVE_TODO.started, at: line.entry.at };
+    case 'answers': {
+      const first = line.items[0];
+      return {
+        ...ring,
+        second: first ? sessionWords(first.session) : '',
+        shape: 'done',
+        at: first?.record.updatedAt ?? null,
+      };
+    }
+  }
+}
+
+// ------------------------------------------------------------------ the filter field
+
+/** Everything a line can be found by. */
+function searchText(line: TodoLine): string {
+  const parts: (string | null | undefined)[] = [lineText(line)];
+  if (line.kind === 'item') {
+    const r = line.item.record;
+    parts.push(sessionWords(line.item.session), line.item.session.project);
+    if (r.kind === 'action') parts.push(r.why, r.where, r.to, r.draft, ACTION_KIND[r.actionKind]);
+    else parts.push(r.answer, r.defaultAction, QUESTION);
+  } else {
+    parts.push(lineLook(line, 0).second);
+  }
+  return parts.filter(Boolean).join('\n').toLowerCase();
+}
+
+/** The lines that hold every word written in the field, sections left empty dropped. */
+export function searchLines(sections: readonly TodoSection[], query: string): TodoSection[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [...sections];
+  return sections
+    .map((s) => ({
+      ...s,
+      lines: s.lines.filter((l) => {
+        const text = `${searchText(l)}\n${s.label?.toLowerCase() ?? ''}`;
+        return words.every((w) => text.includes(w));
+      }),
+    }))
+    .filter((s) => s.lines.length > 0);
+}
+
+// ------------------------------------------------------------------ the current line
+
+/** The line a step leads to, stopping at the ends; the first when none is current. */
+export function stepLine(
+  ids: readonly string[],
+  current: string | null,
+  by: 1 | -1,
+): string | null {
+  const at = current === null ? -1 : ids.indexOf(current);
+  if (at < 0) return ids[0] ?? null;
+  return ids[Math.min(ids.length - 1, Math.max(0, at + by))] ?? null;
+}
+
+/**
+ * The current line once the list has changed: the same while it is listed; the next one after it
+ * that still is once it left (answered, closed), the one before when it was the last; the first of
+ * a list met afresh.
+ */
+export function currentLine(
+  before: readonly string[],
+  ids: readonly string[],
+  current: string | null,
+): string | null {
+  if (current !== null && ids.includes(current)) return current;
+  const listed = new Set(ids);
+  const at = current === null ? -1 : before.indexOf(current);
+  if (at < 0) return ids[0] ?? null;
+  return (
+    before.slice(at + 1).find((id) => listed.has(id)) ??
+    before.slice(0, at).findLast((id) => listed.has(id)) ??
+    ids[0] ??
+    null
+  );
+}
+
+/**
+ * Whether the views' tabs show: once another view than the open one holds something, or is shown.
+ * `others`: how much each of the others holds, undefined until known (the tabs then stand, so the
+ * list does not move when the answer comes).
+ */
+export const viewsShown = (view: TodoPlace, others: readonly (number | undefined)[]): boolean =>
+  view !== 'open' || others.some((n) => n !== 0);

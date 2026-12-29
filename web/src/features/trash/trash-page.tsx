@@ -46,7 +46,7 @@ function daysLeft(item: TrashedItem, now: number): string {
 function Thumb({ item }: { item: TrashedItem }) {
   const key = item.thumbKey ?? item.posterKey ?? (item.kind === 'image' ? item.objectKey : null);
   return (
-    <div className="grid size-12 shrink-0 place-items-center overflow-hidden rounded-xl bg-muted text-muted-foreground">
+    <div className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-sm bg-muted text-muted-foreground">
       {key ? (
         <img
           src={fileUrl(key)}
@@ -56,7 +56,7 @@ function Thumb({ item }: { item: TrashedItem }) {
           className="size-full object-cover object-top"
         />
       ) : (
-        <KindIcon group={groupOf(item.kind)} className="size-5" />
+        <KindIcon group={groupOf(item.kind)} className="size-4" />
       )}
     </div>
   );
@@ -148,6 +148,7 @@ export function TrashPage() {
     <PageFrame
       crumb="Trash"
       underBoard={false}
+      count={items.length > 0 ? items.length : undefined}
       actions={
         items.length > 0 && (
           <Confirm
@@ -170,7 +171,7 @@ export function TrashPage() {
       }
     >
       <PageTitle>Trash</PageTitle>
-      <p className="mt-1 text-muted-foreground">
+      <p className="px-1 text-muted-foreground text-xs">
         {data
           ? `Removed items stay here ${data.retentionDays} days, then they and their files are deleted for good.`
           : 'Removed items stay here for a while before they are deleted for good.'}{' '}
@@ -189,30 +190,26 @@ export function TrashPage() {
         )}
       </p>
       {!data ? (
-        <div
-          role="status"
-          aria-label="Loading the trash"
-          className="mt-6 grid gap-px overflow-hidden rounded-2xl"
-        >
+        <div role="status" aria-label="Loading the trash" className="mt-2 grid gap-1">
           {[0, 1, 2].map((i) => (
-            <Skeleton key={i} className="h-[4.5rem] rounded-none" />
+            <Skeleton key={i} className="h-(--row-two-h)" />
           ))}
         </div>
       ) : items.length === 0 ? (
-        <EmptyLine icon={Trash2} className="mt-6">
+        <EmptyLine icon={Trash2} className="mt-2">
           {EMPTY.trash}
         </EmptyLine>
       ) : (
-        <ul className="card mt-6 divide-y overflow-hidden">
+        <ul className="mt-2 border-t pt-1">
           {items.map((item) => (
             <li
               key={item.id}
               data-trash={item.id}
-              className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3"
+              className="flex min-h-(--row-two-h) flex-wrap items-center gap-x-3 gap-y-1 rounded-sm px-1 py-0.5 hover:bg-fill"
             >
               <Thumb item={item} />
               <div className="min-w-0 flex-[1_1_16rem]">
-                <p className="truncate font-medium">{nameOf(item)}</p>
+                <p className="truncate">{nameOf(item)}</p>
                 <p className="truncate text-muted-foreground text-xs">
                   {KIND_LABEL[item.kind]} from{' '}
                   <Link
@@ -227,7 +224,7 @@ export function TrashPage() {
               </div>
               <div className="ml-auto flex shrink-0 items-center gap-1.5">
                 <Button
-                  variant="secondary"
+                  variant="outline"
                   size="sm"
                   aria-disabled={busy === item.id}
                   onClick={() => {

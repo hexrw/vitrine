@@ -213,16 +213,18 @@ const IPHONE_APP_SAYS =
 
 /**
  * A page said with the word for this computer (docs/web.md): its title, summary and body, and the
- * links to a heading that names it. Its keywords stay: a person may still search for "Mac". So do
- * the iPhone app's own words.
+ * links to a heading that names it, and the example address. Its keywords stay: a person may still
+ * search for "Mac". So do the iPhone app's own words.
  */
 function pageSaid(page: GuidePage, word: ComputerWord): GuidePage {
   if (word === 'Mac') return page;
-  const body = sayComputer(page.body, IPHONE_APP_SAYS).replace(
-    /(\]\([^()\s#]*#)([^()\s]+)(?=\))/g,
-    (_, link: string, anchor: string) =>
-      link + anchor.replace(/(?<![^-])mac(s?)(?![^-])/g, 'computer$1'),
-  );
+  const body = sayComputer(page.body, IPHONE_APP_SAYS)
+    .replace(
+      /(\]\([^()\s#]*#)([^()\s]+)(?=\))/g,
+      (_, link: string, anchor: string) =>
+        link + anchor.replace(/(?<![^-])mac(s?)(?![^-])/g, 'computer$1'),
+    )
+    .replaceAll('mac.example.ts.net', 'computer.example.ts.net');
   return {
     ...page,
     title: sayComputer(page.title),

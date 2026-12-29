@@ -37,6 +37,7 @@ import {
 } from './question-rich.ts';
 import * as t from './schema.ts';
 import { itemsByIds } from './store.ts';
+import { endPutOff } from './todo-later.ts';
 
 type RecordRow = typeof t.workRecords.$inferSelect;
 type VersionRow = typeof t.workRecordVersions.$inferSelect;
@@ -930,10 +931,14 @@ export function updateRecord(
       .where(eq(t.workRecords.id, id))
       .returning()
       .get();
-    if (next.text !== row.text || next.state !== row.state || next.data !== row.data) {
-      addVersion(db, updated, by, now, options.writer);
-    }
+    const changed = next.text !== row.text || next.state !== row.state || next.data !== row.data;
+    if (changed) addVersion(db, updated, by, now, options.writer);
     if (checked.evidence) setEvidence(db, row, checked.evidence, now);
+    // An item the owner put off is back once its session changes it, and off no more once closed.
+    if (kind === 'question' || kind === 'action') {
+      if (closedAt !== null) endPutOff(db, [id], 'gone', now);
+      else if (by === 'agent' && (changed || checked.evidence)) endPutOff(db, [id], 'session', now);
+    }
     return getRecord(db, id);
   });
 }

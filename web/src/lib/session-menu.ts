@@ -42,6 +42,7 @@ export type SessionAction =
   | 'find'
   | 'openElsewhere'
   | 'openTab'
+  | 'notices'
   | 'activity'
   | 'full'
   | 'list'
@@ -59,6 +60,7 @@ export type SessionAction =
   | 'cancelSelf'
   | 'carryOn'
   | 'remind'
+  | 'makeRoutine'
   | 'keepAwake'
   | 'autoAccept'
   | 'setMode'
@@ -106,6 +108,8 @@ export interface SessionMenuContext {
   chosen: boolean;
   /** Something happened since the owner last looked. */
   unseen: boolean;
+  /** Unread notices about it in the Inbox: the bell on its row, and the way to them. */
+  notices?: number;
   /**
    * Whether its answers can be sent now: null while not known (the entry is offered), else why
    * not ("Vitrine does not run it"), or true.
@@ -138,6 +142,13 @@ export const screenless = (s: Pick<HostedSession, 'state' | 'startedAt'>): boole
 const REMIND_ENTRY: MenuEntry<'remind'> = {
   id: 'remind',
   label: ROW_MENU.remind,
+  group: 'organise',
+};
+
+/** Make a routine from this…: New routine filled in from the session, in both menus too. */
+const ROUTINE_ENTRY: MenuEntry<'makeRoutine'> = {
+  id: 'makeRoutine',
+  label: ROW_MENU.makeRoutine,
   group: 'organise',
 };
 
@@ -187,6 +198,7 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
           shortcut: 'terminals.list',
         }
       : null,
+    ctx.notices ? { id: 'notices', label: ROW_MENU.notices(ctx.notices), group: 'open' } : null,
     {
       id: 'activity',
       label: PANEL.title,
@@ -271,6 +283,7 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
       disabled: s.claudeSessionId ? null : ROW_MENU.noClaudeSession,
     },
     REMIND_ENTRY,
+    { ...ROUTINE_ENTRY, disabled: s.claudeSessionId ? null : ROW_MENU.noClaudeSession },
     { id: 'newHere', label: TERMINAL.newHere, group: 'organise' },
     // A copy of its conversation as a session of its own; the dialog asks for its name.
     {
@@ -662,10 +675,16 @@ export type DrawnAction = BarAction | 'more';
 /**
  * What a person rarely needs from a session's menu, in any state: none of it is about what the
  * session does or waits on, and each has another door (L and ⌘B; the palette's Remind me; New
- * session, and + on a group's heading; X and a ⌘ click). The menu keeps them under More, so the
+ * session, and + on a group's heading; the Routines page; X and a ⌘ click). The menu keeps them under More, so the
  * entries a session's state brings have room (it is near the window's height).
  */
-const RARELY: ReadonlySet<string> = new Set<SessionAction>(['list', 'remind', 'newHere', 'choose']);
+const RARELY: ReadonlySet<string> = new Set<SessionAction>([
+  'list',
+  'remind',
+  'makeRoutine',
+  'newHere',
+  'choose',
+]);
 
 /**
  * The menu as it is drawn: the rare entries under More, the last before the destructive ones, each
@@ -834,6 +853,7 @@ export type PageAction =
   | 'openPr'
   | 'changeIcon'
   | 'remind'
+  | 'makeRoutine'
   | 'carryOn'
   | 'continueHere'
   | 'archive'
@@ -875,6 +895,7 @@ export function pageMenu(
     isHttpUrl(s.prUrl) ? { id: 'openPr', label: ROW_MENU.openPr, group: 'open' } : null,
     { id: 'changeIcon', label: ROW_MENU.changeIcon, group: 'organise' },
     REMIND_ENTRY,
+    ROUTINE_ENTRY,
     offer.carryOn
       ? { id: 'carryOn', label: AFTER_SLEEP.carryOn, group: 'state', note: AFTER_SLEEP.carryOnNote }
       : null,

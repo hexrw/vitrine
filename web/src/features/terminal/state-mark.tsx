@@ -1,39 +1,37 @@
-// A session's state at a glance in the Sessions list. What runs here is in colour, whatever Claude
-// is doing in it, so it never reads as grey: a dot ringed in orange when it needs you, a filled
-// green dot while it works, a green ring while it is idle. What does not run here is grey and an
-// outline: a thin ring while it sleeps (however it stopped), a ring round a dot while it runs
-// elsewhere. Each state has its own shape as well as its colour; each colour (the --mark-* tokens)
-// meets 3:1 against its row in both themes. Decorative: the row says the state in words too.
+// A hosted session's state as its mark (components/state-shape.tsx), in the Sessions list, its bar
+// and the switcher: a diamond when it needs you, a dot while it works, a ring while it is idle, a
+// dash while it sleeps, a cross when it stopped with an error, a ring round a dot while it runs
+// elsewhere. Decorative: what stands beside it says the state in words too.
+import { type Shape, StateShape } from '@/components/state-shape';
 import type { StateKey } from '@/lib/terminal-list';
-import { cn } from '@/lib/utils';
 
-const SHAPE: Record<StateKey, string> = {
-  needs:
-    'size-[9px] rounded-full bg-mark-waiting outline-[1.5px] outline-offset-[1.5px] outline-mark-waiting outline-solid',
-  working: 'size-[9px] rounded-full bg-mark-busy',
-  idle: 'size-[9px] rounded-full border-[2.5px] border-mark-busy',
-  elsewhere: 'grid size-[9px] place-items-center rounded-full border-[1.5px] border-mark-quiet',
-  sleeping: 'size-[9px] rounded-full border-[1.5px] border-mark-quiet',
+const SHAPE: Record<StateKey, Shape> = {
+  needs: 'waiting',
+  working: 'working',
+  idle: 'idle',
+  elsewhere: 'elsewhere',
+  sleeping: 'asleep',
 };
 
 export function StateMark({
   state,
+  failed = false,
   label,
   className,
 }: {
   state: StateKey;
+  /** It sleeps because it stopped with an error. */
+  failed?: boolean;
   /** Shown on hover. */
   label?: string;
   className?: string;
 }) {
   return (
-    <span
-      aria-hidden="true"
+    <StateShape
+      shape={failed && state === 'sleeping' ? 'failed' : SHAPE[state]}
       data-state-mark={state}
-      title={label}
-      className={cn('inline-block shrink-0', SHAPE[state], className)}
-    >
-      {state === 'elsewhere' && <span className="block size-[3px] rounded-full bg-mark-quiet" />}
-    </span>
+      label={label}
+      className={className}
+    />
   );
 }

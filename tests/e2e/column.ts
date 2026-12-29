@@ -1,42 +1,66 @@
-// The app's one column for the specs that go through it: its landmark, and a page chosen from its
-// row or from the More menu that takes what the row has no room for.
+// The app's column for the specs that go through it: its landmark, a page chosen from the rail or
+// from its More menu, which takes the pages the rail has no room for, More's other entries, and the
+// Sessions list's View menu.
 import { expect, type Locator, type Page } from '@playwright/test';
 
 export const column = (page: Page) =>
   page.getByRole('navigation', { name: 'Vitrine', exact: true });
 
+/** More, opened: its list. */
+async function openMore(page: Page): Promise<Locator> {
+  await column(page).getByRole('button', { name: 'More pages', exact: true }).click();
+  const list = page.getByRole('list', { name: 'More pages' });
+  await expect(list).toBeVisible();
+  return list;
+}
+
+/** An entry of More that is no page: the shortcuts, the heavy slot, the Advanced mode switch. */
+export const moreEntry = async (page: Page, id: 'shortcuts' | 'slot' | 'mode'): Promise<Locator> =>
+  (await openMore(page)).locator(`[data-more="${id}"]`);
+
 /**
- * Clicks a page's link in the column: in its row, or in the More menu that takes the pages its
- * row has no room for (every page but Sessions, To do, Inbox and Search at 1440 px). Resolves to what marks the page as the one
- * shown: its icon in the row, or the More button that holds it.
+ * Clicks a page's link in the column: on the rail, or in the More menu that takes the system pages
+ * and those the rail has no room for. Resolves to what marks the page as the one shown: its icon on
+ * the rail, or the More button that holds it.
  */
 export async function choosePage(page: Page, name: string): Promise<Locator> {
-  // The row is drawn once Search, which always stays in it, shows.
+  // The rail is drawn once Search, which always stays on it, shows.
   await expect(
     column(page).getByRole('link', { name: 'Search everything', exact: true }),
   ).toBeVisible();
-  // Its icon there, not a link of the same name in the words of the list under it.
-  const inRow = column(page)
+  // Its icon there, not a link of the same name in the words of the list beside it.
+  const onRail = column(page)
     .getByRole('link', { name, exact: true })
     .and(page.locator('[data-column-icon]'));
-  if ((await inRow.count()) > 0) {
-    await inRow.click();
-    return inRow;
+  if ((await onRail.count()) > 0) {
+    await onRail.click();
+    return onRail;
   }
-  const mores = column(page).getByRole('button', { name: 'More pages', exact: true });
-  for (let i = 0; i < (await mores.count()); i++) {
-    const more = mores.nth(i);
-    await more.click();
-    const link = page
-      .getByRole('list', { name: 'More pages' })
-      .getByRole('link', { name: new RegExp(`^${name}`) });
-    await expect(page.getByRole('list', { name: 'More pages' })).toBeVisible();
-    if ((await link.count()) > 0) {
-      await link.click();
-      return more;
-    }
-    await page.keyboard.press('Escape');
-    await expect(page.getByRole('list', { name: 'More pages' })).toHaveCount(0);
-  }
-  throw new Error(`${name} is neither in the column's row nor in its More menus`);
+  await (await openMore(page)).getByRole('link', { name: new RegExp(`^${name}`) }).click();
+  return column(page).getByRole('button', { name: 'More pages', exact: true });
+}
+
+/** The Sessions list's View menu, opened: what it shows, its filters, groups, order and density. */
+export async function openListView(page: Page): Promise<Locator> {
+  await page.locator('[data-list-view]').first().click();
+  const menu = page.getByRole('menu').first();
+  await expect(menu).toBeVisible();
+  return menu;
+}
+
+/** Chooses what the list shows, from its View menu, and closes it. */
+export async function showInList(
+  page: Page,
+  what: 'all' | 'running' | 'needs' | 'archived',
+): Promise<void> {
+  const menu = await openListView(page);
+  await menu.locator(`[data-quick="${what}"]`).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0);
+}
+
+/** The filters of the View menu, opened: states, the cache, the kind, projects. */
+export async function openListFilters(page: Page): Promise<void> {
+  await (await openListView(page)).getByRole('menuitem', { name: 'Filters' }).click();
+  await expect(page.getByRole('menuitemcheckbox').first()).toBeVisible();
 }

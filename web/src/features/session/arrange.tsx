@@ -52,7 +52,7 @@ function Card({ item }: { item: Item }) {
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
       className={cn(
-        'relative grid gap-1.5 rounded-xl bg-card p-1.5 ring-1 ring-card-edge',
+        'relative grid gap-1.5 rounded-lg bg-card p-1.5 ring-1 ring-card-edge',
         isDragging && 'z-10 shadow-lift ring-2 ring-ring',
       )}
     >
@@ -72,7 +72,7 @@ function Card({ item }: { item: Item }) {
       </div>
       <div className="flex min-w-0 items-center gap-1">
         <span
-          className="min-w-0 flex-1 truncate px-1 font-medium text-[0.8125rem]"
+          className="min-w-0 flex-1 truncate px-1 font-semibold text-sm"
           title={item.title ?? undefined}
         >
           {nameOf(item)}
@@ -83,7 +83,7 @@ function Card({ item }: { item: Item }) {
           {...attributes}
           {...listeners}
           aria-label={`Move ${nameOf(item)}`}
-          className="grid size-8 shrink-0 cursor-grab touch-none place-items-center rounded-full text-muted-foreground outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 active:cursor-grabbing"
+          className="grid size-8 shrink-0 cursor-grab touch-none place-items-center rounded-sm text-muted-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing"
         >
           <GripVertical aria-hidden="true" className="size-4" />
         </button>

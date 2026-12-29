@@ -196,7 +196,7 @@ export function ComposioApps({ connect }: { connect: { open: boolean; onOpened: 
           {apps.length === 0 ? (
             <p className="text-muted-foreground text-sm">{COMPOSIO_APPS.none}</p>
           ) : (
-            <ul className="card divide-y overflow-hidden" aria-label={COMPOSIO_APPS.title}>
+            <ul className="divide-y border-y" aria-label={COMPOSIO_APPS.title}>
               {apps.map((app) => (
                 <AppRow
                   key={app.id ?? `service:${app.accountId}`}
@@ -264,7 +264,7 @@ function AppRow({
     <li
       data-composio-app={app.toolkit}
       data-state={app.state}
-      className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:px-5"
+      className="flex flex-wrap items-center gap-x-3 min-h-11 gap-y-2 py-1"
       {...triggers}
     >
       <div className="grid min-w-0 grow basis-56 gap-0.5">

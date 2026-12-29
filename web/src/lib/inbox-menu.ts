@@ -4,9 +4,20 @@ import { OWNER_KINDS } from '@shared/inbox-kinds';
 import type { InboxNotification } from '@shared/types';
 import { INBOX } from './glossary-inbox';
 import { ROW_MENU } from './glossary-menus';
+import { ACTS, type ActName, actsOf, keyAct } from './inbox-acts';
 import type { MenuEntry } from './row-menu';
 
-export type InboxAction = 'open' | 'go' | 'read' | 'dismiss' | 'copy' | 'mute';
+export type InboxAction =
+  | ActName
+  | 'open'
+  | 'go'
+  | 'read'
+  | 'dismiss'
+  | 'restore'
+  | 'copy'
+  | 'quiet'
+  | 'mute'
+  | 'muteSession';
 
 export interface InboxMenuContext {
   /** Its text shows. */
@@ -15,9 +26,16 @@ export interface InboxMenuContext {
   path: string | null;
   /** Its kind's name. */
   kind: string;
+  /** Its kind arrives read already; absent where the server knows no quiet kinds. */
+  quiet?: boolean;
+  /** Its session's arrive read; absent where it has none, or the server cannot mute one. */
+  sessionMuted?: boolean;
   /** This page is a paired device's. */
   away?: boolean;
 }
+
+/** What the page itself offers, from the menu in its bar. */
+export type InboxPageAction = 'readAll' | 'dismissRead' | 'unreadSessions' | 'kinds' | 'about';
 
 /** Whether a kind can be muted: not one only the owner clears (remote access's own notices). */
 export const canMute = (kind: string): boolean => !OWNER_KINDS.includes(kind);
@@ -27,10 +45,22 @@ export const canDismiss = (kind: string, away: boolean): boolean =>
   !away || !OWNER_KINDS.includes(kind);
 
 export function inboxMenu(
-  n: Pick<InboxNotification, 'readAt' | 'about' | 'kind'>,
+  n: Pick<InboxNotification, 'readAt' | 'about' | 'kind' | 'acts' | 'dismissedAt'>,
   ctx: InboxMenuContext,
 ): MenuEntry<InboxAction>[] {
+  const main = keyAct(n)?.act;
   const entries: (MenuEntry<InboxAction> | null)[] = [
+    ...actsOf(n).map(({ act }): MenuEntry<InboxAction> => {
+      const { label, note } = ACTS[act];
+      return {
+        id: act,
+        // Accepting is done where the proposal stands in full.
+        label: act === 'accept' ? `${label}…` : label,
+        note: act === 'accept' ? INBOX.readFirst : note,
+        group: 'answer',
+        ...(act === main ? { name: INBOX.act, shortcut: 'inbox.act' } : {}),
+      };
+    }),
     {
       id: 'open',
       label: ctx.open ? INBOX.closeIt : INBOX.readHere,
@@ -47,17 +77,35 @@ export function inboxMenu(
           shortcut: 'inbox.go',
         }
       : null,
-    {
-      id: 'read',
-      label: n.readAt === null ? INBOX.markRead : INBOX.markUnread,
-      name: INBOX.markRead,
-      group: 'organise',
-      shortcut: 'inbox.read',
-    },
-    canDismiss(n.kind, ctx.away === true)
+    n.dismissedAt
+      ? {
+          id: 'restore',
+          label: INBOX.bringBack,
+          name: INBOX.dismiss,
+          group: 'organise',
+          shortcut: 'inbox.dismiss',
+        }
+      : {
+          id: 'read',
+          label: n.readAt === null ? INBOX.markRead : INBOX.markUnread,
+          name: INBOX.markRead,
+          group: 'organise',
+          shortcut: 'inbox.read',
+        },
+    !n.dismissedAt && canDismiss(n.kind, ctx.away === true)
       ? { id: 'dismiss', label: INBOX.dismiss, group: 'organise', shortcut: 'inbox.dismiss' }
       : null,
     { id: 'copy', label: ROW_MENU.copyText, group: 'copy' },
+    canMute(n.kind) && ctx.quiet !== undefined
+      ? {
+          id: 'quiet',
+          label: ctx.quiet ? INBOX.loud(ctx.kind) : INBOX.quiet(ctx.kind),
+          name: INBOX.quietName,
+          note: ctx.quiet ? INBOX.loudHint : INBOX.quietHint,
+          group: 'other',
+          shortcut: 'inbox.quiet',
+        }
+      : null,
     canMute(n.kind)
       ? {
           id: 'mute',
@@ -68,6 +116,55 @@ export function inboxMenu(
           shortcut: 'inbox.mute',
         }
       : null,
+    ctx.sessionMuted !== undefined
+      ? {
+          id: 'muteSession',
+          label: ctx.sessionMuted ? INBOX.unmuteSession : INBOX.muteSession,
+          name: INBOX.muteSession,
+          note: ctx.sessionMuted ? INBOX.unmuteSessionHint : INBOX.muteSessionHint,
+          group: 'other',
+          shortcut: 'inbox.muteSession',
+        }
+      : null,
   ];
   return entries.filter((e): e is MenuEntry<InboxAction> => e !== null);
+}
+
+/** The page's own menu: what acts on the whole list, and where its settings and its Guide are. */
+export function inboxPageMenu(ctx: {
+  /** Unread notices among those listed. */
+  unread: number;
+  /** Read ones, listed or not. */
+  read: number;
+  /** Sessions with something new since the person last looked, on Everything. */
+  sessions: number;
+}): MenuEntry<InboxPageAction>[] {
+  const entries: (MenuEntry<InboxPageAction> | null)[] = [
+    {
+      id: 'readAll',
+      label: INBOX.markAllRead,
+      group: 'state',
+      shortcut: 'inbox.readAll',
+      disabled: ctx.unread === 0 ? INBOX.nothingUnread : null,
+    },
+    {
+      id: 'dismissRead',
+      label: INBOX.dismissAllRead,
+      note: INBOX.dismissAllReadLong,
+      group: 'state',
+      shortcut: 'inbox.dismissRead',
+      disabled: ctx.read === 0 ? INBOX.nothingRead : null,
+    },
+    ctx.sessions > 0
+      ? {
+          id: 'unreadSessions',
+          label: INBOX.unreadSessionsLink,
+          note: INBOX.unreadSessions(ctx.sessions),
+          group: 'other',
+        }
+      : null,
+    { id: 'kinds', label: INBOX.kindsLink, group: 'other' },
+    { id: 'about', label: INBOX.aboutPage, group: 'other' },
+  ];
+  return entries.filter((e): e is MenuEntry<InboxPageAction> => e !== null);
 }

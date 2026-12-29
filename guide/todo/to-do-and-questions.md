@@ -3,20 +3,23 @@ title: To do and questions
 summary: Everything sessions wait on you for, in one list: questions to answer, action items to do, dialogs and reminders.
 section: To do and the Inbox
 order: 510
-keywords: [to do, todo, questions, answer question, action items, tasks for me, waiting on me, what needs me, needs you, drafts, reminder due, open items]
+keywords: [to do, todo, keyboard, shortcuts, questions, answer question, action items, tasks for me, waiting on me, what needs me, needs you, drafts, reminder due, open items]
 ---
 
-The **To do** page (G I, the count beside it in the sidebar: what Claude Code asks now, questions, action items and sessions waiting for your check) lists what sessions wait on you for, newest change first, each item under the title of its session. One row over the list holds **Open** and **Closed**, and **Filters**, which shows one **Kind**, or lists the items **Newest first**, **By project** or **By ticket**, and counts what is on.
+The **To do** page (G I, the count beside it in the sidebar) lists everything that waits on you, so a count of nothing means nothing waits: a line each at the left, and the whole of the current one at the right, with its answer box and its buttons. In a narrow window it opens under its line; on a phone a press opens it as a page of its own, with Back at the top.
 
-On a phone a session's title is one line over its items, with their number when there is more than one; press it to open the session. An item is short: its title, why, and its main button. **Show more** (**Answer** on a question) unfolds the rest of it.
+Items stand under the title of their session, the most urgent first, and a heading says why it stands where it does: "waits for you now" while a session is stopped at your answer, "cache until 14:32" when answering later costs more, "expires tomorrow". The order holds while you work in the list; what comes in above meanwhile waits behind "2 new above".
+
+At the top of the page: **Find in this list** (/), **Filters** (F), which keeps one **Kind** or lists the items **Newest first**, **By project** or **By ticket**, **Remind me…**, and a menu with the rest. **Open**, **Later** and **Closed** stand over the list once something was put off or closed.
 
 ## What it lists
 
-- **Claude Code asks**, first on the page: dialogs and permission prompts a session is stopped at until you answer. A session that asks before Claude has started, such as whether to trust its folder, has a row there with **Open**: you answer it in its terminal. **Answer one by one** at the top of the page shows them one at a time ([Answer what waits, one by one](answer-one-by-one.md)); it is off while no session waits on an answer.
+- **Claude Code asks**, first on the page: dialogs and permission prompts a session is stopped at until you answer. A session that asks before Claude has started, such as whether to trust its folder, has a line there with **Open the session**: you answer it in its terminal. **Answer one by one** in the page's menu shows them one at a time ([Answer what waits, one by one](answer-one-by-one.md)); it is off while no session waits on an answer.
+- **Routines and wake-ups**: a routine a session proposed (**Accept** or **Decline**, with its whole prompt, folder and times shown first), one that paused itself after failures (**Resume**), a run that was missed (**Run now** or **Leave it**), and a session's wake-up that was held back (**Wake now** or **Cancel**).
 - **Questions** a session asked you, with its suggested answers.
 - **Action items**: things to do outside the conversation, such as **Post a comment**, **Send a message**, **Review or approve**, **Provide something** or something **By hand**. Each shows the exact text to use with a copy button, where it goes as a link, its session and its age.
 - Reminders that came due ([Reminders](../scheduling/reminders.md)).
-- Sessions reported done that you have not checked: **Waiting for your check**, one line above the items; press it to list them.
+- Sessions reported done that you have not checked: **Waiting for your check**, under the items, with **Look at the checks**.
 - **Improvements to decide**: changes a reviewer drafted, with **Decide** ([Improvements](../improvements/improvements.md)).
 
 ## Answer a question
@@ -26,16 +29,44 @@ On a phone a session's title is one line over its items, with their number when 
    - **Answer** while the session's cache is still warm: it goes at once.
    - Once the cache has expired: **Send with the next prompt** (it waits for the next time you prompt the session, at no extra cost) or **Send now and wake** (it shows what that will read again).
 
-An answer kept for the next prompt shows on To do, the session's page and its bar, with **Send now**, **Edit** and **Withdraw**; the session's row counts them. When more than one waits, To do shows them as one line above the items; press it to list them.
+When the question says what the session does meanwhile, **Go with its default** beside those words agrees to it in one press. It goes at once while the session's cache is warm, else with your next prompt; it never wakes a session. With several questions selected, **Go with their defaults** lists each question and its default before you agree.
+
+An answer kept for the next prompt shows on To do under the items, on the session's page and in its bar, with **Send now**, **Edit** and **Withdraw**; the session's row counts them. An answer you have begun is kept while you look at another line.
 
 ## Close an action item
 
-**Mark done** or **Drop**. Several chosen rows close together. **Closed** lists them newest first, a line each, with **Reopen** (on a phone, in the item's menu); press a line to read the whole item. "Close older items" at the top of the page drops every open item nobody changed for as many days as you type.
+**Mark done** or **Drop**; the next line is then the current one. **Undo** in the message at the edge of the window takes it back for ten seconds, and so does Z; it cannot where a session was waiting for the answer, since it has heard it. To close several, tick the box that shows in front of a line under the pointer (or press X) and use the buttons over the list. **Closed** lists them newest first; **Reopen** is on each. **Close older items…** in the page's menu drops every open item nobody changed for as many days as you type.
 
 Open items expire after **Expire open items after** (`todoExpiryDays`, 30 days) unchanged.
 
 ## Check finished work
 
 A session's page opens with its **Verified** block: what was checked and how. Press **Looks right**, or **Not right** with a note; the session hears it at its next prompt. When you told a session in the chat that you checked its work, the block says "The session recorded that you checked it" with its words, and the card "Recorded as checked by you": press **Looks right** to make it your own word.
+
+## Put something off
+
+**Later** on an item puts it off for an hour, until this evening, tomorrow morning or Monday morning, or until a time you pick; several selected go together. It leaves the list and the count, waits under **Later** beside **Open** and **Closed**, and comes back by itself, saying since when. It also comes back when its session changes it. **Bring back** ends the wait now. A dialog, or a question a session is stopped at, cannot be put off.
+
+## Keys
+
+| Key | Does |
+|---|---|
+| J, K or ↓, ↑ | Next line, previous line |
+| Enter | On a question into its answer box; on an action item its link |
+| 1 to 9 | Choose that option of the question; nothing is sent |
+| E | **Mark done**, or **Mark answered** |
+| D | **Drop** |
+| L | **Later**: then choose the time (on a reminder, **Snooze**) |
+| Y | **Go with its default** |
+| C | **Copy the draft** |
+| O | **Open the session** |
+| X | **Select** the line; E and D then act on all selected |
+| Z | **Undo**, while the message that offers it shows |
+| V | The next view |
+| / and F | Find in the list; filters |
+| . | The line's menu |
+| Esc | From an answer back to the list |
+
+While you write in a field, the keys write. No key answers a permission or a plan here.
 
 Related: [The Inbox](the-inbox.md) for what happened and needs nothing from you.

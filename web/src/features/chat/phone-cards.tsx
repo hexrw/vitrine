@@ -11,6 +11,7 @@ import { RequestCard } from './request-card';
 
 export function PhoneCards({
   sessionId,
+  cwd,
   active,
   request,
   pending,
@@ -18,6 +19,8 @@ export function PhoneCards({
   more,
 }: {
   sessionId: string;
+  /** The session's folder. */
+  cwd: string | null;
   /** The chat is the view shown. */
   active: boolean;
   /** The request held now, the oldest. */
@@ -39,7 +42,7 @@ export function PhoneCards({
   const cards: WaitingCard[] = [
     ...(request ? [request, ...behind] : []).map((r) => ({
       ...requestWaits(r),
-      card: <RequestCard request={r} />,
+      card: <RequestCard request={r} cwd={cwd} />,
     })),
     ...more,
     ...questions.map(({ question, session }) => ({

@@ -1,4 +1,5 @@
 import type { CarryOnView, HostedSession, LiveWhere, Session } from '@shared/types';
+import { useNavigate } from '@tanstack/react-router';
 import {
   Archive,
   ArchiveRestore,
@@ -11,6 +12,7 @@ import {
   MoonStar,
   Pencil,
   Pin,
+  Repeat,
   Shapes,
   SquareTerminal,
 } from 'lucide-react';
@@ -55,6 +57,7 @@ const PAGE_ICONS: Record<PageAction, LucideIcon> = {
   openPr: GitPullRequest,
   changeIcon: Shapes,
   remind: BellPlus,
+  makeRoutine: Repeat,
   carryOn: MoonStar,
   continueHere: History,
   archive: Archive,
@@ -82,7 +85,7 @@ export function PinButton({ session }: { session: Session }) {
     <Tooltip>
       <TooltipTrigger asChild>
         <Button
-          variant={pinned ? 'secondary' : 'outline'}
+          variant={pinned ? 'secondary' : 'ghost'}
           size="sm"
           data-pin-session=""
           aria-pressed={pinned}
@@ -173,6 +176,7 @@ export function SessionMenu({
   liveWhere?: LiveWhere | null;
 }) {
   const modes = useMode();
+  const navigate = useNavigate();
   const hide = useHideSession(session);
   // On a phone the header's one menu: a sheet with the views, Pin and the same entries.
   const phone = usePhoneLayout();
@@ -207,6 +211,9 @@ export function SessionMenu({
         return;
       case 'remind':
         openRemind({ sessionId: session.id, sessionTitle: displayTitle(session).name });
+        return;
+      case 'makeRoutine':
+        void navigate({ to: '/routines', search: { new: true, from: session.id } });
         return;
       case 'carryOn':
         if (carryOn) carry.run(carryOn.id);
@@ -243,7 +250,7 @@ export function SessionMenu({
     return (
       <>
         <Button
-          variant="outline"
+          variant="ghost"
           size="icon-sm"
           data-session-menu=""
           aria-haspopup="dialog"
@@ -290,7 +297,7 @@ export function SessionMenu({
       <Tooltip>
         <TooltipTrigger asChild>
           <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="icon-sm" aria-label="More for this session">
+            <Button variant="ghost" size="icon-sm" aria-label="More for this session">
               <Ellipsis aria-hidden="true" />
             </Button>
           </DropdownMenuTrigger>
@@ -342,7 +349,7 @@ export function SessionMenu({
                 {below ? (
                   <span className="grid min-w-0 max-w-64 flex-1">
                     <span className="truncate">{entry.label}</span>
-                    <span className="text-muted-foreground text-xs leading-4">{below}</span>
+                    <span className="text-muted-foreground text-xs">{below}</span>
                   </span>
                 ) : (
                   entry.label

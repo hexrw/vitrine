@@ -1,133 +1,76 @@
-// The app's one column (components/app-sidebar.tsx): how wide it is, which page icons its top row
-// shows and which of them with their word (what does not fit goes in its More menu; the main pages
-// and Search always stay), and how its state reads for
-// the open session's menu. Pure, so the web tests run it without a DOM.
+// The app's column (components/app-sidebar.tsx): the rail, which shows on every page and never
+// folds, and beside it the Sessions list, which ⌘B folds. How wide the list is, which pages the
+// rail shows at a height (the rest go in its More menu), and how the list stands for the open
+// session's menu. Pure, so the web tests run it without a DOM.
 import type { SidebarItem, Theme } from '@shared/types';
 
 /** Where the owner's dragged width is kept: the key the Sessions list's width had. */
 export const COLUMN_WIDTH_KEY = 'vitrine.sessions.listWidth';
-/** The narrowest the list in the column drags to, in px. */
-export const COLUMN_MIN = 280;
-/**
- * What the column draws around its list, in px at the usual text size: the floating frame's
- * margin and border and the list's own margin. The column is the list's width and this.
- */
-export const COLUMN_FRAME = 26;
+/** The rail's width in px at the usual text size: --rail-w (app.css). The column is it and the list. */
+export const RAIL_WIDTH = 56;
+/** The list's own width at the usual text size, and the bounds of a drag, in px. */
+export const COLUMN_DEFAULT = 304;
+export const COLUMN_MIN = 240;
+export const COLUMN_MAX = 416;
 
-/** The column's own width for a window: a quarter of it, 288 to 416 px, grown with the text size. */
-export function columnDefault(windowWidth: number, scale = 1): number {
-  return Math.round(scale * Math.min(416, Math.max(288, windowWidth / 4)));
-}
-
-/** A width kept between the minimum and half the window (the page keeps the rest). */
+/** A width kept between the bounds, and under half the window (the page keeps the rest). */
 export function clampColumn(width: number, windowWidth: number): number {
-  const max = Math.max(COLUMN_MIN, Math.floor(windowWidth / 2));
+  const max = Math.max(COLUMN_MIN, Math.min(COLUMN_MAX, Math.floor(windowWidth / 2)));
   return Math.round(Math.min(max, Math.max(COLUMN_MIN, width)));
 }
 
-/** The width to draw: what the owner dragged it to (stored), else the default; kept in bounds. */
+/**
+ * The width to draw: what the owner dragged it to (stored), else its own, grown with the text
+ * size; kept in bounds, so a width kept from before them still counts.
+ */
 export function columnWidth(stored: string | null, windowWidth: number, scale = 1): number {
   const n = Number(stored);
   const dragged = stored && Number.isFinite(n) && n >= COLUMN_MIN && n <= 4000;
-  return clampColumn(dragged ? n : columnDefault(windowWidth, scale), windowWidth);
+  return clampColumn(dragged ? n : COLUMN_DEFAULT * scale, windowWidth);
 }
 
-/** A top-row icon: a page of the sidebar's list, or Search. */
+/** A page the rail leads to: one of the sidebar's list, or Search. */
 export type ColumnIcon = SidebarItem | 'search';
 
-/** The top row's icons in their order: the owner's pages, then Search. */
-export function columnIcons(main: readonly SidebarItem[]): ColumnIcon[] {
-  return [...main, 'search'];
-}
-
-/** How many icons `size` px wide fit across `width` px with `gap` between them. */
-export function iconsAcross(width: number, size: number, gap: number): number {
-  if (width < size) return 0;
-  return Math.floor((width + gap) / (size + gap));
-}
-
-/**
- * The top row: every icon when they fit across; otherwise the first ones and, in the last place,
- * More, which holds the rest (in their order).
- */
-export function iconRow<T>(
-  items: readonly T[],
-  width: number,
-  size: number,
-  gap: number,
-): { shown: T[]; more: T[] } {
-  const fit = iconsAcross(width, size, gap);
-  if (items.length <= fit) return { shown: [...items], more: [] };
-  const keep = Math.max(0, fit - 1);
-  return { shown: items.slice(0, keep), more: items.slice(keep) };
-}
-
-/**
- * The top row (`columnIcons`): as `iconRow`, except that Search never folds. When the row
- * overflows, Search keeps the place just before More and the pages before it fold instead, from
- * the end.
- */
-export function topRow(
-  icons: readonly ColumnIcon[],
-  width: number,
-  size: number,
-  gap: number,
-): { shown: ColumnIcon[]; more: ColumnIcon[] } {
-  const pages = icons.filter((icon) => icon !== 'search');
-  if (pages.length === icons.length) return iconRow(icons, width, size, gap);
-  const row = iconRow(pages, width - (size + gap), size, gap);
-  return { shown: [...row.shown, 'search'], more: row.more };
-}
-
-/**
- * The main pages: their word stands beside their icon while the column is wide enough. The words
- * go from the end of this list as it narrows; the row itself keeps the owner's order.
- */
+/** The main pages, in their usual order: at the rail's top, each with its word under its icon. */
 export const WORDED: readonly ColumnIcon[] = ['sessions', 'todo', 'inbox', 'search'];
 
 /**
- * The top row with words: the main pages (`WORDED`) always show, as many of them with their word
- * as fit, then the other pages' icons in what is left; More holds the rest. `words`: how much
- * wider an icon is with its word, in px; null before it is measured. Where not even one word fits
- * it is the row of icons alone (`topRow`).
+ * The rail's pages: the main ones, which always show, and the others. Once the owner has set an
+ * order (`ordered`) the main ones follow it too, Search last.
  */
-export function wordRow(
-  icons: readonly ColumnIcon[],
-  words: Partial<Record<ColumnIcon, number>> | null,
-  width: number,
-  size: number,
-  gap: number,
-): { shown: ColumnIcon[]; more: ColumnIcon[]; worded: ColumnIcon[] } {
-  const main = WORDED.filter((page) => icons.includes(page));
-  const rest = icons.filter((page) => !main.includes(page));
-  for (let n = words ? main.length : 0; n > 0; n--) {
-    const worded = main.slice(0, n);
-    const taken =
-      main.length * (size + gap) + worded.reduce((sum, page) => sum + (words?.[page] ?? 0), 0);
-    const fit = iconsAcross(width - taken, size, gap);
-    if (rest.length === 0 ? taken - gap > width : fit < 1) continue;
-    const kept = rest.length <= fit ? rest : rest.slice(0, fit - 1);
-    return {
-      shown: icons.filter((page) => main.includes(page) || kept.includes(page)),
-      more: rest.slice(kept.length),
-      worded,
-    };
-  }
-  return { ...topRow(icons, width, size, gap), worded: [] };
+export function railPages(
+  main: readonly SidebarItem[],
+  ordered = false,
+): { main: ColumnIcon[]; others: SidebarItem[] } {
+  const shown: readonly ColumnIcon[] = [...main, 'search'];
+  return {
+    main: (ordered ? shown : WORDED).filter((p) => WORDED.includes(p) && shown.includes(p)),
+    others: main.filter((p) => !WORDED.includes(p)),
+  };
+}
+
+/** The rail's measures in px: a main page's height, another's, and the gap between two. */
+export interface RailSize {
+  main: number;
+  other: number;
+  gap: number;
 }
 
 /**
- * The foot: its `fixed` buttons (Settings, the Master agent, the helper, the shortcuts, the theme)
- * always, then the system pages as they fit after them; More holds the rest.
+ * Which of the other pages fit under the main ones in `height` px; More takes the rest, from the
+ * bottom up. Nothing measured yet (0): all of them.
  */
-export function footRow<T>(
-  pages: readonly T[],
-  fixed: number,
-  width: number,
-  size: number,
-  gap: number,
+export function railFit<T>(
+  others: readonly T[],
+  mains: number,
+  height: number,
+  size: RailSize,
 ): { shown: T[]; more: T[] } {
-  return iconRow(pages, width - fixed * (size + gap), size, gap);
+  if (height <= 0) return { shown: [...others], more: [] };
+  const left = height - mains * (size.main + size.gap);
+  const fit = Math.max(0, Math.floor((left + size.gap) / (size.other + size.gap)));
+  return { shown: others.slice(0, fit), more: others.slice(fit) };
 }
 
 /**

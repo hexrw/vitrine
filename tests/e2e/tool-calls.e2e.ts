@@ -187,7 +187,9 @@ test('the Activity panel follows a session as it works: calls, a browser, a capt
     await expect(panel.locator('[data-call="t2"]')).toContainText('Opened localhost:4000/cart');
     await expect(page.locator('[data-terminal-bar] [data-browser-badge]')).toBeVisible();
     const list = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
-    await expect(list.locator('[data-browser-badge]')).toBeVisible();
+    // The row says it in its description: its line has room for one warning only.
+    const row = list.locator('[data-session-link][data-active="true"]');
+    await expect(row).toHaveAccessibleDescription(/Using a browser/);
     await panel.getByRole('tab', { name: /^Browser/ }).click();
     await expect(panel.getByRole('link', { name: 'localhost:4000/cart' })).toBeVisible();
     await expect(panel.getByText('Took a screenshot').first()).toBeVisible();
@@ -225,7 +227,7 @@ test('the Activity panel follows a session as it works: calls, a browser, a capt
     await expect(bar.locator('[data-state-mark="goal"]')).toHaveAttribute('title', `Goal: ${GOAL}`);
     await expect(bar.locator('[data-state-mark="plan"]')).toBeVisible();
     await expect(bar.locator('[data-state-mark="background"]')).toBeVisible();
-    await expect(list.locator('[data-state-mark="goal"]')).toBeVisible();
+    await expect(row).toHaveAccessibleDescription(new RegExp(`Goal: ${GOAL}`));
     // The plan opens as Markdown, by keyboard.
     const planRow = state.locator('[data-state-group="plan"] > button');
     await planRow.focus();

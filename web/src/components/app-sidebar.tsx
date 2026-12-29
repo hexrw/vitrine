@@ -7,6 +7,7 @@ import {
   CalendarDays,
   CalendarRange,
   ChartColumn,
+  Check,
   Database,
   Ellipsis,
   FolderKanban,
@@ -29,9 +30,9 @@ import {
   Sun,
   Trash2,
   Vault,
+  Weight,
 } from 'lucide-react';
 import {
-  Fragment,
   type KeyboardEvent,
   lazy,
   type PointerEvent,
@@ -42,7 +43,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { boardQuery, settingsQuery } from '@/api/queries';
+import { settingsQuery } from '@/api/queries';
 import { setColumnSlot } from '@/components/column-slot';
 import { LazyPopover } from '@/components/lazy-popover';
 import { Button } from '@/components/ui/button';
@@ -51,7 +52,6 @@ import {
   SidebarContent,
   SidebarFooter,
   SidebarHeader,
-  SidebarMenuBadge,
   useSidebar,
 } from '@/components/ui/sidebar';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -60,20 +60,18 @@ import { setShortcutsOpen } from '@/features/shortcuts/help-store';
 import { useMode } from '@/hooks/use-mode';
 import { useRootScale } from '@/hooks/use-root-scale';
 import { useSaveSetting } from '@/hooks/use-save-setting';
-import { boardTally } from '@/lib/board';
 import {
+  COLUMN_MAX,
   COLUMN_MIN,
   type ColumnIcon,
   clampColumn,
-  columnIcons,
-  footRow,
   nextTheme,
+  railFit,
+  railPages,
   WORDED,
-  wordRow,
 } from '@/lib/column';
 import {
   ASK_HELPER,
-  ASKING,
   COLUMN,
   EVERYTHING,
   IMPROVEMENTS_PAGE,
@@ -92,19 +90,19 @@ import {
 import { ADVANCED_MODE, MODE } from '@/lib/glossary-mode';
 import { CALENDAR_PAGE } from '@/lib/glossary-reminders';
 import { ROUTINES_PAGE } from '@/lib/glossary-routine-mark';
-import { columnShows } from '@/lib/modes';
-import { sidebarLayout } from '@/lib/sidebar';
+import { columnShows, partShows } from '@/lib/modes';
+import { ownOrder, sidebarLayout } from '@/lib/sidebar';
 import { cn } from '@/lib/utils';
 import { oneTabStop } from './one-tab-stop';
 
-// What needs the owner in Vitrine's terminals: its own chunk, after the sidebar is drawn.
-const TerminalsBadge = lazy(() => import('@/features/terminal/terminals-badge'));
-// How many action items and questions wait on the owner: its own chunk too.
+// How many action items and questions wait on the owner: its own chunk, after the rail is drawn.
 const TodoBadge = lazy(() => import('@/features/todo/todo-badge'));
 // How many notifications are unread in the Inbox: its own chunk too.
 const InboxBadge = lazy(() => import('@/features/inbox/inbox-badge'));
-// The plan's limit nearest to it on the Usage entry, when one is near: its own chunk too.
+// The plan's limit nearest to it, when one is near: its own chunk too.
 const LimitsBadge = lazy(() => import('@/features/usage/limits-badge'));
+// The heavy slot, while someone holds it or waits for it: its own chunk too.
+const RailSlot = lazy(() => import('@/features/terminal/slot-indicator'));
 
 export const THEMES: Record<Theme, { label: string; icon: LucideIcon }> = {
   light: { label: 'Light', icon: Sun },
@@ -114,7 +112,7 @@ export const THEMES: Record<Theme, { label: string; icon: LucideIcon }> = {
 
 type Page = ColumnIcon | 'master';
 
-/** Each page's icon, for the column and the phone's More sheet. */
+/** Each page's icon, for the rail and the phone's More sheet. */
 export const ICON: Record<Page, LucideIcon> = {
   board: LayoutGrid,
   unread: LayoutGrid,
@@ -138,7 +136,7 @@ export const ICON: Record<Page, LucideIcon> = {
   master: Bot,
 };
 
-/** Each page's name, for the column and the phone's More sheet. */
+/** Each page's name, for the rail and the phone's More sheet. */
 export const NAME: Record<Page, string> = {
   board: EVERYTHING,
   unread: EVERYTHING,
@@ -162,7 +160,7 @@ export const NAME: Record<Page, string> = {
   master: MASTER,
 };
 
-/** The word beside a main page's icon: its name, Search's shortened. */
+/** The word under a main page's icon: its name, Search's shortened. */
 const word = (page: Page): string => (page === 'search' ? COLUMN.searchWord : NAME[page]);
 
 /** Each page's key, as the ? overlay lists it (lib/keymap.ts). */
@@ -194,18 +192,20 @@ const ABOUT: Partial<Record<Page, string>> = {
   skills: SKILLS_ABOUT,
 };
 
-/** An icon's link: its name for screen readers, the current page marked. */
-const ICON_LINK =
-  'relative inline-flex size-7 shrink-0 items-center justify-center rounded-md text-sidebar-foreground no-underline outline-hidden ring-sidebar-ring transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 data-[active=true]:bg-sidebar-accent data-[active=true]:text-sidebar-accent-foreground data-[active=true]:shadow-[inset_0_0_0_1px_var(--sidebar-ring)] pointer-coarse:size-10 [&>svg]:size-4';
-/** An icon with its word beside it: as tall, as wide as the word needs (lib/column.ts wordRow). */
-const ICON_WORD = 'w-auto gap-1 px-1.5 text-xs pointer-coarse:w-auto pointer-coarse:px-3';
-/** A count on an icon's corner. */
-const ICON_BADGE =
-  'pointer-events-none -top-1 -right-1 h-4 min-w-4 rounded-full px-1 text-[0.625rem] leading-none group-data-[collapsible=icon]:flex';
-/** The same in a row that has words: smaller and higher, so it stands over a word and not on it. */
-const WORD_BADGE = cn(ICON_BADGE, '-top-1.5 h-3.5 min-w-3.5');
-/** The same count in a row of More. */
-const ROW_BADGE = 'static h-5 min-w-5 rounded-full px-1.5 text-xs';
+/**
+ * A place on the rail: an icon, 36 by 32 px, in the frame's soft ink; the page in view on the open
+ * line's fill. In rem, not on the spacing unit, so a density or a button keeps the rail's measures
+ * (`SIZE` below says the same to lib/column.ts).
+ */
+const RAIL_ITEM =
+  'relative inline-flex h-[2rem] w-[2.25rem] shrink-0 items-center justify-center rounded-md p-0 text-glass-ink-soft no-underline outline-hidden hover:bg-fill hover:text-glass-ink focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:ring-inset data-[active=true]:bg-fill-strong data-[active=true]:text-glass-ink pointer-coarse:h-[2.75rem] pointer-coarse:w-[2.75rem] [&_svg]:size-4';
+/** A main page: its word under the icon, 48 by 44 px. */
+const RAIL_MAIN = 'h-[2.75rem] w-[3rem] flex-col gap-0.5 text-[0.6875rem] leading-[0.875rem]';
+/** Their heights, the gap between two and the one over the first, in px at the usual text size. */
+const SIZE = { main: 44, other: 32, coarse: 44, gap: 4, top: 8 };
+/** A count on an icon's corner: a fact, on the frame's own ground. */
+const COUNT =
+  'top-0.5 right-0 h-4 min-w-4 rounded-sm px-0.5 font-mono font-normal text-[0.6875rem] leading-none group-data-[collapsible=icon]:flex';
 
 interface LinkBits {
   className?: string;
@@ -216,7 +216,7 @@ interface LinkBits {
   children: ReactNode;
 }
 
-/** The link to a page, as its row in the sidebar went. */
+/** The link to a page. */
 function PageLink({ page, ...bits }: LinkBits & { page: Page }): ReactNode {
   switch (page) {
     case 'board':
@@ -270,75 +270,44 @@ function PageLink({ page, ...bits }: LinkBits & { page: Page }): ReactNode {
   }
 }
 
-interface RowSize {
-  /** The row's width in px; 0 until measured. */
-  width: number;
-  /** An icon's side at the usual text size: 28 px, 40 under a finger (ICON_LINK). */
-  icon: number;
-  /** What each main page's word adds to its icon, in px, in the row's own type. */
-  words: Partial<Record<ColumnIcon, number>> | null;
-}
-
-/** How wide the main pages' words are, drawn in the row's font at 12 px and the text size. */
-function wordWidths(el: HTMLElement): RowSize['words'] {
-  const pen = document.createElement('canvas').getContext('2d');
-  if (!pen) return null;
-  const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-  pen.font = `${0.75 * rem}px ${getComputedStyle(el).fontFamily}`;
-  // The gap before the word (gap-1), and the part of a pixel the browser may round up.
-  const add = (page: ColumnIcon) => Math.ceil(pen.measureText(word(page)).width + 0.25 * rem);
-  return Object.fromEntries(WORDED.map((page) => [page, add(page)]));
-}
-
-/** The row's measures, taken again as the column changes. */
-function useRowSize(): [(el: HTMLElement | null) => void, RowSize] {
+/** How tall the rail's room for pages is, taken again as the window or the rail's foot changes. */
+function useHeight(): [(el: HTMLElement | null) => void, number] {
   const [el, setEl] = useState<HTMLElement | null>(null);
-  const [size, setSize] = useState<RowSize>({ width: 0, icon: 28, words: null });
+  const [height, setHeight] = useState(0);
   useLayoutEffect(() => {
     if (!el) return;
-    const update = () =>
-      setSize({
-        width: Math.round(el.clientWidth),
-        icon: window.matchMedia?.('(pointer: coarse)').matches ? 40 : 28,
-        words: wordWidths(el),
-      });
+    const update = () => setHeight(el.clientHeight);
     update();
     const observer = new ResizeObserver(update);
     observer.observe(el);
     return () => observer.disconnect();
   }, [el]);
-  return [setEl, size];
+  return [setEl, height];
 }
 
 /** An icon with its tooltip: the page's name, what it is about, its key. */
-function Tip({
-  text,
-  side,
-  children,
-}: {
-  text: string;
-  side: 'bottom' | 'right' | 'top';
-  children: ReactNode;
-}) {
+function Tip({ text, children }: { text: string; children: ReactNode }) {
+  // Not in the drawer, which opens with the focus on the page in view: it would lie over the list.
+  const { isMobile } = useSidebar();
   return (
-    <Tooltip>
+    <Tooltip open={isMobile ? false : undefined}>
       <TooltipTrigger asChild>{children}</TooltipTrigger>
-      <TooltipContent side={side}>{text}</TooltipContent>
+      <TooltipContent side="right">{text}</TooltipContent>
     </Tooltip>
   );
 }
 
 /**
- * The column's edge: drags its width (live, kept once let go), the arrow keys move it, a double
- * click puts back the window's own width. Kept in this browser (lib/column.ts).
+ * The list's edge: drags its width (live, kept once let go), the arrow keys move it, a double
+ * click puts back its own width. Kept in this browser (lib/column.ts).
  */
 function ColumnResizer({
   width,
-  frame,
+  rail,
   onWidth,
 }: {
   width: number;
-  frame: number;
+  rail: number;
   onWidth: (px: number | null) => void;
 }) {
   const drag = useRef<{ x: number; from: number; px: number; frame: HTMLElement | null } | null>(
@@ -349,7 +318,6 @@ function ColumnResizer({
     drag.current = null;
     if (!d) return;
     if (d.px !== width) onWidth(d.px);
-    requestAnimationFrame(() => d.frame?.removeAttribute('data-resizing'));
   };
   const keys = (event: KeyboardEvent<HTMLDivElement>) => {
     const step = event.shiftKey ? 64 : 16;
@@ -357,7 +325,7 @@ function ColumnResizer({
       ArrowLeft: width - step,
       ArrowRight: width + step,
       Home: COLUMN_MIN,
-      End: window.innerWidth,
+      End: COLUMN_MAX,
     };
     const next = to[event.key];
     if (next === undefined) return;
@@ -372,7 +340,7 @@ function ColumnResizer({
       aria-label={COLUMN.resize}
       aria-valuenow={width}
       aria-valuemin={COLUMN_MIN}
-      aria-valuemax={clampColumn(window.innerWidth, window.innerWidth)}
+      aria-valuemax={clampColumn(COLUMN_MAX, window.innerWidth)}
       title={COLUMN.resizeHint}
       tabIndex={0}
       data-column-resizer=""
@@ -381,15 +349,13 @@ function ColumnResizer({
         event.preventDefault();
         event.currentTarget.setPointerCapture(event.pointerId);
         const frame = event.currentTarget.closest<HTMLElement>('[data-slot="sidebar-wrapper"]');
-        // The column follows the pointer at once, not through its fold's slide (styles/app.css).
-        frame?.setAttribute('data-resizing', '');
         drag.current = { x: event.clientX, from: width, px: width, frame };
       }}
       onPointerMove={(event) => {
         const d = drag.current;
         if (!d) return;
         d.px = clampColumn(d.from + event.clientX - d.x, window.innerWidth);
-        d.frame?.style.setProperty('--sidebar-width', `${d.px + frame}px`);
+        d.frame?.style.setProperty('--sidebar-width', `${d.px + rail}px`);
       }}
       onPointerUp={end}
       onLostPointerCapture={end}
@@ -400,37 +366,56 @@ function ColumnResizer({
   );
 }
 
-/** More: the pages that do not fit across their row, by name, in a popover that loads when wanted. */
-function MorePages({
+/** An entry of More that is not a page. */
+interface MoreAction {
+  id: string;
+  icon: LucideIcon;
+  label: string;
+  hint?: string;
+  title?: string;
+  /** A switch: whether it is on. */
+  pressed?: boolean;
+  run: () => void;
+}
+
+const MORE_ROW =
+  'flex h-auto w-full items-center justify-start gap-2 rounded-sm px-2 py-1.5 text-left font-normal text-popover-foreground text-sm no-underline outline-hidden hover:bg-fill focus-visible:bg-fill data-[active=true]:font-semibold [&>svg]:size-4 [&>svg]:shrink-0';
+
+/**
+ * More: the pages the rail has no room for, the system pages and what else the foot leaves out, by
+ * name, in a popover that loads when wanted.
+ */
+function More({
   pages,
+  actions,
   active,
-  side,
-  badge,
   onChoose,
 }: {
   pages: readonly Page[];
+  actions: readonly MoreAction[];
   active: Record<Page, boolean>;
-  side: 'bottom' | 'right' | 'top';
-  /** A page's count: beside its name here, and on this button, which stands for its icon. */
-  badge: (page: Page, look?: string) => ReactNode;
   onChoose: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const chosen = () => {
+    setOpen(false);
+    onChoose();
+  };
+  const hint = (words: string) => <kbd className="fact">{words}</kbd>;
   return (
-    <li className="relative flex">
+    <li className="flex">
       <LazyPopover
         open={open}
         onOpenChange={setOpen}
         align="start"
-        className="w-56 p-1"
+        className="w-60 p-1"
         trigger={(props) => (
-          <Tip text={COLUMN.more} side={side}>
+          <Tip text={COLUMN.more}>
             <Button
               variant="ghost"
-              size="icon-sm"
               aria-label={COLUMN.more}
               data-active={pages.some((page) => active[page])}
-              className={ICON_LINK}
+              className={RAIL_ITEM}
               {...props}
             >
               <Ellipsis aria-hidden="true" />
@@ -438,7 +423,7 @@ function MorePages({
           </Tip>
         )}
       >
-        <ul aria-label={COLUMN.more} className="grid gap-0.5">
+        <ul aria-label={COLUMN.more} className="grid">
           {pages.map((page) => {
             const Icon = ICON[page];
             return (
@@ -446,64 +431,69 @@ function MorePages({
                 <PageLink
                   page={page}
                   data-active={active[page]}
-                  onClick={() => {
-                    setOpen(false);
-                    onChoose();
-                  }}
-                  className="flex items-center gap-2 rounded-md px-2 py-1.5 text-popover-foreground text-sm no-underline outline-hidden hover:bg-accent focus-visible:bg-accent data-[active=true]:font-semibold [&>svg]:size-4"
+                  onClick={chosen}
+                  className={MORE_ROW}
                 >
                   <Icon aria-hidden="true" />
                   <span className="flex-1">{NAME[page]}</span>
-                  {badge(page, ROW_BADGE)}
-                  {KEYS[page] && (
-                    <kbd className="font-sans text-muted-foreground text-xs">{KEYS[page]}</kbd>
-                  )}
+                  {KEYS[page] && hint(KEYS[page])}
                 </PageLink>
               </li>
             );
           })}
+          {actions.map((action, i) => (
+            <li key={action.id} className={cn(i === 0 && pages.length > 0 && 'mt-1 border-t pt-1')}>
+              <button
+                type="button"
+                data-more={action.id}
+                title={action.title}
+                aria-pressed={action.pressed}
+                className={MORE_ROW}
+                onClick={() => {
+                  chosen();
+                  action.run();
+                }}
+              >
+                <action.icon aria-hidden="true" />
+                <span className="flex-1">{action.label}</span>
+                {action.pressed && <Check aria-hidden="true" />}
+                {action.hint && hint(action.hint)}
+              </button>
+            </li>
+          ))}
         </ul>
       </LazyPopover>
-      {/* One count at most: the first page in it that has one. */}
-      <div className="contents [&>*+*]:hidden">
-        {pages.map((page) => (
-          <Fragment key={page}>{badge(page)}</Fragment>
-        ))}
-      </div>
     </li>
   );
 }
 
 /**
- * The app's one column: a row of page icons at its top, the main pages with their word beside it
- * while the column is wide enough (what does not fit goes in More), the
- * Sessions list below (drawn into its box by the Sessions page, or on any other page by the
- * shell's host: components/column-slot.ts), and at its foot Settings, the Master agent, the helper,
- * the shortcuts, the theme and the system pages. Hidden (⌘B, the page bar's button), it folds to a
- * strip of the same icons; on a phone it is a drawer.
+ * The app's column. The rail, on every page and never folded: the main pages at its top with their
+ * word under the icon, the other pages as icons as far as the height has room, and at its foot the
+ * heavy slot and the plan's limit while there is something to say, More, the Master agent, the
+ * helper, the theme and Settings. Beside it the Sessions list, which ⌘B folds (drawn into its box
+ * by the Sessions page, or on any other page by the shell's host: components/column-slot.ts). In a
+ * narrow window both are a drawer; a phone has its bar instead (phone-bar.tsx).
  */
 export function AppSidebar({
   width,
-  frame,
+  rail,
   onWidth,
 }: {
-  /**
-   * Its list's width in px on a wide screen (the column adds `frame`), and what a drag or a key
-   * sets (null: the window's own).
-   */
+  /** The list's width in px on a wide screen, and what a drag or a key sets (null: its own). */
   width: number;
-  frame: number;
+  /** The rail's width in px, beside the list's. */
+  rail: number;
   onWidth: (px: number | null) => void;
 }) {
   const location = useLocation();
-  const { setOpenMobile, openMobile, isMobile, state } = useSidebar();
-  const board = useQuery(boardQuery);
+  const { setOpenMobile, openMobile, isMobile } = useSidebar();
   const settings = useQuery(settingsQuery).data?.settings;
   const saveSetting = useSaveSetting();
   const scale = useRootScale();
-  const [rowRef, row] = useRowSize();
+  const [roomRef, room] = useHeight();
+  const [slotAsked, setSlotAsked] = useState(false);
 
-  const tally = boardTally((board.data?.sessions ?? []).filter((s) => !s.archived));
   const search = location.search as Record<string, unknown>;
   const path = location.pathname;
   const active: Record<Page, boolean> = {
@@ -526,29 +516,24 @@ export function AppSidebar({
     guide: path === '/guide',
     settings: path === '/settings',
     search: path === '/search',
-    master: path === '/master',
+    master: path.startsWith('/master'),
   };
-  // On a phone the drawer closes once a destination is chosen.
+  // In the drawer a destination chosen closes it.
   const close = () => {
     if (isMobile) setOpenMobile(false);
   };
-  const collapsed = state === 'collapsed' && !isMobile;
   const theme = settings?.theme ?? 'system';
-  const master = settings?.master !== false;
   const helper = settings?.helper !== false;
 
-  // The owner's pages in their order without the hidden ones (lib/sidebar.ts) and Search across
-  // the top; the foot's buttons, then the system pages. What does not fit across a row goes in its
-  // More (lib/column.ts), Search always stays; folded to a strip, every icon shows.
   const layout = sidebarLayout(settings?.sidebarOrder, settings?.sidebarHidden);
   // Improvements has no page while its setting is off (docs/improvements.md).
   const improvements = settings?.improvements !== false;
-  // The vault's page shows in the column only while its setting is on (docs/vault.md).
+  // The vault's page shows only while its setting is on (docs/vault.md).
   const vault = settings?.vault === true;
-  // The simple mode's column (lib/modes.ts): Sessions, To do, the Inbox, Usage, Search, the Guide,
+  // The simple mode's pages (lib/modes.ts): Sessions, To do, the Inbox, Usage, Search, the Guide,
   // Settings.
   const modes = useMode();
-  const icons = columnIcons(
+  const pages = railPages(
     layout.main.filter(
       (id) =>
         id !== 'unread' &&
@@ -556,99 +541,88 @@ export function AppSidebar({
         (vault || id !== 'vault') &&
         columnShows(id, modes.ctx),
     ),
+    ownOrder(settings?.sidebarOrder),
   );
   const system = layout.system.filter((id) => columnShows(id, modes.ctx));
-  const masterShown = master && columnShows('master', modes.ctx);
-  // The switch between the modes; a phone is always simple and has none.
-  const switchable = !modes.phone;
+  const master = settings?.master !== false && columnShows('master', modes.ctx);
+  const slot = partShows('slot', modes.ctx);
+  const coarse = window.matchMedia?.('(pointer: coarse)').matches;
+  const fit = railFit(pages.others, pages.main.length, room - SIZE.top * scale, {
+    main: SIZE.main * scale,
+    other: (coarse ? SIZE.coarse : SIZE.other) * scale,
+    gap: SIZE.gap * scale,
+  });
   const advanced = modes.mode === 'advanced';
-  const size = row.icon * scale;
-  const gap = 2 * scale;
-  const fixed = 3 + (masterShown ? 1 : 0) + (helper ? 1 : 0) + (switchable ? 1 : 0);
-  const measured = !collapsed && row.width > 0;
-  const top = measured
-    ? wordRow(icons, row.words, row.width, size, gap)
-    : { shown: icons, more: [], worded: [] };
-  const foot = measured
-    ? footRow(system, fixed, row.width, size, gap)
-    : { shown: system, more: [] };
-  const worded: readonly Page[] = top.worded;
+  const more: MoreAction[] = [
+    {
+      id: 'shortcuts',
+      icon: Keyboard,
+      label: COLUMN.shortcuts,
+      hint: '?',
+      run: () => setShortcutsOpen(true),
+    },
+    ...(slot
+      ? [{ id: 'slot', icon: Weight, label: COLUMN.slot, run: () => setSlotAsked(true) }]
+      : []),
+    // The switch between the modes; a phone is always simple and has none.
+    ...(modes.phone
+      ? []
+      : [
+          {
+            id: 'mode',
+            icon: Layers,
+            label: ADVANCED_MODE,
+            title: advanced ? MODE.footOn : MODE.footOff,
+            pressed: advanced,
+            run: () => modes.turn(!advanced),
+          },
+        ]),
+  ];
 
-  const corner = worded.length > 0 ? WORD_BADGE : ICON_BADGE;
-  const badge = (page: Page, look = corner) => {
-    if (page === 'board' && tally.waiting > 0)
-      return (
-        <SidebarMenuBadge className={cn(look, 'bg-waiting-wash font-semibold text-waiting-ink')}>
-          <span className="sr-only">{ASKING}: </span>
-          {tally.waiting}
-        </SidebarMenuBadge>
-      );
-    const Lazy =
-      page === 'inbox'
-        ? InboxBadge
-        : page === 'todo'
-          ? TodoBadge
-          : page === 'sessions'
-            ? TerminalsBadge
-            : page === 'usage'
-              ? LimitsBadge
-              : null;
-    if (!Lazy) return null;
-    return (
-      <Suspense fallback={null}>
-        <Lazy
-          className={cn(
-            look,
-            page !== 'sessions' &&
-              page !== 'usage' &&
-              'bg-primary font-semibold text-primary-foreground',
-          )}
-        />
-      </Suspense>
-    );
-  };
   const tip = (page: Page) => {
-    const name =
-      page === 'board' && tally.waiting > 0
-        ? `${EVERYTHING}, ${ASKING}: ${tally.waiting}`
-        : NAME[page];
     const about = ABOUT[page];
     const keys = KEYS[page];
-    return `${name}${about ? `: ${about}` : ''}${keys ? ` (${keys})` : ''}`;
+    return `${NAME[page]}${about ? `: ${about}` : ''}${keys ? ` (${keys})` : ''}`;
   };
-  const side = collapsed ? 'right' : 'bottom';
-  const footSide = collapsed ? 'right' : 'top';
-  const icon = (page: Page, tipSide: 'bottom' | 'right' | 'top') => {
+  const icon = (page: Page) => {
     const Icon = ICON[page];
+    const main = WORDED.some((p) => p === page);
     return (
       <li key={page} className="relative flex">
-        <Tip text={tip(page)} side={tipSide}>
+        <Tip text={tip(page)}>
           <PageLink
             page={page}
             aria-label={NAME[page]}
             data-active={active[page]}
             data-column-icon={page}
             onClick={close}
-            className={cn(ICON_LINK, worded.includes(page) && ICON_WORD)}
+            className={cn(RAIL_ITEM, main && RAIL_MAIN)}
           >
             <Icon aria-hidden="true" />
-            {worded.includes(page) && <span>{word(page)}</span>}
+            {main && <span>{word(page)}</span>}
           </PageLink>
         </Tip>
-        {badge(page)}
+        {/* What waits on the owner in the orange pair, what is unread in plain ink; no other page
+            has a count. */}
+        <Suspense fallback={null}>
+          {page === 'todo' && (
+            <TodoBadge className={cn(COUNT, 'bg-waiting-wash text-waiting-ink')} />
+          )}
+          {page === 'inbox' && <InboxBadge className={cn(COUNT, 'text-glass-ink')} />}
+        </Suspense>
       </li>
     );
   };
-  // Each row is one Tab stop: Tab enters at the page in view and leaves; the arrows move inside.
-  const rowKeys = oneTabStop({
+  // Each part is one Tab stop: Tab enters at the page in view and leaves; the arrows move inside.
+  const keys = oneTabStop({
     items: 'a[href], button:not([disabled])',
     current: ['[data-active="true"]', 'a[href]'],
-    axis: collapsed ? 'vertical' : 'horizontal',
+    axis: 'vertical',
   });
-  const ROW = 'flex w-full min-w-0 items-center gap-0.5 group-data-[collapsible=icon]:flex-col';
+  const PART = 'flex w-full flex-col items-center gap-[0.25rem]';
 
-  // The phone's drawer opens on the page you are on (the dialog would pick its first button), and
-  // closes once a row of the list opens a session (the address changes).
+  // The drawer opens on the page you are on (the dialog would pick its first button), and closes
+  // once a row of the list opens a session (the address changes).
   useEffect(() => {
     if (!isMobile || !openMobile) return;
     const frame = requestAnimationFrame(() => {
@@ -671,124 +645,77 @@ export function AppSidebar({
 
   const ThemeIcon = THEMES[theme].icon;
   const themeWords = COLUMN.theme(THEMES[theme].label, THEMES[nextTheme(theme)].label);
-  const footButton =
-    'size-7 text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground pointer-coarse:size-10 [&_svg]:size-4';
+  const helperKey = helperOnMac() ? '⌘J' : 'Ctrl+J';
 
   return (
-    <Sidebar collapsible="icon" variant="floating">
+    <Sidebar collapsible="icon">
       {/* One landmark for the column; the Sessions list in it is a nav of its own. */}
-      <nav aria-label={SKIP.sidebar} className="relative flex h-full min-h-0 w-full flex-col">
-        <SidebarHeader className="px-1.5 pt-2 pb-1 group-data-[collapsible=icon]:px-1">
-          <ul ref={rowRef} aria-label={COLUMN.pages} className={ROW} {...rowKeys}>
-            {top.shown.map((page) => icon(page, side))}
-            {top.more.length > 0 && (
-              <MorePages
-                pages={top.more}
+      <nav aria-label={SKIP.sidebar} className="relative flex h-full min-h-0 w-full">
+        <div
+          data-rail=""
+          className="flex w-(--rail-w) shrink-0 flex-col border-sidebar-border border-r group-data-[collapsible=icon]:border-transparent"
+        >
+          <SidebarHeader ref={roomRef} className="min-h-0 flex-1 overflow-hidden p-0">
+            <ul aria-label={COLUMN.pages} className={cn(PART, 'pt-[0.5rem]')} {...keys}>
+              {pages.main.map(icon)}
+              {fit.shown.map(icon)}
+            </ul>
+          </SidebarHeader>
+          <SidebarFooter className="shrink-0 p-0">
+            <ul aria-label={COLUMN.foot} className={cn(PART, 'pt-1 pb-2')} {...keys}>
+              <Suspense fallback={null}>
+                {slot && (
+                  <RailSlot asked={slotAsked} onAsked={setSlotAsked} className={RAIL_ITEM} />
+                )}
+                <LimitsBadge className={RAIL_ITEM} />
+              </Suspense>
+              <More
+                pages={[...fit.more, ...system]}
+                actions={more}
                 active={active}
-                side={side}
-                badge={badge}
                 onChoose={close}
               />
-            )}
-          </ul>
-        </SidebarHeader>
-
-        {/* The Sessions list draws here (components/column-slot.ts); folded, only the icons show. */}
-        <SidebarContent className="gap-0 overflow-hidden px-1 group-data-[collapsible=icon]:hidden">
+              {master && icon('master')}
+              {helper && (
+                <li className="flex">
+                  <Tip text={`${ASK_HELPER} (${helperKey})`}>
+                    <Button
+                      variant="ghost"
+                      aria-label={ASK_HELPER}
+                      aria-keyshortcuts={helperOnMac() ? 'Meta+J' : 'Control+J'}
+                      aria-haspopup="true"
+                      className={RAIL_ITEM}
+                      onClick={() => {
+                        close();
+                        setHelperOpen(true);
+                      }}
+                    >
+                      <MessageCircle aria-hidden="true" />
+                    </Button>
+                  </Tip>
+                </li>
+              )}
+              <li className="flex">
+                <Tip text={themeWords}>
+                  <Button
+                    variant="ghost"
+                    aria-label={themeWords}
+                    className={RAIL_ITEM}
+                    onClick={() => saveSetting({ theme: nextTheme(theme) })}
+                  >
+                    <ThemeIcon aria-hidden="true" />
+                  </Button>
+                </Tip>
+              </li>
+              {icon('settings')}
+            </ul>
+          </SidebarFooter>
+        </div>
+        {/* The Sessions list draws here (components/column-slot.ts); folded, the rail alone shows. */}
+        <SidebarContent className="min-w-0 gap-0 overflow-hidden group-data-[collapsible=icon]:hidden">
           <div ref={setColumnSlot} data-column-list="" className="flex min-h-0 flex-1 flex-col" />
         </SidebarContent>
-
-        <SidebarFooter className="px-1.5 pt-1 pb-2 group-data-[collapsible=icon]:px-1">
-          <ul aria-label={COLUMN.foot} className={ROW} {...rowKeys}>
-            {icon('settings', footSide)}
-            {masterShown && icon('master', footSide)}
-            {helper && (
-              <li className="flex">
-                <Tip text={`${ASK_HELPER} (${helperOnMac() ? '⌘J' : 'Ctrl+J'})`} side={footSide}>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={ASK_HELPER}
-                    aria-keyshortcuts={helperOnMac() ? 'Meta+J' : 'Control+J'}
-                    aria-haspopup="true"
-                    className={footButton}
-                    onClick={() => {
-                      close();
-                      setHelperOpen(true);
-                    }}
-                  >
-                    <MessageCircle aria-hidden="true" />
-                  </Button>
-                </Tip>
-              </li>
-            )}
-            <li className="flex">
-              <Tip text={`${COLUMN.shortcuts} (?)`} side={footSide}>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={COLUMN.shortcuts}
-                  aria-keyshortcuts="?"
-                  className={footButton}
-                  onClick={() => {
-                    close();
-                    setShortcutsOpen(true);
-                  }}
-                >
-                  <Keyboard aria-hidden="true" />
-                </Button>
-              </Tip>
-            </li>
-            <li className="flex">
-              <Tip text={themeWords} side={footSide}>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={themeWords}
-                  className={footButton}
-                  onClick={() => saveSetting({ theme: nextTheme(theme) })}
-                >
-                  <ThemeIcon aria-hidden="true" />
-                </Button>
-              </Tip>
-            </li>
-            {switchable && (
-              <li className="flex">
-                <Tip text={advanced ? MODE.footOn : MODE.footOff} side={footSide}>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={ADVANCED_MODE}
-                    aria-pressed={advanced}
-                    data-mode-switch=""
-                    className={cn(
-                      footButton,
-                      advanced && 'bg-sidebar-accent text-sidebar-accent-foreground',
-                    )}
-                    onClick={() => modes.turn(!advanced)}
-                  >
-                    <Layers aria-hidden="true" />
-                  </Button>
-                </Tip>
-              </li>
-            )}
-            {/* The system pages after a gap, as far as the row has room. */}
-            {foot.shown.length + foot.more.length > 0 && (
-              <li aria-hidden="true" className="flex-1 group-data-[collapsible=icon]:hidden" />
-            )}
-            {foot.shown.map((page) => icon(page, footSide))}
-            {foot.more.length > 0 && (
-              <MorePages
-                pages={foot.more}
-                active={active}
-                side={footSide}
-                badge={badge}
-                onChoose={close}
-              />
-            )}
-          </ul>
-        </SidebarFooter>
-        {!isMobile && <ColumnResizer width={width} frame={frame} onWidth={onWidth} />}
+        {!isMobile && <ColumnResizer width={width} rail={rail} onWidth={onWidth} />}
       </nav>
     </Sidebar>
   );

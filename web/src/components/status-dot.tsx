@@ -1,18 +1,14 @@
+// A session's status as its mark (components/state-shape.tsx), beside its title.
 import type { SessionStatus } from '@shared/types';
-import { cn } from '@/lib/utils';
+import { type Shape, StateShape } from './state-shape';
 
-const COLOR: Record<SessionStatus, string> = {
-  busy: 'bg-busy',
-  waiting: 'bg-waiting',
-  idle: 'bg-idle',
-  ended: 'bg-ended',
+const SHAPE: Record<SessionStatus, Shape> = {
+  busy: 'working',
+  waiting: 'waiting',
+  idle: 'idle',
+  ended: 'asleep',
 };
 
 export function StatusDot({ status, className }: { status: SessionStatus; className?: string }) {
-  return (
-    <span
-      aria-hidden="true"
-      className={cn('inline-block size-[9px] shrink-0 rounded-full', COLOR[status], className)}
-    />
-  );
+  return <StateShape shape={SHAPE[status]} className={className} />;
 }

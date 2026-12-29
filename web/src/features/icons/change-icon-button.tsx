@@ -21,7 +21,7 @@ export function ChangeIconButton({
           onClick={() => openIconPicker({ ...target, icon: target.icon ?? null })}
           className="press shrink-0 rounded-[28%] outline-none transition-transform hover:scale-[1.04] focus-visible:ring-2 focus-visible:ring-ring/60"
         >
-          <IconMark icon={target.icon} label={target.label} seed={target.seed} size="lg" />
+          <IconMark icon={target.icon} label={target.label} seed={target.seed} size="md" />
         </button>
       </TooltipTrigger>
       <TooltipContent>{ROW_MENU.changeIcon}</TooltipContent>

@@ -27,7 +27,7 @@ export default function ShortcutsDialog({
     (scopes.includes(scope) ||
       ((scope === 'player' || scope === 'lightbox') && scopes.includes('session')));
   // A key whose control only some views have (x: the Evidence view's Expand all) is listed on its
-  // page only while that control is there.
+  // page only while that control is there; every page is the page of what works everywhere (f).
   const present = (selector: string) => document.querySelector(selector) !== null;
   // The simple mode lists what answers in it: a hidden screen's keys only while it is open, and
   // never the way to a hidden page (lib/modes.ts).
@@ -38,7 +38,8 @@ export default function ShortcutsDialog({
     ...group,
     shortcuts: group.shortcuts.filter(
       (shortcut) =>
-        listed(group.scope, shortcut) && listedHere(shortcut, here(group.scope), present),
+        listed(group.scope, shortcut) &&
+        listedHere(shortcut, here(group.scope) || group.scope === 'everywhere', present),
     ),
   })).filter((group) => group.shortcuts.length > 0);
 

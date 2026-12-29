@@ -26,7 +26,7 @@ Before each shell command a session runs, Vitrine checks it against the **Patter
 
 ## Where you see it
 
-In Advanced mode the Sessions page shows the slot over its list, with a panel that lists each slot, has **Release** and **Keep** for a hold, and changes the count. The row of a session that holds one or waits says so.
+In Advanced mode the foot of the sidebar shows how many slots are held while one is held or waited for; at other times **Heavy slot** is under **More pages** there. Either opens a panel that lists each slot, has **Release** and **Keep** for a hold, and changes the count. The row of a session that holds one or waits says so.
 
 ```bash
 vitrine slot status        # who holds each slot, who waits

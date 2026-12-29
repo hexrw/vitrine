@@ -23,6 +23,7 @@ import {
   turnOf,
   type Waiting,
 } from './panel';
+import { unlistedAsks } from './todo';
 
 const NOW = 1_000_000;
 
@@ -222,6 +223,59 @@ describe('the one shown', () => {
     const w = from({ dialogs: [dialog('a', 100)] });
     const state = follow(PANEL_START, w, NOW);
     expect(skipped(state, w).shown?.key).toBe(state.shown?.key ?? '');
+  });
+});
+
+describe('a session that asks before Claude has started', () => {
+  const hosted = (id: string, over: Partial<HostedSession>) =>
+    ({
+      id: `h-${id}`,
+      claudeSessionId: id,
+      title: `Session ${id}`,
+      state: 'running',
+      status: null,
+      dialog: null,
+      archivedAt: null,
+      startedAt: 50,
+      ...over,
+    }) as unknown as HostedSession;
+  const w = from({
+    ...THREE,
+    hosted: [
+      hosted('t', {
+        dialog: 'trust',
+        project: { id: 'p1', name: 'shop', forge: null, forgeHost: null, repoPath: null },
+      }),
+      hosted('a', { dialog: 'trust' }),
+      hosted('works', { status: 'busy' }),
+      hosted('gone', { dialog: 'trust', archivedAt: NOW }),
+    ],
+  });
+
+  test('is in the queue as in To do’s list, once, behind those answered here', () => {
+    expect(order(PANEL_START, w)).toEqual(['a', 'b', 'c', 't']);
+    const dialogs = asksNow(w).map((a) => a.dialog);
+    expect(queueOf(PANEL_START, w)).toHaveLength(
+      dialogs.length + unlistedAsks(w.hosted ?? [], dialogs).length,
+    );
+    expect(queueOf(PANEL_START, w).at(-1)).toMatchObject({
+      session: { name: 'Session t', project: 'shop', hostedId: 'h-t' },
+      dialog: { action: 'Asks to trust this folder' },
+      request: null,
+      since: 50,
+      onScreen: true,
+    });
+  });
+
+  test('alone it is shown, and leaves once it is answered in its terminal', () => {
+    const only = from({ hosted: [hosted('t', { dialog: 'trust' })] });
+    const state = follow(PANEL_START, only, NOW);
+    const ask = shownAsk(state, only);
+    expect(ask.onScreen).toBe(true);
+    expect(placeOf(ask.session)).toEqual({ hosted: 'h-t' });
+    const after = follow(state, from({ hosted: [hosted('t', { status: 'busy' })] }), NOW);
+    expect(after.shown).toBeNull();
+    expect(after.said?.text).toBe('Answered elsewhere: Asks to trust this folder');
   });
 });
 

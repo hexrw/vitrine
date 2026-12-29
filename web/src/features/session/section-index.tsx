@@ -171,7 +171,7 @@ export function SectionIndex({
   return (
     <nav
       aria-label="Sections"
-      className="max-xl:glass sticky top-[3.875rem] z-20 mb-6 flex items-center gap-1 rounded-full p-1.5 xl:top-20 xl:mb-0 xl:block xl:max-h-[calc(100dvh-6rem)] xl:overflow-y-auto xl:rounded-none xl:p-0"
+      className="max-xl:glass sticky top-(--bar-h) z-20 mb-6 flex items-center gap-1 p-1.5 xl:top-[calc(var(--bar-h)+0.75rem)] xl:mb-0 xl:block xl:max-h-[calc(100dvh-6rem)] xl:overflow-y-auto xl:rounded-none xl:p-0"
     >
       <Sheet
         open={sheet}
@@ -198,7 +198,7 @@ export function SectionIndex({
         <SheetContent
           side="bottom"
           showCloseButton={false}
-          className="inset-x-2 bottom-2 gap-2 rounded-[2rem] border pb-[max(env(safe-area-inset-bottom),0.75rem)]"
+          className="inset-x-2 bottom-2 gap-2 rounded-lg border pb-[max(env(safe-area-inset-bottom),0.75rem)]"
           onCloseAutoFocus={(event) => {
             const anchor = pending.current;
             if (!anchor) return;
@@ -210,7 +210,7 @@ export function SectionIndex({
           <div aria-hidden="true" className="mx-auto mt-2 h-1.5 w-10 rounded-full bg-fill" />
           <SheetHeader className="flex-row items-center justify-between gap-3 px-5 pt-1 pb-0">
             <div className="grid gap-0.5">
-              <SheetTitle className="text-[1.0625rem]">Sections</SheetTitle>
+              <SheetTitle className="text-base">Sections</SheetTitle>
               <SheetDescription>{shown.length} in this session</SheetDescription>
             </div>
             <SheetClose asChild>
@@ -230,7 +230,7 @@ export function SectionIndex({
                       pending.current = anchor;
                       setSheet(false);
                     }}
-                    className="press flex min-h-11 items-center justify-between gap-3 rounded-2xl px-3.5 py-2 text-[0.9375rem] text-foreground no-underline outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-[current=location]:bg-accent aria-[current=location]:font-semibold"
+                    className="press flex min-h-11 items-center justify-between gap-3 rounded-lg px-3.5 py-2 text-base text-foreground no-underline outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring aria-[current=location]:bg-accent aria-[current=location]:font-semibold"
                   />
                 </li>
               ))}
@@ -249,7 +249,7 @@ export function SectionIndex({
         </SheetContent>
       </Sheet>
       <div className="flex shrink-0 items-center justify-between max-md:order-last xl:mb-2 xl:pl-2">
-        <p className="font-medium text-muted-foreground text-xs max-xl:sr-only">
+        <p className="font-semibold text-muted-foreground text-xs max-xl:sr-only">
           {shown.length} sections
         </p>
         {toggle}
@@ -265,8 +265,8 @@ export function SectionIndex({
               current={i === current}
               onJump={onJump}
               className={cn(
-                'press flex items-baseline justify-between gap-3 whitespace-nowrap rounded-full px-3 py-1.5 text-muted-foreground text-sm no-underline outline-none hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 xl:whitespace-normal xl:rounded-xl xl:px-2.5',
-                'aria-[current=location]:bg-accent aria-[current=location]:font-medium aria-[current=location]:text-foreground xl:aria-[current=location]:bg-card xl:aria-[current=location]:shadow-card',
+                'press flex items-baseline justify-between gap-3 whitespace-nowrap rounded-sm px-3 py-1 text-muted-foreground text-sm no-underline outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring xl:whitespace-normal xl:rounded-lg xl:px-2.5',
+                'aria-[current=location]:bg-accent aria-[current=location]:font-semibold aria-[current=location]:text-foreground',
               )}
             />
           </li>

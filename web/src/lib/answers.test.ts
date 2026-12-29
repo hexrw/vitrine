@@ -8,7 +8,6 @@ import type {
 } from '@shared/types';
 import {
   answerPlan,
-  answersOnTheirWay,
   canChange,
   deliveryWord,
   dialogPlan,
@@ -171,22 +170,6 @@ describe('answers on their way', () => {
     ]);
     expect(ANSWER.waiting(2)).toBe('2 answers waiting to be sent with the next prompt');
     expect(ANSWER.waiting(1)).toBe('1 answer waiting to be sent with the next prompt');
-  });
-
-  test('on To do one stands as its row; more, of one session or several, fold into one line', () => {
-    const none = answersOnTheirWay([]);
-    expect([none.total, none.folds]).toEqual([0, false]);
-    const one = answersOnTheirWay([waiting('a', 's1', 1)]);
-    expect([one.total, one.folds]).toEqual([1, false]);
-    const ofOne = answersOnTheirWay([waiting('a', 's1', 1), waiting('b', 's1', 2)]);
-    expect([ofOne.groups.length, ofOne.total, ofOne.folds]).toEqual([1, 2, true]);
-    const three = answersOnTheirWay([
-      waiting('a', 's1', 1),
-      waiting('b', 's2', 2),
-      waiting('c', 's3', 3),
-    ]);
-    expect([three.groups.length, three.total, three.folds]).toEqual([3, 3, true]);
-    expect(ANSWER.waitingFold(three.total)).toBe('3 answers wait to go with the next prompt');
   });
 
   test('only an answer that waits can be changed; its state in words, also in its history', () => {

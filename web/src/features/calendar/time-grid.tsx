@@ -105,7 +105,7 @@ export function TimeGrid({
   const nowMinute = nowDate.getHours() * 60 + nowDate.getMinutes();
 
   return (
-    <div className="card overflow-hidden" data-calendar-grid={view}>
+    <div className="border-y" data-calendar-grid={view}>
       <div className="grid border-b" style={{ gridTemplateColumns: cols }}>
         <div />
         {days.map((day) => (
@@ -132,7 +132,7 @@ export function TimeGrid({
         data-calendar-band=""
       >
         <div
-          className="flex items-center justify-end pr-1.5 text-[0.625rem] text-muted-foreground"
+          className="flex items-center justify-end pr-1.5 text-muted-foreground text-xs"
           style={{ gridColumn: 1, gridRow: `1 / span ${Math.max(1, band.rows)}` }}
         >
           {CALENDAR.allDay}
@@ -144,7 +144,7 @@ export function TimeGrid({
             tabIndex={-1}
             aria-label={CALENDAR.newAllDay(dayLabel(day.start, now))}
             onClick={() => onNewAllDay(day)}
-            className="border-l hover:bg-accent/50"
+            className="border-l hover:bg-fill"
             style={{ gridColumn: i + 2, gridRow: `1 / span ${Math.max(1, band.rows)}` }}
           />
         ))}
@@ -163,13 +163,13 @@ export function TimeGrid({
           />
         ))}
       </div>
-      <div ref={body} className="relative max-h-[calc(100dvh-15rem)] min-h-64 overflow-y-auto">
+      <div ref={body} className="relative max-h-[calc(100dvh-11rem)] min-h-64 overflow-y-auto">
         <div className="grid" style={{ gridTemplateColumns: cols, height: GRID_HEIGHT }}>
           <div className="relative" aria-hidden="true">
             {HOURS.map((h) => (
               <span
                 key={h}
-                className="absolute right-1.5 -translate-y-1/2 text-[0.625rem] text-muted-foreground tabular-nums"
+                className="absolute right-1.5 -translate-y-1/2 fact"
                 style={{ top: (h + 1) * HOUR_PX }}
               >
                 {slotTimes[(h + 1) * 2]}
@@ -197,7 +197,7 @@ export function TimeGrid({
                       onClick={() => onNew(slotTime(day, i))}
                       onKeyDown={onKeyDown}
                       className={cn(
-                        'block w-full outline-none hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
+                        'block w-full outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
                         i % 2 === 0 && i > 0 && 'border-t',
                         i % 2 === 1 && 'border-t border-dashed border-border/50',
                       )}
@@ -214,7 +214,7 @@ export function TimeGrid({
                     block
                     showTime={p.height >= 40}
                     className={cn(
-                      'absolute z-10 shadow-xs',
+                      'absolute z-10',
                       p.startsBefore && 'rounded-t-none',
                       p.endsAfter && 'rounded-b-none',
                     )}
@@ -232,8 +232,8 @@ export function TimeGrid({
                     style={{ top: px(nowMinute) }}
                     data-calendar-now=""
                   >
-                    <span className="-ml-1 size-2 rounded-full bg-destructive" aria-hidden="true" />
-                    <span className="h-0.5 flex-1 bg-destructive" aria-hidden="true" />
+                    <span className="-ml-1 size-2 rounded-full bg-foreground" aria-hidden="true" />
+                    <span className="h-px flex-1 bg-foreground" aria-hidden="true" />
                     <span className="sr-only">{CALENDAR.now}</span>
                   </div>
                 )}

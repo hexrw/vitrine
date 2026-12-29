@@ -11,8 +11,10 @@ The chat shows the session's conversation and a box that types into the session,
 ## Send
 
 1. Open the session and its **Chat** view (T switches between chat and terminal).
-2. Write in the box (**Message Claude…**). Shift+Enter adds a line; the up arrow brings back earlier prompts.
+2. Write in the box at the bottom (**Message Claude**). Shift+Enter adds a line; the up arrow brings back earlier prompts. At its right edge the box says which model the session runs on, and its mode when it is not the usual one.
 3. Press Enter or **Send**.
+
+In a chat with nothing said yet, the lines over the box are what the project's last three sessions were started with: press one to put it in the box.
 
 - A sleeping session wakes first: the box says "Sleeping: sending wakes it".
 - While Claude works, your message waits its turn ("Waits its turn: sent while Claude worked").

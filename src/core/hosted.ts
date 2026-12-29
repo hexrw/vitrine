@@ -44,7 +44,13 @@ const STATES: readonly HostedState[] = ['running', 'exited', 'sleeping'];
 const EXIT_REASONS: readonly HostedExitReason[] = ['stopped', 'exited', 'crashed', 'untrusted'];
 const ORIGINS: readonly HostedOrigin[] = ['new', 'resume', 'herdr'];
 const SLEPT: readonly HostedSleptWhy[] = ['idle', 'archived', 'wake-up', 'asked'];
-export const ARCHIVED_WHY: readonly ArchivedWhy[] = ['owner', 'untouched', 'gone', 'self'];
+export const ARCHIVED_WHY: readonly ArchivedWhy[] = [
+  'owner',
+  'untouched',
+  'gone',
+  'self',
+  'routine',
+];
 
 /** What a viewer sees of a record; `live` adds what only the daemon and Claude know. */
 export function toHosted(

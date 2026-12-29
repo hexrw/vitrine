@@ -14,7 +14,7 @@ import { cn } from '@/lib/utils';
 
 function Code({ children }: { children: ReactNode }) {
   return (
-    <code className="break-all rounded-md bg-card px-1.5 font-mono text-[0.78125rem] leading-5">
+    <code className="break-all rounded-md bg-card px-1.5 font-mono text-xs leading-5">
       {children}
     </code>
   );
@@ -23,7 +23,7 @@ function Code({ children }: { children: ReactNode }) {
 function PartList({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-1">
-      <h4 className="font-medium text-sm">{title}</h4>
+      <h4 className="font-semibold text-sm">{title}</h4>
       <ul className="grid grid-cols-[minmax(0,1fr)] gap-1.5 text-sm">{children}</ul>
     </div>
   );
@@ -71,8 +71,8 @@ export function RunsCode({
       aria-label={PLUGINS.runs}
       data-plugin-runs=""
       className={cn(
-        'grid grid-cols-[minmax(0,1fr)] gap-3 rounded-xl px-3.5 py-3',
-        parts === 0 ? 'bg-fill/70' : 'bg-tint text-tint-ink',
+        'grid grid-cols-[minmax(0,1fr)] gap-3 rounded-md px-3 py-2',
+        parts === 0 ? 'bg-fill' : 'bg-fill-strong',
         className,
       )}
     >
@@ -218,7 +218,7 @@ export function CommandOutput({ message, output }: { message: string; output: st
       {output && output.trim() !== message.trim() && (
         <>
           <span className="text-muted-foreground text-xs">{PLUGINS.output}</span>
-          <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-muted px-3 py-2 font-mono text-[0.75rem] leading-relaxed">
+          <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-md bg-(--code-bg) px-3 py-2 font-mono text-xs leading-relaxed">
             {output}
           </pre>
         </>

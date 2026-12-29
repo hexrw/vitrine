@@ -25,6 +25,7 @@ import {
 } from './fixture.ts';
 import { hostedHeaders } from './hosted.ts';
 import { resetState } from './reset.ts';
+import { openLine } from './todo-frame.ts';
 
 test.beforeAll(resetState);
 
@@ -37,6 +38,15 @@ const showEntry = (page: Page, name: string) =>
 
 const rows = (page: Page) => page.getByRole('main').locator('li[data-suggestion]');
 const row = (page: Page, text: string) => rows(page).filter({ hasText: text });
+/** Chooses a value of one of the page's filters, then closes the menu. */
+const filterBy = async (page: Page, group: string, value: string | RegExp) => {
+  await page.getByRole('button', { name: /^Filters/ }).click();
+  await page
+    .getByRole('group', { name: group, exact: true })
+    .getByRole('menuitemradio', { name: value, exact: typeof value === 'string' })
+    .click();
+  await page.keyboard.press('Escape');
+};
 const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true });
 
 test('Improvements: the entry, the tabs’ counts, a filter and the search, details by keyboard, Withdraw, the session’s block', async ({
@@ -50,19 +60,18 @@ test('Improvements: the entry, the tabs’ counts, a filter and the search, deta
   await expect(page).toHaveURL(/\/improvements$/);
   await expect(page.getByRole('heading', { name: 'Improvements', level: 1 })).toBeVisible();
 
-  // The tabs: New (the tab in view), Proposed (the batch's), Withdrawn, All; each with its count.
+  // One row of tabs: New (in view) and Proposed (the batch's) with their counts, then the views.
   await expect(tab(page, 'New 4')).toHaveAttribute('data-state', 'active');
-  await expect(tab(page, 'Withdrawn 1')).toBeVisible();
   await expect(tab(page, 'Proposed 3')).toBeVisible();
-  await expect(tab(page, 'All 8')).toBeVisible();
+  await expect(page.getByRole('tablist')).toHaveCount(1);
+  await expect(page.getByRole('tab')).toHaveCount(5);
   await expect(rows(page)).toHaveCount(4);
   // The checkout session's repeat links to the first; Vitrine's own names no session.
   await expect(row(page, SESSIONS.checkout.name)).toContainText('Same as an earlier suggestion');
   await expect(row(page, SUGGESTIONS.vitrine.text)).toContainText('Vitrine, from a repeat');
 
   // A filter: Vitrine's own only, then every source again.
-  await page.getByRole('combobox', { name: 'Source' }).click();
-  await page.getByRole('option', { name: 'Vitrine', exact: true }).click();
+  await filterBy(page, 'Source', 'Vitrine');
   await expect(rows(page)).toHaveCount(1);
   await expect(rows(page)).toContainText(SUGGESTIONS.vitrine.text);
   await page.getByRole('button', { name: 'Clear filters' }).click();
@@ -75,26 +84,35 @@ test('Improvements: the entry, the tabs’ counts, a filter and the search, deta
   const skill = row(page, SUGGESTIONS.skill.text);
   await expect(skill).toContainText('Skill: review');
 
-  // Its details by keyboard: Enter on the row opens them.
+  // The only line is the current one, and its detail stands beside the list without a press.
   const button = skill.locator('[data-suggestion-row]');
-  await button.focus();
-  await expect(button).toBeFocused();
-  await page.keyboard.press('Enter');
-  await expect(button).toHaveAttribute('aria-expanded', 'true');
-  await expect(skill).toContainText(SUGGESTIONS.skill.what);
-  await expect(skill).toContainText(SUGGESTIONS.skill.why);
-  await expect(skill.locator('dl').getByRole('link', { name: SESSIONS.cart.name })).toBeVisible();
+  await expect(button).toHaveAttribute('aria-current', 'true');
+  const detail = page.locator('[data-suggestion-detail]');
+  await expect(detail).toContainText(SUGGESTIONS.skill.what);
+  await expect(detail).toContainText(SUGGESTIONS.skill.why);
+  await expect(detail.locator('dl').getByRole('link', { name: SESSIONS.cart.name })).toBeVisible();
+  // Two lines, 46 px. The keys j and k change the detail at once.
+  expect(Math.round((await button.boundingBox())?.height ?? 0)).toBe(46);
+  await search.fill('');
+  await rows(page).first().locator('[data-suggestion-row]').focus();
+  const at = await detail.getAttribute('data-suggestion-detail');
+  await page.keyboard.press('j');
+  await expect(detail).not.toHaveAttribute('data-suggestion-detail', at ?? '');
+  await search.fill('rule goes');
+  await expect(rows(page)).toHaveCount(1);
 
   // Withdraw, the details' button: it leaves New for Withdrawn.
-  await skill.getByRole('button', { name: 'Withdraw', exact: true }).click();
+  await detail.getByRole('button', { name: 'Withdraw', exact: true }).click();
   await expect(page.getByText('Withdrawn', { exact: true }).first()).toBeVisible();
   await expect(tab(page, 'New 3')).toBeVisible();
-  await expect(tab(page, 'Withdrawn 2')).toBeVisible();
   await expect(rows(page)).toHaveCount(0);
   await search.fill('');
-  await tab(page, 'Withdrawn 2').click();
+  // The other states are in the filters; the one chosen has a tab while it is in view.
+  await filterBy(page, 'State', /^Withdrawn/);
+  await expect(tab(page, 'Withdrawn 2')).toHaveAttribute('data-state', 'active');
   await expect(rows(page)).toHaveCount(2);
-  await expect(row(page, SUGGESTIONS.skill.text)).toContainText('Withdrawn');
+  await row(page, SUGGESTIONS.skill.text).locator('[data-suggestion-row]').click();
+  await expect(detail).toContainText('Withdrawn by you');
   // A withdrawn one's menu offers Withdraw no more.
   await row(page, SUGGESTIONS.skill.text)
     .getByRole('button', { name: /: more$/ })
@@ -134,48 +152,60 @@ test('Improvements: a reviewer’s batch from To do, Approve by key, Edit, Rejec
   const entry = page.locator('[data-todo-improvements]');
   await expect(entry).toHaveCount(1);
   await expect(entry).toContainText(BATCH_TODO);
-  await entry.getByRole('link', { name: 'Decide' }).click();
+  await (await openLine(page, entry)).getByRole('link', { name: 'Decide' }).click();
   await expect(page).toHaveURL(/\/improvements\?.*view=batches/);
   await expect(page.getByRole('tab', { name: 'Batches', exact: true })).toHaveAttribute(
     'data-state',
     'active',
   );
 
-  // The batch: its count by target, then three cards, each by its heading.
-  const cards = page.getByRole('main').locator('li[data-change]');
-  await expect(cards).toHaveCount(3);
+  // The batch: its count by target, then three lines, each by its heading; a press shows its change.
+  const lines = page.getByRole('main').locator('li[data-change-line]');
+  await expect(lines).toHaveCount(3);
   await expect(page.locator('[data-batch-head]').first()).toContainText(
     '3 changes to decide: 2 Global instructions, 1 Project instructions',
   );
-  const card = (heading: string) => cards.filter({ hasText: `under “${heading}”` });
+  const line = (heading: string) => lines.filter({ hasText: `under “${heading}”` });
+  const card = (heading: string) =>
+    page.locator('article[data-change]').filter({ hasText: `under “${heading}”` });
+  const show = (heading: string) => line(heading).locator('[data-change-focus]').click();
   const plain = card(BATCH.plain.heading);
   const weak = card(BATCH.weakens.heading);
   const vitrine = card(BATCH.vitrine.heading);
+  await expect(page.locator('article[data-change]')).toHaveCount(1);
+  await show(BATCH.weakens.heading);
   await expect(weak.locator('[data-line="removed"]')).toContainText(BATCH.weakens.replaces);
   await expect(weak.locator('[data-line="added"]')).toContainText(BATCH.weakens.draft);
   await expect(weak.locator('[data-flag="weakens"]')).toBeVisible();
   await expect(weak.locator('[data-flag="replaces"]')).toBeVisible();
+  await show(BATCH.vitrine.heading);
   await expect(vitrine.locator('[data-flag="vitrine"]')).toBeVisible();
+  await show(BATCH.plain.heading);
   await expect(plain).toContainText('Reviewer: Accepted.');
   await expect(plain.getByRole('link', { name: SESSIONS.checkout.name })).toBeVisible();
 
-  // Approve by key: a on the card in focus.
-  await vitrine.locator('[data-change-focus]').focus();
+  // Approve by key: a on the line in focus. The next one that waits takes its place.
+  await line(BATCH.vitrine.heading).locator('[data-change-focus]').focus();
   await page.keyboard.press('a');
-  await expect(vitrine).toHaveAttribute('data-change-state', 'approved');
+  await expect(line(BATCH.vitrine.heading)).toHaveAttribute('data-change-state', 'approved');
+  await expect(vitrine).toHaveCount(0);
+  await show(BATCH.vitrine.heading);
   await expect(vitrine.locator('[data-approved-text]')).toContainText(BATCH.vitrine.draft);
 
   // Edit: the drafted text in a field; saving approves the owner's words.
+  await show(BATCH.plain.heading);
   await plain.getByRole('button', { name: 'Edit', exact: true }).click();
   const field = plain.getByRole('textbox', { name: 'The text to approve' });
   await expect(field).toHaveValue(BATCH.plain.draft);
   await field.fill(BATCH_EDITED);
   await plain.getByRole('button', { name: 'Save and approve' }).click();
-  await expect(plain).toHaveAttribute('data-change-state', 'approved');
+  await expect(line(BATCH.plain.heading)).toHaveAttribute('data-change-state', 'approved');
+  await show(BATCH.plain.heading);
   await expect(plain.locator('[data-approved-text]')).toContainText(BATCH_EDITED);
   await expect(plain).toContainText('Applying comes later; copy the text to use it now.');
 
   // Reject with a quick choice.
+  await show(BATCH.weakens.heading);
   await weak.getByRole('button', { name: 'Reject', exact: true }).click();
   await weak.locator('[data-quick="too-specific"]').click();
   await weak.getByRole('button', { name: 'Reject', exact: true }).click();
@@ -184,6 +214,7 @@ test('Improvements: a reviewer’s batch from To do, Approve by key, Edit, Rejec
   await expect(page.locator('[data-batch-head]').first()).toContainText('Every change decided');
 
   // The approved text, copied.
+  await show(BATCH.plain.heading);
   await plain.getByRole('button', { name: 'Copy the text' }).click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(BATCH_EDITED);
 
@@ -227,10 +258,9 @@ test('Improvements: with improveApply on, Apply names the file and writes the ap
   expect(on.ok()).toBe(true);
 
   await page.goto('/improvements?view=batches');
-  const plain = page
-    .getByRole('main')
-    .locator('li[data-change]')
-    .filter({ hasText: `under “${BATCH.plain.heading}”` });
+  const under = { hasText: `under “${BATCH.plain.heading}”` };
+  await page.locator('li[data-change-line]').filter(under).locator('[data-change-focus]').click();
+  const plain = page.locator('article[data-change]').filter(under);
   await expect(plain).toHaveAttribute('data-change-state', 'approved');
   await expect(plain.locator('[data-apply-state="ready"]')).toContainText('claude/CLAUDE.md');
 
@@ -323,12 +353,13 @@ test('Improvements: Audit now from the palette, the last audit’s line, and its
   await expect(audit).toContainText('Your own instructions: 1 finding');
 
   // The finding is a new suggestion like any other, with where it is and what is wrong there.
-  await page.getByRole('tab', { name: 'Suggestions', exact: true }).click();
+  await page.getByRole('tab', { name: /^New \d+$/ }).click();
   const found = row(page, AUDIT_FINDING.change);
   await expect(found).toContainText('Prompt audit');
   await found.locator('[data-suggestion-row]').click();
-  await expect(found).toContainText(AUDIT_FINDING.problem);
-  await expect(found).toContainText('claude/CLAUDE.md, lines 3-4');
+  const detail = page.locator('[data-suggestion-detail]');
+  await expect(detail).toContainText(AUDIT_FINDING.problem);
+  await expect(detail).toContainText('claude/CLAUDE.md, lines 3-4');
   await page.goto('/inbox');
   await expect(page.getByRole('main')).toContainText('Prompt audit: 1 finding');
   expect(errors).toEqual([]);

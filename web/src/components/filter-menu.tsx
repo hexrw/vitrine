@@ -22,11 +22,14 @@ import { cn } from '@/lib/utils';
 export function FilterMenu({
   groups,
   switches = [],
+  icon,
   className,
 }: {
   groups: readonly FilterGroup[];
   /** Filters that are on or off, over the groups. */
   switches?: readonly FilterSwitch[];
+  /** In a page's bar: the icon alone, with this tooltip; a dot on it while a filter is on. */
+  icon?: string;
   className?: string;
 }) {
   const on = filtersOn(groups, switches);
@@ -34,15 +37,30 @@ export function FilterMenu({
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
-          variant="secondary"
-          size="sm"
+          variant={icon ? 'ghost' : 'secondary'}
+          size={icon ? 'icon-sm' : 'sm'}
+          // `f` presses it on a page without an `f` of its own (features/shortcuts/line-menu.ts).
+          data-page-filters=""
           aria-label={FILTERS.count(on)}
-          title={filtersText(groups, switches) || undefined}
-          className={cn('h-7 bg-fill px-3', on > 0 && 'bg-tint text-tint-ink', className)}
+          title={[icon, filtersText(groups, switches)].filter(Boolean).join('\n') || undefined}
+          className={cn(
+            icon
+              ? 'relative text-glass-ink-soft hover:text-glass-ink pointer-coarse:size-11'
+              : 'h-7 bg-fill px-3',
+            !icon && on > 0 && 'bg-tint text-tint-ink',
+            className,
+          )}
         >
           <ListFilter aria-hidden="true" />
-          {FILTERS.name}
-          {on > 0 && <span className="tabular-nums">{on}</span>}
+          {!icon && FILTERS.name}
+          {!icon && on > 0 && <span className="tabular-nums">{on}</span>}
+          {icon && on > 0 && (
+            <span
+              aria-hidden="true"
+              data-filters-on=""
+              className="absolute top-1 right-1 size-1.5 rounded-full bg-link pointer-coarse:top-2.5 pointer-coarse:right-2.5"
+            />
+          )}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-64">

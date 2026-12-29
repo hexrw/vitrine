@@ -54,7 +54,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -115,11 +114,20 @@ const ICONS = {
   delete: Trash2,
 } satisfies Partial<Record<VaultEntryAction, unknown>>;
 
-function Frame({ actions, children }: { actions?: ReactNode; children: ReactNode }) {
+function Frame({
+  about = true,
+  actions,
+  children,
+}: {
+  /** What the vault is, said until it is open. */
+  about?: boolean;
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <PageFrame crumb={VAULT_PAGE} underBoard={false} actions={actions}>
       <PageTitle>{VAULT_PAGE}</PageTitle>
-      <p className="mt-1 max-w-[70ch] text-muted-foreground">{VAULT.description}</p>
+      {about && <p className="max-w-[70ch] px-1 text-muted-foreground">{VAULT.description}</p>}
       {children}
     </PageFrame>
   );
@@ -191,7 +199,7 @@ export function VaultPage() {
   if (isPairedDevice())
     return (
       <Frame>
-        <p className="mt-6 text-muted-foreground text-sm">{REMOTE.vaultOnMac}</p>
+        <p className="mt-3 px-1 text-muted-foreground text-sm">{REMOTE.vaultOnMac}</p>
       </Frame>
     );
   if (settings.isPending) return <Frame>{null}</Frame>;
@@ -210,7 +218,7 @@ export function VaultPage() {
   if (status.error)
     return (
       <Frame>
-        <p className="mt-6 text-destructive text-sm" role="alert">
+        <p className="mt-3 px-1 text-destructive text-sm" role="alert">
           {VAULT.failed.load}: {status.error.message}
         </p>
       </Frame>
@@ -451,6 +459,7 @@ function VaultOpen({
 
   return (
     <Frame
+      about={false}
       actions={
         <div className="flex items-center gap-1.5">
           <Button size="sm" variant="outline" onClick={openNew}>
@@ -481,7 +490,7 @@ function VaultOpen({
           </Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button size="icon" variant="outline" aria-label={ROW_MENU.menuFor(VAULT_PAGE)}>
+              <Button size="icon-sm" variant="outline" aria-label={ROW_MENU.menuFor(VAULT_PAGE)}>
                 <MoreHorizontal aria-hidden="true" />
               </Button>
             </DropdownMenuTrigger>
@@ -516,12 +525,12 @@ function VaultOpen({
       }
     >
       {lockAt && (
-        <p className="mt-2 text-muted-foreground text-sm" data-vault-locks-at="">
+        <p className="px-1 text-muted-foreground text-xs" data-vault-locks-at="">
           {VAULT.header.locksAt(lockAt)}
         </p>
       )}
       {status.unlockedBy === 'recovery' && (
-        <p className="mt-3 flex max-w-[70ch] flex-wrap items-center gap-2 rounded-md border border-waiting-ink/40 bg-tint/30 px-3 py-2 text-sm">
+        <p className="mt-2 flex max-w-[70ch] flex-wrap items-center gap-2 border-y px-1 py-2 text-sm text-waiting-ink">
           {VAULT.header.byRecovery}
           <Button size="sm" variant="outline" onClick={() => setPasswordOpen(true)}>
             {VAULT.header.changePassword}
@@ -533,7 +542,7 @@ function VaultOpen({
           <MailboxesOff />
         </div>
       )}
-      <div className="mt-5 flex flex-wrap items-center gap-2">
+      <div className="mt-2 flex flex-wrap items-center gap-2">
         <Tabs
           value={current?.id ?? ''}
           onValueChange={(v) => {
@@ -545,7 +554,7 @@ function VaultOpen({
             {vaults.map((v) => (
               <TabsTrigger key={v.id} value={v.id} data-vault-tab={v.global ? 'global' : v.id}>
                 {vaultLabel(v, projectName)}
-                <span className="text-muted-foreground text-xs tabular-nums">{v.entries ?? 0}</span>
+                <span className="fact">{v.entries ?? 0}</span>
               </TabsTrigger>
             ))}
           </TabsList>
@@ -556,7 +565,7 @@ function VaultOpen({
         </Button>
       </div>
       {current && (
-        <p className="mt-2 flex flex-wrap items-center gap-2 text-muted-foreground text-sm">
+        <p className="mt-1 flex flex-wrap items-center gap-2 px-1 text-muted-foreground text-xs">
           {vaultScope(current, projectName)}
           {emptyVault && (
             <Button
@@ -570,7 +579,7 @@ function VaultOpen({
           )}
         </p>
       )}
-      <div className="relative mt-4 max-w-md">
+      <div className="relative mt-2 max-w-md">
         <Search
           aria-hidden="true"
           className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
@@ -586,20 +595,20 @@ function VaultOpen({
         />
       </div>
       {entriesAnswer.error && !closedVault(entriesAnswer.error) ? (
-        <p className="mt-6 text-destructive text-sm" role="alert">
+        <p className="mt-3 px-1 text-destructive text-sm" role="alert">
           {VAULT.failed.load}: {entriesAnswer.error.message}
         </p>
       ) : entriesAnswer.isPending ? null : inVault.length === 0 ? (
-        <EmptyLine className="mt-6">{VAULT.list.empty}</EmptyLine>
+        <EmptyLine className="mt-2">{VAULT.list.empty}</EmptyLine>
       ) : shown.length === 0 ? (
-        <EmptyLine className="mt-6">{VAULT.list.noMatch(q.trim())}</EmptyLine>
+        <EmptyLine className="mt-2">{VAULT.list.noMatch(q.trim())}</EmptyLine>
       ) : (
         <>
-          <p className="mt-3 text-muted-foreground text-xs" data-vault-count="">
+          <p className="mt-2 px-1 text-muted-foreground text-xs" data-vault-count="">
             {VAULT.list.count(shown.length, inVault.length)}
           </p>
           <ul
-            className="card mt-2 divide-y overflow-hidden"
+            className="mt-1 border-t pt-1"
             aria-label={labelOf(current?.id ?? '')}
             data-vault-entries=""
           >
@@ -609,19 +618,19 @@ function VaultOpen({
                 <li
                   key={e.id}
                   data-vault-row={e.id}
-                  className="group/row flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:px-5"
+                  className="group/row flex min-h-(--row-two-h) flex-wrap items-center gap-x-3 gap-y-1 rounded-sm px-1 hover:bg-fill"
                   {...menu.triggers(e)}
                 >
                   <div className="min-w-0 flex-1">
                     <Button
                       variant="link"
-                      className="h-auto p-0 font-semibold text-[0.9375rem] text-foreground"
+                      className="h-auto p-0 font-normal text-foreground text-sm"
                       onClick={() => act(e, 'open')}
                     >
                       {row.name}
                     </Button>
                     {(row.site || row.username) && (
-                      <p className="flex flex-wrap gap-x-2 text-muted-foreground text-sm">
+                      <p className="flex flex-wrap gap-x-2 text-muted-foreground text-xs">
                         {row.site && <span className="break-all">{row.site}</span>}
                         {row.site && row.username && <span aria-hidden="true">·</span>}
                         {row.username && <span className="break-all">{row.username}</span>}
@@ -629,15 +638,18 @@ function VaultOpen({
                     )}
                   </div>
                   {row.mailbox && (
-                    <Badge variant="secondary" data-vault-kind="mailbox">
-                      <Mail aria-hidden="true" />
+                    <span
+                      className="inline-flex items-center gap-1 text-muted-foreground text-xs"
+                      data-vault-kind="mailbox"
+                    >
+                      <Mail aria-hidden="true" className="size-3.5" />
                       {VAULT.mailbox.kind}
-                    </Badge>
+                    </span>
                   )}
                   {row.has2fa && (
-                    <Badge variant="secondary" data-vault-has-2fa="">
+                    <span className="text-muted-foreground text-xs" data-vault-has-2fa="">
                       {VAULT.list.has2fa}
-                    </Badge>
+                    </span>
                   )}
                   <div className="flex items-center gap-1">
                     {entryButtons(e).map((action) => (

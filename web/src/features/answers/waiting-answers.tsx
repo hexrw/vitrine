@@ -173,7 +173,9 @@ export function WaitingAnswers({
           </Button>
         )}
       </div>
-      {plan?.note && waiting.length > 0 && <p className="text-waiting-ink text-xs">{plan.note}</p>}
+      {plan?.note && waiting.length > 0 && (
+        <p className="text-muted-foreground text-xs">{plan.note}</p>
+      )}
       <ul className="grid gap-3">
         {items.map((item) => (
           // By its id alone: a delivery that changes meanwhile must not replace a field being written in.

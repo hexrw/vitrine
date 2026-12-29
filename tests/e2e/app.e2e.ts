@@ -30,6 +30,7 @@ import {
   TRASHED_ITEM,
   WORK_ITEMS,
 } from './fixture.ts';
+import { keysReady } from './keys.ts';
 import { resetState } from './reset.ts';
 import { wholeAnswer } from './whole-answer.ts';
 
@@ -153,17 +154,6 @@ const loaded = (img: Locator) =>
 const itemMenu = (scope: Locator | Page, title: string) =>
   scope.getByRole('button', { name: `More for “${title}”: edit, move or remove`, exact: true });
 
-/** Waits until the app's shortcuts answer: their module loads after the first paint. */
-async function keysReady(page: Page): Promise<void> {
-  const overlay = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
-  await expect(async () => {
-    await page.keyboard.press('?');
-    await expect(overlay).toBeVisible({ timeout: 1000 });
-  }).toPass();
-  await page.keyboard.press('Escape');
-  await expect(overlay).toBeHidden();
-}
-
 /** The address the server runs at, for pages opened outside the test's own context. */
 const baseURL = () => String(test.info().project.use.baseURL);
 
@@ -243,7 +233,7 @@ test('Everything: the toolbar’s controls share a height, the filters one menu;
     bar.getByRole('button', { name: /^Unread/ }),
     filters,
   ];
-  for (const one of controls) expect((await one.boundingBox())?.height).toBe(32);
+  for (const one of controls) expect((await one.boundingBox())?.height).toBe(28);
 
   // On in the menu, counted on the button, kept in the address as before.
   await filters.click();
@@ -299,7 +289,7 @@ test('a session opens on its overview with every row collapsed', async ({ page }
     }),
   ).toBeVisible();
   await expect(
-    main.getByRole('link', { name: WORK_ITEMS.cart.key, exact: true, disabled: false }),
+    main.getByRole('link', { name: having(`${WORK_ITEMS.cart.key} ${WORK_ITEMS.cart.title}`) }),
   ).toBeVisible();
 
   for (const name of ['Before and After', 'Flow', 'Plan']) {
@@ -308,7 +298,11 @@ test('a session opens on its overview with every row collapsed', async ({ page }
     // Several rows: every one is closed, so no tile has loaded yet.
     await expect(main.locator('[aria-expanded="true"]')).toHaveCount(0);
   }
-  await expect(main.getByRole('button', { name: having(CART_ITEMS.before) })).toHaveCount(0);
+  // The pictures at the page's top aside, which are what proves the work.
+  await showEntry(page, 'Evidence');
+  await expect(
+    row(page, 'Before and After').getByRole('button', { name: having(CART_ITEMS.before) }),
+  ).toHaveCount(0);
   // An entry that is one block shows what is in it at once.
   for (const name of ['Changes', 'Usage', 'Activity']) {
     await showEntry(page, name);
@@ -564,7 +558,9 @@ test('the day view, usage, projects and a work item', async ({ page }) => {
   await page.getByRole('radio', { name: 'By project' }).click();
   await expect(page).toHaveURL(/by=project/);
   await expect(
-    page.getByRole('main').getByRole('table').getByText(PROJECTS.shop, { exact: true }),
+    page
+      .getByRole('region', { name: 'Working time and turns' })
+      .getByText(PROJECTS.shop, { exact: true }),
   ).toBeVisible();
 
   await page.goto('/projects');
@@ -580,7 +576,7 @@ test('the day view, usage, projects and a work item', async ({ page }) => {
   await openSession(page, SESSIONS.cart.id);
   await page
     .getByRole('main')
-    .getByRole('link', { name: WORK_ITEMS.cart.key, exact: true, disabled: false })
+    .getByRole('link', { name: having(`${WORK_ITEMS.cart.key} ${WORK_ITEMS.cart.title}`) })
     .click();
   await expect(page).toHaveURL(/\/w\//);
   await expect(page.getByRole('heading', { level: 1 })).toContainText(WORK_ITEMS.cart.title);
@@ -649,7 +645,9 @@ test('the data page browses a table, runs a SELECT and refuses a write', async (
   await page.goto('/data');
   await expect(page.getByRole('heading', { level: 1, name: 'Data' })).toBeVisible();
   await page.getByRole('button', { name: /^sessions \d+$/ }).click();
-  await expect(page.getByRole('heading', { level: 2, name: 'sessions' })).toBeVisible();
+  await expect(
+    page.getByRole('main').getByRole('heading', { level: 2, name: 'sessions' }),
+  ).toBeVisible();
   const rows = page.getByRole('table', { name: /Rows of sessions/ });
   await expect(rows.getByText(SESSIONS.shipping.name)).toBeVisible();
 
@@ -721,7 +719,9 @@ test('keyboard: the shortcuts overlay and a few shortcuts', async ({ page }) => 
   // X is Evidence's Expand all, so it answers while that entry shows; it opens the Work rows too.
   await showEntry(page, 'Evidence');
   await page.keyboard.press('x');
-  await expect(page.getByRole('button', { name: `Enlarge: ${CART_ITEMS.before}` })).toBeVisible();
+  await expect(
+    row(page, 'Before and After').getByRole('button', { name: `Enlarge: ${CART_ITEMS.before}` }),
+  ).toBeVisible();
   await showEntry(page, 'Work');
   await expect(row(page, 'Plan').getByRole('button').first()).toHaveAttribute(
     'aria-expanded',

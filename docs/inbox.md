@@ -6,8 +6,8 @@ What happened and is worth knowing, as notifications the owner reads, dismisses 
 |---|---|
 | `src/core/inbox.ts` | The notification: raising (`raiseNotification`, `raiseQuietly`), what sessions and the API send (`sendNotification`), the list, the counts, the marks, the hourly expiry |
 | `src/shared/inbox-kinds.ts` | Every kind: its label, default severity, on or off by default, who raises it; the pages a notification may point at |
-| `src/server/inbox-routes.ts` | `/api/inbox`: the list, sending from outside, read and dismiss |
-| `src/server/inbox-events.ts` | What the web server notices itself (a new schema, the daemon started anew, a session resumed, the life cycle sweep, plugins behind, caches running out, sessions in herdr to import) |
+| `src/server/inbox-routes.ts` | `/api/inbox`: the list, its views and search, sending from outside, read and dismiss; which acts a paired device gets |
+| `src/server/inbox-events.ts` | What the web server notices itself (a new schema, the daemon started anew, a session resumed, the life cycle sweep, plugins behind, caches running out, work that finished with nobody looking, sessions in herdr to import), and the pass that marks what is settled read |
 | `src/cli/notify.ts` | `vitrine notify` |
 | `web/src/features/inbox/`, `web/src/lib/inbox.ts`, `web/src/lib/glossary-inbox.ts`, `web/src/api/inbox.ts` | The page, the mark on sessions, the notice strip, the toasts, the kinds in Settings; the list as plain data; their words; the owner's marks |
 
@@ -30,26 +30,67 @@ Stored in `notifications` (migration 19):
 | `kind` | One of `INBOX_KINDS`; a kind this build does not know shows as a note |
 | `title`, `body` | One line of at most 120 characters; short plain text of at most 1,000 |
 | `severity` | `info`, `notice` or `warning`: a warning toasts once on an open page and shows in the strip on its session's page; info and notices never toast |
-| `about_type`, `about_id` | What it is about: `session`, `project`, `setting`, `plugin`, `todo` (an action item or question) or `page` (a page by name, `INBOX_PAGES`); checked against the store when raised |
+| `about_type`, `about_id` | What it is about: `session`, `project`, `setting`, `plugin`, `todo` (an action item or question), `routine` or `page` (a page by name, `INBOX_PAGES`); checked against the store when raised |
 | `session_id` | The session it is about, directly or through its To do item: the mark on that session's card and row |
 | `raised_by`, `from_session_id` | `vitrine`, `session` or `outside`; the session that sent it |
 | `key` | Folds repeats (below) |
 | `count`, `created_at`, `latest_at` | How many raises folded into it, the first and the latest |
 | `read_at`, `dismissed_at` | The owner's marks; dismissing also reads |
 
+**What can be done about it.** The answer's `acts` (`InboxAct`, `actsOf` in `src/core/inbox.ts`) are read from the state of the matter when the list is read, never stored: an empty list means that it is settled, and a kind with nothing to do has none at all.
+
+| Kind | Acts | While |
+|---|---|---|
+| `routine-missed` | `run` | That routine's newest run is still the missed one |
+| `routine-failed` | `run` | The routine is active |
+| `routine-paused` | `resume` | It is paused by the failures this one tells of |
+| `routine-proposed` | `accept`, `decline` | It is still proposed |
+| `wake-held` | `wake` | The wake-up is held, and Vitrine runs its session |
+| `after-sleep` | `carryOn` | A stop of that session is held; the newest one's id |
+
+Each is a route of its own with its own checks (`ACT_ROUTES` in `src/server/inbox-routes.ts`), which refuses what is settled meanwhile. A paired device gets only the acts whose route it may use; with none left there is no `acts`, since an empty list would say settled. One that stands for several has none: each of those has its own. No permission, plan or question is answered from the Inbox.
+
 **Folding.** A raise with a key that is stored already updates that row: the count grows, `latest_at` moves on, the title, body, severity and what it is about become the new raise's, and it is unread and not dismissed again. So a repeated event is one row however often it happens. `once: true` instead leaves a row with the key as it is (an event that stays true, such as a plugin behind its marketplace, is raised once per version, not every hour). A session's keys are stored as `s:<session>:<key>` and those sent from outside as `o:<key>`, so a sender folds only into its own notifications and never into Vitrine's.
 
 **Many at once.** What a restart finds to tell is at most one notification per kind: for the first minute after the server starts (`foldTogether`), the second one Vitrine raises of a kind turns the first into one with a count, a title for all of them (`togetherTitle`), the loudest one's severity and their titles as its body (eight, the rest counted); it points at their page when they share one, and each title it names links to its own (`members` of the answer, found when it is read by kind, time and title among the notices folded away: `membersOf`). Sessions resumed by one daemon and plugin updates found by one check fold the same way whenever they are found (`raiseTogether`). Each one folded away is kept under its own key, dismissed, so what is raised once stays told. Remote access's notices, a paired device's and the vault's always stand alone, as does what sessions and the API send.
+
+**Finding one again.** `GET /api/inbox` without a view or words lists what is not dismissed, newest first, cut at 500 (`LIST_MAX`). Asked for more it answers 100 at a time (`PAGE_MAX`):
+
+| Parameter | |
+|---|---|
+| `view` | `unread`; `all`: not dismissed, read or not; `dismissed` |
+| `q` | 2 to 100 characters: each word somewhere in the title, the body or the title of a session it is about or from, in any case. `%` and `_` are plain letters. Without a view it reads the dismissed ones too |
+| `before` | Only those last raised before that moment: the `latestAt` of the last one listed |
+| `session` | One session's, with any of these |
+
+`more` says that older ones follow. A cut never falls between two of one moment, so the pages have no gap and none twice, and a page may hold a few more than its limit. A dismissed one carries `dismissedAt`. It is brought back by `POST /api/inbox/restore` with `dismissedAt: null`; when `readAt` is the same moment it was unread until it was dismissed. The notices folded away into one that stands for several are not listed as dismissed, but words find them. What expired is gone.
 
 **Expiry.** The hourly sweep (`sweepInbox`, at start and every hour) removes notifications last raised longer ago than `inboxKeepDays` (default 30), dismissed or not, and the rate limit's old raises.
 
 **Muted kinds** (`inboxMuted`) are not stored at all: a raise returns `muted`. The setting lists the muted kinds, so a kind a later build adds comes in until the owner mutes it; its default is the kinds marked off.
 
+**Quiet kinds** (`inboxQuiet`) are stored read: listed and found, and counted nowhere. A quiet raise that folds leaves the marks as they are, so a read or dismissed one stays so and an unread one stays unread. A `warning` is never quiet, whatever its kind, and the kinds only the owner clears cannot be put there. What was stored before the choice keeps its marks. A kind in both lists is muted (`slept` is, by default).
+
+**Muted sessions** (`inboxMutedSessions`): what is raised about one of them, or sent by it, arrives read, as a quiet kind's does; its warnings still count. The hourly sweep takes a session the store no longer has off the list.
+
 **Kinds only the owner clears** (`ownerOnly`: `remote-access`, a warning raised when remote access is turned on, goes off by itself, or a device is paired) cannot be muted. Marking one read, dismissing it or restoring its marks takes a request from the Inbox page on this Mac (`src/server/remote/own-page.ts`), and a Claude Code session marks nothing in the Inbox at all (`src/server/owner-table.ts`); any other gets 403, `{ read: true }` leaves them, and the helper refuses them. A paired device may mark one read, never dismiss it. They expire with `inboxKeepDays` like the rest.
 
 **What sessions did by themselves** (`ownerMarks`: `session-sent`, `auto-accepted`) is the owner's to mark, dismiss and mute, on this Mac or a paired device: a request made below a Claude Code session gets 403, as does any change of `inboxMuted` by `PATCH /api/settings`, its `{ read: true }` leaves them, and the helper and the master refuse them. As with remote access's, this closes Vitrine's own doors to an agent led astray; a program of the same user can still write the store's file.
 
-**Untrusted text.** What a session or a script sends is kept as plain text: control characters and the marks that turn or hide text (bidirectional overrides, zero-width characters) removed, the title on one line, both capped. The page renders it as text, never as HTML or Markdown. Links are built by the server from the type and id it stored (`/s/<id>`, `/p/<id>`, `/settings?q=<label>`, `/skills/plugins/<id>`, `/todo`), never taken from a request, and the page follows only paths inside the app.
+**Settled is read.** What was settled elsewhere needs no tidying up (`settleInbox`, every five seconds in `src/server/inbox-events.ts`, only when the store changed since, so what a command did counts too). An unread notice is marked read once its matter is over, never dismissed:
+
+| Kind | Over when |
+|---|---|
+| `reminder-due`, `wake-held`, `after-sleep` | Its entry is no longer held |
+| `routine-proposed`, `routine-paused` | The routine is no longer proposed; no longer paused by those failures |
+| `routine-missed` | The routine has a newer run |
+| `routine-waiting` | The run waits no more |
+| `plugin-update` | The plugin has no update any more (its files are read at most once a minute, and only for an unread one) |
+| `done`, `note`, `resumed`, `work-finished` about a session | The session was looked at since, on its page or where Vitrine runs it (`lookedAt`) |
+
+One that stands for several is over once each of them is. Warnings, and the kinds only the owner marks, are left alone.
+
+**Untrusted text.** What a session or a script sends is kept as plain text: control characters and the marks that turn or hide text (bidirectional overrides, zero-width characters) removed, the title on one line, both capped. The page renders it as text, never as HTML or Markdown. Links are built by the server from the type and id it stored (`/s/<id>`, `/p/<id>`, `/settings?q=<label>`, `/skills/plugins/<id>`, `/todo`, `/routines?runs=<id>`), never taken from a request, and the page follows only paths inside the app.
 
 ## Raising one
 
@@ -111,6 +152,7 @@ The body is an `InboxSend` (`title`, `body`, `kind`, `severity`, `key`, `about`,
 | `resumed` | Resumed after a restart | notice; warning when a turn was cut off | yes | `noteResumed`: hosted sessions the daemon resumed by itself in the last day (`restart_resumed_at`), once each; at server start and after every life cycle sweep |
 | `slept` | Slept when idle | info | no | `noteLifecycle`: one per sweep that put sessions to sleep |
 | `archived` | Archived | info | yes | `noteLifecycle`: one per sweep that archived sessions, untouched or with their folder gone; `noteSelfArchived`: one per session that archived itself, about that session, with its why |
+| `work-finished` | Work finished | info | yes | `FinishedWatch`: a hosted session worked long and ended its turn with nobody looking (below, "Finished work"); one per session (`work-finished:<session>`) |
 | `helper-limit` | Helper limit | notice | yes | The helper (`#noteCap`): the day's `helperDailyBudgetUsd` used up, once a day |
 | `master-checkin` | Check-in | info | yes | The master (`#checkInEnd` in `src/server/master/service.ts`): a check-in was posted in its chat; one key (`master-checkin`), so a newer one replaces it ([master.md](master.md), "Check-ins") |
 | `plugin-update` | Plugin update | info | yes | `notePluginUpdates`: an installed plugin behind its marketplace, once per plugin and version, several new ones as one; at start and hourly |
@@ -126,42 +168,88 @@ The body is an `InboxSend` (`title`, `body`, `kind`, `severity`, `key`, `about`,
 | `event-start` | Event | notice | yes | The scheduler: an event starts, or its notice ahead came; once per occurrence (`event-start:<entry>`), pointing at its session or the agenda |
 | `session-sent` | Session to session | notice | yes | The commands that type into a session (`src/cli/sent-by.ts`): another session, not the one that started it, sent it a prompt or keys, or stopped, archived, renamed, woke or brought it back; folded per sender and target (`session-sent:<sender>:<target>`, with `:stop`, `:archive`, `:rename`, `:wake` or `:unarchive` after it for those), about the target, with the sender as `from_session_id` ([sessions.md](sessions.md), "Sent by command"); or it took the hooks out of Claude Code or stopped the session daemon (`tellOwnerOfAct`, `session-act:<sender>:<act>`) |
 | `prompt-audit` | Prompt audit | notice | yes | The monthly prompt audit (`#tell` in `src/server/improve/audit.ts`): it filed new findings, or did not finish; once per audit (`prompt-audit-<audit>`), pointing at the Improvements page ([improvements.md](improvements.md), "The prompt audit") |
+| `routine-finished`, `routine-failed`, `routine-waiting`, `routine-paused` | Routine finished, Routine failed, Routine waits for you, Routine paused itself | info, the rest notice | yes | The routines' runner (`#raise` in `src/server/routine-runner.ts`): how a run ended (`routine-finished:<run>`, `routine-failed:<run>`, `routine-limit:<run>`; refused by a cap: `routine-refused:<run>`), one that has waited an hour (`routine-waiting:<run>`), a routine that paused itself after three failures (`routine-paused:<routine>:<when>`); about the run's session, else the setting that refused it, else the routine ([scheduling.md](scheduling.md), "Routines") |
+| `routine-missed` | Routine missed its time | notice | yes | The same: a time missed while the clock had stopped, of a routine set to ask (`routine-missed:<entry>`), about the routine |
+| `routine-proposed` | Routine proposed | notice | yes | `vitrine routine propose` (`src/cli/routine.ts`), once per proposal (`routine-proposed:<routine>`), about the routine and on its session |
+| `master-limit` | Master limit | notice | yes | The master: the day's `masterDailyBudgetUsd` used up, once a day |
+| `auto-accepted` | Accepted by itself | info | yes | `tellAccepted` in `src/core/auto-accept.ts`: a permission prompt was accepted by itself; one a day per session, counting them |
+| `improve-applied` | Improvements applied | notice | yes | `src/server/improve/apply.ts`: approved improvements were written to their files; once per batch |
+| `improve-prune` | Prune batch waiting | notice | yes | The reviewer (`src/server/improve/service.ts`): a prune batch waits to be decided; once per run |
+| `vault` | Vault | notice | yes | `src/server/vault-agent-routes.ts`: a session asked while the vault was locked (one, folded), or added a login |
 | `remote-access` | Remote access | warning | always | `warnOwner` in `src/server/remote/routes.ts`: remote access was turned on, a device was paired, or it went off by itself; only the owner clears it |
 | `remote-device` | Paired devices | notice | yes | `tell` in `src/server/remote/routes.ts`: a device was revoked, from Settings or by itself |
 | `heavy-use` | Heavy use | notice at the first step, warning above | yes | `checkHeavy` in `src/core/heavy.ts`: a session working now, or one of its subagents, reached a step of its usual cost ([usage.md](usage.md)); one per session and day (`heavy-use:<session>:<day>`), raised again on each sweep that passes a step and rewritten from every flag of the session, its own first; only while a page is open, every minute. Its test is in `tests/heavy.test.ts` |
 | `plan-limit` | Plan limit | warning | yes | `src/server/limits.ts`: a window of the plan's limits reached `planLimitsWarnAt`, or Claude Code warned or refused on a run Vitrine made ([usage.md](usage.md), "Plan limits"); once per account, window and reset (`plan-limit:<account>:<window>:<reset>`); a refusal after the warning folds into it. Its test is in `tests/limits.test.ts` |
 
+### Finished work
+
+Every 15 seconds the server compares the hosted sessions, as the daemon lists them, with the look before (`FinishedWatch` in `src/server/inbox-events.ts`; `turnEndedAt` is the rule the master's check-ins use for a finished turn too). A session that went from working to idle is told of when all of these hold two minutes later:
+
+- it worked at least `inboxFinishedAfterMinutes` since its last prompt, not counting the time it waited on the owner, and it is still idle: a prompt in between starts anew;
+- nobody looked at it since its turn ended: its page, its mark on the Sessions page, its terminal attached or typed into;
+- it has no open question, no held request and no draft kept in its chat;
+- it is no routine's run (the routine tells of those), no branch (a rewind carries the session itself on), not archived, and not in a folder of Vitrine's own agents.
+
+The title is "<session> finished, 34 min", the time worked. The body is the line that sums up the last reply (`resultLine` in `src/core/replies.ts`, redacted), then what the session made since the prompt: "3 pictures, 1 video, PR #12". No model is asked. The turns and the wait are kept in memory: a turn that ended before the server started is never told, one under way then is, from the time its status began.
+
 ### Adding a kind
 
 1. An entry in `INBOX_KINDS` (`src/shared/inbox-kinds.ts`): kind, label, a one-line description for Settings, severity, on or off, `from: 'vitrine'`. Settings lists it and `inboxMuted` takes it.
-2. Its icon in `web/src/features/inbox/kind-icon.tsx`.
+2. A kind that says something failed or finished: its mark, in `FAILED` or `FINISHED` in `web/src/lib/inbox.ts`; every other has a ring.
 3. One call where the event happens: `raiseNotification` (or `raiseQuietly`) with a key that folds what should be one notification, and `once` for a state that stays true.
 4. A test in `tests/inbox.test.ts` that the event raises it once.
 
 ## The page
 
-`/inbox` (`G N`, the sidebar's Inbox with its unread count, the palette): newest first, by day; an unread row has a dot and a bolder title. Each row shows its kind's icon (a warning in the warning colour), its title, its kind, what it is about as a link, a count when folded, its time, Dismiss and its "more" button. Its menu (that button, a right-click, the menu key, Shift+F10 or a long press; `lib/inbox-menu.ts`) holds read it here, open what it is about, mark read or unread, dismiss, copy the text and mute this kind, each with its key. Opening a row shows its body, when it first and last came, who sent it, and its actions; opening it, or going to what it is about, marks it read. Filters in the address: `show=unread`, `kind`, `severity=notice|warning`. The header's **Dismiss read** dismisses every read one. A dismiss's toast, of one row or of every read one, has Undo: `POST /api/inbox/restore` puts each one's read and dismissed marks back as the page had them (`restoreMarks` in `src/core/inbox.ts`, as the helper's Undo does).
+`/inbox` (`G N`, the rail's Inbox with its unread count, the palette) is a list and its detail (`components/list-detail.tsx`, 440 px beside the rest; `docs/web.md`, "A list and its detail"): newest first, by day, each heading with its count. The files are `inbox-page.tsx` (the state and every action's one function), `inbox-list.tsx`, `inbox-detail.tsx` and `inbox-bar.tsx`.
 
-Within a day, two or more notices of one kind of Vitrine's own housekeeping (`HOUSEKEEPING` in `web/src/lib/inbox.ts`: archived, slept, resumed, plugin updates, the store, the daemon, accepted by itself; never a warning) show as one row with a count, where the newest stood (`foldDay`). Opened, it lists each as a row of its own; its Dismiss dismisses them all, with Undo. That is the page's drawing only: the store, the read marks and every count stay per notice, and with one kind chosen in Filters nothing is folded.
+**A line** is 46 px: a mark in the gutter (`noticeMark` in `web/src/lib/inbox.ts`: a cross for a failure, a diamond for any other warning, a tick for finished work, a ring for the rest), the title, semibold while unread, and its time; then the session it is about, or its kind where the title names that session already (`noticeSecond`; finished work says what the session said last). On hover and focus the time gives its place to Dismiss and the "more" button. The menu (that button, `.`, a right-click, the menu key, Shift+F10 or a long press; `lib/inbox-menu.ts`) holds what the detail's buttons do, copying the text included, each with its key.
+
+**One line is current**, the first on arrival, and its detail shows: the whole text, what it is about as a link, when it first and last came, who sent it, and its actions in one row that never scrolls away. `j`, `k` and the arrows change it at once. A notice chosen with a click or Enter is read; one moved to is read once it has shown for a second (`READ_AFTER_MS`); the first one on arrival stays unread until the person comes to it. A notice read while it is current keeps its place, in the unread view and beside a folded line, until the person moves on (`stay`). In a pane under 860 px the detail opens under its line. On a phone it is a page of its own, `open` in the address, with Back to the line it came from.
+
+**Finished work** (`finished.tsx`) reads without opening the session: the whole of its last reply (`GET /api/hosted-sessions/:id/replies`, the newest written before the notice came in, `replyBy`), what it made, and the newest picture, or video with a still, it had published by then (`pictureBy`), a link to its place on the session's page. The notice's own line stands until the reply has come, and where the session's record or its transcript is gone.
+
+**Finding one again.** All and Unread come from the list the server sends by itself; what goes beyond it is asked for as the page needs it (`inboxFind`, `inboxFindQuery` in `web/src/api/inbox.ts`, 100 at a time). The search asks from two characters on: with All it reads dismissed ones too, each marked "Dismissed", with Unread or Dismissed that view's. A dismissed notice offers Bring back first, in the detail, in its menu and on `e`: back as it was, unread if it was unread until then (`broughtBack`), with Undo; nothing else is done about its matter before that. Every list that was cut ends in Show more, the one of 500 included. The empty Inbox says how many were dismissed in the last seven days, with the way to them. What has expired is gone.
+
+**Acting in place.** A notice whose matter can be settled carries `acts` (above, from the state of the matter now); `web/src/lib/inbox-acts.ts` is the one table from an act to its page's word and what the toast says, `use-inbox-acts.ts` calls the route that page calls. The acts are the detail's first buttons and the menu's first entries; `y` runs the main one while its text shows. A proposed routine is the exception: its whole prompt or command, folder, times and permissions stand in the detail (`proposal.tsx`), Accept waits until they do, the menu's Accept opens them, and no key accepts or declines; Decline has Undo. Once done the notice is read; refused, the list is asked again. With no acts left the line says "Settled". A permission, a plan or a question is never answered here.
+
+**The bar** holds the unread count, the views All, Unread and Dismissed, the search (`/`), Filters (Kind and Severity), Mark all read, Dismiss read and the page's menu (`inboxPageMenu`: the same two, the unread sessions on Everything, which kinds come in, the Guide's page). In a narrow pane the views stand over the list and Dismiss read is in the menu alone. In the address: `show=unread|dismissed`, `q`, `kind`, `severity=notice|warning`, `session=<Claude session id>`, `group=session`.
+
+**By session.** Filters has Group: By day, or By session (`groupBySession`), a heading per session with its number and Dismiss these (with Undo), the session with the newest notice first and those about no session last, under "Vitrine". `?session=` lists one session's, says whose and offers the way out; the strip's "more" and "Its notifications" in the menu of a session's row lead there. Mute this session (the menu, the detail, `s`) puts the session a notice is about, else the one that sent it, in `inboxMutedSessions`, with Undo: from then on its notices arrive read, warnings excepted. Settings lists the muted ones by title, each with a button that counts it again (`muted-sessions.tsx`).
+
+**Undo.** The toast of a dismiss (one, a folded line's, every read one), of Mark all read and of a mute has Undo, for ten seconds at a desk, also on `z` while it shows: `POST /api/inbox/restore` puts each one's read and dismissed marks back as the page had them (`restoreMarks` in `src/core/inbox.ts`, as the helper's Undo does), and the first of them is current again.
+
+**A kind is counted, quiet or off.** The menu and the detail keep a kind quiet, count it again, or mute it, each with Undo; Settings has one choice of three per kind (`inbox-kinds-editor.tsx`). Both write `inboxMuted` and `inboxQuiet` in one PATCH, the kind in one of them at most (`chooseKind`); a kind in both, as `slept` is by default, is off (`kindChoice`). Remote access's own kinds offer neither.
+
+**Quiet kinds fold.** In each group two or more read notices of the kinds kept quiet (`inboxQuiet`) stand as one line, the group's last, with their number and kinds (`foldQuiet`). A warning never folds, nor one still unread. Opened, each is a line of its own; its Dismiss dismisses them all, with Undo. That is the page's drawing only: the store, the read marks and every count stay per notice, and with one kind chosen in Filters nothing is folded.
 
 | Key | |
 |---|---|
-| `j`, `k` | Next, previous row |
-| `Enter` | Open the row: its text shows and it is read |
+| `j`, `k`, `↓`, `↑` | Next, previous line; its detail shows at once (the arrows scroll the detail while it has the focus) |
+| `Enter` | Show its text and mark it read; open or close a folded line |
 | `o` | Open what it is about, marking it read |
+| `y` | The main thing to do about it (Run now, Resume, Wake now, Carry on); never a proposal's Accept |
 | `r` | Read or unread |
-| `e` | Dismiss (the focus moves to the next row; the toast has Undo) |
+| `e` | Dismiss, or every one of a folded line; the next line is current. On a dismissed one, bring it back |
+| `z` | Undo the last change, while its toast shows |
+| `q` | Keep its kind quiet, or count it again |
+| `m` | Mute its kind |
+| `s` | Mute its session, or count it again |
+| `.` | Its menu |
+| `v`, `u` | The next view; only unread, or everything |
+| `/` | Search; `Esc` clears it, then leaves it |
+| `f` | Filters |
+| `a` | Mark every one listed read |
 | `c` | Dismiss every read one |
-| `a` | Mark every one read |
-| `m` | Mute its kind (the toast has Undo) |
-| `u` | Only unread, or everything |
 
-The page and its code load on demand. The first load carries only the sidebar's count and new warnings, which come with the board's answer (`BoardResponse.inbox`: the unread count and the unread warnings of the last five minutes), the bell on a session's card and row (`SessionCard.inbox`), and a small host that loads the toasts' code only when a warning is there.
+The keys act on the current line wherever the focus is; Enter on a button or a link stays that control's.
+
+The page and its code load on demand. The first load carries only the sidebar's count and new warnings, which come with the board's answer (`BoardResponse.inbox`: the unread count and the unread warnings of the last five minutes), the bell on a session's card and the count in its row's details (`SessionCard.inbox`), and a small host that loads the toasts' code only when a warning is there.
 
 ## Elsewhere
 
-- **A session's card and its Sessions row**: a bell with the count of unread notifications about it, in the warning colour with a ringing bell when one is a warning.
-- **The notice strip** at the top of a session's page and under its terminal's bar: its unread warnings, two at most with a link to the rest, each with Dismiss. It asks for them only when the card says a warning is there.
+- **A session's card**: a bell with the count of unread notifications about it, in the warning colour with a ringing bell when one is a warning. Its Sessions row says the same in its details (its tooltip).
+- **The notice strip** at the top of a session's page and under its terminal's bar: its unread warnings, two at most with a link to that session's notices, each with Dismiss. It asks for them only when the card says a warning is there.
 - **Toasts**: a warning raised while a page is open shows once, with Open; each raise once across the browser's tabs (`vitrine.inbox.toasted` in `localStorage`), and only those raised since the tab opened. `inboxToasts` turns them off.
 
 A system notification through the browser's Notification permission is worth offering later for warnings only, on the opt-in the Sessions page already has (`vitrine.browserNotifications`, `features/terminal/notifier.tsx`) when the tab is in the background; it is not built.
@@ -171,6 +259,9 @@ A system notification through the browser's Notification permission is worth off
 | Key | Default | The helper may change it |
 |---|---|---|
 | `inboxMuted` | `slept`, `cache` | no: it decides what the owner hears about |
+| `inboxQuiet` | the kinds marked `quiet`: `resumed`, `slept`, `archived`, `plugin-update`, `store`, `daemon`, `import` | no, as `inboxMuted` |
+| `inboxMutedSessions` | none | no, as `inboxMuted` |
+| `inboxFinishedAfterMinutes` | 10 (0 to 1440; 0 is off) | no, as `inboxMuted` |
 | `inboxToasts` | on | yes |
 | `inboxKeepDays` | 30 (1 to 365) | no: a retention period |
 
@@ -180,8 +271,9 @@ A system notification through the browser's Notification permission is worth off
 
 ## Tests
 
-- `tests/inbox.test.ts`: raising, folding (count, latest time, unread and back from dismissed), `once`, muted kinds, what it is about looked up and its link, expiry on a set clock; what sessions and the outside send (kinds, scoped keys, untrusted text capped, `about`, the rate limit); the marks and the counts on the board; each first kind raised once by its event; the API's checks; `vitrine notify` inside a session and outside.
+- `tests/inbox.test.ts`: raising, folding (count, latest time, unread and back from dismissed), `once`, muted kinds, what it is about looked up and its link, expiry on a set clock; quiet kinds and muted sessions; what sessions and the outside send (kinds, scoped keys, untrusted text capped, `about`, the rate limit); the marks and the counts on the board; what can be done about each kind, as its matter stands; what is settled marked read, kind by kind; finished work on a moved clock; the views, the search and paging; each first kind raised once by its event; the API's checks; `vitrine notify` inside a session and outside.
 - `tests/helper.test.ts`: `list_inbox`, `mark_inbox` and its Undo; the helper's daily limit raised once.
 - `tests/model.test.ts`: migration 19 on an older store.
-- `web/src/lib/inbox.test.ts`: filters, counts, days, keys, the strip's rule, which warnings toast, app paths only.
+- `web/src/lib/inbox-acts.test.ts`: which act the key runs, settled, a later server's act left out, the words.
+- `web/src/lib/inbox.test.ts`: filters, counts, days, a line's mark and second line, quiet ones folded, keys, the strip's rule, which warnings toast, app paths only.
 - `tests/e2e/inbox.e2e.ts`: the count after each action, open, dismiss, dismiss read, mute, the keys to an empty Inbox, a new warning as a toast, on its card and its page, info never toasting, 390 px.

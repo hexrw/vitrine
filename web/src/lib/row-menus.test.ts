@@ -3,6 +3,7 @@ import type { SkillSummary, TodoItem } from '@shared/types';
 import type { BoardEntry } from './board';
 import { cardMenu } from './board-menu';
 import { REFUSAL, SKILLS } from './glossary-skills';
+import type { ActName } from './inbox-acts';
 import { inboxMenu } from './inbox-menu';
 import { focusAfter, grouped, keyHint, type MenuEntry } from './row-menu';
 import { skillMenu } from './skill-menu';
@@ -83,9 +84,70 @@ describe('an Inbox row’s menu', () => {
     ).toEqual(['mute']);
   });
 
-  test('remote access’s own notices cannot be muted', () => {
+  test('what can be done about it comes first, by its page’s words; the key is the main one’s, never Accept', () => {
+    const offered = (...acts: ActName[]) =>
+      inboxMenu(
+        { kind: 'note', readAt: null, about, acts: acts.map((act) => ({ act, id: 'r1' })) },
+        { open: false, path: '/s/c1', kind: 'Note' },
+      ).filter((e) => e.group === 'answer');
+    const said = (...acts: ActName[]) => offered(...acts).map((e) => [e.label, e.shortcut]);
+    expect(said('run')).toEqual([['Run now', 'inbox.act']]);
+    expect(said('resume')).toEqual([['Resume', 'inbox.act']]);
+    expect(said('wake')).toEqual([['Wake now with its note', 'inbox.act']]);
+    expect(said('carryOn')).toEqual([['Carry on', 'inbox.act']]);
+    expect(said('accept', 'decline')).toEqual([
+      ['Accept…', undefined],
+      ['Decline', undefined],
+    ]);
+    // Settled, or a kind that never has any.
+    expect(offered()).toEqual([]);
+  });
+
+  test('a dismissed one is brought back, by the key that dismisses; nothing else is done to it', () => {
+    const menu = inboxMenu(
+      { kind: 'note', readAt: 5, dismissedAt: 5, about, acts: [{ act: 'run', id: 'r1' }] },
+      { open: false, path: '/s/c1', kind: 'Note', quiet: false },
+    );
+    expect(ids(menu)).toEqual(['open', 'go', 'restore', 'copy', 'quiet', 'mute']);
+    expect(find(menu, 'restore')).toMatchObject({ label: 'Bring back', shortcut: 'inbox.dismiss' });
+  });
+
+  test('its session is muted, or counted again; not offered on one about no session', () => {
+    const entry = (sessionMuted?: boolean) =>
+      find(
+        inboxMenu(
+          { kind: 'note', readAt: null, about },
+          { open: false, path: null, kind: 'Note', sessionMuted },
+        ),
+        'muteSession',
+      )?.label;
+    expect(entry(false)).toBe('Mute this session');
+    expect(entry(true)).toBe('Count this session again');
+    expect(entry()).toBeUndefined();
+  });
+
+  test('a kind is kept quiet, or counted again; not offered where the server knows none', () => {
+    const quiet = (on?: boolean) =>
+      find(
+        inboxMenu(
+          { kind: 'note', readAt: null, about },
+          { open: false, path: null, kind: 'Note', quiet: on },
+        ),
+        'quiet',
+      )?.label;
+    expect(quiet(false)).toBe('Keep “Note” quiet');
+    expect(quiet(true)).toBe('Count “Note” again');
+    expect(quiet()).toBeUndefined();
+  });
+
+  test('remote access’s own notices cannot be muted or made quiet', () => {
     const n = { kind: 'remote-access', readAt: null, about };
-    const menu = inboxMenu(n, { open: false, path: '/s/c1', kind: 'Remote access' });
+    const menu = inboxMenu(n, {
+      open: false,
+      path: '/s/c1',
+      kind: 'Remote access',
+      quiet: false,
+    });
     expect(ids(menu)).toEqual(['open', 'go', 'read', 'dismiss', 'copy']);
   });
 
@@ -117,7 +179,7 @@ const todo = (record: Record<string, unknown>, hostedId: string | null = null): 
   }) as unknown as TodoItem;
 
 describe('a To do row’s menu', () => {
-  test('an open action: its session, Mark done and Drop, Select, History, copy', () => {
+  test('an open action: its session, Mark done and Drop, Later, Select, History, copy', () => {
     const menu = todoMenu(todo({ draft: 'Hello' }, 'h1'), {
       view: 'open',
       selected: false,
@@ -129,6 +191,7 @@ describe('a To do row’s menu', () => {
       'terminal',
       'close',
       'drop',
+      'later',
       'select',
       'history',
       'copyText',
@@ -178,7 +241,7 @@ describe('a To do row’s menu', () => {
       busy: false,
       place: 'session',
     });
-    expect(ids(menu)).toEqual(['close', 'drop', 'copyText']);
+    expect(ids(menu)).toEqual(['close', 'drop', 'later', 'copyText']);
   });
 });
 

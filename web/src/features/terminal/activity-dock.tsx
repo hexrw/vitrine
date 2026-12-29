@@ -91,13 +91,13 @@ export function ActivityDock({
         style={{ width: DOCK_WIDTH }}
         className="flex min-h-0 shrink-0 flex-col border-l bg-card"
       >
-        <div className="flex h-9 shrink-0 items-center gap-2 pr-1 pl-3">
-          <h2 className="min-w-0 flex-1 truncate font-medium text-sm">{PANEL.title}</h2>
+        <div className="flex h-9 shrink-0 items-center gap-2 border-b pr-1 pl-3">
+          <h2 className="min-w-0 flex-1 truncate font-semibold text-sm">{PANEL.title}</h2>
           <Button
             variant="ghost"
             size="icon-sm"
             aria-label={PANEL.close}
-            className="size-7 text-muted-foreground"
+            className="size-8 text-muted-foreground"
             onClick={() => onOpenChange(false)}
           >
             <X aria-hidden="true" />
@@ -112,7 +112,7 @@ export function ActivityDock({
       <SheetContent
         side={bottom ? 'bottom' : 'right'}
         data-activity-dock=""
-        className={cn('gap-0 p-0', bottom ? 'h-[80dvh] rounded-t-2xl' : 'w-full sm:max-w-md')}
+        className={cn('gap-0 p-0', bottom ? 'h-[80dvh] rounded-t-lg' : 'w-full sm:max-w-md')}
       >
         <SheetHeader className="gap-0.5 px-4 pt-4 pb-1 pr-12">
           <SheetTitle>{PANEL.title}</SheetTitle>

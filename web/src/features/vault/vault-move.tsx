@@ -299,7 +299,7 @@ function ImportForm({
                     data-vault-import-item=""
                     className="flex min-w-0 items-baseline gap-2"
                   >
-                    <span className="min-w-0 truncate font-medium">{item.name}</span>
+                    <span className="min-w-0 truncate">{item.name}</span>
                     {item.site && (
                       <span className="min-w-0 truncate text-muted-foreground">{item.site}</span>
                     )}

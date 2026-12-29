@@ -31,6 +31,7 @@ import {
   todoTimes,
   upsertAction,
 } from '../core/todo.ts';
+import { putOffs } from '../core/todo-later.ts';
 import { promptSender } from '../daemon/client.ts';
 import { answerChoice } from '../shared/answers.ts';
 import { ACTION_KINDS, type ActionRecord, type QuestionRecord } from '../shared/types.ts';
@@ -77,7 +78,7 @@ const kindWord = (r: TodoRecord) => (r.kind === 'action' ? r.actionKind : 'quest
 /** One line for an open item: its name, kind, title, and its clock. */
 function line(db: Db, r: TodoRecord, now: number, withSession: boolean): string {
   const times = todoTimes(db);
-  const left = expiresAt(r, times) - now;
+  const left = expiresAt(r, times, putOffs(db).get(r.id)) - now;
   const session = withSession
     ? `[${clip(getSession(db, r.sessionId)?.name ?? r.sessionId.slice(0, 8), 24)}] `
     : '';
@@ -105,7 +106,7 @@ function show(db: Db, r: TodoRecord, now: number): void {
     r.updatedBy === 'owner' ? 'the owner' : r.updatedBy === 'system' ? 'Vitrine' : 'a session';
   const clock =
     r.closedAt === null
-      ? `expires in ${span(expiresAt(r, todoTimes(db)) - now)}`
+      ? `expires in ${span(expiresAt(r, todoTimes(db), putOffs(db).get(r.id)) - now)}`
       : `closed ${span(now - r.closedAt)} ago by ${r.closedBy === 'owner' ? 'the owner' : r.closedBy === 'system' ? 'Vitrine' : 'a session'}`;
   console.log(
     `${refOf(r)} ${r.kind} ${r.state} (${kindWord(r)}), version ${versions}, ` +

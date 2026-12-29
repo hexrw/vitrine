@@ -127,7 +127,7 @@ export interface IdleSweepOptions extends LifecycleOptions {
   background?: (claudeSessionId: string, cwd: string) => number;
 }
 
-async function allProcesses(): Promise<ProcessLine[]> {
+export async function allProcesses(): Promise<ProcessLine[]> {
   const ran = await runCommand(['ps', '-A', '-o', 'pid=,ppid=,args='], {
     timeoutMs: 10_000,
     stderr: 'ignore',
@@ -136,7 +136,7 @@ async function allProcesses(): Promise<ProcessLine[]> {
 }
 
 /** Background commands, monitors, subagents and things scheduled, as the Activity panel reads them. */
-function stateBackground(claudeSessionId: string, cwd: string): number {
+export function stateBackground(claudeSessionId: string, cwd: string): number {
   const live = readLive().get(claudeSessionId);
   const now = sessionNow(claudeSessionId, () => locateTranscript(claudeSessionId, cwd), {
     waitingFor: live?.waitingFor ?? null,

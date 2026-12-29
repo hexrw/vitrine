@@ -61,9 +61,13 @@ export function SessionHeading({
   }
   return (
     <div className="flex items-start gap-1.5">
-      <PageTitle className="min-w-0">
+      <PageTitle className="min-w-0 text-lg">
         <span id={labelId}>
-          {title.ticket && <span className="mr-2 text-muted-foreground">{title.ticket}</span>}
+          {title.ticket && (
+            <>
+              <span className="mr-1 text-muted-foreground">{title.ticket}</span>{' '}
+            </>
+          )}
           {title.name}
         </span>
       </PageTitle>

@@ -10,7 +10,7 @@ A session has three views in one switch at the top of its pane: **Overview**, **
 
 | View | Shows | Key |
 |---|---|---|
-| **Overview** | The session's own page: its goal, summary and verdict, its ticket and pull request, what it cost, what it asks of you, then its story with an index: the videos, screenshots, files and records it published | V |
+| **Overview** | The session's own page: what it asks of you, its goal and summary with its criteria and how each was confirmed, its ticket and pull request, its newest evidence and the files it changed, then its story with an index of everything else | V |
 | **Chat** | The conversation, with a box to write in ([Send a message](../chat/send-a-message.md)) | T switches |
 | **Terminal** | Claude Code itself, as in a terminal window ([The terminal view](../terminal/the-terminal-view.md)) | T switches |
 
@@ -22,9 +22,19 @@ A session Vitrine does not run has only its Overview, with **Continue in Vitrine
 
 In the Chat of a branch, a line between the copied messages and its own says **Branched here from** and names that session, a link to it. Under the facts at the top of the Overview, a branch says **Branched from** and the session it was copied from, and a session with branches lists them under **Branches** ([Threads](the-sessions-page.md)).
 
+## Reading the chat
+
+The chat reads from top to bottom in one column: your prompts, Claude's words, and between them a line for each tool call, with what it did, on which file or command, and at the right what came of it (lines added and removed, tests passed, how long it took). The mark before a line says how the call stands: a green dot while it runs, a tick once it is done, a red cross when it failed.
+
+- A file edit shows its change under its line. A long one shows its first lines, with a button for the rest.
+- A command that failed shows the last lines of its output.
+- Press any line to see everything the call did; press it again to close it.
+- `[` and `]` go to the previous and the next of your prompts, with the cursor in no field. While the end is out of view, buttons over the message box do the same and jump to the end.
+- More than eight finished calls in a row are one line, such as "12 calls · 3 files", that opens to them.
+
 ## How its work was confirmed
 
-The story tells what the session did, day by day. Pick an entry of the index beside it:
+The story tells what the session did, day by day. Pick an entry of the index, at its left or above it:
 
 - **Verified** lists each check, with one word for how it was done: **Ran**, **Seen** or **Read only**. **Watched failing first** means the check was seen failing before the fix, so it does reach the problem. **Not checked** says what was not looked at, and why.
 - Work holds the goal with its acceptance criteria. A met one names the check that met it (press it to go there), or says **Met, without a check**.

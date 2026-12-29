@@ -24,6 +24,7 @@ import {
 } from './fixture.ts';
 import { startThread } from './hosted.ts';
 import { resetState } from './reset.ts';
+import { todoLine } from './todo-frame.ts';
 
 test.beforeAll(resetState);
 
@@ -41,7 +42,7 @@ test('the Overview: the answer block, the story in time order, the index, no vie
   await expect(page.getByRole('heading', { level: 1 })).toContainText(SESSIONS.cart.name);
   const main = page.getByRole('main');
 
-  // The answer block: one line with the verdict and the pull request; the newest video beside it.
+  // The claim with its proof beside it, then the pull request as a line; the evidence as tiles.
   const line = main.locator('[data-answer-line]');
   await expect(line.locator('[data-answer-verdict]')).toContainText('Verified:');
   await expect(line.locator('[data-answer-verdict]')).toContainText('1 ran, 1 seen');
@@ -56,6 +57,16 @@ test('the Overview: the answer block, the story in time order, the index, no vie
   const told = main.locator('[data-answer-summary]');
   await expect(told.getByRole('listitem')).toHaveCount(3);
   await expect(told).not.toContainText('Pull request:');
+  // Each criterion says whether it is met: one of the two is.
+  await expect(line.locator('[data-answer-criterion]')).toHaveCount(2);
+  await expect(line.locator('[data-answer-criterion="met"]')).toHaveCount(1);
+  // One column of 820 px at most, and the index above it: this pane has under 1,100 px.
+  const column = await main.locator('section[aria-labelledby="overview-title"]').boundingBox();
+  expect(column?.width ?? 999).toBeLessThanOrEqual(820);
+  await expect(main.locator('[data-overview-index]')).toHaveAttribute(
+    'data-overview-index',
+    'above',
+  );
   const hero = main.locator('[data-hero-proof]');
   await expect(hero.locator('[data-kind="video"]')).toBeVisible();
   await expect(hero).toContainText(CART_ITEMS.video);
@@ -242,7 +253,7 @@ test('a hosted session: Overview, Chat and Terminal in one switch, by keys', asy
 
 /** The answer block's "Needs you": what the session asks of the owner, answered in place. */
 const needs = (page: Page) => page.getByRole('main').getByRole('region', { name: /^Needs you/ });
-/** A To do row by its title, inside `scope`. */
+/** An item's row on its session's page by its title, inside `scope`. */
 const todoRow = (page: Page, scope: Locator, title: string) =>
   scope.locator('li[data-todo]').filter({ has: page.getByRole('heading', { name: title }) });
 
@@ -346,9 +357,9 @@ test('the Overview answers its questions in place, by click and by keyboard, and
     // Gone from To do's open list.
     await page.goto('/todo');
     await expect(page.getByRole('heading', { level: 1, name: 'To do' })).toBeVisible();
-    await expect(todoRow(page, page.getByRole('main'), OPEN_QUESTION)).toBeVisible();
-    await expect(todoRow(page, page.getByRole('main'), byClick)).toHaveCount(0);
-    await expect(todoRow(page, page.getByRole('main'), byKey)).toHaveCount(0);
+    await expect(todoLine(page, OPEN_QUESTION)).toBeVisible();
+    await expect(todoLine(page, byClick)).toHaveCount(0);
+    await expect(todoLine(page, byKey)).toHaveCount(0);
     expect(errors).toEqual([]);
   } finally {
     // Withdrawn (open again), then dropped: To do's counts in later specs stay as seeded.

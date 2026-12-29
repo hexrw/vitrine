@@ -6,6 +6,7 @@ import { Link } from '@tanstack/react-router';
 import { SquareTerminal, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { SessionDialogBox } from '@/features/answers/dialog-box';
+import { CardFrame } from '@/features/conversation/card-frame';
 import { CHAT } from '@/lib/glossary-chat';
 import type { ScreenNotice } from '@/lib/screen-notice';
 
@@ -30,27 +31,27 @@ export function ScreenNoticeCard({
 }) {
   const title = notice.question ? S.asks : notice.name ? S.named(notice.name) : S.unnamed;
   return (
-    <section
+    <CardFrame
+      as="section"
+      tone="waiting"
       aria-label={title}
       data-screen-notice=""
-      className="grid gap-2 rounded-xl bg-waiting-wash px-3.5 py-3 text-sm"
+      className="text-sm"
     >
       <div role="status" className="grid gap-0.5">
-        <p className="font-medium text-waiting-ink">{title}</p>
-        <p className="text-waiting-ink">{notice.escCloses ? S.why : S.whyAsks}</p>
-        {notice.keys && <p className="text-[0.8125rem] text-waiting-ink">{S.keys(notice.keys)}</p>}
-        <p className="text-[0.8125rem] text-waiting-ink">{S.held}</p>
+        <p className="font-semibold">{title}</p>
+        <p className="text-muted-foreground">{notice.escCloses ? S.why : S.whyAsks}</p>
+        {notice.keys && <p className="text-muted-foreground">{S.keys(notice.keys)}</p>}
+        <p className="text-muted-foreground">{S.held}</p>
       </div>
-      {notice.question && sessionId && (
-        <SessionDialogBox sessionId={sessionId} className="text-[0.8125rem]" />
-      )}
+      {notice.question && sessionId && <SessionDialogBox sessionId={sessionId} />}
       <div className="flex flex-wrap gap-2">
         {onTerminal ? (
-          <Button size="sm" variant="outline" className="bg-card" onClick={onTerminal}>
+          <Button size="sm" variant="outline" onClick={onTerminal}>
             <SquareTerminal aria-hidden="true" /> {CHAT.showTerminal}
           </Button>
         ) : hostedId ? (
-          <Button asChild size="sm" variant="outline" className="bg-card">
+          <Button asChild size="sm" variant="outline">
             <Link to="/sessions/{-$id}" params={{ id: hostedId }} search={{ pane: 'terminal' }}>
               <SquareTerminal aria-hidden="true" /> {S.open}
             </Link>
@@ -69,6 +70,6 @@ export function ScreenNoticeCard({
           </Button>
         )}
       </div>
-    </section>
+    </CardFrame>
   );
 }

@@ -1,12 +1,16 @@
 // The To do page's logic: which items a filter keeps, how they group by session, project or ticket,
 // what the copy button copies, when an item expires, and what changed between two versions
-// of a record. Plain data only.
+// of a record. The order of the open ones is todo-order.ts, the page's lines todo-lines.ts. Plain
+// data only.
 import { asksOnScreen, type NeedsHosted } from '@shared/needs-you';
 import type {
   ActionKind,
   RecordAuthor,
   RecordVersion,
+  ReminderEntry,
   SettledBy,
+  TodoAutomation,
+  TodoImprovements,
   TodoItem,
   TodoSession,
   TodoView,
@@ -52,14 +56,18 @@ export const GROUP_BY_LABEL: Record<TodoGroupBy, string> = TODO_GROUP_LABEL;
 export const parseFilter = (value: unknown): TodoFilter =>
   TODO_FILTERS.find((f) => f === value) ?? 'all';
 
+/** The page's views: the server's two, and what was put off, which comes with the open one. */
+export type TodoPlace = TodoView | 'later';
+
 export const TODO_GROUPS: readonly TodoGroupBy[] = ['session', 'none', 'project', 'ticket'];
 
 /**
  * How a view lists its items when nobody chose: open ones under the session that asks, its title
- * said once; closed ones newest first, a line each.
+ * said once; those put off by when they come back, closed ones newest first.
  */
-export const defaultGroup = (view: TodoView): TodoGroupBy => (view === 'open' ? 'session' : 'none');
-export const parseGroupBy = (value: unknown, view: TodoView): TodoGroupBy =>
+export const defaultGroup = (view: TodoPlace): TodoGroupBy =>
+  view === 'open' ? 'session' : 'none';
+export const parseGroupBy = (value: unknown, view: TodoPlace): TodoGroupBy =>
   TODO_GROUPS.find((g) => g === value) ?? defaultGroup(view);
 
 /** How many closed items show at first, and how many more each "Show more" adds. */
@@ -89,6 +97,12 @@ export interface TodoGroup {
   items: TodoItem[];
 }
 
+/** The keys of the lines that are no item, as the address of To do names them (`?item=`). */
+export const automationKey = (a: Pick<TodoAutomation, 'key'>): string => `automation-${a.key}`;
+export const reminderKey = (e: Pick<ReminderEntry, 'id'>): string => `reminder-${e.id}`;
+export const improvementKey = (e: Pick<TodoImprovements, 'runId'>): string =>
+  `improvement-${e.runId}`;
+
 /** A session's title as To do says it: its ticket apart, then its name. */
 export const todoSessionTitle = (session: TodoSession) =>
   displayTitle({
@@ -99,9 +113,15 @@ export const todoSessionTitle = (session: TodoSession) =>
     ticket: session.ticket,
   });
 
+/** A session's ticket and title, as a second line says them. */
+export function sessionWords(session: TodoSession): string {
+  const { ticket, name } = todoSessionTitle(session);
+  return ticket ? `${ticket} ${name}` : name;
+}
+
 /**
- * Groups in the order of their newest item (the list comes newest first), those without a
- * project or ticket last; items keep their order inside a group.
+ * Groups in the order of their first item, those without a project or ticket last; items keep their
+ * order inside a group.
  */
 export function groupTodo(items: readonly TodoItem[], by: TodoGroupBy): TodoGroup[] {
   if (by === 'none')
@@ -153,14 +173,18 @@ export function keepSelected(selected: ReadonlySet<string>, items: readonly Todo
 
 const DAY = 86_400_000;
 
-/** "Expires in 3 days" (to the nearest day), "Expires today", "Expires at the next cleanup". */
-export function expiryText(expiresAt: number, now: number): string {
+/** When an item expires, after the word: "today", "tomorrow", "in 3 days" (to the nearest day). */
+export function expiryIn(expiresAt: number, now: number): string {
   const left = expiresAt - now;
-  if (left <= 0) return 'Expires at the next cleanup';
-  if (left < DAY) return 'Expires today';
+  if (left <= 0) return 'at the next cleanup';
+  if (left < DAY) return 'today';
   const days = Math.round(left / DAY);
-  return `Expires in ${days} ${days === 1 ? 'day' : 'days'}`;
+  return days === 1 ? 'tomorrow' : `in ${days} days`;
 }
+
+/** "Expires in 3 days", "Expires tomorrow", "Expires today", "Expires at the next cleanup". */
+export const expiryText = (expiresAt: number, now: number): string =>
+  `Expires ${expiryIn(expiresAt, now)}`;
 
 /** "Deleted for good in 9 days"; null when it stays (an answered question). */
 export function purgeText(purgeAt: number | null, now: number): string | null {

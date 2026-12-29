@@ -18,7 +18,7 @@ export function ChangeList({
   undo: (() => void) | null;
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-card px-3 py-2 text-xs shadow-card">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
       <ul className="min-w-0 flex-1">
         {changes.map((c) => {
           const def = REGISTRY_WORDS.find((d) => d.key === c.key);
@@ -35,7 +35,7 @@ export function ChangeList({
         })}
       </ul>
       {undo ? (
-        <Button variant="outline" size="sm" className="h-7" onClick={undo}>
+        <Button variant="outline" size="sm" onClick={undo}>
           {HELPER_TEXT.undo}
         </Button>
       ) : (

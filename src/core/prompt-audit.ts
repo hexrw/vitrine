@@ -35,6 +35,8 @@ import { improvementsOn, type NewSuggestion, TEXT_MAX, WHAT_MAX, WHY_MAX } from 
 
 /** The server is up this long before an audit starts by itself. */
 export const AUDIT_UP_MS = 10 * 60_000;
+/** How often the server asks: a little over the rule's time, so that the first sweep is let through. */
+export const AUDIT_SWEEP_MS = AUDIT_UP_MS + 5_000;
 /** Audits started by themselves in one month, while none of them is done. */
 export const AUDIT_TRIES = 3;
 /** Projects audited after the person's own instructions. */

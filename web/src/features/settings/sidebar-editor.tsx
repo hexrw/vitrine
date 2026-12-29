@@ -162,7 +162,7 @@ function PageList({
   };
   return (
     <div className="grid gap-1.5">
-      <p id={id} className="font-medium text-muted-foreground text-xs">
+      <p id={id} className="text-muted-foreground text-xs">
         {title}
       </p>
       <DndContext
@@ -176,7 +176,7 @@ function PageList({
         }}
       >
         <SortableContext items={items} strategy={verticalListSortingStrategy}>
-          <ul aria-labelledby={id} className="card grid divide-y">
+          <ul aria-labelledby={id} className="grid border-t pt-1">
             {items.map((item) => (
               <PageRow
                 key={item}
@@ -215,7 +215,7 @@ function PageRow({
         transition: sortable.transition,
       }}
       data-dragging={sortable.isDragging || undefined}
-      className="relative flex min-h-11 items-center gap-2.5 bg-card py-1.5 pr-3 pl-1.5 first:rounded-t-[calc(var(--card-radius)-1px)] last:rounded-b-[calc(var(--card-radius)-1px)] data-[dragging]:z-10 data-[dragging]:rounded-xl data-[dragging]:shadow-lift"
+      className="relative flex min-h-9 items-center gap-2 rounded-sm bg-background pr-1 pointer-coarse:min-h-11 data-[dragging]:z-10 data-[dragging]:shadow-lift"
     >
       <button
         type="button"
@@ -224,7 +224,7 @@ function PageRow({
         {...sortable.listeners}
         aria-label={SETTINGS.sidebarMove(label)}
         title={SETTINGS.sidebarMove(label)}
-        className="grid size-8 shrink-0 cursor-grab touch-none place-items-center rounded-lg text-muted-foreground outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring/50 active:cursor-grabbing"
+        className="grid size-8 shrink-0 cursor-grab touch-none place-items-center rounded-sm text-muted-foreground outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing"
       >
         <GripVertical aria-hidden="true" className="size-4" />
       </button>

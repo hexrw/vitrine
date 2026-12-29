@@ -1,12 +1,16 @@
-// New routine and Edit (docs/scheduling.md, "Routines"): the two kinds (a session started with a
+// New routine (empty, or filled in from a starter, a routine to copy or a session) and Edit
+// (docs/scheduling.md, "Routines"): the two kinds (a session started with a
 // prompt, or a command), the folder or a project's, the schedule in words read back before saving,
-// what happens when a time is missed, notifications and the limits a routine may set.
+// what its session may do unasked, its model and effort, what happens when a time is missed,
+// notifications and the limits a routine may set.
 import { localZone } from '@shared/repeat';
+import { EFFORT_OPTION } from '@shared/start-options';
 import type { RoutineView } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { projectsQuery, settingsQuery } from '@/api/queries';
+import { activityQuery } from '@/api/page-queries';
+import { projectsQuery, sessionQuery, settingsQuery } from '@/api/queries';
 import { readWhenByModel, useCreateRoutine, useEditRoutine } from '@/api/routines';
 import { Button } from '@/components/ui/button';
 import {
@@ -31,60 +35,131 @@ import { Textarea } from '@/components/ui/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { ROUTINE_DIALOG as D, ROUTINES } from '@/lib/glossary-routines';
+import { displayTitle } from '@/lib/names';
+import { ROUTINE_STARTERS } from '@/lib/routine-starters';
 import {
+  comingTimes,
   EMPTY_FORM,
+  effortChoices,
+  type FieldChoice,
   type FormField,
   formOf,
   formProblem,
+  type KeptWhen,
+  keeps,
+  modeAsks,
+  modeChoices,
+  modelChoices,
   NAME_MAX,
   projectFolders,
   type RoutineForm,
   type RoutineFormat,
+  type RoutinePrefill,
   readWhen,
   routineCreate,
   routineEdit,
+  sessionForm,
+  starterForm,
   usd,
   whenWords,
   withRead,
 } from '@/lib/routines';
+import { cn } from '@/lib/utils';
 import { readFor, WhenAsker, type WhenRead } from '@/lib/when-reader';
 
 /** The dialog: open for a new routine (`editing` null) or for one routine's edit. */
 export function RoutineDialog({
   open,
   editing,
+  prefill,
+  from,
   fmt,
   onOpenChange,
 }: {
   open: boolean;
   editing: RoutineView | null;
+  /** New routine filled in: a starter's or a copied routine's form. */
+  prefill: RoutinePrefill | null;
+  /** New routine filled in from this Claude session. */
+  from: string | null;
   fmt: RoutineFormat;
   onOpenChange: (open: boolean) => void;
 }) {
+  const close = () => onOpenChange(false);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      {open && (
-        <RoutineDialogBody
-          key={editing?.id ?? 'new'}
-          editing={editing}
-          fmt={fmt}
-          close={() => onOpenChange(false)}
-        />
-      )}
+      {open &&
+        (from && !editing ? (
+          <FromSession key={from} id={from} fmt={fmt} close={close} />
+        ) : (
+          <RoutineDialogBody
+            key={editing?.id ?? 'new'}
+            editing={editing}
+            prefill={prefill}
+            fmt={fmt}
+            close={close}
+          />
+        ))}
     </Dialog>
+  );
+}
+
+/** New routine once the session it is made from was read; without it, an empty form that says so. */
+function FromSession({ id, fmt, close }: { id: string; fmt: RoutineFormat; close: () => void }) {
+  const session = useQuery(sessionQuery(id));
+  const activity = useQuery(activityQuery(id));
+  if (session.isPending || activity.isPending)
+    return (
+      <DialogContent className="sm:max-w-lg" data-routine-dialog="">
+        <DialogHeader>
+          <DialogTitle>{D.newTitle}</DialogTitle>
+          <DialogDescription role="status">{D.readingSession}</DialogDescription>
+        </DialogHeader>
+      </DialogContent>
+    );
+  const s = session.data?.session;
+  return (
+    <RoutineDialogBody
+      editing={null}
+      prefill={s ? sessionForm(s, displayTitle(s).name, activity.data?.facts ?? null) : null}
+      note={s ? null : D.noSession}
+      fmt={fmt}
+      close={close}
+    />
   );
 }
 
 function RoutineDialogBody({
   editing,
+  prefill,
+  note = null,
   fmt,
   close,
 }: {
   editing: RoutineView | null;
+  prefill: RoutinePrefill | null;
+  /** Under the title: why the form is not filled in. */
+  note?: string | null;
   fmt: RoutineFormat;
   close: () => void;
 }) {
-  const [f, setF] = useState<RoutineForm>(() => (editing ? formOf(editing) : EMPTY_FORM));
+  const [f, setF] = useState<RoutineForm>(() =>
+    editing ? formOf(editing) : (prefill?.form ?? EMPTY_FORM),
+  );
+  const [starter, setStarter] = useState('');
+  // Words that stand for a rule as it is (an edit's, a copied routine's), until they are changed.
+  const [kept, setKept] = useState<KeptWhen | null>(() =>
+    editing ? { words: formOf(editing).when, when: editing.when } : (prefill?.kept ?? null),
+  );
+  const startFrom = (id: string) => {
+    const chosen = ROUTINE_STARTERS.find((s) => s.id === id);
+    if (!chosen) return;
+    const next = starterForm(chosen, Date.now(), f.cwd);
+    setStarter(id);
+    setKept(next.kept);
+    setShown(null);
+    setF(next.form);
+  };
   const [shown, setShown] = useState<FormField | null>(null);
   const set = (patch: Partial<RoutineForm>) => setF((prev) => ({ ...prev, ...patch }));
   const create = useCreateRoutine();
@@ -94,10 +169,14 @@ function RoutineDialogBody({
   const folders = projectFolders(projectsRead.data?.projects ?? []);
   // The Project field shows at once, disabled until the projects have loaded.
   const projectsLoading = projectsRead.isPending;
-  const keptWhen = editing ? formOf(editing).when : undefined;
+  const keptWhen = kept?.words;
   // Words the form's reader refuses go to the small model on the server, a moment after typing
   // stops (when-reader.ts); the box keeps the words as typed and reads back what came of them.
   const [read, setRead] = useState<WhenRead | null>(null);
+  const keptWords = useRef(keptWhen);
+  useEffect(() => {
+    keptWords.current = keptWhen;
+  }, [keptWhen]);
   const [asker] = useState(
     () =>
       new WhenAsker({
@@ -109,8 +188,7 @@ function RoutineDialogBody({
           },
         },
         ask: (text) => readWhenByModel(text, localZone()),
-        settled: (text) =>
-          (keptWhen !== undefined && text === keptWhen) || 'when' in readWhen(text, Date.now()),
+        settled: (text) => text === keptWords.current || 'when' in readWhen(text, Date.now()),
         onRead: setRead,
       }),
   );
@@ -118,12 +196,24 @@ function RoutineDialogBody({
   const askModel = settings?.routineWhenReads !== 0;
   const now = Date.now();
   const problem = formProblem(f, now, { keptWhen, read });
-  const reading = f.when === keptWhen && editing ? null : readWhen(f.when, now);
+  const reading = f.when === keptWhen ? null : readWhen(f.when, now);
   const modelRead = reading && 'error' in reading ? readFor(f.when, read) : null;
   const modelPhrase = modelRead?.state === 'understood' ? modelRead.phrase : null;
   const modelWhen = modelPhrase === null ? null : readWhen(modelPhrase, now);
+  // The first times of the schedule read back; words left as they were, those of its rule.
+  const understood =
+    reading === null
+      ? (kept?.when ?? null)
+      : 'when' in reading
+        ? reading.when
+        : modelWhen && 'when' in modelWhen
+          ? modelWhen.when
+          : null;
+  const coming = understood ? comingTimes(understood, now) : [];
   const busy = create.isPending || edit.isPending;
   const id = (field: string) => `routine-${field}`;
+  // A starter fills all but the folder: that is where the hand goes on.
+  const folderNext = prefill !== null && prefill.form.name !== '' && prefill.form.cwd === '';
   const errorOf = (field: FormField) =>
     shown !== null && problem?.field === field ? problem.message : null;
 
@@ -148,7 +238,7 @@ function RoutineDialogBody({
       );
       return;
     }
-    const body = routineCreate(withRead(f, now, read), now);
+    const body = routineCreate(withRead(f, now, read), now, undefined, kept);
     if (!body) return;
     create.mutate(body, {
       onSuccess: ({ routine }) => {
@@ -178,6 +268,11 @@ function RoutineDialogBody({
         <DialogTitle>{editing ? D.editTitle(editing.name) : D.newTitle}</DialogTitle>
         <DialogDescription>{D.description}</DialogDescription>
       </DialogHeader>
+      {note && (
+        <p className="text-sm" role="status">
+          {note}
+        </p>
+      )}
       <form
         className="grid gap-4"
         noValidate
@@ -186,6 +281,23 @@ function RoutineDialogBody({
           save();
         }}
       >
+        {!editing && (
+          <div className="grid gap-1.5">
+            <Label htmlFor={id('starter')}>{D.starter}</Label>
+            <Select value={starter} onValueChange={startFrom}>
+              <SelectTrigger id={id('starter')} className="w-full">
+                <SelectValue placeholder={D.starterPlaceholder} />
+              </SelectTrigger>
+              <SelectContent>
+                {ROUTINE_STARTERS.map((s) => (
+                  <SelectItem key={s.id} value={s.id}>
+                    {s.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
         <div className="grid gap-1.5">
           <Label id={id('kind-label')}>{D.kind}</Label>
           <ToggleGroup
@@ -204,7 +316,7 @@ function RoutineDialogBody({
           <Label htmlFor={id('name')}>{D.name}</Label>
           <Input
             id={id('name')}
-            autoFocus
+            autoFocus={!folderNext}
             autoComplete="off"
             maxLength={NAME_MAX}
             placeholder={D.namePlaceholder}
@@ -248,6 +360,7 @@ function RoutineDialogBody({
             <Label htmlFor={id('cwd')}>{D.folder}</Label>
             <Input
               id={id('cwd')}
+              autoFocus={folderNext}
               autoComplete="off"
               spellCheck={false}
               placeholder={D.folderPlaceholder}
@@ -295,7 +408,12 @@ function RoutineDialogBody({
             {...invalid('when')}
           />
           <p className="min-h-5 text-sm" aria-live="polite" data-routine-understood="">
-            {reading && 'when' in reading ? (
+            {!editing && !reading && kept ? (
+              <>
+                <span className="text-muted-foreground">{D.understood} </span>
+                <span className="font-medium">{whenWords(kept.when, fmt)}</span>
+              </>
+            ) : reading && 'when' in reading ? (
               <>
                 <span className="text-muted-foreground">{D.understood} </span>
                 <span className="font-medium">{whenWords(reading.when, fmt)}</span>
@@ -314,8 +432,51 @@ function RoutineDialogBody({
               <span className="text-muted-foreground">{reading.error}</span>
             ) : null}
           </p>
+          {coming.length > 1 && (
+            <p className="text-muted-foreground text-xs" data-routine-coming="">
+              {D.nextTimes} <span className="fact">{coming.map(fmt.when).join(', ')}</span>
+            </p>
+          )}
           {hint('when')}
         </div>
+        {f.action === 'start' && (
+          <div className="grid items-start gap-3 sm:grid-cols-2" data-routine-start="">
+            <ChoiceField
+              id={id('permissions')}
+              label={D.permissions}
+              value={f.permissionMode}
+              choices={modeChoices(settings?.startPermissionMode)}
+              onChange={(v) => set({ permissionMode: v as RoutineForm['permissionMode'] })}
+            >
+              {modeAsks(f.permissionMode, settings?.startPermissionMode) && <> {D.asks}</>}
+              {f.sessionMode === 'continued' && <> {D.modeOnce}</>}
+            </ChoiceField>
+            <div className="grid gap-3">
+              <div className="grid gap-1.5">
+                <Label htmlFor={id('model')}>{D.model}</Label>
+                <Select value={f.model} onValueChange={(model) => set({ model })}>
+                  <SelectTrigger id={id('model')} className="w-full min-w-0">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {modelChoices(f.model).map((m) => (
+                      <SelectItem key={m.value} value={m.value}>
+                        {m.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <ChoiceField
+                id={id('effort')}
+                label={EFFORT_OPTION.label}
+                value={f.effort}
+                choices={effortChoices(settings?.startEffort)}
+                onChange={(v) => set({ effort: v as RoutineForm['effort'] })}
+              />
+            </div>
+          </div>
+        )}
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="grid gap-1.5">
             <Label htmlFor={id('missed')}>{D.missed}</Label>
@@ -352,6 +513,9 @@ function RoutineDialogBody({
                 ))}
               </SelectContent>
             </Select>
+            {f.notify === 'news' && (
+              <p className="text-muted-foreground text-xs">{D.newsAbout[f.action]}</p>
+            )}
           </div>
         </div>
         {f.action === 'start' && (
@@ -362,6 +526,22 @@ function RoutineDialogBody({
               onCheckedChange={(on) => set({ sessionMode: on ? 'continued' : 'fresh' })}
             />
             <Label htmlFor={id('continued')}>{D.sessionModes.continued}</Label>
+          </div>
+        )}
+        {keeps(f) && (
+          <div className="grid gap-1.5">
+            <Label htmlFor={id('keepRuns')}>{D.keepRuns}</Label>
+            <Input
+              id={id('keepRuns')}
+              inputMode="numeric"
+              autoComplete="off"
+              className="w-24"
+              value={f.keepRuns}
+              onChange={(e) => set({ keepRuns: e.target.value })}
+              {...invalid('keepRuns')}
+            />
+            <p className="text-muted-foreground text-xs">{D.keepAbout}</p>
+            {hint('keepRuns')}
           </div>
         )}
         <fieldset className="grid gap-2">
@@ -420,6 +600,50 @@ function RoutineDialogBody({
         </DialogFooter>
       </form>
     </DialogContent>
+  );
+}
+
+/** A choice with a line on what the chosen one does, in New session's words. */
+function ChoiceField({
+  id,
+  label,
+  value,
+  choices,
+  onChange,
+  children,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  choices: readonly FieldChoice<string>[];
+  onChange: (value: string) => void;
+  /** After the line. */
+  children?: ReactNode;
+}) {
+  const chosen = choices.find((c) => c.value === value);
+  return (
+    <div className="grid min-w-0 gap-1.5">
+      <Label htmlFor={id}>{label}</Label>
+      <Select value={value} onValueChange={onChange}>
+        <SelectTrigger id={id} aria-describedby={`${id}-about`} className="w-full min-w-0">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {choices.map((c) => (
+            <SelectItem key={c.value} value={c.value}>
+              {c.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <p
+        id={`${id}-about`}
+        className={cn('text-xs', chosen?.warn ? 'text-destructive' : 'text-muted-foreground')}
+      >
+        {chosen?.description}
+        {children}
+      </p>
+    </div>
   );
 }
 

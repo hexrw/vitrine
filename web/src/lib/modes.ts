@@ -14,7 +14,7 @@ import type { AppSettings, SettingGroupId, SidebarItem } from '@shared/types';
 import type { ReminderAction } from './agenda';
 import type { MessageAction } from './branch';
 import type { ComposioAppAction } from './composio-apps';
-import type { InboxAction } from './inbox-menu';
+import type { InboxAction, InboxPageAction } from './inbox-menu';
 import type { ShortcutId, ShortcutScope } from './keymap';
 import type { PreparedAction } from './prepared-prompts';
 import type { SavedAction } from './saved-prompts';
@@ -140,6 +140,7 @@ export const PALETTE = {
   'sessions-group': 'advanced',
   terminals: 'both',
   'new-session': 'both',
+  'next-needs': 'both',
   'herdr-import': 'advanced',
   'new-session-github': 'both',
   inbox: 'both',
@@ -224,6 +225,7 @@ export const MENUS: {
   page: Table<PageAction>;
   todo: Table<TodoAction>;
   inbox: Table<InboxAction>;
+  inboxPage: Table<InboxPageAction>;
   reminder: Table<ReminderAction>;
   composioApp: Table<ComposioAppAction>;
   prepared: Table<PreparedAction>;
@@ -239,6 +241,7 @@ export const MENUS: {
     find: 'both',
     openElsewhere: 'both',
     openTab: 'both',
+    notices: 'both',
     // The Activity panel.
     activity: 'advanced',
     full: 'both',
@@ -263,6 +266,8 @@ export const MENUS: {
     // Carry on after the Mac slept: how a stopped session continues, in both modes.
     carryOn: 'both',
     remind: 'advanced',
+    // Its page, Routines, is Advanced mode's.
+    makeRoutine: 'advanced',
     keepAwake: 'both',
     autoAccept: 'advanced',
     // What an Agent SDK session runs with, which its header shows in both modes.
@@ -332,6 +337,8 @@ export const MENUS: {
     openPr: 'both',
     changeIcon: 'both',
     remind: 'advanced',
+    // Its page, Routines, is Advanced mode's.
+    makeRoutine: 'advanced',
     carryOn: 'both',
     continueHere: 'both',
     archive: 'both',
@@ -344,12 +351,39 @@ export const MENUS: {
     close: 'both',
     drop: 'both',
     reopen: 'both',
+    default: 'both',
+    later: 'both',
+    back: 'both',
     select: 'both',
     history: 'both',
     copyText: 'both',
     copyDraft: 'both',
   },
-  inbox: { open: 'both', go: 'both', read: 'both', dismiss: 'both', copy: 'both', mute: 'both' },
+  inbox: {
+    run: 'both',
+    resume: 'both',
+    accept: 'both',
+    decline: 'both',
+    wake: 'both',
+    carryOn: 'both',
+    open: 'both',
+    go: 'both',
+    read: 'both',
+    dismiss: 'both',
+    restore: 'both',
+    copy: 'both',
+    quiet: 'both',
+    mute: 'both',
+    muteSession: 'both',
+  },
+  // The Inbox's own menu, in its bar. Everything, where unread sessions are listed, is Advanced's.
+  inboxPage: {
+    readAll: 'both',
+    dismissRead: 'both',
+    unreadSessions: 'advanced',
+    kinds: 'both',
+    about: 'both',
+  },
   // A reminder's or an event's row: the Calendar's agenda, To do, a session's page.
   reminder: { done: 'both', snooze: 'both', open: 'both', edit: 'both', cancel: 'both' },
   // A Composio app's row, in Settings' Composio group, which is Advanced mode's.
@@ -402,6 +436,7 @@ export const KEY_SCOPES: Table<ShortcutScope> = {
   terminals: 'both',
   skills: 'advanced',
   inbox: 'both',
+  todo: 'both',
   panel: 'both',
   calendar: 'advanced',
   routines: 'advanced',
@@ -425,6 +460,9 @@ export const KEYS: Readonly<Partial<Record<ShortcutId, Belongs>>> = {
   speak: 'both',
   leaveBox: 'both',
   search: 'both',
+  nextNeeds: 'both',
+  lineMenu: 'both',
+  filters: 'both',
   goSettings: 'both',
   goTerminals: 'both',
   goTodo: 'both',

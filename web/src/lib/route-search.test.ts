@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { parseSearchWith } from '@tanstack/react-router';
 import {
   parseImprovementsSearch,
+  parseRoutinesSearch,
   parseSettingsSearch,
   parseTerminalsSearch,
   parseTodoSearch,
@@ -9,6 +10,20 @@ import {
 
 // The router's own reading of an address's search, as the app's router uses it (the default).
 const read = parseSearchWith(JSON.parse);
+
+describe('the Routines page search', () => {
+  const session = 'e2e00000-0000-4000-8000-00000000ca47';
+
+  test('New routine, by itself or from a session; the session means nothing without it', () => {
+    expect(parseRoutinesSearch(read('?new=true'))).toEqual({ new: true });
+    expect(parseRoutinesSearch(read(`?new=true&from=${session}`))).toEqual({
+      new: true,
+      from: session,
+    });
+    expect(parseRoutinesSearch(read(`?from=${session}`))).toEqual({});
+    expect(parseRoutinesSearch(read('?new=true&from=../etc'))).toEqual({ new: true });
+  });
+});
 
 describe('the Sessions page search', () => {
   test('?new with or without a value opens the new session dialog', () => {
@@ -66,10 +81,17 @@ describe('the To do page’s address', () => {
       kind: 'comment',
       group: 'ticket',
     });
+    expect(parseTodoSearch({ view: 'later' })).toEqual({ view: 'later' });
     // Newest first is a choice of its own on the open list, which starts grouped by session.
     expect(parseTodoSearch({ group: 'none' })).toEqual({ group: 'none' });
     expect(parseTodoSearch({ group: 'session' })).toEqual({ group: 'session' });
     expect(parseTodoSearch({ view: 'all', kind: 'phone', group: 'person', x: 1 })).toEqual({});
+  });
+
+  test('keeps the line whose detail shows, by its key', () => {
+    expect(parseTodoSearch({ item: 'dialog-0a1b-2c' })).toEqual({ item: 'dialog-0a1b-2c' });
+    expect(parseTodoSearch({ item: 'a b"]' })).toEqual({});
+    expect(parseTodoSearch({ item: 7 })).toEqual({});
   });
 });
 

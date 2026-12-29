@@ -39,6 +39,7 @@ import { onlyRecorded } from '@/lib/owners-word';
 import { cn } from '@/lib/utils';
 import { type CheckRow, stateLine, type VerifiedView, verifiedView } from '@/lib/verified';
 import { Evidence, TONE_CLASS, type Tone } from './record-list';
+import { ROW_TRIGGER } from './row-look';
 
 const LABEL_TONE: Record<CheckLabel, Tone> = {
   ran: 'good',
@@ -47,7 +48,7 @@ const LABEL_TONE: Record<CheckLabel, Tone> = {
   'not-checked': 'ask',
 };
 
-const CHIP = 'inline-flex h-5 shrink-0 items-center rounded-full px-2 font-medium text-xs';
+const CHIP = 'inline-flex h-5 shrink-0 items-center text-xs';
 
 function LabelChip({ label }: { label: CheckLabel }) {
   return (
@@ -92,7 +93,7 @@ function CheckYourself({ text }: { text: string }) {
       className="grid min-w-0 gap-0.5 rounded-lg bg-tint px-3 pt-1 pb-2 text-foreground"
     >
       <figcaption className="flex items-center justify-between gap-2">
-        <span id={id} className="font-medium text-tint-ink text-xs">
+        <span id={id} className="font-semibold text-tint-ink text-xs">
           {CHECK_YOURSELF}
         </span>
         <CopyButton
@@ -114,7 +115,7 @@ function CheckItem({ row, items }: { row: CheckRow; items: ReadonlyMap<number, I
     <li
       data-record={c.id}
       tabIndex={-1}
-      className="grid scroll-mt-24 gap-2 rounded-xl bg-muted/50 px-4 py-3 text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-white/[0.03]"
+      className="grid scroll-mt-24 gap-2 rounded-md bg-(--card-nested) px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <div className="flex items-start gap-2">
         <LabelChip label={row.label} />
@@ -123,7 +124,7 @@ function CheckItem({ row, items }: { row: CheckRow; items: ReadonlyMap<number, I
             {CHECK_RESULT[c.state] ?? c.state}
           </span>
         )}
-        <p className="min-w-0 flex-1 break-words font-medium leading-5">{c.text}</p>
+        <p className="min-w-0 flex-1 break-words font-semibold leading-5">{c.text}</p>
       </div>
       {(c.command || c.at || (row.failedFirst && !row.red)) && (
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground text-xs">
@@ -188,16 +189,16 @@ function CheckItem({ row, items }: { row: CheckRow; items: ReadonlyMap<number, I
 function NotChecked({ checks }: { checks: readonly VerificationRecord[] }) {
   return (
     <section aria-label={NOT_CHECKED} className="grid gap-2">
-      <h3 className="font-medium text-muted-foreground text-xs">{NOT_CHECKED}</h3>
+      <h3 className="font-semibold text-muted-foreground text-xs">{NOT_CHECKED}</h3>
       <ul className="grid gap-2">
         {checks.map((c) => (
           <li
             key={c.id}
             data-record={c.id}
             tabIndex={-1}
-            className="grid gap-1.5 rounded-xl border border-dashed px-4 py-3 text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            className="grid gap-1.5 rounded-lg border border-dashed px-4 py-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <p className="break-words font-medium leading-5">{c.text}</p>
+            <p className="break-words font-semibold leading-5">{c.text}</p>
             {c.why && <p className="break-words text-muted-foreground leading-5">{c.why}</p>}
             {c.checkYourself && <CheckYourself text={c.checkYourself} />}
           </li>
@@ -240,7 +241,7 @@ function OwnerBar({ sessionId, view }: { sessionId: string; view: VerifiedView }
         <p className="text-sm" data-verdict={said.category}>
           <span
             className={cn(
-              'font-medium',
+              'font-semibold',
               said.category === 'rejected' && 'text-destructive',
               said.category === 'checked' &&
                 !onlyRecorded(said) &&
@@ -359,22 +360,19 @@ export function VerifiedBlock({
         : 'checked';
   return (
     <Collapsible open={open} onOpenChange={onOpenChange} asChild>
-      <section id={id} data-row={id} aria-label={VERIFIED} className="card mt-5 scroll-mt-20">
+      <section id={id} data-row={id} aria-label={VERIFIED} className="scroll-mt-20">
         <h2>
-          <CollapsibleTrigger
-            data-row-trigger=""
-            className="group/row flex min-h-11 w-full min-w-0 items-center gap-3 rounded-2xl py-1.5 pr-4 pl-3 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset"
-          >
+          <CollapsibleTrigger data-row-trigger="" className={ROW_TRIGGER}>
             <ChevronRight
               aria-hidden="true"
-              className="size-4 shrink-0 text-muted-foreground transition-transform duration-[var(--duration-ui)] ease-spring group-aria-expanded/row:rotate-90"
+              className="size-3 shrink-0 text-muted-foreground group-aria-expanded/row:rotate-90"
             />
             <span className="shrink-0 type-section">{VERIFIED}</span>
             <span
               data-verified-line=""
               className={cn(
                 'ml-auto min-w-0 truncate text-xs',
-                view.open > 0 ? 'font-medium text-waiting-ink' : 'text-muted-foreground',
+                view.open > 0 ? 'text-waiting-ink' : 'text-muted-foreground',
               )}
             >
               {line}
@@ -384,7 +382,7 @@ export function VerifiedBlock({
             )}
           </CollapsibleTrigger>
         </h2>
-        <CollapsibleContent className="grid gap-4 px-4 pt-1 pb-4 sm:pl-10">
+        <CollapsibleContent className="grid gap-4 pt-1 pb-4 sm:pl-6">
           {view.rows.length > 0 && (
             <ol className="grid max-w-[80ch] gap-3">
               {view.rows.map((row) => (

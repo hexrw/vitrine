@@ -44,6 +44,10 @@ const COPIED_MS = 1600;
  */
 export function CopyButton({ text, copies }: { text: string; copies: string }) {
   const [copy, setCopy] = useState<'idle' | 'copied' | 'refused'>('idle');
+  // What says "Copied" to a screen reader stands on the page before its words do, or they are not
+  // read; from the button's first use on, so a page of many blocks does not hold one for each.
+  const [used, setUsed] = useState(false);
+  const use = () => setUsed(true);
   useEffect(() => {
     if (copy === 'idle') return;
     const timer = window.setTimeout(() => setCopy('idle'), COPIED_MS);
@@ -62,15 +66,19 @@ export function CopyButton({ text, copies }: { text: string; copies: string }) {
         aria-label={CODE.copyWhat(copies)}
         title={CODE.copyWhat(copies)}
         data-copied={copy === 'idle' ? undefined : copy}
+        onFocus={use}
+        onPointerDown={use}
         onClick={onCopy}
       >
         {copy === 'copied' ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
         {copy === 'copied' && <span>{CODE.copied}</span>}
         {copy === 'refused' && <span>{CODE.refused}</span>}
       </Button>
-      <span role="status" className="sr-only">
-        {copy === 'copied' ? CODE.copied : copy === 'refused' ? CODE.refused : ''}
-      </span>
+      {used && (
+        <span role="status" className="sr-only">
+          {copy === 'copied' ? CODE.copied : copy === 'refused' ? CODE.refused : ''}
+        </span>
+      )}
     </>
   );
 }
@@ -85,6 +93,8 @@ export interface CodeBlockProps {
   copies: string;
   /** A read's output: its line numbers in a gutter, never copied. */
   numbered?: boolean;
+  /** No line above it: Copy stands in the corner, the label is said to a screen reader alone. */
+  bare?: boolean;
   /** Limits the code's height (it scrolls inside), e.g. `max-h-80`. */
   scrollClassName?: string;
   className?: string;
@@ -96,6 +106,7 @@ export function CodeBlock({
   label,
   copies,
   numbered = false,
+  bare = false,
   scrollClassName,
   className,
 }: CodeBlockProps) {
@@ -138,15 +149,23 @@ export function CodeBlock({
   return (
     <figure
       ref={box}
+      aria-label={bare ? label : undefined}
       className={cn('code-block', className)}
       data-code-block=""
+      data-bare={bare ? '' : undefined}
       data-language={lang ?? undefined}
       data-coloured={lines ? '' : undefined}
     >
-      <figcaption className="code-head">
-        <span>{label}</span>
-        <CopyButton text={text} copies={copies} />
-      </figcaption>
+      {bare ? (
+        <span className="code-corner">
+          <CopyButton text={text} copies={copies} />
+        </span>
+      ) : (
+        <figcaption className="code-head">
+          <span>{label}</span>
+          <CopyButton text={text} copies={copies} />
+        </figcaption>
+      )}
       <div className={cn('code-scroll', scrollClassName)}>
         <div className="code-lines">
           {read && (

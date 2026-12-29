@@ -1,6 +1,6 @@
-// The Sessions page's home pane (features/terminal/home-pane.tsx), as plain logic: its one
-// sentence, what needs the owner in To do's order, the since-mark (the server's, lib/read-marks.ts)
-// and the wall of pictures and videos made after it (docs/web.md, "The home pane").
+// The Sessions page's home pane (features/terminal/home-pane.tsx), as plain logic: what needs the
+// owner in To do's order, a line each, the since-mark (the server's, lib/read-marks.ts) and the row
+// of pictures and videos made after it (docs/web.md, "The home pane").
 import type {
   Day,
   HostedSession,
@@ -13,46 +13,23 @@ import type {
 import { isoDay } from './days';
 import { WAITING_FOR_CHECK } from './glossary';
 import { HOME } from './glossary-home';
-import { ACTION_KIND } from './glossary-todo';
+import { REMINDERS } from './glossary-reminders';
+import { ACTION_KIND, AUTOMATION, IMPROVE_TODO } from './glossary-todo';
 import { screenAsk } from './hosted';
 import { isArchived } from './lifecycle';
 import { lastActive } from './names';
 import { asksOnScreen } from './needs-you';
 import { checkStateWords } from './owners-word';
-import { filterTodo, sessionsToCheck } from './todo';
+import { asksNow } from './session-row';
+import { automationKey, filterTodo, improvementKey, reminderKey, sessionsToCheck } from './todo';
 import { stateWords, wakeUpsOf } from './wake-ups';
 
 const DAY = 86_400_000;
 
 /** How far back the wall looks at most, whatever the mark says. */
 export const WALL_DAYS = 7;
-/** Tiles the wall shows before Show more, and how many more each press adds. */
-export const WALL_CAP = 12;
-
-// ---------------------------------------------------------------- the sentence
-
-export interface HomeCounts {
-  /** What needs the owner (lib/needs-you.ts). */
-  needs: number;
-  /** Sessions working now. */
-  working: number;
-  images: number;
-  videos: number;
-}
-
-/**
- * "2 need you. 3 working. 9 new pictures since you last looked, at 08:40.": each part left out
- * when its count is zero, a quiet line when every one is. `at` is the mark as a clock time, null
- * when the owner never marked it (the wall then holds the last day).
- */
-export function homeSentence(counts: HomeCounts, at: string | null): string {
-  const parts = [
-    counts.needs > 0 ? HOME.needs(counts.needs) : null,
-    counts.working > 0 ? HOME.working(counts.working) : null,
-    counts.images + counts.videos > 0 ? HOME.fresh(counts.images, counts.videos, at) : null,
-  ].filter((p): p is string => p !== null);
-  return parts.length > 0 ? parts.join(' ') : HOME.quiet;
-}
+/** Tiles the wall shows before Show all: one row at a desk. */
+export const WALL_CAP = 4;
 
 // ---------------------------------------------------------------- needs you
 
@@ -79,7 +56,7 @@ export function needsCards(todo: Pick<TodoResponse, 'items' | 'dialogs'> | undef
 /** One line of the pane: what a session waits for, or what became of it, and where to go. */
 export interface HomeLine {
   key: string;
-  /** The session it belongs to: its lines stand together (`homeBlocks`). */
+  /** The session it belongs to: its Claude session's id, else the hosted one's. */
   session: string;
   /** What kind of wait it is ("Question", "Send a message", "Stopped with an error"). */
   what: string;
@@ -93,6 +70,11 @@ export interface HomeLine {
   hosted: HostedSession | null;
   /** The session whose checks wait for a look, for a line that leads to them. */
   check: SessionCard | null;
+  /**
+   * A line decided on To do (a routine, a wake-up held, a reminder, a batch of improvements): its
+   * key there, which the address takes, and the name of a block no session names.
+   */
+  todo?: { key: string; title: string };
 }
 
 const hostedKey = (s: HostedSession): string => s.claudeSessionId ?? s.id;
@@ -148,16 +130,63 @@ const hostedLine = (
   check: null,
 });
 
+/** What To do lists beside the sessions' own items. */
+export type HomeTodo = Pick<TodoResponse, 'automation' | 'reminders' | 'improvements'>;
+
+/** Lines that are decided on To do, each with the way to its line there. */
+function todoLines(todo: HomeTodo, kinds: 'first' | 'last'): HomeLine[] {
+  const line = (
+    key: string,
+    title: string,
+    over: Pick<HomeLine, 'what' | 'text' | 'at'> & { session?: string },
+  ): HomeLine => ({
+    key,
+    session: key,
+    card: null,
+    hosted: null,
+    check: null,
+    todo: { key, title },
+    ...over,
+  });
+  if (kinds === 'last') {
+    return (todo.improvements ?? []).map((e) =>
+      line(improvementKey(e), IMPROVE_TODO.section, {
+        what: IMPROVE_TODO.line(e.waiting, e.global),
+        text: null,
+        at: e.at,
+      }),
+    );
+  }
+  return [
+    ...(todo.automation ?? []).map((a) =>
+      line(automationKey(a), a.title, {
+        what: AUTOMATION.kinds[a.kind].what,
+        text: a.why || null,
+        at: a.at,
+        // A wake-up or a carry-on held is its session's; a routine stands under its own name.
+        ...(a.kind === 'wake-held' || a.kind === 'carry-on'
+          ? { session: a.sessionId ?? automationKey(a) }
+          : {}),
+      }),
+    ),
+    ...(todo.reminders ?? []).map((e) =>
+      line(reminderKey(e), e.title, { what: REMINDERS.kinds[e.kind], text: e.notes, at: e.at }),
+    ),
+  ];
+}
+
 /**
  * What "Needs you" lists, the most urgent first: Claude Code's own dialogs, the sessions Vitrine
- * runs that ask on their own screen before Claude has a status, the open items in To do's order
- * (`needsCards`), and the sessions that wait for the owner's check, newest first. As many lines as
- * `needsYou` (lib/needs-you.ts) counts from the same sessions.
+ * runs that ask on their own screen before Claude has a status, the routines and held wake-ups and
+ * the reminders that came due, the open items (`needsCards`), the sessions that wait for the
+ * owner's check, newest first, and the improvements to decide. As many lines as `needsYou`
+ * (lib/needs-you.ts) counts from the same answers.
  */
 export function needsLines(
   cards: readonly NeedsCard[],
   sessions: readonly SessionCard[],
   hosted: readonly HostedSession[],
+  todo: HomeTodo = {},
 ): HomeLine[] {
   const asked = new Set(cards.flatMap((c) => (c.kind === 'dialog' ? [c.dialog.session.id] : [])));
   const screens = asksOnScreen(hosted, asked).map((s) =>
@@ -182,8 +211,10 @@ export function needsLines(
   return [
     ...cards.flatMap((c) => (c.kind === 'dialog' ? [dialogLine(c)] : [])),
     ...screens,
+    ...todoLines(todo, 'first'),
     ...cards.flatMap((c) => (c.kind === 'item' ? [itemLine(c)] : [])),
     ...checks,
+    ...todoLines(todo, 'last'),
   ];
 }
 
@@ -193,9 +224,14 @@ const STOPPED_FOR = DAY;
 /**
  * What stopped or came due without asking anything, so it is not counted under "Needs you": the
  * sessions Vitrine ran that stopped with an error in the last day (newest first), then the
- * wake-ups that are due or held (soonest first). An archived session has no line.
+ * wake-ups that are due or held (soonest first). An archived session has no line, nor has a wake-up
+ * "Needs you" lists already (`listed`: its id).
  */
-export function stoppedOrDue(hosted: readonly HostedSession[], now: number): HomeLine[] {
+export function stoppedOrDue(
+  hosted: readonly HostedSession[],
+  now: number,
+  listed: ReadonlySet<string> = new Set(),
+): HomeLine[] {
   const live = hosted.filter((s) => !isArchived(s));
   const stopped = live
     .filter(
@@ -212,7 +248,9 @@ export function stoppedOrDue(hosted: readonly HostedSession[], now: number): Hom
     );
   const wakes = live
     .flatMap((s) => {
-      const due = wakeUpsOf(s).find((w) => w.state === 'held' || w.at <= now);
+      const due = wakeUpsOf(s).find(
+        (w) => (w.state === 'held' || w.at <= now) && !listed.has(w.id),
+      );
       return due ? [{ s, due }] : [];
     })
     .sort((a, b) => a.due.at - b.due.at)
@@ -226,26 +264,22 @@ export function stoppedOrDue(hosted: readonly HostedSession[], now: number): Hom
   return [...stopped, ...wakes];
 }
 
-/** One session's lines, the most urgent first. */
-export interface HomeBlock {
-  /** The session's id (HomeLine.session). */
-  key: string;
-  lines: HomeLine[];
+/** Lines a list of the pane shows before Show all. */
+export const LINE_CAP = 8;
+
+/**
+ * A line's words: the question, the command as a question (as the session's row in the list says
+ * it), the item's own text; with what kind of wait it is only where the words alone do not say.
+ */
+export function lineTitle(line: HomeLine): string {
+  if (line.card?.kind === 'item') return line.text ?? line.what;
+  const asks = line.card?.kind === 'dialog' ? asksNow(line.card.dialog) : null;
+  return asks ?? (line.text ? `${line.what}: ${line.text}` : line.what);
 }
 
-/** Blocks a list of the pane shows before Show all. */
-export const BLOCK_CAP = 6;
-
-/** The lines by session: a session comes where its most urgent line would, its lines in order. */
-export function homeBlocks(lines: readonly HomeLine[]): HomeBlock[] {
-  const blocks = new Map<string, HomeBlock>();
-  for (const line of lines) {
-    const block = blocks.get(line.session);
-    if (block) block.lines.push(line);
-    else blocks.set(line.session, { key: line.session, lines: [line] });
-  }
-  return [...blocks.values()];
-}
+/** A session stands still until this is answered: its mark is the diamond, any other's a ring. */
+export const holdsUp = (line: Pick<HomeLine, 'card' | 'hosted'>): boolean =>
+  line.card?.kind === 'dialog' || line.hosted !== null;
 
 /** What works now, as the board counts it (boardTally): the latest active first. */
 export const workingNow = (sessions: readonly SessionCard[]): SessionCard[] =>
@@ -311,35 +345,12 @@ export function newItems(days: readonly Pick<Day, 'milestones'>[], since: number
   return out.sort((a, b) => b.at - a.at || b.itemId - a.itemId);
 }
 
-export interface WallTile extends WallItem {
-  /** The newest video: twice the size of the others. */
-  wide: boolean;
-}
-
-export interface WallLayout {
-  tiles: WallTile[];
-  /** How many Show more would bring. */
-  more: number;
-  images: number;
-  videos: number;
-  /** How many sessions made them. */
-  sessions: number;
-}
-
 /**
- * The wall: the newest video first and twice the size, then the rest newest first, `shown` of
- * them (WALL_CAP, then more with each Show more). `items` come newest first (newItems).
+ * The wall's tiles: the newest video first (it shows the most), then the rest newest first, `shown`
+ * of them. `items` come newest first (newItems).
  */
-export function wallLayout(items: readonly WallItem[], shown: number = WALL_CAP): WallLayout {
+export function wallTiles(items: readonly WallItem[], shown: number = WALL_CAP): WallItem[] {
   const video = items.find((i) => i.kind === 'video');
   const ordered = video ? [video, ...items.filter((i) => i !== video)] : [...items];
-  const tiles = ordered.slice(0, Math.max(0, shown)).map((i) => ({ ...i, wide: i === video }));
-  const videos = items.filter((i) => i.kind === 'video').length;
-  return {
-    tiles,
-    more: ordered.length - tiles.length,
-    images: items.length - videos,
-    videos,
-    sessions: new Set(items.map((i) => i.sessionId)).size,
-  };
+  return ordered.slice(0, Math.max(0, shown));
 }

@@ -120,13 +120,13 @@ export function PluginDetail({
         <Button
           variant="ghost"
           size="icon-sm"
-          className="md:hidden pointer-coarse:size-11"
+          className="in-data-[list-detail=beside]:hidden pointer-coarse:size-11"
           aria-label={PLUGINS.back}
           onClick={onBack}
         >
           <ChevronLeft aria-hidden="true" />
         </Button>
-        <p className="min-w-0 flex-1 truncate pl-1 font-medium">{name}</p>
+        <p className="min-w-0 flex-1 truncate pl-1 font-semibold">{name}</p>
         <span className="shrink-0 truncate text-muted-foreground text-xs max-sm:hidden">
           {plugin.marketplace}
         </span>
@@ -202,32 +202,28 @@ export function PluginDetail({
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
-        <article className="grid grid-cols-[minmax(0,1fr)] max-w-[80ch] gap-8 px-4 py-5 sm:px-6">
+        <article className="grid grid-cols-[minmax(0,1fr)] max-w-[80ch] gap-6 px-4 py-3 sm:px-6">
           <header className="grid grid-cols-[minmax(0,1fr)] gap-3">
             <div className="grid grid-cols-[minmax(0,1fr)] gap-1">
-              <h2 className="break-words font-semibold text-[1.375rem] leading-tight tracking-[-0.015em]">
-                {name}
-              </h2>
+              <h2 className="break-words font-semibold text-lg">{name}</h2>
               <p className="text-muted-foreground text-sm">
-                <code className="break-all rounded-md bg-fill px-1.5 font-mono text-[0.78125rem] text-foreground">
+                <code className="break-all rounded-md bg-fill px-1.5 font-mono text-xs text-foreground">
                   {plugin.id}
                 </code>
                 {plugin.author && <> {PLUGINS.by(plugin.author)}</>}
               </p>
             </div>
             {plugin.description && (
-              <p className="whitespace-pre-line break-words text-[1.0625rem] leading-relaxed">
-                {plugin.description}
-              </p>
+              <p className="whitespace-pre-line break-words text-base">{plugin.description}</p>
             )}
             {!plugin.listed && (
-              <p className="rounded-xl bg-fill px-3 py-2 text-sm">{PLUGINS.unlisted}.</p>
+              <p className="rounded-md bg-fill px-3 py-2 text-sm">{PLUGINS.unlisted}.</p>
             )}
             {marketplace && !marketplace.known && (
-              <p className="rounded-xl bg-fill px-3 py-2 text-sm">{PLUGINS.unknown}</p>
+              <p className="rounded-md bg-fill px-3 py-2 text-sm">{PLUGINS.unknown}</p>
             )}
             {!canChange && (
-              <p className="rounded-xl bg-fill px-3 py-2 text-sm">{away ?? PLUGINS.noCommand}</p>
+              <p className="rounded-md bg-fill px-3 py-2 text-sm">{away ?? PLUGINS.noCommand}</p>
             )}
           </header>
 
@@ -255,7 +251,7 @@ export function PluginDetail({
                       <span className="font-medium">{PLUGINS.updateTo(plugin.version)}</span>
                     )}
                     {i.projectPath && (
-                      <code className="break-all font-mono text-[0.75rem] text-muted-foreground">
+                      <code className="break-all font-mono text-xs text-muted-foreground">
                         {i.projectPath}
                       </code>
                     )}
@@ -270,7 +266,7 @@ export function PluginDetail({
 
           {detail.isPending ? (
             <div className="grid gap-2">
-              <Skeleton className="h-24 w-full rounded-xl" />
+              <Skeleton className="h-24 w-full " />
               <Skeleton className="h-4 w-2/3" />
             </div>
           ) : (
@@ -282,7 +278,7 @@ export function PluginDetail({
               <Brings contents={contents} />
               <p className="text-muted-foreground text-sm">
                 {PLUGINS.readFrom[contents.from]}{' '}
-                <code className="break-all font-mono text-[0.75rem]">{contents.path}</code>
+                <code className="break-all font-mono text-xs">{contents.path}</code>
               </p>
               {contents.problems.length > 0 && (
                 <div className="grid gap-1 text-sm">

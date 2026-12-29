@@ -62,19 +62,19 @@ export function BoardList({
         <table className="w-full border-collapse text-left">
           <thead>
             <tr className="text-muted-foreground text-xs">
-              <th scope="col" className={`${cell} font-medium`}>
+              <th scope="col" className={`${cell} font-normal`}>
                 Status
               </th>
-              <th scope="col" className={`${cell} font-medium`}>
+              <th scope="col" className={`${cell} font-normal`}>
                 Session
               </th>
-              <th scope="col" className={`${cell} font-medium max-sm:hidden`}>
+              <th scope="col" className={`${cell} font-normal max-sm:hidden`}>
                 Project
               </th>
-              <th scope="col" className={`${cell} font-medium`}>
+              <th scope="col" className={`${cell} font-normal`}>
                 Shown
               </th>
-              <th scope="col" className={`${cell} font-medium`}>
+              <th scope="col" className={`${cell} font-normal`}>
                 Last active
               </th>
             </tr>
@@ -93,7 +93,7 @@ export function BoardList({
                   key={row.key}
                   data-index={row.index}
                   ref={virtualizer.measureElement}
-                  className="group hover:bg-muted/60 [&:last-child>td]:border-b-0"
+                  className="group hover:bg-fill [&:last-child>td]:border-b-0"
                   {...cardTriggers(entry)}
                 >
                   <td className={`${cell} whitespace-nowrap`}>
@@ -113,12 +113,12 @@ export function BoardList({
                       <span
                         role="img"
                         aria-label={entry.newItems > 0 ? `${entry.newItems} new` : 'Something new'}
-                        className="mr-1.5 inline-block size-2 rounded-full bg-primary align-middle"
+                        className="mr-1.5 inline-block size-2 rounded-full bg-link align-middle"
                       />
                     )}
                     <EntryLink
                       entry={entry}
-                      className="font-medium text-foreground no-underline hover:underline"
+                      className="text-foreground no-underline hover:underline"
                     >
                       <SessionTitle title={entryTitle(entry)} />
                     </EntryLink>

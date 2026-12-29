@@ -8,6 +8,7 @@ export type ShortcutScope =
   | 'terminals'
   | 'skills'
   | 'inbox'
+  | 'todo'
   | 'panel'
   | 'calendar'
   | 'routines'
@@ -44,6 +45,9 @@ export type ShortcutId =
   | 'goImprovements'
   | 'goVault'
   | 'search'
+  | 'nextNeeds'
+  | 'lineMenu'
+  | 'filters'
   | 'board.next'
   | 'board.prev'
   | 'board.down'
@@ -73,7 +77,6 @@ export type ShortcutId =
   | 'session.back'
   | 'terminals.next'
   | 'terminals.prev'
-  | 'terminals.needsYou'
   | 'terminals.search'
   | 'terminals.toggleGroup'
   | 'terminals.focus'
@@ -97,6 +100,8 @@ export type ShortcutId =
   | 'terminals.choose'
   | 'terminals.done'
   | 'terminals.rename'
+  | 'terminals.prevPrompt'
+  | 'terminals.nextPrompt'
   | 'skills.next'
   | 'skills.prev'
   | 'skills.search'
@@ -109,12 +114,37 @@ export type ShortcutId =
   | 'inbox.prev'
   | 'inbox.open'
   | 'inbox.go'
+  | 'inbox.act'
   | 'inbox.read'
   | 'inbox.dismiss'
   | 'inbox.dismissRead'
   | 'inbox.readAll'
+  | 'inbox.quiet'
   | 'inbox.mute'
+  | 'inbox.muteSession'
   | 'inbox.unread'
+  | 'inbox.view'
+  | 'inbox.search'
+  | 'inbox.filters'
+  | 'inbox.menu'
+  | 'inbox.undo'
+  | 'todo.next'
+  | 'todo.prev'
+  | 'todo.open'
+  | 'todo.choose'
+  | 'todo.close'
+  | 'todo.drop'
+  | 'todo.later'
+  | 'todo.default'
+  | 'todo.copy'
+  | 'todo.session'
+  | 'todo.select'
+  | 'todo.undo'
+  | 'todo.view'
+  | 'todo.find'
+  | 'todo.filters'
+  | 'todo.menu'
+  | 'todo.leave'
   | 'calendar.today'
   | 'calendar.prev'
   | 'calendar.next'
@@ -126,6 +156,14 @@ export type ShortcutId =
   | 'calendar.move'
   | 'calendar.open'
   | 'routines.new'
+  | 'routines.next'
+  | 'routines.prev'
+  | 'routines.open'
+  | 'routines.session'
+  | 'routines.dismiss'
+  | 'routines.search'
+  | 'routines.menu'
+  | 'routines.undo'
   | 'vault.new'
   | 'vault.newMailbox'
   | 'vault.lock'
@@ -188,6 +226,7 @@ export const SCOPES: readonly ShortcutScope[] = [
   'terminals',
   'skills',
   'inbox',
+  'todo',
   'panel',
   'calendar',
   'routines',
@@ -228,6 +267,11 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'goImprovements', keys: ['g v'] },
     { id: 'goVault', keys: ['g e'] },
     { id: 'search', keys: ['/'] },
+    // On every page but those where the letter is the page's own (the Calendar's week, Withdraw).
+    { id: 'nextNeeds', keys: ['w'] },
+    { id: 'lineMenu', keys: ['.'] },
+    // A page's one filters button; in a session f is full window.
+    { id: 'filters', keys: ['f'], shownWith: 'main [data-page-filters]' },
   ],
   board: [
     { id: 'board.next', keys: ['j'] },
@@ -263,7 +307,6 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
   terminals: [
     { id: 'terminals.next', keys: ['j'] },
     { id: 'terminals.prev', keys: ['k'] },
-    { id: 'terminals.needsYou', keys: ['w'] },
     { id: 'terminals.search', keys: ['/'] },
     { id: 'terminals.toggleGroup', keys: ['o'] },
     { id: 'terminals.focus', keys: ['Enter', 'i'] },
@@ -290,6 +333,9 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'terminals.choose', keys: ['x'] },
     { id: 'terminals.done', keys: ['e'] },
     { id: 'terminals.rename', keys: ['r'] },
+    // In the chat: from one of the person's own prompts to the one before or after it.
+    { id: 'terminals.prevPrompt', keys: ['['] },
+    { id: 'terminals.nextPrompt', keys: [']'] },
   ],
   skills: [
     { id: 'skills.next', keys: ['j'] },
@@ -298,16 +344,47 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'skills.toggleGroup', keys: ['o'] },
   ],
   inbox: [
-    { id: 'inbox.next', keys: ['j'] },
-    { id: 'inbox.prev', keys: ['k'] },
-    { id: 'inbox.open', keys: ['Enter'], listed: true },
+    { id: 'inbox.next', keys: ['j', 'ArrowDown'] },
+    { id: 'inbox.prev', keys: ['k', 'ArrowUp'] },
+    { id: 'inbox.open', keys: ['Enter'] },
     { id: 'inbox.go', keys: ['o'] },
+    // The main thing to do about it; never a proposal's Accept.
+    { id: 'inbox.act', keys: ['y'] },
     { id: 'inbox.read', keys: ['r'] },
     { id: 'inbox.dismiss', keys: ['e'] },
     { id: 'inbox.dismissRead', keys: ['c'] },
     { id: 'inbox.readAll', keys: ['a'] },
+    { id: 'inbox.quiet', keys: ['q'] },
     { id: 'inbox.mute', keys: ['m'] },
+    { id: 'inbox.muteSession', keys: ['s'] },
     { id: 'inbox.unread', keys: ['u'] },
+    { id: 'inbox.view', keys: ['v'] },
+    { id: 'inbox.search', keys: ['/'] },
+    { id: 'inbox.filters', keys: ['f'] },
+    { id: 'inbox.menu', keys: ['.'] },
+    // While the toast that offers it shows.
+    { id: 'inbox.undo', keys: ['z'] },
+  ],
+  todo: [
+    { id: 'todo.next', keys: ['j'] },
+    { id: 'todo.prev', keys: ['k'] },
+    { id: 'todo.open', keys: ['Enter'] },
+    // The page answers these two itself (features/todo/use-todo-keys.ts).
+    { id: 'todo.choose', keys: ['1–9'], listed: true },
+    { id: 'todo.close', keys: ['e'] },
+    { id: 'todo.drop', keys: ['d'] },
+    { id: 'todo.later', keys: ['l'] },
+    { id: 'todo.default', keys: ['y'] },
+    { id: 'todo.copy', keys: ['c'] },
+    { id: 'todo.session', keys: ['o'] },
+    { id: 'todo.select', keys: ['x'] },
+    // While the toast that offers it shows.
+    { id: 'todo.undo', keys: ['z'] },
+    { id: 'todo.view', keys: ['v'] },
+    { id: 'todo.find', keys: ['/'] },
+    { id: 'todo.filters', keys: ['f'] },
+    { id: 'todo.menu', keys: ['.'] },
+    { id: 'todo.leave', keys: ['Escape'], listed: true },
   ],
   panel: [
     // The card's main button, as in the chat (features/chat/card-keys.tsx answers it).
@@ -333,7 +410,18 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     },
     { id: 'calendar.open', keys: ['Enter'], listed: true },
   ],
-  routines: [{ id: 'routines.new', keys: ['c'] }],
+  // The keys of every list with a detail: move, open, its session, dismiss, filter, its menu.
+  routines: [
+    { id: 'routines.next', keys: ['j', 'ArrowDown'] },
+    { id: 'routines.prev', keys: ['k', 'ArrowUp'] },
+    { id: 'routines.open', keys: ['Enter'] },
+    { id: 'routines.session', keys: ['o'] },
+    { id: 'routines.dismiss', keys: ['e'] },
+    { id: 'routines.search', keys: ['/'] },
+    { id: 'routines.menu', keys: ['.'] },
+    { id: 'routines.undo', keys: ['z'] },
+    { id: 'routines.new', keys: ['c'] },
+  ],
   vault: [
     { id: 'vault.new', keys: ['c'] },
     { id: 'vault.newMailbox', keys: ['m'] },

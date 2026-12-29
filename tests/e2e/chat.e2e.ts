@@ -378,20 +378,26 @@ test('the chat view: switch and keys, a streamed reply, send, queue, interrupt, 
     await expect(box).toHaveValue('');
     const said = chat.locator('[data-chat-sent]', { hasText: 'hello chat' });
     await expect(said).toBeVisible();
-    // Both voices in one size, and the bubble ends where Claude's prose does.
+    // Both voices in one size, their words from one left edge, the prompt on a band of the column.
     const measured = (el: Element) => ({
+      left: el.getBoundingClientRect().left,
       right: el.getBoundingClientRect().right,
       size: getComputedStyle(el).fontSize,
       line: getComputedStyle(el).lineHeight,
     });
-    const bubble = await said.locator(':scope > div').first().evaluate(measured);
+    const bubble = await said.locator('[data-prompt-words]').evaluate(measured);
+    const band = await said.evaluate((el) => {
+      const rows = el.closest('[data-chat-rows]') as Element;
+      return Math.abs(el.getBoundingClientRect().width - rows.getBoundingClientRect().width);
+    });
+    expect(band).toBeLessThanOrEqual(1);
     const prose = await chat
       .locator('[data-chat-text] .prose-report > p')
       .first()
       .evaluate(measured);
-    expect(Math.abs(bubble.right - prose.right)).toBeLessThanOrEqual(24);
-    expect([bubble.size, bubble.line]).toEqual(['15px', '24px']);
-    expect([prose.size, prose.line]).toEqual(['15px', '24px']);
+    expect(Math.abs(bubble.left - prose.left)).toBeLessThanOrEqual(1);
+    expect([bubble.size, bubble.line]).toEqual(['14px', '22px']);
+    expect([prose.size, prose.line]).toEqual(['14px', '22px']);
     // A reply's more button stands there too, beside its first line, not at the column's edge.
     const more = await chat
       .locator('[data-chat-rows] > li', { has: page.locator('[data-chat-text]') })
@@ -934,9 +940,24 @@ test('code in the chat: colours by language, Copy by mouse and keys, markup kept
     // and what the session's start wrote may have taken the round just before.
     const round = { timeout: 15_000 };
     expect((await set('narrow')).ok()).toBe(true);
-    await expect.poll(column, round).toBe(688);
+    await expect.poll(column, round).toBe(660);
     expect((await set('wide')).ok()).toBe(true);
-    await expect.poll(column, round).toBeGreaterThan(900);
+    await expect.poll(column, round).toBe(820);
+    // In the middle of its pane, its edges the message box's.
+    const edges = await chat.evaluate((el) => {
+      const at = (selector: string) => {
+        const { left, right } = (el.querySelector(selector) as Element).getBoundingClientRect();
+        return { left, right };
+      };
+      const pane = el.getBoundingClientRect();
+      const rows = at('[data-chat-rows]');
+      return {
+        off: Math.abs((rows.left + rows.right) / 2 - (pane.left + pane.right) / 2),
+        box: Math.abs(at('[data-prompt-box]').left - rows.left),
+      };
+    });
+    expect(edges.off).toBeLessThanOrEqual(4);
+    expect(edges.box).toBeLessThanOrEqual(1);
     const wide = await column();
     expect((await set('full')).ok()).toBe(true);
     await expect.poll(column, round).toBeGreaterThan(wide);
@@ -944,7 +965,7 @@ test('code in the chat: colours by language, Copy by mouse and keys, markup kept
       .locator('[data-chat-text] .prose-report > p')
       .first()
       .evaluate((el) => el.getBoundingClientRect().width);
-    expect(prose).toBeLessThan(800);
+    expect(prose).toBeLessThanOrEqual(660);
     expect(await pageScroll()).toBeLessThanOrEqual(0);
     await page.setViewportSize({ width: 390, height: 844 });
     expect(await pageScroll()).toBeLessThanOrEqual(0);
@@ -980,7 +1001,12 @@ test('opening a call at the end keeps its row where it was; Copy reply says when
     // At the end: a call whose row is in the top third of the view.
     const id = await box.evaluate((el) => {
       const view = el.getBoundingClientRect();
-      const rows = [...el.querySelectorAll('[data-chat-call] button[aria-expanded]')];
+      // One that failed stands open already.
+      const rows = [...el.querySelectorAll('[data-chat-call]')].flatMap((call) => {
+        // The call's own line, not "Show all" under the output of one that failed.
+        const line = call.querySelector('button[aria-expanded]');
+        return line?.getAttribute('aria-expanded') === 'false' ? [line] : [];
+      });
       const row = rows.find((b) => {
         const top = b.getBoundingClientRect().top - view.top;
         return top > 40 && top < view.height / 3;
@@ -1014,7 +1040,10 @@ test('opening a call at the end keeps its row where it was; Copy reply says when
       const at = await l.boundingBox();
       return (at?.x ?? 0) + (at?.width ?? 0) / 2;
     };
-    expect(Math.abs((await middle(back)) - (await middle(chat)))).toBeLessThanOrEqual(2);
+    // With the ways to the prompts beside it.
+    const jumps = chat.locator('[data-chat-jumps]');
+    await expect(jumps.getByRole('button')).toHaveCount(3);
+    expect(Math.abs((await middle(jumps)) - (await middle(chat)))).toBeLessThanOrEqual(2);
     // By keys: closing it with Enter leaves the row where it is too.
     await row.focus();
     const focusedTop = await top();
@@ -1178,12 +1207,24 @@ test('keys: Tab lands on the newest row, the arrows move between rows, a skip li
     });
     await page.keyboard.press('End');
     // Tab walks the row's own controls, then leaves for the box: the rows are one stop.
-    let toBox = 0;
+    // The newest call failed, so the end of its output stands open with its own two buttons.
+    const stops: (string | null)[] = [];
     do {
       await page.keyboard.press('Tab');
-      toBox++;
-    } while (!(await focusAt(page)).box && toBox < 6);
-    expect(toBox).toBeLessThanOrEqual(3);
+      stops.push(
+        await page.evaluate(() => {
+          const at = document.activeElement;
+          return at?.getAttribute('aria-label') ?? at?.textContent ?? null;
+        }),
+      );
+    } while (!(await focusAt(page)).box && stops.length < 8);
+    expect(stops).toEqual([
+      'Show details: Ran echo emmer-0030 | tr a-z A-Z',
+      'Show all 18 lines',
+      'Copy the output',
+      'More for this message',
+      'Message Claude',
+    ]);
     // Shift+Tab from the box, past the + before it, comes back into the rows at the row read last.
     await page.keyboard.press('Shift+Tab');
     expect(await focusAt(page)).toMatchObject({ name: 'More for this message' });
@@ -1196,6 +1237,56 @@ test('keys: Tab lands on the newest row, the arrows move between rows, a skip li
     await skip.focus();
     await page.keyboard.press('Enter');
     await expect(chat.locator('[data-chat-input]')).toBeFocused();
+  } finally {
+    await hosted.remove();
+  }
+  expect(problems).toEqual([]);
+});
+
+test('[ and ] go from prompt to prompt, and past the last one to the end', async ({ page }) => {
+  test.setTimeout(90_000);
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  const asks = ['Mix the dough', 'Shape the loaf', 'Bake it'];
+  const hosted = await hostedWith(page, 'Teff', (base) =>
+    asks
+      .map(
+        (ask, i) =>
+          line({
+            ...base,
+            type: 'user',
+            uuid: `teff-ask-${i}`,
+            timestamp: iso(i * 100),
+            message: { role: 'user', content: ask },
+          }) + commands(base, `teff${i}`, 40),
+      )
+      .join(''),
+  );
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/sessions/${hosted.session.id}`);
+    const chat = await showChat(page);
+    await expect(chat.getByText('echo teff2-0040 | tr a-z A-Z')).toBeVisible();
+    const at = (ask: string) =>
+      chat.locator('[data-chat-rows] > li > article', {
+        has: page.locator('[data-chat-prompt]', { hasText: ask }),
+      });
+    // In the box the keys write: from the page they step.
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('[');
+    await expect(at('Bake it')).toBeFocused();
+    await expect(at('Bake it')).toBeInViewport();
+    await page.keyboard.press('[');
+    await expect(at('Shape the loaf')).toBeFocused();
+    await page.keyboard.press(']');
+    await expect(at('Bake it')).toBeFocused();
+    // The buttons over the box do the same; past the last prompt, the end.
+    await chat.getByRole('button', { name: 'Previous prompt' }).click();
+    await expect(at('Shape the loaf')).toBeFocused();
+    await page.keyboard.press(']');
+    await page.keyboard.press(']');
+    await expect(chat.getByText('echo teff2-0040 | tr a-z A-Z')).toBeInViewport();
+    await expect(chat.locator('[data-chat-jumps]')).toHaveCount(0);
   } finally {
     await hosted.remove();
   }
@@ -1215,10 +1306,10 @@ test('finished calls in a row are one line that opens in place, and find opens i
     const chat = await showChat(page);
     const calls = chat.locator('[data-chat-call]');
     const fold = chat.locator('[data-chat-fold="24"]');
-    const line = fold.getByRole('button', { name: '24 steps: 24 commands' });
+    const line = fold.getByRole('button', { name: '24 calls: 24 commands' });
     await expect(line).toHaveAttribute('aria-expanded', 'false');
     await expect(calls).toHaveCount(0);
-    expect((await fold.boundingBox())?.height ?? 99).toBeLessThan(40);
+    expect(Math.abs(((await fold.boundingBox())?.height ?? 99) - 24)).toBeLessThanOrEqual(1);
     // It opens in place, by mouse and by keys, and closes again.
     await line.click();
     await expect(calls).toHaveCount(24);
@@ -1328,17 +1419,22 @@ test('reading: a call shows it opens, JSON laid out, a diff with Copy in the cod
     expect(await json.locator('code').evaluate((el) => el.textContent)).toContain(
       '"owner": {\n    "name": "Ada"\n  }',
     );
-    // A diff: Copy on its line, and the code theme's colours.
-    await chat.getByRole('button', { name: /^Show details: Edited/ }).click();
+    // An edit's diff stands open: Copy in its corner, one column of numbers, the code theme's
+    // colours.
+    const edited = chat.getByRole('button', { name: /^Show details: Edited/ });
+    await expect(edited).toHaveAttribute('aria-expanded', 'true');
     const diff = chat.locator('[data-diff]');
-    await expect(diff.locator('.hljs-keyword').first()).toBeVisible({ timeout: 15_000 });
+    await expect(diff.locator('.tok-keyword').first()).toBeVisible({ timeout: 15_000 });
     const keyword = await diff.evaluate((el) => {
       const probe = document.createElement('span');
       probe.className = 'tok-keyword';
       el.append(probe);
       const want = getComputedStyle(probe).color;
       probe.remove();
-      return { want, got: getComputedStyle(el.querySelector('.hljs-keyword') as Element).color };
+      return {
+        want,
+        got: getComputedStyle(el.querySelector('.diff-line .tok-keyword') as Element).color,
+      };
     });
     expect(keyword.got).toBe(keyword.want);
     await diff.hover();

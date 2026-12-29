@@ -72,6 +72,9 @@ describe('the prompt in the chat', () => {
         '[Vitrine · the Mac slept mid-response at 04:23 · carrying on] Carry on from where you stopped.',
       ),
     ).toEqual({ at: '04:23', note: 'Carry on from where you stopped.' });
+    expect(
+      carryOnPrompt('[Vitrine · the computer slept mid-response at 04:23 · carrying on] Carry on.'),
+    ).toEqual({ at: '04:23', note: 'Carry on.' });
   });
 
   test('the owner’s words and a wake-up’s are not', () => {

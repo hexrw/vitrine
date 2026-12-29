@@ -39,13 +39,13 @@ function Answers({ questions }: { questions: readonly AskedQuestion[] }) {
     <ul className="grid gap-2.5">
       {questions.map((q) => (
         <li key={q.question} className="grid gap-1">
-          <p className="text-muted-foreground text-sm leading-5">
-            {q.header && <span className="mr-1.5 font-medium text-foreground">{q.header}</span>}
+          <p className="text-muted-foreground text-sm">
+            {q.header && <span className="mr-1.5 font-semibold text-foreground">{q.header}</span>}
             {q.question}
           </p>
-          <p className="text-sm leading-5">
+          <p className="text-sm">
             <span className="text-muted-foreground">You chose </span>
-            <span className="font-medium">{q.answer ?? 'nothing'}</span>
+            <span className="font-semibold">{q.answer ?? 'nothing'}</span>
             {q.notes && <span className="text-muted-foreground"> and added: {q.notes}</span>}
           </p>
         </li>
@@ -69,10 +69,7 @@ function PlanText({ plan }: { plan: string }) {
       </Button>
       {open && (
         <Suspense fallback={<RowLoading lines={4} label="Setting the plan" />}>
-          <Markdown
-            text={plan}
-            className="mt-1 rounded-xl bg-muted/50 px-4 py-3 text-sm dark:bg-white/[0.03]"
-          />
+          <Markdown text={plan} className="mt-1 rounded-md bg-(--card-nested) px-3 py-2 text-sm" />
         </Suspense>
       )}
     </div>
@@ -105,11 +102,11 @@ function DecisionEntry({ decision, now }: { decision: HumanDecision; now: number
       ) : decision.kind === 'interrupt' ? (
         <p className="text-muted-foreground text-sm">You stopped the session mid-turn.</p>
       ) : decision.text ? (
-        <p className="text-sm leading-5">{decision.text}</p>
+        <p className="text-sm">{decision.text}</p>
       ) : null}
       {decision.kind === 'plan' && decision.plan && <PlanText plan={decision.plan} />}
       {decision.feedback && (
-        <p className="text-sm leading-5">
+        <p className="text-sm">
           <span className="text-muted-foreground">
             {decision.kind === 'interrupt' ? 'Then you typed: ' : 'You wrote: '}
           </span>
@@ -138,9 +135,9 @@ function RecordEntry({
           {stamp(record.createdAt, now)}
         </span>
       </p>
-      <p className="break-words text-sm leading-5">{record.text}</p>
+      <p className="break-words text-sm">{record.text}</p>
       {about && (
-        <p className="text-sm leading-5">
+        <p className="text-sm">
           <a href={`#record-${about.id}`} className="no-underline hover:underline">
             <span className="text-muted-foreground">About {RECORD_KIND[about.kind]}: </span>
             {about.text}
@@ -185,7 +182,7 @@ export function YouDidBody({
               data-decision={entry.type === 'decision' ? entry.decision.id : undefined}
               data-record={entry.type === 'record' ? entry.record.id : undefined}
               tabIndex={-1}
-              className="scroll-mt-24 rounded-xl bg-muted/50 px-4 py-3 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-white/[0.03]"
+              className="scroll-mt-24 rounded-md bg-(--card-nested) px-3 py-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {entry.type === 'decision' ? (
                 <DecisionEntry decision={entry.decision} now={now} />

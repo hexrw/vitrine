@@ -4,9 +4,9 @@
 // card of its own in the chat's sheet (phone-cards.tsx).
 import type { QuestionRecord, TodoSession } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
-import { MessageCircleQuestion } from 'lucide-react';
 import { todoQuery } from '@/api/queries';
 import { QuestionAnswerBox } from '@/features/answers/answer-box';
+import { CardFrame } from '@/features/conversation/card-frame';
 import { ASKED } from '@/lib/glossary-chat';
 
 interface OpenQuestion {
@@ -39,18 +39,17 @@ export function ChatQuestions({ sessionId }: { sessionId: string }) {
   if (open.length === 0) return null;
   const title = ASKED.title(open.length);
   return (
-    <section
+    <CardFrame
+      as="section"
+      tone="waiting"
       data-chat-questions=""
       aria-label={title}
-      className="grid max-h-[min(55vh,36rem)] shrink-0 gap-3 overflow-y-auto rounded-xl bg-tint px-3.5 py-3 text-sm"
+      title={title}
+      className="max-h-[min(55vh,36rem)] shrink-0 gap-3 overflow-y-auto text-sm"
     >
-      <p className="inline-flex min-w-0 items-center gap-1.5 font-medium">
-        <MessageCircleQuestion aria-hidden="true" className="size-4 shrink-0" />
-        {title}
-      </p>
       {open.map(({ question, session }) => (
         <ChatQuestion key={question.id} question={question} session={session} />
       ))}
-    </section>
+    </CardFrame>
   );
 }

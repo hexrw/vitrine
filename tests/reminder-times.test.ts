@@ -168,6 +168,14 @@ describe('snoozing', () => {
     expect(snoozeUntil('evening', at(2026, 12, 16, 17, 55), TZ)).toBeNull();
     expect(snoozeUntil('evening', at(2026, 12, 16, 20), TZ)).toBeNull();
   });
+
+  test('Monday is the next one, never today, at 09:00 across a clock change', () => {
+    const monday = (now: number) => show(snoozeUntil('monday', now, TZ) as number);
+    expect(monday(NOW)).toBe('2026-12-21 09:00');
+    expect(monday(at(2026, 12, 21, 7))).toBe('2026-12-28 09:00');
+    expect(monday(at(2026, 12, 27, 23, 59))).toBe('2026-12-28 09:00');
+    expect(monday(at(2027, 3, 26, 12))).toBe('2027-03-29 09:00');
+  });
 });
 
 describe('the settings’ effect on a formatted time', () => {

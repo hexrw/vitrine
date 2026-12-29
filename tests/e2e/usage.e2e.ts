@@ -7,6 +7,7 @@
 // plan limits asks first.
 import { expect, type Page, test } from '@playwright/test';
 import type { SessionSpendResponse, UsageHistoryResponse } from '../../src/shared/types.ts';
+import { choosePage } from './column.ts';
 import { SESSIONS } from './fixture.ts';
 import { resetState } from './reset.ts';
 import { wholeAnswer } from './whole-answer.ts';
@@ -66,13 +67,8 @@ test('a click on Usage while the server restarts: an error page within seconds, 
         ? route.abort('connectionrefused')
         : route.continue(),
   );
-  // At 1280 px the column's row holds eight pages, Search and More: Usage is in More.
-  await page.getByRole('button', { name: 'More pages' }).click();
   const clicked = Date.now();
-  await page
-    .getByRole('list', { name: 'More pages' })
-    .getByRole('link', { name: /^Usage/ })
-    .click();
+  await choosePage(page, 'Usage');
   const failed = page.getByRole('heading', { name: 'Vitrine’s server is not answering' });
   await expect(failed).toBeVisible({ timeout: 8000 });
   expect(Date.now() - clicked).toBeLessThan(8000);
@@ -97,6 +93,17 @@ test('the Usage page: ranges, the split, the most expensive sessions and one ses
   await expect(
     main.getByRole('heading', { name: /per day, own conversations and subagents/ }),
   ).toBeVisible();
+  // The answer, the chart and what drove it stand in the first screen; the figure is the one large
+  // text, and the chart is 200 px.
+  const answer = main.locator('[data-usage-answer] p').first();
+  await expect(answer).toHaveCSS('font-size', '18px');
+  await expect(answer).toHaveText(/^\$/);
+  const row = main.getByRole('region', { name: 'Split by' }).locator('tbody tr').first();
+  await expect(row).toBeVisible();
+  const height = page.viewportSize()?.height ?? 0;
+  const first = await row.boundingBox();
+  expect((first?.y ?? height) + (first?.height ?? 0)).toBeLessThanOrEqual(height);
+  expect((await main.locator('[data-slot="chart"]').boundingBox())?.height).toBe(200);
   // The chart is named by its heading, not by its axis labels.
   await expect(
     main.getByRole('application', { name: /per day, own conversations and subagents/ }),
@@ -105,7 +112,7 @@ test('the Usage page: ranges, the split, the most expensive sessions and one ses
   await page.emulateMedia({ colorScheme: 'dark' });
   const word = main.locator('[data-slot="chart"] svg text').first();
   await expect(word).toBeVisible();
-  await expect(word).toHaveCSS('fill', 'rgb(170, 170, 175)');
+  await expect(word).toHaveCSS('fill', 'rgb(157, 166, 161)');
   await page.emulateMedia({ colorScheme: null });
 
   // Ranges: 30 days and today by pointer, back to 7 days by keyboard, then a custom one.
@@ -145,7 +152,9 @@ test('the Usage page: ranges, the split, the most expensive sessions and one ses
   // Working time and turns stay below, grouped by project.
   await page.getByRole('radio', { name: 'By project' }).click();
   await expect(page).toHaveURL(/by=project/);
-  await expect(main.getByRole('table').getByText('shop', { exact: true })).toBeVisible();
+  await expect(
+    main.getByRole('region', { name: 'Working time and turns' }).getByText('shop', { exact: true }),
+  ).toBeVisible();
   expect(problems).toEqual([]);
 });
 

@@ -46,7 +46,7 @@ export function ReviewerPanel({
   // The palette's Review now opens the page with the confirm open.
   const [confirm, setConfirm] = useState(ask === 'review');
   const status = query.data;
-  if (query.isError) return <p className="mt-4 text-destructive text-sm">{DECIDE.statusFailed}</p>;
+  if (query.isError) return <p className="mt-2 text-destructive text-sm">{DECIDE.statusFailed}</p>;
   if (!status) return null;
   const lines = reviewerLines(status);
   const blocked = reviewBlocked(status);
@@ -56,7 +56,7 @@ export function ReviewerPanel({
       onError: (error) => toastFailure(DECIDE.reviewFailed, error),
     });
   return (
-    <div data-reviewer="" className="mt-4 grid max-w-[80ch] gap-4 text-sm">
+    <div data-reviewer="" className="mt-2 grid max-w-[80ch] gap-4 text-sm">
       <div className="grid gap-1">
         <p data-reviewer-on={lines.on ? 'true' : 'false'}>
           {lines.state}{' '}
@@ -116,7 +116,7 @@ export function ReviewerPanel({
       {status.audit && <AuditSection audit={status.audit} now={now} ask={ask === 'audit'} />}
 
       <section aria-label={DECIDE.runs} className="grid gap-2">
-        <h2 className="font-semibold text-muted-foreground text-sm">{DECIDE.runs}</h2>
+        <h2 className="type-section">{DECIDE.runs}</h2>
         {status.runs.length === 0 ? (
           <p className="text-muted-foreground">{DECIDE.noRuns}</p>
         ) : (

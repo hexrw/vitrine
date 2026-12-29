@@ -8,7 +8,7 @@
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 import type {
   HostedSessionResponse,
   HostedSessionsResponse,
@@ -211,16 +211,12 @@ test('the master: ask, a start card, @ and an act with Undo, a card by keys, Sen
   // The e2e claude writes no reply to its transcript: the watch's note on its turn's end is what
   // comes back, under the card and not on its own.
   await expect(replies.locator('[data-master-note]').first()).toBeVisible({ timeout: 60_000 });
-  // The card ends where the answers' words do, not at the column's edge.
-  const measure = await page.evaluate(() => {
-    const probe = document.createElement('div');
-    probe.className = 'chat-measure';
-    document.querySelector('ol[aria-label="Master"] > li')?.append(probe);
-    const width = probe.getBoundingClientRect().width;
-    probe.remove();
-    return width;
-  });
-  expect((await send.boundingBox())?.width ?? 9999).toBeLessThanOrEqual(measure + 1);
+  // The card takes the column, edge to edge with the list the answers stand in, as a session's does.
+  const edges = async (at: Locator) => {
+    const r = await at.boundingBox();
+    return r ? [Math.round(r.x), Math.round(r.x + r.width)] : null;
+  };
+  expect(await edges(send)).toEqual(await edges(page.locator('ol[aria-label="Master"]')));
   await expect(chat(page).locator(':scope > li[data-master-note]')).toHaveCount(0);
 
   // A permission prompt the notes session waits on: the master's card shows To do's own card
@@ -287,11 +283,10 @@ test('the master: ask, a start card, @ and an act with Undo, a card by keys, Sen
   const acts = page.getByRole('switch', { name: 'Master acts' });
   await acts.click();
   await expect(acts).not.toBeChecked();
-  // Under the switch in the header, and only there: the box's own line does not say it again.
-  await expect(
-    page.locator('header').getByRole('status').filter({ hasText: 'Master acts is off' }),
-  ).toBeVisible();
-  await expect(page.getByRole('status').filter({ hasText: 'Master acts is off' })).toHaveCount(1);
+  // Said once, at the box, which stays in view however long the conversation is.
+  const why = page.getByRole('status').filter({ hasText: 'Master acts is off' });
+  await expect(why).toHaveCount(1);
+  await expect(why).toBeInViewport();
   await page.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k');
   const palette = page.getByRole('dialog');
   await expect(palette.getByRole('combobox')).toBeFocused();

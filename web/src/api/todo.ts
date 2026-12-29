@@ -1,6 +1,14 @@
 // The To do page's other reads and its writes: a record's versions, closing and reopening.
 // Loaded with the pages that use them; the list itself is todoQuery in queries.ts.
-import type { RecordResponse, RecordVersionsResponse, TodoCloseResponse } from '@shared/types';
+import type {
+  RecordResponse,
+  RecordVersionsResponse,
+  TodoBackResponse,
+  TodoCloseResponse,
+  TodoLaterResponse,
+  TodoLeaveResponse,
+  TodoReopenResponse,
+} from '@shared/types';
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, jsonBody } from './client';
 
@@ -44,6 +52,47 @@ export function useCloseOlder() {
         method: 'POST',
         body: jsonBody({ days }),
       }),
+    onSuccess: refresh,
+  });
+}
+
+/** Puts open items off until a time; those away already get the new one. */
+export function useLaterTodo() {
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: ({ ids, until }: { ids: readonly string[]; until: number }) =>
+      api<TodoLaterResponse>('/api/todo/later', {
+        method: 'POST',
+        body: jsonBody({ ids, until }),
+      }),
+    onSuccess: refresh,
+  });
+}
+
+/** Brings items that are away back to the open list now. */
+export function useBackTodo() {
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: (ids: readonly string[]) =>
+      api<TodoBackResponse>('/api/todo/back', { method: 'POST', body: jsonBody({ ids }) }),
+    onSuccess: refresh,
+  });
+}
+
+/** Leaves a missed run, or a carry-on held after a sleep, as it is (TodoAutomation.key). */
+export function useLeaveTodo() {
+  return useMutation({
+    mutationFn: (key: string) =>
+      api<TodoLeaveResponse>('/api/todo/leave', { method: 'POST', body: jsonBody({ key }) }),
+  });
+}
+
+/** Opens closed items again at once: Undo of a close, of one or of many. */
+export function useReopenMany() {
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: (ids: readonly string[]) =>
+      api<TodoReopenResponse>('/api/todo/reopen', { method: 'POST', body: jsonBody({ ids }) }),
     onSuccess: refresh,
   });
 }

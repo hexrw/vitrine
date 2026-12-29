@@ -1,6 +1,13 @@
 import { describe, expect, test } from 'bun:test';
-import type { ActivityFacts, Item, ItemKind, WorkRecord } from '@shared/types';
-import { heroProof, overviewGoal, overviewSummary, summaryParts } from './overview';
+import type { ActivityFacts, DiffResponse, Item, ItemKind, WorkRecord } from '@shared/types';
+import {
+  changedFiles,
+  criterionLines,
+  overviewGoal,
+  overviewSummary,
+  proofTiles,
+  summaryParts,
+} from './overview';
 
 const facts = (fields: Partial<ActivityFacts>) => ({
   firstPrompt: null,
@@ -79,7 +86,7 @@ describe('overviewGoal', () => {
   });
 });
 
-describe('heroProof', () => {
+describe('the evidence shown first', () => {
   const item = (id: number, kind: ItemKind, createdAt: number): Item => ({
     id,
     sessionId: 's',
@@ -99,16 +106,89 @@ describe('heroProof', () => {
     createdAt,
   });
 
-  test('the newest video, before any picture, however new', () => {
-    const items = [item(1, 'video', 10), item(2, 'video', 30), item(3, 'image', 50)];
-    expect(heroProof(items)?.id).toBe(2);
+  const ids = (items: Item[]) => proofTiles(items).map((i) => i.id);
+
+  test('the newest video first, then the newest pictures, four at most', () => {
+    const items = [
+      item(1, 'video', 10),
+      item(2, 'video', 30),
+      item(3, 'image', 50),
+      item(4, 'image', 60),
+    ];
+    expect(ids(items)).toEqual([2, 4, 3, 1]);
+    expect(ids([...items, item(5, 'image', 70)])).toEqual([2, 5, 4, 3]);
   });
 
-  test('else the newest picture; nothing when there is neither', () => {
-    expect(heroProof([item(1, 'image', 10), item(2, 'image', 20), item(3, 'file', 30)])?.id).toBe(
-      2,
-    );
-    expect(heroProof([item(1, 'file', 10), item(2, 'link', 20)])).toBeNull();
-    expect(heroProof([])).toBeNull();
+  test('neither a file nor a link; nothing when there is neither', () => {
+    expect(ids([item(1, 'image', 10), item(2, 'image', 20), item(3, 'file', 30)])).toEqual([2, 1]);
+    expect(ids([item(1, 'file', 10), item(2, 'link', 20)])).toEqual([]);
+  });
+});
+
+describe('the criteria, each with how it was met', () => {
+  const record = (fields: Record<string, unknown>) =>
+    ({ createdAt: 1, updatedAt: 1, ...fields }) as unknown as WorkRecord;
+  const criterion = (id: string, state: string, more: object = {}) =>
+    record({ kind: 'criterion', id, text: `Criterion ${id}`, state, na: null, ...more });
+
+  test('met by a check, by a reason, by nothing known; open and failed say no more', () => {
+    const records = [
+      criterion('a', 'met'),
+      criterion('b', 'met', { na: 'no page shows it' }),
+      criterion('c', 'met'),
+      criterion('d', 'open'),
+      criterion('e', 'failed'),
+      criterion('f', 'dropped'),
+      record({
+        kind: 'verification',
+        id: 'v',
+        text: 'The cart keeps its total',
+        state: 'passed',
+        method: 'test',
+        notVerified: false,
+        meets: ['a'],
+      }),
+    ];
+    const lines = criterionLines(records, true);
+    expect(lines.map((l) => [l.id, l.state])).toEqual([
+      ['a', 'met'],
+      ['b', 'met'],
+      ['c', 'met'],
+      ['d', 'open'],
+      ['e', 'failed'],
+    ]);
+    expect(lines[0]?.how).toEndWith(': The cart keeps its total');
+    expect(lines[1]?.how).toBe('Met, without a check: no page shows it');
+    expect(lines[2]?.how).toBe('Met, without a check');
+    expect(lines[3]?.how).toBeNull();
+    // Before checks could name their criteria nothing is said of one without.
+    expect(criterionLines(records, false)[2]?.how).toBeNull();
+  });
+});
+
+describe('the files changed', () => {
+  const file = (path: string, added: number | null, removed: number | null) => ({
+    path,
+    oldPath: null,
+    status: 'modified',
+    added,
+    removed,
+    binary: added === null,
+  });
+  const repository = (files: object[], state = 'ready') => ({ state, reason: null, files });
+
+  test('the most changed first, across repositories, and how many more', () => {
+    const diff = {
+      ...repository([]),
+      repositories: [
+        repository([file('a.ts', 2, 4), file('logo.png', null, null), file('b.ts', 60, 0)]),
+        repository([file('c.ts', 10, 1)]),
+        repository([file('lost.ts', 99, 0)], 'unavailable'),
+      ],
+    } as unknown as DiffResponse;
+    expect(changedFiles(diff, 3).files.map((f) => f.path)).toEqual(['b.ts', 'c.ts', 'a.ts']);
+    expect(changedFiles(diff, 3).more).toBe(1);
+    expect(changedFiles(diff).more).toBe(0);
+    expect(changedFiles(undefined)).toEqual({ files: [], more: 0 });
   });
 });

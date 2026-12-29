@@ -11,6 +11,7 @@ import type {
   HostedSessionsResponse,
   ProjectsResponse,
 } from '../../src/shared/types.ts';
+import { openListView } from './column.ts';
 import { OPEN_QUESTION } from './fixture.ts';
 import { resetState } from './reset.ts';
 
@@ -56,6 +57,8 @@ async function api(page: Page) {
 
 test('a row’s menu: Done, Bring back, Keep awake, Shift+F10, the more button, two rows, 390 px', async ({
   page,
+  browser,
+  baseURL,
 }) => {
   const problems: string[] = [];
   page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
@@ -75,8 +78,9 @@ test('a row’s menu: Done, Bring back, Keep awake, Shift+F10, the more button, 
     const menu = page.getByRole('menu');
 
     // Archived is there, named, before anything is archived: Done has a place to look.
-    const archived = nav.getByRole('button', { name: /^Archived, \d+$/ });
-    await expect(archived).toContainText('Archived');
+    const view = await openListView(page);
+    await expect(view.getByRole('menuitemradio', { name: /^Archived/ })).toBeVisible();
+    await page.keyboard.press('Escape');
 
     // A right-click on a running row: Done, with its key, opens the dialog; Archive archives.
     await rowOf(one.id).click({ button: 'right' });
@@ -99,22 +103,23 @@ test('a row’s menu: Done, Bring back, Keep awake, Shift+F10, the more button, 
     const toastItem = page.locator('[data-sonner-toast]', { hasText: 'Archived: Menu one' });
     await expect(toastItem.getByRole('button', { name: 'Undo' })).toBeVisible();
     await toastItem.getByRole('button', { name: 'Show archived' }).click();
-    await expect(archived).toHaveAttribute('aria-pressed', 'true');
+    const chip = nav.getByRole('button', { name: 'Remove the filter Archived' });
+    await expect(chip).toBeVisible();
     await rowOf(one.id).click({ button: 'right' });
     await expect(menu.getByRole('menuitem', { name: 'Done' })).toHaveCount(0);
     await menu.getByRole('menuitem', { name: 'Bring back' }).click();
     await expect.poll(async () => (await field(one.id))?.archivedAt ?? null).toBeNull();
-    await archived.click();
+    await chip.click();
     await expect(rowOf(one.id)).toBeVisible();
 
-    // Keep awake from the menu: the row says so with a mark, and its tooltip what it means.
-    await expect(rowOf(two.id).locator('[data-keep-awake-mark]')).toHaveCount(0);
+    // Keep awake from the menu: the row's description (its tooltip) says so and what it means.
+    const KEPT =
+      /Kept awake: not put to sleep after \d+ h idle.*Keep awake in its menu turns it off\./;
+    await expect(rowOf(two.id)).not.toHaveAccessibleDescription(KEPT);
     await rowOf(two.id).click({ button: 'right' });
     await menu.getByRole('menuitemcheckbox', { name: 'Keep awake' }).click();
     await expect.poll(async () => (await field(two.id))?.keepAwake).toBe(true);
-    await expect(
-      rowOf(two.id).getByRole('img', { name: /^Kept awake: not put to sleep after \d+ h idle/ }),
-    ).toHaveAttribute('title', /Keep awake in its menu turns it off\.$/);
+    await expect(rowOf(two.id)).toHaveAccessibleDescription(KEPT);
 
     // Compact from the menu: a focus, then /compact typed into the idle session.
     await rowOf(two.id).click({ button: 'right' });
@@ -244,6 +249,7 @@ test('a row’s menu: Done, Bring back, Keep awake, Shift+F10, the more button, 
     await menu.getByRole('menuitem', { name: 'More', exact: true }).click();
     await expect(page.getByRole('menuitem', { name: 'New session here' })).toBeVisible();
     await expect(page.getByRole('menuitem', { name: 'Remind me…' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Make a routine from this…' })).toBeVisible();
     await expect(page.getByRole('menuitem', { name: 'Choose' })).toHaveAttribute(
       'aria-keyshortcuts',
       'x',
@@ -266,13 +272,39 @@ test('a row’s menu: Done, Bring back, Keep awake, Shift+F10, the more button, 
     await page.keyboard.press('Escape');
     await page.goto('/sessions');
 
-    // 390 px: the "more" button shows without a hover and opens the menu.
+    // On a phone the "more" button shows without a hover and opens the menu.
+    const phone = await browser.newContext({
+      baseURL,
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+    });
+    try {
+      const small = await phone.newPage();
+      await small.goto('/sessions');
+      const phoneMore = small
+        .getByRole('navigation', { name: 'Sessions running in Vitrine' })
+        .getByRole('button', { name: 'Menu one: more' });
+      await expect(phoneMore).toBeVisible();
+      expect(await phoneMore.evaluate((el) => getComputedStyle(el).opacity)).toBe('1');
+      expect((await phoneMore.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+      await phoneMore.tap();
+      await expect(
+        small
+          .getByRole('menu', { name: 'Actions for Menu one' })
+          .or(small.getByRole('dialog', { name: 'Actions for Menu one' })),
+      ).toBeVisible();
+    } finally {
+      await phone.close();
+    }
+    // A window of 390 px with a mouse: it takes the time's place under the pointer, and its menu
+    // stands inside the window.
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/sessions');
-    const phoneMore = nav.getByRole('button', { name: 'Menu one: more' });
-    await expect(phoneMore).toBeVisible();
-    expect(await phoneMore.evaluate((el) => getComputedStyle(el).opacity)).toBe('1');
-    await phoneMore.click();
+    const narrowMore = nav.getByRole('button', { name: 'Menu one: more' });
+    await rowOf(one.id).hover();
+    await expect(narrowMore).toHaveCSS('opacity', '1');
+    await narrowMore.click();
     await expect(menu).toHaveAccessibleName('Actions for Menu one');
     await atRest(menu);
     const box = await menu.boundingBox();
@@ -283,12 +315,17 @@ test('a row’s menu: Done, Bring back, Keep awake, Shift+F10, the more button, 
     await page.goto(`/sessions/${one.id}`);
     const title = page.locator('[data-terminal-title]');
     await expect(title).toHaveText('Menu one');
-    const fits = await title.evaluate((el) => ({
-      width: el.clientWidth,
-      whole: el.scrollWidth <= el.clientWidth,
-    }));
+    const fits = await title.evaluate((el) => {
+      const whole = el.scrollWidth <= el.clientWidth;
+      // The room it has: what a long title would show of itself.
+      const words = el.textContent;
+      el.textContent = 'A title of many words '.repeat(6);
+      const room = el.clientWidth;
+      el.textContent = words;
+      return { whole, room };
+    });
     expect(fits).toMatchObject({ whole: true });
-    expect(fits.width).toBeGreaterThanOrEqual(96);
+    expect(fits.room).toBeGreaterThanOrEqual(96);
     expect(problems).toEqual([]);
   } finally {
     for (const m of made) await s.remove(m.id);
@@ -389,25 +426,31 @@ test('a card that asks: Answer opens the answer box over the card, from its butt
   expect(problems).toEqual([]);
 });
 
-test('the quick filters keep their words and counts at the list’s narrowest width', async ({
+test('the list’s bar and its View menu keep their words and counts at the narrowest width', async ({
   page,
 }) => {
   const s = await api(page);
   const made = await s.start('Narrow list');
   try {
     // The split dragged to its narrowest: the list's own minimum.
-    await page.addInitScript(() => localStorage.setItem('vitrine.sessions.listWidth', '280'));
+    await page.addInitScript(() => localStorage.setItem('vitrine.sessions.listWidth', '240'));
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/sessions');
     const nav = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
-    await expect(nav.getByRole('radio', { name: /^Asking now/ })).toBeVisible();
-    const cut = await nav.locator('[data-quick]').evaluateAll((items) =>
+    const cut = (items: Element[]) =>
       items
-        .flatMap((item) => [...item.querySelectorAll<HTMLElement>('span:not(.sr-only)')])
-        .filter((span) => span.scrollWidth > span.clientWidth + 1)
-        .map((span) => span.textContent),
-    );
-    expect(cut).toEqual([]);
+        .flatMap((item) => [
+          ...item.querySelectorAll<HTMLElement>(':is(h2, span):not(.sr-only, [aria-live])'),
+        ])
+        .filter((el) => el.scrollWidth > el.clientWidth + 1)
+        .map((el) => el.textContent);
+    const bar = nav.locator('[data-list-bar]');
+    await expect(bar.getByRole('button', { name: 'New session' })).toBeVisible();
+    expect((await bar.boundingBox())?.height).toBe(40);
+    expect(await bar.evaluateAll(cut)).toEqual([]);
+    const menu = await openListView(page);
+    await expect(menu.getByRole('menuitemradio', { name: /^Asking now/ })).toBeVisible();
+    expect(await menu.locator('[data-quick]').evaluateAll(cut)).toEqual([]);
     const sideways = await nav.evaluate((el) => el.scrollWidth - el.clientWidth);
     expect(sideways).toBeLessThanOrEqual(0);
   } finally {

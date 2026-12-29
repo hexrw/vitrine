@@ -5,6 +5,7 @@
 import { ArrowLeft, RotateCw } from 'lucide-react';
 import { type ReactNode, useEffect, useId, useRef } from 'react';
 import { Wordmark } from '@/components/brand';
+import { useOwnHeading } from '@/components/title-slot';
 import { Button } from '@/components/ui/button';
 import { documentTitle } from '@/lib/app';
 import type { ErrorView } from '@/lib/errors';
@@ -118,6 +119,7 @@ export function StatusCard({
   children?: ReactNode;
 }): ReactNode {
   const id = useId();
+  useOwnHeading();
   return (
     <div
       className={cn(
@@ -136,11 +138,7 @@ export function StatusCard({
           className="card min-w-0 px-5 py-8 text-center sm:px-10 sm:py-10"
         >
           <div role={alert ? 'alert' : undefined}>
-            <h1
-              id={id}
-              tabIndex={-1}
-              className="text-balance font-semibold text-[1.25rem] leading-7 tracking-[-0.015em] outline-none sm:text-[1.375rem]"
-            >
+            <h1 id={id} tabIndex={-1} className="text-balance font-semibold text-lg outline-none">
               {title}
             </h1>
             <p className="mx-auto mt-2 max-w-[46ch] text-pretty text-muted-foreground">{hint}</p>

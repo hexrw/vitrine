@@ -11,35 +11,39 @@ import type {
   WorkRecord,
 } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
-import { Coins, GitBranch, GitPullRequest, ShieldCheck } from 'lucide-react';
+import { Link } from '@tanstack/react-router';
+import { GitPullRequest, Ticket } from 'lucide-react';
 import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
-import { sessionSpendQuery } from '@/api/page-queries';
+import { diffQuery, sessionSpendQuery } from '@/api/page-queries';
 import { settingsQuery } from '@/api/queries';
 import { CacheMark } from '@/components/cache-mark';
 import { HeavyMark } from '@/components/heavy-mark';
+import { StateShape } from '@/components/state-shape';
 import { StatusDot } from '@/components/status-dot';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { PullRequestChips, prNumber, RecordTitle } from '@/components/work-chips';
-import { PullRequestHover } from '@/components/work-hover';
-import { WorkItemBadge } from '@/components/work-line';
-import { StatusChips } from '@/components/work-mark';
+import { prNumber, RecordTitle } from '@/components/work-chips';
+import { PullRequestHover, WorkItemHover } from '@/components/work-hover';
 import { SessionWaitingAnswers } from '@/features/answers/waiting-answers';
+import { CardFrame } from '@/features/conversation/card-frame';
 import { ChangeIconButton } from '@/features/icons/change-icon-button';
 import { useNow } from '@/hooks/use-now';
 import { archivedLine } from '@/lib/archived';
 import { STATUS_LABEL } from '@/lib/board';
+import { splitPath } from '@/lib/diff';
 import { ago, stamp } from '@/lib/format';
-import { NEEDS_YOU, SUMMARY, SUMMARY_FROM } from '@/lib/glossary';
+import { EVIDENCE, NEEDS_YOU, SUMMARY, SUMMARY_FROM } from '@/lib/glossary';
 import { CHECK_LABEL, DID_NOT_PASS, NOTHING_CHECKED, VERIFIED } from '@/lib/glossary-checks';
 import { ANSWER } from '@/lib/glossary-story';
 import { displayTitle, lastActive } from '@/lib/names';
 import {
-  heroProof,
+  type CriterionLine,
+  changedFiles,
+  criterionLines,
   type OverviewSummary,
   overviewGoal,
   overviewSummary,
+  proofTiles,
   summaryParts,
 } from '@/lib/overview';
 import { criteriaMet } from '@/lib/rows';
@@ -47,7 +51,7 @@ import { duration, sessionStart } from '@/lib/timeline';
 import { money } from '@/lib/usage-history';
 import { cn } from '@/lib/utils';
 import { stateLine, verifiedView } from '@/lib/verified';
-import { worstChip } from '@/lib/work-status';
+import { pullRequestChips, type StatusChip, workItemChips, worstChip } from '@/lib/work-status';
 import { Tile } from './evidence-strip';
 import { NeedsBadge, NeedsDetail } from './needs-panel';
 import { useHideSession } from './session-actions';
@@ -64,7 +68,11 @@ const openRow = (key: string) => () => {
 };
 
 const ROW_LINK =
-  'rounded-sm text-link outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50';
+  'rounded-sm text-link outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring';
+
+/** A line of the answer block: the gutter, the words, the facts at one right edge. */
+const LINE =
+  'grid min-h-(--row-h) min-w-0 grid-cols-[var(--gutter-w)_minmax(0,1fr)_auto] items-center gap-x-2 text-sm pointer-coarse:min-h-11';
 
 /** The one summary, six lines (four on a phone) until asked for the rest, and where it came from. */
 function Summary({ summary }: { summary: OverviewSummary }) {
@@ -112,7 +120,7 @@ function Summary({ summary }: { summary: OverviewSummary }) {
         ref={ref}
         data-answer-summary=""
         className={cn(
-          'max-w-[80ch] whitespace-pre-line break-words text-[0.9375rem] leading-6 [&>*+*]:mt-1',
+          'max-w-(--chat-prose) whitespace-pre-line break-words text-base [&>*+*]:mt-1',
           // Six lines at a desk: its last point says that it works. A phone's first screen has room
           // for four.
           !all && 'line-clamp-6 phone:line-clamp-4',
@@ -137,17 +145,14 @@ function Summary({ summary }: { summary: OverviewSummary }) {
 /** What the session is for, in one line over its summary; its goal and criteria are a press away. */
 function Goal({ text }: { text: string }) {
   return (
-    <p
-      data-answer-goal=""
-      className="mb-2 flex min-w-0 max-w-[80ch] items-baseline gap-x-1.5 text-sm"
-    >
+    <p data-answer-goal="" className="mb-2 flex min-w-0 items-baseline gap-x-1.5 text-sm">
       <span className="shrink-0 text-muted-foreground">{ANSWER.goal}:</span>
       <button
         type="button"
         data-touch=""
         title={text}
         onClick={openRow('goal')}
-        className={cn(ROW_LINK, 'min-w-0 font-medium')}
+        className={cn(ROW_LINK, 'min-w-0 font-semibold')}
       >
         <span className="block truncate">{text}</span>
       </button>
@@ -155,8 +160,26 @@ function Goal({ text }: { text: string }) {
   );
 }
 
-/** The session's own tickets and pull requests in one line; the rest are counted, in their row. */
-function WorkChips({
+const FACT_INK: Partial<Record<StatusChip['tone'], string>> = {
+  bad: 'text-destructive',
+  accent: 'text-foreground',
+};
+
+/** What the provider says of a ticket or a pull request, as facts at its line's end. */
+function StatusFacts({ chips, className }: { chips: StatusChip[]; className?: string }) {
+  return (
+    <span className={cn('fact flex shrink-0 items-center gap-2', className)}>
+      {chips.map((chip) => (
+        <span key={chip.key} className={FACT_INK[chip.tone]}>
+          {chip.label}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** The session's own tickets and pull request, a line each; the rest are counted, in their row. */
+function WorkLines({
   items,
   prs,
 }: {
@@ -165,7 +188,7 @@ function WorkChips({
 }) {
   const ownItems = items.filter((w) => w.link.main);
   const ownPr = prs.find((p) => p.link.main) ?? prs.find((p) => p.link.created);
-  const shown = [...ownItems.slice(0, 2)];
+  const shown = ownItems.slice(0, 2);
   const moreItems = items.length - shown.length;
   const morePrs = prs.length - (ownPr ? 1 : 0);
   if (items.length + prs.length === 0) return null;
@@ -186,126 +209,240 @@ function WorkChips({
       : null,
   ].filter((p) => p !== null);
   return (
-    <>
-      {shown.map((w) => (
-        <WorkItemBadge key={w.id} item={w} />
-      ))}
+    <div data-answer-work="" className="grid min-w-0">
       {ownPr && (
-        <span className="inline-flex min-w-0 max-w-full items-center gap-1.5">
-          <GitPullRequest aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+        <div className={LINE}>
+          <GitPullRequest
+            aria-hidden="true"
+            className="size-3.5 justify-self-center text-muted-foreground"
+          />
           <PullRequestHover pr={ownPr}>
             <a
               href={ownPr.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="min-w-0 max-w-[28rem] truncate text-foreground no-underline hover:underline"
+              className="min-w-0 truncate rounded-sm text-foreground no-underline outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <span className="font-medium tabular-nums">{prNumber(ownPr)}</span>{' '}
-              <RecordTitle title={ownPr.title} className="text-muted-foreground" />
+              <span className="fact text-foreground">{prNumber(ownPr)}</span>{' '}
+              <RecordTitle title={ownPr.title} />
             </a>
           </PullRequestHover>
-          <PullRequestChips pr={ownPr} className="flex-nowrap phone:hidden" />
+          <StatusFacts chips={pullRequestChips(ownPr)} className="phone:hidden" />
           {/* A phone's line has room for the title and one: the worst. Its row has all of them. */}
-          <StatusChips chips={worstChip(ownPr)} className="hidden shrink-0 phone:inline-flex" />
-        </span>
+          <StatusFacts chips={worstChip(ownPr)} className="hidden phone:flex" />
+        </div>
       )}
+      {shown.map((w) => (
+        <div key={w.id} className={LINE}>
+          <Ticket
+            aria-hidden="true"
+            className="size-3.5 justify-self-center text-muted-foreground"
+          />
+          <WorkItemHover item={w}>
+            <Link
+              to="/w/$id"
+              params={{ id: w.id }}
+              className="min-w-0 truncate rounded-sm text-foreground no-underline outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <span className="fact text-foreground">{w.key}</span> <RecordTitle title={w.title} />
+            </Link>
+          </WorkItemHover>
+          <StatusFacts chips={workItemChips(w)} />
+        </div>
+      ))}
       {rest.length > 0 && (
         <button
           type="button"
           data-touch=""
           onClick={openRow('links')}
-          className={cn(ROW_LINK, 'text-sm')}
+          className={cn(ROW_LINK, 'ml-[calc(var(--gutter-w)+0.5rem)] w-fit py-1 text-xs')}
         >
           {rest.join(', ')}
         </button>
       )}
-    </>
+    </div>
   );
 }
 
+const CRITERION_SHAPE = { met: 'done', failed: 'failed', open: 'idle' } as const;
+
+/** One acceptance criterion: whether it is met, and how that was confirmed. */
+function CriterionRow({ line }: { line: CriterionLine }) {
+  return (
+    <li
+      data-answer-criterion={line.state}
+      className="grid min-w-0 grid-cols-[var(--gutter-w)_minmax(0,1fr)] gap-x-1 py-0.5 text-sm"
+    >
+      <span className="grid h-5 place-items-center">
+        <StateShape shape={CRITERION_SHAPE[line.state]} label={ANSWER.criterion[line.state]} />
+        <span className="sr-only">{ANSWER.criterion[line.state]}</span>
+      </span>
+      <span className="min-w-0">
+        <span className="line-clamp-2 [overflow-wrap:anywhere]" title={line.text}>
+          {line.text}
+        </span>
+        {line.how && (
+          <span
+            title={line.how}
+            className={cn(
+              'block truncate text-xs',
+              line.state === 'failed' ? 'text-destructive' : 'text-muted-foreground',
+            )}
+          >
+            {line.how}
+          </span>
+        )}
+      </span>
+    </li>
+  );
+}
+
+/** How many criteria stand in the answer block; the rest are in their row. */
+const CRITERIA_SHOWN = 4;
+
 /**
- * The answer block's one line: the verdict (the Verified block's own line), the tickets and the
- * pull request with its state, and what the session cost so far.
+ * Beside the summary, what stands behind it: how many criteria are met and each with how, and the
+ * verdict (the Verified block's own line).
  */
-function AnswerLine({
-  session,
-  work,
+function Proof({
+  records,
+  checksLinked,
   activity,
 }: {
-  session: Session;
-  work: SessionWork | undefined;
+  records: readonly WorkRecord[];
+  checksLinked: boolean;
   activity: ActivityResponse | undefined;
 }) {
-  const view = verifiedView(work?.records ?? [], activity?.checks ?? []);
+  const view = verifiedView(records, activity?.checks ?? []);
   const verdict = view
     ? stateLine(view, { label: CHECK_LABEL, didNotPass: DID_NOT_PASS, none: NOTHING_CHECKED })
     : NOTHING_CHECKED;
-  const criteria = criteriaMet(work?.records ?? []);
-  const spend = useQuery({ ...sessionSpendQuery(session.id), retry: false }).data;
-  const showCost =
-    useQuery({ ...settingsQuery, select: (r) => r.settings.usageShowCost ?? true }).data ?? true;
-  const workMs = spend?.total.workMs ?? activity?.facts?.workMs ?? 0;
-  const cost =
-    spend || workMs > 0
-      ? ANSWER.cost(spend && showCost ? money(spend.total.cost) : null, duration(workMs))
-      : null;
+  const met = criteriaMet(records);
+  const lines = criterionLines(records, checksLinked);
   return (
-    <div
-      data-answer-line=""
-      className="mt-3 flex min-w-0 flex-wrap items-center gap-x-5 gap-y-1 text-sm"
-    >
-      <span
-        data-answer-verdict=""
-        className={cn(
-          'inline-flex items-center gap-1.5',
-          view && view.open > 0 ? 'text-waiting-ink' : 'text-foreground',
-        )}
-      >
-        <ShieldCheck aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
-        <span className="text-muted-foreground">{VERIFIED}:</span> {verdict}
-      </span>
-      {criteria && (
+    <div data-answer-proof="" className="grid min-w-0 content-start gap-1.5">
+      {met && (
         <button
           type="button"
           data-answer-criteria=""
           data-touch=""
           onClick={openRow('goal')}
-          className={ROW_LINK}
+          className={cn(ROW_LINK, 'w-fit font-semibold text-sm')}
         >
-          {criteria}
+          {met}
         </button>
       )}
-      <WorkChips items={work?.workItems ?? []} prs={work?.pullRequests ?? []} />
-      {cost && (
-        <span
-          data-answer-cost=""
-          title={ANSWER.costTitle}
-          className="inline-flex items-center gap-1.5 tabular-nums"
-        >
-          <Coins aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
-          {cost}
-        </span>
+      {lines.length > 0 && (
+        <ul className="grid min-w-0">
+          {lines.slice(0, CRITERIA_SHOWN).map((line) => (
+            <CriterionRow key={line.id} line={line} />
+          ))}
+        </ul>
       )}
+      {lines.length > CRITERIA_SHOWN && (
+        <button
+          type="button"
+          data-touch=""
+          onClick={openRow('goal')}
+          className={cn(ROW_LINK, 'ml-[calc(var(--gutter-w)+0.25rem)] w-fit text-xs')}
+        >
+          {ANSWER.moreCriteria(lines.length - CRITERIA_SHOWN)}
+        </button>
+      )}
+      <p
+        data-answer-verdict=""
+        className={cn('text-sm', view && view.open > 0 ? 'text-waiting-ink' : 'text-foreground')}
+      >
+        <span className="text-muted-foreground">{VERIFIED}:</span> {verdict}
+      </p>
     </div>
   );
 }
 
-/** Beside the summary: the newest video, else the newest picture, opened as on its row. */
-function HeroProof({ item }: { item: Item }) {
+/** The newest evidence as tiles, a video first; the rest a press away. */
+function EvidenceTiles({ items }: { items: readonly Item[] }) {
+  const tiles = proofTiles(items);
+  if (tiles.length === 0) return null;
   return (
-    <div data-hero-proof="" className="min-w-0">
-      <Tile item={item} />
+    <div className="grid min-w-0 gap-2">
+      <div className="flex items-baseline gap-2">
+        <h2 className="type-section">{EVIDENCE}</h2>
+        {items.length > tiles.length && (
+          <button
+            type="button"
+            data-touch=""
+            onClick={openRow('evidence')}
+            className={cn(ROW_LINK, 'text-xs')}
+          >
+            {ANSWER.showAll(items.length)}
+          </button>
+        )}
+      </div>
+      <div data-hero-proof="" className="grid min-w-0 grid-cols-4 gap-2 phone:grid-cols-2">
+        {tiles.map((item) => (
+          <Tile key={item.id} item={item} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** The files its branch or its commits changed, the most changed first, their counts lined up. */
+function FilesChanged({
+  sessionId,
+  activity,
+}: {
+  sessionId: string;
+  activity: ActivityResponse | undefined;
+}) {
+  const commits = activity?.commits.length ?? 0;
+  const touched = commits > 0 || (activity?.filesTotal ?? 0) > 0;
+  const diff = useQuery({ ...diffQuery(sessionId, commits), enabled: touched, retry: false }).data;
+  const { files, more } = changedFiles(diff);
+  if (files.length === 0) return null;
+  return (
+    <div data-answer-files="" className="grid min-w-0">
+      <h2 className="type-section pb-1">{ANSWER.files}</h2>
+      <ul className="grid min-w-0">
+        {files.map((file) => {
+          const { dir, name } = splitPath(file.path);
+          return (
+            <li key={file.path} className={LINE}>
+              <span aria-hidden="true" />
+              <span title={file.path} className="flex min-w-0 font-mono text-xs">
+                <span className="min-w-0 truncate text-muted-foreground">{dir}</span>
+                <span className="shrink-0">{name}</span>
+              </span>
+              <span className="fact grid grid-cols-[repeat(2,minmax(5ch,auto))] gap-1 text-right">
+                <span className="text-(--code-inserted)">
+                  {file.added === null ? '' : `+${file.added}`}
+                </span>
+                <span className="text-(--code-deleted)">
+                  {file.removed === null ? '' : `−${file.removed}`}
+                </span>
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <button
+        type="button"
+        data-touch=""
+        onClick={openRow('changes')}
+        className={cn(ROW_LINK, 'ml-[calc(var(--gutter-w)+0.5rem)] w-fit py-1 text-xs')}
+      >
+        {more > 0 ? ANSWER.moreFiles(more) : ANSWER.changes}
+      </button>
     </div>
   );
 }
 
 /**
- * The top of a session's Overview, the same blocks in the same order for every session: its name
- * and ticket with the three views, its state, then the answer block: its goal, one summary, one
- * line with the verdict, how many criteria are met, the tickets and pull request and the cost, and
- * what waits on the owner (what a waiting session asks, its open questions and action items);
- * beside it the newest video, else the newest picture. The story and the index follow
- * (session-rows.tsx).
+ * The top of a session's Overview, "is it done, and may I believe it?", the same blocks in the same
+ * order for every session: its title and its facts on one line; what waits on the owner (what a
+ * waiting session asks, its open questions and action items); its goal and one summary, and beside
+ * them the criteria with how each was met and the verdict; its pull request and tickets; the newest
+ * evidence and the files it changed. The story and the index follow (session-rows.tsx).
  */
 export function Overview({
   session,
@@ -361,124 +498,152 @@ export function Overview({
   const actions = open.filter((r) => r.kind === 'action').length;
   const reminders = todo?.reminders.length ?? 0;
   const summary = overviewSummary(session.summary, activity?.facts ?? null);
-  const goal = overviewGoal(work?.records ?? []);
-  const hero = heroProof(items);
+  const records = work?.records ?? [];
+  const goal = overviewGoal(records);
+  const proved = criteriaMet(records) !== null;
+  const spend = useQuery({ ...sessionSpendQuery(session.id), retry: false }).data;
+  const showCost =
+    useQuery({ ...settingsQuery, select: (r) => r.settings.usageShowCost ?? true }).data ?? true;
+  const workMs = spend?.total.workMs ?? activity?.facts?.workMs ?? 0;
+  const cost =
+    spend || workMs > 0
+      ? ANSWER.cost(spend && showCost ? money(spend.total.cost) : null, duration(workMs))
+      : null;
   const archiveAfterDays = useQuery(settingsQuery).data?.settings.sessionArchiveAfterDays ?? 30;
   // Archived: a quiet line with Bring back. Opening the page leaves it archived.
   const archived = archivedLine(session, archiveAfterDays, now);
   const hide = useHideSession(session);
 
   return (
-    <section aria-labelledby="overview-title" className="card card-pad">
-      <div className="flex items-center gap-3">
-        <ChangeIconButton
-          target={{
-            kind: 'session',
-            id: session.id,
-            label: displayTitle(session).name,
-            seed: session.id,
-            icon: session.icon,
-          }}
-        />
-        <div className="min-w-0 flex-1">
-          <SessionHeading
-            session={session}
-            renaming={renaming}
-            onRenaming={onRenaming}
-            labelId="overview-title"
+    <section aria-labelledby="overview-title" className="grid min-w-0 gap-4">
+      <div className="min-w-0">
+        <div className="flex items-center gap-2">
+          <ChangeIconButton
+            target={{
+              kind: 'session',
+              id: session.id,
+              label: displayTitle(session).name,
+              seed: session.id,
+              icon: session.icon,
+            }}
           />
-        </div>
-        {views}
-      </div>
-      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-muted-foreground text-sm">
-        {waiting ? (
-          <NeedsBadge
-            sessionId={session.id}
-            brief={card?.needs ?? null}
-            waitingFor={session.waitingFor}
-          />
-        ) : (
-          <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
-            <StatusDot status={session.status} />
-            {STATUS_LABEL[session.status]}
-          </span>
-        )}
-        {session.taskType && <Badge variant="secondary">{session.taskType}</Badge>}
-        {session.project && <span>{session.project}</span>}
-        {/* A phone's first screen is for what it asks: when it started is the story's first step,
-            and the cache is on its row in Sessions. */}
-        {started ? <span className="phone:hidden">Started {stamp(started, now)}</span> : null}
-        <span>Active {ago(lastActive(session), now)}</span>
-        <CacheMark cache={session.cache} words className="phone:hidden" />
-        <HeavyMark heavy={session.heavy} />
-        {branch && (
-          <span className="inline-flex min-w-0 items-center gap-1 break-all">
-            <GitBranch aria-hidden="true" className="size-3.5 shrink-0" />
-            {/* Not to be taken for a branch of the session, under this line. */}
-            <span className="sr-only">Git branch </span>
-            {branch}
-          </span>
-        )}
-      </div>
-      <ThreadLine
-        branchOf={branchOf}
-        branches={branches}
-        rewoundFrom={rewoundFrom}
-        rewoundTo={rewoundTo}
-      />
-      {archived && (
-        <p
-          data-archived-line
-          className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground text-sm"
-        >
-          <span>{archived.text}</span>
-          <Button variant="outline" size="xs" disabled={hide.pending} onClick={hide.bringBack}>
-            {archived.action}
-          </Button>
-        </p>
-      )}
-
-      {/* The answer block: what it did, where it stands, what it asks; its proof beside it. */}
-      <div
-        className={cn(
-          'mt-4 grid gap-5',
-          hero && 'md:grid-cols-[minmax(0,1fr)_minmax(12rem,18rem)]',
-        )}
-      >
-        <div className="min-w-0">
-          {goal && <Goal text={goal} />}
-          {summary ? (
-            <Summary key={summary.source} summary={summary} />
-          ) : !activity ? (
-            <div role="status" aria-label="Loading the summary" className="grid gap-2">
-              <p className="text-muted-foreground text-xs">{SUMMARY}</p>
-              <Skeleton className="h-4 w-[min(44rem,95%)]" />
-              <Skeleton className="h-4 w-[min(30rem,60%)]" />
-            </div>
-          ) : (
-            <p className="text-muted-foreground">
-              No summary yet, and the transcript says nothing it was asked.
-            </p>
-          )}
-          <AnswerLine session={session} work={work} activity={activity} />
-
-          {(waiting || questions > 0 || actions > 0 || reminders > 0) && (
-            <WaitingBlock
-              sessionId={session.id}
-              waiting={waiting}
-              questions={questions}
-              actions={actions}
-              todo={todo}
+          <div className="min-w-0 flex-1">
+            <SessionHeading
+              session={session}
+              renaming={renaming}
+              onRenaming={onRenaming}
+              labelId="overview-title"
             />
-          )}
-
-          <SessionWaitingAnswers
-            sessionId={session.id}
-            className="mt-4 rounded-xl bg-waiting-wash px-4 py-3 text-waiting-ink"
-          />
+          </div>
+          {views}
         </div>
-        {hero && <HeroProof item={hero} />}
+        {/* What it is, said by a machine: one line, wrapped where it does not fit. */}
+        <div
+          data-answer-facts=""
+          className="fact mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1"
+        >
+          {waiting ? (
+            <NeedsBadge
+              sessionId={session.id}
+              brief={card?.needs ?? null}
+              waitingFor={session.waitingFor}
+            />
+          ) : (
+            <span
+              className={cn(
+                'inline-flex items-center gap-1.5 font-sans text-foreground',
+                // Idle is what the ring says.
+                session.status === 'idle' && 'sr-only',
+              )}
+            >
+              <StatusDot status={session.status} />
+              {STATUS_LABEL[session.status]}
+            </span>
+          )}
+          {session.taskType && <span>{session.taskType}</span>}
+          {session.project && <span>{session.project}</span>}
+          {branch && (
+            <span className="min-w-0 break-all">
+              {/* Not to be taken for a branch of the session, under this line. */}
+              <span className="sr-only">Git branch </span>
+              {branch}
+            </span>
+          )}
+          {/* A phone's first screen is for what it asks: when it started is the story's first
+              step, and the cache is on its row in Sessions. */}
+          {started ? <span className="phone:hidden">Started {stamp(started, now)}</span> : null}
+          <span>Active {ago(lastActive(session), now)}</span>
+          {cost && (
+            <span data-answer-cost="" title={ANSWER.costTitle}>
+              {cost}
+            </span>
+          )}
+          <CacheMark cache={session.cache} className="phone:hidden" />
+          <HeavyMark heavy={session.heavy} />
+        </div>
+        <ThreadLine
+          branchOf={branchOf}
+          branches={branches}
+          rewoundFrom={rewoundFrom}
+          rewoundTo={rewoundTo}
+        />
+        {archived && (
+          <p
+            data-archived-line
+            className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground text-sm"
+          >
+            <span>{archived.text}</span>
+            <Button variant="outline" size="xs" disabled={hide.pending} onClick={hide.bringBack}>
+              {archived.action}
+            </Button>
+          </p>
+        )}
       </div>
+
+      {(waiting || questions > 0 || actions > 0 || reminders > 0) && (
+        <WaitingBlock
+          sessionId={session.id}
+          waiting={waiting}
+          questions={questions}
+          actions={actions}
+          todo={todo}
+        />
+      )}
+      <SessionWaitingAnswers
+        sessionId={session.id}
+        className="rounded-lg border bg-(--card-nested) px-3 py-2.5"
+      />
+
+      {/* The claim, and beside it what stands behind it; then where the work is. */}
+      <div data-answer-line="" className="@container grid min-w-0 gap-4">
+        <div
+          className={cn(
+            'grid min-w-0 gap-x-8 gap-y-3',
+            proved && '@2xl:grid-cols-[minmax(0,1fr)_17rem]',
+          )}
+        >
+          <div className="min-w-0">
+            {goal && <Goal text={goal} />}
+            {summary ? (
+              <Summary key={summary.source} summary={summary} />
+            ) : !activity ? (
+              <div role="status" aria-label="Loading the summary" className="grid gap-2">
+                <p className="text-muted-foreground text-xs">{SUMMARY}</p>
+                <Skeleton className="h-4 w-[min(44rem,95%)]" />
+                <Skeleton className="h-4 w-[min(30rem,60%)]" />
+              </div>
+            ) : (
+              <p className="text-muted-foreground">
+                No summary yet, and the transcript says nothing it was asked.
+              </p>
+            )}
+          </div>
+          <Proof records={records} checksLinked={work?.checksLinked === true} activity={activity} />
+        </div>
+        <WorkLines items={work?.workItems ?? []} prs={work?.pullRequests ?? []} />
+      </div>
+      <EvidenceTiles items={items} />
+      <FilesChanged sessionId={session.id} activity={activity} />
     </section>
   );
 }
@@ -506,13 +671,12 @@ function WaitingBlock({
     actions > 0 ? count(actions, 'action item', 'action items') : null,
   ].filter((c) => c !== null);
   return (
-    <section
-      aria-labelledby="waiting-title"
-      className="mt-4 grid gap-2.5 rounded-xl bg-waiting-wash px-4 py-3 text-sm text-waiting-ink"
-    >
+    <CardFrame as="section" tone="waiting" aria-labelledby="waiting-title" className="text-sm">
       <h2 id="waiting-title" className="type-section">
         {NEEDS_YOU}
-        {counts.length > 0 && <span className="font-normal"> · {counts.join(', ')}</span>}
+        {counts.length > 0 && (
+          <span className="font-normal text-muted-foreground"> · {counts.join(', ')}</span>
+        )}
       </h2>
       {waiting && (
         <NeedsDetail
@@ -522,6 +686,6 @@ function WaitingBlock({
         />
       )}
       {todo && <SessionTodoRows todo={todo} />}
-    </section>
+    </CardFrame>
   );
 }

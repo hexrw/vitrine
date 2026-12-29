@@ -17,7 +17,7 @@ The sidebar gives way to a bar at the bottom of the screen: **Sessions**, **To d
 
 ## Sessions is home
 
-Vitrine opens on **Sessions**: the list at full width, with **All**, **Running** and **Asking now** at its top, and **New session**. A row opens that session on its chat.
+Vitrine opens on **Sessions**: the list at full width, what needs you first, with its filter, **View** and **New session** at the top. A row opens that session on its chat.
 
 ## In a session
 
