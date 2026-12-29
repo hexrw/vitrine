@@ -37,6 +37,7 @@
 import { imagesRefusal } from '@shared/sdk-control';
 import type { KeptDraft, ProjectRef } from '@shared/types';
 import {
+  AppWindow,
   ArrowUp,
   AtSign,
   Bookmark,
@@ -81,6 +82,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { useColdConfirm } from '@/features/chat/cold-confirm';
 import { ComposerMenu, type MenuChoice, useMenuChoices } from '@/features/chat/composer-menu';
+import { toastFailure } from '@/features/errors/toast-failure';
 import { dialogOpen } from '@/features/shortcuts/registry';
 import { VoiceButton } from '@/features/voice/voice-button';
 import { usePhoneLayout } from '@/hooks/use-phone';
@@ -109,7 +111,7 @@ import {
 import { defaultActive, insertToken, menuFor, menuPick, tokenAt } from '@/lib/composer';
 import { composing } from '@/lib/composing';
 import { type BoxState, canSend, historyStep } from '@/lib/conversation';
-import { type DroppedFile, droppedFiles } from '@/lib/desktop-app';
+import { canCapture, captureWindow, type DroppedFile, droppedFiles } from '@/lib/desktop-app';
 import { canCopy, pathWords, spaced, taken, without } from '@/lib/drops';
 import { BOX, CHAT, PREPARED, SAVED } from '@/lib/glossary-chat';
 import {
@@ -164,6 +166,7 @@ const PLUS_ICONS: Record<PlusId, LucideIcon> = {
   pick: AtSign,
   attachImage: ImagePlus,
   attach: Paperclip,
+  window: AppWindow,
   saved: Bookmark,
   setAside: ListPlus,
   prepared: ListOrdered,
@@ -1226,6 +1229,15 @@ export function PromptBox({
       else openImages();
       return;
     }
+    if (id === 'window') {
+      captureWindow(window).then(
+        (picture) => {
+          if (picture) dropActions.current.attach([picture]);
+        },
+        (error) => toastFailure(A.windowFailed, error),
+      );
+      return;
+    }
     window.setTimeout(() => {
       if (id === 'sendNow') sendNow();
       else if (id === 'pick') pressAt();
@@ -1528,7 +1540,11 @@ export function PromptBox({
     : [];
   const deskPlus = phone
     ? []
-    : deskPlusEntries(box, { empty, prepared: box.prepare ? prepared.length : 0 });
+    : deskPlusEntries(box, {
+        empty,
+        prepared: box.prepare ? prepared.length : 0,
+        capture: canCapture(window),
+      });
   const lineText = phoneLine ?? (row.busy ? (words?.working ?? CHAT.working) : null);
   const lineStop = stopOnLine(row);
   const note = waitsNote({ ...row, queues: box.terminal || box.now });

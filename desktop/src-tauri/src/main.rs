@@ -4,6 +4,12 @@
 //! chooses (folder.rs), whether the system lets it notify (notifying.rs), and to open a session's
 //! folder or file for the person (system/), and nothing else. The app starts no server or daemon of
 //! its own and stops none (docs/desktop.md).
+mod capture;
+// Compiled for a Mac's tests too, as notices_linux.rs.
+#[cfg(any(target_os = "linux", test))]
+mod capture_linux;
+#[cfg(target_os = "macos")]
+mod capture_mac;
 mod drops;
 #[cfg(target_os = "linux")]
 mod drops_linux;
@@ -84,6 +90,7 @@ struct Desk {
     notifying: notifying::State,
     system: system::State,
     drops: drops::State,
+    capture: capture::State,
     /// A debug build under test (rules::switches).
     test: bool,
 }
@@ -169,7 +176,8 @@ fn main() {
             system::programs,
             system::open_session_folder,
             system::show_session_file,
-            drops::dropped_files
+            drops::dropped_files,
+            capture::capture_window
         ])
         .on_window_event(|window, event| {
             if let Some(small) = Small::of(window.label()) {
@@ -239,6 +247,7 @@ fn set_up(app: &AppHandle, switches: Switches, hidden: bool) -> tauri::Result<()
         notifying: notifying::State::default(),
         system: system::State::default(),
         drops: drops::State::default(),
+        capture: capture::State::default(),
         test: switches.test,
     };
     desk.say(format_args!("address {}", desk.address));
@@ -251,6 +260,7 @@ fn set_up(app: &AppHandle, switches: Switches, hidden: bool) -> tauri::Result<()
     folder::allow(app)?;
     system::start(app)?;
     drops::allow(app)?;
+    capture::allow(app)?;
     // Before the app is done starting: a click on a notice may be what started it.
     notifying::start(app)?;
     open_window(app, shown, !hidden)?;
@@ -400,6 +410,10 @@ fn take_orders(app: &AppHandle) {
                     page_calls(&app, &call, "opened");
                 }
                 Some(Order::Drop { x, y, file }) => drops::act_out(&app, file, (x, y)),
+                Some(Order::Picture) => {
+                    let call = "captureWindow().then((picture) => picture.byteLength)";
+                    page_calls(&app, call, "captured");
+                }
                 Some(Order::Notices) => page_calls(&app, "askNotices()", "notices"),
                 Some(Order::Press(press)) => {
                     let last = desk.notifying.last.lock().unwrap().clone();

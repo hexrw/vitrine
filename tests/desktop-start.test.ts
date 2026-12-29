@@ -198,14 +198,17 @@ describe('the desktop app’s start script', () => {
       'openSessionFolder',
       'showSessionFile',
       'droppedFiles',
+      'captureWindow',
     ]);
   });
 
   test('it may ask what was dropped, and names nothing itself', async () => {
     const main = page(true);
     await main.bridge?.droppedFiles('/etc');
-    expect(main.called).toEqual(['dropped_files']);
-    expect(main.passed).toEqual([[]]);
+    // Nor which window it wants a picture of: the person picks it.
+    await main.bridge?.captureWindow('Mail');
+    expect(main.called).toEqual(['dropped_files', 'capture_window']);
+    expect(main.passed).toEqual([[], []]);
   });
 
   test('the page’s word on Escape hides the panel, and the main window knows no such word', () => {

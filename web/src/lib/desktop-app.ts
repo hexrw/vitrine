@@ -22,6 +22,8 @@ interface DesktopBridge {
   showSessionFile: (session: string, file: string, place: FilePlace) => Promise<unknown>;
   /** The files of the drop that just happened, with their paths, once. */
   droppedFiles: () => Promise<unknown>;
+  /** The picture (PNG) of the window the person picks in the system's own picker; empty for none. */
+  captureWindow: () => Promise<unknown>;
 }
 
 /** Where a session's folder can be opened, and where a file of it. */
@@ -140,6 +142,30 @@ export const openFile = (
   place: FilePlace,
   refused: string,
 ) => outcome(bridgeOf(page)?.showSessionFile?.(session, file, place), refused);
+
+/** Whether this page can have a window's picture taken: not in a browser or an older app. */
+export const canCapture = (page: object): boolean =>
+  typeof bridgeOf(page)?.captureWindow === 'function';
+
+/**
+ * The picture of the window the person picks, null when they pick none; throws the app's sentence
+ * when it cannot be had. Asked at a press alone.
+ */
+export async function captureWindow(page: object, now = new Date()): Promise<File | null> {
+  let said: unknown;
+  try {
+    said = await bridgeOf(page)?.captureWindow?.();
+  } catch (error) {
+    throw new Error(typeof error === 'string' ? error : 'The app did not say why.');
+  }
+  // Bytes, or a list of them where the web view hands no bytes over.
+  const bytes = said instanceof ArrayBuffer ? said : Array.isArray(said) ? said : [];
+  const picture = new Uint8Array(bytes);
+  if (picture.length === 0) return null;
+  const at = [now.getHours(), now.getMinutes(), now.getSeconds()];
+  const name = `window-${at.map((n) => String(n).padStart(2, '0')).join('')}.png`;
+  return new File([picture], name, { type: 'image/png' });
+}
 
 export interface DroppedFile {
   /** Its place among the files the page was handed. */

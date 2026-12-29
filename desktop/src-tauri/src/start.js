@@ -51,7 +51,8 @@
   // not handed on. Then the person's Open in … (system/): which editors and terminals are here, and a
   // session's folder or a file in it opened. The page names the session, one of three places and a
   // path from the session's folder; which folder and which program is not the page's to say. Last, the
-  // paths of the files of the drop the page just heard of (drops.rs), once. A page the server sandboxed has none
+  // paths of the files of the drop the page just heard of (drops.rs), once, and a picture of the window
+  // the person chooses in the system's picker (capture.rs). A page the server sandboxed has none
   // of it: its scripts are a session's. The app refuses such a page too (is_main_page).
   if (!hides && window.origin === location.origin) {
     const ask = (command) => () => window.__TAURI_INTERNALS__.invoke(command);
@@ -66,6 +67,7 @@
       showSessionFile: (session, file, place) =>
         tell('show_session_file', { session: `${session}`, file: `${file}`, place: `${place}` }),
       droppedFiles: ask('dropped_files'),
+      captureWindow: ask('capture_window'),
     });
   }
 

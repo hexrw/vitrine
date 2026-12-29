@@ -174,6 +174,13 @@ describe('plusEntries', () => {
 });
 
 describe('deskPlusEntries', () => {
+  test('a window’s picture stands under Attach, in the desktop app alone', () => {
+    const ids = (capture?: boolean) =>
+      deskPlusEntries(sessionBox('h1'), { empty: false, prepared: 0, capture }).map((e) => e.id);
+    expect(ids(true)).toEqual(['attach', 'window', 'saved', 'setAside']);
+    expect(ids()).toEqual(['attach', 'saved', 'setAside']);
+  });
+
   test('Attach, Saved prompts and Set aside with their keys, and the prepared ones when there are', () => {
     const entries = deskPlusEntries(sessionBox('h1'), { empty: false, prepared: 2 });
     expect(entries.map((e) => e.id)).toEqual(['attach', 'saved', 'setAside', 'prepared']);
