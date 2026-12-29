@@ -76,7 +76,7 @@ export function StepLine({
             <>
               {' '}
               {code ? (
-                <code className="font-mono text-foreground text-xs">{what}</code>
+                <code className="ml-0.5 font-mono text-foreground text-xs">{what}</code>
               ) : (
                 <span className="text-muted-foreground">{what}</span>
               )}

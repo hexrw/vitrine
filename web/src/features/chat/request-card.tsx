@@ -30,6 +30,7 @@ import {
   SquareCheck,
 } from 'lucide-react';
 import {
+  type CSSProperties,
   createContext,
   type ReactNode,
   useCallback,
@@ -740,7 +741,8 @@ const described = (o: { label: string; description: string | null }) =>
  * wide card beside it, the meanings in one column.
  */
 const ROW = 'min-h-11 w-full justify-start gap-2.5 rounded-sm px-2 py-2.5 text-left';
-const DESK_ROW = 'min-h-8 w-full justify-start gap-2.5 rounded-sm px-2 py-1 text-left';
+// The key and the check stand on the label's first line, however many lines its meaning takes.
+const DESK_ROW = 'w-full items-start justify-start gap-2.5 rounded-sm px-2 py-1.5 text-left';
 function OptionRow({
   n,
   label,
@@ -770,7 +772,8 @@ function OptionRow({
       <span
         className={cn(
           'grid min-w-0 flex-1 gap-0.5',
-          columns && '@lg:grid-cols-[minmax(0,16rem)_minmax(0,1fr)] @lg:items-baseline @lg:gap-x-4',
+          columns &&
+            '@lg:grid-cols-[minmax(0,var(--option-w))_minmax(0,1fr)] @lg:items-baseline @lg:gap-x-4',
         )}
       >
         <span
@@ -792,7 +795,7 @@ function OptionRow({
           </span>
         )}
       </span>
-      {keyed && chosen && <Check aria-hidden="true" className="size-4 shrink-0" />}
+      {keyed && chosen && <Check aria-hidden="true" className="mt-0.5 size-4 shrink-0" />}
     </>
   );
 }
@@ -887,12 +890,19 @@ function Question({
     </>
   );
   const pick = (values: string[]) => onDraft(picked(q, draft, values));
+  const longest = Math.min(
+    Math.max(CARD.other.length, ...q.options.map((o) => o.label.length)),
+    36,
+  );
   const group = {
     size: 'sm',
     spacing: 1,
     'aria-label': q.question,
     // The options' own padding stands outside the words' edge, so key and question line up.
     className: '-mx-2 flex w-[calc(100%+1rem)] flex-wrap justify-start gap-0',
+    // The labels' column is as wide as the longest of them (semibold letters are about 0.86 of a
+    // figure), up to 36 letters; the meanings take the rest.
+    style: { '--option-w': `${Math.ceil(longest * 0.86)}ch` } as CSSProperties,
   } as const;
   const values = pickedIn(draft);
   return (

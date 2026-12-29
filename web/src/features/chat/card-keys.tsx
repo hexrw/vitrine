@@ -138,7 +138,7 @@ export function useOptionKeys(pick: (n: number) => boolean, ready: boolean): voi
 export function OptionKeyHint({ n }: { n: number }) {
   if (!useContext(CardKeyed) || n > 9) return null;
   return (
-    <Kbd aria-hidden="true" className="phone:hidden">
+    <Kbd aria-hidden="true" className="shrink-0 phone:hidden">
       {n}
     </Kbd>
   );
