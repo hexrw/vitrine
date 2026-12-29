@@ -176,7 +176,8 @@ describe('vitrine routine', () => {
       expect(r.code).toBe(2);
       expect(r.err).toContain('Inside a Claude Code session a routine can only be proposed');
     }
-  });
+    // The command runs ten times and more here: over the default five seconds on a slow machine.
+  }, 20_000);
 
   test('a session proposes: nothing scheduled, the Inbox told; a command is never proposed', async () => {
     const p = await asSession(

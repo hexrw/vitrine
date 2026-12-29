@@ -37,6 +37,7 @@ import {
   partOf,
   present,
   readTree,
+  twinNames,
   unpackTree,
 } from './parts.ts';
 
@@ -201,6 +202,8 @@ export interface GitFacts {
   /** Submodules: there they are to be fetched anew. */
   submodules: string[];
   stashes: number;
+  /** Files of which one is changed or new and whose names a Mac's disk takes for one (twinNames). */
+  twins: string[][];
   blocked: Blocked[];
 }
 
@@ -273,6 +276,35 @@ const some = (paths: readonly string[]): string =>
   paths.length > 3
     ? `${paths.slice(0, 3).join(', ')} and ${paths.length - 3} more`
     : paths.join(', ');
+
+/**
+ * Paths that left the index and are no file of their own: git names none of them as untracked. A
+ * Mac's disk may still answer to one, by the new name of a file renamed in its case alone.
+ */
+function goneOf(status: readonly StatusEntry[]): Set<string> {
+  const untracked = new Set(status.filter((e) => e.xy === '??').map((e) => e.path));
+  return new Set(
+    status.filter((e) => e.xy[0] === 'D' && !untracked.has(e.path)).map((e) => e.path),
+  );
+}
+
+/** The twins of a working tree of which one goes as changed or new work, each a file of its own. */
+async function twinsOf(top: string, work: readonly StatusEntry[]): Promise<string[][]> {
+  const gone = goneOf(work);
+  const going = new Set(work.map((e) => e.path).filter((path) => !gone.has(path)));
+  const tracked = parts(await must(top, ['ls-files', '-z'], { timeoutMs: WORK_MS }));
+  const found: string[][] = [];
+  for (const names of twinNames([...tracked, ...going])) {
+    if (!names.some((path) => going.has(path))) continue;
+    const own = new Map<string, string>();
+    for (const path of names) {
+      const st = await lstat(join(top, path)).catch(() => null);
+      if (st) own.set(fileKey(st), path);
+    }
+    if (own.size > 1) found.push([...own.values()]);
+  }
+  return found;
+}
 
 /** What a folder's git work is, and what stands in the way of moving it; null: no repository. */
 export async function gitFacts(folder: string): Promise<GitFacts | null> {
@@ -356,6 +388,7 @@ export async function gitFacts(folder: string): Promise<GitFacts | null> {
     submodules: head ? (await submodulesOf(top)).map((s) => s.path) : [],
     stashes: ((await ask(top, ['stash', 'list', '--format=%H'])) ?? '').split('\n').filter(Boolean)
       .length,
+    twins: head ? await twinsOf(top, work) : [],
     blocked,
   };
 }
@@ -377,15 +410,19 @@ export interface WorkState {
 
 const ZERO = (like: string) => '0'.repeat(like.length);
 
-/** Each path's content stored as it is on the disk, a link as where it points; its mode and blob. */
+/**
+ * Each path's content stored as it is on the disk, a link as where it points; its mode and blob, or
+ * null for one that is not there or is `gone` (goneOf).
+ */
 async function storeRaw(
   top: string,
   paths: readonly string[],
+  gone: ReadonlySet<string>,
 ): Promise<Map<string, { mode: string; blob: string } | null>> {
   const found = new Map<string, { mode: string; blob: string } | null>();
   const files: { path: string; mode: string }[] = [];
   for (const path of paths) {
-    const st = await lstat(join(top, path)).catch(() => null);
+    const st = gone.has(path) ? null : await lstat(join(top, path)).catch(() => null);
     if (st?.isFile()) files.push({ path, mode: st.mode & 0o100 ? '100755' : '100644' });
     else if (st?.isSymbolicLink()) {
       const stdin = Buffer.from(readlinkSync(join(top, path)));
@@ -422,6 +459,7 @@ async function keepState(top: string, ref: string): Promise<WorkState & { status
     const raw = await storeRaw(
       top,
       entries.map((e) => e.path),
+      goneOf(entries),
     );
     const info = [...raw].map(([path, at]) =>
       at ? `${at.mode} ${at.blob}\t${path}\0` : `0 ${ZERO(head)}\t${path}\0`,
@@ -782,8 +820,18 @@ async function removePath(top: string, path: string): Promise<void> {
   }
 }
 
-/** Makes the folder a file goes into; refused when it lies outside the working tree by a link. */
-async function folderFor(top: string, path: string): Promise<string> {
+const fileKey = (st: { dev: number; ino: number }) => `${st.dev}:${st.ino}`;
+
+/**
+ * Makes room for a file; refused when it would lie outside the working tree by a link, or when this
+ * disk takes its name for that of one just written with something else in it (`written`: by file,
+ * what it holds).
+ */
+async function folderFor(
+  top: string,
+  { path, blob }: TreeChange,
+  written: ReadonlyMap<string, TreeChange>,
+): Promise<string> {
   const at = join(top, path);
   await mkdir(dirname(at), { recursive: true });
   const real = realpathSync(dirname(at));
@@ -791,6 +839,10 @@ async function folderFor(top: string, path: string): Promise<string> {
     throw new MoveError('damaged', `${path} would be written outside ${top}`);
   }
   const st = await lstat(at).catch(() => null);
+  const twin = st && written.get(fileKey(st));
+  if (twin && twin.blob !== blob) {
+    throw new MoveError('exists', `This disk takes ${twin.path} and ${path} for one file`);
+  }
   if (st?.isDirectory()) await rmdir(at);
   else if (st) await unlink(at);
   return at;
@@ -805,8 +857,13 @@ async function writeBlobs(top: string, changes: readonly TreeChange[]): Promise<
       })
     ).replaceAll('\n', '\0'),
   ).map(Number);
+  const written = new Map<string, TreeChange>();
   const put = async (change: TreeChange, bytes: Uint8Array | null) => {
-    const at = await folderFor(top, change.path);
+    const at = await folderFor(top, change, written);
+    await putAt(at, change, bytes);
+    written.set(fileKey(await lstat(at)), change);
+  };
+  const putAt = async (at: string, change: TreeChange, bytes: Uint8Array | null) => {
     if (change.mode === '120000') {
       await symlink(Buffer.from(bytes ?? new Uint8Array()).toString('utf8'), at);
       return;

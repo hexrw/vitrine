@@ -28,9 +28,9 @@ import {
   projectFolderName,
   projectsHolding,
 } from '../../core/move/conversation.ts';
-import { folderFacts, placeFolder } from '../../core/move/folder.ts';
+import { canBeMade, folderFacts, placeFolder } from '../../core/move/folder.ts';
 import { asLeft, gitFacts } from '../../core/move/git.ts';
-import { hashFile, MoveError, type Part, walkTree } from '../../core/move/parts.ts';
+import { foldsNames, hashFile, MoveError, type Part, walkTree } from '../../core/move/parts.ts';
 import type { Held, Signpost, SourceFacts, TargetFacts } from '../../core/move/plan.ts';
 import { routinesOf } from '../../core/move/records.ts';
 import { signpostOf } from '../../core/moves.ts';
@@ -294,8 +294,9 @@ export function repositoryHere(db: Db, origin: string, near: readonly string[]):
   return null;
 }
 
-const isFree = async (path: string): Promise<boolean> =>
-  !existsSync(path) || (await readdir(path).catch(() => ['a file'])).length === 0;
+/** Whether a folder that is there holds nothing. One that may not be written to is not looked into. */
+const isEmpty = async (path: string): Promise<boolean> =>
+  canBeMade(path) && (await readdir(path).catch(() => ['a file'])).length === 0;
 
 /** The folder as the person typed it: whole, or from the home folder. */
 export function typedFolder(typed: string): string {
@@ -322,7 +323,8 @@ async function folderState(
   post: Signpost | null,
 ): Promise<TargetFacts['folder']['state']> {
   const left = post?.left ?? null;
-  if (await isFree(path)) return 'free';
+  if (!existsSync(path)) return canBeMade(path) ? 'free' : 'shut';
+  if (await isEmpty(path)) return 'free';
   if (left !== null && realFolder(path) === left.top) {
     if (left.kind === 'git') return (await asLeft(path, left, ask.session)) ? 'left' : 'changed';
     try {
@@ -368,6 +370,7 @@ export async function targetFacts(
             : { state: 'there', path: repo },
       folder: { path, state: await folderState(path, ask, post) },
       freeBytes: disk === null ? null : Number(disk.bavail) * Number(disk.bsize),
+      folds: foldsNames(path),
       conversation:
         others.length > 1 ? 'two-others' : !here ? 'none' : post === null ? 'other' : 'beginning',
       elsewhere: others.length === 1,

@@ -6,7 +6,7 @@
 // computer: every path is checked to lie inside the folder it goes to, links are made last, so
 // nothing is written through one, and no file that is there already is written over.
 import { createHash } from 'node:crypto';
-import { closeSync, lstatSync, openSync, readFileSync, writeSync } from 'node:fs';
+import { closeSync, lstatSync, openSync, readFileSync, statSync, writeSync } from 'node:fs';
 import {
   chmod,
   cp,
@@ -20,7 +20,7 @@ import {
   symlink,
   utimes,
 } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { copyEntry, type TarEntry, TarError, tarChunks, tarEntries } from '../tar.ts';
 
 /** Why a move cannot go on, in a word for the code and a sentence for the person. */
@@ -306,6 +306,42 @@ export async function packTree(
     }
   }
   return { part: await partOf(dir, name), tree, hash: treeHash(tree.entries) };
+}
+
+/**
+ * The paths a Mac's disk takes for one: the same but for upper and lower case, or for how an accent
+ * is written (one letter, or a letter and a mark). Linux keeps them apart.
+ */
+export function twinNames(paths: Iterable<string>): string[][] {
+  const alike = new Map<string, Set<string>>();
+  for (const path of paths) {
+    const key = path.normalize('NFC').toLowerCase();
+    alike.set(key, (alike.get(key) ?? new Set()).add(path));
+  }
+  return [...alike.values()].filter((names) => names.size > 1).map((names) => [...names].sort());
+}
+
+const inodeAt = (path: string): string | null => {
+  try {
+    const st = statSync(path, { throwIfNoEntry: false });
+    return st ? `${st.dev}:${st.ino}` : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Whether the disk at a path takes such names for one: the nearest folder that is there and has a
+ * letter in its name is looked up in the other case. Writes nothing.
+ */
+export function foldsNames(path: string, inode: (path: string) => string | null = inodeAt) {
+  for (let at = path; at !== dirname(at); at = dirname(at)) {
+    const name = basename(at);
+    const other = name === name.toLowerCase() ? name.toUpperCase() : name.toLowerCase();
+    const is = other === name ? null : inode(at);
+    if (is !== null) return inode(join(dirname(at), other)) === is;
+  }
+  return false;
 }
 
 /** Whether a path from another computer stays inside the folder it is joined to. */
