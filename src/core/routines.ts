@@ -502,8 +502,8 @@ export function editRoutine(
   const problem = routineProblem(
     {
       ...merged,
-      ...(sameOnce ? { when: { kind: 'demand' } } : {}),
-      ...(sameEnd ? { until: null } : {}),
+      when: sameOnce ? { kind: 'demand' } : merged.when,
+      until: sameEnd ? null : merged.until,
     },
     now,
   );
@@ -999,8 +999,10 @@ export interface RunData {
   failure?: { step: FailureStep; cause: FailureCause | null; kind: FailureKind };
 }
 
-export const runData = (run: Pick<RoutineRunRow, 'data'>): RunData =>
-  readOptions(run.data) as RunData;
+export function runData(run: Pick<RoutineRunRow, 'data'>): RunData {
+  const data: unknown = readOptions(run.data);
+  return data as RunData;
+}
 
 export function noteRunData(db: Db, id: string, patch: RunData): void {
   const run = getRoutineRun(db, id);

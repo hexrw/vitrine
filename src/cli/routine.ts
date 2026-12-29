@@ -91,6 +91,8 @@ const IN_SESSION: readonly Action[] = ['list', 'show', 'history', 'propose', 're
 /** What a run's session may say came of it. */
 const RESULTS: readonly RoutineSaid[] = ['failed', 'done', 'nothing'];
 const WHY_CHARS = 500;
+/** A notice is cut at 1,000 characters: a longer check is never shown in part. */
+const NOTICE_CHECK_CHARS = 400;
 
 const OWNER_ONLY =
   'Inside a Claude Code session a routine can only be proposed (vitrine routine propose): making, changing, running and resuming one are for the owner, on the Routines page or in their own terminal.';
@@ -227,6 +229,12 @@ function moreLines(v: RoutineView, when: (ms: number) => string): string[] {
     ...(ends ? [`  Ends: ${ends}.`] : []),
   ];
 }
+
+/** What the proposal's notice says of its check: all of it, or, for a long one, where it is read. */
+const checkNotice = (command: string): string =>
+  command.length <= NOTICE_CHECK_CHARS
+    ? `It runs this check first, by itself and with your rights:\n${command}`
+    : 'It runs a check of its own first, by itself and with your rights: read it before you accept.';
 
 /** An outcome as the command says it. */
 const outcomeWord = (outcome: RoutineRunView['outcome']): string =>
@@ -477,7 +485,7 @@ async function routine(input: Input): Promise<void> {
             raiseNotification(db, {
               kind: 'routine-proposed',
               title: `Routine proposed: ${v.name}`,
-              body: `${v.whenText}, in ${v.cwd}. A session proposed it; nothing runs until you accept it on the Routines page.${v.check ? `\n\nIt runs this check first, by itself and with your rights:\n${v.check.command}` : ''}\n\n${(v.prompt ?? '').slice(0, 500)}`,
+              body: `${v.whenText}, in ${v.cwd}. A session proposed it; nothing runs until you accept it on the Routines page.${v.check ? `\n\n${checkNotice(v.check.command)}` : ''}\n\n${(v.prompt ?? '').slice(0, 500)}`,
               key: `routine-proposed:${v.id}`,
               about: { type: 'routine', id: v.id },
             });

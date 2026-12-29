@@ -249,7 +249,7 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     kind: 'routine-finished',
     label: 'Routine finished',
     description:
-      'A routine’s run ended: how long it worked and what it spent, or a script’s exit code and last lines. Only for routines set to tell you always.',
+      'A routine’s run ended: how long it worked and what it spent, or a script’s exit code and last lines, for routines set to tell you always. Once too when a routine reached its last day or its last run.',
     severity: 'info',
     on: true,
     from: 'vitrine',
@@ -275,7 +275,7 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     kind: 'routine-paused',
     label: 'Routine paused itself',
     description:
-      'Three runs of a routine in a row failed or reached a limit, so it paused itself; nothing runs until you resume it.',
+      'Three runs of a routine in a row failed or reached a limit, or one failed in a way that cannot pass (its folder, its command or a login is gone), so it paused itself; nothing runs until you resume it.',
     severity: 'notice',
     on: true,
     from: 'vitrine',

@@ -265,7 +265,7 @@ describe('vitrine routine', () => {
   test(
     'a session proposes a check: the owner reads all of it before anything runs',
     async () => {
-      const check = `gh pr list --search "${'label:x '.repeat(80)}" | grep .`;
+      const check = `gh pr list --search "${'label:x '.repeat(40)}" | grep .`;
       const p = await asSession(['propose', 'Checked', '--check', check], 'Review them.');
       expect(p.err).toBe('');
       const r = findRoutine(db, 'Checked');
@@ -274,11 +274,18 @@ describe('vitrine routine', () => {
         .query("SELECT body FROM notifications WHERE key = 'routine-proposed:' || ?")
         .get(typeof r === 'string' ? r : r.id) as { body: string };
       expect(told.body).toContain(`with your rights:\n${check}\n`);
+      const long = `echo ${'x'.repeat(500)}`;
+      expect((await asSession(['propose', 'Long', '--check', long], 'Go.')).code).toBe(0);
+      const notices = db.sqlite
+        .query("SELECT body FROM notifications WHERE kind = 'routine-proposed'")
+        .all() as { body: string }[];
+      expect(notices.some((n) => n.body.includes('read it before you accept'))).toBe(true);
+      expect(notices.some((n) => n.body.includes('echo xxx'))).toBe(false);
       const never = await asSession(['propose', 'Bad', '--check', 'sudo true'], 'Do it.');
       expect(never.code).toBe(1);
       expect(findRoutine(db, 'Bad')).toBe('none');
     },
-    forRuns(2),
+    forRuns(3),
   );
 
   test(

@@ -336,14 +336,17 @@ When this Mac sleeps while a session Vitrine runs is in the middle of a response
 
 ## Routines
 
-A routine is a saved task Vitrine runs by itself at its times, or on Run now: a Claude Code session started with a prompt, or a command. The Routines page (G R, or Routines in the palette) lists them, the ones that need you first (a session's proposal, a routine that paused itself after three failed runs), with Run now, Pause, Resume, Edit, Delete, Accept and Decline, and each routine's runs: when, how it ended and why, the session, a script's exit code and output, what it cost. New routine takes the schedule in words ("every weekday 9") and shows how it read them before saving; words its parser does not know ("weekdays at half past eight") go to a small model (Haiku) that may only rewrite them in the parser's grammar or answer "not understood", read back the same way. Sessions may only propose a routine; you make it active.
+A routine is a saved task Vitrine runs by itself at its times, or on Run now: a Claude Code session started with a prompt, or a command. The Routines page (G R, or Routines in the palette) lists them, the ones that need you first (a session's proposal, a routine that paused itself), with Run now, Pause, Resume, Edit, Delete, Accept and Decline, and each routine's runs: when, how it ended and why, the session, a script's exit code and output, what it cost. New routine takes the schedule in words ("every weekday 9") and shows how it read them before saving; words its parser does not know ("weekdays at half past eight") go to a small model (Haiku) that may only rewrite them in the parser's grammar or answer "not understood", read back the same way. Sessions may only propose a routine; you make it active.
 
 A run's last reply is kept with it, summed up by its line starting `Result:`; with `--notify news` you are told only when there is something to say. A routine can name its model, permission mode (never Bypass permissions) and effort, skip its next time (`vitrine routine skip`), and makes up once for a time missed while the computer slept. The sessions of its last 10 runs stay in the list (`--keep`), older ones are archived.
+
+A session routine can have a check: a command that runs first, with no model, and decides whether the session starts at all (`--check`). Exit 0 starts it, with what the command printed; 1 to 99 is nothing to do and costs nothing; 100 and more is a failed run. Only you set one, and the form's Try it now shows what it does. A routine can also end by itself, on a last day (`--until "15 jan"`) or after a number of runs (`--max-runs`). A failure that passes by itself is tried once more and not counted; one that cannot pass pauses the routine at once.
 
 ```bash
 vitrine routine add "Daily review" --at "every weekday 9" --cwd ~/Work/shop --prompt-file review.md
 vitrine routine add "Nightly backup" --at "every day 2:00" --cwd ~/Work/shop --command "./scripts/backup.sh"
 vitrine routine edit "Daily review" --permissions acceptEdits --effort high --notify news
+vitrine routine edit "Daily review" --check "gh pr list | grep ." --check-nothing 1 --until "15 jan"
 ```
 
 Runs, spend, scripts' time and the schedules read by the model a day (`routineWhenReads`, 200, 0 never asks one) are capped in Settings, Scheduling. How it works: [docs/scheduling.md](docs/scheduling.md#routines).

@@ -44,4 +44,5 @@ A refusal names its cap and setting: leave it, or ask the person. In a session V
 ## Not yours to wait for: reminders and routines
 
 - **Something the person must do later** that no session will do for them (a call, a check by hand, a meeting to prepare): set a reminder for them at that time, `vitrine remind`. Never for your own follow-ups; those are `vitrine wake`.
-- **Something the person wants on a schedule**, or a task they keep asking for by hand: propose a routine, `vitrine routine propose`. It runs nothing until they accept it on the Routines page; never make or change a routine yourself (inside a session the command only proposes).
+- **Something the person wants on a schedule**, or a task they keep asking for by hand: propose a routine, `vitrine routine propose`. It runs nothing until they accept it on the Routines page; never make or change a routine yourself (inside a session the command only proposes). When most of its runs would find nothing, propose it with a check, `--check "gh pr list | grep ." --check-nothing 1`: a command that only looks, whose exit 0 starts the session and whose other exit means nothing to do, at no cost.
+- **You are a routine's run** and its task failed or could not be done: `vitrine routine result failed "<why>"` before you end; `nothing` when there was nothing to do. Without it the run counts as done.
