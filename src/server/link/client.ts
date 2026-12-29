@@ -78,7 +78,7 @@ export interface MineView extends Pick<LinkView, 'state' | 'seenAt' | 'why' | 'l
   said: LinkMine | null;
 }
 
-/** What others do with a line: the shared rows (shared.ts), the notifications (notices.ts). */
+/** What others do with a line: the shared rows (shared.ts), the notifications (notices.ts, held-back.ts). */
 export interface LineHears {
   /** What waits there is another list than it was; `before` null: heard for the first time. */
   mine?: (id: string, before: LinkMine | null, after: LinkMine) => void;
@@ -86,6 +86,8 @@ export interface LineHears {
   live?: (id: string) => void;
   /** That computer has shared rows up to this place. */
   shared?: (id: string, to: number) => void;
+  /** The person is at that computer, which tells them what waits here; false: no longer, or its line ended. */
+  tells?: (id: string, on: boolean) => void;
 }
 
 export interface LinkClientOptions {
@@ -115,6 +117,8 @@ interface Line {
   called: boolean;
   /** Its stream was asked for and is not open yet. */
   opening: boolean;
+  /** It said last that it tells the person what waits here. */
+  tells: boolean;
   /** When anything was last heard on it, or its rows' file says. */
   heardAt: number | null;
   /** The same, or when it was last opened: silence counts from here. */
@@ -385,6 +389,7 @@ export class LinkClient {
       endedAt: null,
       called: false,
       opening: false,
+      tells: false,
       heardAt: kept?.at || null,
       quietFrom: this.#now(),
       board: kept && { daemon: kept.daemon, sessions: kept.sessions },
@@ -568,6 +573,7 @@ export class LinkClient {
       line.ending = null;
       line.opening = false;
       if (live) line.endedAt = this.#now();
+      if (line.tells) this.#tellsSaid(line, false);
       if (line.askTimer) clearTimeout(line.askTimer);
       line.askTimer = null;
     }
@@ -645,6 +651,11 @@ export class LinkClient {
     await used.body?.cancel();
   }
 
+  #tellsSaid(line: Line, on: boolean): void {
+    line.tells = on;
+    this.#hears.tells?.(line.id, on);
+  }
+
   #levelSaid(line: Line, said: string | null): void {
     const level = isLevel(said) ? said : null;
     if (line.over || line.level === level) return;
@@ -689,6 +700,8 @@ export class LinkClient {
         const shared = events.findLast((event) => /^event: ?shared$/m.test(event));
         const to = shared && /"to":(\d{1,16})\b/.exec(shared)?.[1];
         if (to) this.#hears.shared?.(line.id, Number(to));
+        const tells = events.findLast((event) => /^event: ?tells$/m.test(event));
+        if (tells && !line.over) this.#tellsSaid(line, /"on": ?true\b/.test(tells));
       }
     } catch {
       // The line broke: the same as its end.
