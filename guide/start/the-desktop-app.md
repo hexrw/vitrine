@@ -3,7 +3,7 @@ title: Open Vitrine in its own window
 summary: Add the desktop app, a window of its own for Vitrine, with what waits on you in the menu bar, a panel you open from any program with a shortcut, notifications you can answer, and a session's folder in your own editor or terminal.
 section: Start here
 order: 120
-keywords: [desktop app, applescript, osascript, jxa, shortcuts, automation, script, d-bus, dbus, saved action, native app, mac app, linux app, own window, dock, launcher, without a browser, vitrine is not running, start vitrine, close window, quit, menu bar, tray icon, badge, number, needs you panel, floating panel, shortcut, hotkey, global shortcut, wayland, vitrine link, deep link, notifications, notify, allow, deny, turn on notifications, system settings, focus, open in editor, open in vs code, open in zed, open in terminal, show in finder, reveal, file manager, open folder, drag and drop, drop a file, path of a file, start at login, autostart, session opens a page, open url, open browser, allow list, let a session open, vitrine system]
+keywords: [desktop app, quick capture, capture, applescript, osascript, jxa, shortcuts, automation, script, d-bus, dbus, saved action, native app, mac app, linux app, own window, dock, launcher, without a browser, vitrine is not running, start vitrine, close window, quit, menu bar, tray icon, badge, number, needs you panel, floating panel, shortcut, hotkey, global shortcut, wayland, vitrine link, deep link, notifications, notify, allow, deny, turn on notifications, system settings, focus, open in editor, open in vs code, open in zed, open in terminal, show in finder, reveal, file manager, open folder, drag and drop, drop a file, path of a file, start at login, autostart, session opens a page, open url, open browser, allow list, let a session open, vitrine system]
 since: 2026-12
 ---
 
@@ -48,6 +48,16 @@ To use other keys, open **Settings**, **Desktop app**, click the field of **Shor
 The panel opens only when you ask for it. If another program already uses the keys, the menu shows none beside "Needs you panel" and says so in the line under it. Choose other keys, or open the panel from the menu.
 
 On Linux with Wayland no app can have a shortcut of its own. In your desktop's keyboard settings, add one that runs `xdg-open vitrine://panel`.
+
+## Write a prompt from any program
+
+1. Press Ctrl+Option+N (Ctrl+Alt+N on Linux). A small box opens near the top of the screen. "Quick capture" in the menu bar opens it too.
+2. Type what should be done. **Send to** says where it goes: the Master, or a new session in one of the folders you used lately.
+3. Press Enter. The box goes away and the program you came from has the keyboard again.
+
+Shift+Enter starts a new line. Escape hides the box and keeps what you typed for the next time.
+
+In **Settings**, **Desktop app**, **Shortcut for quick capture** changes the keys, and **Quick capture sends to** what is chosen first. On Linux with Wayland, add a shortcut in your desktop's keyboard settings that runs `xdg-open vitrine://capture`.
 
 ## Get notifications you can answer
 
@@ -139,6 +149,7 @@ Other programs, notes and scripts can open these:
 
 - `vitrine://open` shows the window.
 - `vitrine://panel` shows the panel.
+- `vitrine://capture` shows the box for a prompt, empty or with what you left in it.
 - `vitrine://sessions/` with a session's id after it shows that session's page. It does not wake the session.
 
 ## "Vitrine is not running"
