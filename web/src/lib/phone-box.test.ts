@@ -19,20 +19,20 @@ import { kindOffer } from './session-kind';
 
 describe('what is written goes past one line', () => {
   const room = lineRoom(369, true);
-  const m = { text: 'Lay out the cart', height: 42, width: 120, room };
+  const m = { text: 'Lay out the cart', height: 44, width: 120, room };
 
   test('the room beside the buttons, on a phone 393 px wide', () => {
-    expect(room).toBe(207);
-    expect(lineRoom(369, false)).toBe(259);
+    expect(room).toBe(231);
+    expect(lineRoom(369, false)).toBe(267);
   });
 
   test('one line stays beside them; the second puts them under it', () => {
     expect(goesTall(false, m)).toBe(false);
-    expect(goesTall(false, { ...m, height: 66, width: 210 })).toBe(true);
+    expect(goesTall(false, { ...m, height: 68, width: 234 })).toBe(true);
   });
 
   test('under it, one line at the full width is not one beside them: nothing turns to and fro', () => {
-    const wide = { ...m, height: 42, width: 210 };
+    const wide = { ...m, height: 44, width: 234 };
     expect(goesTall(true, wide)).toBe(true);
     expect(goesTall(true, { ...wide, width: room - 4 })).toBe(true);
     expect(goesTall(true, { ...wide, width: room - 9 })).toBe(false);

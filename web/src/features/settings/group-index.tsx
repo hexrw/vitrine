@@ -99,7 +99,7 @@ function ChangedEntry({
   );
 }
 
-/** A phone's Settings with no group chosen: the groups under their headings, a line each. */
+/** A phone's Settings with no group chosen: a card of groups under each heading, a row each. */
 export function GroupList({
   groups,
   changed,
@@ -111,20 +111,22 @@ export function GroupList({
   onJump: (id: string) => void;
 }): ReactNode {
   const line =
-    'flex min-h-11 items-center gap-3 rounded-sm px-1 text-foreground no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset active:bg-fill';
+    'flex min-h-12 items-center gap-3 px-3 text-foreground no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset active:bg-fill';
   return (
-    <nav aria-label={SETTINGS.groupsLabel} className="grid gap-4">
+    <nav aria-label={SETTINGS.groupsLabel} data-large-title="" className="grid gap-5">
       {changed > 0 && (
-        <ChangedEntry count={changed} current={false} onJump={onJump} className={line} />
+        <div className="grouped">
+          <ChangedEntry count={changed} current={false} onJump={onJump} className={line} />
+        </div>
       )}
       {underHeadings(groups).map((h) => (
         <div key={h.heading}>
-          <p className="border-b px-1 pb-1 text-muted-foreground text-xs">
+          <p className="grouped-head pb-1.5 font-semibold text-muted-foreground text-xs">
             {SETTINGS.headings[h.heading]}
           </p>
-          <ul aria-label={SETTINGS.headings[h.heading]}>
+          <ul aria-label={SETTINGS.headings[h.heading]} className="grouped">
             {h.groups.map((g) => (
-              <li key={g.id}>
+              <li key={g.id} className="grouped-row">
                 <a
                   href={groupHref(g.id)}
                   data-group-link={g.id}
@@ -215,8 +217,8 @@ export function GroupIndex({
       : (groups[0]?.id ?? '');
   const line = (chosen: boolean) =>
     cn(
-      'flex h-7 items-center gap-2 rounded-sm px-2 text-sm no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
-      // The open line as in any list; a hovered one keeps its softer ink, so the two are told apart.
+      'flex h-7 items-center gap-2 rounded-md px-2 text-sm no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
+      // A sidebar's chosen row; a hovered one keeps its softer ink, so the two are told apart.
       chosen
         ? 'bg-fill-strong font-semibold text-foreground'
         : 'text-muted-foreground hover:bg-fill',
@@ -237,7 +239,7 @@ export function GroupIndex({
         )}
         {underHeadings(groups).map((h) => (
           <div key={h.heading}>
-            <p className="px-2 pb-1 text-muted-foreground text-xs">
+            <p className="px-2 pb-1 font-semibold text-muted-foreground text-xs">
               {SETTINGS.headings[h.heading]}
             </p>
             <ul aria-label={SETTINGS.headings[h.heading]}>
@@ -264,7 +266,7 @@ export function GroupIndex({
           </div>
         ))}
       </nav>
-      <div className="sticky top-(--bar-h) z-20 -mx-1 bg-background px-1 py-2 xl:hidden">
+      <div className="sticky top-(--bar-h) z-20 -mx-1 bg-(--glass) px-1 py-2 xl:hidden">
         <Select
           value={at}
           onValueChange={(id) => {
@@ -276,7 +278,10 @@ export function GroupIndex({
             dismissed.current = false;
           }}
         >
-          <SelectTrigger aria-label={SETTINGS.groupsLabel} className="w-full sm:w-72">
+          <SelectTrigger
+            aria-label={SETTINGS.groupsLabel}
+            className="w-full bg-card sm:w-72 dark:bg-card"
+          >
             <SelectValue />
           </SelectTrigger>
           <SelectContent

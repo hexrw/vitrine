@@ -15,7 +15,7 @@ export default function RemoteAddress({ address, login }: { address: string; log
   const qr = useMemo(() => addressQr(full), [full]);
   return (
     <div
-      className="flex flex-wrap items-start justify-between gap-x-8 gap-y-4 px-3 py-2"
+      className="grouped-row flex flex-wrap items-start justify-between gap-x-8 gap-y-4 px-3 py-2"
       data-remote-address-block
     >
       <div className="grid min-w-0 flex-[1_1_18rem] content-start gap-2">

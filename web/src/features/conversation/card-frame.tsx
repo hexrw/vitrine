@@ -36,7 +36,7 @@ export function CardFrame({
   const heading = title && <p className="font-semibold">{title}</p>;
   return (
     <Tag
-      className={cn('grid min-w-0 gap-2 rounded-lg border py-2.5', TONE[tone], className)}
+      className={cn('grid min-w-0 gap-2 rounded-xl border py-2.5', TONE[tone], className)}
       data-card=""
       data-card-tone={tone}
       {...rest}

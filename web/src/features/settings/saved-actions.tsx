@@ -85,14 +85,14 @@ function List({
 }) {
   const now = useNow();
   if (actions.length === 0)
-    return <p className="py-1 pl-3 text-muted-foreground">{SAVED_ACTIONS.empty}</p>;
+    return <p className="px-3 pb-2 text-muted-foreground">{SAVED_ACTIONS.empty}</p>;
   return (
     <ul>
       {actions.map((action) => (
         <li
           key={action.id}
           data-saved-action={action.id}
-          className="flex min-h-11 flex-wrap items-center justify-between gap-x-6 gap-y-2 py-1 pr-1 pl-3"
+          className="grouped-row flex min-h-11 flex-wrap items-center justify-between gap-x-6 gap-y-2 px-3 py-1.5"
         >
           <div className="grid min-w-0 flex-[1_1_16rem]">
             <p className="break-words">{action.name}</p>
@@ -148,17 +148,17 @@ function Examples({
   if (starters.length === 0) return null;
   return (
     <Collapsible>
-      <CollapsibleTrigger className="group flex min-h-(--row-h) items-center gap-1.5 rounded-sm pl-3 text-muted-foreground text-xs outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11">
+      <CollapsibleTrigger className="group grouped-row flex min-h-9 w-full items-center gap-1.5 px-3 text-muted-foreground text-xs outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:min-h-11">
         {SAVED_ACTIONS.examples}
         <ChevronDown aria-hidden="true" className="size-3.5 group-data-[state=open]:rotate-180" />
       </CollapsibleTrigger>
-      <CollapsibleContent className="grid gap-1">
-        <p className="pl-3 text-muted-foreground text-xs">{SAVED_ACTIONS.examplesAbout}</p>
+      <CollapsibleContent>
+        <p className="px-3 pb-2 text-muted-foreground text-xs">{SAVED_ACTIONS.examplesAbout}</p>
         <ul>
           {starters.map((draft) => (
             <li
               key={draft.name}
-              className="flex min-h-11 flex-wrap items-center justify-between gap-x-6 gap-y-2 py-1 pr-1 pl-3"
+              className="grouped-row flex min-h-11 flex-wrap items-center justify-between gap-x-6 gap-y-2 px-3 py-1.5"
             >
               <div className="grid min-w-0 flex-[1_1_16rem]">
                 <p className="break-words">{draft.name}</p>
@@ -204,11 +204,11 @@ export function SavedActions({ query = '' }: { query?: string }) {
       aria-label={SAVED_ACTIONS.title}
       data-saved-actions=""
       data-match={(query !== '' && matchesText(SAVED_ACTIONS_WORDS, query)) || undefined}
-      className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-1 text-sm"
+      className="grid grid-cols-[minmax(0,1fr)] text-sm"
     >
-      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2 pr-1">
+      <div className="grouped-row flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-3 py-2">
         <div className="min-w-0 max-w-[70ch] flex-[1_1_16rem]">
-          <h3 className="font-semibold text-muted-foreground text-xs">{SAVED_ACTIONS.title}</h3>
+          <h3 className="type-card-title">{SAVED_ACTIONS.title}</h3>
           <p className="text-muted-foreground text-xs">{SAVED_ACTIONS.about}</p>
         </div>
         <Button
@@ -220,8 +220,8 @@ export function SavedActions({ query = '' }: { query?: string }) {
           {SAVED_ACTIONS.add}
         </Button>
       </div>
-      <div className="min-w-0 border-t pt-1">
-        {data.note && <p className="py-1 pl-3 text-muted-foreground text-xs">{data.note}</p>}
+      <div className="min-w-0">
+        {data.note && <p className="px-3 pb-2 text-muted-foreground text-xs">{data.note}</p>}
         <List data={data} onEdit={setEditing} onRun={setRunning} />
         <Examples data={data} onEdit={setEditing} />
       </div>

@@ -135,7 +135,7 @@ export function useColdConfirm(
       <fieldset
         aria-label={COLD.confirmName}
         data-cold-confirm=""
-        className="absolute inset-x-0 bottom-full z-10 mb-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-input bg-popover py-1.5 pr-3 text-sm shadow-(--lift-shadow)"
+        className="absolute inset-x-0 bottom-full z-10 mb-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-input bg-popover py-1.5 pr-3 text-sm shadow-(--lift-shadow)"
       >
         <span className="grid w-(--chat-gutter) shrink-0 place-items-center">
           <StateShape shape="waiting" />

@@ -18,8 +18,8 @@ import type {
   SidebarItem,
 } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
-import { ChevronLeft, Monitor, Moon, Search, Sun, X } from 'lucide-react';
+import { Link, useRouter } from '@tanstack/react-router';
+import { Monitor, Moon, Search, Sun, X } from 'lucide-react';
 import {
   Fragment,
   type ReactNode,
@@ -34,6 +34,7 @@ import { startOptionsQuery } from '@/api/hosted';
 import { usePatchSettings } from '@/api/mutations';
 import { projectsQuery, settingsQuery } from '@/api/queries';
 import { keepAwakeQuery, machineQuery, useResetSettings } from '@/api/settings';
+import { BarBack } from '@/components/bar-back';
 import { PageFrame, PageTitle } from '@/components/page-frame';
 import {
   AlertDialog,
@@ -403,6 +404,8 @@ function Setting({
       changed={isChanged(def, value)}
       match={ctx.query !== '' && matches(def, ctx.query)}
       query={ctx.query}
+      // A list with its editor takes the row's width, under its name.
+      wide={def.type === 'list' && !!children && !macOnly}
     >
       {control}
     </Row>
@@ -416,7 +419,7 @@ function Setting({
 function KeepMacAwakeRows({ ctx }: { ctx: Ctx }) {
   const state = useQuery(keepAwakeQuery).data?.keepAwake;
   return (
-    <div id={KEEP_MAC_AWAKE_ANCHOR} className="scroll-mt-32 divide-y">
+    <div id={KEEP_MAC_AWAKE_ANCHOR} className="scroll-mt-32">
       <Setting ctx={ctx} setting="keepMacAwake" />
       <Setting ctx={ctx} setting="keepAwakeOnBattery" />
       <p className="px-3 pb-2 text-muted-foreground text-xs" role="status" data-keep-awake-state>
@@ -430,7 +433,7 @@ function KeepMacAwakeRows({ ctx }: { ctx: Ctx }) {
 function ThisComputerRow({ ctx }: { ctx: Ctx }) {
   const { data, isError } = useQuery(machineQuery);
   return (
-    <div className="divide-y">
+    <div>
       <Setting ctx={ctx} setting="thisComputer" />
       <p className="px-3 pb-2 text-muted-foreground text-xs" data-machine-state>
         {data ? machineLine(data.machine) : isError ? THIS_COMPUTER.failed : THIS_COMPUTER.reading}
@@ -662,7 +665,7 @@ function MoreInAdvanced({ id, sections }: { id: SettingGroupId; sections: readon
   return (
     <div
       data-more-settings=""
-      className="flex min-h-11 flex-wrap items-center justify-between gap-x-8 gap-y-2 py-1 pr-1 pl-3"
+      className="grouped-row flex min-h-11 flex-wrap items-center justify-between gap-x-6 gap-y-2 px-3 py-2"
     >
       <div className="min-w-0 flex-[1_1_18rem]">
         <p className="text-sm">{SETTINGS.moreInAdvanced}</p>
@@ -780,8 +783,16 @@ export function SettingsPage({
   const current = query ? scrolledTo : group;
   // A phone's list of groups and its one group stand alone; else the index is beside or above.
   const indexed = !phone || query !== '';
+  // On a phone, the name of the one group the page shows.
+  const alone = indexed
+    ? null
+    : group === CHANGED_ENTRY
+      ? SETTINGS.changed
+      : (shown.find((g) => g.id === group)?.label ?? null);
   // The group the owner went to or came back from: the focus follows once it has drawn.
   const moved = useRef<{ to: string | null; from: string | null } | null>(null);
+  // It was opened from a phone's list of groups, one step back in the history.
+  const fromList = useRef(false);
   const go = (id: string | null) => {
     if (query && id !== null) {
       choose(id);
@@ -790,8 +801,17 @@ export function SettingsPage({
       focusGroup(id);
     } else {
       moved.current = { to: id, from: group };
+      fromList.current = group === null;
       onGroup(id);
     }
+  };
+  // Back from a phone's group: the step the list took is undone, so the list is where it was left.
+  const router = useRouter();
+  const back = () => {
+    if (!fromList.current) return go(null);
+    fromList.current = false;
+    moved.current = { to: null, from: group };
+    router.history.back();
   };
   useEffect(() => {
     const move = moved.current;
@@ -853,13 +873,19 @@ export function SettingsPage({
   });
 
   return (
-    <PageFrame crumb={SETTINGS_PAGE} underBoard={false}>
+    <PageFrame
+      crumb={SETTINGS_PAGE}
+      underBoard={false}
+      // A phone's one group is a page of its own under Settings: Back by name, its name in the bar.
+      back={alone && <BarBack name={SETTINGS_PAGE} onBack={back} />}
+    >
       {rightAway.dialog}
-      <PageTitle>{SETTINGS_PAGE}</PageTitle>
+      <PageTitle>{alone ?? SETTINGS_PAGE}</PageTitle>
       {/* The search and the index first in the tab order: beside the settings on a wide screen, above
           them on a narrow one, where their box is none, so the chooser sticks to the page. */}
       <div
-        data-settings=""
+        data-settings={alone && group !== CHANGED_ENTRY ? 'one' : ''}
+        data-grouped-page=""
         className={cn(indexed && 'xl:grid xl:grid-cols-[12.5rem_minmax(0,1fr)] xl:gap-x-10')}
       >
         <div className="max-xl:contents xl:sticky xl:top-[calc(var(--bar-h)+0.75rem)] xl:flex xl:max-h-[calc(100dvh-var(--bar-h)-1.5rem)] xl:flex-col xl:gap-3 xl:self-start">
@@ -888,7 +914,7 @@ export function SettingsPage({
                   setSearch('');
                 }
               }}
-              className="h-8 pr-9 pl-8"
+              className="h-8 bg-card pr-9 pl-8 dark:bg-card"
             />
             {search && (
               <Button
@@ -930,17 +956,6 @@ export function SettingsPage({
               {!indexed && group === null && (
                 <GroupList groups={shown} changed={changed} onJump={go} />
               )}
-              {!indexed && group !== null && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => go(null)}
-                  className="-mb-4 -ml-2 w-fit"
-                >
-                  <ChevronLeft aria-hidden="true" />
-                  {SETTINGS.allGroups}
-                </Button>
-              )}
               {!anything && (
                 <p role="status" className="py-6 text-muted-foreground">
                   {SETTINGS.noMatch(query)}
@@ -971,7 +986,11 @@ export function SettingsPage({
                 </p>
               )}
               {group === CHANGED_ENTRY && !query && (
-                <section id={anchorOf(CHANGED_ENTRY)} aria-labelledby={changedId}>
+                <section
+                  id={anchorOf(CHANGED_ENTRY)}
+                  aria-labelledby={changedId}
+                  className="grouped-head"
+                >
                   <h2
                     id={changedId}
                     tabIndex={-1}
@@ -1658,7 +1677,7 @@ function Groups({
             </Setting>
           ),
           desktopNotifications: (
-            <div className="divide-y">
+            <div>
               <Setting
                 ctx={ctx}
                 setting="desktopNotifications"

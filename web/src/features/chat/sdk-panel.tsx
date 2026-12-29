@@ -34,7 +34,7 @@ export function SdkPanel({
       aria-label={RUNS_IN.sdk}
       data-sdk-panel=""
       className={cn(
-        'flex items-start gap-3 rounded-lg border bg-fill px-3 py-2 text-sm',
+        'flex items-start gap-3 rounded-xl border bg-fill px-3 py-2 text-sm',
         className,
       )}
     >

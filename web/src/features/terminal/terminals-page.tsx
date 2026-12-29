@@ -14,7 +14,6 @@ import {
   Activity as ActivityIcon,
   Archive,
   ArrowDownToLine,
-  ChevronLeft,
   Ellipsis,
   MessageSquareCode,
   Minimize2,
@@ -69,6 +68,7 @@ import { switchBacking } from '@/api/sdk';
 import { useGroupWrites } from '@/api/session-groups';
 import { slotQuery } from '@/api/slot';
 import { AppHeader, HeaderToggle, useSwitcherShown } from '@/components/app-header';
+import { BarBack } from '@/components/bar-back';
 import { BrowserBadge } from '@/components/browser-badge';
 import { CacheMark } from '@/components/cache-mark';
 import { claimList, useColumnSlot } from '@/components/column-slot';
@@ -114,6 +114,7 @@ import { press } from '@/features/shortcuts/line-menu';
 import { dialogOpen, useShortcuts } from '@/features/shortcuts/registry';
 import { SessionSwitcher, type SwitcherCurrent } from '@/features/switcher/session-switcher';
 import { HeavyNotice } from '@/features/usage/heavy-notice';
+import { keptScroll } from '@/hooks/kept-scroll';
 import { useDocumentTitle, usePageWaiting } from '@/hooks/use-document-title';
 import { useMode } from '@/hooks/use-mode';
 import { useNow } from '@/hooks/use-now';
@@ -243,6 +244,8 @@ const HomePane = lazy(loadHomePane);
 
 /** Where the list and the terminal sit side by side (Tailwind's md). */
 const WIDE = '(min-width: 48rem)';
+/** On a phone a session takes the list's place: Back finds the list where it was left. */
+const PHONE_LIST = keptScroll('sessions');
 /** A link inside a sentence. */
 const INLINE_LINK =
   'rounded-sm text-link underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring';
@@ -1392,6 +1395,7 @@ export function TerminalsPage({
       {/* Rows truncate to the list's width: it never scrolls sideways, at any width. On a phone
           the page's one scrolling region, under the filter (app.css, "Scrolling on a phone"). */}
       <div
+        ref={phone ? PHONE_LIST : undefined}
         data-page-scroll="list"
         className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-2 pt-0.5 pb-2 phone:px-3 phone:pb-4"
       >
@@ -1629,16 +1633,12 @@ export function TerminalsPage({
               // On a phone, Back leads to the page whose header has it.
               <HeaderToggle className="size-7 shrink-0 text-glass-ink-soft hover:text-glass-ink max-md:hidden pointer-coarse:size-11" />
             )}
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className={cn(!phone && 'md:hidden', 'pointer-coarse:size-11', full && 'hidden')}
+            <BarBack
+              name={TERMINAL.back}
+              className={cn(!phone && 'md:hidden', full && 'hidden')}
               data-phone-keep=""
-              aria-label={TERMINAL.back}
-              onClick={() => go(null, false)}
-            >
-              <ChevronLeft aria-hidden="true" />
-            </Button>
+              onBack={() => go(null, false)}
+            />
             <StateMark state={stateOf(current)} label={look.label} className="mx-1" />
             {/* On a phone the bar keeps Back, this and its one menu (app.css). */}
             <div data-phone-keep="" className="contents">

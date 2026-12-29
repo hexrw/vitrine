@@ -104,10 +104,12 @@ function Help({ setting, text, query }: { setting: string; text: string; query?:
 }
 
 /**
- * One setting: a line of 44 px with its name and what it does at the left, its control at the
- * right (stacked on a phone). While it differs from its default a bar in ink stands in the gutter
- * and the way back beside the control. The words a search found are marked; the group's other rows
- * are left out (Group), as are the unchanged ones under Changed.
+ * One setting, a row of its group's card, 44 px at least: its name and what it does at the left, its
+ * control at the right. On a phone the name and the control share the first line and what it does goes
+ * under both, as wide as the row; a control that is wide has the row's width under the words. While it
+ * differs from its default a bar in ink stands before its name and the way back beside the control.
+ * The words a search found are marked; the group's other rows are left out (Group), as are the
+ * unchanged ones under Changed.
  */
 export function Row({
   title,
@@ -144,36 +146,41 @@ export function Row({
       data-match={match || (only && changed) || undefined}
       data-setting={settings}
       data-changed={changed || undefined}
-      className="relative flex min-h-11 flex-wrap items-center justify-between gap-x-8 gap-y-2 py-1 pr-1 pl-3 phone:py-2"
+      className="grouped-row flex min-h-11 flex-wrap items-center justify-between gap-x-6 gap-y-2 px-3 py-1.5 phone:gap-x-3 phone:gap-y-1 phone:py-2.5"
     >
-      {changed && (
-        <span
-          role="img"
-          aria-label={SETTINGS.isChanged}
-          title={SETTINGS.isChanged}
-          data-changed-mark=""
-          className="absolute top-1.5 left-0 h-4 w-0.5 bg-foreground phone:top-2.5"
-        />
-      )}
-      <div className="min-w-0 flex-[1_1_18rem]">
-        {htmlFor ? (
-          // One piece of text: the label lays its children out with gaps.
-          <Label htmlFor={htmlFor} className="font-normal text-sm leading-5">
-            <span>
+      <div className="min-w-0 flex-[1_1_18rem] phone:contents">
+        <div className="relative min-w-0 phone:flex-[1_1_8rem]">
+          {changed && (
+            <span
+              role="img"
+              aria-label={SETTINGS.isChanged}
+              title={SETTINGS.isChanged}
+              data-changed-mark=""
+              className="absolute top-[0.1875rem] -left-2 h-3.5 w-0.5 rounded-full bg-foreground"
+            />
+          )}
+          {htmlFor ? (
+            // One piece of text: the label lays its children out with gaps.
+            <Label htmlFor={htmlFor} className="font-normal text-sm leading-5">
+              <span>
+                <Marked text={title} query={marked} />
+              </span>
+            </Label>
+          ) : (
+            <p className="text-sm">
               <Marked text={title} query={marked} />
-            </span>
-          </Label>
-        ) : (
-          <p className="text-sm">
-            <Marked text={title} query={marked} />
-          </p>
-        )}
-        {typeof description === 'string' ? (
-          <Help setting={title} text={description} query={marked} />
-        ) : (
-          // Words with a link, a button or a note in them are never cut.
-          <div className="text-muted-foreground text-xs">{description}</div>
-        )}
+            </p>
+          )}
+        </div>
+        {/* On a phone after the control on screen, but for a wide one, which has the last place. */}
+        <div className={cn('min-w-0 phone:basis-full', !wide && 'phone:order-1')}>
+          {typeof description === 'string' ? (
+            <Help setting={title} text={description} query={marked} />
+          ) : (
+            // Words with a link, a button or a note in them are never cut.
+            <div className="text-muted-foreground text-xs">{description}</div>
+          )}
+        </div>
       </div>
       <div
         className={cn(
@@ -207,7 +214,7 @@ export interface GroupSection {
   rows: ReactNode;
 }
 
-/** A long group's settings: a heading and a line per section; the page's index lists them by name. */
+/** A long group's settings: a heading and a card per section; the page's index lists them by name. */
 export function GroupSections({
   group,
   sections,
@@ -223,17 +230,17 @@ export function GroupSections({
           key={title ?? ''}
           id={title === null ? undefined : sectionAnchor(group, title)}
           data-group-section={title ?? ''}
-          className="grid scroll-mt-24 grid-cols-[minmax(0,1fr)] gap-1 xl:scroll-mt-14"
+          className="grid scroll-mt-24 grid-cols-[minmax(0,1fr)] gap-1.5 xl:scroll-mt-14"
         >
           {title !== null && (
             <h3
               tabIndex={-1}
-              className="w-fit font-semibold text-muted-foreground text-xs outline-none focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring"
+              className="grouped-head w-fit font-semibold text-muted-foreground text-xs outline-none focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring"
             >
               {title}
             </h3>
           )}
-          <div data-group-card="" className="min-w-0 border-t pt-1">
+          <div data-group-card="" className="grouped empty:hidden">
             {rows}
           </div>
         </div>
@@ -244,8 +251,9 @@ export function GroupSections({
 
 /**
  * A group of settings: its name and what it is about (with `aside` beside them: a preview, a way
- * to reset the group; under them on a narrow screen), one line, then the settings, or a heading
- * and a line per section (`sections`, a GroupSections) before what is left.
+ * to reset the group; under them on a narrow screen), then its card of settings, or a heading and a
+ * card per section (`sections`, a GroupSections) before what is left. Names stand over the words of
+ * the rows, not over the card's edge.
  *
  * While the page is searched it shows the rows found alone under its name (`data-group-partial`;
  * app.css leaves the others out), with a button for the whole group. A search that is the group's
@@ -290,7 +298,7 @@ export function Group({
       data-group-partial={partial || undefined}
       className="grid scroll-mt-24 grid-cols-[minmax(0,1fr)] gap-2 xl:scroll-mt-14"
     >
-      <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3">
+      <div className="grouped-head flex flex-wrap items-end justify-between gap-x-8 gap-y-3">
         <div className="min-w-0 max-w-[70ch] flex-[1_1_18rem] lg:flex-[1_1_12rem]">
           <h2
             id={id}
@@ -308,10 +316,7 @@ export function Group({
       </div>
       {sections}
       {/* With sections it holds only what follows them, often nothing. */}
-      <div
-        data-group-card=""
-        className={cn('min-w-0 border-t pt-1', !!sections && 'mt-3 empty:hidden')}
-      >
+      <div data-group-card="" className={cn('grouped empty:hidden', !!sections && 'mt-4')}>
         {children}
       </div>
       {partial && (

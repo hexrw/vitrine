@@ -38,7 +38,7 @@ export function OwnerBubble({
   return (
     <div
       className={cn(
-        'grid min-w-0 grid-cols-[var(--chat-gutter)_minmax(0,1fr)_auto] rounded-md bg-fill py-[7px] text-base leading-(--chat-leading)',
+        'grid min-w-0 grid-cols-[var(--chat-gutter)_minmax(0,1fr)_auto] rounded-xl bg-fill py-[7px] text-base leading-(--chat-leading)',
         className,
       )}
       {...rest}

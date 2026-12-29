@@ -534,13 +534,27 @@ test('the header’s menu on a session’s page is a sheet', async ({ page }) =>
   await page.goto(`/s/${SESSIONS.cart.id}`);
   const menu = page.locator('header[data-app-header] [data-session-menu]');
   await expect(menu).toBeVisible();
-  await expect(page.locator('header[data-app-header] [data-header-back]')).toBeVisible();
+  // Back wears the name of the page it leads to, first in the bar, 44 px of it.
+  const back = page.locator('header[data-app-header] [data-header-back]');
+  await expect(back).toHaveText('Sessions');
+  expect((await back.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
   await expect(page.locator('header[data-app-header] [data-pin-session]')).toHaveCount(0);
   await menu.tap();
   const sheet = page.locator('[data-sheet-menu]');
   await expect(sheet).toBeVisible();
   await expect(sheet.locator('[data-sheet-entry="pin"]')).toBeVisible();
   await expect(sheet.locator('[data-sheet-entry="copyLink"]')).toBeVisible();
+  // Cancel, on a card of its own at the sheet's end, in view however long the entries are.
+  const cancel = sheet.getByRole('button', { name: 'Cancel', exact: true });
+  await expect(cancel).toBeInViewport({ ratio: 1 });
+  expect((await cancel.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  await cancel.tap();
+  await expect(sheet).toHaveCount(0);
+  // The same menu by the thumb: More, at the bottom, leads to it while a session shows.
+  await bar(page).locator('[data-bar-entry="more"]').tap();
+  await page.locator('[data-phone-more] [data-more-session]').tap();
+  await expect(sheet).toBeVisible();
+  await expect(sheet.locator('[data-sheet-entry="pin"]')).toBeVisible();
 });
 
 test('a session’s page starts with what matters: no start or cache, one badge on its pull request', async ({
@@ -672,7 +686,7 @@ test('scrolling: no page a phone shows scrolls the document; one region at most,
   }
 });
 
-test('Settings: a list of groups, one group on a page of its own, Back and All groups to the list', async ({
+test('Settings: a list of groups, one group on a page of its own, Back by its name to the list', async ({
   page,
 }) => {
   await page.goto('/settings');
@@ -691,8 +705,18 @@ test('Settings: a list of groups, one group on a page of its own, Back and All g
   await expect(rows.first()).toBeVisible();
 
   await list.getByRole('link', { name: 'Appearance', exact: true }).click();
-  await page.getByRole('button', { name: 'All groups' }).click();
+  // Its name is the page's; Back wears the name of the page it leads to, first in the bar, 44 px.
+  const header = page.locator('header[data-app-header]');
+  await expect(header.getByRole('heading', { level: 1, name: 'Appearance' })).toBeVisible();
+  const back = header.getByRole('button', { name: 'Settings', exact: true });
+  await expect(back).toContainText('Settings');
+  expect((await back.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  expect((await back.boundingBox())?.x ?? 99).toBeLessThan(8);
+  await back.click();
   await expect(list.getByRole('link', { name: 'Appearance', exact: true })).toBeFocused();
+  // The list opens with its name, large.
+  const name = header.getByRole('heading', { level: 1, name: 'Settings' });
+  expect(await name.evaluate((el) => getComputedStyle(el).fontSize)).toBe('22px');
   // The search finds a setting in any group from the list.
   await page.getByRole('searchbox').fill('date format');
   await expect(shown.getByText('Date format', { exact: true })).toBeVisible();
@@ -1544,6 +1568,9 @@ test.describe('the chat’s prompt row on a phone', () => {
       const beside = await boxes();
       expect(beside.field.height).toBeLessThanOrEqual(48);
       expect(Math.abs(beside.plus.y - beside.field.y)).toBeLessThanOrEqual(2);
+      // One field holds all three: the text starts where "+" ends and stops where Send starts.
+      expect(Math.abs(beside.field.x - beside.plus.x - beside.plus.width)).toBeLessThanOrEqual(1);
+      expect(Math.abs(beside.field.x + beside.field.width - beside.send.x)).toBeLessThanOrEqual(1);
       await input.focus();
       await input.fill('Lay out the cart again with the totals at its right');
       const under = await boxes();
