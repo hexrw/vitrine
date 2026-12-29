@@ -52,7 +52,7 @@ The route reads at most 4 KiB of a body, and answers at most 8 requests of one c
 
 A right code creates the device (`createDevice`, `src/core/devices.ts`: the store keeps only the token's SHA-256) and sets its cookie: `__Host-vitrine-device=<32 random bytes>; Path=/; Max-Age=7776000; Secure; HttpOnly; SameSite=Strict`. The Inbox says "A device was paired: <name>", with the address it came from (kind `remote-access`).
 
-Settings lists each device with when it was paired and last seen, until when it is let in, what it changed (its writes, `deviceActions`; a terminal it opened is one) and the session it opened last, with the last 20 (`recordDeviceOpening`, in the same table: a terminal as its socket opens, a chat as its stream does; a chat's stream opened again within a minute is the same visit). **Revoke** (after a confirmation) ends that device's open answers, streams and WebSockets at once, answers its waiting requests 401, and leaves every other device's; the Inbox says "A device was revoked". A device unused for 30 days, or paired 90 days ago (its cookie's life, held here too), is let in no more. Off revokes nothing: a device paired before is let in again at the next On, so a lost one is revoked, also while remote access is off. A device may **Forget this device** for itself (`POST /api/remote/forget`), nothing else of this list.
+Settings lists each device with when it was paired and last seen, until when it is let in, what it changed (its writes, `deviceActions`; a terminal it opened is one) and the session it opened last, with the last 20 (`recordDeviceOpening`, in the same table: a terminal as its socket opens, a chat as its stream does; a chat's stream opened again within a minute is the same visit). **Revoke** (after a confirmation) ends that device's open answers, streams and WebSockets at once, answers its waiting requests 401, and leaves every other device's; the Inbox says "A device was revoked", and by which device when it was one. Any paired device may revoke another (never pair one): with the laptop gone and nobody at a server, the phone must be able to. A device unused for 30 days, or paired 90 days ago (its cookie's life, held here too), is let in no more. Off revokes nothing: a device paired before is let in again at the next On, so a lost one is revoked, also while remote access is off. A device may **Forget this device** for itself (`POST /api/remote/forget`), nothing else of this list.
 
 ## What a device can and cannot do
 
@@ -100,14 +100,14 @@ Read on the Mac, a session has no news on the phone, and a prompt begun on one i
 | `POST /api/remote/on` `{acknowledged?}` | the same | the state after: on, or off with the refusal |
 | `POST /api/remote/off` | the same | the state after |
 | `POST /api/remote/pair-code` | the same | `{code, expiresAt, now}`; 409 while off |
-| `GET /api/remote/devices` | the same | each device, with its latest writes |
-| `POST /api/remote/devices/:id/revoke` | the same | the devices after; 404 for no such live device |
+| `GET /api/remote/devices` | the same, and a paired device | each device, with its latest writes; to a device without them |
+| `POST /api/remote/devices/:id/revoke` | the same, and a paired device | the devices after; 404 for no such live device |
 | `GET /api/remote/whoami` | anyone | who the gate says is asking; to a device also itself, the Mac-only settings and the server's port, by which the page knows its own `localhost` links |
 | `POST /api/remote/pair` `{code, name?}` | an unpaired remote caller | the device and its cookie; 403 wrong code, 409 paired already, 429 a wait before this caller's next try |
 | `POST /api/remote/forget` | a paired device | `{ok: true}`, the cookie removed |
 | `GET /api/settings/keep-awake` | anyone the gate lets in, a paired device too | what Keep this Mac awake does now ("While the Mac sleeps") |
 
-The first six are on the terminal bridge (the terminal token) and the Mac-only list, and answer only this board's own page: `Sec-Fetch-Site: same-origin`, which every browser sends and a command does not, and a local caller; On and the code also refuse a request made below a Claude Code session ("What tells the owner").
+The first six are on the terminal bridge (the terminal token). But for the devices' two, which any paired device may use to cut another one off, they are on the Mac-only list and answer only this board's own page: `Sec-Fetch-Site: same-origin`, which every browser sends and a command does not, and a local caller; On and the code also refuse a request made below a Claude Code session ("What tells the owner").
 
 Another computer that runs Vitrine itself is linked, not paired: it calls with a key of its own and sees the sessions here beside its own ([computers.md](computers.md)). It needs remote access on here, as a device does.
 

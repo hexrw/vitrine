@@ -535,8 +535,8 @@ export class TerminalBridge {
       return Response.json({ error: 'not found' }, { status: 404, headers: NO_STORE });
     }
     const caller = verdictOf(req, () => server.requestIP(req)?.address ?? null);
-    const route = { method: 'GET', path: `${AT_PREFIX}/:computer/*` };
-    const refused = await this.#owners(req, server, route);
+    // Asked as for a terminal here: each time, whatever is known of the connection's port.
+    const refused = await this.#owners(req, server, { method: 'GET', path: TERMINAL_PATH });
     if (refused) {
       return Response.json({ error: refused.error }, { status: refused.status, headers: NO_STORE });
     }
