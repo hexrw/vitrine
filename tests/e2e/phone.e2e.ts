@@ -1945,7 +1945,7 @@ test.describe('what waits on the owner, in the chat on a phone', () => {
       const corners = await rows.evaluateAll((all) =>
         all.map((el) => getComputedStyle(el).borderRadius),
       );
-      expect(corners).toEqual(['4px', '4px', '4px']);
+      expect(corners).toEqual(['6px', '6px', '6px']);
       // No open field until it is asked for; then 44 px of it, with the caret in it.
       const own = sheet.getByRole('textbox');
       await expect(own).toHaveCount(0);

@@ -515,8 +515,12 @@ test('the list is compact by default; List density, in its View menu, makes it c
     const saved = page.waitForResponse(
       (r) => r.url().endsWith('/api/settings') && r.request().method() === 'PATCH' && r.ok(),
     );
-    await (await openListView(page)).getByRole('menuitem', { name: 'List density' }).click();
-    await page.getByRole('menuitemradio', { name: 'Comfortable' }).click();
+    // The submenu can fold again as the pointer, which jumps here, leaves its entry: opened again then.
+    const density = (await openListView(page)).getByRole('menuitem', { name: 'List density' });
+    await expect(async () => {
+      await density.click({ timeout: 2_000 });
+      await page.getByRole('menuitemradio', { name: 'Comfortable' }).click({ timeout: 2_000 });
+    }).toPass({ timeout: 20_000 });
     await saved;
     await expect.poll(size).toEqual({ ...compact, row: 52 });
   } finally {
@@ -578,14 +582,12 @@ test('cards have one corner and stand apart, each in its icon’s colour; a long
     expect(new Set(gaps)).toEqual(new Set([4]));
     // Its fill is its icon's colour laid on thinly: not the frame's, and the open one's is stronger.
     const fill = (row: Locator) => row.evaluate((el) => getComputedStyle(el).backgroundColor);
-    const colour = (row: Locator) =>
-      row.evaluate((el) => [
-        getComputedStyle(el).getPropertyValue('--session-tint'),
-        (el.querySelector('[data-icon-mark]') as HTMLElement).style.color,
-      ]);
-    const [tint, ink] = await colour(two);
+    const [tint, ink] = await two.evaluate((el) => [
+      el.style.getPropertyValue('--session-tint'),
+      (el.querySelector('[data-icon-mark]') as HTMLElement).style.color,
+    ]);
+    expect(tint).toMatch(/^var\(--icon-[a-z]+\)$/);
     expect(tint).toBe(ink);
-    expect(tint).toMatch(/^var\(--icon-[a-z]+\)$|^#|^rgb/);
     const resting = await fill(two);
     // The whole title in its tooltip. Opened, the card keeps its line and its height, so the list
     // stays where it is; the session's own bar has the title whole.

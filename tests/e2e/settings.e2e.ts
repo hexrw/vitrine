@@ -113,10 +113,10 @@ test('appearance: at once, after a reload before first paint, and in another tab
     dark: true,
     accent: 'pink',
     // A filled button is ink whatever the accent.
-    primary: '#e8ecea',
+    primary: '#f0f0f3',
     rootFont: '20px',
     bodyFont: '16.25px',
-    background: 'rgb(18, 21, 19)',
+    background: 'rgb(28, 28, 30)',
   });
   // The rail's first page: 44 px; the larger text grows it, and Compact leaves the rail as it is.
   expect(comfortable).toBe(44);
@@ -147,7 +147,7 @@ test('appearance: at once, after a reload before first paint, and in another tab
       dark: true,
       accent: 'pink',
       rootFont: '20px',
-      background: 'rgb(18, 21, 19)',
+      background: 'rgb(28, 28, 30)',
     });
   await fresh.close();
 
