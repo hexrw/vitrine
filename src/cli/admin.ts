@@ -490,7 +490,8 @@ function slotLines(): string[] {
   } catch {
     // hooksLine says the file cannot be read
   }
-  // PreToolUse may be there for the question tool alone: the slot's part is the Bash matcher.
+  // PreToolUse may be there for the question tool or the guard of long-living sessions: only with
+  // SessionEnd beside it is it the slot's.
   let bash = false;
   try {
     bash = preToolSees(text, 'Bash');
@@ -501,7 +502,7 @@ function slotLines(): string[] {
   return [
     on
       ? `on; its hooks ${hooked ? 'installed' : 'NOT installed (vitrine hooks install)'}`
-      : `off${bash ? '; its hooks still installed (vitrine hooks install takes them out)' : ''}`,
+      : `off${hooked ? '; its hooks still installed (vitrine hooks install takes them out)' : ''}`,
   ];
 }
 

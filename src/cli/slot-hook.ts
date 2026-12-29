@@ -2,7 +2,9 @@
 // waits only for this module, not for the whole command:
 //   pre-tool     PreToolUse on Bash: a light command goes through untouched (the configuration
 //                file and a match, nothing else); a heavy one is recorded when its session holds
-//                a slot, granted when a slot is free, refused with what to do otherwise
+//                a slot, granted when a slot is free, refused with what to do otherwise. Before
+//                that, slot or no slot, what a long-living session may not do with nobody there
+//                (src/hooks/long-guard.ts)
 //   session-end  SessionEnd: frees the slot the ending session held (unless kept), stopping what
 //                was recorded for it, and drops its place in the queue
 // Both fail open: whatever goes wrong goes to <data>/hooks/errors.log and the command runs.
@@ -10,6 +12,7 @@
 import { logSlotError, Slot, whoIs } from '../core/slot.ts';
 import { classify, compile, readConfig } from '../core/slot-config.ts';
 import { ASK_ENV, askGuard } from '../hooks/ask-guard.ts';
+import { longGuard, refusal } from '../hooks/long-guard.ts';
 
 type Data = Record<string, unknown>;
 
@@ -27,6 +30,9 @@ export async function preTool(data: Data): Promise<string | null> {
   const command =
     input && typeof input === 'object' ? (input as Data).command : (undefined as unknown);
   if (typeof command !== 'string' || !command.trim()) return null;
+  // First, whether the slot is on or not: what a long-living session may not do with nobody there.
+  const held = longGuard(data);
+  if (held) return refusal(held);
   const config = readConfig();
   if (!config.enabled) return null;
   const heavy = classify(command, compile(config));
@@ -90,8 +96,8 @@ async function guardAsk(): Promise<void> {
   } catch {
     // Not a call that can be read: refused.
   }
-  const refusal = askGuard(input);
-  if (refusal) process.stdout.write(`${refusal}\n`);
+  const refused = askGuard(input);
+  if (refused) process.stdout.write(`${refused}\n`);
 }
 
 /** `vitrine hook pre-tool|session-end`: reads the event's JSON on stdin; never fails the command. */

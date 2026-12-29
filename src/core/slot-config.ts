@@ -627,23 +627,29 @@ function classifyLine(
   vars: Map<string, string>,
   depth: number,
 ): Heavy | null {
-  for (const command of simpleCommands(line)) {
-    if (depth < 4) {
-      for (const inner of nestedLines(command)) {
-        const heavy = classifyLine(inner, kinds, vars, depth + 1);
-        if (heavy) return heavy;
-      }
-    }
-    const segment = expandVariables(command.words.map(asWord).join(' '), vars);
-    if (segment === null) continue;
-    for (const seg of normalisations(segment)) {
-      if (HELP.test(seg)) break;
-      for (const kind of kinds) {
-        if (kind.rules.some((rule) => rule.test(seg))) {
-          return { kind: kind.id, phrase: KIND_NAMES[kind.id].phrase };
-        }
+  for (const form of formsOf(line, vars, depth)) {
+    for (const kind of kinds) {
+      if (kind.rules.some((rule) => rule.test(form))) {
+        return { kind: kind.id, phrase: KIND_NAMES[kind.id].phrase };
       }
     }
   }
   return null;
 }
+
+function* formsOf(line: string, vars: Map<string, string>, depth: number): Generator<string> {
+  for (const command of simpleCommands(line)) {
+    if (depth < 4) {
+      for (const inner of nestedLines(command)) yield* formsOf(inner, vars, depth + 1);
+    }
+    const segment = expandVariables(command.words.map(asWord).join(' '), vars);
+    if (segment === null) continue;
+    for (const form of normalisations(segment)) {
+      if (HELP.test(form)) break;
+      yield form;
+    }
+  }
+}
+
+/** Each simple command a shell command line runs, as the patterns see it (`classify`). */
+export const commandForms = (line: string): string[] => [...formsOf(line, new Map(), 0)];

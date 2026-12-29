@@ -82,10 +82,11 @@ export const ASK_TOOL = 'AskUserQuestion';
 
 /**
  * The hooks an install writes: always HOOKS; the heavy slot's while it is on; PreToolUse on
- * AskUserQuestion too while the question tool is on (`ask`), in the same group as the slot's.
+ * AskUserQuestion too while the question tool is on (`ask`), in the same group as the slot's, and on
+ * Bash also without the slot while a session is long-living (`guard`, src/hooks/long-guard.ts).
  */
-export function hookSpecs({ slot = false, ask = false } = {}): HookSpec[] {
-  const matcher = [slot ? 'Bash' : null, ask ? ASK_TOOL : null].filter(Boolean).join('|');
+export function hookSpecs({ slot = false, ask = false, guard = false } = {}): HookSpec[] {
+  const matcher = [slot || guard ? 'Bash' : null, ask ? ASK_TOOL : null].filter(Boolean).join('|');
   return [
     ...HOOKS,
     ...(matcher ? [{ event: 'PreToolUse', matcher, arg: 'pre-tool' as const }] : []),
@@ -439,19 +440,19 @@ function removeRules(text: string, rules: readonly string[]): string {
 /**
  * settings.json text with Vitrine's hooks in it; the same text when they already are. `slot`:
  * the heavy slot's hooks too; without it they are taken out. `ask`: PreToolUse sees
- * AskUserQuestion (hookSpecs). Vitrine's allow rules go in too; `vault`: the vault's with them,
+ * AskUserQuestion (hookSpecs); `guard`: Bash without the slot too. Vitrine's allow rules go in too; `vault`: the vault's with them,
  * without it it is taken out; `mail`: the mailboxes' the same; `composio`: the relayed reading
  * tools' the same (allowRules). The rules an earlier Vitrine wrote go (RETIRED_RULES).
  */
 export function installHooks(
   text: string,
   bin: string,
-  { slot = false, ask = false, vault = false, mail = false, composio = false } = {},
+  { slot = false, ask = false, guard = false, vault = false, mail = false, composio = false } = {},
 ): string {
   let out = text.trim() === '' ? '{}\n' : text;
   read(out);
   const format = formatOf(out);
-  const specs = hookSpecs({ slot, ask });
+  const specs = hookSpecs({ slot, ask, guard });
   for (const spec of SLOT_HOOKS) {
     if (!specs.some((s) => s.event === spec.event)) out = removeEvent(out, spec.event);
   }
@@ -462,13 +463,7 @@ export function installHooks(
     const [at, more] = [...new Set(found.map(([group]) => group))];
     const only = at !== undefined && more === undefined ? groups[at] : undefined;
     if (only !== undefined && same(only, want)) continue;
-    out = removeEvent(out, spec.event);
-    const root = read(out);
-    if (root.hooks === undefined)
-      out = insertAt(out, [], 'hooks', { [spec.event]: [want] }, format);
-    else if (eventGroups(root, spec.event) === null) {
-      out = insertAt(out, ['hooks'], spec.event, [want], format);
-    } else out = insertAt(out, ['hooks', spec.event], null, want, format);
+    out = placeGroup(out, spec.event, want, format);
   }
   out = addRules(out, format, allowRules({ vault, mail, composio }));
   return removeRules(out, [
@@ -477,6 +472,48 @@ export function installHooks(
     ...(mail ? [] : [MAIL_RULE]),
     ...(composio ? [] : [COMPOSIO_RULE]),
   ]);
+}
+
+/** Vitrine's group of an event put in place of the one before it. */
+function placeGroup(text: string, event: string, want: Group, format: FormattingOptions): string {
+  const out = removeEvent(text, event);
+  const root = read(out);
+  if (root.hooks === undefined) return insertAt(out, [], 'hooks', { [event]: [want] }, format);
+  if (eventGroups(root, event) === null) {
+    return insertAt(out, ['hooks'], event, [want], format);
+  }
+  return insertAt(out, ['hooks', event], null, want, format);
+}
+
+/**
+ * The edit the first long-living session makes in settings.json: PreToolUse sees Bash, so that the
+ * guard is asked (src/hooks/long-guard.ts). It runs the command the other hooks run. Only where
+ * Vitrine's hooks are installed; the same text when it sees it already.
+ */
+export function guardEdit(text: string): string {
+  if (preToolSees(text, 'Bash')) return text;
+  const stop = eventGroups(text.trim() === '' ? {} : read(text), 'Stop') ?? [];
+  const command = ours(stop).map(([g, h]) => {
+    const group = stop[g];
+    const handler = isObject(group) && Array.isArray(group.hooks) ? group.hooks[h] : null;
+    return isObject(handler) ? String(handler.command) : '';
+  })[0];
+  if (!command?.includes(' hook stop ')) return text;
+  const [spec] = hookSpecs({ guard: true, ask: preToolSees(text, ASK_TOOL) }).filter(
+    (s) => s.event === 'PreToolUse',
+  );
+  const matcher = spec?.matcher ?? 'Bash';
+  const want: Group = {
+    matcher,
+    hooks: [
+      {
+        type: 'command',
+        command: command.replace(' hook stop ', ' hook pre-tool '),
+        timeout: TIMEOUT,
+      },
+    ],
+  };
+  return placeGroup(text, 'PreToolUse', want, formatOf(text));
 }
 
 /**
