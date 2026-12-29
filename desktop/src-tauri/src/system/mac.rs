@@ -11,6 +11,7 @@ use objc2_app_kit::{NSRunningApplication, NSWorkspace, NSWorkspaceOpenConfigurat
 use objc2_foundation::{NSArray, NSError, NSString, NSURL};
 
 use super::programs::{words, Program};
+use super::saved::Plan;
 use super::{Action, System};
 
 /// How long a program has to come up before it counts as on its way.
@@ -51,6 +52,10 @@ impl System for Workspace {
             }
             Action::Reveal(file) => super::reveal(file),
         }
+    }
+
+    fn run(&self, plan: &Plan) -> Result<String, String> {
+        plan.start()
     }
 }
 

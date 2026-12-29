@@ -3,13 +3,14 @@
 //! (docs/desktop.md, "Opening a session's folder"). The page names a session and one of three
 //! places. The folder and the programs chosen come from the server, with its proof (proof.rs), and a
 //! program is one of a fixed list (programs.rs). What a session asked for and the person allowed goes
-//! the same way (work.rs). mac.rs and linux.rs carry an action out; under test
-//! it is a line, and nothing opens.
+//! the same way (work.rs), and so do the person's saved actions (saved.rs). mac.rs and linux.rs carry
+//! an action out; under test it is a line, and nothing opens or runs.
 #[cfg(any(target_os = "linux", test))]
 mod linux;
 #[cfg(target_os = "macos")]
 mod mac;
 mod programs;
+mod saved;
 pub mod work;
 
 use std::path::{Component, Path, PathBuf};
@@ -44,6 +45,8 @@ pub trait System: Send + Sync {
     /// `quietly`: without taking the keyboard, where the system can. An error is a sentence for the
     /// person.
     fn carry_out(&self, action: &Action, quietly: bool) -> Result<(), String>;
+    /// Runs a saved action to its end: what it answered, or a sentence.
+    fn run(&self, plan: &saved::Plan) -> Result<String, String>;
 }
 
 /// Shows a file in its folder, through the opener plugin's Rust side: NSWorkspace on a Mac,
@@ -77,6 +80,12 @@ impl System for Told {
             .state::<Desk>()
             .say(format_args!("would open {line}"));
         Ok(())
+    }
+
+    fn run(&self, plan: &saved::Plan) -> Result<String, String> {
+        let line = serde_json::to_string(plan).unwrap_or_default();
+        self.0.state::<Desk>().say(format_args!("would run {line}"));
+        Ok("Under test: nothing ran.".into())
     }
 }
 
@@ -352,6 +361,9 @@ mod tests {
         }
         fn carry_out(&self, _action: &Action, _quietly: bool) -> Result<(), String> {
             Ok(())
+        }
+        fn run(&self, _plan: &saved::Plan) -> Result<String, String> {
+            unreachable!("nothing here runs a saved action")
         }
     }
 

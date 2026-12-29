@@ -83,11 +83,13 @@ pub enum Word<'a> {
         allow: bool,
         whole: &'a str,
     },
-    /// What came of a piece of work it took: `done`, `failed` or `not-here`, and why.
+    /// What came of a piece of work it took: `done`, `failed` or `not-here`, why, and what a saved
+    /// action answered.
     Did {
         id: &'a str,
         outcome: &'static str,
         say: Option<&'a str>,
+        output: Option<&'a str>,
     },
 }
 
@@ -104,7 +106,12 @@ impl Word<'_> {
         match self {
             Word::Notifies(notifying) => serde_json::json!({ "notifying": notifying }),
             Word::Leaves => serde_json::json!({ "notifying": false, "closing": true }),
-            Word::Did { outcome, say, .. } => serde_json::json!({ "outcome": outcome, "say": say }),
+            Word::Did {
+                outcome,
+                say,
+                output,
+                ..
+            } => serde_json::json!({ "outcome": outcome, "say": say, "output": output }),
             Word::Answers {
                 request,
                 allow,
@@ -613,6 +620,7 @@ mod tests {
             id: "w1",
             outcome: "failed",
             say: Some("No."),
+            output: None,
         };
         let words = [
             Word::Notifies(true),
@@ -630,7 +638,7 @@ mod tests {
                 ),
                 Word::Did { .. } => (
                     "/api/desktop/work/w1/outcome",
-                    r#"{"outcome":"failed","say":"No."}"#,
+                    r#"{"outcome":"failed","output":null,"say":"No."}"#,
                 ),
                 Word::Answers { allow: true, .. } => (
                     "/api/desktop/answer",

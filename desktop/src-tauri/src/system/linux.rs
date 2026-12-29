@@ -9,6 +9,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use super::programs::{words, Program};
+use super::saved::Plan;
 use super::{Action, System};
 use crate::rules::SESSION_MARKS;
 
@@ -87,6 +88,10 @@ impl System for Commands {
                 .map_err(|error| format!("The file manager did not open: {error}")),
             Action::Reveal(file) => super::reveal(file),
         }
+    }
+
+    fn run(&self, plan: &Plan) -> Result<String, String> {
+        plan.start()
     }
 }
 

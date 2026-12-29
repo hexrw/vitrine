@@ -1,5 +1,5 @@
-//! What a session asked for and the server says is allowed, done here in the app's own process
-//! (docs/desktop.md, "What a session may ask for"). The server's status only counts such work. The
+//! What a session asked for and the server says is allowed, and the saved actions the person starts on
+//! a page, done here in the app's own process (docs/desktop.md, "What a session may ask for"). The server's status only counts such work. The
 //! app then takes one piece at a time, with the server's proof (proof.rs), reads it into the actions
 //! of this file and refuses what it does not know, checks every argument again, does it without the
 //! keyboard, and says what came of it. Nothing is done twice, whatever the server says.
@@ -10,6 +10,7 @@ use std::sync::Mutex;
 
 use tauri::{AppHandle, Manager, Url};
 
+use super::saved::{On, Saved};
 use super::{file_action, folder_action, inside, Action, Folder, Place, System};
 use crate::service::{self, Word};
 use crate::waiting::Seen;
@@ -43,12 +44,15 @@ enum Work {
         editor: String,
         terminal: String,
     },
+    /// A saved action, with its values beside its text.
+    Run(Saved),
 }
 
 /// What came of a piece.
 #[derive(Debug, PartialEq)]
 enum End {
-    Done,
+    /// With what a saved action answered.
+    Done(Option<String>),
     /// A sentence for the person and the session.
     Failed(String),
     /// This app or this desktop has no such action.
@@ -58,7 +62,7 @@ enum End {
 impl End {
     fn word(&self) -> &'static str {
         match self {
-            End::Done => "done",
+            End::Done(_) => "done",
             End::Failed(_) => "failed",
             End::NotHere => "not-here",
         }
@@ -66,9 +70,16 @@ impl End {
 
     fn say(&self) -> Option<&str> {
         match self {
-            End::Done => None,
+            End::Done(_) => None,
             End::Failed(why) => Some(why),
             End::NotHere => Some("This desktop app does not know that action: update it."),
+        }
+    }
+
+    fn output(&self) -> Option<&str> {
+        match self {
+            End::Done(output) => output.as_deref(),
+            _ => None,
         }
     }
 }
@@ -90,8 +101,12 @@ fn address(text: &str, own: &Url) -> Result<Url, String> {
 }
 
 /// Does one, with every argument checked here once more.
-fn run(work: &Work, own: &Url, system: &dyn System) -> Result<(), String> {
-    match work {
+fn run(work: &Work, own: &Url, system: &dyn System) -> Result<Option<String>, String> {
+    let opened = match work {
+        Work::Run(saved) => {
+            let answer = system.run(&saved.plan(On::HERE)?)?;
+            return Ok(Some(answer).filter(|answer| !answer.is_empty()));
+        }
         Work::OpenUrl { address: text, .. } => {
             system.carry_out(&Action::Visit(&address(text, own)?), true)
         }
@@ -118,7 +133,8 @@ fn run(work: &Work, own: &Url, system: &dyn System) -> Result<(), String> {
                 .ok_or("That file is not in the session's folder any more.")?;
             system.carry_out(&file_action(&folder, &path, *place, system)?, true)
         }
-    }
+    };
+    opened.map(|()| None)
 }
 
 #[derive(Default)]
@@ -149,7 +165,7 @@ impl Done {
         let end = match serde_json::from_value::<Work>(work.clone()) {
             Err(_) => End::NotHere,
             Ok(work) => match run(&work, own, system) {
-                Ok(()) => End::Done,
+                Ok(output) => End::Done(output),
                 Err(why) => End::Failed(why),
             },
         };
@@ -214,6 +230,7 @@ fn one(app: &AppHandle, desk: &Desk) -> bool {
         id: &id,
         outcome: end.word(),
         say: end.say(),
+        output: end.output(),
     };
     let told = service::tell(&desk.address, word, service::LIMIT);
     desk.say(format_args!("work {} told {told}", end.word()));
@@ -254,6 +271,7 @@ mod tests {
     use std::path::Path;
 
     use super::super::programs::Program;
+    use super::super::saved::Plan;
     use super::*;
 
     /// A computer with two editors and a terminal, which writes down what it is asked to do.
@@ -274,6 +292,11 @@ mod tests {
             };
             self.0.lock().unwrap().push(line);
             Ok(())
+        }
+        fn run(&self, plan: &Plan) -> Result<String, String> {
+            let line = serde_json::to_string(plan).unwrap();
+            self.0.lock().unwrap().push(format!("run {line}"));
+            Ok("hello".into())
         }
     }
 
@@ -325,7 +348,7 @@ mod tests {
             page("w1", "http://localhost:5173/"),
         ];
         let (ends, did) = does(&twice);
-        assert_eq!(ends, [Some(End::Done), None]);
+        assert_eq!(ends, [Some(End::Done(None)), None]);
         assert_eq!(did, ["visit http://localhost:5173/"]);
     }
 
@@ -352,7 +375,7 @@ mod tests {
             file("g", "editor", "../secret"),
             file("h", "files", Path::new("/etc/hosts").to_str().unwrap()),
         ]);
-        let done = |end: &Option<End>| *end == Some(End::Done);
+        let done = |end: &Option<End>| *end == Some(End::Done(None));
         assert!(ends[..5].iter().all(done), "{ends:?}");
         assert!(!ends[5..].iter().any(done), "{ends:?}");
         let (whole, cart) = (folder.display(), folder.join("cart.command"));
@@ -367,6 +390,36 @@ mod tests {
                 format!("reveal {cart}"),
             ]
         );
+    }
+
+    #[test]
+    fn a_saved_action_is_run_once_and_its_answer_goes_back() {
+        let saved = |session: bool, text: &str| {
+            serde_json::json!({ "id": "r1", "action": "run", "kind": "command", "text": text,
+                "args": [{ "name": "x", "type": "text", "value": "a b" }], "session": session })
+        };
+        let (ends, did) = does(&[saved(true, "say\n{x}"), saved(true, "say\n{x}")]);
+        assert_eq!(ends, [Some(End::Done(Some("hello".into()))), None]);
+        assert_eq!(did, [r#"run {"program":"say","words":["a b"]}"#]);
+        // What types into other programs is the person's own business alone.
+        let (ends, did) = does(&[saved(true, "xdotool\nkey\n{x}")]);
+        assert!(matches!(ends[..], [Some(End::Failed(_))]), "{ends:?}");
+        assert!(did.is_empty());
+        assert_eq!(does(&[saved(false, "xdotool\nkey\n{x}")]).1.len(), 1);
+        // One field too many, a kind or a type it does not know: nothing is run.
+        for (field, value) in [
+            ("shell", serde_json::json!(true)),
+            ("kind", "bash".into()),
+            ("session", serde_json::Value::Null),
+            (
+                "args",
+                serde_json::json!([{ "name": "x", "type": "code", "value": "a" }]),
+            ),
+        ] {
+            let mut odd = saved(false, "say\n{x}");
+            odd[field] = value;
+            assert_eq!(does(&[odd]), (vec![Some(End::NotHere)], vec![]), "{field}");
+        }
     }
 
     #[test]
