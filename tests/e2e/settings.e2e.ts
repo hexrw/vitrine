@@ -804,6 +804,20 @@ test('the search finds the desktop app’s Actions and what sessions may do here
   await expect(rules).toBeHidden();
 });
 
+test('a saved action’s editor by keys: Escape gives the focus back to what opened it', async ({
+  page,
+}) => {
+  await page.goto('/settings?group=desktop');
+  const add = page.getByRole('button', { name: 'New action' });
+  await add.focus();
+  await page.keyboard.press('Enter');
+  const editor = page.getByRole('dialog', { name: 'New action' });
+  await expect(editor.getByRole('textbox', { name: 'Name', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(editor).toHaveCount(0);
+  await expect(add).toBeFocused();
+});
+
 test('a link to a setting: its group, or the search with its row in view', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const main = page.getByRole('main');

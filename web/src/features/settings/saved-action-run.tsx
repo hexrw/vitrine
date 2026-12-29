@@ -15,6 +15,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { InlineError } from '@/features/errors/error-box';
+import { useReturnFocus } from '@/hooks/use-return-focus';
 import { SAVED_ACTIONS } from '@/lib/glossary-saved';
 import { endOf, valuesFor } from '@/lib/saved-actions';
 
@@ -73,11 +74,12 @@ export function SavedOutcome({ run }: { run: ReturnType<typeof useRunAction> }) 
 
 /** Run on a saved action: its inputs, when it has any, then what came of it. */
 export function SavedActionRun({ action, onClose }: { action: SavedAction; onClose: () => void }) {
+  const returnFocus = useReturnFocus();
   const [values, setValues] = useState<Record<string, string>>({});
   const run = useRunAction();
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent>
+      <DialogContent onCloseAutoFocus={returnFocus}>
         <DialogHeader>
           <DialogTitle>{action.name}</DialogTitle>
           <DialogDescription>{action.about || SAVED_ACTIONS.permission}</DialogDescription>

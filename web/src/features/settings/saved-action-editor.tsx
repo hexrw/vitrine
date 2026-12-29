@@ -24,6 +24,7 @@ import {
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { InlineError } from '@/features/errors/error-box';
+import { useReturnFocus } from '@/hooks/use-return-focus';
 import { SAVED_ACTIONS } from '@/lib/glossary-saved';
 import { ARG_TYPES, ARGS_MAX, kindChoices, moreArgs, valuesFor } from '@/lib/saved-actions';
 import { SavedOutcome, SavedValues } from './saved-action-run';
@@ -139,6 +140,7 @@ export function SavedActionEditor({
   onClose: () => void;
 }) {
   const id = useId();
+  const returnFocus = useReturnFocus();
   const [draft, setDraft] = useState(first);
   const [values, setValues] = useState<Record<string, string>>({});
   const save = useSaveAction();
@@ -147,7 +149,10 @@ export function SavedActionEditor({
   const { kind, text, args } = draft;
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent
+        className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl"
+        onCloseAutoFocus={returnFocus}
+      >
         <DialogHeader>
           <DialogTitle>{actionId === null ? WORDS.create : WORDS.change}</DialogTitle>
           <DialogDescription>{WORDS.about}</DialogDescription>
