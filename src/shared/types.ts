@@ -7845,6 +7845,8 @@ export interface MasterAnswer {
   answer: ChatAnswer | null;
   /** The words answering a question. */
   text: string | null;
+  /** It changes an answer the session has heard: the answer that stands until then. */
+  change?: { before: string | null } | null;
   /** Why the master suggests it. */
   reason: string | null;
 }

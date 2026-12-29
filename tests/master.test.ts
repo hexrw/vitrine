@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { type AgentSdk, startTurn } from '../src/core/agent/driver.ts';
+import { giveAnswer, takeForPrompt, withdrawAnswer } from '../src/core/answers.ts';
 import { forgetConversations as forgetReadings } from '../src/core/conversation.ts';
 import { open } from '../src/core/db.ts';
 import { guideIndex, sectionsOf } from '../src/core/guide.ts';
@@ -1739,6 +1740,43 @@ describe('answering for the owner', () => {
     });
   });
 
+  test('an answer the owner gave: listed, and changed only by a card they press', async () => {
+    const q = createRecord(db, C.idle, { kind: 'question', text: 'Which harbour?' }, 'agent');
+    if (!q) throw new Error('the question was not recorded');
+    const change = { question: q.id, answer: 'Hamburg', change: true };
+    const master = masterWith();
+    script = calling([['answer_question', change]], 'no');
+    // Open: there is nothing to change yet.
+    const early = cardsOf(await ask(master, 'change it', ['h-idle']));
+    expect(early.filter((c) => c.answer?.question === q.id)).toEqual([]);
+    giveAnswer(db, q.id, 'Rotterdam', 'next');
+    takeForPrompt(db, C.idle, 'go on');
+    script = calling(
+      [
+        ['list_answers', { id: 'h-idle', about: 'harbour' }],
+        ['answer_question', change],
+      ],
+      'cards',
+    );
+    const card = cardsOf(await ask(master, 'I changed my mind: Hamburg', ['h-idle'])).at(-1);
+    expect(card).toMatchObject({
+      kind: 'answer_question',
+      state: 'open',
+      answer: { question: q.id, text: 'Hamburg', change: { before: 'Rotterdam' } },
+    });
+    expect(getRecord(db, q.id)).toMatchObject({ answer: 'Rotterdam' });
+    delivered = [];
+    await master.press(card?.id ?? '', false, { via: 'next' });
+    expect(getRecord(db, q.id)).toMatchObject({
+      answer: 'Hamburg',
+      answerFrom: 'master',
+      earlier: [{ answer: 'Rotterdam' }],
+      delivery: { state: 'waiting' },
+    });
+    expect(delivered).toEqual([]);
+    withdrawAnswer(db, q.id);
+  });
+
   test('a permission, a plan and a question dialog: To do’s own answer, the suggestion and reason, one press', async () => {
     REQUESTS = [
       request({
@@ -2620,7 +2658,13 @@ describe('reading a session from the chat', () => {
     const master = masterWith();
     await ask(master, 'hello');
     const tools = runs.at(-1)?.tools ?? [];
-    const reads = ['read_answer', 'session_card', 'session_changes', 'waiting_on_me'];
+    const reads = [
+      'read_answer',
+      'session_card',
+      'session_changes',
+      'list_answers',
+      'waiting_on_me',
+    ];
     for (const name of reads) expect(tools).toContain(name);
     // Built with no answer to bind: none reads its context until it runs.
     const own = readTools({} as never);

@@ -16,6 +16,7 @@
 // session passes the never list first.
 import { z } from 'zod';
 import { type AgentTool, ToolRefusal } from '../../core/agent/driver.ts';
+import { FIXED_WORDS, givenAnswer } from '../../core/changed-answers.ts';
 import { conversation, findInConversation } from '../../core/conversation.ts';
 import type { Db } from '../../core/db.ts';
 import { locateTranscript } from '../../core/indexer.ts';
@@ -905,7 +906,13 @@ function answerCard(
 
 async function runAnswerQuestion(
   ctx: MasterContext,
-  args: { question?: string; request?: string; answer: string; reason?: string },
+  args: {
+    question?: string;
+    request?: string;
+    answer: string;
+    reason?: string;
+    change?: boolean;
+  },
 ) {
   if (!args.question === !args.request) {
     throw new ToolRefusal(
@@ -915,6 +922,23 @@ async function runAnswerQuestion(
   const text = typable(args.answer.trim());
   if (!text) throw new ToolRefusal('An answer needs words.');
   const reason = oneLine(args.reason) || null;
+  if (args.change) {
+    const given = args.question ? givenAnswer(ctx.db, args.question) : null;
+    if (!given) throw new ToolRefusal('change takes question: the id list_answers shows.');
+    if (given.fixed) throw new ToolRefusal(`Not changed: ${FIXED_WORDS[given.fixed]}.`);
+    const { sessionId, text: asks, answer: before } = given.question;
+    if (before === text) throw new ToolRefusal('That is the answer already.');
+    return answerCard(ctx, 'answer_question', await askedTarget(ctx, sessionId), {
+      sessionId,
+      question: given.id,
+      request: null,
+      asks,
+      answer: null,
+      text,
+      change: { before },
+      reason,
+    });
+  }
   if (args.question) {
     const record = getRecord(ctx.db, args.question);
     if (record?.kind !== 'question') throw new ToolRefusal(`No question ${args.question}.`);
@@ -1366,7 +1390,7 @@ export function masterTools(ctx: MasterContext): MasterTool[] {
       name: 'answer_question',
       summary: 'answer a session’s question for you (a card you press)',
       description:
-        'Proposes an answer to a session’s question: a recorded one (question: its id, as list_todo shows) or Claude Code’s question dialog (request: its id, or the session that shows it). answer: your words, at most 2,000 characters; reason: one line, at most 200. Always a card the owner presses, choosing whether it goes now or with the next prompt.',
+        'Proposes an answer to a session’s question: a recorded one (question: its id, as list_todo shows) or Claude Code’s question dialog (request: its id, or the session that shows it). answer: your words, at most 2,000 characters; reason: one line, at most 200. change: true proposes another answer to a question the owner answered already (question: its id from list_answers), only when the owner says they changed their mind; the session is told, and what it did on the first answer stays done until it redoes it. Always a card the owner presses, choosing whether it goes now or with the next prompt.',
       readOnly: false,
       acts: true,
       input: {
@@ -1374,6 +1398,7 @@ export function masterTools(ctx: MasterContext): MasterTool[] {
         request: ID.optional(),
         answer: z.string().min(1).max(2000),
         reason: z.string().max(200).optional(),
+        change: z.boolean().optional(),
       },
       run: (args) => runAnswerQuestion(ctx, args as never),
     },

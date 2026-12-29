@@ -106,6 +106,9 @@ export function stepLabel(step: HelperStep): string {
     case 'session_changes':
       line = MASTER_STEP.session_changes(subject, count);
       break;
+    case 'list_answers':
+      line = MASTER_STEP.list_answers(subject, count);
+      break;
     case 'waiting_on_me':
       line = MASTER_STEP.waiting_on_me(count);
       break;
@@ -290,6 +293,7 @@ export function cardLines(card: MasterCard): [string, string][] {
   const a = card.answer;
   if (a) {
     lines.push([CARD.asks, a.asks]);
+    if (a.change) lines.push([CARD.answeredBefore, a.change.before]);
     if (card.kind === 'answer_question') lines.push([CARD.answerField, a.text]);
     else if (a.answer) lines.push([CARD.suggests, answerWords(a.answer)]);
     lines.push([CARD.because, a.reason]);

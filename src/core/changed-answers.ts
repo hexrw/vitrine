@@ -34,7 +34,7 @@ import {
 import { atomic, type Db } from './db.ts';
 import { sessionDecisions } from './decisions.ts';
 import { isLeftOut } from './moves.ts';
-import { createRecord, listRecords, recordData, updateRecord } from './records.ts';
+import { createRecord, getRecord, listRecords, recordData, updateRecord } from './records.ts';
 import { clip } from './redact.ts';
 import * as t from './schema.ts';
 import { getSession } from './store.ts';
@@ -47,7 +47,7 @@ const ASK = /^ask-(\d{1,15})-(\d{1,2})$/;
 const CHANGE_ID = /^[\w-]{8,64}$/;
 
 /** What a change is refused with, in words. */
-const FIXED_WORDS: Record<AnswerFixed, string> = {
+export const FIXED_WORDS: Record<AnswerFixed, string> = {
   waiting: 'the session has not heard this answer yet: edit it or withdraw it',
   'no-answer': 'this question was closed without an answer',
   acted: 'a permission cannot be changed: the command has run, or it did not',
@@ -243,6 +243,22 @@ export function givenAnswers(db: Db, sessionId: string): GivenAnswer[] {
     });
   }
   return out.sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : -1));
+}
+
+/** One given answer by its id (GivenAnswer.id); null when there is none. */
+export function givenAnswer(db: Db, ref: string): GivenAnswer | null {
+  const ask = ASK.exec(ref);
+  const row = ask
+    ? db
+        .select({ sessionId: t.activityDecisions.sessionId })
+        .from(t.activityDecisions)
+        .where(eq(t.activityDecisions.id, Number(ask[1])))
+        .get()
+    : /^[\w-]{1,64}$/.test(ref)
+      ? getRecord(db, ref)
+      : null;
+  if (!row) return null;
+  return givenAnswers(db, row.sessionId).find((g) => g.id === ref) ?? null;
 }
 
 // ------------------------------------------------------------------ changing

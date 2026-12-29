@@ -9,6 +9,7 @@
 // and the reply is watched under the card. An answer goes through To do's own functions: a
 // recorded question is given (now or with the next prompt), a held request answered.
 import { AnswerError, giveAnswer } from '../../core/answers.ts';
+import { changeAnswer } from '../../core/changed-answers.ts';
 import { type Db, newId } from '../../core/db.ts';
 import { forgetSend, recordSend } from '../../core/master-sends.ts';
 import { readLive } from '../../core/sessions.ts';
@@ -255,24 +256,31 @@ async function runAnswer(
   let outcome: string;
   try {
     if (a.question) {
-      const via = choice.via ?? 'now';
+      // A changed answer wakes no session unless the owner chose so.
+      const via = choice.via ?? (a.change ? 'next' : 'now');
       text = a.text ?? '';
+      let record = a.question;
       try {
-        giveAnswer(db, a.question, text, via, deps.now());
+        if (a.change) {
+          // The card's id is the change's: pressed twice, it is one change.
+          const change = { text, via, id: card.id, from: 'master' as const };
+          record = changeAnswer(db, a.question, change, deps.now()).record.id;
+        } else giveAnswer(db, a.question, text, via, deps.now(), 'master');
       } catch (error) {
         if (error instanceof AnswerError && error.status !== 400) {
           return finish({
             state: 'stale',
-            outcome: `the question is not open now (${error.message})`,
+            outcome: a.change ? error.message : `the question is not open now (${error.message})`,
           });
         }
         throw error;
       }
       if (via === 'now') {
         if (!deps.answers) throw new Error('answers cannot be typed in from here');
-        await deps.answers.deliver(a.question);
+        await deps.answers.deliver(record);
       }
-      outcome = via === 'now' ? 'Answered now.' : 'Answered; it goes with the next prompt.';
+      const done = a.change ? 'Answer changed' : 'Answered';
+      outcome = via === 'now' ? `${done} now.` : `${done}; it goes with the next prompt.`;
     } else {
       const answer = choice.answer ?? a.answer;
       if (!a.request || !answer) throw new Error('the card holds no answer');
