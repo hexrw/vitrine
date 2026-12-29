@@ -105,7 +105,7 @@ export function TimeGrid({
   const nowMinute = nowDate.getHours() * 60 + nowDate.getMinutes();
 
   return (
-    <div className="border-y" data-calendar-grid={view}>
+    <div className="card overflow-hidden" data-calendar-grid={view}>
       <div className="grid border-b" style={{ gridTemplateColumns: cols }}>
         <div />
         {days.map((day) => (
