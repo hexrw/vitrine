@@ -835,6 +835,18 @@ export function sessionCompactions(
   return stateOf(sessionId, locate, 700)?.reader.compactionHistory() ?? [];
 }
 
+/** How much a live session has running in the background or scheduled: what an idle one waits for. */
+export function sessionAhead(
+  sessionId: string,
+  locate: () => string | null,
+  live: { waitingFor?: string | null; cwd?: string | null } = {},
+): number {
+  const state = stateOf(sessionId, locate, 700);
+  if (!state) return 0;
+  const marks = marksOf(stateView(state, true, live.waitingFor ?? null, live.cwd ?? null));
+  return marks.background + marks.scheduled;
+}
+
 /** What a live session does now (see SessionNow), and the marks its row shows. */
 export function sessionNow(
   sessionId: string,

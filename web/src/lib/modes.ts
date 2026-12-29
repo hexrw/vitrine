@@ -267,6 +267,7 @@ export const MENUS: {
     stop: 'both',
     interrupt: 'both',
     continue: 'both',
+    keepGoing: 'both',
     // Self-compaction and accepting prompts by themselves: their settings are Advanced mode's.
     compact: 'advanced',
     wakeUpNow: 'both',

@@ -210,6 +210,7 @@ import {
 import { cn } from '@/lib/utils';
 import { nextWakeUp, wokenWords } from '@/lib/wake-ups';
 import { RemoveForGoodDialog } from '../session/remove-for-good-dialog';
+import { StoppedEarlyStrip } from '../session/stopped-early';
 import { Keys, onMac } from '../shortcuts/keys-view';
 import { ACTIVITY_KEY, ActivityDock, DOCK_WIDTH, TERMINAL_MIN, useWidth } from './activity-dock';
 import { putOnClipboard } from './clipboard';
@@ -2011,6 +2012,7 @@ export function TerminalsPage({
               className="mx-2 mt-2"
             />
           )}
+          <StoppedEarlyStrip session={current} className="border-b px-3 py-1" />
           {!chat && <ColdNotice session={current} />}
           <div className="flex min-h-0 min-w-0 flex-1">
             {/* The terminal stays under the chat with its size, screen and scroll, and says no size

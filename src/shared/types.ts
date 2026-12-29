@@ -1827,6 +1827,16 @@ export interface AppSettings {
   sessionsOrder?: SessionsOrderSetting;
   /** The Sessions list's size (its rows, headings and text) wherever it shows. Default 'compact'. */
   sessionsDensity?: Density;
+  /**
+   * A card of the Sessions list says, on its second line, the first sentence of the last thing its
+   * session said, while it rests and has nothing else to say there. Default true.
+   */
+  sessionLastWords?: boolean;
+  /**
+   * A session whose last message only promised work ("I'll now run the tests.") says that it may
+   * have stopped before the end, on its card and its page, with Keep going. Default true.
+   */
+  sessionStoppedEarly?: boolean;
   /** The view a session opens on in a browser that has not chosen one. Default 'chat'. */
   sessionDefaultView?: SessionDefaultView;
   /**
@@ -4972,6 +4982,19 @@ export interface HostedSession {
    * Added by the web server; absent from older builds.
    */
   context?: { tokens: number; window: number | null; at: number | null } | null;
+  /**
+   * The first sentence of the last thing it said, plain text of about 90 characters, while it rests
+   * (idle, waiting or asleep) and the setting `sessionLastWords` is on; null otherwise. Added by
+   * the web server; absent from older builds.
+   */
+  lastWords?: string | null;
+  /**
+   * It may have stopped before the end: its last turn, less than a day old, ended on a message that
+   * only promises work, with nothing asked, left running or scheduled (src/core/last-turn.ts). `at`:
+   * when it said so. Null otherwise, and while the setting `sessionStoppedEarly` is off. Added by
+   * the web server; absent from older builds.
+   */
+  stoppedEarly?: { at: number | null } | null;
   // Its life cycle (docs/sessions.md, "Life cycle"). Read from the record by the daemon and,
   // for an older daemon's answers, added by the web server; absent from older builds.
   /** The owner's Keep awake switch: never put to sleep for being idle. */

@@ -41,6 +41,7 @@ import { copyResumeCommand, PinButton, SessionMenu } from './session-actions';
 import { SessionRows } from './session-rows';
 import { useSessionTodo } from './session-todo';
 import { SessionViews, useHostedRecord, useOpenPane } from './session-views';
+import { StoppedEarlyStrip } from './stopped-early';
 import { useContinueHere, useSessionCan } from './use-continue-here';
 import { useExhibitKeys } from './use-exhibit-keys';
 import { runOpen, useOpenWith } from './use-open-with';
@@ -233,6 +234,7 @@ export function SessionPage({ id }: { id: string }) {
       <IconPickerHost />
       <NoticeStrip sessionId={session.id} className="mb-3" />
       <HeavyNotice sessionId={session.id} heavy={session.heavy} className="mb-3" />
+      {hosted && <StoppedEarlyStrip session={hosted} className="card card-pad-compact mb-3" />}
       <SessionRows
         sessionId={session.id}
         cwd={session.cwd}

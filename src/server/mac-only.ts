@@ -360,6 +360,8 @@ const DEVICE_MAY_GROUPS: readonly (readonly [why: string, keys: readonly (keyof 
         'sessionsGroup',
         'sessionsOrder',
         'sessionsDensity',
+        'sessionLastWords',
+        'sessionStoppedEarly',
         'sessionDefaultView',
         'chatHookNotes',
         'usageShowCost',

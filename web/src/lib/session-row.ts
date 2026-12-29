@@ -1,7 +1,7 @@
 // A card of the Sessions list: its title, one warning when there is one (rowWarning), its state as a
 // mark and its age. It takes a second line only when it has something to say
 // (secondLine): what it asks, what it does now, why it stopped, where else it runs, a wake-up that
-// is due. Everything else known about it is in the row's details (rowDetails: its tooltip, its
+// is due, and at rest that it may have stopped too early or what it said last. Everything else known about it is in the row's details (rowDetails: its tooltip, its
 // description for a screen reader) and on the session's own bar. No state rests on colour alone: the
 // marks differ in shape (components/state-shape.tsx), and each has its word. Plain data in, plain
 // data out.
@@ -15,7 +15,7 @@ import { cacheState, cacheWords } from './cache';
 import { contextFigure, contextMeaning } from './context';
 import { stamp } from './format';
 import { inboxMarkLabel, USING_BROWSER } from './glossary';
-import { ASKS, AUTO, DOES, SLOT, TERMINAL } from './glossary-terminal';
+import { ASKS, AUTO, DOES, SLOT, STOPPED_EARLY, TERMINAL } from './glossary-terminal';
 import { ANSWER } from './glossary-todo';
 import { heavyLabel } from './heavy-mark';
 import { endedLabel, hostedLook } from './hosted';
@@ -96,10 +96,11 @@ export function asksNow(dialog: TodoDialog | null | undefined): string | null {
 }
 
 /**
- * The row's second line, or null for a session with nothing to say: idle, asleep, archived. A
- * working one always has it, so its row keeps its height between two things it does. In the waiting
- * ink where it waits on the owner, else muted: the mark says what failed. `line`: rowLine's words;
- * `asks`: what it asks, when its dialog is known (asksNow).
+ * The row's second line, or null for a session with nothing to say: archived, or at rest with
+ * nothing it said last known (or the setting `sessionLastWords` off). A working one always has it,
+ * so its row keeps its height between two things it does. In the waiting ink where it waits on the
+ * owner, else muted: the mark says what failed. `line`: rowLine's words; `asks`: what it asks, when
+ * its dialog is known (asksNow).
  */
 export function secondLine(
   s: HostedSession,
@@ -117,7 +118,11 @@ export function secondLine(
   const due = isArchived(s) ? null : dueWakeUp(s, now);
   if (due) return { text: due, tone: 'plain' };
   const restart = restartWords(s);
-  return restart?.interrupted ? { text: restart.words, tone: 'plain' } : null;
+  if (restart?.interrupted) return { text: restart.words, tone: 'plain' };
+  if (isArchived(s)) return null;
+  // At rest with nothing more pressing: what it said last.
+  const rest = s.stoppedEarly ? STOPPED_EARLY.row : s.lastWords;
+  return rest ? { text: rest, tone: 'plain' } : null;
 }
 
 /**
@@ -343,6 +348,8 @@ export function rowDetails(
     state,
     doing?.browser && line.text !== USING_BROWSER ? USING_BROWSER : null,
     restart && !restart.interrupted ? restart.words : null,
+    s.stoppedEarly ? `${STOPPED_EARLY.row}. ${STOPPED_EARLY.why}` : null,
+    s.lastWords ? TERMINAL.saidLast(s.lastWords) : null,
     rowPlace(s, byProject),
     ...FACT_ORDER[stateOf(s)].map((fact) => known[fact]),
     TERMINAL.activeAgo(stamp(activeAtOf(s), now)),

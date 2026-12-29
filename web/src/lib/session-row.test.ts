@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import type { HostedSession, SessionsNowResponse, TodoDialog } from '@shared/types';
 import { CONTEXT } from './glossary-context';
-import { LIFECYCLE } from './glossary-terminal';
+import { LIFECYCLE, STOPPED_EARLY, TERMINAL } from './glossary-terminal';
 import {
   asksNow,
   doesNow,
@@ -118,6 +118,61 @@ describe('secondLine: only a session with something to say has one', () => {
     expect(due(NOW - HOUR)).toEqual({ text: 'Wake-up due: Check the deploy', tone: 'plain' });
     const cut = { state: 'running', status: 'idle', restartResumedAt: NOW, cutBusy: true } as const;
     expect(line(cut)).toEqual({ text: LIFECYCLE.interrupted, tone: 'plain' });
+  });
+
+  test('at rest, what it said last; that it may have stopped too early before that', () => {
+    const said = 'The total is rounded once.';
+    for (const rest of [
+      { state: 'running', status: 'idle' },
+      { state: 'sleeping' },
+      { state: 'exited', exitReason: 'stopped', exitedAt: NOW },
+    ] as const) {
+      expect(line({ ...rest, lastWords: said })).toEqual({ text: said, tone: 'plain' });
+      expect(line({ ...rest, lastWords: said, stoppedEarly: { at: NOW } })).toEqual({
+        text: STOPPED_EARLY.row,
+        tone: 'plain',
+      });
+    }
+    expect(line({ archivedAt: NOW, archivedWhy: 'owner', lastWords: said })).toBeNull();
+  });
+
+  test('what is more pressing keeps its place over what it said last', () => {
+    const lastWords = 'The total is rounded once.';
+    const more = { lastWords, stoppedEarly: { at: NOW } };
+    const pressing: [Partial<HostedSession>, string | RegExp][] = [
+      [{ state: 'running', status: 'waiting' }, /Asking now/],
+      [{ state: 'running', status: 'busy' }, 'Working'],
+      [{ state: 'exited', exitReason: 'crashed', exitCode: 1, exitedAt: NOW }, 'Crashed, code 1'],
+      [{ state: 'sleeping', liveElsewhere: true }, /elsewhere/i],
+      [
+        { state: 'running', status: 'idle', cutBusy: true, restartResumedAt: NOW },
+        LIFECYCLE.interrupted,
+      ],
+      [
+        {
+          state: 'running',
+          status: 'idle',
+          wakeUps: [
+            { id: 'w-1', at: NOW - HOUR, as: 'same', state: 'active', note: 'Check the deploy' },
+          ] as unknown as HostedSession['wakeUps'],
+        },
+        'Wake-up due: Check the deploy',
+      ],
+    ];
+    for (const [over, words] of pressing) expect(line({ ...over, ...more })?.text).toMatch(words);
+  });
+
+  test('both stand in full in the row’s details', () => {
+    const s = hosted({
+      state: 'running',
+      status: 'idle',
+      lastWords: 'Done.',
+      stoppedEarly: { at: 1 },
+    });
+    const details = rowDetails(s, {}, null, true, NOW);
+    expect(details).toContain(TERMINAL.saidLast('Done.'));
+    expect(details.some((d) => d.startsWith(STOPPED_EARLY.row))).toBe(true);
+    expect(rowDetails(hosted(), {}, null, true, NOW).join()).not.toContain('Said last');
   });
 
   test('no second line, and no line of a comfortable list, says Idle or Sleeping', () => {

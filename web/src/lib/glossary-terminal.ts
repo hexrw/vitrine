@@ -242,6 +242,8 @@ export const TERMINAL = {
   groupCount: (n: number) => (n === 1 ? '1 session' : `${n} sessions`),
   unseen: 'New since you last looked',
   activeAgo: (when: string) => `Last active ${when}`,
+  /** The first sentence of the last thing it said, in full, in its row's tooltip. */
+  saidLast: (words: string) => `Said last: “${words}”`,
   /** A short time back (shortAgo's 3h, 2d) as words. */
   ago: (short: string) => `${short} ago`,
   justNow: 'just now',
@@ -1351,6 +1353,27 @@ export const SELF_CONTROL = {
   cancelShort: 'Cancel',
   cancelled: { sleep: 'It stays awake', archive: 'It is not archived' },
   failed: 'Could not cancel it',
+} as const;
+
+/**
+ * A session whose last message only promised work, with nothing after it (docs/sessions.md,
+ * "Stopped before the end").
+ */
+export const STOPPED_EARLY = {
+  /** The row's second line. */
+  row: 'May have stopped before the end',
+  /** The strip over the session and on its page; `why` on hover and in the row's tooltip. */
+  line: 'This session may have stopped before the end.',
+  why: 'Its last message says what it does next, and nothing came after it.',
+  /** The strip, for screen readers. */
+  stripName: 'Stopped before the end',
+  keepGoing: 'Keep going',
+  /** The prompt Keep going sends, as the owner's own. */
+  prompt: 'Continue from where you stopped',
+  note: 'Sends “Continue from where you stopped”, as if you typed it',
+  sent: 'Asked it to keep going',
+  failed: 'Could not send the prompt',
+  dismiss: 'Dismiss',
 } as const;
 
 /**

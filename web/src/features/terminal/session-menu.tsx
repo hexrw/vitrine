@@ -26,6 +26,7 @@ import {
   Cpu,
   Ellipsis,
   Eye,
+  FastForward,
   FileCode,
   FolderInput,
   FolderKanban,
@@ -100,6 +101,7 @@ import { useSessionInbox } from '../inbox/inbox-mark';
 import { useOfferActions } from '../palette/page-actions';
 import { openRemind } from '../reminders/remind-store';
 import { isPairedDevice } from '../remote/caller';
+import { useKeepGoing } from '../session/stopped-early';
 import { useCarryOnAction } from '../session/use-carry-on';
 import { runOpen, useOpenWith } from '../session/use-open-with';
 import { onMac } from '../shortcuts/keys-view';
@@ -134,6 +136,7 @@ export const SESSION_ICONS: Partial<Record<DrawnAction, LucideIcon>> = {
   stop: Square,
   interrupt: CircleStop,
   continue: Play,
+  keepGoing: FastForward,
   compact: FoldVertical,
   wakeUpNow: AlarmClockCheck,
   cancelWakeUp: AlarmClockOff,
@@ -206,6 +209,7 @@ export function useSessionRunner(
 ) {
   const navigate = useNavigate();
   const carryOn = useCarryOnAction();
+  const keepGoing = useKeepGoing();
   const control = useSdkControl();
   return (s: HostedSession, id: SessionAction | BarAction, arg?: string): void => {
     switch (id) {
@@ -274,6 +278,9 @@ export function useSessionRunner(
         return;
       case 'continue':
         actions.continueSession(s);
+        return;
+      case 'keepGoing':
+        keepGoing.run(s);
         return;
       case 'compact':
         actions.compact(s);

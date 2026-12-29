@@ -10,11 +10,13 @@ import { waitingCounts } from './answers.ts';
 import { withArchivedFrom } from './archived-from.ts';
 import { hostedAutoAccept } from './auto-accept.ts';
 import { FRESH_WINDOW_MS, sessionCaches } from './cache.ts';
+import { sessionAhead } from './calls.ts';
 import { hookPointFile, sessionContext } from './compact.ts';
 import type { Db } from './db.ts';
 import { deriveTicket } from './derive.ts';
 import { withSdkStatus } from './hosted.ts';
 import { iconField } from './icon-store.ts';
+import { type LastTurn, lastTurn } from './last-turn.ts';
 import { withMoves } from './moves.ts';
 import { HOST } from './paths.ts';
 import { type Location, locate, throwawayFolder } from './projects.ts';
@@ -26,6 +28,7 @@ import { openSelf, selfView, withSelfReasons } from './self-control.ts';
 import { groupMembership } from './session-groups.ts';
 import { withThreads } from './session-links.ts';
 import { readLive } from './sessions.ts';
+import { getSettings } from './settings.ts';
 import { heavyMarks } from './spend.ts';
 import { part } from './timed.ts';
 import { type LiveProcess, whereSoon } from './where-running.ts';
@@ -122,6 +125,32 @@ export function boardFactsFiles(db: Db, sessions: readonly HostedSession[]): str
     ...transcripts,
     ...ids.map(hookPointFile).filter((path): path is string => path !== null),
   ];
+}
+
+/** A promise older than this is history: nobody is waiting for the rest of it. */
+const STOPPED_EARLY_MS = 24 * 3_600_000;
+
+/** At rest: its turn has ended, or nothing runs it, here or elsewhere. */
+const rests = (s: HostedSession, liveElsewhere: boolean): boolean =>
+  s.state === 'running' ? s.status === 'idle' || s.status === 'waiting' : !liveElsewhere;
+
+/**
+ * Whether a session whose last message only promised work may have stopped before the end: at rest
+ * with nothing it waits for, not archived, and the message less than a day old. A wake-up, answers
+ * on their way, a carry-on or a compaction still to come, a restart that cut it off, an error, and
+ * work in the background each say why it rests.
+ */
+function stoppedEarly(
+  s: HostedSession,
+  turn: LastTurn | null,
+  now: number,
+  ahead: () => number,
+): { at: number | null } | null {
+  if (!turn?.promises || (turn.at !== null && now - turn.at > STOPPED_EARLY_MS)) return null;
+  if (s.state === 'running' ? s.status !== 'idle' : s.exitReason === 'crashed') return null;
+  if (s.archivedAt || s.cutBusy || s.answersWaiting || s.wakeUps?.length) return null;
+  if (s.selfControl || s.carryOn || s.moving) return null;
+  return s.state === 'running' && ahead() > 0 ? null : { at: turn.at };
 }
 
 /** The start of a prompt, on one line: enough for a name. Null when there is none. */
@@ -287,6 +316,11 @@ export function withBoardFacts(
     sessions.map((s) => s.id),
   );
 
+  // What a resting session said last: its transcript's end, read once per turn (last-turn.ts).
+  const settings = getSettings(db);
+  const sayWords = settings.sessionLastWords !== false;
+  const sayStopped = settings.sessionStoppedEarly !== false;
+
   return sessions.map((s): HostedSession => {
     const row = s.claudeSessionId ? boardRow.get(s.claudeSessionId) : undefined;
     const ref = s.claudeSessionId ? refs.get(s.claudeSessionId) : undefined;
@@ -321,7 +355,10 @@ export function withBoardFacts(
         ended ?? 0,
         s.promptedAt ?? 0,
       ) || s.createdAt;
-    return {
+    const path = s.claudeSessionId ? (transcriptOf.get(s.claudeSessionId) ?? null) : null;
+    const turn =
+      (sayWords || sayStopped) && !s.archivedAt && rests(s, liveElsewhere) ? lastTurn(path) : null;
+    const record: HostedSession = {
       ...s,
       project,
       claudeTitle: row?.name?.trim() || null,
@@ -358,6 +395,13 @@ export function withBoardFacts(
       selfControl: selfs.get(s.id) ?? null,
       routine: routines.get(s.id) ?? null,
       carryOn: held.get(s.id) ?? null,
+      lastWords: sayWords ? (turn?.words ?? null) : null,
     };
+    record.stoppedEarly = sayStopped
+      ? stoppedEarly(record, turn, now, () =>
+          s.claudeSessionId ? sessionAhead(s.claudeSessionId, () => path, { cwd: s.cwd }) : 0,
+        )
+      : null;
+    return record;
   });
 }

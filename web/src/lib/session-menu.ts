@@ -3,8 +3,10 @@
 // open one, and the palette's actions for it. The menu for several rows chosen at once too.
 // Which entries show follows what makes sense for the session's kind; which are disabled follows
 // what holds right now, with the reason. features/terminal/session-menu.tsx runs them.
+import { coldSend } from '@shared/cold-send';
 import { compactBlock } from '@shared/compact-now';
 import type { HostedSession, Session, SessionDefaultView } from '@shared/types';
+import { coldWords } from './context';
 import { isHttpUrl } from './files';
 import { ONLY_ON_MAC, REMOVE_FOR_GOOD } from './glossary';
 import { PANEL } from './glossary-activity';
@@ -21,6 +23,7 @@ import {
   LIFECYCLE,
   PHONE_FIT,
   SELF_CONTROL,
+  STOPPED_EARLY,
   TERMINAL,
   WAKE_UP,
 } from './glossary-terminal';
@@ -56,6 +59,7 @@ export type SessionAction =
   | 'stop'
   | 'interrupt'
   | 'continue'
+  | 'keepGoing'
   | 'compact'
   | 'wakeUpNow'
   | 'cancelWakeUp'
@@ -253,6 +257,7 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
           disabled: ctx.daemon ? null : ROW_MENU.noDaemon,
         }
       : null,
+    archived ? null : keepGoingEntry(s, ctx),
     archived || noScreen ? null : compactEntry(s),
     cancelSelfEntry(s),
     ...wakeUpEntries(s, ctx),
@@ -567,6 +572,22 @@ function wakeUpEntries(s: HostedSession, ctx: SessionMenuContext): MenuEntry<Ses
  * the prompt once, whatever the cache and the caps, as the session page's button does; disabled
  * when the press would be refused. None when it has none held.
  */
+/** Keep going, for one that may have stopped before the end, with what the prompt costs when cold. */
+function keepGoingEntry(
+  s: HostedSession,
+  ctx: SessionMenuContext,
+): MenuEntry<SessionAction> | null {
+  if (!s.stoppedEarly) return null;
+  const cold = coldSend(s, ctx.now ?? Date.now());
+  return {
+    id: 'keepGoing',
+    label: STOPPED_EARLY.keepGoing,
+    group: 'state',
+    note: [STOPPED_EARLY.note, cold.confirm ? coldWords(cold) : null].filter(Boolean).join('. '),
+    disabled: ctx.daemon ? null : ROW_MENU.noDaemon,
+  };
+}
+
 function carryOnEntry(s: HostedSession, ctx: SessionMenuContext): MenuEntry<SessionAction> | null {
   if (s.carryOn?.state !== 'held') return null;
   return { id: 'carryOn', label: AFTER_SLEEP.carryOn, group: 'state', ...carryOnState(s, ctx) };
