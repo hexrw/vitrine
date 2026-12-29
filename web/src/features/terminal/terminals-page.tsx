@@ -1826,15 +1826,14 @@ export function TerminalsPage({
                 <TooltipContent>{TERMINAL.leaveFullWindow} (F)</TooltipContent>
               </Tooltip>
             )}
-            {/* Right before the menu, on the header's line on a session's page: its place there
-                too (the menu's edge 18 px from the window's, 6 px between them). */}
+            {/* Right before the menu, 6 px from it, as in the header of a session's page: the switch
+                stands still between the views. */}
             <PaneSwitch
               view={paneView}
               onView={setPaneView}
               onOverview={current.claudeSessionId ? () => openOverview(current) : null}
               terminal={kind.terminal}
               inToolbar
-              className="-mr-0.5"
             />
             {phone ? (
               // On a phone the bar's one menu is a sheet holding the views and the session's
@@ -2271,9 +2270,7 @@ function BarTitle({
   icon: SwitcherCurrent['icon'];
   seed: string;
 }) {
-  const mark = icon ? (
-    <IconMark icon={icon} label={title} seed={seed} className="size-[0.875rem]" />
-  ) : null;
+  const mark = icon ? <IconMark icon={icon} label={title} seed={seed} size="line" /> : null;
   const words = 'min-w-0 truncate font-semibold text-sm';
   if (!switcher) {
     return (
