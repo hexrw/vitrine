@@ -30,7 +30,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Chips } from '@/features/session/insights/parts';
 import { escapes } from '@/lib/composing';
-import { type FilterGroup, filtersOn } from '@/lib/filter-menu';
+import type { FilterGroup } from '@/lib/filter-menu';
 import { FILTERS, TODO_PAGE } from '@/lib/glossary';
 import { PANEL } from '@/lib/glossary-panel';
 import { REMINDERS } from '@/lib/glossary-reminders';
@@ -90,7 +90,6 @@ export function BarActions({
   onFind: () => void;
   onCloseOlder: () => void;
 }) {
-  const on = filtersOn(groups) > 0;
   return (
     <>
       <Button
@@ -104,23 +103,11 @@ export function BarActions({
       >
         <Search aria-hidden="true" />
       </Button>
-      {/* The filters as an icon: the menu's own button, its words cut at the icon's edge; a dot
-          while one is on. */}
-      <span
-        data-todo-filters=""
-        title={`${FILTERS.name} (${keyHint({ shortcut: 'todo.filters' })})`}
-        className="relative flex"
-      >
+      <span data-todo-filters="" className="flex">
         <FilterMenu
           groups={groups}
-          className="size-8 justify-start gap-2 overflow-hidden bg-transparent px-2 text-glass-ink-soft hover:bg-fill hover:text-glass-ink pointer-coarse:size-11 pointer-coarse:gap-3.5 pointer-coarse:px-3.5"
+          icon={`${FILTERS.name} (${keyHint({ shortcut: 'todo.filters' })})`}
         />
-        {on && (
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute top-1 right-1 size-1.5 rounded-full bg-link pointer-coarse:top-2.5 pointer-coarse:right-2.5"
-          />
-        )}
       </span>
       <Button
         size="sm"

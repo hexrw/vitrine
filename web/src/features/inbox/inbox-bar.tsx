@@ -18,7 +18,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Chips } from '@/features/session/insights/parts';
 import { useMode } from '@/hooks/use-mode';
-import { type FilterGroup, filtersOn } from '@/lib/filter-menu';
+import type { FilterGroup } from '@/lib/filter-menu';
 import { FILTERS } from '@/lib/glossary';
 import { INBOX, INBOX_PAGE } from '@/lib/glossary-inbox';
 import type { InboxView } from '@/lib/inbox';
@@ -66,20 +66,11 @@ export function Views({
 
 const ICON = 'shrink-0 text-glass-ink-soft hover:text-glass-ink pointer-coarse:size-11';
 
-/**
- * The filters as an icon: the menu's own button, its words cut at the icon's edge; filled in the
- * selection's colour while one is on.
- */
+/** The filters, as an icon in the bar. */
 function Filters({ groups }: { groups: readonly FilterGroup[] }) {
   return (
-    <span data-inbox-filters="" title={withKey(FILTERS.name, 'inbox.filters')} className="flex">
-      <FilterMenu
-        groups={groups}
-        className={cn(
-          'size-8 justify-start gap-2 overflow-hidden px-2 pointer-coarse:size-11 pointer-coarse:gap-3.5 pointer-coarse:px-3.5',
-          filtersOn(groups) === 0 && 'bg-transparent text-glass-ink-soft hover:bg-fill',
-        )}
-      />
+    <span data-inbox-filters="" className="flex">
+      <FilterMenu groups={groups} icon={withKey(FILTERS.name, 'inbox.filters')} />
     </span>
   );
 }
