@@ -401,7 +401,8 @@ export function TodoDetail({
         'min-w-0 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
         inline
           ? 'pt-1 pr-2 pb-4 pl-(--gutter-w)'
-          : 'flex-1 overflow-y-auto px-6 pt-4 pb-6 phone:px-4',
+          : // What a key or a script brings into view stops clear of the edge, its focus ring too.
+            'flex-1 scroll-py-2 overflow-y-auto px-6 pt-4 pb-6 phone:px-4',
       )}
     >
       <div className="grid min-w-0 max-w-(--page-reading) grid-cols-[minmax(0,1fr)] gap-3">
