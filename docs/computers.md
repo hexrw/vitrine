@@ -43,7 +43,7 @@ Nothing here runs while no computer is linked: no timer, no request, no file (`t
 2. On the other one, its page is given that computer's address and the code (`POST /api/computers`).
 3. It sends `POST /api/link/pair { code, computer, keyForYou }`. The code is checked as a device's is (`src/server/remote/pairing.ts`: hashed whole, compared in constant time, five tries without a wait, then waits, twelve wrong ones at most), but it is of its own kind: a device's code links no computer, and this one pairs no device.
 4. The called computer tries the address it was given with `keyForYou`. If the caller answers there as itself, the link goes both ways; otherwise the caller sees the called one and not the reverse (its remote access is off, say). The try is answered without a session in it, and the key counts for nothing afterwards unless it was kept.
-5. Both sides raise the Inbox warning of the kind `remote-access`, which opens Settings, Computers. What the called computer may do on the calling one is `look`, until that one's page says more.
+5. Both sides raise the Inbox warning of the kind `remote-access`, which opens Settings, Computers. A computer says its own id, so one linked already may be replaced: the warning then names the link whose place it takes. What the called computer may do on the calling one is `look`, until that one's page says more.
 
 Trust is given at the computer that gives it. Making a code and typing one are this board's own page's on that computer alone: refused to a paired device (`MAC_ONLY`), to a command (no `Sec-Fetch-Site`), and to a request made below a Claude Code session, whatever headers it wrote (`owner-only.ts`). While it cannot be told who asks, they and a raised level are not done at all (409, `NOT_TOLD`), a page's headers or not: a session can keep the trace from answering, and the header is no proof. The person presses again. Ending a link and lowering a level go through.
 
@@ -84,7 +84,7 @@ Work is close to a shell: a prompt makes Claude run things, as `docs/remote.md` 
 
 **The level** is kept by the computer that is asked (`computers.level`) and is its own page's to raise: with the code, or later (`POST /api/computers/:id/level`), which the Inbox says. A paired device may lower it, never raise it; no session, no command and no other computer changes it. As it goes down, what the other computer holds open ends at once. The board's answer says it in `X-Vitrine-Level`, for the other one's page to offer no more.
 
-A computer is told of its peer's own sessions alone: what this one knows of a third is never sent on. A Claude Code session does not see the linked computers either: `GET /api/computers` is in the owner's table.
+A computer is told of its peer's own sessions alone: what this one knows of a third is never sent on, but for the person's arrangements, which go on to every computer that may work here ("The same on every computer"). A Claude Code session does not see the linked computers either: `GET /api/computers` is in the owner's table.
 
 **What this does not stop.** A program of the same account can read `links.json` and call the other computer itself, as it can type into any local session through the daemon's socket. The level bounds what it gets, the weekly change bounds for how long, and the record shows it. Where that is too much, the level is Look.
 

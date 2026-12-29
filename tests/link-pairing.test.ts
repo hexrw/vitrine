@@ -16,6 +16,7 @@ import {
   linkedComputers,
   linkKey,
   makeKey,
+  saveComputer,
   saveLinkKey,
 } from '../src/core/computers.ts';
 import { type Db, open } from '../src/core/db.ts';
@@ -287,6 +288,26 @@ describe('linking', () => {
     expect(linksOf(b)).toHaveLength(1);
     expect((await asks(a, b, '/api/link/board', 'GET', old)).status).toBe(401);
     expect((await asks(a, b, '/api/link/board')).status).toBe(200);
+  });
+});
+
+describe('one that gives the id of a computer linked already', () => {
+  test('takes its place, and the warning names the one it was', async () => {
+    const body = (one: One) =>
+      listInbox(one.db).notifications.find((n) => n.title.startsWith('A computer was linked'))
+        ?.body;
+    await link();
+    expect(body(b)).not.toContain('takes the place');
+    saveComputer(b.db, {
+      computer: { id: idOf(a), name: 'Server', kind: 'server', url: 'https://server.example' },
+      selfId: idOf(b),
+      key: makeKey(),
+      level: 'work',
+      now: clock,
+    });
+    await link();
+    expect(body(b)).toContain('takes the place of a link with Server at https://server.example');
+    expect(body(a)).toContain(`takes the place of a link with Second at https://${NAMES.b}`);
   });
 });
 

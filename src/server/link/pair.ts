@@ -207,6 +207,7 @@ export class LinkPairing {
     const back = isKey(body?.keyForYou) ? body.keyForYou : null;
     const twoWay = back !== null && other.url !== null && (await this.#reaches(me.id, other, back));
     const key = makeKey();
+    const before = this.#inPlaceOf(other.id);
     this.#keep(
       { ...other, url: twoWay ? other.url : null },
       { selfId: me.id, theirKey: key, myKey: twoWay ? back : null, level },
@@ -224,7 +225,7 @@ export class LinkPairing {
     const where = /^[\da-f.:]{2,45}$/i.test(from) ? `From ${from} through ${way}` : 'From here';
     this.#warn(
       other,
-      `${where}, ${sayHere('with a code from Settings on this Mac')}. ${mayDo(level)} If that was not you, end the link in Settings, Computers.`,
+      `${where}, ${sayHere('with a code from Settings on this Mac')}. ${mayDo(level)}${before} If that was not you, end the link in Settings, Computers.`,
     );
     return c.json({ computer: me, key, level, twoWay } satisfies LinkPairResponse, 200, {
       ...NO_STORE,
@@ -267,6 +268,16 @@ export class LinkPairing {
     });
   }
 
+  /**
+   * The link this one ends, for its warning: a computer says its own id, and one that gives another
+   * one's takes that row, whose name and address the person knows.
+   */
+  #inPlaceOf(id: string): string {
+    const row = linkedComputers(this.#options.db).find((one) => one.id === id);
+    if (!row) return '';
+    return ` It takes the place of a link with ${row.name}${row.url ? ` at ${row.url}` : ''}.`;
+  }
+
   #warn(other: Computer, body: string): void {
     const { db, notify } = this.#options;
     warnOwner(db, `A computer was linked: ${other.name}`, body, notify, 'computers');
@@ -295,6 +306,7 @@ export class LinkPairing {
     }
     const other = said.computer;
     if (other.id === me.id) throw new LinkError(400, ITSELF);
+    const before = this.#inPlaceOf(other.id);
     // What it may do here is this computer's own to say, on its page: nothing more than the least.
     this.#keep(
       { ...other, url },
@@ -312,7 +324,7 @@ export class LinkPairing {
     changed?.();
     this.#warn(
       other,
-      `At ${host}, ${sayHere('from Settings on this Mac')}. ${said.twoWay ? mayDo(LEAST) : 'It cannot reach this computer.'} If that was not you, end the link in Settings, Computers.`,
+      `At ${host}, ${sayHere('from Settings on this Mac')}. ${said.twoWay ? mayDo(LEAST) : 'It cannot reach this computer.'}${before} If that was not you, end the link in Settings, Computers.`,
     );
     return { id: other.id, twoWay: said.twoWay };
   }
