@@ -24,6 +24,8 @@ export { LINK_PAIR, LINK_PREFIX } from './link/paths.ts';
 export const COMPUTER_MAY: readonly (readonly [ComputerLevel, string, string])[] = [
   ['look', 'GET', `${LINK_PREFIX}/board`],
   ['look', 'GET', `${LINK_PREFIX}/events`],
+  // What waits for the person here: the numbers alone at `look` (link/mine.ts).
+  ['look', 'GET', `${LINK_PREFIX}/mine`],
   // A new key in place of the one it calls with, each week.
   ['look', 'POST', `${LINK_PREFIX}/key`],
   // Ending the link from the other side: only ever takes away.

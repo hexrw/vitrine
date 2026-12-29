@@ -323,6 +323,7 @@ export const SESSION_TABLE: readonly SessionRow[] = [
   ...owner(
     NO_SESSION_LINKS,
     ['GET', '/api/computers'],
+    ['GET', '/api/computers/mine'],
     ['POST', '/api/computers'],
     ['POST', '/api/computers/code'],
     ['POST', '/api/computers/:id/level'],

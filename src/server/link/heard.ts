@@ -7,7 +7,8 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node
 import { join } from 'node:path';
 import { isComputerId, plainText, readComputer } from '../../core/computer.ts';
 import { homeDir } from '../../core/paths.ts';
-import type { Computer, LinkedSession } from '../../shared/types.ts';
+import type { Computer, LinkedSession, LinkMine } from '../../shared/types.ts';
+import { readMine } from './heard-mine.ts';
 
 /** More rows than a computer sends (ROWS_MAX, board.ts) are not read. */
 const ROWS_READ = 1000;
@@ -77,6 +78,25 @@ export interface Kept {
   at: number;
   daemon: boolean;
   sessions: LinkedSession[];
+  /** What waits there, when it said. */
+  mine: HeardMine | null;
+}
+
+export interface HeardMine {
+  /** When it was last known to be right (this computer's clock). */
+  at: number;
+  /** The other computer's clock less this one's, as it answered. */
+  ahead: number;
+  said: LinkMine;
+}
+
+function keptMine(value: unknown): HeardMine | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const v = value as Record<string, unknown>;
+  const at = time(v.at);
+  const said = readMine(v.said);
+  if (at === null || said === null) return null;
+  return { at, ahead: typeof v.ahead === 'number' ? v.ahead : 0, said };
 }
 
 export const linksFolder = (home = homeDir()): string => join(home, 'links');
@@ -91,7 +111,7 @@ export function readKept(computer: string, home?: string): Kept | null {
     const at = time(v.at);
     if (at === null || !Array.isArray(v.sessions)) return null;
     const sessions = v.sessions.map(readRow).filter((row) => row !== null);
-    return { at, daemon: v.daemon === true, sessions };
+    return { at, daemon: v.daemon === true, sessions, mine: keptMine(v.mine) };
   } catch {
     return null;
   }

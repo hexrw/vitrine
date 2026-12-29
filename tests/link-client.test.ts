@@ -57,6 +57,8 @@ class Other {
   headers: Headers[] = [];
   redirects: unknown[] = [];
   sessions: unknown[] = [row('h1')];
+  /** How much waits there; null: an older one, whose gate knows no such question. */
+  needs: number | null = 0;
   id = OTHER;
   name = 'Second';
   /** The key it gives in place of the one it is asked with; null: an older one, which gives none. */
@@ -78,12 +80,20 @@ class Other {
         ? new Response('Forbidden.\n', { status: 403 })
         : Response.json({ key: this.nextKey });
     }
-    const text = JSON.stringify({
-      computer: { id: this.id, name: this.name, kind: 'server', url: null, vitrine: '1', link: 1 },
-      now: 1,
-      daemon: true,
-      sessions: this.sessions,
-    });
+    if (path === '/api/link/mine' && this.needs === null) {
+      return new Response('Forbidden.\n', { status: 403 });
+    }
+    const computer = { id: this.id, name: this.name, kind: 'server', url: null };
+    const text = JSON.stringify(
+      path === '/api/link/mine'
+        ? { computer, now: 1, counts: { needs: this.needs }, todo: null, inbox: null }
+        : {
+            computer: { ...computer, vitrine: '1', link: 1 },
+            now: 1,
+            daemon: true,
+            sessions: this.sessions,
+          },
+    );
     const etag = `"${Bun.hash(text).toString(36)}"`;
     if (new Headers(init.headers).get('if-none-match') === etag) {
       return new Response(null, { status: 304, headers: { ETag: etag } });
@@ -262,6 +272,39 @@ describe('a line', () => {
     expect(told).toEqual([]);
   });
 
+  test('what waits there comes with its rows, stays while it is away, and is on disk', async () => {
+    linkIt();
+    other.needs = 2;
+    const leave = page();
+    await until('live', () => state() === 'live');
+    const { said, ...view } = client.mine(OTHER);
+    expect(said?.counts.needs).toBe(2);
+    expect(view).toMatchObject({ state: 'live', seenAt: null });
+    expect(view.ahead).toBeLessThan(0);
+    told = [];
+    other.needs = 3;
+    other.say('change');
+    await until('heard', () => client.mine(OTHER).said?.counts.needs === 3);
+    await until('told', () => told.some((only) => only?.join() === 'computers'));
+    other.gone();
+    await until('away', () => state() === 'away');
+    const away = client.mine(OTHER);
+    expect(away.said?.counts.needs).toBe(3);
+    expect(Math.abs(Number(away.seenAt) - Date.now())).toBeLessThan(3000);
+    leave();
+    await until('closed', () => client.idle);
+    expect(readKept(OTHER)?.mine?.said.counts.needs).toBe(3);
+    expect(client.mine(OTHER).said?.counts.needs).toBe(3);
+  });
+
+  test('an older one, which does not say what waits, is as live', async () => {
+    linkIt();
+    other.needs = null;
+    page();
+    await until('live', () => state() === 'live');
+    expect(client.mine(OTHER)).toMatchObject({ state: 'live', said: null });
+  });
+
   test('one that goes away keeps its rows, with when they were right; back, it is live', async () => {
     linkIt();
     page();
@@ -352,7 +395,7 @@ describe('what it says is checked', () => {
     expect(statSync(linksFolder()).mode & 0o777).toBe(0o700);
     expect(client.view(OTHER).sessions).toEqual([row('h1')]);
     writeFileSync(file, '{"at":1,"sessions":[{"key":"h:x","path":"javascript:alert(1)"}]}');
-    expect(readKept(OTHER)).toEqual({ at: 1, daemon: false, sessions: [] });
+    expect(readKept(OTHER)).toEqual({ at: 1, daemon: false, sessions: [], mine: null });
     expect(readKept('../../vitrine')).toBeNull();
   });
 

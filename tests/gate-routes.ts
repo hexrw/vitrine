@@ -92,7 +92,9 @@ export const COMPUTER_NEVER: readonly (readonly [what: string, routes: readonly 
     'going on to a third computer',
     [
       'GET /api/computers',
+      'GET /api/computers/mine',
       'GET /api/link/board',
+      'GET /api/link/mine',
       'GET /api/link/events',
       'GET /api/link/relay/*',
       'POST /api/link/relay/*',
@@ -229,6 +231,7 @@ export const SESSION_READS: readonly string[] = [
   // Those with a proof of their own: a linked computer's key, the vault's page and its command,
   // `vitrine mail`, `vitrine access`, Composio's relay.
   '/api/link/board',
+  '/api/link/mine',
   '/api/link/events',
   '/api/link/relay/*',
   '/api/vault',
@@ -257,6 +260,7 @@ export const SESSION_NEVER_READS: readonly string[] = [
   '/api/helper/stream',
   // The sessions of the linked computers: what a session reads ends at its own computer.
   '/api/computers',
+  '/api/computers/mine',
   '/api/at/:computer/*',
   // The store's rows, those conversations among them; `vitrine sql` reads the rest of them.
   '/api/data/tables/:table/rows',

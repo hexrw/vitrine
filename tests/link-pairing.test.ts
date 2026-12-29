@@ -24,6 +24,7 @@ import { NOTHING_READ } from '../src/core/machine.ts';
 import { ChangeHub } from '../src/server/app.ts';
 import { type GateContext, gate, RemoteSwitch } from '../src/server/gate.ts';
 import { LinkBoard } from '../src/server/link/board.ts';
+import { LinkMine } from '../src/server/link/mine.ts';
 import {
   ITSELF,
   LinkError,
@@ -139,7 +140,14 @@ function computer(name: 'a' | 'b'): One {
     remote,
     pairing,
     context,
-    app: linkApp({ db, hub, board, pairing, now: () => clock }),
+    app: linkApp({
+      db,
+      hub,
+      board,
+      mine: new LinkMine({ db, self, list: async () => null }),
+      pairing,
+      now: () => clock,
+    }),
     asked: [],
   };
 }

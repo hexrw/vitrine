@@ -15,6 +15,7 @@ import type { ChangeHub } from '../app.ts';
 import { LINK_PAIR, LINK_PREFIX } from '../computer-may.ts';
 import { callerOf } from '../gate.ts';
 import type { LinkBoard } from './board.ts';
+import type { LinkMine } from './mine.ts';
 import { isPending, type LinkPairing } from './pair.ts';
 import { LEVEL_HEADER } from './paths.ts';
 
@@ -33,6 +34,7 @@ export interface LinkRoutesOptions {
   db: Db;
   hub: ChangeHub;
   board: LinkBoard;
+  mine: LinkMine;
   pairing: LinkPairing;
   pingMs?: number;
   now?: () => number;
@@ -42,6 +44,7 @@ export function linkApp({
   db,
   hub,
   board,
+  mine,
   pairing,
   pingMs = PING_MS,
   now = Date.now,
@@ -94,6 +97,16 @@ export function linkApp({
     // What it may do here, for its page to offer no more; beside the answer, whose version is one
     // for every computer.
     if (caller.kind === 'computer') answer.headers.set(LEVEL_HEADER, caller.level);
+    return answer;
+  });
+
+  app.get(`${LINK_PREFIX}/mine`, async (c) => {
+    const caller = callerOf(c);
+    const computer = linked(c);
+    if (computer === null || caller.kind !== 'computer') return refused(c);
+    visit(computer, c.req.path);
+    const answer = await mine.respond(c, caller.level);
+    answer.headers.set(LEVEL_HEADER, caller.level);
     return answer;
   });
 

@@ -23,10 +23,16 @@ import {
   updateComputer,
 } from '../../core/computers.ts';
 import type { Db } from '../../core/db.ts';
-import type { ComputerLevel, LinkedComputerState, LinkedSession } from '../../shared/types.ts';
+import type {
+  ComputerLevel,
+  LinkedComputerState,
+  LinkedSession,
+  LinkMine,
+} from '../../shared/types.ts';
 import type { ChangeHub } from '../app.ts';
 import { LINK_PREFIX } from '../computer-may.ts';
-import { dropKept, type Kept, readBoard, readKept, writeKept } from './heard.ts';
+import { dropKept, type HeardMine, type Kept, readBoard, readKept, writeKept } from './heard.ts';
+import { readMine } from './heard-mine.ts';
 import { LEVEL_HEADER } from './paths.ts';
 import { askOther, type LinkFetch, NoAnswer, readJson } from './wire.ts';
 
@@ -60,6 +66,12 @@ export interface LinkView {
   levelThere: ComputerLevel | null;
 }
 
+/** What waits for the person there, as last heard. */
+export interface MineView extends Pick<LinkView, 'state' | 'seenAt' | 'why' | 'levelThere'> {
+  ahead: number;
+  said: LinkMine | null;
+}
+
 export interface LinkClientOptions {
   db: Db;
   hub: Pick<ChangeHub, 'pages' | 'onClients' | 'notify'>;
@@ -83,7 +95,10 @@ interface Line {
   heardAt: number | null;
   /** The same, or when it was last opened: silence counts from here. */
   quietFrom: number;
-  board: Omit<Kept, 'at'> | null;
+  board: Pick<Kept, 'daemon' | 'sessions'> | null;
+  /** What waits there; null while it has not said, and for an older one, which cannot. */
+  mine: HeardMine | null;
+  mineEtag: string | null;
   /** What this computer may do there. */
   level: ComputerLevel | null;
   etag: string | null;
@@ -195,6 +210,21 @@ export class LinkClient {
     };
   }
 
+  /** What waits for the person there, for the pages of this computer. */
+  mine(id: string): MineView {
+    const { state, why, levelThere } = this.view(id);
+    const line = this.#lines.get(id);
+    const heard = line ? line.mine : (readKept(id)?.mine ?? null);
+    return {
+      state,
+      seenAt: state === 'live' ? null : (heard?.at ?? null),
+      why,
+      levelThere,
+      ahead: heard?.ahead ?? 0,
+      said: heard?.said ?? null,
+    };
+  }
+
   // ------------------------------------------------------------------ the pages
 
   #pages(pages: number): void {
@@ -245,6 +275,8 @@ export class LinkClient {
       heardAt: kept?.at ?? null,
       quietFrom: this.#now(),
       board: kept && { daemon: kept.daemon, sessions: kept.sessions },
+      mine: kept?.mine ?? null,
+      mineEtag: null,
       level: null,
       etag: null,
       dirty: false,
@@ -310,7 +342,7 @@ export class LinkClient {
     if (!line.dirty || line.board === null || line.heardAt === null) return;
     line.dirty = false;
     try {
-      writeKept(line.id, { at: line.heardAt, ...line.board });
+      writeKept(line.id, { at: line.heardAt, ...line.board, mine: line.mine });
     } catch (error) {
       console.error('vitrine: a linked computer’s rows are not kept:', error);
     }
@@ -409,6 +441,7 @@ export class LinkClient {
     line.quietFrom = this.#now();
     // Its rows are only right again once the board was read: until then `heardAt` stays.
     if (line.state === 'live' || line.asking) line.heardAt = line.quietFrom;
+    if (line.state === 'live' && line.mine) line.mine.at = line.quietFrom;
   }
 
   #ask(
@@ -549,36 +582,69 @@ export class LinkClient {
     }, wait);
   }
 
+  /** Its rows, then what waits there. */
   async #askBoard(line: Line, signal: AbortSignal): Promise<void> {
     line.asking = true;
     line.askAgain = false;
     line.askedAt = this.#now();
     try {
-      const res = await this.#ask(line, 'board', BOARD_MS, signal, line.etag);
-      if (res.ok || res.status === 304) this.#levelSaid(line, res.headers.get(LEVEL_HEADER));
-      if (res.status === 304) {
-        this.#heard(line);
-        return;
-      }
-      if (!res.ok) {
-        await res.body?.cancel().catch(() => {});
-        const why = REFUSED[res.status];
-        if (why !== undefined) throw new Refused(why);
-        throw new NoAnswer('network');
-      }
-      const board = readBoard(await readJson(res));
-      if (board === null) throw new Refused(NOT_READ);
-      if (board.computer.id !== line.id) throw new Refused(ANOTHER);
-      if (line.over) return;
-      line.etag = res.headers.get('etag');
-      this.#heard(line);
-      line.board = { daemon: board.daemon, sessions: board.sessions };
-      line.dirty = true;
-      updateComputer(this.#options.db, line.id, board.computer);
-      this.#tell();
+      await this.#askRows(line, signal);
+      await this.#askMine(line, signal);
     } finally {
       line.asking = false;
       if (line.askAgain) this.#askSoon(line, signal);
     }
+  }
+
+  async #askRows(line: Line, signal: AbortSignal): Promise<void> {
+    const res = await this.#ask(line, 'board', BOARD_MS, signal, line.etag);
+    if (res.ok || res.status === 304) this.#levelSaid(line, res.headers.get(LEVEL_HEADER));
+    if (res.status === 304) {
+      this.#heard(line);
+      return;
+    }
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => {});
+      const why = REFUSED[res.status];
+      if (why !== undefined) throw new Refused(why);
+      throw new NoAnswer('network');
+    }
+    const board = readBoard(await readJson(res));
+    if (board === null) throw new Refused(NOT_READ);
+    if (board.computer.id !== line.id) throw new Refused(ANOTHER);
+    if (line.over) return;
+    line.etag = res.headers.get('etag');
+    this.#heard(line);
+    line.board = { daemon: board.daemon, sessions: board.sessions };
+    line.dirty = true;
+    updateComputer(this.#options.db, line.id, board.computer);
+    this.#tell();
+  }
+
+  /** What waits there, asked with the board; an older Vitrine does not know the question. */
+  async #askMine(line: Line, signal: AbortSignal): Promise<void> {
+    const res = await this.#ask(line, 'mine', BOARD_MS, signal, line.mineEtag);
+    if (res.status === 304) {
+      if (line.mine) line.mine.at = this.#now();
+      return;
+    }
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => {});
+      if (res.status === 401) throw new Refused(REFUSED[401]);
+      // Its gate names no such route: an older Vitrine, whose board is all it says.
+      if (res.status !== 403 && res.status !== 404) throw new NoAnswer('network');
+      if (line.mine) this.#tell();
+      line.mine = null;
+      return;
+    }
+    const said = readMine(await readJson(res));
+    if (said === null) throw new Refused(NOT_READ);
+    if (said.computer.id !== line.id) throw new Refused(ANOTHER);
+    if (line.over) return;
+    const at = this.#now();
+    line.mineEtag = res.headers.get('etag');
+    line.mine = { at, ahead: said.now - at, said };
+    line.dirty = true;
+    this.#tell();
   }
 }

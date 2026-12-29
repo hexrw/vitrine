@@ -20,7 +20,9 @@ import type {
   ComputerCodeResponse,
   ComputerLinkResponse,
   ComputerRevokeResponse,
+  ComputersMineResponse,
   ComputersResponse,
+  OnComputer,
 } from '../shared/types.ts';
 import { versioned } from './app.ts';
 import { callerOf, ONLY_ON_MAC } from './gate.ts';
@@ -81,6 +83,42 @@ export function computersResponse(
   };
 }
 
+/** Every linked computer with what waits for the person there, each entry naming its computer. */
+export function minesResponse({
+  db,
+  client,
+}: Pick<ComputerRoutesOptions, 'db' | 'client'>): ComputersMineResponse {
+  return {
+    computers: linkedComputers(db).map(({ id, name, kind, url }) => {
+      const at = { id, name, kind, url };
+      if (url === null) {
+        const none = { seenAt: null, why: null, levelThere: null, ahead: 0 };
+        return { ...at, state: 'inward' as const, ...none, counts: null, todo: null, inbox: null };
+      }
+      const { said, ...view } = client.mine(id);
+      const here = <T extends object>(entries: readonly T[]): OnComputer<T>[] =>
+        entries.map((entry) => ({ ...entry, computer: id }));
+      const todo = said?.todo ?? null;
+      return {
+        ...at,
+        ...view,
+        counts: said?.counts ?? null,
+        todo: todo && {
+          items: here(todo.items),
+          waiting: here(todo.waiting),
+          waitingGone: here(todo.waitingGone),
+          dialogs: here(todo.dialogs),
+          reminders: here(todo.reminders),
+          expiryDays: todo.expiryDays,
+          retentionDays: todo.retentionDays,
+        },
+        inbox: said?.inbox ? here(said.inbox) : null,
+      };
+    }),
+    now: Date.now(),
+  };
+}
+
 export function computerRoutes(app: Hono, options: ComputerRoutesOptions): void {
   const { linking } = options;
   const pageOnly = (c: Context) => c.json({ error: sayHere(COMPUTERS_PAGE_ONLY) }, 403);
@@ -91,11 +129,14 @@ export function computerRoutes(app: Hono, options: ComputerRoutesOptions): void 
   options.door.routes(app);
 
   // Asked again on every change the pages hear of: unchanged, 304 and no body.
-  app.use(COMPUTERS_PREFIX, async (c, next) => {
-    await next();
-    await versioned(c);
-  });
+  for (const path of [COMPUTERS_PREFIX, `${COMPUTERS_PREFIX}/mine`]) {
+    app.use(path, async (c, next) => {
+      await next();
+      await versioned(c);
+    });
+  }
   app.get(COMPUTERS_PREFIX, (c) => c.json(all(c)));
+  app.get(`${COMPUTERS_PREFIX}/mine`, (c) => c.json(minesResponse(options)));
 
   app.post(`${COMPUTERS_PREFIX}/code`, async (c) => {
     if (!fromOwnPage(c)) return pageOnly(c);

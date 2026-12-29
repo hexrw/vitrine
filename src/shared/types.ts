@@ -10952,6 +10952,8 @@ export interface ComputerActRecord {
 //   POST /api/link/pair     LinkPairRequest -> LinkPairResponse; the code instead of a key
 //   GET  /api/link/board    -> LinkBoard (ETag, gzip); the header X-Vitrine-Level says what the
 //                           caller may do there
+//   GET  /api/link/mine     -> LinkMine (ETag, gzip): what waits for the person on that computer; at
+//                           `look` the numbers alone
 //   GET  /api/link/events   server-sent: `change` (LinkChange) when the board should be asked again,
 //                           `ping` ({}) every 15 s; 35 s of silence: it cannot be reached
 //   POST /api/link/key      -> LinkKeyResponse: a new key in place of the one it is asked with, which
@@ -11033,9 +11035,44 @@ export interface LinkChange {
   sessions: string[] | null;
 }
 
+/** How much waits for the person on a computer: all that one at `look` is told. */
+export interface MineCounts {
+  /** The number "Needs you" shows there (src/shared/needs-you.ts). */
+  needs: number;
+  /** Sessions that ask right now: Claude Code's own dialogs. */
+  asking: number;
+  /** Open questions. */
+  questions: number;
+  /** Open action items. */
+  actions: number;
+  /** Reminders that came due and are not done. */
+  reminders: number;
+  /** Unread in the Inbox. */
+  unread: number;
+}
+
+/** To do's open view as a linked computer is sent it, as `GET /api/todo` answers there. */
+export type MineTodo = Required<
+  Pick<TodoResponse, 'items' | 'waiting' | 'waitingGone' | 'dialogs' | 'reminders'>
+> &
+  Pick<TodoResponse, 'expiryDays' | 'retentionDays'>;
+
+/** What waits for the person on the computer that is asked. */
+export interface LinkMine {
+  computer: Pick<Computer, 'id' | 'name'>;
+  /** That computer's clock as it answered. */
+  now: number;
+  counts: MineCounts;
+  /** Null for a computer that may only look. */
+  todo: MineTodo | null;
+  /** The unread notifications, newest first; null for a computer that may only look. */
+  inbox: InboxNotification[] | null;
+}
+
 // For this computer's own page (src/server/computer-routes.ts), on the terminal bridge:
 //
 //   GET  /api/computers              -> ComputersResponse; asked again on `only: ['computers']`
+//   GET  /api/computers/mine         -> ComputersMineResponse; asked again on the same
 //   POST /api/computers/code         ComputerCodeRequest -> ComputerCodeResponse: a code by which
 //                                    another one links
 //   POST /api/computers              ComputerLinkRequest -> ComputerLinkResponse
@@ -11124,6 +11161,53 @@ export interface ComputersResponse {
   code: RemoteCodeState | null;
   /** The first linked first. */
   computers: LinkedComputer[];
+  now: number;
+}
+
+/** An entry of a linked computer's lists, with the computer it lives on. */
+export type OnComputer<T> = T & {
+  /** That computer's id: what is done to the entry goes to `/api/at/<id>/...`. */
+  computer: string;
+};
+
+/** `MineTodo` as this computer's page gets it: each entry says which computer it is on. */
+export interface ComputerTodo {
+  items: OnComputer<TodoItem>[];
+  waiting: OnComputer<TodoItem>[];
+  waitingGone: OnComputer<TodoItem>[];
+  dialogs: OnComputer<TodoDialog>[];
+  reminders: OnComputer<ReminderEntry>[];
+  expiryDays: number;
+  retentionDays: number;
+}
+
+/** What waits for the person on one linked computer, as last heard. */
+export interface ComputerMine {
+  id: string;
+  name: string;
+  kind: MachineKind;
+  /** Its address, as in `LinkedComputer`. */
+  url: string | null;
+  state: LinkedComputerState;
+  /** `state` is not `live`: until when this was right, null when never; else null. */
+  seenAt: number | null;
+  /** Why it is refused or cannot be reached, when there is more to say. */
+  why: string | null;
+  /** What this computer may do there, while known: an act needs `work`. */
+  levelThere: ComputerLevel | null;
+  /** That computer's clock less this one's (ms), as it last answered: its times are by its own. */
+  ahead: number;
+  /** Null: it has not said, or its Vitrine is too old to. */
+  counts: MineCounts | null;
+  /** Null as well while this computer may only look there. */
+  todo: ComputerTodo | null;
+  inbox: OnComputer<InboxNotification>[] | null;
+}
+
+/** What waits on every linked computer; this one's own is where it always was. */
+export interface ComputersMineResponse {
+  /** The first linked first. */
+  computers: ComputerMine[];
   now: number;
 }
 

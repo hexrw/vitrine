@@ -122,6 +122,7 @@ export const DEVICE_MAY: readonly RouteRule[] = [
   // The linked computers and their sessions; ending a link, or letting one do less here (the route
   // refuses more), which only take away too.
   ['GET', '/api/computers'],
+  ['GET', '/api/computers/mine'],
   ['POST', '/api/computers/:id/level'],
   ['POST', '/api/computers/:id/revoke'],
   // What a linked computer is asked from here: there as here, by these two lists (macOnlyRoute).

@@ -119,7 +119,7 @@ export interface LinkBoardOptions {
   list?: () => Promise<HostedSession[] | null>;
 }
 
-const daemonList = async (): Promise<HostedSession[] | null> => {
+export const daemonList = async (): Promise<HostedSession[] | null> => {
   try {
     return await call('list', {}, { timeoutMs: 5000 });
   } catch (error) {

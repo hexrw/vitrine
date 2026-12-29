@@ -84,6 +84,7 @@ import { PlanLimitsService, readAlone } from './limits.ts';
 import { LinkBoard } from './link/board.ts';
 import { LinkClient } from './link/client.ts';
 import { LinkDoor } from './link/door.ts';
+import { LinkMine } from './link/mine.ts';
 import { LinkPairing } from './link/pair.ts';
 import { atTarget, relayTarget } from './link/paths.ts';
 import { LinkRelay } from './link/relay.ts';
@@ -550,7 +551,13 @@ export function serve({
     ended: (id) => linkClient.forget(id),
     notify: () => hub.notify(),
   });
-  const links = linkApp({ db, hub, board: new LinkBoard({ db, self }), pairing: linking });
+  const links = linkApp({
+    db,
+    hub,
+    board: new LinkBoard({ db, self }),
+    mine: new LinkMine({ db, self }),
+    pairing: linking,
+  });
   const terminals: TerminalBridge = new TerminalBridge({
     db,
     host,
