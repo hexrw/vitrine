@@ -4,12 +4,13 @@
 // price; Cancel from the row's menu with the mouse and with the keys; and a due wake-up wakes the
 // session and types its note, marked as its own, the server's clock moved forward through its test
 // clock (clock-skew) rather than waited for. One asked for in a branch starts the branch, and the
-// pages of both say so. And a session that archives itself
+// pages of both say so. One that waits for a file says so on the row and the session's page, is
+// cancelled there, and wakes the session once the file is there. And a session that archives itself
 // (`vitrine session archive`, docs/sessions.md, "A session ends itself"): shown while its turn runs,
 // taken back from the row's menu and on its page, then done once the turn has ended, with one
 // notification in the Inbox.
 import { execFile } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, type Page, test } from '@playwright/test';
@@ -254,6 +255,46 @@ test('a wake-up on the row and the bar, Cancel by mouse and by keys, and a due o
   } finally {
     writeFileSync(skew, '0');
     await s.remove(made.id);
+  }
+});
+
+test('one that waits for a file: on the row, on its page with Cancel, and woken once it is there', async ({
+  page,
+}) => {
+  const s = await api(page);
+  const thread = await startThread(page, 'e2e3a4ec', 'Report watch', []);
+  const { hosted, claude } = thread.head;
+  const report = join(s.shop, 'report-e2e.csv');
+  const wait = (note: string) =>
+    wakeIn(s.shop, hosted, claude, ['--when-file', 'report-e2e.csv', '--by', '6h', note]);
+  try {
+    // Without it the clock would put it to sleep once its cache is gone, under the open menu.
+    await s.keepAwake(hosted);
+    expect((await wait('Read the report')).stdout).toContain('waits for report-e2e.csv to appear');
+    await page.goto('/sessions');
+    const nav = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
+    const row = nav.locator(`[data-session-row="${hosted}"]`);
+    await expect(row).toContainText('Waits for report-e2e.csv to appear, until ');
+
+    // Its page: what for, the last look, the note, and Cancel.
+    await page.goto(`/s/${claude}`);
+    const block = page.getByRole('region', { name: 'Scheduled' });
+    await expect(block).toContainText('Waits for report-e2e.csv to appear, until ');
+    await expect(block).toContainText('it is not there yet');
+    await expect(block).toContainText('“Read the report”');
+    await block.getByRole('button', { name: 'Cancel what it waits for' }).click();
+    await expect(block).toHaveCount(0);
+
+    // Again, and the file comes: the session gets its note, told what happened.
+    await wait('Read the report now');
+    writeFileSync(report, 'a,b\n');
+    await expect.poll(async () => (await s.find(hosted))?.wakeUps?.length).toBe(0);
+    await page.goto(`/sessions/${hosted}`);
+    await expect(page.locator('[data-terminal-bar]')).toBeVisible();
+    await expect(row).not.toContainText('Waits for');
+  } finally {
+    rmSync(report, { force: true });
+    await thread.cleanup();
   }
 });
 

@@ -45,7 +45,7 @@ import {
   sleepWords,
   stateOf,
 } from './terminal-list';
-import { dueWakeUp, wakeUpMark } from './wake-ups';
+import { dueWakeUp, waitsLine, wakeUpMark } from './wake-ups';
 import { elsewhereNote } from './where-running';
 
 /** How long a session that stopped with an error says so on its row, as on the home pane. */
@@ -96,8 +96,8 @@ export function asksNow(dialog: TodoDialog | null | undefined): string | null {
 }
 
 /**
- * The row's second line, or null for a session with nothing to say: idle, asleep, archived. A
- * working one always has it, so its row keeps its height between two things it does. In the waiting
+ * The row's second line, or null for a session with nothing to say: idle, asleep, archived, and
+ * waiting for nothing to happen (docs/scheduling.md). A working one always has it, so its row keeps its height between two things it does. In the waiting
  * ink where it waits on the owner, else muted: the mark says what failed. `line`: rowLine's words;
  * `asks`: what it asks, when its dialog is known (asksNow).
  */
@@ -117,7 +117,10 @@ export function secondLine(
   const due = isArchived(s) ? null : dueWakeUp(s, now);
   if (due) return { text: due, tone: 'plain' };
   const restart = restartWords(s);
-  return restart?.interrupted ? { text: restart.words, tone: 'plain' } : null;
+  if (restart?.interrupted) return { text: restart.words, tone: 'plain' };
+  // What it waits for to go on by itself: it rests or sleeps meanwhile.
+  const waits = isArchived(s) ? null : waitsLine(s, now);
+  return waits ? { text: waits, tone: 'plain' } : null;
 }
 
 /**

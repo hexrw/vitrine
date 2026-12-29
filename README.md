@@ -113,7 +113,7 @@ Allow rules in `permissions.allow`, so a session does these without a permission
 | Allow rule | Lets a session |
 |---|---|
 | `Bash(vitrine compact *)` | Compact itself with a handoff ([Compaction and handoffs](guide/sessions/compaction-and-handoffs.md)) |
-| `Bash(vitrine wake *)` | Ask to be woken later ([Wake-ups](guide/scheduling/wake-ups.md)) |
+| `Bash(vitrine wake *)` | Ask to be woken later ([Wake-ups](guide/scheduling/wake-ups.md)). `vitrine wake-check`, which has Vitrine run a command, has no rule |
 | `Bash(vitrine session sleep *)` | Put itself to sleep once its turn has ended; the command takes no other session |
 | `Bash(vitrine session archive --why *)` | Archive itself once its turn has ended; `--why` is refused with another session's id, and `session archive <id>` and `session stop` have no rule |
 | `Bash(vitrine remind *)` | Set a reminder for you |
@@ -144,7 +144,7 @@ What Vitrine runs on your Claude plan, through your own `claude` login. Every se
 | The master agent, a chat about all your sessions | **Master** (Master): on, with Sonnet. **Master acts**: When spoken to. **Check-ins**: off | Only a few notes from a conversation when you start a new one (about $0.001) | **Master daily limit**: $3 |
 | Ask: a question to a session that adds nothing to its conversation | **Spend per question** and **Spend per day, all questions** (Sessions) | No, only when you ask one | $1 a question, $5 a day |
 | Carries on a session that the computer's sleep stopped in the middle of an answer | **Carry on after the Mac slept** (Scheduling): Only while the cache is still valid | Yes, one prompt | **Spend per wake-up**: $5 |
-| Wake-ups: a session asks to be woken later and goes on then | **Let Vitrine wake and start sessions by itself** (Scheduling): on | Yes, when a session has set one. It needs no permission prompt for that | 5 in a row, 12 a session a day, 40 a day in all; $5 each, $25 a day |
+| Wake-ups: a session asks to be woken later, at a time or once something has happened, and goes on then | **Let Vitrine wake and start sessions by itself** (Scheduling): on | Yes, when a session has set one. It needs no permission prompt for that, but for one that waits on a command (`vitrine wake-check`) | 5 in a row, 12 a session a day, 40 a day in all; $5 each, $25 a day |
 | Routines: sessions on a schedule | The same setting: on | Only routines you added or accepted; a new install has none | 30 runs a day, 60 minutes and $5 a run, the same $25 a day |
 | Audits once a month what Claude Code is told here: your instructions and skills, and those of the three projects you use most, with Sonnet. It changes nothing | **Prompt audit** (Improvements): on | Yes, once a calendar month, the first time about ten minutes after the server starts | $1.50 a folder, $5 an audit, less what the week's reviews spent |
 | Reviews the improvements that sessions suggest | **Review suggestions** (Improvements): off, with Opus | Only once you turn it on | $1.50 a batch, 4 batches and $5 a week |

@@ -13,7 +13,7 @@ import { FRESH_WINDOW_MS, sessionCaches } from './cache.ts';
 import { hookPointFile, sessionContext } from './compact.ts';
 import type { Db } from './db.ts';
 import { deriveTicket } from './derive.ts';
-import { withSdkStatus } from './hosted.ts';
+import { getHosted, withSdkStatus } from './hosted.ts';
 import { iconField } from './icon-store.ts';
 import { carriesOn } from './limit-stop.ts';
 import { limitSwitches } from './limit-wake.ts';
@@ -359,7 +359,7 @@ export function withBoardFacts(
       autoAccept: accepting.get(s.id) ?? null,
       ...iconField(row?.icon),
       wakeUps: (wakes.get(s.id) ?? []).map((w) => ({
-        ...wakeView(w),
+        ...wakeView(w, (id) => getHosted(db, id)?.title ?? null),
         forecast: wakeForecast(w, { state: s.state, cache, context }),
       })),
       selfControl: selfs.get(s.id) ?? null,

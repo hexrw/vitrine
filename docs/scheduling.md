@@ -11,7 +11,8 @@ A session Vitrine runs can ask to be woken at a time with a note to itself (`vit
 | Rules | `src/core/schedule.ts` | Plain functions: the caps a new wake-up meets (`newWakeRefusal`), how it will wake given the context and the cache (`wakePlan`), what a due entry does at a tick (`decide`), lateness, the clock's gaps, the marker |
 | Store | `src/core/schedule-store.ts`, tables `schedules`, `schedule_runs`, `clock_gaps` (migration 30) | Entries, what happened each time one came due, when the clock stopped; every change of state through one conditional update (`moveEntry`, `deliver`) |
 | Times | `src/shared/when.ts` | `--in` durations and `--at` times: a fixed grammar with a table of tests |
-| Command | `src/cli/wake.ts` | `vitrine wake`: set, `--list`, `--cancel` |
+| Command | `src/cli/wake.ts`, `wake-when.ts` | `vitrine wake`: set, `--list`, `--cancel`; `vitrine wake-check`; what may be waited for, and the first look |
+| Waits | `src/core/wake-when.ts` (the stored form, the pace, the words), `wake-look.ts` (one look), `wake-forge.ts` (what gh and glab are asked and how they answer), `src/server/wake-waits.ts` (the looks on the clock's tick) | [Waiting for something to happen](#waiting-for-something-to-happen) |
 | Clock | `src/server/scheduler.ts` | The tick, delivering through the daemon, sleeping a session for its wake-up, the owner's touch, the spend, Wake now and Cancel |
 | Routes | `src/server/schedule-routes.ts` | `POST /api/hosted-sessions/wake-ups/:id/cancel` and `.../now`, on the terminals bridge (its checks) |
 | Hooks | `src/hooks/wake.ts`, called from `src/cli/hook.ts` | A wake-up's prompt said for what it is; notes queued for the next prompt; spend notes |
@@ -33,12 +34,14 @@ vitrine wake --in 2h "Check whether the deploy of PR 412 finished; if green, run
 vitrine wake --at "tomorrow 9:00" "The API limit has reset: rerun the import"
 vitrine wake --in 3h --as compacted "Answer the review" <<'END_HANDOFF' ... END_HANDOFF
 vitrine wake --at 18:00 --as branch "Check the nightly import and write down what failed"
+vitrine wake --when-pr 412 "Fix the failed checks"       # or --when-run, --when-file, --when-session
+vitrine wake-check "test -s out/report.csv" "Read the report"
 vitrine wake --list [--all] [--json]
 vitrine wake --cancel w-3f2a9c1d | all
 ```
 
 - **Who.** The session it runs in, found through `$VITRINE_TERMINAL`, and only itself: no session can wake another, and `--cancel` and `--list` see its own only. A session Vitrine does not run (a plain terminal, herdr, the desktop app) cannot be woken: the command exits 3 and says so; with `--remind-owner` the note goes to the owner's Inbox at the time (`wake-owner`).
-- **Exit status.** 0 set, 2 refused by a cap or the switch (the answer names the setting and how to see it), 3 not hosted, 1 anything else.
+- **Exit status.** 0 set, 2 refused by a cap or the switch (the answer names the setting and how to see it), 3 not hosted, 4 nothing set since what it waits for has happened already, 1 anything else.
 - **The row.** The command writes it itself, as `vitrine notify` does; the server's next tick reads it.
 - **Times.** `--in`: `45m`, `2h`, `1d`, `1h30m`, or the same in words (`6 minutes`, `1 hour 30 min`, `2 days`, `1 week`; `min`, `hr`, `hrs` too) (`90s` is refused by the shortest delay). `--at`: `14:00` and `2pm` (the next time the clock shows it), `today 18:00`, `tomorrow 9`, `fri 14:30`, `17 dec 10:00`, `2026-12-17 09:00`, an ISO time with its zone, `in 2h`. Local time; a time a daylight-saving change skips runs at the first valid time after it.
 - **Permission.** `vitrine hooks install` writes `Bash(vitrine wake *)`, `Bash(vitrine remind *)` and `Bash(vitrine routine *)` beside `Bash(vitrine compact *)`, so none of these commands ever stops at a permission prompt (inside a session `vitrine routine` only lists, shows and proposes; a proposal runs nothing until the owner accepts it).
@@ -67,6 +70,35 @@ Woken as it is (412k is under the 500k threshold). This session sleeps when your
 Cheaper: --as compacted (compacts once your turn ends, your note kept in the handoff; a handoff on standard input keeps more) or --as fresh (a new session in this folder gets your note and handoff).
 Pending for this session: 1 of 3. Chain: 2 of 5. vitrine wake --cancel w-3f2a9c1d takes it back.
 ```
+
+### Waiting for something to happen
+
+A wake-up can wait for a thing in place of a time. No model runs meanwhile: the server looks, on the clock's own tick, and the session is woken when it has happened.
+
+| Asked with | Happens when | Looked at |
+|---|---|---|
+| `--when-pr N [checks\|merged\|comment]` | the pull request's checks have ended (some, and none runs), it is merged, or somebody commented or reviewed since; a branch's name for the checks of its newest commit | once a minute, `gh` or `glab` by the folder's `origin` |
+| `--when-run ID` | the CI run, or GitLab pipeline, has ended | the same |
+| `--when-session ID [idle\|ended\|waiting]` | another session Vitrine runs rests, does not run any more, or waits for an answer | every tick |
+| `--when-file PATH` | the file appears, or changes when it is there already | every tick (`stat`) |
+| `vitrine wake-check "COMMAND"` | the command exits 0 | every minute, or `--every` (30 seconds at least) |
+
+- **Its last moment** is `--by` (a length of time or a time; 12 hours without it, 7 days at most, and never past `wakeMaxDays`). The session is woken then anyway, told it did not happen, and the Inbox says so (`wake-nothing`). What cannot happen any more (a pull request closed without being merged) wakes it at once.
+- **One entry.** The wait is JSON in the entry's `condition` (`WakeWait`); `next_at` is its last moment until it has happened, then now, and from there on it is a wake-up due like any other: the same caps, waiting, holding, sleeping and spend. It counts once toward the day's however long it waits. A build that cannot read a condition wakes the session at its last moment.
+- **The first look is the command's.** Something mistyped, a missing tool or login is refused at once with why; what has happened already sets nothing and says so (exit 4).
+- **The pace.** After every ten looks at a command or a forge the gap doubles, up to five minutes (`lookGap`). At most three of those looks run at once, 20 seconds each, and the tick never waits for one. What a look saw is kept with the entry, so a restart goes on where it was, and after the Mac slept each wait gets one look, not one for each it missed. One whose last moment passed meanwhile is looked at once more before it is told that it did not happen. A look that could not be made (no network, a tool that failed) is no answer: it is kept as trouble, shown, and made again.
+- **Sleeping.** What it waits for may come any moment, so a session woken as it is stays up while its cache lives and sleeps only then; `wakePlan` counts the cache at the last moment, the dearest it can be.
+- **What it is told.** Behind the marker: what it waited for, what was seen, and its note. What was seen is data: a commenter's login or a check's name is cut and cleaned, a comment's words are never passed on, and of another session it hears that session's state and nothing else.
+- **A file** must be in the session's folder, or in the checkout it stands in when that is a worktree of the same repository, once every link is followed, at each look.
+- **With scheduling off** nothing is looked at.
+- **A session moved to another computer** goes on waiting for a pull request or a run there. A file, another session and a check command are the first computer's (and nobody allowed the command on the second): such a wait ends on arrival, and the session is told to set it again.
+
+A check command runs later and again and again, without anyone at the prompt, so:
+
+- It has a command of its own, `vitrine wake-check`. Every install allows `Bash(vitrine wake *)`, and an allow rule must not let a command run another one; `wake-check` has no rule, so Claude Code asks as for any command. `vitrine wake --when-exit` only says so.
+- Refused when it is set: what the never list holds (`NEVER` in `src/core/auto-accept.ts` and the owner's own `autoAcceptNever`), `claude`, and heavy work while the heavy slot is on.
+- It runs as `/bin/sh -c`, no profile read, in the session's folder, with the few variables a script routine gets (`KEPT_ENV`), the session's own `PATH`, and the session's markers (`$VITRINE_TERMINAL`, `$CLAUDE_CODE_SESSION_ID`). What it leaves running is killed when it ends.
+- Nothing it runs passes for the owner. The guards find who asks by the `claude` process above the caller, and a command the server starts has none, so the server names its process as the session's while it runs (`startedFor` in `src/core/vault/caller.ts`).
 
 ## The clock
 
@@ -187,11 +219,12 @@ The prompt hook (`wakePromptNote`) recognises a prompt that begins with the mark
 ## The owner
 
 - **Row**: its tooltip and its description for a screen reader say when, how, the note, what it will re-read and cost, and its state when due or held (`wakeUpMark`). The cost is the server's forecast (`wakeForecast`): nothing for fresh, unknown while a compaction is to come, the context at a warm read while the session stays up and the cache will still be alive, else the context at a cache write's price.
+- **One that waits for something** says so on the second line of the row and the card, "Waits for the checks of pull request 12, until 03:00", with the mark "until 03:00"; the Scheduled block adds the last look and the check command. Its Cancel is "Cancel what it waits for".
 - **Bar**: the same, with "re-reads 420k ($1.70)".
 - **Session page**: a Scheduled block with each wake-up's note, who set it and when, how it wakes, its chain and cost, and Wake now and Cancel as buttons.
 - **Menus**: "Wake now with its note" (whatever the caps and the switch; disabled while it works or waits on the owner) and "Cancel the wake-up at 14:00" in the row's menu, the bar's and the palette (`web/src/lib/session-menu.ts`).
 - **To do**: what waits for the owner here is on its open list too (`automation`, from `automationWaiting` in `src/core/todo.ts`, read from what is stored): a routine proposed, one paused by its failures, a routine whose newest run was missed under its rule `ask` in the last three days, a wake-up held, a carry-on held. Each names what it is about, so its buttons are the acts of its own page (Accept, Resume, Run now, Wake now, Carry on); `POST /api/todo/leave` leaves a missed run (it becomes skipped, "you left it") or a held carry-on. They count in "Needs you" ([web.md](web.md)).
-- **Inbox**: `wake-held` (not delivered: a cap, scheduling off, missed over a week, running elsewhere, the daemon refused; with the note), `wake-limit` (a woken session reached its spend cap), `wake-owner` (a session Vitrine does not run asked to be woken), `after-sleep` (a carry-on after the Mac slept held for the owner).
+- **Inbox**: `wake-held` (not delivered: a cap, scheduling off, missed over a week, running elsewhere, the daemon refused; with the note), `wake-limit` (a woken session reached its spend cap), `wake-nothing` (what a session waited for did not happen by its last moment; it was woken all the same), `wake-owner` (a session Vitrine does not run asked to be woken), `after-sleep` (a carry-on after the Mac slept held for the owner).
 - **Chat**: a wake-up's prompt shows as "Its own wake-up, asked for at 12:02, due 14:00" with the note, never as "You".
 - `vitrine wake --list --all` lists every pending one.
 
@@ -220,7 +253,7 @@ Every one `helper: 'never'`; `vitrine settings set` refuses them from inside a C
 
 ## Tests
 
-`tests/schedule.test.ts` (the rules and the time parser: the caps, the context rule's table, the due table, lateness, gaps, the marker, a daylight-saving gap), `tests/wake-command.test.ts` (the command's forms and refusals), `tests/scheduler.test.ts` (the clock against a fake daemon and a moved clock: deliveries, waits, holds, caps, gaps, restarts, sleeping, the owner's touch, fresh, notify, the routes), `tests/wake-branch.test.ts` (in a branch: the copy at the time, its failures, the caps across it), `tests/wake-hook.test.ts` (what the hooks say), `tests/model.test.ts` (the upgrade), `web/src/lib/wake-ups.test.ts`, `session-menu.test.ts`, `menus.test.ts`, and `tests/e2e/wake-ups.e2e.ts`, where the e2e server ticks every 500 ms and moves its clock by what the spec writes to `clock-skew` (`VITRINE_TEST_CLOCK`).
+`tests/schedule.test.ts` (the rules and the time parser: the caps, the context rule's table, the due table, lateness, gaps, the marker, a daylight-saving gap), `tests/wake-command.test.ts` (the command's forms and refusals), `tests/scheduler.test.ts` (the clock against a fake daemon and a moved clock: deliveries, waits, holds, caps, gaps, restarts, sleeping, the owner's touch, fresh, notify, the routes), `tests/wake-branch.test.ts` (in a branch: the copy at the time, its failures, the caps across it), `tests/wake-hook.test.ts` (what the hooks say), `tests/wake-when.test.ts` (waits: the words, the pace, the forges' answers, files, other sessions, a check's environment and refusals), `tests/wake-waits.test.ts` (waits on the clock), `tests/wake-when-command.test.ts` (waits as the command sets them), `tests/model.test.ts` (the upgrade), `web/src/lib/wake-ups.test.ts`, `session-menu.test.ts`, `menus.test.ts`, and `tests/e2e/wake-ups.e2e.ts`, where the e2e server ticks every 500 ms and moves its clock by what the spec writes to `clock-skew` (`VITRINE_TEST_CLOCK`).
 
 ## Reminders and events
 

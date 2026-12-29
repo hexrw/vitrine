@@ -48,6 +48,7 @@ import { homeDir } from '../core/paths.ts';
 import { heldWhy } from '../core/plan-share.ts';
 import { fireReminders, type Raised, timePrefs } from '../core/reminders.ts';
 import {
+  clock,
   clockGap,
   coldCost,
   decide,
@@ -90,6 +91,7 @@ import { tellHeld } from '../core/start-held.ts';
 import { ensureSession, getSession } from '../core/store.ts';
 import { timed } from '../core/timed.ts';
 import { copiedSpendUsd, freshSpend } from '../core/usage-tail.ts';
+import { openWait, resultWords, waitWords, wakeWords } from '../core/wake-when.ts';
 import { withLifecycle } from '../daemon/archive.ts';
 import { call, DaemonUnavailable, hello } from '../daemon/client.ts';
 import {
@@ -110,6 +112,7 @@ import { storedPlan } from './plan-gate.ts';
 import { RoutineRunner, type RoutineRunnerOptions } from './routine-runner.ts';
 import type { SelfControl } from './self-control.ts';
 import { startKind } from './start-kind.ts';
+import { WakeWaits, type WakeWaitsOptions } from './wake-waits.ts';
 
 /** What the scheduler asks of the session daemon: calls every daemon has. */
 export interface SchedulerDaemon {
@@ -162,6 +165,8 @@ export interface SchedulerOptions {
   index?: (sessionId: string, cwd: string | null) => void;
   /** Copies a session into a branch and starts it (branchSession); tests hand their own daemon's. */
   branch?: (asked: BranchAsked) => Promise<HostedBranchResponse>;
+  /** Looks once at what a wake-up waits for (lookAt); tests hand their own. */
+  look?: WakeWaitsOptions['look'];
   /** How routines run their commands (tests shorten the deadline's minute). */
   routines?: Pick<RoutineRunnerOptions, 'run' | 'env' | 'minuteMs' | 'graceMs'>;
   /** Carrying on a session the Mac's sleep stopped mid-response (src/server/after-sleep.ts). */
@@ -261,6 +266,7 @@ export class Scheduler {
   #ticking = false;
   #inflight = new Map<string, Promise<void>>();
   readonly #routines: RoutineRunner;
+  readonly #waits: WakeWaits;
   readonly #afterSleep: SchedulerOptions['afterSleep'];
   readonly #selfControl: SchedulerOptions['selfControl'];
   readonly #limitCarryOn: SchedulerOptions['limitCarryOn'];
@@ -287,6 +293,23 @@ export class Scheduler {
     this.#settleMs = options.settleMs ?? 1000;
     this.#branch = options.branch ?? ((asked) => branchSession({ db: options.db }, asked));
     this.#checkIns = options.checkIns;
+    this.#waits = new WakeWaits({
+      db: this.#db,
+      now: this.#now,
+      live: this.#live,
+      notify: () => this.#notify(),
+      nothing: (entry, wait) => {
+        const row = entry.targetId ? getHosted(this.#db, entry.targetId) : null;
+        this.#raise({
+          kind: 'wake-nothing',
+          title: `Waited for nothing: ${row?.title ?? 'a session'}`,
+          body: `It waited for ${waitWords(wait.on)}. ${resultWords(wait, (at) => this.#clockText(at))}\n\nIt is woken with its note all the same: ${entry.note ?? ''}`,
+          sessionId: entry.sessionId,
+          key: `wake-nothing:${entry.id}`,
+        });
+      },
+      ...(options.look ? { look: options.look } : {}),
+    });
     // Routines share the clock, the daemon, the spend and the caps of scheduled work.
     this.#routines = new RoutineRunner({
       db: this.#db,
@@ -336,12 +359,17 @@ export class Scheduler {
   async stop(): Promise<void> {
     if (this.#timer) clearInterval(this.#timer);
     this.#timer = null;
+    await this.#waits.stop();
     await this.settle();
   }
 
   /** Waits for the notes being typed now (tests, and stopping). */
   async settle(): Promise<void> {
-    await Promise.allSettled([...this.#inflight.values(), this.#routines.settle()]);
+    await Promise.allSettled([
+      ...this.#inflight.values(),
+      this.#routines.settle(),
+      this.#waits.settle(),
+    ]);
   }
 
   #lastTick(): number | null {
@@ -420,8 +448,8 @@ export class Scheduler {
       } catch (error) {
         console.error('vitrine: carrying on after a plan limit:', error);
       }
-      const open = openWakes(this.#db, null);
-      if (open.length === 0 && openRuns(this.#db).length === 0) return report;
+      const all = openWakes(this.#db, null);
+      if (all.length === 0 && openRuns(this.#db).length === 0) return report;
       let views: HostedSession[];
       let daemon = true;
       try {
@@ -434,11 +462,26 @@ export class Scheduler {
       const byId = new Map(views.map((v) => [v.id, v]));
       let changed = false;
       // Entries whose session is gone are cancelled at once.
-      for (const entry of open) {
+      for (const entry of all) {
         if (entry.action === 'wake' && entry.targetId && !getHosted(this.#db, entry.targetId)) {
           changed = cancelEntry(this.#db, entry.id, 'vitrine', 'gone', now) || changed;
         }
       }
+      // What wake-ups wait for (src/server/wake-waits.ts): one that has happened is due below.
+      const waited = await this.#waits
+        .tick(all, {
+          now,
+          settled,
+          on: wakeLimits(getSettings(this.#db)).on,
+          byId: daemon ? byId : null,
+          moving: underWay(this.#db),
+        })
+        .catch((error: unknown) => {
+          console.error(error);
+          return false;
+        });
+      changed = waited || changed;
+      const open = waited ? openWakes(this.#db, null) : all;
       // The sessions woken and not touched since, and those due: read now, page or not.
       for (const run of openRuns(this.#db)) {
         if (run.sessionId)
@@ -489,6 +532,14 @@ export class Scheduler {
       if (row.keepAwake === 1 || (view.viewers ?? 0) > 0) continue;
       // The owner came back since it asked: they use it, it stays up.
       if (Math.max(row.lastAttachedAt ?? 0, view.inputAt ?? 0) > entry.createdAt) continue;
+      // What it waits for may happen any moment: it stays up while its cache lives, and the wake is
+      // cheap till then.
+      if (
+        openWait(entry) &&
+        (p.as === 'same' || p.as === 'compacted') &&
+        (withTranscript(view).cache?.expiresAt ?? 0) > now
+      )
+        continue;
       if (p.compactRequest) {
         const request = getRequest(this.#db, p.compactRequest);
         if (request && (request.state === 'waiting' || request.state === 'compacting')) continue;
@@ -622,7 +673,11 @@ export class Scheduler {
     report: TickReport,
   ): Promise<boolean> {
     const due = openWakes(this.#db, null).filter(
-      (e) => (e.state === 'active' || e.state === 'queued') && (e.nextAt ?? Infinity) <= now,
+      (e) =>
+        (e.state === 'active' || e.state === 'queued') &&
+        (e.nextAt ?? Infinity) <= now &&
+        // Past its last moment, but the last look is still to come.
+        !openWait(e),
     );
     if (due.length === 0) return false;
     // Those of a session on its way to another computer wait: they fire where it then is.
@@ -786,6 +841,11 @@ export class Scheduler {
     return clockText(at, timePrefs(getSettings(this.#db)));
   }
 
+  /** An entry's note for a notification, with what it waited for and how that ended. */
+  #itsNote(entry: ScheduleRow): string {
+    return wakeWords(entry, (at) => this.#clockText(at), 'owner');
+  }
+
   #hold(entry: ScheduleRow, why: ScheduleWhy, now: number): void {
     if (!moveEntry(this.#db, entry.id, ['active', 'queued'], 'held', { why }, now)) return;
     const title = entry.targetId
@@ -795,7 +855,7 @@ export class Scheduler {
     this.#raise({
       kind: 'wake-held',
       title: `Wake-up held: ${title}`,
-      body: `${wakeHeldWords(why)} Due ${this.#clockText(entry.nextAt ?? now)}.${setting ? ` (${setting})` : ''}\n\nIts note: ${entry.note ?? ''}\n\nWake now or Cancel from the session’s menu.`,
+      body: `${wakeHeldWords(why)} Due ${this.#clockText(entry.nextAt ?? now)}.${setting ? ` (${setting})` : ''}\n\n${this.#itsNote(entry)}\n\nWake now or Cancel from the session’s menu.`,
       sessionId: entry.sessionId,
       key: `wake-held:${entry.id}`,
     });
@@ -852,7 +912,7 @@ export class Scheduler {
     this.#raise({
       kind: 'wake-owner',
       title: `${title ? `Session ${title}` : 'A session'} asked to be woken now`,
-      body: `It does not run in Vitrine, so nothing can wake it: pass its note on, or open it and type.\n\nIts note: ${entry.note ?? ''}\n\nAsked at ${this.#clockText(entry.createdAt)}, due ${this.#clockText(entry.nextAt ?? now)}.`,
+      body: `It does not run in Vitrine, so nothing can wake it: pass its note on, or open it and type.\n\n${this.#itsNote(entry)}\n\nAsked at ${this.#clockText(entry.createdAt)}, due ${this.#clockText(entry.nextAt ?? now)}.`,
       sessionId: entry.sessionId,
       key: `wake-owner:${entry.id}`,
     });
@@ -908,6 +968,7 @@ export class Scheduler {
       },
       p.as,
     );
+    const words = wakeWords(entry, clock);
     try {
       if (p.start) {
         const made = await this.#startHeld(entry, p.start);
@@ -919,7 +980,7 @@ export class Scheduler {
       if (branch) {
         const { session: made } = await this.#branch({
           ref: row.id,
-          prompt: `${marker} ${entry.note ?? ''}`,
+          prompt: `${marker} ${words}`,
           wake: entry.id,
         });
         const copy = made.claudeSessionId;
@@ -944,7 +1005,7 @@ export class Scheduler {
           hello: ask,
         });
         const lines = [
-          `${marker} ${entry.note ?? ''}`,
+          `${marker} ${words}`,
           `You start fresh in place of session "${row.title ?? row.cwd}"${sid ? ` (${sid})` : ''}, which asked for this wake-up and stays as it was.`,
           p.handoff ? `Its handoff: ${p.handoff}: read it first.` : null,
           sid ? `Its card: vitrine card --session ${sid}` : null,
@@ -958,7 +1019,7 @@ export class Scheduler {
         updateRun(this.#db, run.id, { hostedId: made.id, startedAt: this.#now() });
         return made;
       }
-      const after = await this.#daemon.prompt(row.id, `${marker} ${entry.note ?? ''}`);
+      const after = await this.#daemon.prompt(row.id, `${marker} ${words}`);
       updateRun(this.#db, run.id, { startedAt: this.#now() });
       if (hasTerminal(row)) await this.#submitted(row.id, entry.id);
       return after;
@@ -969,7 +1030,7 @@ export class Scheduler {
       this.#raise({
         kind: 'wake-held',
         title: `Wake-up held: ${row.title ?? 'a session'}`,
-        body: `${wakeHeldWords('failed', branch)} ${message.slice(0, branch ? 500 : 200)}\n\nIts note: ${entry.note ?? ''}\n\nWake now or Cancel from the session’s menu.`,
+        body: `${wakeHeldWords('failed', branch)} ${message.slice(0, branch ? 500 : 200)}\n\n${this.#itsNote(entry)}\n\nWake now or Cancel from the session’s menu.`,
         sessionId: sid,
         key: `wake-held:${entry.id}`,
       });
