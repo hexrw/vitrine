@@ -84,6 +84,8 @@ import { useColdConfirm } from '@/features/chat/cold-confirm';
 import { ComposerMenu, type MenuChoice, useMenuChoices } from '@/features/chat/composer-menu';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { dialogOpen } from '@/features/shortcuts/registry';
+import { DropHere } from '@/features/spring/drop-here';
+import { useBoxDrops } from '@/features/spring/spring-store';
 import { VoiceButton } from '@/features/voice/voice-button';
 import { usePhoneLayout } from '@/hooks/use-phone';
 import { readStored, writeStored } from '@/hooks/use-stored';
@@ -811,6 +813,15 @@ export function PromptBox({
       },
     });
   };
+
+  // Let go on this session's card in the list (features/spring/): the same as on the box.
+  useBoxDrops(box.attach ? hostedId : null, {
+    take: ({ given, known }) => takeDrop(given, known),
+    takeOut: (names, words) => {
+      for (const chip of files) if (chip.name && names.includes(chip.name)) removeFile(chip);
+      if (words) dropActions.current.toCopies(words);
+    },
+  });
 
   // A session after @ (the Master page): picked, it leaves the text and shows as a chip.
   const mention = focused && sessions ? mentionAt(text, caret) : null;
@@ -1716,6 +1727,7 @@ export function PromptBox({
       }}
     >
       <SkipToBox />
+      {box.attach && hostedId && <DropHere hostedId={hostedId} />}
       {menuToken && (
         <ComposerMenu
           id={menuId}

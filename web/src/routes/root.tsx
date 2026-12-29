@@ -50,6 +50,8 @@ import { barePage, shellParts } from '@/lib/phone';
 // The Sessions list in the column on the other pages: the Sessions page's chunk, after the first
 // paint (features/terminal/sessions-host.tsx).
 const SessionsHost = lazy(() => import('@/features/terminal/sessions-host'));
+// A file dragged over the window (features/spring/spring-host.tsx): after the first paint too.
+const SpringHost = lazy(() => import('@/features/spring/spring-host'));
 
 /** The list's width on a wide screen, as the owner dragged it, else its own; and the rail's. */
 function useColumnWidth(): [number, (px: number | null) => void, number] {
@@ -204,6 +206,9 @@ export function RootLayout(): ReactNode {
           <ErrorHosts />
           <Suspense fallback={null}>
             <SessionsHost />
+          </Suspense>
+          <Suspense fallback={null}>
+            <SpringHost />
           </Suspense>
         </>
       }

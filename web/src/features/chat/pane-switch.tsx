@@ -16,6 +16,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { useStored } from '@/hooks/use-stored';
 import { CHAT } from '@/lib/glossary-chat';
 import { rovingStep } from '@/lib/keys';
+import { springs } from '@/lib/spring-open';
 import { cn } from '@/lib/utils';
 
 export type PaneView = SessionDefaultView;
@@ -124,6 +125,7 @@ export function PaneSwitch({
       )}
       <ToggleGroupItem
         value="chat"
+        {...(view === 'chat' ? {} : springs('chat'))}
         onKeyDown={onKeyDown}
         aria-keyshortcuts={keyOf('chat')}
         title={keyOf('chat') ? `${CHAT.chat} (${CHAT.switchKey})` : CHAT.chat}
