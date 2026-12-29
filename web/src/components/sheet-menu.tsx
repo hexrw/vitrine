@@ -1,13 +1,15 @@
 // A menu drawn as a bottom sheet, on a phone (docs/web.md, "On a phone"): the same entries of
 // lib/row-menu.ts, in the same groups and under the same names, run by the same functions, each a
-// button at least 44 px tall; a submenu's entries listed under its name; a disabled entry still
-// there and saying why. The stock Sheet (components/ui/sheet.tsx), which the first load already
+// button 48 px tall, on a card a group, and Cancel on one of its own under them, which stays in view
+// while they scroll; a submenu's entries listed under its name; a disabled entry still there and
+// saying why. The stock Sheet (components/ui/sheet.tsx), which the first load already
 // carries for the sidebar's drawer. Inside it MenuEntries (row-menu.tsx) draws these buttons in
 // place of menu items, so every menu built from MenuEntries becomes a sheet with nothing else.
 import { Check, type LucideIcon } from 'lucide-react';
 import { createContext, type ReactNode, useContext } from 'react';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { PHONE } from '@/lib/glossary';
 import { grouped, type MenuEntry } from '@/lib/row-menu';
 import { cn } from '@/lib/utils';
 
@@ -36,9 +38,11 @@ export function SheetMenu({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         side="bottom"
+        showCloseButton={false}
         data-sheet-menu=""
+        data-sheet-grouped=""
         aria-describedby={undefined}
-        className="max-h-[85dvh] gap-0 overflow-y-auto rounded-t-2xl pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+        className="max-h-[85dvh] gap-0 rounded-t-2xl pb-[max(0.75rem,env(safe-area-inset-bottom))]"
         onCloseAutoFocus={(event) => {
           // An entry that handed the focus on (a dialog, a field) keeps it there.
           const active = document.activeElement;
@@ -47,11 +51,23 @@ export function SheetMenu({
           }
         }}
       >
-        <SheetHeader className="pb-1">
-          <SheetTitle className="truncate pr-8">{label}</SheetTitle>
+        <SheetHeader className="px-3 pt-4 pb-2.5">
+          <SheetTitle className="grouped-head truncate">{label}</SheetTitle>
         </SheetHeader>
-        <div className="grid px-2 pb-2">
+        <div className="grid min-h-0 grid-cols-[minmax(0,1fr)] gap-3 overflow-y-auto overscroll-contain px-3">
           <InSheet.Provider value={() => onOpenChange(false)}>{children}</InSheet.Provider>
+        </div>
+        <div className="shrink-0 px-3 pt-3">
+          <div className="grouped">
+            <Button
+              variant="ghost"
+              data-sheet-cancel=""
+              className="grouped-row h-12 w-full font-semibold text-base focus-visible:ring-inset"
+              onClick={() => onOpenChange(false)}
+            >
+              {PHONE.cancel}
+            </Button>
+          </div>
         </div>
       </SheetContent>
     </Sheet>
@@ -81,12 +97,16 @@ export function SheetEntries<Id extends string>({
     run(entry.id, entry.arg);
   };
   return (
-    <div className="grid border-b py-1 last:border-b-0">
-      {heading && <p className="px-3 pt-1 pb-1 text-muted-foreground text-xs">{heading}</p>}
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
+      {heading && (
+        <p className="grouped-head -mb-1.5 font-semibold text-muted-foreground text-xs">
+          {heading}
+        </p>
+      )}
       {about && about.length > 0 && (
         <p
           data-row-about=""
-          className="mb-1 whitespace-pre-line border-b px-3 pb-2 text-muted-foreground text-xs"
+          className="grouped-head -mb-1 whitespace-pre-line text-muted-foreground text-xs"
         >
           {about.join('\n')}
         </p>
@@ -95,12 +115,12 @@ export function SheetEntries<Id extends string>({
         <div
           // biome-ignore lint/suspicious/noArrayIndexKey: the groups keep their order
           key={i}
-          className={cn('grid', i > 0 && 'mt-1 border-t pt-1')}
+          className="grouped grid"
         >
           {group.map((entry) =>
             entry.sub && !entry.disabled ? (
-              <div key={`${entry.id}:${entry.arg ?? ''}`} className="grid">
-                <p className="px-3 pt-2 pb-1 font-medium text-muted-foreground text-xs">
+              <div key={`${entry.id}:${entry.arg ?? ''}`} className="grouped-row grid">
+                <p className="px-3 pt-2 pb-1 font-semibold text-muted-foreground text-xs">
                   {entry.label}
                 </p>
                 {entry.sub.map((sub) => (
@@ -146,7 +166,7 @@ function SheetItem<Id extends string>({
       aria-disabled={off || undefined}
       aria-pressed={entry.checked}
       className={cn(
-        'h-auto min-h-11 w-full justify-start gap-3 whitespace-normal px-3 py-2 text-left font-normal text-base',
+        'grouped-row h-auto min-h-12 w-full justify-start gap-3 whitespace-normal px-3 py-2 text-left font-normal text-base focus-visible:ring-inset',
         off && 'opacity-60',
         danger && 'text-destructive hover:text-destructive',
       )}

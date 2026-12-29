@@ -2232,10 +2232,14 @@ html[data-phone]
   position: absolute;
   top: -1px;
   right: 0;
-  left: 0.75rem;
+  left: var(--grouped-line, 0.75rem);
   height: 1px;
   background: var(--border);
   pointer-events: none;
+}
+/* A row that is a button fills the card from edge to edge. */
+.grouped-row[data-variant][data-size] {
+  border-radius: 0;
 }
 /* A phone's one group is a page of its own: its name is in the bar, so its heading stays for a
    screen reader and the focus alone. */
@@ -2320,4 +2324,15 @@ html:not([data-phone]) [data-chat-view] {
 /* On a phone the line that tells of it has the corner of the box under it. */
 html[data-phone] [data-card-line][data-variant][data-size] {
   border-radius: 1rem;
+}
+
+/*
+ * A phone's sheet of actions: grouped as Settings is, on a ground of its own; the line between two
+ * rows starts after their icon.
+ */
+[data-sheet-grouped] {
+  --background: var(--sheet-ground);
+  --grouped-card: var(--sheet-card);
+  --card-edge: var(--glass-line);
+  --grouped-line: 2.75rem;
 }

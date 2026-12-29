@@ -87,6 +87,14 @@ const ACTION: Record<Exclude<MoreAction, 'theme'>, { label: string; icon: Lucide
 const COUNT =
   'pointer-events-none absolute -top-1.5 right-auto left-[1.125rem] h-4 min-w-4 rounded-sm px-1 font-mono font-normal text-[0.6875rem] leading-4';
 
+// The More sheet's groups: a card each, its name over the words, a row of 48 px an entry.
+const MORE_HEADING = 'grouped-head font-semibold text-muted-foreground text-xs';
+const MORE_ROW =
+  'grouped-row h-auto min-h-12 w-full justify-start gap-3 whitespace-normal px-3 py-2 text-left font-normal text-base focus-visible:ring-inset';
+
+/** The one menu of the session the page shows, in its bar. */
+const SESSION_MENU = '[data-session-menu]';
+
 /** Whether the on-screen keyboard is up, as the visual viewport says. */
 function useKeyboardUp(): boolean {
   const [up, setUp] = useState(false);
@@ -131,6 +139,8 @@ export function PhoneBar(): ReactNode {
   const saveSetting = useSaveSetting();
   const theme = settings?.theme ?? 'system';
   const [more, setMore] = useState(false);
+  // The page has a session's one menu in its bar, at the top: More, by the thumb, leads to it too.
+  const [sessionMenu, setSessionMenu] = useState(false);
   const moreId = useId();
   const keyboard = useKeyboardUp();
   const landscape = usePhoneLandscape();
@@ -249,7 +259,10 @@ export function PhoneBar(): ReactNode {
                     aria-expanded={more}
                     aria-current={current ? 'page' : undefined}
                     className={look}
-                    onClick={() => setMore(true)}
+                    onClick={() => {
+                      setSessionMenu(document.querySelector(SESSION_MENU) !== null);
+                      setMore(true);
+                    }}
                   >
                     {body}
                   </Button>
@@ -263,21 +276,41 @@ export function PhoneBar(): ReactNode {
         <SheetContent
           side="bottom"
           data-phone-more=""
+          data-sheet-grouped=""
           aria-describedby={undefined}
           className="max-h-[85dvh] gap-0 overflow-y-auto rounded-t-2xl pb-[max(0.5rem,env(safe-area-inset-bottom))]"
         >
-          <SheetHeader className="pb-1">
-            <SheetTitle>{PHONE.moreTitle}</SheetTitle>
+          <SheetHeader className="px-3 pb-2.5">
+            <SheetTitle className="grouped-head">{PHONE.moreTitle}</SheetTitle>
           </SheetHeader>
+          {sessionMenu && (
+            <div className="grid gap-1.5 px-3 pb-4">
+              <h3 className={MORE_HEADING}>{PHONE.thisSession}</h3>
+              <div className="grouped">
+                <Button
+                  variant="ghost"
+                  data-more-session=""
+                  className={MORE_ROW}
+                  onClick={() => {
+                    setMore(false);
+                    // Once this sheet has let go of the focus: the menu is a sheet of its own.
+                    requestAnimationFrame(() =>
+                      document.querySelector<HTMLElement>(SESSION_MENU)?.click(),
+                    );
+                  }}
+                >
+                  <Ellipsis aria-hidden="true" className="size-5" />
+                  {PHONE.sessionMenu}
+                </Button>
+              </div>
+            </div>
+          )}
           {groups.map((group) => (
-            <div key={group.id} className="grid px-2 pb-2">
-              <h3
-                id={`${moreId}-${group.id}`}
-                className="px-3 pt-1 pb-1 text-muted-foreground text-xs"
-              >
+            <div key={group.id} className="grid gap-1.5 px-3 pb-4 last:pb-2">
+              <h3 id={`${moreId}-${group.id}`} className={MORE_HEADING}>
                 {group.id === 'pages' ? PHONE.morePages : PHONE.moreActions}
               </h3>
-              <ul className="grid" aria-labelledby={`${moreId}-${group.id}`}>
+              <ul className="grouped grid" aria-labelledby={`${moreId}-${group.id}`}>
                 {group.entries.map((entry) => {
                   const key = entry.kind === 'page' ? entry.page : entry.id;
                   const { label, icon: Icon } =
@@ -297,7 +330,7 @@ export function PhoneBar(): ReactNode {
                       <Button
                         variant="ghost"
                         data-more-entry={key}
-                        className="h-auto min-h-12 w-full justify-start gap-3 whitespace-normal py-2 text-left text-base"
+                        className={MORE_ROW}
                         onClick={() => choose(entry)}
                       >
                         <Icon aria-hidden="true" className="size-5" />

@@ -534,13 +534,27 @@ test('the header’s menu on a session’s page is a sheet', async ({ page }) =>
   await page.goto(`/s/${SESSIONS.cart.id}`);
   const menu = page.locator('header[data-app-header] [data-session-menu]');
   await expect(menu).toBeVisible();
-  await expect(page.locator('header[data-app-header] [data-header-back]')).toBeVisible();
+  // Back wears the name of the page it leads to, first in the bar, 44 px of it.
+  const back = page.locator('header[data-app-header] [data-header-back]');
+  await expect(back).toHaveText('Sessions');
+  expect((await back.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
   await expect(page.locator('header[data-app-header] [data-pin-session]')).toHaveCount(0);
   await menu.tap();
   const sheet = page.locator('[data-sheet-menu]');
   await expect(sheet).toBeVisible();
   await expect(sheet.locator('[data-sheet-entry="pin"]')).toBeVisible();
   await expect(sheet.locator('[data-sheet-entry="copyLink"]')).toBeVisible();
+  // Cancel, on a card of its own at the sheet's end, in view however long the entries are.
+  const cancel = sheet.getByRole('button', { name: 'Cancel', exact: true });
+  await expect(cancel).toBeInViewport({ ratio: 1 });
+  expect((await cancel.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  await cancel.tap();
+  await expect(sheet).toHaveCount(0);
+  // The same menu by the thumb: More, at the bottom, leads to it while a session shows.
+  await bar(page).locator('[data-bar-entry="more"]').tap();
+  await page.locator('[data-phone-more] [data-more-session]').tap();
+  await expect(sheet).toBeVisible();
+  await expect(sheet.locator('[data-sheet-entry="pin"]')).toBeVisible();
 });
 
 test('a session’s page starts with what matters: no start or cache, one badge on its pull request', async ({

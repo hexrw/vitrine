@@ -344,6 +344,10 @@ export const PHONE = {
   sessionMenu: 'Views and actions',
   /** The views' group in that menu. */
   views: 'View',
+  /** The bar's More while a session is open: the group that leads to its one menu. */
+  thisSession: 'This session',
+  /** Under a sheet of actions, on a card of its own: closes it. */
+  cancel: 'Cancel',
 } as const;
 /**
  * The header's session switcher (features/switcher/): the Sessions list in a popover, shown while
