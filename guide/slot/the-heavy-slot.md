@@ -35,4 +35,6 @@ vitrine slot keep 120      # keep a dev server up to look at
 vitrine slot release
 ```
 
+While this machine is critical, no new session gets a slot: [When this machine is under load](when-the-machine-is-loaded.md).
+
 The helper does not change it.

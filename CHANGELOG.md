@@ -50,6 +50,10 @@ What changed in Vitrine, for the person who installs or updates it. How to updat
 - `vitrine doctor` starts with a verdict: whether Vitrine works, and which of its lines to look at. The timings it printed are behind `--timings`. `vitrine --help` starts with the commands a person runs first.
 - Usage, the Inbox, Everything and the helper say on a new install what will show there, or offer a newcomer's questions. While Tailscale is missing, Settings, Remote access, numbers every step to your phone.
 - When a session writes down that you checked its work, its page now says so as the session's report: "The session says you checked it: looks right". It counts as your check once you press **Confirm** there, and until then the session stays under Waiting for your check. **That is not what I said** takes the report back and tells the session. Checks that sessions wrote down before this update read as reports too; nothing is deleted.
+- **Vitrine knows how loaded this machine is**: fine, strained or critical, from the load per performance core, the system's word on memory and a swap that grows. The foot of the sidebar shows a mark only when it is not fine; **Storage and backup** has the numbers, the last hour and the three busiest programs that sessions started, and `vitrine presence` says it too.
+- **Nothing starts by itself while the machine is critical.** Routines, wake-ups, sessions that sessions or the Master start and the heavy slot for a new session wait, and run once it has room; your Inbox says so once. What you start yourself is never held: New session tells you on a line and starts. Settings, **This machine’s load**, turns it off and sets the lines.
+- Sessions that other sessions, routines and the Master started: at most 6 run at once, and 3 for each of them. One more is refused with the reason. Settings has both numbers, and a cap for all sessions, yours too, which is off.
+- Before a heavy command Claude reads when the machine is strained and what to do about it, and `vitrine slot status` says how loaded it is.
 
 ## 0.3.1
 

@@ -139,6 +139,7 @@ Only when the machine's heavy slot is on: a Vitrine hook granted or refused a he
 - The hook gives a free slot to a session that starts one. Its next heavy commands go through, and its subagents share the hold.
 - Refused, because other sessions hold every slot: run `vitrine slot acquire` with `run_in_background: true`, carry on with light work, and rerun the command once that exits. Never skip or replace the command, and never start it a way the hook does not see. `VITRINE_SLOT=light` in front is only for a command that starts nothing heavy.
 - Start a dev server with `run_in_background: true`: Vitrine records it then, and stops it on release.
+- The hook says that the machine is strained or critical: run one test file at a time and start no agents until `vitrine slot status` says fine. While it is critical a free slot is given to nobody new, and `vitrine session new` starts nothing: wait as above, or run it with `--wait` and `run_in_background: true`.
 - Release the moment the heavy work is done: `vitrine slot release`. Only the session releases; a subagent never does, since the hold is its session's.
 - The user wants the server up to look at: `vitrine slot keep` first (`keep 240`, `keep forever`), `vitrine slot unkeep` when they are done.
 
