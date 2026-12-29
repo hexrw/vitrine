@@ -1837,7 +1837,7 @@ export function TerminalsPage({
                     data-activity-toggle=""
                     aria-pressed={panelOpen}
                     aria-keyshortcuts="a"
-                    className="pointer-coarse:size-11 max-sm:hidden"
+                    className="@max-md/pane:hidden pointer-coarse:size-11 max-sm:hidden"
                     aria-label={PANEL.title}
                     onClick={() => setPanelOpen(!panelOpen)}
                   >
