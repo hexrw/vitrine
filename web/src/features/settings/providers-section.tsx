@@ -50,7 +50,7 @@ function Names({ names }: { names: readonly string[] }) {
  */
 function Guidance({ providers }: { providers: readonly ProviderName[] }) {
   return (
-    <div className="grid gap-1.5 px-3 py-2 text-muted-foreground text-sm">
+    <div className="grouped-row grid gap-1.5 px-3 py-2 text-muted-foreground text-sm">
       <p className="type-card-title text-foreground">Connect a host</p>
       <p>
         Set its secrets in <Phrase>data/secrets.env</Phrase> or the server&apos;s environment, then
@@ -222,7 +222,7 @@ export const PROVIDERS_WORDS: readonly string[] = [
 ];
 
 /** A row the search found: tinted, as the settings' rows are. */
-const matchClass = (match: boolean) => cn('px-3 py-2', match && 'bg-fill');
+const matchClass = (match: boolean) => cn('grouped-row px-3 py-2', match && 'bg-fill');
 
 /**
  * `query`: the Settings page's search; the rows it finds are marked. `addConnection`: the address

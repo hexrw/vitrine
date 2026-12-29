@@ -637,10 +637,12 @@ test('the group index: every group, a jump by mouse and by key lands in the grou
   const shown = page.getByRole('main').locator('section[data-group]').filter({ visible: true });
   await expect(shown).toHaveCount(1);
   await expect(index.locator('[aria-current]')).toHaveText(headings[0] ?? '');
-  // Its title stands above its settings, both on the same edge; a setting is at most 52 px.
+  // Its title stands above its card, over the words of its settings, 13 px in from the card's edge.
   const title = await shown.locator('h2').boundingBox();
   const panel = await shown.locator('[data-group-card]').first().boundingBox();
-  expect(Math.abs((title?.x ?? 0) - (panel?.x ?? 99))).toBeLessThan(1);
+  expect(Math.abs((title?.x ?? 0) - (panel?.x ?? 99) - 13)).toBeLessThan(1);
+  const words = await shown.locator('[data-setting] label, [data-setting] p').first().boundingBox();
+  expect(Math.abs((title?.x ?? 0) - (words?.x ?? 99))).toBeLessThan(1);
   expect((title?.y ?? 999) + (title?.height ?? 0)).toBeLessThanOrEqual(panel?.y ?? 0);
   for (const group of SETTING_GROUPS)
     await expect(links.getByText(group.label, { exact: true })).toHaveCount(1);

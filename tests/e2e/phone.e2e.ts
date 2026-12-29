@@ -672,7 +672,7 @@ test('scrolling: no page a phone shows scrolls the document; one region at most,
   }
 });
 
-test('Settings: a list of groups, one group on a page of its own, Back and All groups to the list', async ({
+test('Settings: a list of groups, one group on a page of its own, Back by its name to the list', async ({
   page,
 }) => {
   await page.goto('/settings');
@@ -691,8 +691,18 @@ test('Settings: a list of groups, one group on a page of its own, Back and All g
   await expect(rows.first()).toBeVisible();
 
   await list.getByRole('link', { name: 'Appearance', exact: true }).click();
-  await page.getByRole('button', { name: 'All groups' }).click();
+  // Its name is the page's; Back wears the name of the page it leads to, first in the bar, 44 px.
+  const header = page.locator('header[data-app-header]');
+  await expect(header.getByRole('heading', { level: 1, name: 'Appearance' })).toBeVisible();
+  const back = header.getByRole('button', { name: 'Settings', exact: true });
+  await expect(back).toContainText('Settings');
+  expect((await back.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  expect((await back.boundingBox())?.x ?? 99).toBeLessThan(8);
+  await back.click();
   await expect(list.getByRole('link', { name: 'Appearance', exact: true })).toBeFocused();
+  // The list opens with its name, large.
+  const name = header.getByRole('heading', { level: 1, name: 'Settings' });
+  expect(await name.evaluate((el) => getComputedStyle(el).fontSize)).toBe('22px');
   // The search finds a setting in any group from the list.
   await page.getByRole('searchbox').fill('date format');
   await expect(shown.getByText('Date format', { exact: true })).toBeVisible();

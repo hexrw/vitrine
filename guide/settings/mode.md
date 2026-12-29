@@ -14,7 +14,7 @@ Under **Only in this browser**, choose **Simple view here**, **Advanced mode her
 
 ## The Settings page
 
-- It shows one group at a time. Choose it in the list at the side, under **You**, **Sessions**, **What comes in**, **Connections** or **This computer**, or in a narrower window in the menu at the top; [ and ] go to the group before and the next one. A phone lists the groups first, and **All groups** goes back to the list.
+- It shows one group at a time. Choose it in the list at the side, under **You**, **Sessions**, **What comes in**, **Connections** or **This computer**, or in a narrower window in the menu at the top; [ and ] go to the group before and the next one. A phone lists the groups first and shows the one you tap as a page of its own, with **Settings** at its top left to go back to the list.
 - A bar at the left of a setting says it is not at its default; the arrow beside its control puts it back. **Changed**, first in the list, shows every such setting in one place.
 - **Search settings** looks through every group at once and shows the settings it finds under their group's name. **Show the whole group** shows that group's other settings too; a group's own name shows all of it. In the simple view it names the groups that hold a match only in Advanced mode, with **Turn on Advanced mode** beside them.
 - A change is saved at once, for every browser that opens this Vitrine.

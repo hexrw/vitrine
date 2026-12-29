@@ -2189,3 +2189,87 @@ html[data-phone]
   button:not([role="radio"], [role="checkbox"], [role="switch"], [aria-pressed][data-state]) {
   min-height: 44px;
 }
+
+/*
+ * Settings, a session’s chat, a phone’s Back and its sheets.
+ *
+ * Settings and a phone's sheets are grouped as the system's are: a card per group (`grouped`) on a
+ * grey ground, its rows (`grouped-row`) divided by a hairline that starts at the words' edge, its
+ * name over the words (`grouped-head`). A page that is made of groups says so (`data-grouped-page`)
+ * and stands on the frame's grey.
+ */
+:root {
+  --grouped-card: #ffffff;
+  --sheet-ground: #efeff3;
+  --sheet-card: #ffffff;
+}
+:root.dark {
+  --grouped-card: #222225;
+  --sheet-ground: #1c1c1e;
+  --sheet-card: #2c2c2e;
+}
+[data-slot="sidebar-inset"]:has([data-grouped-page]) {
+  background: var(--glass);
+}
+.grouped {
+  --card: var(--grouped-card);
+  min-width: 0;
+  overflow: clip;
+  border: 1px solid var(--card-edge);
+  border-radius: var(--card-radius);
+  background: var(--grouped-card);
+}
+.grouped-head {
+  padding-inline: calc(0.75rem + 1px);
+}
+.grouped-row {
+  position: relative;
+}
+/* The line lies over the row, so the first row's falls outside the card, which clips it: whichever
+   row is first, as a search leaves some out. */
+.grouped-row::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  right: 0;
+  left: 0.75rem;
+  height: 1px;
+  background: var(--border);
+  pointer-events: none;
+}
+/* A phone's one group is a page of its own: its name is in the bar, so its heading stays for a
+   screen reader and the focus alone. */
+html[data-phone] [data-settings="one"] [data-group] h2 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* The bar of a phone's page: Back or a large name first, then the page's own, then the way to
+   another session and the page's actions. */
+html[data-phone] [data-app-header]:has([data-bar-back]) > [data-session-switcher],
+html[data-phone]
+  [data-page-scroll="page"]:has([data-large-title])
+  > [data-app-header]
+  > [data-session-switcher] {
+  order: 1;
+}
+html[data-phone] [data-app-header] > [data-header-actions] {
+  order: 2;
+}
+/* A page that is a list opens with its name, large, on its own ground, with no line under it. */
+html[data-phone] [data-page-scroll="page"]:has([data-large-title]) > [data-app-header] {
+  border-bottom-color: transparent;
+  padding-left: 1rem;
+}
+html[data-phone]
+  [data-page-scroll="page"]:has([data-large-title])
+  > [data-app-header]
+  [data-page-name] {
+  font-size: 1.375rem;
+  font-weight: 700;
+  line-height: 1.75rem;
+  letter-spacing: -0.015em;
+}
