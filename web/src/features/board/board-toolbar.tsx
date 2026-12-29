@@ -278,7 +278,7 @@ export function BoardToolbar({
         <Toggle
           pressed={search.unread ?? false}
           onPressedChange={(pressed) => onChange({ unread: pressed })}
-          className="chip h-8 bg-fill px-3"
+          className="chip h-7 bg-fill px-3 phone:h-8"
         >
           <CircleDot aria-hidden="true" />
           {BOARD_FILTER.unread}
