@@ -2288,8 +2288,9 @@ export const systemRules = sqliteTable('system_rules', {
 });
 
 /**
- * The owner's saved actions (src/core/saved-actions.ts). `text` is theirs: no session reads this
- * table, with `vitrine sql` either (src/core/data.ts).
+ * The owner's saved actions (src/core/saved-actions.ts). `text` is theirs: no route tells a session
+ * one, and `vitrine sql` there refuses this table (src/core/data.ts). The store's file and its
+ * backup hold it, as they hold all of the store.
  */
 export const systemActions = sqliteTable('system_actions', {
   id: text('id').primaryKey(),

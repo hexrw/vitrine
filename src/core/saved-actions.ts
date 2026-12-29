@@ -78,8 +78,28 @@ const inputOf = (line: string): string | null => {
 
 /** Programs that read an argument as a program's text, and the options they take it after. */
 const READS_TEXT =
-  /^(?:env|(?:ba|z|da|k|c|tc|fi)?sh|python[\d.]*|perl|ruby|node|bun|deno|php|lua|osascript|awk)$/;
+  /^(?:env|(?:ba|z|da|k|c|tc|fi)?sh|python[\d.]*|perl|ruby|node|bun|deno|php|lua|osascript|[gmn]?awk)$/;
 const TEXT_AFTER = /^(?:-\w*[cepr]|--(?:command|eval|execute|print|run))$/i;
+
+/** Whether one of these programs would read an input as its text, somewhere in a command's lines. */
+const readsInput = (lines: readonly string[]): boolean =>
+  lines.some((line, at) => {
+    const name = line.split('/').at(-1) ?? '';
+    if (!READS_TEXT.test(name)) return false;
+    const after = lines.slice(at + 1);
+    // The first word that is no option: what the option before it is about.
+    const isText = (words: readonly string[]) =>
+      inputOf(words.find((word) => !word.startsWith('-')) ?? '') !== null;
+    if (name.endsWith('awk')) {
+      // Its first word is the text, unless that is in a file.
+      const words = after.filter((_, i) => !/^-[Fv]$/.test(after[i - 1] ?? ''));
+      return !after.includes('-f') && isText(words);
+    }
+    if (name === 'env' && after.some((word) => /^(?:-S|--split-string)/.test(word))) {
+      return after.some((word) => inputOf(word) !== null);
+    }
+    return after.some((word, i) => TEXT_AFTER.test(word) && isText(after.slice(i + 1)));
+  });
 
 /** What is wrong with a command or a D-Bus call, one word to a line; null when nothing is. */
 function checkLines(kind: 'dbus' | 'command', text: string, args: readonly SavedArg[]) {
@@ -104,13 +124,9 @@ function checkLines(kind: 'dbus' | 'command', text: string, args: readonly Saved
     if (lines.some((line) => /^\[\{.*\}\]$/.test(line) && inputOf(line))) {
       return 'An argument is an input as {name}, without brackets.';
     }
-    const reads = lines.findIndex((line) => READS_TEXT.test(line.split('/').at(-1) ?? ''));
-    const pasted = lines.some(
-      (line, at) =>
-        reads >= 0 && at > reads + 1 && inputOf(line) && TEXT_AFTER.test(lines[at - 1] ?? ''),
-    );
-    if (pasted)
+    if (readsInput(lines)) {
       return 'An input there would be run as a program’s text. Hand it on as an argument.';
+    }
   }
   const named = lines.map(inputOf).filter((name) => name !== null);
   const unknown = named.find((name) => !args.some((arg) => arg.name === name));

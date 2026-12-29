@@ -37,8 +37,11 @@ import {
   claimWork,
   endWork,
   listRules,
+  PACE_MS,
+  RUNS_A_MINUTE,
   requestById,
   WAITING_MAX,
+  YES_LASTS_MS,
 } from '../src/core/system-requests.ts';
 import { runsShell, SAVED_STARTERS } from '../src/shared/saved-actions.ts';
 import { ruleWords, systemReach, systemTarget } from '../src/shared/system-words.ts';
@@ -159,11 +162,20 @@ describe('what is saved', () => {
       'perl\n-e\n{x}',
       'node\n--eval\n{x}',
       'osascript\n-e\n{x}',
+      'sh\n-c\n--\n{x}',
+      'bash\n-c\n-e\n{x}',
+      'env\n-S\n{x}',
+      '/usr/bin/env\n-S\nsh -c\n{x}',
+      'awk\n{x}',
+      '/usr/bin/awk\n-F\n,\n{x}\n/tmp/a',
+      'env\nawk\n{x}',
     ]) {
       expect([text, command(text, X)]).toEqual([text, expect.stringContaining('program’s text')]);
     }
     expect(command('sh\n-c\necho "$1"\nsh\n{x}', X)).toMatchObject({ kind: 'command' });
     expect(command('ping\n-c\n{x}', X)).toMatchObject({ kind: 'command' });
+    expect(command('awk\n{print $1}\n{x}', X)).toMatchObject({ kind: 'command' });
+    expect(command('awk\n-f\n/tmp/a.awk\n{x}', X)).toMatchObject({ kind: 'command' });
   });
 
   test('a D-Bus call names all it calls, and its values are written or inputs', () => {
@@ -501,6 +513,38 @@ describe('what was allowed of a saved action', () => {
     changeSaved(db, action.id, HELLO, NOW);
     expect(claimWork(db, 'away', PROGRAMS, NOW)).toBeNull();
     expect(savedById(db, action.id)?.lastRun).toBeNull();
+  });
+
+  test('a yes to one run lasts a while once they left, and as long as they are there', () => {
+    save();
+    const said = () => {
+      const { id } = asks();
+      answerRequest(db, id, { allow: true }, NOW);
+      return id;
+    };
+    const late = NOW + YES_LASTS_MS;
+    const id = said();
+    expect(claimWork(db, 'away', PROGRAMS, late)).toBeNull();
+    expect(requestById(db, id)).toMatchObject({ state: 'waiting', ready: false, decidedBy: null });
+    said();
+    expect(claimWork(db, 'away', PROGRAMS, late - 1)?.id).toBe(id);
+    const again = said();
+    expect(claimWork(db, 'here', PROGRAMS, late)?.id).toBe(again);
+  });
+
+  test('runs a few times a minute, and what comes after that waits, ready', () => {
+    save();
+    allow('session');
+    const states = Array.from({ length: RUNS_A_MINUTE }, (_, i) => {
+      const { state } = asks('Say hello', { to: `${i}` });
+      claimWork(db, 'here', PROGRAMS, NOW);
+      return state;
+    });
+    expect(states).toEqual(states.map(() => 'allowed'));
+    const more = asks('Say hello', { to: 'more' });
+    expect(more).toMatchObject({ state: 'waiting', ready: true });
+    const later = { now: NOW + PACE_MS };
+    expect(asks('Say hello', { to: 'later' }, later).state).toBe('allowed');
   });
 
   test('no more than a few of a session wait at once', () => {

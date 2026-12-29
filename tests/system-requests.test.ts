@@ -32,11 +32,14 @@ import {
   listRules,
   mayDo,
   NO_APP,
+  NO_LASTS_MS,
   NO_SCREEN,
   PACE_MS,
+  RECORD_EACH,
   RULE_UNUSED_MS,
   requestById,
   revokeRule,
+  SAID_NO,
   SILENT_MS,
   settle,
   systemAskCounts,
@@ -186,9 +189,9 @@ describe('what presence changes', () => {
     ['here', 'reads', false, 'ask'],
     ['away', 'reads', false, 'ask'],
     ['nobody', 'reads', false, 'refuse'],
-    ['here', 'saved', true, 'do'],
-    ['near', 'saved', true, 'do'],
-    ['unknown', 'saved', true, 'do'],
+    ['here', 'saved', true, 'pace'],
+    ['near', 'saved', true, 'pace'],
+    ['unknown', 'saved', true, 'pace'],
     ['away', 'saved', true, 'ask'],
     ['nobody', 'saved', true, 'refuse'],
     ['here', 'saved', false, 'ask'],
@@ -200,7 +203,7 @@ describe('what presence changes', () => {
   });
 
   test('a saved action runs while they are away only when they said so', () => {
-    expect(mayDo('away', 'saved', { covered: true, whileAway: true })).toBe('do');
+    expect(mayDo('away', 'saved', { covered: true, whileAway: true })).toBe('pace');
     expect(mayDo('away', 'saved', { covered: false, whileAway: true })).toBe('ask');
     expect(mayDo('away', 'reads', { covered: true, whileAway: true })).toBe('ask');
   });
@@ -256,6 +259,25 @@ describe('a request', () => {
     expect(settle(db, NOW + LAPSES_MS)).toBe(false);
   });
 
+  test('asked again soon after a no, it is refused without a question', () => {
+    const r = ask(A, url(DEV));
+    answerRequest(db, r.id, { allow: false }, NOW);
+    expect(ask(A, url(DEV), at(NOW + 5))).toMatchObject({ state: 'refused', say: SAID_NO });
+    expect(ask(A, url(`${DEV}/2`), at(NOW + 5)).state).toBe('waiting');
+    expect(ask(B, url(DEV), at(NOW + 5)).state).toBe('waiting');
+    expect(ask(A, url(DEV), at(NOW + NO_LASTS_MS)).state).toBe('waiting');
+  });
+
+  test('a session’s many push none of another’s off the record', () => {
+    const other = ask(B, url(DEV));
+    answerRequest(db, other.id, { allow: false }, NOW);
+    for (let i = 1; i <= RECORD_EACH + 20; i++) ask(A, url('file:///x'), at(NOW + i));
+    settle(db, NOW + 1000);
+    expect(requestById(db, other.id)?.state).toBe('denied');
+    const left = db.select().from(t.systemRequests).all();
+    expect(left).toHaveLength(RECORD_EACH + 1);
+  });
+
   test('allowed but not taken lapses too', () => {
     const r = ask(A, url(DEV));
     answerRequest(db, r.id, { allow: true }, NOW);
@@ -271,7 +293,7 @@ describe('a request', () => {
     expect(answerRequest(db, r.id, { allow: true }, NOW)).toBe('gone');
     expect(cancelRequest(db, r.id, 'sys-a', NOW)).toBeNull();
     expect(claimWork(db, 'here', AUTO, NOW)).toBeNull();
-    const other = ask(A, url(DEV));
+    const other = ask(A, url(`${DEV}/2`));
     expect(cancelRequest(db, other.id, 'sys-a', NOW)).toMatchObject({ state: 'cancelled' });
   });
 });

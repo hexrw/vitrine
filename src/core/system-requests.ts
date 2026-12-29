@@ -47,8 +47,15 @@ export const PACE_MS = 60_000;
 export const SILENT_MS = 2 * 60_000;
 /** How many requests of one session may wait at once. */
 export const WAITING_MAX = 5;
-/** How many rows of requests that are over are kept. */
+/** How many times a minute the rules let one session run saved actions. */
+export const RUNS_A_MINUTE = 6;
+/** How long the owner's no holds for the same thing asked again. */
+export const NO_LASTS_MS = 60 * 60_000;
+/** How long their yes to one run of a saved action holds once they left the computer. */
+export const YES_LASTS_MS = 10 * 60_000;
+/** How many rows of requests that are over are kept, and how many of one session. */
 const RECORD_MAX = 2000;
+export const RECORD_EACH = 200;
 const ADDRESS_MAX = 2000;
 const WHY_MAX = 200;
 /** What an action answered is cut to this in the record. */
@@ -60,6 +67,8 @@ export const NO_APP =
   'The Vitrine desktop app is not installed on this computer, so nothing can be opened from here. Give the person the link or the path in your reply.';
 export const APP_CLOSED = 'The desktop app is not open.';
 export const TOO_MANY = `${WAITING_MAX} requests of this session wait for the person already. Wait for one, or take one back with vitrine system cancel <id>.`;
+export const SAID_NO =
+  'The person said no to this a moment ago. Do not ask again: go on without it, or say in your reply why it is needed.';
 const NO_ANSWER = 'The desktop app took it and never said what came of it.';
 const LAPSED = 'Nobody decided in time.';
 const MOVED = 'Another folder or file is there now than the one that was asked about.';
@@ -203,7 +212,7 @@ export function checkRun(db: Db, asked: { target?: unknown; values?: unknown }):
  */
 export type ActionClass = 'opens' | 'reads' | 'saved';
 /**
- * do: at once, without the keyboard. pace: as do, one a minute for a session. ask: the owner
+ * do: at once, without the keyboard. pace: as do, so many a minute for a session. ask: the owner
  * decides, however long that takes. refuse: nobody is there to see it.
  */
 export type Presence = 'do' | 'pace' | 'ask' | 'refuse';
@@ -231,8 +240,8 @@ export function mayDo(
   if (word === 'nobody') return 'refuse';
   // Asked each time, and never done unseen.
   if (what === 'reads' || !covered) return 'ask';
-  if (word === 'away') return what === 'opens' || whileAway ? 'do' : 'ask';
-  return what === 'opens' ? 'pace' : 'do';
+  if (word === 'away') return what === 'opens' ? 'do' : whileAway ? 'pace' : 'ask';
+  return 'pace';
 }
 
 // ------------------------------------------------------------------- the record
@@ -366,8 +375,13 @@ export function settle(db: Db, now = Date.now()): boolean {
         sql`coalesce(${t.systemRules.usedAt}, ${t.systemRules.createdAt}) <= ${now - RULE_UNUSED_MS}`,
       )
       .run().changes;
-    db.run(sql`DELETE FROM system_requests WHERE ended_at IS NOT NULL AND id NOT IN
-      (SELECT id FROM system_requests ORDER BY created_at DESC, id DESC LIMIT ${RECORD_MAX})`);
+    // The newest of each session first, so that one's many push nobody else's off the record.
+    db.run(sql`DELETE FROM system_requests WHERE ended_at IS NOT NULL AND (
+      id IN (SELECT id FROM (SELECT id, row_number() OVER
+        (PARTITION BY session_id ORDER BY created_at DESC, id DESC) AS n FROM system_requests)
+        WHERE n > ${RECORD_EACH})
+      OR id NOT IN
+      (SELECT id FROM system_requests ORDER BY created_at DESC, id DESC LIMIT ${RECORD_MAX}))`);
     return over + silent + unused > 0;
   });
 }
@@ -452,16 +466,24 @@ const used = (db: Db, rule: Rule, now: number): void =>
     .run();
 
 /**
- * Whether a rule had something of this session opened within the pace; `taken`: only what the app
- * took counts, not what it is still to take.
+ * Whether the rules had as much of this done for the session within a minute as they may: one thing
+ * opened, or a few saved actions run. `taken`: only what the app took counts, not what it is still
+ * to take.
  */
-const openedLately = (db: Db, sessionId: string, now: number, taken = false): boolean =>
+const paceSpent = (
+  db: Db,
+  sessionId: string,
+  action: SystemAction,
+  now: number,
+  taken = false,
+): boolean =>
   db
     .select({ id: t.systemRequests.id })
     .from(t.systemRequests)
     .where(
       and(
         eq(t.systemRequests.sessionId, sessionId),
+        action === 'run' ? eq(t.systemRequests.action, 'run') : ne(t.systemRequests.action, 'run'),
         eq(t.systemRequests.decidedBy, 'rule'),
         eq(t.systemRequests.state, 'allowed'),
         or(
@@ -475,7 +497,8 @@ const openedLately = (db: Db, sessionId: string, now: number, taken = false): bo
         ),
       ),
     )
-    .get() !== undefined;
+    .limit(RUNS_A_MINUTE)
+    .all().length >= (action === 'run' ? RUNS_A_MINUTE : 1);
 
 // -------------------------------------------------------------------- a request
 
@@ -484,6 +507,23 @@ const said = (words: unknown, max: number): string =>
   typeof words === 'string'
     ? clip(redact(words.slice(0, max * 4).replace(/[\p{C}\p{Z}]+/gu, ' ')).trim(), max)
     : '';
+
+/** Whether the owner said no to exactly this, for this session, not long ago. */
+const saidNo = (db: Db, sessionId: string, it: Checked, now: number): boolean =>
+  db
+    .select({ id: t.systemRequests.id })
+    .from(t.systemRequests)
+    .where(
+      and(
+        eq(t.systemRequests.sessionId, sessionId),
+        eq(t.systemRequests.state, 'denied'),
+        gt(t.systemRequests.decidedAt, now - NO_LASTS_MS),
+        eq(t.systemRequests.action, it.action),
+        eq(t.systemRequests.target, it.target),
+        eq(t.systemRequests.fixed, it.fixed),
+      ),
+    )
+    .get() !== undefined;
 
 export interface AskContext {
   word: PresenceWord;
@@ -553,11 +593,12 @@ export function askSystem(
         row.fixed === checked.fixed,
     );
     if (same) return requestOf(same);
+    if (saidNo(db, from.sessionId, checked, now)) return refuse(SAID_NO, checked);
     const rule = ruleFor(db, from, checked, now);
     const verdict = presenceOf(db, word, checked, rule !== null);
     if (
       rule &&
-      (verdict === 'do' || (verdict === 'pace' && !openedLately(db, from.sessionId, now)))
+      (verdict === 'do' || (verdict === 'pace' && !paceSpent(db, from.sessionId, action, now)))
     ) {
       used(db, rule, now);
       return add({
@@ -707,22 +748,25 @@ export function claimWork(
         set(db, row.id, { state: 'refused', decidedBy: 'vitrine', say: MOVED, endedAt: now });
         continue;
       }
+      const again = { decidedBy: null, reach: null, ruleId: null, decidedAt: null } as const;
       if (row.decidedBy === 'rule') {
         const rule = ruleFor(db, row, { action, fixed }, now);
         const verdict = presenceOf(db, word, { action, fixed }, rule !== null);
         const waits =
-          verdict === 'ask' || (verdict === 'pace' && openedLately(db, row.sessionId, now, true));
+          verdict === 'ask' ||
+          (verdict === 'pace' && paceSpent(db, row.sessionId, action, now, true));
         if (waits) {
-          set(db, row.id, {
-            state: 'waiting',
-            ready: rule ? 1 : 0,
-            decidedBy: null,
-            reach: null,
-            ruleId: null,
-            decidedAt: null,
-          });
+          set(db, row.id, { state: 'waiting', ready: rule ? 1 : 0, ...again });
           continue;
         }
+      } else if (
+        // Their own yes, while they were there: hours later, and gone, it is another question.
+        action === 'run' &&
+        (row.decidedAt ?? 0) <= now - YES_LASTS_MS &&
+        presenceOf(db, word, { action, fixed }, true) === 'ask'
+      ) {
+        set(db, row.id, { state: 'waiting', ready: 0, ...again });
+        continue;
       }
       set(db, row.id, { claimedAt: now });
       return workOf(db, row, programs);
