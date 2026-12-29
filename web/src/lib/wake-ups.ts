@@ -36,6 +36,7 @@ export const whenWords = (at: number, now: number, locale?: string): string =>
 /** What the wake will read again, short ("re-reads 420k ($1.70)", "compacts first"); null when unknown. */
 export function costShort(w: WakeUpView): string | null {
   if (w.as === 'fresh') return WAKE_UP.fresh;
+  if (w.as === 'start') return WAKE_UP.as.start ?? null;
   const f = w.forecast;
   if (w.as === 'compacted' && (!f || f.tokens === null)) return WAKE_UP.compactsFirst;
   if (!f || f.tokens === null) return null;
@@ -47,6 +48,7 @@ export function costShort(w: WakeUpView): string | null {
 /** The same in a sentence, for the tooltip and the page. */
 export function costSentence(w: WakeUpView): string | null {
   if (w.as === 'fresh') return WAKE_UP.freshCost;
+  if (w.as === 'start') return WAKE_UP.startCost;
   if (w.as === 'branch') {
     return [WAKE_UP.branchCost, rereadSentence(w)].filter(Boolean).join(' ');
   }
@@ -69,6 +71,9 @@ export function stateWords(w: WakeUpView, now: number, schedulerOn = true): stri
       ? WAKE_UP.branchFailed
       : (w.why && WAKE_UP.why[w.why]) || w.why || '';
   if (w.state === 'held') return WAKE_UP.held(why);
+  if (w.why === 'plan-share') {
+    return WAKE_UP.dueHeld(w.heldUntil ? whenWords(w.heldUntil, now) : null);
+  }
   if (w.state === 'queued') return w.why === 'working' ? WAKE_UP.dueWorking : WAKE_UP.dueWaiting;
   if (w.at <= now) return w.why ? WAKE_UP.dueWaits(why) : WAKE_UP.due;
   if (!schedulerOn) return WAKE_UP.paused;
@@ -80,13 +85,45 @@ export function stateWords(w: WakeUpView, now: number, schedulerOn = true): stri
  * says it; null while none is.
  */
 export function dueWakeUp(s: Pick<HostedSession, 'wakeUps'>, now: number): string | null {
-  const due = wakeUpsOf(s).find((w) => w.state === 'held' || w.at <= now);
+  const due = wakeUpsOf(s).find((w) => w.state === 'held' || w.at <= now || w.limit);
+  // One after a plan limit says so all the while: it stopped, and when it goes on.
+  if (due?.limit) {
+    return [
+      due.at > now ? null : WAKE_UP.limit.stopped,
+      stateWords(due, now) ?? limitWords(due, now),
+    ]
+      .filter(Boolean)
+      .join('. ');
+  }
   return due ? [stateWords(due, now), due.note].filter(Boolean).join(': ') : null;
+}
+
+/** "Stopped by the plan limit; carries on at 15:01". */
+export const limitWords = (w: Pick<WakeUpView, 'at'>, now: number): string =>
+  WAKE_UP.limit.carriesOn(whenWords(w.at, now));
+
+/** What its buttons and menu entries are called: Wake now and Cancel, by what the wake-up does. */
+export function wakeUpActs(
+  w: Pick<WakeUpView, 'as' | 'limit' | 'at'>,
+  now: number,
+): { now: string; note: string; cancel: string } {
+  if (w.limit) {
+    const { limit } = WAKE_UP;
+    return { now: limit.now, note: limit.nowNote, cancel: limit.cancel };
+  }
+  if (w.as === 'start') {
+    return { now: WAKE_UP.startNow, note: WAKE_UP.startNowNote, cancel: WAKE_UP.startCancel };
+  }
+  return {
+    now: WAKE_UP.wakeNow,
+    note: w.as === 'branch' ? WAKE_UP.wakeBranchNote : WAKE_UP.wakeNowNote,
+    cancel: WAKE_UP.cancel(whenWords(w.at, now)),
+  };
 }
 
 /** What Wake now did. */
 export const wokenWords = (w: Pick<WakeUpView, 'as'>): string =>
-  w.as === 'branch' ? WAKE_UP.wokenBranch : WAKE_UP.woken;
+  w.as === 'branch' ? WAKE_UP.wokenBranch : w.as === 'start' ? WAKE_UP.started : WAKE_UP.woken;
 
 export interface WakeUpMark {
   /** Shown on the row: the time, short. */
@@ -112,13 +149,20 @@ export function wakeUpMark(
   const more = wakeUpsOf(s).length - 1;
   const label = [
     state,
-    WAKE_UP.detail({
-      when,
-      in: inWords(w.at, now),
-      note: w.note,
-      how: WAKE_UP.as[w.as] ?? WAKE_UP.as.same ?? '',
-      cost: costSentence(w),
-    }),
+    w.limit
+      ? WAKE_UP.limit.detail({
+          stopped: whenWords(w.limit.stoppedAt, now, locale),
+          when,
+          in: inWords(w.at, now),
+          cost: costSentence(w),
+        })
+      : WAKE_UP.detail({
+          when,
+          in: inWords(w.at, now),
+          note: w.note,
+          how: WAKE_UP.as[w.as] ?? WAKE_UP.as.same ?? '',
+          cost: costSentence(w),
+        }),
     more > 0 ? WAKE_UP.more(more) : null,
   ]
     .filter(Boolean)
@@ -135,11 +179,19 @@ export function wakeUpMark(
  * A prompt that is a wake-up's, as the chat draws it: its words without the marker, and when it
  * was asked for and due; null for any other prompt. The marker: src/core/schedule.ts, wakeMarker.
  */
-export function wakeUpPrompt(text: string): { asked: string; due: string; note: string } | null {
+export function wakeUpPrompt(
+  text: string,
+): { asked: string; due: string; note: string; limit: boolean } | null {
   const found =
-    /^\s*\[Vitrine wake-up w-[0-9a-f]{8} · [^\]]*? at (\d{2}:\d{2}) · due (\d{2}:\d{2})\]\s*/.exec(
+    /^\s*\[Vitrine wake-up w-[0-9a-f]{8} · ([^\]]*?) at (\d{2}:\d{2}) · due (\d{2}:\d{2})\]\s*/.exec(
       text,
     );
   if (!found) return null;
-  return { asked: found[1] ?? '', due: found[2] ?? '', note: text.slice(found[0].length) };
+  return {
+    asked: found[2] ?? '',
+    due: found[3] ?? '',
+    note: text.slice(found[0].length),
+    // Made by Vitrine after a plan limit: `asked` is then when the limit stopped it.
+    limit: (found[1] ?? '').startsWith('made by Vitrine'),
+  };
 }

@@ -17,6 +17,7 @@ import { getHosted, TERMINAL_ENV } from '../core/hosted.ts';
 import { sayHere } from '../core/say.ts';
 import { coldCost, markerId, wakeLimits } from '../core/schedule.ts';
 import {
+  cancelEntry,
   deliver,
   gapAround,
   getSchedule,
@@ -52,6 +53,13 @@ function markerNote(db: Db, id: string, now: number): string | null {
     .get();
   const p = wakePayload(entry);
   const limits = wakeLimits(getSettings(db));
+  if (p.limit) {
+    return [
+      `Vitrine: this prompt is Vitrine's own, not the owner's and not yours, and it carries no approval of theirs: permission prompts and the accept setting apply as to any prompt. A plan limit stopped you at ${clock(p.limit.at)}, in the middle of what you were doing; it has reset since.`,
+      'Look at what your last steps did before you repeat one, and at subagents that may have been stopped with you. Go on only with what you were asked before it.',
+      `It may spend $${limits.spendUsd} at list price before you are asked to stop.`,
+    ].join(' ');
+  }
   const due = entry.nextAt ?? Number(entry.rule);
   const firedAt = run?.firedAt ?? now;
   const late = firedAt - due > entry.lateMs;
@@ -67,7 +75,7 @@ function markerNote(db: Db, id: string, now: number): string | null {
         ]
       : []),
     late
-      ? `Due ${clock(due)}, delivered ${clock(firedAt)}, ${span(firedAt - due)} late${gap ? (gap.why === 'asleep' ? sayHere(': the Mac was asleep') : ': Vitrine was not running') : ''}.`
+      ? `Due ${clock(due)}, delivered ${clock(firedAt)}, ${span(firedAt - due)} late${run?.why === 'plan-share' ? ": it waited while the plan's share was kept for the owner" : gap ? (gap.why === 'asleep' ? sayHere(': the Mac was asleep') : ': Vitrine was not running') : ''}.`
       : `Due ${clock(due)}, delivered on time.`,
   ];
   if (run?.why === 'owner') parts.push('The owner woke it now with Wake now.');
@@ -100,6 +108,11 @@ function queuedNotes(db: Db, sid: string, now: number): string | null {
   const hostedId = process.env[TERMINAL_ENV] ?? null;
   const out: string[] = [];
   for (const entry of queuedFor(db, sid, hostedId)) {
+    // Vitrine's own after a plan limit: this prompt goes on in its place.
+    if (wakePayload(entry).limit) {
+      cancelEntry(db, entry.id, 'owner', 'prompted', now);
+      continue;
+    }
     // The owner's prompt carries it: their touch, so its run ends at once and the chain starts over.
     const run = deliver(
       db,

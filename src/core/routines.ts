@@ -24,6 +24,7 @@ import type {
   AppSettings,
   HostedRoutineMark,
   HostedStartOptions,
+  PlanHeld,
   RoutineAction,
   RoutineCalendarItem,
   RoutineMissed,
@@ -675,6 +676,8 @@ export function proposalRefusal(db: Db, sessionId: string, now: number): string 
 export interface EntryPayload {
   trigger: 'schedule' | 'now' | 'retry';
   attempt: number;
+  /** The plan's kept share held it: told once, and no missed time. */
+  kept?: true;
 }
 
 export function entryPayload(entry: Pick<ScheduleRow, 'payload'>): EntryPayload {
@@ -682,10 +685,19 @@ export function entryPayload(entry: Pick<ScheduleRow, 'payload'>): EntryPayload 
     const v = JSON.parse(entry.payload ?? '{}') as Partial<EntryPayload>;
     const trigger = v.trigger === 'now' || v.trigger === 'retry' ? v.trigger : 'schedule';
     const attempt = Number.isInteger(v.attempt) && (v.attempt ?? 0) > 0 ? (v.attempt as number) : 1;
-    return { trigger, attempt };
+    return { trigger, attempt, ...(v.kept === true ? { kept: true as const } : {}) };
   } catch {
     return { trigger: 'schedule', attempt: 1 };
   }
+}
+
+/** Marks a due entry the plan's kept share holds back. */
+export function markKept(db: Db, entry: ScheduleRow, now: number): void {
+  const payload: EntryPayload = { ...entryPayload(entry), kept: true };
+  db.update(t.schedules)
+    .set({ payload: JSON.stringify(payload), updatedAt: now })
+    .where(eq(t.schedules.id, entry.id))
+    .run();
 }
 
 /** Adds an entry for a routine at a time; one already there is left as it is. */
@@ -1175,6 +1187,8 @@ export function routineView(
   settings: Partial<AppSettings>,
   now: number,
   prefs: TimePrefs = {},
+  /** What holds back a run that starts by itself now (src/server/plan-gate.ts). */
+  held: PlanHeld | null = null,
 ): RoutineView {
   const own = limitsOf(r, routineLimits(settings));
   const next = routineEntries(db, r.id, ['active']).find((e) => entryPayload(e).trigger !== 'now');
@@ -1209,6 +1223,8 @@ export function routineView(
     updatedAt: r.updatedAt,
     acceptedAt: r.acceptedAt,
     nextAt: next?.nextAt ?? null,
+    // It came due and waits for the plan's kept share.
+    ...(next?.why === 'plan-share' && held ? { held } : {}),
     lastRun: last ? runView(last) : null,
     runsToday: runsStartedSince(db, dayStart(now), r.id).length,
     permissionMode: modeOf(r),

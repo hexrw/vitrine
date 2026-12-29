@@ -36,11 +36,13 @@ import {
   accountsOf,
   combinedWeekly,
   foldedLimits,
+  heldNote,
   type LimitRow,
   limitRows,
   limitsState,
   readText,
   severalAccounts,
+  togetherLines,
 } from '@/lib/plan-limits';
 import { cn } from '@/lib/utils';
 
@@ -79,6 +81,7 @@ export function PlanLimits({ className }: { className?: string }) {
   const several = shown ? severalAccounts(shown) : false;
   const rows = shown ? limitRows(shown) : [];
   const state = shown && !several ? limitsState(shown) : null;
+  const held = shown ? heldNote(shown) : null;
   const waitUntil =
     data && data.reason !== 'off' && data.nextReadAt !== null && data.nextReadAt > now
       ? data.nextReadAt
@@ -141,6 +144,11 @@ export function PlanLimits({ className }: { className?: string }) {
             )}
           </CollapsibleContent>
         )}
+        {shown && open && held && (
+          <p className={GROUP_NOTE} data-plan-held="">
+            {held}
+          </p>
+        )}
         {data?.limits && data.reason && data.reason !== 'off' && (
           <p className={GROUP_NOTE}>{words.lastFailed}</p>
         )}
@@ -180,11 +188,24 @@ function LimitList({ rows }: { rows: LimitRow[] }) {
           <span className="w-32 shrink-0 truncate" title={r.label}>
             {r.label}
           </span>
-          <Progress
-            value={r.percent}
-            aria-label={`${r.label}: ${words.used(r.percent)}`}
-            className={cn('h-1 w-[7.5rem] shrink-0 bg-fill-strong', BAR[r.tone])}
-          />
+          <span className="relative flex w-[7.5rem] shrink-0 items-center">
+            <Progress
+              value={r.percent}
+              aria-label={`${r.label}: ${words.used(r.percent)}`}
+              className={cn('h-1 bg-fill-strong', BAR[r.tone])}
+            />
+            {r.even !== null && (
+              // Where an even use would stand: a bar past it runs ahead.
+              <span
+                role="img"
+                aria-label={words.even(r.even)}
+                title={words.even(r.even)}
+                data-limit-even={r.even}
+                className="absolute h-2.5 w-0.5 -translate-x-1/2 rounded-full bg-foreground"
+                style={{ left: `${r.even}%` }}
+              />
+            )}
+          </span>
           <span className={cn('w-9 shrink-0 text-right font-mono text-xs', FIGURE[r.tone])}>
             {r.percent}%
             {r.tone !== 'normal' && <span className="sr-only">, {words.tones[r.tone]}</span>}
@@ -193,6 +214,11 @@ function LimitList({ rows }: { rows: LimitRow[] }) {
             <span className="min-w-0 truncate text-muted-foreground text-xs" title={r.reset}>
               {r.reset}
             </span>
+          )}
+          {r.forecast && (
+            <p data-limit-forecast="" className="basis-full pb-1.5 text-muted-foreground text-xs">
+              {r.forecast}
+            </p>
           )}
         </li>
       ))}
@@ -234,6 +260,11 @@ function AccountGroups({ data, whole }: { data: PlanLimitsResponse; whole: boole
           {combined.text}
         </p>
       )}
+      {togetherLines(data).map((line) => (
+        <p key={line} data-plan-limits-together="" className="px-3 text-muted-foreground text-xs">
+          {line}
+        </p>
+      ))}
       {accountsOf(data).map((a) => {
         const name = accountName(a);
         const open = folds[a.key] ?? (whole || !accountFolds(a, data.warnAt, data.now));

@@ -11,7 +11,7 @@ keywords: [vitrine session, session commands, attach, prompt from terminal, scri
 | Command | Does |
 |---|---|
 | `vitrine session list` | The sessions Vitrine runs (`--archived`, `--all`, `--sdk`, `--terminal`, `--json`); a branch says which session it was copied from |
-| `vitrine session new <folder>` | Starts one: `-t` title, `-p` first prompt, `-m` model, `--ticket PRJ-123`, `--trust` answers the folder trust dialog, `--permission-mode`, `--effort`, `--add-dir`, `--sdk` or `--terminal` for what it runs in. Run by a session it is held while this machine is critical (`--wait` waits) and capped ([When this machine is under load](../slot/when-the-machine-is-loaded.md)) |
+| `vitrine session new <folder>` | Starts one: `-t` title, `-p` first prompt, `-m` model, `--ticket PRJ-123`, `--trust` answers the folder trust dialog, `--permission-mode`, `--effort`, `--add-dir`, `--sdk` or `--terminal` for what it runs in, `--carry-on` to go on after a plan limit. Run by a session it is capped, and held while this machine is critical (`--wait` waits; [When this machine is under load](../slot/when-the-machine-is-loaded.md)). While the rest of the 5-hour window is kept for you, it starts at the reset by itself ([Plan limits](../usage/plan-limits.md)) |
 | `vitrine session attach <id>` | Shows it in this terminal; Ctrl+\ detaches; not from inside a session |
 | `vitrine session prompt <id> "<text>"` | Types a prompt and submits it (`--wait` until the turn ends) |
 | `vitrine session keys <id> esc` | Presses keys: enter, esc, tab, up, ctrl-c, y… |

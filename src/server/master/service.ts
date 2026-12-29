@@ -31,7 +31,7 @@ import { gapAround } from '../../core/schedule-store.ts';
 import { secret, secretsFile } from '../../core/secrets.ts';
 import { MASTER_FOLDER } from '../../core/sessions.ts';
 import { getSettings } from '../../core/settings.ts';
-import { mayStartByItself } from '../../core/start-gate.ts';
+import { mayStartByItself, type PlanAsk, type StartHold } from '../../core/start-gate.ts';
 import { tellHeld } from '../../core/start-held.ts';
 import { timed } from '../../core/timed.ts';
 import { APART_MS, checkInTimes, dueSlot, nextSlot } from '../../shared/check-ins.ts';
@@ -56,6 +56,7 @@ import type {
 import type { Caller } from '../gate.ts';
 import { knownSessions, revertChanges } from '../helper/tools.ts';
 import { MAC_ONLY_TOOLS } from '../mac-only.ts';
+import { storedPlan } from '../plan-gate.ts';
 import { daemonActs, type MasterActs, type MasterAnswers } from './acts.ts';
 import { type CardDeps, runCard, startUndoStale } from './cards.ts';
 import {
@@ -207,6 +208,8 @@ export interface MasterOptions {
   eventsEveryMs?: number;
   /** The helper's newest usage-limit warning: a check-in holds two hours after one, as the reviewer. */
   limitSeen?: () => number | null;
+  /** What the plan's limits say to the gate (src/server/plan-gate.ts); default from those kept. */
+  plan?: PlanAsk;
 }
 
 const startOfDay = (ms: number) => new Date(ms).setHours(0, 0, 0, 0);
@@ -616,6 +619,7 @@ export class Master {
     const ctx = {
       db,
       now: () => this.#now(),
+      held: () => this.#held('session', this.#now()),
       hosted: this.#o.hosted,
       notify: () => this.#o.notify(),
       message,
@@ -1078,14 +1082,20 @@ export class Master {
       gapAt: (at) => gapAround(db, at) !== null || at === this.#heldSlot,
     });
     if (slot === null) return false;
-    const gate = mayStartByItself('check-in');
-    if (gate) {
+    const gate = this.#held('check-in', now);
+    if (gate?.why === 'load') {
       this.#heldSlot = slot;
       tellHeld(db, gate, 'a check-in of the Master');
       return false;
     }
-    await this.#checkIn('schedule', slot, now);
+    // The plan's kept share holds this one as a limit that is near does: the next slot decides anew.
+    await this.#checkIn('schedule', slot, now, gate !== null);
     return true;
+  }
+
+  /** Why the master may not start this by itself now (src/core/start-gate.ts); null when it may. */
+  #held(kind: 'check-in' | 'session', now: number): StartHold | null {
+    return mayStartByItself(kind, now, this.#o.plan ?? storedPlan(this.#o.db));
   }
 
   /**
@@ -1101,7 +1111,7 @@ export class Master {
   }
 
   /** What holds a check-in now, or null. */
-  #checkInHold(by: 'schedule' | 'owner', now: number): MasterCheckInHold | null {
+  #checkInHold(by: 'schedule' | 'owner', now: number, kept = false): MasterCheckInHold | null {
     const { db } = this.#o;
     const s = this.#settings();
     if (!this.enabled()) return 'master-off';
@@ -1110,6 +1120,7 @@ export class Master {
     if (spentSince(db, startOfDay(now)).costUsd >= s.cap) return 'budget';
     if (this.#limitNear(now)) return 'limit';
     if (by === 'schedule') {
+      if (kept) return 'limit';
       const sent = lastCheckIn(db, (c) => c.outcome === 'sent');
       if (sent && now - sent.at < APART_MS) return 'recent';
     }
@@ -1137,6 +1148,7 @@ export class Master {
     by: 'schedule' | 'owner',
     slot: number,
     now: number,
+    kept = false,
   ): Promise<{ outcome: MasterCheckInOutcome; why: string | null }> {
     const { db } = this.#o;
     const held = (hold: MasterCheckInHold) => {
@@ -1155,7 +1167,7 @@ export class Master {
       this.#o.notify();
       return { outcome: 'held' as const, why };
     };
-    const hold = this.#checkInHold(by, now);
+    const hold = this.#checkInHold(by, now, kept);
     if (hold) return held(hold);
 
     let sessions: HostedSession[] = [];

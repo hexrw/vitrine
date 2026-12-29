@@ -24,6 +24,7 @@ import type { Db } from '../core/db.ts';
 import { getHosted, hasTerminal, liveRecordOf } from '../core/hosted.ts';
 import { type AboutRef, raiseNotification } from '../core/inbox.ts';
 import { markSlept } from '../core/lifecycle.ts';
+import { heldWhy } from '../core/plan-share.ts';
 import { timePrefs } from '../core/reminders.ts';
 import { hostedReplies } from '../core/replies.ts';
 import {
@@ -36,6 +37,7 @@ import {
   getRoutineRun,
   LIMIT_TEXT,
   limitsOf,
+  markKept,
   nextTimes,
   notifyOf,
   openRoutineRuns,
@@ -77,7 +79,7 @@ import * as t from '../core/schema.ts';
 import { capRefusal, runningNow, sessionCaps } from '../core/session-cap.ts';
 import { readLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
-import { mayStartByItself } from '../core/start-gate.ts';
+import { mayStartByItself, type PlanAsk } from '../core/start-gate.ts';
 import { tellHeld } from '../core/start-held.ts';
 import { getSession } from '../core/store.ts';
 import { withLifecycle } from '../daemon/archive.ts';
@@ -85,7 +87,9 @@ import { DaemonUnavailable } from '../daemon/client.ts';
 import { defaultsRefusal, startOptionsRefusal } from '../daemon/protocol.ts';
 import { isDefaultStart, startDefaults } from '../shared/start-options.ts';
 import { clockText } from '../shared/time-format.ts';
-import type { AppSettings, HostedSession } from '../shared/types.ts';
+import type { AppSettings, HostedSession, PlanHeld } from '../shared/types.ts';
+import { resetClock } from './limits.ts';
+import { storedPlan } from './plan-gate.ts';
 import { tidyRuns } from './routine-tidy.ts';
 import type { SchedulerDaemon } from './scheduler.ts';
 import { startKind } from './start-kind.ts';
@@ -104,6 +108,8 @@ export interface RoutineRunnerOptions {
   /** A Claude session's spend so far at list price. */
   spend: (sessionId: string) => number;
   live?: typeof readLive;
+  /** What the plan's limits say to the gate (src/server/plan-gate.ts). */
+  plan?: PlanAsk;
   /** Runs a command (runCommand; tests may wrap it). */
   run?: typeof runCommand;
   /** The environment a command run's clean one is taken from (the server's). */
@@ -144,6 +150,7 @@ export class RoutineRunner {
   readonly #now: () => number;
   readonly #spend: (sessionId: string) => number;
   readonly #live: typeof readLive;
+  readonly #plan: PlanAsk;
   readonly #run: typeof runCommand;
   readonly #env: Record<string, string | undefined>;
   readonly #minuteMs: number;
@@ -159,6 +166,7 @@ export class RoutineRunner {
     this.#now = o.now;
     this.#spend = o.spend;
     this.#live = o.live ?? readLive;
+    this.#plan = o.plan ?? storedPlan(o.db);
     this.#run = o.run ?? runCommand;
     this.#env = o.env ?? process.env;
     this.#minuteMs = o.minuteMs ?? MINUTE;
@@ -193,6 +201,11 @@ export class RoutineRunner {
     } catch {
       return null;
     }
+  }
+
+  /** What the plan's limits hold back now, for the routines' pages; null when nothing. */
+  heldNow(now: number): PlanHeld | null {
+    return this.#plan('routine', now);
   }
 
   /** What a run has spent so far at list price (to its end once ended), or null when not known. */
@@ -298,8 +311,6 @@ export class RoutineRunner {
     now: number,
   ): Promise<boolean> {
     let changed = false;
-    // This machine under load holds what came due (src/core/start-gate.ts), never a Run now.
-    const gate = mayStartByItself('routine');
     for (const entry of due) {
       const r = entry.targetId ? getRoutine(this.#db, entry.targetId) : null;
       if (!r || r.state === 'deleted' || r.state === 'dismissed' || r.state !== 'active') {
@@ -324,9 +335,10 @@ export class RoutineRunner {
         continue;
       }
       const behind = p.trigger === 'schedule' && now - dueAt > entry.lateMs;
-      // A run that was held did not miss its time: it runs once it may, whatever `missed` says,
-      // unless the clock stopped meanwhile.
-      const waited = entry.why === 'load' && !gapSince(this.#db, dueAt);
+      // A run that was held did not miss its time: it runs once it may, whatever `missed` says. One
+      // this machine's load held did when the clock stopped meanwhile.
+      const kept = p.kept === true;
+      const waited = kept || (entry.why === 'load' && !gapSince(this.#db, dueAt));
       const late = behind && !waited;
       const gap = late ? gapAround(this.#db, dueAt) : null;
       const lateWhy = late
@@ -384,16 +396,27 @@ export class RoutineRunner {
         changed = true;
         continue;
       }
-      if (gate && p.trigger !== 'now') {
-        if (entry.why !== gate.why) noteWhy(this.#db, entry.id, gate.why, now);
-        tellHeld(this.#db, gate, `the routine ${r.name}`);
+      // This machine under load, or the plan's share kept for the owner, holds what came due
+      // (src/core/start-gate.ts), never a Run now. A command asks nothing of the plan.
+      const gate =
+        p.trigger === 'now'
+          ? null
+          : mayStartByItself(r.action === 'run' ? 'script' : 'routine', now, this.#plan);
+      if (gate) {
+        if (entry.why !== gate.why) {
+          noteWhy(this.#db, entry.id, gate.why, now);
+          changed = true;
+        }
+        if (gate.why === 'load') tellHeld(this.#db, gate, `the routine ${r.name}`);
+        else if (!kept) this.#keepBack(entry, r, gate.plan, now);
         continue;
       }
       const refused =
         this.#refusal(r, p.trigger !== 'now', byId, now) ??
         (p.trigger === 'now' ? null : this.#overCap(r, byId));
       if (refused?.wait) {
-        if (entry.why !== 'at-once' && !waited) noteWhy(this.#db, entry.id, 'at-once', now);
+        if (entry.why !== 'at-once' && (kept || !waited))
+          noteWhy(this.#db, entry.id, 'at-once', now);
         continue;
       }
       if (refused) {
@@ -429,13 +452,29 @@ export class RoutineRunner {
         countedAt: now,
         outcome: 'running',
         attempt: p.attempt,
-        late: behind ? 1 : 0,
-        why: lateWhy ?? (behind ? LATE_BY_LOAD : null),
+        late: behind && !kept ? 1 : 0,
+        why: kept ? 'waited for the plan’s limits' : (lateWhy ?? (behind ? LATE_BY_LOAD : null)),
       });
       changed = true;
       void this.#begin(r, run, byId);
     }
     return changed;
+  }
+
+  /** A run held back by the plan's kept share: marked, so that it is told once and is not missed. */
+  #keepBack(entry: ScheduleRow, r: RoutineRow, held: PlanHeld, now: number): void {
+    markKept(this.#db, entry, now);
+    this.#raise(
+      'plan-held',
+      `${r.name} waits for your plan’s limits`,
+      `Its ${this.#clock(entry.nextAt ?? now)} run waits: ${heldWhy(held)}. ${
+        held.until === null
+          ? 'It runs by itself once the plan has room again.'
+          : `It runs by itself at ${resetClock(held.until, now, timePrefs(getSettings(this.#db)))}.`
+      }\n\nRun now, on its page, does not wait. How much is kept is in Settings, Scheduling (planKeepFrom).`,
+      `plan-held:${entry.id}`,
+      { routineId: r.id },
+    );
   }
 
   #begin(r: RoutineRow, run: RoutineRunRow, byId: Map<string, HostedSession>): Promise<void> {

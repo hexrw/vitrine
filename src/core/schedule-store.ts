@@ -53,8 +53,13 @@ export function wakePayload(row: Pick<ScheduleRow, 'payload'>): WakePayload {
   const p = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
   const str = (v: unknown) => (typeof v === 'string' ? v : null);
+  const limit =
+    p.limit && typeof p.limit === 'object' ? (p.limit as Record<string, unknown>) : null;
+  const start =
+    p.start && typeof p.start === 'object' ? (p.start as Record<string, unknown>) : null;
+  const cwd = str(start?.cwd);
   return {
-    as: isWakeAs(p.as) ? p.as : 'same',
+    as: isWakeAs(p.as) ? p.as : start && cwd ? 'start' : 'same',
     by: p.by === 'session' ? 'session' : 'rule',
     sleeps: p.sleeps === true,
     slept: num(p.slept),
@@ -64,6 +69,22 @@ export function wakePayload(row: Pick<ScheduleRow, 'payload'>): WakePayload {
     tokens: num(p.tokens),
     lifetimeMs: num(p.lifetimeMs),
     model: str(p.model),
+    ...(limit && str(limit.key) !== null
+      ? { limit: { key: str(limit.key) ?? '', at: num(limit.at) ?? 0, window: str(limit.window) } }
+      : {}),
+    ...(start && cwd
+      ? {
+          start: {
+            cwd,
+            title: str(start.title),
+            prompt: str(start.prompt),
+            resume: str(start.resume),
+            model: str(start.model),
+            backing: start.backing === 'chat' ? ('chat' as const) : ('terminal' as const),
+          },
+        }
+      : {}),
+    ...(p.heldUntil === undefined ? {} : { heldUntil: num(p.heldUntil) }),
   };
 }
 
@@ -511,6 +532,8 @@ export function wakeView(row: ScheduleRow): WakeUpView {
     setAt: row.createdAt,
     setBy: row.createdBy,
     sleeps: p.sleeps,
+    ...(p.limit ? { limit: { stoppedAt: p.limit.at, window: p.limit.window } } : {}),
+    ...(row.why === 'plan-share' ? { heldUntil: p.heldUntil ?? null } : {}),
   };
 }
 
@@ -540,7 +563,7 @@ export function wakeForecast(
   },
 ): WakeForecast | null {
   const p = wakePayload(row);
-  if (p.as === 'fresh') return { tokens: 0, warm: false, usd: 0 };
+  if (p.as === 'fresh' || p.as === 'start') return { tokens: 0, warm: false, usd: 0 };
   const at = row.nextAt ?? Number(row.rule);
   const tokens = s.context?.tokens ?? null;
   // A branch reads the session's living cache whether the session itself sleeps or not.

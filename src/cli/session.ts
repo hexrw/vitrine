@@ -25,8 +25,13 @@ import {
 } from '../core/hosted.ts';
 import { forgetDraft } from '../core/kept-drafts.ts';
 import { dropForRemoved } from '../core/lifecycle.ts';
+import { setLimitSwitch } from '../core/limit-wake.ts';
 import { localUrl } from '../core/paths.ts';
+import { heldWhy } from '../core/plan-share.ts';
 import { forgetReadMark } from '../core/read-marks.ts';
+import { timePrefs } from '../core/reminders.ts';
+import { type HeldStart, newWakeId, wakeLimits } from '../core/schedule.ts';
+import { createWake, pendingInFamily } from '../core/schedule-store.ts';
 import { withSelfReasons } from '../core/self-control.ts';
 import {
   type Caps,
@@ -41,8 +46,9 @@ import { withThreads } from '../core/session-links.ts';
 import { runsInside, senderOf, titleNow } from '../core/session-sends.ts';
 import { readLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
-import { mayStartByItself } from '../core/start-gate.ts';
+import { mayStartByItself, type PlanAsk } from '../core/start-gate.ts';
 import { tellHeld } from '../core/start-held.ts';
+import { ensureSession } from '../core/store.ts';
 import { newSessionPrompt } from '../core/ticket-start.ts';
 import { whereLine, whereNow, whereOf, wherePhrase } from '../core/where-running.ts';
 import { archiveSessions, withLifecycle } from '../daemon/archive.ts';
@@ -61,6 +67,8 @@ import { daemonSdk } from '../daemon/sdk-load.ts';
 import { type TrustOutcome, watchTrust } from '../daemon/trust.ts';
 import { startAsk, stopAsks } from '../server/ask.ts';
 import { branchSession } from '../server/branch.ts';
+import { resetClock } from '../server/limits.ts';
+import { readPlan } from '../server/plan-gate.ts';
 import { startKind, switchRefusal } from '../server/start-kind.ts';
 import { CLAUDE_MISSING, COMMAND_NOT_FOUND } from '../shared/claude-missing.ts';
 import { keyName } from '../shared/session-sends.ts';
@@ -82,6 +90,7 @@ import type {
   HostedBranchResponse,
   HostedSession,
   HostedStartOptions,
+  PlanHeld,
   SessionAsk,
   SessionStatus,
 } from '../shared/types.ts';
@@ -383,16 +392,20 @@ const waitMs = () => Number(process.env.VITRINE_START_POLL_MS) || 5000;
 
 /**
  * Whether a session may be started now: the caps on running sessions, and for one started from
- * inside a Claude Code session this machine's load (src/core/start-gate.ts), which `wait` waits
- * out. The owner at a shell is only told of the load.
+ * inside a Claude Code session the gate of all that starts by itself (src/core/start-gate.ts). This
+ * machine's load is waited out with `wait`; what the plan's kept share holds is kept for later
+ * (keepStart). The owner at a shell is only told of the load.
  */
-async function mayStart(caps: Caps, wait: boolean, what: string): Promise<Starter> {
+async function mayStart(caps: Caps, wait: boolean, start: HeldStart): Promise<Starter> {
   const db = open();
   const starter = starterOf(senderOf(db, { id: '', claudeSessionId: null, title: null }));
-  let hold = mayStartByItself('session');
+  const plan: PlanAsk = starter === 'owner' ? () => null : await readPlan(db);
+  const asked = () => mayStartByItself('session', Date.now(), plan);
+  const what = `a new session a session asked for (${start.title ?? start.cwd})`;
+  let hold = asked();
   if (hold && starter === 'owner') console.error(`${hold.words}: started all the same`);
-  else if (hold) {
-    tellHeld(db, hold, `a new session a session asked for (${what})`);
+  else if (hold?.why === 'load') {
+    tellHeld(db, hold, what);
     if (!wait) {
       die(
         `held: ${hold.words}. Nothing was started and nothing is queued. Do the work here, or run this again with --wait and run_in_background: true: it starts the session once the machine has room.`,
@@ -400,12 +413,13 @@ async function mayStart(caps: Caps, wait: boolean, what: string): Promise<Starte
       );
     }
     console.log(`held: ${hold.words}; starts once the machine has room`);
-    while (hold) {
+    while (hold?.why === 'load') {
       await Bun.sleep(waitMs());
-      hold = mayStartByItself('session');
-      if (hold) tellHeld(db, hold, `a new session a session asked for (${what})`);
+      hold = asked();
+      if (hold?.why === 'load') tellHeld(db, hold, what);
     }
   }
+  if (hold?.why === 'plan-share') keepStart(db, start, hold.plan);
   if (starter === 'owner' && caps.all === 0) return starter;
   const running = runningNow(db, await daemon(() => call('list', {})));
   const over = capRefusal(caps, running, starter);
@@ -419,6 +433,12 @@ async function newCommand(input: Input): Promise<void> {
     if (!statSync(folder).isDirectory()) die(`not a folder: ${folder}`, 1);
   } catch {
     die(`no such folder: ${folder}`, 1);
+  }
+  if (input.flag('carry-on') && insideSession()) {
+    die(
+      'whether a session carries on by itself after a plan limit is the owner’s to say: in its menu, Carry on after a limit',
+      1,
+    );
   }
   const size = sizeOfTerminal();
   const model = input.str('model')?.trim() || null;
@@ -453,7 +473,14 @@ async function newCommand(input: Input): Promise<void> {
     start: !input.flag('no-start'),
   });
   const caps = sessionCaps(settings);
-  const starter = await mayStart(caps, input.flag('wait'), input.str('title') ?? folder);
+  const starter = await mayStart(caps, input.flag('wait'), {
+    cwd: folder,
+    title: input.str('title') ?? null,
+    prompt,
+    resume,
+    model,
+    backing,
+  });
   const askedAt = Date.now();
   const session = await daemon(() =>
     call('create', {
@@ -469,6 +496,7 @@ async function newCommand(input: Input): Promise<void> {
     }),
   );
   const started = getHosted(open(), session.id);
+  if (input.flag('carry-on')) setLimitSwitch(open(), session.id, true);
   if (started) sentFirst(open(), started, prompt, askedAt);
   const pid = session.pid === null ? '' : ` (pid ${session.pid})`;
   console.log(`started ${session.id}${pid} in ${session.cwd}`);
@@ -484,6 +512,53 @@ async function newCommand(input: Input): Promise<void> {
   }
   console.log(`attach: vitrine session attach ${short(session.id)}`);
   await trustCheck(session.id, input.flag('trust'));
+}
+
+/** Held for the plan's limits: not started now. Not a failure (1) nor a refusal (2). */
+const EXIT_HELD = 3;
+
+/**
+ * A start from inside a session that the plan's kept share holds (docs/scheduling.md): it is kept
+ * as a wake-up of the session that asks, which starts it once there is room, and the command ends
+ * with when. One Vitrine does not run, or with its wake-ups all taken, is told to come back.
+ */
+function keepStart(db: ReturnType<typeof open>, start: HeldStart, held: PlanHeld): never {
+  const now = Date.now();
+  const settings = getSettings(db);
+  const prefs = timePrefs(settings);
+  const why = heldWhy(held, 'the owner');
+  const until = held.until === null ? null : resetClock(held.until, now, prefs);
+  const terminal = process.env[TERMINAL_ENV];
+  const row = terminal ? getHosted(db, terminal) : null;
+  const sid = process.env.CLAUDE_CODE_SESSION_ID || row?.claudeSessionId || null;
+  const limits = wakeLimits(settings);
+  const pending = row && sid ? pendingInFamily(db, { hostedId: row.id, sessionId: sid }) : 0;
+  if (!row || !sid || !limits.on || pending >= limits.pendingPerSession) {
+    die(
+      `not started: ${why}. ${until ? `Ask again after ${until}` : 'Ask again later'}, or do the work in this session if it cannot wait.`,
+      EXIT_HELD,
+    );
+  }
+  ensureSession(db, sid, { cwd: process.cwd() });
+  const id = newWakeId();
+  createWake(
+    db,
+    {
+      id,
+      action: 'wake',
+      hostedId: row.id,
+      sessionId: sid,
+      at: now,
+      note: `Start ${start.title ?? start.cwd}${start.prompt ? `: ${start.prompt.slice(0, 200)}` : ''}`,
+      chain: 0,
+      payload: { as: 'start', by: 'session', sleeps: false, start },
+    },
+    now,
+  );
+  die(
+    `held, not started yet: ${why}. It starts by itself ${until ? `at ${until}` : 'once the plan has room'} (${id}); the owner is told. Do not start it again: vitrine wake --list shows it, vitrine wake --cancel ${id} drops it.`,
+    EXIT_HELD,
+  );
 }
 
 /**
@@ -1253,6 +1328,9 @@ export const SESSION: CommandSpec[] = [
         '--terminal starts a terminal whatever the setting startBacking says. With neither, that ' +
         'setting decides, and a terminal starts where the Agent SDK cannot run. Only the owner ' +
         'chooses them, as the flags above.',
+      'Run from inside a session while the plan’s share is kept for the owner (the setting ' +
+        'planKeepFrom), the start is held: it is kept as a wake-up of that session, begins by ' +
+        'itself once the 5-hour window has reset, and the command says when and exits 3.',
       '--ticket names the ticket the session is for. With no --prompt (and no --resume, no ' +
         '--no-start) and the setting ticketStartsWork on, the session starts on it at once with ' +
         'the setting ticketStartPrompt, its key, title and link filled in from what Vitrine knows ' +
@@ -1284,6 +1362,11 @@ export const SESSION: CommandSpec[] = [
         name: 'no-start',
         type: 'boolean',
         help: 'with --ticket: make no first prompt, the session waits',
+      },
+      {
+        name: 'carry-on',
+        type: 'boolean',
+        help: 'after a plan limit stops it, tell it once to go on, a minute after the reset',
       },
       {
         name: 'model',

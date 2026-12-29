@@ -45,6 +45,7 @@ import {
   setKeepAwake,
   unarchive,
 } from '../core/lifecycle.ts';
+import { setLimitSwitch } from '../core/limit-wake.ts';
 import { previewRemoval, removeSessions } from '../core/removal.ts';
 import { runCommand } from '../core/run.ts';
 import * as t from '../core/schema.ts';
@@ -403,6 +404,19 @@ export function lifecycleRoutes(
     const row = getHosted(db, c.req.param('id'));
     if (!row) return c.json({ error: 'no such session' }, 404);
     setKeepAwake(db, row.id, b.on);
+    const [session] = (await hostedViews(db, opts)).filter((s) => s.id === row.id);
+    notify();
+    return c.json({ session: facts([session ?? toHosted(row)])[0] } as HostedSessionResponse);
+  });
+
+  // Carry on after a limit (docs/scheduling.md, "After a plan limit"): this session's own switch,
+  // over the setting limitCarryOn. The scheduler's next tick acts on it.
+  app.post(`${PREFIX}/:id/carry-on-after-limit`, async (c) => {
+    const b = await body(c.req.raw);
+    if (typeof b.on !== 'boolean') return c.json({ error: 'expected { on: boolean }' }, 400);
+    const row = getHosted(db, c.req.param('id'));
+    if (!row) return c.json({ error: 'no such session' }, 404);
+    setLimitSwitch(db, row.id, b.on);
     const [session] = (await hostedViews(db, opts)).filter((s) => s.id === row.id);
     notify();
     return c.json({ session: facts([session ?? toHosted(row)])[0] } as HostedSessionResponse);

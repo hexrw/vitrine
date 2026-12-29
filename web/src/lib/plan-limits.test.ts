@@ -11,8 +11,10 @@ import {
   accountsOf,
   combinedWeekly,
   foldedLimits,
+  heldNote,
   isStale,
   limitRows,
+  limitsMark,
   limitsState,
   limitsSummary,
   readText,
@@ -125,6 +127,8 @@ describe('plan limits in words', () => {
         percent: 42,
         tone: 'normal',
         reset: 'resets in 2 h 10 min (14:00)',
+        even: null,
+        forecast: null,
       },
       {
         key: 'seven_day',
@@ -132,6 +136,8 @@ describe('plan limits in words', () => {
         percent: 63,
         tone: 'normal',
         reset: 'resets in 3 d 21 h (Tue 09:00)',
+        even: null,
+        forecast: null,
       },
       {
         key: 'model:Fable',
@@ -139,8 +145,77 @@ describe('plan limits in words', () => {
         percent: 91,
         tone: 'warning',
         reset: 'resets in 3 d 21 h (Tue 09:00)',
+        even: null,
+        forecast: null,
       },
     ]);
+  });
+
+  test('at this rate: the mark of an even use, when it runs out, the week’s pace', () => {
+    const five = {
+      even: 57,
+      ahead: 5,
+      says: 'runs-out' as const,
+      emptyAt: AT_TWO - 40 * MINUTE,
+    };
+    const week = { even: 45, ahead: 18, says: 'lasts' as const, emptyAt: null };
+    const base = response();
+    const windows = (base.limits?.windows ?? []).map((w) => ({
+      ...w,
+      forecast: w.kind === 'five-hour' ? five : w.kind === 'weekly' ? week : null,
+    }));
+    const account = {
+      key: 'ada@example.com',
+      label: null,
+      active: true,
+      readAt: NOW,
+      plan: null,
+      windows,
+      source: 'sdk' as const,
+    };
+    const rows = limitRows({ ...base, accounts: [account] }, 'en-GB');
+    expect(rows.map((r) => [r.even, r.forecast])).toEqual([
+      [57, 'At this rate spent at 13:20, 40 min before it resets'],
+      [45, 'Lasts to the reset at this rate; 18 points ahead of an even pace'],
+      [null, null],
+    ]);
+    expect(accountRows(account, 90, NOW, 'en-GB')[0]).toMatchObject({ even: 57 });
+    // Past the reset the old figure says nothing.
+    expect(accountRows(account, 90, AT_TWO, 'en-GB')[0]).toMatchObject({
+      even: null,
+      forecast: null,
+    });
+  });
+
+  test('the rail’s mark: near the limit, or running out with half of it used', () => {
+    const runsOut = { even: 30, ahead: 25, says: 'runs-out' as const, emptyAt: NOW + HOUR };
+    const at = (usedPercent: number) => {
+      const windows = [win({ usedPercent, forecast: runsOut })];
+      const limits = { readAt: NOW, windows };
+      const account = { key: 'a', label: null, active: true, readAt: NOW, plan: null, windows };
+      return limitsMark(response({ limits, accounts: [{ ...account, source: 'sdk' }] }));
+    };
+    expect(at(55)).toEqual({
+      percent: 55,
+      tone: 'warning',
+      text: 'Your plan: 5-hour window at 55%. At this rate spent at 12:50, 1 h 10 min before it resets',
+    });
+    expect(at(40)).toBeNull();
+    expect(limitsMark(response({ reason: 'off' }))).toBeNull();
+    expect(limitsMark(undefined)).toBeNull();
+  });
+
+  test('work that waits for the plan, until when', () => {
+    const held = {
+      why: 'plan-share' as const,
+      about: 'five-hour' as const,
+      until: AT_TWO,
+      left: 12,
+      ahead: null,
+    };
+    expect(heldNote(response({ held }), 'en-GB')).toContain('wait until 14:00');
+    expect(heldNote(response({ held, now: AT_TWO }))).toBeNull();
+    expect(heldNote(response())).toBeNull();
   });
 
   test('the state in words when there are no rows', () => {

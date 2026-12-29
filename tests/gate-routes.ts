@@ -331,6 +331,7 @@ export const DEVICE_WRITES: readonly string[] = [
   `DELETE ${ONE}`,
   `POST ${ONE}/open`,
   `POST ${ONE}/keep-awake`,
+  `POST ${ONE}/carry-on-after-limit`,
   `POST ${ONE}/continue`,
   `POST ${ONE}/compact`,
   `POST ${ONE}/stop`,

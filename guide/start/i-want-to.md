@@ -46,6 +46,7 @@ keywords: [i want to, how do i, how to, index, contents, table of contents, ever
 - stop answering every prompt: [Accept prompts by itself](../chat/accept-prompts-by-itself.md)
 - run something every day: [Routines](../scheduling/routines.md)
 - let a session wait for something and go on: [Wake-ups](../scheduling/wake-ups.md)
+- have one go on after my plan's limit resets: [Carry on after a plan limit](../scheduling/after-a-plan-limit.md)
 - keep the computer from sleeping: [Keep this Mac awake](../remote/keep-this-mac-awake.md)
 - be reminded of something: [Reminders and events](../scheduling/reminders.md)
 - have one chat that manages all sessions: [The master](../agents/the-master.md)
@@ -76,6 +77,7 @@ keywords: [i want to, how do i, how to, index, contents, table of contents, ever
 
 - spend less: [Keep costs down](../usage/keep-costs-down.md)
 - see how much of my plan is left: [Plan limits](../usage/plan-limits.md)
+- stop work before my plan runs out: [Work that waits so the rest stays yours](../usage/plan-limits.md#work-that-waits-so-the-rest-stays-yours)
 - back up or restore: [Back up and restore](../search-and-data/backup-and-restore.md)
 - see what loads my computer: [When this machine is under load](../slot/when-the-machine-is-loaded.md)
 - free space on the disk: [Storage and the trash](../search-and-data/storage-and-trash.md)

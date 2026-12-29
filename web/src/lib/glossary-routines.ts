@@ -90,8 +90,18 @@ export const ROUTINES = {
     proposed: 'Runs once you accept it',
     paused: 'No runs while paused',
     none: 'No more runs',
+    /** Its time has come; the plan's share is kept for the person. */
+    held: (until: string | null, why: string) =>
+      `Held ${until ? `until ${until}` : 'until the plan has room'}: ${why}`,
     /** After the next run's words, while a skipped time is ahead. */
     skipped: (next: string, when: string) => `${next}. ${when} skipped`,
+  },
+  /** Why the plan's limits hold a run back. */
+  heldWhy: {
+    left: (percent: number) => `${percent}% of the 5-hour window is left, kept for you`,
+    spent: 'the 5-hour window is used up',
+    weekSpent: 'the weekly limit is used up',
+    weekAhead: (points: number) => `the week is ${points} points ahead of an even pace`,
   },
   /** On its line, while a skipped time is ahead. */
   skippedLine: (when: string) => `Skipped ${when}`,
@@ -103,7 +113,7 @@ export const ROUTINES = {
   },
   undo: 'Undo',
   /** The time of its next run on its line, where there is none by a rule. */
-  nextShort: { demand: 'on demand' },
+  nextShort: { demand: 'on demand', held: 'held for your plan' },
   last: {
     never: 'Not run yet',
     run: (outcome: string, ago: string) => `Last run: ${outcome}, ${ago}`,

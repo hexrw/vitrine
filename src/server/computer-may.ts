@@ -166,6 +166,7 @@ export const RELAY_MAY: readonly RelayRow[] = [
       ['POST', `${ONE}/continue`],
       ['POST', `${ONE}/compact`],
       ['POST', `${ONE}/keep-awake`],
+      ['POST', `${ONE}/carry-on-after-limit`],
       ['POST', `${HOSTED}/archive`],
       ['POST', `${HOSTED}/after-sleep/:id/carry-on`],
       ['POST', `${HOSTED}/self-control/:id/cancel`],

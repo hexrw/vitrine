@@ -174,6 +174,15 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     from: 'vitrine',
   },
   {
+    kind: 'plan-held',
+    label: 'Waits for the plan’s limits',
+    description:
+      'Work that starts by itself (a routine, a wake-up, a session another session starts) is held back so that some of the 5-hour window stays yours: when it runs by itself is in it, said once. Also when a plan limit stopped a session again right after it was carried on, or did not say when it resets.',
+    severity: 'info',
+    on: true,
+    from: 'vitrine',
+  },
+  {
     kind: 'import',
     label: 'Sessions to import',
     description:

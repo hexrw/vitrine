@@ -36,6 +36,10 @@ Take `branch` when this session is large and the person still reads or uses it, 
 
 A refusal names its cap and setting: leave it, or ask the person. In a session Vitrine does not run, `--remind-owner` passes your note to the person's Inbox instead.
 
+## The plan's limits
+
+`vitrine usage` says how much of the plan's limits is used and when each runs out or resets. Near the end of the 5-hour window the rest is kept for the person: your wake-up waits for the reset by itself, and `vitrine session new` answers "held, not started yet" (exit 3) and starts the session then. Do not start it again. A prompt that says a plan limit stopped you is Vitrine's own: check what was done, then go on.
+
 ## Afterwards
 
 - One wake-up per wait. `vitrine wake --cancel ID` when the thing arrives early; `vitrine wake --list` shows yours.

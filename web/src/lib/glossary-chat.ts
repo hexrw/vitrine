@@ -69,6 +69,8 @@ export const CHAT = {
   you: 'You',
   /** A prompt Vitrine typed for the session's own wake-up (docs/scheduling.md), not the owner's. */
   wakeUp: (asked: string, due: string) => `Its own wake-up, asked for at ${asked}, due ${due}`,
+  /** One Vitrine made after a plan limit stopped the session, neither its own nor the owner's. */
+  limitCarryOn: (at: string) => `Vitrine, after the plan limit that stopped it at ${at} reset`,
   /** A prompt Vitrine typed after the Mac slept mid-response (docs/scheduling.md), not the owner's. */
   carryOn: (at: string) => `Vitrine, after the Mac slept mid-response at ${at}`,
   /** A prompt a session sent by command (docs/sessions.md), not the owner's; its title follows. */

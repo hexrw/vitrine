@@ -2,6 +2,7 @@
 // when it resets, how old the read is and the one-line summary other screens show. Plain data
 // only; the words come from glossary-usage.ts.
 import { hasReset, UNKNOWN_ACCOUNT, usedNow } from '@shared/plan-accounts';
+import { paceWords, rateWords, togetherWords } from '@shared/plan-forecast';
 import { weekdayText } from '@shared/time-format';
 import type {
   PlanLimitSeverity,
@@ -84,16 +85,63 @@ export interface LimitRow {
   percent: number;
   tone: PlanLimitSeverity;
   reset: string | null;
+  /** Where an even use would stand on the bar, percent; null when not known. */
+  even: number | null;
+  /** What it comes to at this rate, and for the week its pace; null when nothing can be said. */
+  forecast: string | null;
+}
+
+const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
+/**
+ * A window's forecast in one line: "At this rate spent at 14:20, 50 min before it resets", for the
+ * week with its pace ("12 points ahead of an even pace"). Null once its reset has passed.
+ */
+export function forecastLine(
+  w: Pick<PlanLimitWindow, 'kind' | 'resetsAt' | 'forecast'>,
+  now: number,
+  locale?: string,
+): string | null {
+  const f = w.forecast;
+  if (!f || hasReset(w, now) || f.says === 'spent') return null;
+  const rate = rateWords(f, w.resetsAt, (at) => resetTime(at, now, locale));
+  const pace = w.kind === 'five-hour' ? null : paceWords(f.ahead);
+  const said = [rate, pace].filter((part): part is string => part !== null);
+  return said.length > 0 ? capital(said.join('; ')) : null;
+}
+
+/** The accounts taken together, a sentence per kind of window that has one. */
+export const togetherLines = (r: PlanLimitsResponse, locale?: string): string[] =>
+  r.reason === 'off'
+    ? []
+    : (r.together ?? []).flatMap(
+        (t) => togetherWords(t, (at) => resetTime(at, r.now, locale)) ?? [],
+      );
+
+/** That work which starts by itself waits now, until when and why; null when none does. */
+export function heldNote(r: PlanLimitsResponse, locale?: string): string | null {
+  const h = r.held;
+  if (!h || r.reason === 'off' || (h.until !== null && h.until <= r.now)) return null;
+  return USAGE.limits.held(h.until === null ? null : resetTime(h.until, r.now, locale));
 }
 
 export function limitRows(r: PlanLimitsResponse, locale?: string): LimitRow[] {
-  return (r.limits?.windows ?? []).map((w) => ({
-    key: w.key,
-    label: windowLabel(w),
-    percent: Math.round(w.usedPercent),
-    tone: toneOf(w, r.warnAt),
-    reset: resetText(w.resetsAt, r.now, locale),
-  }));
+  // The forecasts come with the account's own windows; an older server sends none.
+  const known = new Map(
+    (r.accounts?.find((a) => a.active)?.windows ?? []).map((w) => [w.key, w.forecast ?? null]),
+  );
+  return (r.limits?.windows ?? []).map((w) => {
+    const forecast = known.get(w.key) ?? null;
+    return {
+      key: w.key,
+      label: windowLabel(w),
+      percent: Math.round(w.usedPercent),
+      tone: toneOf(w, r.warnAt),
+      reset: resetText(w.resetsAt, r.now, locale),
+      even: forecast && !hasReset(w, r.now) ? Math.round(forecast.even) : null,
+      forecast: forecastLine({ ...w, forecast }, r.now, locale),
+    };
+  });
 }
 
 /**
@@ -140,6 +188,33 @@ export function limitsSummary(
     tone: toneOf(near, r.warnAt),
     text: USAGE.limits.summary(label, percent),
   };
+}
+
+/** From this share on, a window that runs out before its reset shows on the rail before it is near. */
+const MARK_FROM = 50;
+
+/**
+ * The rail's small mark: the window near its limit (limitsSummary), else the one that runs out
+ * before its reset at this rate once half of it is used; its words say when. Null for neither.
+ */
+export function limitsMark(
+  r: PlanLimitsResponse | undefined,
+): { percent: number; tone: PlanLimitSeverity; text: string } | null {
+  if (!r || r.reason === 'off') return null;
+  const windows = r.accounts?.find((a) => a.active)?.windows ?? r.limits?.windows ?? [];
+  const lines = new Map(windows.map((w) => [windowLabel(w), forecastLine(w, r.now)]));
+  const near = limitsSummary(r);
+  const text = (label: string, summary: string) =>
+    [summary, lines.get(label)].filter(Boolean).join('. ');
+  if (near) return { percent: near.percent, tone: near.tone, text: text(near.label, near.text) };
+  const early = windows
+    .filter((w) => w.forecast?.says === 'runs-out' && w.usedPercent >= MARK_FROM)
+    .filter((w) => !hasReset(w, r.now))
+    .sort((a, b) => b.usedPercent - a.usedPercent)[0];
+  if (!early) return null;
+  const percent = Math.round(early.usedPercent);
+  const label = windowLabel(early);
+  return { percent, tone: 'warning', text: text(label, USAGE.limits.summary(label, percent)) };
 }
 
 // ------------------------------------------------------------ several accounts
@@ -191,6 +266,8 @@ export function accountRows(
       percent: Math.round(shown.usedPercent),
       tone: toneOf(shown, warnAt),
       reset: resetText(w.resetsAt, now, locale),
+      even: w.forecast && !reset ? Math.round(w.forecast.even) : null,
+      forecast: forecastLine(w, now, locale),
     };
   });
 }

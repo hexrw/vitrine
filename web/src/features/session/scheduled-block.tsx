@@ -17,7 +17,15 @@ import { ago, clockTime } from '@/lib/format';
 import { AFTER_SLEEP, SELF_CONTROL, WAKE_UP } from '@/lib/glossary-terminal';
 import { selfControlLine } from '@/lib/self-control';
 import { cn } from '@/lib/utils';
-import { costSentence, inWords, stateWords, whenWords, wokenWords } from '@/lib/wake-ups';
+import {
+  costSentence,
+  inWords,
+  limitWords,
+  stateWords,
+  wakeUpActs,
+  whenWords,
+  wokenWords,
+} from '@/lib/wake-ups';
 import { useCarryOnAction } from './use-carry-on';
 
 export function ScheduledBlock({
@@ -86,15 +94,23 @@ export function ScheduledBlock({
           .sort((a, b) => a.at - b.at)
           .map((w) => {
             const state = stateWords(w, now);
+            const acts = wakeUpActs(w, now);
             return (
               <li key={w.id} data-wake-up={w.id} className="grid gap-1">
                 <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
                   <span className="font-semibold tabular-nums">
-                    {WAKE_UP.wakes(whenWords(w.at, now))}
+                    {w.limit ? limitWords(w, now) : WAKE_UP.wakes(whenWords(w.at, now))}
                   </span>
                   <span className="text-muted-foreground">
-                    {inWords(w.at, now)} · {WAKE_UP.as[w.as] ?? WAKE_UP.as.same} ·{' '}
-                    {WAKE_UP.chain(w.chain)}
+                    {w.limit
+                      ? inWords(w.at, now)
+                      : [
+                          inWords(w.at, now),
+                          WAKE_UP.as[w.as] ?? WAKE_UP.as.same,
+                          w.chain > 0 ? WAKE_UP.chain(w.chain) : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
                   </span>
                 </p>
                 {state && (
@@ -104,16 +120,21 @@ export function ScheduledBlock({
                 )}
                 <p className="text-sm">“{w.note}”</p>
                 <p className="text-muted-foreground text-xs">
-                  {[WAKE_UP.setBy(w.setBy, ago(w.setAt, now)), costSentence(w)]
+                  {[
+                    w.limit
+                      ? WAKE_UP.limit.setBy(ago(w.setAt, now))
+                      : WAKE_UP.setBy(w.setBy, ago(w.setAt, now)),
+                    costSentence(w),
+                  ]
                     .filter(Boolean)
                     .join(' · ')}
                 </p>
                 <div className="mt-1 flex gap-2">
                   <Button size="sm" variant="outline" onClick={() => run(w, 'now')}>
-                    {WAKE_UP.wakeNow}
+                    {acts.now}
                   </Button>
                   <Button size="sm" variant="ghost" onClick={() => run(w, 'cancel')}>
-                    {WAKE_UP.cancelName}
+                    {w.limit || w.as === 'start' ? acts.cancel : WAKE_UP.cancelName}
                   </Button>
                 </div>
               </li>

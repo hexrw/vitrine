@@ -20,6 +20,7 @@ import { type ReactNode, useId, useState } from 'react';
 import { folderStartQuery, startOptionsQuery } from '@/api/hosted';
 import { settingsQuery } from '@/api/queries';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Label } from '@/components/ui/label';
 import {
@@ -31,7 +32,7 @@ import {
 } from '@/components/ui/select';
 import { WordsEditor } from '@/features/settings/words-editor';
 import { useSettled } from '@/hooks/use-settled';
-import { TERMINAL } from '@/lib/glossary-terminal';
+import { TERMINAL, WAKE_UP } from '@/lib/glossary-terminal';
 import {
   backingRequest,
   backingRow,
@@ -74,6 +75,8 @@ export function useStartOptions() {
   const [chosen, setChosen] = useState<HostedStartOptions | null>(null);
   const [backing, setBacking] = useState<HostedBacking | null>(null);
   const [model, setModel] = useState<string>(CLAUDE_DEFAULT);
+  // Carry on after a limit: null until chosen here, then the session follows the setting.
+  const [carryOn, setCarryOn] = useState<boolean | null>(null);
   const runsIn = backingRow(backing, sdkOn, info);
   return {
     info,
@@ -83,20 +86,25 @@ export function useStartOptions() {
     setBacking,
     model,
     setModel,
+    carryOn,
+    setCarryOn,
     /**
      * For the create's body: `startOptions` when the server said what the defaults are,
-     * `backing`, the kind the Runs in row shows, while there is that row, and a model chosen.
+     * `backing`, the kind the Runs in row shows, while there is that row, a model chosen, and its
+     * own switch Carry on after a limit once set here.
      */
     request: (): {
       startOptions?: HostedStartOptions;
       backing?: HostedBacking;
       model?: string;
+      limitCarryOn?: boolean;
     } => {
       const record = startRequest(chosen, info);
       return {
         ...(record === undefined ? {} : { startOptions: record }),
         ...backingRequest(runsIn),
         ...modelRequest(model),
+        ...(carryOn === null ? {} : { limitCarryOn: carryOn }),
       };
     },
   };
@@ -247,7 +255,8 @@ export function StartOptionsPart({
     if (refusal) setOpen(true);
   }
   const base = useId();
-  const { info, chosen, setChosen, runsIn, setBacking } = state;
+  const { info, chosen, setChosen, runsIn, setBacking, carryOn, setCarryOn } = state;
+  const carriesOn = useQuery(settingsQuery).data?.settings.limitCarryOn === true;
   // An older server says nothing of start options: the part is not offered.
   if (info === null) return children ?? null;
   const part = startPart(chosen, info, runsIn);
@@ -414,6 +423,21 @@ export function StartOptionsPart({
               </div>
             );
           })}
+          <div className="grid min-w-0 gap-1 sm:col-span-2" data-testid="start-carry-on">
+            <div className="flex items-center gap-3">
+              <Checkbox
+                id={`${base}-carry-on`}
+                checked={carryOn ?? carriesOn}
+                aria-describedby={`${base}-carry-on-about`}
+                onCheckedChange={(next) => setCarryOn(next === true)}
+                className="relative pointer-coarse:after:absolute pointer-coarse:after:-inset-3.5"
+              />
+              <Label htmlFor={`${base}-carry-on`}>{WAKE_UP.carryOnSwitch}</Label>
+            </div>
+            <p id={`${base}-carry-on-about`} className="pl-7 text-muted-foreground text-xs">
+              {WAKE_UP.carryOnSwitchAbout}
+            </p>
+          </div>
           <p className="text-muted-foreground text-xs sm:col-span-2">{TERMINAL.startOptionsKept}</p>
         </div>
       </CollapsibleContent>

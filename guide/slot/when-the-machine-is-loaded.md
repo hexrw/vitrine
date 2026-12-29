@@ -24,7 +24,7 @@ A short burst does not count, and a level is left only after a minute well under
 
 ## What waits while it is critical
 
-Routines, wake-ups, the Master's check-ins, a session that another session or the Master starts, and the heavy slot for a session that does not hold it. Your Inbox says so once ("Held: this machine is under load"), and once more after half an hour. A minute after the machine has room again they run; a routine that waited did not miss its time.
+Routines, wake-ups, the Master's check-ins, a session that another session starts, and the heavy slot for a session that does not hold it. A session the Master would start at once becomes a card, and your press starts it. Your Inbox says so once ("Held: this machine is under load"), and once more after half an hour. A minute after the machine has room again they run; a routine that waited did not miss its time.
 
 What you start yourself is never held. **New session** says on a line under its button that the machine is under load, and starts all the same.
 

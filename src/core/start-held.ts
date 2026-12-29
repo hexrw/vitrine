@@ -1,16 +1,17 @@
-// What the owner is told when something that starts by itself is held (src/core/start-gate.ts): one
-// notice for the whole spell, whatever is held in it and whoever holds it (the server's clock, a
+// What the owner is told when this machine's load holds something that starts by itself
+// (src/core/start-gate.ts): one notice for the whole spell, whatever is held in it and whoever holds it (the server's clock, a
 // command), and one more when it has lasted half an hour. Nothing is lost by being held: each part
-// tries again by itself.
+// tries again by itself. What the plan's kept share holds is told by its own notice, with the time it
+// runs (`plan-held`: src/server/scheduler.ts, routine-runner.ts).
 import type { Db } from './db.ts';
 import { raiseNotification } from './inbox.ts';
-import type { StartHold } from './start-gate.ts';
+import type { LoadHold } from './start-gate.ts';
 
 /** Waited this long: told a second time. */
 const AGAIN_MS = 30 * 60_000;
 
 /** `what`: what waits, in words ("the routine Nightly import"). */
-export function heldNotice(hold: StartHold, what: string, now: number) {
+export function heldNotice(hold: LoadHold, what: string, now: number) {
   const again = now - hold.since >= AGAIN_MS;
   return {
     kind: 'start-held',
@@ -24,7 +25,7 @@ export function heldNotice(hold: StartHold, what: string, now: number) {
   };
 }
 
-export function tellHeld(db: Db, hold: StartHold, what: string, now = Date.now()): void {
+export function tellHeld(db: Db, hold: LoadHold, what: string, now = Date.now()): void {
   try {
     raiseNotification(db, heldNotice(hold, what, now), { once: true });
   } catch (error) {

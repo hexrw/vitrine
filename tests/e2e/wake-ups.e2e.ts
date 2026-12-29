@@ -308,6 +308,68 @@ test('a wake-up in a branch: Wake now starts the branch with the note, and each 
   }
 });
 
+test('a session a plan limit stopped: its switch, its row says when it carries on, Cancel', async ({
+  page,
+}) => {
+  const s = await api(page);
+  const root = dirname(dirname(s.shop));
+  const claudeId = 'e2ec0e7e-0000-4000-8000-0000000000c1';
+  const folder = join(root, 'claude', 'projects', s.shop.replace(/[^A-Za-z0-9-]/g, '-'));
+  mkdirSync(folder, { recursive: true });
+  const at = (ms: number) => new Date(ms).toISOString();
+  const line = { sessionId: claudeId, cwd: s.shop, isSidechain: false };
+  // As Claude Code ends a turn a limit refused: one error entry with the window and its reset.
+  writeFileSync(
+    join(folder, `${claudeId}.jsonl`),
+    [
+      {
+        ...line,
+        type: 'user',
+        uuid: 'u-1',
+        timestamp: at(Date.now() - 60_000),
+        message: { role: 'user', content: 'Build the coupon form' },
+      },
+      {
+        ...line,
+        type: 'assistant',
+        uuid: 'e-1',
+        timestamp: at(Date.now() - 30_000),
+        error: 'rate_limit',
+        isApiErrorMessage: true,
+        quotaLimits: {
+          status: 'rejected',
+          resetsAt: Math.round(Date.now() / 1000) + 2 * 3600,
+          rateLimitType: 'five_hour',
+        },
+        message: {
+          role: 'assistant',
+          model: '<synthetic>',
+          content: [{ type: 'text', text: 'Limit reached' }],
+        },
+      },
+    ]
+      .map((l) => `${JSON.stringify(l)}\n`)
+      .join(''),
+  );
+  const made = await s.start('Coupon form', claudeId);
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/sessions/${made.id}`);
+    const nav = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
+    const row = nav.locator(`[data-session-link][href$="/${made.id}"]`);
+    await expect.poll(async () => (await s.find(made.id))?.status).toBe('idle');
+    await row.click({ button: 'right' });
+    await page.getByRole('menuitemcheckbox', { name: 'Carry on after a limit' }).click();
+    // The clock makes its wake-up at its next tick.
+    await expect(nav).toContainText(/Stopped by the plan limit; carries on at /);
+    await row.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Do not carry on after the limit' }).click();
+    await expect(nav).not.toContainText('Stopped by the plan limit');
+  } finally {
+    await s.remove(made.id);
+  }
+});
+
 test('a session archives itself: shown while its turn runs, Cancel, then archived with a notification', async ({
   page,
 }) => {

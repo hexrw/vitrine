@@ -21,10 +21,13 @@ import { conversation, findInConversation } from '../../core/conversation.ts';
 import type { Db } from '../../core/db.ts';
 import { locateTranscript } from '../../core/indexer.ts';
 import { composeSend } from '../../core/master-sends.ts';
+import { heldLine } from '../../core/plan-share.ts';
 import { getRecord } from '../../core/records.ts';
 import { clip, redact } from '../../core/redact.ts';
+import { timePrefs } from '../../core/reminders.ts';
 import { readLive } from '../../core/sessions.ts';
 import { getSettings } from '../../core/settings.ts';
+import type { StartHold } from '../../core/start-gate.ts';
 import { getSession } from '../../core/store.ts';
 import { ticketPromptOf } from '../../core/ticket-start.ts';
 import { type ColdRule, coldSend } from '../../shared/cold-send.ts';
@@ -52,6 +55,7 @@ import {
   knownSessions,
   resolveSession,
 } from '../helper/tools.ts';
+import { resetClock } from '../limits.ts';
 import type { MasterActs, MasterAnswers } from './acts.ts';
 import { type CardDeps, factsOf, runCard } from './cards.ts';
 import { digestLine, refreshDigests } from './digests.ts';
@@ -96,6 +100,8 @@ export interface MasterContext {
   caller?: Caller;
   /** The conversation's earlier messages, oldest first, without this answer (undo_last_change). */
   earlier?: () => MasterMessage[];
+  /** Why no session may be started at once now (src/core/start-gate.ts); null or absent: it may. */
+  held?: () => StartHold | null;
   /** Writes an earlier message again (an undo marks its change lines) and shows it. */
   save?: (message: MasterMessage) => void;
 }
@@ -1069,6 +1075,9 @@ async function startRightAway(
     key,
   );
   if (!verdict.now || verdict.by !== 'right-away') return null;
+  // This machine under load, or the plan's share kept for the owner: a card, which their press
+  // starts at any time.
+  if (ctx.held?.()) return null;
   if (step) ctx.message.steps.push(step);
   const card = addCard(ctx.db, {
     messageId: ctx.message.id,
@@ -1087,6 +1096,16 @@ async function startRightAway(
     what: run.outcome,
     note: 'Started now (the owner chose Act right away); the chat shows it with Stop and archive it.',
   };
+}
+
+/** Why a session to start is a card. */
+function pressWhy(ctx: MasterContext): string {
+  const hold = ctx.held?.() ?? null;
+  if (!hold) return 'a session always starts on your press';
+  const now = ctx.now();
+  const time = (at: number) => resetClock(at, now, timePrefs(getSettings(ctx.db)));
+  const why = hold.why === 'plan-share' ? heldLine(hold.plan, time) : `Held: ${hold.words}`;
+  return `${why.replace('Held', 'held')}; your press starts it now`;
 }
 
 /** What a new session may be asked to run in: a terminal, or the Agent SDK. */
@@ -1170,7 +1189,7 @@ async function runStartSession(
       kind: 'resume',
       state: 'open',
       payload,
-      why: 'a session always starts on your press',
+      why: pressWhy(ctx),
       now,
     });
     ctx.changed();
@@ -1224,7 +1243,7 @@ async function runStartSession(
     kind: 'start',
     state: 'open',
     payload,
-    why: ticketNever ?? 'a session always starts on your press',
+    why: ticketNever ?? pressWhy(ctx),
     now,
   });
   ctx.message.steps.push(step);

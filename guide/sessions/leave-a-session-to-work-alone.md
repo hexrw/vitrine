@@ -41,6 +41,7 @@ This looks at the prompts Claude Code shows, so it is a help and no wall. What a
 | A session that [wakes itself](../scheduling/wake-ups.md) | 5 times in a row without a word from you, $5 each time |
 | A [routine](../scheduling/routines.md) | 60 minutes and $5 a run, 30 runs a day |
 | All scheduled work together | $25 a day |
+| All that starts by itself | Waits once 85% of the plan's 5-hour window is used, until the reset ([Plan limits](../usage/plan-limits.md)), and while this machine is critical ([When this machine is under load](../slot/when-the-machine-is-loaded.md)) |
 
 The amounts are at list price. Change them in **Settings**, **Scheduling**.
 
@@ -59,7 +60,7 @@ Choose **Stop** in the session's menu, also from the phone. To stop everything V
 |---|---|
 | It asked for a permission or an answer | Answer it in **To do**. Next time choose freer permissions |
 | The Mac slept | [Carry on after the Mac slept](../scheduling/after-the-mac-slept.md) |
-| Your plan's limit was reached | See when it resets under **Plan limits** on **Usage**, then write to the session |
+| Your plan's limit was reached | See when it resets under **Plan limits** on **Usage**, then write to the session. To have it go on by itself, turn on **Carry on after a limit** in its menu before you leave ([Carry on after a plan limit](../scheduling/after-a-plan-limit.md)) |
 | It finished its turn | Sessions do not go on by themselves. Write to it, or have it ask to be woken ([Wake-ups](../scheduling/wake-ups.md)) |
 
 For work that comes back every day, make a [routine](../scheduling/routines.md) in place of a session.

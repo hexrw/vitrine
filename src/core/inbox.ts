@@ -810,6 +810,12 @@ export function actsOf(
       const e = entryRow(db, id);
       return only('wake', e?.state === 'held' && e.action === 'wake' && e.targetId ? id : null);
     }
+    case 'plan-held': {
+      // A routine's has its Run now on its page.
+      const e = entryRow(db, id);
+      const open = e?.state === 'active' || e?.state === 'queued' || e?.state === 'held';
+      return only('wake', open && e.action === 'wake' && e.targetId ? id : null);
+    }
     case 'after-sleep': {
       const held = db
         .select({ id: t.schedules.id })
@@ -1192,6 +1198,7 @@ const SETTLES: readonly string[] = [
   'routine-waiting',
   'wake-held',
   'after-sleep',
+  'plan-held',
   'plugin-update',
   // About a session, over once that was looked at.
   'done',
@@ -1228,6 +1235,11 @@ function isSettled(db: Db, row: Row, behind: () => ReadonlySet<string>, now: num
     case 'reminder-due':
     case 'wake-held':
       return entryRow(db, id)?.state !== 'held';
+    case 'plan-held': {
+      // It ran, or was cancelled: it waits no longer.
+      const state = entryRow(db, id)?.state;
+      return state !== 'active' && state !== 'queued' && state !== 'held';
+    }
     case 'routine-proposed':
     case 'routine-paused':
     case 'routine-missed':

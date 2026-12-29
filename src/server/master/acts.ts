@@ -12,7 +12,6 @@ import { capRefusal, runningNow, sessionCaps } from '../../core/session-cap.ts';
 import { readLive } from '../../core/sessions.ts';
 import { getSettings } from '../../core/settings.ts';
 import { createWorktree } from '../../core/start.ts';
-import { mayStartByItself } from '../../core/start-gate.ts';
 import { newSessionPrompt } from '../../core/ticket-start.ts';
 import { archiveSessions, putToSleep } from '../../daemon/archive.ts';
 import { call, hello, promptSender } from '../../daemon/client.ts';
@@ -47,7 +46,7 @@ export interface StartInput {
   ticket?: string | null;
   /** What it runs in, asked for by name; absent: the setting startBacking. */
   backing?: HostedBacking;
-  /** Started at once by the master, with no card the owner pressed: held and capped as such. */
+  /** Started at once by the master, with no card the owner pressed: capped as such. */
   byItself?: boolean;
 }
 
@@ -136,13 +135,8 @@ export function daemonActs(
       });
       if (notSdk) throw new Error(notSdk);
       if (input.byItself) {
-        // Not pressed by the owner: held while this machine is under load, and counted.
-        const hold = mayStartByItself('session');
-        if (hold) {
-          throw new Error(
-            `Held: ${hold.words}. Nothing was started; the owner may start it by hand, or ask again later.`,
-          );
-        }
+        // Not pressed by the owner: counted. Whether it may start by itself now was asked before it
+        // was one (startRightAway in tools.ts): held, it is a card.
         const running = runningNow(db, await call('list', {}, opts));
         const over = capRefusal(sessionCaps(settings), running, 'master');
         if (over) throw new Error(over);

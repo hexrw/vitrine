@@ -22,6 +22,7 @@ import {
   updateHosted,
 } from '../src/core/hosted.ts';
 import { listInbox } from '../src/core/inbox.ts';
+import { limitSwitches } from '../src/core/limit-wake.ts';
 import { recordLink } from '../src/core/session-links.ts';
 import { sendsOf } from '../src/core/session-sends.ts';
 import { readLive } from '../src/core/sessions.ts';
@@ -206,6 +207,66 @@ describe('vitrine session', () => {
     const bad = await run('session', 'keys', s.id, 'nosuchkey');
     expect(bad.code).toBe(2);
     expect(bad.err).toContain("unknown key 'nosuchkey'");
+  });
+
+  test('started by a session while the plan’s share is kept: held, said when, and not from a shell', async () => {
+    const from = await started('planner');
+    const env = {
+      VITRINE_TERMINAL: from.id,
+      CLAUDE_CODE_SESSION_ID: from.claudeSessionId ?? '',
+    };
+    const resetsAt = Date.now() + 3_600_000;
+    const five = {
+      key: 'five_hour',
+      kind: 'five-hour',
+      label: '5-hour',
+      usedPercent: 95,
+      resetsAt,
+    };
+    const limits = { readAt: Date.now(), windows: [five] };
+    const kept = {
+      accounts: [{ key: 'ada@example.com', label: null, limits }],
+      active: 'ada@example.com',
+    };
+    const row = db.sqlite.query(
+      'INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES (?, ?, ?)',
+    );
+    row.run('planLimitsSeen', JSON.stringify(kept), Date.now());
+    try {
+      const before = listHosted(db).length;
+      const held = await vitrine(
+        box,
+        ['session', 'new', folder('coupon'), '-t', 'Coupon', '-p', 'Build it'],
+        { env },
+      );
+      expect(held.code).toBe(3);
+      expect(held.err).toContain(
+        'held, not started yet: 5% of the 5-hour window is left, kept for the owner',
+      );
+      expect(listHosted(db)).toHaveLength(before);
+      const entry = db.sqlite
+        .query("SELECT payload FROM schedules WHERE target_id = ? AND state = 'active'")
+        .get(from.id) as { payload: string };
+      expect(JSON.parse(entry.payload)).toMatchObject({
+        as: 'start',
+        start: { title: 'Coupon', prompt: 'Build it' },
+      });
+      // The owner's own start never waits.
+      await started('by hand');
+    } finally {
+      db.sqlite.query("DELETE FROM settings WHERE key = 'planLimitsSeen'").run();
+      db.sqlite.query('DELETE FROM schedules WHERE target_id = ?').run(from.id);
+    }
+  });
+
+  test('--carry-on is the owner’s: refused inside a session, kept from a shell', async () => {
+    const inside = await vitrine(box, ['session', 'new', folder('inside'), '--carry-on'], {
+      env: { CLAUDE_CODE_SESSION_ID: 'x' },
+    });
+    expect(inside.code).toBe(1);
+    expect(inside.err).toContain('is the owner’s to say');
+    const s = await started('marked', '--carry-on');
+    expect(limitSwitches(db)[s.id]).toBe(true);
   });
 
   test('sent from inside another session: recorded with the sender, the owner told once; from a shell, not', async () => {

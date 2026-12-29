@@ -172,9 +172,11 @@ export function routineRoutes(
 ): void {
   whenReadRoute(app, reader);
   const prefs = () => timePrefs(getSettings(db));
+  const viewOf = (r: RoutineRow, at: number) =>
+    routineView(db, r, getSettings(db), at, prefs(), scheduler.routines.heldNow(at));
   const view = (id: string) => {
     const r = getRoutine(db, id);
-    return r ? routineView(db, r, getSettings(db), now(), prefs()) : null;
+    return r ? viewOf(r, now()) : null;
   };
   const answer = (c: Context, result: RoutineResult, status: 200 | 201 = 200) => {
     if ('error' in result) return c.json({ error: result.error }, result.status);
@@ -190,7 +192,7 @@ export function routineRoutes(
     const at = now();
     const limits = routineLimits(settings);
     return c.json({
-      routines: listRoutines(db).map((r) => routineView(db, r, settings, at, prefs())),
+      routines: listRoutines(db).map((r) => viewOf(r, at)),
       today: {
         runs: runsStartedSince(db, dayStart(at)).length,
         runsMax: limits.runsPerDay,
@@ -223,7 +225,7 @@ export function routineRoutes(
     const archived = archivedAmong(db, runs);
     return c.json({
       routine: {
-        ...routineView(db, r, getSettings(db), now(), prefs()),
+        ...viewOf(r, now()),
         nextTimes: nextTimes(db, r, now()),
       },
       runs: runs.map((run) => runView(run, scheduler.routines.spendNow(run), archived)),

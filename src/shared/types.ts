@@ -1153,6 +1153,40 @@ export interface PlanLimitWindow {
   severity?: PlanLimitSeverity | null;
   /** When this window's figure was read, ms; a rate-limit event can be newer than the rest. */
   readAt?: number | null;
+  /** What it comes to at this rate; absent from an older server, null where nothing can be said. */
+  forecast?: PlanForecast | null;
+}
+
+/**
+ * What a forecast says: spent (nothing is left), runs-out (before the reset, at `emptyAt`), lasts
+ * (to the reset), early (too little of the window gone, or the last reading too old, to say).
+ */
+export type PlanForecastSays = 'spent' | 'runs-out' | 'lasts' | 'early';
+
+/** A window at the rate it is used (src/shared/plan-forecast.ts; docs/usage.md, "The forecast"). */
+export interface PlanForecast {
+  /** The share of the window's time gone at its reading, 0 to 100: where an even use would stand. */
+  even: number;
+  /** The share used less that, in points: above 0 is ahead of an even pace. */
+  ahead: number;
+  says: PlanForecastSays;
+  /** When it is spent at this rate, ms, for runs-out; null otherwise. */
+  emptyAt: number | null;
+}
+
+/** Several accounts' windows of one kind taken together, one used after the other. */
+export interface PlanTogether {
+  kind: 'five-hour' | 'weekly';
+  accounts: number;
+  /** The mean of the shares used, 0 to 100, a window reset since counting as 0. */
+  used: number;
+  /** The mean of the points ahead of an even pace; null unless every account's is known. */
+  ahead: number | null;
+  says: PlanForecastSays;
+  /** When all of them are spent at this rate, ms, for runs-out; null otherwise. */
+  emptyAt: number | null;
+  /** The first reset that gives any of it back, ms; null when none is known. */
+  resetsAt: number | null;
 }
 
 export interface PlanLimits {
@@ -1221,6 +1255,26 @@ export interface PlanLimitsResponse {
   accounts?: PlanLimitsAccount[];
   /** Why the account switcher's file (planLimitsAccountsFile) gave nothing; null when it is off or fine. */
   accountsFileProblem?: string | null;
+  /** With several accounts: their 5-hour windows and their weeks taken together; else empty. */
+  together?: PlanTogether[];
+  /** What holds back work that starts by itself now (src/core/plan-share.ts); null when nothing does. */
+  held?: PlanHeld | null;
+}
+
+/**
+ * Why work that starts by itself waits for the plan's limits (docs/scheduling.md, "The plan's share
+ * kept for you"): `left` percent of the 5-hour window is the person's (`five-hour`), the week is
+ * spent (`week-spent`), or the week is `ahead` points ahead of an even pace (`week-ahead`).
+ */
+export interface PlanHeld {
+  why: 'plan-share';
+  about: 'five-hour' | 'week-spent' | 'week-ahead';
+  /** When it starts: the reset, or when an even pace has caught up; null when not known. */
+  until: number | null;
+  /** The share left of the window it is about, 0 to 100. */
+  left: number;
+  /** Points ahead of an even pace, for `week-ahead`; null otherwise. */
+  ahead: number | null;
 }
 
 // ---------------------------------------------------------------- diffs
@@ -1952,6 +2006,8 @@ export interface AppSettings {
   planLimitsRefresh?: boolean;
   /** The percent from which a window is near its limit; 0: only Claude Code's own warning. Default 90. */
   planLimitsWarnAt?: number;
+  /** Sessions are told once per period when use runs ahead (src/hooks/limits.ts). Default true. */
+  planLimitsTell?: boolean;
   /** An account switcher's cache file with every account's limits; empty (the default): off. */
   planLimitsAccountsFile?: string;
   /** Which permission prompts are accepted by themselves (docs/chat.md). Default 'nothing'. */
@@ -1994,6 +2050,18 @@ export interface AppSettings {
   startedSessionsAtOnce?: number;
   /** The most running that one of them started. Default 3. */
   startedSessionsEach?: number;
+  /**
+   * Percent of the 5-hour window used on every account from which work that starts by itself waits
+   * for the reset (src/core/plan-share.ts); 0: never. Default 85.
+   */
+  planKeepFrom?: number;
+  /** It waits too while the week is this many points ahead of an even pace; 0: never. Default 0. */
+  planKeepWeekAhead?: number;
+  /**
+   * A session a plan limit stopped is told once to go on, a minute after the reset
+   * (src/server/limit-carry-on.ts); a session's own switch wins. Default false.
+   */
+  limitCarryOn?: boolean;
   /**
    * A hosted session Claude Code stopped because the Mac slept mid-response: never carried on,
    * only while its cache is still alive (the default), or always (docs/scheduling.md).
@@ -4961,6 +5029,12 @@ export interface HostedSession {
   /** Claude's own status from its live session file; null when not running or not known yet. */
   status: SessionStatus | null;
   waitingFor: string | null;
+  /**
+   * After a plan limit it is told once to go on, a minute after the reset: its own switch
+   * (POST /api/hosted-sessions/:id/carry-on-after-limit), else the setting limitCarryOn. Absent
+   * from an older server.
+   */
+  limitCarryOn?: boolean;
   /** Viewers attached now; 0 when the daemon is not running. */
   viewers: number;
   /**
@@ -5323,8 +5397,9 @@ export interface WakeUpView {
   note: string;
   /**
    * How the session will be woken: same (as it is), compacted (compacted before it sleeps), fresh
-   * (a new session in the same folder), branch (a branch of it, itself left as it is). A later build
-   * may send another word: show it as same.
+   * (a new session in the same folder), branch (a branch of it, itself left as it is), start (a
+   * session it wanted to start, held back until the plan has room). A later build may send another
+   * word: show it as same.
    */
   as: string;
   /** Who chose how: the session with --as, or the context rule. */
@@ -5345,6 +5420,13 @@ export interface WakeUpView {
   sleeps: boolean;
   /** What the wake will read again, as things stand now; null when nothing says. */
   forecast?: WakeForecast | null;
+  /**
+   * Vitrine made it because a plan limit stopped the session (docs/scheduling.md, "After a plan
+   * limit"): when it stopped, and the window as Claude Code names it.
+   */
+  limit?: { stoppedAt: number; window: string | null };
+  /** Until when the plan's kept share holds it (`why`: plan-share); null when not known. */
+  heldUntil?: number | null;
 }
 
 export interface WakeForecast {
@@ -5802,6 +5884,8 @@ export interface HostedSessionCreate {
   ticket?: string | { key: string; title?: string | null; url?: string | null } | null;
   /** false: no first prompt is made for the ticket, the session opens and waits. Default true. */
   startWork?: boolean;
+  /** Its own switch Carry on after a limit, from the start; absent: it follows limitCarryOn. */
+  limitCarryOn?: boolean;
   /**
    * The start options for this session (src/shared/start-options.ts), the whole record: absent,
    * the defaults (the settings startPermissionMode, startEffort, startAddDirs). Refused (409) when
@@ -9355,6 +9439,8 @@ export interface RoutineView {
   acceptedAt: number | null;
   /** When it next runs; null on demand, paused, proposed or done. */
   nextAt: number | null;
+  /** That time has come and waits while the plan's share is kept; absent when it does not. */
+  held?: PlanHeld;
   /** Its latest run, if any. */
   lastRun: RoutineRunView | null;
   /** Its runs today, against its own cap. */

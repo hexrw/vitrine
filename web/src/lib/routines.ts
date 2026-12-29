@@ -9,6 +9,7 @@ import { CLAUDE_DEFAULT, EFFORT_OPTION, PERMISSION_OPTION } from '@shared/start-
 import type {
   ActivityFacts,
   AppSettings,
+  PlanHeld,
   RoutineCreate,
   RoutineEdit,
   RoutineMissed,
@@ -78,7 +79,15 @@ export const usdCap = (n: number): string => (Number.isInteger(n) ? `$${n}` : us
 
 type RowFacts = Pick<
   RoutineView,
-  'state' | 'pausedWhy' | 'failures' | 'createdBy' | 'when' | 'nextAt' | 'name' | 'skippedAt'
+  | 'state'
+  | 'pausedWhy'
+  | 'failures'
+  | 'createdBy'
+  | 'when'
+  | 'nextAt'
+  | 'name'
+  | 'skippedAt'
+  | 'held'
 >;
 
 /** Whether it waits on the owner: a proposal, or a routine that paused itself after failures. */
@@ -103,6 +112,10 @@ export function stateWord(r: Pick<RowFacts, 'state' | 'pausedWhy' | 'failures' |
 export function nextWords(r: RowFacts, now: number, fmt: RoutineFormat): string {
   if (r.state === 'proposed') return ROUTINES.next.proposed;
   if (r.state === 'paused') return ROUTINES.next.paused;
+  if (r.held) {
+    const until = r.held.until === null ? null : fmt.when(r.held.until);
+    return ROUTINES.next.held(until, heldReason(r.held));
+  }
   const next =
     r.nextAt !== null
       ? ROUTINES.next.at(inWords(r.nextAt, now), fmt.when(r.nextAt))
@@ -190,6 +203,13 @@ function secondWords(r: RoutineView, fmt: RoutineFormat): RoutineRow['second'] {
 /** The modes in which a run edits or runs commands without asking. */
 const ALONE: ReadonlySet<string> = new Set(['acceptEdits', 'auto', 'dontAsk']);
 
+/** Why the plan's limits hold its run back. */
+function heldReason(h: PlanHeld): string {
+  if (h.about === 'week-spent') return ROUTINES.heldWhy.weekSpent;
+  if (h.about === 'week-ahead') return ROUTINES.heldWhy.weekAhead(Math.round(h.ahead ?? 0));
+  return h.left < 1 ? ROUTINES.heldWhy.spent : ROUTINES.heldWhy.left(Math.round(h.left));
+}
+
 /** Its own mode's name where that acts without asking: said on its line, as nobody watches it. */
 function aloneMode(r: Pick<RoutineView, 'action' | 'permissionMode'>): string | null {
   if (r.action !== 'start' || !r.permissionMode || !ALONE.has(r.permissionMode)) return null;
@@ -199,6 +219,7 @@ function aloneMode(r: Pick<RoutineView, 'action' | 'permissionMode'>): string | 
 /** When it next runs, for the line's right edge: "in 9 h", "on demand"; null when it will not. */
 function nextShort(r: RowFacts, now: number): string | null {
   if (r.state !== 'active') return null;
+  if (r.held) return ROUTINES.nextShort.held;
   if (r.nextAt !== null) return inWords(r.nextAt, now);
   return r.when.kind === 'demand' ? ROUTINES.nextShort.demand : null;
 }

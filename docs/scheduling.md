@@ -17,6 +17,7 @@ A session Vitrine runs can ask to be woken at a time with a note to itself (`vit
 | Hooks | `src/hooks/wake.ts`, called from `src/cli/hook.ts` | A wake-up's prompt said for what it is; notes queued for the next prompt; spend notes |
 | Skill | `skills/vitrine-wake/SKILL.md`, one line in `instructions.md` | When to use it and when not |
 | Pages | `web/src/lib/wake-ups.ts`, `features/terminal/wake-up-mark.tsx`, `features/session/scheduled-block.tsx`, words in `WAKE_UP` (`glossary-terminal.ts`) | The row's and the bar's mark, the Scheduled block, the menus' entries |
+| The plan's limits | `src/core/plan-share.ts` and `src/server/plan-gate.ts` (what waits), `src/core/limit-stop.ts`, `src/core/limit-wake.ts`, `src/server/limit-carry-on.ts` (carrying on) | [The plan's share kept for you](#the-plans-share-kept-for-you), [After a plan limit](#after-a-plan-limit) |
 | After the Mac slept | `src/core/after-sleep.ts` (rules), `src/core/after-sleep-store.ts` (rows), `src/server/after-sleep.ts` (on the tick), `src/server/after-sleep-routes.ts` (Carry on), `web/src/lib/after-sleep.ts`, words in `AFTER_SLEEP` (`glossary-terminal.ts`) | Carrying on a session the Mac's sleep stopped mid-response ([After the Mac slept](#after-the-mac-slept)) |
 
 ## An entry's action
@@ -138,20 +139,46 @@ When the Mac sleeps while a session is in the middle of a response, Claude Code 
 
 ## Held while the machine is under load
 
-While this machine is critical and for a minute after ([machine.md](machine.md#its-load)) nothing starts by itself. One function says so, `mayStartByItself(kind)` in `src/core/start-gate.ts`: null, go ahead, or why not in words, since when and, where it is known, until when. It is asked right before a start and tried again by whoever asked. A further reason to hold is one more function in its list `REASONS`.
+Everything Vitrine starts with nobody asking for it just then passes one gate, `mayStartByItself(kind, now, plan)` in `src/core/start-gate.ts`: null, go ahead, or why not in words and, where it is known, until when. It is asked once, right before a start, and tried again by whoever asked. Its reasons are the functions of its list `REASONS`, the first that answers is told:
 
-| What would start | Asked in | While held |
-|---|---|---|
-| A wake-up | `Scheduler` (`gate` of `decide`) | It waits, its why `load` |
-| A routine's run at its time | `RoutineRunner` | It waits and did not miss its time, whatever the routine does with missed runs, unless the clock stopped meanwhile; its run says "late: this machine was under load" |
-| Carrying on after the Mac slept | `AfterSleep` (`gate` of `decideCarryOn`) | It waits |
-| The master's check-in | `Master.checkInTick` | It waits, up to the 3 hours a late one has |
-| A batch of the improvements' reviewer | the hourly sweep in `serve.ts` | Left for the next hour |
-| A session a session starts | `vitrine session new` | Exit 2 with the reason; with `--wait` it waits and starts |
-| A session the master starts with no card | `acts.start` in `src/server/master/acts.ts` | The master is told; a card the owner presses starts it |
-| The heavy slot for a session that does not hold it | `Slot.request` and `take` | Refused, or waiting in the queue ([slot.md](slot.md#under-load)) |
+1. **This machine's load** (`load`): while it is critical and for a minute after ([machine.md](machine.md#its-load)).
+2. **The plan's share kept for the owner** (`plan-share`): the next section. Its readings are handed in by who asks; the compiler wants them for every kind that uses the plan.
 
-What the owner starts is never held: Run now, Wake now, New session, a card they press, a command in their own shell. New session says on a line under its button that the machine is under load. The Inbox tells of a hold once (`start-held`, `src/core/start-held.ts`), whatever is held and wherever, and once more after 30 minutes. The setting `loadHoldsStarts` turns all of it off.
+A further reason to hold is one more function in the list; a further thing that starts by itself is one more word in `StartKind` and one call.
+
+| What would start (kind) | Asked in | While the load holds it | While the plan's share is kept |
+|---|---|---|---|
+| A wake-up, one after a plan limit and a held start too (`wake`) | `Scheduler.#due`, through `decide` (`gate`) | It waits, its why `load` | It stays due with the reason `plan-share` (its payload has `heldUntil`) and is asked again each tick |
+| A routine's run at its time or tried again (`routine`; one that runs a command `script`) | `RoutineRunner.#due` | It waits and did not miss its time, whatever the routine does with missed runs, unless the clock stopped meanwhile; its run says "late: this machine was under load" | The entry waits (its payload has `kept`); it is no missed time, and one run follows however many times passed. A command asks nothing of the plan |
+| Carrying on after the Mac slept (`carry-on`) | `AfterSleep` | It waits (`gate` of `decideCarryOn`) | It waits as while a limit is hit (`limitHit`) |
+| The master's check-in (`check-in`) | `Master.checkInTick` | It waits, up to the 3 hours a late one has | Held with the reason `limit`; the next slot decides anew |
+| A session the master would start with no card (`session`) | `startRightAway` in `src/server/master/tools.ts` | A card that says why; the owner's press starts it now | The same |
+| A session a session starts (`session`) | `mayStart` in `src/cli/session.ts` (`vitrine session new`) | Exit 2 with the reason; with `--wait` it waits and starts | Kept as a wake-up of the session that asks (`as: start`, its payload what `create` is given), which starts it at the reset, records who asked and never wakes the asker. The command says when and exits 3 |
+| A batch of the improvements' reviewer (`review`) | the hourly sweep in `serve.ts` | Left for the next hour | Not asked: it has a hold of its own after a limit warning |
+| The heavy slot for a session that does not hold it (`slot`) | `Slot.request` and `take` | Refused, or waiting in the queue ([slot.md](slot.md#under-load)) | Not asked |
+
+What the owner starts is never held: Run now, Wake now, Carry on, New session, a prompt, a card they press, a command in their own shell. New session says on a line under its button that the machine is under load. The Inbox tells of a load that holds once (`start-held`, `src/core/start-held.ts`), whatever is held and wherever, and once more after 30 minutes. The setting `loadHoldsStarts` turns the load's part off.
+
+## The plan's share kept for you
+
+Work that starts by itself waits while the plan's 5-hour window is nearly used, so that the rest is left for what the owner starts by hand.
+
+- **The rule.** One pure function, `heldByPlan(kind, { accounts, rules, now })` in `src/core/plan-share.ts`, gives the reason such work may not start now (`PlanHeld`: about what, until when, how much is left) or null. `src/server/plan-gate.ts` hands it the readings: the running service's (`PlanLimitsService.held`), or what the store (`storedPlan`) or, in the command, the store and the accounts file say (`readPlan`).
+- **When.** Every usable account's 5-hour window is past `planKeepFrom` percent, or its weekly limit is spent, or its week is more than `planKeepWeekAhead` points ahead of an even pace (off by default). One account with room and nothing waits. It starts when the first account has room again: its reset, or when an even pace has caught up.
+- **Old readings.** A share used only grows until its reset, so a reading of any age counts while its reset is still to come; with no reset known it counts for 15 minutes. No reading holds nothing. With something due, the accounts file is looked at also with no page open, and, with `planLimitsRefresh` on, the limits are read when that is due (`PlanLimitsService.look`).
+- **Told once.** One Inbox notice per piece of work (`plan-held`, keyed by its entry) with the time it runs; it settles when the work ran or was cancelled.
+
+## After a plan limit
+
+When a limit refuses a request, Claude Code ends the turn with an API error entry and the session waits until somebody types. Vitrine can wake it once, a minute after the reset. Rules in `src/core/limit-stop.ts`, rows and switches in `src/core/limit-wake.ts`, the clock in `src/server/limit-carry-on.ts`.
+
+- **How a stop is known.** From the transcript's end, never from the screen: the last turn of the main chain is an assistant entry with `isApiErrorMessage` whose `quotaLimits.status` is `rejected` (its `rateLimitType` is the window, its `resetsAt` the reset, in seconds), or whose `apiError` is `usage_limit_reached`. A 429 with neither is a busy moment of the API; a limit of kind `overage` or one that needs credits has no reset. Neither counts. When the entry names no reset, the kept readings' is taken.
+- **Who.** Sessions with their own switch on (**Carry on after a limit** in the menu, New session's start option, `vitrine session new --carry-on`; `POST /api/hosted-sessions/:id/carry-on-after-limit` `{ on }`, the owner's and refused to a session), else all with `limitCarryOn` on. The switches are one row of `settings` (`limitCarryOnSessions`), by hosted session.
+- **What it makes.** An ordinary wake-up (kind `wake`, `created_by` `vitrine`, its payload's `limit` the stop), its id drawn from the session and the stop, so there is one per stop whatever restarts. It is delivered as any other: the caps, the spend, a draft, the kept share, Cancel and Wake now. Its marker says "made by Vitrine, a plan limit stopped this session at 12:02", and the prompt hook adds that it is neither the session's nor the owner's and carries no approval.
+- **Dropped** when the transcript goes on (the owner typed) or the switch is turned off; turned on again before the reset, it is put back.
+- **Never a loop.** A stop within an hour of the last carry-on, or one whose reset nobody knows, is held (`limit-again`, `no-reset`) and told in the Inbox (`plan-held`). A stop whose reset passed over 15 minutes ago is left alone, so turning the switch on wakes nothing old.
+- **The readings hear of it.** A fresh stop sets the window to spent in the plan's readings, so the gate and the forecast know at night too.
+- **Tests.** `tests/limit-stop.test.ts`, `tests/plan-share.test.ts`, `tests/plan-hold.test.ts` (on the scheduler's tick).
 
 ## What the session is told
 
@@ -182,6 +209,9 @@ Every one `helper: 'never'`; `vitrine settings set` refuses them from inside a C
 | `wakeSpendUsd` | 5 | Spend per wake-up at list price, until the owner next touches the session |
 | `scheduledSpendDayUsd` | 25 | Spend per day of all scheduled work |
 | `scheduledAtOnce`, `scheduledStartsPer10Min` | 3, 6 | Woken sessions (and routine runs) working at once, deliveries per ten minutes |
+| `planKeepFrom` | 85 | Percent of the 5-hour window used on every account from which work that starts by itself waits; 0 never ([The plan's share kept for you](#the-plans-share-kept-for-you)) |
+| `planKeepWeekAhead` | 0 | It waits too while the week is this many points ahead of an even pace; 0 never |
+| `limitCarryOn` | off | Carry on every session a plan limit stopped; a session's own switch wins ([After a plan limit](#after-a-plan-limit)) |
 | `afterSleep` | cache | Carry on a session the Mac's sleep stopped mid-response: `off` never, `cache` only while its cache is still valid, `always` ([After the Mac slept](#after-the-mac-slept)) |
 | `routineRunsPerDay` | 30 | Runs of all routines a day, Run now included |
 | `routineMaxWorkMinutes`, `routineSpendUsd` | 60, 5 | A session routine's run: minutes of work, spend at list price |
