@@ -196,6 +196,20 @@ describe('a line’s look', () => {
       dialogWords(dialog({ kind: 'question', tool: null, action: null, asking: asking as never })),
     ).toBe('Which port?');
     expect(dialogWords(dialog({ tool: null, action: null }))).toBe('permission prompt');
+    // A file is named by its end; a plan says that it is one.
+    expect(dialogWords(dialog({ tool: 'Edit', action: '/srv/shop/src/price/round.ts' }))).toBe(
+      'Edit: price/round.ts',
+    );
+    expect(dialogWords(dialog({ kind: 'other', tool: 'ExitPlanMode', action: null }))).toBe(
+      'Claude has a plan for you to approve',
+    );
+  });
+
+  test('a request held here says its question before the list read last knows it', () => {
+    const early = dialog({ kind: 'question', tool: 'AskUserQuestion', action: null, asking: null });
+    const questions = [{ question: 'Where to?', header: null, multiSelect: false, options: [] }];
+    expect(dialogWords(early, { kind: 'question', questions })).toBe('Where to?');
+    expect(dialogWords(early, { kind: 'plan', questions: null })).toMatch(/^Claude has a plan/);
   });
 });
 

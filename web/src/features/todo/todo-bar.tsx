@@ -192,13 +192,15 @@ export function Views({
   view,
   views,
   onChange,
+  className,
 }: {
   view: TodoPlace;
   views: readonly { value: TodoPlace; count?: number }[];
   onChange: (view: TodoPlace) => void;
+  className?: string;
 }) {
   return (
-    <div className="flex h-9 shrink-0 items-center px-2 phone:h-12">
+    <div className={cn('shrink-0 items-center', className)}>
       <Chips
         label={TODO_FILTER.view}
         value={view}

@@ -175,7 +175,8 @@ export function TodoPage() {
   const filter = parseFilter(search.kind);
   const groupBy = parseGroupBy(search.group, place);
   const { data } = useQuery(todoQuery(view));
-  const sessions = useQuery(boardQuery).data?.sessions ?? [];
+  const board = useQuery(boardQuery).data;
+  const sessions = board?.sessions ?? [];
   // What the needs-you panel counts too (lib/panel.ts).
   const waiting = useWaiting(open);
   const hosted = useQuery({ ...hostedSessionsQuery, enabled: open }).data?.sessions;
@@ -258,6 +259,7 @@ export function TodoPage() {
   // ---------------------------------------------------------------- the current line
   const before = useRef<readonly string[]>([]);
   const at = data ? currentLine(before.current, ids, current) : current;
+  const known = !open || waiting.failed || (waiting.loaded && board !== undefined);
   const line = lines.find((l) => l.key === at) ?? null;
   // On a phone the detail is a page of its own, the address says which.
   const page = phone && search.item !== undefined && (line !== null || !data);
@@ -276,7 +278,8 @@ export function TodoPage() {
   useEffect(() => {
     if (!data) return;
     before.current = ids;
-    if (at === current) return;
+    // Until all that waits is known the first line is current, whichever it is.
+    if (at === current || (current === null && !known)) return;
     setCurrent(at);
     if (search.item !== undefined && !ids.includes(search.item)) go(at ?? undefined, true);
     if (!used.current || document.activeElement !== document.body) return;
@@ -482,9 +485,20 @@ export function TodoPage() {
       {...look}
     />
   );
+  // In the bar; over the list where the bar has no room for them, as on a phone.
+  const viewsAt = (className: string) =>
+    tabs && (
+      <Views
+        view={place}
+        views={views}
+        onChange={(next) => set({ view: next })}
+        className={className}
+      />
+    );
+  const over = viewsAt('hidden h-9 px-2 @max-[36rem]/pane:flex phone:h-12');
   const listOf = (inline: boolean): ReactNode => (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      {tabs && <Views view={place} views={views} onChange={(next) => set({ view: next })} />}
+      {over}
       {query !== null && (
         <FindField
           value={query}
@@ -631,12 +645,13 @@ export function TodoPage() {
           }
         >
           <BarName count={count} />
+          {viewsAt('ml-1 flex @max-[36rem]/pane:hidden')}
         </AppHeader>
       )}
       <div
         id="main"
         tabIndex={-1}
-        className="flex min-h-0 flex-1 outline-none"
+        className="@container/pane flex min-h-0 flex-1 outline-none"
         onFocusCapture={() => {
           used.current = true;
         }}
@@ -657,7 +672,7 @@ export function TodoPage() {
           </div>
         ) : none ? (
           <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
-            {tabs && <Views view={place} views={views} onChange={(next) => set({ view: next })} />}
+            {over}
             <NothingWaits
               view={place}
               first={open && !closedHere && closed?.items.length === 0}

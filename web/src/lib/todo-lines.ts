@@ -4,6 +4,7 @@
 // frame".
 import type {
   AnswerGone,
+  ChatRequest,
   HostedSession,
   ReminderEntry,
   SessionCard,
@@ -16,6 +17,7 @@ import type {
 import { waitingBySession } from './answers';
 import { clockTime } from './format';
 import { WAITING_FOR_CHECK } from './glossary';
+import { CARD } from './glossary-chat';
 import { REMINDERS } from './glossary-reminders';
 import {
   ACTION_KIND,
@@ -183,11 +185,23 @@ export const countLines = (sections: readonly TodoSection[]): number =>
 
 // ------------------------------------------------------------------ a line's words
 
-/** What a dialog asks, in one line: its question, the call it wants allowed, or what it waits for. */
-export function dialogWords(d: TodoDialog): string {
-  const question = d.asking?.questions[0]?.question;
+/** Tools whose call is a file: its path is named by its end, a folder and the file. */
+const ON_FILE = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'Read']);
+const fileEnd = (path: string): string => path.split('/').slice(-2).join('/');
+
+/**
+ * What a dialog asks, in one line: its question, its plan, the call it wants allowed, or what it
+ * waits for. A request held here (`request`) knows its questions before To do's list does.
+ */
+export function dialogWords(
+  d: TodoDialog,
+  request: Pick<ChatRequest, 'kind' | 'questions'> | null = null,
+): string {
+  if (request?.kind === 'plan' || d.tool === 'ExitPlanMode') return CARD.plan;
+  const question = request?.questions?.[0]?.question ?? d.asking?.questions[0]?.question;
   if (d.kind === 'question') return question ?? d.waitingFor ?? ANSWER.otherWait;
-  const call = [d.tool, d.action].filter(Boolean).join(': ');
+  const what = d.action && d.tool && ON_FILE.has(d.tool) ? fileEnd(d.action) : d.action;
+  const call = [d.tool, what].filter(Boolean).join(': ');
   return call || d.waitingFor || (d.kind === 'permission' ? ANSWER.permission : ANSWER.otherWait);
 }
 
@@ -195,7 +209,7 @@ export function dialogWords(d: TodoDialog): string {
 export function lineText(line: TodoLine): string {
   switch (line.kind) {
     case 'dialog':
-      return dialogWords(line.ask.dialog);
+      return dialogWords(line.ask.dialog, line.ask.request);
     case 'screen':
       return screenAsk(line.hosted);
     case 'automation':
@@ -271,8 +285,8 @@ export function lineLook(line: TodoLine, now: number, named = true): LineLook {
       const { session, since } = line.ask;
       return {
         ...ring,
+        // The mark says that it waits; whose it is, is a plain fact.
         second: sessionWords(session),
-        tone: 'waiting',
         shape: 'waiting',
         at: since ?? null,
       };
@@ -281,7 +295,6 @@ export function lineLook(line: TodoLine, now: number, named = true): LineLook {
       return {
         ...ring,
         second: hostedTitle(line.hosted),
-        tone: 'waiting',
         shape: 'waiting',
         at: line.hosted.startedAt,
       };
