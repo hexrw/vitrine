@@ -72,7 +72,13 @@ import { COMPUTERS, COMPUTERS_WORDS } from '@/lib/glossary-computers';
 import { INBOX_KIND_CHOICE } from '@/lib/glossary-inbox';
 import { MODE } from '@/lib/glossary-mode';
 import { REMOTE, REMOTE_WORDS } from '@/lib/glossary-remote';
-import { KEEP_MAC_AWAKE, SETTINGS, SETTINGS_PAGE, SHORTCUT_FIELD, THIS_COMPUTER } from '@/lib/glossary-settings';
+import {
+  KEEP_MAC_AWAKE,
+  SETTINGS,
+  SETTINGS_PAGE,
+  SHORTCUT_FIELD,
+  THIS_COMPUTER,
+} from '@/lib/glossary-settings';
 import { SLOT } from '@/lib/glossary-terminal';
 import { KEEP_MAC_AWAKE_ANCHOR, keepAwakeLine } from '@/lib/keep-awake';
 import { machineLine } from '@/lib/machine';
