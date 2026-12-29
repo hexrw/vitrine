@@ -653,7 +653,7 @@ export function AppSidebar({
       <nav aria-label={SKIP.sidebar} className="relative flex h-full min-h-0 w-full">
         <div
           data-rail=""
-          className="flex w-(--rail-w) shrink-0 flex-col border-sidebar-border border-r group-data-[collapsible=icon]:border-r-0"
+          className="flex w-(--rail-w) shrink-0 flex-col border-sidebar-border border-r group-data-[collapsible=icon]:border-transparent"
         >
           <SidebarHeader ref={roomRef} className="min-h-0 flex-1 overflow-hidden p-0">
             <ul aria-label={COLUMN.pages} className={cn(PART, 'pt-[0.5rem]')} {...keys}>
