@@ -27,6 +27,7 @@ import {
   claudeWorktree,
   conversationAt,
   foldersSince,
+  futureFolder,
   longFolder,
   packConversation,
   placeConversation,
@@ -129,6 +130,24 @@ describe('Claude Code’s name for a project folder', () => {
     expect(projectFolderName(`${long}y`)).not.toBe(name);
     // The hash is of the path, not of the name made from it.
     expect(projectFolderName(long.replaceAll('/', '-'))).not.toBe(name);
+  });
+
+  test('of a folder that is not there yet: links followed, nothing at the top of the disk opened', () => {
+    const asked: string[] = [];
+    const real = (path: string) => {
+      asked.push(path);
+      return `/real${path}`;
+    };
+    // A Linux path on a Mac, whose /home is the automounter's: an open of it does not come back.
+    expect(futureFolder('/home/nobody-here/code/shop', real)).toEndWith('/nobody-here/code/shop');
+    expect(futureFolder('/no-such-folder/shop', real)).toBe('/no-such-folder/shop');
+    expect(futureFolder('/', real)).toBe('/');
+    expect(asked).toEqual([]);
+    const there = join(root, 'there');
+    mkdirSync(there);
+    expect(futureFolder(join(there, 'new', 'one'), real)).toBe(`/real${there}/new/one`);
+    expect(asked).toEqual([there]);
+    expect(futureFolder(join(there, 'new'))).toBe(join(there, 'new'));
   });
 });
 

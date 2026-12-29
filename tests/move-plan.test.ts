@@ -52,6 +52,7 @@ const git: GitFacts = {
   hidden: [],
   submodules: [],
   stashes: 0,
+  twins: [],
   blocked: [],
 };
 const here = (more: Partial<SourceFacts> = {}): SourceFacts => ({
@@ -76,6 +77,7 @@ const there = (more: Partial<TargetFacts> = {}): TargetFacts => ({
   repository: { state: 'there', path: '/home/me/shop' },
   folder: { path: '/home/me/shop/.claude/worktrees/footer', state: 'free' },
   freeBytes: 50_000_000_000,
+  folds: false,
   conversation: 'none',
   elsewhere: false,
   record: 'none',
@@ -150,6 +152,19 @@ describe('what a move would do', () => {
     ],
     ['a folder there', {}, { folder: { path: '/x', state: 'taken' } }, ['folder']],
     [
+      'a path of a Mac’s on Linux',
+      {},
+      { folder: { path: '/Users/me/code/shop', state: 'shut' } },
+      ['folder-shut'],
+    ],
+    [
+      'names a Mac takes for one',
+      { work: { ...git, twins: [['a.md', 'A.md']] } },
+      { folds: true },
+      ['twins'],
+    ],
+    ['and Linux keeps apart', { work: { ...git, twins: [['a.md', 'A.md']] } }, {}, []],
+    [
       'the old folder changed',
       {},
       { folder: { path: '/x', state: 'changed' } },
@@ -172,6 +187,7 @@ describe('what a move would do', () => {
       bytes: 0,
       files: 0,
       env: [],
+      twins: [],
       blocked: [{ code: 'too-big' as const, why: 'The folder holds more than 1.0 GB' }],
     };
     const facts = here({ work: large });

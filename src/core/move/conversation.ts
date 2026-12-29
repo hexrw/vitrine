@@ -6,9 +6,9 @@
 // `claude --resume <id>` looks in the project folder of the folder it is started in, then in all
 // others, and finds nothing when two others hold the id. So the file goes into the project folder
 // of its new place, whose name is Claude Code's own (projectFolderName).
-import { createReadStream, readdirSync, statSync } from 'node:fs';
+import { createReadStream, readdirSync, readlinkSync, statSync } from 'node:fs';
 import { link, mkdir, rm, stat, utimes } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { encodeCwd } from '../indexer.ts';
 import { realFolder } from '../paths.ts';
@@ -51,10 +51,26 @@ export function projectFolderName(path: string): string {
 /** Whether the path's project folder carries the hash above. */
 export const longFolder = (path: string): boolean => encodeCwd(path).length > NAME_MAX;
 
-/** A folder that may not be there yet, with the links of those that are followed, as it will read. */
-export function futureFolder(path: string): string {
-  if (present(path) || path === dirname(path)) return realFolder(path);
-  return join(futureFolder(dirname(path)), basename(path));
+/**
+ * A folder that may not be there yet, with the links of those that are followed, as it will read.
+ * One at the top of the disk is never opened, as `realpath` does: on a Mac `/home` is the
+ * automounter's, an open of it may not come back, and a path of a Linux computer leads there.
+ */
+export function futureFolder(path: string, real: (path: string) => string = realFolder): string {
+  const up = dirname(path);
+  if (path === up) return path;
+  if (up === dirname(up)) return topFolder(path);
+  if (present(path)) return real(path);
+  return join(futureFolder(up, real), basename(path));
+}
+
+/** A folder at the top of the disk, by the link it may be (`/tmp` on a Mac). */
+function topFolder(path: string): string {
+  try {
+    return resolve(dirname(path), readlinkSync(path));
+  } catch {
+    return path;
+  }
 }
 
 const projectsOf = (claudeDir: string) => join(claudeDir, 'projects');

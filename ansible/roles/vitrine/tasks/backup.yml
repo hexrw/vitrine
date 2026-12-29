@@ -58,12 +58,19 @@
 - name: Nightly backup, off (the backups made so far stay)
   when: vitrine_backup_timer.stat.exists and not (vitrine_backup_nightly | bool and vitrine_state == 'present')
   block:
+    # Stopped before it is disabled: disabling takes the links away that `systemctl link` made
+    # (above), and a timer that still runs without its unit ends as a failed one.
     - name: The backup's timer stops
       ansible.builtin.systemd_service:
         name: vitrine-backup.timer
         scope: user
-        enabled: false
         state: stopped
+      environment: "{{ vitrine_systemd_env }}"
+
+    # Not the module: it takes a unit that is linked for one that is off, and leaves the link.
+    - name: The user's service manager starts them no more, and has no link to them
+      ansible.builtin.command:
+        argv: [systemctl, --user, disable, vitrine-backup.timer, vitrine-backup.service]
       environment: "{{ vitrine_systemd_env }}"
 
     - name: Its units go

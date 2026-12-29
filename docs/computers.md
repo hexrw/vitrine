@@ -227,6 +227,7 @@ A session goes to a linked computer whole: it stops here, its conversation, its 
 - **Cancel** works until it has arrived. When the other computer does not say whether it has, the session may be kept here (`keep`): the copy there is put aside as soon as that computer is reached.
 - **The switch** writes the signpost and drops what was read of the transcript in one transaction. The transcript stays, and no importer reads it: usage is counted where the session is.
 - **What arrives** lies in `<data>/moves/<id>/` (0700) until it is over: at most 10 GB, with twice that free on the disk. A part comes in pieces of 4 MB, each put after what is there, and is checked against its SHA-256 when it is whole.
+- **Two kinds of disk.** The plan refuses a folder that cannot be made there, such as a Mac's `/Users/...` on Linux (`canBeMade`), and, on its way to a disk that takes names for one that differ only in case or in how an accent is written, work that holds two such files (`twinNames`, `foldsNames`). The unpack never writes one of them over the other either.
 - **The repository** there is found by its origin, among the known projects and sessions and beside them. One that is missing is not cloned: the plan says so.
 - **Moved back**, it takes its old folder again when that is as it was left. Resumed by hand where it left, it is told so by the start hook, and the Inbox says it.
 

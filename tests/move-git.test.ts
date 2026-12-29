@@ -16,6 +16,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import {
+  canBeMade,
   folderFacts,
   isHomeFolder,
   packFolder,
@@ -33,7 +34,7 @@ import {
   undoGit,
   unpackGit,
 } from '../src/core/move/git.ts';
-import { MoveError } from '../src/core/move/parts.ts';
+import { foldsNames, MoveError, partOf, twinNames } from '../src/core/move/parts.ts';
 import {
   cleanUp,
   dirtyWork,
@@ -254,6 +255,54 @@ describe('files of every shape', () => {
     expect(readFileSync(join(top, 'large.bin')).equals(large)).toBe(true);
   });
 
+  test('names two disks do not take alike: told from a list, and never one written over the other', async () => {
+    // Linux holds all of these at once; the two last are one letter, and a letter with its mark.
+    const linux = ['b/Notes.txt', 'b/notes.txt', 'a.md', 'b.md', 'caf\u00e9.md', 'cafe\u0301.md'];
+    expect(twinNames(linux)).toEqual([
+      ['b/Notes.txt', 'b/notes.txt'],
+      ['cafe\u0301.md', 'caf\u00e9.md'],
+    ]);
+    const mac = (path: string) => (path.toLowerCase().startsWith('/users/me') ? 'one' : null);
+    const ext4 = (path: string) => (path === '/home/me' ? 'one' : null);
+    expect(foldsNames('/Users/me/code/shop', mac)).toBe(true);
+    expect(foldsNames('/home/me/code/shop', ext4)).toBe(false);
+
+    // Two such files in what arrives, as Linux packs them.
+    const two = await twoCheckouts();
+    const { dir, moveId } = move();
+    const pack = await packGit({ folder: two.here, dir, moveId });
+    const plumb = async (...args: string[]) => (await git(two.here, ...args)).trim();
+    for (const name of ['Notes.txt', 'notes.txt']) {
+      write(two.here, { 'one.tmp': `${name}\n` });
+      const blob = await plumb('hash-object', '-w', 'one.tmp');
+      await plumb('update-index', '--add', '--cacheinfo', `100644,${blob},${name}`);
+    }
+    const filesTree = await plumb('write-tree');
+    const by = ['-c', 'user.name=T', '-c', 'user.email=t@example.com'];
+    const files = await plumb(...by, 'commit-tree', filesTree, '-p', pack.work.index, '-m', 'x');
+    await plumb('update-ref', 'refs/x', files);
+    rmSync(join(dir, pack.bundle.name));
+    await plumb('bundle', 'create', '-q', join(dir, pack.bundle.name), 'refs/x');
+    const bundle = await partOf(dir, pack.bundle.name);
+    const made = { ...pack, bundle, work: { ...pack.work, files, filesTree } };
+    const top = join(two.base, 'Twins');
+    const arrival = await placeGit({ dir, pack: made, repo: two.there, top });
+    const ran = await codeOf(unpackGit(dir, made, arrival));
+    if (foldsNames(two.base)) expect(ran).toBe('exists');
+    else expect(readFileSync(join(top, 'Notes.txt'), 'utf8')).toBe('Notes.txt\n');
+  });
+
+  test('a file renamed in its case alone goes under its new name, and only under that', async () => {
+    const two = await twoCheckouts();
+    await git(two.here, 'mv', 'README.md', 'Readme.md');
+    expect((await gitFacts(two.here))?.twins).toEqual([]);
+    const moved = await carry(two.here, { repo: two.there, top: join(two.base, 'renamed') });
+    const names = await git(two.here, 'ls-tree', '--name-only', moved.packed.work.filesTree);
+    expect(names.split('\n').filter((name) => /readme/i.test(name))).toEqual(['Readme.md']);
+    expect(moved.differs).toEqual([]);
+    expect(await statusOf(moved.arrival.top)).toBe(await statusOf(two.here));
+  });
+
   test('a filter of the repository runs neither while it is packed nor on what arrives', async () => {
     const two = await twoCheckouts();
     write(two.here, { '.gitattributes': '*.secret filter=sly\n' });
@@ -439,6 +488,25 @@ describe('a folder in no repository', () => {
     const { kept } = await undoFolder(pack, arrival);
     expect(readFileSync(join(kept ?? '', 'a.md'), 'utf8')).toBe('worked on\n');
     expect(() => lstatSync(there)).toThrow();
+  });
+
+  test('where a folder can be made: under one that takes it, never at the top of the disk', () => {
+    // Linux, run by root and by a user: what is there, and whether it may be written to.
+    const on = (disk: Record<string, 'open' | 'shut'>) => (path: string) =>
+      canBeMade(path, (at) => disk[at] ?? 'none');
+    const root = on({ '/': 'open', '/home': 'open', '/home/me': 'open' });
+    expect(root('/Users/me/code/shop')).toBe(false);
+    expect(root('/home/me/code/shop')).toBe(true);
+    const user = on({ '/': 'shut', '/home': 'shut', '/home/me': 'open', '/home/me/a.txt': 'shut' });
+    expect(user('/Users/me/code/shop')).toBe(false);
+    expect(user('/home/you/shop')).toBe(false);
+    expect(user('/home/me/a.txt/shop')).toBe(false);
+    expect(user('/home/me')).toBe(true);
+    // This disk itself.
+    write(testRoot, { 'there/a.txt': 'a file\n' });
+    expect(canBeMade(join(testRoot, 'there', 'new', 'one'))).toBe(true);
+    expect(canBeMade(join(testRoot, 'there', 'a.txt', 'one'))).toBe(false);
+    expect(canBeMade('/no-such-folder-at-the-top/shop')).toBe(false);
   });
 
   test('never a home folder or one above it, never more than the limit', async () => {
