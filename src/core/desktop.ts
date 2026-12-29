@@ -184,6 +184,8 @@ export function wholeOf(request: ChatRequest, settings: AppSettings): string | n
  */
 export function wholeOfSystem(request: SystemRequest, settings: AppSettings): string | null {
   const { on, answers, hide } = notifyOf(settings);
+  // An action is read whole on a page before it is saved, never here.
+  if (request.action === 'propose') return null;
   const target = systemTarget(request);
   if (!on || !answers || hide || request.state !== 'waiting') return null;
   return target && target.length <= WHOLE && !UNSEEN.test(target) ? target : null;

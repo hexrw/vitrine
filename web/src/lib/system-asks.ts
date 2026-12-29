@@ -1,7 +1,14 @@
 // What sessions ask the desktop app to do here (docs/desktop.md, "What a session may ask for"), as
 // plain data for To do, the needs-you panel, the home pane and Settings: an ask as one of the things
 // that wait on the owner, the answers it offers, and the record's lines.
-import { systemAct, systemReach, systemStands, systemTarget } from '@shared/system-words';
+import { SAVED_ARG_TYPES, SAVED_KINDS } from '@shared/saved-actions';
+import {
+  askedProposal,
+  systemAct,
+  systemReach,
+  systemStands,
+  systemTarget,
+} from '@shared/system-words';
 import type { SessionCard, SystemAnswerRequest, SystemAsk, TodoDialog } from '@shared/types';
 import { SYSTEM_ASKS, SYSTEM_RULES } from './glossary-system';
 import type { CompactEntry } from './self-compact';
@@ -45,6 +52,12 @@ export interface SystemChoice {
 export function systemChoices(
   ask: Pick<SystemAsk, 'ready' | 'projectId'> & { action?: SystemAsk['action'] },
 ): SystemChoice[] {
+  if (ask.action === 'propose') {
+    return [
+      { id: 'once', label: SYSTEM_ASKS.save, answer: { allow: true, remember: 'once' } },
+      { id: 'deny', label: SYSTEM_ASKS.dismiss, answer: { allow: false } },
+    ];
+  }
   const now = ask.action === 'run' ? SYSTEM_ASKS.run : SYSTEM_ASKS.open;
   const once: SystemChoice = {
     id: 'once',
@@ -71,7 +84,18 @@ export const readyLine = (ask: Pick<SystemAsk, 'ready' | 'action'>): string | nu
 
 /** What the two answers that remember would allow, in a sentence; null when none is offered. */
 export const reachLine = (ask: SystemAsk): string | null =>
-  ask.ready ? null : SYSTEM_ASKS.reach(systemReach(ask));
+  ask.ready || ask.action === 'propose' ? null : SYSTEM_ASKS.reach(systemReach(ask));
+
+/** An action a session proposes, as the person reads it before they save it: all of its text. */
+export function proposalOf(
+  ask: Pick<SystemAsk, 'action' | 'target'>,
+): { name: string; kind: string; inputs: string | null; text: string } | null {
+  const proposal = ask.action === 'propose' ? askedProposal(ask.target) : null;
+  if (!proposal) return null;
+  const { name, kind, args, text } = proposal;
+  const inputs = args.map((arg) => `${arg.name} (${SAVED_ARG_TYPES[arg.type]})`).join(', ');
+  return { name, kind: SAVED_KINDS[kind]?.name ?? kind, inputs: inputs || null, text };
+}
 
 /** One line of the record: what was asked, how it stands and who decided. */
 export function recordLine(ask: SystemAsk): { what: string; stands: string; say: string | null } {

@@ -11668,9 +11668,10 @@ export interface ComputerRevokeResponse extends ComputersResponse {
 
 /**
  * The named actions a session may ask for (docs/desktop.md, "What a session may ask for"); `run`: one
- * the owner saved and marked for sessions ("Saved actions").
+ * the owner saved and marked for sessions ("Saved actions"); `propose`: that they save one it wrote,
+ * which runs nothing.
  */
-export type SystemAction = 'open-url' | 'open-folder' | 'show-file' | 'run';
+export type SystemAction = 'open-url' | 'open-folder' | 'show-file' | 'run' | 'propose';
 export type SystemPlace = 'editor' | 'terminal' | 'files';
 /** `allowed`: by the owner or a rule; `refused`: by Vitrine, before anyone was asked. */
 export type SystemState = 'waiting' | 'allowed' | 'denied' | 'lapsed' | 'refused' | 'cancelled';
@@ -11690,7 +11691,8 @@ export interface SystemRequest {
   place: SystemPlace | null;
   /**
    * The whole address, or the file's path from the session's folder; '' for the folder itself. For a
-   * saved action its name and values as JSON, which `systemTarget` puts in words.
+   * saved action its name and values as JSON, and for a proposal the whole action
+   * (`askedProposal`), both of which `systemTarget` puts in words.
    */
   target: string;
   /** The session's folder; '' for an address and a saved action. */
@@ -11775,8 +11777,12 @@ export interface SystemRulesResponse {
 export interface SystemAgentRequest {
   action: SystemAction;
   place?: SystemPlace;
-  /** For `run`: the saved action's name. */
+  /** For `run`: the saved action's name; for `propose`: the one it would have. */
   target?: string;
+  /** For `propose`: what would run. */
+  kind?: SavedKind;
+  text?: string;
+  args?: SavedArg[];
   /** For `run`: its inputs by name. */
   values?: Record<string, string>;
   why?: string;

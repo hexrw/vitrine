@@ -11,7 +11,7 @@
 import { realpathSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
-import { type AskedRun, askedRun } from '../shared/system-words.ts';
+import { type AskedRun, askedProposal, askedRun } from '../shared/system-words.ts';
 import type {
   DesktopWork,
   PresenceWord,
@@ -26,19 +26,24 @@ import { atomic, type Db, newId } from './db.ts';
 import { clip, redact } from './redact.ts';
 import {
   CHANGED,
+  checkProposal,
   fixedOf,
+  hashOf,
   NOT_OFFERED,
   offeredAs,
   offeredByName,
   ranSaved,
   readValues,
   savedById,
+  saveProposal,
   workFor,
 } from './saved-actions.ts';
 import * as t from './schema.ts';
 
 /** A request nobody decided lapses after this long, or when its session ends. */
 export const LAPSES_MS = 12 * 60 * 60_000;
+/** A proposed action waits longer, and when its session has ended too: nothing hangs on the answer. */
+export const PROPOSAL_LAPSES_MS = 7 * 24 * 60 * 60_000;
 /** A rule goes when it was not used for this long. */
 export const RULE_UNUSED_MS = 30 * 24 * 60 * 60_000;
 /** With the owner at the computer a rule lets one thing a session open in this long. */
@@ -65,6 +70,8 @@ export const NO_SCREEN =
   'This computer is a server: nobody is at its screen. Give the person the link in your reply.';
 export const NO_APP =
   'The Vitrine desktop app is not installed on this computer, so nothing can be opened from here. Give the person the link or the path in your reply.';
+export const NO_ACTIONS =
+  'Saved actions run in the Vitrine desktop app, on a computer with a screen, and this one has none. Give the person the text in your reply.';
 export const APP_CLOSED = 'The desktop app is not open.';
 export const TOO_MANY = `${WAITING_MAX} requests of this session wait for the person already. Wait for one, or take one back with vitrine system cancel <id>.`;
 export const SAID_NO =
@@ -78,9 +85,15 @@ type Rule = typeof t.systemRules.$inferSelect;
 
 // ------------------------------------------------------------------ the actions
 
-export const ACTIONS: readonly SystemAction[] = ['open-url', 'open-folder', 'show-file', 'run'];
+export const ACTIONS: readonly SystemAction[] = [
+  'open-url',
+  'open-folder',
+  'show-file',
+  'run',
+  'propose',
+];
 /** Those with arguments of their own; `run` has the saved action's (`checkRun`). */
-type Opens = Exclude<SystemAction, 'run'>;
+type Opens = Exclude<SystemAction, 'run' | 'propose'>;
 const PLACES: Readonly<Record<Opens, readonly SystemPlace[]>> = {
   'open-url': [],
   'open-folder': ['editor', 'terminal', 'files'],
@@ -204,6 +217,20 @@ export function checkRun(db: Db, asked: { target?: unknown; values?: unknown }):
   return { action: 'run', place: null, target, folder: '', fixed: fixedOf(action) };
 }
 
+/** An action the session wrote, for the owner to read and save; a text is why it is refused. */
+function checkProposed(asked: Parameters<typeof checkProposal>[0]): Checked | string {
+  const proposal = checkProposal(asked);
+  if (typeof proposal === 'string') return proposal;
+  // What the owner reads is what is saved: the same text, from here.
+  return {
+    action: 'propose',
+    place: null,
+    target: JSON.stringify(proposal),
+    folder: '',
+    fixed: hashOf(proposal),
+  };
+}
+
 // ----------------------------------------------------------------- the presence
 
 /**
@@ -224,6 +251,7 @@ function presenceOf(
   { action, fixed }: Pick<Checked, 'action' | 'fixed'>,
   covered: boolean,
 ): Presence {
+  if (action === 'propose') return mayDo(word, 'saved');
   if (action !== 'run') return mayDo(word, 'opens', { covered });
   return mayDo(word, 'saved', { covered, whileAway: offeredAs(db, fixed)?.whileAway });
 }
@@ -250,12 +278,25 @@ export function mayDo(
 const notEnded = (db: Db) =>
   db.select({ id: t.sessions.id }).from(t.sessions).where(ne(t.sessions.status, 'ended'));
 
-/** Still to be decided or done: young enough, and its session has not ended. */
+/**
+ * Still to be decided or done: young enough, and its session has not ended. A proposal outlives its
+ * session's end, though not the session's page.
+ */
 const alive = (db: Db, now: number) =>
   and(
     isNull(t.systemRequests.claimedAt),
-    gt(t.systemRequests.createdAt, now - LAPSES_MS),
-    inArray(t.systemRequests.sessionId, notEnded(db)),
+    or(
+      and(
+        ne(t.systemRequests.action, 'propose'),
+        gt(t.systemRequests.createdAt, now - LAPSES_MS),
+        inArray(t.systemRequests.sessionId, notEnded(db)),
+      ),
+      and(
+        eq(t.systemRequests.action, 'propose'),
+        gt(t.systemRequests.createdAt, now - PROPOSAL_LAPSES_MS),
+        inArray(t.systemRequests.sessionId, db.select({ id: t.sessions.id }).from(t.sessions)),
+      ),
+    ),
   );
 
 const isWaiting = (db: Db, now: number) =>
@@ -334,7 +375,7 @@ const requestOf = (row: Row): SystemRequest => ({
   createdAt: row.createdAt,
   decidedAt: row.decidedAt,
   endedAt: row.endedAt,
-  lapsesAt: row.createdAt + LAPSES_MS,
+  lapsesAt: row.createdAt + (row.action === 'propose' ? PROPOSAL_LAPSES_MS : LAPSES_MS),
 });
 
 const set = (db: Db, id: string, fields: Partial<Row>): void =>
@@ -546,6 +587,10 @@ export function askSystem(
     place?: unknown;
     target?: unknown;
     values?: unknown;
+    /** Of a proposal, whose name is the target. */
+    kind?: unknown;
+    text?: unknown;
+    args?: unknown;
     why?: unknown;
   },
   { word, installed, own, folder, now = Date.now() }: AskContext,
@@ -553,7 +598,11 @@ export function askSystem(
   const { action } = asked;
   return atomic(db, () => {
     const checked =
-      action === 'run' ? checkRun(db, asked) : check({ ...asked, action }, folder, own);
+      action === 'run'
+        ? checkRun(db, asked)
+        : action === 'propose'
+          ? checkProposed(asked)
+          : check({ ...asked, action }, folder, own);
     const add = (fields: Partial<Row>): SystemRequest => {
       const row = {
         id: newId(),
@@ -570,6 +619,9 @@ export function askSystem(
       add({ ...fields, state: 'refused', decidedBy: 'vitrine', say, decidedAt: now, endedAt: now });
     if (typeof checked === 'string') {
       return refuse(checked, { target: said(asked.target, SAY_MAX) });
+    }
+    if (action === 'propose' && (word === 'nobody' || !installed)) {
+      return refuse(NO_ACTIONS, checked);
     }
     if (word === 'nobody') return refuse(NO_SCREEN, checked);
     if (!installed) return refuse(NO_APP, checked);
@@ -615,8 +667,8 @@ export function askSystem(
   });
 }
 
-/** Why an answer was not taken. */
-export type NotTaken = 'gone' | 'no-project';
+/** Why an answer was not taken; `full`: there are as many saved actions as Vitrine keeps. */
+export type NotTaken = 'gone' | 'no-project' | 'full';
 
 /** The owner's answer to one that waits; only their routes come here. */
 export function answerRequest(
@@ -636,6 +688,7 @@ export function answerRequest(
       set(db, id, { state: 'denied', decidedBy: 'owner', ready: 0, decidedAt: now, endedAt: now });
       return requestById(db, id) as SystemRequest;
     }
+    if (row.action === 'propose') return keepProposal(db, row, now);
     if (remember === 'project' && row.projectId === null) return 'no-project';
     const ruleId = remember === 'once' ? null : keepRule(db, row, remember, now);
     set(db, id, {
@@ -648,6 +701,24 @@ export function answerRequest(
     });
     return requestById(db, id) as SystemRequest;
   });
+}
+
+/** Saved, and with that over: there is no work in it for the app, and no rule comes of it. */
+function keepProposal(db: Db, row: Row, now: number): SystemRequest | NotTaken {
+  const proposal = askedProposal(row.target);
+  const saved = proposal ? saveProposal(db, proposal, now) : null;
+  if (saved === null || typeof saved === 'string') return 'full';
+  set(db, row.id, {
+    state: 'allowed',
+    decidedBy: 'owner',
+    reach: 'once',
+    outcome: 'done',
+    say: `Saved as “${saved.name}”`,
+    claimedAt: now,
+    decidedAt: now,
+    endedAt: now,
+  });
+  return requestById(db, row.id) as SystemRequest;
 }
 
 /** The rule a yes leaves behind; one that says the same already is used once more. */

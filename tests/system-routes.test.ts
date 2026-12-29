@@ -137,7 +137,7 @@ const status = async () =>
 beforeEach(() => {
   db.sqlite.exec(
     `DELETE FROM system_requests; DELETE FROM system_rules; DELETE FROM sessions;
-     DELETE FROM hosted_sessions; DELETE FROM session_starts;`,
+     DELETE FROM hosted_sessions; DELETE FROM session_starts; DELETE FROM system_actions;`,
   );
   rmSync(join(dir, 'claude'), { recursive: true, force: true });
   db.insert(t.projects)
@@ -234,7 +234,7 @@ describe('a session', () => {
     ).toEqual(rules);
   });
 
-  test('is offered four actions, and none of what is never offered', async () => {
+  test('is offered five actions, and none of what is never offered', async () => {
     for (const action of [
       'keystroke',
       'click',
@@ -251,7 +251,6 @@ describe('a session', () => {
       'system-settings',
       'sudo',
       'run-saved',
-      'propose',
       'osascript',
       'open-app',
       'quit-app',
@@ -261,7 +260,9 @@ describe('a session', () => {
     ]) {
       const { status, body } = await call('sys-a', 'POST', ASK, { action, target: 'x' });
       expect([action, status]).toEqual([action, 400]);
-      expect(body.error).toBe('A session may ask for: open-url, open-folder, show-file, run.');
+      expect(body.error).toBe(
+        'A session may ask for: open-url, open-folder, show-file, run, propose.',
+      );
     }
     expect(db.select().from(t.systemRequests).all()).toEqual([]);
   });
@@ -436,6 +437,52 @@ describe('whose rules cover a session', () => {
     });
     const { request } = await asks('sys-c', { action: 'open-folder', place: 'editor' });
     expect(request).toMatchObject({ folder: shop, projectId: 'p-shop' });
+  });
+});
+
+describe('an action a session proposes', () => {
+  const PROPOSE = {
+    action: 'propose',
+    target: 'Say it',
+    kind: 'command',
+    text: '/bin/echo\nhello',
+    args: [],
+    why: 'twice today',
+  };
+
+  test('is the owner’s to save, on a page alone, and is theirs alone after', async () => {
+    const { request } = await asks('sys-a', PROPOSE);
+    const answer = `/api/system/requests/${request.id}/answer`;
+    // Neither the session that wrote it nor another, by any of the ways to save one.
+    for (const who of ['sys-a', 'sys-b']) {
+      expect((await call(who, 'POST', answer, { allow: true })).status).toBe(403);
+      const draft = { ...PROPOSE, name: 'Say it', about: '', sessions: true, whileAway: true };
+      expect((await call(who, 'POST', '/api/system/actions', draft)).status).toBe(403);
+      expect((await call(who, 'PUT', '/api/system/actions/x', draft)).status).toBe(403);
+      expect((await call(who, 'POST', '/api/desktop/actions/x/run')).status).toBe(403);
+    }
+    // A notification names it and cannot answer it: its text is read first.
+    const asking = (await status()).asking?.find((one) => one.id === 'sys-a');
+    expect(asking).toMatchObject({
+      text: 'Save an action it wrote: Say it',
+      request: { id: request.id, whole: null },
+    });
+    const press = { request: request.id, answer: 'allow', whole: 'Say it' };
+    expect((await call(null, 'POST', '/api/desktop/answer', press)).status).toBe(409);
+
+    const { waiting } = (await call(null, 'GET', '/api/system/requests')).body;
+    expect(waiting).toMatchObject([{ action: 'propose', shell: false }]);
+    expect(JSON.parse(waiting[0].target).text).toBe(PROPOSE.text);
+    expect((await call(null, 'POST', answer, { allow: true })).status).toBe(200);
+    expect((await call(null, 'GET', '/api/system/actions')).body.actions).toMatchObject([
+      { name: 'Say it', text: PROPOSE.text, sessions: false },
+    ]);
+    // It hears that it was saved, and is offered it no more than any other of the owner's.
+    const own = await call('sys-a', 'GET', '/api/system/agent/requests');
+    expect(own.body.actions).toEqual([]);
+    expect(own.body.requests[0]).toMatchObject({ outcome: 'done', say: 'Saved as “Say it”' });
+    const run = await asks('sys-a', { action: 'run', target: 'Say it', why: 'x' });
+    expect(run.request.state).toBe('refused');
   });
 });
 

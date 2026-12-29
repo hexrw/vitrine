@@ -124,7 +124,7 @@ function systemLine(card: Extract<NeedsCard, { kind: 'system' }>): HomeLine {
   return {
     key: card.key,
     session: session.id,
-    what: SYSTEM_ASKS.what,
+    what: card.ask.action === 'propose' ? SYSTEM_ASKS.whatProposed : SYSTEM_ASKS.what,
     text: [tool, action].filter(Boolean).join(': '),
     at: since,
     card,
@@ -312,7 +312,10 @@ export function lineTitle(line: HomeLine): string {
 
 /** A session stands still until this is answered: its mark is the diamond, any other's a ring. */
 export const holdsUp = (line: Pick<HomeLine, 'card' | 'hosted'>): boolean =>
-  line.card?.kind === 'dialog' || line.card?.kind === 'system' || line.hosted !== null;
+  line.card?.kind === 'dialog' ||
+  // The session goes on while the action it proposed is unread.
+  (line.card?.kind === 'system' && line.card.ask.action !== 'propose') ||
+  line.hosted !== null;
 
 /** What works now, as the board counts it (boardTally): the latest active first. */
 export const workingNow = (sessions: readonly SessionCard[]): SessionCard[] =>

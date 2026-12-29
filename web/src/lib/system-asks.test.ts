@@ -4,6 +4,7 @@ import type { SessionCard, SystemAsk } from '@shared/types';
 import { holdsUp, lineTitle, needsCards, needsLines } from './home';
 import { needsYou } from './needs-you';
 import {
+  proposalOf,
   reachLine,
   readyLine,
   recordLine,
@@ -75,6 +76,37 @@ describe('the answers an ask offers', () => {
       'Sessions of Shop may run “Say hello”, with any input',
     );
     expect(ruleWords({ ...rule, runs: null })).toContain('gone or was changed');
+  });
+
+  test('an action it proposes is saved or dismissed, read whole, and never remembered', () => {
+    const text = `on run argv\n${'-- a line\n'.repeat(150)}end run`;
+    const action = { name: 'Show it', kind: 'applescript', text };
+    const args = [{ name: 'folder', type: 'path' }];
+    const proposed = ask({ action: 'propose', target: JSON.stringify({ ...action, args }) });
+    expect(systemChoices(proposed).map((c) => [c.label, c.answer])).toEqual([
+      ['Save', { allow: true, remember: 'once' }],
+      ['Dismiss', { allow: false }],
+    ]);
+    expect(reachLine(proposed)).toBeNull();
+    expect(proposalOf(proposed)).toEqual({
+      name: 'Show it',
+      kind: 'AppleScript',
+      inputs: 'folder (File or folder, by its path)',
+      text,
+    });
+    expect(proposalOf(ask())).toBeNull();
+    // A line has its name, never a part of its text.
+    expect(systemDialog(proposed)).toMatchObject({
+      tool: 'Save an action it wrote',
+      action: 'Show it',
+    });
+    const [line] = needsLines(needsCards({ items: [], dialogs: [] }, [proposed]), [], []);
+    if (!line) throw new Error('no line');
+    expect(line.what).toBe('Proposed action');
+    expect(holdsUp(line)).toBe(false);
+    const over = { state: 'allowed', decidedBy: 'owner', outcome: 'done' } as const;
+    expect(recordLine({ ...proposed, ...over }).stands).toBe('Saved, decided by you');
+    expect(recordLine({ ...proposed, state: 'denied' }).stands).toBe('Dismissed');
   });
 
   test('how far a yes reaches is said in words', () => {
