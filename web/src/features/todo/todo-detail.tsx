@@ -381,7 +381,9 @@ export function TodoDetail({
       tabIndex={-1}
       className={cn(
         'min-w-0 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
-        inline ? 'pt-1 pr-2 pb-4 pl-(--gutter-w)' : 'flex-1 overflow-y-auto p-6 phone:p-4',
+        inline
+          ? 'pt-1 pr-2 pb-4 pl-(--gutter-w)'
+          : 'flex-1 overflow-y-auto px-6 pt-4 pb-6 phone:px-4',
       )}
     >
       <div className="grid min-w-0 max-w-(--page-reading) grid-cols-[minmax(0,1fr)] gap-3">

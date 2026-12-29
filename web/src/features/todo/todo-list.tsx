@@ -4,7 +4,7 @@
 import type { TodoView } from '@shared/types';
 import { Check, X } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { LINE_GRID, Line } from '@/components/line';
+import { LINE_GRID, LIST_GROUP, LIST_HEADING, LIST_PAD, Line } from '@/components/line';
 import { oneTabStop } from '@/components/one-tab-stop';
 import { MoreButton, type RowMenuControl } from '@/components/row-menu';
 import { useRowSwipe } from '@/components/row-swipe';
@@ -195,24 +195,18 @@ export function TodoList({
   children?: ReactNode;
 }) {
   return (
-    <div
-      data-page-list='[data-todo-open][aria-current="true"]'
-      className="px-1 pb-3"
-      {...LIST_KEYS}
-    >
+    <div data-page-list='[data-todo-open][aria-current="true"]' className={LIST_PAD} {...LIST_KEYS}>
       <SkipTarget />
       {sections.map((section) => (
         <section
           key={section.key}
           aria-label={section.label ?? TODO_PAGE}
           data-todo-section={section.key}
+          className={LIST_GROUP}
         >
           {section.label !== null && (
-            <h2
-              data-todo-session={section.session?.id}
-              className="mt-1 flex h-(--row-h) min-w-0 items-center gap-1.5 pr-2 pl-2 phone:h-11"
-            >
-              <span className="min-w-0 truncate font-semibold text-sm">
+            <h2 data-todo-session={section.session?.id} className={LIST_HEADING}>
+              <span className="min-w-0 truncate">
                 {section.session ? <Source session={section.session} inMenu /> : section.label}
               </span>
               <span className="fact shrink-0">{section.lines.length}</span>

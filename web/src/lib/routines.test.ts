@@ -159,9 +159,9 @@ describe('a row', () => {
     expect(row.second).toEqual({ text: 'Proposed by a session', tone: 'waiting' });
     // Edit is reached before Accept, which is the one filled button.
     expect(detailButtons(p)).toEqual([
-      { action: 'edit' },
       { action: 'accept', main: true },
       { action: 'decline' },
+      { action: 'edit' },
     ]);
   });
 

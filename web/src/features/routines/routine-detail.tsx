@@ -73,7 +73,7 @@ export function RoutineDetail({
       <div
         className={cn(
           'grid max-w-[52rem] grid-cols-[minmax(0,1fr)] gap-5',
-          under ? 'px-2 pt-2 pb-5' : 'px-6 pt-3 pb-10 phone:px-4',
+          under ? 'px-2 pt-2 pb-5' : 'px-6 pt-4 pb-10 phone:px-4',
         )}
       >
         <header className="grid gap-2">

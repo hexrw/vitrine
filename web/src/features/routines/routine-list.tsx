@@ -4,7 +4,7 @@
 // column of its own. Each line opens its detail, and has its menu.
 import type { RoutineView } from '@shared/types';
 import type { ReactNode } from 'react';
-import { LINE_GRID, Line } from '@/components/line';
+import { LINE_GRID, LIST_GROUP, LIST_HEADING, Line } from '@/components/line';
 import { MoreButton, type RowMenuControl } from '@/components/row-menu';
 import { StateShape } from '@/components/state-shape';
 import { type RoutineFormat, type RoutineGroup, routineRow } from '@/lib/routines';
@@ -41,11 +41,9 @@ export function RoutineList({
       key={group.key}
       aria-labelledby={`routines-${group.key}`}
       data-routine-group={group.key}
+      className={LIST_GROUP}
     >
-      <h2
-        id={`routines-${group.key}`}
-        className="flex items-center gap-1.5 px-1 pt-2 pb-1 font-semibold text-muted-foreground text-xs"
-      >
+      <h2 id={`routines-${group.key}`} className={LIST_HEADING}>
         {group.label}
         <span className="fact font-normal">{group.routines.length}</span>
       </h2>

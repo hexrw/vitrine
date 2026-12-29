@@ -33,6 +33,7 @@ import { OnMac } from '@/features/remote/on-mac';
 import { useShortcuts } from '@/features/shortcuts/registry';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
+import { usePhoneLayout } from '@/hooks/use-phone';
 import type { FilterGroup } from '@/lib/filter-menu';
 import { DECIDE, IMPROVE } from '@/lib/glossary-improvements';
 import {
@@ -55,6 +56,7 @@ import {
 import { stepTo } from '@/lib/inbox';
 import { sessionName } from '@/lib/names';
 import { focusAfter } from '@/lib/row-menu';
+import { cn } from '@/lib/utils';
 import { BatchesView } from './batches-view';
 import { DetailPane, detailBeside, ImprovementLine } from './improvement-line';
 import { ReviewerPanel } from './reviewer-panel';
@@ -110,10 +112,15 @@ function choiceGroup<V extends string>(
 
 const OTHER_VIEWS = ['batches', 'rules', 'reviewer'] as const;
 
+/** A tab looks as a view's chip does on To do and in the Inbox. */
+const TAB =
+  'h-full border-0 px-2.5 text-muted-foreground data-[state=active]:bg-fill-strong data-[state=active]:font-semibold dark:data-[state=active]:bg-fill-strong';
+
 export function ImprovementsPage() {
   useDocumentTitle(IMPROVE.page);
   const now = useNow();
   const router = useRouter();
+  const phone = usePhoneLayout();
   const search = useSearch({ from: '/improvements' });
   const navigate = useNavigate({ from: '/improvements' });
   const view: ImproveView = search.view ?? 'suggestions';
@@ -430,6 +437,32 @@ export function ImprovementsPage() {
     );
   };
 
+  // In the bar, as the views of To do and the Inbox; under it on a phone.
+  const tabs = (className: string) =>
+    !off && (
+      <Tabs
+        value={view === 'suggestions' ? tab : view}
+        onValueChange={(v) => setTabTo(v as PageTab)}
+        className={cn('overflow-x-auto', className)}
+      >
+        <TabsList aria-label={DECIDE.views} className="h-7 gap-0.5 bg-transparent p-0 phone:h-11">
+          {states.map((t) => (
+            <TabsTrigger key={t.tab} value={t.tab} data-tab={t.tab} className={TAB}>
+              {t.label}{' '}
+              <span className="fact" data-tab-count="">
+                {t.count}
+              </span>
+            </TabsTrigger>
+          ))}
+          {OTHER_VIEWS.map((v) => (
+            <TabsTrigger key={v} value={v} data-view={v} className={TAB}>
+              {DECIDE.view[v]}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
+    );
+
   return (
     <div className="flex h-dvh min-h-0 flex-col phone:h-[calc(100dvh-var(--phone-bar))]">
       <AppHeader>
@@ -441,30 +474,9 @@ export function ImprovementsPage() {
           {IMPROVE.page}
         </h1>
         {all.length > 0 && <span className="fact shrink-0">{all.length}</span>}
+        {!phone && tabs('ml-1 min-w-0')}
       </AppHeader>
-      {!off && (
-        <Tabs
-          value={view === 'suggestions' ? tab : view}
-          onValueChange={(v) => setTabTo(v as PageTab)}
-          className="shrink-0 overflow-x-auto border-b px-2 py-1"
-        >
-          <TabsList aria-label={DECIDE.views} className="h-8">
-            {states.map((t) => (
-              <TabsTrigger key={t.tab} value={t.tab} data-tab={t.tab}>
-                {t.label}{' '}
-                <span className="fact" data-tab-count="">
-                  {t.count}
-                </span>
-              </TabsTrigger>
-            ))}
-            {OTHER_VIEWS.map((v) => (
-              <TabsTrigger key={v} value={v} data-view={v}>
-                {DECIDE.view[v]}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
-      )}
+      {phone && tabs('shrink-0 border-b px-2 py-0.5')}
       <div id="main" tabIndex={-1} className="flex min-h-0 flex-1 outline-none">
         {body()}
       </div>

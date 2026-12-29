@@ -10,6 +10,15 @@ export const LINE_GRID =
   'grid min-w-0 grid-cols-[var(--gutter-w)_minmax(0,1fr)_auto] content-center items-center gap-x-1 pr-2 pl-1 text-left text-sm';
 
 /**
+ * A list's own padding, and a group's heading in it: the words of every list start under the page's
+ * name in the bar, and its first line at the same height on every page.
+ */
+export const LIST_PAD = 'px-2 pb-3';
+export const LIST_GROUP = 'pt-2';
+export const LIST_HEADING =
+  'flex h-(--row-h) min-w-0 items-center gap-1.5 px-1 font-semibold text-sm phone:h-11';
+
+/**
  * The classes of what a line is: the link, the button or the item that holds `Line`'s parts. A
  * list whose lines hold more than one control puts the look on the line and the columns on its link
  * (features/terminal/session-list.tsx).

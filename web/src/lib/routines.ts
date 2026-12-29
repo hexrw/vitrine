@@ -251,7 +251,7 @@ export interface DetailButton {
  */
 export function detailButtons(r: Pick<RoutineView, 'state' | 'pausedWhy'>): DetailButton[] {
   if (r.state === 'proposed')
-    return [{ action: 'edit' }, { action: 'accept', main: true }, { action: 'decline' }];
+    return [{ action: 'accept', main: true }, { action: 'decline' }, { action: 'edit' }];
   if (r.state === 'paused')
     return [
       needsOwner(r) ? { action: 'resume', main: true } : { action: 'resume' },

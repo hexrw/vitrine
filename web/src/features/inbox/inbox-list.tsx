@@ -5,7 +5,7 @@
 import type { InboxNotification } from '@shared/types';
 import { ChevronDown, Undo2, X } from 'lucide-react';
 import { type FocusEvent, type ReactNode, useId } from 'react';
-import { Line, lineClass } from '@/components/line';
+import { LIST_GROUP, LIST_HEADING, Line, lineClass } from '@/components/line';
 import { oneTabStop } from '@/components/one-tab-stop';
 import { MoreButton, type RowMenuControl } from '@/components/row-menu';
 import { useRowSwipe } from '@/components/row-swipe';
@@ -267,16 +267,10 @@ export function InboxList({
             key={group.key}
             aria-labelledby={id}
             data-inbox-group={group.key}
-            className="relative mt-2"
+            className={cn('relative', LIST_GROUP)}
           >
-            <h2
-              id={id}
-              className={cn(
-                'flex h-7 min-w-0 items-center gap-1.5 px-2 text-xs',
-                group.onDismiss && 'pr-28',
-              )}
-            >
-              <span className="truncate font-semibold">{group.title}</span>
+            <h2 id={id} className={cn(LIST_HEADING, group.onDismiss && 'pr-28')}>
+              <span className="truncate">{group.title}</span>
               <span aria-hidden="true" className="fact">
                 {group.count}
               </span>
@@ -285,7 +279,7 @@ export function InboxList({
               <Button
                 variant="ghost"
                 size="xs"
-                className="absolute top-0.5 right-1 text-muted-foreground pointer-coarse:top-0"
+                className="absolute top-2.5 right-1 text-muted-foreground pointer-coarse:top-2"
                 aria-label={`${INBOX.dismissThese}: ${group.title}`}
                 onClick={group.onDismiss}
               >

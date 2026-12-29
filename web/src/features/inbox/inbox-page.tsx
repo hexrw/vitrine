@@ -850,7 +850,7 @@ export function InboxPage() {
       among: find?.view === 'any',
     };
     return (
-      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-1.5 pb-3">
+      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-2 pb-3">
         {tools && views('hidden pt-2 @max-[36rem]/pane:flex')}
         {only}
         <InboxList groups={groups} open={folds} view={listView}>

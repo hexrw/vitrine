@@ -8,7 +8,7 @@ import { clockText } from '@shared/time-format';
 import type { RoutineView } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useRouter, useSearch } from '@tanstack/react-router';
-import { ListFilter, Plus, Repeat } from 'lucide-react';
+import { Plus, Repeat, Search } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { settingsQuery } from '@/api/queries';
@@ -441,7 +441,7 @@ export function RoutinesPage() {
                   phone && chosen && 'hidden',
                 )}
               >
-                <ListFilter aria-hidden="true" />
+                <Search aria-hidden="true" />
                 {query && <span className="absolute top-1 right-1 size-1.5 rounded-full bg-link" />}
               </Button>
             )}

@@ -8,8 +8,9 @@ import { LINE_GRID, Line, type LineTone } from '@/components/line';
 import { MoreButton } from '@/components/row-menu';
 import { type Shape, StateShape } from '@/components/state-shape';
 import { Button } from '@/components/ui/button';
-import { ago } from '@/lib/format';
+import { formatDateTime } from '@/lib/format';
 import { stateWord } from '@/lib/improvements';
+import { shortAgo } from '@/lib/terminal-list';
 import { cn } from '@/lib/utils';
 
 /** Whether the detail stands beside the list now: then the line with the focus is the one shown. */
@@ -86,9 +87,10 @@ export function ImprovementLine({
             facts={
               <time
                 dateTime={new Date(when).toISOString()}
+                title={formatDateTime(when, { weekday: true })}
                 className="pointer-fine:group-focus-within/row:opacity-0 pointer-fine:group-hover/row:opacity-0 group-has-[[data-row-more][data-state=open]]/row:opacity-0"
               >
-                {ago(when, now)}
+                {shortAgo(when, now)}
               </time>
             }
             second={second}
@@ -120,7 +122,7 @@ export function DetailPane({
   children: ReactNode;
 }): ReactNode {
   return (
-    <div className="min-w-0 flex-1 overflow-y-auto px-6 py-3 phone:px-4">
+    <div className="min-w-0 flex-1 overflow-y-auto px-6 py-4 phone:px-4">
       <Button
         variant="outline"
         size="sm"
