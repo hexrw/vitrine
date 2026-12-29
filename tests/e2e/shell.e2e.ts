@@ -633,6 +633,31 @@ test('the header’s session switcher: the column folded, ⌘O opens it, typing 
     await expect(popup).toBeVisible();
     await expect(popup.getByPlaceholder('Find a session')).toBeFocused();
     await expect(popup.locator('[data-switcher-row]', { hasText: 'Switcher alpha' })).toBeVisible();
+    // Each is the session's card, as the column draws it: its colour, 36 px or 52 with a second
+    // line, set 4 px apart.
+    const cards = await popup.locator('[data-switcher-row]').evaluateAll((all) =>
+      all.map((el) => {
+        const { y, height } = el.getBoundingClientRect();
+        const group = el.closest('[cmdk-group-items]');
+        const look = getComputedStyle(el);
+        return {
+          y,
+          height,
+          group: group ? [...document.querySelectorAll('[cmdk-group-items]')].indexOf(group) : -1,
+          tint: look.getPropertyValue('--session-tint'),
+          corner: look.borderTopLeftRadius,
+        };
+      }),
+    );
+    for (const [i, card] of cards.entries()) {
+      expect([36, 52]).toContain(Math.round(card.height));
+      expect(card.tint).toMatch(/^var\(--icon-|^#/);
+      expect(card.corner).toBe('10px');
+      const above = cards[i - 1];
+      if (above?.group === card.group) {
+        expect(Math.round(card.y - above.y - above.height)).toBe(4);
+      }
+    }
     await expect(popup.locator('[data-switcher-new]')).toBeVisible();
     await expect(popup.locator('[data-switcher-all]')).toBeVisible();
     await page.keyboard.type('switcher bravo');

@@ -64,14 +64,17 @@ describe('grouped rows', () => {
     expect(FLOAT_DARK['--panel-ground']).toBeDefined();
   });
 
-  test('words 4.5:1 and marks 3:1 on the ground, a group and a hovered row, everywhere', () => {
+  test('words 4.5:1 and marks 3:1 on the ground, a group, a hovered row and a chosen result, everywhere', () => {
     const below: string[] = [];
     for (const [place, t] of PLACES) {
       const fill = colour(t, '--fill');
+      const strong = colour(t, '--fill-strong');
       const grounds: [string, Rgb][] = [
         ['the ground', at(t, '--panel-ground')],
         ['a group', at(t, '--panel-card')],
         ['a hovered row', over(fill.rgb, fill.alpha, at(t, '--panel-card'))],
+        // The palette's and the switcher's rows stand on the ground itself (picks.tsx).
+        ['a chosen result', over(strong.rgb, strong.alpha, at(t, '--panel-ground'))],
       ];
       for (const [name, ground] of grounds) {
         for (const [inks, least] of [
@@ -79,6 +82,8 @@ describe('grouped rows', () => {
           [MARKS, 3],
         ] as const) {
           for (const ink of inks) {
+            // No link stands in a result.
+            if (ink === '--link' && name === 'a chosen result') continue;
             const ratio = contrast(at(t, ink), ground);
             if (ratio < least) below.push(`${place}, ${name}: ${ink} ${ratio.toFixed(2)}`);
           }

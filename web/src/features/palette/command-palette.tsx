@@ -52,11 +52,12 @@ import {
   SquareTerminal,
   Sun,
   Tags,
+  Ticket,
   Trash2,
   Upload,
   Vault,
 } from 'lucide-react';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { herdrStatusQuery, hostedSessionsQuery } from '@/api/hosted';
 import { searchQuery } from '@/api/page-queries';
@@ -139,17 +140,18 @@ import {
 import { VOICE } from '@/lib/glossary-voice';
 import { hitTarget, KIND_TITLE } from '@/lib/hits';
 import { hostedLook, hostedTitle, rowTitle, shortPath } from '@/lib/hosted';
-import { cardMark, hitMark, type MarkOf, projectMark } from '@/lib/icons';
+import { hitMark, type MarkOf, projectMark } from '@/lib/icons';
 import type { ShortcutId } from '@/lib/keymap';
 import { keyShows, paletteShows } from '@/lib/modes';
-import { titleText } from '@/lib/names';
-import { PALETTE, paletteLine, RECENT } from '@/lib/palette';
+import { displayTitle, lastActive } from '@/lib/names';
+import { boardMark, PALETTE, paletteLine, RECENT } from '@/lib/palette';
 import { handFocus } from '@/lib/return-focus';
 import { keyHint } from '@/lib/row-menu';
 import type { BoardSearch } from '@/lib/search';
 import { rowFailed } from '@/lib/session-row';
 import { findShortcuts } from '@/lib/shortcuts';
 import { activeAtOf, nextNeedingYou, shortAgo, sortSessions, stateOf } from '@/lib/terminal-list';
+import { cn } from '@/lib/utils';
 import { entryTitle } from '../board/entry-title';
 import { lastBoardSearch } from '../board/last-search';
 import { setHelperOpen } from '../helper/helper-store';
@@ -158,7 +160,10 @@ import { HitSnippet } from '../search/hit-snippet';
 import { useCarryOnAction } from '../session/use-carry-on';
 import { setShortcutsOpen } from '../shortcuts/help-store';
 import { Keys, onMac } from '../shortcuts/keys-view';
+import { PICK_GROUND } from '../switcher/pick-ground';
+import { PICK_CARDS, PICK_ROW, PickIcon, PickTitle, pickCard } from '../switcher/picks';
 import { setSwitcherOpen } from '../switcher/switcher-store';
+import { CardFace, cardTint } from '../terminal/session-card';
 import { StateMark } from '../terminal/state-mark';
 import { usePageActions } from './page-actions';
 
@@ -197,6 +202,9 @@ const found = (action: Action, query: string, labelOnly = false) => {
 /** Actions shown for a query when only their extra words match it. */
 const ACTIONS = 10;
 
+/** A card with no colour laid on it. */
+const UNTINTED = { '--session-tint': 'var(--session-card)' } as CSSProperties;
+
 const label = (entry: BoardEntry) => {
   const title = entryTitle(entry);
   return title.ticket ? `${title.ticket} ${title.name}` : title.name;
@@ -208,18 +216,6 @@ const hrefOf = (entry: BoardEntry) =>
     ? `/t/${encodeURIComponent(entry.ticket)}`
     : `/s/${encodeURIComponent(entry.session.id)}`;
 
-/** One line: 32 px, 44 under a finger; the gutter with its mark or icon, the words, the key. */
-const LINE = 'h-8 gap-1 rounded-sm py-0 pr-2 pl-1 pointer-coarse:h-11';
-
-/** A line's gutter: a session's state, an action's icon. */
-function Gutter({ children }: { children: ReactNode }) {
-  return (
-    <span className="grid w-(--gutter-w) shrink-0 place-items-center [&_svg]:size-3.5">
-      {children}
-    </span>
-  );
-}
-
 /** What Enter and ⌘Enter do on the line highlighted, and the way to every key. */
 function Foot({ mac }: { mac: boolean }) {
   const line = paletteLine(useCommandState((state) => state.value) ?? '');
@@ -227,7 +223,7 @@ function Foot({ mac }: { mac: boolean }) {
   return (
     <p
       data-palette-foot=""
-      className="flex h-8 items-center gap-4 border-t px-3 text-muted-foreground text-xs max-sm:hidden"
+      className="flex h-9 items-center gap-4 border-t px-4 text-muted-foreground text-xs max-sm:hidden"
     >
       {!none && (
         <span className="flex items-center gap-1.5">
@@ -1091,33 +1087,48 @@ export default function CommandPalette({
     else void navigate({ to: '/s/$id', params: { id: entry.session.id } });
   };
 
-  const item = (entry: BoardEntry) => (
-    <CommandItem
-      key={entry.key}
-      value={entry.key}
-      data-href={hrefOf(entry)}
-      onSelect={() => go(entry)}
-      className={LINE}
-    >
-      <Gutter>
-        <StatusDot status={entry.status} />
-      </Gutter>
-      {/* An icon the owner chose; never a letter. */}
-      {entry.kind === 'session' && entry.session.icon && (
-        <IconMark {...cardMark(entry.session)} size="line" />
-      )}
-      <span className="min-w-0 flex-1 truncate">
-        {entry.kind === 'session' ? titleText(entry.session) : label(entry)}
-      </span>
-      <span className="max-w-[40%] shrink-0 truncate text-muted-foreground text-xs">
-        {entry.kind === 'ticket' ? `${entry.sessions.length} sessions` : (entry.project ?? '')}
-      </span>
-      <time className="fact min-w-8 shrink-0 text-right">{shortAgo(entry.lastActive, now)}</time>
-    </CommandItem>
-  );
+  const item = (entry: BoardEntry) => {
+    const own =
+      entry.kind === 'session'
+        ? { mark: boardMark(entry.session, projects), ...displayTitle(entry.session) }
+        : null;
+    return (
+      <CommandItem
+        key={entry.key}
+        value={entry.key}
+        data-pick=""
+        data-href={hrefOf(entry)}
+        data-needs={entry.status === 'waiting'}
+        onSelect={() => go(entry)}
+        style={own ? cardTint(own.mark) : UNTINTED}
+        className={pickCard()}
+      >
+        <CardFace
+          mark={own?.mark ?? { icon: null, label: label(entry), seed: entry.key }}
+          // A ticket has no colour of its own.
+          picked={
+            !own && <Ticket aria-hidden="true" className="size-(--session-icon) text-mark-quiet" />
+          }
+          state={<StatusDot status={entry.status} />}
+          age={<time>{shortAgo(entry.lastActive, now)}</time>}
+        >
+          <PickTitle
+            ticket={own?.ticket}
+            place={
+              entry.kind === 'ticket' ? `${entry.sessions.length} sessions` : (entry.project ?? '')
+            }
+          >
+            {own?.name ?? label(entry)}
+          </PickTitle>
+        </CardFace>
+      </CommandItem>
+    );
+  };
 
   const recent = rest.length > 0 && (
-    <CommandGroup heading={PALETTE.recent}>{rest.map(item)}</CommandGroup>
+    <CommandGroup heading={PALETTE.recent} className={PICK_CARDS}>
+      {rest.map(item)}
+    </CommandGroup>
   );
 
   return (
@@ -1143,7 +1154,7 @@ export default function CommandPalette({
             event.preventDefault();
           }
         }}
-        className="top-[18%] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-[40rem]"
+        className={cn('top-[18%] translate-y-0 gap-0 sm:max-w-[40rem]', PICK_GROUND)}
       >
         <DialogHeader className="sr-only">
           <DialogTitle>{PALETTE_NAME}</DialogTitle>
@@ -1154,7 +1165,7 @@ export default function CommandPalette({
         <Command
           loop
           shouldFilter={false}
-          className="bg-transparent **:data-[slot=command-input-wrapper]:h-10 **:data-[slot=command-input-wrapper]:px-3 pointer-coarse:**:data-[slot=command-input-wrapper]:h-12"
+          className="bg-transparent **:data-[slot=command-input-wrapper]:h-12 **:data-[slot=command-input-wrapper]:px-4"
           onKeyDownCapture={(event) => {
             // ⌘Enter (Ctrl+Enter): a line with an address opens in a new tab, as such a click does.
             if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey)) return;
@@ -1175,14 +1186,16 @@ export default function CommandPalette({
             onValueChange={setQuery}
             className="text-base"
           />
-          <CommandList className="max-h-[min(26rem,60dvh)] overscroll-contain p-1">
+          <CommandList className="max-h-[min(28rem,60dvh)] overscroll-contain p-1">
             {!data ? (
               <p className="px-3 py-6 text-center text-muted-foreground">Loading the board</p>
             ) : (
               <CommandEmpty>Nothing matches.</CommandEmpty>
             )}
             {waiting.length > 0 && (
-              <CommandGroup heading={NEEDS_YOU}>{waiting.map(item)}</CommandGroup>
+              <CommandGroup heading={NEEDS_YOU} className={PICK_CARDS}>
+                {waiting.map(item)}
+              </CommandGroup>
             )}
             {!query.trim() && recent}
             {page && pageShown.length > 0 && (
@@ -1197,11 +1210,11 @@ export default function CommandPalette({
                       onOpenChange(false);
                       action.run();
                     }}
-                    className={LINE}
+                    className={PICK_ROW}
                   >
-                    <Gutter>
+                    <PickIcon>
                       <MousePointerClick aria-hidden="true" />
-                    </Gutter>
+                    </PickIcon>
                     <span className="min-w-0 flex-1 truncate">
                       {action.label}
                       {action.checked !== undefined && (
@@ -1229,11 +1242,11 @@ export default function CommandPalette({
                     key={action.id}
                     value={`action:${action.id}`}
                     onSelect={action.run}
-                    className={LINE}
+                    className={PICK_ROW}
                   >
-                    <Gutter>
+                    <PickIcon>
                       <ActionIcon icon={action.icon} />
-                    </Gutter>
+                    </PickIcon>
                     <span className="min-w-0 flex-1 truncate">{action.label}</span>
                     {action.hint && <span className="fact shrink-0">{action.hint}</span>}
                   </CommandItem>
@@ -1241,9 +1254,11 @@ export default function CommandPalette({
               </CommandGroup>
             )}
             {hostedShown.length > 0 && (
-              <CommandGroup heading={SESSIONS_PAGE}>
+              <CommandGroup heading={SESSIONS_PAGE} className={PICK_CARDS}>
                 {hostedShown.map((h) => {
                   const { ticket, name } = rowTitle(h);
+                  const mark = sessionMark(h, name);
+                  const look = hostedLook(h);
                   return (
                     <CommandItem
                       key={h.id}
@@ -1251,37 +1266,28 @@ export default function CommandPalette({
                       onSelect={then(
                         () => void navigate({ to: '/sessions/{-$id}', params: { id: h.id } }),
                       )}
+                      data-pick=""
                       data-href={`/sessions/${encodeURIComponent(h.id)}`}
-                      className={LINE}
+                      data-needs={look.needsYou}
+                      style={cardTint(mark)}
+                      className={pickCard()}
                     >
-                      <Gutter>
-                        <StateMark state={stateOf(h)} failed={rowFailed(h, now)} />
-                      </Gutter>
-                      {h.icon && (
-                        <IconMark
-                          icon={h.icon}
-                          label={name}
-                          seed={h.claudeSessionId ?? h.id}
-                          size="line"
-                        />
-                      )}
-                      <span className="min-w-0 flex-1 truncate">
-                        {ticket && (
-                          <>
-                            <span className="font-mono text-muted-foreground text-xs">
-                              {ticket}
-                            </span>{' '}
-                          </>
-                        )}
-                        {name}
-                        <span className="sr-only">, {hostedLook(h).label}</span>
-                      </span>
-                      <span className="max-w-[40%] shrink-0 truncate text-muted-foreground text-xs">
-                        {h.project?.name ?? shortPath(h.cwd)}
-                      </span>
-                      <time className="fact min-w-8 shrink-0 text-right">
-                        {shortAgo(activeAtOf(h), now)}
-                      </time>
+                      <CardFace
+                        mark={mark}
+                        state={
+                          <StateMark
+                            state={stateOf(h)}
+                            failed={rowFailed(h, now)}
+                            label={look.label}
+                          />
+                        }
+                        age={<time>{shortAgo(activeAtOf(h), now)}</time>}
+                      >
+                        <PickTitle ticket={ticket} place={h.project?.name ?? shortPath(h.cwd)}>
+                          {name}
+                          <span className="sr-only">, {look.label}</span>
+                        </PickTitle>
+                      </CardFace>
                     </CommandItem>
                   );
                 })}
@@ -1289,11 +1295,38 @@ export default function CommandPalette({
             )}
             {query.trim() && recent}
             {searching && (hits.length > 0 || finding.data) && (
-              <CommandGroup heading={PALETTE.found}>
+              <CommandGroup heading={PALETTE.found} className={PICK_CARDS}>
                 {hits.map((hit, i) => {
                   // A hit that is a session shows its mark, as the board draws it.
                   const card = hit.sessionId ? cardsById.get(hit.sessionId) : undefined;
-                  const mark = hitMark(hit, card && cardMark(card));
+                  const mark = hitMark(hit, card && boardMark(card, projects));
+                  const said = hit.snippet && !hit.inTitle && (
+                    <HitSnippet snippet={hit.snippet} highlights={hit.highlights} />
+                  );
+                  if (mark)
+                    return (
+                      <CommandItem
+                        // biome-ignore lint/suspicious/noArrayIndexKey: hits of one query keep their order
+                        key={`hit:${i}`}
+                        value={`hit:${i}:${hit.kind}:${hit.sessionId}:${hit.itemId}:${hit.recordId}`}
+                        data-pick=""
+                        data-href={hitHref(hit)}
+                        onSelect={() => openHit(hit)}
+                        style={cardTint(mark)}
+                        className={pickCard(!!said)}
+                      >
+                        <CardFace
+                          mark={mark}
+                          state={card && <StatusDot status={card.status} />}
+                          age={card && <time>{shortAgo(lastActive(card), now)}</time>}
+                          second={said || undefined}
+                        >
+                          <PickTitle place={KIND_TITLE[hit.kind]}>
+                            {hit.title ?? 'Untitled'}
+                          </PickTitle>
+                        </CardFace>
+                      </CommandItem>
+                    );
                   return (
                     <CommandItem
                       // biome-ignore lint/suspicious/noArrayIndexKey: hits of one query keep their order
@@ -1301,27 +1334,21 @@ export default function CommandPalette({
                       value={`hit:${i}:${hit.kind}:${hit.sessionId}:${hit.itemId}:${hit.recordId}`}
                       data-href={hitHref(hit)}
                       onSelect={() => openHit(hit)}
-                      className="grid gap-0 rounded-sm py-1.5 pr-2 pl-1"
+                      className="grid gap-0 rounded-sm px-(--session-pad) py-2 data-[selected=true]:bg-fill-strong"
                     >
-                      <span className="flex min-w-0 items-center gap-1">
-                        <Gutter>
-                          {mark?.icon ? (
-                            <IconMark {...mark} size="line" />
-                          ) : (
-                            <FileText aria-hidden="true" />
-                          )}
-                        </Gutter>
+                      <span className="flex min-w-0 items-center gap-2">
+                        <PickIcon>
+                          <FileText aria-hidden="true" />
+                        </PickIcon>
                         <span className="min-w-0 flex-1 truncate">{hit.title ?? 'Untitled'}</span>
                         <span className="shrink-0 text-muted-foreground text-xs">
                           {KIND_TITLE[hit.kind]}
                         </span>
                       </span>
-                      {hit.snippet && !hit.inTitle && (
-                        <HitSnippet
-                          snippet={hit.snippet}
-                          highlights={hit.highlights}
-                          className="line-clamp-1 pl-6 text-muted-foreground text-xs"
-                        />
+                      {said && (
+                        <span className="truncate pl-[calc(var(--session-icon)+0.5rem)] text-muted-foreground text-xs">
+                          {said}
+                        </span>
                       )}
                     </CommandItem>
                   );
@@ -1331,11 +1358,11 @@ export default function CommandPalette({
                   onSelect={then(
                     () => void navigate({ to: '/search', search: { q: query.trim() } }),
                   )}
-                  className={LINE}
+                  className={PICK_ROW}
                 >
-                  <Gutter>
+                  <PickIcon>
                     <Search aria-hidden="true" />
-                  </Gutter>
+                  </PickIcon>
                   <span className="min-w-0 flex-1 truncate">
                     {hits.length === 0
                       ? 'Nothing found as you type; search'
@@ -1352,11 +1379,11 @@ export default function CommandPalette({
                     key={`${group.scope}:${shortcut.id}`}
                     value={`keys:${group.scope}:${shortcut.id}`}
                     onSelect={showShortcuts}
-                    className={LINE}
+                    className={PICK_ROW}
                   >
-                    <Gutter>
+                    <PickIcon>
                       <Keyboard aria-hidden="true" />
-                    </Gutter>
+                    </PickIcon>
                     <span className="min-w-0 flex-1 truncate">
                       {shortcut.label}
                       <span className="text-muted-foreground"> · {group.title}</span>
