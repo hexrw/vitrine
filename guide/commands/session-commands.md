@@ -30,6 +30,8 @@ keywords: [vitrine session, session commands, attach, prompt from terminal, scri
 | `vitrine session memory export <id>` | A long-living session's charter, playbook and last handoff as Markdown (`--out FILE`, `--part charter`) |
 | `vitrine charter` | What a long-living session is for: `set`, `keep` and `drop` are yours, with `--session <id>`; inside a session `propose` asks you for a change |
 | `vitrine lesson` | Its notes about its own work: `list`, `add`, `again`, `drop`, `merge`, `show`, `import` |
+| `vitrine next` | What a [long-living session](../sessions/long-living-sessions.md) has left to do: the list, `add`, `start`, `done`, `drop`, `wait`, `move` |
+| `vitrine session mode --pause <id>`, `--go-on <id>`, `--pause-all`, `--go-on-all` | Stops a long-living session, or all of them, from going on by itself, and has it go on again. Only you |
 | `vitrine session rm <id>` | Ends it and forgets its record and screen. Yours alone: refused inside a session |
 
 Inside a session Vitrine runs, `$VITRINE_TERMINAL` is that session's own id.

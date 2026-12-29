@@ -156,12 +156,13 @@ Every one `helper: 'never'`; `vitrine settings set` refuses them from inside a C
 | `schedulerRuns` | on | Off: every due wake-up is held with its note in the Inbox; pending ones show as paused |
 | `wakePendingPerSession` | 3 | Pending per session, the branches its wake-ups made with it |
 | `wakePerSessionDay`, `wakePerDay` | 12, 40 | Set per session per day, all sessions per day |
+| `longWakesPerDay` | 40 | Set per day by a [long-living session](long-living.md#going-on-by-itself), in place of the two above and with no end to a row of them; those are not among all sessions' |
 | `wakeMinMinutes`, `wakeMaxDays` | 5, 30 | Shortest delay, furthest ahead |
 | `wakeChainMax` | 5 | Wake-ups in a row without the owner |
 | `wakeSpendUsd` | 5 | Spend per wake-up at list price, until the owner next touches the session |
 | `scheduledSpendDayUsd` | 25 | Spend per day of all scheduled work |
 | `scheduledAtOnce`, `scheduledStartsPer10Min` | 3, 6 | Woken sessions (and routine runs) working at once, deliveries per ten minutes |
-| `afterSleep` | cache | Carry on a session the Mac's sleep stopped mid-response: `off` never, `cache` only while its cache is still valid, `always` ([After the Mac slept](#after-the-mac-slept)) |
+| `afterSleep` | cache | Carry on a session the Mac's sleep stopped mid-response: `off` never, `cache` only while its cache is still valid, `always` ([After the Mac slept](#after-the-mac-slept)). A long-living session is carried on by its own clock instead |
 | `routineRunsPerDay` | 30 | Runs of all routines a day, Run now included |
 | `routineMaxWorkMinutes`, `routineSpendUsd` | 60, 5 | A session routine's run: minutes of work, spend at list price |
 | `routineScriptMinutes` | 10 (at most 120) | A script routine's deadline |

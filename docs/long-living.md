@@ -2,7 +2,7 @@
 
 A session for work of days or weeks. It keeps a memory of its own beside its conversation, in the store, and that memory comes back to it after every compaction and after `/clear`. What people read about it is [the guide's page](../guide/sessions/long-living-sessions.md), which the helper and the Master read too.
 
-**Built:** the mode and the memory. **Not built yet:** nothing prompts such a session to go on by itself, it has no queue, no look back at its own work, no score, no budget and no guard on what it may do unattended. Columns in the tables below that nothing writes are there for these.
+**Built:** the mode, the memory, and going on by itself with its bounds and its guard. **Not built yet:** a look back at its own work, a score, a daily digest, lessons shared between sessions, and routines that share a memory. Columns in the tables below that nothing writes are there for these.
 
 | Part | Code | Owns |
 |---|---|---|
@@ -12,10 +12,14 @@ A session for work of days or weeks. It keeps a memory of its own beside its con
 | Quotes of the owner, copies from tools | `src/core/long/quotes.ts` | Reads of the session's transcript |
 | What shows a lesson | `src/core/long/proof.ts` | Records, commits, pull requests |
 | The words it comes back under | `src/core/long/words.ts` | `FRAME`, the whole block, what changed |
+| What is left | `src/core/long/queue.ts` | `long_queue` |
+| When it goes on, waits, stops | `src/core/long/keep.ts` (the rule), `keep-store.ts`, `stop-words.ts`, `keep-view.ts`, `src/shared/long-keep.ts`, `long-words.ts` | `long_events`, `state` and `options` of `long_memories`, entries of kind `long` in `schedules` |
+| The clock | `src/server/long/keeper.ts` | What it types, the Inbox notice, the guard's file |
+| The guard | `src/hooks/long-guard.ts`, `guard-install.ts` | What is refused with nobody there |
 | Hooks | `src/hooks/long.ts`, `restore` in `src/hooks/compact.ts` | `vitrine hook long-start`, the prompt's news, the handoff |
-| Commands | `src/cli/long.ts` | `vitrine charter`, `lesson`, `session mode`, `session memory`, `session new --long` |
+| Commands | `src/cli/long.ts`, `src/cli/next.ts` | `vitrine charter`, `lesson`, `next`, `session mode`, `session memory`, `session new --long` |
 | Routes | `src/server/long-routes.ts` | `/api/sessions/:id/long` and those under it |
-| Page | `web/src/features/session/long-block.tsx`, `web/src/features/long/`, `web/src/lib/long.ts`, `long-start.ts` | The Memory block, the dialog, New session's switch |
+| Page | `web/src/features/session/long-block.tsx`, `long-next.tsx`, `web/src/features/long/`, `web/src/lib/long.ts`, `long-start.ts` | Next, the Memory block, Pause, the dialog, New session's switch |
 
 ## The three parts
 
@@ -71,6 +75,69 @@ What a session was told is a hash of each part in `<data>/hooks/<session>/long-t
 
 A normal session's handoff still comes from its file, at most 12 hours old. A long-living one's comes from the store, however old, unless a newer file is there.
 
+## Going on by itself
+
+The server's clock (`src/server/long/keeper.ts`, on the scheduler's tick, every 15 s) has a long-living session go on while work is left. It gathers the facts, one plain function decides (`decideKeep` in `src/core/long/keep.ts`), and what is decided is one prompt through the daemon's queue, a compaction asked for again, or a stop. `tests/long-keep.test.ts` has every row of both tables below.
+
+### Next: what is left
+
+`vitrine next` is the session's own list of steps (`long_queue`). `workLeft` is the one rule for "work is left":
+
+- a step is open and nothing it waits for is: neither the question or action item it names (`--waits q3`) nor its time (`--until`). The started one comes first, then the order;
+- without any step, an open criterion of the card stands for one: the session is asked once for the next step or for the check;
+- all steps wait for the owner: it stops. All wait, one of them for a time: it waits;
+- nothing at all: it waits. The first five steps come back with the memory.
+
+### What the clock does
+
+The first that holds:
+
+| State | What it does |
+|---|---|
+| Archived, on the move, running elsewhere, paused, working, in a dialog, put to sleep by its owner, on a goal of Claude Code's own, or its owner cut its last response off | Nothing |
+| The computer just woke; a draft in its box; the owner wrote, typed or changed a chat draft in the last 10 minutes; quiet hours; permissions that ask for nothing without the owner's tick; no guard installed | Waits |
+| A usage limit | Waits for the reset and 3 minutes more, so that Claude Code's own going on comes first. Another account that became the active one counts |
+| A bound is reached | Stops |
+| Its compaction was given up | Asks for it again from the same handoff, while that is under 12 hours old |
+| Its own work runs in the background | Waits; asks it to look after 50 minutes, three times in a row at most. After that it holds nothing back |
+| A wake-up it asked for is to come | Waits |
+| A step is left | Prompts, 2 minutes after the turn ended, at most once in 10 minutes and `longNudgesPerDay` times a day |
+
+A prompt is an entry of kind `long` in `schedules` with its run in `schedule_runs`, written before it is typed: a restart types nothing twice, and one tick starts one session. It begins with `[Vitrine · long-living` and says that it is no message and no approval of the owner's; `ownerTyped` leaves such words out wherever the owner's are read.
+
+**The one gate:** everything the clock types asks `mayNudge` right before. A new reason to hold back what starts with nobody there belongs in it.
+
+### When it stops
+
+Each stop is told once in the Inbox (`long-stopped`) with what to do.
+
+| Stops when | Goes on when |
+|---|---|
+| Every step waits for the owner | One is settled |
+| The day's budget is used, its own or that of all | The next day, or the budget is raised |
+| The week's use runs `longWeekAhead` points ahead of the week, or `longFiveHourMax` of the 5-hour window is used | The pace is back, or the window reset |
+| Two prompts that no work followed, or three last replies that say the same | The owner writes, or the steps change |
+| One command failed in three turns and has not gone through since | The same |
+| Login, billing or model | The owner writes, or types in it (`/login`) |
+| Three compactions failed | One happened, or the owner writes |
+| Two prompts could not be typed | The owner writes |
+
+**Go on** on its page ends any of them. Work is an edit, a commit, a push, a pull request, a helper started, a record on the card, or a step closed with its proof; reading is not. A prompt whose turn the computer's sleep or the server broke off counts neither way. With its cache still warm and no handoff since its last work, a session is asked for one before it stops; it sleeps two minutes later unless its owner is there.
+
+**The budget** counts the turns the owner did not start: the runs of its prompts and of the wake-ups it set, each from the session's whole spend where it began to where the owner next wrote. A run that goes on over midnight is split there. The hooks tell the session at 80 % and when it is used; a turn the owner started is never held back. The bounds on the plan count only a reading of the limits under two hours old, so the server reads them every 30 minutes while a session goes on.
+
+**Paused** (`Pause` for one, `longPaused` for all) also holds the wake-ups it set, as quiet hours and a used budget do. After the computer slept a long-living session is carried on by this clock and not by `afterSleep`; while it is about to go on, the idle rule leaves it running and Keep awake counts it as working.
+
+### The guard
+
+Merging, deploying or publishing, a force-push, deleting a branch or files outside its folder, and writing to people are refused until the owner ticks each, unless they wrote within the last 30 minutes. `vitrine hook pre-tool` asks `longGuard` (`src/hooks/long-guard.ts`) before every Bash command. It reads one small file the server writes (`<data>/hooks/long-guard.json`) and when the owner last wrote, never the store, and knows commands by the same reading of a shell line as the heavy slot's. The project's own deploy commands are a list beside the ticks.
+
+It is a filter and no wall: a script hides any command, and tools that are not Bash are not seen. The wall is Claude Code's permission mode, so a session with Bypass permissions or Don't ask does not go on by itself before its owner allows that for it.
+
+Claude Code calls the hook on Bash only while the heavy slot is on or a session is long-living: making the first one adds it to `settings.json` where Vitrine's hooks are installed (`guardEdit`), and an install keeps it while there is one. Without it nothing goes on by itself, and the page says what to run.
+
+The ticks, the budget and the bounds are the owner's, at the computer that runs the session. Steps and a pause are the owner's from a phone too. A session is refused all of these routes, and `--pause` and `--go-on` in the command.
+
 ## Tests
 
-`tests/long-memory.test.ts` (whose it is, charter, refusals, order, quotes), `long-hook.test.ts` (each start, sizes, the prompt's news), `long-routes.test.ts` (the routes, who may, To do), `long-cli.test.ts` (heavy: runs the command), `web/src/lib/long.test.ts`, `tests/e2e/long.e2e.ts`.
+`tests/long-memory.test.ts` (whose it is, charter, refusals, order, quotes), `long-hook.test.ts` (each start, sizes, the prompt's news), `long-routes.test.ts` (the routes, who may, To do), `long-cli.test.ts` (heavy: runs the command), `web/src/lib/long.test.ts`, `tests/e2e/long.e2e.ts`. Going on by itself: `long-keep.test.ts` (every row of the tables), `long-keeper.test.ts` (the clock against a fake daemon), `long-queue.test.ts`, `long-guard.test.ts`, `turn-end.test.ts`, `next-cli.test.ts` (heavy).

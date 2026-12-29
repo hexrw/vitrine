@@ -125,7 +125,44 @@ test('a session is made long-living, its proposals kept, its lesson edited, and 
       await expect(lesson).toContainText('dropped');
     });
 
+    await test.step('Next: a step of the owner’s stands beside the session’s, and closes', async () => {
+      const next = page.locator('[data-long-next]');
+      await run(['next', 'add', 'Lay out the receipt']);
+      await expect(next.locator('[data-long-step="n1"]')).toContainText('Lay out the receipt');
+      await next.getByRole('button', { name: 'Add a step' }).click();
+      await next.getByLabel('The step').fill('Look at it on a phone');
+      await next.getByRole('button', { name: 'Add', exact: true }).click();
+      const mine = next.locator('[data-long-step="n2"]');
+      await expect(mine).toContainText('yours');
+      await mine.getByRole('button', { name: /n2/ }).click();
+      await page.getByRole('menuitem', { name: 'Do this first' }).click();
+      await expect(next.locator('[data-long-step]').first()).toContainText('Look at it on a phone');
+      await mine.getByRole('button', { name: /n2/ }).click();
+      await page.getByRole('menuitem', { name: 'Done' }).click();
+      await expect(mine).toHaveCount(0);
+      await next.getByRole('button', { name: 'Show the last 1 closed' }).click();
+      await expect(next.locator('[data-long-closed="n2"]')).toContainText('done');
+    });
+
+    await test.step('Pause and Go on; a tick is kept', async () => {
+      const next = page.locator('[data-long-next]');
+      await next.getByRole('button', { name: 'Pause', exact: true }).click();
+      await expect(next.locator('[data-long-today]')).toContainText('Paused');
+      await expect(run(['session', 'mode', '--go-on'])).rejects.toThrow(/only the owner changes/);
+      await next.getByRole('button', { name: 'Go on', exact: true }).click();
+      await expect(next.locator('[data-long-today]')).not.toContainText('Paused');
+      await next.getByText('What it may do alone').click();
+      const merge = next.getByRole('switch', { name: 'Merge pull requests' });
+      await expect(merge).not.toBeChecked();
+      await merge.click();
+      await expect(merge).toBeChecked();
+      await page.reload();
+      await next.getByText('What it may do alone').click();
+      await expect(merge).toBeChecked();
+    });
+
     await test.step('at a phone’s width, in dark, nothing is wider than the screen', async () => {
+      const next = page.locator('[data-long-next]');
       await page.setViewportSize({ width: 393, height: 852 });
       await page.emulateMedia({ colorScheme: 'dark' });
       for (const tab of ['Charter', 'Playbook', 'State']) {
@@ -138,6 +175,7 @@ test('a session is made long-living, its proposals kept, its lesson edited, and 
           await memory(page).evaluate((el) => el.scrollWidth - el.clientWidth),
         ).toBeLessThanOrEqual(0);
       }
+      expect(await next.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
       await page.emulateMedia({ colorScheme: 'light' });
       await page.setViewportSize({ width: 1280, height: 800 });
     });

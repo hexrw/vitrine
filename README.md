@@ -105,7 +105,7 @@ Hooks in `settings.json`. The command hooks run `~/.local/bin/vitrine hook <name
 | `Stop` | A compaction reminder that went unanswered ([Self-compaction](#self-compaction)) |
 | `MessageDisplay` | `http`: the chat view's lines ([docs/chat.md](docs/chat.md)) |
 | `PermissionRequest` | `http`: permission prompts answered from the board ([docs/chat.md](docs/chat.md)) |
-| `PreToolUse` | On `AskUserQuestion` while the question tool is on (the default); on Bash while "Coordinate heavy commands" is on ([Heavy commands](#heavy-commands)) |
+| `PreToolUse` | On `AskUserQuestion` while the question tool is on (the default); on Bash while "Coordinate heavy commands" is on ([Heavy commands](#heavy-commands)), or while a session is long-living, for what it may not do with nobody there ([docs/long-living.md](docs/long-living.md#the-guard)) |
 | `SessionEnd` | Frees a session's heavy slot; only while "Coordinate heavy commands" is on |
 
 Allow rules in `permissions.allow`, so a session does these without a permission prompt:
@@ -322,12 +322,14 @@ In a Vitrine terminal (or a herdr pane), Vitrine waits until the turn has ended,
 
 ## Long-living sessions
 
-For work of days or weeks a session can be made long-living (New session's Start options, its menu, or `vitrine session mode long <id>`; off by default). It then keeps a memory of its own in the store, which comes back to it after every compaction and after `/clear`: a **charter** (what it is for and your words, exactly; only you change it, the session may propose), a **playbook** (its notes about its own work, which allow it nothing) and its **state** (the last handoff). The Memory block of its page shows and edits all three. It does not go on by itself: when its turn ends, it waits for you. More: [docs/long-living.md](docs/long-living.md).
+For work of days or weeks a session can be made long-living (New session's Start options, its menu, or `vitrine session mode long <id>`; off by default). It then keeps a memory of its own in the store, which comes back to it after every compaction and after `/clear`: a **charter** (what it is for and your words, exactly; only you change it, the session may propose), a **playbook** (its notes about its own work, which allow it nothing) and its **state** (the last handoff). The Memory block of its page shows and edits all three. While its list of steps (`vitrine next`) holds one that waits for nothing, Vitrine has it go on by itself once its turn has ended and you are not there, within a budget a day; merging, deploying and the like stay refused then until you allow each on its page. More: [docs/long-living.md](docs/long-living.md).
 
 ```bash
 vitrine session mode long 3f2a --purpose "Keep the shop's tests green"
 vitrine charter propose --words "Never deploy on a Friday."      # run by the session; you keep or drop it
 vitrine lesson add "Run one test file at a time" --happened "the machine stalled" --proof v3
+vitrine next add "Fix the checkout total"                         # what is left; it goes on with these by itself
+vitrine session mode --pause 3f2a                                # or --pause-all; --go-on ends it
 vitrine session memory export 3f2a --out shop-memory.md
 ```
 
