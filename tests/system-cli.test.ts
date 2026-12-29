@@ -119,6 +119,9 @@ describe('vitrine system', () => {
       const asked = await run(...what, '--file', file, '--why', 'x');
       expect(asked.code).toBe(0);
       expect(asked.err).toContain('It waits for the person');
+      expect(waitingRequests(db)).toHaveLength(1);
+      // Out of the way: the person would answer this one before the next command has asked.
+      db.sqlite.exec('DELETE FROM system_requests');
       const [saved] = await Promise.all([
         run(...what, '--file', file, '--why', 'x', '--wait', '1'),
         person(true),
@@ -234,6 +237,7 @@ describe('vitrine system', () => {
       'open-folder',
       'show-file',
       'run',
+      'propose',
       'list',
       'log',
       'cancel',
