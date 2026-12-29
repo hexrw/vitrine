@@ -31,8 +31,21 @@ The other pages of `docs/` each describe one feature; `ls docs` names them, and 
 To find the file that owns something, read first lines: nearly every file of `src/` and `web/src/lib/` opens with a comment saying what it holds and which page of `docs/` describes it.
 
 ```sh
-head -qn1 src/core/*.ts | grep -i 'cache'          # by what it does
-grep -rln 'docs/inbox.md' src web/src tests         # by the page that describes it
+awk 'FNR==1{print FILENAME": "$0}' src/core/*.ts | grep -i 'cache'   # by what it does
+grep -rl 'docs/inbox.md' src web/src tests                          # by the page that describes it
 ```
+
+## Setting up
+
+```sh
+bun install && (cd web && bun install)     # from the main checkout, on any Bun from 1.3; fetches the pinned one
+git fetch origin && git worktree add -b <branch> <folder> origin/main
+ln -s <main checkout>/node_modules <folder>/node_modules
+ln -s <main checkout>/web/node_modules <folder>/web/node_modules
+```
+
+- `scripts/pinned-bun` runs the Bun that `package.json` pins, and exits 1 naming the fix until an install has fetched it. `--ignore-scripts` skips the step that links it.
+- Volta refuses inside the checkout before that first install: `(cd / && bun install --cwd "$OLDPWD")`.
+- A worktree shares the main checkout's packages through the links, so one that needs another version of a package, or of Bun, gets its own `bun install` instead.
 
 The examples name a commit by its subject. To see one: `git log --oneline --grep '<subject>'`, then `git show --stat <commit>`.
