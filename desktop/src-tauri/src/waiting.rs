@@ -671,7 +671,10 @@ mod tests {
             line("Actions", None),
             line("Say the address", Some("tray:run:a1")),
             line("Failed: Safari is not open.", None),
-            line("Show a folder…", Some("tray:/settings?group=desktop&run=a2")),
+            line(
+                "Show a folder…",
+                Some("tray:/settings?group=desktop&run=a2"),
+            ),
             line("Odd", None),
             line("-", None),
             line("Open Vitrine", Some("tray:open")),

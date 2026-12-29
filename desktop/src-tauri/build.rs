@@ -15,7 +15,6 @@ fn main() {
         "open_session_folder",
         "show_session_file",
         "dropped_files",
-        "read_dropped",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(commands))
         .expect("the app's configuration could not be read");

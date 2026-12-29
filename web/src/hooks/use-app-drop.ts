@@ -1,47 +1,39 @@
 import { type RefObject, useEffect, useRef } from 'react';
-import {
-  DRAGGING,
-  DROPPED,
-  type Dropped,
-  droppedFiles,
-  placeIn,
-  takesDrops,
-} from '@/lib/desktop-app';
+import { type DroppedFile, droppedFiles, knowsDrops } from '@/lib/desktop-app';
 
 /**
- * Files dropped on `target` in the desktop app, which takes them itself (docs/desktop.md, "Dropped
- * files"): the browser's own drop events never come there. `take` hears what was dropped, null
- * while the target takes nothing; `over` whether files are dragged over it now. Nothing under a
- * dialog. In a browser and an older app this does nothing.
+ * Files dropped on `target` in the desktop app, with their paths (docs/desktop.md, "Dropped files").
+ * `take` hears those the app knows, none when it saw nothing. For a place that can do something with
+ * a path alone: in a browser, which tells no page one, this does nothing.
  */
 export function useAppDrop(
   target: RefObject<HTMLElement | null>,
-  take: ((dropped: Dropped) => void) | null,
-  over?: (on: boolean) => void,
+  take: (files: DroppedFile[]) => void,
 ): void {
-  const now = useRef({ take, over });
+  const now = useRef(take);
   useEffect(() => {
-    now.current = { take, over };
+    now.current = take;
   });
   useEffect(() => {
-    if (!takesDrops(window)) return;
-    const here = (event: Event): boolean => {
-      const at = placeIn(event);
-      const under = at && document.elementFromPoint(at.x, at.y);
-      return now.current.take !== null && !!under && target.current?.contains(under) === true;
+    if (!knowsDrops(window)) return;
+    const here = (event: DragEvent): event is DragEvent & { dataTransfer: DataTransfer } =>
+      event.target instanceof Node &&
+      target.current?.contains(event.target) === true &&
+      event.dataTransfer?.types.includes('Files') === true;
+    const over = (event: DragEvent) => {
+      if (here(event)) event.preventDefault();
     };
-    const dragging = (event: Event) => now.current.over?.(here(event));
-    const dropped = (event: Event) => {
+    const drop = (event: DragEvent) => {
       if (!here(event)) return;
-      void droppedFiles(window).then((files) => {
-        if (files) now.current.take?.(files);
-      });
+      event.preventDefault();
+      // Before anything is waited for: the event forgets them once it is over.
+      void droppedFiles(window, [...event.dataTransfer.files]).then((files) => now.current(files));
     };
-    window.addEventListener(DRAGGING, dragging);
-    window.addEventListener(DROPPED, dropped);
+    window.addEventListener('dragover', over);
+    window.addEventListener('drop', drop);
     return () => {
-      window.removeEventListener(DRAGGING, dragging);
-      window.removeEventListener(DROPPED, dropped);
+      window.removeEventListener('dragover', over);
+      window.removeEventListener('drop', drop);
     };
   }, [target]);
 }

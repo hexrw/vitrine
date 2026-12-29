@@ -774,7 +774,7 @@ export function TerminalView({
 
   // Files dropped on the terminal in the desktop app, which knows their paths: as a paste, so that
   // nothing runs by itself.
-  useAppDrop(screenRef, ({ files }) => {
+  useAppDrop(screenRef, (files) => {
     const words = shellWords(files);
     if (!words) {
       say(TERMINAL.dropRefused, true);

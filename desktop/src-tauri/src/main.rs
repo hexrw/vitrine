@@ -5,6 +5,10 @@
 //! folder or file for the person (system/), and nothing else. The app starts no server or daemon of
 //! its own and stops none (docs/desktop.md).
 mod drops;
+#[cfg(target_os = "linux")]
+mod drops_linux;
+#[cfg(target_os = "macos")]
+mod drops_mac;
 mod folder;
 #[cfg(target_os = "macos")]
 mod front;
@@ -165,8 +169,7 @@ fn main() {
             system::programs,
             system::open_session_folder,
             system::show_session_file,
-            drops::dropped_files,
-            drops::read_dropped
+            drops::dropped_files
         ])
         .on_window_event(|window, event| {
             if let Some(small) = Small::of(window.label()) {
@@ -182,7 +185,6 @@ fn main() {
                     hide(window);
                 }
                 WindowEvent::Focused(true) => desk.look_now(),
-                WindowEvent::DragDrop(event) => drops::on_drag(window.app_handle(), event),
                 _ => {}
             }
         })
@@ -248,10 +250,7 @@ fn set_up(app: &AppHandle, switches: Switches, hidden: bool) -> tauri::Result<()
     panel::allow_hiding(app)?;
     folder::allow(app)?;
     system::start(app)?;
-    // Nothing is dropped on it but by a test's order (drops.rs).
-    if app.state::<Desk>().test {
-        drops::allow(app)?;
-    }
+    drops::allow(app)?;
     // Before the app is done starting: a click on a notice may be what started it.
     notifying::start(app)?;
     open_window(app, shown, !hidden)?;
@@ -400,7 +399,7 @@ fn take_orders(app: &AppHandle) {
                     let call = format!("showSessionFile({session:?}, {file}, {place:?})");
                     page_calls(&app, &call, "opened");
                 }
-                Some(Order::Drop { x, y, file }) => drops::dropped(&app, vec![file], (x, y)),
+                Some(Order::Drop { x, y, file }) => drops::act_out(&app, file, (x, y)),
                 Some(Order::Notices) => page_calls(&app, "askNotices()", "notices"),
                 Some(Order::Press(press)) => {
                     let last = desk.notifying.last.lock().unwrap().clone();
@@ -499,13 +498,13 @@ fn open_window(app: &AppHandle, shown: Shown, visible: bool) -> tauri::Result<()
         Shown::Own => WebviewUrl::App("index.html".into()),
     };
     let loads = app.clone();
-    WebviewWindowBuilder::new(app, MAIN, page)
+    let window = WebviewWindowBuilder::new(app, MAIN, page)
         .title("Vitrine")
         .visible(visible)
         .inner_size(1280.0, 860.0)
         .min_inner_size(420.0, 480.0)
         // Tauri's own handler takes every drag for itself, a text or a picture out of another
-        // program too, and the page hears of none (drops.rs).
+        // program too, and the page hears of none. The app looks on in another way (drops.rs).
         .disable_drag_drop_handler()
         .initialization_script(start_script(app, None)?)
         .on_navigation(move |url| {
@@ -550,6 +549,7 @@ fn open_window(app: &AppHandle, shown: Shown, visible: bool) -> tauri::Result<()
             }
         })
         .build()?;
+    drops::watch(&window);
     Ok(())
 }
 

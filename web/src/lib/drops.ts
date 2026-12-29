@@ -1,24 +1,12 @@
 // Files dropped on the desktop app's window (docs/desktop.md, "Dropped files"), as plain data: which
 // become a path in the chat's message and which a copy attached to it, and how a path is written
-// there and in a terminal. The app says what was dropped (lib/desktop-app.ts); a browser never tells
-// a page a file's path, so there every file is a copy as before.
+// there and in a terminal. The app knows their paths (lib/desktop-app.ts); a browser never tells a
+// page one, so there every file is a copy.
 import { mention, tooBig } from './attachments';
 import type { DroppedFile } from './desktop-app';
 
-const TYPES: Readonly<Record<string, string>> = {
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  gif: 'image/gif',
-  webp: 'image/webp',
-  heic: 'image/heic',
-  heif: 'image/heif',
-  pdf: 'application/pdf',
-};
-
-/** A file's type by its name, as a browser gives it; empty for one the chat takes as text. */
-export const typeOf = (name: string): string =>
-  TYPES[name.slice(name.lastIndexOf('.') + 1).toLowerCase()] ?? '';
+/** Whether a file is a picture Claude can be shown, by its name. */
+const isPicture = (name: string): boolean => /\.(png|jpe?g|gif|webp|hei[cf])$/i.test(name);
 
 /** A path from the folder it is in; null for the folder itself and for one outside it. */
 export function within(folder: string | null | undefined, path: string): string | null {
@@ -40,9 +28,7 @@ export interface Taken {
  */
 export function taken(files: readonly DroppedFile[], folder: string | null | undefined): Taken {
   const asPath = (f: DroppedFile) =>
-    f.folder ||
-    tooBig(f.size) ||
-    (!typeOf(f.name).startsWith('image/') && within(folder, f.path) !== null);
+    f.folder || tooBig(f.size) || (!isPicture(f.name) && within(folder, f.path) !== null);
   return { paths: files.filter(asPath), copies: files.filter((f) => !asPath(f)) };
 }
 
