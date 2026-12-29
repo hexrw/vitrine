@@ -85,6 +85,7 @@ import { LinkBoard } from './link/board.ts';
 import { LinkClient } from './link/client.ts';
 import { LinkDoor } from './link/door.ts';
 import { LinkMine } from './link/mine.ts';
+import { storeLookMs } from './link/modes.ts';
 import { LinkPairing } from './link/pair.ts';
 import { atTarget, relayTarget } from './link/paths.ts';
 import { LinkRelay } from './link/relay.ts';
@@ -207,6 +208,7 @@ export function watchChanges({
   sync();
 
   let poll: ReturnType<typeof setInterval> | null = null;
+  let pollEvery: number | null = null;
   let seen = dataVersion(db);
   const check = () => {
     const version = dataVersion(db);
@@ -220,20 +222,20 @@ export function watchChanges({
       hub.notify(undefined, ['slot']);
     }
   };
-  const onClients = (clients: number, pages: number) => {
+  const onClients = (clients: number, pages: number, quiet: number) => {
     indexer?.setClients(clients);
     // A linked computer shows nothing the providers know.
     providers?.setClients(pages);
-    if (clients > 0 && !poll) {
-      seen = dataVersion(db);
-      poll = setInterval(() => timed('change poll', check), pollMs);
-    } else if (clients === 0 && poll) {
-      clearInterval(poll);
-      poll = null;
-    }
+    // One with no page open has the store looked at seldom (src/server/link/modes.ts).
+    const every = storeLookMs({ clients, quiet }, pollMs);
+    if (every === pollEvery) return;
+    if (pollEvery === null) seen = dataVersion(db);
+    if (poll) clearInterval(poll);
+    poll = every === null ? null : setInterval(() => timed('change poll', check), every);
+    pollEvery = every;
   };
   const stopWatchingClients = hub.onClients(onClients);
-  onClients(hub.clients, hub.pages);
+  onClients(hub.clients, hub.pages, hub.quiet);
   const stopWhere = onWhereChange(() => hub.notify());
 
   return () => {
@@ -537,8 +539,8 @@ export function serve({
     notify: () => hub.notify(),
   });
   // Linked computers (src/server/link/, docs/computers.md): linking by a code of its own, and what
-  // a linked one asks of this one; and this computer's own lines to the others, open while a page
-  // is. Nothing runs for it while none is linked.
+  // a linked one asks of this one; and this computer's own lines to the others, quiet while no
+  // page is open. Nothing runs for it while none is linked.
   const self = new Self({ db, gate: remote, port: () => Number(server.port ?? port) });
   const linkClient = new LinkClient({ db, hub });
   linkClient.start();
@@ -557,6 +559,7 @@ export function serve({
     board: new LinkBoard({ db, self }),
     mine: new LinkMine({ db, self }),
     pairing: linking,
+    arrived: (id) => linkClient.arrived(id),
   });
   const terminals: TerminalBridge = new TerminalBridge({
     db,

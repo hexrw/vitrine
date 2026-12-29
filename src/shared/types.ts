@@ -10955,7 +10955,9 @@ export interface ComputerActRecord {
 //   GET  /api/link/mine     -> LinkMine (ETag, gzip): what waits for the person on that computer; at
 //                           `look` the numbers alone
 //   GET  /api/link/events   server-sent: `change` (LinkChange) when the board should be asked again,
-//                           `ping` ({}) every 15 s; 35 s of silence: it cannot be reached
+//                           `ping` ({}) every 15 s; 35 s of silence: it cannot be reached. With
+//                           `?quiet=1`, for a computer with no page open: `waits` (LinkWaits) alone,
+//                           when what waits changed, and `ping` every 30 s
 //   POST /api/link/key      -> LinkKeyResponse: a new key in place of the one it is asked with, which
 //                           stands until the new one is used, and ten minutes more
 //   POST /api/link/forget   -> { ok: true }: the caller ended the link
@@ -11033,6 +11035,11 @@ export interface LinkedSession {
 export interface LinkChange {
   at: number;
   sessions: string[] | null;
+}
+
+/** `waits` on a quiet line: what waits there is another list than it was; `mine` has it. */
+export interface LinkWaits {
+  at: number;
 }
 
 /** How much waits for the person on a computer: all that one at `look` is told. */

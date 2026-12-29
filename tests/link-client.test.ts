@@ -21,8 +21,9 @@ import {
 } from '../src/core/computers.ts';
 import { type Db, open } from '../src/core/db.ts';
 import { ChangeHub } from '../src/server/app.ts';
-import { LinkClient, SILENCE_MS } from '../src/server/link/client.ts';
+import { LinkClient } from '../src/server/link/client.ts';
 import { linksFolder, readBoard, readKept, readRow } from '../src/server/link/heard.ts';
+import { WAITS } from '../src/server/link/modes.ts';
 import { askOther, type LinkFetch, NoAnswer } from '../src/server/link/wire.ts';
 import type { LinkedSession } from '../src/shared/types.ts';
 
@@ -30,6 +31,7 @@ const ROOT = mkdtempSync(join(tmpdir(), 'vitrine-link-client-'));
 const kept = process.env.VITRINE_HOME;
 const OTHER = '22222222-2222-4222-8222-222222222222';
 const URL_ = 'https://second.tailnet.example';
+const QUIET = '/api/link/events?quiet=1';
 
 const row = (id: string, more: Partial<LinkedSession> = {}): LinkedSession => ({
   key: `h:${id}`,
@@ -74,7 +76,7 @@ class Other {
     this.redirects.push(init.redirect);
     if (this.status === null) throw Object.assign(new Error('x'), { code: 'ConnectionRefused' });
     if (this.status !== 200) return new Response('Unauthorized.\n', { status: this.status });
-    if (path === '/api/link/events') return this.#stream(init.signal ?? null);
+    if (path.startsWith('/api/link/events')) return this.#stream(init.signal ?? null);
     if (path === '/api/link/key') {
       return this.nextKey === null
         ? new Response('Forbidden.\n', { status: 403 })
@@ -213,12 +215,15 @@ describe('with no computer linked', () => {
 });
 
 describe('a line', () => {
-  test('is open only while a page is, and a while after', async () => {
+  test('is open while a page is and a while after, and quiet the rest of the time', async () => {
     linkIt();
-    await Bun.sleep(20);
-    expect([client.idle, other.asked.length]).toEqual([true, 0]);
+    await until('quiet', () => client.mine(OTHER).state === 'live');
+    // Its rows were never asked for: nothing says they are right.
+    expect(other.asked).toEqual([QUIET, '/api/link/mine']);
+    expect(client.view(OTHER)).toMatchObject({ state: 'connecting', seenAt: null });
     const leave = page();
     await until('live', () => state() === 'live');
+    expect(other.streams.size).toBe(1);
     expect(client.view(OTHER)).toMatchObject({ seenAt: null, why: null, daemon: true });
     expect(client.view(OTHER).sessions).toEqual([row('h1')]);
     leave();
@@ -227,12 +232,62 @@ describe('a line', () => {
     await Bun.sleep(50);
     expect([other.streams.size, other.times('events')]).toEqual([1, 1]);
     second();
-    await until('closed', () => client.idle);
-    expect(other.streams.size).toBe(0);
+    await until('quiet again', () => other.times('events?quiet=1') === 2);
+    await until('one stream', () => other.streams.size === 1);
+    expect(client.view(OTHER)).toMatchObject({ state: 'connecting', sessions: [row('h1')] });
     // A linked computer that listens here opens none: each would keep the other's open for ever.
     leaving.push(hub.subscribe(() => {}, { linked: true }));
     await Bun.sleep(20);
     expect(other.times('events')).toBe(1);
+  });
+
+  test('while quiet it asks what waits when told so, and for nothing else', async () => {
+    linkIt();
+    await until('quiet', () => client.mine(OTHER).state === 'live');
+    const asked = other.asked.length;
+    other.say('change');
+    await Bun.sleep(60);
+    expect(other.asked).toHaveLength(asked);
+    other.needs = 4;
+    other.say('waits', { at: 1 });
+    await until('heard', () => client.mine(OTHER).said?.counts.needs === 4);
+    expect(other.asked.slice(asked)).toEqual(['/api/link/mine']);
+    expect(other.times('board')).toBe(0);
+  });
+
+  test('while quiet, silence is an end later; so is a sleep, and it is tried again', async () => {
+    linkIt();
+    await until('quiet', () => client.mine(OTHER).state === 'live');
+    late = WAITS.open.silenceMs + 1000;
+    other.say('ping', {});
+    await Bun.sleep(10);
+    client.look();
+    late += WAITS.quiet.silenceMs - 1000;
+    client.look();
+    await Bun.sleep(20);
+    expect(other.times('events?quiet=1')).toBe(1);
+    late += 2000;
+    client.look();
+    await until('tried again', () => other.times('events?quiet=1') === 2);
+    await until('quiet', () => client.mine(OTHER).state === 'live');
+    late += 8 * 3_600_000;
+    client.look();
+    await until('after the sleep', () => other.times('events?quiet=1') === 3);
+  });
+
+  test('that computer calling here is the sign to try it at once', async () => {
+    client.stop();
+    client = new LinkClient({ db, hub, fetch: other.fetch, againMs: [60_000], lookMs: 60_000 });
+    client.start();
+    other.status = null;
+    linkIt();
+    await until('away', () => client.mine(OTHER).state === 'away');
+    other.status = 200;
+    await Bun.sleep(20);
+    expect(client.mine(OTHER).state).toBe('away');
+    client.arrived(OTHER);
+    await until('live', () => client.mine(OTHER).state === 'live');
+    client.arrived('unknown');
   });
 
   test('its requests carry the key, and nothing of a page', async () => {
@@ -292,7 +347,8 @@ describe('a line', () => {
     expect(away.said?.counts.needs).toBe(3);
     expect(Math.abs(Number(away.seenAt) - Date.now())).toBeLessThan(3000);
     leave();
-    await until('closed', () => client.idle);
+    client.stop();
+    expect(client.idle).toBe(true);
     expect(readKept(OTHER)?.mine?.said.counts.needs).toBe(3);
     expect(client.mine(OTHER).said?.counts.needs).toBe(3);
   });
@@ -323,10 +379,10 @@ describe('a line', () => {
     linkIt();
     page();
     await until('live', () => state() === 'live');
-    late = SILENCE_MS - 1000;
+    late = WAITS.open.silenceMs - 1000;
     client.look();
     expect(state()).toBe('live');
-    late = SILENCE_MS + 1000;
+    late = WAITS.open.silenceMs + 1000;
     client.look();
     expect(state()).toBe('away');
     await until('live again', () => state() === 'live');
@@ -338,9 +394,9 @@ describe('a line', () => {
   });
 
   test('one that refuses the key is refused, in words, and not asked over and over', async () => {
-    linkIt();
     other.status = 401;
     page();
+    linkIt();
     await until('refused', () => state() === 'refused');
     expect(client.view(OTHER).why).toContain('no longer lets this computer in');
     await Bun.sleep(60);
@@ -352,9 +408,11 @@ describe('a line', () => {
   });
 
   test('one whose key is gone from here is refused, and not asked', async () => {
+    page();
+    client.stop();
     linkIt();
     rmSync(linksFile());
-    page();
+    client.start();
     await Bun.sleep(20);
     expect(client.view(OTHER)).toMatchObject({ state: 'refused', sessions: [] });
     expect(client.view(OTHER).why).toContain('link the two again');
@@ -389,7 +447,7 @@ describe('what it says is checked', () => {
     const leave = page();
     await until('live', () => state() === 'live');
     leave();
-    await until('closed', () => client.idle);
+    client.stop();
     const file = join(linksFolder(), `${OTHER}.json`);
     expect(statSync(file).mode & 0o777).toBe(0o600);
     expect(statSync(linksFolder()).mode & 0o777).toBe(0o700);

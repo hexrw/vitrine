@@ -1,11 +1,12 @@
 // This computer's side of its links (docs/computers.md, "Live"): for each linked computer it may
-// call, one event stream, open only while a page is open here and a minute after. On `change` it asks
-// for that computer's board again, at most once a second, and tells its own pages with
-// `only: ['computers']`, so they ask nothing else again.
+// call, one event stream. While a page is open here and a minute after, on `change` it asks for that
+// computer's board and what waits there again, at most once a second, and tells its own pages with
+// `only: ['computers']`, so they ask nothing else again. The rest of the time the stream is quiet:
+// on `waits` it asks what waits there, and nothing else.
 //
-// A line that ends is opened again after 1, 2, 5 and 15 seconds, then every 30; at once when this
-// computer wakes from sleep, or a page is opened. 35 seconds without a word (the other side says
-// `ping` every 15) end it too. A computer that refuses the key is asked again every 5 minutes.
+// The waits of both, and what ends a line, are modes.ts's; a line that ended is tried again at once
+// when this computer wakes from sleep, a page is opened, or the other computer calls here. One that
+// refuses the key is asked again every 5 minutes.
 //
 // With no computer linked nothing here runs: no timer, no request (tests/link-client.test.ts).
 
@@ -33,20 +34,14 @@ import type { ChangeHub } from '../app.ts';
 import { LINK_PREFIX } from '../computer-may.ts';
 import { dropKept, type HeardMine, type Kept, readBoard, readKept, writeKept } from './heard.ts';
 import { readMine } from './heard-mine.ts';
+import { againIn, isSilent, LINGER_MS, type LineMode, modeAt, sleptSince, WAITS } from './modes.ts';
 import { LEVEL_HEADER } from './paths.ts';
 import { askOther, type LinkFetch, NoAnswer, readJson } from './wire.ts';
 
-/** How long after a line ended it is opened again, by how often that was tried. */
-export const AGAIN_MS: readonly number[] = [1_000, 2_000, 5_000, 15_000, 30_000];
 export const REFUSED_AGAIN_MS = 5 * 60_000;
-/** After the last page closed. */
-export const LINGER_MS = 60_000;
-export const SILENCE_MS = 35_000;
 export const ASK_EVERY_MS = 1_000;
-/** The one timer of all open lines: silence, sleep, and the rows heard put on disk. */
-export const LOOK_MS = 5_000;
-/** A look this late: the computer slept. */
-const SLEPT_MS = 15_000;
+/** After an answer that did not come on a line that stands. */
+const ASK_AGAIN_MS = 5_000;
 const CONNECT_MS = 10_000;
 /** How often the age of a key is looked at while its line is live. */
 const KEY_LOOK_MS = 60 * 60_000;
@@ -89,6 +84,7 @@ interface Line {
   id: string;
   url: string;
   key: string;
+  mode: LineMode;
   state: 'connecting' | 'live' | 'away' | 'refused';
   why: string | null;
   /** When anything was last heard on it, or its rows' file says. */
@@ -108,7 +104,7 @@ interface Line {
   ending: AbortController | null;
   /** Ends the wait before the next try. */
   nudge: (() => void) | null;
-  /** The line is over: its computer was unlinked, or no page is open. */
+  /** The line is over: its computer was unlinked, or another mode began. */
   over: boolean;
   /** The visit is in the record. */
   recorded: boolean;
@@ -145,9 +141,12 @@ export class LinkClient {
   readonly #lines = new Map<string, Line>();
   #stopWatching: (() => void) | null = null;
   #looking: ReturnType<typeof setInterval> | null = null;
+  #lookingFor: LineMode = 'quiet';
   #lookedAt = 0;
   #lingering: ReturnType<typeof setTimeout> | null = null;
-  #open = false;
+  #mode: LineMode = 'quiet';
+  #closedAt: number | null = null;
+  #started = false;
 
   constructor(options: LinkClientOptions) {
     this.#options = options;
@@ -157,6 +156,7 @@ export class LinkClient {
   /** From here on it follows the pages that are open. */
   start(): void {
     const { hub } = this.#options;
+    this.#started = true;
     this.#stopWatching = hub.onClients((_, pages) => this.#pages(pages));
     this.#pages(hub.pages);
   }
@@ -164,7 +164,11 @@ export class LinkClient {
   stop(): void {
     this.#stopWatching?.();
     this.#stopWatching = null;
-    this.#close();
+    this.#started = false;
+    if (this.#lingering) clearTimeout(this.#lingering);
+    this.#lingering = null;
+    for (const line of [...this.#lines.values()]) this.#end(line);
+    this.#rest();
   }
 
   /** Whether nothing runs: no line, no timer. */
@@ -174,8 +178,13 @@ export class LinkClient {
 
   /** A computer was linked, linked anew or unlinked. */
   changed(): void {
-    if (this.#open) this.#follow();
+    if (this.#started) this.#follow();
     this.#tell();
+  }
+
+  /** That computer called here, so it is there: a line that waits for its next try is tried now. */
+  arrived(id: string): void {
+    this.#lines.get(id)?.nudge?.();
   }
 
   /** The link is over: what was heard of its sessions goes. */
@@ -189,9 +198,11 @@ export class LinkClient {
   view(id: string): LinkView {
     const line = this.#lines.get(id);
     if (line) {
+      // A quiet line hears nothing of its rows: they are as old as they are until it is open.
+      const state = line.mode === 'quiet' && line.state === 'live' ? 'connecting' : line.state;
       return {
-        state: line.state,
-        seenAt: line.state === 'live' ? null : line.heardAt,
+        state,
+        seenAt: state === 'live' ? null : line.heardAt,
         why: line.why,
         daemon: line.board?.daemon ?? false,
         sessions: line.board?.sessions ?? [],
@@ -202,7 +213,7 @@ export class LinkClient {
     const keyless = linkKey(id) === null;
     return {
       state: keyless ? 'refused' : 'connecting',
-      seenAt: kept?.at ?? null,
+      seenAt: kept?.at || null,
       why: keyless ? NO_KEY : null,
       daemon: kept?.daemon ?? false,
       sessions: kept?.sessions ?? [],
@@ -212,8 +223,9 @@ export class LinkClient {
 
   /** What waits for the person there, for the pages of this computer. */
   mine(id: string): MineView {
-    const { state, why, levelThere } = this.view(id);
+    const { why, levelThere, ...view } = this.view(id);
     const line = this.#lines.get(id);
+    const state = line?.state ?? view.state;
     const heard = line ? line.mine : (readKept(id)?.mine ?? null);
     return {
       state,
@@ -228,19 +240,34 @@ export class LinkClient {
   // ------------------------------------------------------------------ the pages
 
   #pages(pages: number): void {
-    if (pages > 0) {
-      if (this.#lingering) clearTimeout(this.#lingering);
-      this.#lingering = null;
-      if (this.#open) return;
-      this.#open = true;
-      this.#follow();
-      // Somebody looks again: a line that waits for its next try is tried now.
-      for (const line of this.#lines.values()) line.nudge?.();
+    if (this.#lingering) clearTimeout(this.#lingering);
+    this.#lingering = null;
+    // Somebody looks again: a line that waits for its next try is tried now.
+    if (pages > 0 && this.#closedAt !== null) for (const l of this.#lines.values()) l.nudge?.();
+    if (pages > 0) this.#closedAt = null;
+    else if (this.#mode === 'open') this.#closedAt ??= this.#now();
+    const lingerMs = this.#options.lingerMs ?? LINGER_MS;
+    const now = this.#now();
+    const mode = modeAt({ pages, closedAt: this.#closedAt }, now, lingerMs);
+    if (mode === 'open' && this.#closedAt !== null && this.#lines.size > 0) {
+      this.#lingering = setTimeout(
+        () => {
+          this.#lingering = null;
+          this.#turn('quiet');
+        },
+        this.#closedAt + lingerMs - now,
+      );
       return;
     }
-    this.#open = false;
-    if (this.#lines.size === 0 || this.#lingering) return;
-    this.#lingering = setTimeout(() => this.#close(), this.#options.lingerMs ?? LINGER_MS);
+    this.#turn(this.#lines.size === 0 && pages === 0 ? 'quiet' : mode);
+  }
+
+  #turn(mode: LineMode): void {
+    const same = this.#mode === mode;
+    this.#mode = mode;
+    if (mode === 'quiet') this.#closedAt = null;
+    if (same && this.#lines.size > 0) return;
+    this.#follow();
   }
 
   /** The lines as the links are now: a new one opened, one that is over or changed ended. */
@@ -253,15 +280,19 @@ export class LinkClient {
     }
     for (const line of [...this.#lines.values()]) {
       const now = wanted.get(line.id);
-      if (now?.url !== line.url || now.key !== line.key) this.#end(line);
+      if (now?.url !== line.url || now.key !== line.key || line.mode !== this.#mode)
+        this.#end(line);
     }
     for (const [id, { url, key }] of wanted) {
       if (!this.#lines.has(id)) this.#begin(id, url, key);
     }
-    if (this.#lines.size > 0 && this.#looking === null) {
+    if (this.#lines.size === 0) this.#rest();
+    else if (this.#looking === null || this.#lookingFor !== this.#mode) {
+      this.#rest();
       this.#lookedAt = this.#now();
-      this.#looking = setInterval(() => this.look(), this.#options.lookMs ?? LOOK_MS);
-    } else if (this.#lines.size === 0) this.#rest();
+      this.#lookingFor = this.#mode;
+      this.#looking = setInterval(() => this.look(), this.#lookMs);
+    }
   }
 
   #begin(id: string, url: string, key: string): void {
@@ -270,9 +301,10 @@ export class LinkClient {
       id,
       url,
       key,
+      mode: this.#mode,
       state: 'connecting',
       why: null,
-      heardAt: kept?.at ?? null,
+      heardAt: kept?.at || null,
       quietFrom: this.#now(),
       board: kept && { daemon: kept.daemon, sessions: kept.sessions },
       mine: kept?.mine ?? null,
@@ -308,12 +340,8 @@ export class LinkClient {
     if (this.#lines.get(line.id) === line) this.#lines.delete(line.id);
   }
 
-  #close(): void {
-    if (this.#lingering) clearTimeout(this.#lingering);
-    this.#lingering = null;
-    this.#open = false;
-    for (const line of [...this.#lines.values()]) this.#end(line);
-    this.#rest();
+  get #lookMs(): number {
+    return this.#options.lookMs ?? WAITS[this.#mode].lookMs;
   }
 
   #rest(): void {
@@ -321,13 +349,13 @@ export class LinkClient {
     this.#looking = null;
   }
 
-  /** Every LOOK_MS while a line is held: what fell silent, a sleep, the rows not on disk yet. */
+  /** Every few seconds while a line is held (modes.ts): what fell silent, a sleep, the rows not on disk yet. */
   look(): void {
     const now = this.#now();
-    const slept = now - this.#lookedAt > (this.#options.lookMs ?? LOOK_MS) + SLEPT_MS;
+    const slept = sleptSince(this.#lookedAt, now, this.#lookMs);
     this.#lookedAt = now;
     for (const line of this.#lines.values()) {
-      const silent = now - line.quietFrom > SILENCE_MS;
+      const silent = isSilent(line.quietFrom, now, WAITS[line.mode]);
       if (line.ending !== null && (slept || silent)) {
         if (!slept) this.#say(line, 'away');
         line.ending.abort();
@@ -339,10 +367,11 @@ export class LinkClient {
   }
 
   #save(line: Line): void {
-    if (!line.dirty || line.board === null || line.heardAt === null) return;
+    if (!line.dirty || (line.board === null && line.mine === null)) return;
     line.dirty = false;
+    const { daemon, sessions } = line.board ?? { daemon: false, sessions: [] };
     try {
-      writeKept(line.id, { at: line.heardAt, ...line.board, mine: line.mine });
+      writeKept(line.id, { at: line.heardAt ?? 0, daemon, sessions, mine: line.mine });
     } catch (error) {
       console.error('vitrine: a linked computer’s rows are not kept:', error);
     }
@@ -355,7 +384,7 @@ export class LinkClient {
   #say(line: Line, state: Line['state'], why: string | null = null): void {
     if (line.over || (line.state === state && line.why === why)) return;
     // Until when its rows were right goes to disk with them.
-    line.dirty ||= line.state === 'live' && line.board !== null;
+    line.dirty ||= line.state === 'live';
     line.state = state;
     line.why = why;
     this.#tell();
@@ -365,7 +394,7 @@ export class LinkClient {
 
   /** Opens the line again and again until it is over. */
   async #holdOpen(line: Line): Promise<void> {
-    const again = this.#options.againMs ?? AGAIN_MS;
+    const waits = { againMs: this.#options.againMs ?? WAITS[line.mode].againMs };
     let tries = 0;
     while (!line.over) {
       let wait: number;
@@ -374,14 +403,14 @@ export class LinkClient {
         // It was live and ended: `away` is said only once the next try fails, so that a server
         // restarted there is no line gone here.
         tries = 0;
-        wait = again[0] ?? 0;
+        wait = againIn(waits, 0);
       } catch (error) {
         if (error instanceof Refused) {
           this.#say(line, 'refused', error.message);
           wait = REFUSED_AGAIN_MS;
         } else if (error instanceof NoAnswer) {
           this.#say(line, 'away', AWAY[error.why]);
-          wait = again[Math.min(tries, again.length - 1)] ?? 0;
+          wait = againIn(waits, tries);
           tries++;
         } else throw error;
       }
@@ -405,7 +434,8 @@ export class LinkClient {
     line.quietFrom = this.#now();
     let live = false;
     try {
-      const res = await this.#ask(line, 'events', CONNECT_MS, ending.signal);
+      const events = line.mode === 'quiet' ? 'events?quiet=1' : 'events';
+      const res = await this.#ask(line, events, CONNECT_MS, ending.signal);
       this.#record(line, res.status);
       if (!res.ok) {
         await res.body?.cancel().catch(() => {});
@@ -413,6 +443,7 @@ export class LinkClient {
         if (why !== undefined) throw new Refused(why);
         throw new NoAnswer('network');
       }
+      if (line.over) return void res.body?.cancel().catch(() => {});
       this.#heard(line);
       const reading = this.#read(line, res, ending.signal);
       try {
@@ -440,7 +471,9 @@ export class LinkClient {
   #heard(line: Line): void {
     line.quietFrom = this.#now();
     // Its rows are only right again once the board was read: until then `heardAt` stays.
-    if (line.state === 'live' || line.asking) line.heardAt = line.quietFrom;
+    if (line.mode === 'open' && (line.state === 'live' || line.asking)) {
+      line.heardAt = line.quietFrom;
+    }
     if (line.state === 'live' && line.mine) line.mine.at = line.quietFrom;
   }
 
@@ -533,13 +566,14 @@ export class LinkClient {
     });
   }
 
-  /** The events as they come: any word says it is there, `change` that its board is to be asked. */
+  /** The events as they come: any word says it is there, one that it is to be asked again. */
   async #read(line: Line, res: Response, signal: AbortSignal): Promise<void> {
     const reader = res.body?.getReader();
     if (!reader) return;
     const stop = () => void reader.cancel().catch(() => {});
     signal.addEventListener('abort', stop, { once: true });
     const decoder = new TextDecoder();
+    const sign = line.mode === 'quiet' ? /^event: ?waits$/m : /^event: ?change$/m;
     let text = '';
     try {
       for (;;) {
@@ -550,7 +584,7 @@ export class LinkClient {
         const events = text.split('\n\n');
         text = events.pop() ?? '';
         if (text.length > EVENT_MAX) return;
-        if (events.some((event) => /^event: ?change$/m.test(event))) this.#askSoon(line, signal);
+        if (events.some((event) => sign.test(event))) this.#askSoon(line, signal);
       }
     } catch {
       // The line broke: the same as its end.
@@ -560,7 +594,7 @@ export class LinkClient {
     }
   }
 
-  /** Asks for the board, at most once in ASK_EVERY_MS however often it changes. */
+  /** Asks again, at most once in ASK_EVERY_MS however often it changes. */
   #askSoon(line: Line, signal: AbortSignal, atLeast = 0): void {
     if (line.asking) {
       line.askAgain = true;
@@ -576,19 +610,19 @@ export class LinkClient {
         if (error instanceof Refused) {
           this.#say(line, 'refused', error.message);
           line.ending?.abort();
-        } else if (error instanceof NoAnswer) this.#askSoon(line, signal, LOOK_MS);
+        } else if (error instanceof NoAnswer) this.#askSoon(line, signal, ASK_AGAIN_MS);
         else console.error('vitrine: a linked computer:', error);
       });
     }, wait);
   }
 
-  /** Its rows, then what waits there. */
+  /** Its rows, on an open line, then what waits there. */
   async #askBoard(line: Line, signal: AbortSignal): Promise<void> {
     line.asking = true;
     line.askAgain = false;
     line.askedAt = this.#now();
     try {
-      await this.#askRows(line, signal);
+      if (line.mode === 'open') await this.#askRows(line, signal);
       await this.#askMine(line, signal);
     } finally {
       line.asking = false;
@@ -624,7 +658,9 @@ export class LinkClient {
   /** What waits there, asked with the board; an older Vitrine does not know the question. */
   async #askMine(line: Line, signal: AbortSignal): Promise<void> {
     const res = await this.#ask(line, 'mine', BOARD_MS, signal, line.mineEtag);
+    if (res.ok || res.status === 304) this.#levelSaid(line, res.headers.get(LEVEL_HEADER));
     if (res.status === 304) {
+      this.#heard(line);
       if (line.mine) line.mine.at = this.#now();
       return;
     }
@@ -641,6 +677,7 @@ export class LinkClient {
     if (said === null) throw new Refused(NOT_READ);
     if (said.computer.id !== line.id) throw new Refused(ANOTHER);
     if (line.over) return;
+    this.#heard(line);
     const at = this.#now();
     line.mineEtag = res.headers.get('etag');
     line.mine = { at, ahead: said.now - at, said };

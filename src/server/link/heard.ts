@@ -74,7 +74,7 @@ export function readBoard(value: unknown): HeardBoard | null {
 // ------------------------------------------------------------------ the last rows heard
 
 export interface Kept {
-  /** When they were last known to be right (this computer's clock). */
+  /** When they were last known to be right (this computer's clock); 0: only `mine` was heard. */
   at: number;
   daemon: boolean;
   sessions: LinkedSession[];

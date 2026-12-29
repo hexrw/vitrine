@@ -23,6 +23,7 @@ import type {
 import { KeptAnswer } from '../kept-answer.ts';
 import { daemonList } from './board.ts';
 import type { Self } from './self.ts';
+import { waitsKey } from './waits.ts';
 
 /** The most of one list that is sent, the latest first. */
 export const LIST_MAX = 500;
@@ -79,6 +80,17 @@ export class LinkMine {
     this.#options = options;
   }
 
+  /** What waits here now, as a key that changes when an entry does (waits.ts). */
+  async key(): Promise<string> {
+    const { db, list = daemonList } = this.#options;
+    const given = await list();
+    return inParts('link waits', () => waitsKey(mineNow(db, this.#hosted(given))));
+  }
+
+  #hosted(given: HostedSession[] | null): HostedSession[] {
+    return given ?? listHosted(this.#options.db).map((row) => toHosted(row));
+  }
+
   async respond(c: Context, level: ComputerLevel): Promise<Response> {
     const { db, self, list = daemonList } = this.#options;
     const [{ id, name }, given] = await Promise.all([self.computer(), list()]);
@@ -94,8 +106,7 @@ export class LinkMine {
         ].join('\n'),
         clock: true,
         build: () => {
-          const hosted = given ?? listHosted(db).map((row) => toHosted(row));
-          const { counts, todo, inbox } = mineNow(db, hosted);
+          const { counts, todo, inbox } = mineNow(db, this.#hosted(given));
           return {
             answer: {
               computer: { id, name },

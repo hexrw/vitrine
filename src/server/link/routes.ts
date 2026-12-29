@@ -7,20 +7,21 @@
 // this computer's own links) does not work for it. That is also what ends two computers that watch
 // each other: with no page open on either, neither stream keeps the other one going. And what
 // changed among the linked computers alone is not passed on: each would tell the other for ever.
+// With no page open there it listens quietly (`?quiet=1`, modes.ts): it hears only that what waits
+// here changed, and this computer looks at its store every ten seconds for it, not each second.
 import { type Context, Hono } from 'hono';
 import { nextKey, readKeyHeader, recordComputerAction, VISIT_MS } from '../../core/computers.ts';
 import type { Db } from '../../core/db.ts';
-import type { LinkChange, LinkKeyResponse } from '../../shared/types.ts';
+import type { LinkChange, LinkKeyResponse, LinkWaits } from '../../shared/types.ts';
 import type { ChangeHub } from '../app.ts';
 import { LINK_PAIR, LINK_PREFIX } from '../computer-may.ts';
 import { callerOf } from '../gate.ts';
 import type { LinkBoard } from './board.ts';
 import type { LinkMine } from './mine.ts';
+import { type LineMode, WAITS } from './modes.ts';
 import { isPending, type LinkPairing } from './pair.ts';
 import { LEVEL_HEADER } from './paths.ts';
-
-/** How often a quiet stream says it is there; the other side takes 35 s of silence for the end. */
-export const PING_MS = 15_000;
+import { WaitsWatch } from './waits.ts';
 
 export const isLinkPath = (path: string): boolean =>
   path === LINK_PREFIX || path.startsWith(`${LINK_PREFIX}/`);
@@ -36,7 +37,11 @@ export interface LinkRoutesOptions {
   board: LinkBoard;
   mine: LinkMine;
   pairing: LinkPairing;
+  /** A linked computer opened its stream: it is there, and may be tried from here. */
+  arrived?: (computer: string) => void;
+  /** Tests make them short. */
   pingMs?: number;
+  waitsEveryMs?: number;
   now?: () => number;
 }
 
@@ -46,10 +51,13 @@ export function linkApp({
   board,
   mine,
   pairing,
-  pingMs = PING_MS,
+  arrived,
+  pingMs,
+  waitsEveryMs,
   now = Date.now,
 }: LinkRoutesOptions): Hono {
   const app = new Hono();
+  const waits = new WaitsWatch({ hub, read: () => mine.key(), everyMs: waitsEveryMs, now });
   /** Each computer's visit: its open streams, and when it last asked. */
   const visits = new Map<string, { streams: number; at: number }>();
 
@@ -114,6 +122,7 @@ export function linkApp({
     const computer = linked(c);
     if (computer === null) return refused(c);
     const seen = visit(computer, c.req.path);
+    const mode: LineMode = c.req.query('quiet') === '1' ? 'quiet' : 'open';
     const encoder = new TextEncoder();
     let stop = () => {};
     const body = new ReadableStream<Uint8Array>({
@@ -129,13 +138,16 @@ export function linkApp({
             stop();
           }
         };
-        const unsubscribe = hub.subscribe(
-          (at, sessions, only) => {
-            if (only === null) send('change', { at, sessions } satisfies LinkChange);
-          },
-          { linked: true },
-        );
-        const beat = setInterval(() => send('ping', {}), pingMs);
+        const unsubscribe =
+          mode === 'quiet'
+            ? waits.watch(() => send('waits', { at: now() } satisfies LinkWaits))
+            : hub.subscribe(
+                (at, sessions, only) => {
+                  if (only === null) send('change', { at, sessions } satisfies LinkChange);
+                },
+                { linked: true },
+              );
+        const beat = setInterval(() => send('ping', {}), pingMs ?? WAITS[mode].pingMs);
         seen.streams++;
         stop = () => {
           if (!open) return;
@@ -152,6 +164,7 @@ export function linkApp({
           } catch {}
         });
         send('ping', {});
+        arrived?.(computer);
       },
       cancel() {
         stop();
