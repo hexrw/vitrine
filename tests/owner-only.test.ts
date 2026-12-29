@@ -274,6 +274,7 @@ describe('the table', () => {
       ['GET', TERMINAL_PATH, NO_SESSION_TERMINALS],
       ['GET', '/api/data/tables/:table/rows', NO_SESSION_QUERIES],
       ['GET', '/api/data/tables/:table/row', NO_SESSION_QUERIES],
+      ['GET', '/api/backup', NO_SESSION_QUERIES],
     ] as const) {
       expect([method, path, sessionRefusal(method, path)]).toEqual([method, path, why]);
     }

@@ -288,6 +288,10 @@ export const BOX = {
     addImage: 'Attach an image',
     imageHint: 'PNG, JPEG, HEIC, GIF or WebP, up to 3.75 MB each and 10 to a message',
     fileHint: 'PDFs and text files up to 10 MB: Claude reads them by their path',
+    /** In the desktop app alone. */
+    window: 'Attach a picture of a window',
+    windowHint: 'You choose the window, and nothing is sent until you send the message',
+    windowFailed: 'No picture taken',
     remove: (name: string) => `Remove ${name}`,
     /** The bar of a file on its way, and the share sent beside it; all sent, the server keeps it. */
     sending: (name: string) => `Attaching ${name}`,

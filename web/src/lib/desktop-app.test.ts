@@ -2,7 +2,9 @@
 import { describe, expect, test } from 'bun:test';
 import {
   askNotices,
+  canCapture,
   canOpen,
+  captureWindow,
   chooseFolder,
   desktopBridge,
   hasNotices,
@@ -145,5 +147,35 @@ describe('opening a session’s folder', () => {
     for (const said of [{ ok: false }, null, 'ok', new Error('not allowed')]) {
       expect(await openFolder(says(said).page, 's1', 'editor', 'No.')).toBe('No.');
     }
+  });
+});
+
+describe('a picture of a window', () => {
+  const app = (captureWindow: () => Promise<unknown>) => ({
+    __VITRINE_DESKTOP_BRIDGE__: { captureWindow },
+  });
+
+  test('is a file to attach, however its bytes come, or nothing when none was picked', async () => {
+    const at = new Date(2026, 0, 2, 9, 5, 7);
+    const bytes = [137, 80, 78, 71];
+    for (const said of [Uint8Array.from(bytes).buffer, bytes]) {
+      const file = await captureWindow(
+        app(async () => said),
+        at,
+      );
+      expect([file?.name, file?.type]).toEqual(['window-090507.png', 'image/png']);
+      expect([...new Uint8Array((await file?.arrayBuffer()) ?? [])]).toEqual(bytes);
+    }
+    for (const said of [new ArrayBuffer(0), [], null]) {
+      expect(await captureWindow(app(async () => said))).toBeNull();
+    }
+  });
+
+  test('says why there is none in the app’s own words, and a browser has none', async () => {
+    const refused = app(() => Promise.reject('One at a time: the picker is open.'));
+    await expect(captureWindow(refused)).rejects.toThrow('One at a time');
+    expect(canCapture(refused)).toBe(true);
+    expect(canCapture({})).toBe(false);
+    expect(await captureWindow({})).toBeNull();
   });
 });

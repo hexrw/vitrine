@@ -89,6 +89,8 @@ export const MAC_ONLY: readonly RouteRule[] = [
   ['POST', '/api/desktop/answer'],
   ['POST', '/api/desktop/work/claim'],
   ['POST', '/api/desktop/work/:id/outcome'],
+  ['GET', '/api/desktop/actions'],
+  ['POST', '/api/desktop/actions/:id/run'],
   // What a session asks this computer to do is decided at it, and so is the allow list; a device
   // reads only that something waits (GET /api/system/requests, system-routes.ts).
   ['all', '/api/system/agent/*'],

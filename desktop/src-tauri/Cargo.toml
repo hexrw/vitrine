@@ -26,13 +26,14 @@ tauri-plugin-opener = "=2.7.3"
 tauri-plugin-single-instance = "=2.5.5"
 tauri-plugin-window-state = "=2.5.1"
 
-# Apple's own interfaces: which program has the keyboard (front.rs) and what opens a folder
-# (system/mac.rs), which Tauri uses too, and the notifications (notices_mac.rs).
+# Apple's own interfaces: which program has the keyboard (front.rs), what opens a folder
+# (system/mac.rs) and the paths of a drop (drops_mac.rs), which Tauri uses too, and the notifications
+# (notices_mac.rs). ScreenCaptureKit (capture_mac.rs) is called by name, without a crate.
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "NSApplication", "NSResponder", "NSRunningApplication", "NSWorkspace"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSBundle", "NSError", "NSObject", "NSSet", "NSString", "NSURL"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "NSApplication", "NSDragging", "NSPasteboard", "NSResponder", "NSRunningApplication", "NSWorkspace"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSBundle", "NSData", "NSDictionary", "NSError", "NSGeometry", "NSObject", "NSSet", "NSString", "NSURL"] }
 objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "bitflags", "block2", "UNNotification", "UNNotificationAction", "UNNotificationCategory", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSettings", "UNNotificationTrigger", "UNUserNotificationCenter"] }
 
 # GTK, which Tauri uses too: a window that comes up with the keyboard (take_keyboard in main.rs).

@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { open } from '../src/core/db.ts';
+import { addSaved, listSaved, PROPOSED_LINES } from '../src/core/saved-actions.ts';
 import * as t from '../src/core/schema.ts';
 import { ensureSession } from '../src/core/store.ts';
 import {
@@ -31,10 +32,12 @@ import {
   LAPSES_MS,
   listRules,
   mayDo,
+  NO_ACTIONS,
   NO_APP,
   NO_LASTS_MS,
   NO_SCREEN,
   PACE_MS,
+  PROPOSAL_LAPSES_MS,
   RECORD_EACH,
   RULE_UNUSED_MS,
   requestById,
@@ -91,7 +94,9 @@ const AUTO = { editor: 'auto', terminal: 'auto' };
 const DEV = 'http://localhost:5173/cart';
 
 beforeEach(() => {
-  db.sqlite.exec('DELETE FROM system_requests; DELETE FROM system_rules; DELETE FROM sessions;');
+  db.sqlite.exec(
+    'DELETE FROM system_requests; DELETE FROM system_rules; DELETE FROM sessions; DELETE FROM system_actions;',
+  );
   for (const id of ['sys-a', 'sys-b', 'sys-c']) {
     ensureSession(db, id, { cwd: shop });
     db.update(t.sessions).set({ status: 'busy' }).where(eq(t.sessions.id, id)).run();
@@ -517,5 +522,105 @@ describe('the work', () => {
     const r = allowed(url(DEV));
     expect(claimWork(db, 'nobody', AUTO, NOW)).toBeNull();
     expect(requestById(db, r)).toMatchObject({ state: 'refused', say: NO_SCREEN });
+  });
+});
+
+describe('an action a session proposes', () => {
+  const COMMAND = {
+    action: 'propose' as const,
+    target: 'Say it',
+    kind: 'command',
+    text: '/bin/echo\n{words}',
+    args: [{ name: 'words', type: 'text' }],
+    why: 'twice today',
+  };
+  const propose = (over: object = {}, context = at(), from: typeof A | typeof C = A) =>
+    askSystem(db, from, { ...COMMAND, ...over }, context) as SystemRequest;
+
+  test('waits with its whole text, and Save keeps it for no session', () => {
+    // What it says of its own rights is not heard.
+    const r = propose({ sessions: true, whileAway: true });
+    expect(r).toMatchObject({ state: 'waiting', why: 'twice today' });
+    const { action: _, target, why: __, ...runs } = COMMAND;
+    expect(JSON.parse(r.target)).toEqual({ name: target, ...runs });
+    expect(listSaved(db)).toEqual([]);
+    const done = answerRequest(db, r.id, { allow: true, remember: 'project' }, NOW);
+    expect(done).toMatchObject({ state: 'allowed', outcome: 'done', reach: 'once' });
+    expect(done).toMatchObject({ say: 'Saved as “Say it”' });
+    expect(listSaved(db)).toMatchObject([
+      { name: 'Say it', ...runs, sessions: false, whileAway: false },
+    ]);
+    // Nothing for the app to do, and no rule.
+    expect(workCount(db, NOW)).toBe(0);
+    expect(claimWork(db, 'here', AUTO, NOW)).toBeNull();
+    expect(listRules(db, () => null, NOW)).toEqual([]);
+    expect(answerRequest(db, r.id, { allow: true }, NOW)).toBe('gone');
+  });
+
+  test('of a name another has is kept under one of its own', () => {
+    addSaved(db, {
+      name: 'say IT',
+      kind: 'command',
+      about: '',
+      text: '/bin/date',
+      args: [],
+      sessions: true,
+      whileAway: false,
+    });
+    answerRequest(db, propose().id, { allow: true }, NOW);
+    expect(listSaved(db).map((one) => [one.name, one.sessions])).toEqual([
+      ['say IT', true],
+      ['Say it (2)', false],
+    ]);
+  });
+
+  test('is refused before anyone is asked when it cannot be read, run or passed on', () => {
+    const script = { kind: process.platform === 'darwin' ? 'applescript' : 'command', args: [] };
+    const elsewhere = process.platform === 'darwin' ? 'dbus' : 'jxa';
+    const call = 'session\na.b\n/a\na.b.C';
+    for (const over of [
+      { target: '' },
+      { target: 'a\nb' },
+      { kind: 'python' },
+      { kind: elsewhere, args: [], text: elsewhere === 'dbus' ? call : '1' },
+      { text: '/bin/echo' },
+      { ...script, text: `/bin/echo\n${'a\n'.repeat(PROPOSED_LINES)}a` },
+      { ...script, text: `/bin/echo\n${'a'.repeat(8000)}` },
+      { ...script, text: '/bin/echo\n\u202Etxt' },
+      { ...script, text: '/usr/bin/security\ndump-keychain' },
+      { ...script, text: '/usr/bin/x\nkeystroke "a"' },
+    ]) {
+      expect(propose(over)).toMatchObject({ state: 'refused', decidedBy: 'vitrine' });
+    }
+    expect(propose({}, at(NOW, 'nobody')).say).toBe(NO_ACTIONS);
+    expect(propose({}, at(NOW, 'here', { installed: false })).say).toBe(NO_ACTIONS);
+    expect(waitingRequests(db, NOW)).toEqual([]);
+  });
+
+  test('has the limits of any other ask', () => {
+    const first = propose();
+    expect(propose().id).toBe(first.id);
+    answerRequest(db, first.id, { allow: false }, NOW);
+    expect(propose()).toMatchObject({ state: 'refused', say: SAID_NO });
+    for (let n = 1; n <= WAITING_MAX; n++) expect(propose({ target: `More ${n}` })).not.toBeNull();
+    expect(propose({ target: 'One too many' })).toBeNull();
+    expect(ask(A, url(DEV))).toBeNull();
+  });
+
+  test('waits a week, and when its session has ended', () => {
+    const r = propose();
+    const page = ask(A, url(DEV));
+    db.update(t.sessions).set({ status: 'ended' }).where(eq(t.sessions.id, 'sys-a')).run();
+    settle(db, NOW + LAPSES_MS);
+    expect(requestById(db, page.id)?.state).toBe('lapsed');
+    expect(waitingRequests(db, NOW + LAPSES_MS).map((one) => one.id)).toEqual([r.id]);
+    expect(systemAskCounts(db, NOW + LAPSES_MS).get('sys-a')).toBe(1);
+    expect(r.lapsesAt).toBe(NOW + PROPOSAL_LAPSES_MS);
+    settle(db, NOW + PROPOSAL_LAPSES_MS);
+    expect(requestById(db, r.id)?.state).toBe('lapsed');
+    // With its session's page removed there is nothing to say whose it was.
+    const other = propose({}, at(), C);
+    db.delete(t.sessions).where(eq(t.sessions.id, 'sys-c')).run();
+    expect(waitingRequests(db, NOW).map((one) => one.id)).not.toContain(other.id);
   });
 });

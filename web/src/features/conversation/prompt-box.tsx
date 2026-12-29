@@ -37,6 +37,7 @@
 import { imagesRefusal } from '@shared/sdk-control';
 import type { KeptDraft, ProjectRef } from '@shared/types';
 import {
+  AppWindow,
   ArrowUp,
   AtSign,
   Bookmark,
@@ -81,9 +82,9 @@ import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { useColdConfirm } from '@/features/chat/cold-confirm';
 import { ComposerMenu, type MenuChoice, useMenuChoices } from '@/features/chat/composer-menu';
+import { toastFailure } from '@/features/errors/toast-failure';
 import { dialogOpen } from '@/features/shortcuts/registry';
 import { VoiceButton } from '@/features/voice/voice-button';
-import { useAppDrop } from '@/hooks/use-app-drop';
 import { usePhoneLayout } from '@/hooks/use-phone';
 import { readStored, writeStored } from '@/hooks/use-stored';
 import { loadSavedPrompts } from '@/lazy';
@@ -110,8 +111,8 @@ import {
 import { defaultActive, insertToken, menuFor, menuPick, tokenAt } from '@/lib/composer';
 import { composing } from '@/lib/composing';
 import { type BoxState, canSend, historyStep } from '@/lib/conversation';
-import { type Dropped, type DroppedFile, readDropped } from '@/lib/desktop-app';
-import { canCopy, pathWords, spaced, taken, typeOf, without } from '@/lib/drops';
+import { canCapture, captureWindow, type DroppedFile, droppedFiles } from '@/lib/desktop-app';
+import { canCopy, pathWords, spaced, taken, without } from '@/lib/drops';
 import { BOX, CHAT, PREPARED, SAVED } from '@/lib/glossary-chat';
 import {
   deskPlusEntries,
@@ -165,6 +166,7 @@ const PLUS_ICONS: Record<PlusId, LucideIcon> = {
   pick: AtSign,
   attachImage: ImagePlus,
   attach: Paperclip,
+  window: AppWindow,
   saved: Bookmark,
   setAside: ListPlus,
   prepared: ListOrdered,
@@ -749,9 +751,8 @@ export function PromptBox({
   });
 
   // Files dropped on the box in the desktop app, which knows their paths (lib/drops.ts): each a path
-  // in the message or a copy attached, with a button that makes it the other. That button, and a
-  // copy read a moment later, act on the box as it is then.
-  const dropBox = useRef<HTMLDivElement>(null);
+  // in the message or a copy attached, with a button that makes it the other. The app is asked for
+  // them, so the drop, and that button, act on the box as it is then.
   const writePaths = (dropped: readonly DroppedFile[]): string => {
     const words = pathWords(dropped, cwd);
     const from = own.current?.selectionStart ?? text.length;
@@ -776,22 +777,13 @@ export function PromptBox({
       for (const chip of files) if (keys.includes(chip.key)) removeFile(chip);
     },
   };
-  /** Attaches copies of them, read from the app; the chips' keys. */
-  const copyDropped = async (drop: number, dropped: readonly DroppedFile[]) => {
-    const read: File[] = [];
-    for (const { n, name } of dropped) {
-      try {
-        read.push(new File([await readDropped(window, drop, n)], name, { type: typeOf(name) }));
-      } catch (error) {
-        toast.error(`${name}: ${error instanceof Error ? error.message : BOX.attach.failed}`);
-      }
-    }
-    return dropActions.current.attach(read);
-  };
-  const takeDrop = ({ drop, files: dropped }: Dropped) => {
-    const { paths, copies } = taken(dropped, cwd);
+  /** `known`: those of the files `given` whose paths the app saw; the others are copies. */
+  const takeDrop = (given: readonly File[], known: readonly DroppedFile[]) => {
+    const { paths, copies } = taken(known, cwd);
+    const filesOf = (dropped: readonly DroppedFile[]) =>
+      given.filter((_, n) => dropped.some((f) => f.n === n));
     if (paths.length > 0) {
-      const words = writePaths(paths);
+      const words = dropActions.current.writePaths(paths);
       const n = paths.length;
       toast(BOX.attach.droppedPath(n), {
         action: paths.every(canCopy)
@@ -799,27 +791,26 @@ export function PromptBox({
               label: BOX.attach.makeCopy(n),
               onClick: () => {
                 dropActions.current.toCopies(words);
-                void copyDropped(drop, paths);
+                dropActions.current.attach(filesOf(paths));
               },
             }
           : undefined,
       });
     }
-    if (copies.length === 0) return;
-    void copyDropped(drop, copies).then((keys) => {
-      if (keys.length === 0) return;
-      toast(BOX.attach.droppedCopy(keys.length), {
-        action: {
-          label: BOX.attach.makePath(copies.length),
-          onClick: () => {
-            dropActions.current.unattach(keys);
-            dropActions.current.writePaths(copies);
-          },
+    const rest = given.filter((_, n) => !paths.some((f) => f.n === n));
+    if (rest.length === 0) return;
+    const keys = dropActions.current.attach(rest);
+    if (keys.length === 0 || copies.length < rest.length) return;
+    toast(BOX.attach.droppedCopy(keys.length), {
+      action: {
+        label: BOX.attach.makePath(copies.length),
+        onClick: () => {
+          dropActions.current.unattach(keys);
+          dropActions.current.writePaths(copies);
         },
-      });
+      },
     });
   };
-  useAppDrop(dropBox, box.attach && hostedId ? takeDrop : null, setDragging);
 
   // A session after @ (the Master page): picked, it leaves the text and shows as a chip.
   const mention = focused && sessions ? mentionAt(text, caret) : null;
@@ -1237,6 +1228,15 @@ export function PromptBox({
       else openImages();
       return;
     }
+    if (id === 'window') {
+      captureWindow(window).then(
+        (picture) => {
+          if (picture) dropActions.current.attach([picture]);
+        },
+        (error) => toastFailure(A.windowFailed, error),
+      );
+      return;
+    }
     window.setTimeout(() => {
       if (id === 'sendNow') sendNow();
       else if (id === 'pick') pressAt();
@@ -1539,7 +1539,11 @@ export function PromptBox({
     : [];
   const deskPlus = phone
     ? []
-    : deskPlusEntries(box, { empty, prepared: box.prepare ? prepared.length : 0 });
+    : deskPlusEntries(box, {
+        empty,
+        prepared: box.prepare ? prepared.length : 0,
+        capture: canCapture(window),
+      });
   const lineText = phoneLine ?? (row.busy ? (words?.working ?? CHAT.working) : null);
   const lineStop = stopOnLine(row);
   const note = waitsNote({ ...row, queues: box.terminal || box.now });
@@ -1688,7 +1692,6 @@ export function PromptBox({
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: files dropped on the box are attached (Attach a file does it by keys)
     <div
-      ref={dropBox}
       className={cn(
         'relative grid gap-1.5 rounded-xl phone:rounded-2xl',
         dragging && 'ring-2 ring-ring/50 ring-offset-4 ring-offset-card',
@@ -1704,10 +1707,12 @@ export function PromptBox({
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false);
       }}
       onDrop={(event) => {
-        if (!box.attach || !hasFiles([...event.dataTransfer.types])) return;
+        if (!box.attach || !hostedId || !hasFiles([...event.dataTransfer.types])) return;
         event.preventDefault();
         setDragging(false);
-        attach([...event.dataTransfer.files]);
+        // Before anything is waited for: the event forgets them once it is over.
+        const given = [...event.dataTransfer.files];
+        void droppedFiles(window, given).then((known) => takeDrop(given, known));
       }}
     >
       <SkipToBox />

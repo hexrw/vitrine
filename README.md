@@ -472,7 +472,7 @@ A mailbox the owner adds to the vault is read by sessions with `vitrine mail`, w
 
 ### Opening something on your screen
 
-`vitrine system open-url <address> --why "<one line>"` is how a session asks to have something opened on your screen, in place of `open` or `xdg-open`; `open-folder` and `show-file` do the same for its own folder, and `run "<name>"` for an action you saved and marked for sessions. You are asked in To do, the needs-you panel, the session's chat and a notification, and allow it once, for that session or for its project. The [desktop app](docs/desktop.md) then opens it and leaves the keyboard where it is. Without the app, and on a server, the session is told to give you the link instead. Settings, Desktop app, lists what sessions may do and what they asked for.
+`vitrine system open-url <address> --why "<one line>"` is how a session asks to have something opened on your screen, in place of `open` or `xdg-open`; `open-folder` and `show-file` do the same for its own folder, and `run "<name>"` for an action you saved and marked for sessions. `propose "<name>"` hands you an action the session wrote: To do shows all of its text, with Save and Dismiss, and saved it is yours alone. You are asked in To do, the needs-you panel, the session's chat and a notification, and allow it once, for that session or for its project. The [desktop app](docs/desktop.md) then opens it and leaves the keyboard where it is. Without the app, and on a server, the session is told to give you the link instead. Settings, Desktop app, lists what sessions may do and what they asked for.
 
 ## The Inbox
 

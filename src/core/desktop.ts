@@ -29,6 +29,7 @@ import { withBoardFacts } from './hosted-rows.ts';
 import { notShown } from './moves.ts';
 import { openCounts, openQuestionCounts } from './records.ts';
 import { clip } from './redact.ts';
+import { menuMark } from './saved-actions.ts';
 import * as t from './schema.ts';
 import { getSettings } from './settings.ts';
 import { waitingRequests, workCount } from './system-requests.ts';
@@ -183,6 +184,8 @@ export function wholeOf(request: ChatRequest, settings: AppSettings): string | n
  */
 export function wholeOfSystem(request: SystemRequest, settings: AppSettings): string | null {
   const { on, answers, hide } = notifyOf(settings);
+  // An action is read whole on a page before it is saved, never here.
+  if (request.action === 'propose') return null;
   const target = systemTarget(request);
   if (!on || !answers || hide || request.state !== 'waiting') return null;
   return target && target.length <= WHOLE && !UNSEEN.test(target) ? target : null;
@@ -190,12 +193,14 @@ export function wholeOfSystem(request: SystemRequest, settings: AppSettings): st
 
 /**
  * `hosted`: the sessions Vitrine runs, as the daemon lists them. `requests`: those held now for an
- * answer, the oldest first.
+ * answer, the oldest first. `app`: the app itself asks; any other caller, every session among them,
+ * hears that a session asks this app for something, and neither for what nor the request.
  */
 export function desktopNow(
   db: Db,
   hosted: readonly HostedSession[],
   requests: readonly ChatRequest[] = [],
+  { app = true }: { app?: boolean } = {},
 ): Required<Omit<DesktopStatusResponse, 'version' | 'daemon'>> {
   const settings = getSettings(db);
   const held = new Map<string, DesktopRequest>();
@@ -258,7 +263,7 @@ export function desktopNow(
             kind: asks?.kind ?? 'input',
             text: line(asks?.text ?? row.waitingFor ?? 'Waiting for your input'),
             since: asks?.since ?? row.statusAt,
-            ...(request ? { request } : {}),
+            ...(request && app ? { request } : {}),
           };
         })
         .sort((a, b) => (b.since ?? 0) - (a.since ?? 0)),
@@ -272,9 +277,9 @@ export function desktopNow(
             {
               ...nameOf(row),
               kind: 'permission',
-              text: line(`${act}: ${systemTarget(wanted)}`),
+              text: app ? line(`${act}: ${systemTarget(wanted)}`) : act,
               since: wanted.createdAt,
-              request: { id: wanted.id, kind: 'permission', tool: act, whole },
+              ...(app ? { request: { id: wanted.id, kind: 'permission', tool: act, whole } } : {}),
             },
           ];
         })
@@ -294,5 +299,6 @@ export function desktopNow(
     openAtLogin: settings.openAtLogin === true,
     notify: notifyOf(settings),
     work: workCount(db),
+    saved: menuMark(db),
   };
 }

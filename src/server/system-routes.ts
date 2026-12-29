@@ -43,6 +43,7 @@ import {
 } from '../core/system-requests.ts';
 import { type FindSession, sessionByProcess } from '../core/vault/caller.ts';
 import { runsShell } from '../shared/saved-actions.ts';
+import { askedProposal } from '../shared/system-words.ts';
 import type {
   PresenceWord,
   SystemAgentListResponse,
@@ -64,6 +65,7 @@ export const NO_SESSION_HERE =
   'No Claude Code session asked for this. vitrine system is how a session asks; you open things yourself with Open elsewhere in a session’s menu, in the desktop app.';
 const UNKNOWN = 'Vitrine does not know this session yet: try again in a moment.';
 const NOT_WAITING = 'It no longer waits: it was decided, taken back or lapsed.';
+const NOT_KEPT = 'There are as many saved actions as Vitrine keeps: remove one in Settings first.';
 const NO_PROJECT = 'The session has no project: allow it once, or in this session.';
 
 const RECORD = 100;
@@ -170,7 +172,16 @@ export function systemRoutes(
     const request = askSystem(
       db,
       { sessionId: from.id, projectId, root },
-      { action, place: said?.place, target: said?.target, values: said?.values, why: said?.why },
+      {
+        action,
+        place: said?.place,
+        target: said?.target,
+        values: said?.values,
+        kind: said?.kind,
+        text: said?.text,
+        args: said?.args,
+        why: said?.why,
+      },
       {
         word,
         installed: desktop.open() || desktop.installed(),
@@ -265,7 +276,11 @@ export function systemRoutes(
     return c.json({
       waiting: named(waiting).map((ask) => ({
         ...ask,
-        shell: ask.action === 'run' && runsShell(offeredAs(db, ask.fixed)?.text ?? ''),
+        shell: runsShell(
+          (ask.action === 'run'
+            ? offeredAs(db, ask.fixed)?.text
+            : ask.action === 'propose' && askedProposal(ask.target)?.text) || '',
+        ),
       })),
       record: named(latestRequests(db, { session, over: true, limit: RECORD })),
       appOpen: desktop.open(),
@@ -289,6 +304,7 @@ export function systemRoutes(
     const request = answerRequest(db, c.req.param('id'), { allow: said.allow, remember });
     if (request === 'gone') return c.json({ error: NOT_WAITING }, 409);
     if (request === 'no-project') return c.json({ error: NO_PROJECT }, 400);
+    if (request === 'full') return c.json({ error: NOT_KEPT }, 409);
     notify?.([request.sessionId]);
     return c.json({ request } satisfies SystemAnswerResponse);
   });

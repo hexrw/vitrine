@@ -82,6 +82,7 @@ export type PlusId =
   | 'pick'
   | 'attachImage'
   | 'attach'
+  | 'window'
   | 'saved'
   | 'setAside'
   | 'prepared';
@@ -164,14 +165,25 @@ export function plusEntries(
 /**
  * The same at a desk, in the menu of the "+" before the box: Attach a file (images too, where they
  * go as images), Saved prompts, Set aside and the prepared prompts. Send now stands beside Send, and
- * Pick a session is a button of its own.
+ * Pick a session is a button of its own. `capture`: in the desktop app a window's picture too.
  */
 export function deskPlusEntries(
   box: Pick<BoxConfig, 'attach' | 'images' | 'saved' | 'prepare'>,
-  s: { empty: boolean; prepared: number },
+  { capture = false, ...s }: { empty: boolean; prepared: number; capture?: boolean },
 ): MenuEntry<PlusId>[] {
-  return plusEntries({ ...box, images: false }, { ...s, pick: null }).map((entry) =>
-    entry.id === 'attach' && box.images ? { ...entry, note: BOX.attach.hintImages } : entry,
+  const picture: MenuEntry<PlusId> = {
+    id: 'window',
+    label: BOX.attach.window,
+    group: 'open',
+    note: BOX.attach.windowHint,
+  };
+  return plusEntries({ ...box, images: false }, { ...s, pick: null }).flatMap((entry) =>
+    entry.id !== 'attach'
+      ? [entry]
+      : [
+          box.images ? { ...entry, note: BOX.attach.hintImages } : entry,
+          ...(capture ? [picture] : []),
+        ],
   );
 }
 

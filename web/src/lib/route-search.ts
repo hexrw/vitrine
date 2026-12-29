@@ -85,6 +85,8 @@ export interface SettingsSearch {
    * Connections row's Add buttons; Composio's Connect an app.
    */
   open?: 'herdr' | 'connection' | 'composio-connect';
+  /** A saved action whose Run is open, by its id: the desktop app's menu leads here for its inputs. */
+  run?: string;
 }
 
 /** The Settings page's address: the search it opens with, a dialog; anything else is dropped. */
@@ -98,6 +100,7 @@ export function parseSettingsSearch(raw: Record<string, unknown>): SettingsSearc
     ...(raw.open === 'herdr' || raw.open === 'connection' || raw.open === 'composio-connect'
       ? { open: raw.open }
       : {}),
+    ...(typeof raw.run === 'string' && /^[\w-]{1,64}$/.test(raw.run) ? { run: raw.run } : {}),
   };
 }
 

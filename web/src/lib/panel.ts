@@ -392,8 +392,17 @@ export function answeredText(ask: Ask, answer: ChatAnswer | null): string {
 }
 
 /** The line for what a session asked the desktop app to do. */
-export const systemText = (ask: Ask, allowed: boolean): string =>
-  PANEL.said.line(SYSTEM_ASKS.said[allowed ? 'allowed' : 'denied'], wordsOf(ask));
+export function systemText(ask: Ask, allowed: boolean): string {
+  const said =
+    ask.system?.action === 'propose'
+      ? allowed
+        ? 'saved'
+        : 'dismissed'
+      : allowed
+        ? 'allowed'
+        : 'denied';
+  return PANEL.said.line(SYSTEM_ASKS.said[said], wordsOf(ask));
+}
 
 /** The line when the answer came too late: it was answered, or ended, meanwhile. */
 export const goneText = (ask: Ask): string => PANEL.said.line(PANEL.said.elsewhere, wordsOf(ask));

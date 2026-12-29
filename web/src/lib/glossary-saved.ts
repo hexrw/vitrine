@@ -29,6 +29,9 @@ export const SAVED_ACTIONS = {
   noReason: 'It did not say why.',
   answer: 'What it answered',
   why: 'It failed',
+  /** The end of one run from the palette, which shows no dialog. */
+  ranNamed: (name: string) => `Ran “${name}”`,
+  failedNamed: (name: string) => `“${name}” failed`,
   couldNot: {
     save: 'Could not save it',
     run: 'Could not run it',

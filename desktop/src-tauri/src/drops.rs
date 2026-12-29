@@ -1,104 +1,58 @@
-//! Files dropped on the main window. The web view gives a page a dropped file's content and never
-//! its path, so the app takes the drop itself, tells the page where on it something was dropped, and
-//! the page asks what: the names and paths of that one drop, once, and the content of one of its
-//! files for as long as the drop is kept (docs/desktop.md, "Dropped files"). What was not dropped by
-//! the person's hand cannot be asked for.
-//!
-//! OFF but for a test's order `drop`: Tauri's handler, once on, answers that it took every drag, one
-//! of text or a picture without a file too, so those never reach the page. The main window leaves it
-//! off (`open_window` in main.rs), and a drop is the page's own there, as in a browser.
-use std::fs::File;
-use std::io::Read;
+//! The paths of files dropped on the main window. A web view hands a page a dropped file's content
+//! and never its path, so the app notes the paths as the drop goes by, and the page, on its own
+//! `drop` event, asks for those of the drop that just happened: once, and within a few seconds
+//! (docs/desktop.md, "Dropped files"). The drop itself stays the page's, a text or a picture out of
+//! another program too: the app only looks on (drops_mac.rs, drops_linux.rs), and when it saw
+//! nothing the page has the copy, as in a browser.
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use tauri::ipc::{CapabilityBuilder, Response};
-use tauri::{AppHandle, DragDropEvent, Manager, WebviewWindow};
+use tauri::ipc::CapabilityBuilder;
+use tauri::{AppHandle, Manager, WebviewWindow};
 
 use crate::{is_main_page, rules, Desk, MAIN};
 
-/// How long a drop can be asked about.
-const KEPT: Duration = Duration::from_secs(60);
+/// How long after a drop the page can ask about it: its own event comes a moment later.
+const KEPT: Duration = Duration::from_secs(10);
 /// The most files of one drop.
 const FILES: usize = 100;
-/// The most of a file that is read: what a chat takes (ATTACHMENT_MAX in src/core/attachments.ts).
-const BYTES: u64 = 10 << 20;
-/// How often a drag over the window is told to the page.
-const STEPS: Duration = Duration::from_millis(80);
 
-/// The last drop.
+/// The last drop, until it was asked about.
 #[derive(Default)]
-struct Drops {
-    /// Counts up, so that a file is asked of the drop the page means.
-    count: u32,
-    last: Option<(Instant, Vec<PathBuf>)>,
-    /// Whether the page has asked what it was.
-    told: bool,
-}
+pub struct State(Mutex<Option<(Instant, Vec<PathBuf>)>>);
 
-impl Drops {
-    fn keep(&mut self, files: Vec<PathBuf>, now: Instant) {
-        self.count = self.count.wrapping_add(1);
-        self.last = Some((now, files));
-        self.told = false;
+impl State {
+    fn keep(&self, mut files: Vec<PathBuf>, now: Instant) {
+        files.truncate(FILES);
+        // One without a file leaves nothing of the drop before it either.
+        *self.0.lock().unwrap() = (!files.is_empty()).then_some((now, files));
     }
 
-    fn files(&self, now: Instant) -> Option<&[PathBuf]> {
-        let (at, files) = self.last.as_ref()?;
-        (now.duration_since(*at) < KEPT).then_some(files)
-    }
-
-    /// What was dropped, once.
-    fn tell(&mut self, now: Instant) -> Option<Dropped> {
-        if std::mem::replace(&mut self.told, true) {
-            return None;
-        }
-        let files = self.files(now)?.iter().enumerate();
-        Some(Dropped {
-            drop: self.count,
-            files: files.filter_map(|(n, path)| about(n, path)).collect(),
-        })
-    }
-
-    /// One file of the drop the page was told of.
-    fn one(&self, drop: u32, n: usize, now: Instant) -> Option<PathBuf> {
-        let asked = self.told && drop == self.count;
-        self.files(now).filter(|_| asked)?.get(n).cloned()
+    fn take(&self, now: Instant) -> Vec<DroppedFile> {
+        let last = self.0.lock().unwrap().take();
+        let files = last.filter(|(at, _)| now.duration_since(*at) < KEPT);
+        let files = files.map(|(_, files)| files).unwrap_or_default();
+        files.iter().filter_map(|path| about(path)).collect()
     }
 }
 
-#[derive(Default)]
-pub struct State {
-    drops: Mutex<Drops>,
-    /// Whether files are dragged over the window, and when the page last heard where.
-    dragged: Mutex<Option<Instant>>,
-}
-
+/// What the page is told of one: its name and size are how it finds the file it was handed.
 #[derive(Debug, PartialEq, serde::Serialize)]
-struct DroppedFile {
-    n: usize,
+pub struct DroppedFile {
     name: String,
     path: String,
     size: u64,
     folder: bool,
 }
 
-/// What the page is told of a drop.
-#[derive(Debug, PartialEq, serde::Serialize)]
-pub struct Dropped {
-    drop: u32,
-    files: Vec<DroppedFile>,
-}
-
 /// None for one that is gone, that no text can name, or that is neither a file nor a folder.
-fn about(n: usize, path: &Path) -> Option<DroppedFile> {
+fn about(path: &Path) -> Option<DroppedFile> {
     let is = std::fs::metadata(path).ok()?;
     if !path.is_absolute() || !(is.is_file() || is.is_dir()) {
         return None;
     }
     Some(DroppedFile {
-        n,
         name: path.file_name()?.to_str()?.into(),
         path: path.to_str()?.into(),
         size: if is.is_file() { is.len() } else { 0 },
@@ -106,20 +60,15 @@ fn about(n: usize, path: &Path) -> Option<DroppedFile> {
     })
 }
 
-/// A file's content, up to the limit; else a sentence for the person.
-fn content(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
-    // Looked at first: opening a pipe would wait for its other end.
-    if !std::fs::metadata(path).is_ok_and(|is| is.is_file()) {
-        return Err("That is no file any more.".into());
-    }
-    let mut bytes = Vec::new();
-    File::open(path)
-        .and_then(|file| file.take(limit + 1).read_to_end(&mut bytes))
-        .map_err(|error| format!("The file cannot be read: {error}"))?;
-    if bytes.len() as u64 > limit {
-        return Err("The file is larger than a chat takes.".into());
-    }
-    Ok(bytes)
+/// The files among the addresses a Linux program drags.
+#[cfg(any(target_os = "linux", test))]
+pub fn files_of<'a>(addresses: impl IntoIterator<Item = &'a str>) -> Vec<PathBuf> {
+    addresses
+        .into_iter()
+        .filter_map(|text| tauri::Url::parse(text).ok())
+        .filter(|url| url.scheme() == "file")
+        .filter_map(|url| url.to_file_path().ok())
+        .collect()
 }
 
 /// Lets the main window's page ask about a drop, on this install's origin.
@@ -129,95 +78,57 @@ pub fn allow(app: &AppHandle) -> tauri::Result<()> {
             .local(false)
             .remote(rules::install_origin(&app.state::<Desk>().address))
             .window(MAIN)
-            .permission("allow-dropped-files")
-            .permission("allow-read-dropped"),
+            .permission("allow-dropped-files"),
     )
 }
 
-/// Something is dragged over the main window, or dropped on it. The place is in the page's own
-/// units on both systems, whatever the window library's type for it says.
-pub fn on_drag(app: &AppHandle, event: &DragDropEvent) {
-    let state = &app.state::<Desk>().drops;
-    match event {
-        DragDropEvent::Enter { paths, position } if !paths.is_empty() => {
-            *state.dragged.lock().unwrap() = Some(Instant::now());
-            tell(app, "vitrine-dragging", Some((position.x, position.y)));
-        }
-        DragDropEvent::Over { position } => {
-            {
-                let mut dragged = state.dragged.lock().unwrap();
-                if !dragged.is_some_and(|last| last.elapsed() >= STEPS) {
-                    return;
-                }
-                *dragged = Some(Instant::now());
-            }
-            tell(app, "vitrine-dragging", Some((position.x, position.y)));
-        }
-        DragDropEvent::Drop { paths, position } => {
-            *state.dragged.lock().unwrap() = None;
-            tell(app, "vitrine-dragging", None);
-            dropped(app, paths.clone(), (position.x, position.y));
-        }
-        DragDropEvent::Leave => {
-            *state.dragged.lock().unwrap() = None;
-            tell(app, "vitrine-dragging", None);
-        }
-        _ => {}
+/// Looks on at the drops on the main window. When it cannot, the page's copy is what there is.
+pub fn watch(window: &WebviewWindow) {
+    #[cfg(target_os = "macos")]
+    let watched = crate::drops_mac::watch(window);
+    #[cfg(target_os = "linux")]
+    let watched = crate::drops_linux::watch(window);
+    if let Err(error) = watched {
+        let desk = window.state::<Desk>();
+        desk.say(format_args!("drops not watched: {error}"));
     }
 }
 
-/// Keeps what was dropped, and tells the page that something was, and where on it.
-pub fn dropped(app: &AppHandle, mut files: Vec<PathBuf>, at: (f64, f64)) {
-    // Text and pictures dragged out of another program's page come without a file.
-    if files.is_empty() {
-        return;
-    }
-    files.truncate(FILES);
+/// Something was dropped on the main window: `files`, or none for a text and the like.
+pub fn dropped(app: &AppHandle, files: Vec<PathBuf>) {
     let desk = app.state::<Desk>();
-    desk.say(format_args!("dropped {} at {},{}", files.len(), at.0, at.1));
-    desk.drops.drops.lock().unwrap().keep(files, Instant::now());
-    tell(app, "vitrine-dropped", Some(at));
+    desk.say(format_args!("dropped {}", files.len()));
+    desk.drops.keep(files, Instant::now());
 }
 
-/// Two numbers are all that goes into the script.
-fn tell(app: &AppHandle, event: &str, at: Option<(f64, f64)>) {
-    let Some(window) = app.get_webview_window(MAIN).filter(is_main_page) else {
-        return;
+/// The files of the drop that just happened, once; none when there was none.
+#[tauri::command(async)]
+pub fn dropped_files(window: WebviewWindow) -> Vec<DroppedFile> {
+    if !is_main_page(&window) {
+        return Vec::new();
+    }
+    window.state::<Desk>().drops.take(Instant::now())
+}
+
+/// A test's drop (rules::Order): noted as a real one, and then the page's own event at that place,
+/// with a file of that name and size.
+#[cfg(debug_assertions)]
+pub fn act_out(app: &AppHandle, file: PathBuf, (x, y): (f64, f64)) {
+    let Some(it) = about(&file) else {
+        return app.state::<Desk>().say(format_args!("no such file"));
     };
-    let place = at.map_or("null".into(), |(x, y)| {
-        format!("{{ x: {x:.0}, y: {y:.0} }}")
-    });
-    let _ = window.eval(format!(
-        "window.dispatchEvent(new CustomEvent('{event}', {{ detail: {place} }}))"
-    ));
-}
-
-/// What was dropped on the window last, once; None when nothing was within the last minute.
-#[tauri::command(async)]
-pub fn dropped_files(window: WebviewWindow) -> Option<Dropped> {
-    if !is_main_page(&window) {
-        return None;
+    dropped(app, vec![file]);
+    if let Some(window) = app.get_webview_window(MAIN).filter(is_main_page) {
+        let _ = window.eval(format!(
+            "(({{ name, size }}) => {{
+                const dataTransfer = new DataTransfer();
+                dataTransfer.items.add(new File([new Uint8Array(size)], name));
+                const drop = {{ dataTransfer, bubbles: true, cancelable: true }};
+                document.elementFromPoint({x:.0}, {y:.0})?.dispatchEvent(new DragEvent('drop', drop));
+            }})({})",
+            serde_json::json!(it)
+        ));
     }
-    let desk = window.state::<Desk>();
-    let mut drops = desk.drops.drops.lock().unwrap();
-    drops.tell(Instant::now())
-}
-
-/// The content of one file of that drop.
-#[tauri::command(async)]
-pub fn read_dropped(window: WebviewWindow, drop: u32, n: usize) -> Result<Response, String> {
-    if !is_main_page(&window) {
-        return Err("Only Vitrine's own page can ask for that.".into());
-    }
-    let desk = window.state::<Desk>();
-    let file = desk
-        .drops
-        .drops
-        .lock()
-        .unwrap()
-        .one(drop, n, Instant::now());
-    let file = file.ok_or("That was dropped too long ago: drop it again.")?;
-    content(&file, BYTES).map(Response::new)
 }
 
 #[cfg(test)]
@@ -250,57 +161,53 @@ mod tests {
     fn a_drop_is_told_once_with_what_is_there_of_it() {
         let temp = Temp::new("told");
         let now = Instant::now();
-        let mut drops = Drops::default();
-        assert_eq!(drops.tell(now), None);
+        let drops = State::default();
+        assert!(drops.take(now).is_empty());
         let notes = temp.at("my \"notes\".txt");
         let photos = temp.at("photos");
         drops.keep(vec![notes.clone(), temp.at("gone"), photos.clone()], now);
-        let file = |n, name: &str, path: &Path, size, folder| DroppedFile {
-            n,
+        let file = |name: &str, path: &Path, size, folder| DroppedFile {
             name: name.into(),
             path: path.to_str().unwrap().into(),
             size,
             folder,
         };
-        let told = Dropped {
-            drop: 1,
-            files: vec![
-                file(0, "my \"notes\".txt", &notes, 4, false),
-                file(2, "photos", &photos, 0, true),
-            ],
-        };
-        assert_eq!(drops.tell(now), Some(told));
-        assert_eq!(drops.tell(now), None);
+        let told = [
+            file("my \"notes\".txt", &notes, 4, false),
+            file("photos", &photos, 0, true),
+        ];
+        assert_eq!(drops.take(now), told);
+        assert!(drops.take(now).is_empty());
     }
 
     #[test]
-    fn a_file_is_one_of_the_last_drop_for_a_minute_after_it_was_told() {
-        let now = Instant::now();
-        let second = Duration::from_secs(1);
-        let mut drops = Drops::default();
-        drops.keep(vec!["/a".into()], now);
-        // The page has not heard of it yet.
-        assert_eq!(drops.one(1, 0, now), None);
-        drops.tell(now);
-        assert_eq!(drops.one(1, 0, now + KEPT - second), Some("/a".into()));
-        assert_eq!(drops.one(1, 1, now), None);
-        assert_eq!(drops.one(1, 0, now + KEPT), None);
-        drops.keep(vec!["/b".into()], now);
-        drops.tell(now);
-        assert_eq!(drops.one(1, 0, now), None);
-        assert_eq!(drops.one(2, 0, now), Some("/b".into()));
-        // Asked about too late, it is not told either.
-        drops.keep(vec!["/c".into()], now);
-        assert_eq!(drops.tell(now + KEPT), None);
+    fn only_the_last_drop_is_told_and_only_for_a_moment() {
+        let temp = Temp::new("moment");
+        let (now, second) = (Instant::now(), Duration::from_secs(1));
+        let drops = State::default();
+        let photos = || vec![temp.at("photos")];
+        drops.keep(photos(), now);
+        assert_eq!(drops.take(now + KEPT - second).len(), 1);
+        drops.keep(photos(), now);
+        assert!(drops.take(now + KEPT).is_empty());
+        // A text dropped after a file: the file is no longer what was dropped.
+        drops.keep(photos(), now);
+        drops.keep(vec![], now);
+        assert!(drops.take(now).is_empty());
+        drops.keep(vec![temp.at("photos"); FILES + 9], now);
+        assert_eq!(drops.take(now).len(), FILES);
     }
 
     #[test]
-    fn a_file_is_read_whole_or_not_at_all() {
-        let temp = Temp::new("read");
-        let notes = temp.at("my \"notes\".txt");
-        assert_eq!(content(&notes, 4), Ok(b"four".to_vec()));
-        assert!(content(&notes, 3).unwrap_err().contains("larger"));
-        assert!(content(&temp.at("photos"), 4).is_err());
-        assert!(content(&temp.at("gone"), 4).is_err());
+    fn the_files_among_addresses() {
+        let dragged = [
+            "file:///srv/my%20notes.txt",
+            "https://example.com/a.txt",
+            "file:///srv/caf%C3%A9",
+            "srv/a",
+            "",
+        ];
+        let files: [PathBuf; 2] = ["/srv/my notes.txt".into(), "/srv/café".into()];
+        assert_eq!(files_of(dragged), files);
     }
 }

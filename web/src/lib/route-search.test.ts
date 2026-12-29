@@ -113,6 +113,14 @@ describe('the Settings page’s address', () => {
       expect(parseSettingsSearch({ group })).toEqual({});
   });
 
+  test('the saved action whose Run is open; nothing that is no id', () => {
+    expect(parseSettingsSearch({ group: 'desktop', run: 'a1-B_2' })).toEqual({
+      group: 'desktop',
+      run: 'a1-B_2',
+    });
+    for (const run of ['', 'a b', '../x', 3]) expect(parseSettingsSearch({ run })).toEqual({});
+  });
+
   test('the dialog it opens with: the herdr import (the palette’s entry), nothing else', () => {
     expect(parseSettingsSearch({ q: 'herdr', open: 'herdr' })).toEqual({
       q: 'herdr',

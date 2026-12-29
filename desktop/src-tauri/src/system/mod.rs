@@ -9,6 +9,7 @@
 mod linux;
 #[cfg(target_os = "macos")]
 mod mac;
+pub mod menu;
 mod programs;
 mod saved;
 pub mod work;
@@ -97,6 +98,8 @@ pub struct State {
     last: Mutex<Option<Instant>>,
     /// What sessions asked for, as far as this app did it.
     pub work: work::Done,
+    /// The person's saved actions, for the menu.
+    pub listed: Mutex<menu::Listed>,
 }
 
 /// Finds the system's side, and lets the main window's page call the three commands, on this

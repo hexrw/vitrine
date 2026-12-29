@@ -182,8 +182,7 @@ export const SESSION_READS: readonly string[] = [
   '/api/icons',
   '/api/icons/search',
   '/api/icons/suggest',
-  // The store itself, which a session of this account can open as a file too.
-  '/api/backup',
+  // The tables' names and sizes.
   '/api/data/tables',
   // Settings, skills, logins by name (never a token), remote access's state, the gate's counts.
   '/api/settings',
@@ -279,12 +278,15 @@ export const SESSION_NEVER_READS: readonly string[] = [
   // The store's rows, those conversations among them; `vitrine sql` reads the rest of them.
   '/api/data/tables/:table/rows',
   '/api/data/tables/:table/row',
+  // The same as one archive; `vitrine backup` writes it without a route.
+  '/api/backup',
   // What the owner asked a session on the side, and what stands unsent in a box.
   `${ONE}/asks`,
   `${ONE}/chat/kept-draft`,
   // What the desktop app opens on the owner's screen, and whether it starts at their login.
   '/api/desktop/sessions/:id/folder',
   '/api/desktop/login',
+  '/api/desktop/actions',
   // What every session asks this computer to do, and what the owner lets them.
   '/api/system/requests',
   '/api/system/rules',

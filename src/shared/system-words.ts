@@ -1,7 +1,7 @@
 // A session's request to the desktop app in words, the same on a page, in the menu bar, on a
 // notification and in a terminal (docs/desktop.md, "What a session may ask for"). What the session
 // wrote itself is only ever its `why`.
-import type { SystemAction, SystemPlace, SystemRequest, SystemRule } from './types.ts';
+import type { SavedDraft, SystemAction, SystemPlace, SystemRequest, SystemRule } from './types.ts';
 
 type Asked = Pick<SystemRequest, 'action' | 'place'>;
 
@@ -16,6 +16,7 @@ export function systemAct({ action, place }: Asked): string {
   if (action === 'open-url') return 'Open an address';
   if (action === 'open-folder') return `Open its folder ${IN[place ?? 'files']}`;
   if (action === 'run') return 'Run a saved action';
+  if (action === 'propose') return 'Save an action it wrote';
   return place === 'editor' ? 'Open a file in the editor' : 'Show a file in the file manager';
 }
 
@@ -34,6 +35,20 @@ export function askedRun(target: string): AskedRun | null {
   }
 }
 
+/** What a proposal holds as its target: the action as it would be saved. */
+export type AskedProposal = Pick<SavedDraft, 'name' | 'kind' | 'text' | 'args'>;
+export function askedProposal(target: string): AskedProposal | null {
+  try {
+    const { name, kind, text, args } = JSON.parse(target);
+    return typeof name === 'string' && typeof text === 'string' && Array.isArray(args)
+      ? { name, kind, text, args }
+      : null;
+  } catch {
+    // One that was refused holds the name alone.
+    return null;
+  }
+}
+
 /** `Say hello (to: "World", loud: "yes")`: every value whole, a line end in one shown as `\n`. */
 function runWords(target: string): string {
   const run = askedRun(target);
@@ -44,14 +59,17 @@ function runWords(target: string): string {
 
 /**
  * With what, whole: the address, the folder, the file's path from the session's folder, or the saved
- * action with its values.
+ * action with its values. Of a proposal the name alone: its text is only ever shown whole, on a page.
  */
 export const systemTarget = ({
   action,
   target,
   folder,
-}: Pick<SystemRequest, 'action' | 'target' | 'folder'>): string =>
-  action === 'open-folder' ? folder : action === 'run' ? runWords(target) : target;
+}: Pick<SystemRequest, 'action' | 'target' | 'folder'>): string => {
+  if (action === 'open-folder') return folder;
+  if (action === 'run') return runWords(target);
+  return action === 'propose' ? (askedProposal(target)?.name ?? target) : target;
+};
 
 /** What a rule for a folder or its files fixes: `terminal:/srv/shop`, the place and the folder. */
 function placed(fixed: string): { where: string; folder: string; editor: boolean } {
@@ -61,6 +79,8 @@ function placed(fixed: string): { where: string; folder: string; editor: boolean
 }
 
 const FIXED: Readonly<Record<Exclude<SystemAction, 'run'>, (fixed: string) => string>> = {
+  // No rule is ever made for it.
+  propose: () => 'propose an action',
   'open-url': (host) => `open addresses on ${host}`,
   'open-folder': (fixed) => {
     const { folder, where } = placed(fixed);
@@ -113,7 +133,7 @@ export function systemStands(
           : 'Ready to open'
         : 'Waits for the person';
     case 'denied':
-      return 'Not allowed';
+      return r.action === 'propose' ? 'Dismissed' : 'Not allowed';
     case 'lapsed':
       return 'Lapsed';
     case 'refused':
@@ -121,7 +141,7 @@ export function systemStands(
     case 'cancelled':
       return 'Taken back';
     case 'allowed':
-      if (r.outcome === 'done') return 'Done';
+      if (r.outcome === 'done') return r.action === 'propose' ? 'Saved' : 'Done';
       if (r.outcome) return 'Not done';
       return 'Allowed';
   }

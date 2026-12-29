@@ -6,7 +6,7 @@
 import { expect, test } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { proofOf } from '../src/server/desktop-key.ts';
+import { askProofOf, proofOf } from '../src/server/desktop-key.ts';
 import { EDITORS, FIRST_FOUND, TERMINALS } from '../src/shared/desktop-programs.ts';
 
 const SRC = join(import.meta.dir, '../desktop/src-tauri');
@@ -44,6 +44,17 @@ test('the app reads the proof the server writes', () => {
     'a1'.repeat(16),
     '/api/desktop/sessions/s1/folder',
     '{"folder":"/Users/me/shop"}',
+  );
+  expect(source('proof.rs')).toContain(made);
+});
+
+test('the server reads the proof the app puts beside a request', () => {
+  const made = askProofOf(
+    '07'.repeat(32),
+    'a1'.repeat(16),
+    'POST',
+    '/api/desktop/lease',
+    '{"notifying":true}',
   );
   expect(source('proof.rs')).toContain(made);
 });

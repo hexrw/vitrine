@@ -3,7 +3,7 @@ title: Open Vitrine in its own window
 summary: Add the desktop app, a window of its own for Vitrine, with what waits on you in the menu bar, a panel you open from any program with a shortcut, notifications you can answer, and a session's folder in your own editor or terminal.
 section: Start here
 order: 120
-keywords: [desktop app, quick capture, capture, applescript, osascript, jxa, shortcuts, automation, script, d-bus, dbus, saved action, native app, mac app, linux app, own window, dock, launcher, without a browser, vitrine is not running, start vitrine, close window, quit, menu bar, tray icon, badge, number, needs you panel, floating panel, shortcut, hotkey, global shortcut, wayland, vitrine link, deep link, notifications, notify, allow, deny, turn on notifications, system settings, focus, open in editor, open in vs code, open in zed, open in terminal, show in finder, reveal, file manager, open folder, start at login, autostart, session opens a page, open url, open browser, allow list, let a session open, vitrine system]
+keywords: [desktop app, quick capture, capture, applescript, osascript, jxa, shortcuts, automation, script, d-bus, dbus, saved action, native app, mac app, linux app, own window, dock, launcher, without a browser, vitrine is not running, start vitrine, close window, quit, menu bar, tray icon, badge, number, needs you panel, floating panel, shortcut, hotkey, global shortcut, wayland, vitrine link, deep link, notifications, notify, allow, deny, turn on notifications, system settings, focus, open in editor, open in vs code, open in zed, open in terminal, show in finder, reveal, file manager, open folder, start at login, autostart, session opens a page, open url, open browser, allow list, let a session open, vitrine system, drop a file, drag and drop, file path, screenshot, picture of a window, screen recording, proposed action, propose]
 since: 2026-12
 ---
 
@@ -33,6 +33,7 @@ Vitrine's icon sits in the menu bar (the tray on Linux). The number beside it is
 - The sessions that ask now, each with what it asks. Click one to open it.
 - What else waits, as "more in To do". It opens **To do**.
 - The sessions at work.
+- Under "Actions", the first five of the actions you saved. Click one to run it.
 - "Needs you panel", "Open Vitrine" and "Quit Vitrine".
 
 If your Linux desktop shows no tray icons (GNOME needs its AppIndicator extension), open Vitrine from your launcher again to bring its window back.
@@ -95,6 +96,22 @@ The app finds the editors and terminals you have. To choose another one, open **
 
 In a browser and on a phone there are none of these.
 
+## Drop files on a chat or a terminal
+
+- Drop a file on a chat's message box. A file of the session's folder is added as its path. A picture, or a file from elsewhere, is attached as a copy. A short notice says which it was, with a button that makes it the other.
+- A folder, or a file larger than 10 MB, is added as its path.
+- Drop files on a terminal to type their paths there. Nothing runs until you press Enter.
+
+In a browser a dropped file is always a copy.
+
+## Attach a picture of a window
+
+1. Beside a chat's message box, press **+** and choose **Attach a picture of a window**.
+2. Choose the window in the system's own picker. On Linux you can choose a part of the screen too.
+3. The picture is attached to your message. Nothing is sent until you send it.
+
+Your Mac does not ask for the Screen Recording permission for this. A session cannot ask for a picture.
+
 ## Let a session open something for you
 
 A session can ask to open a page in your browser, its own folder, or a file of that folder. Nothing opens until you say so.
@@ -119,6 +136,13 @@ An action is a script or a command of yours that Vitrine runs when you press **R
 4. Press **Test**. It runs the text for real, and an input you leave empty gets a made-up value.
 5. Press **Save**. **Run** beside the action runs it from then on, and shows what it answered.
 
+You can run it from two other places:
+
+- In the app's window, press ⌘K and type its name. It is in the group "Actions".
+- In the menu bar, click Vitrine's icon and then its name. The menu has the first five. If one failed the last time, the line under it says why.
+
+An action with inputs has three dots after its name, and asks for them first.
+
 It runs as you, with all you may do on this computer, and is stopped after a minute. Save only what you have read and understand. The app has to be open.
 
 On a Mac, the first time an action controls another program, the system asks whether Vitrine may. Allow it, or the action fails. If you refused, open System Settings, Privacy & Security, Automation and turn it on under Vitrine. After an update that rebuilt the app, the system asks again.
@@ -128,6 +152,15 @@ On a Mac, the first time an action controls another program, the system asks whe
 Turn on **Sessions may ask for it** on the action. Every session then sees its name and its inputs, not its text, and can ask you to run it. You see the name and every value, and answer as for a page or a folder. If you allow it for a session or a project, it runs without a question until its text changes, or a program or script it names does, or you turn this off or remove the line under **What sessions may do here**. While you are away it waits, unless you turn on **Also while I am away**.
 
 An action that types or clicks in other programs, or is about passwords or administrator's rights, cannot be turned on for sessions. Nor can a command that names its program without a whole path (write `/usr/bin/say`, not "say"), or a script that hands an input to `do shell script` without `quoted form of`: a session could then have something else run. You can still run it yourself.
+
+### Save an action a session wrote
+
+A session that did something for you in another program can write an action for it. It shows on **To do** under "Proposed actions", and in the session's chat.
+
+1. Read all of its text. Once you run it, it can do whatever you can on this computer.
+2. Press **Save** to keep it, or **Dismiss**.
+
+Save runs nothing. The action is then in **Settings**, **Desktop app**, **Actions**, for you alone: no session can ask for it until you turn on **Sessions may ask for it**. A proposal you leave alone goes after a week.
 
 ## Start it when you log in
 

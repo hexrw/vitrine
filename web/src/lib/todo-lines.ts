@@ -88,6 +88,12 @@ export const itemLine = (item: TodoItem): TodoLine => ({
   item,
 });
 
+const systemLine = (ask: SystemAsk): TodoLine => ({
+  kind: 'system',
+  key: `system-${ask.id}`,
+  ask,
+});
+
 export interface TodoOpen {
   asks: readonly Ask[];
   screens: readonly HostedSession[];
@@ -133,7 +139,12 @@ export function openSections(from: TodoOpen, now: number): TodoSection[] {
     {
       key: 'system',
       label: SYSTEM_ASKS.section,
-      lines: from.system.map((ask) => ({ kind: 'system', key: `system-${ask.id}`, ask })),
+      lines: from.system.filter((ask) => ask.action !== 'propose').map(systemLine),
+    },
+    {
+      key: 'proposed',
+      label: SYSTEM_ASKS.proposed,
+      lines: from.system.filter((ask) => ask.action === 'propose').map(systemLine),
     },
     {
       key: 'automation',

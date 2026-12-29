@@ -366,6 +366,9 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     // The desktop app takes what was allowed, and says what came of it.
     ['POST', '/api/desktop/work/claim'],
     ['POST', '/api/desktop/work/:id/outcome'],
+    // The saved actions in its menu, and the owner's click on one.
+    ['GET', '/api/desktop/actions'],
+    ['POST', '/api/desktop/actions/:id/run'],
   ),
   ...owner(NO_SESSION_LEASES, ['POST', '/api/desktop/lease']),
   ...owner(
@@ -379,6 +382,8 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     ['POST', '/api/data/query'],
     ['GET', '/api/data/tables/:table/rows'],
     ['GET', '/api/data/tables/:table/row'],
+    // All of them at once, the saved actions' texts too.
+    ['GET', '/api/backup'],
   ),
 
   // -------------------------------------------------------------------- this machine, and Settings

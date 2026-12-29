@@ -4,6 +4,7 @@
 import { SAVED_KINDS } from '@shared/saved-actions';
 import type { SavedAction, SavedActionsResponse, SavedDraft } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
+import { useNavigate, useSearch } from '@tanstack/react-router';
 import { ChevronDown } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
@@ -197,8 +198,22 @@ export function SavedActions({ query = '' }: { query?: string }) {
   const here = !isPairedDevice();
   const data = useQuery({ ...savedActionsQuery, enabled: here }).data;
   const [editing, setEditing] = useState<Editing | null>(null);
-  const [running, setRunning] = useState<SavedAction | null>(null);
+  const [picked, setRunning] = useState<SavedAction | null>(null);
+  // The one the address names, until its dialog is closed: the desktop app's menu leads here.
+  const { run } = useSearch({ from: '/settings' });
+  const navigate = useNavigate();
   if (!data) return null;
+  const running = picked ?? data.actions.find((action) => action.id === run) ?? null;
+  const onRan = () => {
+    setRunning(null);
+    if (run) {
+      void navigate({
+        to: '/settings',
+        search: ({ run: _, ...rest }) => rest,
+        replace: true,
+      });
+    }
+  };
   return (
     <section
       aria-label={SAVED_ACTIONS.title}
@@ -233,7 +248,7 @@ export function SavedActions({ query = '' }: { query?: string }) {
           onClose={() => setEditing(null)}
         />
       )}
-      {running && <SavedActionRun action={running} onClose={() => setRunning(null)} />}
+      {running && <SavedActionRun action={running} onClose={onRan} />}
     </section>
   );
 }

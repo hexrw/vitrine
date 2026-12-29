@@ -644,6 +644,9 @@ pub enum Order {
         y: f64,
         file: PathBuf,
     },
+    /// `picture`: the page has a window's picture taken, which under test is one pixel; its size is
+    /// the title.
+    Picture,
     /// `press allow`, `press deny`, `press open` or `press away`: on the last notice.
     Press(Press),
     /// `close`: the main window's close button.
@@ -658,6 +661,7 @@ pub fn order(line: &str) -> Option<Order> {
         ("panel" | "capture", "") => Small::of(word).map(Order::Small),
         ("choose", "") => Some(Order::Choose),
         ("notices", "") => Some(Order::Notices),
+        ("picture", "") => Some(Order::Picture),
         ("programs", "") => Some(Order::Programs),
         ("open", rest) => {
             let (place, session) = rest.split_once(' ')?;
@@ -1342,6 +1346,7 @@ mod tests {
         assert_eq!(order("quit"), Some(Order::Quit));
         assert_eq!(order("choose"), Some(Order::Choose));
         assert_eq!(order("notices"), Some(Order::Notices));
+        assert_eq!(order("picture"), Some(Order::Picture));
         assert_eq!(order("press allow"), Some(Order::Press(Press::Allow)));
         assert_eq!(order("press"), None);
         assert_eq!(order("press always"), None);

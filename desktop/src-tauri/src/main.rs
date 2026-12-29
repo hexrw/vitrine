@@ -4,7 +4,17 @@
 //! chooses (folder.rs), whether the system lets it notify (notifying.rs), and to open a session's
 //! folder or file for the person (system/), and nothing else. The app starts no server or daemon of
 //! its own and stops none (docs/desktop.md).
+mod capture;
+// Compiled for a Mac's tests too, as notices_linux.rs.
+#[cfg(any(target_os = "linux", test))]
+mod capture_linux;
+#[cfg(target_os = "macos")]
+mod capture_mac;
 mod drops;
+#[cfg(target_os = "linux")]
+mod drops_linux;
+#[cfg(target_os = "macos")]
+mod drops_mac;
 mod folder;
 #[cfg(target_os = "macos")]
 mod front;
@@ -80,6 +90,7 @@ struct Desk {
     notifying: notifying::State,
     system: system::State,
     drops: drops::State,
+    capture: capture::State,
     /// A debug build under test (rules::switches).
     test: bool,
 }
@@ -166,7 +177,7 @@ fn main() {
             system::open_session_folder,
             system::show_session_file,
             drops::dropped_files,
-            drops::read_dropped
+            capture::capture_window
         ])
         .on_window_event(|window, event| {
             if let Some(small) = Small::of(window.label()) {
@@ -182,7 +193,6 @@ fn main() {
                     hide(window);
                 }
                 WindowEvent::Focused(true) => desk.look_now(),
-                WindowEvent::DragDrop(event) => drops::on_drag(window.app_handle(), event),
                 _ => {}
             }
         })
@@ -208,7 +218,7 @@ fn set_up(app: &AppHandle, switches: Switches, hidden: bool) -> tauri::Result<()
             rules::install_data(install.as_deref()),
         ),
     };
-    let answer = service::status(&address);
+    let answer = service::status(&address, data.as_deref());
     let said = format!("status {answer:?}");
     let shown = if answer.is_some() {
         Shown::Server
@@ -237,6 +247,7 @@ fn set_up(app: &AppHandle, switches: Switches, hidden: bool) -> tauri::Result<()
         notifying: notifying::State::default(),
         system: system::State::default(),
         drops: drops::State::default(),
+        capture: capture::State::default(),
         test: switches.test,
     };
     desk.say(format_args!("address {}", desk.address));
@@ -248,10 +259,8 @@ fn set_up(app: &AppHandle, switches: Switches, hidden: bool) -> tauri::Result<()
     panel::allow_hiding(app)?;
     folder::allow(app)?;
     system::start(app)?;
-    // Nothing is dropped on it but by a test's order (drops.rs).
-    if app.state::<Desk>().test {
-        drops::allow(app)?;
-    }
+    drops::allow(app)?;
+    capture::allow(app)?;
     // Before the app is done starting: a click on a notice may be what started it.
     notifying::start(app)?;
     open_window(app, shown, !hidden)?;
@@ -400,7 +409,11 @@ fn take_orders(app: &AppHandle) {
                     let call = format!("showSessionFile({session:?}, {file}, {place:?})");
                     page_calls(&app, &call, "opened");
                 }
-                Some(Order::Drop { x, y, file }) => drops::dropped(&app, vec![file], (x, y)),
+                Some(Order::Drop { x, y, file }) => drops::act_out(&app, file, (x, y)),
+                Some(Order::Picture) => {
+                    let call = "captureWindow().then((picture) => picture.byteLength)";
+                    page_calls(&app, call, "captured");
+                }
                 Some(Order::Notices) => page_calls(&app, "askNotices()", "notices"),
                 Some(Order::Press(press)) => {
                     let last = desk.notifying.last.lock().unwrap().clone();
@@ -499,13 +512,13 @@ fn open_window(app: &AppHandle, shown: Shown, visible: bool) -> tauri::Result<()
         Shown::Own => WebviewUrl::App("index.html".into()),
     };
     let loads = app.clone();
-    WebviewWindowBuilder::new(app, MAIN, page)
+    let window = WebviewWindowBuilder::new(app, MAIN, page)
         .title("Vitrine")
         .visible(visible)
         .inner_size(1280.0, 860.0)
         .min_inner_size(420.0, 480.0)
         // Tauri's own handler takes every drag for itself, a text or a picture out of another
-        // program too, and the page hears of none (drops.rs).
+        // program too, and the page hears of none. The app looks on in another way (drops.rs).
         .disable_drag_drop_handler()
         .initialization_script(start_script(app, None)?)
         .on_navigation(move |url| {
@@ -550,6 +563,7 @@ fn open_window(app: &AppHandle, shown: Shown, visible: bool) -> tauri::Result<()
             }
         })
         .build()?;
+    drops::watch(&window);
     Ok(())
 }
 
@@ -694,7 +708,7 @@ fn wait_for_server(app: &AppHandle) {
             if desk.wait.load(Ordering::SeqCst) != mine || desk.shown() != Shown::Own {
                 return;
             }
-            if service::status(&desk.address).is_some() {
+            if service::status(&desk.address, desk.data.as_deref()).is_some() {
                 return load(&app, Shown::Server);
             }
         }
@@ -713,7 +727,7 @@ struct Found {
 #[tauri::command(async)]
 fn retry(app: AppHandle) -> Found {
     let desk = app.state::<Desk>();
-    if service::status(&desk.address).is_some() {
+    if service::status(&desk.address, desk.data.as_deref()).is_some() {
         load(&app, Shown::Server);
     }
     let found = Found {
@@ -739,7 +753,10 @@ fn start_service(app: AppHandle) -> Result<(), String> {
 #[cfg(target_os = "macos")]
 fn reload(app: &AppHandle) {
     let desk = app.state::<Desk>();
-    match (service::status(&desk.address).is_some(), desk.shown()) {
+    match (
+        service::status(&desk.address, desk.data.as_deref()).is_some(),
+        desk.shown(),
+    ) {
         (true, Shown::Server) => {
             if let Some(window) = app.get_webview_window(MAIN) {
                 let _ = window.reload();

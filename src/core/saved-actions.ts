@@ -11,7 +11,9 @@ import { createHash } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 import { and, asc, eq, isNull, like, or, sql } from 'drizzle-orm';
 import { MADE_UP, runsShell, SAVED_ARG_TYPES, SAVED_KINDS } from '../shared/saved-actions.ts';
+import type { AskedProposal } from '../shared/system-words.ts';
 import type {
+  DesktopAction,
   OfferedAction,
   SavedAction,
   SavedArg,
@@ -184,22 +186,32 @@ function byName(text: string): boolean {
   return !program.startsWith('/') || program.endsWith('/env');
 }
 
-export function neverForSessions({
-  kind,
-  text,
-  args = [],
-}: Pick<SavedDraft, 'text'> & Partial<Pick<SavedDraft, 'kind' | 'args'>>): string | null {
+function unfitText(text: string): 'hands' | 'rights' | 'made' | null {
   const low = text.toLowerCase();
   if (
     HANDS.some((word) => low.includes(word)) ||
     (low.includes('system events') && HANDS_BESIDE.some((word) => low.includes(word)))
   ) {
+    return 'hands';
+  }
+  if (RIGHTS.test(text)) return 'rights';
+  return MADE_AS_IT_RUNS.test(text) ? 'made' : null;
+}
+
+/** Why sessions cannot ask for it, for the owner; null when they may be let. */
+export function neverForSessions({
+  kind,
+  text,
+  args = [],
+}: Pick<SavedDraft, 'text'> & Partial<Pick<SavedDraft, 'kind' | 'args'>>): string | null {
+  const unfit = unfitText(text);
+  if (unfit === 'hands') {
     return 'It types or clicks in other programs, so sessions cannot ask for it. You can still run it.';
   }
-  if (RIGHTS.test(text)) {
+  if (unfit === 'rights') {
     return 'It is about passwords, the system’s settings or administrator’s rights, so sessions cannot ask for it. You can still run it.';
   }
-  if (MADE_AS_IT_RUNS.test(text)) {
+  if (unfit === 'made') {
     return 'It runs a text that is made only as it runs, so sessions cannot ask for it. You can still run it.';
   }
   // A rule takes any value, so one that a shell reads as it is would be any command.
@@ -262,6 +274,60 @@ export function checkDraft(said: unknown): SavedDraft | string {
   const never = sessions ? neverForSessions(runs) : null;
   if (never) return never;
   return { name, about, ...runs, sessions, whileAway: sessions && given.whileAway === true };
+}
+
+// ------------------------------------------------------------------ a proposal
+
+/** More than this nobody reads through before they press Save. */
+export const PROPOSED_LINES = 200;
+export const PROPOSED_MAX = 8000;
+
+/**
+ * An action a session wrote for the owner to read and save, checked; a text is why they are not
+ * asked. What it names as its own rights is dropped: an action is offered to sessions by the owner's
+ * switch in Settings alone.
+ */
+export function checkProposal(
+  {
+    target,
+    kind,
+    text,
+    args,
+  }: { target?: unknown; kind?: unknown; text?: unknown; args?: unknown },
+  platform?: NodeJS.Platform,
+): AskedProposal | string {
+  const draft = checkDraft({ name: target, kind, text, args });
+  if (typeof draft === 'string') return draft;
+  if (!kindsOn(platform).includes(draft.kind)) {
+    return `${SAVED_KINDS[draft.kind].name} does not run on this computer.`;
+  }
+  if (draft.text.length > PROPOSED_MAX || draft.text.split('\n').length > PROPOSED_LINES) {
+    return `The person reads all of it first: at most ${PROPOSED_LINES} lines and ${PROPOSED_MAX} characters.`;
+  }
+  if (UNSEEN_IN_VALUE.test(draft.text)) return 'Its text holds characters that cannot be seen.';
+  if (unfitText(draft.text)) {
+    return 'A text that types or clicks in other programs, is about passwords, the system’s settings or administrator’s rights, or runs one made only as it runs is not passed on. Say in your reply what it would do.';
+  }
+  return { name: draft.name, kind: draft.kind, text: draft.text, args: draft.args };
+}
+
+/** Keeps a proposal the owner said yes to, for no session; the name it got, or why it is not kept. */
+export function saveProposal(
+  db: Db,
+  proposal: AskedProposal,
+  now = Date.now(),
+): { name: string } | string {
+  return atomic(db, () => {
+    // Another action's name is no reason to lose it, and is for no session to hear of.
+    let name = proposal.name;
+    for (let n = 2; taken(db, name); n++) {
+      name = `${proposal.name.slice(0, NAME_MAX - 5).trimEnd()} (${n})`;
+    }
+    const draft = checkDraft({ ...proposal, name });
+    if (typeof draft === 'string') return draft;
+    const saved = addSaved(db, draft, now);
+    return typeof saved === 'string' ? saved : { name: saved.name };
+  });
 }
 
 // -------------------------------------------------------------------- the values
@@ -382,6 +448,37 @@ export const listSaved = (db: Db): SavedAction[] =>
 export function savedById(db: Db, id: string): SavedAction | null {
   const row = db.select().from(t.systemActions).where(eq(t.systemActions.id, id)).get();
   return row ? actionOf(row) : null;
+}
+
+/** How many of them the desktop app's menu lists. */
+export const MENU_MAX = 5;
+
+/** The first by name of those that run on this computer, for that menu. */
+export function menuActions(db: Db, platform?: NodeJS.Platform): DesktopAction[] {
+  const kinds = kindsOn(platform);
+  return listSaved(db)
+    .filter(({ kind }) => kinds.includes(kind))
+    .slice(0, MENU_MAX)
+    .map(({ id, name, args, lastRun }) => ({
+      id,
+      name,
+      asks: args.length > 0,
+      failed:
+        lastRun && lastRun.outcome !== 'done'
+          ? (lastRun.say ?? '')
+              .replace(/[\p{C}\p{Z}]+/gu, ' ')
+              .trim()
+              .slice(0, FAILED_MAX)
+          : null,
+    }));
+}
+const FAILED_MAX = 80;
+
+/** Another word for another such list. It gives nothing of it away: the ids in it are guessed by nobody. */
+export function menuMark(db: Db, platform?: NodeJS.Platform): string | null {
+  const actions = menuActions(db, platform);
+  if (actions.length === 0) return null;
+  return createHash('sha256').update(JSON.stringify(actions)).digest('hex').slice(0, 16);
 }
 
 /** Those a session may ask for. One that became unfit for it, whatever its row says, is none. */

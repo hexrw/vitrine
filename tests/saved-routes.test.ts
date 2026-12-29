@@ -22,6 +22,7 @@ import { NO_APP_RUNS_NONE, SERVER_RUNS_NONE, savedRoutes } from '../src/server/s
 import { OUTPUT_MAX, RUNS_MAX, SavedRuns, TAKEN_WITHIN_MS } from '../src/server/saved-runs.ts';
 import { systemRoutes } from '../src/server/system-routes.ts';
 import type { DesktopWorkResponse, SavedAction, SavedWork } from '../src/shared/types.ts';
+import { asApp, NONCE } from './desktop-proof.ts';
 import { deviceRequest } from './device-request.ts';
 
 const dir = realpathSync(mkdtempSync(join(tmpdir(), 'vsvr-')));
@@ -65,14 +66,18 @@ desktopRoutes(server, db, {
   socket: join(dir, 'none.sock'),
 });
 
-const NONCE = { 'X-Vitrine-Nonce': 'ab'.repeat(16) };
 const call = async (method: string, path: string, payload?: object, headers = {}) => {
+  const said = payload && JSON.stringify(payload);
   const res = await server.request(
     path,
     {
       method,
-      headers: { ...(payload ? { 'content-type': 'application/json' } : {}), ...headers },
-      body: payload ? JSON.stringify(payload) : undefined,
+      headers: {
+        ...(payload ? { 'content-type': 'application/json' } : {}),
+        ...(path.startsWith('/api/desktop/') ? asApp(method, path, said) : {}),
+        ...headers,
+      },
+      body: said,
     },
     { requestIP: () => ({ address: '127.0.0.1', port: 50_001 }), port: 4747 },
   );
@@ -82,8 +87,8 @@ const call = async (method: string, path: string, payload?: object, headers = {}
 };
 const claim = async () => {
   const path = '/api/desktop/work/claim';
-  const { body, res, text } = await call('POST', path, undefined, NONCE);
-  const proof = proofOf(desktopKey(), NONCE['X-Vitrine-Nonce'], path, text);
+  const { body, res, text } = await call('POST', path);
+  const proof = proofOf(desktopKey(), NONCE, path, text);
   expect(res.headers.get('X-Vitrine-Proof')).toBe(proof);
   return (body as DesktopWorkResponse).work;
 };

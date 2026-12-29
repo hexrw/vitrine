@@ -163,7 +163,12 @@ pub fn step(app: &AppHandle, seen: &Seen) {
         lease.due(notifies, now)
     };
     if let Some(notifies) = due {
-        if service::tell(&desk.address, Word::Notifies(notifies), service::LIMIT) {
+        if service::tell(
+            &desk.address,
+            desk.data.as_deref(),
+            Word::Notifies(notifies),
+            service::LIMIT,
+        ) {
             let news = state.lease.lock().unwrap().told(notifies, now);
             if news {
                 desk.say(format_args!("notifies {notifies}"));
@@ -218,7 +223,8 @@ pub fn pressed(app: &AppHandle, key: String, press: Press) {
                     allow: *allow,
                     whole,
                 };
-                let taken = service::tell(&desk.address, word, service::LIMIT);
+                let taken =
+                    service::tell(&desk.address, desk.data.as_deref(), word, service::LIMIT);
                 desk.say(format_args!("answer taken {taken}"));
                 desk.look_now();
                 // Something else is asked now, or nothing: the page shows what.
@@ -236,7 +242,7 @@ pub fn stop(app: &AppHandle) {
     let desk = app.state::<Desk>();
     let state = &desk.notifying;
     state.sender().clear();
-    service::tell(&desk.address, Word::Leaves, PARTING);
+    service::tell(&desk.address, desk.data.as_deref(), Word::Leaves, PARTING);
 }
 
 /// How the system stands to the app's notifications, for the main window's page (Settings, Desktop

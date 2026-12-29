@@ -11161,6 +11161,11 @@ export interface DesktopStatusResponse {
   notify?: DesktopNotify;
   /** How many allowed requests of sessions wait to be done: the app then claims them, one by one. */
   work?: number;
+  /**
+   * Another word once the menu's saved actions are others (GET /api/desktop/actions), and nothing
+   * more: every session can read this. Null for none.
+   */
+  saved?: string | null;
 }
 
 /** The settings behind the desktop app's notifications. */
@@ -11241,6 +11246,23 @@ export interface DesktopFolderResponse {
  */
 export interface DesktopLoginResponse {
   open: boolean;
+}
+
+/**
+ * GET /api/desktop/actions, with a proof as the folder: the owner's saved actions the menu bar item
+ * lists, asked for when the status has another `saved` than before. No session reads it.
+ */
+export interface DesktopActionsResponse {
+  actions: DesktopAction[];
+}
+
+export interface DesktopAction {
+  id: string;
+  name: string;
+  /** It has inputs: a page asks for them before it runs. */
+  asks: boolean;
+  /** Why its last run failed, in one short line; null when it did not. */
+  failed: string | null;
 }
 
 export interface DesktopAsking extends DesktopSession {
@@ -11797,9 +11819,10 @@ export interface ComputerRevokeResponse extends ComputersResponse {
 
 /**
  * The named actions a session may ask for (docs/desktop.md, "What a session may ask for"); `run`: one
- * the owner saved and marked for sessions ("Saved actions").
+ * the owner saved and marked for sessions ("Saved actions"); `propose`: that they save one it wrote,
+ * which runs nothing.
  */
-export type SystemAction = 'open-url' | 'open-folder' | 'show-file' | 'run';
+export type SystemAction = 'open-url' | 'open-folder' | 'show-file' | 'run' | 'propose';
 export type SystemPlace = 'editor' | 'terminal' | 'files';
 /** `allowed`: by the owner or a rule; `refused`: by Vitrine, before anyone was asked. */
 export type SystemState = 'waiting' | 'allowed' | 'denied' | 'lapsed' | 'refused' | 'cancelled';
@@ -11819,7 +11842,8 @@ export interface SystemRequest {
   place: SystemPlace | null;
   /**
    * The whole address, or the file's path from the session's folder; '' for the folder itself. For a
-   * saved action its name and values as JSON, which `systemTarget` puts in words.
+   * saved action its name and values as JSON, and for a proposal the whole action
+   * (`askedProposal`), both of which `systemTarget` puts in words.
    */
   target: string;
   /** The session's folder; '' for an address and a saved action. */
@@ -11904,8 +11928,12 @@ export interface SystemRulesResponse {
 export interface SystemAgentRequest {
   action: SystemAction;
   place?: SystemPlace;
-  /** For `run`: the saved action's name. */
+  /** For `run`: the saved action's name; for `propose`: the one it would have. */
   target?: string;
+  /** For `propose`: what would run. */
+  kind?: SavedKind;
+  text?: string;
+  args?: SavedArg[];
   /** For `run`: its inputs by name. */
   values?: Record<string, string>;
   why?: string;
