@@ -10,8 +10,8 @@
     "window-controls-overlay",
     "standalone"
   ],
-  "background_color": "#f2f2f7",
-  "theme_color": "#f2f2f7",
+  "background_color": "#efeff3",
+  "theme_color": "#efeff3",
   "icons": [
     {
       "src": "/favicon.svg",

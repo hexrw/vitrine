@@ -61,7 +61,7 @@ export function ContextMeter({
       title={[label, contextMeaning(figure.step), CONTEXT.why].filter(Boolean).join('\n')}
       data-context-meter={figure.step}
       className={cn(
-        'inline-flex shrink-0 items-center gap-1 font-mono text-xs tabular-nums leading-none',
+        'inline-flex shrink-0 items-center gap-1 text-xs tabular-nums leading-none',
         // The bar's: the parts after the tokens wrap out of sight before the title is cut.
         wide && 'h-4 min-w-14 shrink-[9999] flex-wrap overflow-hidden whitespace-nowrap',
         CONTEXT_INK[quiet ? 'calm' : figure.step],

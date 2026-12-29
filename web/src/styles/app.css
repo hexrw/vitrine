@@ -8,7 +8,7 @@
 @custom-variant phone (&:where([data-phone] *));
 
 /*
- * Vitrine: stock shadcn/ui components, themed as a developer's editor.
+ * Vitrine: stock shadcn/ui components, themed close to the system they run on: iOS and macOS.
  *
  * The registry files in components/ui stay as the shadcn CLI writes them. The
  * look comes from here: the tokens shadcn reads (background, popover, border,
@@ -18,14 +18,15 @@
  *
  * Three surfaces: the frame (the column, the bars), the page the work is on, and what floats
  * (menus, dialogs, toasts). One line divides them; only what floats casts a shadow. Buttons are
- * ink. Colour says a state and nothing else: orange is waiting on you, green is working, red
- * failed; the accent is links, the focus ring, a selection and what is unread. Words are set in
- * the sans face, what a machine says (a path, a command, an id, a time, a cost) in the mono one.
+ * ink. Colour says a state: orange is waiting on you, green is working, red failed; the accent is
+ * links, the focus ring, a selection and what is unread. The one colour besides is identity: a
+ * session's icon, and its card in the Sessions list. Words are set in the system's sans face, what a
+ * machine reads too (a path, a command, an id, code) in its mono one.
  * Light and dark follow the owner's theme setting (the class `dark` on <html>, set before first
  * paint by index.html); reduced motion and more contrast are honoured at the end of this file.
  */
 :root {
-  --radius: 0.375rem;
+  --radius: 0.5rem;
 
   /* Motion: only what opens or closes moves, and nothing waits for it. */
   --ease-spring: cubic-bezier(0.2, 0, 0, 1);
@@ -38,52 +39,52 @@
 
   /* The three surfaces: the frame (--glass, --sidebar), the page, what floats (--glass-thick). */
   --background: #ffffff;
-  --foreground: #161a18;
+  --foreground: #1d1d1f;
   --card: #ffffff;
-  --card-foreground: #161a18;
+  --card-foreground: #1d1d1f;
   --popover: var(--glass-thick);
   --popover-foreground: var(--glass-ink);
   /* A filled button is ink: the one primary of a view, with no colour spent on it. */
-  --primary: #1f2422;
+  --primary: #1d1d1f;
   --primary-foreground: #ffffff;
-  --secondary: rgb(22 40 32 / 0.06);
-  --secondary-foreground: #161a18;
-  --muted: #eff1f0;
-  --muted-foreground: #5a625e;
-  --accent: rgb(22 40 32 / 0.06);
-  --accent-foreground: #161a18;
+  --secondary: rgb(118 118 128 / 0.12);
+  --secondary-foreground: #1d1d1f;
+  --muted: #ececf0;
+  --muted-foreground: #59595f;
+  --accent: rgb(118 118 128 / 0.12);
+  --accent-foreground: #1d1d1f;
   --destructive: #b8242a;
   /* A failure or a refusal as a pill: the red as a pale wash, its words in a red that holds 4.5:1. */
   --destructive-wash: #fdeceb;
   --destructive-ink: #9c1c22;
-  --border: #e2e6e4;
-  --input: #c9d0cc;
-  --ring: #2068d8;
+  --border: #e3e3e8;
+  --input: #c9c9cf;
+  --ring: #0071e3;
 
   /* The greys of a control at rest and pressed, a hovered row and an open one. */
-  --fill: rgb(22 40 32 / 0.06);
-  --fill-strong: rgb(22 40 32 / 0.11);
+  --fill: rgb(118 118 128 / 0.12);
+  --fill-strong: rgb(118 118 128 / 0.17);
   /* A chosen chip or a selection: the accent as a tint, its label in a blue that holds 4.5:1 on it. */
-  --tint: rgb(32 104 216 / 0.1);
-  --tint-ink: #1a56b4;
+  --tint: rgb(0 113 227 / 0.1);
+  --tint-ink: #0053ad;
 
-  --segment: rgb(22 40 32 / 0.06);
+  --segment: rgb(118 118 128 / 0.12);
   --segment-thumb: #ffffff;
-  --segment-shadow: 0 0 0 1px rgb(22 40 32 / 0.14);
+  --segment-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.08), 0 1px 3px rgb(0 0 0 / 0.12);
   /* Not `none`: inside a box-shadow list it would drop the rings drawn with it. */
   --card-shadow: 0 0 #0000;
-  --lift-shadow: 0 8px 24px -8px rgb(12 24 18 / 0.2);
+  --lift-shadow: 0 8px 24px -8px rgb(0 0 0 / 0.2);
 
   /*
    * One card (the `card` utility below): its line, its one corner and its two paddings. It stands
    * on the page in the page's own colour, told from it by the line alone. A card inside a card
    * takes --card-nested, one step off.
    */
-  --card-edge: #e2e6e4;
-  --card-edge-inner: #dbe0dd;
-  --card-nested: #f7f8f7;
-  --card-nested-line: #e2e6e4;
-  --card-radius: 0.5rem;
+  --card-edge: #e3e3e8;
+  --card-edge-inner: #dbdbe1;
+  --card-nested: #f7f7f9;
+  --card-nested-line: #e3e3e8;
+  --card-radius: 0.75rem;
 
   /*
    * The frame's measures. Every bar is one height, so the column's head and the page's line up. A
@@ -106,47 +107,47 @@
    * --glass-thick and its kin what floats over it. All opaque: nothing behind is worth seeing
    * through words.
    */
-  --glass: #f5f7f6;
+  --glass: #efeff3;
   --glass-thick: #ffffff;
   --glass-form: #ffffff;
   --glass-sheet: #ffffff;
   --glass-edge: #0000;
-  --glass-line: #d9dedb;
+  --glass-line: #dadae0;
   --glass-shadow: 0 0 #0000;
-  --glass-ink: #161a18;
-  --glass-ink-soft: #525a56;
+  --glass-ink: #1d1d1f;
+  --glass-ink-soft: #4d4d53;
   --glass-blur: none;
   --glass-blur-thick: none;
-  --scrim: rgb(12 20 16 / 0.32);
-  --accent-selection: #2068d833;
+  --scrim: rgb(0 0 0 / 0.3);
+  --accent-selection: #0071e333;
   --accent-wash: var(--tint);
 
   --raised: #ffffff;
   --stage: #000000;
-  --stage-foreground: #f2f5f3;
-  --stage-muted: #c3cac6;
+  --stage-foreground: #f5f5f7;
+  --stage-muted: #c7c7cc;
   --stage-border: rgb(255 255 255 / 0.16);
 
-  --link: #1d5fc6;
+  --link: #0062c4;
   --busy: #1f9d55;
   --waiting: #e06c00;
   --waiting-wash: #fdf1e3;
   /* The edge of what waits, the one lifted thing on a page: seen before it is read, both themes. */
   --waiting-edge: color-mix(in srgb, var(--mark-waiting) 60%, var(--input));
   --waiting-ink: #8a4300;
-  --idle: #7b847f;
-  --ended: #c3cac6;
+  --idle: #7c7c84;
+  --ended: #c7c7cc;
   /* The state marks: each at least 3:1 against every row background, told apart by shape as well.
      What works is green, what waits on you orange, everything else grey. */
   --mark-busy: #1b8a4a;
   --mark-waiting: #c45a00;
-  --mark-quiet: #717a75;
+  --mark-quiet: #6e6e76;
 
   /* Code (components/code-block.tsx, lib/code.ts): its surface and its tokens' colours, each at
      least 4.5:1 on --code-bg. */
-  --code-bg: #f7f8f7;
-  --code-plain: #161a18;
-  --code-comment: #5f6863;
+  --code-bg: #f7f7f9;
+  --code-plain: #1d1d1f;
+  --code-comment: #5f5f66;
   --code-keyword: #a8236b;
   --code-string: #11683a;
   --code-constant: #0b57b0;
@@ -158,11 +159,11 @@
   --code-inserted: #11683a;
   --code-deleted: #b0222f;
 
-  --chart-1: #2068d8;
+  --chart-1: #0071e3;
   --chart-2: #1f9d55;
   --chart-3: #e06c00;
-  --chart-4: #7b847f;
-  --chart-5: #c3cac6;
+  --chart-4: #7c7c84;
+  --chart-5: #c7c7cc;
 
   /* The column is the frame: its rows read in ink, the chosen one stands on the grey fill. */
   --sidebar: var(--glass);
@@ -179,65 +180,65 @@
 
 /* The owner chose dark, or the system is dark while the theme follows it. */
 :root.dark {
-  --background: #121513;
-  --foreground: #e8ecea;
-  --card: #121513;
-  --card-foreground: #e8ecea;
-  --primary: #e8ecea;
-  --primary-foreground: #121513;
-  --secondary: rgb(220 240 230 / 0.08);
-  --secondary-foreground: #e8ecea;
-  --muted: #1d211f;
-  --muted-foreground: #9da6a1;
-  --accent: rgb(220 240 230 / 0.08);
-  --accent-foreground: #e8ecea;
-  --destructive: #ff7b72;
+  --background: #1c1c1e;
+  --foreground: #f0f0f3;
+  --card: #1c1c1e;
+  --card-foreground: #f0f0f3;
+  --primary: #f0f0f3;
+  --primary-foreground: #1c1c1e;
+  --secondary: rgb(120 120 128 / 0.22);
+  --secondary-foreground: #f0f0f3;
+  --muted: #28282b;
+  --muted-foreground: #b2b2ba;
+  --accent: rgb(120 120 128 / 0.22);
+  --accent-foreground: #f0f0f3;
+  --destructive: #ff8f88;
   --destructive-wash: #38191a;
   --destructive-ink: #ffa19a;
-  --border: #272c29;
-  --input: #3d4440;
-  --ring: #5b9dff;
+  --border: #323236;
+  --input: #48484d;
+  --ring: #2f95ff;
 
-  --fill: rgb(220 240 230 / 0.08);
-  --fill-strong: rgb(220 240 230 / 0.14);
-  --tint: rgb(91 157 255 / 0.18);
-  --tint-ink: #a3c8ff;
+  --fill: rgb(120 120 128 / 0.22);
+  --fill-strong: rgb(120 120 128 / 0.3);
+  --tint: rgb(10 132 255 / 0.24);
+  --tint-ink: #a6d1ff;
 
-  --segment: rgb(220 240 230 / 0.08);
-  --segment-thumb: #363c39;
+  --segment: rgb(120 120 128 / 0.22);
+  --segment-thumb: #515156;
   --segment-shadow: 0 0 #0000;
   --lift-shadow: 0 8px 24px -8px rgb(0 0 0 / 0.7);
-  --card-edge: #272c29;
-  --card-edge-inner: #323834;
-  --card-nested: #191d1b;
-  --card-nested-line: #2c322f;
+  --card-edge: #323236;
+  --card-edge-inner: #3b3b40;
+  --card-nested: #252528;
+  --card-nested-line: #38383c;
 
-  --glass: #0b0d0c;
-  --glass-thick: #1b1f1d;
-  --glass-form: #1b1f1d;
-  --glass-sheet: #1b1f1d;
-  --glass-line: #343a37;
-  --glass-ink: #e8ecea;
-  --glass-ink-soft: #abb4af;
+  --glass: #141416;
+  --glass-thick: #2c2c2e;
+  --glass-form: #2c2c2e;
+  --glass-sheet: #2c2c2e;
+  --glass-line: #3b3b40;
+  --glass-ink: #f0f0f3;
+  --glass-ink-soft: #bcbcc4;
   --scrim: rgb(0 0 0 / 0.55);
-  --accent-selection: #5b9dff4d;
+  --accent-selection: #2f95ff4d;
 
-  --raised: #1b1f1d;
+  --raised: #2c2c2e;
 
-  --link: #7cb1ff;
+  --link: #74b8ff;
   --busy: #3ecf7f;
   --waiting: #ff9a3d;
-  --waiting-wash: #2a1f13;
+  --waiting-wash: #33261a;
   --waiting-ink: #ffc188;
-  --idle: #838c87;
-  --ended: #454c48;
+  --idle: #8e8e96;
+  --ended: #48484d;
   --mark-busy: #3ecf7f;
   --mark-waiting: #ff9a3d;
-  --mark-quiet: #838c87;
+  --mark-quiet: #9c9ca4;
 
-  --code-bg: #181c1a;
-  --code-plain: #e8ecea;
-  --code-comment: #98a19c;
+  --code-bg: #232326;
+  --code-plain: #f0f0f3;
+  --code-comment: #a0a0a8;
   --code-keyword: #ff85c0;
   --code-string: #86dc9a;
   --code-constant: #80bdff;
@@ -249,11 +250,11 @@
   --code-inserted: #86dc9a;
   --code-deleted: #ff9d94;
 
-  --chart-1: #5b9dff;
+  --chart-1: #2f95ff;
   --chart-2: #3ecf7f;
   --chart-3: #ff9a3d;
-  --chart-4: #838c87;
-  --chart-5: #454c48;
+  --chart-4: #8e8e96;
+  --chart-5: #48484d;
 
   color-scheme: dark;
 }
@@ -303,16 +304,16 @@
   --accent-selection: #ff66904d;
 }
 :root[data-accent="graphite"] {
-  --ring: #5a625e;
-  --tint: rgb(22 40 32 / 0.12);
-  --tint-ink: #2a302d;
-  --accent-selection: #5a625e33;
+  --ring: #5f5f66;
+  --tint: rgb(118 118 128 / 0.16);
+  --tint-ink: #2c2c2e;
+  --accent-selection: #5f5f6633;
 }
 :root.dark[data-accent="graphite"] {
-  --ring: #abb4af;
-  --tint: rgb(220 240 230 / 0.17);
-  --tint-ink: #e8ecea;
-  --accent-selection: #abb4af4d;
+  --ring: #b2b2ba;
+  --tint: rgb(120 120 128 / 0.32);
+  --tint-ink: #f0f0f3;
+  --accent-selection: #b2b2ba4d;
 }
 
 /*
@@ -374,18 +375,47 @@
 }
 
 /*
- * The Sessions list's rows (List density, `data-list-density`; features/terminal/session-list.tsx).
- * Compact, the default, gives a second line to a row that has something to say; Comfortable gives
- * every row one, and its height.
+ * The Sessions list: a card for each session (the `session-card` utility below;
+ * features/terminal/session-card.tsx). Its colour is --session-tint, set on the card from the
+ * session's own mark (lib/session-tint.ts), laid over --session-card by the shares here: they are
+ * identity, never a state. Every ink on it holds 4.5:1 and every mark 3:1, with each colour of the
+ * icon palette, at rest, hovered and open, in both themes (lib/session-tint.test.ts).
+ * List density (`data-list-density`): Compact, the default, gives a second line to a card that has
+ * something to say; Comfortable gives every card one, and its height.
  */
 :root {
-  --list-row-h: var(--row-h);
-  --list-radius: 0.25rem;
-  /* Where the words of what stands under a row start: past the gutter, as the row's own. */
-  --list-indent: calc(var(--gutter-w) + 0.5rem);
+  --session-card: #ffffff;
+  --session-tint-rest: 6%;
+  --session-tint-hover: 10%;
+  --session-tint-open: 18%;
+  --session-edge: rgb(0 0 0 / 0.05);
+  --session-one-h: 2.25rem;
+  --session-two-h: 3.25rem;
+  --session-icon: 1.125rem;
+  --session-gap: 0.25rem;
+  --session-pad: 0.625rem;
+  --list-row-h: var(--session-one-h);
+  --list-radius: 0.625rem;
+  /* Where the words of what stands under a card start: as the card's own, past its icon. */
+  --list-indent: calc(var(--session-pad) + var(--session-icon) + 0.5rem);
+}
+:root.dark {
+  --session-card: #222225;
+  --session-tint-rest: 7%;
+  --session-tint-hover: 12%;
+  --session-tint-open: 18%;
+  --session-edge: rgb(255 255 255 / 0.05);
+}
+:root[data-phone] {
+  --session-one-h: 3.125rem;
+  --session-two-h: 4.125rem;
+  --session-icon: 1.375rem;
+  --session-gap: 0.5rem;
+  --session-pad: 0.75rem;
+  --list-radius: 0.875rem;
 }
 :root[data-list-density="comfortable"] {
-  --list-row-h: var(--row-two-h);
+  --list-row-h: var(--session-two-h);
 }
 
 /* Text size: the root font size, as a share of the browser's own, so its setting still counts. */
@@ -429,15 +459,18 @@
 }
 
 @theme inline {
-  --font-sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+  /* The system's own face on Apple devices (San Francisco, and Menlo where a page cannot have SF
+     Mono); elsewhere the bundled one (fonts.css), which no Apple device fetches. */
+  --font-sans: -apple-system, BlinkMacSystemFont, "IBM Plex Sans", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, "IBM Plex Mono", Consolas, monospace;
 
-  /* 4 for what sits inside a control, 6 for controls and rows, 8 for what holds them. */
+  /* 6 for what sits inside a control and for a line, 8 for a control, 10 and 12 for what holds them,
+     16 for a sheet: a corner inside another is the smaller one. */
   --radius-sm: calc(var(--radius) - 2px);
   --radius-md: var(--radius);
   --radius-lg: calc(var(--radius) + 2px);
-  --radius-xl: calc(var(--radius) + 2px);
-  --radius-2xl: calc(var(--radius) + 2px);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
 
   --ease-spring: var(--ease-spring);
   --ease-out-soft: var(--ease-out-soft);
@@ -517,10 +550,12 @@
   --text-lg--line-height: 1.5rem;
   --font-weight-medium: 600;
 }
-/* A phone is held further from the eye and read with a thumb on it: one step up. */
+/* A phone is held further from the eye and read with a thumb on it: 13, 15 and 16. */
 :root[data-phone] {
-  --text-sm: 0.875rem;
-  --text-base: 0.9375rem;
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.125rem;
+  --text-sm: 0.9375rem;
+  --text-base: 1rem;
   --bar-h: 3rem;
   --gutter-w: 1.5rem;
   --row-h: 2.75rem;
@@ -534,8 +569,8 @@
 @theme {
   --shadow-xs: 0 0 #0000;
   --shadow-sm: 0 0 #0000;
-  --shadow-md: 0 6px 20px -6px rgb(12 24 18 / 0.2), 0 1px 3px rgb(12 24 18 / 0.08);
-  --shadow-lg: 0 20px 48px -16px rgb(12 24 18 / 0.32), 0 2px 8px rgb(12 24 18 / 0.1);
+  --shadow-md: 0 8px 28px -6px rgb(0 0 0 / 0.18), 0 1px 3px rgb(0 0 0 / 0.08);
+  --shadow-lg: 0 24px 60px -16px rgb(0 0 0 / 0.32), 0 2px 8px rgb(0 0 0 / 0.1);
 }
 
 /*
@@ -610,6 +645,40 @@
 }
 
 /*
+ * A session's card in the Sessions list. At rest its colour is only just there, with a hairline to
+ * set it off the frame; hovered it is a little stronger; open it is stronger still and wears a ring
+ * of the same colour, as a sidebar's chosen row. One that waits on the owner wears the ring of what
+ * waits, whatever its colour. Chosen for an action on several, it takes the accent's colour.
+ */
+@utility session-card {
+  --session-share: var(--session-tint-rest);
+  border-radius: var(--list-radius);
+  background-color: color-mix(
+    in srgb,
+    var(--session-tint, var(--icon-slate)) var(--session-share),
+    var(--session-card)
+  );
+  box-shadow: inset 0 0 0 1px var(--session-edge);
+  @media (hover: hover) {
+    &:hover {
+      --session-share: var(--session-tint-hover);
+    }
+  }
+  &[data-needs="true"] {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mark-waiting) 50%, transparent);
+  }
+  &[data-active="true"] {
+    --session-share: var(--session-tint-open);
+    box-shadow: inset 0 0 0 1px
+      color-mix(in srgb, var(--session-tint, var(--icon-slate)) 45%, transparent);
+  }
+  &[data-chosen="true"] {
+    background-color: color-mix(in srgb, var(--ring) var(--session-tint-open), var(--session-card));
+    box-shadow: inset 0 0 0 1px var(--ring);
+  }
+}
+
+/*
  * The page's column (components/page-frame.tsx): its gutter is the header's, so the header's edge,
  * the Sessions and Skills panes' edges and a page's content start on one line; 16 px on a phone.
  */
@@ -627,10 +696,10 @@
  * place tell a title, not size. Leading, tracking and weight yield to an explicit `leading-*`,
  * `tracking-*` or `font-*` on the same element.
  */
-/* What a machine says beside a line's words: a time, a path, an id, a cost, a count of lines. */
+/* What stands beside a line's words: a time, a cost, a count. Its figures are of one width; a path, a
+   branch or an id beside words takes `font-mono` as well. */
 @utility fact {
   color: var(--muted-foreground);
-  font-family: var(--font-mono);
   font-size: var(--text-xs);
   line-height: 1rem;
   font-variant-numeric: tabular-nums;
@@ -673,6 +742,12 @@
   border-bottom: 1px solid var(--glass-line);
   background: var(--glass);
   color: var(--glass-ink);
+}
+
+/* The list's bar stands on the list's own ground, with no line under it: one sidebar from top to
+   bottom, and on a phone a page that opens with its name. */
+[data-list-bar] {
+  border-bottom-color: transparent;
 }
 
 @layer base {
@@ -719,7 +794,7 @@
   [data-slot="select-trigger"],
   [data-slot="input"],
   [data-slot="textarea"] {
-    --radius: 0.375rem;
+    --radius: 0.5rem;
   }
   /* An empty checkbox is its edge: the state marks' grey, 3:1 on the page and on a card. */
   [data-slot="checkbox"] {
@@ -831,7 +906,7 @@
     -webkit-backdrop-filter: var(--glass-blur-thick);
     backdrop-filter: var(--glass-blur-thick);
   }
-  /* Menus and lists: 8 px round rows of 4. */
+  /* Menus and lists: 12 px round rows of 8, a 4 px inset between them. */
   [data-slot="popover-content"],
   [data-slot="dropdown-menu-content"],
   [data-slot="context-menu-content"],
@@ -839,7 +914,7 @@
   [data-slot="context-menu-sub-content"],
   [data-slot="select-content"],
   [data-slot="hover-card-content"] {
-    --radius: 0.5rem;
+    --radius: 0.75rem;
   }
   [data-slot="dropdown-menu-item"],
   [data-slot="context-menu-item"],
@@ -851,14 +926,14 @@
   [data-slot="context-menu-sub-trigger"],
   [data-slot="select-item"],
   [data-slot="command-item"] {
-    --radius: 0.375rem;
+    --radius: 0.625rem;
   }
   [data-slot="command"] {
-    --radius: 0.5rem;
+    --radius: 0.75rem;
   }
   [data-slot="dialog-content"],
   [data-slot="alert-dialog-content"] {
-    --radius: 0.5rem;
+    --radius: 0.875rem;
   }
   [data-slot="dialog-content"]:has(form) {
     --background: var(--glass-form);
@@ -872,7 +947,7 @@
   [data-slot="sidebar-menu-sub-button"],
   [data-slot="sidebar-menu-badge"],
   [data-slot="sidebar-input"] {
-    --radius: 0.375rem;
+    --radius: 0.5rem;
   }
   [data-slot="sidebar-menu-button"][data-active="true"],
   [data-slot="sidebar-menu-sub-button"][data-active="true"] {
@@ -917,13 +992,13 @@
 [data-slot="toggle"],
 [data-slot="input"],
 .chip {
-  border-radius: 0.375rem;
+  border-radius: 0.5rem;
 }
 .segmented {
-  border-radius: 0.375rem;
+  border-radius: 0.5rem;
 }
 .segmented > * {
-  border-radius: 0.25rem;
+  border-radius: 0.375rem;
 }
 /* At a desk a control is an eighth lower than the registry's: 32, 28 and 24 px. */
 html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
@@ -1043,7 +1118,7 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
 
 /* Toasts float: sonner draws them, the Toaster passes the popover colours. */
 [data-sonner-toaster] [data-sonner-toast][data-styled="true"] {
-  --border-radius: 0.5rem;
+  --border-radius: 0.75rem;
   border-color: var(--glass-line);
   box-shadow: var(--shadow-md);
 }
@@ -1069,6 +1144,11 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
   [data-icon-mark="default"] {
     --icon-ink: var(--muted-foreground);
     box-shadow: inset 0 0 0 1px var(--input);
+  }
+  /* On a session's card the letter has the card's colour, which is its own. */
+  [data-session-icon] [data-icon-mark="default"] {
+    --icon-ink: currentColor;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 40%, transparent);
   }
   /* The drawing (an icon, or a default's letter), as a mask: an SVG drawn as an image can neither
      run nor load anything. */
@@ -1129,7 +1209,7 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
     box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.08);
   }
   .accent-swatch[data-swatch="blue"] {
-    --swatch: #2068d8;
+    --swatch: #0071e3;
   }
   .accent-swatch[data-swatch="teal"] {
     --swatch: #0087a0;
@@ -1138,13 +1218,13 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
     --swatch: #d62a68;
   }
   .accent-swatch[data-swatch="graphite"] {
-    --swatch: #5a625e;
+    --swatch: #5f5f66;
   }
   .dark .accent-swatch {
     box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.14);
   }
   .dark .accent-swatch[data-swatch="blue"] {
-    --swatch: #5b9dff;
+    --swatch: #2f95ff;
   }
   .dark .accent-swatch[data-swatch="teal"] {
     --swatch: #40c8e0;
@@ -1153,7 +1233,7 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
     --swatch: #ff6690;
   }
   .dark .accent-swatch[data-swatch="graphite"] {
-    --swatch: #abb4af;
+    --swatch: #b2b2ba;
   }
 
   /*
@@ -1290,7 +1370,7 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
 }
 .prose-report pre {
   overflow-x: auto;
-  border-radius: 0.375rem;
+  border-radius: 0.625rem;
   background: var(--muted);
   padding: 0.625rem 0.75rem;
   font-size: var(--text-xs);
@@ -1372,7 +1452,7 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
 .code-block {
   min-width: 0;
   border: 1px solid var(--border);
-  border-radius: 0.375rem;
+  border-radius: 0.625rem;
   background: var(--code-bg);
   color: var(--code-plain);
 }
@@ -1788,19 +1868,21 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
 
 @media (prefers-contrast: more) {
   :root {
-    --muted-foreground: #3c433f;
-    --border: #98a19c;
-    --card-edge: #98a19c;
-    --glass-line: #7b847f;
+    --muted-foreground: #3c3c43;
+    --border: #98989f;
+    --card-edge: #98989f;
+    --glass-line: #7c7c84;
+    --session-edge: #7c7c84;
     --tint-ink: #0f3f8a;
   }
 }
 @media (prefers-contrast: more) {
   :root.dark {
-    --muted-foreground: #ccd3cf;
-    --border: #69726d;
-    --card-edge: #69726d;
-    --glass-line: #838c87;
+    --muted-foreground: #d1d1d6;
+    --border: #6e6e76;
+    --card-edge: #6e6e76;
+    --glass-line: #8e8e96;
+    --session-edge: #8e8e96;
     --tint-ink: #c4dcff;
   }
 }

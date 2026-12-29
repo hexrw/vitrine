@@ -33,7 +33,12 @@ export function Proposal({ routine }: { routine: RoutineView }) {
         {facts.map(({ name, value, mono }) => (
           <div key={name} className="contents">
             <dt className="text-muted-foreground">{name}</dt>
-            <dd className={cn('min-w-0 break-words', mono && 'fact leading-5 text-foreground')}>
+            <dd
+              className={cn(
+                'min-w-0 break-words',
+                mono && 'fact font-mono leading-5 text-foreground',
+              )}
+            >
               {value}
             </dd>
           </div>
