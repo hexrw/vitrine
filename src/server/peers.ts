@@ -13,7 +13,10 @@ export const CALLER_GONE =
  */
 export const CALLER_GONE_STATUS = 409;
 
-/** What a request no page made is told when the trace of its caller failed; and its status. */
+/**
+ * What a request no page made, or one that has the desktop app do something, is told when the trace
+ * of its caller failed; and its status.
+ */
 export const NOT_TOLD = 'Vitrine could not tell who asked, so nothing was done. Try again.';
 export const NOT_TOLD_STATUS = 503;
 

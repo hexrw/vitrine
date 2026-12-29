@@ -366,6 +366,47 @@ describe('the table', () => {
     expect(await ask('POST', '/api/brand/new')).toEqual([200, null, 2]);
   });
 
+  test('what has the desktop app run or allow a thing passes for no caller that cannot be told', async () => {
+    const state = { looks: 0, fails: Number.POSITIVE_INFINITY };
+    const few = new Hono();
+    guardRoutes(
+      few,
+      ownerGuard(
+        async () => {
+          state.looks += 1;
+          return null;
+        },
+        () => state.looks <= state.fails,
+      ),
+    );
+    const RUNS = [
+      ['POST', '/api/system/actions/test'],
+      ['POST', '/api/system/actions/:id/run'],
+      ['PUT', '/api/system/actions/:id'],
+      ['POST', '/api/system/requests/:id/answer'],
+      ['POST', '/api/desktop/answer'],
+      ['POST', '/api/desktop/work/claim'],
+      ['POST', '/api/desktop/lease'],
+    ] as const;
+    for (const [method, path] of RUNS) few.on(method, path, (c) => c.json({}));
+    const page = { Origin: 'http://localhost:4747' };
+    for (const [method, path] of RUNS) {
+      const ask = async (server: object = LOOPBACK) => {
+        state.looks = 0;
+        const res = await few.request(path, { method, headers: page }, server);
+        return [method, path, res.status, state.looks];
+      };
+      state.fails = Number.POSITIVE_INFINITY;
+      expect(await ask()).toEqual([method, path, 503, 2]);
+      // Nor one whose connection has no address any more.
+      expect(await ask({ requestIP: () => null })).toEqual([method, path, 503, 0]);
+      // Told, the owner passes, and is looked at again over the same connection.
+      state.fails = 0;
+      expect(await ask()).toEqual([method, path, 200, 1]);
+      expect(await ask()).toEqual([method, path, 200, 1]);
+    }
+  });
+
   test('what loosens a check is looked at each time, though the connection was the owner’s', async () => {
     const { state, said } = guarded();
     state.found = null;

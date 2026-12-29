@@ -10,7 +10,8 @@
 // It closes Vitrine's own door to an agent led astray by what it read. It is no wall: a process
 // that left its session passes, and so does a page's request whose caller cannot be told, so that
 // the owner is never locked out. One without a page's headers is told to try again then, since a
-// session can make the trace fail; it can write such a header too. A caller that hung up before it was looked at is refused: what it asked would be done
+// session can make the trace fail; it can write such a header too, so what has the desktop app do
+// something is told that with them as well (hasThingsDone). A caller that hung up before it was looked at is refused: what it asked would be done
 // though nobody waits for the answer. A paired device is no process here and meets its own rules
 // (mac-only.ts). Claude Code's hooks come by routes of their own, with the hook secret
 // (chat-routes.ts); the helper and the master act inside this server, by no route.
@@ -49,6 +50,15 @@ const EACH_TIME: ReadonlySet<string> = new Set([
   '/api/inbox/restore',
   TERMINAL_PATH,
 ]);
+
+/**
+ * The writes by which the desktop app runs or opens something, or a session is let have it done:
+ * code of the owner's choosing runs behind them, and this guard alone stands before it. So their
+ * caller is looked at each time too, and one that cannot be told does not pass, with a page's
+ * headers either: the owner presses again.
+ */
+const hasThingsDone = (method: string, path: string): boolean =>
+  method !== 'GET' && (path.startsWith('/api/system/') || path.startsWith('/api/desktop/'));
 
 /**
  * Whether a request carries what a browser puts on a page's: `Origin` on each write and WebSocket,
@@ -102,7 +112,9 @@ export function ownerGuard(
     if (why === null) return null;
     const peer = peerAddress(req, server);
     if (verdictOf(req, () => peer?.address ?? null).kind === 'device') return null;
-    const find = EACH_TIME.has(path) ? findSession : remembered;
+    const strict = hasThingsDone(method, path);
+    if (strict && peer === null) return { error: NOT_TOLD, status: NOT_TOLD_STATUS };
+    const find = strict || EACH_TIME.has(path) ? findSession : remembered;
     /** Who asks; `untold` when that failed: no answer, or one that says a caller still here is gone. */
     const look = async (at: PeerAddress | null) => {
       const seen: { said?: Awaited<ReturnType<FindSession>> } = {};
@@ -115,7 +127,8 @@ export function ownerGuard(
     };
     let by = await look(peer);
     if (by === 'untold') {
-      if (peer === null || fromPage(req) || SCRIPTS_CALL.has(`${method} ${path}`)) return null;
+      const passes = fromPage(req) || SCRIPTS_CALL.has(`${method} ${path}`);
+      if (peer === null || (passes && !strict)) return null;
       // Once more, as another request: a busy moment is over by then, a loop that stops lsof is not.
       by = await look({ ...peer });
     }
