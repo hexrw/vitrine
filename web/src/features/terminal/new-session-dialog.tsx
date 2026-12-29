@@ -1181,7 +1181,7 @@ function NewTab({
                       aria-label={TERMINAL.takePrompt(text)}
                       aria-pressed={prompt === text}
                       onClick={() => setPrompt(text)}
-                      className="flex h-9 w-full min-w-0 items-center gap-2 rounded-md px-(--panel-pad) text-left text-sm outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-pressed:bg-tint aria-pressed:text-tint-ink phone:h-(--panel-row-h)"
+                      className="flex h-9 w-full min-w-0 items-center gap-2 rounded-md px-(--panel-pad) text-left text-sm outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-pressed:bg-tint aria-pressed:text-tint-ink pointer-coarse:h-11 phone:h-(--panel-row-h)"
                     >
                       <History
                         aria-hidden="true"
@@ -1197,7 +1197,7 @@ function NewTab({
                       type="button"
                       variant="ghost"
                       size="sm"
-                      className="h-9 w-full justify-start px-(--panel-pad) text-muted-foreground phone:h-(--panel-row-h)"
+                      className="h-9 w-full justify-start px-(--panel-pad) text-muted-foreground pointer-coarse:h-11 phone:h-(--panel-row-h)"
                       onClick={() => setEveryRecent(true)}
                     >
                       {TERMINAL.moreRecent(recent.length - 1)}

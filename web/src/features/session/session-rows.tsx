@@ -754,7 +754,12 @@ export function SessionRows({
         onOpenChange={(next) => setOpen(row.key, next)}
         asChild
       >
-        <section id={row.key} data-row={row.key} aria-label={row.label} className="scroll-mt-20">
+        <section
+          id={row.key}
+          data-row={row.key}
+          aria-label={row.label}
+          className="panel-rows scroll-mt-20"
+        >
           <RowHeader
             row={row}
             open={open}

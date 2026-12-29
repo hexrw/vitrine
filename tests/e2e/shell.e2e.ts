@@ -635,6 +635,15 @@ test('the header’s session switcher: the column folded, ⌘O opens it, typing 
     await expect(popup.locator('[data-switcher-row]', { hasText: 'Switcher alpha' })).toBeVisible();
     // Each is the session's card, as the column draws it: its colour, 36 px or 52 with a second
     // line, set 4 px apart.
+    // Measured once it has opened: it grows to its size.
+    await page.evaluate(() =>
+      Promise.allSettled(
+        document
+          .getAnimations()
+          .filter((a) => a.effect?.getComputedTiming().iterations !== Number.POSITIVE_INFINITY)
+          .map((a) => a.finished),
+      ).then(() => undefined),
+    );
     const cards = await popup.locator('[data-switcher-row]').evaluateAll((all) =>
       all.map((el) => {
         const { y, height } = el.getBoundingClientRect();

@@ -15,7 +15,7 @@ import {
 } from '@shared/start-options';
 import type { HostedBacking, HostedStartOptions } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, ChevronsUpDown } from 'lucide-react';
 import { type ReactNode, useId, useState } from 'react';
 import { folderStartQuery, startOptionsQuery } from '@/api/hosted';
 import { settingsQuery } from '@/api/queries';
@@ -51,10 +51,16 @@ import { ROW, ROW_VALUE, RowName } from './dialog-parts';
 const FOLDER = new RegExp(FOLDER_PATTERN);
 /** 44 px for a finger; a minimum, as the stock trigger's own height is the stronger rule. */
 const TOUCH = 'pointer-coarse:min-h-11';
-/** A select drawn as a row of the group: no edge and no fill of its own but the group's. */
+/**
+ * A select drawn as a row of the group: no edge and no fill of its own but the group's, and the
+ * arrow of the rows beside it (Arrow) in place of the field's.
+ */
 const ROW_SELECT = cn(
   ROW,
-  'border-0 hover:bg-fill data-[size=sm]:h-(--panel-row-h) dark:bg-transparent dark:hover:bg-fill [&>svg]:size-3.5',
+  'border-0 hover:bg-fill data-[size=sm]:h-(--panel-row-h) dark:bg-transparent dark:hover:bg-fill [&>svg:last-child]:hidden',
+);
+const Arrow = () => (
+  <ChevronsUpDown aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
 );
 /** Its list, under what is set and as wide as its words. */
 const ROW_LIST = 'min-w-56 [&_[data-radix-select-viewport]]:min-w-0';
@@ -138,8 +144,11 @@ export function StartFacts({ state }: { state: ReturnType<typeof useStartOptions
           >
             <RowName>{TERMINAL.startModel}</RowName>
             <span className={ROW_VALUE}>
-              <SelectValue>{modelFact(model)}</SelectValue>
+              <span className="min-w-0 truncate">
+                <SelectValue>{modelFact(model)}</SelectValue>
+              </span>
             </span>
+            <Arrow />
           </SelectTrigger>
           <SelectContent position="popper" align="end" className={ROW_LIST}>
             {SESSION_MODELS.map((m) => (
@@ -163,8 +172,11 @@ export function StartFacts({ state }: { state: ReturnType<typeof useStartOptions
           >
             <RowName>{PERMISSIONS.label}</RowName>
             <span className={ROW_VALUE}>
-              <SelectValue>{modeFact(value)}</SelectValue>
+              <span className="min-w-0 truncate">
+                <SelectValue>{modeFact(value)}</SelectValue>
+              </span>
             </span>
+            <Arrow />
           </SelectTrigger>
           <SelectContent position="popper" align="end" className={ROW_LIST}>
             <SelectItem value={CLAUDE_DEFAULT} className={TOUCH}>

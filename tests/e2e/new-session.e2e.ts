@@ -146,6 +146,10 @@ test('new sessions: a new worktree for a ticket from a project heading, then one
     await expect(facts.getByRole('combobox', { name: 'Model' })).toContainText('Default model');
     await expect(facts.getByRole('combobox', { name: 'Permissions' })).toBeVisible();
     await expect(facts.getByRole('combobox', { name: 'Ticket' })).toContainText('No ticket');
+    // Measured once the dialog has opened: it grows to its size.
+    await dialog.evaluate((el) =>
+      Promise.allSettled(el.getAnimations().map((a) => a.finished)).then(() => undefined),
+    );
     const above = await firstPrompt.boundingBox();
     const place = await facts.boundingBox();
     expect((above?.y ?? 9999) + (above?.height ?? 0)).toBeLessThanOrEqual(place?.y ?? 0);
