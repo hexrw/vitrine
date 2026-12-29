@@ -1,0 +1,495 @@
+// How a POSIX shell (sh, bash, zsh) reads one command line, as far as the heavy slot
+// (`src/core/slot-config.ts`) and the never-run list (`never-run.ts`) need it: the simple commands
+// it runs, each as the words the shell hands the program
+// (quotes removed, redirections left out), with the text a here-document or here-string feeds to
+// its input. Commands inside `$(...)` and backticks are simple commands of their own, wherever the
+// substitution stands (in a word, in double quotes, in an unquoted here-document's body). Then what
+// a simple command is behind its wrappers (`sudo`, `env X=1`, `timeout 60`) and what a shell among
+// them runs. Kept free of imports: the hook before every shell command loads it, and so does the
+// Settings page.
+
+/** One simple command: its words, and what here-documents and here-strings feed to its input. */
+export interface SimpleCommand {
+  words: string[];
+  input: string[];
+}
+
+/** A simple command as `readLine` gives it: with what its place in the line says. */
+export interface PlacedCommand extends SimpleCommand {
+  /** The command whose output a pipe gives it, or null. */
+  from: PlacedCommand | null;
+  /** The commands whose output stands in its words (`$(...)`, backticks, `<(...)`). */
+  within: PlacedCommand[];
+  /** The subshells it runs in, the outermost first: a `cd` in one ends with it. */
+  scope: readonly number[];
+}
+
+/**
+ * What quotes and backslashes take their meaning from, as `readLine` marks them in a word: `"~"`
+ * is a file of that name and `~` the home folder. One private character for each.
+ */
+const QUOTED: Readonly<Record<string, string>> = { '~': '\uE000', $: '\uE001', '*': '\uE002' };
+const PLAIN: Readonly<Record<string, string>> = { '\uE000': '~', '\uE001': '$', '\uE002': '*' };
+const quote = (text: string, which: RegExp): string =>
+  text.replace(which, (ch) => QUOTED[ch] ?? ch);
+/** A word as the program gets it: the marks of `readLine` taken out. */
+export const unmark = (word: string): string =>
+  word.replace(/[\uE000-\uE002]/g, (ch) => PLAIN[ch] ?? ch);
+
+/** What a command substitution leaves in a word: its output, unknown when the line is read. */
+export const SUBSTITUTED = '$_';
+
+/** Substitutions nested deeper than this are skipped over, their commands not read. */
+const MAX_DEPTH = 8;
+
+/** What the next word is: a word of the command, a redirection's file, a here-doc's delimiter... */
+type Next = 'word' | 'file' | 'heredoc' | 'heredoc-tabs' | 'herestring';
+
+/** Redirection operators, longest first. */
+const REDIRECTIONS: readonly [string, Next][] = [
+  ['<<<', 'herestring'],
+  ['<<-', 'heredoc-tabs'],
+  ['<<', 'heredoc'],
+  ['&>>', 'file'],
+  ['&>', 'file'],
+  ['>>', 'file'],
+  ['>&', 'file'],
+  ['<&', 'file'],
+  ['>|', 'file'],
+  ['<>', 'file'],
+  ['>', 'file'],
+  ['<', 'file'],
+];
+
+interface HereDoc {
+  delimiter: string;
+  /** Any quoting in the delimiter (`<<'EOF'`, `<<"EOF"`, `<<\EOF`): the shell expands nothing. */
+  quoted: boolean;
+  /** `<<-`: leading tabs are taken off each line. */
+  tabs: boolean;
+  /** The input of the command it belongs to. */
+  input: string[];
+}
+
+/** Where the commands of a line go as they are read. */
+interface Sink {
+  list: PlacedCommand[];
+  /** Whether what was quoted is marked (QUOTED). */
+  marks: boolean;
+  /** Subshells met so far: each has a number of its own. */
+  scopes: number;
+}
+
+function readInto(line: string, marks: boolean): PlacedCommand[] {
+  const out: Sink = { list: [], marks, scopes: 0 };
+  new Reader(line, 0, out, []).read(0, false);
+  return out.list;
+}
+
+/** The simple commands of a shell line, in the order the shell meets them. */
+export const simpleCommands = (line: string): SimpleCommand[] =>
+  readInto(line, false).map(({ words, input }) => ({ words, input }));
+
+/** The same with each command's place in the line, and with what was quoted marked (`unmark`). */
+export const readLine = (line: string): PlacedCommand[] => readInto(line, true);
+
+/** Past the parentheses that open at `at + 1`, without reading what they hold. */
+function pastParens(src: string, at: number): number {
+  let level = 0;
+  for (let i = at + 1; i < src.length; i++) {
+    const ch = src.charAt(i);
+    if (ch === '(') level++;
+    else if (ch === ')') {
+      level--;
+      if (level === 0) return i + 1;
+    }
+  }
+  return src.length;
+}
+
+/** Past the `$(...)` (or `<(...)`, `>(...)`) that starts at `at`; its commands go to `out`. */
+function substitution(
+  src: string,
+  at: number,
+  depth: number,
+  out: Sink,
+  scope: readonly number[],
+): number {
+  // `$((...))` is arithmetic: no command in it.
+  if (src.startsWith('$((', at) || depth >= MAX_DEPTH) return pastParens(src, at);
+  return new Reader(src, depth + 1, out, [...scope, ++out.scopes]).read(at + 2, true);
+}
+
+/** Past the backtick substitution that starts at `at`; its commands go to `out`. */
+function backticks(
+  src: string,
+  at: number,
+  depth: number,
+  out: Sink,
+  scope: readonly number[],
+): number {
+  let end = at + 1;
+  while (end < src.length && src.charAt(end) !== '`') end += src.charAt(end) === '\\' ? 2 : 1;
+  // Inside backticks a backslash quotes only `, $ and \.
+  const inner = src.slice(at + 1, end).replace(/\\([`$\\])/g, '$1');
+  if (depth < MAX_DEPTH) new Reader(inner, depth + 1, out, [...scope, ++out.scopes]).read(0, false);
+  return Math.min(end + 1, src.length);
+}
+
+/**
+ * Text the shell expands but does not split into words: inside double quotes (`inQuotes`: up
+ * to the closing `"`) or an unquoted here-document's body. Only `$(...)` and backticks run there;
+ * their commands go to `out` and their output stands as SUBSTITUTED. Gives the text and where it
+ * ended.
+ */
+function expand(
+  src: string,
+  at: number,
+  inQuotes: boolean,
+  depth: number,
+  out: Sink,
+  scope: readonly number[],
+): [string, number] {
+  // A backslash quotes these and is dropped; before anything else it stays as it is.
+  const escapes = inQuotes ? '$`"\\\n' : '$`\\\n';
+  // In double quotes a variable is still put in; a `~` and a `*` are themselves.
+  const mark = (ch: string, which: RegExp) => (out.marks && inQuotes ? quote(ch, which) : ch);
+  let text = '';
+  let i = at;
+  while (i < src.length) {
+    const ch = src.charAt(i);
+    const after = src.charAt(i + 1);
+    if (inQuotes && ch === '"') return [text, i + 1];
+    if (ch === '\\' && after !== '' && escapes.includes(after)) {
+      if (after !== '\n') text += mark(after, /\$/g);
+      i += 2;
+    } else if (ch === '$' && after === '(') {
+      i = substitution(src, i, depth, out, scope);
+      text += SUBSTITUTED;
+    } else if (ch === '`') {
+      i = backticks(src, i, depth, out, scope);
+      text += SUBSTITUTED;
+    } else {
+      text += mark(ch, /[~*]/g);
+      i++;
+    }
+  }
+  return [text, i];
+}
+
+/** Reads one level of a line: the top, or the inside of one `$(...)`. */
+class Reader {
+  private words: string[] = [];
+  private input: string[] = [];
+  /** The word being read; null between words. */
+  private word: string | null = null;
+  private quoted = false;
+  private next: Next = 'word';
+  /** Here-documents whose bodies start after the next newline. */
+  private pending: HereDoc[] = [];
+  /** The commands whose output stands in the words read so far. */
+  private within: PlacedCommand[] = [];
+  /** The command read last at this level, and whether a pipe follows it. */
+  private last: PlacedCommand | null = null;
+  private piped = false;
+  /** The subshells open here, those of this level's parentheses last. */
+  private scope: readonly number[];
+
+  constructor(
+    private readonly src: string,
+    private readonly depth: number,
+    private readonly out: Sink,
+    scope: readonly number[],
+  ) {
+    this.scope = scope;
+  }
+
+  /** Runs `read`, whose commands' output stands in the word being read. */
+  private holds<T>(read: () => T): T {
+    const before = this.out.list.length;
+    const got = read();
+    this.within.push(...this.out.list.slice(before));
+    return got;
+  }
+
+  /**
+   * Reads commands from `at` and gives where it stopped: the end of the text or, with `closes`,
+   * just past the `)` that closes the `$(` it was started after.
+   */
+  read(at: number, closes: boolean): number {
+    const src = this.src;
+    let parens = 0;
+    let i = at;
+    while (i < src.length) {
+      const ch = src.charAt(i);
+      const after = src.charAt(i + 1);
+      if (ch === '\n') {
+        this.endCommand();
+        i = this.hereDocBodies(i + 1);
+      } else if (ch === ' ' || ch === '\t' || ch === '\r') {
+        this.endWord();
+        i++;
+      } else if (ch === '\\') {
+        // A backslash quotes the next character; before a newline it joins the two lines.
+        if (after !== '\n') this.add(this.literal(after), true);
+        i += 2;
+      } else if (ch === "'") {
+        // Single quotes: everything up to the next one is data.
+        let end = src.indexOf("'", i + 1);
+        if (end < 0) end = src.length;
+        this.add(this.literal(src.slice(i + 1, end)), true);
+        i = end + 1;
+      } else if (ch === '"') {
+        const at = i + 1;
+        const [text, end] = this.holds(() =>
+          expand(src, at, true, this.depth, this.out, this.scope),
+        );
+        this.add(text, true);
+        i = end;
+      } else if (ch === '`') {
+        const at = i;
+        i = this.holds(() => backticks(src, at, this.depth, this.out, this.scope));
+        this.add(SUBSTITUTED);
+      } else if (ch === '$' && after === '(') {
+        const at = i;
+        i = this.holds(() => substitution(src, at, this.depth, this.out, this.scope));
+        this.add(SUBSTITUTED);
+      } else if (ch === '$' && (after === "'" || after === '"')) {
+        i++; // $'...' and $"...": quoted text
+      } else if (ch === '#' && this.word === null) {
+        // A comment, to the end of the line.
+        const end = src.indexOf('\n', i);
+        i = end < 0 ? src.length : end;
+      } else if (ch === '<' || ch === '>' || (ch === '&' && after === '>')) {
+        i = this.redirection(i);
+      } else if (ch === ';' || ch === '&' || ch === '|') {
+        this.endCommand();
+        this.piped = ch === '|' && after !== '|';
+        i += after === ch || (ch === '|' && after === '&') ? 2 : 1;
+      } else if (ch === '(') {
+        this.endCommand();
+        parens++;
+        this.scope = [...this.scope, ++this.out.scopes];
+        i++;
+      } else if (ch === ')') {
+        this.endCommand();
+        i++;
+        if (parens > 0) {
+          parens--;
+          this.scope = this.scope.slice(0, -1);
+        } else if (closes) return i;
+      } else {
+        this.add(ch);
+        i++;
+      }
+    }
+    this.endCommand();
+    return src.length;
+  }
+
+  private add(text: string, quoted = false): void {
+    this.word = (this.word ?? '') + text;
+    if (quoted) this.quoted = true;
+  }
+
+  private literal(text: string): string {
+    return this.out.marks ? quote(text, /[~$*]/g) : text;
+  }
+
+  private endWord(): void {
+    const word = this.word;
+    if (word === null) return;
+    if (this.next === 'heredoc' || this.next === 'heredoc-tabs') {
+      const tabs = this.next === 'heredoc-tabs';
+      this.pending.push({ delimiter: word, quoted: this.quoted, tabs, input: this.input });
+    } else if (this.next === 'herestring') {
+      this.input.push(word);
+    } else if (this.next === 'word') {
+      this.words.push(word);
+    } // a redirection's file is not a word of the command
+    this.word = null;
+    this.quoted = false;
+    this.next = 'word';
+  }
+
+  private endCommand(): void {
+    this.endWord();
+    this.next = 'word';
+    if (this.words.length > 0) {
+      const command: PlacedCommand = {
+        words: this.words,
+        input: this.input,
+        from: this.piped ? this.last : null,
+        within: this.within,
+        scope: this.scope,
+      };
+      this.out.list.push(command);
+      this.last = command;
+      this.piped = false;
+    }
+    this.words = [];
+    this.input = [];
+    this.within = [];
+  }
+
+  /** A redirection at `at`: `<<` starts a here-document, `<(...)` runs commands. Gives its end. */
+  private redirection(at: number): number {
+    const src = this.src;
+    // Digits right before it name the descriptor it redirects (`2>&1`): not a word either.
+    if (this.word !== null && !this.quoted && /^\d+$/.test(this.word)) this.word = null;
+    else this.endWord();
+    if (src.charAt(at) !== '&' && src.charAt(at + 1) === '(') {
+      const end = this.holds(() => substitution(src, at, this.depth, this.out, this.scope));
+      this.add(SUBSTITUTED);
+      return end;
+    }
+    const [operator, next] =
+      REDIRECTIONS.find(([op]) => src.startsWith(op, at)) ?? (['>', 'file'] as const);
+    this.next = next;
+    return at + operator.length;
+  }
+
+  /**
+   * The bodies of the here-documents begun on the line that ended at `at`, each up to its
+   * delimiter's line. With a quoted delimiter the body is data; with an unquoted one only its
+   * `$(...)` and backticks run. Either way it is the input of its command. Gives where the line
+   * after the last body starts.
+   */
+  private hereDocBodies(at: number): number {
+    const src = this.src;
+    let i = at;
+    for (const doc of this.pending) {
+      const lines: string[] = [];
+      while (i < src.length) {
+        let end = src.indexOf('\n', i);
+        if (end < 0) end = src.length;
+        const line = doc.tabs ? src.slice(i, end).replace(/^\t+/, '') : src.slice(i, end);
+        i = end + 1;
+        if (line === doc.delimiter) break;
+        lines.push(line);
+      }
+      const body = lines.join('\n');
+      if (!doc.quoted) expand(body, 0, false, this.depth, this.out, this.scope);
+      doc.input.push(body);
+    }
+    this.pending = [];
+    return Math.min(i, src.length);
+  }
+}
+
+// ------------------------------------------------------------ what a command is
+
+/** Words that run the command after them: `nohup npm run dev` is `npm run dev`. */
+const WRAPPERS = new Set([
+  'nohup',
+  'time',
+  'exec',
+  'env',
+  'command',
+  'sudo',
+  'doas',
+  'npx',
+  'bunx',
+  'pnpx',
+  'caffeinate',
+  'nice',
+  'timeout',
+  'gtimeout',
+  'xargs',
+  '--',
+]);
+
+/** Reserved words the shell reads before a command: `if ./x; then ./y; fi`, `{ ./x; }`, `! ./x`. */
+const RESERVED = new Set(['if', 'then', 'else', 'elif', 'do', 'while', 'until', '!', '{']);
+
+const TIMEOUT_VALUED = ['-s', '--signal', '-k', '--kill-after'];
+
+/** Wrappers' options whose value is the next word: `env -u NAME`, `timeout -s KILL 600`. */
+const VALUED = new Map<string, readonly string[]>([
+  ['env', ['-u', '--unset', '-C', '--chdir', '-P']],
+  ['timeout', TIMEOUT_VALUED],
+  ['gtimeout', TIMEOUT_VALUED],
+  ['nice', ['-n', '--adjustment']],
+  ['time', ['-o', '--output', '-f', '--format']],
+  ['exec', ['-a']],
+  ['caffeinate', ['-t', '-w']],
+  ['xargs', ['-I', '-J', '-L', '-n', '-P', '-R', '-S', '-s', '-E', '-d', '-a']],
+  ['npx', ['-p', '--package', '-w', '--workspace']],
+  ['bunx', ['-p', '--package']],
+  ['pnpx', ['-p', '--package']],
+  ['doas', ['-u', '-C']],
+  [
+    'sudo',
+    ['-u', '--user', '-g', '--group', '-C', '-D', '--chdir', '-p', '--prompt', '-r', '-t', '-U'],
+  ],
+]);
+
+/**
+ * Leading `VAR=value` words, reserved words, wrappers (by name or by path: `/usr/bin/env`), their
+ * options and those options' values, `timeout 600`'s duration.
+ */
+export function dropLeading(words: readonly string[]): string[] {
+  let wrapper = '';
+  let i = 0;
+  while (i < words.length) {
+    const first = words[i] ?? '';
+    const name = first.replace(/^.*\//, '');
+    if (/^\w+=/.test(first) || RESERVED.has(first)) i++;
+    else if (WRAPPERS.has(name)) {
+      wrapper = name;
+      i++;
+    } else if (first.startsWith('-')) i += VALUED.get(wrapper)?.includes(first) ? 2 : 1;
+    else if (/^\d+(\.\d+)?[smhd]?$/.test(first) && i + 1 < words.length)
+      i++; // timeout 600 ...
+    else break;
+  }
+  return words.slice(i);
+}
+
+/** A shell's name, its folder dropped. */
+export const SHELL = /^(?:ba|da|k|z)?sh$/;
+
+export interface ShellRun {
+  /** `-n`: the shell reads the commands for their syntax and runs none. */
+  syntaxOnly: boolean;
+  /** Where `-c`'s command text is in the words, or null. */
+  text: number | null;
+  /** Where the script file it runs is (`bash ./setup.sh --yes`), or null. */
+  script: number | null;
+  /** It runs what comes on its input: no script and no `-c`, or `-s`. */
+  input: boolean;
+}
+
+/** How a shell (`sh`, `bash`, `zsh`, `dash`, `ksh`) as `words[0]` runs; null for another program. */
+export function shellRun(words: readonly string[]): ShellRun | null {
+  if (!SHELL.test((words[0] ?? '').replace(/^.*\//, ''))) return null;
+  let text = false;
+  let syntaxOnly = false;
+  let input = false;
+  let i = 1;
+  for (; i < words.length; i++) {
+    const word = words[i] ?? '';
+    if (word === '--' || word === '-') {
+      i++;
+      break;
+    }
+    if (word.startsWith('--')) {
+      if (word === '--rcfile' || word === '--init-file') i++; // its file follows
+      continue;
+    }
+    if (!/^[-+]\w/.test(word)) break; // the first operand
+    if (word.startsWith('-')) {
+      text ||= word.includes('c');
+      syntaxOnly ||= word.includes('n');
+      input ||= word.includes('s');
+    }
+    if (/[oO]/.test(word)) i++; // `-o pipefail`: the option's name follows
+  }
+  const operand = i < words.length ? i : null;
+  return {
+    syntaxOnly,
+    text: text ? operand : null,
+    script: text || input ? null : operand,
+    input: !text && (input || operand === null),
+  };
+}
