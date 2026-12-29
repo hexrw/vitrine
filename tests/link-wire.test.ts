@@ -207,7 +207,7 @@ describe('each write of the link', () => {
 
   test('a page’s write is asked again under its one-time id', async () => {
     const app = new Hono();
-    const client = { view: () => ({ state: 'live' }) } as unknown as LinkClient;
+    const client = { stands: () => true };
     new LinkDoor({ db, gate: new RemoteSwitch(null), client, fetch }).routes(app);
     const path = `/api/at/${OTHER}/api/todo/close`;
     const res = await app.fetch(

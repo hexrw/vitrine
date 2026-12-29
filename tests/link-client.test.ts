@@ -177,6 +177,8 @@ beforeEach(() => {
     now: () => Date.now() + late,
     againMs: [5, 10],
     lingerMs: 30,
+    // A line that ended says so at the first try that fails (the real waits: tests/link-away.test.ts).
+    gapMs: 0,
     askEveryMs: 40,
     lookMs: 60_000,
   });
