@@ -1,6 +1,13 @@
 // A card in the chat and the keyboard (docs/chat.md): the key that presses its main button, shown
 // on it, and where the focus goes once the card is answered.
-import { createContext, type FocusEvent, useContext, useEffect, useRef } from 'react';
+import {
+  createContext,
+  type FocusEvent,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+} from 'react';
 import { Kbd } from '@/components/ui/kbd';
 import { onMac } from '@/features/shortcuts/keys-view';
 import { dialogOpen } from '@/features/shortcuts/registry';
@@ -44,8 +51,13 @@ function focusNow(): { focus: CardFocus; written: boolean } {
 export function useCardKey(run: () => void, ready: boolean, action: string, click = false): void {
   const say = useContext(CardKeyed);
   const latest = useRef(run);
-  latest.current = run;
-  useEffect(() => {
+  // Both before the next key can come: what the key does, and the half second it waits for that. An
+  // ordinary effect runs later, and a key between the two would allow a command the moment its end
+  // was read.
+  useLayoutEffect(() => {
+    latest.current = run;
+  });
+  useLayoutEffect(() => {
     if (!say || !ready) return;
     let since = Date.now();
     const said = window.setTimeout(() => say({ action, click }), CARD_KEY_AFTER_MS);
