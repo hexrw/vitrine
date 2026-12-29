@@ -7,14 +7,17 @@ import type {
   ChatRequest,
   HostedSession,
   SessionCard,
+  SystemAsk,
   TodoDialog,
   TodoSession,
 } from '@shared/types';
 import { dialogPlan } from './answers';
 import { endWords } from './chat-cards';
 import { PANEL } from './glossary-panel';
+import { SYSTEM_ASKS } from './glossary-system';
 import { hostedTitle, screenAsk } from './hosted';
 import type { KeyPress } from './keys';
+import { systemDialog } from './system-asks';
 import { unlistedAsks } from './todo';
 
 /** The answers what waits is read from. */
@@ -27,6 +30,8 @@ export interface Waiting {
   sessions: readonly SessionCard[];
   /** The sessions Vitrine runs: some ask on their own screen before Claude has started. */
   hosted?: readonly HostedSession[];
+  /** What sessions ask the desktop app to do here. */
+  system?: readonly SystemAsk[];
 }
 
 /** One session that waits, and what it asks first. */
@@ -37,10 +42,15 @@ export interface Ask {
   dialog: TodoDialog;
   /** The held request its card answers; null when only the dialog on its screen is known. */
   request: ChatRequest | null;
+  /** What it asks the desktop app to do, whose card answers it; `dialog` says it in words. */
+  system?: SystemAsk;
   since: number | null;
   /** It asks before Claude has started (its folder's trust, the login shell): only its terminal answers. */
   onScreen?: boolean;
 }
+
+/** The held request, or what is asked of the desktop app: the one thing its answer ends. */
+const heldId = (ask: Ask): string | null => ask.request?.id ?? ask.system?.id ?? null;
 
 const keyOf = (dialog: TodoDialog, request: ChatRequest | null): string =>
   request
@@ -78,7 +88,8 @@ function dialogOf(request: ChatRequest, from: Waiting): TodoDialog | null {
 /**
  * Every session that waits on the owner now, the newest wait first (To do's order): those whose
  * dialog Claude Code shows, and those whose request is held here before To do's list says so.
- * `done`: requests answered already, which the last answer read may still hold.
+ * Then what sessions ask the desktop app to do, each a wait of its own. `done`: requests answered
+ * already, which the last answer read may still hold.
  */
 export function asksNow(from: Waiting, done: ReadonlySet<string> = new Set()): Ask[] {
   const open = from.requests.filter((r) => !done.has(r.id));
@@ -92,16 +103,33 @@ export function asksNow(from: Waiting, done: ReadonlySet<string> = new Set()): A
   const dialogs = [...from.dialogs, ...early.values()];
   // As the server sorts them; the sort is stable, so its own list keeps its order.
   if (early.size > 0) dialogs.sort((a, b) => (b.since ?? 0) - (a.since ?? 0));
-  return dialogs.map((dialog) => {
-    const request = open.find((r) => r.sessionId === dialog.session.id) ?? null;
-    return {
-      key: keyOf(dialog, request),
-      session: dialog.session,
-      dialog,
-      request,
-      since: request ? (request.arrivedAt ?? request.at) : dialog.since,
-    };
-  });
+  const system = (from.system ?? [])
+    .filter((ask) => !done.has(ask.id))
+    .map((ask): Ask => {
+      const dialog = systemDialog(ask, from.sessions);
+      const { session, since } = dialog;
+      return {
+        key: `${session.id} system ${ask.id}`,
+        session,
+        dialog,
+        request: null,
+        system: ask,
+        since,
+      };
+    });
+  return [
+    ...dialogs.map((dialog): Ask => {
+      const request = open.find((r) => r.sessionId === dialog.session.id) ?? null;
+      return {
+        key: keyOf(dialog, request),
+        session: dialog.session,
+        dialog,
+        request,
+        since: request ? (request.arrivedAt ?? request.at) : dialog.since,
+      };
+    }),
+    ...system,
+  ];
 }
 
 /** A session that asks before Claude has started, as the panel names it. */
@@ -141,8 +169,8 @@ function rank(ask: Ask): number {
  * How sure it is that its card here answers it: 0 it does, 1 a dialog on a screen that may have an
  * answer box, 2 it is answered in its own terminal only.
  */
-function elsewhere({ request, dialog, session, onScreen }: Ask): number {
-  if (request) return 0;
+function elsewhere({ request, system, dialog, session, onScreen }: Ask): number {
+  if (request || system) return 0;
   if (onScreen) return 2;
   if (dialog.kind === 'question' && dialog.asking) {
     return 'buttons' in dialogPlan(session, dialog.asking, 0) ? 0 : 2;
@@ -222,7 +250,7 @@ function wordsOf({ request: r, dialog: d }: Ask): string {
 const shownOf = (ask: Ask): Shown => ({
   key: ask.key,
   session: ask.session.id,
-  request: ask.request?.id ?? null,
+  request: heldId(ask),
   words: wordsOf(ask),
   until: ask.request?.until ?? null,
   autoAt: ask.request?.auto?.at ?? null,
@@ -238,11 +266,11 @@ export function queueOf(state: PanelState, from: Waiting): Ask[] {
   // The rows To do adds to those dialogs, by its own function.
   const screens = unlistedAsks(
     from.hosted ?? [],
-    dialogs.map((ask) => ask.dialog),
+    dialogs.flatMap((ask) => (ask.system ? [] : ask.dialog)),
   ).map(screenAskOf);
   const asks = [...dialogs, ...screens].filter(
     (ask) =>
-      ask.request !== null ||
+      heldId(ask) !== null ||
       ask.onScreen ||
       // The dialog of a request that has just ended; one that began since is another.
       !state.settled.some(
@@ -362,6 +390,10 @@ export function answeredText(ask: Ask, answer: ChatAnswer | null): string {
       : PANEL.said.here;
   return PANEL.said.line(how, wordsOf(ask));
 }
+
+/** The line for what a session asked the desktop app to do. */
+export const systemText = (ask: Ask, allowed: boolean): string =>
+  PANEL.said.line(SYSTEM_ASKS.said[allowed ? 'allowed' : 'denied'], wordsOf(ask));
 
 /** The line when the answer came too late: it was answered, or ended, meanwhile. */
 export const goneText = (ask: Ask): string => PANEL.said.line(PANEL.said.elsewhere, wordsOf(ask));

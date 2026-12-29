@@ -18,6 +18,7 @@ import {
 } from '../src/core/settings.ts';
 import { ChangeHub, createApp } from '../src/server/app.ts';
 import { changeableSettings } from '../src/server/helper/tools.ts';
+import { MAC_ONLY_SETTINGS } from '../src/server/mac-only.ts';
 import { SETTING_GROUPS, SETTINGS, settingOf } from '../src/shared/settings-registry.ts';
 import type {
   AppSettings,
@@ -90,6 +91,23 @@ describe('the registry', () => {
     }
   });
 
+  test('every setting is the computer’s or the person’s; none of the person’s says what they are told', () => {
+    expect(SETTINGS.filter((s) => s.of !== 'computer' && s.of !== 'person')).toEqual([]);
+    const persons = SETTINGS.filter((s) => s.of === 'person');
+    expect(persons.map((s) => s.key)).toEqual(
+      expect.arrayContaining(['theme', 'startPage', 'sidebarOrder', 'terminalFontSize']),
+    );
+    // A linked computer changes these here (src/core/shared-rows.ts): nothing Mac-only, and of what
+    // the helper may never change only the day a week begins with.
+    expect(persons.filter((s) => MAC_ONLY_SETTINGS.has(s.key)).map((s) => s.key)).toEqual([]);
+    expect(persons.filter((s) => s.helper || s.session).map((s) => s.key)).toEqual(['weekStart']);
+    expect(persons.filter((s) => s.group === 'inbox').map((s) => s.key)).toEqual([]);
+    // Ids and paths name things on one computer.
+    for (const key of ['hiddenProjects', 'inboxMutedSessions', 'compactHandoffDir']) {
+      expect(`${key} ${SETTINGS.find((s) => s.key === key)?.of}`).toBe(`${key} computer`);
+    }
+  });
+
   test('improvements: on by default, in its own group, out of the helper’s reach', () => {
     expect(def('improvements')).toMatchObject({
       group: 'improvements',
@@ -133,7 +151,9 @@ describe('the registry', () => {
 
   test('a store with nothing in it answers every setting at its default', () => {
     const settings = getSettings(db) as unknown as Record<string, unknown>;
-    expect(Object.keys(settings).sort()).toEqual(SETTINGS.map((s) => s.key).sort());
+    // And beside them whether the session daemon may notify, which is no setting.
+    const keys = [...SETTINGS.map((s): string => s.key), 'sessionNotifications'];
+    expect(Object.keys(settings).sort()).toEqual(keys.sort());
     expect(getSettings(db)).toEqual(DEFAULT_SETTINGS);
     expect(DEFAULT_SETTINGS).toMatchObject({
       theme: 'system',
@@ -372,8 +392,9 @@ describe('the API', () => {
 describe('vitrine settings', () => {
   const cli = makeCli('vitrine-settings-cli-', 'unused');
   made.push(cli);
-  const QUIET = { VITRINE_PORT: '9', VITRINE_URL: 'http://127.0.0.1:9' };
-  const run = (...args: string[]) => cli.run(['settings', ...args], { env: QUIET });
+  // The owner's own terminal: inside a session those that are the person's are refused.
+  const OWN = { VITRINE_PORT: '9', VITRINE_URL: 'http://127.0.0.1:9', CLAUDE_CODE_SESSION_ID: '' };
+  const run = (...args: string[]) => cli.run(['settings', ...args], { env: OWN });
 
   test('set, get and reset, plain and as JSON', async () => {
     const set = await run('set', 'accent', 'pink');

@@ -16,4 +16,8 @@ all:
     #   ansible_host: server.example.ts.net
     #   ansible_user: me
     #   vitrine_version: 7cc3c97  # a commit or tag; main follows the branch
-    #   vitrine_tailscale_serve: true  # the board on the tailnet over HTTPS
+    #   vitrine_kind: server  # nobody sits at it
+    #   # Off, so that port 443 is free for Vitrine's own Remote access, turned on in its Settings
+    #   # (README.md, "A server beside your own computer"). true shows the board on the tailnet, to
+    #   # read, without it.
+    #   vitrine_tailscale_serve: false

@@ -44,6 +44,7 @@ import { applyVideoRetention } from '../core/storage.ts';
 import { purgeExpiredTrash } from '../core/store.ts';
 import { fileVitrineSuggestions } from '../core/suggestion-signals.ts';
 import { ProviderSync } from '../core/sync.ts';
+import { settle } from '../core/system-requests.ts';
 import { TicketSearch } from '../core/ticket-search.ts';
 import { setPartSink, setTaskSink, timed } from '../core/timed.ts';
 import { sweepTodo } from '../core/todo.ts';
@@ -52,6 +53,7 @@ import { onWhereChange, refreshWhere } from '../core/where-running.ts';
 import { withLifecycle } from '../daemon/archive.ts';
 import { call, DaemonUnavailable, hello } from '../daemon/client.ts';
 import { herdrInstalled, herdrPanes, importHerdr } from '../daemon/herdr.ts';
+import { Notifier } from '../daemon/notify.ts';
 import { accountCheck, asksAccount } from './account.ts';
 import { AfterSleep } from './after-sleep.ts';
 import { ChangeHub, createApp } from './app.ts';
@@ -59,7 +61,9 @@ import { MacAwake, type MacAwakeOptions } from './awake/keeper.ts';
 import { ChatLive } from './chat-live.ts';
 import { isChatStream, longRequest } from './chat-routes.ts';
 import { compressor } from './compress.ts';
-import { errorsSaid } from './errors.ts';
+import { COMPUTERS_PREFIX } from './computer-routes.ts';
+import { DesktopLease } from './desktop-lease.ts';
+import { type Answer, errorsSaid } from './errors.ts';
 import { followsOwner } from './follow-routes.ts';
 import {
   answerWhileOn,
@@ -80,9 +84,26 @@ import { Reviewer, type ReviewerOptions } from './improve/service.ts';
 import { InboxEvents } from './inbox-events.ts';
 import { lifecycleSweep } from './lifecycle.ts';
 import { PlanLimitsService, readAlone } from './limits.ts';
+import { LinkBoard } from './link/board.ts';
+import { LinkClient } from './link/client.ts';
+import { LinkDoor } from './link/door.ts';
+import { LinkMine } from './link/mine.ts';
+import { storeLookMs } from './link/modes.ts';
+import { LinkNotices } from './link/notices.ts';
+import { LinkPairing } from './link/pair.ts';
+import { atTarget, relayTarget } from './link/paths.ts';
+import { LinkRelay } from './link/relay.ts';
+import { isForget, isLinkPath, isLinkStream, linkApp } from './link/routes.ts';
+import { Self } from './link/self.ts';
+import { LinkShared } from './link/shared.ts';
 import { LoadLog } from './load-log.ts';
 import { serverAnswers } from './master/acts.ts';
 import { Master, type MasterOptions, masterFolder } from './master/service.ts';
+import { Far } from './move/far.ts';
+import { MoveIn } from './move/in.ts';
+import { MoveOut } from './move/out.ts';
+import { isMovePath } from './move/routes.ts';
+import { LINK_MOVES } from './move/words.ts';
 import { Pairing } from './remote/pairing.ts';
 import { isOpenRemotePath, openRemoteApp, REMOTE_PREFIX, warnOwner } from './remote/routes.ts';
 import { RemoteAccess } from './remote/switch.ts';
@@ -94,12 +115,18 @@ import { Scheduler } from './scheduler.ts';
 import { SdkSessions } from './sdk-sessions.ts';
 import { SelfControl } from './self-control.ts';
 import { ServerSlot } from './slot-routes.ts';
+import { ownNames } from './system-routes.ts';
 import { type BridgeSocket, TerminalBridge } from './terminals.ts';
 
 /** How long after a start several notices of one kind are one (src/core/inbox.ts foldTogether). */
 const START_NOTICES_MS = 60_000;
+/** How often a move that nobody finished, or that a computer still has to hear of, is looked at; the
+ * environment's VITRINE_MOVES_SWEEP_MS is for tests. */
+const MOVES_SWEEP_MS = 60_000;
 /** Between two steps of the hourly purge. */
 const PURGE_PAUSE_MS = 100;
+/** How often what sessions asked the desktop app to do is looked through for what lapsed. */
+const LAPSING_MS = 60_000;
 
 export interface WatchOptions {
   db: Db;
@@ -197,6 +224,7 @@ export function watchChanges({
   sync();
 
   let poll: ReturnType<typeof setInterval> | null = null;
+  let pollEvery: number | null = null;
   let seen = dataVersion(db);
   const check = () => {
     const version = dataVersion(db);
@@ -210,19 +238,20 @@ export function watchChanges({
       hub.notify(undefined, ['slot']);
     }
   };
-  const onClients = (clients: number) => {
+  const onClients = (clients: number, pages: number, quiet: number) => {
     indexer?.setClients(clients);
-    providers?.setClients(clients);
-    if (clients > 0 && !poll) {
-      seen = dataVersion(db);
-      poll = setInterval(() => timed('change poll', check), pollMs);
-    } else if (clients === 0 && poll) {
-      clearInterval(poll);
-      poll = null;
-    }
+    // A linked computer shows nothing the providers know.
+    providers?.setClients(pages);
+    // One with no page open has the store looked at seldom (src/server/link/modes.ts).
+    const every = storeLookMs({ clients, quiet }, pollMs);
+    if (every === pollEvery) return;
+    if (pollEvery === null) seen = dataVersion(db);
+    if (poll) clearInterval(poll);
+    poll = every === null ? null : setInterval(() => timed('change poll', check), every);
+    pollEvery = every;
   };
   const stopWatchingClients = hub.onClients(onClients);
-  onClients(hub.clients);
+  onClients(hub.clients, hub.pages, hub.quiet);
   const stopWhere = onWhereChange(() => hub.notify());
 
   return () => {
@@ -355,17 +384,26 @@ export function serve({
   const planLimits = new PlanLimitsService({
     db,
     notify: () => hub.notify(),
-    onClients: (fn) => hub.onClients(fn),
-    clients: () => hub.clients,
+    onClients: (fn) => hub.onClients((_, pages) => fn(pages)),
+    clients: () => hub.pages,
     readAlone: () => readAlone({ ...helperOptions, folder: helperFolder() }),
   });
   watchTurns(planLimits.watcher());
+  // Who sends the system notifications (desktop-lease.ts): right from the start, whatever a server
+  // that was cut off left in the store.
+  const lease = new DesktopLease(db);
+  lease.settle();
   const app = createApp({
     db,
     hub,
     indexer,
     sync,
     chat,
+    lease,
+    own: () => ({
+      port: server.port ?? port,
+      names: [...ownNames(), ...(remote.on ? [remote.on.name] : [])],
+    }),
     gateLog,
     loadLog,
     planLimits,
@@ -454,6 +492,14 @@ export function serve({
       console.error(error);
     }
   }, AUDIT_SWEEP_MS);
+  // What sessions asked the desktop app to do and nobody decided lapses (system-requests.ts).
+  const lapsing = setInterval(() => {
+    try {
+      if (settle(db)) hub.notify();
+    } catch (error) {
+      console.error(error);
+    }
+  }, LAPSING_MS);
   // The scheduler's clock (src/server/scheduler.ts): sessions' wake-ups, delivered through the
   // session daemon's calls; every 15 s (VITRINE_SCHEDULER_TICK_MS for tests) and once at start.
   // Carrying on a session the Mac's sleep stopped mid-response (src/server/after-sleep.ts), on the
@@ -508,7 +554,10 @@ export function serve({
     gate: remote,
     port: () => Number(server.port ?? port),
     changed: (on) => {
-      if (!on) pairing.forget();
+      if (!on) {
+        pairing.forget();
+        linking.code.forget();
+      }
       void awake.evaluate();
     },
     wentOff: (reason) =>
@@ -521,6 +570,64 @@ export function serve({
     pairing,
     way: wayIn.label,
     notify: () => hub.notify(),
+  });
+  // Linked computers (src/server/link/, docs/computers.md): linking by a code of its own, and what
+  // a linked one asks of this one; and this computer's own lines to the others, quiet while no
+  // page is open. Nothing runs for it while none is linked.
+  const self = new Self({ db, gate: remote, port: () => Number(server.port ?? port) });
+  const linkClient = new LinkClient({ db, hub });
+  // The person's arrangements, the same on each (src/core/shared-rows.ts).
+  const linkShared = new LinkShared({ db, hub, client: linkClient });
+  // What begins to wait on another one, told here when the person is here.
+  const linkNotices = new LinkNotices({
+    db,
+    self,
+    client: linkClient,
+    notifier: new Notifier(() => getSettings(db).systemNotifications !== false),
+  });
+  linkClient.hears({
+    mine: (id, before, after) =>
+      void linkNotices
+        .heard(id, before, after)
+        .catch((error: unknown) => console.error('vitrine: a notification:', error)),
+    live: (id) => void linkShared.exchange(id),
+    shared: (id, to) => linkShared.heard(id, to),
+  });
+  linkClient.start();
+  linkShared.follow();
+  const linking: LinkPairing = new LinkPairing({
+    db,
+    self,
+    gate: remote,
+    way: wayIn.label,
+    changed: () => {
+      linkClient.changed();
+      linkShared.follow();
+    },
+    ended: (id) => {
+      linkClient.forget(id);
+      linkShared.forget(id);
+    },
+    notify: () => hub.notify(),
+  });
+  // Sessions moved to a linked computer, and from one (src/server/move/): each goes on where its row
+  // in the store says, after a restart too.
+  const moving = { db, notify: (ids?: readonly string[]) => hub.notify(ids) };
+  const moves = { out: new MoveOut({ ...moving, far: new Far(db) }), in: new MoveIn(moving) };
+  const movesLeft = setInterval(() => {
+    moves.in.sweep();
+    moves.out.sweep().catch((error: unknown) => console.error('vitrine: moves:', error));
+  }, Number(process.env.VITRINE_MOVES_SWEEP_MS) || MOVES_SWEEP_MS);
+  const links = linkApp({
+    db,
+    hub,
+    board: new LinkBoard({ db, self }),
+    mine: new LinkMine({ db, self }),
+    shared: linkShared,
+    self,
+    pairing: linking,
+    moves: moves.in,
+    arrived: (id) => linkClient.arrived(id),
   });
   const terminals: TerminalBridge = new TerminalBridge({
     db,
@@ -542,6 +649,14 @@ export function serve({
     remote,
     remoteAccess,
     pairing,
+    computers: {
+      db,
+      self,
+      linking,
+      client: linkClient,
+      door: new LinkDoor({ db, gate: remote, client: linkClient }),
+    },
+    moves,
     vaultFindSession: findSession,
   });
   // The names Host may give, read once as the server starts: a change to config.json or the
@@ -552,6 +667,7 @@ export function serve({
     log: gateLog,
     remote,
     devices: deviceBook(db),
+    computers: linking.book(),
     bridge: {
       needsToken: (path: string) => terminals.needsToken(path),
       token: () => terminals.token(),
@@ -594,7 +710,7 @@ export function serve({
       // Recorded also when the route failed or was cut off: the attempt, without a status.
       if (
         !['GET', 'HEAD', 'OPTIONS'].includes(req.method.toUpperCase()) &&
-        !followsOwner(pathname)
+        !followsOwner(atTarget(pathname)?.path ?? pathname)
       ) {
         try {
           recordDeviceAction(db, {
@@ -610,6 +726,18 @@ export function serve({
         }
       }
     }
+  };
+  /** A linked computer's answer, ended with its link, or with remote access when it came that way. */
+  const forComputer = async (
+    { computer, direct }: { computer: string; direct: boolean },
+    req: Request,
+    answer: Response | undefined | Promise<Response | undefined>,
+  ) => {
+    // The answer to the request that ends the link is the last one it gets.
+    if (isForget(new URL(req.url).pathname)) return answer;
+    const res = await answerWhileOn(remote, computer, answer, { direct });
+    if (res === null) return endedAnswer();
+    return res && heldAnswer(remote, computer, res, { direct });
   };
   const compress = compressor();
   // Another account of this machine is no owner (src/server/account.ts).
@@ -639,10 +767,11 @@ export function serve({
     // Beyond this machine what is sent is made smaller first, so that forDevice still holds the
     // body that goes out.
     const sent = compress(req, answer);
+    if (caller.kind === 'computer') return forComputer(caller, req, sent);
     return caller.kind === 'device' ? forDevice(caller.device, req, sent) : sent;
   }
   /** Where a request the gate let in goes. */
-  function route(req: Request, srv: typeof server) {
+  function route(req: Request, srv: typeof server): Answer {
     // The event stream is quiet between changes; keep Bun from closing it.
     // A provider sync of every record can take a minute before it answers.
     const path = new URL(req.url).pathname;
@@ -650,6 +779,21 @@ export function serve({
     // record, a model's read): a slow one is a line in the log (src/server/load-log.ts).
     if (isOpenRemotePath(path))
       return loadLog.request(req.method, path, () => openRemote.fetch(req, srv));
+    if (isLinkStream(path)) {
+      srv.timeout(req, 0);
+      return links.fetch(req, srv);
+    }
+    // A route here that a linked computer asks for comes back as a request of its own.
+    if (relayTarget(path) !== null) return relay.answer(req, srv);
+    if (isLinkPath(path)) {
+      // Linking waits while the other computer's address is tried; a move looks at a repository.
+      srv.timeout(req, path.startsWith(LINK_MOVES) ? 120 : 30);
+      return loadLog.request(req.method, path, () => links.fetch(req, srv));
+    }
+    // The other computer may take its time over the code (PAIR_MS, src/server/link/pair.ts).
+    if (path === COMPUTERS_PREFIX && req.method === 'POST') srv.timeout(req, 60);
+    // Both computers look at what a move would do.
+    if (isMovePath(path)) srv.timeout(req, 120);
     if (terminals.handles(path))
       return loadLog.request(req.method, path, () => terminals.fetch(req, srv));
     if (path === '/api/events' || longRequest(path)) srv.timeout(req, 0);
@@ -660,7 +804,18 @@ export function serve({
     else return loadLog.request(req.method, path, () => app.fetch(req, srv));
     return app.fetch(req, srv);
   }
-  const routes = [...routesOf(app), ...terminals.routes, ...routesOf(openRemote)];
+  const relay = new LinkRelay<typeof server>({
+    db,
+    gate: (inner, peer) => gate(inner, gateContext, peer),
+    route: (inner, srv) => route(inner, srv),
+  });
+  const routes = [
+    ...routesOf(app),
+    ...terminals.routes,
+    ...routesOf(openRemote),
+    ...routesOf(links),
+    ...relay.routes,
+  ];
   loadLog.nameRoutes(routes);
   // VITRINE_PROVIDER_SYNC=off: no background refresh (tests, demos); a manual sync still runs.
   const background = process.env.VITRINE_PROVIDER_SYNC !== 'off';
@@ -679,8 +834,8 @@ export function serve({
     plugins: () => readPlugins(skillPlaces(db)).plugins,
     daemonStart: async () => (await hello())?.startedAt ?? null,
     notify: () => hub.notify(),
-    onClients: (fn) => hub.onClients(fn),
-    clients: () => hub.clients,
+    onClients: (fn) => hub.onClients((_, pages) => fn(pages)),
+    clients: () => hub.pages,
     // For work that finished with nobody looking: as the daemon lists them.
     hosted: () => call('list', {}, { timeoutMs: 5000 }),
     requests: () => chat.requests(),
@@ -806,6 +961,8 @@ export function serve({
     Number(process.env.VITRINE_LIFECYCLE_SWEEP_MS) || 10 * 60_000,
   );
   scheduler.start();
+  moves.in.resume();
+  moves.out.resume();
   remoteAccess.start().catch((error: unknown) => console.error('vitrine: remote access:', error));
   remoteAccess.watch();
   const url = `http://${host}:${server.port}`;
@@ -820,9 +977,15 @@ export function serve({
     async stop() {
       // First: the hold's child goes whatever fails below (it would go with this process anyway).
       awake.stop();
+      // The daemon runs on: it has the owner's own switch again, whatever fails below.
+      lease.stop();
       remoteAccess.stop();
       clearInterval(purging);
       clearInterval(auditing);
+      clearInterval(movesLeft);
+      moves.in.stop();
+      await moves.out.stop();
+      clearInterval(lapsing);
       purgeOver = true;
       stopLoopWatch();
       setTaskSink(null);
@@ -837,6 +1000,8 @@ export function serve({
       inbox.stop();
       watchTurns(null);
       planLimits.stop();
+      linkShared.stop();
+      linkClient.stop();
       slot.close();
       terminals.close();
       stopWatching();

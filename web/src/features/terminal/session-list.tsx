@@ -525,6 +525,7 @@ export function SessionList({ groups, ...props }: SessionListProps) {
           <ComputerGroup
             key={group.key}
             group={group}
+            now={props.now}
             onToggle={() => props.onToggleGroup(group.key)}
           />
         ))}

@@ -803,6 +803,91 @@ export const MIGRATIONS: readonly Migration[] = [
   // does not know are kept. One nullable column on routines, added when missing; nothing the
   // daemon reads changes.
   (db) => addRoutineOptions(db.sqlite),
+  // Linked computers (src/core/computers.ts; docs/computers.md): one row for each computer this one
+  // was linked with, by the id it gave, and the id this computer had then (`self_id`: a store
+  // restored on another one links nothing). Of the key it calls with only the SHA-256; the key this
+  // computer calls it with is in `links.json`, never here. computer_actions records what crossed the
+  // link, both ways. Tables of their own; nothing the daemon reads changes.
+  `CREATE TABLE IF NOT EXISTS computers (
+     id TEXT PRIMARY KEY, self_id TEXT NOT NULL DEFAULT '', name TEXT NOT NULL DEFAULT '',
+     kind TEXT NOT NULL DEFAULT 'own', url TEXT, key_hash TEXT,
+     level TEXT NOT NULL DEFAULT 'look', paired_at INTEGER NOT NULL DEFAULT 0,
+     last_seen_at INTEGER, revoked_at INTEGER);
+   CREATE TABLE IF NOT EXISTS computer_actions (
+     id TEXT PRIMARY KEY, computer_id TEXT NOT NULL REFERENCES computers (id),
+     at INTEGER NOT NULL DEFAULT 0, direction TEXT NOT NULL DEFAULT 'in',
+     method TEXT NOT NULL DEFAULT '', path TEXT NOT NULL DEFAULT '', session_id TEXT,
+     status INTEGER);
+   CREATE INDEX IF NOT EXISTS computer_actions_computer ON computer_actions (computer_id, at);`,
+  // System notifications (the systemNotifications setting) takes over what the owner had chosen as
+  // sessionNotifications, once: that row then says whether the session daemon may notify, which the
+  // server writes (src/server/desktop-lease.ts). Data only: a settings row, no table changes, and
+  // the daemon goes on reading the row it always read.
+  `INSERT OR IGNORE INTO settings (key, value, updated_at)
+     SELECT 'systemNotifications', value, updated_at FROM settings
+     WHERE key = 'sessionNotifications';`,
+  // A linked computer's keys beside the one in use (src/core/computer-keys.ts), each as its SHA-256:
+  // one given and not used yet (`replaced_at` null), and those another one replaced, known again
+  // when somebody uses a copy. A table of its own; nothing the daemon reads changes.
+  `CREATE TABLE IF NOT EXISTS computer_keys (
+     hash TEXT PRIMARY KEY, computer_id TEXT NOT NULL REFERENCES computers (id),
+     replaced_at INTEGER);
+   CREATE INDEX IF NOT EXISTS computer_keys_computer ON computer_keys (computer_id);`,
+  // The person's arrangements on every linked computer (src/core/shared-rows.ts): a copy of each
+  // with the clock it was written at (`at`, `n`, `by`), a tombstone for one that is gone, its place
+  // in this store (`seq`), and `waits` for one that names a project this computer does not have.
+  // shared_seen: how far each linked computer and this one have each other's rows. Tables of their
+  // own; nothing the daemon reads changes.
+  `CREATE TABLE IF NOT EXISTS shared_rows (
+     kind TEXT NOT NULL, key TEXT NOT NULL, value TEXT, gone INTEGER NOT NULL DEFAULT 0,
+     waits INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL DEFAULT 0,
+     n INTEGER NOT NULL DEFAULT 0, "by" TEXT NOT NULL DEFAULT '',
+     seq INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (kind, key));
+   CREATE INDEX IF NOT EXISTS shared_rows_seq ON shared_rows (seq);
+   CREATE TABLE IF NOT EXISTS shared_seen (
+     computer_id TEXT PRIMARY KEY REFERENCES computers (id), got INTEGER NOT NULL DEFAULT 0,
+     sent INTEGER NOT NULL DEFAULT 0, level TEXT NOT NULL DEFAULT 'look');`,
+  // Moves of a session between two linked computers (src/core/moves.ts), one row on each: how far
+  // it is, written before each step is done, and on the computer it left the way to it (`post`).
+  // A table of its own; a daemon from before it lets a session wake that is on its way.
+  `CREATE TABLE IF NOT EXISTS moves (
+     id TEXT PRIMARY KEY, session_id TEXT NOT NULL, computer_id TEXT NOT NULL,
+     computer_name TEXT NOT NULL DEFAULT '', direction TEXT NOT NULL DEFAULT 'out',
+     count INTEGER NOT NULL DEFAULT 1, state TEXT NOT NULL DEFAULT 'going',
+     step INTEGER NOT NULL DEFAULT 1, there TEXT, why TEXT,
+     started_at INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL DEFAULT 0,
+     asked TEXT NOT NULL DEFAULT '{}', pack TEXT, arrival TEXT,
+     sent_bytes INTEGER NOT NULL DEFAULT 0, all_bytes INTEGER NOT NULL DEFAULT 0,
+     post TEXT, kept TEXT, owed INTEGER NOT NULL DEFAULT 0);
+   CREATE INDEX IF NOT EXISTS moves_session ON moves (session_id);`,
+  // What sessions ask the desktop app to do on this computer (src/core/system-requests.ts;
+  // docs/desktop.md, "What a session may ask for"): each request with who decided it and what came
+  // of it, the owner's allow list, and where each session started, on which that list's rules hang
+  // (src/core/session-starts.ts). Tables of their own; nothing the daemon reads changes.
+  `CREATE TABLE IF NOT EXISTS session_starts (
+     session_id TEXT PRIMARY KEY, folder TEXT NOT NULL DEFAULT '', root TEXT NOT NULL DEFAULT '');
+   CREATE TABLE IF NOT EXISTS system_requests (
+     id TEXT PRIMARY KEY, session_id TEXT NOT NULL DEFAULT '', project_id TEXT,
+     root TEXT NOT NULL DEFAULT '',
+     action TEXT NOT NULL DEFAULT '', place TEXT, target TEXT NOT NULL DEFAULT '',
+     folder TEXT NOT NULL DEFAULT '', fixed TEXT NOT NULL DEFAULT '', why TEXT NOT NULL DEFAULT '',
+     state TEXT NOT NULL DEFAULT 'waiting', ready INTEGER NOT NULL DEFAULT 0, decided_by TEXT,
+     reach TEXT, rule_id TEXT, outcome TEXT, say TEXT, created_at INTEGER NOT NULL DEFAULT 0,
+     decided_at INTEGER, claimed_at INTEGER, ended_at INTEGER);
+   CREATE INDEX IF NOT EXISTS system_requests_state ON system_requests (state);
+   CREATE INDEX IF NOT EXISTS system_requests_session ON system_requests (session_id, created_at);
+   CREATE TABLE IF NOT EXISTS system_rules (
+     id TEXT PRIMARY KEY, action TEXT NOT NULL DEFAULT '', fixed TEXT NOT NULL DEFAULT '',
+     session_id TEXT, project_id TEXT, root TEXT NOT NULL DEFAULT '',
+     uses INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL DEFAULT 0, used_at INTEGER);`,
+  // The owner's saved actions (src/core/saved-actions.ts; docs/desktop.md, "Saved actions"). A table
+  // of its own; nothing the daemon reads changes.
+  `CREATE TABLE IF NOT EXISTS system_actions (
+     id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT 'command',
+     about TEXT NOT NULL DEFAULT '', text TEXT NOT NULL DEFAULT '', args TEXT NOT NULL DEFAULT '[]',
+     sessions INTEGER NOT NULL DEFAULT 0, while_away INTEGER NOT NULL DEFAULT 0,
+     created_at INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL DEFAULT 0,
+     ran_at INTEGER, outcome TEXT, say TEXT);`,
 ];
 
 /** routines' column of its run options, added when missing. */

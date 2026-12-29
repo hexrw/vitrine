@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { WaitingAnswers } from '@/features/answers/waiting-answers';
 import { WaitingDialogBox } from '@/features/answers/waiting-dialog';
 import { viewer } from '@/features/remote/caller';
+import { SystemAskCard } from '@/features/system/system-ask-card';
 import { reminderActions } from '@/lib/agenda';
 import { ago } from '@/lib/format';
 import { whenLabel } from '@/lib/format-when';
@@ -31,6 +32,7 @@ import {
 import { hostedTitle } from '@/lib/hosted';
 import { displayTitle } from '@/lib/names';
 import { checkStateWords } from '@/lib/owners-word';
+import { systemDialog } from '@/lib/system-asks';
 import { sessionEnded, settledText } from '@/lib/todo';
 import { canPutOff } from '@/lib/todo-later';
 import { itemKind, lineText, type TodoLine } from '@/lib/todo-lines';
@@ -208,6 +210,15 @@ function Parts({
           </Button>
         </div>
       );
+    case 'system':
+      return (
+        <>
+          <SystemAskCard ask={line.ask} className="max-w-3xl" />
+          <div className={ROW}>
+            <OpenSessionButton id={line.ask.sessionId} hostedId={line.ask.session.hostedId} />
+          </div>
+        </>
+      );
     case 'automation':
       return <AutomationParts entry={line.entry} now={now} />;
     case 'reminder': {
@@ -316,6 +327,13 @@ function Facts({ line, now }: { line: TodoLine; now: number }): ReactNode {
       );
     case 'screen':
       return <span className="text-foreground">{hostedTitle(line.hosted)}</span>;
+    case 'system':
+      return (
+        <>
+          <Source session={systemDialog(line.ask).session} />
+          <span>{ago(line.ask.createdAt, now)}</span>
+        </>
+      );
     case 'automation':
       return (
         <>
@@ -383,7 +401,8 @@ export function TodoDetail({
         'min-w-0 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
         inline
           ? 'pt-1 pr-2 pb-4 pl-(--gutter-w)'
-          : 'flex-1 overflow-y-auto px-6 pt-4 pb-6 phone:px-4',
+          : // What a key or a script brings into view stops clear of the edge, its focus ring too.
+            'flex-1 scroll-py-2 overflow-y-auto px-6 pt-4 pb-6 phone:px-4',
       )}
     >
       <div className="grid min-w-0 max-w-(--page-reading) grid-cols-[minmax(0,1fr)] gap-3">
@@ -395,8 +414,8 @@ export function TodoDetail({
             id={titleId}
             className={cn(
               'font-semibold text-base [overflow-wrap:anywhere]',
-              // Its card says the question or the call itself.
-              line.kind === 'dialog' && 'sr-only',
+              // Its card says the question, the call or what would be opened itself.
+              (line.kind === 'dialog' || line.kind === 'system') && 'sr-only',
             )}
           >
             {title}

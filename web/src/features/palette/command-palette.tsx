@@ -24,6 +24,7 @@ import {
   Inbox,
   Keyboard,
   KeyRound,
+  Laptop,
   Layers,
   LayoutGrid,
   Library,
@@ -81,6 +82,7 @@ import {
 import { useSidebar } from '@/components/ui/sidebar';
 import { useBoxActions } from '@/features/conversation/box-actions';
 import { toastFailure } from '@/features/errors/toast-failure';
+import { isPairedDevice } from '@/features/remote/caller';
 import { useSpeak } from '@/features/voice/voice-boxes';
 import { useMode } from '@/hooks/use-mode';
 import { useNow } from '@/hooks/use-now';
@@ -110,6 +112,7 @@ import {
   SWITCHER,
   TODO_PAGE,
 } from '@/lib/glossary';
+import { COMPUTERS_PALETTE } from '@/lib/glossary-computers';
 import { PAGE_ACTION } from '@/lib/glossary-menus';
 import { MODE } from '@/lib/glossary-mode';
 import { PANEL } from '@/lib/glossary-panel';
@@ -574,6 +577,17 @@ export default function CommandPalette({
       icon: Smartphone,
       run: then(() => void navigate({ to: '/settings', search: entry.search })),
     })),
+    // Settings' Computers, and the two halves of linking there (docs/computers.md), which a paired
+    // device cannot do.
+    ...Object.values(COMPUTERS_PALETTE)
+      .filter((entry) => entry === COMPUTERS_PALETTE.open || !isPairedDevice())
+      .map((entry) => ({
+        id: entry.id,
+        label: entry.label,
+        words: entry.words,
+        icon: Laptop,
+        run: then(() => void navigate({ to: '/settings', search: entry.search })),
+      })),
     {
       id: COMPOSIO_PALETTE.id,
       label: COMPOSIO_PALETTE.label,

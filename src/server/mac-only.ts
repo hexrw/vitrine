@@ -13,6 +13,7 @@
 // A rule is a method and a path as Hono registers it: `:name` is one segment, a trailing `/*`
 // anything below. 'writes' is every method but GET, HEAD and OPTIONS; 'all' is every method.
 import type { AppSettings, SettingDefinition } from '../shared/types.ts';
+import { atTarget } from './link/paths.ts';
 
 type Methods = 'all' | 'writes' | 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 /** The UI's fallback route as registered: it answers for itself only, not for every route. */
@@ -21,14 +22,19 @@ export type RouteRule = readonly [Methods, string];
 
 /** Routes no remote device may use: the gate answers 403 to a paired device (check 8). */
 export const MAC_ONLY: readonly RouteRule[] = [
-  // Remote access itself: turning it on or off, the pairing code, the devices and Revoke
-  // (src/server/remote/). Pairing, "who am I" and "forget this device" are a device's (DEVICE_MAY).
+  // Remote access itself: turning it on or off, and the pairing code (src/server/remote/). Pairing,
+  // "who am I", "forget this device", and the list of the devices with Revoke are a device's
+  // (DEVICE_MAY).
   ['all', '/api/remote'],
   ['all', '/api/remote/on'],
   ['all', '/api/remote/off'],
   ['all', '/api/remote/pair-code'],
-  ['all', '/api/remote/devices'],
-  ['all', '/api/remote/devices/*'],
+  // Linking a computer, and the code by which one is let in: trust is given at the computer that
+  // gives it. The list, and ending a link, are a device's (DEVICE_MAY).
+  ['POST', '/api/computers'],
+  ['POST', '/api/computers/code'],
+  // What a linked computer asks for (docs/computers.md): by its key, never a device's cookie.
+  ['all', '/api/link/*'],
   // The whole store in one request: the SQL page and its data routes, and the backup.
   ['all', '/api/data/*'],
   ['all', '/api/backup'],
@@ -74,8 +80,25 @@ export const MAC_ONLY: readonly RouteRule[] = [
   // which answers only a command on this machine (access-routes.ts).
   ['GET', '/api/gate'],
   ['all', '/api/access'],
-  // What the desktop app on this machine asks for its window and its menu bar item.
+  // What the desktop app on this machine asks for its window, its menu bar item and its
+  // notifications, that it sends those, the button pressed on one, and the folder it opens here.
   ['GET', '/api/desktop/status'],
+  ['GET', '/api/desktop/sessions/:id/folder'],
+  ['GET', '/api/desktop/login'],
+  ['POST', '/api/desktop/lease'],
+  ['POST', '/api/desktop/answer'],
+  ['POST', '/api/desktop/work/claim'],
+  ['POST', '/api/desktop/work/:id/outcome'],
+  // What a session asks this computer to do is decided at it, and so is the allow list; a device
+  // reads only that something waits (GET /api/system/requests, system-routes.ts).
+  ['all', '/api/system/agent/*'],
+  ['POST', '/api/system/requests/:id/answer'],
+  ['all', '/api/system/rules'],
+  ['all', '/api/system/rules/*'],
+  // The owner's saved actions: their texts, and running one here (saved-routes.ts).
+  ['all', '/api/system/actions'],
+  ['all', '/api/system/actions/*'],
+  ['all', '/api/system/runs/*'],
   // Applying approved improvements writes Claude Code's instructions and skills here, and Undo
   // puts them back (src/server/improve/routes.ts).
   ['all', '/api/improve/apply'],
@@ -109,6 +132,18 @@ export const DEVICE_MAY: readonly RouteRule[] = [
   ['POST', '/api/remote/pair'],
   ['GET', '/api/remote/whoami'],
   ['POST', '/api/remote/forget'],
+  // The paired devices by name, and Revoke: any of them may cut another off, none may add one. With
+  // the laptop stolen and nobody at the server, the phone must be able to.
+  ['GET', '/api/remote/devices'],
+  ['POST', '/api/remote/devices/:id/revoke'],
+  // The linked computers and their sessions; ending a link, or letting one do less here (the route
+  // refuses more), which only take away too.
+  ['GET', '/api/computers'],
+  ['GET', '/api/computers/mine'],
+  ['POST', '/api/computers/:id/level'],
+  ['POST', '/api/computers/:id/revoke'],
+  // What a linked computer is asked from here: there as here, by these two lists (macOnlyRoute).
+  ['all', '/api/at/:computer/*'],
   // Sessions: the board, a session's pages, its chat, terminal, answers, life cycle, New session.
   // Branch (POST .../:id/branch) starts a session as New session does, for a device never looser than
   // the defaults (src/server/branch.ts). Rewind to before this (.../:id/rewind) starts none looser than it
@@ -164,6 +199,8 @@ export const DEVICE_MAY: readonly RouteRule[] = [
   // What this computer is and whether its person is at it (docs/machine.md): a read; the setting
   // This computer is Mac-only (below).
   ['GET', '/api/machine'],
+  // That a session waits for the owner's word on this computer, as To do shows it: a read.
+  ['GET', '/api/system/requests'],
   // Reads: usage, days, search, storage, the user guide, icons, Skills, logins' list, the slot's configuration.
   ['all', '/api/usage'],
   ['all', '/api/usage/*'],
@@ -259,8 +296,19 @@ export const MAC_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof A
   // Calls of the owner's connected apps: nothing else holds them.
   'composioCallsPerHour',
   'composioCallsPerDay',
-  // Keys the desktop app takes from every program on this computer.
+  // Keys the desktop app takes from every program on this computer, and where a prompt typed there goes.
   'panelShortcut',
+  'captureShortcut',
+  'captureTarget',
+  // Its notifications: who sends them, whether one can allow a command, what is read over a shoulder.
+  'desktopNotifications',
+  'notificationAnswers',
+  'notificationsHide',
+  // The programs it starts here.
+  'editorProgram',
+  'terminalProgram',
+  // What starts here by itself.
+  'openAtLogin',
 ]);
 
 /**
@@ -318,7 +366,7 @@ const DEVICE_MAY_GROUPS: readonly (readonly [why: string, keys: readonly (keyof 
     [
       'What the owner is told and reminded of; the kinds that warn of a device cannot be muted, nor any warning made quiet.',
       [
-        'sessionNotifications',
+        'systemNotifications',
         'inboxToasts',
         'inboxMuted',
         'inboxQuiet',
@@ -441,10 +489,15 @@ export const MAC_ONLY_TOOLS: ReadonlySet<string> = new Set<string>([]);
  * (src/cli/settings.ts); by a request it changes none (owner-table.ts). Decided from the registry
  * alone, so a new setting is answered for by its entry: not one the helper may never change (what
  * accepts prompts by itself, what bounds spending and scheduling, how sessions start, which notices
- * come in), nor one marked `session: 'never'`, nor one a paired device may not change.
+ * come in), nor one marked `session: 'never'`, nor one a paired device may not change. Nor one of
+ * the person's (`of`): it is copied to every linked computer, and a session has no reach beyond its
+ * own. Also while none is linked, since what stands here is copied as two are.
  */
 export const sessionMayChange = (def: SettingDefinition): boolean =>
-  def.helper !== 'never' && def.session !== 'never' && !MAC_ONLY_SETTINGS.has(def.key);
+  def.of !== 'person' &&
+  def.helper !== 'never' &&
+  def.session !== 'never' &&
+  !MAC_ONLY_SETTINGS.has(def.key);
 
 const READS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
@@ -503,6 +556,10 @@ export function pathForms(path: string): string[] {
   return [...forms];
 }
 
+/** Whether a rule names a path in this one spelling, as registered or as sent. */
+export const matches = ([methods, rule]: RouteRule, method: string, path: string): boolean =>
+  methodMatches(methods, method) && pattern(rule).test(path);
+
 /** Whether a request (its method and its path as sent) reaches a route of these, in any form. */
 export function reachesOne(rules: readonly RouteRule[], method: string, path: string): boolean {
   const forms = pathForms(path);
@@ -512,9 +569,19 @@ export function reachesOne(rules: readonly RouteRule[], method: string, path: st
   );
 }
 
-/** Whether a request reaches a Mac-only route. */
-export const macOnlyRoute = (method: string, path: string): boolean =>
-  reachesOne(MAC_ONLY, method, path);
+/** Whether a request reaches a Mac-only route, here or on a linked computer. */
+export function macOnlyRoute(method: string, path: string): boolean {
+  const there = atTarget(path);
+  if (there === null) return reachesOne(MAC_ONLY, method, path);
+  const { path: route } = there;
+  // On the other one a device gets what these lists name for it, and nothing neither names.
+  return (
+    reachesOne(MAC_ONLY, method, route) ||
+    !pathForms(route).every((form) =>
+      DEVICE_MAY.some((rule) => rule[1] !== SHELL && matches(rule, method, form)),
+    )
+  );
+}
 
 /** Whether a rule answers for a route as registered (here and in owner-table.ts): its own path or below. */
 export function covers([methods, rule]: RouteRule, method: string, path: string): boolean {

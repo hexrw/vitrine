@@ -21,7 +21,7 @@ The `vitrine` role installs Vitrine for one user per host: the same install `./i
 | `system.yml` | Optional root play: packages, Chromium's system libraries, linger |
 | `group_vars/all/vars.yml` | Settings for every host; maps the vault's secrets to the role's |
 | `group_vars/all/vault.yml` | The secrets, encrypted; not in the repository (`vault.yml.example` lists the variables) |
-| `roles/vitrine/` | The role: `defaults/` (settings), `tasks/`, `templates/secrets.env.j2` |
+| `roles/vitrine/` | The role: `defaults/` (settings), `tasks/`, `templates/` (`secrets.env`, the backup's units) |
 | `vault-password.sh` | Prints the vault password |
 | `check-vault.sh` | Fails when a vault file is present and not encrypted; CI runs it |
 
@@ -29,7 +29,7 @@ The `vitrine` role installs Vitrine for one user per host: the same install `./i
 
 | Step | Done by |
 |---|---|
-| Bun (into `~/.bun` when none is found), the checkout at `vitrine_version` on other hosts, the data folder, `secrets.env`, the tailnet address and `tailscale serve` | The role |
+| Bun (into `~/.bun` when none is found), the checkout at `vitrine_version` on other hosts, the data folder, `secrets.env`, the tailnet address and `tailscale serve`, the kind of computer (`vitrine_kind`), lingering where the user may turn it on (`vitrine_linger`), the nightly backup's timer (`vitrine_backup_nightly`) | The role |
 | Build (only when the sources changed), the `vitrine` link, skills, the `CLAUDE.md` block, the hooks in `settings.json`, `config.json`, the launchd or systemd services (server and session daemon) | `install.sh --yes`, run by the role (`--yes`: it asks nothing before changing the person's setup). Each `changed:` line it prints makes the task changed; under `--check` it runs with `--dry-run` |
 
 A second run with nothing new reports `changed=0`.
@@ -42,6 +42,7 @@ Role variables, set per host in `inventory.yml` or for all in `group_vars/all/va
 |---|---|---|
 | `vitrine_state` | `present` | `absent` runs `install.sh --uninstall`; data is kept |
 | `vitrine_user_home` | the user's `$HOME` | Set it when the role runs through `become_user` |
+| `vitrine_kind` | `own` | `server` sets Vitrine's setting This computer to A server (`vitrine settings set thisComputer server`): agents hear from `vitrine presence` that nobody sits at it. A `--check` run does not show this step. `own` leaves the setting alone, also one that an earlier run set: `vitrine settings set thisComputer auto` puts it back. Vitrine refuses the change inside a Claude Code session, so a deploy of the computer itself with `server` is run from your own terminal |
 | `vitrine_clone` | `true` | Clone or update the checkout; `false` leaves `vitrine_dir` as it is |
 | `vitrine_repo` | `https://github.com/hexrw/vitrine.git` | Private: the host needs read access |
 | `vitrine_version` | `main` | Branch, tag or commit; pin a tag or commit for a fixed version |
@@ -53,18 +54,23 @@ Role variables, set per host in `inventory.yml` or for all in `group_vars/all/va
 | `vitrine_xdg_config_home` | `""` | Linux: an absolute path passed to `install.sh` as `XDG_CONFIG_HOME`, so the systemd units go to its `systemd/user`. Set it where the user's own shell sets the variable, so a deploy and an install by hand use one folder; empty passes nothing (`~/.config`) |
 | `vitrine_host` / `vitrine_port` | `127.0.0.1` / `4747` | Where the server listens |
 | `vitrine_url` | `""` | Address agents print; empty is `http://localhost:<port>`, or the tailnet one |
+| `vitrine_allowed_hosts` | `[]` | More host names the server answers to, behind a proxy of your own that passes another name through |
 | `vitrine_build` | `true` | `false` is `--no-build` |
 | `vitrine_service` | `true` | `false` is `--no-service` (no server, no session daemon) |
 | `vitrine_sessions` | `true` | The session daemon's own service; `false` is `--no-sessions` |
 | `vitrine_restart_sessions` | `false` | `true` is `--restart-sessions`: restarts the session daemon on this run, so it runs the new build. Its running sessions end and come back sleeping. Without it, the daemon restarts only when its unit or protocol changed or it is not running |
+| `vitrine_linger` | `true` where `vitrine_kind` is `server` | Linux: turn lingering on for the user, without which systemd stops their services at the last logout and starts none at boot. Done as the user, which many systems allow; where this one does not, the run goes on and says so, and `./deploy system -K` does it as root |
 | `vitrine_instructions` | `true` | `false` is `--no-instructions` |
 | `vitrine_hooks` | `true` | `false` is `--no-hooks`: `settings.json` is left alone |
 | `vitrine_classifier_model` | `""` | Model that picks a session's task type; empty is `haiku`, `off` turns the classifier off |
 | `vitrine_install_bun` | `true` | Install Bun when none is found |
 | `vitrine_bun_version` | `devDependencies.bun` of this checkout's `package.json` | The Bun it installs. It only runs `install.sh`: the build uses the pinned Bun, which `bun install` fetches |
 | `vitrine_path` | the user's `PATH`, then `~/.bun/bin`, `~/.local/bin`, Homebrew, `/usr/local/bin` | Where `bun`, `node` and `ffmpeg` are looked up; the server keeps the folders found |
-| `vitrine_tailscale_serve` | `false` | Serve the board on the tailnet over HTTPS. The user must be Tailscale's operator (`sudo tailscale set --operator=USER`; a machine has one) |
+| `vitrine_tailscale_serve` | `false` | Serve the board on the tailnet over HTTPS, to read: `tailscale serve` cannot send the board token, so nothing is changed through it. Leave it `false` where Vitrine's own Remote access is to be used ([docs/remote.md](../docs/remote.md)): that serves port 443 itself and refuses to turn on while the port serves anything. A run with `false` never touches what is served, so after an earlier run with `true`, `tailscale serve --https=443 off` on that machine frees the port. The user must be Tailscale's operator (`sudo tailscale set --operator=USER`; a machine has one) |
 | `vitrine_tailscale_https_port` | `443` | One per user on a shared machine |
+| `vitrine_backup_nightly` | `false` | Linux with systemd: back the whole store up to one archive every night at about 03:30 (`vitrine-backup.timer`, a systemd user timer that runs `vitrine backup`). A night the machine was off is made up for when it starts. `false` takes the timer away again and leaves the backups |
+| `vitrine_backup_keep` | `7` | How many of them stay, the newest. Each holds every stored file, videos too, so the disk needs room for one more than this |
+| `vitrine_backup_dir` | `~/vitrine-backups` | The folder they go to (mode 0700), outside the checkout and the data folder |
 | `vitrine_github_token`, `vitrine_gitlab_token`, `vitrine_gitlab_url`, `vitrine_jira_url`, `vitrine_jira_email`, `vitrine_jira_token`, `vitrine_board_token` | `""` | Secrets; here they come from the vault |
 | `vitrine_jira_sites` | `[]` | More Jira sites, each `{label, url, email, token}`; written as `VITRINE_JIRA_<LABEL>_URL`, `_EMAIL` and `_TOKEN`. A label is letters and digits. Here they come from the vault |
 | `vitrine_gitlab_hosts` | `[]` | More GitLab hosts, each `{label, url, token}`; written as `VITRINE_GITLAB_<LABEL>_URL` and `_TOKEN`. Here they come from the vault |
@@ -116,6 +122,67 @@ Commands, run in `ansible/`:
 
 Never commit a decrypted copy: `.gitignore` keeps out `*.decrypted.yml` and `*.plain.yml`, and CI fails when `vault.yml` is not encrypted.
 
+## A server beside your own computer
+
+Your own computer has the install you made with `./install.sh`; the server is a Linux machine without a screen that you reach over SSH and Tailscale. A small folder of your own next to your Vitrine checkout describes it. It needs no vault: every secret is empty by default, and the logins for GitHub, GitLab and Jira can be added on the server's page.
+
+`ansible.cfg`:
+
+```ini
+[defaults]
+inventory = inventory.yml
+roles_path = ../vitrine/ansible/roles
+```
+
+`inventory.yml`:
+
+```yaml
+all:
+  hosts:
+    server:
+      ansible_host: server.example
+      ansible_user: me
+      vitrine_kind: server
+      vitrine_version: 7cc3c97 # the commit of ../vitrine, so the role and the server's Vitrine match
+      vitrine_tailscale_serve: false # Remote access, turned on in the page, serves port 443
+      vitrine_backup_nightly: true
+      vitrine_backup_keep: 7
+      # Once Remote access is on: the address it shows, for the links agents print.
+      # vitrine_url: https://server.example.ts.net
+```
+
+`server.yml`:
+
+```yaml
+- name: Vitrine on the server
+  hosts: server
+  gather_facts: true
+  gather_subset: [min]
+  roles:
+    - vitrine
+```
+
+`ansible-playbook server.yml` installs and updates it, and `ansible-playbook --check --diff server.yml` shows what would change.
+
+### The first time, from a shell
+
+The server needs no browser and nobody logged in at it. In this order:
+
+1. **Tailscale on the server:** installed and signed in as you, not as a tagged machine, with MagicDNS and HTTPS certificates on in its admin console. Then once `sudo tailscale set --operator="$USER"` there, so that Vitrine, which runs as you, may serve its page.
+2. **What needs root**, from the folder above: `ansible-playbook -K ../vitrine/ansible/system.yml -e vitrine_chromium_deps=false` installs ffmpeg and turns lingering on, so your services run with nobody logged in. Chromium is only for screenshots and recordings made on the server: leave the `-e` out where Node is installed and you want them, and run `vitrine setup-browser` there afterwards.
+3. **Claude Code on the server:** install it, then sign in over SSH: `ssh -t me@server.example`, then `claude`. It prints an address; open it in your own computer's browser, sign in, and paste the code it shows back into the terminal. Never copy a login over from another computer. Without a sign-in there, `claude setup-token` on your own computer makes a long-lived token: export it as `CLAUDE_CODE_OAUTH_TOKEN` in a file your login shell on the server reads and only you may read. The sessions get it that way; the helper and the master, which the web server runs itself, do not, so signing in is the better way.
+4. **Vitrine:** `ansible-playbook server.yml`. A second run reports `changed=0`.
+5. **Its page, once, through SSH:** on your own computer run `ssh -N -L 4848:127.0.0.1:4747 me@server.example` and open `http://localhost:4848`. (4848, because 4747 is your own computer's Vitrine.) What comes through your own SSH counts as the server's own, so this page may change everything, which a page reached over the tailnet may not.
+6. **Remote access, in that page:** Settings, Remote access, turn it on. It shows the server's address, `https://server.example.ts.net`. Press Pair a device, open the address in your own computer's browser and type the code there; the same for a phone. The forward can then be closed. It is needed again for what only the server itself may do, such as pairing another device.
+7. **The links agents print:** put that address in `vitrine_url` and run step 4 again. Without it they say `http://localhost:4747`, which on your own computer is its own Vitrine.
+8. **Check:** `ssh me@server.example '~/.local/bin/vitrine doctor'` says "a server" on the line `computer` and "on" on the line `lingering`. After `sudo reboot`, the address answers again before anyone logs in.
+
+To have both computers' sessions on one page, see the page on linked computers.
+
+### The nightly backup
+
+`systemctl --user list-timers vitrine-backup.timer` says when it runs next, `systemctl --user start vitrine-backup.service` makes one now, and `journalctl --user -u vitrine-backup.service` says how the last ones went. Nothing in Vitrine tells of one that failed, so look now and then, and copy the folder to another machine: it is on the same disk as the store. Putting one back: [docs/releasing.md](../docs/releasing.md#rolling-back).
+
 ## From another playbook
 
 The role takes everything as variables, so a playbook that manages several users on one machine can include it once per user, each with its own checkout, data folder, port and HTTPS port. Add this repo's `ansible/roles` to that playbook's `roles_path`, and keep the secrets in that repo's own vault.
@@ -136,4 +203,4 @@ The role takes everything as variables, so a playbook that manages several users
   loop_control: { loop_var: inst, label: "{{ inst.user }}" }
 ```
 
-Linger and system packages stay with the playbook that runs as root (or `system.yml`).
+System packages stay with the playbook that runs as root (or `system.yml`). So does lingering: with `become_user`, a user who is not logged in has no service manager until it is on, and `install.sh` then writes no services. Turn it on for each user (`loginctl enable-linger`, or `vitrine_linger_users` of `system.yml`) before the role runs.

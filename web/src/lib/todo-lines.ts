@@ -2,12 +2,14 @@
 // waits, in sections, each with its mark, its words and its second line; which one is current when
 // the keys move or the current one leaves; what the filter field keeps. docs/web.md, "To do, the
 // frame".
+import { systemAct, systemTarget } from '@shared/system-words';
 import type {
   AnswerGone,
   ChatRequest,
   HostedSession,
   ReminderEntry,
   SessionCard,
+  SystemAsk,
   TodoAutomation,
   TodoDialog,
   TodoImprovements,
@@ -19,6 +21,7 @@ import { clockTime } from './format';
 import { WAITING_FOR_CHECK } from './glossary';
 import { CARD } from './glossary-chat';
 import { REMINDERS } from './glossary-reminders';
+import { SYSTEM_ASKS } from './glossary-system';
 import {
   ACTION_KIND,
   ANSWER,
@@ -33,6 +36,7 @@ import { hostedTitle, screenAsk } from './hosted';
 import { displayTitle } from './names';
 import { checkStateWords } from './owners-word';
 import type { Ask } from './panel';
+import { systemDialog } from './system-asks';
 import {
   automationKey,
   improvementKey,
@@ -50,6 +54,8 @@ export type TodoLine =
   | { kind: 'dialog'; key: string; ask: Ask }
   /** A session that asks on its own screen before Claude has started. */
   | { kind: 'screen'; key: string; hosted: HostedSession }
+  /** What a session asks to have done on this computer (docs/desktop.md). */
+  | { kind: 'system'; key: string; ask: SystemAsk }
   /** A routine, a wake-up or a carry-on that waits for a decision. */
   | { kind: 'automation'; key: string; entry: TodoAutomation }
   | { kind: 'reminder'; key: string; entry: ReminderEntry }
@@ -81,6 +87,7 @@ export const itemLine = (item: TodoItem): TodoLine => ({
 export interface TodoOpen {
   asks: readonly Ask[];
   screens: readonly HostedSession[];
+  system: readonly SystemAsk[];
   automation: readonly TodoAutomation[];
   reminders: readonly ReminderEntry[];
   /** The open items' groups, in their order (arrangeTodo). */
@@ -118,6 +125,11 @@ export function openSections(from: TodoOpen, now: number): TodoSection[] {
           (hosted): TodoLine => ({ kind: 'screen', key: `screen-${hosted.id}`, hosted }),
         ),
       ],
+    },
+    {
+      key: 'system',
+      label: SYSTEM_ASKS.section,
+      lines: from.system.map((ask) => ({ kind: 'system', key: `system-${ask.id}`, ask })),
     },
     {
       key: 'automation',
@@ -212,6 +224,8 @@ export function lineText(line: TodoLine): string {
       return dialogWords(line.ask.dialog, line.ask.request);
     case 'screen':
       return screenAsk(line.hosted);
+    case 'system':
+      return `${systemAct(line.ask)}: ${systemTarget(line.ask)}`;
     case 'automation':
     case 'reminder':
       return line.entry.title;
@@ -297,6 +311,13 @@ export function lineLook(line: TodoLine, now: number, named = true): LineLook {
         second: hostedTitle(line.hosted),
         shape: 'waiting',
         at: line.hosted.startedAt,
+      };
+    case 'system':
+      return {
+        ...ring,
+        second: sessionWords(systemDialog(line.ask).session),
+        shape: 'waiting',
+        at: line.ask.createdAt,
       };
     case 'automation': {
       const { entry } = line;

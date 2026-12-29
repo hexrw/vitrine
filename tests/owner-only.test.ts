@@ -36,6 +36,8 @@ import {
   NO_SESSION_CONTROLS,
   NO_SESSION_DELETES,
   NO_SESSION_DRAFTS,
+  NO_SESSION_LEASES,
+  NO_SESSION_LINKS,
   NO_SESSION_LOGINS,
   NO_SESSION_QUERIES,
   NO_SESSION_READS,
@@ -76,6 +78,8 @@ const OWNER_DOES: Refused = [
   ['GET', `${HOSTED}/chat/kept-draft`, NO_SESSION_DRAFTS],
   ['PUT', `${HOSTED}/chat/kept-draft`, NO_SESSION_DRAFTS],
   ['POST', '/api/hosted-sessions/chat/requests/:request', NO_SESSION_ANSWERS],
+  ['POST', '/api/desktop/answer', NO_SESSION_ANSWERS],
+  ['POST', '/api/desktop/lease', NO_SESSION_LEASES],
   ['POST', '/api/hosted-sessions/answers', NO_SESSION_ANSWERS],
   ['PATCH', '/api/hosted-sessions/answers/:question', NO_SESSION_ANSWERS],
   ['POST', '/api/hosted-sessions/answers/:question/send', NO_SESSION_ANSWERS],
@@ -213,12 +217,27 @@ describe('the table', () => {
       'POST /api/mail/agent/search',
       'POST /api/mail/agent/read',
       'POST /api/mail/agent/find',
+      'POST /api/system/agent/request',
+      'POST /api/system/agent/requests/:id/cancel',
       'POST /api/composio/agent/call',
     ]);
     expect(named('secret')).toEqual([
       'POST /api/hooks/:event',
       'POST /api/remote/pair',
       'POST /api/remote/forget',
+      'POST /api/link/pair',
+      'POST /api/link/key',
+      'POST /api/link/forget',
+      'POST /api/link/shared',
+      'POST /api/link/moves/facts',
+      'POST /api/link/moves',
+      'PUT /api/link/moves/:id/parts/:name',
+      'POST /api/link/moves/:id/unpack',
+      'POST /api/link/moves/:id/start',
+      'POST /api/link/moves/:id/arrived',
+      'POST /api/link/moves/:id/cancel',
+      // Each route behind it has its own answer, by the computer's level (computer-may.ts).
+      'writes /api/link/relay/*',
     ]);
   });
 
@@ -240,6 +259,8 @@ describe('the table', () => {
       ['POST', '/api/skills/plugins/:id/install', NO_SESSION_SKILLS],
       ['POST', '/api/remote/off', NO_SESSION_REMOTE],
       ['POST', '/api/remote/devices/:id/revoke', NO_SESSION_REMOTE],
+      ['POST', '/api/computers/code', NO_SESSION_LINKS],
+      ['GET', '/api/computers', NO_SESSION_LINKS],
       ['DELETE', '/api/trash', NO_SESSION_REMOVES],
       ['PATCH', '/api/items/:id', NO_SESSION_ACTS],
       ['POST', '/api/nothing-like-it', NO_SESSION_ACTS],
@@ -363,6 +384,47 @@ describe('the table', () => {
     // Busy for a moment: the second look tells.
     state.fails = 1;
     expect(await ask('POST', '/api/brand/new')).toEqual([200, null, 2]);
+  });
+
+  test('what has the desktop app run or allow a thing passes for no caller that cannot be told', async () => {
+    const state = { looks: 0, fails: Number.POSITIVE_INFINITY };
+    const few = new Hono();
+    guardRoutes(
+      few,
+      ownerGuard(
+        async () => {
+          state.looks += 1;
+          return null;
+        },
+        () => state.looks <= state.fails,
+      ),
+    );
+    const RUNS = [
+      ['POST', '/api/system/actions/test'],
+      ['POST', '/api/system/actions/:id/run'],
+      ['PUT', '/api/system/actions/:id'],
+      ['POST', '/api/system/requests/:id/answer'],
+      ['POST', '/api/desktop/answer'],
+      ['POST', '/api/desktop/work/claim'],
+      ['POST', '/api/desktop/lease'],
+    ] as const;
+    for (const [method, path] of RUNS) few.on(method, path, (c) => c.json({}));
+    const page = { Origin: 'http://localhost:4747' };
+    for (const [method, path] of RUNS) {
+      const ask = async (server: object = LOOPBACK) => {
+        state.looks = 0;
+        const res = await few.request(path, { method, headers: page }, server);
+        return [method, path, res.status, state.looks];
+      };
+      state.fails = Number.POSITIVE_INFINITY;
+      expect(await ask()).toEqual([method, path, 503, 2]);
+      // Nor one whose connection has no address any more.
+      expect(await ask({ requestIP: () => null })).toEqual([method, path, 503, 0]);
+      // Told, the owner passes, and is looked at again over the same connection.
+      state.fails = 0;
+      expect(await ask()).toEqual([method, path, 200, 1]);
+      expect(await ask()).toEqual([method, path, 200, 1]);
+    }
   });
 
   test('what loosens a check is looked at each time, though the connection was the owner’s', async () => {
@@ -761,7 +823,7 @@ describe('settings', () => {
       expect([key, may.has(key)]).toEqual([key, false]);
     }
     for (const key of MAC_ONLY_SETTINGS) expect([key, may.has(key)]).toEqual([key, false]);
-    expect(may.has('theme')).toBe(true);
+    expect([may.has('todoRemindAfterDays'), may.has('theme')]).toEqual([true, false]);
   });
 
   test('a paired device changes one no session may, when it is not the Mac’s alone', async () => {

@@ -1,7 +1,7 @@
 // The web app: a small JSON API, the stored files and the built UI.
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { basename, extname, join, resolve, sep } from 'node:path';
-import { type Context, Hono } from 'hono';
+import { type Context, Hono, type MiddlewareHandler } from 'hono';
 import { getActivity, type IndexStatus } from '../core/activity.ts';
 import { carryOnViews } from '../core/after-sleep-store.ts';
 import { backupName, backupStream } from '../core/backup.ts';
@@ -31,7 +31,8 @@ import { getHosted } from '../core/hosted.ts';
 import { IconSource } from '../core/icon-source.ts';
 import { inboxSummary, TOAST_WINDOW_MS } from '../core/inbox.ts';
 import { Indexer, locateTranscript } from '../core/indexer.ts';
-import type { MachineReader } from '../core/machine-reads.ts';
+import { MachineReader } from '../core/machine-reads.ts';
+import { movedOf } from '../core/moves.ts';
 import { claudeDir, HOST, homeDir, webDir } from '../core/paths.ts';
 import { sessionPlan } from '../core/plan.ts';
 import { sessionSections } from '../core/project-sections.ts';
@@ -104,6 +105,7 @@ import type {
   GateResponse,
   ItemMove,
   ItemPatch,
+  MissedEvent,
   PlanResponse,
   ProjectResponse,
   ProjectsResponse,
@@ -119,6 +121,7 @@ import type {
   SearchKind,
   SearchResponse,
   Session,
+  SessionMovedAnswer,
   SessionPatch,
   SessionResponse,
   SessionTitleResponse,
@@ -143,6 +146,7 @@ import type {
 import { callRoutes } from './call-routes.ts';
 import { ChatLive } from './chat-live.ts';
 import { chatRoutes } from './chat-routes.ts';
+import { DesktopLease } from './desktop-lease.ts';
 import { desktopRoutes } from './desktop-routes.ts';
 import { internalError } from './errors.ts';
 import { GateLog, sameOrigin } from './gate.ts';
@@ -156,10 +160,13 @@ import type { LoadLog } from './load-log.ts';
 import { machineRoutes } from './machine-routes.ts';
 import { ownerOnlyRoutes } from './owner-only.ts';
 import { reminderRoutes } from './reminder-routes.ts';
+import { savedRoutes } from './saved-routes.ts';
+import { SavedRuns } from './saved-runs.ts';
 import { sectionRoutes } from './section-routes.ts';
 import { type SettingsRouteOptions, settingsRoutes, writeRefused } from './settings-routes.ts';
 import { skillRoutes } from './skill-routes.ts';
 import { suggestionRoutes } from './suggestion-routes.ts';
+import { appInstalled, type SystemRouteOptions, systemRoutes } from './system-routes.ts';
 import { usageRoutes } from './usage-routes.ts';
 
 /**
@@ -178,8 +185,15 @@ type Told = (name: string, data: unknown) => void;
  */
 export class ChangeHub {
   readonly #listeners = new Set<Listener>();
+  /** Those of them that are no page here but a linked computer's (src/server/link/routes.ts). */
+  readonly #linked = new Set<Listener>();
+  /** Those of the linked ones with no page open (src/server/link/modes.ts). */
+  readonly #quiet = new Set<Listener>();
   readonly #told = new Set<Told>();
-  readonly #watchers = new Set<(clients: number) => void>();
+  readonly #changes = new Set<() => void>();
+  readonly #watchers = new Set<(clients: number, pages: number, quiet: number) => void>();
+  /** When something last changed, whoever listened; null while nothing has. */
+  #last: number | null = null;
   #timer: ReturnType<typeof setTimeout> | null = null;
   /** The sessions of the notifications waiting; null once one named none. */
   #pending: Set<string> | null = new Set();
@@ -190,8 +204,19 @@ export class ChangeHub {
 
   constructor(readonly delayMs = 200) {}
 
+  /** Who listens: the open pages, and the linked computers that show this one's sessions. */
   get clients(): number {
-    return this.#listeners.size;
+    return this.#listeners.size - this.#quiet.size;
+  }
+
+  /** Linked computers that only wait to hear that something waits: no reason to look each second. */
+  get quiet(): number {
+    return this.#quiet.size;
+  }
+
+  /** The pages alone: what goes out to others, or is fetched for a person who looks, asks this. */
+  get pages(): number {
+    return this.#listeners.size - this.#linked.size;
   }
 
   /**
@@ -199,6 +224,8 @@ export class ChangeHub {
    * kinds of answers (the heavy slot's `slot`), whatever `sessions` says.
    */
   notify(sessions?: readonly string[], only?: readonly string[]): void {
+    this.#last = Date.now();
+    if (!only) for (const fn of this.#changes) fn();
     if (this.#listeners.size === 0) return;
     if (only) {
       this.#only ??= new Set();
@@ -223,10 +250,23 @@ export class ChangeHub {
     }, this.delayMs);
   }
 
-  subscribe(listener: Listener): () => void {
+  /** How long ago something last changed, in milliseconds; null while nothing has. */
+  get quietFor(): number | null {
+    return this.#last === null ? null : Math.max(0, Date.now() - this.#last);
+  }
+
+  /** `linked`: it is a linked computer that listens, not a page; `quiet`: with no page open there. */
+  subscribe(
+    listener: Listener,
+    { linked = false, quiet = false }: { linked?: boolean; quiet?: boolean } = {},
+  ): () => void {
     this.#listeners.add(listener);
+    if (linked || quiet) this.#linked.add(listener);
+    if (quiet) this.#quiet.add(listener);
     this.#announce();
     return () => {
+      this.#linked.delete(listener);
+      this.#quiet.delete(listener);
       if (this.#listeners.delete(listener)) this.#announce();
     };
   }
@@ -239,14 +279,23 @@ export class ChangeHub {
     for (const told of this.#told) told(name, data);
   }
 
+  /** Calls `fn` at each `notify` but of `only`, whoever listens; it does not count as a client. */
+  onChange(fn: () => void): () => void {
+    this.#changes.add(fn);
+    return () => this.#changes.delete(fn);
+  }
+
   /** Calls `fn` with what `tell` is given; it does not count as a client. */
   onTold(fn: Told): () => void {
     this.#told.add(fn);
     return () => this.#told.delete(fn);
   }
 
-  /** Calls `fn` with the number of listeners whenever it changes. */
-  onClients(fn: (clients: number) => void): () => void {
+  /**
+   * Calls `fn` with the number of listeners, of pages among them, and of the quiet ones beside
+   * them, whenever it changes.
+   */
+  onClients(fn: (clients: number, pages: number, quiet: number) => void): () => void {
     this.#watchers.add(fn);
     return () => this.#watchers.delete(fn);
   }
@@ -257,7 +306,7 @@ export class ChangeHub {
   }
 
   #announce(): void {
-    for (const fn of this.#watchers) fn(this.#listeners.size);
+    for (const fn of this.#watchers) fn(this.clients, this.pages, this.quiet);
   }
 }
 
@@ -291,8 +340,14 @@ export interface AppOptions {
   planLimits?: PlanLimitsService;
   /** Keep this Mac awake's keeper, for the settings' routes (src/server/awake/keeper.ts). */
   awake?: SettingsRouteOptions['awake'];
+  /** Whether the desktop app sends the system notifications (desktop-lease.ts). */
+  lease?: DesktopLease;
   /** What reads this computer for GET /api/machine; the system's when not given (tests). */
   machine?: MachineReader;
+  /** Whether the desktop app is on this computer; its settings' folder tells when not given. */
+  desktopInstalled?: () => boolean;
+  /** Where this Vitrine answers itself, remote access's name too (system-routes.ts). */
+  own?: SystemRouteOptions['own'];
   /** Where icons' drawings come from (src/core/icon-source.ts); one is made when not given. */
   icons?: IconSource;
 }
@@ -481,9 +536,13 @@ export async function versioned(c: Context): Promise<void> {
       : new Response(text, { status: 200, headers });
 }
 
+/** A page opens its stream well within this of its first answers, on a slow machine too. */
+const MISSED_MS = 30_000;
+
 /**
  * Server-Sent Events: `change` when the board should reload, `read` and `draft` for what follows the
- * owner (follow-routes.ts), and the heartbeat.
+ * owner (follow-routes.ts), the heartbeat, and as it opens `missed` when something changed shortly
+ * before.
  */
 function events(c: Context, hub: ChangeHub, heartbeatMs: number): Response {
   const encoder = new TextEncoder();
@@ -522,6 +581,12 @@ function events(c: Context, hub: ChangeHub, heartbeatMs: number): Response {
         } catch {}
       });
       send(`retry: 3000\n: connected\n\n${heartbeat(heartbeatMs)}`);
+      // The page asked for its answers before this stream was open: a change in between reached
+      // nobody, so the page hears how long ago the last one was.
+      const ago = hub.quietFor;
+      if (ago !== null && ago <= MISSED_MS) {
+        send(`event: missed\ndata: ${JSON.stringify({ ago } satisfies MissedEvent)}\n\n`);
+      }
     },
     cancel() {
       stop();
@@ -554,7 +619,10 @@ export function createApp({
   credentials,
   planLimits,
   awake,
-  machine,
+  machine = new MachineReader(),
+  lease = new DesktopLease(db),
+  desktopInstalled = appInstalled,
+  own,
 }: AppOptions) {
   const app = new Hono();
   let githubCredentials: Credentials | undefined = credentials;
@@ -585,6 +653,17 @@ export function createApp({
 
   // Before every route: what changes something here is the owner's, not a session's.
   ownerOnlyRoutes(app, findSession);
+
+  // A session that has moved to another computer is read and changed there: each of its routes here
+  // says where, and the way (docs/computers.md, "Moving a session").
+  const elsewhere: MiddlewareHandler = async (c, next) => {
+    const id = c.req.param('id') ?? '';
+    const moved = SESSION_ID.test(id) ? movedOf(db, id) : null;
+    if (moved === null) return next();
+    return c.json({ error: moved.words, moved } satisfies SessionMovedAnswer, 410);
+  };
+  app.use('/api/sessions/:id', elsewhere);
+  app.use('/api/sessions/:id/*', elsewhere);
 
   // `?brief=1`: the cards cut to what a phone shows first (src/core/board-brief.ts).
   // Every change event has each page ask again: unchanged, it comes from memory (kept-answer.ts).
@@ -854,7 +933,13 @@ export function createApp({
 
   // ---------------------------------------------------------------- settings
 
-  settingsRoutes(app, db, { notify: () => hub.notify(), ...(awake ? { awake } : {}) });
+  settingsRoutes(app, db, {
+    notify: () => {
+      lease.settle(); // who notifies follows its settings at once
+      hub.notify();
+    },
+    ...(awake ? { awake } : {}),
+  });
   inboxRoutes(app, db, { notify: (sessions) => hub.notify(sessions) });
   reminderRoutes(app, db, { notify: () => hub.notify() });
   suggestionRoutes(app, db, { notify: (sessions) => hub.notify(sessions) });
@@ -1432,7 +1517,32 @@ export function createApp({
   callRoutes(app, db);
   guideRoutes(app); // the Guide page
   machineRoutes(app, db, { reader: machine, awake });
-  desktopRoutes(app, db); // what the desktop app asks for its window and its menu bar item
+  // What a session asks the desktop app to do, and the owner's answer.
+  const runs = new SavedRuns();
+  const desktop = { open: () => lease.open(), installed: desktopInstalled };
+  systemRoutes(app, db, {
+    findSession,
+    machine,
+    app: desktop,
+    own,
+    notify: (sessions) => hub.notify(sessions),
+    runs,
+  });
+  // The owner's saved actions, which the desktop app runs.
+  savedRoutes(app, db, {
+    machine,
+    app: desktop,
+    runs,
+    notify: (sessions) => hub.notify(sessions),
+  });
+  // What the desktop app asks for its window, its menu bar item and its notifications.
+  desktopRoutes(app, db, {
+    live: chat,
+    lease,
+    machine,
+    runs,
+    notify: (sessions) => hub.notify(sessions),
+  });
   chatRoutes(app, db, chat, { secret: hookSecret }); // the chat view and its hooks (chat-routes.ts)
 
   // ------------------------------------------------------------------ skills

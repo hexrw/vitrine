@@ -102,7 +102,7 @@ export function Line({
       </span>
       <span
         data-line-facts=""
-        className="fact flex items-center gap-2 self-start leading-5 empty:hidden"
+        className="fact flex min-h-5 items-center gap-2 self-start leading-5 empty:hidden"
       >
         {facts}
       </span>

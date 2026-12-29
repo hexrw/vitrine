@@ -243,7 +243,7 @@ function SwitchRow({
 }
 
 /** Ticks once a second while a code is shown. */
-function useNow(running: boolean): number {
+export function useNow(running: boolean): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!running) return;
@@ -395,7 +395,7 @@ function DeviceItem({
 }
 
 /** One of a device's records, folded under its name. */
-function Records({
+export function Records({
   title,
   none,
   mono = false,

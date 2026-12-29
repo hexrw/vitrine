@@ -8,7 +8,7 @@ import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useSyncExternalStore } from 'react';
 import { notificationsShown } from '@/features/terminal/notify-store';
 import { ChangeRounds, QUICK_ROUND_MS, ROUND_MS } from '@/lib/change-rounds';
-import { isQuick, isStale, LIVE_KEYS, parseChange, refetchIn } from '@/lib/live';
+import { isQuick, isStale, LIVE_KEYS, missedChange, parseChange, refetchIn } from '@/lib/live';
 import { stayHidden } from '@/lib/reconnect';
 import { ApiError, ownWrites } from './client';
 import { draftsHeard } from './draft-news';
@@ -142,6 +142,8 @@ export function useLiveUpdates(): void {
     };
     /** The connection failed since the stream was last open. */
     let gap = false;
+    /** How many times the stream opened. */
+    let opened = 0;
     const stream = eventStream('/api/events', 'change', {
       // The event names the sessions that changed: theirs and the lists reload, other sessions' stay.
       onEvent: (event) => {
@@ -156,12 +158,21 @@ export function useLiveUpdates(): void {
       also: {
         read: (event) => marksHeard(String(event.data)),
         draft: (event) => draftsHeard(String(event.data)),
+        // A change between the page's first answers and the stream's opening reached nobody. Asked
+        // for beside the rounds, so that the next change does not wait for one. A stream opened
+        // again asks for all of it anyway.
+        missed: (event) => {
+          if (opened === 1 && missedChange(String(event.data), performance.now())) {
+            refreshRound(queryClient, anything);
+          }
+        },
       },
       onOpen: (again) => {
         // After a gap, whatever happened in between is unknown: refresh. A page shown again while
         // the server is away asked in vain, so a failed first try counts as a gap too.
         if (again || gap) askAll();
         gap = false;
+        opened++;
         setConnection('live');
       },
       onLost: () => {

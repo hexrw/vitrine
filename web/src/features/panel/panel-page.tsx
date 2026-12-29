@@ -17,6 +17,7 @@ import { SessionTab } from '@/features/answers/dialog-box';
 import { ScreenDialogBox } from '@/features/answers/waiting-dialog';
 import { RequestCard } from '@/features/chat/request-card';
 import { dialogOpen, useShortcuts } from '@/features/shortcuts/registry';
+import { SystemAskCard } from '@/features/system/system-ask-card';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { boardTally } from '@/lib/board';
 import { PANEL_HIDE } from '@/lib/desktop-app';
@@ -34,6 +35,7 @@ import {
   putsAway,
   queueOf,
   skip,
+  systemText,
   turnOf,
 } from '@/lib/panel';
 import { shortAgo } from '@/lib/terminal-list';
@@ -194,8 +196,9 @@ export function PanelPage(): ReactNode {
   const next = () => setState(skip);
   /** What an answer sent from the card of `ask` came to: said in the foot. */
   const say = (ask: Ask, text: string) => {
-    const { key, session, request } = ask;
-    const one = { key, session: session.id, request: request?.id ?? null, text };
+    const { key, session, request, system } = ask;
+    const held = request?.id ?? system?.id ?? null;
+    const one = { key, session: session.id, request: held, text };
     setState((s) => answered(s, one, Date.now()));
   };
   const heard = (ask: Ask) => (answer: ChatAnswer, result: ChatAnswerResponse) =>
@@ -290,11 +293,18 @@ export function PanelPage(): ReactNode {
             // scrolls, and a plan leaves room for its buttons.
             className={cn(
               'min-w-0 outline-none **:data-request-card:max-h-none **:data-request-card:rounded-none **:data-request-card:border-0 **:data-request-card:bg-transparent **:data-request-card:shadow-none **:data-plan-text:max-h-[34dvh] **:data-[asked=edit]:max-h-[30dvh]',
-              !ask.request && 'p-3',
+              !ask.request && !ask.system && 'p-3',
             )}
           >
             <SessionTab.Provider value={TAB}>
-              {ask.request ? (
+              {ask.system ? (
+                <SystemAskCard
+                  key={ask.key}
+                  ask={ask.system}
+                  onAnswered={(allowed) => say(ask, systemText(ask, allowed))}
+                  className="rounded-none border-0 bg-transparent shadow-none"
+                />
+              ) : ask.request ? (
                 <RequestCard
                   key={ask.key}
                   request={ask.request}

@@ -548,6 +548,42 @@ test('the shortcut for the needs-you panel is the combination pressed in its fie
   expect(refused.status()).toBe(400);
 });
 
+test('the desktop app’s notifications: Turn on has the system ask, once; a browser has no such line', async ({
+  page,
+}) => {
+  await page.goto('/settings?group=desktop');
+  const group = page.getByRole('region', { name: 'Desktop app', exact: true });
+  const switchOf = (name: string) => group.getByRole('switch', { name, exact: true });
+  await expect(switchOf('Notifications from the desktop app')).toBeChecked();
+  await expect(switchOf('Allow and Deny in a notification')).toBeEnabled();
+  await expect(group.locator('[data-desktop-notices]')).toHaveCount(0);
+  // In the app: its bridge, as its start script puts it in the page (desktop/src-tauri/src/start.js).
+  await page.addInitScript(() => {
+    let state = 'not-asked';
+    Object.assign(window, {
+      __VITRINE_DESKTOP_BRIDGE__: {
+        noticesState: async () => state,
+        askNotices: async () => {
+          state = 'allowed';
+          return state;
+        },
+      },
+    });
+  });
+  await page.reload();
+  await expect(group.getByText('Not on yet. The system asks you once')).toBeVisible();
+  await group.getByRole('button', { name: 'Turn on', exact: true }).click();
+  await expect(group.getByText('On: the system lets Vitrine’s app notify.')).toBeVisible();
+  await expect(group.getByRole('button', { name: 'Turn on', exact: true })).toHaveCount(0);
+  // Hidden, a notification has no buttons to choose.
+  const hide = switchOf('Hide what a session asks');
+  await hide.click();
+  await expect(hide).toBeChecked();
+  await expect(switchOf('Allow and Deny in a notification')).toBeDisabled();
+  await hide.click();
+  await expect(switchOf('Allow and Deny in a notification')).toBeEnabled();
+});
+
 test('the classifier’s and the vault’s switches show; the last group ends with Uninstall', async ({
   page,
 }) => {
@@ -744,6 +780,42 @@ test('the search finds the page’s own sections by their rows and common names,
   await search.fill('github cli');
   await expect(providers).toBeVisible();
   await expect(providers.locator('[data-match]', { hasText: 'GitHub CLI' })).toBeVisible();
+});
+
+test('the search finds the desktop app’s Actions and what sessions may do here, each alone', async ({
+  page,
+}) => {
+  await page.goto('/settings');
+  const search = page.getByRole('searchbox', {
+    name: 'Search the settings by name or description',
+  });
+  const actions = page.getByRole('region', { name: 'Actions', exact: true });
+  const rules = page.getByRole('region', { name: 'What sessions may do here', exact: true });
+  await search.fill('applescript');
+  await expect(actions.getByRole('button', { name: 'New action' })).toBeVisible();
+  await expect(rules).toBeHidden();
+  await search.fill('allow list');
+  await expect(rules).toBeVisible();
+  await expect(actions).toBeHidden();
+  // Neither stands under a setting of the group that the search found.
+  await search.fill('start at login');
+  await expect(page.getByRole('switch', { name: 'Start at login' })).toBeVisible();
+  await expect(actions).toBeHidden();
+  await expect(rules).toBeHidden();
+});
+
+test('a saved action’s editor by keys: Escape gives the focus back to what opened it', async ({
+  page,
+}) => {
+  await page.goto('/settings?group=desktop');
+  const add = page.getByRole('button', { name: 'New action' });
+  await add.focus();
+  await page.keyboard.press('Enter');
+  const editor = page.getByRole('dialog', { name: 'New action' });
+  await expect(editor.getByRole('textbox', { name: 'Name', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(editor).toHaveCount(0);
+  await expect(add).toBeFocused();
 });
 
 test('a link to a setting: its group, or the search with its row in view', async ({ page }) => {

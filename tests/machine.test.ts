@@ -22,13 +22,20 @@ import {
   parseHidIdle,
   parseInternalBattery,
   parseLidFile,
+  parseLinger,
   parseLoginSessions,
   presenceLines,
   presenceWord,
   screenSession,
   sessionIdle,
 } from '../src/core/machine.ts';
-import { MachineReader, READS_KEPT_MS, readMachine } from '../src/core/machine-reads.ts';
+import {
+  accountName,
+  MachineReader,
+  READS_KEPT_MS,
+  readLinger,
+  readMachine,
+} from '../src/core/machine-reads.ts';
 import type { Ran } from '../src/core/run.ts';
 import { setSettings } from '../src/core/settings.ts';
 import { machineRoutes } from '../src/server/machine-routes.ts';
@@ -298,6 +305,62 @@ describe("Linux's words", () => {
 });
 
 // ------------------------------------------------------------------------------- the reads
+
+describe('lingering, without which the services stop at logout', () => {
+  /** What `loginctl show-user` answers, on standard output or, failing, on standard error. */
+  const asked = (out: string, err = '', platform = 'linux') => {
+    const calls: string[][] = [];
+    const run = async (argv: string[]): Promise<Ran> => {
+      calls.push(argv);
+      return { ...ran(out, err ? 1 : 0), err };
+    };
+    return { calls, read: () => readLinger({ run, platform, user: 'me' }) };
+  };
+
+  test('on, off, and not said', () => {
+    expect(parseLinger('Linger=yes\n')).toBe(true);
+    expect(parseLinger('Linger=no\n')).toBe(false);
+    // An older logind's words and a newer one's, for an account with no session.
+    for (const words of [
+      'Failed to get user: User ID 1000 is not logged in or lingering',
+      'Failed to get user: No user 1000 known or logged in',
+    ]) {
+      expect(parseLinger(words)).toBe(false);
+    }
+    expect(parseLinger('')).toBe(null);
+    expect(parseLinger('Failed to connect to bus: No such file or directory')).toBe(null);
+  });
+
+  test('asked for the account by its name, or by its number where no name is known', () => {
+    expect(accountName(() => ({ username: 'me', uid: 1000 }))).toBe('me');
+    expect(accountName(() => ({ username: 'unknown', uid: 1000 }))).toBe('1000');
+    const none = () => {
+      throw new Error('no such user');
+    };
+    expect(accountName(none)).toBe(String(process.getuid?.()));
+  });
+
+  test("the doctor's line: what it means, and the one command where it is off", async () => {
+    const on = asked('Linger=yes\n');
+    expect(await on.read()).toBe(
+      'on: the services of me keep running with nobody logged in, and start with the computer',
+    );
+    expect(on.calls[0]?.slice(1)).toEqual(['show-user', 'me', '-p', 'Linger']);
+    const gone = asked('', 'Failed to get user: User ID 1000 is not logged in or lingering\n');
+    for (const off of [asked('Linger=no\n'), gone]) {
+      expect(await off.read()).toEndWith('sudo loginctl enable-linger me');
+    }
+  });
+
+  test('no line without logind, and none on a Mac, where nothing is asked', async () => {
+    expect(await asked('', 'Failed to connect to bus: No such file or directory').read()).toBe(
+      null,
+    );
+    const mac = asked('Linger=no\n', '', 'darwin');
+    expect(await mac.read()).toBe(null);
+    expect(mac.calls).toEqual([]);
+  });
+});
 
 describe('the reads', () => {
   /** A runner that answers by the first of these words its command line holds, and counts. */

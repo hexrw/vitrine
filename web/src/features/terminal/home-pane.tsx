@@ -13,6 +13,7 @@ import { hostedSessionsQuery } from '@/api/hosted';
 import { useNowData } from '@/api/now';
 import { boardQuery, daysQuery, sessionQuery, todoQuery } from '@/api/queries';
 import { markHome } from '@/api/read-marks';
+import { systemRequestsQuery } from '@/api/system';
 import { LINE_GRID, Line, lineClass } from '@/components/line';
 import { oneTabStop } from '@/components/one-tab-stop';
 import { StateShape } from '@/components/state-shape';
@@ -22,6 +23,7 @@ import { WaitingDialogBox } from '@/features/answers/waiting-dialog';
 import { CheckMark } from '@/features/board/entry-card';
 import { useOfferActions } from '@/features/palette/page-actions';
 import { ItemActions } from '@/features/session/item-actions';
+import { SystemAskCard } from '@/features/system/system-ask-card';
 import { sessionLabel, TodoRow } from '@/features/todo/todo-row';
 import { focusNextTodo, useTodoChange, useTodoRun } from '@/features/todo/todo-run';
 import { useMode } from '@/hooks/use-mode';
@@ -112,6 +114,7 @@ export default function HomePane({ intro }: { intro?: ReactNode }) {
   const everything = pageShows('/everything', useMode().ctx);
   const board = useQuery(boardQuery);
   const todo = useQuery(todoQuery('open'));
+  const system = useQuery(systemRequestsQuery).data?.waiting;
   const since = sinceOf(seen, now);
   const range = wallRange(since, now);
   const days = useQuery({ ...daysQuery(range.from, range.to), enabled: known });
@@ -122,7 +125,7 @@ export default function HomePane({ intro }: { intro?: ReactNode }) {
   const items = newItems(days.data?.days ?? [], since);
   const all = board.data?.sessions ?? [];
   const needs = needsYou(all, run, board.data?.todo).count;
-  const lines = needsLines(needsCards(todo.data), all, run, todo.data);
+  const lines = needsLines(needsCards(todo.data, system), all, run, todo.data);
   // A held wake-up that "Needs you" lists is not said twice.
   const held = new Set((todo.data?.automation ?? []).flatMap((a) => a.scheduleId ?? []));
   const sessions = new Map(all.map((s): [string, SessionCard] => [s.id, s]));
@@ -297,6 +300,11 @@ function NeedsYou({
                   {/* As wide as an item's "more" button, so every line ends on one edge. */}
                   <span aria-hidden="true" className="size-7 shrink-0 pointer-coarse:size-11" />
                 </div>
+                {open && line.card?.kind === 'system' && (
+                  <div className="pt-2 pb-3 pl-7">
+                    <SystemAskCard ask={line.card.ask} className="max-w-3xl" />
+                  </div>
+                )}
                 {open && line.card?.kind === 'dialog' && (
                   <div className="grid gap-2 pt-2 pb-3 pl-7">
                     <WaitingDialogBox dialog={line.card.dialog} className="max-w-3xl" />
@@ -318,7 +326,7 @@ function sourceOf(line: HomeLine): { name: string; to: 'terminal' | 'page' | 'to
   // A routine, a held wake-up, a reminder and a batch of improvements are decided on To do.
   if (line.todo) return { name: line.todo.title, to: 'todo', id: line.todo.key };
   const from =
-    line.card?.kind === 'dialog' ? line.card.dialog.session : (line.card?.item.session ?? null);
+    line.card?.kind === 'item' ? line.card.item.session : (line.card?.dialog.session ?? null);
   const words = from
     ? sessionLabel(from)
     : line.check

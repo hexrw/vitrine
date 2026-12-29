@@ -23,7 +23,7 @@ The first line is the verdict: "Vitrine works." with the things to look at, or "
 - The session service (the daemon that runs the sessions' terminals): whether it runs, and whether it runs the installed version.
 - Vitrine's hooks in Claude Code's settings, naming any that are missing (`vitrine hooks install` puts them back), and which form of its instructions is in your CLAUDE.md: full, short or off (**Instructions for Claude** in **Settings**).
 - The project sections' files, the logins for GitHub, GitLab and Jira, Composio, the heavy slot, the mailboxes.
-- What this computer is, your own or a server, and whether you are at it now.
+- What this computer is, your own or a server, and whether you are at it now. On Linux also whether Vitrine keeps running when you log out (the line lingering), with the command that makes it so.
 - How many requests the server refused from a foreign address since it started.
 - What kept the server busy: slow requests in the last hour. `vitrine doctor --timings` adds the lines marked busiest, with the requests and background tasks that took the most time since it started, and the lines marked parts, which say which steps of the session lists that time went to.
 

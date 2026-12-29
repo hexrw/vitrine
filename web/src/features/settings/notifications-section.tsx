@@ -13,7 +13,8 @@ export const BROWSER_NOTIFICATIONS_WORDS = `${TERMINAL.notifications} ${TERMINAL
 /**
  * This browser's own notifications when a session in Vitrine's terminals needs the owner or
  * finishes a turn (asked for on the click). Kept in this browser, not a setting of the server;
- * the session daemon's system notifications are the registry's sessionNotifications.
+ * the system notifications of the session daemon and the desktop app are the registry's
+ * systemNotifications.
  */
 export function BrowserNotificationsRow({ match, query }: { match?: boolean; query?: string }) {
   const id = useId();

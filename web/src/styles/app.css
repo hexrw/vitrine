@@ -1220,7 +1220,9 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
   animation: vt-fade-out 160ms ease-in;
 }
 
-/* A route change shows at once: no fade between two pages, and nothing under one to miss a click. */
+/* A route change shows at once: no fade between two pages, and nothing under one to miss a click.
+ * The group too: the browser's own 250 ms on it kept the page out of the pointer's reach. */
+::view-transition-group(root),
 ::view-transition-old(root),
 ::view-transition-new(root) {
   animation: none;

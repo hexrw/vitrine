@@ -1,26 +1,37 @@
 // What the desktop app's menu bar item shows (GET /api/desktop/status): how much waits on the
-// owner, which sessions ask now and what, and which are at work; and the shortcut the owner chose for
-// the needs-you panel. The count is the pages' own
+// owner, which sessions ask now and what, and which are at work; the shortcut the owner chose for
+// the needs-you panel; and what its notifications need (docs/desktop.md, "Notifications"): the
+// request each session's prompt can be answered by, and who rests. The count is the pages' own
 // (src/shared/needs-you.ts). Asked every few seconds all day, so it reads what the rule needs and
 // builds no board card.
 import { asc, inArray } from 'drizzle-orm';
 import { askingCards, asksInShell, asksOnScreen, needsYou } from '../shared/needs-you.ts';
 import { sessionTitle, titleGiven } from '../shared/session-title.ts';
+import { CAPTURE_SHORTCUT } from '../shared/shortcut.ts';
+import { systemAct, systemTarget } from '../shared/system-words.ts';
 import type {
+  AppSettings,
+  ChatRequest,
   DesktopAsking,
+  DesktopNotify,
+  DesktopRequest,
   DesktopSession,
   DesktopStatusResponse,
   HostedSession,
+  SystemRequest,
 } from '../shared/types.ts';
+import { neverOf } from './auto-accept.ts';
 import { checkBriefs } from './checks.ts';
 import type { Db } from './db.ts';
 import { needsBriefs } from './decisions.ts';
 import { givenTitles } from './given-titles.ts';
 import { withBoardFacts } from './hosted-rows.ts';
+import { notShown } from './moves.ts';
 import { openCounts, openQuestionCounts } from './records.ts';
 import { clip } from './redact.ts';
 import * as t from './schema.ts';
 import { getSettings } from './settings.ts';
+import { waitingRequests, workCount } from './system-requests.ts';
 import { todoCounts } from './todo.ts';
 
 /** The longest line of what a session asks. */
@@ -41,6 +52,19 @@ type Row = Pick<
   | 'updatedAt'
   | 'archived'
 >;
+
+const ROW = {
+  id: t.sessions.id,
+  name: t.sessions.name,
+  cwd: t.sessions.cwd,
+  project: t.sessions.project,
+  projectId: t.sessions.projectId,
+  status: t.sessions.status,
+  waitingFor: t.sessions.waitingFor,
+  statusAt: t.sessions.statusAt,
+  updatedAt: t.sessions.updatedAt,
+  archived: t.sessions.archived,
+};
 
 /** One line, cut. */
 const line = (text: string): string => clip(text.replace(/\s+/g, ' ').trim(), LINE);
@@ -80,6 +104,21 @@ function namesOf(db: Db, rows: readonly Row[]): (row: Row) => DesktopSession {
   });
 }
 
+/** How every page names these sessions, by id; one Vitrine does not have goes by its id alone. */
+export function sessionNames(db: Db, ids: readonly string[]): (id: string) => DesktopSession {
+  const rows: Row[] =
+    ids.length === 0
+      ? []
+      : db
+          .select(ROW)
+          .from(t.sessions)
+          .where(inArray(t.sessions.id, [...new Set(ids)]))
+          .all();
+  const nameOf = namesOf(db, rows);
+  const named = new Map(rows.map((row) => [row.id, nameOf(row)]));
+  return (id) => named.get(id) ?? { id, hostedId: null, project: null, title: id };
+}
+
 /** What a session that asks on its own screen says, in the words the pages use for it. */
 const onScreen = (s: HostedSession): DesktopAsking => ({
   id: s.claudeSessionId ?? s.id,
@@ -96,29 +135,88 @@ const onScreen = (s: HostedSession): DesktopAsking => ({
   since: s.startedAt,
 });
 
-/** `hosted`: the sessions Vitrine runs, as the daemon lists them. */
+/** The most of a command, an address or a file's path that a notification shows whole. */
+const WHOLE = 120;
+/**
+ * What a request's target is, for the tools whose target is all there is to allow. None that edits
+ * or writes a file, whose change the line would not show, and none not known here.
+ */
+const WHOLE_INPUT: Readonly<Record<string, string>> = {
+  Bash: 'command',
+  WebFetch: 'url',
+  Read: 'file_path',
+};
+/** Line ends, control characters and those that hide or turn text around. */
+const UNSEEN = /[\p{C}\p{Zl}\p{Zp}]/u;
+
+/** The owner's settings behind the app's notifications. */
+const notifyOf = (s: AppSettings): DesktopNotify => ({
+  on: s.systemNotifications !== false && s.desktopNotifications !== false,
+  answers: s.notificationAnswers !== false,
+  hide: s.notificationsHide === true,
+});
+
+/**
+ * All that a request asks, when a notification may offer Allow and Deny for it, else null: a
+ * permission whose command, address or file to read is there in full, on one short line with nothing
+ * unseen in it and no option beside it that changes what allowing means. Never what the setting for
+ * accepting prompts keeps for a person, whether that setting is on or off: what cannot be taken back
+ * is read on its card.
+ */
+export function wholeOf(request: ChatRequest, settings: AppSettings): string | null {
+  const { on, answers, hide } = notifyOf(settings);
+  if (!on || !answers || hide) return null;
+  const { kind, tool, target, cut, shell, defaultToNo, autoNever, blockedPath } = request;
+  const input = WHOLE_INPUT[tool];
+  if (kind !== 'permission' || !input || !target) return null;
+  if (cut || shell || defaultToNo || autoNever) return null;
+  if (target.length > WHOLE || UNSEEN.test(target) || target.includes('[redacted]')) return null;
+  // Asked for a path the line does not name: the card says which.
+  if (blockedPath && !target.includes(blockedPath)) return null;
+  const call = { tool, input: { [input]: target }, cwd: null };
+  return neverOf(call, settings.autoAcceptNever ?? []) === null ? target : null;
+}
+
+/**
+ * The same for what a session asks this app to do: the whole address, folder or file. Allow on a
+ * notification is for this once; what is remembered is chosen on a page.
+ */
+export function wholeOfSystem(request: SystemRequest, settings: AppSettings): string | null {
+  const { on, answers, hide } = notifyOf(settings);
+  const target = systemTarget(request);
+  if (!on || !answers || hide || request.state !== 'waiting') return null;
+  return target && target.length <= WHOLE && !UNSEEN.test(target) ? target : null;
+}
+
+/**
+ * `hosted`: the sessions Vitrine runs, as the daemon lists them. `requests`: those held now for an
+ * answer, the oldest first.
+ */
 export function desktopNow(
   db: Db,
   hosted: readonly HostedSession[],
-): Required<Pick<DesktopStatusResponse, 'count' | 'asking' | 'working' | 'panelShortcut'>> {
+  requests: readonly ChatRequest[] = [],
+): Required<Omit<DesktopStatusResponse, 'version' | 'daemon'>> {
+  const settings = getSettings(db);
+  const held = new Map<string, DesktopRequest>();
+  for (const request of requests) {
+    if (held.has(request.sessionId)) continue;
+    const { id, kind, tool } = request;
+    held.set(request.sessionId, { id, kind, tool, whole: wholeOf(request, settings) });
+  }
+  // One that has moved to another computer waits there, as on the board (listSessions).
+  const elsewhere = notShown(db);
   const rows: Row[] = db
-    .select({
-      id: t.sessions.id,
-      name: t.sessions.name,
-      cwd: t.sessions.cwd,
-      project: t.sessions.project,
-      projectId: t.sessions.projectId,
-      status: t.sessions.status,
-      waitingFor: t.sessions.waitingFor,
-      statusAt: t.sessions.statusAt,
-      updatedAt: t.sessions.updatedAt,
-      archived: t.sessions.archived,
-    })
+    .select(ROW)
     .from(t.sessions)
-    .all();
+    .all()
+    .filter((row) => !elsewhere.has(row.id));
   const questions = openQuestionCounts(db);
   const actions = openCounts(db, 'action');
   const checks = checkBriefs(db, null);
+  // What sessions ask this app to do; the oldest of each, as a session has one row and one notice.
+  const system = waitingRequests(db);
+  const wants = new Map(system.toReversed().map((r) => [r.sessionId, r]));
   // Each row with what the rule reads of a card.
   const cards = rows.map((row) => ({
     row,
@@ -127,15 +225,18 @@ export function desktopNow(
     archived: row.archived !== 0,
     openQuestions: questions.get(row.id) ?? 0,
     openActions: actions.get(row.id) ?? 0,
+    systemAsks: system.filter((r) => r.sessionId === row.id).length,
     checks: checks.get(row.id) ?? null,
   }));
   const waiting = askingCards(cards).map((card) => card.row);
   const screens = asksOnScreen(hosted, new Set(waiting.map((r) => r.id)));
+  const dialogs = new Set([...waiting.map((r) => r.id), ...screens.map((s) => s.claudeSessionId)]);
+  const askers = rows.filter((r) => wants.has(r.id) && !dialogs.has(r.id));
   const working = rows
     .filter((r) => r.status === 'busy' && r.archived === 0)
     .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
   const named = working.slice(0, WORKING);
-  const nameOf = namesOf(db, [...waiting, ...named]);
+  const nameOf = namesOf(db, [...waiting, ...askers, ...named]);
   const needs = needsBriefs(
     db,
     waiting.map((r) => ({
@@ -151,18 +252,47 @@ export function desktopNow(
       ...waiting
         .map((row): DesktopAsking => {
           const asks = needs.get(row.id);
+          const request = held.get(row.id);
           return {
             ...nameOf(row),
             kind: asks?.kind ?? 'input',
             text: line(asks?.text ?? row.waitingFor ?? 'Waiting for your input'),
             since: asks?.since ?? row.statusAt,
+            ...(request ? { request } : {}),
           };
+        })
+        .sort((a, b) => (b.since ?? 0) - (a.since ?? 0)),
+      ...askers
+        .flatMap((row): DesktopAsking[] => {
+          const wanted = wants.get(row.id);
+          if (!wanted) return [];
+          const act = systemAct(wanted);
+          const whole = wholeOfSystem(wanted, settings);
+          return [
+            {
+              ...nameOf(row),
+              kind: 'permission',
+              text: line(`${act}: ${systemTarget(wanted)}`),
+              since: wanted.createdAt,
+              request: { id: wanted.id, kind: 'permission', tool: act, whole },
+            },
+          ];
         })
         .sort((a, b) => (b.since ?? 0) - (a.since ?? 0)),
       // With their project and Claude's title, which the daemon does not know.
       ...(screens.length > 0 ? withBoardFacts(db, screens) : []).map(onScreen),
     ],
-    working: { total: working.length, sessions: named.map(nameOf) },
-    panelShortcut: getSettings(db).panelShortcut || null,
+    working: {
+      total: working.length,
+      sessions: named.map((row) => ({ ...nameOf(row), since: row.statusAt })),
+    },
+    resting: hosted.flatMap((s) =>
+      s.state === 'running' && s.status === 'idle' && s.claudeSessionId ? [s.claudeSessionId] : [],
+    ),
+    panelShortcut: settings.panelShortcut || null,
+    captureShortcut: settings.captureShortcut || CAPTURE_SHORTCUT,
+    openAtLogin: settings.openAtLogin === true,
+    notify: notifyOf(settings),
+    work: workCount(db),
   };
 }

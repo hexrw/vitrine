@@ -3,6 +3,9 @@
 
 vitrine_state: present # absent: install.sh --uninstall (links, Claude instructions, server); data is kept
 vitrine_user_home: "{{ ansible_facts.env.HOME }}" # set it when the role runs through become_user
+# What kind of computer this is: "server" sets Vitrine's setting This computer to A server (nobody
+# sits at it, whatever it looks like); "own" leaves the setting as the person has it.
+vitrine_kind: own
 
 # The checkout
 vitrine_clone: true # false: vitrine_dir is a checkout the role leaves as it is (the inventory's "local")
@@ -33,6 +36,10 @@ vitrine_service: true # launchd agent (macOS) or systemd user unit (Linux); fals
 # below restarts it on every run (--restart-sessions: running sessions end and come back sleeping).
 vitrine_sessions: true
 vitrine_restart_sessions: false
+# Linux: turn lingering on for the user, without which systemd stops their services at logout and
+# starts none at boot. As the user, so only where the system lets them (polkit); the play says so
+# where it does not, and ansible/system.yml does it as root.
+vitrine_linger: "{{ vitrine_kind == 'server' }}"
 vitrine_instructions: true # Vitrine's block in CLAUDE.md; false = --no-instructions
 vitrine_hooks: true # Vitrine's hooks in Claude Code's settings.json; false = --no-hooks
 vitrine_classifier_model: "" # model that picks a session's task type; "" = haiku, "off" turns it off
@@ -40,15 +47,26 @@ vitrine_classifier_model: "" # model that picks a session's task type; "" = haik
 # Bun, which runs install.sh. The build itself uses the Bun package.json pins (devDependencies.bun),
 # which install.sh's `bun install` fetches; the one installed here is the same version.
 vitrine_install_bun: true # install Bun into ~/.bun when none is found
-vitrine_bun_version: "{{ (lookup('ansible.builtin.file', playbook_dir ~ '/../package.json') | from_json).devDependencies.bun }}"
+vitrine_bun_version: "{{ (lookup('ansible.builtin.file', role_path ~ '/../../../package.json') | from_json).devDependencies.bun }}"
 # PATH for install.sh: where bun, node and ffmpeg are looked up (the server keeps the folders found).
 vitrine_path: >-
   {{ ansible_facts.env.PATH }}:{{ vitrine_user_home }}/.bun/bin:{{ vitrine_user_home }}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin
 
-# The board on the tailnet over HTTPS (tailscale serve). The user needs to be Tailscale's operator
-# (sudo tailscale set --operator=USER) or tailscale serve must be run by root.
+# The board on the tailnet over HTTPS (tailscale serve). Leave it off on a computer whose board is
+# reached with Vitrine's own Remote access (Settings; docs/remote.md), which serves port 443 itself
+# and refuses to turn on while that port serves anything. This one only shows the board: without a
+# proxy that sends the board token, nothing can be changed through it. The user needs to be
+# Tailscale's operator (sudo tailscale set --operator=USER) or tailscale serve must be run by root.
 vitrine_tailscale_serve: false
 vitrine_tailscale_https_port: 443 # one per user on a shared machine
+
+# Linux: a backup of the whole store to one archive every night at about 03:30 (vitrine backup, by
+# a systemd user timer), keeping the newest ones. Each holds every stored file, videos too, so
+# leave room for one more than vitrine_backup_keep. On the same disk as the store: copy them to
+# another machine as well.
+vitrine_backup_nightly: false
+vitrine_backup_keep: 7
+vitrine_backup_dir: "{{ vitrine_user_home }}/vitrine-backups" # outside the checkout and the data folder
 
 # Secrets, written to <data>/secrets.env (0600) when set. In this repo they come from the vault.
 vitrine_github_token: ""

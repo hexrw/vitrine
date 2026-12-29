@@ -73,7 +73,7 @@ Each is a route of its own with its own checks (`ACT_ROUTES` in `src/server/inbo
 
 **Muted sessions** (`inboxMutedSessions`): what is raised about one of them, or sent by it, arrives read, as a quiet kind's does; its warnings still count. The hourly sweep takes a session the store no longer has off the list.
 
-**Kinds only the owner clears** (`ownerOnly`: `remote-access`, a warning raised when remote access is turned on, goes off by itself, or a device is paired) cannot be muted. Marking one read, dismissing it or restoring its marks takes a request from the Inbox page on this Mac (`src/server/remote/own-page.ts`), and a Claude Code session marks nothing in the Inbox at all (`src/server/owner-table.ts`); any other gets 403, `{ read: true }` leaves them, and the helper refuses them. A paired device may mark one read, never dismiss it. They expire with `inboxKeepDays` like the rest.
+**Kinds only the owner clears** (`ownerOnly`: `remote-access`, a warning raised when remote access is turned on, goes off by itself, or a device is paired or a computer linked) cannot be muted. Marking one read, dismissing it or restoring its marks takes a request from the Inbox page on this Mac (`src/server/remote/own-page.ts`), and a Claude Code session marks nothing in the Inbox at all (`src/server/owner-table.ts`); any other gets 403, `{ read: true }` leaves them, and the helper refuses them. A paired device may mark one read, never dismiss it. They expire with `inboxKeepDays` like the rest.
 
 **What sessions did by themselves** (`ownerMarks`: `session-sent`, `auto-accepted`) is the owner's to mark, dismiss and mute, on this Mac or a paired device: a request made below a Claude Code session gets 403, as does any change of `inboxMuted` by `PATCH /api/settings`, its `{ read: true }` leaves them, and the helper and the master refuse them. As with remote access's, this closes Vitrine's own doors to an agent led astray; a program of the same user can still write the store's file.
 
@@ -176,8 +176,8 @@ The body is an `InboxSend` (`title`, `body`, `kind`, `severity`, `key`, `about`,
 | `improve-applied` | Improvements applied | notice | yes | `src/server/improve/apply.ts`: approved improvements were written to their files; once per batch |
 | `improve-prune` | Prune batch waiting | notice | yes | The reviewer (`src/server/improve/service.ts`): a prune batch waits to be decided; once per run |
 | `vault` | Vault | notice | yes | `src/server/vault-agent-routes.ts`: a session asked while the vault was locked (one, folded), or added a login |
-| `remote-access` | Remote access | warning | always | `warnOwner` in `src/server/remote/routes.ts`: remote access was turned on, a device was paired, or it went off by itself; only the owner clears it |
-| `remote-device` | Paired devices | notice | yes | `tell` in `src/server/remote/routes.ts`: a device was revoked, from Settings or by itself |
+| `remote-access` | Remote access | warning | always | `warnOwner` in `src/server/remote/routes.ts`: remote access was turned on, a device was paired, a computer linked, given more, or its link shut because an old key was used ([computers.md](computers.md)), or it went off by itself; only the owner clears it |
+| `remote-device` | Paired devices | notice | yes | `tell` in `src/server/remote/routes.ts`: a device was revoked, from Settings, by another device or by itself; a link with a computer ended (`src/server/link/pair.ts`) |
 | `heavy-use` | Heavy use | notice at the first step, warning above | yes | `checkHeavy` in `src/core/heavy.ts`: a session working now, or one of its subagents, reached a step of its usual cost ([usage.md](usage.md)); one per session and day (`heavy-use:<session>:<day>`), raised again on each sweep that passes a step and rewritten from every flag of the session, its own first; only while a page is open, every minute. Its test is in `tests/heavy.test.ts` |
 | `plan-limit` | Plan limit | warning | yes | `src/server/limits.ts`: a window of the plan's limits reached `planLimitsWarnAt`, or Claude Code warned or refused on a run Vitrine made ([usage.md](usage.md), "Plan limits"); once per account, window and reset (`plan-limit:<account>:<window>:<reset>`); a refusal after the warning folds into it. Its test is in `tests/limits.test.ts` |
 
@@ -262,7 +262,7 @@ A system notification through the browser's Notification permission is worth off
 | `inboxQuiet` | the kinds marked `quiet`: `resumed`, `slept`, `archived`, `plugin-update`, `store`, `daemon`, `import` | no, as `inboxMuted` |
 | `inboxMutedSessions` | none | no, as `inboxMuted` |
 | `inboxFinishedAfterMinutes` | 10 (0 to 1440; 0 is off) | no, as `inboxMuted` |
-| `inboxToasts` | on | yes |
+| `inboxToasts` | on | yes; a session may not |
 | `inboxKeepDays` | 30 (1 to 365) | no: a retention period |
 
 ## The helper

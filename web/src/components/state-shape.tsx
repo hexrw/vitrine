@@ -5,23 +5,10 @@
 // the usual, else for a screen reader; `label` is its tooltip.
 import { Check, X } from 'lucide-react';
 import type { ReactNode } from 'react';
+import type { Shape } from '@/lib/state-shape';
 import { cn } from '@/lib/utils';
 
-export type Shape =
-  /** Waits on the owner: a filled diamond. */
-  | 'waiting'
-  /** Working: a filled circle. */
-  | 'working'
-  /** Idle, the owner's turn: a ring. */
-  | 'idle'
-  /** Asleep, ended, archived: a dash. */
-  | 'asleep'
-  /** Stopped with an error, failed: a cross. */
-  | 'failed'
-  /** Runs in another terminal: a ring round a dot. */
-  | 'elsewhere'
-  /** Done (a call, a check, a run): a tick. */
-  | 'done';
+export type { Shape };
 
 // Sizes in rem, not on the spacing unit: a mark keeps its size in a button and in any density.
 const RING = 'rounded-full border-[1.5px] border-mark-quiet';

@@ -1,15 +1,28 @@
 // The sessions of another computer in the Sessions list, after this computer's own: a heading per
 // computer that folds, then a line each (components/line.tsx) with its state's mark and its title. A
 // line leads to the session where it runs, in a new tab: nothing here acts on it, so it has no menu
-// and is never chosen or dragged. Which rows, and in what order: lib/computer-rows.ts.
+// and is never chosen or dragged. While that computer cannot be reached its lines are those it had
+// last, in grey, and the heading says when that was. Which rows, and in what order:
+// lib/computer-rows.ts.
 import { ArrowUpRight, ChevronRight } from 'lucide-react';
 import { Line, lineClass } from '@/components/line';
 import { computerState, type ComputerGroup as Group } from '@/lib/computer-rows';
+import { ago } from '@/lib/format';
+import { whenLabel } from '@/lib/format-when';
 import { GROUPS, TERMINAL } from '@/lib/glossary-terminal';
 import { cn } from '@/lib/utils';
 import { StateMark } from './state-mark';
 
-export function ComputerGroup({ group, onToggle }: { group: Group; onToggle: () => void }) {
+export function ComputerGroup({
+  group,
+  now,
+  onToggle,
+}: {
+  group: Group;
+  now: number;
+  onToggle: () => void;
+}) {
+  const away = group.lastSeenAt !== null;
   const name = GROUPS.onComputer(group.computer);
   return (
     <section aria-label={name} data-group={group.key} className="mt-2 first:mt-0">
@@ -41,38 +54,59 @@ export function ComputerGroup({ group, onToggle }: { group: Group; onToggle: () 
               {TERMINAL.needCount(group.needs)}
             </span>
           )}
+          {group.lastSeenAt !== null && (
+            <span
+              title={whenLabel(group.lastSeenAt, now)}
+              className="ml-auto min-w-0 shrink-[9] truncate text-muted-foreground text-xs"
+            >
+              <span className="sr-only">, </span>
+              {GROUPS.lastSeen(ago(group.lastSeenAt, now))}
+            </span>
+          )}
         </button>
       </h2>
       {!group.collapsed && (
         <ul aria-label={name} className="grid">
           {group.rows.map((row) => {
             const state = computerState(row);
-            const word = TERMINAL.state[state];
             const asks = state === 'needs';
+            const word = asks ? TERMINAL.state.needs : (row.word ?? TERMINAL.state[state]);
+            const look = lineClass({ two: asks });
+            const line = (
+              <Line
+                mark={<StateMark state={state} label={word} />}
+                second={asks ? [word, row.waitingFor].filter(Boolean).join(': ') : undefined}
+                tone="waiting"
+                quiet={word}
+                facts={
+                  row.href && (
+                    <>
+                      <ArrowUpRight aria-hidden="true" className="size-3" />
+                      <span className="sr-only">, {GROUPS.newTab}</span>
+                    </>
+                  )
+                }
+              >
+                <span title={row.title} className={cn(away && 'text-muted-foreground')}>
+                  {row.title}
+                </span>
+              </Line>
+            );
             return (
               <li key={row.key} data-computer-row={row.key}>
-                <a
-                  href={row.href}
-                  target="_blank"
-                  rel="noreferrer"
-                  data-computer-link=""
-                  className={lineClass({ two: asks })}
-                >
-                  <Line
-                    mark={<StateMark state={state} label={word} />}
-                    second={asks ? word : undefined}
-                    tone="waiting"
-                    quiet={word}
-                    facts={
-                      <>
-                        <ArrowUpRight aria-hidden="true" className="size-3" />
-                        <span className="sr-only">, {GROUPS.newTab}</span>
-                      </>
-                    }
+                {row.href ? (
+                  <a
+                    href={row.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-computer-link=""
+                    className={look}
                   >
-                    <span title={row.title}>{row.title}</span>
-                  </Line>
-                </a>
+                    {line}
+                  </a>
+                ) : (
+                  <div className={look}>{line}</div>
+                )}
               </li>
             );
           })}

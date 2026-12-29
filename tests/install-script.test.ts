@@ -155,6 +155,13 @@ describe('install.sh on Linux', () => {
     expect(ran.out).toContain('Start here, the first page of the Guide');
     expect(ran.out).not.toMatch(/the board|Nothing was changed/);
     expect(ran.out).not.toContain('Run the server yourself');
+    // The services of an account stop at its logout unless it lingers: said with the one command.
+    // The account as the script asks for it: userInfo() has only what USER says, if it is set.
+    const me = (await child(['/usr/bin/id', '-un'])).out.trim();
+    expect(me).not.toBe('');
+    const lingers = existsSync(`/var/lib/systemd/linger/${me}`);
+    expect(ran.out.includes(`lingering is off for ${me}: `)).toBe(!lingers);
+    expect(ran.out.includes(`\n  sudo loginctl enable-linger ${me}\n`)).toBe(!lingers);
     // Asked once the service was started, before the install says it is done.
     const lines = ran.out.split('\n');
     const answered = lines.indexOf('Vitrine answers at http://localhost:4747');
@@ -867,6 +874,7 @@ describe('install.sh --desktop', () => {
     const settings = join(m.home, '.config/app.vitrine.desktop/install.json');
     expect(JSON.parse(readFileSync(settings, 'utf8'))).toEqual({
       address: 'http://localhost:4747',
+      data: join(m.root, 'data'),
       root: m.root,
     });
     expect(m.config().desktop).toBe(true);
@@ -987,9 +995,15 @@ describe('install.sh --desktop', () => {
     expect(readFileSync(info, 'utf8')).toContain('app.vitrine.desktop');
     const settings = join(m.home, 'Library/Application Support/app.vitrine.desktop');
     expect(existsSync(join(settings, 'install.json'))).toBe(true);
+    // What the app wrote to start at login goes with it, and no other agent does.
+    const agents = join(m.home, 'Library/LaunchAgents');
+    mkdirSync(agents, { recursive: true });
+    writeFileSync(join(agents, 'app.vitrine.desktop.plist'), '');
+    writeFileSync(join(agents, 'com.example.other.plist'), '');
 
     expect((await m.install('--uninstall', '--no-service', '--yes')).code).toBe(0);
     expect(existsSync(app)).toBe(false);
+    expect(readdirSync(agents)).toEqual(['com.example.other.plist']);
     expect(existsSync(settings)).toBe(false);
     expect(m.reached()).toBe(false);
   }, 60_000);

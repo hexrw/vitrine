@@ -197,11 +197,12 @@ export function TodoPage() {
   const [limit, setLimit] = useState(CLOSED_STEP);
   const [query, setQuery] = useState<string | null>(null);
   const asks = open && data ? asksNow(waiting.from) : [];
+  const dialogs = asks.filter((a) => !a.system);
   const screens =
     open && data
       ? unlistedAsks(
           hosted ?? [],
-          asks.map((a) => a.dialog),
+          dialogs.map((a) => a.dialog),
         )
       : [];
   const [current, setCurrent] = useState<string | null>(search.item ?? null);
@@ -222,8 +223,9 @@ export function TodoPage() {
     if (arranged && data) order.current = { key: orderKey, kept: arranged.kept };
   });
   const rest: Omit<TodoOpen, 'groups'> = {
-    asks,
+    asks: dialogs,
     screens,
+    system: asks.flatMap((a) => a.system ?? []),
     automation: data?.automation ?? [],
     reminders: data?.reminders ?? [],
     checks: open ? sessionsToCheck(sessions) : [],

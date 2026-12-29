@@ -104,6 +104,7 @@ import { onBranched } from '@/features/branch/branch-store';
 import { AutoAcceptMark } from '@/features/chat/auto-accept-mark';
 import { PaneSwitch, type PaneView, usePaneView } from '@/features/chat/pane-switch';
 import { SdkPanel } from '@/features/chat/sdk-panel';
+import { useComputerRows } from '@/features/computers/use-computer-rows';
 import { PartBoundary } from '@/features/errors/error-host';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { IconPickerHost } from '@/features/icons/picker-host';
@@ -121,6 +122,8 @@ import { useStored } from '@/hooks/use-stored';
 import { loadChatView, loadHomePane } from '@/lazy';
 import { canChange } from '@/lib/answers';
 import { listView } from '@/lib/column';
+import { computerGroups } from '@/lib/computer-rows';
+import { listRows } from '@/lib/computers';
 import { EVERYTHING, PHONE, REMOVE_FOR_GOOD, SESSIONS_PAGE } from '@/lib/glossary';
 import { PANEL } from '@/lib/glossary-activity';
 import { BOX, CHAT } from '@/lib/glossary-chat';
@@ -210,6 +213,7 @@ import { ACTIVITY_KEY, ActivityDock, DOCK_WIDTH, TERMINAL_MIN, useWidth } from '
 import { putOnClipboard } from './clipboard';
 import { ColdNotice } from './cold-notice';
 import { CompactDialog } from './compact-dialog';
+import { ComputerGroup } from './computer-group';
 import { ContextMeter } from './context-meter';
 import { CopyPanel } from './copy-panel';
 import { DoneDialog } from './done-dialog';
@@ -297,6 +301,8 @@ export function TerminalsPage({
   const list = useQuery(hostedSessionsQuery);
   const sessions = list.data?.sessions ?? [];
   const daemon = list.data?.daemon ?? true;
+  // The linked computers' sessions, asked for once this computer's own stand.
+  const linked = useComputerRows(list.data !== undefined).rows;
   const known = id ? sessions.find((s) => s.id === id) : undefined;
   useEffect(() => sawSessions(sessions.map((s) => s.id)), [sessions]);
   // The list follows every change; until it has the session, what its terminal said of it. What
@@ -570,6 +576,7 @@ export function TerminalsPage({
     isNew: isNewBranch,
   };
   const shownIds = visibleIds(groups, (run) => threadIds(run, threads));
+  const computers = computerGroups(listRows(linked), view.collapsed);
   const needs = askingCount(sessions);
   const now = useNow();
   const filterInput = useRef<HTMLInputElement>(null);
@@ -1459,6 +1466,7 @@ export function TerminalsPage({
             now={now}
             isUnseen={isUnseen}
             onToggleGroup={toggleGroup}
+            computers={computers}
             threads={threads}
             onToggleThread={(head, folded) =>
               setView({ ...view, collapsed: toggleThread(view.collapsed, head, folded) })
@@ -1477,6 +1485,18 @@ export function TerminalsPage({
             pageList={!listOnly}
           />
         )}
+        {/* A linked computer's sessions are listed too where this one has none to list. */}
+        {list.data !== undefined &&
+          !refused &&
+          sorted.length === 0 &&
+          computers.map((group) => (
+            <ComputerGroup
+              key={group.key}
+              group={group}
+              now={now}
+              onToggle={() => toggleGroup(group.key)}
+            />
+          ))}
       </div>
       <RemoveForGoodDialog
         ids={forGood}

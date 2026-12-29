@@ -1109,6 +1109,8 @@ test('a list of sessions: grouped by project, filtered, ordered, folded, and liv
     await view.click();
     await page.getByRole('menuitemradio', { name: 'Name' }).click();
     await page.keyboard.press('Escape');
+    // Gone, not fading: a menu that closes takes the focus back, and one opened meanwhile goes with it.
+    await expect(page.getByRole('menu')).toHaveCount(0);
     await expect(headings).toHaveText([/^Needs you/, /^catalog/, /^shop/]);
     await view.click();
     await page.getByRole('menuitemradio', { name: 'None' }).click();

@@ -1,0 +1,12 @@
+# Written by Ansible (vitrine_backup_nightly).
+[Unit]
+Description=Vitrine's nightly backup
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+RandomizedDelaySec=10min
+# A night the machine was off is made up for when it starts.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

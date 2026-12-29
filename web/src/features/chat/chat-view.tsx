@@ -98,6 +98,7 @@ import { cardKeyShown } from './card-keys';
 import { ChatFind } from './chat-find';
 import { CallsFold, ItemRow, SentBubble, SystemLine } from './chat-items';
 import { ChatQuestions } from './chat-questions';
+import { ChatSystemAsks } from './chat-system-asks';
 import { firstPromptOf, forgetFirstPrompt } from './first-prompts';
 import { HooksNote } from './hooks-note';
 import { hasMenu, MessageMenu, MessageMore, messageTriggers, useMessageMenu } from './message-menu';
@@ -1175,6 +1176,7 @@ export default function ChatView({
           {endedNote && <EndedNote ended={endedNote} />}
           {!(inSheet && notice?.question) && noticeCard}
           {rows.length > 0 && trustNote}
+          {sessionId && !inSheet && <ChatSystemAsks sessionId={sessionId} />}
           {sessionId && !inSheet && <ChatQuestions sessionId={sessionId} />}
           {sessionId && <NextPrompt sessionId={sessionId} />}
           {archived && (

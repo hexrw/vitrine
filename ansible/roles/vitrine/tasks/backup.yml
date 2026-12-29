@@ -1,0 +1,79 @@
+# The nightly backup (vitrine_backup_nightly): a systemd user timer that runs `vitrine backup`. It
+# works with nobody logged in only while the user lingers, as the other services do.
+
+- name: The backup timer, as it is now
+  ansible.builtin.stat:
+    path: "{{ vitrine_units_dir }}/vitrine-backup.timer"
+  register: vitrine_backup_timer
+
+- name: Nightly backup, on
+  when: vitrine_backup_nightly | bool and vitrine_state == 'present'
+  block:
+    - name: Folder for the backups
+      ansible.builtin.file:
+        path: "{{ vitrine_backup_dir }}"
+        state: directory
+        mode: "0700"
+
+    - name: Folder for the user's units
+      ansible.builtin.file:
+        path: "{{ vitrine_units_dir }}"
+        state: directory
+      register: vitrine_units_folder
+
+    # Skipped in a dry run that would first make their folder: there is nowhere to compare.
+    - name: The backup's service and timer
+      ansible.builtin.template:
+        src: "{{ item }}.j2"
+        dest: "{{ vitrine_units_dir }}/{{ item }}"
+        mode: "0644"
+      loop: [vitrine-backup.service, vitrine-backup.timer]
+      register: vitrine_backup_units
+      when: not (vitrine_dry_run and vitrine_units_folder is changed)
+
+    # As install.sh does for its own: the manager's XDG_CONFIG_HOME may not be the one given here.
+    # Does nothing for units it finds already.
+    - name: The user's service manager finds them
+      ansible.builtin.command:
+        argv:
+          - systemctl
+          - --user
+          - link
+          - "{{ vitrine_units_dir }}/vitrine-backup.service"
+          - "{{ vitrine_units_dir }}/vitrine-backup.timer"
+      environment: "{{ vitrine_systemd_env }}"
+      when: vitrine_xdg_config_home | length > 0 and vitrine_backup_units is changed
+
+    # A dry run that would write the units has none to start.
+    - name: The backup's timer runs, now and from boot
+      ansible.builtin.systemd_service:
+        name: vitrine-backup.timer
+        scope: user
+        daemon_reload: "{{ vitrine_backup_units is changed }}"
+        enabled: true
+        state: "{{ 'restarted' if vitrine_backup_units is changed else 'started' }}"
+      environment: "{{ vitrine_systemd_env }}"
+      when: not (vitrine_dry_run and (vitrine_backup_units is changed or vitrine_backup_units is skipped))
+
+- name: Nightly backup, off (the backups made so far stay)
+  when: vitrine_backup_timer.stat.exists and not (vitrine_backup_nightly | bool and vitrine_state == 'present')
+  block:
+    - name: The backup's timer stops
+      ansible.builtin.systemd_service:
+        name: vitrine-backup.timer
+        scope: user
+        enabled: false
+        state: stopped
+      environment: "{{ vitrine_systemd_env }}"
+
+    - name: Its units go
+      ansible.builtin.file:
+        path: "{{ vitrine_units_dir }}/{{ item }}"
+        state: absent
+      loop: [vitrine-backup.timer, vitrine-backup.service]
+
+    - name: The user's service manager forgets them
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+        scope: user
+      environment: "{{ vitrine_systemd_env }}"

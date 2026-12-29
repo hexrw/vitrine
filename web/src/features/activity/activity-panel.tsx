@@ -7,10 +7,19 @@
 // session page's Activity row. Loads on demand (lazy.ts). Inputs and results are the owner's
 // private text and are shown as text only, never as HTML.
 import type { CallAgent, ToolCall } from '@shared/types';
+import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { Bot, ChevronRight, FoldVertical, MessagesSquare, ShieldCheck } from 'lucide-react';
+import {
+  AppWindow,
+  Bot,
+  ChevronRight,
+  FoldVertical,
+  MessagesSquare,
+  ShieldCheck,
+} from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { imageUrl, useSessionCalls } from '@/api/calls';
+import { sessionSystemQuery } from '@/api/system';
 import { OutLink } from '@/components/out-link';
 import { type Shape, StateShape } from '@/components/state-shape';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -34,6 +43,7 @@ import { CALL_STATE, COMPACT, PANEL, SENT } from '@/lib/glossary-activity';
 import { masterEntries } from '@/lib/master-activity';
 import { type CompactEntry, compactEntries, interleave } from '@/lib/self-compact';
 import { sentEntries } from '@/lib/session-sends';
+import { systemEntries } from '@/lib/system-asks';
 import { cn } from '@/lib/utils';
 import { StateSection } from './state-section';
 
@@ -229,6 +239,8 @@ function CompactRow({ entry }: { entry: CompactEntry }) {
             <Bot className="size-3.5 text-muted-foreground" />
           ) : entry.kind === 'sent' ? (
             <MessagesSquare className="size-3.5 text-muted-foreground" />
+          ) : entry.kind === 'system' ? (
+            <AppWindow className="size-3.5 text-muted-foreground" />
           ) : entry.kind === 'accepted' || entry.kind === 'switch' ? (
             <ShieldCheck
               className={cn(
@@ -481,6 +493,8 @@ export default function ActivityPanel({
 }: ActivityPanelProps) {
   const query = useSessionCalls(sessionId);
   const held = query.data;
+  const asked = useQuery({ ...sessionSystemQuery(sessionId ?? ''), enabled: sessionId !== null })
+    .data?.record;
   const running = held?.calls.some((c) => c.state === 'running') ?? false;
   const tick = useTick(running);
   // Elapsed times run on the server's clock, as the calls' times do.
@@ -495,9 +509,10 @@ export default function ActivityPanel({
             ...switchEntries(held?.autoAcceptSwitches),
             ...masterEntries(held?.masterActions),
             ...sentEntries(held?.sends),
+            ...systemEntries(asked),
           ].sort((a, b) => b.at - a.at)
         : [],
-    [sessionId, held],
+    [sessionId, held, asked],
   );
   const browser = useMemo(() => browserView(held?.calls ?? [], cwd), [held, cwd]);
   const [large, setLarge] = useState<Capture | null>(null);
