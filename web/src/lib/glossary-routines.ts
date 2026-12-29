@@ -12,7 +12,8 @@ export const NEW_ROUTINE = 'New routine';
 /** What the palette finds them by. */
 export const ROUTINE_PALETTE_WORDS = {
   page: 'routines scheduled recurring repeat cron automation script tasks runs',
-  newRoutine: 'routine new schedule recurring repeat cron script automate every day weekday',
+  newRoutine:
+    'routine new schedule recurring repeat cron script automate every day weekday check condition only if until end',
 } as const;
 
 /** What a row's menu, its buttons and the palette call each action. */
@@ -61,6 +62,7 @@ export const ROUTINES = {
     failures: 'Paused by failures',
     on: 'On',
     paused: 'Paused',
+    finished: 'Finished',
   },
   filter: 'Filter',
   filterField: 'Filter the routines',
@@ -83,12 +85,16 @@ export const ROUTINES = {
     active: 'Active',
     paused: 'Paused',
     pausedFailures: (failures: number) => `Paused itself after ${failures} failed runs`,
+    /** What was the matter is on its last run. */
+    pausedBlocked: 'Paused itself: it cannot run',
+    finished: 'Finished',
   },
   next: {
     at: (inWords: string, when: string) => `Next run ${inWords}, ${when}`,
     demand: 'Runs only on Run now',
     proposed: 'Runs once you accept it',
     paused: 'No runs while paused',
+    finished: (when: string) => `No more runs since ${when}`,
     none: 'No more runs',
     /** After the next run's words, while a skipped time is ahead. */
     skipped: (next: string, when: string) => `${next}. ${when} skipped`,
@@ -98,6 +104,7 @@ export const ROUTINES = {
   /** Why there is nothing to skip. */
   noSkip: {
     paused: 'It is paused: no run comes.',
+    finished: 'It is finished: no run comes.',
     demand: 'It runs only on Run now.',
     none: 'It has no next run.',
   },
@@ -129,6 +136,8 @@ export const ROUTINES = {
     restored: (name: string) => `${name} is back`,
     skipped: (name: string) => `${name}: the next run is skipped`,
     unskipped: (name: string) => `${name}: the skipped run is back`,
+    /** Accept pressed where its check is not in view: the detail opens instead. */
+    readCheck: (name: string) => `${name} runs a check first. Read it, then accept.`,
   },
   failed: {
     save: 'Could not save the routine',
@@ -177,6 +186,41 @@ export const ROUTINE_DIALOG = {
   repeat: (rule: string, clock: string, first: string) => `${rule} at ${clock}, first ${first}`,
   /** Before the first times of a repeat. */
   nextTimes: 'Next times:',
+  /** A command that decides whether the session starts at all. */
+  check: 'Start only if this command says so',
+  checkPlaceholder: 'gh pr list --search "review:required" | grep .',
+  checkAbout:
+    'Empty: the session starts each time. The command runs first, in the folder, with your rights and nobody there, and costs nothing.',
+  /** Once there is one: what its exit means. */
+  checkExits: (nothing: string) =>
+    `Exit 0 starts the session, which is given what the command printed. ${nothing} means nothing to do. Anything else, or no end in time, is a failed run.`,
+  checkNothingAll: 'Exit 1 to 99',
+  checkNothingOne: (exit: string) => `Exit ${exit}`,
+  checkSeconds: 'Time limit, seconds',
+  checkNothing: 'Exit for nothing to do',
+  checkNothingPlaceholder: '1 to 99',
+  tryCheck: 'Try it now',
+  trying: 'Running…',
+  tryAbout: 'Runs the command only: no session starts.',
+  /** What came of trying it: "Exit 1 after 1.2 s: nothing to do, so no session would start." */
+  tried: {
+    exit: (exit: number | null, time: string) =>
+      exit === null ? `No exit after ${time}` : `Exit ${exit} after ${time}`,
+    start: 'the session would start',
+    nothing: 'nothing to do, so no session would start',
+    failed: (why: string) => why,
+    failedBare: 'the run would fail',
+  },
+  triedOutput: 'What it printed',
+  noOutput: 'It printed nothing.',
+  copiesTried: 'what the check printed',
+  tryFailed: 'The check could not be tried',
+  until: 'Last day',
+  untilPlaceholder: '15 jan, or empty',
+  untilRead: (when: string) => `Ends ${when}`,
+  maxRuns: 'At most, runs',
+  maxRunsPlaceholder: 'no end',
+  endAbout: 'After its last day or its last run it is finished, and you are told once.',
   sessionMode: 'Session',
   sessionModes: { fresh: 'A fresh session each run', continued: 'One continued session' },
   keepRuns: 'Keep the last runs’ sessions',
@@ -231,6 +275,8 @@ export const ROUTINE_PROBLEMS = {
   notUnderstood: ROUTINE_DIALOG.notUnderstood,
   limit: 'Limits are positive numbers.',
   keepRuns: 'Give a whole number, 1 or more.',
+  maxRuns: 'Give a whole number of runs, 1 or more, or nothing for no end.',
+  until: (why: string) => `Last day: ${why}.`,
 } as const;
 
 /** A routine's detail: what it runs, by which rules, its times and its runs. */
@@ -239,6 +285,9 @@ export const ROUTINE_DETAIL = {
   copiesPrompt: 'the prompt',
   command: 'Command',
   copiesCommand: 'the command',
+  /** Over the command that decides whether the session starts. */
+  check: 'Runs first, with your rights; it decides whether the session starts',
+  copiesCheck: 'the check',
   times: 'Next times',
   timesOnce: {
     paused: 'once resumed',
@@ -262,6 +311,14 @@ export const ROUTINE_DETAIL = {
   startLimits: (minutes: number, spend: string, runs: number) =>
     `${minutes} min, ${spend}, ${runs} runs a day`,
   runLimits: (minutes: number) => `${minutes} min`,
+  checkFact: 'Check',
+  /** "At most 30 s; exit 1 to 99 is nothing to do". */
+  checkRules: (seconds: number, nothing: string) =>
+    `At most ${seconds} s; ${nothing} is nothing to do`,
+  ends: 'Ends',
+  endsAfter: (when: string) => `after ${when}`,
+  endsRuns: (ran: number, most: number) =>
+    `after ${most} ${most === 1 ? 'run' : 'runs'} (${ran} so far)`,
 } as const;
 
 /** A routine's history: its runs, in its detail. */
@@ -285,5 +342,10 @@ export const ROUTINE_HISTORY = {
   said: 'What it said',
   copiesSaid: 'what it said',
   copiesOutput: 'the output',
+  /** Folded, over what the check printed: "Check: exit 0, 1.2 s". */
+  check: (exit: number | null, time: string) =>
+    exit === null ? `Check: no exit, ${time}` : `Check: exit ${exit}, ${time}`,
+  copiesCheck: 'what the check printed',
+  checkQuiet: 'It printed nothing.',
   loading: 'Loading the runs…',
 } as const;
