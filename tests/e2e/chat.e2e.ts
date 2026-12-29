@@ -1002,7 +1002,11 @@ test('opening a call at the end keeps its row where it was; Copy reply says when
     const id = await box.evaluate((el) => {
       const view = el.getBoundingClientRect();
       // One that failed stands open already.
-      const rows = [...el.querySelectorAll('[data-chat-call] button[aria-expanded="false"]')];
+      const rows = [...el.querySelectorAll('[data-chat-call]')].flatMap((call) => {
+        // The call's own line, not "Show all" under the output of one that failed.
+        const line = call.querySelector('button[aria-expanded]');
+        return line?.getAttribute('aria-expanded') === 'false' ? [line] : [];
+      });
       const row = rows.find((b) => {
         const top = b.getBoundingClientRect().top - view.top;
         return top > 40 && top < view.height / 3;
@@ -1203,12 +1207,24 @@ test('keys: Tab lands on the newest row, the arrows move between rows, a skip li
     });
     await page.keyboard.press('End');
     // Tab walks the row's own controls, then leaves for the box: the rows are one stop.
-    let toBox = 0;
+    // The newest call failed, so the end of its output stands open with its own two buttons.
+    const stops: (string | null)[] = [];
     do {
       await page.keyboard.press('Tab');
-      toBox++;
-    } while (!(await focusAt(page)).box && toBox < 6);
-    expect(toBox).toBeLessThanOrEqual(3);
+      stops.push(
+        await page.evaluate(() => {
+          const at = document.activeElement;
+          return at?.getAttribute('aria-label') ?? at?.textContent ?? null;
+        }),
+      );
+    } while (!(await focusAt(page)).box && stops.length < 8);
+    expect(stops).toEqual([
+      'Show details: Ran echo emmer-0030 | tr a-z A-Z',
+      'Show all 18 lines',
+      'Copy the output',
+      'More for this message',
+      'Message Claude',
+    ]);
     // Shift+Tab from the box, past the + before it, comes back into the rows at the row read last.
     await page.keyboard.press('Shift+Tab');
     expect(await focusAt(page)).toMatchObject({ name: 'More for this message' });
