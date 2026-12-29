@@ -24,6 +24,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { prNumber, RecordTitle } from '@/components/work-chips';
 import { PullRequestHover, WorkItemHover } from '@/components/work-hover';
+import { SessionAnswered } from '@/features/answers/answered-list';
 import { SessionWaitingAnswers } from '@/features/answers/waiting-answers';
 import { CardFrame } from '@/features/conversation/card-frame';
 import { ChangeIconButton } from '@/features/icons/change-icon-button';
@@ -615,6 +616,7 @@ export function Overview({
         />
       )}
       <SessionWaitingAnswers sessionId={session.id} className="card card-pad-compact" />
+      <SessionAnswered sessionId={session.id} />
 
       {/* One group: the claim, and beside it what stands behind it; then where the work is. */}
       <div data-answer-line="" className="grouped grouped-rows @container min-w-0">

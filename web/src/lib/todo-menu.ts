@@ -1,12 +1,13 @@
 // What To do offers for an item, as plain data: its row's context menu and its "more" button hold
 // every one of the row's buttons and links, by the same names. A session's page offers the same
 // for its own items (place 'session'), in their rows' menus and in the palette.
-import type { TodoItem, TodoSession, TodoView } from '@shared/types';
+import type { AnswerFixed, TodoItem, TodoSession, TodoView } from '@shared/types';
 import { linkFor, type Viewer } from './files';
 import { ROW_MENU } from './glossary-menus';
 import { TERMINAL } from './glossary-terminal';
 import {
   ANSWER,
+  CHANGE,
   CLOSED_TOAST,
   COPY_DRAFT,
   DEFAULTS,
@@ -32,6 +33,7 @@ export type TodoAction =
   | 'close'
   | 'drop'
   | 'reopen'
+  | 'change'
   | 'default'
   | 'later'
   | 'back'
@@ -49,6 +51,8 @@ export interface TodoMenuItem {
   session: Pick<TodoSession, 'hostedId'> & Partial<Pick<TodoSession, 'status' | 'hostedState'>>;
   /** It is put off until then. */
   laterUntil?: number | null;
+  /** Why its answer cannot be changed (TodoItem.fixed). */
+  fixed?: AnswerFixed | null;
 }
 
 export interface TodoMenuContext {
@@ -172,6 +176,14 @@ export function todoMenu(item: TodoMenuItem, ctx: TodoMenuContext): MenuEntry<To
       : null,
     open && item.laterUntil != null
       ? { id: 'back', label: LATER.back, group: 'state', disabled: saving }
+      : null,
+    r.kind === 'question' && r.state === 'answered'
+      ? {
+          id: 'change',
+          label: CHANGE.name,
+          group: 'answer',
+          disabled: saving ?? (item.fixed ? CHANGE.fixed[item.fixed] : null),
+        }
       : null,
     open ? null : { id: 'reopen', label: REOPEN, group: 'state', disabled: saving },
     open && choosing

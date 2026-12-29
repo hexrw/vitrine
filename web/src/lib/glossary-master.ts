@@ -195,6 +195,7 @@ export const CARD = {
   notTicked: 'Not ticked',
   repliesUnder: 'Replies',
   asks: 'Asks',
+  answeredBefore: 'You answered',
   suggests: 'Suggests',
   because: 'Because',
   answerField: 'Answer',
@@ -320,6 +321,8 @@ export const MASTER_STEP = {
     `Read the card of ${subject ? `“${subject}”` : 'a session'}`,
   session_changes: (subject: string | null, count: number | null) =>
     `Read what ${subject ? `“${subject}”` : 'a session'} changed: ${count ?? 0} ${count === 1 ? 'file' : 'files'}`,
+  list_answers: (subject: string | null, count: number | null) =>
+    `Read what you answered ${subject ? `“${subject}”` : 'a session'}: ${count ?? 0} ${count === 1 ? 'answer' : 'answers'}`,
   waiting_on_me: (count: number | null) =>
     `Read what waits on you: ${count ?? 0} ${count === 1 ? 'thing' : 'things'}`,
   search_conversation: (subject: string | null, count: number | null) =>

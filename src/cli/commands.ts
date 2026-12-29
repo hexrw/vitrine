@@ -38,7 +38,7 @@ import { WAKE } from './wake.ts';
 const ORDER = [
   'add', 'shot', 'record', 'batch', 'diagram', 'link', 'note', 'summary', 'set',
   'goal', 'criterion', 'decision', 'verify', 'untracked', 'question', 'action', 'action list',
-  'action sweep', 'answer', 'notify', 'human', 'mark', 'type', 'icon', 'verified', 'section', 'card',
+  'action sweep', 'answer', 'answers', 'notify', 'human', 'mark', 'type', 'icon', 'verified', 'section', 'card',
   'ls', 'edit', 'rm', 'url', 'open', 'sql', 'issue-keys', 'guide', 'presence',
   'serve', 'sync', 'import-history', 'reindex', 'backup', 'restore', 'setup-browser', 'doctor',
   'update', 'uninstall',

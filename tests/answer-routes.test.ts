@@ -17,6 +17,7 @@ import { type BridgeSocket, TerminalBridge } from '../src/server/terminals.ts';
 import type {
   AnswerResponse,
   AnswersResponse,
+  GivenAnswersResponse,
   HostedSessionResponse,
   QuestionRecord,
 } from '../src/shared/types.ts';
@@ -198,6 +199,45 @@ describe('answering from the board', () => {
     await until(async () => (await screen(s.id)).includes(line(q, 'No, keep it')), 'the prompt');
     expect((await api(`/${q.id}/send`, { method: 'POST' })).status).toBe(409);
     expect((await api(`/${q.id}`, { method: 'DELETE' })).status).toBe(409);
+  });
+
+  test('changed: typed in once as a changed answer, also when the same press comes again', async () => {
+    const s = await hosted('changed');
+    const q = ask(s.claude, 'Which port?');
+    const change = (body: unknown, headers = {}) =>
+      api(`/${q.id}/change`, { method: 'POST', body: JSON.stringify(body) }, headers);
+    // Nothing to change while it is open, and nothing without the token.
+    expect((await change({ text: '9090', via: 'now', id: 'press-0001' })).status).toBe(409);
+    await post({ question: q.id, text: '8080', via: 'now' });
+    await until(() => reread(q.id).delivery?.state !== 'sending', 'the first answer');
+    await until(async () => (await screen(s.id)).includes(line(q, '8080')), 'the first reply');
+    const refused = await change(
+      { text: '9090', via: 'now', id: 'press-0001' },
+      {
+        'X-Vitrine-Token': 'wrong',
+      },
+    );
+    expect(refused.status).toBeGreaterThanOrEqual(400);
+    expect((await change({ text: '9090', via: 'later', id: 'press-0001' })).status).toBe(400);
+    const press = { text: '9090', why: 'the proxy has 8080', via: 'now', id: 'press-0001' };
+    const [first, again] = await Promise.all([change(press), change(press)]);
+    expect([first.status, again.status]).toEqual([200, 200]);
+    await until(() => reread(q.id).delivery?.state !== 'sending', 'the changed answer');
+    await until(
+      // Longer than a row of the screen: read without its line breaks.
+      async () => (await screen(s.id)).replace(/\s+/g, '').includes('Theirnewanswer:9090'),
+      'the changed reply',
+    );
+    expect((await change(press)).status).toBe(200);
+    expect(reread(q.id)).toMatchObject({
+      answer: '9090',
+      answerFrom: 'page',
+      earlier: [{ answer: '8080', from: 'page' }],
+    });
+    const list = (await (await api(`/given?session=${s.claude}`)).json()) as GivenAnswersResponse;
+    expect(list.items.map((g) => [g.id, g.question.answer])).toEqual([[q.id, '9090']]);
+    expect(list.session?.id).toBe(s.claude);
+    expect((await api('/given')).status).toBe(400);
   });
 
   test('an answer waiting for the next prompt is withdrawn: the question is open again', async () => {

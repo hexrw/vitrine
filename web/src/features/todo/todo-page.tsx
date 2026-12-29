@@ -15,6 +15,7 @@ import { StateShape } from '@/components/state-shape';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { draftOf } from '@/features/answers/answer-drafts';
+import { wantChange } from '@/features/answers/change-wanted';
 import { useAnswerQuestion } from '@/features/answers/use-answer-question';
 import { type PageAction, useOfferActions } from '@/features/palette/page-actions';
 import { useWaiting } from '@/features/panel/use-waiting';
@@ -361,6 +362,9 @@ export function TodoPage() {
     if (id === 'select') select(on.key, !selected.has(on.key));
     else if (id === 'history') {
       setHistory(history === on.key ? null : on.key);
+      if (on.key !== at) pick(on.key);
+    } else if (id === 'change') {
+      wantChange(on.item.record.id);
       if (on.key !== at) pick(on.key);
     } else if (id === 'later' && arg === LATER_PICK) setPutting([on.item]);
     else run(on.item, id, arg);

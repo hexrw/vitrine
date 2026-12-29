@@ -130,6 +130,8 @@ export const RELAY_MAY: readonly RelayRow[] = [
       ['PATCH', `${HOSTED}/answers/:question`],
       ['DELETE', `${HOSTED}/answers/:question`],
       ['POST', `${HOSTED}/answers/:question/send`],
+      ['GET', `${HOSTED}/answers/given`],
+      ['POST', `${HOSTED}/answers/:question/change`],
       ['GET', `${HOSTED}/dialogs/:session`],
       ['POST', `${HOSTED}/dialogs/:session`],
     ],

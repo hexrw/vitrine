@@ -28,6 +28,7 @@ import { RequestCard } from '@/features/chat/request-card';
 import { CardFrame } from '@/features/conversation/card-frame';
 import { loadNewSessionDialog } from '@/lazy';
 import { answerPlan } from '@/lib/answers';
+import { changePlan } from '@/lib/change-answer';
 import { CARD, MEMORY_TEXT, NOTE } from '@/lib/glossary-master';
 import {
   answerWords,
@@ -467,10 +468,12 @@ export function Card({
   const open = pressable(card);
   const target = card.target;
   const held = open && Boolean(card.answer?.request);
-  // A recorded question goes now, with the next prompt, or wakes its session: To do's choices.
+  // A recorded question goes now, with the next prompt, or wakes its session: To do's choices. A
+  // changed answer wakes a session only by choice.
+  const planOf = card.answer?.change ? changePlan : answerPlan;
   const ways =
     card.kind === 'answer_question' && card.answer?.question
-      ? answerPlan(
+      ? planOf(
           hosted
             ? {
                 hostedId: hosted.id,

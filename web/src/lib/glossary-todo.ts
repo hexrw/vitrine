@@ -4,7 +4,14 @@
 // do, a session's page), so the board's first load does not carry them. The same rule holds:
 // one label per concept, taken from here.
 import type { LaterChoice } from '@shared/repeat';
-import type { ActionKind, RecordAuthor, TodoAutomationKind } from '@shared/types';
+import type {
+  ActionKind,
+  AnswerFixed,
+  AnswerFrom,
+  GivenAnswer,
+  RecordAuthor,
+  TodoAutomationKind,
+} from '@shared/types';
 
 export const ACTION_KIND: Record<ActionKind, string> = {
   manual: 'By hand',
@@ -216,6 +223,68 @@ export const ANSWER = {
   openSession: 'Open the session',
   dialogSent: 'Answered in the session',
   dialogFailed: 'Could not answer the dialog',
+} as const;
+
+/**
+ * Changing an answer the session has heard (docs/questions.md, "Changing an answer"). Never "take
+ * back": the session is told, it does not forget.
+ */
+export const CHANGE = {
+  name: 'Change answer',
+  /** The form, and what sending it means. */
+  about:
+    'The session is told that you changed your mind, with both answers. What it did on the first one stays done until it redoes it.',
+  why: 'Why (optional)',
+  whyPlaceholder: 'What changed your mind; the session reads it',
+  now: 'Tell it now',
+  wake: 'Wake it and tell it',
+  hintWake: 'Wakes the session and tells it now.',
+  asleep: 'This session does not run now: the change waits for your next prompt to it.',
+  cancel: 'Cancel',
+  toldToast: 'Telling the session that you changed your answer',
+  keptToast: 'Changed; the session hears it with your next prompt',
+  undoneToast: 'Your answer before stands again',
+  failed: 'Could not change the answer',
+  changed: 'Changed',
+  before: 'Before',
+  noWords: 'marked answered, without words',
+  because: 'Why',
+  /** Why no change is offered (AnswerFixed). */
+  fixed: {
+    waiting: 'The session has not heard this answer yet: edit or withdraw it where it waits.',
+    'no-answer': 'Closed without an answer.',
+    acted: 'Cannot be changed: the command has run, or it did not.',
+    plan: 'Cannot be changed: the session went on from it. Stop the session and write what to do.',
+    moved: 'The session is on another computer now: change it there.',
+    folder: 'The folder the session ran in is gone, so it takes no prompt any more.',
+  } satisfies Record<AnswerFixed, string>,
+} as const;
+
+/** What the owner answered a session, listed on its page. */
+export const GIVEN = {
+  title: 'You answered',
+  count: (n: number) => `${n} ${n === 1 ? 'answer' : 'answers'}`,
+  search: 'Find an answer',
+  none: 'No answer holds these words.',
+  all: (n: number) => `Show all ${n}`,
+  fewer: 'Show fewer',
+  kind: {
+    question: 'Question',
+    dialog: 'Question card',
+    permission: 'Permission',
+    plan: 'Plan',
+  } satisfies Record<GivenAnswer['kind'], string>,
+  /** Where the answer was given. */
+  from: {
+    page: 'in Vitrine',
+    phone: 'on your phone',
+    computer: 'from a linked computer',
+    master: 'through the Master',
+    command: 'with vitrine answer',
+    claude: 'in Claude Code',
+  } satisfies Record<AnswerFrom, string>,
+  chat: 'in the chat',
+  byDefault: 'going with its default',
 } as const;
 
 /** Agreeing to what a session does if nobody answers its question. */

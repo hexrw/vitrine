@@ -17,7 +17,7 @@ import { VoiceButton } from '@/features/voice/voice-button';
 import { useNow } from '@/hooks/use-now';
 import { canChange, deliveryWord, sendNowPlan } from '@/lib/answers';
 import { enterMeans, escapes } from '@/lib/composing';
-import { ANSWER } from '@/lib/glossary-todo';
+import { ANSWER, CHANGE } from '@/lib/glossary-todo';
 import { cn } from '@/lib/utils';
 
 function AnswerLine({ item, gone = false }: { item: TodoItem; gone?: boolean }) {
@@ -92,7 +92,10 @@ function AnswerLine({ item, gone = false }: { item: TodoItem; gone?: boolean }) 
                 disabled={withdraw.isPending}
                 onClick={() =>
                   withdraw.mutateAsync(r.id).then(
-                    () => toast.success(ANSWER.withdrawnToast, { description: r.text }),
+                    () =>
+                      toast.success(r.change ? CHANGE.undoneToast : ANSWER.withdrawnToast, {
+                        description: r.text,
+                      }),
                     (error: Error) => toastFailure(ANSWER.sendFailed, error),
                   )
                 }

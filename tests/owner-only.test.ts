@@ -86,6 +86,7 @@ const OWNER_DOES: Refused = [
   ['PATCH', '/api/hosted-sessions/answers/:question', NO_SESSION_ANSWERS],
   ['POST', '/api/hosted-sessions/answers/:question/send', NO_SESSION_ANSWERS],
   ['DELETE', '/api/hosted-sessions/answers/:question', NO_SESSION_ANSWERS],
+  ['POST', '/api/hosted-sessions/answers/:question/change', NO_SESSION_ANSWERS],
   ['POST', '/api/hosted-sessions/dialogs/:session', NO_SESSION_ANSWERS],
   ['PUT', `${HOSTED}/auto-accept`, NO_SESSION_ACCEPTS],
   ['POST', `${HOSTED}/backing`, NO_SESSION_SWITCHES],

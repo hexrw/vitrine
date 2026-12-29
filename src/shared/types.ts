@@ -3145,6 +3145,27 @@ export interface QuestionRecord extends RecordBase {
   settledBy?: SettledBy | null;
   /** Why it was dropped, as the session or Vitrine said; null when no reason was given. */
   closedWhy?: string | null;
+  // The owner changed their answer (docs/questions.md, "Changing an answer"). All absent on a
+  // question answered once, and from older servers.
+  /** The answers before the one in `answer`, oldest first. */
+  earlier?: EarlierAnswer[];
+  /** `answer` is a changed one: when the owner changed it, and why when they said. */
+  change?: { at: number; why: string | null } | null;
+  /** Where the owner gave `answer`; absent when nothing says (closed otherwise, an older one). */
+  answerFrom?: AnswerFrom | null;
+}
+
+/**
+ * Where the owner gave an answer: a page on this computer, a paired phone, a linked computer, a
+ * card of the Master they pressed, `vitrine answer`, or Claude Code's own question card.
+ */
+export type AnswerFrom = 'page' | 'phone' | 'computer' | 'master' | 'command' | 'claude';
+
+/** An answer the owner gave before they changed it; null for a question marked answered. */
+export interface EarlierAnswer {
+  answer: string | null;
+  at: number;
+  from: AnswerFrom | null;
 }
 
 /**
@@ -3497,6 +3518,8 @@ export interface TodoItem {
   laterUntil?: number | null;
   /** Put off before, and back since this time. */
   backAt?: number | null;
+  /** In the closed list, an answered question whose answer cannot be changed: why. */
+  fixed?: AnswerFixed | null;
 }
 
 /**
@@ -3685,7 +3708,12 @@ export interface TodoLeaveResponse {
 //   POST   /api/hosted-sessions/answers/:question/send  -> AnswerResponse
 //            (an answer still waiting, sent now)
 //   DELETE /api/hosted-sessions/answers/:question       -> AnswerResponse
-//            (an answer still waiting, withdrawn: the question is open again)
+//            (an answer still waiting, withdrawn: the question is open again, or, for a changed
+//            answer, the one before it stands again)
+//   GET    /api/hosted-sessions/answers/given?session=ID -> GivenAnswersResponse
+//            (what the owner answered this session, newest first)
+//   POST   /api/hosted-sessions/answers/:question/change AnswerChangeInput -> AnswerResponse
+//            (an answer the session has heard, changed: the session is told, once per id)
 //   GET    /api/hosted-sessions/dialogs/:session        -> DialogResponse
 //   POST   /api/hosted-sessions/dialogs/:session        DialogAnswerInput -> DialogAnswerResponse
 //            (Claude Code's own question dialog on the session's screen)
@@ -3708,6 +3736,51 @@ export interface AnswerEdit {
 
 export interface AnswerResponse {
   item: TodoItem;
+}
+
+/** Another answer to a question whose first answer its session has heard. */
+export interface AnswerChangeInput {
+  text: string;
+  /** What the session is told of why; one line or a few. */
+  why?: string | null;
+  via: AnswerVia;
+  /** One per press (8 to 64 letters, digits, - and _): the same again changes and sends nothing. */
+  id: string;
+}
+
+/**
+ * Why an answer cannot be changed. waiting: the session has not heard it yet, so it is edited or
+ * withdrawn instead; no-answer: the question closed without one; acted: a permission, whose
+ * command ran or did not; plan: a plan, which the session went on from; moved: the session is on
+ * another computer; folder: the folder it ran in is gone.
+ */
+export type AnswerFixed = 'waiting' | 'no-answer' | 'acted' | 'plan' | 'moved' | 'folder';
+
+/** Something the owner answered a session: a question on record, or one of Claude Code's own cards. */
+export interface GivenAnswer {
+  /**
+   * What the change route takes: the record's id, or `ask-<decision>-<n>` for a question of
+   * Claude Code's own card that has no record yet.
+   */
+  id: string;
+  kind: 'question' | 'dialog' | 'permission' | 'plan';
+  /** Its short name in the session (q3); null for one without a record. */
+  ref: string | null;
+  /** The question and its answer. For one without a record, made from Claude Code's transcript. */
+  question: QuestionRecord;
+  /** When the answer that stands now was given. */
+  at: number;
+  /** Why no change is offered; null when it can be changed. */
+  fixed: AnswerFixed | null;
+  /** The tool call that asked it, and which of its questions (Claude Code's own card). */
+  call: { id: string; n: number } | null;
+}
+
+export interface GivenAnswersResponse {
+  /** The session as To do items carry it; null when the board lacks it. */
+  session: TodoSession | null;
+  /** Newest first. */
+  items: GivenAnswer[];
 }
 
 /**
@@ -7784,6 +7857,8 @@ export interface MasterAnswer {
   answer: ChatAnswer | null;
   /** The words answering a question. */
   text: string | null;
+  /** It changes an answer the session has heard: the answer that stands until then. */
+  change?: { before: string | null } | null;
   /** Why the master suggests it. */
   reason: string | null;
 }
