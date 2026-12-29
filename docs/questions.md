@@ -130,6 +130,8 @@ Markdown, Mermaid, the dialog and the table load with the first card that has an
 | `questionTool` | on | `vitrine hooks install` registers `ask_owner` and adds AskUserQuestion to the PreToolUse hook; off, it takes both out. The instructions block names `ask_owner` only while it is on, and is written again at once when it is switched |
 | `questionToolOnly` | off | The PreToolUse hook refuses Claude Code's own AskUserQuestion with one line pointing at `ask_owner` (or `vitrine question`). Read when the hook runs, so it takes effect at once. Off, AskUserQuestion runs as before, hosted sessions' dialogs answered through the held PermissionRequest hook |
 | `questionWaitSeconds` | 75 | How long `ask_owner` waits, 10 to 100 |
+| `remindAfterMinutes` | 15 | An open question, or a waiting dialog, is told again after this many minutes; 0 never ([inbox.md](inbox.md), "Told again") |
+| `remindLastHours` | 4 | And a last time after this many hours; 0 no last time |
 
 ## Registration
 
