@@ -11,7 +11,7 @@ Every session and every project has a mark: a chosen icon on a tile of its colou
 
 ## The palette
 
-Thirteen colours: red, pink, magenta, violet, indigo, blue, cyan, teal, green, olive, gold, brown, slate. No orange, which means "waiting on you" and nothing else. Their values are tokens in `web/src/styles/app.css` (`--icon-<name>`, light and dark, and `--icon-tile`, how much of the colour the tile takes). `web/src/lib/icons.test.ts` reads them and holds each at 3:1, the icon on its tile and the default's letter on the row, over the card, the page, a hovered and an open row, each row shade and its hover, and a chosen row with each accent, in light and dark.
+Thirteen colours: red, pink, magenta, violet, indigo, blue, cyan, teal, green, olive, gold, brown, slate. No orange, which means "waiting on you" and nothing else. Their values are tokens in `web/src/styles/app.css` (`--icon-<name>`, light and dark, and `--icon-tile`, how much of the colour the tile takes). `web/src/lib/icons.test.ts` reads them and holds each at 3:1, the icon on its tile and the default's letter on the row, over the card, the page, a hovered and an open row, each row shade and its hover, and a chosen row with each accent, in light and dark; `web/src/lib/session-tint.test.ts` does the same for the Sessions list's cards, which stand on the colour itself.
 
 ## Where the drawings come from
 
@@ -47,9 +47,9 @@ Every body is rebuilt tag by tag from an allow list before it is kept (`cleanBod
 
 ## Drawing on a page
 
-`components/icon-mark.tsx` draws a mark at four sizes (16, 20, 28 and 40 px) from `icon`, a label and a seed. The drawings come from `GET /api/icons?names=a,b,c` (`api/icons.ts`): the names that render in the same moment go in one request, sorted, so the same rows ask the same address; an answer where every name drew is `private, max-age=604800, immutable`, so a reload takes it from the browser's cache (an answer with a name still on its way is not kept, and that name is asked again a few times). A list of 24 rows made one request for its 20 chosen icons; a reload made none to the server.
+`components/icon-mark.tsx` draws a mark at five sizes (14, 16, 20, 28 and 40 px; 18 on a session's card, 22 on a phone's) from `icon`, a label and a seed. The drawings come from `GET /api/icons?names=a,b,c` (`api/icons.ts`): the names that render in the same moment go in one request, sorted, so the same rows ask the same address; an answer where every name drew is `private, max-age=604800, immutable`, so a reload takes it from the browser's cache (an answer with a name still on its way is not kept, and that name is asked again a few times). A list of 24 rows made one request for its 20 chosen icons; a reload made none to the server.
 
-Where it shows: the Sessions list's rows (28 px at the left, spanning both lines: the title gives up 36 px, the mark and a gap, and the row keeps its 42 px), the session bar, the board's cards and a ticket's sessions, a session's page beside its title (a button: Change icon…), a project's group heading in the list, the project's page, the Projects list, the sidebar's projects and the board's project filter.
+Where it shows: the Sessions list's cards (at the left, without a tile: the card has the icon's colour, thinly, and is its tile; a session with no icon shows its project's, else its letter, in the colour the default gives), the session bar, the board's cards and a ticket's sessions, a session's page beside its title (a button: Change icon…), a project's group heading in the list, the project's page, the Projects list, the sidebar's projects and the board's project filter.
 
 ## Choosing one
 

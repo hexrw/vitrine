@@ -43,7 +43,7 @@ function Whole({ routine: r, now }: { routine: RoutineView; now: number }) {
         {facts.map(([name, value]) => (
           <div key={name} className="contents">
             <dt className="text-muted-foreground text-xs leading-5">{name}</dt>
-            <dd className="fact break-words leading-5">{value}</dd>
+            <dd className="fact break-words font-mono leading-5">{value}</dd>
           </div>
         ))}
       </dl>

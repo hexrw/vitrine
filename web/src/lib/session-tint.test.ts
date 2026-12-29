@@ -1,0 +1,165 @@
+// A session's card: whose colour it has, and that every word, mark and icon on it can be read, with
+// each colour of the icon palette, at rest, hovered, open and chosen, in both themes and with every
+// accent. The shares and the grounds are read from app.css, so a stronger tint fails here.
+import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { defaultColor, ICON_COLORS, markLook } from '@shared/icons';
+import { CONTEXT_INK, type ContextStep } from './context';
+import { contrast, over, parseColour, type Rgb } from './contrast';
+import { sessionMark, tintOf } from './session-tint';
+
+const APP_CSS = readFileSync(new URL('../styles/app.css', import.meta.url), 'utf8');
+const LIST = readFileSync(
+  new URL('../features/terminal/session-list.tsx', import.meta.url),
+  'utf8',
+);
+
+describe('whose colour a card has', () => {
+  const bug = { name: 'lucide:bug', color: 'violet', by: 'agent' } as const;
+  const shelf = { name: 'lucide:library', color: 'olive', by: 'owner' } as const;
+  const project = {
+    id: 'p1',
+    name: 'shop',
+    forge: null,
+    forgeHost: null,
+    repoPath: null,
+    icon: shelf,
+  };
+  const session = { id: 'h1', claudeSessionId: 'c1' };
+
+  test('its own icon’s, before its project’s', () => {
+    const mark = sessionMark({ ...session, icon: bug, project }, 'Fix the cart');
+    expect(mark).toEqual({ icon: bug, label: 'Fix the cart', seed: 'c1' });
+    expect(tintOf(mark)).toBe('var(--icon-violet)');
+  });
+
+  test('its project’s, where it has none', () => {
+    const mark = sessionMark({ ...session, icon: null, project }, 'Fix the cart');
+    expect(mark.icon).toEqual(shelf);
+    expect(tintOf(mark)).toBe('var(--icon-olive)');
+  });
+
+  test('else its letter’s, from its Claude session, or from itself until it has one', () => {
+    const bare = { ...project, icon: null };
+    const mark = sessionMark({ ...session, icon: null, project: bare }, 'Fix the cart');
+    expect(tintOf(mark)).toBe(`var(--icon-${defaultColor('c1')})`);
+    expect(sessionMark({ id: 'h1', claudeSessionId: null }, 'Fix').seed).toBe('h1');
+  });
+
+  test('a colour no palette has is passed over, on the card as on its icon', () => {
+    const odd = { name: 'lucide:bug', color: 'mauve', by: 'owner' } as unknown as typeof bug;
+    expect(tintOf(sessionMark({ ...session, icon: odd, project }, 'Fix'))).toBe(
+      'var(--icon-olive)',
+    );
+  });
+
+  test('the card and its icon are one answer', () => {
+    for (const color of ICON_COLORS) {
+      const mark = sessionMark({ ...session, icon: { ...bug, color }, project }, 'Fix');
+      expect(tintOf(mark)).toBe(`var(--icon-${markLook(mark.icon, mark.label, mark.seed).color})`);
+    }
+    // The row draws both from the one mark.
+    expect(LIST).toContain('style={cardTint(mark)}');
+    expect(LIST).toContain('mark={mark}');
+  });
+});
+
+/** The tokens every rule of app.css for exactly `selector` sets. */
+function tokens(selector: string): Record<string, string> {
+  const rule = new RegExp(`(?:^|\\n)${selector.replace(/[.[\]"=]/g, '\\$&')} \\{([^}]*)\\}`, 'g');
+  return Object.fromEntries(
+    [...APP_CSS.matchAll(rule)].flatMap((m) =>
+      [...(m[1] ?? '').matchAll(/(--[\w-]+):\s*([^;]+);/g)].map((t) => [
+        t[1] ?? '',
+        (t[2] ?? '').trim(),
+      ]),
+    ),
+  );
+}
+
+const THEMES = [':root', ':root.dark'].map((scheme) => {
+  const t = { ...tokens(':root'), ...tokens(scheme) };
+  const at = (name: string): Rgb => {
+    const value = t[name];
+    if (!value) throw new Error(`${scheme} has no ${name}`);
+    return parseColour(value).rgb;
+  };
+  const share = (state: string) => {
+    const value = t[`--session-tint-${state}`];
+    if (!value?.endsWith('%')) throw new Error(`${scheme} has no share for ${state}`);
+    return Number.parseFloat(value) / 100;
+  };
+  const rings = ['blue', 'teal', 'pink', 'graphite'].map((accent) => {
+    const own = accent === 'blue' ? undefined : tokens(`${scheme}[data-accent="${accent}"]`);
+    return [accent, parseColour(own?.['--ring'] ?? t['--ring'] ?? '').rgb] as const;
+  });
+  /** Every ground a card can have, named. */
+  const cards: [string, Rgb][] = [
+    ...ICON_COLORS.flatMap((color) =>
+      ['rest', 'hover', 'open'].map((state): [string, Rgb] => [
+        `${color}, ${state}`,
+        over(at(`--icon-${color}`), share(state), at('--session-card')),
+      ]),
+    ),
+    ...rings.map(([accent, ring]): [string, Rgb] => [
+      `chosen, ${accent}`,
+      over(ring, share('open'), at('--session-card')),
+    ]),
+  ];
+  return { scheme, at, share, cards };
+});
+
+const STEPS = Object.keys(CONTEXT_INK) as ContextStep[];
+
+describe('what is on a card can be read, with every colour, in both themes', () => {
+  for (const { scheme, at, cards } of THEMES) {
+    test(`${scheme}: words 4.5:1`, () => {
+      const inks = new Set([
+        ...STEPS.map((step) => CONTEXT_INK[step].replace('text-', '--')),
+        '--foreground',
+        '--muted-foreground',
+        '--waiting-ink',
+        '--destructive',
+      ]);
+      const below = cards.flatMap(([card, ground]) =>
+        [...inks]
+          .map((ink) => ({ ink, ratio: contrast(at(ink), ground) }))
+          .filter(({ ratio }) => ratio < 4.5)
+          .map(({ ink, ratio }) => `${ink} on ${card}: ${ratio.toFixed(2)}`),
+      );
+      expect(below).toEqual([]);
+    });
+
+    test(`${scheme}: the state’s marks and the card’s own icon 3:1`, () => {
+      const below = cards.flatMap(([card, ground]) => {
+        const icon = card.split(',')[0] ?? '';
+        const marks = ['--mark-waiting', '--mark-busy', '--mark-quiet', '--destructive'];
+        if (icon !== 'chosen') marks.push(`--icon-${icon}`);
+        return marks
+          .map((mark) => ({ mark, ratio: contrast(at(mark), ground) }))
+          .filter(({ ratio }) => ratio < 3)
+          .map(({ mark, ratio }) => `${mark} on ${card}: ${ratio.toFixed(2)}`);
+      });
+      expect(below).toEqual([]);
+    });
+  }
+});
+
+describe('the tint is slight, and says no state', () => {
+  test('at rest under a tenth of the colour, and each step stronger than the last', () => {
+    for (const { share } of THEMES) {
+      expect(share('rest')).toBeLessThan(0.1);
+      expect(share('hover')).toBeGreaterThan(share('rest'));
+      expect(share('open')).toBeGreaterThan(share('hover'));
+      expect(share('open')).toBeLessThanOrEqual(0.2);
+    }
+  });
+
+  test('what waits wears a ring in the waiting colour; the card’s fill stays its icon’s', () => {
+    const start = APP_CSS.indexOf('@utility session-card {');
+    const rule = APP_CSS.slice(start, APP_CSS.indexOf('\n}\n', start));
+    const needs = /&\[data-needs="true"\] \{([^}]*)\}/.exec(rule)?.[1] ?? '';
+    expect(needs).toContain('var(--mark-waiting)');
+    expect(needs).not.toMatch(/background|--session-share|--session-tint:/);
+  });
+});

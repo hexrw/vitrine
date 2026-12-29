@@ -1,5 +1,5 @@
-// A row of the Sessions list: its state as a mark in the gutter, its title, one warning when there is
-// one (rowWarning) and its age. It takes a second line only when it has something to say
+// A card of the Sessions list: its title, one warning when there is one (rowWarning), its state as a
+// mark and its age. It takes a second line only when it has something to say
 // (secondLine): what it asks, what it does now, why it stopped, where else it runs, a wake-up that
 // is due. Everything else known about it is in the row's details (rowDetails: its tooltip, its
 // description for a screen reader) and on the session's own bar. No state rests on colour alone: the
@@ -47,20 +47,6 @@ import {
 } from './terminal-list';
 import { dueWakeUp, wakeUpMark } from './wake-ups';
 import { elsewhereNote } from './where-running';
-
-/**
- * A row's look, as class names (session-list.tsx draws them; session-row.test.ts reads them for its
- * contrast). No fill says a state: a hovered row takes the light grey, the open one the stronger, a
- * chosen one the accent's tint.
- */
-export const ROW_LOOK = {
-  rest: 'hover:bg-fill',
-  open: 'bg-fill-strong',
-  chosen: 'bg-tint',
-} as const;
-
-export const rowLook = (open: boolean, chosen: boolean): string =>
-  ROW_LOOK[chosen ? 'chosen' : open ? 'open' : 'rest'];
 
 /** How long a session that stopped with an error says so on its row, as on the home pane. */
 const STOPPED_FOR = 24 * 3_600_000;

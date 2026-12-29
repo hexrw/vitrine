@@ -4,7 +4,7 @@ import { resolveTheme } from '@/lib/app';
 
 const KEY = 'vitrine.theme';
 const SYSTEM_DARK = '(prefers-color-scheme: dark)';
-const BAR = { light: '#f2f2f7', dark: '#000000' } as const;
+const BAR = { light: '#efeff3', dark: '#141416' } as const;
 
 /** The theme last applied on this browser: what index.html paints before the settings arrive. */
 export function storedTheme(): Theme {

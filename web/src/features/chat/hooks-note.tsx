@@ -48,7 +48,7 @@ export function HooksNote({ note }: { note: Note }) {
       className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 pl-(--chat-gutter) text-muted-foreground text-xs leading-5"
     >
       <p className="min-w-0 flex-[1_1_16rem]">{words(note)}</p>
-      <span className="flex shrink-0 flex-wrap gap-1.5">
+      <span className="flex max-w-full shrink-0 flex-wrap gap-1.5">
         {note.installs && !isPairedDevice() && (
           <Button
             size="xs"

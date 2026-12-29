@@ -1,16 +1,17 @@
 // The sessions in Vitrine's terminals as the list shows them: what needs the owner first, then
-// under their group's heading (a project, a state, or none), each row a `Line`
-// (components/line.tsx): the state's mark in the gutter, the title on one line (two on the open
-// row), one warning when there is one (lib/session-row.ts) and how long since it last did something. A
-// second line only for what asks, works, failed, runs elsewhere or has a wake-up due; everything else
-// known about it is in the row's tooltip and its description. No row has a fill unless it is hovered,
-// open or chosen. Its menu (session-menu.tsx: a right-click, the menu key, Shift+F10, a long press or
-// the row's "more" button, which stands in the age's place on hover). Cmd or Ctrl click chooses a
-// row, Shift click the rows from the last one chosen, for Done on several at once. In the owner's own
-// order (By hand) a row drags to a new place within its group (Space on the handle, then the arrows,
-// from the keyboard). The sessions branched from one come under its row (lib/threads.ts), folded
-// behind a line of their own that counts them; the rows themselves are the same. On a touch screen
-// every control is 44px tall.
+// under their group's heading (a project, a state, or none), a card for each (session-card.tsx):
+// its mark and its title at the left, the state's mark and how long since it last did something at
+// the right, before them one warning when there is one (lib/session-row.ts). A second line only for
+// what asks, works, failed, runs elsewhere or has a wake-up due; everything else known about it is
+// in the card's tooltip and its description. A card's colour is its mark's and says which session it
+// is, never its state; opening one changes no card's height, so the list stays where it is. Its menu
+// (session-menu.tsx: a right-click, the menu key, Shift+F10, a long press or the card's "more"
+// button, which stands in the age's place on hover). Cmd or Ctrl click chooses a card, Shift click
+// the cards from the last one chosen, for Done on several at once. In the owner's own order (By
+// hand) a card drags to a new place within its group (Space on the handle, then the arrows, from the
+// keyboard). The sessions branched from one come under its card (lib/threads.ts), folded behind a
+// line of their own that counts them; the cards themselves are the same. On a touch screen every
+// control is 44px tall.
 import {
   closestCenter,
   DndContext,
@@ -55,7 +56,6 @@ import { createPortal } from 'react-dom';
 import type { Doing } from '@/api/now';
 import { CacheMark } from '@/components/cache-mark';
 import { IconMark } from '@/components/icon-mark';
-import { LINE_GRID, Line } from '@/components/line';
 import { oneTabStop } from '@/components/one-tab-stop';
 import { MoreButton, type RowMenuControl, useRowMenu } from '@/components/row-menu';
 import { useSkipTarget } from '@/components/skip-links';
@@ -85,7 +85,8 @@ import {
   type SessionFolder,
 } from '@/lib/session-groups';
 import type { HeadingAction } from '@/lib/session-menu';
-import { factTone, type RowWarning, rowFailed, rowLook } from '@/lib/session-row';
+import { factTone, type RowWarning, rowFailed } from '@/lib/session-row';
+import { sessionMark } from '@/lib/session-tint';
 import type { SlotRole } from '@/lib/slot';
 import {
   activeAtOf,
@@ -111,6 +112,7 @@ import { ComputerGroup } from './computer-group';
 import { useRemindAt } from './context-meter';
 import { RenameField } from './rename-field';
 import { SelfControlLine } from './self-control-mark';
+import { CardFace, cardLink, cardTint, HEADING } from './session-card';
 import { HeadingRowMenu, SessionRowMenu } from './session-menu';
 import { StateMark } from './state-mark';
 import { useRowFacts } from './use-row-facts';
@@ -446,7 +448,7 @@ export function SessionList({ groups, ...props }: SessionListProps) {
                 key={group.key}
                 aria-label={group.label}
                 data-group={group.key}
-                className="mt-2 first:mt-0"
+                className="mt-3 first:mt-0"
               >
                 <GroupHeading
                   group={group}
@@ -480,7 +482,7 @@ export function SessionList({ groups, ...props }: SessionListProps) {
               key={group.key}
               aria-label={group.label}
               data-group={group.key}
-              className="mt-2 first:mt-0"
+              className="mt-3 first:mt-0"
             >
               <GroupHeading
                 group={group}
@@ -625,7 +627,7 @@ function GroupHeading({
       data-drop={drop ?? undefined}
       {...(menu ? menu.triggers(target) : {})}
       className={cn(
-        'group/heading sticky top-0 z-[2] flex items-center rounded-(--list-radius) bg-sidebar phone:bg-background',
+        'group/heading sticky top-0 z-[2] flex items-center rounded-(--list-radius) bg-sidebar',
         drop && DROP[drop],
       )}
     >
@@ -635,29 +637,35 @@ function GroupHeading({
         title={group.key === NEEDS_KEY ? TERMINAL.needsTip : undefined}
         data-group-heading={group.key}
         onClick={onToggle}
-        className="flex h-(--row-h) min-w-0 flex-1 items-center gap-1 rounded-(--list-radius) pr-2 pl-1 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:h-11"
+        className={HEADING}
       >
-        <span aria-hidden="true" className="grid w-(--gutter-w) shrink-0 place-items-center">
-          <ChevronRight
-            className={cn('size-3 text-muted-foreground', !group.collapsed && 'rotate-90')}
-          />
+        {project?.icon && <IconMark {...projectMark(project)} size="line" />}
+        <span
+          className={cn(
+            'min-w-0 truncate font-semibold',
+            group.key === NEEDS_KEY && 'text-waiting-ink',
+          )}
+        >
+          {group.label}
         </span>
-        {project?.icon && <IconMark {...projectMark(project)} size="line" className="mr-0.5" />}
-        <span className="min-w-0 truncate font-semibold">{group.label}</span>
         {group.key === NEEDS_KEY ? (
           // In words: To do counts more than the sessions that ask now, so a bare number would read
           // as To do's.
-          <span className="ml-0.5 shrink-0 text-muted-foreground text-xs">
+          <span className="shrink-0">
             <span className="sr-only">, </span>
             {TERMINAL.needCount(group.sessions.length)}
           </span>
         ) : (
-          <span className="fact ml-0.5 shrink-0">
+          <span className="shrink-0 tabular-nums">
             <span className="sr-only">, </span>
             {group.sessions.length}
             <span className="sr-only"> {group.sessions.length === 1 ? 'session' : 'sessions'}</span>
           </span>
         )}
+        <ChevronRight
+          aria-hidden="true"
+          className={cn('size-3 shrink-0', !group.collapsed && 'rotate-90')}
+        />
         {holdsSelected && group.collapsed && (
           <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-link" />
         )}
@@ -725,7 +733,7 @@ function GroupSection({
   const n = folder.sessions.length;
   const Mark = folder.collapsed ? Folder : FolderOpen;
   return (
-    <section aria-label={folder.name} data-folder={folder.id}>
+    <section aria-label={folder.name} data-folder={folder.id} className="mt-1">
       <h3
         ref={place.setNodeRef}
         data-group-row=""
@@ -750,19 +758,19 @@ function GroupSection({
             aria-expanded={!folder.collapsed}
             data-group-heading={folder.key}
             onClick={onToggle}
-            className="flex h-(--row-h) min-w-0 flex-1 items-center gap-1 rounded-(--list-radius) pr-2 pl-4 text-left text-muted-foreground text-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:h-11"
+            className={cn(HEADING, 'hover:text-foreground')}
           >
-            <ChevronRight
-              aria-hidden="true"
-              className={cn('size-3 shrink-0', !folder.collapsed && 'rotate-90')}
-            />
             <Mark aria-hidden="true" className="size-3.5 shrink-0" />
             <span className="min-w-0 truncate">{folder.name}</span>
-            <span className="fact ml-0.5 shrink-0">
+            <span className="shrink-0 tabular-nums">
               <span className="sr-only">, </span>
               {n}
               <span className="sr-only"> {n === 1 ? 'session' : 'sessions'}</span>
             </span>
+            <ChevronRight
+              aria-hidden="true"
+              className={cn('size-3 shrink-0', !folder.collapsed && 'rotate-90')}
+            />
             {drop === 'over' && <span className="sr-only">, {GROUPS.dropInto(folder.name)}</span>}
             {folder.collapsed && (folder.needs > 0 || folder.working > 0) && (
               <span className="ml-auto flex shrink-0 items-center gap-1.5">
@@ -794,9 +802,9 @@ function GroupSection({
       </h3>
       {!folder.collapsed &&
         (n > 0 ? (
-          <div className="ml-[1.25rem] border-border border-l pl-1">{children}</div>
+          <div className="ml-4 border-(--glass-line) border-l pl-2">{children}</div>
         ) : (
-          <p className="py-1 pr-2 pl-[2.375rem] text-muted-foreground text-xs">{GROUPS.empty}</p>
+          <p className="py-1 pr-2 pl-9 text-muted-foreground text-xs">{GROUPS.empty}</p>
         ))}
     </section>
   );
@@ -876,7 +884,7 @@ function Rows({
       items={shown.map((r) => r.session.id)}
       strategy={dragOff === null ? verticalListSortingStrategy : stayPut}
     >
-      <ul aria-label={label} className="grid">
+      <ul aria-label={label} className="grid gap-(--session-gap)">
         {shown.map((r) =>
           row(
             r.session,
@@ -1010,7 +1018,10 @@ function ThreadBranches({
       </button>
       {!folded && (
         <SortableContext items={branches.map((s) => s.id)} strategy={stayPut}>
-          <ul aria-label={name} className="ml-3.5 grid border-border border-l pl-1">
+          <ul
+            aria-label={name}
+            className="mt-0.5 ml-4 grid gap-(--session-gap) border-(--glass-line) border-l pl-2"
+          >
             {children}
           </ul>
         </SortableContext>
@@ -1151,6 +1162,7 @@ function Row({
   const look = hostedLook(session);
   const title = hostedTitle(session);
   const { ticket, name } = rowTitle(session);
+  const mark = sessionMark(session, name);
   const activeAt = activeAtOf(session);
   const style = {
     transform: CSS.Translate.toString(sortable.transform),
@@ -1188,10 +1200,10 @@ function Row({
         data-chosen={chosen}
         data-session-row={session.id}
         {...(renaming ? {} : menu.triggers(session))}
+        style={cardTint(mark)}
         className={cn(
-          'group/row relative flex items-center rounded-(--list-radius)',
+          'group/row session-card relative flex items-center',
           session.selfControl && 'flex-wrap',
-          rowLook(active, chosen),
         )}
       >
         {drags ? (
@@ -1203,23 +1215,23 @@ function Row({
             {...sortable.listeners}
             aria-label={`${dragOff === null ? TERMINAL.reorder : GROUPS.drag}: ${title}`}
             title={dragOff === null ? TERMINAL.reorder : GROUPS.drag}
-            className="absolute top-1/2 -left-1.5 grid h-6 w-3.5 -translate-y-1/2 cursor-grab place-items-center rounded text-muted-foreground opacity-0 outline-none focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/50 group-hover/row:opacity-100 active:cursor-grabbing max-md:hidden"
+            className="absolute top-1/2 left-0 grid h-6 w-2.5 -translate-y-1/2 cursor-grab place-items-center rounded text-muted-foreground opacity-0 outline-none focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/50 group-hover/row:opacity-100 active:cursor-grabbing max-md:hidden"
           >
-            <GripVertical aria-hidden="true" className="size-3.5" />
+            <GripVertical aria-hidden="true" className="size-3" />
           </button>
         ) : (
           // In another order the handle stays where the hand looks for it and says why it rests.
           <span
             aria-hidden="true"
             title={dragOff}
-            className="absolute top-1/2 -left-1.5 grid h-6 w-3.5 -translate-y-1/2 cursor-not-allowed place-items-center text-muted-foreground/50 opacity-0 group-hover/row:opacity-100 max-md:hidden"
+            className="absolute top-1/2 left-0 grid h-6 w-2.5 -translate-y-1/2 cursor-not-allowed place-items-center text-muted-foreground/50 opacity-0 group-hover/row:opacity-100 max-md:hidden"
           >
-            <GripVertical className="size-3.5" />
+            <GripVertical className="size-3" />
           </span>
         )}
         {renaming ? (
           <RenameField
-            className="flex-1 py-1 pr-1.5 pl-3"
+            className="flex-1 py-1 pr-1.5 pl-2.5"
             title={session.title ?? ''}
             placeholder={automaticTitle(session)}
             onDone={(next, how) => {
@@ -1254,26 +1266,23 @@ function Row({
               actions.open(session);
             }}
             className={cn(
-              LINE_GRID,
-              'flex-1 rounded-(--list-radius) text-foreground no-underline outline-none [-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:pr-12',
-              second ? 'min-h-(--row-two-h)' : 'min-h-(--list-row-h) pointer-coarse:min-h-11',
-              active && 'py-1',
+              cardLink(second !== null),
+              'flex-1 [-webkit-touch-callout:none] pointer-coarse:pr-12',
             )}
           >
-            <Line
-              mark={
-                chosen ? (
+            <CardFace
+              mark={mark}
+              picked={
+                chosen && (
                   <Check
                     aria-hidden="true"
-                    strokeWidth={2.25}
-                    className="size-[0.875rem] text-link"
+                    strokeWidth={2.5}
+                    className="size-(--session-icon) text-link"
                   />
-                ) : (
-                  <StateMark state={state} failed={failed} label={look.label} />
                 )
               }
+              state={<StateMark state={state} failed={failed} label={look.label} />}
               unread={unseen}
-              wrap={active}
               second={
                 second && (
                   <span data-row-state={look.label} title={details.join('\n')}>
@@ -1282,7 +1291,7 @@ function Row({
                 )
               }
               tone={second?.tone}
-              // Its state for a screen reader; on screen, in a list with two lines a row, what
+              // Its state for a screen reader; on screen, in a list with two lines a card, what
               // the mark does not say.
               quiet={
                 <>
@@ -1294,45 +1303,30 @@ function Row({
                   </span>
                 </>
               }
-              // The age's place is the menu's on hover and focus: a finger has both.
-              facts={
-                <span
-                  data-row-facts=""
-                  title={details.join('\n')}
-                  className="flex items-center gap-1.5 pointer-fine:group-focus-within/row:opacity-0 pointer-fine:group-hover/row:opacity-0 group-has-[[data-row-more][data-state=open]]/row:opacity-0"
+              about={details.join('\n')}
+              warning={warning && <Warning kind={warning} session={session} />}
+              age={
+                <time
+                  dateTime={new Date(activeAt).toISOString()}
+                  title={TERMINAL.activeAgo(stamp(activeAt, now))}
                 >
-                  {warning && <Warning kind={warning} session={session} />}
-                  <time
-                    dateTime={new Date(activeAt).toISOString()}
-                    title={TERMINAL.activeAgo(stamp(activeAt, now))}
-                  >
-                    {shortAgo(activeAt, now)}
-                  </time>
-                </span>
+                  {shortAgo(activeAt, now)}
+                </time>
               }
             >
               <span data-row-title="" title={tooltip}>
-                {session.icon && (
-                  <IconMark
-                    icon={session.icon}
-                    label={name}
-                    seed={session.claudeSessionId ?? session.id}
-                    size="line"
-                    className="mr-1 inline-grid align-[-2px]"
-                  />
-                )}
                 {/* A real space after the key, so the row reads "PRJ-123 Coupon rounding" to a
                     screen reader. */}
                 {ticket && (
                   <>
-                    <span className="font-mono text-muted-foreground text-xs">{ticket}</span>{' '}
+                    <span className="font-normal text-muted-foreground">{ticket}</span>{' '}
                   </>
                 )}
                 {name}
                 {chosen && <span className="sr-only">, {LIFECYCLE.chosen}</span>}
                 {unseen && <span className="sr-only">, {TERMINAL.unseen}</span>}
               </span>
-            </Line>
+            </CardFace>
           </Link>
         )}
         {!renaming && (
@@ -1350,7 +1344,7 @@ function Row({
             name={title}
             expanded={menu.isOpenFor(session)}
             onOpen={(button) => menu.openAt(session, button, 'button')}
-            className="absolute top-0.5 right-1 size-6 opacity-0 focus-visible:opacity-100 group-focus-within/row:opacity-100 group-hover/row:opacity-100 data-[state=open]:opacity-100 pointer-coarse:top-0 pointer-coarse:right-0 pointer-coarse:size-11 pointer-coarse:opacity-100"
+            className="absolute top-1.5 right-1.5 size-6 opacity-0 focus-visible:opacity-100 group-focus-within/row:opacity-100 group-hover/row:opacity-100 data-[state=open]:opacity-100 pointer-coarse:top-1/2 pointer-coarse:right-0 pointer-coarse:size-11 pointer-coarse:-translate-y-1/2 pointer-coarse:opacity-100"
           />
         )}
         {/* What it scheduled for itself, a line of its own: a button cannot sit in the row's link. */}
@@ -1358,7 +1352,7 @@ function Row({
           session={session}
           title={title}
           onCancel={() => actions.cancelSelf(session)}
-          className="basis-full pr-2 pb-1 pl-(--list-indent)"
+          className="basis-full pr-2 pb-1.5 pl-(--list-indent)"
         />
       </div>
       {children}

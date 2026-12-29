@@ -55,7 +55,7 @@ export function PullRequestLine({ pr }: { pr: PullRequest }) {
       <SyncWarning error={pr.syncError} />
       <PullRequestChips pr={pr} />
       {pr.sourceBranch && (
-        <span className="fact max-w-56 truncate max-md:hidden">{pr.sourceBranch}</span>
+        <span className="fact max-w-56 truncate font-mono max-md:hidden">{pr.sourceBranch}</span>
       )}
     </li>
   );
