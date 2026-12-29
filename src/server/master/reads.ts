@@ -315,6 +315,8 @@ async function runWaitingOnMe(ctx: MasterContext) {
       question: i.record.id,
       card: 'answer_question',
       asks: clip(redact(i.record.text.trim()), ASKS_CHARS),
+      // It holds nothing up: the session went on without the answer.
+      ...(i.record.wentOn ? { sessionWentOnWith: line(i.record.wentOn.text, ITEM_CHARS) } : {}),
       since: i.record.createdAt,
     });
   }
