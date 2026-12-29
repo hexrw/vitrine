@@ -132,8 +132,8 @@ export const NO_SESSION_OPENS = refusal(
   'their desktop app does; vitrine session list names each session’s folder',
 );
 export const NO_SESSION_ALLOWS = refusal(
-  'allows what a session asks this computer to do, and reads or changes the list of what is allowed',
-  'it waits for them in To do; vitrine system list shows what this session asked for',
+  'allows what a session asks this computer to do, reads or changes the list of what is allowed, and writes, reads or runs their saved actions',
+  'it waits for them in To do; vitrine system list shows what this session asked for and which saved actions it may ask for',
 );
 export const NO_SESSION_QUERIES = refusal(
   'asks the store here',
@@ -314,6 +314,11 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     ['POST', '/api/system/requests/:id/answer'],
     ['GET', '/api/system/rules'],
     ['DELETE', '/api/system/rules/:id'],
+    // The owner's saved actions: their texts, and running one.
+    ['GET', '/api/system/actions'],
+    ['writes', '/api/system/actions'],
+    ['writes', '/api/system/actions/*'],
+    ['GET', '/api/system/runs/:id'],
     // The desktop app takes what was allowed, and says what came of it.
     ['POST', '/api/desktop/work/claim'],
     ['POST', '/api/desktop/work/:id/outcome'],

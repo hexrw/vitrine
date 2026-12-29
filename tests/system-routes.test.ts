@@ -20,6 +20,8 @@ import { desktopKey, proofOf } from '../src/server/desktop-key.ts';
 import { desktopRoutes } from '../src/server/desktop-routes.ts';
 import { ownerOnlyRoutes } from '../src/server/owner-only.ts';
 import { NO_SESSION_ALLOWS } from '../src/server/owner-table.ts';
+import { savedRoutes } from '../src/server/saved-routes.ts';
+import { SavedRuns } from '../src/server/saved-runs.ts';
 import { NO_SESSION_HERE, systemRoutes } from '../src/server/system-routes.ts';
 import { needsYou } from '../src/shared/needs-you.ts';
 import type {
@@ -72,6 +74,11 @@ systemRoutes(server, db, {
   app: { open: () => app.open, installed: () => app.installed },
   own: () => ({ port: 4747, names: [] }),
   notify: options.notify,
+});
+savedRoutes(server, db, {
+  machine: reader,
+  app: { open: () => app.open, installed: () => app.installed },
+  runs: new SavedRuns(),
 });
 desktopRoutes(server, db, {
   live: chat,
@@ -189,6 +196,13 @@ describe('a session', () => {
       ['GET', '/api/system/requests', undefined],
       ['GET', '/api/system/rules', undefined],
       ['DELETE', `/api/system/rules/${rules[0]?.id}`, undefined],
+      ['GET', '/api/system/actions', undefined],
+      ['POST', '/api/system/actions', { name: 'x', kind: 'command', text: 'id' }],
+      ['POST', '/api/system/actions/test', { kind: 'command', text: 'id' }],
+      ['PUT', '/api/system/actions/a1', { name: 'x', kind: 'command', text: 'id' }],
+      ['DELETE', '/api/system/actions/a1', undefined],
+      ['POST', '/api/system/actions/a1/run', { values: {} }],
+      ['GET', '/api/system/runs/r1', undefined],
       ['POST', '/api/desktop/work/claim', undefined],
       ['POST', `/api/desktop/work/${request.id}/outcome`, { outcome: 'done' }],
     ] as const) {
@@ -203,7 +217,7 @@ describe('a session', () => {
     ).toEqual(rules);
   });
 
-  test('is offered three actions, and none of what is never offered', async () => {
+  test('is offered four actions, and none of what is never offered', async () => {
     for (const action of [
       'keystroke',
       'click',
@@ -219,7 +233,6 @@ describe('a session', () => {
       'open-settings',
       'system-settings',
       'sudo',
-      'run',
       'run-saved',
       'propose',
       'osascript',
@@ -231,7 +244,7 @@ describe('a session', () => {
     ]) {
       const { status, body } = await call('sys-a', 'POST', ASK, { action, target: 'x' });
       expect([action, status]).toEqual([action, 400]);
-      expect(body.error).toBe('A session may ask for: open-url, open-folder, show-file.');
+      expect(body.error).toBe('A session may ask for: open-url, open-folder, show-file, run.');
     }
     expect(db.select().from(t.systemRequests).all()).toEqual([]);
   });

@@ -2220,13 +2220,16 @@ export const systemRequests = sqliteTable(
     projectId: text('project_id'),
     /** One of the named actions (SystemAction in src/shared/types.ts). */
     action: text('action').notNull().default(''),
-    /** Where a folder or a file opens: editor, terminal or files; null for an address. */
+    /** Where a folder or a file opens: editor, terminal or files; null for the others. */
     place: text('place'),
-    /** The whole address, or the file's path from the session's folder; '' for the folder itself. */
+    /**
+     * The whole address, or the file's path from the session's folder; '' for the folder itself; a
+     * saved action's name and values as JSON.
+     */
     target: text('target').notNull().default(''),
     /** The session's folder as it asked; '' for an address. */
     folder: text('folder').notNull().default(''),
-    /** What a rule for it fixes: an address's host and port, else the place. */
+    /** What a rule for it fixes: an address's host and port, a saved action's id and hash, else the place. */
     fixed: text('fixed').notNull().default(''),
     why: text('why').notNull().default(''),
     /** waiting, allowed, denied, lapsed, refused or cancelled. */
@@ -2267,4 +2270,29 @@ export const systemRules = sqliteTable('system_rules', {
   uses: integer('uses').notNull().default(0),
   createdAt: integer('created_at').notNull().default(0),
   usedAt: integer('used_at'),
+});
+
+/**
+ * The owner's saved actions (src/core/saved-actions.ts). `text` is theirs: no session reads this
+ * table, with `vitrine sql` either (src/core/data.ts).
+ */
+export const systemActions = sqliteTable('system_actions', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull().default(''),
+  /** applescript, jxa, shortcut, dbus or command (SavedKind in src/shared/types.ts). */
+  kind: text('kind').notNull().default('command'),
+  about: text('about').notNull().default(''),
+  text: text('text').notNull().default(''),
+  /** JSON: SavedArg[]. */
+  args: text('args').notNull().default('[]'),
+  /** 1: sessions may ask for it by its name. */
+  sessions: integer('sessions').notNull().default(0),
+  /** 1: what a rule lets through runs while the owner is away too. */
+  whileAway: integer('while_away').notNull().default(0),
+  createdAt: integer('created_at').notNull().default(0),
+  updatedAt: integer('updated_at').notNull().default(0),
+  /** The last run; null before the first. */
+  ranAt: integer('ran_at'),
+  outcome: text('outcome'),
+  say: text('say'),
 });

@@ -89,6 +89,10 @@ export const MAC_ONLY: readonly RouteRule[] = [
   ['POST', '/api/system/requests/:id/answer'],
   ['all', '/api/system/rules'],
   ['all', '/api/system/rules/*'],
+  // The owner's saved actions: their texts, and running one here (saved-routes.ts).
+  ['all', '/api/system/actions'],
+  ['all', '/api/system/actions/*'],
+  ['all', '/api/system/runs/*'],
   // Applying approved improvements writes Claude Code's instructions and skills here, and Undo
   // puts them back (src/server/improve/routes.ts).
   ['all', '/api/improve/apply'],

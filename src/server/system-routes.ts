@@ -3,7 +3,8 @@
 //
 //   /api/system/agent/*   `vitrine system`, a command on this machine. The server finds the session
 //                         by the process that asks; no id it sends is believed, and a caller that is
-//                         no session is told so. It asks, reads its own requests and takes one back.
+//                         no session is told so. It asks, reads its own requests and takes one back;
+//                         of the owner's saved actions it hears the names of those marked for it.
 //   /api/system/*         the owner's pages: what waits, their answer, the allow list. No session
 //                         (src/server/owner-table.ts), and a paired device only reads what waits
 //                         (src/server/mac-only.ts): it is not at this computer.
@@ -22,6 +23,7 @@ import { getHosted } from '../core/hosted.ts';
 import { computerChoice, machineState } from '../core/machine.ts';
 import { MachineReader } from '../core/machine-reads.ts';
 import { listenPort } from '../core/paths.ts';
+import { offeredActions } from '../core/saved-actions.ts';
 import * as t from '../core/schema.ts';
 import { getSettings } from '../core/settings.ts';
 import {
@@ -53,6 +55,7 @@ import type {
 } from '../shared/types.ts';
 import { callerOf, peerAddressOf } from './gate.ts';
 import { CALLER_GONE, CALLER_GONE_STATUS, NOT_TOLD, NOT_TOLD_STATUS } from './peers.ts';
+import type { SavedRuns } from './saved-runs.ts';
 import { fromCommand } from './vault-agent-routes.ts';
 
 export const COMMAND_ONLY = 'These routes answer vitrine system on this computer only.';
@@ -103,6 +106,8 @@ export interface SystemRouteOptions {
   own?: () => OwnAddress;
   /** Tells open pages which sessions changed. */
   notify?: (sessions?: readonly string[]) => void;
+  /** What a saved action answered, for the command that waits (saved-runs.ts). */
+  runs?: SavedRuns;
 }
 
 export function systemRoutes(
@@ -114,6 +119,7 @@ export function systemRoutes(
     app: desktop,
     own = () => ({ port: listenPort(), names: ownNames() }),
     notify,
+    runs,
   }: SystemRouteOptions,
 ): void {
   // ------------------------------------------------------------ the session's side
@@ -147,6 +153,7 @@ export function systemRoutes(
   const agentAnswer = (request: SystemRequest): SystemAgentResponse => ({
     request,
     note: noteOf(request),
+    ...(request.outcome ? { output: runs?.outputOf(request.id) ?? null } : {}),
   });
 
   app.post('/api/system/agent/request', async (c) => {
@@ -160,7 +167,7 @@ export function systemRoutes(
     const request = askSystem(
       db,
       { sessionId: from.id, projectId: from.projectId },
-      { action, place: said?.place, target: said?.target, why: said?.why },
+      { action, place: said?.place, target: said?.target, values: said?.values, why: said?.why },
       {
         word,
         installed: desktop.open() || desktop.installed(),
@@ -178,6 +185,7 @@ export function systemRoutes(
     if (from instanceof Response) return from;
     return c.json({
       requests: latestRequests(db, { session: from.id, limit: OWN }),
+      actions: offeredActions(db),
     } satisfies SystemAgentListResponse);
   });
 

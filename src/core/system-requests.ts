@@ -1,5 +1,6 @@
 // What a session may ask the desktop app to do on this computer, and who lets it (docs/desktop.md,
-// "What a session may ask for"): three named actions with typed arguments, checked here; a request
+// "What a session may ask for"): three named actions with typed arguments, checked here, and by name
+// one of the actions the owner saved and marked for sessions (saved-actions.ts); a request
 // that waits for the owner, or that a rule of the allow list covers; what the owner's presence
 // changes; and the work as the app takes it, once. Nothing here opens anything: the app does, in its
 // own process, after it checked the same again.
@@ -10,6 +11,7 @@
 import { realpathSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
+import { type AskedRun, askedRun } from '../shared/system-words.ts';
 import type {
   DesktopWork,
   PresenceWord,
@@ -22,6 +24,17 @@ import type {
 } from '../shared/types.ts';
 import { atomic, type Db, newId } from './db.ts';
 import { clip, redact } from './redact.ts';
+import {
+  CHANGED,
+  fixedOf,
+  NOT_OFFERED,
+  offeredAs,
+  offeredByName,
+  ranSaved,
+  readValues,
+  savedById,
+  workFor,
+} from './saved-actions.ts';
 import * as t from './schema.ts';
 
 /** A request nobody decided lapses after this long, or when its session ends. */
@@ -55,8 +68,10 @@ type Rule = typeof t.systemRules.$inferSelect;
 
 // ------------------------------------------------------------------ the actions
 
-export const ACTIONS: readonly SystemAction[] = ['open-url', 'open-folder', 'show-file'];
-const PLACES: Readonly<Record<SystemAction, readonly SystemPlace[]>> = {
+export const ACTIONS: readonly SystemAction[] = ['open-url', 'open-folder', 'show-file', 'run'];
+/** Those with arguments of their own; `run` has the saved action's (`checkRun`). */
+type Opens = Exclude<SystemAction, 'run'>;
+const PLACES: Readonly<Record<Opens, readonly SystemPlace[]>> = {
   'open-url': [],
   'open-folder': ['editor', 'terminal', 'files'],
   'show-file': ['editor', 'files'],
@@ -119,7 +134,7 @@ export function fileInside(folder: string, file: string): string | null {
 
 /** What is asked for, checked; a text is why it is refused. */
 export function check(
-  asked: { action: SystemAction; place?: unknown; target?: unknown },
+  asked: { action: Opens; place?: unknown; target?: unknown },
   folder: string | null,
   own: OwnAddress,
 ): Checked | string {
@@ -146,6 +161,17 @@ export function check(
   return { action, place, target: file, folder, fixed: place };
 }
 
+/** The saved action a session names, with its values, checked; a text is why it is refused. */
+export function checkRun(db: Db, asked: { target?: unknown; values?: unknown }): Checked | string {
+  const action = offeredByName(db, typeof asked.target === 'string' ? asked.target : '');
+  if (!action) return NOT_OFFERED;
+  const values = readValues(action, asked.values, { seen: true });
+  if (typeof values === 'string') return values;
+  // The same text is what the owner reads and what the app is handed: nothing can differ.
+  const target = JSON.stringify({ name: action.name, values } satisfies AskedRun);
+  return { action: 'run', place: null, target, folder: '', fixed: fixedOf(action) };
+}
+
 // ----------------------------------------------------------------- the presence
 
 /**
@@ -158,6 +184,17 @@ export type ActionClass = 'opens' | 'reads' | 'saved';
  * decides, however long that takes. refuse: nobody is there to see it.
  */
 export type Presence = 'do' | 'pace' | 'ask' | 'refuse';
+
+/** What presence makes of a request as it is asked, and again as the app takes it. */
+function presenceOf(
+  db: Db,
+  word: PresenceWord,
+  { action, fixed }: Pick<Checked, 'action' | 'fixed'>,
+  covered: boolean,
+): Presence {
+  if (action !== 'run') return mayDo(word, 'opens', { covered });
+  return mayDo(word, 'saved', { covered, whileAway: offeredAs(db, fixed)?.whileAway });
+}
 
 /**
  * What the owner's presence makes of a request. `covered`: a rule of the allow list covers it.
@@ -362,6 +399,7 @@ export const listRules = (
       id: rule.id,
       action: rule.action as SystemAction,
       fixed: rule.fixed,
+      ...(rule.action === 'run' ? { runs: offeredAs(db, rule.fixed)?.name ?? null } : {}),
       reach: reachOf(rule),
       name: nameOf(rule),
       sessionId: rule.sessionId,
@@ -433,16 +471,24 @@ export interface AskContext {
 export function askSystem(
   db: Db,
   from: From,
-  asked: { action: SystemAction; place?: unknown; target?: unknown; why?: unknown },
+  asked: {
+    action: SystemAction;
+    place?: unknown;
+    target?: unknown;
+    values?: unknown;
+    why?: unknown;
+  },
   { word, installed, own, folder, now = Date.now() }: AskContext,
 ): SystemRequest | null {
-  const checked = check(asked, folder, own);
+  const { action } = asked;
   return atomic(db, () => {
+    const checked =
+      action === 'run' ? checkRun(db, asked) : check({ ...asked, action }, folder, own);
     const add = (fields: Partial<Row>): SystemRequest => {
       const row = {
         id: newId(),
         ...from,
-        action: asked.action,
+        action,
         why: said(asked.why, WHY_MAX),
         createdAt: now,
         ...fields,
@@ -473,11 +519,12 @@ export function askSystem(
         row.action === checked.action &&
         row.place === checked.place &&
         row.target === checked.target &&
-        row.folder === checked.folder,
+        row.folder === checked.folder &&
+        row.fixed === checked.fixed,
     );
     if (same) return requestOf(same);
     const rule = ruleFor(db, from, checked, now);
-    const verdict = mayDo(word, 'opens', { covered: rule !== null });
+    const verdict = presenceOf(db, word, checked, rule !== null);
     if (
       rule &&
       (verdict === 'do' || (verdict === 'pace' && !openedLately(db, from.sessionId, now)))
@@ -618,10 +665,15 @@ export function claimWork(
         set(db, row.id, { state: 'refused', decidedBy: 'vitrine', say: NO_SCREEN, endedAt: now });
         continue;
       }
+      const { action, fixed } = row as Checked;
+      // The text that was allowed, and no other.
+      if (action === 'run' && !offeredAs(db, fixed)) {
+        set(db, row.id, { state: 'refused', decidedBy: 'vitrine', say: CHANGED, endedAt: now });
+        continue;
+      }
       if (row.decidedBy === 'rule') {
-        const { action, fixed } = row as Checked;
         const rule = ruleFor(db, row, { action, fixed }, now);
-        const verdict = mayDo(word, 'opens', { covered: rule !== null });
+        const verdict = presenceOf(db, word, { action, fixed }, rule !== null);
         const waits =
           verdict === 'ask' || (verdict === 'pace' && openedLately(db, row.sessionId, now, true));
         if (waits) {
@@ -637,14 +689,18 @@ export function claimWork(
         }
       }
       set(db, row.id, { claimedAt: now });
-      return workOf(row, programs);
+      return workOf(db, row, programs);
     }
     return null;
   });
 }
 
-function workOf(row: Row, programs: { editor: string; terminal: string }): DesktopWork {
+function workOf(db: Db, row: Row, programs: { editor: string; terminal: string }): DesktopWork {
   const { id, target, folder } = row;
+  const saved = row.action === 'run' ? offeredAs(db, row.fixed) : null;
+  if (saved) {
+    return { id, action: 'run', ...workFor(saved, askedRun(target)?.values ?? [], true) };
+  }
   if (row.action === 'open-url') return { id, action: 'open-url', address: target };
   const place = row.place as SystemPlace;
   if (row.action === 'show-file' && place !== 'terminal') {
@@ -657,20 +713,17 @@ function workOf(row: Row, programs: { editor: string; terminal: string }): Deskt
 export function endWork(
   db: Db,
   id: string,
-  { outcome, say }: { outcome: SystemOutcome; say?: string | null },
+  { outcome, say, output }: { outcome: SystemOutcome; say?: string | null; output?: string | null },
   now = Date.now(),
 ): boolean {
-  return (
-    db
-      .update(t.systemRequests)
-      .set({ outcome, say: outcome === 'done' ? null : said(say, SAY_MAX) || null, endedAt: now })
-      .where(
-        and(
-          eq(t.systemRequests.id, id),
-          isNotNull(t.systemRequests.claimedAt),
-          isNull(t.systemRequests.outcome),
-        ),
-      )
-      .run().changes > 0
-  );
+  return atomic(db, () => {
+    const row = rowOf(db, id);
+    if (!row?.claimedAt || row.outcome !== null) return false;
+    // What a saved action answered goes to the session whole and is on record cut.
+    const words = said(outcome === 'done' ? output : say, SAY_MAX) || null;
+    set(db, id, { outcome, say: words, endedAt: now });
+    const saved = row.action === 'run' ? savedById(db, row.fixed.split(':')[0] ?? '') : null;
+    if (saved) ranSaved(db, saved.id, { outcome, say: words }, now);
+    return true;
+  });
 }

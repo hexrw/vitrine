@@ -2309,6 +2309,39 @@ describe('upgrading to what follows the owner', () => {
   });
 });
 
+describe('upgrading to the owner’s saved actions', () => {
+  // src/core/saved-actions.ts: one step of one new table.
+  const STEP = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('system_actions'));
+
+  test('the step is schema 58 and makes only its table', () => {
+    expect(STEP).toBe(57);
+    const step = String(MIGRATIONS[STEP]);
+    expect(step.match(/CREATE TABLE IF NOT EXISTS (\w+)/g)).toEqual([
+      'CREATE TABLE IF NOT EXISTS system_actions',
+    ]);
+    expect(step).not.toMatch(/ALTER|DROP|RENAME|hosted_sessions/);
+  });
+
+  test('a store from before it gains it, and a second run keeps what it holds', () => {
+    const path = join(HOME, 'before-saved-actions.db');
+    const before = open(path);
+    before.sqlite.exec(`DROP TABLE system_actions; PRAGMA user_version = ${STEP};`);
+    before.sqlite.close();
+    const up = open(path);
+    expect(describeDb(up.sqlite, 'system_actions')).toEqual(describeSchema(schema.systemActions));
+    up.sqlite.exec(
+      `INSERT INTO system_actions (id) VALUES ('act-kept'); PRAGMA user_version = ${STEP};`,
+    );
+    up.sqlite.close();
+    const again = open(path);
+    // Offered to no session unless the owner says so.
+    expect(again.sqlite.query('SELECT id, sessions, args FROM system_actions').all()).toEqual([
+      { id: 'act-kept', sessions: 0, args: '[]' },
+    ]);
+    again.sqlite.close();
+  });
+});
+
 describe('upgrading to what sessions ask the desktop app to do', () => {
   // The requests and the allow list (src/core/system-requests.ts), one step of new tables alone.
   const STEP = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('system_requests'));

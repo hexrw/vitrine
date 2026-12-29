@@ -143,6 +143,8 @@ import type { LoadLog } from './load-log.ts';
 import { machineRoutes } from './machine-routes.ts';
 import { ownerOnlyRoutes } from './owner-only.ts';
 import { reminderRoutes } from './reminder-routes.ts';
+import { savedRoutes } from './saved-routes.ts';
+import { SavedRuns } from './saved-runs.ts';
 import { sectionRoutes } from './section-routes.ts';
 import { type SettingsRouteOptions, settingsRoutes, writeRefused } from './settings-routes.ts';
 import { skillRoutes } from './skill-routes.ts';
@@ -1371,11 +1373,21 @@ export function createApp({
   guideRoutes(app); // the Guide page
   machineRoutes(app, db, { reader: machine, awake });
   // What a session asks the desktop app to do, and the owner's answer.
+  const runs = new SavedRuns();
+  const desktop = { open: () => lease.open(), installed: desktopInstalled };
   systemRoutes(app, db, {
     findSession,
     machine,
-    app: { open: () => lease.open(), installed: desktopInstalled },
+    app: desktop,
     own,
+    notify: (sessions) => hub.notify(sessions),
+    runs,
+  });
+  // The owner's saved actions, which the desktop app runs.
+  savedRoutes(app, db, {
+    machine,
+    app: desktop,
+    runs,
     notify: (sessions) => hub.notify(sessions),
   });
   // What the desktop app asks for its window, its menu bar item and its notifications.
@@ -1383,6 +1395,7 @@ export function createApp({
     live: chat,
     lease,
     machine,
+    runs,
     notify: (sessions) => hub.notify(sessions),
   });
   chatRoutes(app, db, chat, { secret: hookSecret }); // the chat view and its hooks (chat-routes.ts)

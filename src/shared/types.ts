@@ -11000,8 +11000,11 @@ export interface DesktopAsking extends DesktopSession {
 
 // ------------------------------------------- what a session asks the desktop app to do
 
-/** The named actions a session may ask for (docs/desktop.md, "What a session may ask for"). */
-export type SystemAction = 'open-url' | 'open-folder' | 'show-file';
+/**
+ * The named actions a session may ask for (docs/desktop.md, "What a session may ask for"); `run`: one
+ * the owner saved and marked for sessions ("Saved actions").
+ */
+export type SystemAction = 'open-url' | 'open-folder' | 'show-file' | 'run';
 export type SystemPlace = 'editor' | 'terminal' | 'files';
 /** `allowed`: by the owner or a rule; `refused`: by Vitrine, before anyone was asked. */
 export type SystemState = 'waiting' | 'allowed' | 'denied' | 'lapsed' | 'refused' | 'cancelled';
@@ -11017,13 +11020,19 @@ export interface SystemRequest {
   /** Its project as it asked; null: it cannot be allowed for one. */
   projectId: string | null;
   action: SystemAction;
-  /** Null for an address. */
+  /** Null for an address and a saved action. */
   place: SystemPlace | null;
-  /** The whole address, or the file's path from the session's folder; '' for the folder itself. */
+  /**
+   * The whole address, or the file's path from the session's folder; '' for the folder itself. For a
+   * saved action its name and values as JSON, which `systemTarget` puts in words.
+   */
   target: string;
-  /** The session's folder; '' for an address. */
+  /** The session's folder; '' for an address and a saved action. */
   folder: string;
-  /** What remembering it would fix: an address's host and port, else the place. */
+  /**
+   * What remembering it would fix: an address's host and port, a saved action in its present text,
+   * else the place.
+   */
   fixed: string;
   /** The session's own line; never Vitrine's word. */
   why: string;
@@ -11077,6 +11086,8 @@ export interface SystemRule {
   reach: 'session' | 'project';
   /** The session's title or the project's name; null when Vitrine no longer has it. */
   name: string | null;
+  /** The saved action's name, for `run`; null when it is gone. */
+  runs?: string | null;
   sessionId: string | null;
   createdAt: number;
   usedAt: number | null;
@@ -11094,7 +11105,10 @@ export interface SystemRulesResponse {
 export interface SystemAgentRequest {
   action: SystemAction;
   place?: SystemPlace;
+  /** For `run`: the saved action's name. */
   target?: string;
+  /** For `run`: its inputs by name. */
+  values?: Record<string, string>;
   why?: string;
 }
 
@@ -11103,10 +11117,104 @@ export interface SystemAgentResponse {
   request: SystemRequest;
   /** "The desktop app is not open." and the like. */
   note?: string | null;
+  /** What a saved action answered, whole; kept a few minutes only. */
+  output?: string | null;
 }
+
+/** All a session is told of a saved action marked for sessions: never its kind or its text. */
+export type OfferedAction = Pick<SavedAction, 'name' | 'args'>;
 
 export interface SystemAgentListResponse {
   requests: SystemRequest[];
+  /** The saved actions a session may ask for. */
+  actions?: OfferedAction[];
+}
+
+// ------------------------------------------------------ the owner's saved actions
+
+/** What a saved action is (docs/desktop.md, "Saved actions"; src/core/saved-actions.ts). */
+export type SavedKind = 'applescript' | 'jxa' | 'shortcut' | 'dbus' | 'command';
+/** `path`: a file or a folder by its whole path; `file-url`: the same, handed on as a file:// address. */
+export type SavedArgType = 'text' | 'number' | 'yes-no' | 'path' | 'file-url';
+export interface SavedArg {
+  name: string;
+  type: SavedArgType;
+}
+
+/** A saved action as it is written. */
+export interface SavedDraft {
+  name: string;
+  kind: SavedKind;
+  /** The owner's own line on what it does. */
+  about: string;
+  /** The script; the Shortcut's name; or the D-Bus call or the command, one word to a line. */
+  text: string;
+  /** Its inputs, in the order it gets them. */
+  args: SavedArg[];
+  /** Sessions may ask for it by its name. */
+  sessions: boolean;
+  /** One a session may have run without a question also runs while the owner is away. */
+  whileAway: boolean;
+}
+
+export interface SavedAction extends SavedDraft {
+  id: string;
+  /** SHA-256 of what runs: what a session was allowed holds for this text alone. */
+  hash: string;
+  createdAt: number;
+  updatedAt: number;
+  /** When it last ran and how that ended; null before the first time. */
+  lastRun: { at: number; outcome: SystemOutcome; say: string | null } | null;
+}
+
+/** GET /api/system/actions. */
+export interface SavedActionsResponse {
+  /** By name. */
+  actions: SavedAction[];
+  /** The kinds that run on this computer. */
+  kinds: SavedKind[];
+  /** Why none can be run now, in one sentence; null when they can. */
+  note: string | null;
+}
+
+/** POST /api/system/actions and PUT /api/system/actions/:id. */
+export interface SavedActionResponse {
+  action: SavedAction;
+}
+
+/** POST /api/system/actions/:id/run. */
+export interface SavedRunRequest {
+  values: Record<string, string>;
+}
+
+/** POST /api/system/actions/test: a text not saved yet, with made-up values for what is left out. */
+export interface SavedTestRequest extends Pick<SavedDraft, 'kind' | 'text' | 'args'> {
+  values?: Record<string, string>;
+}
+
+/** One run the owner started; the server forgets it after a few minutes. */
+export interface SavedRun {
+  id: string;
+  /** Null until it is over. */
+  outcome: SystemOutcome | null;
+  /** Why it failed. */
+  say: string | null;
+  /** What it answered. */
+  output: string | null;
+}
+
+/** What the two POSTs answer, and GET /api/system/runs/:id. */
+export interface SavedRunResponse {
+  run: SavedRun;
+}
+
+/** A saved action to run, as the desktop app gets it: every value apart from the text. */
+export interface SavedWork {
+  kind: SavedKind;
+  text: string;
+  args: { name: string; type: SavedArgType; value: string }[];
+  /** A session asked for it, and not the owner. */
+  session: boolean;
 }
 
 /** What the desktop app does next, in the words of its own enum (desktop/src-tauri/src/system/work.rs). */
@@ -11114,6 +11222,7 @@ export type DesktopWork = { id: string } & (
   | { action: 'open-url'; address: string }
   | ({ action: 'open-folder'; place: SystemPlace } & DesktopFolderResponse)
   | ({ action: 'show-file'; place: 'editor' | 'files'; file: string } & DesktopFolderResponse)
+  | ({ action: 'run' } & SavedWork)
 );
 
 /**
@@ -11128,4 +11237,6 @@ export interface DesktopWorkResponse {
 export interface DesktopOutcomeRequest {
   outcome: SystemOutcome;
   say?: string;
+  /** What a saved action answered. */
+  output?: string;
 }

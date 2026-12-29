@@ -21,6 +21,7 @@ import type { Db } from '../core/db.ts';
 import { desktopNow, wholeOf, wholeOfSystem } from '../core/desktop.ts';
 import { getHosted, listHosted, toHosted, withSdkStatus } from '../core/hosted.ts';
 import { MachineReader } from '../core/machine-reads.ts';
+import { ranSaved } from '../core/saved-actions.ts';
 import * as t from '../core/schema.ts';
 import { getSettings } from '../core/settings.ts';
 import { answerRequest, claimWork, endWork, requestById, settle } from '../core/system-requests.ts';
@@ -40,6 +41,7 @@ import { ChatAnswerError, type ChatLive } from './chat-live.ts';
 import { proven, unprovable } from './desktop-key.ts';
 import type { DesktopLease } from './desktop-lease.ts';
 import { callerOf } from './gate.ts';
+import { SavedRuns } from './saved-runs.ts';
 import { presenceNow } from './system-routes.ts';
 
 const DAEMON_MS = 1000;
@@ -73,6 +75,8 @@ export interface DesktopRouteOptions {
   lease: Pick<DesktopLease, 'take' | 'closed'>;
   /** Reads whether the owner is at this computer, as work is handed out. */
   machine?: MachineReader;
+  /** The runs of saved actions the owner started (saved-runs.ts). */
+  runs?: SavedRuns;
   /** Tells open pages which sessions changed. */
   notify?: (sessions?: readonly string[]) => void;
   /** The session daemon's, this install's when not given. */
@@ -82,7 +86,14 @@ export interface DesktopRouteOptions {
 export function desktopRoutes(
   app: Hono,
   db: Db,
-  { live, lease, machine = new MachineReader(), notify, socket }: DesktopRouteOptions,
+  {
+    live,
+    lease,
+    machine = new MachineReader(),
+    runs = new SavedRuns(),
+    notify,
+    socket,
+  }: DesktopRouteOptions,
 ): void {
   const FOLDER = '/api/desktop/sessions/:id/folder';
   const LOGIN = '/api/desktop/login';
@@ -167,12 +178,15 @@ export function desktopRoutes(
     proven(c, { open: getSettings(db).openAtLogin === true } satisfies DesktopLoginResponse),
   );
 
-  // An allowed request of a session, handed out once: whether it may be done is decided here, as it
-  // is taken, and what it comes to is the app's to say.
+  // A saved action the owner just started, or an allowed request of a session, handed out once:
+  // whether that may be done is decided here, as it is taken, and what it comes to is the app's to
+  // say.
   app.post('/api/desktop/work/claim', async (c) => {
     // First: what is taken here is not handed out again.
     const refused = unprovable(c);
     if (refused) return refused;
+    const own = runs.claim();
+    if (own) return proven(c, { work: own } satisfies DesktopWorkResponse);
     const word = await presenceNow(db, machine);
     // An app that waited no longer would not hear what it took.
     if (c.req.raw.signal.aborted) return c.json({ work: null } satisfies DesktopWorkResponse);
@@ -187,11 +201,20 @@ export function desktopRoutes(
   });
 
   app.post(OUTCOME, async (c) => {
-    const said: { outcome?: unknown; say?: unknown } | null = await c.req.json().catch(() => null);
+    const said: { outcome?: unknown; say?: unknown; output?: unknown } | null = await c.req
+      .json()
+      .catch(() => null);
     const outcome = OUTCOMES.find((one) => one === said?.outcome);
     if (!outcome) return c.json({ error: `expected { outcome: ${OUTCOMES.join(', ')} }` }, 400);
     const say = typeof said?.say === 'string' ? said.say : null;
-    if (!endWork(db, c.req.param('id'), { outcome, say })) {
+    const output = typeof said?.output === 'string' ? said.output : null;
+    const id = c.req.param('id');
+    const own = runs.end(id, { outcome, say, output });
+    if (own) {
+      if (own.actionId) ranSaved(db, own.actionId, { outcome, say });
+    } else if (endWork(db, id, { outcome, say, output })) {
+      runs.keep(id, output);
+    } else {
       return c.json({ error: 'That is no work the app took, or it was said already.' }, 409);
     }
     notify?.();
@@ -201,10 +224,12 @@ export function desktopRoutes(
   app.get('/api/desktop/status', async (c) => {
     const { daemon, hosted } = await askDaemon(db, socket);
     const about = { version: packageJson.version, daemon };
-    return c.json(
-      (callerOf(c).kind === 'local'
-        ? { ...about, ...desktopNow(db, hosted, live.requests()) }
-        : about) satisfies DesktopStatusResponse,
-    );
+    if (callerOf(c).kind !== 'local') return c.json(about satisfies DesktopStatusResponse);
+    const now = desktopNow(db, hosted, live.requests());
+    return c.json({
+      ...about,
+      ...now,
+      work: now.work + runs.waiting(),
+    } satisfies DesktopStatusResponse);
   });
 }

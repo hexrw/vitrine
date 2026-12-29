@@ -176,6 +176,8 @@ export const SESSION_NEVER_READS: readonly string[] = [
   // What every session asks this computer to do, and what the owner lets them.
   '/api/system/requests',
   '/api/system/rules',
+  '/api/system/actions',
+  '/api/system/runs/:id',
   // A terminal's WebSocket.
   `${ONE}/terminal`,
 ];

@@ -826,6 +826,14 @@ export const MIGRATIONS: readonly Migration[] = [
      id TEXT PRIMARY KEY, action TEXT NOT NULL DEFAULT '', fixed TEXT NOT NULL DEFAULT '',
      session_id TEXT, project_id TEXT, uses INTEGER NOT NULL DEFAULT 0,
      created_at INTEGER NOT NULL DEFAULT 0, used_at INTEGER);`,
+  // The owner's saved actions (src/core/saved-actions.ts; docs/desktop.md, "Saved actions"). A table
+  // of its own; nothing the daemon reads changes.
+  `CREATE TABLE IF NOT EXISTS system_actions (
+     id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT 'command',
+     about TEXT NOT NULL DEFAULT '', text TEXT NOT NULL DEFAULT '', args TEXT NOT NULL DEFAULT '[]',
+     sessions INTEGER NOT NULL DEFAULT 0, while_away INTEGER NOT NULL DEFAULT 0,
+     created_at INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL DEFAULT 0,
+     ran_at INTEGER, outcome TEXT, say TEXT);`,
 ];
 
 /** routines' column of its run options, added when missing. */
