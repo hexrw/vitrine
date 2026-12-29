@@ -1,17 +1,18 @@
 import type { SessionCard } from '@shared/types';
 import { Link } from '@tanstack/react-router';
 import { KindCounts } from '@/components/kind-counts';
-import { Line, lineClass } from '@/components/line';
 import { StatusDot } from '@/components/status-dot';
+import { useMarks } from '@/features/board/own-mark';
+import { CardFace, cardLink, cardTint } from '@/features/terminal/session-card';
 import { STATUS_LABEL } from '@/lib/board';
 import { ago } from '@/lib/format';
 import { displayTitle, lastActive } from '@/lib/names';
 import { needsLine } from '@/lib/needs';
 
 /**
- * A session as one line of a list (a project's, a ticket's): its state in the gutter, its name,
- * what it showed and when it was last active; a second line only for what it waits on, how far its
- * plan is while it works, and a note on how it relates to the page.
+ * A session in a list of another page (a project's, a ticket's): the card it has in the Sessions
+ * list, in the same colour, with what it showed and its project before its state; a second line only
+ * for what it waits on, how far its plan is while it works, and a note on how it relates to the page.
  */
 export function SessionLine({
   session,
@@ -42,35 +43,40 @@ export function SessionLine({
   ]
     .filter(Boolean)
     .join(' · ');
+  const mark = useMarks()(session);
   return (
-    <li>
-      <Link to="/s/$id" params={{ id: session.id }} className={lineClass({ two: second !== '' })}>
-        <Line
-          mark={<StatusDot status={session.status} />}
+    <li className="session-card" style={cardTint(mark)} data-needs={waiting || undefined}>
+      <Link to="/s/$id" params={{ id: session.id }} className={cardLink(second !== '')}>
+        <CardFace
+          mark={mark}
+          unread={session.unread}
+          state={<StatusDot status={session.status} />}
           second={second || null}
           tone={waiting ? 'waiting' : 'plain'}
           quiet={STATUS_LABEL[session.status]}
-          facts={
-            <>
+          warning={
+            <span className="flex items-center gap-2 max-sm:hidden">
               {counts && (
                 <KindCounts
                   counts={session.counts}
                   limit={2}
-                  className="shrink-0 flex-nowrap max-sm:hidden"
+                  className="shrink-0 flex-nowrap text-xs"
                 />
               )}
               {showProject && session.project && (
-                <span className="max-w-32 truncate max-sm:hidden">{session.project}</span>
+                <span className="max-w-32 truncate">{session.project}</span>
               )}
-              <time dateTime={new Date(lastActive(session)).toISOString()}>
-                {ago(lastActive(session), now)}
-              </time>
-            </>
+            </span>
+          }
+          age={
+            <time dateTime={new Date(lastActive(session)).toISOString()}>
+              {ago(lastActive(session), now)}
+            </time>
           }
         >
           {title.ticket && `${title.ticket} `}
           {title.name}
-        </Line>
+        </CardFace>
       </Link>
     </li>
   );

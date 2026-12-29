@@ -7,6 +7,7 @@ import { projectsQuery, sessionQuery, workItemQuery } from '@/api/queries';
 import { EmptyLine } from '@/components/empty-state';
 import { KindCounts } from '@/components/kind-counts';
 import { PageFrame, PageTitle } from '@/components/page-frame';
+import { CARDS, GROUP, GROUP_HEADING } from '@/components/page-group';
 import { SessionLine } from '@/components/session-line';
 import { Button } from '@/components/ui/button';
 import {
@@ -29,6 +30,7 @@ import { ERRORS } from '@/lib/glossary-errors';
 import { type Counts, totalCount } from '@/lib/kinds';
 import { lastActive } from '@/lib/names';
 import { projectOfTicket, ticketSeed } from '@/lib/new-session';
+import { cn } from '@/lib/utils';
 import { linkStrength, syncProblem } from '@/lib/work-status';
 import { PageSkeleton } from '@/routes/root';
 import { useExhibitKeys } from '../session/use-exhibit-keys';
@@ -36,11 +38,9 @@ import { NewSessionButton } from '../terminal/new-session-button';
 import { TicketSession } from '../ticket/ticket-page';
 import { WorkItemMenu } from './remove-work-item';
 
-const LIST = 'border-t pt-1';
-
 export function PullRequestLine({ pr }: { pr: PullRequest }) {
   return (
-    <li className="flex min-h-(--row-h) flex-wrap items-center gap-x-3 gap-y-1 rounded-sm px-1 text-sm hover:bg-fill pointer-coarse:min-h-11">
+    <li className="flex min-h-(--row-h) flex-wrap items-center gap-x-3 gap-y-1 rounded-sm px-2 text-sm hover:bg-fill phone:py-2">
       <GitPullRequest aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
       <PullRequestHover pr={pr}>
         <a
@@ -84,7 +84,7 @@ export function WorkItemPage({ id }: { id: string }) {
 
   if (!data) {
     return (
-      <PageFrame crumb="Ticket">
+      <PageFrame crumb="Ticket" ground="grouped">
         {error ? (
           <PageError
             error={error}
@@ -122,6 +122,7 @@ export function WorkItemPage({ id }: { id: string }) {
   return (
     <PageFrame
       crumb={item.key}
+      ground="grouped"
       parents={
         projectId && projectName
           ? [
@@ -184,11 +185,11 @@ export function WorkItemPage({ id }: { id: string }) {
 
       <div className="mt-4 grid items-start gap-x-8 gap-y-6 xl:grid-cols-2">
         <section aria-labelledby="work-sessions" className="min-w-0">
-          <h2 id="work-sessions" className="mb-1 px-1 type-section">
+          <h2 id="work-sessions" className={GROUP_HEADING}>
             Sessions <span className="fact font-normal">{sessions.length}</span>
           </h2>
           {sessions.length > 0 ? (
-            <ul className={LIST}>
+            <ul className={CARDS}>
               {[...sessions]
                 .sort((a, b) => lastActive(b) - lastActive(a))
                 .map((s) => (
@@ -200,13 +201,13 @@ export function WorkItemPage({ id }: { id: string }) {
           )}
           {mentions.length > 0 && (
             <>
-              <h3 id="work-mentions" className="mt-6 px-1 type-section">
+              <h3 id="work-mentions" className={cn(GROUP_HEADING, 'mt-6')}>
                 {MENTIONS} <span className="fact font-normal">{mentions.length}</span>
               </h3>
-              <p className="mb-1 px-1 text-muted-foreground text-xs">
+              <p className="mb-2 px-3 text-muted-foreground text-xs">
                 Their transcripts name {item.key}; their evidence is about other work.
               </p>
-              <ul className={LIST} aria-labelledby="work-mentions">
+              <ul className={CARDS} aria-labelledby="work-mentions">
                 {[...mentions]
                   .sort((a, b) => lastActive(b) - lastActive(a))
                   .map((s) => (
@@ -217,11 +218,11 @@ export function WorkItemPage({ id }: { id: string }) {
           )}
         </section>
         <section aria-labelledby="work-prs" className="min-w-0">
-          <h2 id="work-prs" className="mb-1 px-1 type-section">
+          <h2 id="work-prs" className={GROUP_HEADING}>
             Pull requests <span className="fact font-normal">{data.pullRequests.length}</span>
           </h2>
           {data.pullRequests.length > 0 ? (
-            <ul className={LIST}>
+            <ul className={GROUP}>
               {data.pullRequests.map((pr) => (
                 <PullRequestLine key={pr.id} pr={pr} />
               ))}
@@ -234,7 +235,7 @@ export function WorkItemPage({ id }: { id: string }) {
 
       {withEvidence.length > 0 && (
         <section aria-labelledby="work-evidence" className="mt-8">
-          <h2 id="work-evidence" className="type-section">
+          <h2 id="work-evidence" className={GROUP_HEADING}>
             Evidence <span className="fact font-normal">{totalCount(counts)}</span>
           </h2>
           {withEvidence.map((session, i) => (

@@ -4,17 +4,24 @@ import { Link } from '@tanstack/react-router';
 import { FolderKanban } from 'lucide-react';
 import { projectsQuery, settingsQuery } from '@/api/queries';
 import { EmptyLine } from '@/components/empty-state';
-import { IconMark } from '@/components/icon-mark';
 import { PageFrame, PageTitle } from '@/components/page-frame';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { OwnMark } from '@/features/board/own-mark';
+import { cardTint } from '@/features/terminal/session-card';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { ago } from '@/lib/format';
 import { EMPTY, SESSIONS_PAGE } from '@/lib/glossary';
+import { projectMark } from '@/lib/icons';
 import { cn } from '@/lib/utils';
 
-const NUM = 'px-3 text-right font-mono text-xs tabular-nums whitespace-nowrap';
+/** A row's columns, its heading's too: the mark, the name, four counts, when it was last active. */
+const COLUMNS =
+  'grid min-w-0 grid-cols-[var(--session-icon)_minmax(0,1fr)_4.5rem_4.5rem_4rem_6rem_4.5rem] items-center gap-x-2 px-(--session-pad) phone:grid-cols-[var(--session-icon)_minmax(0,1fr)_auto_auto]';
+const HEAD = 'p-0 text-right font-normal';
+const NUM = 'p-0 text-right text-sm tabular-nums whitespace-nowrap';
+const QUIET = 'text-muted-foreground';
 
 /** Where the project lives: owner/repo on its forge, or the folder it is in. */
 export function projectPlace(p: Pick<ProjectSummary, 'repoPath' | 'forgeHost' | 'roots'>): string {
@@ -23,7 +30,10 @@ export function projectPlace(p: Pick<ProjectSummary, 'repoPath' | 'forgeHost' | 
   return root ? root.path.replace(/^\/Users\/[^/]+/, '~') : 'A folder';
 }
 
-/** Every project, most recently active first: its sessions, work items and pull requests. */
+/**
+ * Every project, most recently active first, each a card in its icon's colour as its sessions'
+ * cards are: its sessions, work items and pull requests.
+ */
 export function ProjectsPage() {
   useDocumentTitle('Projects');
   const now = useNow();
@@ -34,13 +44,18 @@ export function ProjectsPage() {
     <PageFrame
       crumb="Projects"
       underBoard={false}
+      ground="grouped"
       count={projects.length > 0 ? projects.length : undefined}
     >
       <PageTitle>Projects</PageTitle>
       {!data ? (
-        <div role="status" aria-label="Loading the projects" className="grid gap-1">
+        <div
+          role="status"
+          aria-label="Loading the projects"
+          className="grid gap-(--session-gap) pt-7 phone:pt-0"
+        >
           {[0, 1, 2, 3].map((i) => (
-            <Skeleton key={i} className="h-(--row-two-h)" />
+            <Skeleton key={i} className="h-(--session-two-h) rounded-(--list-radius)" />
           ))}
         </div>
       ) : projects.length === 0 ? (
@@ -57,73 +72,80 @@ export function ProjectsPage() {
           {EMPTY.projects}
         </EmptyLine>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[40rem] text-sm phone:min-w-0">
-            <caption className="sr-only">Projects</caption>
-            <thead>
-              <tr className="h-7 border-b text-muted-foreground text-xs">
-                <th scope="col" className="w-2/5 px-1 text-left font-normal">
-                  Project
-                </th>
-                <th scope="col" className="px-3 text-right font-normal">
-                  Sessions
-                </th>
-                <th scope="col" className="px-3 text-right phone:hidden font-normal">
-                  Not ended
-                </th>
-                <th scope="col" className="px-3 text-right phone:hidden font-normal">
-                  Tickets
-                </th>
-                <th scope="col" className="px-3 text-right phone:hidden font-normal">
-                  Pull requests
-                </th>
-                <th scope="col" className="px-1 text-right font-normal">
-                  Active
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {projects.map((p) => (
+        <table className="block text-sm">
+          <caption className="sr-only">Projects</caption>
+          <thead className="block">
+            <tr className={cn(COLUMNS, 'h-7 text-muted-foreground text-xs phone:hidden')}>
+              <th scope="col" className="col-start-2 text-left font-normal">
+                Project
+              </th>
+              <th scope="col" className={HEAD}>
+                Sessions
+              </th>
+              <th scope="col" className={HEAD}>
+                Not ended
+              </th>
+              <th scope="col" className={HEAD}>
+                Tickets
+              </th>
+              <th scope="col" className={HEAD}>
+                Pull requests
+              </th>
+              <th scope="col" className={HEAD}>
+                Active
+              </th>
+            </tr>
+          </thead>
+          <tbody className="grid gap-(--session-gap)">
+            {projects.map((p) => {
+              const mark = projectMark(p);
+              const off = hidden.has(p.id);
+              return (
                 <tr
                   key={p.id}
-                  className={cn(
-                    'h-(--row-two-h) hover:bg-fill',
-                    hidden.has(p.id) && 'text-muted-foreground',
-                  )}
+                  data-project-card={p.id}
+                  style={cardTint(mark)}
+                  className={cn(COLUMNS, 'session-card relative min-h-(--session-two-h)')}
                 >
-                  <th scope="row" className="max-w-0 px-1 text-left font-normal">
+                  <td className="grid place-items-center p-0">
+                    <OwnMark mark={mark} className="size-(--session-icon)" />
+                  </td>
+                  <th scope="row" className="min-w-0 text-left font-normal">
+                    {/* The whole card leads to the project: the link's area is the card's. */}
                     <Link
                       to="/p/$id"
                       params={{ id: p.id }}
-                      data-touch=""
-                      className="inline-flex max-w-full items-center gap-2 text-inherit no-underline hover:underline"
+                      className={cn(
+                        'block truncate font-[500] text-base leading-5 no-underline outline-none phone:leading-[1.375rem]',
+                        'after:absolute after:inset-0 after:rounded-(--list-radius) focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset',
+                        off ? 'text-muted-foreground' : 'text-foreground',
+                      )}
                     >
-                      <IconMark icon={p.icon} label={p.name} seed={p.name} size="xs" />
-                      <span className="truncate">{p.name}</span>
+                      {p.name}
                     </Link>
                     <span className="block truncate text-muted-foreground text-xs">
                       {projectPlace(p)}
-                      {hidden.has(p.id) && ' · hidden from the board'}
+                      {off && ' · hidden from the board'}
                     </span>
                   </th>
                   <td className={NUM}>{p.sessions}</td>
-                  <td className={cn(NUM, 'phone:hidden')}>
-                    {p.liveSessions > 0 ? (
-                      p.liveSessions
-                    ) : (
-                      <span className="text-muted-foreground">0</span>
-                    )}
+                  <td className={cn(NUM, 'phone:hidden', p.liveSessions === 0 && QUIET)}>
+                    {p.liveSessions}
                   </td>
-                  <td className={cn(NUM, 'phone:hidden')}>{p.workItems}</td>
-                  <td className={cn(NUM, 'phone:hidden')}>{p.pullRequests}</td>
-                  <td className="fact whitespace-nowrap px-1 text-right">
+                  <td className={cn(NUM, 'phone:hidden', p.workItems === 0 && QUIET)}>
+                    {p.workItems}
+                  </td>
+                  <td className={cn(NUM, 'phone:hidden', p.pullRequests === 0 && QUIET)}>
+                    {p.pullRequests}
+                  </td>
+                  <td className="fact whitespace-nowrap p-0 text-right">
                     {p.lastActiveAt ? ago(p.lastActiveAt, now) : '–'}
                   </td>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              );
+            })}
+          </tbody>
+        </table>
       )}
     </PageFrame>
   );
