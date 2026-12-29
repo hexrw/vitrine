@@ -42,7 +42,7 @@ import { ProjectPicker } from './project-picker';
  * A segmented control: equal segments in a grey track, the chosen one under a sliding thumb
  * (app.css). Its segments are 26 px in the track's 3 px, so it is 32 px as every control here.
  */
-const SEGMENTED = 'segmented grid auto-cols-fr grid-flow-col';
+const SEGMENTED = 'segmented grid h-8 auto-cols-fr grid-flow-col';
 
 // The form inside loads when the pointer or focus comes to the button, not with the board.
 const loadForm = () => import('./view-options');
@@ -262,10 +262,10 @@ export function BoardToolbar({
           }}
           className={SEGMENTED}
         >
-          <ToggleGroupItem value="tickets" className="h-6.5 px-3.5">
+          <ToggleGroupItem value="tickets" className="h-full px-3.5">
             {GROUP_LABEL.tickets}
           </ToggleGroupItem>
-          <ToggleGroupItem value="sessions" className="h-6.5 px-3.5">
+          <ToggleGroupItem value="sessions" className="h-full px-3.5">
             {GROUP_LABEL.sessions}
           </ToggleGroupItem>
         </ToggleGroup>
@@ -308,7 +308,7 @@ export function BoardToolbar({
                 <ToggleGroupItem
                   value="board"
                   aria-label={LAYOUT_LABEL.board}
-                  className="h-6.5 px-3"
+                  className="h-full px-3"
                 >
                   <LayoutGrid aria-hidden="true" />
                 </ToggleGroupItem>
@@ -320,7 +320,7 @@ export function BoardToolbar({
                 <ToggleGroupItem
                   value="columns"
                   aria-label={LAYOUT_LABEL.columns}
-                  className="h-6.5 px-3"
+                  className="h-full px-3"
                 >
                   <Columns3 aria-hidden="true" />
                 </ToggleGroupItem>
@@ -329,7 +329,11 @@ export function BoardToolbar({
             </Tooltip>
             <Tooltip>
               <TooltipTrigger asChild>
-                <ToggleGroupItem value="list" aria-label={LAYOUT_LABEL.list} className="h-6.5 px-3">
+                <ToggleGroupItem
+                  value="list"
+                  aria-label={LAYOUT_LABEL.list}
+                  className="h-full px-3"
+                >
                   <List aria-hidden="true" />
                 </ToggleGroupItem>
               </TooltipTrigger>
