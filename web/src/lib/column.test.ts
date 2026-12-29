@@ -16,17 +16,17 @@ import {
 import { sidebarLayout } from './sidebar';
 
 describe('the list’s width', () => {
-  test('304 px, grown with the text size, whatever the window', () => {
-    expect(COLUMN_DEFAULT).toBe(304);
-    for (const window of [1024, 1440, 2560]) expect(columnWidth(null, window)).toBe(304);
-    expect(columnWidth(null, 1440, 1.25)).toBe(380);
+  test('320 px, grown with the text size, whatever the window', () => {
+    expect(COLUMN_DEFAULT).toBe(320);
+    for (const window of [1024, 1440, 2560]) expect(columnWidth(null, window)).toBe(320);
+    expect(columnWidth(null, 1440, 1.25)).toBe(400);
   });
 
   test('what the owner dragged it to, kept in bounds: a width from before them still counts', () => {
     expect(columnWidth('400', 1440)).toBe(400);
     expect(columnWidth('250', 1440)).toBe(250);
     expect(columnWidth('700', 1440)).toBe(COLUMN_MAX);
-    for (const none of ['100', '', null, 'nonsense']) expect(columnWidth(none, 1440)).toBe(304);
+    for (const none of ['100', '', null, 'nonsense']) expect(columnWidth(none, 1440)).toBe(320);
   });
 
   test('a drag stops at 240 and 416 px, and at half a narrow window', () => {

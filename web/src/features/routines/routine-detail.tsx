@@ -151,7 +151,9 @@ export function RoutineDetail({
             {routineFacts(r).map((f) => (
               <div key={f.key} data-routine-fact={f.key} className="contents">
                 <dt className="text-muted-foreground">{f.label}</dt>
-                <dd className={cn('[overflow-wrap:anywhere]', f.mono && 'fact leading-5')}>
+                <dd
+                  className={cn('[overflow-wrap:anywhere]', f.mono && 'fact font-mono leading-5')}
+                >
                   {f.value}
                 </dd>
               </div>

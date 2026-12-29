@@ -1341,8 +1341,8 @@ export function TerminalsPage({
   const nav = (
     <nav
       aria-label={TERMINAL.list}
-      // The frame's ground wherever it stands, as its sticky headings have; the page's on a phone.
-      className="flex h-full min-h-0 w-full flex-col bg-sidebar phone:bg-background"
+      // The frame's ground wherever it stands, as its sticky headings have: the cards stand on it.
+      className="flex h-full min-h-0 w-full flex-col bg-sidebar"
     >
       <ListControls
         ready={list.data !== undefined}
@@ -1393,14 +1393,12 @@ export function TerminalsPage({
           the page's one scrolling region, under the filter (app.css, "Scrolling on a phone"). */}
       <div
         data-page-scroll="list"
-        className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-1.5 pt-1 pb-1.5"
+        className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-2 pt-0.5 pb-2 phone:px-3 phone:pb-4"
       >
         {list.isPending ? (
-          <div role="status" aria-label="Loading" className="grid px-1 pt-1">
+          <div role="status" aria-label="Loading" className="grid gap-(--session-gap) pt-1">
             {[0, 1, 2, 3, 4, 5].map((i) => (
-              <div key={i} className="flex h-(--row-h) items-center">
-                <Skeleton className="h-3 w-full" />
-              </div>
+              <Skeleton key={i} className="h-(--session-one-h) rounded-(--list-radius)" />
             ))}
           </div>
         ) : refused ? (

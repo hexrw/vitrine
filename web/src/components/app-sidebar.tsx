@@ -200,7 +200,8 @@ const ABOUT: Partial<Record<Page, string>> = {
 const RAIL_ITEM =
   'relative inline-flex h-[2rem] w-[2.25rem] shrink-0 items-center justify-center rounded-md p-0 text-glass-ink-soft no-underline outline-hidden hover:bg-fill hover:text-glass-ink focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:ring-inset data-[active=true]:bg-fill-strong data-[active=true]:text-glass-ink pointer-coarse:h-[2.75rem] pointer-coarse:w-[2.75rem] [&_svg]:size-4';
 /** A main page: its word under the icon, 48 by 44 px. */
-const RAIL_MAIN = 'h-[2.75rem] w-[3rem] flex-col gap-0.5 text-[0.6875rem] leading-[0.875rem]';
+const RAIL_MAIN =
+  'h-[2.75rem] w-[3rem] flex-col gap-0.5 text-[0.6875rem] leading-[0.875rem] tracking-[-0.01em]';
 /** Their heights, the gap between two and the one over the first, in px at the usual text size. */
 const SIZE = { main: 44, other: 32, coarse: 44, gap: 4, top: 8 };
 /** A count on an icon's corner: a fact, on the frame's own ground. */

@@ -69,6 +69,40 @@ describe('the muted ink on a draft in what waits on the owner: 4.5:1', () => {
   });
 });
 
+describe('a line of any list, on the frame, the page and what floats', () => {
+  // At rest, hovered or current (--fill), open (--fill-strong). A session's card has its own test
+  // (session-tint.test.ts).
+  test('its words hold 4.5:1 and its marks 3:1 on each, in both themes', () => {
+    expect(read('components/line.tsx')).toContain("open ? 'bg-fill-strong' : cn('hover:bg-fill'");
+    const below: string[] = [];
+    for (const [theme, t] of [
+      ['light', LIGHT],
+      ['dark', DARK],
+    ] as const) {
+      for (const surface of ['--glass', '--background', '--glass-thick'] as const) {
+        for (const fill of [null, '--fill', '--fill-strong']) {
+          const { rgb, alpha } = parseColour(fill ? (t[fill] ?? '') : '#000000');
+          const ground = fill ? over(rgb, alpha, at(t, surface)) : at(t, surface);
+          for (const [ink, least] of [
+            ['--foreground', 4.5],
+            ['--muted-foreground', 4.5],
+            ['--waiting-ink', 4.5],
+            ['--mark-waiting', 3],
+            ['--mark-busy', 3],
+            ['--mark-quiet', 3],
+            ['--destructive', 3],
+          ] as const) {
+            const ratio = contrast(at(t, ink), ground);
+            if (ratio < least)
+              below.push(`${theme}: ${ink} on ${surface} ${fill}: ${ratio.toFixed(2)}`);
+          }
+        }
+      }
+    }
+    expect(below).toEqual([]);
+  });
+});
+
 describe('a control’s edge and its icon: 3:1', () => {
   test('an empty checkbox, in both themes', () => {
     expect(APP_CSS).toMatch(/\[data-slot="checkbox"\] \{\s*--input: var\(--mark-quiet\);/);

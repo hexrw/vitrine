@@ -491,38 +491,45 @@ test('the list is compact by default; List density, in its View menu, makes it c
     const first = await list(page).locator('[data-group-heading]').first().boundingBox();
     expect(first?.y ?? 0).toBeGreaterThanOrEqual(40);
     expect(first?.y ?? 99).toBeLessThanOrEqual(80);
-    // An idle row: its height, its type, its mark in the gutter, and its project's heading.
+    // An idle card: its height, its type, its icon first, its state's mark in the column before the
+    // age, and its project's heading.
     await expect(one.locator('[data-state-mark="idle"]')).toBeVisible({ timeout: 15_000 });
     const size = () =>
       one.evaluate((el) => {
         const row = el.getBoundingClientRect();
         const words = el.querySelector('[data-line-words]');
         const mark = el.querySelector('[data-state-mark]')?.getBoundingClientRect();
+        const icon = el.querySelector('[data-icon-mark]')?.getBoundingClientRect();
         const heading = document.querySelector('[data-group-heading^="p:"]');
         return {
           row: Math.round(row.height),
           title: words ? getComputedStyle(words).fontSize : '',
-          gutter: words ? Math.round(words.getBoundingClientRect().left - row.left) : 0,
-          mark: mark ? Math.round(mark.left + mark.width / 2 - row.left) : 0,
+          icon: icon ? [Math.round(icon.left - row.left), Math.round(icon.width)] : [],
+          words: words ? Math.round(words.getBoundingClientRect().left - row.left) : 0,
+          mark: mark ? Math.round(row.right - mark.left - mark.width / 2) : 0,
           heading: Math.round(heading?.getBoundingClientRect().height ?? 0),
         };
       });
-    const compact = { row: 28, title: '13px', gutter: 28, mark: 14, heading: 28 };
+    const compact = { row: 36, title: '14px', icon: [10, 18], words: 36, mark: 46, heading: 28 };
     expect(await size()).toEqual(compact);
     const saved = page.waitForResponse(
       (r) => r.url().endsWith('/api/settings') && r.request().method() === 'PATCH' && r.ok(),
     );
-    await (await openListView(page)).getByRole('menuitem', { name: 'List density' }).click();
-    await page.getByRole('menuitemradio', { name: 'Comfortable' }).click();
+    // The submenu can fold again as the pointer, which jumps here, leaves its entry: opened again then.
+    const density = (await openListView(page)).getByRole('menuitem', { name: 'List density' });
+    await expect(async () => {
+      await density.click({ timeout: 2_000 });
+      await page.getByRole('menuitemradio', { name: 'Comfortable' }).click({ timeout: 2_000 });
+    }).toPass({ timeout: 20_000 });
     await saved;
-    await expect.poll(size).toEqual({ ...compact, row: 46 });
+    await expect.poll(size).toEqual({ ...compact, row: 52 });
   } finally {
     await page.request.patch('/api/settings', { data: { sessionsDensity: 'compact' } });
     await session.remove();
   }
 });
 
-test('rows have one corner and touch; a long title is one line, two on the open row; a key once', async ({
+test('cards have one corner and stand apart, each in its icon’s colour; a long title is one line, the open one’s too; a key once', async ({
   page,
 }) => {
   // A title that is only its ticket key, and one that starts with a key and is long.
@@ -553,14 +560,43 @@ test('rows have one corner and touch; a long title is one line, two on the open 
         return {
           radius: getComputedStyle(el).borderTopLeftRadius,
           lines: Math.round((words?.getBoundingClientRect().height ?? 0) / lineHeight),
+          height: Math.round(el.getBoundingClientRect().height),
         };
       });
-    expect(await shape(one)).toEqual({ radius: '4px', lines: 1 });
-    expect(await shape(two)).toEqual({ radius: '4px', lines: 1 });
-    // The whole title in its tooltip, and on two lines once its session is open.
+    const quiet = { radius: '10px', lines: 1 };
+    await expect.poll(() => shape(one)).toMatchObject(quiet);
+    await expect.poll(() => shape(two)).toMatchObject(quiet);
+    // 4 px between a card and the next.
+    const gaps = await list(page)
+      .locator('ul > li > [data-session-row]')
+      .evaluateAll((rows) =>
+        rows.slice(1).flatMap((row, i) => {
+          const above = rows[i];
+          if (!above || above.closest('ul') !== row.closest('ul')) return [];
+          return [
+            Math.round(row.getBoundingClientRect().top - above.getBoundingClientRect().bottom),
+          ];
+        }),
+      );
+    expect(gaps.length).toBeGreaterThan(0);
+    expect(new Set(gaps)).toEqual(new Set([4]));
+    // Its fill is its icon's colour laid on thinly: not the frame's, and the open one's is stronger.
+    const fill = (row: Locator) => row.evaluate((el) => getComputedStyle(el).backgroundColor);
+    const [tint, ink] = await two.evaluate((el) => [
+      el.style.getPropertyValue('--session-tint'),
+      (el.querySelector('[data-icon-mark]') as HTMLElement).style.color,
+    ]);
+    expect(tint).toMatch(/^var\(--icon-[a-z]+\)$/);
+    expect(tint).toBe(ink);
+    const resting = await fill(two);
+    // The whole title in its tooltip. Opened, the card keeps its line and its height, so the list
+    // stays where it is; the session's own bar has the title whole.
     await expect(two.locator('[data-row-title]')).toHaveAttribute('title', /in between them/);
     await two.locator('[data-session-link]').click();
-    await expect.poll(() => shape(two)).toEqual({ radius: '4px', lines: 2 });
+    await expect(two.locator('[data-session-link]')).toHaveAttribute('aria-current', 'page');
+    expect(await shape(two)).toMatchObject(quiet);
+    await page.mouse.move(900, 600);
+    await expect.poll(() => fill(two)).not.toBe(resting);
   } finally {
     await key.remove();
     await long.remove();

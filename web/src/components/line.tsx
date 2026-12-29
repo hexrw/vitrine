@@ -1,5 +1,5 @@
 // One line of a list, on every page: the gutter, which holds the state's mark and nothing else
-// (components/state-shape.tsx), then the words, then the facts at the right edge in monospace. 28 px;
+// (components/state-shape.tsx), then the words, then the facts at the right edge. 28 px;
 // 46 with a second line, which it takes only when it has something to say (what waits, what it does
 // now, why it failed). No line carries a colour for its state. docs/web.md, "Lines and marks".
 import type { ReactNode } from 'react';
@@ -70,7 +70,7 @@ export function Line({
   mark?: ReactNode;
   /** The words: one line, cut with an ellipsis. */
   children: ReactNode;
-  /** At most two short facts, the last one its time: monospace, on one right edge. */
+  /** At most two short facts, the last one its time, on one right edge. */
   facts?: ReactNode;
   second?: ReactNode;
   /** The second line's ink. */

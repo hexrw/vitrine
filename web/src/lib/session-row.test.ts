@@ -1,9 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { SETTINGS } from '@shared/settings-registry';
 import type { HostedSession, SessionsNowResponse, TodoDialog } from '@shared/types';
-import { CONTEXT_INK, type ContextStep } from './context';
-import { contrast, over, parseColour, type Rgb } from './contrast';
 import { CONTEXT } from './glossary-context';
 import { LIFECYCLE } from './glossary-terminal';
 import {
@@ -13,12 +10,10 @@ import {
   factTone,
   factWords,
   quietLine,
-  ROW_LOOK,
   type RowWorld,
   rowDetails,
   rowFailed,
   rowLine,
-  rowLook,
   rowWarning,
   secondLine,
 } from './session-row';
@@ -219,12 +214,6 @@ describe('the marks: states told apart by shape, not by colour or a fill', () =>
       expect(new Set(shapes).size).toBe(states);
     }
   });
-
-  test('a row has a fill only while it is hovered, open or chosen', () => {
-    expect(rowLook(false, false)).toBe('hover:bg-fill');
-    expect(rowLook(true, false)).toBe('bg-fill-strong');
-    expect(rowLook(true, true)).toBe('bg-tint');
-  });
 });
 
 describe('rowLine: the state in words first, so no state rests on its mark alone', () => {
@@ -397,92 +386,6 @@ describe('factTone: the warning colours are for a session that runs or is about 
     expect(at(300_000)).toBe('Context 300,000 of 1,000,000 tokens, 30%');
     expect(at(700_000)).toBe(`Context 700,000 of 1,000,000 tokens, 70%. ${CONTEXT.pastReminder}`);
     expect(at(900_000)).toBe(`Context 900,000 of 1,000,000 tokens, 90%. ${CONTEXT.nearlyFull}`);
-  });
-});
-
-// ---------------------------------------------------------------- the rows' colours
-
-const APP_CSS = readFileSync(new URL('../styles/app.css', import.meta.url), 'utf8');
-
-/** The tokens one rule of app.css sets. */
-function tokens(selector: string): Record<string, string> {
-  const start = APP_CSS.indexOf(`${selector} {`);
-  if (start < 0) throw new Error(`no rule ${selector}`);
-  const body = APP_CSS.slice(start, APP_CSS.indexOf('}', start));
-  return Object.fromEntries(
-    [...body.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map((m) => [m[1] ?? '', (m[2] ?? '').trim()]),
-  );
-}
-
-const accentSetting = SETTINGS.find((s) => s.key === 'accent');
-const ACCENTS = accentSetting?.type === 'choice' ? accentSetting.options.map((o) => o.value) : [];
-
-/** Each theme with each accent: the tokens a row is drawn with. */
-const PALETTES = [':root', ':root.dark'].flatMap((scheme) =>
-  ACCENTS.map((accent) => {
-    const t: Record<string, string> = {
-      ...tokens(':root'),
-      ...(scheme === ':root' ? {} : tokens(scheme)),
-      ...(accent === 'blue' ? {} : tokens(`${scheme}[data-accent="${accent}"]`)),
-    };
-    return { name: `${scheme === ':root' ? 'light' : 'dark'}, ${accent}`, t };
-  }),
-);
-
-/** The colour a class paints with (`bg-fill-strong`, `text-destructive`) over `under`. */
-function paint(t: Record<string, string>, name: string, under: Rgb): Rgb {
-  const value = t[name.replace(/^(?:hover:)?(?:bg|text)-/, '--')];
-  if (!value) throw new Error(`no token for ${name}`);
-  const { rgb, alpha } = parseColour(value);
-  return over(rgb, alpha, under);
-}
-
-const STEPS = Object.keys(CONTEXT_INK) as ContextStep[];
-
-describe('the rows’ colours, light and dark, with every accent', () => {
-  /** What lies behind a row's facts: the frame (a desk's list) or the page (a phone's). */
-  const grounds = (t: Record<string, string>): [string, Rgb][] =>
-    (['--glass', '--background'] as const).flatMap((surface) => {
-      const under = parseColour(t[surface] ?? '').rgb;
-      return [
-        [`at rest on ${surface}`, under] as [string, Rgb],
-        ...Object.entries(ROW_LOOK).map(([look, name]): [string, Rgb] => [
-          `${look} on ${surface}`,
-          paint(t, name, under),
-        ]),
-      ];
-    });
-
-  test('every step of the context meter, the words and the facts hold 4.5:1 on every row', () => {
-    const below: string[] = [];
-    for (const { name, t } of PALETTES) {
-      for (const [row, under] of grounds(t)) {
-        for (const ink of [
-          ...STEPS.map((step) => CONTEXT_INK[step]),
-          'text-foreground',
-          'text-muted-foreground',
-          'text-waiting-ink',
-          'text-destructive',
-        ]) {
-          const ratio = contrast(paint(t, ink, under), under);
-          if (ratio < 4.5) below.push(`${name}: ${ink}, ${row}: ${ratio.toFixed(2)}`);
-        }
-      }
-    }
-    expect(below).toEqual([]);
-  });
-
-  test('every mark holds 3:1 on every row', () => {
-    const below: string[] = [];
-    for (const { name, t } of PALETTES) {
-      for (const [row, under] of grounds(t)) {
-        for (const mark of ['bg-mark-waiting', 'bg-mark-busy', 'bg-mark-quiet']) {
-          const ratio = contrast(paint(t, mark, under), under);
-          if (ratio < 3) below.push(`${name}: ${mark}, ${row}: ${ratio.toFixed(2)}`);
-        }
-      }
-    }
-    expect(below).toEqual([]);
   });
 });
 

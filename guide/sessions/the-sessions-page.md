@@ -25,7 +25,8 @@ Before your first session, the page says how to begin: **New session**, and `vit
 
 ## A row
 
-- A mark at its left for its state: an orange diamond for **Asking now**, a green dot for **Working**, a grey ring for **Idle**, a dash when it does not run (**Sleeping**), a red cross when it stopped with an error in the last day, a ring round a dot when it runs elsewhere.
+- Its icon at the left, and a background with a little of the icon's colour, so you find a session by its colour. A session without an icon shows its project's, else its first letter.
+- A mark at its right, before its age, for its state: an orange diamond for **Asking now**, a green dot for **Working**, a grey ring for **Idle**, a dash when it does not run (**Sleeping**), a red cross when it stopped with an error in the last day, a ring round a dot when it runs elsewhere.
 - The title, its ticket first (until a session has one, the first words of its first prompt); in bold while something happened in it since you last looked on any of your devices. A second line only when there is something to say: what it asks, what it does now, why it stopped, where else it runs, a wake-up that is due. With **List density** on **Comfortable** (Settings, Sessions) every row has one.
 - At its right how long ago it was last active, and before it one warning when there is one: the prompt cache in its last ten minutes, a context that is getting full, use far above your usual.
 - Everything else is one step away (why it sleeps, its folder, its cache and context, the heavy slot, answers waiting, the next wake-up): hover the row's right end, move to the row with the keyboard, or on a touch screen open the row's menu, which starts with it. The open session's bar shows it too.
