@@ -7,10 +7,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { Hono } from 'hono';
-import { SYSTEM, systemHelp } from '../src/cli/system.ts';
+import { offeredLine, SYSTEM, systemHelp, valuesOf } from '../src/cli/system.ts';
 import { open } from '../src/core/db.ts';
 import { NOTHING_READ } from '../src/core/machine.ts';
 import { MachineReader } from '../src/core/machine-reads.ts';
+import { addSaved } from '../src/core/saved-actions.ts';
 import * as t from '../src/core/schema.ts';
 import { ensureSession } from '../src/core/store.ts';
 import {
@@ -20,6 +21,7 @@ import {
   latestRequests,
   waitingRequests,
 } from '../src/core/system-requests.ts';
+import { SavedRuns } from '../src/server/saved-runs.ts';
 import { systemRoutes } from '../src/server/system-routes.ts';
 import { forRuns, makeCli } from './run-cli.ts';
 
@@ -32,12 +34,14 @@ writeFileSync(join(shop, 'report.pdf'), '');
 
 const db = open(join(ROOT, 'vitrine.db'));
 let session: string | null = 'sess-shop';
+const runs = new SavedRuns();
 const app = new Hono();
 systemRoutes(app, db, {
   findSession: async () => (session ? { sessionId: session, cwd: shop, pid: 42 } : null),
   machine: new MachineReader(async () => ({ ...NOTHING_READ, battery: true, idleSeconds: 0 })),
   app: { open: () => true, installed: () => true },
   own: () => ({ port: 4747, names: [] }),
+  runs,
 });
 const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: app.fetch });
 const cli = makeCli('vitrine-system-cli-home-', 'sess-shop');
@@ -51,19 +55,28 @@ afterAll(async () => {
 
 beforeEach(() => {
   session = 'sess-shop';
-  db.sqlite.exec('DELETE FROM system_requests; DELETE FROM system_rules');
+  db.sqlite.exec(
+    'DELETE FROM system_requests; DELETE FROM system_rules; DELETE FROM system_actions',
+  );
   ensureSession(db, 'sess-shop', { cwd: shop });
   db.update(t.sessions).set({ status: 'busy' }).where(eq(t.sessions.id, 'sess-shop')).run();
 });
 
 /** The person and their app, as soon as something waits. */
-async function person(allow: boolean, outcome: 'done' | 'failed' = 'done') {
+async function person(
+  allow: boolean,
+  outcome: 'done' | 'failed' = 'done',
+  output: string | null = null,
+) {
   for (let i = 0; i < 200; i++) {
     const [first] = waitingRequests(db);
     if (first) {
       answerRequest(db, first.id, { allow });
       const work = claimWork(db, 'here', { editor: 'auto', terminal: 'auto' });
-      if (work) endWork(db, work.id, { outcome, say: 'Zed did not open.' });
+      if (work) {
+        runs.keep(work.id, output);
+        endWork(db, work.id, { outcome, say: 'Zed did not open.', output });
+      }
       return;
     }
     await Bun.sleep(50);
@@ -72,6 +85,37 @@ async function person(allow: boolean, outcome: 'done' | 'failed' = 'done') {
 const PAGE = ['open-url', 'http://localhost:5173/cart', '--why', 'the new cart'];
 
 describe('vitrine system', () => {
+  test(
+    'run asks for a saved action by its name, and prints what it answered and nothing else',
+    async () => {
+      addSaved(db, {
+        name: 'Say hello',
+        kind: 'command',
+        about: '',
+        text: 'echo\n{to}',
+        args: [{ name: 'to', type: 'text' }],
+        sessions: true,
+        whileAway: false,
+      });
+      const list = await run('list');
+      expect(list.out).toContain('"Say hello" --arg to=<text>');
+      expect(list.out).not.toContain('echo');
+      const asks = ['run', 'say hello', '--arg', 'to=a=b', '--why', 'x'];
+      const [done] = await Promise.all([run(...asks), person(true, 'done', 'hello\na=b')]);
+      expect(done).toMatchObject({ code: 0, out: 'hello\na=b\n' });
+      const other = await run('run', 'Nothing', '--why', 'x');
+      expect(other.code).toBe(1);
+      expect(other.err).toContain('vitrine system list');
+    },
+    forRuns(4),
+  );
+
+  test('run takes its inputs as name=value, each once', () => {
+    expect(valuesOf(['a=1=2', 'b='])).toEqual({ a: '1=2', b: '' });
+    for (const bad of [['a'], ['=1'], ['a=1', 'a=2']]) expect(() => valuesOf(bad)).toThrow('--arg');
+    expect(offeredLine({ name: 'A "b"', args: [] })).toBe('"A \\"b\\""');
+  });
+
   test(
     'asks, waits for the person and says how it ended',
     async () => {
@@ -159,6 +203,7 @@ describe('vitrine system', () => {
       'open-url',
       'open-folder',
       'show-file',
+      'run',
       'list',
       'log',
       'cancel',

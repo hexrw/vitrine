@@ -1,5 +1,6 @@
 // vitrine system: a session asks the owner's desktop app to open a page, its own folder or a file
-// of it (docs/desktop.md, "What a session may ask for"). The server finds the session by its
+// of it, or to run an action the owner saved and marked for sessions (docs/desktop.md, "What a
+// session may ask for"). The server finds the session by its
 // process and the owner decides, once or for good; the app then does it, in its own process. This
 // command only asks and waits: it opens nothing, and it can allow nothing.
 //
@@ -8,6 +9,7 @@
 import { isAbsolute, resolve } from 'node:path';
 import { systemAct, systemStands, systemTarget } from '../shared/system-words.ts';
 import type {
+  OfferedAction,
   SystemAgentListResponse,
   SystemAgentRequest,
   SystemAgentResponse,
@@ -51,10 +53,29 @@ export function requestLine(r: SystemRequest): string {
   return `${r.id}  ${systemStands(r)}${why}  ${systemAct(r)}: ${systemTarget(r)}`;
 }
 
+/** A saved action in one line: its name, and what it takes. */
+export const offeredLine = ({ name, args }: OfferedAction): string =>
+  [JSON.stringify(name), ...args.map((arg) => `--arg ${arg.name}=<${arg.type}>`)].join(' ');
+
+/** `--arg key=value`, as the server takes them. */
+export function valuesOf(given: readonly string[]): Record<string, string> {
+  const values: Record<string, string> = {};
+  for (const one of given) {
+    const at = one.indexOf('=');
+    if (at < 1) die(`--arg is <input>=<value>, got '${one}'`);
+    const name = one.slice(0, at);
+    if (Object.hasOwn(values, name)) die(`--arg ${name} is given twice`);
+    values[name] = one.slice(at + 1);
+  }
+  return values;
+}
+
 /** Prints how a request that is over ended, and ends with its status. */
-function ended(r: SystemRequest): void {
+function ended(r: SystemRequest, output?: string | null): void {
   if (r.state === 'allowed' && r.outcome === 'done') {
-    console.log(`Done. ${systemAct(r)}: ${systemTarget(r)}`);
+    // A saved action's own answer stands alone, so that it can be read by a program.
+    if (output) console.log(output);
+    else console.log(`Done. ${systemAct(r)}: ${systemTarget(r)}`);
     return;
   }
   const what: Partial<Record<SystemRequest['state'], string>> = {
@@ -71,7 +92,10 @@ async function ask(input: Input, what: SystemAgentRequest): Promise<void> {
   const minutes = input.num('wait') ?? WAIT_MINUTES;
   if (minutes < 0) die('--wait is a number of minutes, 0 or more');
   const until = Date.now() + minutes * 60_000;
-  let { request, note } = await call<SystemAgentResponse>('POST', '/request', { ...what, why });
+  let { request, note, output } = await call<SystemAgentResponse>('POST', '/request', {
+    ...what,
+    why,
+  });
   const { id } = request;
   let told: string | null = null;
   const tell = (line: string | null | undefined) => {
@@ -84,9 +108,12 @@ async function ask(input: Input, what: SystemAgentRequest): Promise<void> {
   }
   while (!isOver(request) && Date.now() < until) {
     const hold = Math.min(HOLD_S, Math.max(1, Math.ceil((until - Date.now()) / 1000)));
-    ({ request, note } = await call<SystemAgentResponse>('GET', `/requests/${id}?wait=${hold}`));
+    ({ request, note, output } = await call<SystemAgentResponse>(
+      'GET',
+      `/requests/${id}?wait=${hold}`,
+    ));
   }
-  if (isOver(request)) return ended(request);
+  if (isOver(request)) return ended(request, output);
   const stands =
     request.state === 'waiting' ? 'Still waiting for the person' : 'Allowed, and not done yet';
   throw new CliError(
@@ -179,17 +206,58 @@ export const SYSTEM: CommandSpec[] = [
     },
   },
   {
+    name: 'system run',
+    group: 'run',
+    summary: 'Ask to run an action the person saved for sessions, by its name',
+    details: [
+      'The person wrote it, named it and marked it for sessions; vitrine system list names those ' +
+        'there are and what each takes. You are told its name, not what it does inside. They are ' +
+        'asked with the name and every value you give, and may allow it once, or for this session ' +
+        'or its project as long as they do not change it. What it answers is printed.',
+      'For what no saved action does, ask the person to save one (Settings, Desktop app, Actions); ' +
+        'never run osascript, shortcuts or gdbus yourself in its place.',
+      EXITS,
+    ],
+    args: [{ name: 'name', help: 'as vitrine system list prints it' }],
+    options: [
+      {
+        name: 'arg',
+        type: 'string',
+        metavar: 'INPUT=VALUE',
+        multiple: true,
+        help: 'one of its inputs; all of them are needed',
+      },
+      WHY,
+      WAIT,
+    ],
+    examples: [
+      'vitrine system run "Show a folder in Finder" --arg folder=/tmp/out --why "the exports"',
+    ],
+    run: (input) =>
+      ask(input, {
+        action: 'run',
+        target: input.str('name'),
+        values: valuesOf(input.strs('arg')),
+      }),
+  },
+  {
     name: 'system list',
     group: 'run',
-    summary: 'What this session asked for, the newest first, and where each stands',
+    summary: 'What this session asked for, the newest first, and the saved actions it may ask for',
     details: [EXITS],
     options: [JSON_OPTION],
     examples: ['vitrine system list'],
     run: async (input) => {
-      const { requests } = await call<SystemAgentListResponse>('GET', '/requests');
-      if (input.flag('json')) console.log(JSON.stringify(requests, null, 2));
-      else if (requests.length === 0) console.log('This session asked for nothing yet.');
-      else for (const request of requests) console.log(requestLine(request));
+      const { requests, actions = [] } = await call<SystemAgentListResponse>('GET', '/requests');
+      if (input.flag('json')) {
+        console.log(JSON.stringify({ requests, actions }, null, 2));
+        return;
+      }
+      if (requests.length === 0) console.log('This session asked for nothing yet.');
+      for (const request of requests) console.log(requestLine(request));
+      if (actions.length === 0) return;
+      console.log('\nSaved actions the person lets sessions ask for (vitrine system run):');
+      for (const action of actions) console.log(`  ${offeredLine(action)}`);
     },
   },
   {
@@ -201,9 +269,9 @@ export const SYSTEM: CommandSpec[] = [
     examples: ['vitrine system log 01a2bf08-7d9b-7000-a9c5-3376123526b8'],
     run: async (input) => {
       const id = encodeURIComponent(input.str('id') ?? '');
-      const { request, note } = await call<SystemAgentResponse>('GET', `/requests/${id}`);
-      if (input.flag('json')) console.log(JSON.stringify(request, null, 2));
-      else console.log([requestLine(request), note].filter(Boolean).join('\n'));
+      const { request, note, output } = await call<SystemAgentResponse>('GET', `/requests/${id}`);
+      if (input.flag('json')) console.log(JSON.stringify({ ...request, output }, null, 2));
+      else console.log([requestLine(request), note, output].filter(Boolean).join('\n'));
     },
   },
   {

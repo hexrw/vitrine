@@ -21,7 +21,7 @@ import { desktopRoutes } from '../src/server/desktop-routes.ts';
 import { NO_APP_RUNS_NONE, SERVER_RUNS_NONE, savedRoutes } from '../src/server/saved-routes.ts';
 import { OUTPUT_MAX, RUNS_MAX, SavedRuns, TAKEN_WITHIN_MS } from '../src/server/saved-runs.ts';
 import { systemRoutes } from '../src/server/system-routes.ts';
-import type { DesktopWorkResponse, SavedAction } from '../src/shared/types.ts';
+import type { DesktopWorkResponse, SavedAction, SavedWork } from '../src/shared/types.ts';
 import { deviceRequest } from './device-request.ts';
 
 const dir = realpathSync(mkdtempSync(join(tmpdir(), 'vsvr-')));
@@ -225,7 +225,7 @@ describe('the owner', () => {
 });
 
 describe('a run', () => {
-  const work = { kind: 'command', text: 'id', args: [], session: false } as const;
+  const work: SavedWork = { kind: 'command', text: 'id', args: [], session: false };
 
   test('that nobody took, or that went silent, has failed and never starts later', () => {
     const lost = runs.start(work);

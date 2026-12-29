@@ -49,7 +49,7 @@ const ORDER = [
   'classify', 'compact', 'compact path', 'wake', 'remind', 'routine', 'suggest',
   'access', 'vault run', 'vault code', 'vault find', 'vault list', 'vault get', 'vault add',
   'mail boxes', 'mail folders', 'mail list', 'mail search', 'mail read', 'mail code', 'mail link',
-  'system open-url', 'system open-folder', 'system show-file', 'system list', 'system log', 'system cancel',
+  'system open-url', 'system open-folder', 'system show-file', 'system run', 'system list', 'system log', 'system cancel',
   'master status', 'master on', 'master off',
   'session list', 'session new', 'session attach', 'session prompt', 'session keys',
   'session wait', 'session read', 'session stop', 'session sleep', 'session archive', 'session unarchive', 'session switch', 'session branch', 'session ask', 'session wake', 'session rename', 'session rm',
