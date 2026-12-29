@@ -8,7 +8,7 @@ keywords: [scheduling, settings, preferences, options, wake-ups, routines, remin
 
 Open **Settings** (at the foot of the sidebar), choose **Scheduling** (Advanced mode), or type a setting's name in **Search settings**. A setting changed from its default shows a way back to it. From a terminal: `vitrine settings set <key> <value>`.
 
-- **Let Vitrine wake and start sessions by itself** (`schedulerRuns`): Off: no session is woken at the time it asked for; each wake-up due is held, with its note in the Inbox, until you wake the session or cancel it. No routine runs at its time either (Run now still does). Default: on. Only you change it.
+- **Let Vitrine wake and start sessions by itself** (`schedulerRuns`): Off: no session is woken at the time it asked for, and nothing a session waits for is looked at; each wake-up due is held, with its note in the Inbox, until you wake the session or cancel it. No routine runs at its time either (Run now still does). Default: on. Only you change it.
 - **Wake-ups pending per session** (`wakePendingPerSession`): How many wake-ups one session may have waiting at once. A branch its own wake-up made counts with it. Default: 3 wake-ups. Takes 1 to 20 wake-ups. Only you change it.
 - **Wake-ups per session per day** (`wakePerSessionDay`): How many wake-ups one session may set in a day. A branch its own wake-up made counts with it. Default: 12 wake-ups. Takes 1 to 100 wake-ups. Only you change it.
 - **Wake-ups per day, all sessions** (`wakePerDay`): How many wake-ups all sessions together may set in a day. Default: 40 wake-ups. Takes 1 to 500 wake-ups. Only you change it.

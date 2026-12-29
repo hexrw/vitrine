@@ -1,9 +1,9 @@
 ---
 title: Wake-ups a session sets itself
-summary: How a session asks to be woken later to carry on, where you see its wake-ups, and how to wake it now or cancel.
+summary: How a session asks to be woken later, at a time or once something has happened, where you see its wake-ups, and how to wake it now or cancel.
 section: Reminders, routines and wake-ups
 order: 730
-keywords: [wake-up, wake up later, scheduled wake, vitrine wake, woken as a branch, check later, ci, deploy, timer, cancel wake, wake now]
+keywords: [wake-up, wake up later, scheduled wake, vitrine wake, woken as a branch, check later, ci, deploy, timer, cancel wake, wake now, wait for, waits for, wait for ci, pull request checks, wait for a file, wait for another session, wake-check, check command, last look]
 ---
 
 A session Vitrine runs can ask to be woken later with a note to itself, end its turn, and carry on then in the same conversation: to check a CI run, a deploy, a review, or a limit that resets at a known time.
@@ -16,6 +16,26 @@ A session Vitrine runs can ask to be woken later with a note to itself, end its 
 - On the **Calendar**, the **Wake-ups** layer.
 
 At the time, Vitrine types the note into the session, marked as its own wake-up, never as your words. It waits while the session works or holds your unsent text, and never types over a question it asks you.
+
+## Waiting for something to happen
+
+In place of a time, a session can wait for a thing. Vitrine looks by itself, no model runs and nothing of your plan is spent until it has happened:
+
+| It waits for | Vitrine looks |
+|---|---|
+| a pull request's checks to end, its merge, or a new comment on it; one CI run | once a minute, with your own `gh` or `glab` login |
+| another of your sessions to rest, to end, or to ask a question | every few seconds |
+| a file in its folder to appear or to change | every few seconds |
+| a command to succeed | every minute, less often as time goes on |
+
+- Its line in the Sessions list says so: "Waits for the checks of pull request 12, until 03:00". The mark says until when.
+- **Scheduled** on its page has what the last look saw, and **Cancel what it waits for**.
+- Every wait has a last moment, 12 hours unless the session says otherwise and 7 days at most. If the thing has not happened by then, the session is woken anyway and told so, and your Inbox says **Waited for nothing**.
+- It counts as one wake-up, however long it waits.
+
+You can ask for it in your own words: "wait until the checks of pull request 12 have ended, then fix what failed".
+
+A command a session wants to wait on is asked about like any other command it runs, because Vitrine then runs it again and again by itself: in the session's folder, for at most 20 seconds each time. Vitrine refuses commands that delete folders, touch credentials or run as another user, those on your own **Never** list, and Claude itself.
 
 ## Woken as a branch
 

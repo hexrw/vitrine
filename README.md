@@ -113,7 +113,7 @@ Allow rules in `permissions.allow`, so a session does these without a permission
 | Allow rule | Lets a session |
 |---|---|
 | `Bash(vitrine compact *)` | Compact itself with a handoff ([Self-compaction](#self-compaction)) |
-| `Bash(vitrine wake *)` | Ask to be woken later ([Wake-ups](#wake-ups)) |
+| `Bash(vitrine wake *)` | Ask to be woken later ([Wake-ups](#wake-ups)). `vitrine wake-check`, which has Vitrine run a command, has no rule |
 | `Bash(vitrine session sleep *)` | Put itself to sleep once its turn has ended; the command takes no other session |
 | `Bash(vitrine session archive --why *)` | Archive itself once its turn has ended; `--why` is refused with another session's id, and `session archive <id>` and `session stop` have no rule |
 | `Bash(vitrine remind *)` | Set a reminder for you |
@@ -144,7 +144,7 @@ What Vitrine runs on your Claude plan, through your own `claude` login. Every se
 | The master agent, a chat about all your sessions | **Master** (Master): on, with Sonnet. **Master acts**: When spoken to. **Check-ins**: off | Only a few notes from a conversation when you start a new one (about $0.001) | **Master daily limit**: $3 |
 | Ask: a question to a session that adds nothing to its conversation | **Spend per question** and **Spend per day, all questions** (Sessions) | No, only when you ask one | $1 a question, $5 a day |
 | Carries on a session that the computer's sleep stopped in the middle of an answer | **Carry on after the Mac slept** (Scheduling): Only while the cache is still valid | Yes, one prompt | **Spend per wake-up**: $5 |
-| Wake-ups: a session asks to be woken later and goes on then | **Let Vitrine wake and start sessions by itself** (Scheduling): on | Yes, when a session has set one. It needs no permission prompt for that | 5 in a row, 12 a session a day, 40 a day in all; $5 each, $25 a day |
+| Wake-ups: a session asks to be woken later, at a time or once something has happened, and goes on then | **Let Vitrine wake and start sessions by itself** (Scheduling): on | Yes, when a session has set one. It needs no permission prompt for that, but for one that waits on a command (`vitrine wake-check`) | 5 in a row, 12 a session a day, 40 a day in all; $5 each, $25 a day |
 | Routines: sessions on a schedule | The same setting: on | Only routines you added or accepted; a new install has none | 30 runs a day, 60 minutes and $5 a run, the same $25 a day |
 | Audits once a month what Claude Code is told here: your instructions and skills, and those of the three projects you use most, with Sonnet. It changes nothing | **Prompt audit** (Improvements): on | Yes, once a calendar month, the first time about ten minutes after the server starts | $1.50 a folder, $5 an audit, less what the week's reviews spent |
 | Reviews the improvements that sessions suggest | **Review suggestions** (Improvements): off, with Opus | Only once you turn it on | $1.50 a batch, 4 batches and $5 a week |
@@ -324,11 +324,15 @@ A session Vitrine runs can ask to be woken later with a note to itself, end its 
 ```bash
 vitrine wake --in 2h "Check whether the deploy of PR 412 finished; if green, run the smoke check"
 vitrine wake --at "tomorrow 9:00" "The API limit has reset: rerun the import"
+vitrine wake --when-pr 412 "Fix the failed checks; if green, ask for a review"
+vitrine wake-check "test -s out/report.csv" "Read the report"
 vitrine wake --list            # this session's; --all for every session's
 vitrine wake --cancel w-3f2a9c1d
 ```
 
 The answer tells the session how large its context is, whether its prompt cache will still be alive then and what the wake will read again at list price. A wake inside the cache's life keeps the session up; a later one puts it to sleep when its turn ends; a context over the costly-send threshold (Settings, Sessions) is compacted first, the note kept in the handoff. `--as same|compacted|fresh|branch` chooses otherwise (fresh: a new session in the same folder gets the note and the handoff; branch: a copy of the session made at the time gets the note and does the work, and the session itself is neither woken nor made longer).
+
+In place of a time it can wait for something to happen: a pull request's checks, merge or comment (`--when-pr`), a CI run (`--when-run`), a file (`--when-file`), another session (`--when-session`), or a command that exits 0 (`vitrine wake-check`, which asks for permission like any command). Vitrine looks by itself and no model runs meanwhile; at the last moment (`--by`, 12 hours without it) the session is woken anyway and told it did not happen.
 
 At the time Vitrine types the note into the session, marked as its own wake-up, never as yours: it waits for a session that works or holds your draft and never types over a question it asks you. The Sessions list shows a clock and the time on the session's row and what the wake will re-read in its bar; the session's page has a Scheduled block; Wake now and Cancel are in its menus and the palette. A wake-up that cannot be delivered (a cap, scheduling off, the Mac asleep for over a week, the session open elsewhere) waits for you, its note in the Inbox. Caps and the switch are in Settings, Scheduling: 3 pending per session, 12 a day per session and 40 for all, at least 5 minutes ahead and at most 30 days, 5 in a row without a word from you, $5 per wake-up and $25 a day at list price, 3 woken sessions working at once. Only you change them; sessions cannot. Wake-ups run only while this Mac is awake. A session Vitrine does not run cannot be woken; `--remind-owner` puts its note in your Inbox at the time. How it works: [docs/scheduling.md](docs/scheduling.md).
 
