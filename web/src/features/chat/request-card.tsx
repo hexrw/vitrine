@@ -116,6 +116,8 @@ interface AnswerRoute {
   note?: ReactNode;
   /** How many requests wait on the owner, this one included. */
   waiting?: number;
+  /** The session's folder: a file in it is named from there. */
+  cwd?: string | null;
 }
 const ROUTE = createContext<AnswerRoute>({});
 
@@ -417,7 +419,7 @@ function ReadOn({ reading, keyed }: { reading: ReturnType<typeof useReading>; ke
         }}
       >
         <ArrowDown aria-hidden="true" /> {CARD.readOn}
-        {keyed && <CardKeyHint />}
+        {keyed && <CardKeyHint plain />}
       </Button>
       <span className="text-muted-foreground">{CARD.moreBelow}</span>
     </p>
@@ -497,12 +499,22 @@ function AskedEdit({
   onDrawn: () => void;
 }) {
   const inSheet = useInCardSheet();
+  const { cwd } = useContext(ROUTE);
   const { box, measure, cut, more } = reading;
+  const inside = cwd ? `${cwd.replace(/\/+$/, '')}/` : null;
   return (
     <div className="grid min-w-0 gap-1">
       <figure className="code-block" data-code-block="" data-diff="">
-        <figcaption className="code-head">
-          <span>{editLine(edit)}</span>
+        <figcaption className="code-head items-baseline">
+          {/* The file, whole: from the session's folder, or its full path outside it. */}
+          <span
+            data-asked-path=""
+            title={path}
+            className="whitespace-normal! font-mono text-foreground [overflow-wrap:anywhere]"
+          >
+            {inside && path.startsWith(inside) ? path.slice(inside.length) : path}
+          </span>
+          <span className="shrink-0 pr-2">{editLine(edit)}</span>
         </figcaption>
         <div className="relative min-w-0">
           <div
@@ -564,8 +576,10 @@ function PermissionCard({ request }: { request: ChatRequest }) {
   const inSheet = useInCardSheet();
   // Said after the title, it wraps there and is whole: nothing of it is left to scroll to.
   const reason = inSheet ? null : cardReason(request);
+  // An edit's file is the head of its diff, whole.
+  const diff = request.edit && !changesNothing(request.edit) ? request.edit : null;
   const part = unreadPart(request, {
-    target: target.read,
+    target: diff !== null || target.read,
     edit: edit.read,
     detail: reason !== null || detail.read,
   });
@@ -608,7 +622,7 @@ function PermissionCard({ request }: { request: ChatRequest }) {
   return (
     <Frame request={request} reason={reason}>
       <AutoLine request={request} pending={pending} onAccept={() => void send({ kind: 'allow' })} />
-      {request.target && (
+      {request.target && diff === null && (
         <Asked code reading={target} keyed={reads && unread === target}>
           {request.target}
         </Asked>
@@ -623,16 +637,16 @@ function PermissionCard({ request }: { request: ChatRequest }) {
           {CARD.edit.none}
         </p>
       )}
-      {request.edit && !changesNothing(request.edit) && (
+      {diff && (
         <AskedEdit
-          edit={request.edit}
+          edit={diff}
           path={request.target ?? ''}
           reading={edit}
           keyed={reads && unread === edit}
           onDrawn={onDrawn}
         />
       )}
-      {request.edit?.all && !changesNothing(request.edit) && (
+      {diff?.all && (
         <p data-edit-all="" className="text-muted-foreground text-xs">
           {CARD.edit.all}
         </p>
@@ -701,7 +715,7 @@ function AlwaysButton({
       disabled={pending}
       title={[words.label, words.where].filter(Boolean).join(', ')}
       aria-describedby={words.where ? id : undefined}
-      className="h-auto min-h-8 max-w-full justify-start whitespace-normal py-1 text-left phone:w-full"
+      className="h-auto min-h-8 max-w-full justify-start whitespace-normal py-0.5 text-left phone:w-full phone:py-1"
       onClick={() => void send({ kind: 'always', suggestion: s.index })}
     >
       <span className="grid min-w-0 text-left">
@@ -756,7 +770,7 @@ function OptionRow({
       <span
         className={cn(
           'grid min-w-0 flex-1 gap-0.5',
-          columns && '@lg:grid-cols-[minmax(0,13rem)_minmax(0,1fr)] @lg:items-baseline @lg:gap-x-4',
+          columns && '@lg:grid-cols-[minmax(0,16rem)_minmax(0,1fr)] @lg:items-baseline @lg:gap-x-4',
         )}
       >
         <span
@@ -1177,10 +1191,13 @@ export function RequestCard({
   onAnswered,
   note,
   waiting,
+  cwd,
   keyed = null,
 }: {
   request: ChatRequest;
   className?: string;
+  /** The session's folder, where the caller knows it. */
+  cwd?: string | null;
   /** ⌘Enter presses its main button, which shows the key (the chat in view); told what it does. */
   keyed?: ((says: CardKeySays | null) => void) | null;
   /** How many requests of its session wait, this one included: past one the card says 1 of N. */
@@ -1203,9 +1220,9 @@ export function RequestCard({
       <PermissionCard key={request.id} request={request} />
     );
   const card =
-    onAnswer || onAnswered || note || waiting ? (
+    onAnswer || onAnswered || note || waiting || cwd ? (
       <ROUTE.Provider
-        value={{ onAnswer: onAnswer ?? null, onAnswered: onAnswered ?? null, note, waiting }}
+        value={{ onAnswer: onAnswer ?? null, onAnswered: onAnswered ?? null, note, waiting, cwd }}
       >
         {inner}
       </ROUTE.Provider>

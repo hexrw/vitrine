@@ -15,7 +15,7 @@ import { cn } from '@/lib/utils';
 const TONE = {
   plain: 'border-card-edge bg-card px-3',
   waiting:
-    'relative border-input bg-popover pr-3 pl-(--chat-gutter) text-popover-foreground shadow-(--lift-shadow)',
+    'relative border-(--waiting-edge) bg-popover pr-3 pl-(--chat-gutter) text-popover-foreground shadow-(--lift-shadow)',
 } as const;
 
 export function CardFrame({

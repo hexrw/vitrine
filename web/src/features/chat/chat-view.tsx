@@ -1166,6 +1166,7 @@ export default function ChatView({
             <RequestCard
               request={card.request}
               waiting={live?.sdk?.pending}
+              cwd={cwd}
               // On the Sessions page, whose keys these are; never under the terminal.
               keyed={active && labelled ? setCardKey : null}
             />

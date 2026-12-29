@@ -15,6 +15,7 @@ import { CARD_KEY_AFTER_MS, type CardFocus, pressesCard } from '@/lib/card-key';
 import type { CardKeySays } from '@/lib/chat-cards';
 import { isTyping } from '@/lib/keys';
 import { keyHint } from '@/lib/row-menu';
+import { cn } from '@/lib/utils';
 
 /**
  * Given where the card shown answers the key: the chat of the Sessions page, while it is in view,
@@ -143,11 +144,14 @@ export function OptionKeyHint({ n }: { n: number }) {
   );
 }
 
-/** The key, on the button it presses; nothing where it does not answer. */
-export function CardKeyHint() {
+/** The key, on the button it presses (`plain`: not a filled one); nothing where it does not answer. */
+export function CardKeyHint({ plain = false }: { plain?: boolean }) {
   if (!useContext(CardKeyed)) return null;
   return (
-    <Kbd aria-hidden="true" className="-mr-1 bg-black/20 text-current phone:hidden">
+    <Kbd
+      aria-hidden="true"
+      className={cn('phone:hidden', !plain && '-mr-1 bg-black/20 text-current')}
+    >
       {cardKeyShown()}
     </Kbd>
   );
