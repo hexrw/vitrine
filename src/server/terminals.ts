@@ -159,6 +159,7 @@ import { AT_PREFIX, atTarget } from './link/paths.ts';
 import { MAIL_PREFIX, mailAgentRoutes } from './mail-agent-routes.ts';
 import { MASTER_PREFIX, MASTER_STREAM, masterRoutes } from './master/routes.ts';
 import type { Master } from './master/service.ts';
+import { masterTalkRoutes, TALK_PREFIX } from './master/talk-routes.ts';
 import type { MoveIn } from './move/in.ts';
 import type { MoveOut } from './move/out.ts';
 import { isMovePath, moveRoutes } from './move/routes.ts';
@@ -443,7 +444,9 @@ export class TerminalBridge {
     }
     if (
       this.#options.master !== undefined &&
-      (path === MASTER_PREFIX || path.startsWith(`${MASTER_PREFIX}/`))
+      (path === MASTER_PREFIX ||
+        path.startsWith(`${MASTER_PREFIX}/`) ||
+        path.startsWith(`${TALK_PREFIX}/`))
     ) {
       return true;
     }
@@ -998,7 +1001,13 @@ export class TerminalBridge {
     // The helper: its conversation, answers streamed, its changes undone (src/server/helper/).
     if (this.#options.helper) helperRoutes(app, this.#options.helper, jsonBody);
     // The master agent: its chat, cards pressed, Send as mine (src/server/master/).
-    if (this.#options.master) masterRoutes(app, this.#options.master, jsonBody);
+    if (this.#options.master) {
+      masterRoutes(app, this.#options.master, jsonBody);
+      // `vitrine master tell` and `ask`: what a session writes to it; a command only.
+      masterTalkRoutes(app, this.#options.master.talks, jsonBody, {
+        findSession: this.#options.vaultFindSession,
+      });
+    }
     // The improvements' reviewer: a batch started by the owner (src/server/improve/).
     if (this.#options.improve) improveRoutes(app, this.#options.improve, this.#options.audit);
     // Settings' Jira connections: they take an API token, so they sit behind these checks.

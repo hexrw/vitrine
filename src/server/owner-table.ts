@@ -196,6 +196,11 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     ['POST', '/api/system/agent/request'],
     ['POST', '/api/system/agent/requests/:id/cancel'],
   ),
+  ...session(
+    'vitrine master tell and ask: the route finds the session; it writes as itself and takes its own answers',
+    ['POST', '/api/master-talk/messages'],
+    ['POST', '/api/master-talk/messages/:id/take'],
+  ),
   ...session('vitrine mcp: a tool of an app in the session’s scope, checked, capped and recorded', [
     'POST',
     '/api/composio/agent/call',

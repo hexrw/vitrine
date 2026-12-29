@@ -258,15 +258,18 @@ export function markCut(db: Db, now: number): number {
     .all().length;
 }
 
-/** What the master spent since `since` (list price), and how many answers. */
+/**
+ * What the master spent since `since` (list price), its answers to sessions included, and how many
+ * answers it wrote in its own chat.
+ */
 export function spentSince(db: Db, since: number): { costUsd: number; messages: number } {
   const row = db
     .select({
       cost: sql<number>`coalesce(sum(${t.masterMessages.costUsd}), 0)`,
-      n: sql<number>`count(*)`,
+      n: sql<number>`coalesce(sum(${t.masterMessages.role} = 'master'), 0)`,
     })
     .from(t.masterMessages)
-    .where(and(eq(t.masterMessages.role, 'master'), gte(t.masterMessages.createdAt, since)))
+    .where(gte(t.masterMessages.createdAt, since))
     .get();
   return { costUsd: Number(row?.cost ?? 0), messages: Number(row?.n ?? 0) };
 }
@@ -274,6 +277,21 @@ export function spentSince(db: Db, since: number): { costUsd: number; messages: 
 /** The messages of a conversation after `since`, for the note in front of the next turn. */
 export function messagesSince(db: Db, conversationId: string, since: number): MasterMessage[] {
   return messagesOf(db, conversationId).filter((m) => m.at > since);
+}
+
+/**
+ * What sessions wrote to the master since `since` (talk.ts), in whichever of its conversations it
+ * was posted, oldest first; without their cards.
+ */
+export function talkSince(db: Db, since: number): MasterMessage[] {
+  return db
+    .select()
+    .from(t.masterMessages)
+    .where(and(eq(t.masterMessages.role, 'event'), gte(t.masterMessages.createdAt, since)))
+    .orderBy(t.masterMessages.createdAt, t.masterMessages.id)
+    .all()
+    .map((row) => toMessage(row, []))
+    .filter((m) => !!m.note?.talk);
 }
 
 /**
@@ -615,7 +633,8 @@ export function addAction(
     title: string | null;
     text?: string | null;
     why?: string | null;
-    approvedBy: DecidedBy | 'owner' | 'undo';
+    /** session: what a session did itself, a message it wrote to the master. */
+    approvedBy: DecidedBy | 'owner' | 'undo' | 'session';
     outcome: string;
     undo?: Undo | null;
     now: number;

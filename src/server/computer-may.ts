@@ -371,6 +371,7 @@ export const RELAY_MAY: readonly RelayRow[] = [
     rules: [
       ['all', '/api/master'],
       ['all', '/api/master/*'],
+      ['all', '/api/master-talk/*'],
       ['all', '/api/helper'],
       ['all', '/api/helper/*'],
       ['all', '/api/improve/*'],

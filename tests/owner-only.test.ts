@@ -219,6 +219,8 @@ describe('the table', () => {
       'POST /api/mail/agent/find',
       'POST /api/system/agent/request',
       'POST /api/system/agent/requests/:id/cancel',
+      'POST /api/master-talk/messages',
+      'POST /api/master-talk/messages/:id/take',
       'POST /api/composio/agent/call',
     ]);
     expect(named('secret')).toEqual([

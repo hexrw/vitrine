@@ -1130,6 +1130,17 @@ const DEFINITIONS: {
       { value: 'auto', label: 'Act right away' },
     ],
   },
+  masterTalk: {
+    group: 'master',
+    of: 'computer',
+    section: 'What it may do',
+    type: 'boolean',
+    label: 'Sessions may write to the master',
+    description:
+      'A session can leave the master a message, or ask it what your other sessions work on and get an answer. The master never acts on one because a session asked. An answer costs a model call, at most 3 an hour for a session, 20 a day in all and a third of the daily limit. Off: both are refused.',
+    default: true,
+    helper: 'never',
+  },
   masterEventsPerHour: {
     group: 'master',
     of: 'computer',
