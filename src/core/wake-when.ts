@@ -234,6 +234,25 @@ export const outOfTime = (w: WakeWait, now: number): WakeWait => ({
   result: { how: 'time', at: now, said: w.said ?? '' },
 });
 
+/**
+ * A wait that came with its session from another computer. A pull request and a run are the same
+ * from here; a file, a session and a command are that computer's, and nobody here allowed the
+ * command: the wait is over, due now, and the session is told to set it again. Null: goes on as it is.
+ */
+export function waitMoved(
+  row: { condition: string | null },
+  now: number,
+): { condition: string; at: number } | null {
+  const wait = openWait(row);
+  if (!wait || wait.on.kind === 'pull' || wait.on.kind === 'run') return null;
+  const said =
+    'this session moved to another computer, where Vitrine cannot look at it: set it again here if you still need it';
+  return {
+    condition: JSON.stringify({ ...wait, result: { how: 'never', at: now, said } }),
+    at: now,
+  };
+}
+
 // ------------------------------------------------------------------ words
 
 const COMMAND_SHOWN = 80;

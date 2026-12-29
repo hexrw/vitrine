@@ -34,6 +34,7 @@ import {
   saidLine,
   type WakeOn,
   type WakeWait,
+  waitMoved,
   waitWords,
   wakeWords,
 } from '../src/core/wake-when.ts';
@@ -121,6 +122,17 @@ describe('the stored form', () => {
       expect(readWait({ condition })).toBeNull();
     }
   });
+});
+
+test('come from another computer, a command never runs here; a pull request is waited for on', () => {
+  expect(waitMoved({ condition: null }, NOW)).toBeNull();
+  expect(waitMoved({ condition: JSON.stringify(wait()) }, NOW)).toBeNull();
+  const over = waitMoved({ condition: JSON.stringify(wait(CHECK)) }, NOW);
+  expect(over?.at).toBe(NOW);
+  expect(openWait({ condition: over?.condition ?? null })).toBeNull();
+  expect(wakeWords({ condition: over?.condition ?? null, note: 'x' }, clock)).toContain(
+    'this session moved to another computer',
+  );
 });
 
 describe('how often it is looked at', () => {

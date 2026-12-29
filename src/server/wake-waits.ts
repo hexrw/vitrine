@@ -53,13 +53,20 @@ export class WakeWaits {
   readonly #o: WakeWaitsOptions;
   readonly #look: typeof lookAt;
   readonly #looking = new Map<string, Promise<void>>();
+  readonly #stopping = new AbortController();
 
   constructor(options: WakeWaitsOptions) {
     this.#o = options;
     this.#look = options.look ?? lookAt;
   }
 
-  /** Waits for the looks under way (tests, and stopping). */
+  /** The server stops: the looks under way are stopped and forgotten; the next server makes them. */
+  async stop(): Promise<void> {
+    this.#stopping.abort();
+    await this.settle();
+  }
+
+  /** Waits for the looks under way (tests). */
   async settle(): Promise<void> {
     await Promise.allSettled(this.#looking.values());
   }
@@ -100,6 +107,7 @@ export class WakeWaits {
     const sessionId = row?.claudeSessionId ?? entry.sessionId;
     return this.#look(wait.on, folder, {
       self: { sessionId, terminal: entry.targetId },
+      signal: this.#stopping.signal,
       session: (id) =>
         t.byId && sessionNow(getHosted(db, id), t.byId.get(id) ?? null, live(), t.now),
       // Whatever it asks of this server is the session's asking, not the owner's.
@@ -108,6 +116,7 @@ export class WakeWaits {
   }
 
   #seen(entry: ScheduleRow, wait: WakeWait, look: Look): boolean {
+    if (this.#stopping.signal.aborted) return false;
     const after = afterLook(wait, look, this.#o.now());
     const same = after.said === wait.said && after.trouble === wait.trouble;
     // A file or a session is looked at every tick: a look that saw nothing new is not kept.

@@ -36,6 +36,8 @@ export interface LookDeps {
   run?: typeof runCommand;
   env?: Record<string, string | undefined>;
   which?: (tool: string, path?: string) => string | null;
+  /** Stops the look: the server is stopping. */
+  signal?: AbortSignal;
   /** The check's process, from its start until it and what it left running are gone. */
   started?: (pid: number) => () => void;
 }
@@ -97,6 +99,7 @@ async function commandLook(
       env: checkEnv(deps.env ?? process.env, on.path, deps.self),
       timeoutMs: LOOK_LIMIT_MS,
       maxBytes: 1 << 20,
+      ...(deps.signal ? { signal: deps.signal } : {}),
       onStart: (pid) => {
         group.pid = pid;
         over = deps.started?.(pid) ?? over;
@@ -202,7 +205,7 @@ const NOW_WORDS: Record<SessionNow, string> = {
   starting: 'it is starting',
   sleeping: 'it does not run: it ended or sleeps',
   archived: 'it is archived',
-  gone: 'it was removed',
+  gone: 'it is no longer among the sessions here',
 };
 const HOLDS: Record<Extract<WakeOn, { kind: 'session' }>['goal'], readonly SessionNow[]> = {
   idle: ['idle', 'sleeping', 'archived', 'gone'],
@@ -233,6 +236,7 @@ async function forgeLook(on: ForgeAsk, folder: string, deps: LookDeps): Promise<
     env: toolEnv(),
     timeoutMs: LOOK_LIMIT_MS,
     maxBytes: 4 << 20,
+    ...(deps.signal ? { signal: deps.signal } : {}),
   });
   if (ran.failed)
     return { is: 'trouble', said: `${tool.command} could not be started: ${ran.failed}` };

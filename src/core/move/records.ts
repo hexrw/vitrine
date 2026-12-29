@@ -30,6 +30,7 @@ import { cancelEntry, OPEN_STATES } from '../schedule-store.ts';
 import * as t from '../schema.ts';
 import { createGroup, listGroups, setMembers } from '../session-groups.ts';
 import { getSettings } from '../settings.ts';
+import { waitMoved } from '../wake-when.ts';
 import {
   linkSessionPullRequest,
   linkSessionWorkItem,
@@ -679,7 +680,17 @@ function importRows(
   put(
     db,
     'schedules',
-    of('schedules').map((row) => ({ ...row, state: 'held', why: 'elsewhere', updated_at: now })),
+    of('schedules').map((row) => {
+      const { condition } = row;
+      const over = waitMoved({ condition: typeof condition === 'string' ? condition : null }, now);
+      return {
+        ...row,
+        state: 'held',
+        why: 'elsewhere',
+        updated_at: now,
+        ...(over && { condition: over.condition, next_at: over.at, rule: String(over.at) }),
+      };
+    }),
     true,
   );
   for (const table of [

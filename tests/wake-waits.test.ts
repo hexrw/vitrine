@@ -321,6 +321,34 @@ describe('over sleeps and restarts', () => {
   });
 });
 
+test('the server stops: a look under way is stopped and not kept, the next server makes it', async () => {
+  const id = waiting(hosted());
+  let stopped = false;
+  const s = new Scheduler({
+    db,
+    notify: () => {},
+    daemon,
+    now: () => clock.now,
+    spend: () => 0,
+    live: () => new Map() as never,
+    stateFile: STATE,
+    look: (_on, _folder, deps) =>
+      new Promise((done) => {
+        deps.signal?.addEventListener('abort', () => {
+          stopped = true;
+          done({ is: 'trouble', said: 'it was ended by SIGTERM' });
+        });
+      }),
+  });
+  clock.now += MINUTE;
+  await s.tick();
+  await s.stop();
+  expect(stopped).toBe(true);
+  expect(readWait(entry(id))).toMatchObject({ looks: 1, trouble: false });
+  await tick(scheduler());
+  expect(looks).toHaveLength(1);
+});
+
 describe('the owner and the session', () => {
   test('scheduling off: nothing is looked at; at its last moment it is held, told once', async () => {
     const id = waiting(hosted());

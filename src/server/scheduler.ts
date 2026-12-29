@@ -339,6 +339,7 @@ export class Scheduler {
   async stop(): Promise<void> {
     if (this.#timer) clearInterval(this.#timer);
     this.#timer = null;
+    await this.#waits.stop();
     await this.settle();
   }
 

@@ -86,6 +86,7 @@ A wake-up can wait for a thing in place of a time. No model runs meanwhile: the 
 - **What it is told.** Behind the marker: what it waited for, what was seen, and its note. What was seen is data: a commenter's login or a check's name is cut and cleaned, a comment's words are never passed on, and of another session it hears that session's state and nothing else.
 - **A file** must be in the session's folder, or in the checkout it stands in when that is a worktree of the same repository, once every link is followed, at each look.
 - **With scheduling off** nothing is looked at.
+- **A session moved to another computer** goes on waiting for a pull request or a run there. A file, another session and a check command are the first computer's (and nobody allowed the command on the second): such a wait ends on arrival, and the session is told to set it again.
 
 A check command runs later and again and again, without anyone at the prompt, so:
 
