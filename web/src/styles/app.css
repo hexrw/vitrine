@@ -1847,18 +1847,15 @@ html[data-phone]
 html[data-phone][data-phone-bar="hidden"] #main {
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }
-/* To do and the Inbox on a phone: each item the full width, its buttons (the main action first) at
-   least 44 px tall, a long session title wrapped rather than cut. Answering works in place, as at
-   the desk. */
-html[data-phone] :is([data-todo], [data-notification]) {
-  width: 100%;
-}
+/* A question or an action item with its controls (features/todo/todo-row.tsx) on a phone: its buttons
+   at least 44 px tall, a long session title wrapped rather than cut. To do's own lines are lines
+   (components/line.tsx): one height, their words cut. */
 html[data-phone]
-  :is([data-todo], [data-notification])
+  [data-todo]:where(:not([data-todo-line]))
   button:not([role="radio"], [role="checkbox"], [role="switch"]) {
   min-height: 44px;
 }
-html[data-phone] :is([data-todo], [data-notification]) .truncate {
+html[data-phone] [data-todo]:where(:not([data-todo-line])) .truncate {
   white-space: normal;
   overflow-wrap: anywhere;
 }
