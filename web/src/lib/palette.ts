@@ -17,6 +17,8 @@ export const RECENT = 8;
 
 export const PALETTE = {
   recent: 'Recently active',
+  /** What the page in view offers, by its name. */
+  onPage: (page: string) => `On this page: ${page}`,
   pages: 'Pages and actions',
   found: 'Found in everything',
   keys: 'Keyboard shortcuts',

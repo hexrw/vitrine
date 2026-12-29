@@ -1090,7 +1090,7 @@ export default function CommandPalette({
       </Gutter>
       {/* An icon the owner chose; never a letter. */}
       {entry.kind === 'session' && entry.session.icon && (
-        <IconMark {...cardMark(entry.session)} className="size-3.5" />
+        <IconMark {...cardMark(entry.session)} size="line" />
       )}
       <span className="min-w-0 flex-1 truncate">
         {entry.kind === 'session' ? titleText(entry.session) : label(entry)}
@@ -1172,7 +1172,7 @@ export default function CommandPalette({
             )}
             {!query.trim() && recent}
             {page && pageShown.length > 0 && (
-              <CommandGroup heading={page.title}>
+              <CommandGroup heading={PALETTE.onPage(page.title)}>
                 {pageShown.map((action) => (
                   <CommandItem
                     key={`page:${action.id}`}
@@ -1248,7 +1248,7 @@ export default function CommandPalette({
                           icon={h.icon}
                           label={name}
                           seed={h.claudeSessionId ?? h.id}
-                          className="size-3.5"
+                          size="line"
                         />
                       )}
                       <span className="min-w-0 flex-1 truncate">
@@ -1292,7 +1292,7 @@ export default function CommandPalette({
                       <span className="flex min-w-0 items-center gap-1">
                         <Gutter>
                           {mark?.icon ? (
-                            <IconMark {...mark} className="size-3.5" />
+                            <IconMark {...mark} size="line" />
                           ) : (
                             <FileText aria-hidden="true" />
                           )}
