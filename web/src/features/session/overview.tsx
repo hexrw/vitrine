@@ -24,6 +24,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { prNumber, RecordTitle } from '@/components/work-chips';
 import { PullRequestHover, WorkItemHover } from '@/components/work-hover';
+import { SessionAnswered } from '@/features/answers/answered-list';
 import { SessionWaitingAnswers } from '@/features/answers/waiting-answers';
 import { CardFrame } from '@/features/conversation/card-frame';
 import { ChangeIconButton } from '@/features/icons/change-icon-button';
@@ -612,6 +613,10 @@ export function Overview({
       <SessionWaitingAnswers
         sessionId={session.id}
         className="rounded-lg border bg-(--card-nested) px-3 py-2.5"
+      />
+      <SessionAnswered
+        sessionId={session.id}
+        className="rounded-lg border bg-(--card-nested) px-3 py-1.5"
       />
 
       {/* The claim, and beside it what stands behind it; then where the work is. */}

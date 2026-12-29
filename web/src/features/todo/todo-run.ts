@@ -29,6 +29,7 @@ import {
   type TodoMenuItem,
   whereLink,
 } from '@/lib/todo-menu';
+import { wantChange } from '../answers/change-wanted';
 import { useAnswerQuestion } from '../answers/use-answer-question';
 import { copyText } from '../terminal/clipboard';
 import { toastUndo } from './undo';
@@ -207,6 +208,11 @@ export function useTodoRun(change: TodoChange): TodoRunner {
         return;
       case 'reopen':
         change.reopen(r);
+        return;
+      // Its form is on its session's page, unless the page that shows it opens it there (To do).
+      case 'change':
+        wantChange(r.id);
+        void navigate({ to: '/s/$id', params: { id: item.session.id } });
         return;
       case 'default': {
         const words = defaultOf(r);
