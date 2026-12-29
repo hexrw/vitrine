@@ -205,7 +205,7 @@ test('two-line rows: the title alone, the state in words, the context, no pull r
     const meter = big.getByRole('img', { name: /^Context 571,204 of [\d,]+ tokens, \d+%$/ });
     await expect(meter).toBeVisible();
     await expect(meter).toHaveText(/^\d+%$/);
-    expect(await facts.locator('> :not(time)').count()).toBe(1);
+    expect(await facts.locator('> [data-row-warning]').count()).toBe(1);
     // Unknown: nothing, never a zero.
     await expect(row(page, FRESH).locator('[data-context-meter]')).toHaveCount(0);
     // Below the reminder: not on the row, but in its description and its tooltip.
@@ -216,7 +216,8 @@ test('two-line rows: the title alone, the state in words, the context, no pull r
     );
     await expect(calm.locator('[data-row-facts]')).toHaveAttribute('title', /Context 42,000 of /);
 
-    // The title and the facts on one line, 28 px a quiet row; no row has a fill for its state.
+    // The title and the facts on one line, 36 px a quiet card. Its fill is its icon's colour and no
+    // state's: the one that warns and the quiet one are laid on their own colour by the same share.
     const height = async (el: Locator) => Math.round((await el.boundingBox())?.height ?? 0);
     const small = row(page, SESSIONS.small.title);
     await expect(small.locator('[data-state-mark]').first()).toHaveAttribute(
@@ -224,18 +225,20 @@ test('two-line rows: the title alone, the state in words, the context, no pull r
       /^(idle|working)$/,
     );
     const two = (await small.locator('[data-line-second]:not(.sr-only)').count()) > 0;
-    expect(await height(small)).toBe(two ? 46 : 28);
-    const shade = await small.evaluate((el) => getComputedStyle(el).backgroundColor);
-    expect(shade).toBe('rgba(0, 0, 0, 0)');
+    expect(await height(small)).toBe(two ? 52 : 36);
+    const share = (el: Locator) =>
+      el.evaluate((node) => getComputedStyle(node).getPropertyValue('--session-share').trim());
+    expect(await share(small)).toBe('6%');
+    expect(await share(big)).toBe('6%');
 
-    // The age ends on the row's right edge, inside it, on every row the same.
+    // The age ends at the card's right edge, inside it, on every card the same.
     const edge = async (one: Locator) => {
       const [rowBox, timeBox] = [await one.boundingBox(), await one.locator('time').boundingBox()];
       if (!rowBox || !timeBox) throw new Error('no row');
       return Math.round(rowBox.x + rowBox.width - timeBox.x - timeBox.width);
     };
-    expect(await edge(big)).toBe(8);
-    expect(await edge(small)).toBe(8);
+    expect(await edge(big)).toBe(10);
+    expect(await edge(small)).toBe(10);
     await expect(meter).toBeInViewport();
 
     // A phone: one line each, nothing sideways.

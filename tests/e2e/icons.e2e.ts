@@ -127,9 +127,9 @@ test('marks on the rows, Change icon… by mouse and by keys, the session kept f
     const two = rowOf(page, s.two.id);
     await expect(one).toBeVisible({ timeout: 30_000 });
 
-    // No icon until one is chosen: the gutter holds the state's mark and nothing else.
+    // Until one is chosen, its letter; the state's mark stands apart from it, beside the age.
     await expect(one.locator('[data-state-mark]').first()).toBeVisible();
-    await expect(mark(one)).toHaveCount(0);
+    await expect(mark(one)).toHaveAttribute('data-icon-mark', 'default');
     const height = async () => (await one.boundingBox())?.height ?? 0;
     const before = await height();
 
@@ -144,10 +144,13 @@ test('marks on the rows, Change icon… by mouse and by keys, the session kept f
     await dialog.getByRole('radio', { name: 'Violet' }).click();
     await dialog.getByRole('button', { name: 'Save' }).click();
     await expect(dialog).toHaveCount(0);
-    // Chosen, it stands before the title at 14 px, and the row keeps its height.
+    // Chosen, it takes the letter's place at 18 px, the card takes its colour and keeps its height.
     await expect(mark(one)).toHaveAttribute('data-icon-mark', 'icon');
     const violet = await tokenColor(page, 'violet');
-    expect((await mark(one).boundingBox())?.width).toBe(14);
+    expect((await mark(one).boundingBox())?.width).toBe(18);
+    expect(await one.evaluate((el) => el.style.getPropertyValue('--session-tint'))).toBe(
+      'var(--icon-violet)',
+    );
     expect(await height()).toBe(before);
     await expect(mark(one)).toHaveCSS('color', violet);
     expect(await s.icon(s.one.id)).toEqual({ name: 'lucide:bug', color: 'violet', by: 'owner' });
@@ -218,7 +221,7 @@ test('marks on the rows, Change icon… by mouse and by keys, the session kept f
     await menu.getByRole('menuitem', { name: 'Change icon…' }).click();
     await dialog.getByRole('button', { name: 'Let the session choose' }).click();
     await expect(dialog).toHaveCount(0);
-    await expect(mark(one)).toHaveCount(0);
+    await expect(mark(one)).toHaveAttribute('data-icon-mark', 'default');
     expect(problems).toEqual([]);
   } finally {
     await s.cleanup();

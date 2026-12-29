@@ -333,9 +333,9 @@ test('a row is 44 px, 56 with a second line, which is cut and never wrapped; its
     await page.goto('/sessions');
     const row = page.locator(`[data-session-row="${made.id}"]`);
     const height = async () => Math.round((await row.boundingBox())?.height ?? 0);
-    await expect(row.locator('[data-row-facts] > :not(time)')).toHaveCount(1);
+    await expect(row.locator('[data-row-facts] > [data-row-warning]')).toHaveCount(1);
     await expect(row.locator('time')).toBeVisible();
-    await expect.poll(height).toBe(44);
+    await expect.poll(height).toBe(50);
 
     // Working, it says what it does on a second line.
     await page.unroute('**/api/hosted-sessions');
@@ -346,12 +346,12 @@ test('a row is 44 px, 56 with a second line, which is cut and never wrapped; its
       await route.fulfill({ response: res, json: body });
     });
     await page.reload();
-    await expect.poll(height).toBe(56);
+    await expect.poll(height).toBe(66);
     const state = row.locator('[data-row-state]');
     await state.evaluate((el) => {
       el.textContent = 'Rounding the totals of the export per region, one rate for every line';
     });
-    await expect.poll(height).toBe(56);
+    await expect.poll(height).toBe(66);
     expect(await sideways(page)).toBeLessThanOrEqual(0);
   } finally {
     await page.unroute('**/api/hosted-sessions');

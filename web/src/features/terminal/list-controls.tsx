@@ -172,16 +172,20 @@ export function ListControls({
     'size-7 shrink-0 text-glass-ink-soft hover:text-glass-ink data-[state=open]:bg-fill-strong data-[state=open]:text-glass-ink pointer-coarse:size-11';
   return (
     <search className="shrink-0">
-      <div data-list-bar="" className="bar relative gap-0.5 pr-1.5 pl-3 phone:pr-1">
+      <div
+        data-list-bar=""
+        className="bar relative gap-0.5 pr-1.5 pl-[1.125rem] phone:pr-1 phone:pl-4"
+      >
         <Heading
           data-page-name={Heading === 'h1' ? '' : undefined}
           tabIndex={-1}
-          className="truncate font-semibold text-sm outline-none"
+          // On a phone a page that opens with its name, large, as its own ground.
+          className="truncate font-semibold text-sm outline-none phone:font-bold phone:text-[1.375rem] phone:leading-7 phone:tracking-[-0.015em]"
         >
           {SESSIONS_PAGE}
         </Heading>
         {ready && counts.all > 0 && (
-          <span className="fact ml-1.5 shrink-0">
+          <span className="ml-1.5 shrink-0 text-muted-foreground text-xs tabular-nums phone:text-sm">
             {filtering && !filters.query ? TERMINAL.shown(shown, sessions.length) : counts.all}
           </span>
         )}

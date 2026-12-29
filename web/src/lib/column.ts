@@ -9,7 +9,7 @@ export const COLUMN_WIDTH_KEY = 'vitrine.sessions.listWidth';
 /** The rail's width in px at the usual text size: --rail-w (app.css). The column is it and the list. */
 export const RAIL_WIDTH = 56;
 /** The list's own width at the usual text size, and the bounds of a drag, in px. */
-export const COLUMN_DEFAULT = 304;
+export const COLUMN_DEFAULT = 320;
 export const COLUMN_MIN = 240;
 export const COLUMN_MAX = 416;
 
