@@ -5,6 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use percent_encoding::percent_decode_str;
 use tauri::Url;
 use tauri_plugin_global_shortcut::{Code, Modifiers, Shortcut};
 
@@ -122,7 +123,8 @@ pub fn may_load(url: &Url, address: &Url, shown: Shown) -> bool {
 pub enum NewWindow {
     /// The same Vitrine: in the app's main window, in place.
     Here,
-    /// The default browser, or the mail program.
+    /// The default browser, or the mail program: what a session wrote too, which the server only
+    /// hands out.
     Outside,
     /// Nowhere.
     Refuse,
@@ -130,7 +132,7 @@ pub enum NewWindow {
 
 pub fn new_window(url: &Url, address: &Url) -> NewWindow {
     match url.scheme() {
-        "http" if url.origin() == address.origin() => NewWindow::Here,
+        "http" if is_install(url, address) => NewWindow::Here,
         "http" | "https" | "mailto" => NewWindow::Outside,
         _ => NewWindow::Refuse,
     }
@@ -307,9 +309,23 @@ pub fn install_origin(address: &Url) -> String {
         .replace("[::1]", r"[\:\:1]")
 }
 
-/// Whether a page is the install's own.
+/// Whether an address is one of the server's pages. Under `/files/` and `/api/` it hands out what
+/// sessions wrote, stored web pages among them, on the same origin: none of that is a page of
+/// Vitrine's, however its address is spelled. Nor is a `blob:` that a page made on that origin.
 pub fn is_install(page: &Url, address: &Url) -> bool {
-    page.origin() == address.origin()
+    let path = percent_decode_str(page.path()).decode_utf8_lossy();
+    let first = path.split('/').find(|part| !part.is_empty());
+    page.scheme() == address.scheme()
+        && page.origin() == address.origin()
+        && !matches!(first, Some("files" | "api"))
+}
+
+/// Whether the main window shows a page of the server, which may ask the app for things. `document`:
+/// what the window last loaded; `now`: the address it says it is at. The second alone would not do:
+/// it is already the next page's while that is on its way and the old one still runs, and a page may
+/// change it by itself.
+pub fn shows_install(document: Option<&Url>, now: &Url, address: &Url) -> bool {
+    document.is_some_and(|it| is_install(it, address)) && is_install(now, address)
 }
 
 /// What the page is told of the folder the person chose: its whole path. None for one that is not
@@ -850,6 +866,11 @@ mod tests {
         let address = url("http://localhost:4747");
         for (to, goes) in [
             ("http://localhost:4747/sessions/abc", NewWindow::Here),
+            ("http://localhost:4747/s/files", NewWindow::Here),
+            // What a session wrote is no page of the app's window.
+            ("http://localhost:4747/files/abc/a.html", NewWindow::Outside),
+            ("http://localhost:4747/%66iles/a.html", NewWindow::Outside),
+            ("http://localhost:4747/api/chats/a", NewWindow::Outside),
             ("http://localhost:3000/", NewWindow::Outside),
             ("https://example.com/a?b=c", NewWindow::Outside),
             ("mailto:me@example.com", NewWindow::Outside),
@@ -1025,11 +1046,46 @@ mod tests {
                 assert!(pattern.test(&own), "{own}");
                 assert!(is_install(&own, &address), "{own}");
             }
+            // On the same origin, and still not the install's page: what sessions wrote, however
+            // its address is spelled, and what a page made itself.
+            for wrote in [
+                "files/abc/a.html",
+                "files/a.svg?x=1#y",
+                "%66iles/a.html",
+                "api/x",
+            ] {
+                let wrote = page(&address, &format!("/{wrote}")).unwrap();
+                assert!(!is_install(&wrote, &address), "{wrote}");
+            }
+            assert!(!is_install(&url(&format!("blob:{address}1")), &address));
+            for near in [
+                "/s/files",
+                "/sessions/api",
+                "/filesystem",
+                "/projects/a%20b",
+            ] {
+                assert!(
+                    is_install(&page(&address, near).unwrap(), &address),
+                    "{near}"
+                );
+            }
             for other in others {
                 assert!(!pattern.test(&url(other)), "{address} and {other}");
                 assert!(!is_install(&url(other), &address), "{address} and {other}");
             }
         }
+    }
+
+    #[test]
+    fn a_page_answers_for_what_it_loaded_not_for_the_address_it_shows() {
+        let address = url("http://localhost:4747");
+        let at = |path: &str| page(&address, path).unwrap();
+        let shows = |document: Option<&Url>, now: &str| shows_install(document, &at(now), &address);
+        assert!(shows(Some(&at("/")), "/sessions/abc"));
+        assert!(!shows(Some(&at("/files/a.html")), "/sessions/abc"));
+        assert!(!shows(Some(&at("/")), "/files/a.html"));
+        assert!(!shows(Some(&own_page()), "/"));
+        assert!(!shows(None, "/"));
     }
 
     #[test]

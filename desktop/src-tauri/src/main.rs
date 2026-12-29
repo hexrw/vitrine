@@ -52,6 +52,8 @@ struct Board {
     ready: bool,
     /// The page to open once one has.
     next: Option<Url>,
+    /// The page the window last loaded, whatever address it shows since (rules::shows_install).
+    document: Option<Url>,
 }
 
 struct Desk {
@@ -221,6 +223,7 @@ fn set_up(app: &AppHandle, switches: Switches, hidden: bool) -> tauri::Result<()
             shown,
             ready: false,
             next: None,
+            document: None,
         }),
         wait: AtomicU64::new(0),
         seen: Mutex::new(service::seen(answer)),
@@ -519,6 +522,11 @@ fn open_window(app: &AppHandle, shown: Shown, visible: bool) -> tauri::Result<()
             let _ = window.set_title(&title);
         })
         .on_page_load(|window, load| {
+            if load.event() == PageLoadEvent::Started {
+                // The page is in the window from here on, before any script of it runs.
+                let desk = window.state::<Desk>();
+                desk.board.lock().unwrap().document = Some(load.url().clone());
+            }
             if load.event() == PageLoadEvent::Finished {
                 let title = window.title().unwrap_or_default();
                 let desk = window.state::<Desk>();
@@ -635,10 +643,15 @@ fn take_keyboard(window: &WebviewWindow) {
 }
 
 /// Whether this is the main window with a page of this install in it: the only page that may ask the
-/// app for anything there. A capability says the same of each command, which looks once more.
+/// app for anything there. A capability says the same of each command, but by the origin alone, which
+/// a stored page of a session's has too; each command looks here once more.
 fn is_main_page(window: &WebviewWindow) -> bool {
-    let address = &window.state::<Desk>().address;
-    window.label() == MAIN && window.url().is_ok_and(|at| rules::is_install(&at, address))
+    let desk = window.state::<Desk>();
+    let document = desk.board.lock().unwrap().document.clone();
+    window.label() == MAIN
+        && window
+            .url()
+            .is_ok_and(|now| rules::shows_install(document.as_ref(), &now, &desk.address))
 }
 
 /// Whether the main window is on the screen now.

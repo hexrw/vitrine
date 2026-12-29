@@ -21,12 +21,16 @@ interface Click {
  * The page on this platform, in the main window or the panel's; `click` gives the addresses a click
  * on a link had it open.
  */
-function page(mac: boolean, { panel = false, hides = 'hide_panel' } = {}) {
+function page(
+  mac: boolean,
+  { panel = false, hides = 'hide_panel', origin = 'http://localhost:4747' } = {},
+) {
   const opened: string[] = [];
   const called: string[] = [];
   const passed: unknown[][] = [];
   const handlers = new Map<string, (event: unknown) => void>();
   const window: Record<string, unknown> = {
+    origin,
     addEventListener: (type: string, handler: (event: unknown) => void, capture?: boolean) => {
       // A click on the way down, before a handler of the page can stop it.
       if (type !== 'vitrine-panel-hide') expect(capture).toBe(true);
@@ -124,6 +128,25 @@ describe('the desktop app’s start script', () => {
     expect(await click('file:///Users/me/notes.md')).toEqual([]);
     expect(await click(SITE, {}, { handled: true })).toEqual([]);
     expect(await click(SITE, {}, { type: 'auxclick', button: 2 })).toEqual([]);
+  });
+
+  test('what a session wrote opens in the browser, once, however its address is spelled', async () => {
+    for (const mac of [true, false]) {
+      for (const panel of [true, false]) {
+        const { click } = page(mac, { panel });
+        for (const path of ['files/s/a.html', '%66iles/s/a.html', 'files/a%ZZ.html', 'api/x']) {
+          const wrote = `http://localhost:4747/${path}`;
+          expect(await click(wrote)).toEqual([wrote]);
+          expect(await click(wrote, { download: true })).toEqual([]);
+        }
+        if (!panel) expect(await click('http://localhost:4747/s/files')).toEqual([]);
+      }
+    }
+  });
+
+  test('a page of a session’s in the window itself gets no way to ask the app for anything', () => {
+    // The server serves one sandboxed: its origin is no origin (sendStored in src/server/app.ts).
+    expect(page(true, { origin: 'null' }).bridge).toBeUndefined();
   });
 
   test('in the panel a link to another page of Vitrine opens in the main window, once', async () => {
