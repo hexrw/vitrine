@@ -5,6 +5,7 @@ A limited number of heavy processes at a time on this machine, across every Clau
 | Path | Owns |
 |---|---|
 | `src/core/slot-config.ts` | What counts as heavy and whether the slot is on: `<data>/slot/config.json`, the default patterns, matching a shell line (read as the shell reads it: `shell-line.ts`; wrapper scripts given by path: `wrapper-script.ts`) |
+| `src/core/heavy-tests.ts` | The test files a repository says are heavy (`.vitrine/heavy-tests.txt`): finding the list, whether a command runs one |
 | `src/core/slot.ts` | The coordinator: the state file and its upgrade, grant and refuse, the queue, release, keep, the reaper, what a hold recorded and stopping it |
 | `src/core/slot-count.ts` | How many at once: the automatic rule, reading what the machine has (sysctl, sysfs), the count's words |
 | `src/core/slot-view.ts` | The state as the page and `vitrine slot status` show it, each session under the name Vitrine knows |
@@ -84,6 +85,21 @@ Six kinds: dev servers, end-to-end runs, test runs, builds, installs, deploys. A
 
 In short: every command of a chain is checked through its leading wrappers, so `cd web && nice -n 10 /opt/locks/one-at-a-time bun run build:web` is a build, and a heavy command only named (`echo bun run build`, `git log --grep "bun test"`) is not.
 
+### A repository's own heavy tests
+
+A test runner's command names a file and not what the file starts, so its text cannot tell a unit test from one that starts servers. A repository can say so itself in `.vitrine/heavy-tests.txt`, at its root: one path from there a line, `#` for a comment. A command that runs a listed file is then a test run (`src/core/heavy-tests.ts`):
+
+- the runners read are the package managers' and runtimes' `test` (`bun test`, `npm test`, `node --test`), `vitest`, `jest`, `mocha` and `pytest`, through the same wrappers and nested shells as any command;
+- it counts when it names a listed file, when a folder, a filter or a glob of it takes one in (`bun test tests`, `bun test gate`, `tests/link-*.test.ts`), or when it names none and a listed file is below the folder it runs in;
+- the list is looked for from the folder the command runs in, followed through the line's own `cd`, `--cwd` and `--prefix`, up to the repository's root. A folder the line does not say (`cd "$X"`) has none;
+- it holds for the kind `tests`: with that kind off, no list is read. It holds paths and no patterns, so a repository can have a command wait for the slot and nothing else. A list over 256 kB is not read.
+
+Only a command that runs tests looks for the list: that costs under 1 ms, any other command nothing.
+
+Vitrine's own list is written from its test files ([testing.md](testing.md#heavy-test-files)).
+
+### One call
+
 `VITRINE_SLOT=light <command>` makes one call light (a false match); `VITRINE_SLOT=heavy <command>` makes one call heavy. A file that is missing or not JSON reads as the defaults with the slot off; a bad field falls back to its default, so a hand edit gone wrong never blocks a command. A pattern that does not compile is skipped. The Settings page refuses it with the reason.
 
 ## The state and concurrency
@@ -113,7 +129,7 @@ A holder or waiter is a Claude Code session, and a session holds at most one slo
 
 `vitrine hook pre-tool` reads the event on stdin (Claude Code's PreToolUse input: `session_id`, `cwd`, `tool_name`, `tool_input.command`, `agent_id` for a subagent) and always exits 0:
 
-- not Bash, an empty command, the slot off, or a light command: no output, no state touched (the configuration file and a match, nothing else);
+- not Bash, an empty command, the slot off, or a light command: no output, no state touched (the configuration file, a match and, for a test run, the repository's list, nothing else);
 - heavy, and this session holds a slot: recorded on its hold, no output, the command runs;
 - heavy, and more slots are free than sessions wait ahead of this one: granted. Output `{"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": "..."}}`, no `permissionDecision`, so Claude Code's own permission rules still apply; the context says to release as soon as the work is done, to start a dev server with `run_in_background: true`, the reaper's limits, keep and unkeep, and that subagents never release;
 - heavy otherwise (every slot held by other sessions, or the free ones go to sessions waiting ahead): `"permissionDecision": "deny"` with a `permissionDecisionReason` that Claude reads: how many slots there are ("this machine's one heavy slot", "one of this machine's 3 heavy slots"), who holds each and for how long, the session's place in the queue ("would be 3rd"), and what to do: run `vitrine slot acquire` with `run_in_background: true`, carry on with light work, rerun the command once that exits, never skip it or start it another way, `VITRINE_SLOT=light` only for a false match. With a count of 1 the words are the one slot's, as before.

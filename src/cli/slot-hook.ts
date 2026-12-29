@@ -1,7 +1,8 @@
 // The heavy slot's hooks (src/core/slot.ts), loaded on their own by main.ts so a shell command
 // waits only for this module, not for the whole command:
 //   pre-tool     PreToolUse on Bash: a light command goes through untouched (the configuration
-//                file and a match, nothing else); a heavy one is recorded when its session holds
+//                file, a match and, for a test run, the repository's list of heavy test files,
+//                nothing else); a heavy one is recorded when its session holds
 //                a slot, granted when a slot is free, refused with what to do otherwise
 //   session-end  SessionEnd: frees the slot the ending session held (unless kept), stopping what
 //                was recorded for it, and drops its place in the queue
@@ -29,9 +30,9 @@ export async function preTool(data: Data): Promise<string | null> {
   if (typeof command !== 'string' || !command.trim()) return null;
   const config = readConfig();
   if (!config.enabled) return null;
-  const heavy = classify(command, compile(config));
-  if (!heavy || !usableId(data.session_id)) return null;
   const cwd = typeof data.cwd === 'string' ? data.cwd : null;
+  const heavy = classify(command, compile(config), cwd);
+  if (!heavy || !usableId(data.session_id)) return null;
   const me = whoIs(data.session_id, cwd, null);
   const slot = new Slot();
   try {

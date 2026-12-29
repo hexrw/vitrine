@@ -40,7 +40,7 @@ files=$( { git diff --name-only --diff-filter=d origin/main; git ls-files -o --e
 **Heavy**, one at a time on the whole machine, with the heavy slot where it is on (`vitrine slot acquire`, `vitrine slot release`):
 
 ```sh
-scripts/pinned-bun test tests/gate.test.ts                   # a file that starts servers or the command; how to tell is below
+scripts/pinned-bun test tests/gate.test.ts                   # a file that starts servers or the command; it says so itself
 bun run build:web                                            # web/dist: needed by a spec, the demo and the size check
 bunx playwright test tests/e2e/todo.e2e.ts --project=chromium --workers=1   # one spec, on a fresh web/dist
 bun run demo-seed /tmp/vitrine-demo                          # a demo store; prints how to serve it
@@ -48,7 +48,7 @@ bun run build                                                # web/dist and dist
 bun install && (cd web && bun install)                       # commit bun.lock and web/bun.lock with a package change
 ```
 
-- A test file is heavy when this prints its name: `grep -lE "run-cli|sessions-env|serve\(" tests/<name>.test.ts`. That is 4 files in 10.
+- A test file is heavy when it, or a helper it imports, starts a process or opens a port: half of `tests/`. `bun test` refuses one while your session does not hold the slot (`tests/heavy-preload.ts`), and says what to do. The list the slot's hook reads is `.vitrine/heavy-tests.txt`; after adding a heavy file, `scripts/pinned-bun tests/heavy.ts --write` (`tests/heavy-tests.test.ts` checks it).
 - Never here, only in CI: a whole suite or folder of tests, a whole-project `tsc`, a lint of everything.
 - First load after a web change, on a fresh build, under 200 kB gzipped:
 

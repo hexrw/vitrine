@@ -18,14 +18,6 @@ CI is the only place the full typecheck and the full suites run. Every job has `
 
 ## Running one file
 
-A test file that starts a server, a daemon or the command is a heavy run: one at a time, with the heavy slot where it is on ([slot.md](slot.md)). This prints the name of a file that is one, and nothing for a light one:
-
-```sh
-grep -lE "run-cli|sessions-env|serve\(" tests/<name>.test.ts
-```
-
-The slot's hook knows a test run by the word `integration` in its command, so it does not see these: take the slot yourself (`vitrine slot acquire`).
-
 | Kind | Command | Notes |
 |---|---|---|
 | Server, store, command, hooks, daemon | `scripts/pinned-bun test tests/<name>.test.ts` | The media checks are skipped without `ffmpeg` |
@@ -37,6 +29,19 @@ The slot's hook knows a test run by the word `integration` in its command, so it
 The tests expect the words of a Mac ("this Mac"), which Vitrine says as "computer" elsewhere ([web.md](web.md#the-word-for-this-computer)); CI sets `VITRINE_COMPUTER_WORD=Mac` for all its jobs. Running them on Linux, set the same variable, for `bun run build:web` before an end-to-end spec too.
 
 The e2e specs end in `.e2e.ts`, not `.spec.ts`, because `bun test tests` would pick up a `.spec.ts` as a Bun test.
+
+### Heavy test files
+
+A test file is heavy when its code, or a helper under `tests/` it takes something from, starts a process or opens a port (`tests/heavy.ts`): half of `tests/`, none of `web/src/lib/`. Such a run needs the heavy slot where that is on ([slot.md](slot.md)), one at a time. Two guards keep it so:
+
+- **`bun test` refuses the file.** `bunfig.toml` loads `tests/heavy-preload.ts` before the first test file. It reads the file and its helpers, and ends the run with what to do when the file is heavy and this session does not hold the slot. A new test file is guarded as soon as it is written. It costs about 20 ms a run. It never refuses in CI (`CI=true`), where Vitrine is not installed, where its slot is off or does not count test runs, or with `VITRINE_SLOT=light`, which is the machine's owner's to set.
+- **The slot's hook takes it for a test run**, so a Claude Code session is given the slot when one is free and its place in the queue when none is, and the reaper knows the hold is in use. The hook reads `.vitrine/heavy-tests.txt` ([slot.md](slot.md#a-repositorys-own-heavy-tests)). After a test file became heavy or light, was added or renamed, write the list again; `tests/heavy-tests.test.ts` fails until it is true:
+
+```sh
+scripts/pinned-bun tests/heavy.ts --write
+```
+
+A hold belongs to a session, so its subagents share it: two of them can still run a heavy file each at the same time. `bunfig.toml` is read from the folder `bun test` runs in, so run it from the repository's root.
 
 ## Where a change gets its test
 
