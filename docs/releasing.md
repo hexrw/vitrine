@@ -1,6 +1,6 @@
 # Releasing
 
-An install is a checkout of this repository with a built `dist/vitrine` and `web/dist`, two services and a data folder. Releasing means updating the checkout and running `install.sh`, directly or through Ansible. The step-by-step procedure is the `vitrine-release` skill.
+An install is a checkout of this repository with a built `dist/vitrine` and `web/dist`, two services and a data folder. Releasing means updating the checkout and running `install.sh`, directly or through Ansible. The step-by-step procedure is the `vitrine-release` skill; the short form, with what is live after which step, is [dev/release.md](dev/release.md).
 
 ## install.sh
 

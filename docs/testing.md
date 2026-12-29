@@ -18,6 +18,14 @@ CI is the only place the full typecheck and the full suites run. Every job has `
 
 ## Running one file
 
+A test file that starts a server, a daemon or the command is a heavy run: one at a time, with the heavy slot where it is on ([slot.md](slot.md)). This prints the name of a file that is one, and nothing for a light one:
+
+```sh
+grep -lE "run-cli|sessions-env|serve\(" tests/<name>.test.ts
+```
+
+The slot's hook knows a test run by the word `integration` in its command, so it does not see these: take the slot yourself (`vitrine slot acquire`).
+
 | Kind | Command | Notes |
 |---|---|---|
 | Server, store, command, hooks, daemon | `scripts/pinned-bun test tests/<name>.test.ts` | The media checks are skipped without `ffmpeg` |
@@ -31,6 +39,8 @@ The tests expect the words of a Mac ("this Mac"), which Vitrine says as "compute
 The e2e specs end in `.e2e.ts`, not `.spec.ts`, because `bun test tests` would pick up a `.spec.ts` as a Bun test.
 
 ## Where a change gets its test
+
+The table names the main ones. For the rest, a test file opens with what it covers and the page of `docs/` about it: `grep -ln 'docs/<area>.md' tests/*.test.ts web/src/lib/*.test.ts`. The steps for each kind of change are in [dev/](dev/README.md); a new spec: [dev/browser-spec.md](dev/browser-spec.md).
 
 | Change | Test |
 |---|---|
@@ -124,7 +134,7 @@ Who starts a server or a browser counts. A dev server (Vite's proxy in `web/vite
 | `wake-ups.e2e.ts`: on a slow machine the session that archives itself can be archived before the test takes it back | Five commands and four clicks had to fit in one turn of 25 s, and each command starts a process | It asks in turns the test ends itself with Interrupt (the fake's `work`); only the last ends by itself |
 | A spec clicks, sees the page change, leaves it (`goto`, `reload`, `close`) or opens another, and what it did is not there | The server looks at who asks before it takes a write ([sessions.md](sessions.md), "What a session is refused"): a page left meanwhile takes the write back. The page draws some changes before the answer, and while a menu or a dialog closes everything behind it has no role, so `toHaveCount(0)` passes at once | Wait for the write's answer (`page.waitForResponse`) before leaving. Seen in app, connections, project-sections, reminders, settings and terminal |
 
-A new cause goes into this table with its fix.
+A new cause goes into this table with its fix. Whether the fix belongs in the page or in the spec: [dev/browser-spec.md](dev/browser-spec.md#when-it-fails-now-and-then).
 
 ## Proving a test red
 
