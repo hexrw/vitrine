@@ -497,7 +497,8 @@ function SessionLine({
       <span title={name}>{name}</span>
     </Line>
   );
-  const look = { className: lineClass({ two: true }), 'data-home-now': '' };
+  // Its time stands under those of the lines above, which end in a button and a menu.
+  const look = { className: cn(lineClass({ two: true }), 'pr-[7.75rem]'), 'data-home-now': '' };
   return (
     <li>
       {'hosted' in to ? (
@@ -599,7 +600,7 @@ function Wall({
 }) {
   const headingId = useId();
   const cap = useCap(items.length, WALL_CAP);
-  const grid = 'grid grid-cols-2 gap-3 @2xl/pane:grid-cols-4';
+  const grid = 'grid grid-cols-2 gap-3 @xl/pane:grid-cols-4';
   return (
     <section aria-labelledby={headingId} className="grid min-w-0 gap-2">
       <Heading
