@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Hono } from 'hono';
 import { knownComputerId } from '../src/core/computer.ts';
+import { KEYS_GIVEN_MAX } from '../src/core/computer-keys.ts';
 import {
   computerActions,
   dropLinkKey,
@@ -415,8 +416,10 @@ describe('ending a link', () => {
 
 describe('the key, changed each week', () => {
   const board = '/api/link/board';
+  const WEEK = 7 * 86_400_000;
   /** Asked for with the key held, as the client asks (link/client.ts), and kept as it keeps it. */
   const change = async () => {
+    clock += WEEK;
     const res = await asks(a, b, '/api/link/key', 'POST');
     expect(res.status).toBe(200);
     const { key } = (await res.json()) as LinkKeyResponse;
@@ -454,6 +457,35 @@ describe('the key, changed each week', () => {
     const warned = titles(b).length;
     expect(await opens(old)).toBe(401);
     expect(titles(b)).toHaveLength(warned);
+  });
+
+  test('one with a copy of the key asks between the giving and the first use: found out by its own', async () => {
+    await link();
+    const copied = String(linkKey(idOf(b), a.home));
+    const key = await change();
+    const res = await asks(a, b, '/api/link/key', 'POST', copied);
+    const { key: theirs } = (await res.json()) as LinkKeyResponse;
+    expect(await opens(key)).toBe(200);
+    expect(linksOf(b)).toHaveLength(1);
+    expect(await opens(theirs)).toBe(401);
+    expect(linksOf(b)).toEqual([]);
+    expect(titles(b)).toContain('A link was shut: First');
+  });
+
+  test('asked for over and over with none used: the link is shut, and the owner warned', async () => {
+    await link();
+    clock += WEEK;
+    const statuses: number[] = [];
+    for (let i = 0; i <= KEYS_GIVEN_MAX; i++) {
+      statuses.push((await asks(a, b, '/api/link/key', 'POST')).status);
+    }
+    expect(statuses.slice(0, -1).every((status) => status === 200)).toBe(true);
+    expect(statuses.at(-1)).toBe(409);
+    expect(linksOf(b)).toEqual([]);
+    expect(titles(b)).toContain('A link was shut: First');
+    // One line a minute at most in the record, so what was done before stays in sight.
+    const lines = computerActions(b.db, idOf(a), 100).filter((x) => x.path === '/api/link/key');
+    expect(lines.map((x) => x.status).sort()).toEqual([200, 409]);
   });
 
   test('both ask for it in the record, and an old key asks for none', async () => {

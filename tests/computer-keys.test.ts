@@ -8,6 +8,8 @@ import { join } from 'node:path';
 import {
   KEY_DAYS,
   KEY_OVERLAP_MS,
+  KEY_STANDS_DAYS,
+  KEYS_GIVEN_MAX,
   keyDue,
   OLD_KEYS_KEPT,
   oldKeyStands,
@@ -40,10 +42,14 @@ const computer = (id: string) => ({ id, name: 'Second', kind: 'server', url: nul
 const finds = (key: string, now: number, id = OTHER) =>
   findComputer(db, id, key, { now, selfId: SELF }) !== null;
 const old = (key: string, now: number, id = OTHER) => isOldKey(db, id, key, { now, selfId: SELF });
-const next = (key: string): string => {
-  const made = nextKey(db, OTHER, key, SELF);
-  if (made === null) throw new Error('no new key was given');
-  return made;
+/** Asked for a week after the link was made, unless said otherwise. */
+const WEEK = NOW + 7 * DAY;
+const asked = (key: string, now = WEEK, id = OTHER, selfId = SELF) =>
+  nextKey(db, id, key, { now, selfId });
+const next = (key: string, now = WEEK): string => {
+  const made = asked(key, now);
+  if (made.key === null) throw new Error(`no new key was given: ${made.why}`);
+  return made.key;
 };
 const rows = () => JSON.stringify(db.sqlite.query('SELECT * FROM computer_keys').all());
 
@@ -90,26 +96,67 @@ describe('a new key', () => {
     expect(old(second, changed + KEY_OVERLAP_MS)).toBe(false);
   });
 
-  test('lost on the way, it is replaced by the next one, and the old one still asks for that', () => {
-    const lost = next(first);
-    const second = next(first);
-    expect(finds(lost, NOW + 1)).toBe(false);
-    // Never the one in use, so nobody's copy: an unknown key, not an old one.
-    expect(old(lost, NOW + DAY)).toBe(false);
-    expect(finds(first, NOW + 1)).toBe(true);
-    expect(finds(second, NOW + 2)).toBe(true);
+  test('lost on the way, the next one is given beside it, and the old one still asks for that', () => {
+    next(first);
+    const second = next(first, WEEK + 1);
+    expect(finds(first, WEEK + 2)).toBe(true);
+    expect(finds(second, WEEK + 3)).toBe(true);
+  });
+
+  test('given, it lets in whoever else asks before it is used, and theirs is then a copy’s', () => {
+    // Two hold the first key: the computer it is, and one that has a copy and asks in a loop.
+    const theirs = [next(first)];
+    const own = next(first, WEEK + 1);
+    for (let i = 0; i < 20; i++) theirs.push(next(first, WEEK + 2 + i));
+    const used = WEEK + 5 * DAY;
+    expect(finds(first, used)).toBe(true);
+    expect(finds(own, used)).toBe(true);
+    // At once, without the ten minutes: a key never used had nothing on its way.
+    for (const key of theirs)
+      expect([finds(key, used + 1), old(key, used + 1)]).toEqual([false, true]);
+    expect(finds(first, used + KEY_OVERLAP_MS - 1)).toBe(true);
+    expect(old(first, used + KEY_OVERLAP_MS)).toBe(true);
+    expect(finds(own, used + KEY_OVERLAP_MS)).toBe(true);
+  });
+
+  test('used by the copy first, the computer’s own is known as the other one', () => {
+    const own = next(first);
+    const theirs = next(first, WEEK + 1);
+    expect(finds(theirs, WEEK + 2)).toBe(true);
+    expect([finds(own, WEEK + 3), old(own, WEEK + 3)]).toEqual([false, true]);
+  });
+
+  test('asked for over and over and never used, no more are given, and none is dropped', () => {
+    const given = Array.from({ length: KEYS_GIVEN_MAX }, (_, i) => next(first, WEEK + i));
+    expect(asked(first, WEEK + DAY)).toEqual({ key: null, why: 'many' });
+    expect(KEYS_GIVEN_MAX).toBeLessThan(OLD_KEYS_KEPT);
+    expect(finds(String(given[0]), WEEK + DAY)).toBe(true);
+    const others = given.slice(1).map((key) => old(key, WEEK + DAY));
+    expect(others).toEqual(others.map(() => true));
+  });
+
+  test('is not given for one that is a few days old: a copy cannot change it until the first is forgotten', () => {
+    expect(asked(first, NOW + KEY_STANDS_DAYS * DAY - 1)).toEqual({ key: null, why: 'new' });
+    expect(KEY_STANDS_DAYS).toBeLessThan(KEY_DAYS);
+    const second = next(first, NOW + KEY_STANDS_DAYS * DAY);
+    const used = WEEK + 3 * DAY;
+    expect(finds(second, used)).toBe(true);
+    // It counts from its first use.
+    expect(asked(second, used + KEY_STANDS_DAYS * DAY - 1)).toEqual({ key: null, why: 'new' });
+    expect(asked(second, used + KEY_STANDS_DAYS * DAY).key).not.toBeNull();
   });
 
   test('is given for the one in use alone', () => {
     const second = next(first);
-    expect(nextKey(db, OTHER, second, SELF)).toBeNull();
-    expect(finds(second, NOW + 1)).toBe(true);
+    const not = { key: null, why: 'other' } as const;
+    expect(asked(second)).toEqual(not);
+    expect(finds(second, WEEK + 1)).toBe(true);
     // Within its ten minutes the old one still lets in, and asks for nothing.
-    expect(finds(first, NOW + 2)).toBe(true);
-    expect(nextKey(db, OTHER, first, SELF)).toBeNull();
-    expect(nextKey(db, THIRD, second, SELF)).toBeNull();
-    expect(nextKey(db, OTHER, second, THIRD)).toBeNull();
-    expect(nextKey(db, OTHER, second, SELF)).not.toBeNull();
+    expect(finds(first, WEEK + 2)).toBe(true);
+    expect(asked(first, WEEK + 2)).toEqual(not);
+    expect(asked(second, WEEK + 7 * DAY, THIRD)).toEqual(not);
+    expect(asked(second, WEEK + 7 * DAY, OTHER, THIRD)).toEqual(not);
+    expect(asked(second, WEEK + 7 * DAY).key).not.toBeNull();
   });
 
   test('is one computer’s: under another’s id it is nobody’s', () => {
@@ -128,7 +175,7 @@ describe('what stays', () => {
     for (let week = 1; week <= OLD_KEYS_KEPT + 3; week++) {
       const at = NOW + week * 7 * DAY;
       touchComputer(db, OTHER, at);
-      const made = next(key);
+      const made = next(key, at);
       expect(finds(made, at)).toBe(true);
       key = made;
       all.push(made);

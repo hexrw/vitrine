@@ -51,7 +51,9 @@ A tagged machine has no login on the private network, so the gate of the other c
 
 **Keys.** One per direction, 32 random bytes each. The computer that is called keeps the SHA-256 (`computers.key_hash`); the one that calls keeps the key in `<data>/links.json` (0600), outside the store, so neither a backup nor the Data page holds it. A key unused for 30 days lets nobody in.
 
-Each key is changed once it is a week old, by the computer that calls, while its line is open: it asks for a new one with the one it has (`POST /api/link/key`), keeps it, and uses it at once. The called computer keeps the new hash beside the one in use; the first request with it makes it the one in use, and the one before it lets in for ten minutes more, for what was on its way. An answer lost before that changes nothing, and the next try gives another key. The hashes of the last 60 old keys are kept (`computer_keys`): whoever calls with one after its ten minutes has a copy, since the computer it was given to has a newer one. The link is then shut both ways at once, and the Inbox warns.
+Each key is changed once it is a week old, by the computer that calls, while its line is open: it asks for a new one with the one it has (`POST /api/link/key`), keeps it, and uses it at once. The called computer keeps the new hash beside the one in use; the first request with it makes it the one in use, and the one before it lets in for ten minutes more, for what was on its way. An answer lost before that changes nothing, and the next try gives another key beside it. The hashes of the last 60 old keys are kept (`computer_keys`): whoever calls with one after its ten minutes has a copy, since the computer it was given to has a newer one. The link is then shut both ways at once, and the Inbox warns.
+
+Somebody with a copy of the key in use may ask for a new one as well. So no key given is dropped for a later one: the first one used counts, and any other given beside it is old at once, without the ten minutes, since a computer uses only the last it was given. When 30 were given and none was used, the next ask shuts the link and warns. A key is changed only once it has been in use for 5 days (409 before): changed again and again, it would push the computer's own out of the 60. The record has one line a minute at most for keys and for the shared rows, and the last 20 of them.
 
 **The id.** A computer is known by an id made once in `<data>/computer.json`, not by its host name, which two may share. It is in no backup. Each link's row holds the id this computer had when it was made (`self_id`): in a store restored on another computer no row counts, and `vitrine doctor` says so. The name shown is the host's, or `VITRINE_COMPUTER_NAME`.
 
@@ -130,7 +132,7 @@ page ── /api/at/<id>/<route> ──▶ this server (door.ts) ── /api/lin
 | `GET /api/link/events` | Server-sent: `change` when the board should be asked again, `ping` every 15 seconds. With `?quiet=1`: `waits` alone when what waits changed, `ping` every 30. On both `shared`: further shared rows are there, for one that may work here |
 | `GET /api/link/presence` | `LinkPresence`: `here`, `near`, `away`, `nobody` or `unknown` ([machine.md](machine.md#the-word)), and nothing of when or how it is known |
 | `POST /api/link/shared` | `LinkSharedResponse`: the shared rows both ways ("The same on every computer"); from Work on |
-| `POST /api/link/key` | `LinkKeyResponse`: a new key, for the one in use alone; 409 for another |
+| `POST /api/link/key` | `LinkKeyResponse`: a new key, for the one in use alone, once that is 5 days old; 409 otherwise |
 | `POST /api/link/forget` | `{ ok: true }` |
 | any method, `/api/link/relay/<route>` | that route's answer, marked `X-Vitrine-Relayed`; an answer without the mark is the gate's, or that of what stands before it |
 

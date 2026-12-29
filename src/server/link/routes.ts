@@ -10,7 +10,7 @@
 // With no page open there it listens quietly (`?quiet=1`, modes.ts): it hears only that what waits
 // here changed, and this computer looks at its store every ten seconds for it, not each second.
 import { type Context, Hono } from 'hono';
-import { nextKey, readKeyHeader, recordComputerAction, VISIT_MS } from '../../core/computers.ts';
+import { readKeyHeader, recordComputerAction, VISIT_MS } from '../../core/computers.ts';
 import type { Db } from '../../core/db.ts';
 import type {
   LinkChange,
@@ -40,7 +40,7 @@ export const isLinkStream = (path: string): boolean => path === `${LINK_PREFIX}/
 /** The most of one exchange's request that is read: rowsAfter sends about 1 MB at most. */
 const SHARED_MAX = 4 * 1024 * 1024;
 
-const NOT_THIS_KEY = 'A new key is given for the one in use alone.';
+const NOT_THIS_KEY = 'A new key is given for the one in use alone, once it is some days old.';
 const NOT_FOR_LOOK = 'It may only look here: what is the person’s own is not shared with it.';
 const NOT_LINKED = 'Only a linked computer asks for this, with its key.';
 
@@ -225,7 +225,7 @@ export function linkApp({
     const computer = linked(c);
     if (computer === null) return refused(c);
     const given = readKeyHeader(c.req.header('authorization') ?? '');
-    const key = given === null ? null : nextKey(db, computer, given.key);
+    const key = given === null ? null : pairing.nextKey(computer, given.key);
     recordComputerAction(db, {
       computerId: computer,
       at: now(),

@@ -3,14 +3,23 @@
 // it, and keeps of each only the SHA-256.
 //
 //   given   the new key is kept beside the one in use, which goes on as before: an answer lost on
-//           the way costs nothing, and the next ask gives another in its place
-//   used    the first request with it makes it the key in use, and the one before it an old one
-//   old     lets in for KEY_OVERLAP_MS more, for what was on its way; from then on whoever uses it
-//           has a copy, since the computer it was given to has a newer one: the link is shut, and
-//           the owner warned (link/pair.ts)
+//           the way costs nothing, and the next ask gives another one beside it. None is dropped
+//           for a later one: somebody with a copy of the key in use may ask as well, and the
+//           computer whose key it is must not find its own forgotten
+//   used    the first request with it makes it the key in use, and the one before it an old one;
+//           any other that was given beside it is old at once: a computer uses the last it was
+//           given and no other, so two of them used are two that hold the key
+//   old     the one that was in use lets in for KEY_OVERLAP_MS more, for what was on its way; from
+//           then on whoever uses it has a copy, since the computer it was given to has a newer one:
+//           the link is shut, and the owner warned (link/pair.ts)
+//
+// Two bounds, so that no copy gets round this by asking. KEYS_GIVEN_MAX given and none used: the
+// link is shut as well, since to refuse would keep the old key in use for ever. And a key lets
+// itself be changed only once it is KEY_STANDS_DAYS old: changed over and over it would push out
+// the old keys known again, and the computer's own would then be shut out as nobody's.
 //
 // The rules are functions of a clock; the rows are in `computer_keys`, never a key itself.
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, isNull } from 'drizzle-orm';
 import { atomic, type Db } from './db.ts';
 import * as t from './schema.ts';
 
@@ -21,6 +30,10 @@ export const KEY_DAYS = 7;
 export const KEY_OVERLAP_MS = 10 * 60_000;
 /** Old keys known again, of each computer: more than a year of them. */
 export const OLD_KEYS_KEPT = 60;
+/** A key in use no longer than this is not changed. Below KEY_DAYS: its first use may be later. */
+export const KEY_STANDS_DAYS = 5;
+/** Keys given and not used yet, of each computer; fewer than OLD_KEYS_KEPT, so all are known again. */
+export const KEYS_GIVEN_MAX = 30;
 
 /** Whether the key a computer calls with is to be changed; null: made before its time was kept. */
 export const keyDue = (madeAt: number | null, now: number): boolean =>
@@ -49,24 +62,38 @@ export function otherKey(db: Db, computerId: string, hash: string, now: number):
   return oldKeyStands(row.replacedAt, now) ? 'overlap' : 'old';
 }
 
-/** Keeps the hash of a key just given, in place of one given before it that was never used. */
-export function giveKey(db: Db, computerId: string, hash: string): void {
-  atomic(db, () => {
-    for (const row of keysOf(db, computerId)) {
-      if (row.replacedAt === null) {
-        db.delete(t.computerKeys).where(eq(t.computerKeys.hash, row.hash)).run();
-      }
-    }
-    db.insert(t.computerKeys).values({ hash, computerId, replacedAt: null }).run();
+/** Why no key is given: the one in use is `new`, or `many` were given and none was used. */
+export type NoKey = 'new' | 'many';
+
+/** Keeps the hash of a key just given, beside those given before it; or why none may be. */
+export function giveKey(
+  db: Db,
+  { id, pairedAt }: { id: string; pairedAt: number },
+  hash: string,
+  now: number,
+): NoKey | null {
+  return atomic(db, () => {
+    const rows = keysOf(db, id);
+    // The last one replaced says since when the one in use is.
+    const since = Math.max(pairedAt, ...rows.map((row) => row.replacedAt ?? 0));
+    if (now - since < KEY_STANDS_DAYS * DAY) return 'new';
+    if (rows.filter((row) => row.replacedAt === null).length >= KEYS_GIVEN_MAX) return 'many';
+    db.insert(t.computerKeys).values({ hash, computerId: id, replacedAt: null }).run();
+    return null;
   });
 }
 
-/** The key given is used for the first time: it is the one in use, and the one before it is old. */
+/** The key given is used for the first time: it is the one in use, and every other one is old. */
 export function takeKey(db: Db, computerId: string, hash: string, now: number): void {
   atomic(db, () => {
     const row = db.select().from(t.computers).where(eq(t.computers.id, computerId)).get();
     if (!row || keyRow(db, computerId, hash)?.replacedAt !== null) return;
     db.delete(t.computerKeys).where(eq(t.computerKeys.hash, hash)).run();
+    // Given beside it and never used: nothing of theirs is on its way.
+    db.update(t.computerKeys)
+      .set({ replacedAt: now - KEY_OVERLAP_MS })
+      .where(and(eq(t.computerKeys.computerId, computerId), isNull(t.computerKeys.replacedAt)))
+      .run();
     if (row.keyHash !== null) {
       db.insert(t.computerKeys)
         .values({ hash: row.keyHash, computerId, replacedAt: now })

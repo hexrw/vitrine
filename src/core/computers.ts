@@ -27,7 +27,7 @@ import type {
   MachineKind,
 } from '../shared/types.ts';
 import { isComputerId, knownComputerId } from './computer.ts';
-import { forgetKeys, giveKey, otherKey, takeKey } from './computer-keys.ts';
+import { forgetKeys, giveKey, type NoKey, otherKey, takeKey } from './computer-keys.ts';
 import { atomic, type Db, newId } from './db.ts';
 import { SEEN_EVERY_MS, tokenHash } from './devices.ts';
 import { homeDir } from './paths.ts';
@@ -208,21 +208,26 @@ export function isOldKey(
   return otherKey(db, id, tokenHash(key), now) === 'old';
 }
 
-/** A new key for a computer that asks with the one in use; null when it asks with another. */
+/** A new key, or why there is none: `other`, it was asked for with one that is not in use. */
+export type NextKey = { key: string } | { key: null; why: NoKey | 'other' };
+
+/** A new key for a computer that asks with the one in use (computer-keys.ts). */
 export function nextKey(
   db: Db,
   id: string,
   key: string,
-  selfId = knownComputerId(),
-): string | null {
-  if (selfId === null) return null;
-  const row = live(db, selfId)
-    .all()
-    .find((one) => one.id === id);
-  if (row?.keyHash !== tokenHash(key)) return null;
+  { now = Date.now(), selfId = knownComputerId() }: { now?: number; selfId?: string | null } = {},
+): NextKey {
+  const row =
+    selfId === null
+      ? undefined
+      : live(db, selfId)
+          .all()
+          .find((one) => one.id === id);
+  if (row?.keyHash !== tokenHash(key)) return { key: null, why: 'other' };
   const made = makeKey();
-  giveKey(db, id, tokenHash(made));
-  return made;
+  const why = giveKey(db, row, tokenHash(made), now);
+  return why === null ? { key: made } : { key: null, why };
 }
 
 /** Notes that a computer called: written at most once a minute. */
@@ -381,10 +386,17 @@ export type ComputerActed = Omit<ComputerAction, 'sessionId'> & {
   sessionId?: string | null;
 };
 
+/**
+ * What a link does to keep itself, though a write: one line for the same again within a minute, and
+ * the last of them alone, so that no number of them hides what was done to a session.
+ */
+const KEEPS_ITSELF = ['/api/link/key', '/api/link/shared'];
+
 /** Records what one computer asked of the other: a write each time, a read as one line per visit. */
 export function recordComputerAction(db: Db, acted: ComputerActed): void {
   const row = { ...acted, sessionId: acted.sessionId ?? null };
-  if (acted.method !== 'GET') {
+  const itself = KEEPS_ITSELF.includes(acted.path);
+  if (acted.method !== 'GET' && !itself) {
     db.insert(t.computerActions)
       .values({ id: newId(), ...row })
       .run();
@@ -397,7 +409,9 @@ export function recordComputerAction(db: Db, acted: ComputerActed): void {
       .where(
         and(
           eq(t.computerActions.computerId, acted.computerId),
-          eq(t.computerActions.method, 'GET'),
+          itself
+            ? inArray(t.computerActions.path, KEEPS_ITSELF)
+            : eq(t.computerActions.method, 'GET'),
           eq(t.computerActions.direction, acted.direction),
         ),
       )

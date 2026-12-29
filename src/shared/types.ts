@@ -10972,7 +10972,8 @@ export interface ComputerActRecord {
 //   POST /api/link/shared   LinkSharedRequest -> LinkSharedResponse: the person's arrangements, both
 //                           ways in one exchange; from `work` on, on both computers
 //   POST /api/link/key      -> LinkKeyResponse: a new key in place of the one it is asked with, which
-//                           stands until the new one is used, and ten minutes more
+//                           stands until the new one is used, and ten minutes more; 409 for one
+//                           that is not in use, or is less than 5 days
 //   POST /api/link/forget   -> { ok: true }: the caller ended the link
 //
 // A field another version does not know is ignored; none is ever renamed or removed.

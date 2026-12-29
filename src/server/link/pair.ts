@@ -26,6 +26,7 @@ import {
   linkedComputers,
   linkKey,
   makeKey,
+  nextKey,
   raises,
   recordComputerAction,
   revokeComputer,
@@ -128,7 +129,7 @@ export class LinkPairing {
       find: (id, key) => {
         const linked = book.find(id, key);
         if (linked === null && isOldKey(this.#options.db, id, key, { now: this.#now() })) {
-          this.#copyUsed(id);
+          this.#shut(id, OLD_KEY_USED);
           return null;
         }
         const given = Buffer.from(tokenHash(key), 'hex');
@@ -140,6 +141,13 @@ export class LinkPairing {
         if (!isPending(id)) book.seen(id);
       },
     };
+  }
+
+  /** POST /api/link/key: a new key for the one a linked computer calls with; null for none. */
+  nextKey(id: string, key: string): string | null {
+    const next = nextKey(this.#options.db, id, key, { now: this.#now() });
+    if (next.key === null && next.why === 'many') this.#shut(id, KEYS_ASKED);
+    return next.key;
   }
 
   // ---------------------------------------------------------------- the computer that is reached
@@ -396,7 +404,7 @@ export class LinkPairing {
    * computer it was given to has the newer one, so this is a copy: the link is shut at once, both
    * ways, and the owner told. The other computer hears of it as of any end.
    */
-  #copyUsed(id: string): void {
+  #shut(id: string, why: string): void {
     const { db, notify } = this.#options;
     const row = linkedComputers(db).find((one) => one.id === id);
     if (!row) return;
@@ -405,7 +413,7 @@ export class LinkPairing {
     warnOwner(
       db,
       `A link was shut: ${row.name}`,
-      'An old key of it was used, which the weekly change had replaced: somebody may have a copy of its keys. Look at that computer before you link the two again, in Settings, Computers.',
+      `${why}: somebody may have a copy of its keys. Look at that computer before you link the two again, in Settings, Computers.`,
       notify,
       'computers',
     );
@@ -486,6 +494,9 @@ export class LinkPairing {
 }
 
 // ------------------------------------------------------------------ the words
+
+const OLD_KEY_USED = 'A key of it was used that the weekly change had replaced';
+const KEYS_ASKED = 'New keys for it were asked for again and again, and none was used';
 
 const MAY_DO: Readonly<Record<ComputerLevel, string>> = {
   look: 'It may look at the sessions on this Mac: titles and states.',
