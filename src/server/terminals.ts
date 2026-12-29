@@ -171,7 +171,7 @@ import { isOpenRemotePath, REMOTE_PREFIX, remoteRoutes } from './remote/routes.t
 import type { RemoteAccess } from './remote/switch.ts';
 import { openRestore, rewindSession } from './rewind.ts';
 import { type RegisteredRoute, routesOf } from './route-names.ts';
-import { ROUTINES_PREFIX, routineRoutes } from './routine-routes.ts';
+import { ROUTINES_PREFIX, routineRoutes, TRY_CHECK_PATH } from './routine-routes.ts';
 import type { WhenReader } from './routine-when.ts';
 import { scheduleRoutes } from './schedule-routes.ts';
 import type { Scheduler } from './scheduler.ts';
@@ -506,6 +506,8 @@ export class TerminalBridge {
     if (refused) return Response.json({ error: refused }, { status: 403, headers: NO_STORE });
     // A clone's stream is quiet while git works out a large repository: its own timeouts stop it.
     if (req.method === 'POST' && url.pathname === CLONES_PATH) server.timeout(req, 0);
+    // A check tried from the routine's form has a deadline of its own.
+    if (url.pathname === TRY_CHECK_PATH) server.timeout(req, 0);
     // The helper's stream is quiet between answers, and an answer's tools may take a while.
     if (url.pathname === HELPER_STREAM || url.pathname === MASTER_STREAM) server.timeout(req, 0);
     const terminal = /^\/api\/hosted-sessions\/([^/]+)\/terminal$/.exec(url.pathname);

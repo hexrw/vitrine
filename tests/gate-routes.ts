@@ -394,6 +394,7 @@ export const DEVICE_WRITES: readonly string[] = [
   'POST /api/improve/batches/:run/approve-rest',
   'POST /api/routines',
   'POST /api/routines/read-when',
+  'POST /api/routines/try-check',
   'PATCH /api/routines/:id',
   'DELETE /api/routines/:id',
   'POST /api/routines/:id/run',

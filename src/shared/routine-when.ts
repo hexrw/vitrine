@@ -6,6 +6,7 @@
 import { parseTimePhrase } from './repeat.ts';
 import { spokenWhen } from './spoken-when.ts';
 import type { RoutineWhen } from './types.ts';
+import { parseWhen } from './when.ts';
 
 const DEMAND_WORDS = /^(|on demand|demand|never|manual|manually|only on run now)$/;
 
@@ -46,4 +47,19 @@ export function readTypedWhen(
   if (spoken === null) return read;
   const again = readRoutineWhen(spoken, now, tz, passed);
   return 'when' in again || again.error === passed ? again : read;
+}
+
+const UNTIL_HOW = 'such as "15 jan", "fri" or 2027-01-15';
+
+/**
+ * A routine's last day as typed: a date in the grammar times are read in, to the end of that day on
+ * this computer's clock; one with a time of its own ends then.
+ */
+export function readUntil(text: string, now: number): { at: number } | { error: string } {
+  const typed = text.trim();
+  if (!typed) return { error: `give a date, ${UNTIL_HOW}` };
+  const day = parseWhen(`${typed} 23:59`, now);
+  const read = 'error' in day ? parseWhen(typed, now) : { at: day.at + 59_999 };
+  if ('error' in read) return { error: `not a date: ${typed} (${UNTIL_HOW})` };
+  return read.at > now ? read : { error: 'that day has passed' };
 }

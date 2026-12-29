@@ -269,6 +269,8 @@ export const RELAY_MAY: readonly RelayRow[] = [
     ],
   },
   // -------------------------------------------------------------------------------------- never
+  // It runs a command line as it was typed, at once, and keeps no trace of it.
+  { may: 'never', what: 'trying a routine’s check', rules: [['POST', '/api/routines/try-check']] },
   // The Mac-only list (mac-only.ts) is never a computer's either: relayReach asks it first.
   {
     may: 'never',

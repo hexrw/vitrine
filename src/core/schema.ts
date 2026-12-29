@@ -1565,7 +1565,7 @@ export const routines = sqliteTable(
     /** always, news, failure or never: when a run's end is told in the Inbox. */
     notify: text('notify').notNull().default('always'),
     keepRuns: integer('keep_runs').notNull().default(10),
-    /** proposed, active, paused, dismissed or deleted. */
+    /** proposed, active, paused, finished, dismissed or deleted. */
     state: text('state').notNull(),
     /** Failed or limited runs in a row; three pause it. */
     failures: integer('failures').notNull().default(0),
@@ -1579,13 +1579,14 @@ export const routines = sqliteTable(
     /** When the owner accepted a proposal. */
     acceptedAt: integer('accepted_at'),
     pausedAt: integer('paused_at'),
-    /** owner or failures. */
+    /** owner; failures or blocked: it paused itself. */
     pausedWhy: text('paused_why'),
     deletedAt: integer('deleted_at'),
     /**
      * What its runs start with beyond permissions and model, and what tidying its old runs
-     * remembers, JSON { effort?, conditions?, worktree?, tidied? }; null when it has none. Keys a
-     * build does not know are kept.
+     * remembers, JSON { effort?, check?, until?, maxRuns?, runsFrom?, finished?, conditions?,
+     * worktree?, tidied? } (src/core/routine-options.ts); null when it has none. Keys a build
+     * does not know are kept.
      */
     options: text('options'),
   },
@@ -1607,7 +1608,7 @@ export const routineRuns = sqliteTable(
     dueAt: integer('due_at').notNull(),
     startedAt: integer('started_at'),
     endedAt: integer('ended_at'),
-    /** running, waiting, done, failed, limit, skipped, refused or missed. */
+    /** running, waiting, done, failed, limit, skipped, refused, missed or nothing. */
     outcome: text('outcome').notNull(),
     why: text('why'),
     attempt: integer('attempt').notNull().default(1),
@@ -1629,6 +1630,8 @@ export const routineRuns = sqliteTable(
     waitingNotedAt: integer('waiting_noted_at'),
     /** When its time or spend limit was reached and it was told to stop. */
     limitedAt: integer('limited_at'),
+    /** What its check did, what its session said of it, how it failed: JSON (RunData, routines.ts). */
+    data: text('data'),
   },
   (table) => [
     index('routine_runs_routine').on(table.routineId, table.dueAt),

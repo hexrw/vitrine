@@ -2,9 +2,9 @@
 // every one gets its checks, as the routes that start sessions do: the list with today's use of the
 // caps, one routine with its runs, the Calendar's layer, making and editing one, Run now, pause,
 // resume, skipping its next time and putting that back, delete, accepting or dismissing a session's
-// proposal, and taking a delete or a dismissal back.
+// proposal, taking a delete or a dismissal back, and running a check alone (Try it now).
 //
-// Making, changing, resuming, skipping and accepting are the owner's only: they answer a browser page's
+// Making, changing, resuming, skipping, accepting and trying a check are the owner's only: they answer a browser page's
 // request (Sec-Fetch-Site: same-origin, which every browser sends and a command does not), and are
 // refused otherwise, so a command a session runs can only propose (`vitrine routine propose`). It
 // is no sandbox: a session has the owner's rights on the Mac; the honest path is the only easy one.
@@ -13,6 +13,7 @@ import type { Context, Hono } from 'hono';
 import type { Db } from '../core/db.ts';
 import { projectHolding } from '../core/hosted-rows.ts';
 import { timePrefs } from '../core/reminders.ts';
+import { checkProblem } from '../core/routine-check.ts';
 import {
   acceptProposal,
   archivedAmong,
@@ -41,9 +42,13 @@ import {
   unskip,
 } from '../core/routines.ts';
 import { getSettings } from '../core/settings.ts';
+import { folderProblem } from '../core/start.ts';
+import { CHECK_SECONDS } from '../shared/routine-check.ts';
 import { CLAUDE_DEFAULT } from '../shared/start-options.ts';
 import type {
   RoutineCalendarResponse,
+  RoutineCheck,
+  RoutineCheckTried,
   RoutineCreate,
   RoutinePermissionMode,
   RoutineResponse,
@@ -58,6 +63,8 @@ import { WHEN_TEXT_MAX, type WhenReader, zoneKnown } from './routine-when.ts';
 import type { Scheduler } from './scheduler.ts';
 
 export const ROUTINES_PREFIX = '/api/routines';
+/** The form's Try it now: it may take a check's five minutes. */
+export const TRY_CHECK_PATH = `${ROUTINES_PREFIX}/try-check`;
 
 export const OWNER_ONLY =
   'Routines are made, changed and resumed on the Routines page or with vitrine routine in your own terminal; a session may only propose one (vitrine routine propose).';
@@ -112,6 +119,25 @@ function whenOf(v: unknown): RoutineWhen | undefined {
 const named = <V extends string>(v: unknown): V | null | undefined =>
   v === undefined ? undefined : v === null || v === CLAUDE_DEFAULT ? null : (String(v) as V);
 
+/**
+ * A check as given: null for none, undefined when absent; a field of the wrong kind is one checkProblem
+ * refuses, never one that is dropped.
+ */
+function checkGiven(v: unknown): RoutineCheck | null | undefined {
+  if (v === undefined || v === null) return v;
+  const c = (typeof v === 'object' ? v : {}) as Record<string, unknown>;
+  const whole = (n: unknown) => (n === undefined || n === null ? null : Number(n));
+  return {
+    command: str(c.command) ?? '',
+    seconds: whole(c.seconds),
+    nothingExit: whole(c.nothingExit),
+  };
+}
+
+/** A number of its end as given; one of the wrong kind is refused with it, never dropped. */
+const endGiven = (v: unknown): number | null | undefined =>
+  v === undefined || v === null ? v : typeof v === 'number' ? v : Number.NaN;
+
 /** The fields a create or an edit gives; undefined where absent. */
 function fieldsOf(b: Record<string, unknown>): Partial<RoutineCreate> {
   const action = b.action === 'start' || b.action === 'run' ? b.action : undefined;
@@ -137,6 +163,9 @@ function fieldsOf(b: Record<string, unknown>): Partial<RoutineCreate> {
     timeoutMinutes: numOrNull(b.timeoutMinutes),
     notify,
     keepRuns: num(b.keepRuns),
+    check: checkGiven(b.check),
+    until: endGiven(b.until),
+    maxRuns: endGiven(b.maxRuns),
   };
 }
 
@@ -257,12 +286,35 @@ export function routineRoutes(
       timeoutMinutes: f.timeoutMinutes,
       notify: f.notify,
       keepRuns: f.keepRuns,
+      check: f.check,
+      until: f.until,
+      maxRuns: f.maxRuns,
       createdBy: 'owner',
       createdVia: 'page',
     };
     const problem = routineProblem(input, at);
     if (problem) return c.json({ error: problem }, 400);
     return answer(c, { routine: createRoutine(db, input, at) }, 201);
+  });
+
+  // The form's Try it now: the check alone, with nothing kept and nothing started. It runs a command
+  // line as it was typed, so it is the owner's as making a routine that runs one is.
+  app.post(TRY_CHECK_PATH, async (c) => {
+    if (!fromPage(c)) return c.json({ error: OWNER_ONLY }, 403);
+    const b = await body(c);
+    const check = checkGiven(b?.check);
+    if (!b || !check) return c.json({ error: 'expected { check: { command }, cwd }' }, 400);
+    const cwd = str(b.cwd)?.trim() ?? '';
+    const problem = checkProblem(check) ?? folderProblem(cwd);
+    if (problem) return c.json({ error: problem }, 400);
+    const tried = await scheduler.routines.tryCheck(
+      { ...check, seconds: check.seconds ?? CHECK_SECONDS },
+      cwd,
+      c.req.raw.signal,
+    );
+    return tried
+      ? c.json(tried satisfies RoutineCheckTried)
+      : c.json({ error: 'A check is being tried already: wait for it to end.' }, 409);
   });
 
   app.patch(`${ROUTINES_PREFIX}/:id`, async (c) => {
@@ -307,11 +359,11 @@ export function routineRoutes(
     return answer(c, unskip(db, c.req.param('id'), dueAt, now()));
   });
 
-  app.post(`${ROUTINES_PREFIX}/:id/accept`, (c) =>
-    fromPage(c)
-      ? answer(c, acceptProposal(db, c.req.param('id'), now()))
-      : c.json({ error: OWNER_ONLY }, 403),
-  );
+  app.post(`${ROUTINES_PREFIX}/:id/accept`, async (c) => {
+    if (!fromPage(c)) return c.json({ error: OWNER_ONLY }, 403);
+    const read = str((await body(c))?.check) ?? null;
+    return answer(c, acceptProposal(db, c.req.param('id'), now(), read));
+  });
 
   app.post(`${ROUTINES_PREFIX}/:id/dismiss`, (c) =>
     answer(c, dismissProposal(db, c.req.param('id'), now())),

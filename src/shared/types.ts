@@ -9214,7 +9214,8 @@ export interface ReminderSaved {
 
 /** What a routine does at its times (docs/scheduling.md, "Routines"). */
 export type RoutineAction = 'start' | 'run';
-export type RoutineState = 'proposed' | 'active' | 'paused' | 'dismissed' | 'deleted';
+/** `finished`: past its end date or its last run (`until`, `maxRuns`); a later end takes it up again. */
+export type RoutineState = 'proposed' | 'active' | 'paused' | 'finished' | 'dismissed' | 'deleted';
 export type RoutineMissed = 'late-once' | 'skip' | 'ask';
 /** When a run's end is told in the Inbox. news: when it has something to say, and on failure. */
 export type RoutineNotify = 'always' | 'news' | 'failure' | 'never';
@@ -9227,7 +9228,8 @@ export type RoutinePermissionMode = 'default' | Exclude<StartPermissionMode, 'by
  * A run's outcome: running (started, working or idle before its turn ends), waiting (on the
  * owner: a question, a permission prompt), done, failed, limit (stopped at its time, spend or
  * deadline), skipped (its previous run still worked, or a missed time it skips), refused (a cap
- * or the switch), missed (a time missed while the clock had stopped, left to the owner).
+ * or the switch), missed (a time missed while the clock had stopped, left to the owner), nothing
+ * (its check, or its session, found nothing to do).
  */
 export type RoutineOutcome =
   | 'running'
@@ -9237,7 +9239,45 @@ export type RoutineOutcome =
   | 'limit'
   | 'skipped'
   | 'refused'
-  | 'missed';
+  | 'missed'
+  | 'nothing';
+
+/**
+ * A command that decides whether a session routine's session starts at all, with no model
+ * (src/shared/routine-check.ts): exit 0 starts it, under 100 there is nothing to do, 100 or more
+ * the check itself failed.
+ */
+export interface RoutineCheck {
+  command: string;
+  /** How long it may take, 1 to 300; null or absent: 30. */
+  seconds?: number | null;
+  /** The one exit that means nothing to do, 1 to 99; null or absent: every one of them. */
+  nothingExit?: number | null;
+}
+
+/** What a run's check did. */
+export interface RoutineRunCheck {
+  /** null: stopped at its time limit, ended by a signal, or never started. */
+  exit: number | null;
+  ms: number;
+  /** The last of what it printed (clipped, redacted); null for nothing. */
+  output: string | null;
+}
+
+/** POST /api/routines/try-check: the check alone, now; nothing starts and nothing is kept. */
+export interface RoutineCheckTry {
+  check: RoutineCheck;
+  cwd: string;
+}
+
+export interface RoutineCheckTried extends RoutineRunCheck {
+  verdict: 'start' | 'nothing' | 'failed';
+  /** For failed: how, in words. */
+  why: string | null;
+}
+
+/** What a run's own session said came of it (`vitrine routine result`). */
+export type RoutineSaid = 'done' | 'failed' | 'nothing';
 
 /** When a routine runs: on demand only, once, or by a repeat at the first time's wall clock. */
 export type RoutineWhen =
@@ -9282,7 +9322,7 @@ export interface RoutineView {
   /** Failed or limited runs in a row (three pause it). */
   failures: number;
   pausedAt: number | null;
-  /** owner, or failures (it paused itself). */
+  /** owner; failures or blocked: it paused itself, after three runs or one that could never work. */
   pausedWhy: string | null;
   createdBy: 'owner' | 'session' | 'helper';
   /** The Claude session that made or proposed it. */
@@ -9305,6 +9345,15 @@ export interface RoutineView {
   nextTimes?: number[];
   /** The time ahead the owner skipped, while it can be put back; null when none is. */
   skippedAt?: number | null;
+  /** What decides whether its session starts; null when nothing does. Absent from older servers. */
+  check?: RoutineCheck | null;
+  /** Its end: nothing runs by itself after `until`, nor after `maxRuns` runs, of which it had `ran`. */
+  until?: number | null;
+  maxRuns?: number | null;
+  ran?: number;
+  /** When it reached that end, and by which of the two; null while it has not. */
+  finishedAt?: number | null;
+  finishedWhy?: 'until' | 'runs' | null;
 }
 
 export interface RoutineRunView {
@@ -9336,6 +9385,10 @@ export interface RoutineRunView {
   result?: string | null;
   /** Its session is archived (GET /api/routines/:id only). */
   archived?: boolean;
+  /** What the routine's check did before it; null without one. Absent from older servers. */
+  check?: RoutineRunCheck | null;
+  /** What its session said came of it, `why` its words; null when it said nothing. */
+  said?: RoutineSaid | null;
 }
 
 /** Today's use of the routines' caps, for the head of the Routines page. */
@@ -9381,6 +9434,11 @@ export interface RoutineCreate {
   /** For start; null or absent on create: Claude Code's own default. */
   permissionMode?: RoutinePermissionMode | null;
   effort?: StartEffort | null;
+  /** For start: decides whether the session starts; null for none. */
+  check?: RoutineCheck | null;
+  /** Its end, epoch ms and a number of runs; null for none. */
+  until?: number | null;
+  maxRuns?: number | null;
 }
 
 /** PATCH /api/routines/:id (the page only): any of the fields. */
@@ -9394,6 +9452,14 @@ export interface RoutineSaved {
 /** POST /api/routines/:id/run: the run started (409 with `error` naming the limit when refused). */
 export interface RoutineRunStarted {
   run: RoutineRunView;
+}
+
+/**
+ * POST /api/routines/:id/accept: a proposal with a check names the check's command line the owner was
+ * shown, word for word; without it the answer is 409.
+ */
+export interface RoutineAccept {
+  check?: string;
 }
 
 /** A routine's run on the Calendar: past runs with their outcome, later ones from its rule. */
