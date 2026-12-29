@@ -19,6 +19,7 @@ import { eq } from 'drizzle-orm';
 import type { AppSettings } from '../shared/types.ts';
 import { claudeChildEnv } from './claude-env.ts';
 import type { Db } from './db.ts';
+import { isLeftOut } from './moves.ts';
 import { homeDir } from './paths.ts';
 import { sessionRemovedAt } from './removed.ts';
 import * as t from './schema.ts';
@@ -244,8 +245,9 @@ export async function classifySession(
   let type: string | null = null;
   if (run.verdict) {
     type = run.verdict === 'none' ? null : run.verdict;
-    // A session removed for good meanwhile stays gone.
-    if (sessionRemovedAt(db, sessionId) === null) ensureSession(db, sessionId, { cwd });
+    // A session removed for good meanwhile, or moved to another computer, stays gone.
+    if (sessionRemovedAt(db, sessionId) === null && !isLeftOut(db, sessionId))
+      ensureSession(db, sessionId, { cwd });
     if (setTaskType(db, sessionId, type, 'classifier') !== 'set') type = null;
   }
   return { ...run, type };

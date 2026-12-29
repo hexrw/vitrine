@@ -60,6 +60,7 @@ import {
 } from '../core/hosted.ts';
 import { locateTranscript } from '../core/indexer.ts';
 import { backgroundCommand, parseProcesses } from '../core/lifecycle.ts';
+import { wakeRefusal } from '../core/moves.ts';
 import { localUrl } from '../core/paths.ts';
 import { runCommand } from '../core/run.ts';
 import { pidAlive, readLive } from '../core/sessions.ts';
@@ -112,6 +113,7 @@ import {
   type Method,
   MODEL_FEATURE,
   MODEL_NAME,
+  MOVES_FEATURE,
   PROTOCOL,
   parseMessage,
   type ReadResult,
@@ -148,6 +150,7 @@ export const FEATURES = [
   SDK_FEATURE,
   SDK_SWITCH_FEATURE,
   SDK_HOLD_FEATURE,
+  MOVES_FEATURE,
 ];
 
 export interface DaemonOptions {
@@ -952,7 +955,14 @@ export class SessionDaemon {
     const row = getHosted(this.db, id);
     if (!row) throw new HostedError(`no session ${id}`, 404);
     if (this.#runs(id)) return this.view(id);
+    this.#refuseMoved(row);
     return this.#queue.enqueue(id, () => this.#start(id, opts));
+  }
+
+  /** Every start comes by here: a session never runs on two computers (src/core/moves.ts). */
+  #refuseMoved(row: HostedRow): void {
+    const why = wakeRefusal(this.db, row.claudeSessionId);
+    if (why !== null) throw new HostedError(why, 409);
   }
 
   /** Keeps why a queued wake could not start the session, and tells its viewers; throws it on. */
@@ -975,6 +985,7 @@ export class SessionDaemon {
     const row = getHosted(this.db, id);
     if (!row) throw new HostedError(`no session ${id}`, 404);
     if (this.#runs(id)) return this.view(id);
+    this.#refuseMoved(row);
     this.#wakeErrors.delete(id);
     this.wake(id, opts)
       .catch((error: unknown) => this.#wakeFailed(id, error))
@@ -986,6 +997,8 @@ export class SessionDaemon {
     if (this.#stopping) throw new HostedError('the daemon is stopping', 409);
     const row = getHosted(this.db, id);
     if (!row) throw new HostedError(`no session ${id}`, 404);
+    // Again: a move may have begun while it waited for its turn.
+    this.#refuseMoved(row);
     if (row.backing === 'chat') return this.#startSdk(row, opts);
     const rt = this.#runtime(row);
     if (rt.term.running) return this.view(id);

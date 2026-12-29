@@ -39,6 +39,7 @@ import { withBoardFacts } from '../core/hosted-rows.ts';
 import { raiseNotification } from '../core/inbox.ts';
 import { locateTranscript } from '../core/indexer.ts';
 import { markSlept } from '../core/lifecycle.ts';
+import { underWay } from '../core/moves.ts';
 import { homeDir } from '../core/paths.ts';
 import { fireReminders, type Raised, timePrefs } from '../core/reminders.ts';
 import { sayHere } from '../core/say.ts';
@@ -613,6 +614,8 @@ export class Scheduler {
       (e) => (e.state === 'active' || e.state === 'queued') && (e.nextAt ?? Infinity) <= now,
     );
     if (due.length === 0) return false;
+    // Those of a session on its way to another computer wait: they fire where it then is.
+    const moving = underWay(this.#db);
     const settings = getSettings(this.#db);
     const limits = wakeLimits(settings);
     let changed = false;
@@ -631,6 +634,7 @@ export class Scheduler {
     const facts = new Map(withBoardFacts(this.#db, wanted, now, this.#live).map((v) => [v.id, v]));
     for (const entry of due) {
       if (this.#inflight.has(entry.id)) continue;
+      if (entry.sessionId && moving.has(entry.sessionId)) continue;
       if (entry.action === 'notify') {
         changed = this.#notifyOwner(entry, now, settled) || changed;
         continue;

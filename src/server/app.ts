@@ -1,7 +1,7 @@
 // The web app: a small JSON API, the stored files and the built UI.
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { basename, extname, join, resolve, sep } from 'node:path';
-import { type Context, Hono } from 'hono';
+import { type Context, Hono, type MiddlewareHandler } from 'hono';
 import { getActivity, type IndexStatus } from '../core/activity.ts';
 import { carryOnViews } from '../core/after-sleep-store.ts';
 import { backupName, backupStream } from '../core/backup.ts';
@@ -32,6 +32,7 @@ import { IconSource } from '../core/icon-source.ts';
 import { inboxSummary, TOAST_WINDOW_MS } from '../core/inbox.ts';
 import { Indexer, locateTranscript } from '../core/indexer.ts';
 import type { MachineReader } from '../core/machine-reads.ts';
+import { movedOf } from '../core/moves.ts';
 import { claudeDir, HOST, homeDir, webDir } from '../core/paths.ts';
 import { sessionPlan } from '../core/plan.ts';
 import { sessionSections } from '../core/project-sections.ts';
@@ -109,6 +110,7 @@ import type {
   SearchKind,
   SearchResponse,
   Session,
+  SessionMovedAnswer,
   SessionPatch,
   SessionResponse,
   SessionTitleResponse,
@@ -582,6 +584,17 @@ export function createApp({
 
   // Before every route: what changes something here is the owner's, not a session's.
   ownerOnlyRoutes(app, findSession);
+
+  // A session that has moved to another computer is read and changed there: each of its routes here
+  // says where, and the way (docs/computers.md, "Moving a session").
+  const elsewhere: MiddlewareHandler = async (c, next) => {
+    const id = c.req.param('id') ?? '';
+    const moved = SESSION_ID.test(id) ? movedOf(db, id) : null;
+    if (moved === null) return next();
+    return c.json({ error: moved.words, moved } satisfies SessionMovedAnswer, 410);
+  };
+  app.use('/api/sessions/:id', elsewhere);
+  app.use('/api/sessions/:id/*', elsewhere);
 
   // `?brief=1`: the cards cut to what a phone shows first (src/core/board-brief.ts).
   // Every change event has each page ask again: unchanged, it comes from memory (kept-answer.ts).
