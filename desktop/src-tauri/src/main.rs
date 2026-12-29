@@ -1,5 +1,5 @@
 //! Vitrine's desktop app: a window onto the server that already runs on this computer, an item in the
-//! menu bar that says what waits (menubar.rs), and the "needs you" panel (panel.rs). The page in the
+//! menu bar that says what waits (menubar.rs), and two small windows (panel.rs). The page in the
 //! window is the server's own, as a browser shows it, and can ask the app for a folder the person
 //! chooses (folder.rs), whether the system lets it notify (notifying.rs), and to open a session's
 //! folder or file for the person (system/), and nothing else. The app starts no server or daemon of
@@ -38,14 +38,12 @@ use tauri_plugin_deep_link::DeepLinkExt;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tauri_plugin_window_state::StateFlags;
 
-use rules::{By, Keys, Link, NewWindow, Shown, Switches};
+use rules::{By, Keys, Link, NewWindow, Shown, Small, Switches};
 use service::Account;
 use waiting::{Act, Row, Seen};
 
 /// The app's main window; capabilities/local.json names it too.
 const MAIN: &str = "main";
-/// The panel's.
-const PANEL: &str = "panel";
 
 /// What the main window shows.
 struct Board {
@@ -54,6 +52,8 @@ struct Board {
     ready: bool,
     /// The page to open once one has.
     next: Option<Url>,
+    /// The page the window last loaded, whatever address it shows since (rules::shows_install).
+    document: Option<Url>,
 }
 
 struct Desk {
@@ -72,9 +72,10 @@ struct Desk {
     nudge: Sender<()>,
     /// Whether the item is there: without one a closed window could not be brought back on Linux.
     item: AtomicBool,
-    /// How the panel's shortcut is with this app.
-    keys: Mutex<Keys>,
-    panel: panel::State,
+    /// How the small windows' shortcuts are with this app, and the windows, each at its place in
+    /// `Small`.
+    keys: [Mutex<Keys>; 2],
+    small: [panel::State; 2],
     folder: folder::State,
     notifying: notifying::State,
     system: system::State,
@@ -88,8 +89,12 @@ impl Desk {
         self.board.lock().unwrap().shown
     }
 
-    fn keys(&self) -> Keys {
-        self.keys.lock().unwrap().clone()
+    fn keys(&self, small: Small) -> Keys {
+        self.keys[small as usize].lock().unwrap().clone()
+    }
+
+    fn small(&self, small: Small) -> &panel::State {
+        &self.small[small as usize]
     }
 
     fn look_now(&self) {
@@ -146,13 +151,14 @@ fn main() {
         .plugin(
             tauri_plugin_window_state::Builder::new()
                 .with_state_flags(StateFlags::all() - StateFlags::VISIBLE - StateFlags::DECORATIONS)
-                .with_denylist(&[PANEL])
+                .with_denylist(&Small::ALL.map(Small::label))
                 .build(),
         )
         .invoke_handler(tauri::generate_handler![
             start_service,
             retry,
             panel::hide_panel,
+            panel::hide_capture,
             folder::choose_folder,
             notifying::notices_state,
             notifying::ask_notices,
@@ -163,8 +169,8 @@ fn main() {
             drops::read_dropped
         ])
         .on_window_event(|window, event| {
-            if window.label() == PANEL {
-                return panel::on_window_event(window, event);
+            if let Some(small) = Small::of(window.label()) {
+                return panel::on_window_event(small, window, event);
             }
             let desk = window.state::<Desk>();
             match event {
@@ -217,6 +223,7 @@ fn set_up(app: &AppHandle, switches: Switches, hidden: bool) -> tauri::Result<()
             shown,
             ready: false,
             next: None,
+            document: None,
         }),
         wait: AtomicU64::new(0),
         seen: Mutex::new(service::seen(answer)),
@@ -224,8 +231,8 @@ fn set_up(app: &AppHandle, switches: Switches, hidden: bool) -> tauri::Result<()
         count: Mutex::new(None),
         nudge,
         item: AtomicBool::new(false),
-        keys: Mutex::new(Keys::default()),
-        panel: panel::State::new(),
+        keys: Default::default(),
+        small: Small::ALL.map(|_| panel::State::new()),
         folder: folder::State::default(),
         notifying: notifying::State::default(),
         system: system::State::default(),
@@ -249,14 +256,20 @@ fn set_up(app: &AppHandle, switches: Switches, hidden: bool) -> tauri::Result<()
     notifying::start(app)?;
     open_window(app, shown, !hidden)?;
     if shown == Shown::Server {
-        panel::make(app)?;
+        panel::make(app, Small::Panel)?;
     } else {
         wait_for_server(app);
     }
     let desk = app.state::<Desk>();
+    let seen = desk.seen.lock().unwrap().clone();
     // Until a server that is down says otherwise, the app's own.
-    let wanted = waiting::shortcut(&desk.seen.lock().unwrap()).map(String::from);
-    take_shortcut(app, Some(wanted.as_deref().unwrap_or(rules::SHORTCUT)));
+    let wanted = waiting::shortcut(&seen, Small::Panel).unwrap_or(rules::SHORTCUT);
+    take_shortcut(app, Small::Panel, Some(wanted));
+    take_shortcut(
+        app,
+        Small::Capture,
+        waiting::shortcut(&seen, Small::Capture),
+    );
     match menubar::make(app) {
         Ok(()) => desk.item.store(true, Ordering::SeqCst),
         // The window works without it, and is then all there is.
@@ -276,12 +289,12 @@ fn set_up(app: &AppHandle, switches: Switches, hidden: bool) -> tauri::Result<()
     Ok(())
 }
 
-/// Registers the panel's shortcut in place of the one the app has, when another is wanted
+/// Registers a small window's shortcut in place of the one the app has, when another is wanted
 /// (rules::registers) and the desktop gives a program one. Another program may have it: then the app
 /// has none, and the menu says so.
-fn take_shortcut(app: &AppHandle, wanted: Option<&str>) {
+fn take_shortcut(app: &AppHandle, small: Small, wanted: Option<&str>) {
     let desk = app.state::<Desk>();
-    let before = desk.keys();
+    let before = desk.keys(small);
     if !rules::registers(wanted, &before) {
         return;
     }
@@ -300,9 +313,9 @@ fn take_shortcut(app: &AppHandle, wanted: Option<&str>) {
                 desk.say(format_args!("shortcut not let go: {error}"));
             }
         }
-        let taken = shortcuts.on_shortcut(keys, |app, _keys, event| {
+        let taken = shortcuts.on_shortcut(keys, move |app, _keys, event| {
             if event.state == ShortcutState::Pressed {
-                panel::ask(app, By::Shortcut);
+                panel::ask(app, small, By::Shortcut);
             }
         });
         match taken {
@@ -311,8 +324,13 @@ fn take_shortcut(app: &AppHandle, wanted: Option<&str>) {
         }
     };
     if now != before {
-        desk.say(format_args!("shortcut wanted {wanted}, {how}"));
-        *desk.keys.lock().unwrap() = now;
+        let of = if small == Small::Panel {
+            "shortcut"
+        } else {
+            "capture shortcut"
+        };
+        desk.say(format_args!("{of} wanted {wanted}, {how}"));
+        *desk.keys[small as usize].lock().unwrap() = now;
     }
 }
 
@@ -341,7 +359,7 @@ fn follow(app: &AppHandle, text: &str) {
                 open_page(app, url);
             }
         }
-        Some(Link::Panel) => panel::ask(app, By::Link),
+        Some(Link::Small(small)) => panel::ask(app, small, By::Link),
         Some(Link::Open) => show(app),
         None => {}
     }
@@ -357,7 +375,7 @@ fn take_orders(app: &AppHandle) {
             let Ok(line) = line else { return };
             let desk = app.state::<Desk>();
             match rules::order(&line) {
-                Some(Order::Panel) => panel::ask(&app, By::Shortcut),
+                Some(Order::Small(small)) => panel::ask(&app, small, By::Shortcut),
                 Some(Order::Menu(row)) => {
                     let rows = desk.rows.lock().unwrap().clone();
                     match row.checked_sub(1).and_then(|at| rows.get(at)) {
@@ -421,16 +439,17 @@ fn page_calls(app: &AppHandle, call: &str, answered: &str) {
 }
 
 /// start.js with what it needs to know: the app's version, as JSON, the platform and the window.
-fn start_script(app: &AppHandle, in_panel: bool) -> tauri::Result<String> {
+fn start_script(app: &AppHandle, small: Option<Small>) -> tauri::Result<String> {
     let version = serde_json::to_string(&app.package_info().version.to_string())?;
+    let hides = serde_json::to_string(&small.map(Small::hides))?;
     let word = |yes: bool| if yes { "true" } else { "false" };
     Ok(include_str!("start.js")
         .replace("VERSION", &version)
         .replace("ON_MAC", word(cfg!(target_os = "macos")))
-        .replace("IN_PANEL", word(in_panel)))
+        .replace("SMALL_HIDES", &hides))
 }
 
-/// What becomes of a link that asks for a new window, in the main window and in the panel.
+/// What becomes of a link that asks for a new window, in every window.
 fn opens(
     app: &AppHandle,
 ) -> impl Fn(Url, NewWindowFeatures) -> NewWindowResponse<Wry> + Send + 'static {
@@ -488,7 +507,7 @@ fn open_window(app: &AppHandle, shown: Shown, visible: bool) -> tauri::Result<()
         // Tauri's own handler takes every drag for itself, a text or a picture out of another
         // program too, and the page hears of none (drops.rs).
         .disable_drag_drop_handler()
-        .initialization_script(start_script(app, false)?)
+        .initialization_script(start_script(app, None)?)
         .on_navigation(move |url| {
             let desk = loads.state::<Desk>();
             let may = rules::may_load(url, &desk.address, desk.shown());
@@ -509,6 +528,11 @@ fn open_window(app: &AppHandle, shown: Shown, visible: bool) -> tauri::Result<()
             let _ = window.set_title(&title);
         })
         .on_page_load(|window, load| {
+            if load.event() == PageLoadEvent::Started {
+                // The page is in the window from here on, before any script of it runs.
+                let desk = window.state::<Desk>();
+                desk.board.lock().unwrap().document = Some(load.url().clone());
+            }
             if load.event() == PageLoadEvent::Finished {
                 let title = window.title().unwrap_or_default();
                 let desk = window.state::<Desk>();
@@ -625,10 +649,15 @@ fn take_keyboard(window: &WebviewWindow) {
 }
 
 /// Whether this is the main window with a page of this install in it: the only page that may ask the
-/// app for anything there. A capability says the same of each command, which looks once more.
+/// app for anything there. A capability says the same of each command, but by the origin alone, which
+/// a stored page of a session's has too; each command looks here once more.
 fn is_main_page(window: &WebviewWindow) -> bool {
-    let address = &window.state::<Desk>().address;
-    window.label() == MAIN && window.url().is_ok_and(|at| rules::is_install(&at, address))
+    let desk = window.state::<Desk>();
+    let document = desk.board.lock().unwrap().document.clone();
+    window.label() == MAIN
+        && window
+            .url()
+            .is_ok_and(|now| rules::shows_install(document.as_ref(), &now, &desk.address))
 }
 
 /// Whether the main window is on the screen now.

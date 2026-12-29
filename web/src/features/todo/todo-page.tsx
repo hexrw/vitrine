@@ -1,6 +1,7 @@
 import type {
   HostedSession,
   SessionCard,
+  SystemAsk,
   TodoImprovements,
   TodoItem,
   TodoView,
@@ -52,6 +53,7 @@ import { WaitingAnswers } from '@/features/answers/waiting-answers';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { useWaiting } from '@/features/panel/use-waiting';
 import { Chips } from '@/features/session/insights/parts';
+import { SystemAskCard } from '@/features/system/system-ask-card';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { answersOnTheirWay, waitingBySession } from '@/lib/answers';
@@ -60,6 +62,7 @@ import { TODO_PAGE, WAITING_FOR_CHECK } from '@/lib/glossary';
 import { HOME } from '@/lib/glossary-home';
 import { PANEL } from '@/lib/glossary-panel';
 import { REMINDERS } from '@/lib/glossary-reminders';
+import { SYSTEM_ASKS } from '@/lib/glossary-system';
 import {
   ANSWER,
   DROP,
@@ -78,6 +81,7 @@ import { hostedTitle, screenAsk } from '@/lib/hosted';
 import { displayTitle } from '@/lib/names';
 import { checkStateWords } from '@/lib/owners-word';
 import { type Ask, asksNow } from '@/lib/panel';
+import { systemDialog } from '@/lib/system-asks';
 import {
   CLOSED_STEP,
   defaultGroup,
@@ -350,6 +354,27 @@ function NativeDialogs({
   );
 }
 
+/** What sessions ask the desktop app to open on this computer; the panel shows the same ones. */
+function SystemAsks({ asks }: { asks: readonly SystemAsk[] }) {
+  return (
+    <section aria-label={SYSTEM_ASKS.section} className="grid gap-2">
+      <h2 className="text-muted-foreground type-section">
+        {SYSTEM_ASKS.section} <span className="font-normal tabular-nums">{asks.length}</span>
+      </h2>
+      <ul className="card divide-y overflow-hidden">
+        {asks.map((ask) => (
+          <li key={ask.id} className="grid gap-2 px-4 py-3.5 sm:px-5">
+            <p className="text-muted-foreground text-xs">
+              <Source session={systemDialog(ask).session} />
+            </p>
+            <SystemAskCard ask={ask} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /**
  * One entry per reviewer batch with changes waiting for the owner; it goes once every change is
  * decided. Each opens the batch on the Improvements page (docs/improvements.md, "Deciding").
@@ -559,12 +584,14 @@ export function TodoPage() {
   // What the needs-you panel counts too (lib/panel.ts).
   const waiting = useWaiting(view === 'open');
   const asks = view === 'open' && data ? asksNow(waiting.from) : [];
+  const dialogs = asks.filter((a) => !a.system);
+  const system = asks.flatMap((a) => a.system ?? []);
   const hosted = useQuery({ ...hostedSessionsQuery, enabled: view === 'open' }).data?.sessions;
   const screens =
     view === 'open' && data
       ? unlistedAsks(
           hosted ?? [],
-          asks.map((a) => a.dialog),
+          dialogs.map((a) => a.dialog),
         )
       : [];
   const asking = asks.length + screens.length;
@@ -723,9 +750,15 @@ export function TodoPage() {
       </div>
 
       {/* First: each of these sessions stands still until its dialog is answered. */}
-      {asking > 0 && (
+      {dialogs.length + screens.length > 0 && (
         <div className="mt-4">
-          <NativeDialogs asks={asks} screens={screens} />
+          <NativeDialogs asks={dialogs} screens={screens} />
+        </div>
+      )}
+
+      {system.length > 0 && (
+        <div className="mt-4">
+          <SystemAsks asks={system} />
         </div>
       )}
 

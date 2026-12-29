@@ -8,4 +8,6 @@
   <string>To dictate a message to a session, when you press the microphone button.</string>
   <key>NSSpeechRecognitionUsageDescription</key>
   <string>To turn what you dictate into text, when you press the microphone button.</string>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>To run an action you saved in Vitrine's settings that controls this program.</string>
 </dict></plist>

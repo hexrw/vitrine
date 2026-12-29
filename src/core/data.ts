@@ -53,6 +53,8 @@ export const OWNERS_CHATS: readonly string[] = [
   'master_memories',
   'master_memory_versions',
 ];
+/** The owner's saved actions: a session hears their names, never a text (src/core/saved-actions.ts). */
+const OWNERS_ACTIONS = 'system_actions';
 /** SQLite's own table of the file's raw pages, where it is built in: every row, under no table's name. */
 const RAW_PAGES = /sqlite_dbpage/i;
 
@@ -212,6 +214,11 @@ export function checkStatement(
   if (chat) {
     return {
       error: `${chat} is not read inside a Claude Code session: the owner's conversations with the helper and the master are theirs. Ask them, in your own chat, for what you need to know from there`,
+    };
+  }
+  if (inSession && sql.toLowerCase().includes(OWNERS_ACTIONS)) {
+    return {
+      error: `${OWNERS_ACTIONS} is not read inside a Claude Code session: what the owner saved there is theirs. vitrine system list names what a session may ask for`,
     };
   }
   if (RAW_PAGES.test(sql)) {

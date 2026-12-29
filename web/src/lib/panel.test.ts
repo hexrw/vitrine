@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import type { ChatRequest, HostedSession, SessionCard, TodoDialog } from '@shared/types';
+import type { ChatRequest, HostedSession, SessionCard, SystemAsk, TodoDialog } from '@shared/types';
 import { CARD_KEY_AFTER_MS, pressesCard } from './card-key';
 import { PANEL } from './glossary-panel';
 import type { KeyPress } from './keys';
@@ -20,6 +20,7 @@ import {
   SAID_MS,
   SETTLE_MS,
   skip,
+  systemText,
   turnOf,
   type Waiting,
 } from './panel';
@@ -435,4 +436,51 @@ test('Open goes to the chat of a session Vitrine runs, else to its page', () => 
   if (!session) throw new Error('no session');
   expect(placeOf(session)).toEqual({ hosted: 'h-a' });
   expect(placeOf({ ...session, hostedId: null })).toEqual({ page: 'a' });
+});
+
+describe('what a session asks the desktop app to do', () => {
+  const system = (id: string, session: string, at: number): SystemAsk =>
+    ({
+      id,
+      sessionId: session,
+      projectId: null,
+      action: 'open-url',
+      place: null,
+      target: `http://localhost:5173/${id}`,
+      folder: '',
+      fixed: 'localhost:5173',
+      why: 'the page',
+      state: 'waiting',
+      ready: false,
+      createdAt: at,
+      session: { id: session, hostedId: `h-${session}`, project: 'Shop', title: session },
+    }) as unknown as SystemAsk;
+  const w = from({
+    dialogs: [dialog('a', 10)],
+    requests: [request('r1', 'a', 10)],
+    system: [system('s1', 'a', 5), system('s2', 'a', 7), system('s3', 'b', 8)],
+  });
+
+  test('waits beside the session’s own dialog, each by itself, the longest wait first', () => {
+    expect(asksNow(w).map((a) => a.system?.id ?? a.request?.id)).toEqual(['r1', 's1', 's2', 's3']);
+    const queue = queueOf(PANEL_START, w);
+    expect(queue.map((a) => a.system?.id ?? a.request?.id)).toEqual(['s1', 's2', 's3', 'r1']);
+  });
+
+  test('answered, the session’s other asks stay, and the header says what became of it', () => {
+    const first = follow(PANEL_START, w, NOW);
+    const [ask] = queueOf(first, w);
+    if (!ask) throw new Error('nothing waits');
+    const one = { key: ask.key, session: 'a', request: 's1', text: systemText(ask, true) };
+    const after = follow(answered(first, one, NOW), w, NOW);
+    expect(after.said?.text).toBe('Allowed: http://localhost:5173/s1');
+    // The last answer read still holds it: it is not drawn again.
+    expect(queueOf(after, w).map((a) => a.system?.id ?? a.request?.id)).toEqual(['s2', 's3', 'r1']);
+    expect(after.shown?.request).toBe('s2');
+    // Decided on another page: said so, and the next comes.
+    const less = { ...w, system: w.system?.slice(2) ?? [] };
+    const gone = follow(after, less, NOW + 1);
+    expect(gone.said?.text).toContain(PANEL.said.elsewhere);
+    expect(gone.shown?.request).toBe('s3');
+  });
 });

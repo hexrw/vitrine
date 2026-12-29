@@ -28,6 +28,7 @@ import { sessionMoveCommand } from './session-move.ts';
 import { SETTINGS_COMMANDS } from './settings.ts';
 import { SLOT } from './slot.ts';
 import { SUGGEST } from './suggest.ts';
+import { SYSTEM, systemHelp } from './system.ts';
 import { UNINSTALL } from './uninstall.ts';
 import { UPDATE } from './update.ts';
 import { VAULT } from './vault.ts';
@@ -49,6 +50,7 @@ const ORDER = [
   'classify', 'compact', 'compact path', 'wake', 'remind', 'routine', 'suggest',
   'access', 'vault run', 'vault code', 'vault find', 'vault list', 'vault get', 'vault add',
   'mail boxes', 'mail folders', 'mail list', 'mail search', 'mail read', 'mail code', 'mail link',
+  'system open-url', 'system open-folder', 'system show-file', 'system run', 'system list', 'system log', 'system cancel',
   'master status', 'master on', 'master off',
   'session list', 'session new', 'session attach', 'session prompt', 'session keys',
   'session wait', 'session read', 'session stop', 'session sleep', 'session archive', 'session unarchive', 'session switch', 'session branch', 'session move', 'session ask', 'session wake', 'session rename', 'session rm',
@@ -58,7 +60,7 @@ const ORDER = [
 export const COMMANDS: CommandSpec[] = [
   ...PUBLISH, ...CAPTURE, ...BATCH, ...RECORDS, ...ACTIONS, ...NOTIFY, ...ADMIN, ...HOOK, ...SLOT,
   ...SESSION, sessionMoveCommand, ...SETTINGS_COMMANDS, ...CONNECTIONS_COMMANDS, ...COMPACT, ...SECTION_COMMANDS, ...ICON, ...WAKE, ...REMIND, ...ROUTINE, ...MCP, ...SUGGEST, ...MASTER, ...VAULT, ...MAIL, ...UPDATE, ...UNINSTALL,
-  ...GUIDE, ...PRESENCE,
+  ...GUIDE, ...PRESENCE, ...SYSTEM,
   ...accessCommands(() => COMMANDS),
 ].sort(
   (a, b) => ORDER.indexOf(a.name) - ORDER.indexOf(b.name),
@@ -93,12 +95,18 @@ async function main(argv: string[]): Promise<void> {
   if (name === 'help') {
     const { spec } = lookup(rest[0] ?? '', rest.slice(1));
     if (!spec && rest[0] === 'mail' && rest.length === 1) console.log(sayHere(mailHelp()));
+    else if (!spec && rest[0] === 'system') console.log(sayHere(systemHelp()));
     else console.log(sayHere(spec ? commandHelp(spec) : mainHelp(COMMANDS)));
     return;
   }
   // `vitrine mail --help`, `-h` or `help`: its own help, whatever the settings.
   if (name === 'mail' && asksMailHelp(rest)) {
     console.log(sayHere(mailHelp()));
+    return;
+  }
+  // `vitrine system` alone: what it is for.
+  if (name === 'system' && (!rest[0] || ['-h', '--help', 'help'].includes(rest[0]))) {
+    console.log(sayHere(systemHelp()));
     return;
   }
   // `vitrine slot` and `vitrine master` alone: their status.
@@ -112,6 +120,7 @@ async function main(argv: string[]): Promise<void> {
     name === 'slot' ||
     name === 'master' ||
     name === 'vault' ||
+    name === 'system' ||
     name === 'mail';
   if (!spec && grouped && (!rest[0] || rest[0] === '-h' || rest[0] === '--help')) {
     console.log(sayHere(mainHelp(COMMANDS)));

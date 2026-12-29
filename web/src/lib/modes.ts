@@ -73,6 +73,8 @@ export const PAGES = {
   '/todo': 'both',
   // What waits on the owner, one at a time: To do's own cards, reached from To do and the palette.
   '/panel': 'both',
+  // A box for a prompt, in a small window of the desktop app.
+  '/capture': 'both',
   '/inbox': 'both',
   '/search': 'both',
   '/settings': 'both',

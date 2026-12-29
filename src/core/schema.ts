@@ -2344,3 +2344,108 @@ export const sharedSeen = sqliteTable('shared_seen', {
   /** What it might do here when its rows were last taken (ComputerLevel). */
   level: text('level').notNull().default('look'),
 });
+
+// What sessions ask the desktop app to do on this computer (src/core/system-requests.ts).
+
+/**
+ * Where a session started, written once as the server first knew it (src/core/session-starts.ts):
+ * what a rule of the allow list hangs on, since the row in `sessions` follows the session's word.
+ */
+export const sessionStarts = sqliteTable('session_starts', {
+  sessionId: text('session_id').primaryKey(),
+  folder: text('folder').notNull().default(''),
+  /** The main checkout around the folder, or the folder itself. */
+  root: text('root').notNull().default(''),
+});
+
+/** Every request a session made, those refused and those a rule let through included. */
+export const systemRequests = sqliteTable(
+  'system_requests',
+  {
+    id: text('id').primaryKey(),
+    /** The Claude session that asked, as the server traced it. */
+    sessionId: text('session_id').notNull().default(''),
+    /** The project it started in, and that project's checkout (src/core/session-starts.ts). */
+    projectId: text('project_id'),
+    root: text('root').notNull().default(''),
+    /** One of the named actions (SystemAction in src/shared/types.ts). */
+    action: text('action').notNull().default(''),
+    /** Where a folder or a file opens: editor, terminal or files; null for the others. */
+    place: text('place'),
+    /**
+     * The whole address, or the file's path from the session's folder; '' for the folder itself; a
+     * saved action's name and values as JSON.
+     */
+    target: text('target').notNull().default(''),
+    /** The session's folder as it asked; '' for an address. */
+    folder: text('folder').notNull().default(''),
+    /** What a rule for it fixes: an address's host and port, a saved action's id and hash, else the place and the folder. */
+    fixed: text('fixed').notNull().default(''),
+    why: text('why').notNull().default(''),
+    /** waiting, allowed, denied, lapsed, refused or cancelled. */
+    state: text('state').notNull().default('waiting'),
+    /** 1: a rule covers it, and it waits only because the session had something opened just now. */
+    ready: integer('ready').notNull().default(0),
+    /** owner, rule or vitrine; null while it waits. */
+    decidedBy: text('decided_by'),
+    /** once, session or project: how far the owner's word reached, or the rule's reach. */
+    reach: text('reach'),
+    ruleId: text('rule_id'),
+    /** done, failed or not-here; null until the app said. */
+    outcome: text('outcome'),
+    /** Why it was refused or failed, in words. */
+    say: text('say'),
+    createdAt: integer('created_at').notNull().default(0),
+    decidedAt: integer('decided_at'),
+    /** When the app took it to do, which happens once. */
+    claimedAt: integer('claimed_at'),
+    endedAt: integer('ended_at'),
+  },
+  (table) => [
+    index('system_requests_state').on(table.state),
+    index('system_requests_session').on(table.sessionId, table.createdAt),
+  ],
+);
+
+/** The allow list: what sessions may have done here without being asked about it again. */
+export const systemRules = sqliteTable('system_rules', {
+  id: text('id').primaryKey(),
+  action: text('action').notNull().default(''),
+  /** The whole value a request has to have (`fixed` in system_requests). */
+  fixed: text('fixed').notNull().default(''),
+  /** For this session alone; null for a project's. */
+  sessionId: text('session_id'),
+  /** For every session that started in this project; null for one session's. */
+  projectId: text('project_id'),
+  /** The checkout they started in: a rule holds for no other folder, of the same project either. */
+  root: text('root').notNull().default(''),
+  uses: integer('uses').notNull().default(0),
+  createdAt: integer('created_at').notNull().default(0),
+  usedAt: integer('used_at'),
+});
+
+/**
+ * The owner's saved actions (src/core/saved-actions.ts). `text` is theirs: no route tells a session
+ * one, and `vitrine sql` there refuses this table (src/core/data.ts). The store's file and its
+ * backup hold it, as they hold all of the store.
+ */
+export const systemActions = sqliteTable('system_actions', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull().default(''),
+  /** applescript, jxa, shortcut, dbus or command (SavedKind in src/shared/types.ts). */
+  kind: text('kind').notNull().default('command'),
+  about: text('about').notNull().default(''),
+  text: text('text').notNull().default(''),
+  /** JSON: SavedArg[]. */
+  args: text('args').notNull().default('[]'),
+  /** 1: sessions may ask for it by its name. */
+  sessions: integer('sessions').notNull().default(0),
+  /** 1: what a rule lets through runs while the owner is away too. */
+  whileAway: integer('while_away').notNull().default(0),
+  createdAt: integer('created_at').notNull().default(0),
+  updatedAt: integer('updated_at').notNull().default(0),
+  /** The last run; null before the first. */
+  ranAt: integer('ran_at'),
+  outcome: text('outcome'),
+  say: text('say'),
+});

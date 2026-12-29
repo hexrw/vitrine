@@ -87,6 +87,18 @@ export const MAC_ONLY: readonly RouteRule[] = [
   ['GET', '/api/desktop/login'],
   ['POST', '/api/desktop/lease'],
   ['POST', '/api/desktop/answer'],
+  ['POST', '/api/desktop/work/claim'],
+  ['POST', '/api/desktop/work/:id/outcome'],
+  // What a session asks this computer to do is decided at it, and so is the allow list; a device
+  // reads only that something waits (GET /api/system/requests, system-routes.ts).
+  ['all', '/api/system/agent/*'],
+  ['POST', '/api/system/requests/:id/answer'],
+  ['all', '/api/system/rules'],
+  ['all', '/api/system/rules/*'],
+  // The owner's saved actions: their texts, and running one here (saved-routes.ts).
+  ['all', '/api/system/actions'],
+  ['all', '/api/system/actions/*'],
+  ['all', '/api/system/runs/*'],
   // Applying approved improvements writes Claude Code's instructions and skills here, and Undo
   // puts them back (src/server/improve/routes.ts).
   ['all', '/api/improve/apply'],
@@ -187,6 +199,8 @@ export const DEVICE_MAY: readonly RouteRule[] = [
   // What this computer is and whether its person is at it (docs/machine.md): a read; the setting
   // This computer is Mac-only (below).
   ['GET', '/api/machine'],
+  // That a session waits for the owner's word on this computer, as To do shows it: a read.
+  ['GET', '/api/system/requests'],
   // Reads: usage, days, search, storage, the user guide, icons, Skills, logins' list, the slot's configuration.
   ['all', '/api/usage'],
   ['all', '/api/usage/*'],
@@ -282,8 +296,10 @@ export const MAC_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof A
   // Calls of the owner's connected apps: nothing else holds them.
   'composioCallsPerHour',
   'composioCallsPerDay',
-  // Keys the desktop app takes from every program on this computer.
+  // Keys the desktop app takes from every program on this computer, and where a prompt typed there goes.
   'panelShortcut',
+  'captureShortcut',
+  'captureTarget',
   // Its notifications: who sends them, whether one can allow a command, what is read over a shoulder.
   'desktopNotifications',
   'notificationAnswers',

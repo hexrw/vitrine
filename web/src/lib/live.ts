@@ -36,6 +36,7 @@ export const LIVE_KEYS = [
   'slot',
   'suggestions',
   'computers',
+  'system',
 ] as const;
 
 /**

@@ -14,6 +14,7 @@ import { GoneWays } from '@/features/errors/gone-ways';
 import { NoticeStrip } from '@/features/inbox/notice-strip';
 import { useOfferActions } from '@/features/palette/page-actions';
 import { isPairedDevice } from '@/features/remote/caller';
+import { looking } from '@/features/terminal/looking';
 import { HeavyNotice } from '@/features/usage/heavy-notice';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { usePhoneLayout } from '@/hooks/use-phone';
@@ -168,8 +169,12 @@ export function SessionPage({ id }: { id: string }) {
     if (!data || marked.current) return;
     marked.current = true;
     setSeenAt(data.session.viewedAt ?? null);
-    markViewed.mutate();
-  }, [data, markViewed]);
+  }, [data]);
+  // Seen once the person does something here, not as the page loads: a session can have its address
+  // opened in their browser, by a page of its own that leads on to it too.
+  const { mutate: view } = markViewed;
+  const known = seenAt !== undefined;
+  useEffect(() => (known ? looking.whenLooked(() => view()) : undefined), [known, view]);
 
   if (!data || notFound) {
     return (

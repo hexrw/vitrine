@@ -21,12 +21,16 @@ interface Click {
  * The page on this platform, in the main window or the panel's; `click` gives the addresses a click
  * on a link had it open.
  */
-function page(mac: boolean, { panel = false } = {}) {
+function page(
+  mac: boolean,
+  { panel = false, hides = 'hide_panel', origin = 'http://localhost:4747' } = {},
+) {
   const opened: string[] = [];
   const called: string[] = [];
   const passed: unknown[][] = [];
   const handlers = new Map<string, (event: unknown) => void>();
   const window: Record<string, unknown> = {
+    origin,
     addEventListener: (type: string, handler: (event: unknown) => void, capture?: boolean) => {
       // A click on the way down, before a handler of the page can stop it.
       if (type !== 'vitrine-panel-hide') expect(capture).toBe(true);
@@ -49,7 +53,7 @@ function page(mac: boolean, { panel = false } = {}) {
   }
   const text = SCRIPT.replace('VERSION', '"1.2.3"')
     .replace('ON_MAC', String(mac))
-    .replace('IN_PANEL', String(panel));
+    .replace('SMALL_HIDES', panel ? JSON.stringify(hides) : 'null');
   new Function('window', 'location', 'Element', text)(
     window,
     new URL(`http://localhost:4747/${panel ? 'panel' : 'sessions/abc'}`),
@@ -126,6 +130,25 @@ describe('the desktop app’s start script', () => {
     expect(await click(SITE, {}, { type: 'auxclick', button: 2 })).toEqual([]);
   });
 
+  test('what a session wrote opens in the browser, once, however its address is spelled', async () => {
+    for (const mac of [true, false]) {
+      for (const panel of [true, false]) {
+        const { click } = page(mac, { panel });
+        for (const path of ['files/s/a.html', '%66iles/s/a.html', 'files/a%ZZ.html', 'api/x']) {
+          const wrote = `http://localhost:4747/${path}`;
+          expect(await click(wrote)).toEqual([wrote]);
+          expect(await click(wrote, { download: true })).toEqual([]);
+        }
+        if (!panel) expect(await click('http://localhost:4747/s/files')).toEqual([]);
+      }
+    }
+  });
+
+  test('a page of a session’s in the window itself gets no way to ask the app for anything', () => {
+    // The server serves one sandboxed: its origin is no origin (sendStored in src/server/app.ts).
+    expect(page(true, { origin: 'null' }).bridge).toBeUndefined();
+  });
+
   test('in the panel a link to another page of Vitrine opens in the main window, once', async () => {
     for (const mac of [true, false]) {
       const { click } = page(mac, { panel: true });
@@ -191,6 +214,10 @@ describe('the desktop app’s start script', () => {
     const panel = page(true, { panel: true });
     panel.says('vitrine-panel-hide');
     expect(panel.called).toEqual(['hide_panel']);
+    const capture = page(true, { panel: true, hides: 'hide_capture' });
+    capture.says('vitrine-panel-hide');
+    expect(capture.called).toEqual(['hide_capture']);
+    expect(capture.bridge).toBeUndefined();
     const main = page(true);
     main.says('vitrine-panel-hide');
     expect(main.called).toEqual([]);

@@ -54,13 +54,20 @@ test('each command is allowed to one window by name, and takes words and numbers
   const manifest = readFileSync(join(SRC, 'build.rs'), 'utf8');
   const named = [...manifest.matchAll(/^ {8}"([a-z_]+)",$/gm)].map(([, name]) => name ?? '');
   const own = JSON.parse(readFileSync(join(SRC, 'capabilities/local.json'), 'utf8')).permissions;
+  const permission = (command: string) => `allow-${command.replaceAll('_', '-')}`;
+  // The two small windows: each may call the one that hides it (Small::hides, allow_hiding).
+  const hides = source('rules.rs').match(/fn hides\(self\)[^{]*\{([\s\S]*?)\n {4}\}/)?.[1] ?? '';
+  const hiding = [...hides.matchAll(/Small::\w+ => "([a-z_]+)"/g)].map(([, name]) => name ?? '');
+  expect(hiding).toEqual(['hide_panel', 'hide_capture']);
+  expect(source('panel.rs')).toContain('.permission(format!("allow-{}", small.hides()');
   const allowed = [
     ...own,
+    ...hiding.map(permission),
     ...code.flatMap((text) =>
       [...text.matchAll(/\.permission\("(allow-[a-z-]+)"\)/g)].map(([, name]) => name),
     ),
   ];
-  expect([...allowed].sort()).toEqual(named.map((n) => `allow-${n.replaceAll('_', '-')}`).sort());
+  expect([...allowed].sort()).toEqual(named.map(permission).sort());
 
   const commands = code.flatMap((text) => [
     ...text.matchAll(/#\[tauri::command(?:\(async\))?\]\s*(?:pub )?fn ([a-z_]+)\(([^)]*)\)/g),

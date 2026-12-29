@@ -9,6 +9,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use super::programs::{words, Program};
+use super::saved::Plan;
 use super::{Action, System};
 use crate::rules::SESSION_MARKS;
 
@@ -64,8 +65,12 @@ impl System for Commands {
         self.find(program).is_some()
     }
 
-    fn carry_out(&self, action: &Action) -> Result<(), String> {
+    /// The desktop decides who has the keyboard: a program gets it by a token of the one that has
+    /// it, and none is handed on here.
+    fn carry_out(&self, action: &Action, _quietly: bool) -> Result<(), String> {
         match action {
+            Action::Visit(url) => tauri_plugin_opener::open_url(url.as_str(), None::<&str>)
+                .map_err(|error| format!("The browser did not open: {error}")),
             Action::Open { path, with } => {
                 let command = self
                     .find(with)
@@ -83,6 +88,10 @@ impl System for Commands {
                 .map_err(|error| format!("The file manager did not open: {error}")),
             Action::Reveal(file) => super::reveal(file),
         }
+    }
+
+    fn run(&self, plan: &Plan) -> Result<String, String> {
+        plan.start()
     }
 }
 
@@ -196,7 +205,7 @@ mod tests {
                 path: &odd,
                 with: known(id),
             };
-            assert_eq!(here.carry_out(&action), Ok(()));
+            assert_eq!(here.carry_out(&action, false), Ok(()));
             let at = odd.display();
             assert_eq!(fake.said(), format!("{at}\n{word}{at}\n[]\n"));
         }
@@ -208,10 +217,13 @@ mod tests {
         let fake = Fake::new("fails", &[("subl", "exit 3"), ("kitty", "sleep 3")]);
         let mut here = fake.commands();
         let open = |here: &Commands, id| {
-            here.carry_out(&Action::Open {
-                path: &fake.0,
-                with: known(id),
-            })
+            here.carry_out(
+                &Action::Open {
+                    path: &fake.0,
+                    with: known(id),
+                },
+                false,
+            )
         };
         let why = open(&here, "sublime").unwrap_err();
         assert!(why.starts_with("Sublime Text did not open: it ended at once"));

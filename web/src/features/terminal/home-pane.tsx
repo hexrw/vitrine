@@ -13,6 +13,7 @@ import { hostedSessionsQuery } from '@/api/hosted';
 import { doingFrom, useNowData } from '@/api/now';
 import { boardQuery, daysQuery, sessionQuery, todoQuery } from '@/api/queries';
 import { markHome } from '@/api/read-marks';
+import { systemRequestsQuery } from '@/api/system';
 import { EmptyLine } from '@/components/empty-state';
 import { IconMark } from '@/components/icon-mark';
 import { oneTabStop } from '@/components/one-tab-stop';
@@ -22,6 +23,7 @@ import { WaitingDialogBox } from '@/features/answers/waiting-dialog';
 import { CheckMark } from '@/features/board/entry-card';
 import { useOfferActions } from '@/features/palette/page-actions';
 import { ItemActions } from '@/features/session/item-actions';
+import { SystemAskCard } from '@/features/system/system-ask-card';
 import { Source, sessionLabel, TodoRow } from '@/features/todo/todo-row';
 import { focusNextTodo, useTodoChange, useTodoRun } from '@/features/todo/todo-run';
 import { useMode } from '@/hooks/use-mode';
@@ -112,6 +114,7 @@ export default function HomePane({ intro }: { intro?: ReactNode }) {
   const everything = pageShows('/everything', useMode().ctx);
   const board = useQuery(boardQuery);
   const todo = useQuery(todoQuery('open'));
+  const system = useQuery(systemRequestsQuery).data?.waiting;
   const since = sinceOf(seen, now);
   const range = wallRange(since, now);
   const days = useQuery({ ...daysQuery(range.from, range.to), enabled: known });
@@ -124,7 +127,7 @@ export default function HomePane({ intro }: { intro?: ReactNode }) {
   const wall = wallLayout(items, shown);
   const all = board.data?.sessions ?? [];
   const needs = needsYou(all, run).count;
-  const lines = needsLines(needsCards(todo.data), all, run);
+  const lines = needsLines(needsCards(todo.data, system), all, run);
   const busy = workingNow(all);
   const stopped = stoppedOrDue(run, now);
   const sessions = new Map(all.map((s): [string, SessionCard] => [s.id, s]));
@@ -348,6 +351,11 @@ function NeedsYou({
                           className="@xl/pane:block hidden size-8 shrink-0 pointer-coarse:size-11"
                         />
                       </div>
+                      {open && line.card?.kind === 'system' && (
+                        <div className="pt-2 pb-1.5">
+                          <SystemAskCard ask={line.card.ask} />
+                        </div>
+                      )}
                       {open && line.card?.kind === 'dialog' && (
                         <div className="grid gap-2 pt-2 pb-1.5">
                           <WaitingDialogBox dialog={line.card.dialog} className="max-w-3xl" />
@@ -376,7 +384,7 @@ function BlockTitle({
   sessions: ReadonlyMap<string, SessionCard>;
 }) {
   const card = block.lines.find((l) => l.card)?.card;
-  const from = card?.kind === 'dialog' ? card.dialog.session : card?.item.session;
+  const from = card?.kind === 'item' ? card.item.session : card?.dialog.session;
   const check = block.lines.find((l) => l.check)?.check;
   const hosted = block.lines.find((l) => l.hosted)?.hosted;
   const name = from

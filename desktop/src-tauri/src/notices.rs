@@ -36,6 +36,9 @@ impl Permission {
 /// (notices_linux.rs), and under test one that only says what it was given.
 pub trait Sender: Send + Sync {
     fn permission(&self) -> Permission;
+    /// Whether a press can only be the person's own. Where another program can say that one was
+    /// made, no notice offers an answer, and whatever is pressed opens the page.
+    fn by_hand(&self) -> bool;
     /// Has the system ask the person, where it does, and waits for the answer.
     fn ask(&self) -> Permission;
     fn show(&self, notice: &Notice);
@@ -60,6 +63,7 @@ pub enum Press {
 
 impl Press {
     /// A button's name in the system, and in a test's order.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn of(word: &str) -> Option<Press> {
         match word {
             "open" => Some(Press::Open),
@@ -165,6 +169,8 @@ struct Shown {
 
 #[derive(Default)]
 pub struct Notices {
+    /// `Sender::by_hand` of the system's side; until that is known, no notice offers an answer.
+    pub by_hand: bool,
     /// Whether the last look was one of an app that notifies: until then nothing is new.
     going: bool,
     asked: HashMap<String, Asked>,
@@ -220,7 +226,9 @@ impl Notices {
                 .as_ref()
                 .and_then(|request| Some(format!("{}: {}", request.tool, request.whole.as_ref()?)));
             let body = whole.unwrap_or_else(|| asking.text.clone());
-            let wanted = server.notify.as_ref().is_some_and(|notify| notify.answers) && !hide;
+            let wanted = self.by_hand
+                && server.notify.as_ref().is_some_and(|notify| notify.answers)
+                && !hide;
             let answers = asking
                 .request
                 .as_ref()
@@ -438,30 +446,32 @@ fn how_long(time: Duration) -> String {
 const LEASE_EVERY: Duration = Duration::from_secs(30);
 const LEASE_HOLDS: Duration = Duration::from_secs(75);
 
-/// What the server was last told of the app's notifications, and when.
+/// What the server was last told of the app's notifications, and when. Said either way, it tells the
+/// server that the app runs.
 #[derive(Default)]
-pub struct Lease(Option<f64>);
+pub struct Lease(Option<(bool, f64)>);
 
 impl Lease {
-    /// What to tell it now, if anything: that the app notifies, again every 30 seconds, and once
-    /// that it no longer does. What it did not take by the time the last word lapsed needs no saying.
+    /// What to tell it now, if anything: whether the app notifies, at once when that changed and
+    /// again every 30 seconds.
     pub fn due(&self, notifies: bool, now: f64) -> Option<bool> {
-        match (notifies, self.0) {
-            (true, Some(said)) if now - said < millis(LEASE_EVERY) => None,
-            (true, _) => Some(true),
-            (false, _) => self.holds(now).then_some(false),
-        }
+        let fresh = self
+            .0
+            .is_some_and(|(said, at)| said == notifies && now - at < millis(LEASE_EVERY));
+        (!fresh).then_some(notifies)
     }
 
-    /// The server took it.
-    pub fn told(&mut self, notifies: bool, now: f64) {
-        self.0 = notifies.then_some(now);
+    /// The server took it; whether it was news.
+    pub fn told(&mut self, notifies: bool, now: f64) -> bool {
+        let before = self.0.replace((notifies, now));
+        before.is_none_or(|(said, _)| said != notifies)
     }
 
     /// Whether the server takes the app for the one that notifies: until then the session daemon
     /// does, and one of them is enough.
     pub fn holds(&self, now: f64) -> bool {
-        self.0.is_some_and(|said| now - said < millis(LEASE_HOLDS))
+        self.0
+            .is_some_and(|(said, at)| said && now - at < millis(LEASE_HOLDS))
     }
 
     /// The server was down: the one that answers next has heard nothing.
@@ -525,7 +535,9 @@ mod tests {
                 hide: false,
             }),
             shortcut: None,
+            capture: None,
             login: None,
+            work: 0,
         }
     }
 
@@ -539,7 +551,10 @@ mod tests {
 
     /// One that notifies already, and saw nothing until now.
     fn going() -> Notices {
-        let mut notices = Notices::default();
+        let mut notices = Notices {
+            by_hand: true,
+            ..Notices::default()
+        };
         assert_eq!(notices.look(&quiet(), true, None, T), Step::default());
         notices
     }
@@ -788,6 +803,18 @@ mod tests {
     }
 
     #[test]
+    fn where_a_program_can_press_nothing_is_answered() {
+        let mut notices = going();
+        notices.by_hand = false;
+        let seen = asking(vec![asks("a", T, "r1", Some("npm test"))]);
+        let notice = notices.look(&seen, true, None, T).show.remove(0);
+        assert_eq!(notice.body, "Bash: npm test");
+        assert!(!notice.answers);
+        let page = Does::Page("/sessions/h-a".into());
+        assert_eq!(notices.press(&notice.key, Press::Allow), page);
+    }
+
+    #[test]
     fn a_notice_of_an_earlier_run_opens_its_page_and_no_other_key_does_a_thing() {
         let mut notices = Notices::default();
         for (key, page) in [
@@ -807,20 +834,23 @@ mod tests {
     #[test]
     fn the_server_hears_every_thirty_seconds_and_once_when_it_ends() {
         let mut lease = Lease::default();
-        assert_eq!(lease.due(false, T), None);
+        assert_eq!(lease.due(false, T), Some(false));
         assert_eq!(lease.due(true, T), Some(true));
         // Not taken yet: said again at the next look, and nothing is shown until it is.
         assert_eq!(lease.due(true, T + 5.0 * S), Some(true));
         assert!(!lease.holds(T + 5.0 * S));
-        lease.told(true, T + 5.0 * S);
+        assert!(lease.told(true, T + 5.0 * S));
         assert!(lease.holds(T + 5.0 * S));
         assert_eq!(lease.due(true, T + 34.0 * S), None);
         assert_eq!(lease.due(true, T + 35.0 * S), Some(true));
-        assert!(!lease.holds(T + 80.0 * S));
+        assert!(!lease.told(true, T + 35.0 * S));
+        assert!(!lease.holds(T + 110.0 * S));
+        // That it no longer does is said at once, and then again: the app still runs.
         assert_eq!(lease.due(false, T + 36.0 * S), Some(false));
-        assert_eq!(lease.due(false, T + 80.0 * S), None);
-        lease.told(false, T + 36.0 * S);
-        assert_eq!(lease.due(false, T + 90.0 * S), None);
+        assert!(lease.told(false, T + 36.0 * S));
+        assert!(!lease.holds(T + 36.0 * S));
+        assert_eq!(lease.due(false, T + 65.0 * S), None);
+        assert_eq!(lease.due(false, T + 66.0 * S), Some(false));
         lease.told(true, T + 90.0 * S);
         lease.forget();
         assert_eq!(lease.due(true, T + 91.0 * S), Some(true));

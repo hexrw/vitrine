@@ -860,6 +860,34 @@ export const MIGRATIONS: readonly Migration[] = [
      sent_bytes INTEGER NOT NULL DEFAULT 0, all_bytes INTEGER NOT NULL DEFAULT 0,
      post TEXT, kept TEXT, owed INTEGER NOT NULL DEFAULT 0);
    CREATE INDEX IF NOT EXISTS moves_session ON moves (session_id);`,
+  // What sessions ask the desktop app to do on this computer (src/core/system-requests.ts;
+  // docs/desktop.md, "What a session may ask for"): each request with who decided it and what came
+  // of it, the owner's allow list, and where each session started, on which that list's rules hang
+  // (src/core/session-starts.ts). Tables of their own; nothing the daemon reads changes.
+  `CREATE TABLE IF NOT EXISTS session_starts (
+     session_id TEXT PRIMARY KEY, folder TEXT NOT NULL DEFAULT '', root TEXT NOT NULL DEFAULT '');
+   CREATE TABLE IF NOT EXISTS system_requests (
+     id TEXT PRIMARY KEY, session_id TEXT NOT NULL DEFAULT '', project_id TEXT,
+     root TEXT NOT NULL DEFAULT '',
+     action TEXT NOT NULL DEFAULT '', place TEXT, target TEXT NOT NULL DEFAULT '',
+     folder TEXT NOT NULL DEFAULT '', fixed TEXT NOT NULL DEFAULT '', why TEXT NOT NULL DEFAULT '',
+     state TEXT NOT NULL DEFAULT 'waiting', ready INTEGER NOT NULL DEFAULT 0, decided_by TEXT,
+     reach TEXT, rule_id TEXT, outcome TEXT, say TEXT, created_at INTEGER NOT NULL DEFAULT 0,
+     decided_at INTEGER, claimed_at INTEGER, ended_at INTEGER);
+   CREATE INDEX IF NOT EXISTS system_requests_state ON system_requests (state);
+   CREATE INDEX IF NOT EXISTS system_requests_session ON system_requests (session_id, created_at);
+   CREATE TABLE IF NOT EXISTS system_rules (
+     id TEXT PRIMARY KEY, action TEXT NOT NULL DEFAULT '', fixed TEXT NOT NULL DEFAULT '',
+     session_id TEXT, project_id TEXT, root TEXT NOT NULL DEFAULT '',
+     uses INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL DEFAULT 0, used_at INTEGER);`,
+  // The owner's saved actions (src/core/saved-actions.ts; docs/desktop.md, "Saved actions"). A table
+  // of its own; nothing the daemon reads changes.
+  `CREATE TABLE IF NOT EXISTS system_actions (
+     id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT 'command',
+     about TEXT NOT NULL DEFAULT '', text TEXT NOT NULL DEFAULT '', args TEXT NOT NULL DEFAULT '[]',
+     sessions INTEGER NOT NULL DEFAULT 0, while_away INTEGER NOT NULL DEFAULT 0,
+     created_at INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL DEFAULT 0,
+     ran_at INTEGER, outcome TEXT, say TEXT);`,
 ];
 
 /** routines' column of its run options, added when missing. */

@@ -1,5 +1,9 @@
 //! A Linux desktop's notifications, over D-Bus (`org.freedesktop.Notifications`). The desktop asks
 //! nobody whether a program may notify; one without such a service shows none.
+//!
+//! Whoever holds that name says what was pressed: some such services press a button when a command
+//! tells them to, and where none runs any program of the account may take the name. So a notice here
+//! offers no Allow and no Deny, and all it can do is open the page, where the answer is given.
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -79,8 +83,8 @@ fn heard(signal: &zbus::Message, shown: &Shown, pressed: &Pressed) {
             return;
         }
         Some("ActionInvoked") => match body.deserialize::<(u32, String)>() {
-            // `default` is the notice itself.
-            Ok((number, name)) => (number, Press::of(&name).unwrap_or(Press::Open)),
+            // Whatever it says was pressed.
+            Ok((number, _name)) => (number, Press::Open),
             Err(_) => return,
         },
         Some("NotificationClosed") => match body.deserialize::<(u32, u32)>() {
@@ -111,6 +115,10 @@ impl Sender for Desktop {
         }
     }
 
+    fn by_hand(&self) -> bool {
+        false
+    }
+
     fn ask(&self) -> Permission {
         self.permission()
     }
@@ -118,13 +126,10 @@ impl Sender for Desktop {
     fn show(&self, notice: &Notice) {
         let can = self.can().unwrap_or_default();
         let can = |what: &str| can.iter().any(|it| it == what);
-        // Each a name and what the button says.
-        let actions: &[&str] = match (can("actions"), notice.answers) {
-            (false, _) => &[],
-            (true, false) => &["default", "Open"],
-            (true, true) => &[
-                "default", "Open", "allow", "Allow", "deny", "Deny", "open", "Open",
-            ],
+        // A name and what the button says; `default` is the notice itself.
+        let actions: &[&str] = match can("actions") {
+            false => &[],
+            true => &["default", "Open"],
         };
         // There is no second line for the project here.
         let mut body = notice.body.clone();
@@ -275,7 +280,7 @@ mod tests {
     const WAIT: Duration = Duration::from_secs(5);
 
     #[test]
-    fn a_notice_with_its_buttons_and_the_press_that_comes_back() {
+    fn a_notice_offers_no_answer_and_every_press_on_it_opens_the_page() {
         let pair = pair(&["actions", "body", "body-markup"]);
         assert_eq!(pair.desktop.permission(), Permission::Allowed);
         let says = |name: &str, number: u32, what: &str| {
@@ -283,22 +288,16 @@ mod tests {
                 .emit_signal(None::<&str>, PATH, NAME, name, &(number, what))
                 .unwrap();
         };
-        for (at, (name, press)) in [
-            ("allow", Press::Allow),
-            ("deny", Press::Deny),
-            ("open", Press::Open),
-            ("default", Press::Open),
-        ]
-        .into_iter()
-        .enumerate()
-        {
+        // Whatever button is said to be pressed, and on a notice that could be answered too: any
+        // program of the account can hold the service's name and say so, so it only opens the page.
+        for (at, name) in ["allow", "deny", "open", "default"].into_iter().enumerate() {
             let number = 7 + at as u32;
             pair.desktop.show(&notice(name, true));
             let (title, body, actions) = pair.shown.recv_timeout(WAIT).unwrap();
             assert_eq!(title, "Bake needs you");
             assert_eq!(body, "Bash: a &amp;&amp; b &lt;i&gt;\nShop");
             let names: Vec<_> = actions.iter().step_by(2).collect();
-            assert_eq!(names, ["default", "allow", "deny", "open"]);
+            assert_eq!(names, ["default"]);
             // Another program's comes to nothing.
             says("ActionInvoked", 99, "allow");
             says("ActivationToken", 99, "not ours");
@@ -307,7 +306,7 @@ mod tests {
             // Pressed twice, it counts once.
             says("ActionInvoked", number, name);
             let came = pair.pressed.recv_timeout(WAIT).unwrap();
-            assert_eq!(came, (name.to_string(), press));
+            assert_eq!(came, (name.to_string(), Press::Open));
             assert_eq!(token().as_deref(), Some(name));
         }
         pair.desktop.show(&notice("away", false));

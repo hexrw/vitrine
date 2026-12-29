@@ -70,6 +70,7 @@ import { liftRemovedSession, liftRemovedTicket } from './removed.ts';
 import * as t from './schema.ts';
 import { getSettings } from './settings.ts';
 import { heavyMarks } from './spend.ts';
+import { systemAskCounts } from './system-requests.ts';
 import { part } from './timed.ts';
 import { linkUrl, syncSession } from './work.ts';
 
@@ -964,6 +965,7 @@ export function listSessions(db: Db, { ids }: { ids?: string[] } = {}): SessionC
     answers: waitingCounts(db, ids),
   }));
   const checks = part('checks', () => checkBriefs(db, ids ?? null));
+  const systemAsks = part('system asks', () => systemAskCounts(db));
   const progress = part('tasks', () => taskProgress(db, ids));
   const decided = part('decisions', () => decisionCounts(db, ids));
   const activity = (card: SessionCard) => Math.max(card.updatedAt ?? 0, card.lastItemAt);
@@ -1018,6 +1020,7 @@ export function listSessions(db: Db, { ids }: { ids?: string[] } = {}): SessionC
           pullRequests: refs.get(row.id)?.pullRequests ?? [],
           openQuestions: questions.get(row.id) ?? 0,
           openActions: actions.get(row.id) ?? 0,
+          systemAsks: systemAsks.get(row.id) ?? 0,
           answersWaiting: answers.get(row.id) ?? 0,
           progress: progress.get(row.id) ?? null,
           needs: needs.get(row.id) ?? null,

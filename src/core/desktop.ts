@@ -7,6 +7,8 @@
 import { asc, inArray } from 'drizzle-orm';
 import { askingCards, asksInShell, asksOnScreen, needsYou } from '../shared/needs-you.ts';
 import { sessionTitle, titleGiven } from '../shared/session-title.ts';
+import { CAPTURE_SHORTCUT } from '../shared/shortcut.ts';
+import { systemAct, systemTarget } from '../shared/system-words.ts';
 import type {
   AppSettings,
   ChatRequest,
@@ -16,6 +18,7 @@ import type {
   DesktopSession,
   DesktopStatusResponse,
   HostedSession,
+  SystemRequest,
 } from '../shared/types.ts';
 import { neverOf } from './auto-accept.ts';
 import { checkBriefs } from './checks.ts';
@@ -28,6 +31,7 @@ import { openCounts, openQuestionCounts } from './records.ts';
 import { clip } from './redact.ts';
 import * as t from './schema.ts';
 import { getSettings } from './settings.ts';
+import { waitingRequests, workCount } from './system-requests.ts';
 
 /** The longest line of what a session asks. */
 const LINE = 80;
@@ -47,6 +51,19 @@ type Row = Pick<
   | 'updatedAt'
   | 'archived'
 >;
+
+const ROW = {
+  id: t.sessions.id,
+  name: t.sessions.name,
+  cwd: t.sessions.cwd,
+  project: t.sessions.project,
+  projectId: t.sessions.projectId,
+  status: t.sessions.status,
+  waitingFor: t.sessions.waitingFor,
+  statusAt: t.sessions.statusAt,
+  updatedAt: t.sessions.updatedAt,
+  archived: t.sessions.archived,
+};
 
 /** One line, cut. */
 const line = (text: string): string => clip(text.replace(/\s+/g, ' ').trim(), LINE);
@@ -84,6 +101,21 @@ function namesOf(db: Db, rows: readonly Row[]): (row: Row) => DesktopSession {
     project: (row.projectId && projects.get(row.projectId)) || row.project,
     title: sessionTitle({ ...row, givenTitle: given.get(row.id) ?? null }),
   });
+}
+
+/** How every page names these sessions, by id; one Vitrine does not have goes by its id alone. */
+export function sessionNames(db: Db, ids: readonly string[]): (id: string) => DesktopSession {
+  const rows: Row[] =
+    ids.length === 0
+      ? []
+      : db
+          .select(ROW)
+          .from(t.sessions)
+          .where(inArray(t.sessions.id, [...new Set(ids)]))
+          .all();
+  const nameOf = namesOf(db, rows);
+  const named = new Map(rows.map((row) => [row.id, nameOf(row)]));
+  return (id) => named.get(id) ?? { id, hostedId: null, project: null, title: id };
 }
 
 /** What a session that asks on its own screen says, in the words the pages use for it. */
@@ -145,6 +177,17 @@ export function wholeOf(request: ChatRequest, settings: AppSettings): string | n
 }
 
 /**
+ * The same for what a session asks this app to do: the whole address, folder or file. Allow on a
+ * notification is for this once; what is remembered is chosen on a page.
+ */
+export function wholeOfSystem(request: SystemRequest, settings: AppSettings): string | null {
+  const { on, answers, hide } = notifyOf(settings);
+  const target = systemTarget(request);
+  if (!on || !answers || hide || request.state !== 'waiting') return null;
+  return target && target.length <= WHOLE && !UNSEEN.test(target) ? target : null;
+}
+
+/**
  * `hosted`: the sessions Vitrine runs, as the daemon lists them. `requests`: those held now for an
  * answer, the oldest first.
  */
@@ -163,24 +206,16 @@ export function desktopNow(
   // One that has moved to another computer waits there, as on the board (listSessions).
   const elsewhere = notShown(db);
   const rows: Row[] = db
-    .select({
-      id: t.sessions.id,
-      name: t.sessions.name,
-      cwd: t.sessions.cwd,
-      project: t.sessions.project,
-      projectId: t.sessions.projectId,
-      status: t.sessions.status,
-      waitingFor: t.sessions.waitingFor,
-      statusAt: t.sessions.statusAt,
-      updatedAt: t.sessions.updatedAt,
-      archived: t.sessions.archived,
-    })
+    .select(ROW)
     .from(t.sessions)
     .all()
     .filter((row) => !elsewhere.has(row.id));
   const questions = openQuestionCounts(db);
   const actions = openCounts(db, 'action');
   const checks = checkBriefs(db, null);
+  // What sessions ask this app to do; the oldest of each, as a session has one row and one notice.
+  const system = waitingRequests(db);
+  const wants = new Map(system.toReversed().map((r) => [r.sessionId, r]));
   // Each row with what the rule reads of a card.
   const cards = rows.map((row) => ({
     row,
@@ -189,15 +224,18 @@ export function desktopNow(
     archived: row.archived !== 0,
     openQuestions: questions.get(row.id) ?? 0,
     openActions: actions.get(row.id) ?? 0,
+    systemAsks: system.filter((r) => r.sessionId === row.id).length,
     checks: checks.get(row.id) ?? null,
   }));
   const waiting = askingCards(cards).map((card) => card.row);
   const screens = asksOnScreen(hosted, new Set(waiting.map((r) => r.id)));
+  const dialogs = new Set([...waiting.map((r) => r.id), ...screens.map((s) => s.claudeSessionId)]);
+  const askers = rows.filter((r) => wants.has(r.id) && !dialogs.has(r.id));
   const working = rows
     .filter((r) => r.status === 'busy' && r.archived === 0)
     .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
   const named = working.slice(0, WORKING);
-  const nameOf = namesOf(db, [...waiting, ...named]);
+  const nameOf = namesOf(db, [...waiting, ...askers, ...named]);
   const needs = needsBriefs(
     db,
     waiting.map((r) => ({
@@ -225,6 +263,23 @@ export function desktopNow(
           };
         })
         .sort((a, b) => (b.since ?? 0) - (a.since ?? 0)),
+      ...askers
+        .flatMap((row): DesktopAsking[] => {
+          const wanted = wants.get(row.id);
+          if (!wanted) return [];
+          const act = systemAct(wanted);
+          const whole = wholeOfSystem(wanted, settings);
+          return [
+            {
+              ...nameOf(row),
+              kind: 'permission',
+              text: line(`${act}: ${systemTarget(wanted)}`),
+              since: wanted.createdAt,
+              request: { id: wanted.id, kind: 'permission', tool: act, whole },
+            },
+          ];
+        })
+        .sort((a, b) => (b.since ?? 0) - (a.since ?? 0)),
       // With their project and Claude's title, which the daemon does not know.
       ...(screens.length > 0 ? withBoardFacts(db, screens) : []).map(onScreen),
     ],
@@ -236,7 +291,9 @@ export function desktopNow(
       s.state === 'running' && s.status === 'idle' && s.claudeSessionId ? [s.claudeSessionId] : [],
     ),
     panelShortcut: settings.panelShortcut || null,
+    captureShortcut: settings.captureShortcut || CAPTURE_SHORTCUT,
     openAtLogin: settings.openAtLogin === true,
     notify: notifyOf(settings),
+    work: workCount(db),
   };
 }

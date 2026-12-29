@@ -19,6 +19,8 @@ const LOOK_MS = 5000;
 export class DesktopLease {
   /** When the lease lapses; 0 for none. */
   #until = 0;
+  /** Until when the app counts as running: it says every 30 seconds whether it notifies. */
+  #open = 0;
   #look: ReturnType<typeof setInterval> | null = null;
   #stopped = false;
 
@@ -32,8 +34,19 @@ export class DesktopLease {
     return this.now() < this.#until;
   }
 
+  /** Whether the app runs now, notifying or not. */
+  open(): boolean {
+    return this.now() < this.#open;
+  }
+
+  /** The app quits. */
+  closed(): void {
+    this.#open = 0;
+  }
+
   /** The app's word: it notifies from now on, or no longer. */
   take(notifying: boolean): void {
+    this.#open = this.now() + LEASE_MS;
     if (this.#stopped) return;
     this.#until = notifying ? this.now() + LEASE_MS : 0;
     this.settle();

@@ -8,7 +8,8 @@ use tauri::menu::{Menu, MenuBuilder, MenuItemBuilder};
 use tauri::tray::TrayIconBuilder;
 use tauri::{include_image, AppHandle, Manager, Wry};
 
-use crate::rules::{self, By};
+use crate::rules::{self, By, Small};
+use crate::system::work;
 use crate::waiting::{self, Act, Row, Seen};
 use crate::{login, notifying, open_page, panel, service, show, take_shortcut, Desk};
 
@@ -74,15 +75,18 @@ pub fn watch(app: &AppHandle, nudge: Receiver<()>) {
             while nudge.try_recv().is_ok() {}
             let seen = service::seen(service::status(&desk.address));
             if seen != Seen::Down {
-                if let Err(error) = panel::make(&app) {
+                if let Err(error) = panel::make(&app, Small::Panel) {
                     desk.say(format_args!("the panel could not be made: {error}"));
                 }
             }
-            take_shortcut(&app, waiting::shortcut(&seen));
+            for small in Small::ALL {
+                take_shortcut(&app, small, waiting::shortcut(&seen, small));
+            }
             *desk.seen.lock().unwrap() = seen.clone();
             tell(&app);
             notifying::step(&app, &seen);
             login::step(&app, &seen);
+            work::step(&app, &seen);
         }
     });
 }
@@ -91,7 +95,7 @@ pub fn watch(app: &AppHandle, nudge: Receiver<()>) {
 pub fn tell(app: &AppHandle) {
     let desk = app.state::<Desk>();
     let seen = desk.seen.lock().unwrap().clone();
-    let rows = waiting::rows(&seen, &desk.keys());
+    let rows = waiting::rows(&seen, &desk.keys(Small::Panel), &desk.keys(Small::Capture));
     let count = waiting::count(&seen);
     if std::mem::replace(&mut *desk.count.lock().unwrap(), count) != count {
         if let Some(tray) = app.tray_by_id(TRAY) {
@@ -129,7 +133,8 @@ pub fn act(app: &AppHandle, act: Act) {
                 open_page(app, url);
             }
         }
-        Act::Panel => panel::ask(app, By::Menu),
+        Act::Panel => panel::ask(app, Small::Panel, By::Menu),
+        Act::Capture => panel::ask(app, Small::Capture, By::Menu),
         Act::Open => show(app),
         Act::Quit => app.exit(0),
     }

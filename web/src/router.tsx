@@ -26,6 +26,8 @@ import { chunk, NotFoundPage, RootError, RouteError } from '@/features/errors/er
 import { onPhone } from '@/features/mode/mode-store';
 import { isPairedDevice } from '@/features/remote/caller';
 import { movedInside, noteArrival } from '@/features/terminal/arrival';
+// From the first page on: the click that opens a session is a sign that the person is there.
+import '@/features/terminal/looking';
 import { readStored } from '@/hooks/use-stored';
 import { parseStartPage, START_KEY, startRedirect } from '@/lib/appearance';
 import { sessionsOfTicket } from '@/lib/board';
@@ -192,6 +194,19 @@ const panelRoute = createRoute({
   component: lazyRouteComponent(
     chunk(() => import('@/routes/panel-route')),
     'PanelRoute',
+  ),
+});
+
+/**
+ * Quick capture: a box for a prompt, for a small window of the desktop app (docs/desktop.md, "Quick
+ * capture"). Nothing in its address fills or sends it.
+ */
+const captureRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/capture',
+  component: lazyRouteComponent(
+    chunk(() => import('@/routes/capture-route')),
+    'CaptureRoute',
   ),
 });
 
@@ -482,6 +497,7 @@ const routeTree = rootRoute.addChildren([
   settingsRoute,
   todoRoute,
   panelRoute,
+  captureRoute,
   calendarRoute,
   routinesRoute,
   improvementsRoute,

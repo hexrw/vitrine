@@ -5,6 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use percent_encoding::percent_decode_str;
 use tauri::Url;
 use tauri_plugin_global_shortcut::{Code, Modifiers, Shortcut};
 
@@ -122,7 +123,8 @@ pub fn may_load(url: &Url, address: &Url, shown: Shown) -> bool {
 pub enum NewWindow {
     /// The same Vitrine: in the app's main window, in place.
     Here,
-    /// The default browser, or the mail program.
+    /// The default browser, or the mail program: what a session wrote too, which the server only
+    /// hands out.
     Outside,
     /// Nowhere.
     Refuse,
@@ -130,7 +132,7 @@ pub enum NewWindow {
 
 pub fn new_window(url: &Url, address: &Url) -> NewWindow {
     match url.scheme() {
-        "http" if url.origin() == address.origin() => NewWindow::Here,
+        "http" if is_install(url, address) => NewWindow::Here,
         "http" | "https" | "mailto" => NewWindow::Outside,
         _ => NewWindow::Refuse,
     }
@@ -170,13 +172,13 @@ const LINK_SCHEME: &str = "vitrine";
 pub enum Link {
     /// `vitrine://sessions/<id>`: that session's page.
     Session(String),
-    /// `vitrine://panel`
-    Panel,
+    /// `vitrine://panel` and `vitrine://capture`: that small window, empty as its shortcut shows it.
+    Small(Small),
     /// `vitrine://open`
     Open,
 }
 
-/// A link as another program gave it; None for one that is anything but the three above. Nothing
+/// A link as another program gave it; None for one that is anything but those above. Nothing
 /// may hang on it: no text, no user, no port, and no `..` that reading it would take away.
 pub fn link(text: &str) -> Option<Link> {
     let url = Url::parse(text.trim()).ok()?;
@@ -190,7 +192,8 @@ pub fn link(text: &str) -> Option<Link> {
         return None;
     }
     match (url.host_str()?, url.path()) {
-        ("panel", "" | "/") => Some(Link::Panel),
+        ("panel", "" | "/") => Some(Link::Small(Small::Panel)),
+        ("capture", "" | "/") => Some(Link::Small(Small::Capture)),
         ("open", "" | "/") => Some(Link::Open),
         ("sessions", path) => {
             let id = path.strip_prefix('/')?;
@@ -230,29 +233,73 @@ pub fn page(address: &Url, path: &str) -> Option<Url> {
     (url.origin() == address.origin()).then_some(url)
 }
 
-/// The panel's page.
-const PANEL_PATH: &str = "/panel";
-
-pub fn panel_page(address: &Url) -> Url {
-    let mut url = address.clone();
-    url.set_path(PANEL_PATH);
-    url
+/// The app's two small windows without a title bar, over the others: what waits on the person, and a
+/// box for a prompt. Each shows one page of the server.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Small {
+    Panel,
+    Capture,
 }
 
-/// Whether a load in the panel's window goes ahead: its one page, and a frame's own content. A click
+impl Small {
+    pub const ALL: [Small; 2] = [Small::Panel, Small::Capture];
+
+    /// The window's name, by which a capability names it, and its page's.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Small::Panel => "panel",
+            Small::Capture => "capture",
+        }
+    }
+
+    pub fn of(label: &str) -> Option<Small> {
+        Small::ALL.into_iter().find(|small| small.label() == label)
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Small::Panel => "Needs you",
+            Small::Capture => "Quick capture",
+        }
+    }
+
+    /// In points.
+    pub const fn size(self) -> (f64, f64) {
+        match self {
+            Small::Panel => (420.0, 560.0),
+            Small::Capture => (560.0, 260.0),
+        }
+    }
+
+    /// The one command its page may call, which hides it.
+    pub fn hides(self) -> &'static str {
+        match self {
+            Small::Panel => "hide_panel",
+            Small::Capture => "hide_capture",
+        }
+    }
+
+    pub fn page(self, address: &Url) -> Url {
+        let mut url = address.clone();
+        url.set_path(self.label());
+        url
+    }
+}
+
+/// Whether a load in a small window goes ahead: its one page, and a frame's own content. A click
 /// on a link to any other page of Vitrine asks for a new window instead (start.js), which opens in
 /// the main one (new_window). A load says nothing of who asked, so one that is refused here opens
 /// nothing elsewhere: a session's page in a frame could otherwise lead the main window about.
-pub fn panel_may_load(url: &Url, address: &Url) -> bool {
+pub fn small_may_load(small: Small, url: &Url, address: &Url) -> bool {
     match url.scheme() {
-        "http" => url.origin() == address.origin() && url.path() == PANEL_PATH,
+        "http" => url.origin() == address.origin() && url.path() == small.page(address).path(),
         "about" => matches!(url.path(), "blank" | "srcdoc"),
         "blob" | "data" => true,
         _ => false,
     }
 }
 
-/// The origin whose page may call `hide_panel` in the panel and the commands of the main window, as
+/// The origin whose page may hide a small window and call the commands of the main window, as
 /// the run-time capabilities name it: a URL pattern, in which the colons of `[::1]` would each
 /// start a name.
 pub fn install_origin(address: &Url) -> String {
@@ -262,9 +309,23 @@ pub fn install_origin(address: &Url) -> String {
         .replace("[::1]", r"[\:\:1]")
 }
 
-/// Whether a page is the install's own.
+/// Whether an address is one of the server's pages. Under `/files/` and `/api/` it hands out what
+/// sessions wrote, stored web pages among them, on the same origin: none of that is a page of
+/// Vitrine's, however its address is spelled. Nor is a `blob:` that a page made on that origin.
 pub fn is_install(page: &Url, address: &Url) -> bool {
-    page.origin() == address.origin()
+    let path = percent_decode_str(page.path()).decode_utf8_lossy();
+    let first = path.split('/').find(|part| !part.is_empty());
+    page.scheme() == address.scheme()
+        && page.origin() == address.origin()
+        && !matches!(first, Some("files" | "api"))
+}
+
+/// Whether the main window shows a page of the server, which may ask the app for things. `document`:
+/// what the window last loaded; `now`: the address it says it is at. The second alone would not do:
+/// it is already the next page's while that is on its way and the old one still runs, and a page may
+/// change it by itself.
+pub fn shows_install(document: Option<&Url>, now: &Url, address: &Url) -> bool {
+    document.is_some_and(|it| is_install(it, address)) && is_install(now, address)
 }
 
 /// What the page is told of the folder the person chose: its whole path. None for one that is not
@@ -372,7 +433,7 @@ pub fn shortcut_words(text: &str) -> String {
     text.replace("Option", "Alt").replace("Command", "Super")
 }
 
-/// How the panel's shortcut is with this app.
+/// How a small window's shortcut is with this app.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Keys {
     /// Not asked for yet.
@@ -410,7 +471,7 @@ pub fn has_shortcuts(var: impl Fn(&str) -> Option<String>) -> bool {
     set("WAYLAND_DISPLAY").is_none() && set("XDG_SESSION_TYPE").as_deref() != Some("wayland")
 }
 
-/// Who asks for the panel. Nothing else ever shows it: no new request, no start.
+/// Who asks for a small window. Nothing else ever shows one: no new request, no start.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum By {
     Shortcut,
@@ -514,10 +575,7 @@ pub struct Screen {
     pub free: Area,
 }
 
-/// The panel's size, in points.
-pub const PANEL_SIZE: (f64, f64) = (420.0, 560.0);
-
-/// Where the panel's top left corner goes: near the top, in the middle, of the screen the pointer
+/// Where a small window's top left corner goes: near the top, in the middle, of the screen the pointer
 /// is on (the first one when it is on none); None without a screen.
 pub fn place(
     pointer: Option<(f64, f64)>,
@@ -552,8 +610,8 @@ pub fn may_act(focused: bool, last: Option<Duration>) -> bool {
 #[cfg(debug_assertions)]
 #[derive(Debug, PartialEq)]
 pub enum Order {
-    /// `panel`: as the shortcut does.
-    Panel,
+    /// `panel` and `capture`: as the shortcut does.
+    Small(Small),
     /// `menu 3`: a click on the menu's third row, separators counted.
     Menu(usize),
     /// `link vitrine://open`: as another program opens it.
@@ -597,7 +655,7 @@ pub enum Order {
 pub fn order(line: &str) -> Option<Order> {
     let (word, rest) = line.trim().split_once(' ').unwrap_or((line.trim(), ""));
     match (word, rest.trim()) {
-        ("panel", "") => Some(Order::Panel),
+        ("panel" | "capture", "") => Small::of(word).map(Order::Small),
         ("choose", "") => Some(Order::Choose),
         ("notices", "") => Some(Order::Notices),
         ("programs", "") => Some(Order::Programs),
@@ -808,6 +866,11 @@ mod tests {
         let address = url("http://localhost:4747");
         for (to, goes) in [
             ("http://localhost:4747/sessions/abc", NewWindow::Here),
+            ("http://localhost:4747/s/files", NewWindow::Here),
+            // What a session wrote is no page of the app's window.
+            ("http://localhost:4747/files/abc/a.html", NewWindow::Outside),
+            ("http://localhost:4747/%66iles/a.html", NewWindow::Outside),
+            ("http://localhost:4747/api/chats/a", NewWindow::Outside),
             ("http://localhost:3000/", NewWindow::Outside),
             ("https://example.com/a?b=c", NewWindow::Outside),
             ("mailto:me@example.com", NewWindow::Outside),
@@ -858,8 +921,8 @@ mod tests {
                 format!("vitrine://sessions/{id}"),
                 Some(Link::Session(id.into())),
             ),
-            (" vitrine://panel ".into(), Some(Link::Panel)),
-            ("vitrine://panel/".into(), Some(Link::Panel)),
+            (" vitrine://panel ".into(), Some(Link::Small(Small::Panel))),
+            ("vitrine://panel/".into(), Some(Link::Small(Small::Panel))),
             ("vitrine://open".into(), Some(Link::Open)),
         ] {
             assert_eq!(link(&given), asks, "{given}");
@@ -927,7 +990,10 @@ mod tests {
     #[test]
     fn the_panel_s_window_loads_its_one_page() {
         let address = url("http://localhost:4747");
-        assert_eq!(panel_page(&address), url("http://localhost:4747/panel"));
+        assert_eq!(
+            Small::Panel.page(&address),
+            url("http://localhost:4747/panel")
+        );
         for to in [
             "http://localhost:4747/panel",
             "http://localhost:4747/panel?from=1#a",
@@ -935,7 +1001,7 @@ mod tests {
             "about:srcdoc",
             "data:text/html,frame",
         ] {
-            assert!(panel_may_load(&url(to), &address), "{to}");
+            assert!(small_may_load(Small::Panel, &url(to), &address), "{to}");
         }
         for to in [
             "http://localhost:4747/",
@@ -948,7 +1014,7 @@ mod tests {
             "tauri://localhost/",
             "vitrine://panel",
         ] {
-            assert!(!panel_may_load(&url(to), &address), "{to}");
+            assert!(!small_may_load(Small::Panel, &url(to), &address), "{to}");
         }
     }
 
@@ -976,15 +1042,50 @@ mod tests {
             let address = url(address);
             let pattern: UrlPattern = install_origin(&address).parse().unwrap();
             let form = page(&address, "/sessions?new=1").unwrap();
-            for own in [panel_page(&address), form] {
+            for own in [Small::Panel.page(&address), form] {
                 assert!(pattern.test(&own), "{own}");
                 assert!(is_install(&own, &address), "{own}");
+            }
+            // On the same origin, and still not the install's page: what sessions wrote, however
+            // its address is spelled, and what a page made itself.
+            for wrote in [
+                "files/abc/a.html",
+                "files/a.svg?x=1#y",
+                "%66iles/a.html",
+                "api/x",
+            ] {
+                let wrote = page(&address, &format!("/{wrote}")).unwrap();
+                assert!(!is_install(&wrote, &address), "{wrote}");
+            }
+            assert!(!is_install(&url(&format!("blob:{address}1")), &address));
+            for near in [
+                "/s/files",
+                "/sessions/api",
+                "/filesystem",
+                "/projects/a%20b",
+            ] {
+                assert!(
+                    is_install(&page(&address, near).unwrap(), &address),
+                    "{near}"
+                );
             }
             for other in others {
                 assert!(!pattern.test(&url(other)), "{address} and {other}");
                 assert!(!is_install(&url(other), &address), "{address} and {other}");
             }
         }
+    }
+
+    #[test]
+    fn a_page_answers_for_what_it_loaded_not_for_the_address_it_shows() {
+        let address = url("http://localhost:4747");
+        let at = |path: &str| page(&address, path).unwrap();
+        let shows = |document: Option<&Url>, now: &str| shows_install(document, &at(now), &address);
+        assert!(shows(Some(&at("/")), "/sessions/abc"));
+        assert!(!shows(Some(&at("/files/a.html")), "/sessions/abc"));
+        assert!(!shows(Some(&at("/")), "/files/a.html"));
+        assert!(!shows(Some(&own_page()), "/"));
+        assert!(!shows(None, "/"));
     }
 
     #[test]
@@ -1103,6 +1204,34 @@ mod tests {
     }
 
     #[test]
+    fn the_capture_window_loads_its_page_and_not_the_panel_s() {
+        let address = url("http://localhost:4747/");
+        for small in Small::ALL {
+            assert_eq!(Small::of(small.label()), Some(small));
+            for page in Small::ALL {
+                let may = small_may_load(small, &page.page(&address), &address);
+                assert_eq!(may, small == page, "{small:?} {page:?}");
+            }
+        }
+        assert_eq!(Small::of("main"), None);
+        assert_eq!(
+            Small::Capture.page(&address),
+            url("http://localhost:4747/capture")
+        );
+        let capture = Link::Small(Small::Capture);
+        assert_eq!(link("vitrine://capture"), Some(capture));
+        // It brings no text.
+        for no in [
+            "vitrine://capture?text=x",
+            "vitrine://capture/x",
+            "vitrine://capture#x",
+        ] {
+            assert_eq!(link(no), None, "{no}");
+        }
+        assert_eq!(order("capture\n"), Some(Order::Small(Small::Capture)));
+    }
+
+    #[test]
     fn the_shortcut_only_shows_and_hides_the_panel() {
         let (soon, late) = (Duration::from_secs(60), Duration::from_secs(61));
         let shows = |reload| Turn::Show { reload };
@@ -1173,19 +1302,22 @@ mod tests {
             free: area(-1920.0, -200.0, 1920.0, 1080.0),
         };
         let screens = [first, second];
-        let at = |pointer| place(pointer, &screens, PANEL_SIZE);
+        let at = |pointer| place(pointer, &screens, Small::Panel.size());
         assert_eq!(at(Some((10.0, 10.0))), Some((510.0, 73.0)));
         assert_eq!(at(Some((-5.0, 300.0))), Some((-1170.0, -96.0)));
         // Nowhere known: the first screen.
         assert_eq!(at(Some((9000.0, 0.0))), at(Some((0.0, 0.0))));
         assert_eq!(at(None), at(Some((0.0, 0.0))));
-        assert_eq!(place(None, &[], PANEL_SIZE), None);
+        assert_eq!(place(None, &[], Small::Panel.size()), None);
         // One too small for it: its free corner.
         let small = Screen {
             whole: area(0.0, 0.0, 400.0, 300.0),
             free: area(0.0, 20.0, 400.0, 280.0),
         };
-        assert_eq!(place(None, &[small], PANEL_SIZE), Some((0.0, 20.0)));
+        assert_eq!(
+            place(None, &[small], Small::Panel.size()),
+            Some((0.0, 20.0))
+        );
     }
 
     #[test]
@@ -1200,7 +1332,7 @@ mod tests {
 
     #[test]
     fn a_test_s_orders() {
-        assert_eq!(order("panel\n"), Some(Order::Panel));
+        assert_eq!(order("panel\n"), Some(Order::Small(Small::Panel)));
         assert_eq!(order("menu 3"), Some(Order::Menu(3)));
         assert_eq!(
             order("link vitrine://open"),

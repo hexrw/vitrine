@@ -4,7 +4,7 @@
 // the value chosen before there was a second one to choose, taken over once.
 
 import { Database } from 'bun:sqlite';
-import { afterAll, beforeEach, expect, test } from 'bun:test';
+import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -142,4 +142,22 @@ test('the value chosen before is taken over once, and none is made of a default'
   db.sqlite.exec("INSERT INTO settings VALUES ('sessionNotifications', 'true', 1)");
   db.sqlite.exec(step);
   expect(chosen()).toEqual({ value: 'true' });
+});
+
+describe('whether the app runs', () => {
+  test('it says so with every word of its notifications, for 75 seconds, until it quits', () => {
+    now = 1_000_000;
+    const app = new DesktopLease(db, () => now);
+    expect(app.open()).toBe(false);
+    app.take(false);
+    expect(app.open()).toBe(true);
+    expect(app.held()).toBe(false);
+    now += LEASE_MS;
+    expect(app.open()).toBe(false);
+    app.take(true);
+    app.take(false);
+    app.closed();
+    expect(app.open()).toBe(false);
+    app.stop();
+  });
 });

@@ -183,6 +183,20 @@ test('the board shows each session in its group, with the unread ones marked', a
   await expect(card(working, SESSIONS.cart.name)).toContainText(/7 new/);
   await expect(card(waiting, SESSIONS.checkout.name)).toContainText(/1 new/);
   await expect(page.getByRole('button', { name: 'Unread 2' })).toBeVisible();
+  // One whose address was opened from elsewhere is not seen by that, but once the person is there.
+  const tab = await page.context().newPage();
+  const viewed: string[] = [];
+  tab.on('request', (r) => {
+    if (r.url().endsWith('/viewed')) viewed.push(r.url());
+  });
+  await tab.goto(`/s/${SESSIONS.search.id}`);
+  await tab.getByRole('heading', { level: 1, name: having(SESSIONS.search.name) }).waitFor();
+  await tab.evaluate(() => new Promise((done) => setTimeout(done, 300)));
+  expect(viewed).toEqual([]);
+  await tab.mouse.move(40, 40);
+  await tab.mouse.move(80, 80);
+  await expect.poll(() => viewed.length).toBe(1);
+  await tab.close();
   // The fade is stretched for this one change of page, so the press below comes during it on a
   // slow machine too; the style goes once the press is made.
   const longFade = await page.addStyleTag({

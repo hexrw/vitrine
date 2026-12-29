@@ -3,7 +3,7 @@ title: Open Vitrine in its own window
 summary: Add the desktop app, a window of its own for Vitrine, with what waits on you in the menu bar, a panel you open from any program with a shortcut, notifications you can answer, and a session's folder in your own editor or terminal.
 section: Start here
 order: 120
-keywords: [desktop app, native app, mac app, linux app, own window, dock, launcher, without a browser, vitrine is not running, start vitrine, close window, quit, menu bar, tray icon, badge, number, needs you panel, floating panel, shortcut, hotkey, global shortcut, wayland, vitrine link, deep link, notifications, notify, allow, deny, turn on notifications, system settings, focus, open in editor, open in vs code, open in zed, open in terminal, show in finder, reveal, file manager, open folder, start at login, autostart]
+keywords: [desktop app, quick capture, capture, applescript, osascript, jxa, shortcuts, automation, script, d-bus, dbus, saved action, native app, mac app, linux app, own window, dock, launcher, without a browser, vitrine is not running, start vitrine, close window, quit, menu bar, tray icon, badge, number, needs you panel, floating panel, shortcut, hotkey, global shortcut, wayland, vitrine link, deep link, notifications, notify, allow, deny, turn on notifications, system settings, focus, open in editor, open in vs code, open in zed, open in terminal, show in finder, reveal, file manager, open folder, start at login, autostart, session opens a page, open url, open browser, allow list, let a session open, vitrine system]
 since: 2026-12
 ---
 
@@ -49,6 +49,16 @@ The panel opens only when you ask for it. If another program already uses the ke
 
 On Linux with Wayland no app can have a shortcut of its own. In your desktop's keyboard settings, add one that runs `xdg-open vitrine://panel`.
 
+## Write a prompt from any program
+
+1. Press Ctrl+Option+N (Ctrl+Alt+N on Linux). A small box opens near the top of the screen. "Quick capture" in the menu bar opens it too.
+2. Type what should be done. **Send to** says where it goes: the Master, or a new session in one of the folders you used lately.
+3. Press Enter. The box goes away and the program you came from has the keyboard again.
+
+Shift+Enter starts a new line. Escape hides the box and keeps what you typed for the next time.
+
+In **Settings**, **Desktop app**, **Shortcut for quick capture** changes the keys, and **Quick capture sends to** what is chosen first. On Linux with Wayland, add a shortcut in your desktop's keyboard settings that runs `xdg-open vitrine://capture`.
+
 ## Get notifications you can answer
 
 While the app runs, it tells you when a session Vitrine runs needs you, or finishes a turn after working a while.
@@ -59,7 +69,8 @@ While the app runs, it tells you when a session Vitrine runs needs you, or finis
 Then:
 
 - Click a notification to open the session.
-- One about a permission has "Allow", "Deny" and "Open" when all it asks fits in it: a command, an address or a file to read. "Allow" and "Deny" answer the session, and you stay in the program you are in. On a locked Mac, "Allow" asks you to unlock it first.
+- On a Mac, one about a permission has "Allow", "Deny" and "Open" when all it asks fits in it: a command, an address or a file to read. "Allow" and "Deny" answer the session, and you stay in the program you are in. When a session asks to open something on your screen, "Allow" is for this once. On a locked Mac, "Allow" asks you to unlock it first.
+- On Linux none has "Allow" or "Deny", since another program could press them there. Click it and answer in Vitrine.
 - A change to a file has no buttons, as the notification cannot show the change. Neither has a longer command, one that cannot be taken back (such as deleting a folder), a question or a plan. Click it and answer on the session's page.
 - If the session asks something else by the time you press, nothing is answered, and its page opens.
 - You get none for a session whose page is in front of you, at most one per session in 30 seconds, and at most six a minute. When you answer elsewhere, the notification goes away.
@@ -84,6 +95,40 @@ The app finds the editors and terminals you have. To choose another one, open **
 
 In a browser and on a phone there are none of these.
 
+## Let a session open something for you
+
+A session can ask to open a page in your browser, its own folder, or a file of that folder. Nothing opens until you say so.
+
+1. The question shows in the needs-you panel, on **To do**, in the session's chat and as a notification. It has the whole address or path, and the session's own reason.
+2. Press **Allow once**, or **Don’t allow**. To stop being asked, press **Allow in this session** or **Allow in this project**: that counts for the same site, or for the same folder in the same program, and nothing else.
+3. The app opens it behind the program you are in, so you can go on typing.
+
+A question nobody answers goes after 12 hours, or when the session ends. While you are at the computer, a session you allowed opens one thing a minute; more than that waits for you with **Open**.
+
+**Settings**, **Desktop app** lists **What sessions may do here**. **Remove** takes a line away, and the session asks again. A line you have not needed for 30 days goes by itself. **What sessions asked for** under it is the whole list, with what became of each.
+
+A session cannot ask to type or click in your programs, to read your screen, clipboard or passwords, or to open Vitrine itself. On a phone you see that something waits, and answer at the computer.
+
+## Save an action of your own
+
+An action is a script or a command of yours that Vitrine runs when you press **Run**: an AppleScript, a JavaScript for Automation or a Shortcut on a Mac, a D-Bus call on Linux, or a command on either.
+
+1. Open **Settings**, **Desktop app** and find **Actions**. Press **New action**, or open **Examples** and press **Look** on one.
+2. Give it a name, choose the kind and write the text. The line above the text says how that kind is written.
+3. If it needs a value each time, such as a folder, press **Add an input**. There can be three.
+4. Press **Test**. It runs the text for real, and an input you leave empty gets a made-up value.
+5. Press **Save**. **Run** beside the action runs it from then on, and shows what it answered.
+
+It runs as you, with all you may do on this computer, and is stopped after a minute. Save only what you have read and understand. The app has to be open.
+
+On a Mac, the first time an action controls another program, the system asks whether Vitrine may. Allow it, or the action fails. If you refused, open System Settings, Privacy & Security, Automation and turn it on under Vitrine. After an update that rebuilt the app, the system asks again.
+
+### Let sessions ask for it
+
+Turn on **Sessions may ask for it** on the action. Every session then sees its name and its inputs, not its text, and can ask you to run it. You see the name and every value, and answer as for a page or a folder. If you allow it for a session or a project, it runs without a question until its text changes, or a program or script it names does, or you turn this off or remove the line under **What sessions may do here**. While you are away it waits, unless you turn on **Also while I am away**.
+
+An action that types or clicks in other programs, or is about passwords or administrator's rights, cannot be turned on for sessions. Nor can a command that names its program without a whole path (write `/usr/bin/say`, not "say"), or a script that hands an input to `do shell script` without `quoted form of`: a session could then have something else run. You can still run it yourself.
+
 ## Start it when you log in
 
 In **Settings**, **Desktop app**, turn on **Start at login**. The next time you log in, Vitrine is in the menu bar and shows no window. Choose "Open Vitrine" there when you want it.
@@ -96,6 +141,7 @@ Other programs, notes and scripts can open these:
 
 - `vitrine://open` shows the window.
 - `vitrine://panel` shows the panel.
+- `vitrine://capture` shows the box for a prompt, empty or with what you left in it.
 - `vitrine://sessions/` with a session's id after it shows that session's page. It does not wake the session.
 
 ## "Vitrine is not running"

@@ -6,6 +6,7 @@ import type {
   HostedSession,
   MilestoneThumb,
   SessionCard,
+  SystemAsk,
   TodoDialog,
   TodoItem,
   TodoResponse,
@@ -13,12 +14,14 @@ import type {
 import { isoDay } from './days';
 import { WAITING_FOR_CHECK } from './glossary';
 import { HOME } from './glossary-home';
+import { SYSTEM_ASKS } from './glossary-system';
 import { ACTION_KIND } from './glossary-todo';
 import { screenAsk } from './hosted';
 import { isArchived } from './lifecycle';
 import { lastActive } from './names';
 import { asksOnScreen } from './needs-you';
 import { checkStateWords } from './owners-word';
+import { systemDialog } from './system-asks';
 import { filterTodo, sessionsToCheck } from './todo';
 import { stateWords, wakeUpsOf } from './wake-ups';
 
@@ -58,17 +61,30 @@ export function homeSentence(counts: HomeCounts, at: string | null): string {
 
 export type NeedsCard =
   | { kind: 'dialog'; key: string; dialog: TodoDialog }
+  | { kind: 'system'; key: string; dialog: TodoDialog; ask: SystemAsk }
   | { kind: 'item'; key: string; item: TodoItem };
 
 /**
  * What needs the owner, in To do's order: Claude Code's own dialogs (a question, a held
- * permission), then the open action items and questions as To do lists them (`filterTodo`).
+ * permission), what sessions ask the desktop app to do (`system`), then the open action items and
+ * questions as To do lists them (`filterTodo`).
  */
-export function needsCards(todo: Pick<TodoResponse, 'items' | 'dialogs'> | undefined): NeedsCard[] {
+export function needsCards(
+  todo: Pick<TodoResponse, 'items' | 'dialogs'> | undefined,
+  system: readonly SystemAsk[] = [],
+): NeedsCard[] {
   if (!todo) return [];
   return [
     ...(todo.dialogs ?? []).map(
       (dialog): NeedsCard => ({ kind: 'dialog', key: `dialog-${dialog.session.id}`, dialog }),
+    ),
+    ...system.map(
+      (ask): NeedsCard => ({
+        kind: 'system',
+        key: `system-${ask.id}`,
+        dialog: systemDialog(ask),
+        ask,
+      }),
     ),
     ...filterTodo(todo.items, 'all').map(
       (item): NeedsCard => ({ kind: 'item', key: item.record.id, item }),
@@ -118,6 +134,21 @@ function dialogLine(card: Extract<NeedsCard, { kind: 'dialog' }>): HomeLine {
     return { ...base, what: HOME.waits.permission, text: asked || said };
   }
   return { ...base, what: HOME.waits.other, text: waitingFor ?? null };
+}
+
+/** "Open here: Open an address: http://localhost:5173/". */
+function systemLine(card: Extract<NeedsCard, { kind: 'system' }>): HomeLine {
+  const { session, tool, action, since } = card.dialog;
+  return {
+    key: card.key,
+    session: session.id,
+    what: SYSTEM_ASKS.what,
+    text: [tool, action].filter(Boolean).join(': '),
+    at: since,
+    card,
+    hosted: null,
+    check: null,
+  };
 }
 
 function itemLine(card: Extract<NeedsCard, { kind: 'item' }>): HomeLine {
@@ -182,6 +213,7 @@ export function needsLines(
   return [
     ...cards.flatMap((c) => (c.kind === 'dialog' ? [dialogLine(c)] : [])),
     ...screens,
+    ...cards.flatMap((c) => (c.kind === 'system' ? [systemLine(c)] : [])),
     ...cards.flatMap((c) => (c.kind === 'item' ? [itemLine(c)] : [])),
     ...checks,
   ];

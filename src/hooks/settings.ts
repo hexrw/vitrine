@@ -153,6 +153,8 @@ export const ALLOW_RULES: readonly string[] = [
   ...VAULT_RULES,
   'Bash(vitrine access *)',
   'Bash(vitrine presence *)',
+  // It asks the person, who decides on a page (docs/desktop.md): the command itself opens nothing.
+  'Bash(vitrine system *)',
   'Bash(vitrine mail *)',
   'mcp__vitrine__app_read_*',
 ];

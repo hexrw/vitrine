@@ -140,6 +140,10 @@ export const NO_SESSION_OPENS = refusal(
   'asks for what their desktop app opens and starts',
   'their desktop app does; vitrine session list names each session’s folder',
 );
+export const NO_SESSION_ALLOWS = refusal(
+  'allows what a session asks this computer to do, reads or changes the list of what is allowed, and writes, reads or runs their saved actions',
+  'it waits for them in To do; vitrine system list shows what this session asked for and which saved actions it may ask for',
+);
 export const NO_SESSION_QUERIES = refusal(
   'asks the store here',
   'use vitrine sql, which reads the same store but for their own conversations',
@@ -186,6 +190,11 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     ['POST', '/api/mail/agent/search'],
     ['POST', '/api/mail/agent/read'],
     ['POST', '/api/mail/agent/find'],
+  ),
+  ...session(
+    'vitrine system: the route finds the session; it only asks, and takes its own request back',
+    ['POST', '/api/system/agent/request'],
+    ['POST', '/api/system/agent/requests/:id/cancel'],
   ),
   ...session('vitrine mcp: a tool of an app in the session’s scope, checked, capped and recorded', [
     'POST',
@@ -338,6 +347,21 @@ export const SESSION_TABLE: readonly SessionRow[] = [
   ),
   ...owner(NO_SESSION_NOTIFIES, ['POST', '/api/inbox']),
   ...owner(NO_SESSION_MARKS, ['writes', '/api/inbox/*']),
+  ...owner(
+    NO_SESSION_ALLOWS,
+    ['GET', '/api/system/requests'],
+    ['POST', '/api/system/requests/:id/answer'],
+    ['GET', '/api/system/rules'],
+    ['DELETE', '/api/system/rules/:id'],
+    // The owner's saved actions: their texts, and running one.
+    ['GET', '/api/system/actions'],
+    ['writes', '/api/system/actions'],
+    ['writes', '/api/system/actions/*'],
+    ['GET', '/api/system/runs/:id'],
+    // The desktop app takes what was allowed, and says what came of it.
+    ['POST', '/api/desktop/work/claim'],
+    ['POST', '/api/desktop/work/:id/outcome'],
+  ),
   ...owner(NO_SESSION_LEASES, ['POST', '/api/desktop/lease']),
   ...owner(
     NO_SESSION_OPENS,

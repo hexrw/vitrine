@@ -4,6 +4,9 @@ What changed in Vitrine, for the person who installs or updates it. How to updat
 
 ## Unreleased
 
+- A session can ask to open a page, its folder or a file of it on your screen (`vitrine system`), and you decide: once, for that session or for its project. The desktop app then opens it behind the program you are in. Settings, **Desktop app**, lists what sessions may do here, each line with **Remove**, and what they asked for. The next install adds one line about it to what sessions are told, and an allow rule for the command, which itself opens nothing.
+- Quick capture: Ctrl+Option+N (Ctrl+Alt+N on Linux) opens a small box over any program while the desktop app runs. Type a prompt, press Enter, and it goes to the Master or to a new session in a folder you used lately. Settings, **Desktop app**, has its shortcut and where it sends first.
+- Save actions of your own and run them from Settings, **Desktop app**, **Actions**: an AppleScript, a JavaScript for Automation or a Shortcut on a Mac, a D-Bus call on Linux, a command on both, each with up to three inputs. A session can ask for one by its name (`vitrine system run`) only when you allow that on it, and never sees its text. macOS asks once per program whether Vitrine may control it, and again after an update that rebuilt the app.
 - On Linux the install and `vitrine doctor` say when Vitrine would stop as you log out (lingering is off), with the one command that keeps it running.
 - `vitrine backup --into <folder> --keep 7` names the archive itself and keeps only the newest ones there.
 - The Ansible role installs a server without a screen: `vitrine_kind: server`, lingering, and a nightly backup when you ask for one. The steps, from a shell alone, are in `ansible/README.md`.

@@ -9,7 +9,7 @@ import {
   SETTINGS,
   settingOf,
 } from '../shared/settings-registry.ts';
-import { readShortcut } from '../shared/shortcut.ts';
+import { readShortcut, sameShortcut } from '../shared/shortcut.ts';
 import type {
   AppSettings,
   SettingDefinition,
@@ -254,6 +254,11 @@ export function letDaemonNotify(db: Db, may: boolean): void {
 /** Stores the given settings (already checked) and returns all of them. */
 export function setSettings(db: Db, patch: SettingsPatch): AppSettings {
   atomic(db, () => {
+    if (patch.panelShortcut !== undefined || patch.captureShortcut !== undefined) {
+      const { panelShortcut, captureShortcut } = { ...getSettings(db), ...patch };
+      const same = sameShortcut(panelShortcut, captureShortcut);
+      if (same) throw new SettingsError(same);
+    }
     for (const key of KEYS) if (patch[key] !== undefined) put(db, key, patch[key]);
     // The daemon follows the owner's switch with no server running too; one that runs then says
     // whether the desktop app notifies in its place (src/server/desktop-lease.ts).

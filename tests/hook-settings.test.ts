@@ -111,10 +111,11 @@ describe('the text edits', () => {
         'Bash(vitrine suggest *)',
         'Bash(vitrine access *)',
         'Bash(vitrine presence *)',
+        'Bash(vitrine system *)',
       ],
     });
     expect(out).toStartWith(
-      '{\n  "model": "opus",\n  "permissions": { "allow": ["Bash(git status)","Bash(vitrine compact *)","Bash(vitrine wake *)","Bash(vitrine session sleep *)","Bash(vitrine session archive --why *)","Bash(vitrine remind *)","Bash(vitrine routine *)","mcp__vitrine__ask_owner","Bash(vitrine suggest *)","Bash(vitrine access *)","Bash(vitrine presence *)"] },',
+      '{\n  "model": "opus",\n  "permissions": { "allow": ["Bash(git status)","Bash(vitrine compact *)","Bash(vitrine wake *)","Bash(vitrine session sleep *)","Bash(vitrine session archive --why *)","Bash(vitrine remind *)","Bash(vitrine routine *)","mcp__vitrine__ask_owner","Bash(vitrine suggest *)","Bash(vitrine access *)","Bash(vitrine presence *)","Bash(vitrine system *)"] },',
     );
     expect(out).toContain(
       '"hooks": [{ "type": "command", "command": "prettier --write \\"$FILE\\"" }]',
@@ -165,6 +166,7 @@ describe('the text edits', () => {
       'Bash(vitrine vault add *)',
       'Bash(vitrine access *)',
       'Bash(vitrine presence *)',
+      'Bash(vitrine system *)',
       'Bash(vitrine mail *)',
       'mcp__vitrine__app_read_*',
     ]);
@@ -188,6 +190,7 @@ describe('the text edits', () => {
         ...VAULT_RULES,
         'Bash(vitrine access *)',
         'Bash(vitrine presence *)',
+        'Bash(vitrine system *)',
       ],
     });
     expect(installHooks(once, BIN, ON)).toBe(once);
@@ -205,7 +208,7 @@ describe('the text edits', () => {
 `;
     const mixed = installHooks(own, BIN, ON);
     expect(mixed).toContain(
-      '"allow": [\n      "Bash(npm test)",\n      "Bash(vitrine compact *)",\n      "Bash(vitrine wake *)",\n      "Bash(vitrine session sleep *)",\n      "Bash(vitrine session archive --why *)",\n      "Bash(vitrine remind *)",\n      "Bash(vitrine routine *)",\n      "mcp__vitrine__ask_owner",\n      "Bash(vitrine suggest *)",\n      "Bash(vitrine vault code *)",\n      "Bash(vitrine vault find *)",\n      "Bash(vitrine vault list *)",\n      "Bash(vitrine vault get *)",\n      "Bash(vitrine vault add *)",\n      "Bash(vitrine access *)",\n      "Bash(vitrine presence *)"\n    ],',
+      '"allow": [\n      "Bash(npm test)",\n      "Bash(vitrine compact *)",\n      "Bash(vitrine wake *)",\n      "Bash(vitrine session sleep *)",\n      "Bash(vitrine session archive --why *)",\n      "Bash(vitrine remind *)",\n      "Bash(vitrine routine *)",\n      "mcp__vitrine__ask_owner",\n      "Bash(vitrine suggest *)",\n      "Bash(vitrine vault code *)",\n      "Bash(vitrine vault find *)",\n      "Bash(vitrine vault list *)",\n      "Bash(vitrine vault get *)",\n      "Bash(vitrine vault add *)",\n      "Bash(vitrine access *)",\n      "Bash(vitrine presence *)",\n      "Bash(vitrine system *)"\n    ],',
     );
     expect(parsed(mixed).permissions).toEqual({
       allow: [
@@ -221,6 +224,7 @@ describe('the text edits', () => {
         ...VAULT_RULES,
         'Bash(vitrine access *)',
         'Bash(vitrine presence *)',
+        'Bash(vitrine system *)',
       ],
       deny: ['Bash(vitrine compact --run *)'],
       defaultMode: 'default',
@@ -241,6 +245,7 @@ describe('the text edits', () => {
         ...VAULT_RULES,
         'Bash(vitrine access *)',
         'Bash(vitrine presence *)',
+        'Bash(vitrine system *)',
       ],
     });
     expect(() => installHooks('{"permissions": []}', BIN)).toThrow(

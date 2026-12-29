@@ -11,7 +11,8 @@
 // that left its session passes, and so does a page's request whose caller cannot be told, so that
 // the owner is never locked out. One without a page's headers is told to try again then, since a
 // session can make the trace fail; it can write such a header too, so what gives another computer
-// something here asks for more than the header (GIVES_TRUST, callerTold). A caller that hung up before it was looked at is refused: what it asked would be done
+// something here asks for more than the header (GIVES_TRUST, callerTold), and what has the desktop
+// app do something is told that with them as well (hasThingsDone). A caller that hung up before it was looked at is refused: what it asked would be done
 // though nobody waits for the answer. A paired device and a linked computer are no process here and meet their own rules
 // (mac-only.ts, computer-may.ts). Claude Code's hooks come by routes of their own, with the hook secret
 // (chat-routes.ts); the helper and the master act inside this server, by no route.
@@ -73,6 +74,15 @@ const told = new WeakSet<Request>();
 export const callerTold = (req: Request): boolean => told.has(req);
 
 /**
+ * The writes by which the desktop app runs or opens something, or a session is let have it done:
+ * code of the owner's choosing runs behind them, and this guard alone stands before it. So their
+ * caller is looked at each time too, and one that cannot be told does not pass, with a page's
+ * headers either: the owner presses again.
+ */
+const hasThingsDone = (method: string, path: string): boolean =>
+  method !== 'GET' && (path.startsWith('/api/system/') || path.startsWith('/api/desktop/'));
+
+/**
  * Whether a request carries what a browser puts on a page's: `Origin` on each write and WebSocket,
  * `Sec-Fetch-Site` on every request to a trusted address, `Referer` on a page's read elsewhere (a
  * plain http name). A command sends none by itself. No proof: whoever knows them can write them.
@@ -125,7 +135,9 @@ export function ownerGuard(
     const peer = peerAddress(req, server);
     const { kind } = verdictOf(req, () => peer?.address ?? null);
     if (kind === 'device' || kind === 'computer') return null;
-    const eachTime = EACH_TIME.has(path) && (path === TERMINAL_PATH || !isRead(method));
+    const strict = hasThingsDone(method, path);
+    if (strict && peer === null) return { error: NOT_TOLD, status: NOT_TOLD_STATUS };
+    const eachTime = strict || (EACH_TIME.has(path) && (path === TERMINAL_PATH || !isRead(method)));
     const find = eachTime ? findSession : remembered;
     /** Who asks; `untold` when that failed: no answer, or one that says a caller still here is gone. */
     const look = async (at: PeerAddress | null) => {
@@ -140,7 +152,7 @@ export function ownerGuard(
     let by = await look(peer);
     if (by === 'untold') {
       const asked = `${method} ${path}`;
-      const passes = peer === null || fromPage(req) || SCRIPTS_CALL.has(asked);
+      const passes = !strict && (peer === null || fromPage(req) || SCRIPTS_CALL.has(asked));
       if (passes && !GIVES_TRUST.has(asked)) return null;
       // Once more, as another request: a busy moment is over by then, a loop that stops lsof is not.
       if (peer !== null) by = await look({ ...peer });

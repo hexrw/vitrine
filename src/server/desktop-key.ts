@@ -40,10 +40,17 @@ export function desktopKey(): string {
 export const proofOf = (key: string, nonce: string, path: string, body: string): string =>
   createHmac('sha256', Buffer.from(key, 'hex')).update(`${nonce}\n${path}\n${body}`).digest('hex');
 
+/** 400 for a request without a nonce, which nobody could prove an answer to; else null. */
+export const unprovable = (c: Context): Response | null =>
+  NONCE.test(c.req.header(NONCE_HEADER) ?? '')
+    ? null
+    : c.json({ error: `expected ${NONCE_HEADER}` }, 400);
+
 /** Answers with its proof; 400 without a nonce, as nothing else asks here. */
 export function proven(c: Context, said: object): Response {
+  const refused = unprovable(c);
+  if (refused) return refused;
   const nonce = c.req.header(NONCE_HEADER) ?? '';
-  if (!NONCE.test(nonce)) return c.json({ error: `expected ${NONCE_HEADER}` }, 400);
   const body = JSON.stringify(said);
   const proof = proofOf(desktopKey(), nonce, c.req.path, body);
   return c.body(body, 200, { 'Content-Type': 'application/json', [PROOF_HEADER]: proof });

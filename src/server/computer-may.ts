@@ -362,6 +362,11 @@ export const RELAY_MAY: readonly RelayRow[] = [
   },
   {
     may: 'never',
+    what: 'what the desktop app opens and runs here, who may ask for it, and the saved actions',
+    rules: [['all', '/api/system/*']],
+  },
+  {
+    may: 'never',
     what: 'not given: the person’s agents and arrangements here, and what a page has of its own',
     rules: [
       ['all', '/api/master'],
