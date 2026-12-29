@@ -93,14 +93,19 @@ export interface RemoteRoutesOptions {
   notify?: () => void;
 }
 
-/** The devices, with their latest writes, for Settings. */
-export function devicesResponse(db: Db, now = Date.now()): RemoteDevicesResponse {
+/** The devices, for Settings; `record`: with their latest writes and what they opened. */
+export function devicesResponse(
+  db: Db,
+  { record = true, now = Date.now() }: { record?: boolean; now?: number } = {},
+): RemoteDevicesResponse {
   return {
     devices: listDevices(db).map((d) => ({
       ...d,
       expiresAt: deviceExpiresAt(d),
-      actions: deviceActions(db, d.id, 20).map(({ deviceId: _, ...action }) => action),
-      opened: deviceOpenings(db, d.id),
+      actions: record
+        ? deviceActions(db, d.id, 20).map(({ deviceId: _, ...action }) => action)
+        : [],
+      opened: record ? deviceOpenings(db, d.id) : [],
     })),
     now,
   };
@@ -109,11 +114,18 @@ export function devicesResponse(db: Db, now = Date.now()): RemoteDevicesResponse
 /**
  * The Inbox's warning that this Mac can be reached from elsewhere, or by one device more (kind
  * remote-access): every open page toasts it, and only the owner clears it, in the Inbox here.
+ * `page`: the group of Settings where it is undone.
  */
-export function warnOwner(db: Db, title: string, body: string, notify?: () => void): void {
+export function warnOwner(
+  db: Db,
+  title: string,
+  body: string,
+  notify?: () => void,
+  page: 'remote-access' | 'computers' = 'remote-access',
+): void {
   raiseQuietly(
     db,
-    { kind: 'remote-access', title, body, about: { type: 'page', id: 'remote-access' } },
+    { kind: 'remote-access', title, body, about: { type: 'page', id: page } },
     {},
     notify ? () => notify() : undefined,
   );
@@ -139,6 +151,13 @@ export function remoteRoutes(
   { access, db, gate, pairing, notify }: RemoteRoutesOptions,
 ): void {
   const refused = (c: Context) => c.json({ error: PAGE_ONLY }, 403, NO_STORE);
+  /** The paired device that asks for the devices, or to cut one off; null: another caller. */
+  const deviceAsking = (c: Context) => {
+    const caller = callerOf(c);
+    return caller.kind === 'device'
+      ? (listDevices(db).find((d) => d.id === caller.device) ?? null)
+      : null;
+  };
 
   app.post(`${REMOTE_PREFIX}/pair-code`, (c) => {
     if (!fromOwnPage(c)) return refused(c);
@@ -151,13 +170,18 @@ export function remoteRoutes(
     );
   });
 
+  // To a paired device by name alone: what each of them did is told on this Mac.
   app.get(`${REMOTE_PREFIX}/devices`, (c) => {
-    if (!fromOwnPage(c)) return refused(c);
-    return c.json(devicesResponse(db), 200, NO_STORE);
+    const record = fromOwnPage(c);
+    if (!record && deviceAsking(c) === null) return refused(c);
+    return c.json(devicesResponse(db, { record }), 200, NO_STORE);
   });
 
+  // Any paired device may cut another off: it only ever takes away, and the one to be cut off may be
+  // the laptop somebody would have sat at.
   app.post(`${REMOTE_PREFIX}/devices/:id/revoke`, (c) => {
-    if (!fromOwnPage(c)) return refused(c);
+    const by = deviceAsking(c);
+    if (by === null && !fromOwnPage(c)) return refused(c);
     const id = c.req.param('id');
     const device = listDevices(db).find((d) => d.id === id);
     if (!device || !revokeDevice(db, id)) {
@@ -168,10 +192,10 @@ export function remoteRoutes(
     tell(
       db,
       'A device was revoked',
-      `${device.name}, ${sayHere('from Settings on this Mac')}`,
+      `${device.name}, ${by === null ? sayHere('from Settings on this Mac') : `from ${by.name}, a paired device`}`,
       notify,
     );
-    return c.json(devicesResponse(db), 200, NO_STORE);
+    return c.json(devicesResponse(db, { record: by === null }), 200, NO_STORE);
   });
 
   app.get(REMOTE_PREFIX, async (c) => {
@@ -242,7 +266,8 @@ export function openRemoteApp({
     const id = caller.kind === 'device' ? caller.device : null;
     const device = id === null ? undefined : listDevices(db).find((d) => d.id === id);
     const body: RemoteWhoamiResponse = {
-      caller: caller.kind,
+      // A linked computer never gets here (computer-may.ts); the type says it might.
+      caller: caller.kind === 'computer' ? 'outside' : caller.kind,
       device: device ? { id: device.id, name: device.name, pairedAt: device.pairedAt } : null,
       // An unpaired caller learns that it is unpaired, and nothing more.
       macOnlySettings: caller.kind === 'device' ? [...MAC_ONLY_SETTINGS] : [],

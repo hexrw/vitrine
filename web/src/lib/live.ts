@@ -1,5 +1,5 @@
 // Which cached answers a server `change` event makes stale (api/live.ts applies it).
-import type { ChangeEvent } from '@shared/types';
+import type { ChangeEvent, MissedEvent } from '@shared/types';
 
 /**
  * Keys the server's change events make stale. Diffs are not among them: git
@@ -35,6 +35,8 @@ export const LIVE_KEYS = [
   'chat-requests',
   'slot',
   'suggestions',
+  'computers',
+  'system',
 ] as const;
 
 /**
@@ -42,10 +44,11 @@ export const LIVE_KEYS = [
  * the hook and `vitrine slot` write, and the settings themselves (a write of one, here or by another
  * process, names none). A busy session's transcript changes every second or two and moves neither;
  * the settings, a small answer, were asked again on each. What hangs under the settings' key does
- * follow the sessions (Keep this Mac awake).
+ * follow the sessions (Keep this Mac awake). The linked computers' list holds no session of this
+ * computer, and has a signal of its own (`only: ['computers']`).
  */
 const unnamedOnly = ([kind, id]: readonly unknown[]): boolean =>
-  kind === 'slot' || (kind === 'settings' && id === undefined);
+  kind === 'slot' || kind === 'computers' || (kind === 'settings' && id === undefined);
 
 /**
  * The small answers a person waits for: the hosted sessions' list, whose statuses (busy, waiting,
@@ -90,11 +93,24 @@ export function parseChange(data: string): {
 }
 
 /**
+ * Whether the last change, told as the stream opened (a `missed` event's data), came after the page
+ * began, `age` milliseconds ago: an answer it already holds may be from before that change.
+ */
+export function missedChange(data: string, age: number): boolean {
+  try {
+    const { ago } = JSON.parse(data) as Partial<MissedEvent>;
+    return typeof ago === 'number' && ago < age;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Whether a cached answer is stale after a change. `sessions` names the
  * sessions that changed (null: anything may have): their own answers go
  * stale, other sessions' stay; the board and every list go stale either way,
- * the heavy slot and the settings only when no session is named. `only` names the kinds that
- * alone changed (a change of the heavy slot): those, and nothing else.
+ * the heavy slot, the linked computers and the settings only when no session is named. `only` names
+ * the kinds that alone changed (a change of the heavy slot): those, and nothing else.
  */
 export function isStale(
   queryKey: readonly unknown[],

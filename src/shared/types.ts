@@ -83,6 +83,15 @@ export interface ChangeEvent {
   only?: string[];
 }
 
+/**
+ * Data of a `missed` event, sent once as a stream (`GET /api/events`) opens shortly after a change:
+ * how long ago the last one was, in milliseconds. A page that began before it may hold answers from
+ * before that change, and asks again; a younger one does not. Absent from older servers.
+ */
+export interface MissedEvent {
+  ago: number;
+}
+
 export interface Session {
   id: string;
   /** Claude Code's title for the session. */
@@ -237,6 +246,8 @@ export interface SessionCard extends Session {
   openQuestions?: number;
   /** Action items the session left for the owner that are still open. Always sent; optional for old fixtures. */
   openActions?: number;
+  /** What it asks the desktop app to do that waits for the owner's word. Absent from older servers. */
+  systemAsks?: number;
   /** Answers to its questions kept for its next prompt (see AnswerDelivery). Absent from older servers. */
   answersWaiting?: number;
   /**
@@ -1686,8 +1697,14 @@ export interface AppSettings {
   videoRetentionDays?: number | null;
   /**
    * A system notification when a session the session daemon runs starts
-   * waiting on the owner, or finishes a turn after working a while. Default
-   * true. Always sent; optional only so older fixtures compile.
+   * waiting on the owner, or finishes a turn after working a while: from the desktop app while it
+   * sends them (desktopNotifications), else from the daemon. Default true.
+   */
+  systemNotifications?: boolean;
+  /**
+   * The server's own, no setting of the owner's: whether the session daemon may notify now, which
+   * it reads from the store at each notice (src/core/settings.ts, `letDaemonNotify`). It was the
+   * owner's switch before systemNotifications.
    */
   sessionNotifications?: boolean;
   /** Fetch icons not on this machine yet from the CDN (docs/icons.md). Default true. */
@@ -2066,6 +2083,35 @@ export interface AppSettings {
    * (`Ctrl+Option+K`); empty (the default): Ctrl+Option+Space. Mac-only, never the helper's.
    */
   panelShortcut?: string;
+  /**
+   * The same for quick capture; empty (the default): Ctrl+Option+N. Never the panel's. Mac-only,
+   * never the helper's.
+   */
+  captureShortcut?: string;
+  /** Where quick capture sends unless told otherwise: the Master (the default), or a new session. */
+  captureTarget?: 'master' | 'session';
+  /**
+   * The desktop app sends the system notifications while it runs, once the system allows it to.
+   * Default true. This and the two below: Mac-only, never the helper's or a session's.
+   */
+  desktopNotifications?: boolean;
+  /** Its notifications have Allow and Deny where all that is asked fits in one. Default true. */
+  notificationAnswers?: boolean;
+  /** Its notifications name the session and not what it asks. Default false. */
+  notificationsHide?: boolean;
+  /**
+   * The editor the desktop app opens a session's folder or file in, by its id in
+   * src/shared/desktop-programs.ts; `auto` (the default), or one that is not here: the first found.
+   * This and the next: Mac-only, never the helper's or a session's.
+   */
+  editorProgram?: string;
+  /** The terminal it opens a session's folder in; `auto`: the system's own. */
+  terminalProgram?: string;
+  /**
+   * The desktop app starts, to the menu bar alone, as the person logs in. Default false. Mac-only,
+   * never the helper's or a session's.
+   */
+  openAtLogin?: boolean;
 }
 
 export type TimeFormat = 'auto' | '24h' | '12h';
@@ -2274,9 +2320,17 @@ export interface SettingOption {
   label: string;
 }
 
+/** Whose a setting is: the computer's it was made on, or the person's on each of their computers. */
+export type SettingOwner = 'computer' | 'person';
+
 interface SettingBase {
   key: keyof AppSettings;
   group: SettingGroupId;
+  /**
+   * person: copied to and from the linked computers (docs/computers.md, "The same on every
+   * computer"), so no Claude Code session may change it. Every setting has one; optional: older servers do not send it.
+   */
+  of?: SettingOwner;
   /**
    * The titled section of its group it sits in, in plain words: every setting of a long group has
    * one, none of a short group. Sections come in the order the registry first names them.
@@ -4244,7 +4298,8 @@ export interface DataQueryResponse {
 /**
  * The gate's checks that refuse, by the reason code its log and count name (src/server/gate.ts,
  * docs/architecture.md "How a request is checked"): host (1), funnel (2), proxy (3), remote (4),
- * login (5), origin (6), device (7), mac-only (8), token (9).
+ * login (5), origin (6), device (7), mac-only (8), token (9); and computer, the check of a linked
+ * computer's key, between 2 and 3.
  */
 export type GateCheckName =
   | 'host'
@@ -4255,7 +4310,8 @@ export type GateCheckName =
   | 'origin'
   | 'device'
   | 'mac-only'
-  | 'token';
+  | 'token'
+  | 'computer';
 
 /** One name the gate refused: a Host or Origin value, counted per check and status. */
 export interface GateRefusedName {
@@ -4293,15 +4349,18 @@ export interface GateResponse {
 
 // ---------------------------------------------------------------- remote access
 //
-// docs/remote.md. Every route but pairing's, "who am I" and "forget this device" is Mac-only
-// (src/server/mac-only.ts) and answers only this board's own page on this machine.
+// docs/remote.md. Every route but pairing's, "who am I", "forget this device", and the devices'
+// list with Revoke is Mac-only (src/server/mac-only.ts) and answers only this board's own page on
+// this machine.
 //
 //   GET  /api/remote                       -> RemoteStatusResponse: on or off, the address, why not
 //   POST /api/remote/on    RemoteOnRequest -> RemoteStatusResponse (on, or off with its refusal)
 //   POST /api/remote/off                   -> RemoteStatusResponse
 //   POST /api/remote/pair-code             -> RemotePairCodeResponse; 409 while remote access is off
-//   GET  /api/remote/devices               -> RemoteDevicesResponse
-//   POST /api/remote/devices/:id/revoke    -> RemoteDevicesResponse; 404 for no such live device
+//   GET  /api/remote/devices               -> RemoteDevicesResponse; to a paired device without what
+//                                             each one did (`actions` and `opened` empty)
+//   POST /api/remote/devices/:id/revoke    -> RemoteDevicesResponse; 404 for no such live device; any
+//                                             paired device may cut another off
 //
 // From a remote caller through the way in (the gate lets an unpaired one reach these two only):
 //   GET  /api/remote/whoami                -> RemoteWhoamiResponse (from this machine too)
@@ -4833,6 +4892,8 @@ export interface HostedSession {
   /** When a rule or the owner last put it to sleep, and why; null when nothing did since. */
   sleptAt?: number | null;
   sleptWhy?: HostedSleptWhy | null;
+  /** It is on its way to a linked computer, or from one; absent while it is not. */
+  moving?: SessionMove;
   /** When it was archived, and why; null while it is not archived. */
   archivedAt?: number | null;
   archivedWhy?: ArchivedWhy | null;
@@ -6821,6 +6882,11 @@ export interface SessionCallsResponse {
   autoAcceptSwitches?: AutoAcceptSwitchRecord[];
   /** What the master agent did to it, newest first (docs/master.md). Absent from older servers. */
   masterActions?: MasterActionRecord[];
+  /**
+   * What the owner did to it from a linked computer in the last 30 days, newest first
+   * (docs/computers.md, "The record"). Absent from older servers.
+   */
+  fromComputers?: ComputerActRecord[];
   /** What sessions sent to it by command, newest first (docs/sessions.md). Absent from older servers. */
   sends?: SessionSendRecord[];
 }
@@ -7996,6 +8062,7 @@ export type InboxPage =
   | 'settings'
   | 'herdr-import'
   | 'remote-access'
+  | 'computers'
   | 'agenda'
   | 'routines'
   | 'improvements'
@@ -10936,9 +11003,35 @@ export interface DesktopStatusResponse {
   /** The sessions asking now, in To do's order: the newest wait first. */
   asking?: DesktopAsking[];
   /** The sessions at work: how many, and the latest active of them (at most 10). */
-  working?: { total: number; sessions: DesktopSession[] };
+  working?: { total: number; sessions: DesktopWorking[] };
+  /**
+   * The sessions Vitrine runs that rest now, by `DesktopSession.id`: one the app saw at work that
+   * is named here has finished its turn, and one named nowhere has ended.
+   */
+  resting?: string[];
   /** The shortcut for the needs-you panel (the setting panelShortcut); null for the app's own. */
   panelShortcut?: string | null;
+  /**
+   * The shortcut for quick capture, the owner's or the usual one. A server without that page leaves it
+   * out: the app then has none.
+   */
+  captureShortcut?: string;
+  /** The setting openAtLogin; an older server leaves it out: change nothing. */
+  openAtLogin?: boolean;
+  /** What the owner wants of the app's notifications; an older server leaves it out: send none. */
+  notify?: DesktopNotify;
+  /** How many allowed requests of sessions wait to be done: the app then claims them, one by one. */
+  work?: number;
+}
+
+/** The settings behind the desktop app's notifications. */
+export interface DesktopNotify {
+  /** Both switches are on: the system notifications', and the app's sending them. */
+  on: boolean;
+  /** Allow and Deny may stand on one. */
+  answers: boolean;
+  /** A notification names the session alone. */
+  hide: boolean;
 }
 
 /** A session in the desktop app's menu. */
@@ -10951,10 +11044,847 @@ export interface DesktopSession {
   title: string;
 }
 
+/** A session at work. */
+export interface DesktopWorking extends DesktopSession {
+  /** Since when it works; null when unknown. */
+  since?: number | null;
+}
+
+/** The held permission request, question or plan of a session that asks. */
+export interface DesktopRequest {
+  id: string;
+  kind: ChatRequest['kind'];
+  tool: string;
+  /**
+   * All that is asked, when a notification may offer Allow and Deny: the whole command,
+   * address or file to read, on one line of at most 120 characters. Null: it is answered on its
+   * page only (`wholeOf` in src/core/desktop.ts).
+   */
+  whole: string | null;
+}
+
+/**
+ * POST /api/desktop/lease, every 30 seconds while the app runs: whether it sends the system
+ * notifications. Said true, the session daemon sends none for the next 75 seconds. Said at all, the
+ * app counts as open that long, unless it is `closing`. Answers 204.
+ */
+export interface DesktopLeaseRequest {
+  notifying: boolean;
+  closing?: boolean;
+}
+
+/**
+ * POST /api/desktop/answer: the button pressed on a notification. `whole` is what the notification
+ * showed; 409 when that is no longer what is asked. Answers ChatAnswerResponse.
+ */
+export interface DesktopAnswerRequest {
+  /** `DesktopRequest.id`. */
+  request: string;
+  answer: 'allow' | 'deny';
+  whole: string;
+}
+
+/**
+ * GET /api/desktop/sessions/:id/folder, by a hosted session's id or a Claude session's: what the
+ * desktop app opens at the person's press. It takes the app's nonce and answers with a proof
+ * (src/server/desktop-key.ts), without which the app opens nothing.
+ */
+export interface DesktopFolderResponse {
+  folder: string;
+  /** The settings `editorProgram` and `terminalProgram`. */
+  editor: string;
+  terminal: string;
+}
+
+/**
+ * GET /api/desktop/login, with a proof as the folder: asked when the status says otherwise than what
+ * the app finds, before it writes its entry for the login or takes it away.
+ */
+export interface DesktopLoginResponse {
+  open: boolean;
+}
+
 export interface DesktopAsking extends DesktopSession {
   kind: NeedsKind;
+  /** The request Vitrine holds for it; absent when it holds none (asked in a terminal elsewhere). */
+  request?: DesktopRequest;
   /** What it asks, in one line of at most 80 characters. */
   text: string;
   /** Since when it waits; null when unknown. */
   since: number | null;
+}
+
+// ------------------------------------------------------------ linked computers (docs/computers.md)
+
+/**
+ * What a linked computer may do on the one it calls, set there (src/server/computer-may.ts):
+ *
+ *   look   titles, states and what waits
+ *   work   read, prompt, answer, stop and wake its sessions, and use their terminals: close to a shell
+ *   host   start sessions and routines there, too
+ */
+export type ComputerLevel = 'look' | 'work' | 'host';
+
+/** A computer as it tells the computers linked with it about itself. */
+export interface Computer {
+  /** Its own id, made once (src/core/computer.ts); two computers may share a name. */
+  id: string;
+  name: string;
+  /** The person's own, or a server (MachineKind). */
+  kind: MachineKind;
+  /** Where the others reach it: its remote access's address; null while that is off. */
+  url: string | null;
+  /** Its Vitrine's version. */
+  vitrine: string;
+  /** The version of what is said on the link; its messages only grow. */
+  link: 1;
+}
+
+/** One request that crossed the link; the reads of one visit are one. */
+export interface ComputerAction {
+  at: number;
+  /** `in`: the other computer asked this one; `out`: this one asked it. */
+  direction: 'in' | 'out';
+  method: string;
+  path: string;
+  /** The session it was about, on the computer that was asked. */
+  sessionId: string | null;
+  /** The answer's status; null when none came. */
+  status: number | null;
+}
+
+/** An act on a session here that a linked computer asked for: "from <computer>" in its Activity. */
+export interface ComputerActRecord {
+  id: string;
+  at: number;
+  /** The computer's name, as it last gave it. */
+  computer: string;
+  method: string;
+  path: string;
+  /** The answer's status; null when none was given. */
+  status: number | null;
+}
+
+// On the link, `Authorization: Vitrine-Computer <the caller's id>.<its key>` (src/server/link/):
+//
+//   POST /api/link/pair     LinkPairRequest -> LinkPairResponse; the code instead of a key
+//   GET  /api/link/board    -> LinkBoard (ETag, gzip); the header X-Vitrine-Level says what the
+//                           caller may do there
+//   GET  /api/link/mine     -> LinkMine (ETag, gzip): what waits for the person on that computer; at
+//                           `look` the numbers alone
+//   GET  /api/link/events   server-sent: `change` (LinkChange) when the board should be asked again,
+//                           `ping` ({}) every 15 s; 35 s of silence: it cannot be reached. With
+//                           `?quiet=1`, for a computer with no page open: `waits` (LinkWaits) alone,
+//                           when what waits changed, and `ping` every 30 s
+//                           `shared` (LinkShared) on both: that computer has further shared rows, for
+//                           one that may work there
+//   GET  /api/link/presence -> LinkPresence: whether the person is at that computer, one word
+//   POST /api/link/shared   LinkSharedRequest -> LinkSharedResponse: the person's arrangements, both
+//                           ways in one exchange; from `work` on, on both computers
+//   POST /api/link/key      -> LinkKeyResponse: a new key in place of the one it is asked with, which
+//                           stands until the new one is used, and ten minutes more; 409 for one
+//                           that is not in use, or is less than 5 days
+//   POST /api/link/forget   -> { ok: true }: the caller ended the link
+//
+// A field another version does not know is ignored; none is ever renamed or removed.
+
+export interface LinkPairRequest {
+  /** The code the called computer shows. */
+  code: string;
+  /** The computer that asks. */
+  computer: Computer;
+  /** The key the called computer may call this one with; null when it cannot be reached. */
+  keyForYou: string | null;
+}
+
+export interface LinkPairResponse {
+  /** The computer that was called. */
+  computer: Computer;
+  /** The key the caller calls it with from now on; said once. */
+  key: string;
+  level: ComputerLevel;
+  /** It reached the caller at its address with `keyForYou`, and keeps that key. */
+  twoWay: boolean;
+}
+
+export interface LinkKeyResponse {
+  /** The key the caller calls it with from now on; said once. */
+  key: string;
+}
+
+export interface LinkBoard {
+  computer: Computer;
+  /** That computer's clock as it answered. */
+  now: number;
+  /** Whether its session daemon runs. */
+  daemon: boolean;
+  /** The latest first (src/server/link/board.ts says which). */
+  sessions: LinkedSession[];
+}
+
+/** A session as a linked computer is told of it: a name, a place, a state and what waits. */
+export interface LinkedSession {
+  /** Its own on that computer: `h:` and the hosted session's id, or `s:` and the Claude session's. */
+  key: string;
+  /** The hosted session (Sessions page) that runs it; null when Vitrine does not run it. */
+  hostedId: string | null;
+  /** The Claude session's id; null while Claude has not started. */
+  sessionId: string | null;
+  title: string;
+  /** The project's name there. */
+  project: string | null;
+  /** The project's remote, `github.com/owner/repo`: the same on every computer. */
+  remote: string | null;
+  branch: string | null;
+  ticket: string | null;
+  /**
+   * `running`, `sleeping` or `exited` as Vitrine runs it (HostedState); `elsewhere`: it runs there
+   * outside Vitrine; `ended`. A later version may send another word.
+   */
+  state: string;
+  /** Claude's own status (SessionStatus), while known. */
+  status: string | null;
+  waitingFor: string | null;
+  /** Something of it waits for the person: a dialog, a question, an action item, a check. */
+  needsYou: boolean;
+  statusAt: number | null;
+  updatedAt: number;
+  /** When its prompt cache expires. */
+  cacheUntil: number | null;
+  /** Its page on that computer: `/sessions/<id>` or `/s/<id>`. */
+  path: string;
+}
+
+/** `change` on the link: the sessions concerned, null for anything. */
+export interface LinkChange {
+  at: number;
+  sessions: string[] | null;
+}
+
+/** Whether the person is at the computer that is asked, and nothing of when or how it is known. */
+export interface LinkPresence {
+  word: PresenceWord;
+}
+
+/** `shared` on the link. */
+export interface LinkShared {
+  /** The place of the last of that computer's shared rows. */
+  to: number;
+}
+
+/**
+ * One of the person's arrangements, the same on every linked computer (src/core/shared-rows.ts).
+ * The later write wins: by `at`, then `n`, then `by`.
+ */
+export interface SharedRow {
+  /** `setting`, `prompt`, `group` or `mark`. */
+  kind: string;
+  key: string;
+  /** Null once it is gone. */
+  value: unknown;
+  gone?: true;
+  at: number;
+  n: number;
+  /** The computer that wrote it, by its id. */
+  by: string;
+}
+
+export interface LinkSharedRequest {
+  /** How far the caller has the rows of the computer it asks. */
+  have: number;
+  /** The caller's own past one place and up to another. */
+  from: number;
+  to: number;
+  rows: SharedRow[];
+}
+
+export interface LinkSharedResponse {
+  /** How far the computer that was asked has the caller's rows, these included. */
+  have: number;
+  /** How many of them were later than its own. */
+  took: number;
+  /** Its own past the caller's `have`, up to `to`; `more`: further ones follow. */
+  to: number;
+  more: boolean;
+  rows: SharedRow[];
+}
+
+/** `waits` on a quiet line: what waits there is another list than it was; `mine` has it. */
+export interface LinkWaits {
+  at: number;
+}
+
+/** How much waits for the person on a computer: all that one at `look` is told. */
+export interface MineCounts {
+  /** The number "Needs you" shows there (src/shared/needs-you.ts). */
+  needs: number;
+  /** Sessions that ask right now: Claude Code's own dialogs. */
+  asking: number;
+  /** Open questions. */
+  questions: number;
+  /** Open action items. */
+  actions: number;
+  /** Reminders that came due and are not done. */
+  reminders: number;
+  /** Unread in the Inbox. */
+  unread: number;
+}
+
+/** To do's open view as a linked computer is sent it, as `GET /api/todo` answers there. */
+export type MineTodo = Required<
+  Pick<TodoResponse, 'items' | 'waiting' | 'waitingGone' | 'dialogs' | 'reminders'>
+> &
+  Pick<TodoResponse, 'expiryDays' | 'retentionDays'>;
+
+/** What waits for the person on the computer that is asked. */
+export interface LinkMine {
+  computer: Pick<Computer, 'id' | 'name'>;
+  /** That computer's clock as it answered. */
+  now: number;
+  counts: MineCounts;
+  /** Null for a computer that may only look. */
+  todo: MineTodo | null;
+  /** The unread notifications, newest first; null for a computer that may only look. */
+  inbox: InboxNotification[] | null;
+}
+
+// For this computer's own page (src/server/computer-routes.ts), on the terminal bridge:
+//
+//   GET  /api/computers              -> ComputersResponse; asked again on `only: ['computers']`
+//   GET  /api/computers/mine         -> ComputersMineResponse; asked again on the same
+//   POST /api/computers/code         ComputerCodeRequest -> ComputerCodeResponse: a code by which
+//                                    another one links
+//   POST /api/computers              ComputerLinkRequest -> ComputerLinkResponse
+//   POST /api/computers/:id/level    ComputerLevelRequest -> ComputersResponse; a paired device may
+//                                    give less, never more
+//   POST /api/computers/:id/revoke   -> ComputerRevokeResponse; a paired device may, too
+
+// What a page here asks of a linked computer, by that computer's own route (src/server/link/door.ts):
+//
+//   GET|POST|PUT|PATCH|DELETE /api/at/<computer's id>/<path there>, as in
+//   /api/at/<id>/api/sessions/<session> or /api/at/<id>/files/<key>
+//
+// The answer is the route's own, its status too, an event stream as it comes; or AtFailure. Each
+// write has a one-time id, `X-Vitrine-Once` (8 to 128 of A-Z a-z 0-9 - _): the same request again
+// under the same id, within ten minutes, is not done again and gets the first answer.
+
+/**
+ * When no route of the other computer answered.
+ *
+ * unlinked  404  no such linked computer
+ * inward    409  this computer has no way to it
+ * refused   409  it lets this computer in no more
+ * level     409  what this computer may do there does not reach that
+ * never     409  no computer has that done on another
+ * away      502  it cannot be reached; nothing arrived
+ * unknown   502  a write was sent and no answer came: it may have arrived. The same request under
+ *                `once` finds out, and does not do it twice
+ */
+export interface AtFailure {
+  /** In words, for the page. */
+  error: string;
+  at: {
+    computer: string;
+    why: 'unlinked' | 'inward' | 'refused' | 'level' | 'never' | 'away' | 'unknown';
+    /** A write's one-time id, the page's or one made for it; null for a read. */
+    once: string | null;
+  };
+}
+
+/**
+ * live        its rows are as it has them now
+ * connecting  being asked for the first time since a page was opened
+ * away        it cannot be reached: its rows are those of `seenAt`
+ * refused     it answers and does not let this computer in: `why`
+ * inward      it sees this computer, which cannot reach it: no rows
+ */
+export type LinkedComputerState = 'live' | 'connecting' | 'away' | 'refused' | 'inward';
+
+// Moving a session to a linked computer (docs/computers.md, "Moving a session").
+
+export interface SessionMoveLine {
+  /** A word for the code: what it is about. */
+  what: string;
+  /** A sentence for the person, to show as it is. */
+  text: string;
+}
+
+export interface SessionMoveFile {
+  path: string;
+  bytes: number;
+  files: number;
+  /** Counting stopped here: it is larger. */
+  more?: boolean;
+}
+
+/** What a move would do; nothing is done by asking. */
+export interface SessionMovePlan {
+  computer: { id: string; name: string };
+  /** The folder it would have there; null when that computer did not say. */
+  folder: string | null;
+  /** Any of these, and it cannot be moved. */
+  inTheWay: SessionMoveLine[];
+  /** What may stop it at the start there; it is then taken back. */
+  doubts: SessionMoveLine[];
+  goes: SessionMoveLine[];
+  stays: SessionMoveLine[];
+  lost: SessionMoveLine[];
+  /** Files with a box each, off: `.env` and its like. The ticked ones are `take`. */
+  offered: SessionMoveFile[];
+  /** Routines that go on in this session: they are paused as it leaves. */
+  asked: { id: string; name: string }[];
+  /** The conversation is large: offer to compact it first. */
+  compactFirst: boolean;
+  /** What is sent, at most. */
+  bytes: number;
+}
+
+/** A move under way, or how the last one ended. */
+export interface SessionMove {
+  id: string;
+  sessionId: string;
+  /** The other computer. */
+  computer: { id: string; name: string };
+  direction: 'out' | 'in';
+  /**
+   * going: on its way; undoing: being taken back; undone: it is here as before; over: it is there;
+   * kept: kept here though the other computer did not say whether it had arrived.
+   */
+  state: 'going' | 'undoing' | 'undone' | 'over' | 'kept';
+  /** 1 stop, 2 to 4 pack, 5 send, 6 unpack there, 7 start there, 8 switch, 9 tidy. */
+  step: number;
+  /** "Moving to office-server: sending 12 MB of 40 MB", for the session's row. */
+  words: string;
+  /** Why it waits, or why it was taken back; null while there is nothing to say. */
+  why: string | null;
+  /** trust: Claude Code asks there whether the folder is trusted; the person answers it there. */
+  waits: 'trust' | null;
+  sent: { done: number; all: number } | null;
+  startedAt: number;
+  canCancel: boolean;
+  /** Offer "Keep it here": the other computer does not say whether it arrived. */
+  canKeepHere: boolean;
+  /** Files an undo did not delete, because they hold something that is nowhere else. */
+  kept: string[];
+}
+
+/** The way to a session that has moved to another computer. */
+export interface SessionMoved {
+  sessionId: string;
+  computer: { id: string; name: string };
+  movedAt: number;
+  /** "Moved to office-server on 3 January". */
+  words: string;
+  /** Its page there; null when the computers are no longer linked, or this one has no address. */
+  url: string | null;
+}
+
+/** GET /api/sessions/:id/move */
+export interface SessionMoveResponse {
+  /** The move under way, else the last one; null when it never moved from here or to here. */
+  move: SessionMove | null;
+  moved: SessionMoved | null;
+  /** With `?to=<computer>`; else null. */
+  plan: SessionMovePlan | null;
+}
+
+/** POST /api/sessions/:id/move */
+export interface SessionMoveRequest {
+  /** The linked computer's id. */
+  computer: string;
+  /** now: when its turn ends; wrap-up: it is asked to finish what it is at first. */
+  when?: 'now' | 'wrap-up';
+  /** The folder to make there; else the one the plan named. */
+  folder?: string;
+  /** Files of the plan's `offered` that go along; from this computer's own page alone. */
+  take?: string[];
+}
+
+/** Why a move did not begin (409): what is in the way, when it is that. */
+export interface SessionMoveRefusal {
+  error: string;
+  plan?: SessionMovePlan;
+}
+
+/** What every route of a session that has moved answers here: 410. */
+export interface SessionMovedAnswer {
+  error: string;
+  moved: SessionMoved;
+}
+
+export interface LinkedComputer {
+  id: string;
+  name: string;
+  kind: MachineKind;
+  /** Its address: a row opens at `url` + `path`, in a new tab. Null when it cannot be reached. */
+  url: string | null;
+  /** What it may do on this computer. */
+  level: ComputerLevel;
+  /**
+   * What this computer may do there, as that one last said on an open line; null (or absent, an
+   * older server) while it has not. Its own page changes it.
+   */
+  levelThere?: ComputerLevel | null;
+  /** It may ask this computer too: it sees the sessions here. */
+  callsHere: boolean;
+  pairedAt: number;
+  /** When it last asked this computer; null when it never did. */
+  lastSeenAt: number | null;
+  /** Until when it is let in here unless it asks again (30 days); null when it is not. */
+  keyUntil: number | null;
+  state: LinkedComputerState;
+  /** `away`, `refused`, `connecting`: until when its rows were right, null when never; else null. */
+  seenAt: number | null;
+  /** Why it is refused or cannot be reached, in a sentence, when there is more to say. */
+  why: string | null;
+  /** Its session daemon runs, as last heard. */
+  daemon: boolean;
+  /** The latest first; the last ones heard while it is away. */
+  sessions: LinkedSession[];
+  /** The last 20 requests on the link, newest first; empty for a paired device. */
+  actions: ComputerAction[];
+}
+
+export interface ComputersResponse {
+  /** This computer: its id once it was linked, and its address while another one can reach it. */
+  self: { id: string | null; name: string; url: string | null };
+  /** The last code made here, never the code itself; null when none. */
+  code: RemoteCodeState | null;
+  /** The first linked first. */
+  computers: LinkedComputer[];
+  now: number;
+}
+
+/** An entry of a linked computer's lists, with the computer it lives on. */
+export type OnComputer<T> = T & {
+  /** That computer's id: what is done to the entry goes to `/api/at/<id>/...`. */
+  computer: string;
+};
+
+/** `MineTodo` as this computer's page gets it: each entry says which computer it is on. */
+export interface ComputerTodo {
+  items: OnComputer<TodoItem>[];
+  waiting: OnComputer<TodoItem>[];
+  waitingGone: OnComputer<TodoItem>[];
+  dialogs: OnComputer<TodoDialog>[];
+  reminders: OnComputer<ReminderEntry>[];
+  expiryDays: number;
+  retentionDays: number;
+}
+
+/** What waits for the person on one linked computer, as last heard. */
+export interface ComputerMine {
+  id: string;
+  name: string;
+  kind: MachineKind;
+  /** Its address, as in `LinkedComputer`. */
+  url: string | null;
+  state: LinkedComputerState;
+  /** `state` is not `live`: until when this was right, null when never; else null. */
+  seenAt: number | null;
+  /** Why it is refused or cannot be reached, when there is more to say. */
+  why: string | null;
+  /** What this computer may do there, while known: an act needs `work`. */
+  levelThere: ComputerLevel | null;
+  /** That computer's clock less this one's (ms), as it last answered: its times are by its own. */
+  ahead: number;
+  /** Null: it has not said, or its Vitrine is too old to. */
+  counts: MineCounts | null;
+  /** Null as well while this computer may only look there. */
+  todo: ComputerTodo | null;
+  inbox: OnComputer<InboxNotification>[] | null;
+}
+
+/** What waits on every linked computer; this one's own is where it always was. */
+export interface ComputersMineResponse {
+  /** The first linked first. */
+  computers: ComputerMine[];
+  now: number;
+}
+
+/** What the computer that links by the code may do here; none: `look`. */
+export interface ComputerCodeRequest {
+  level?: ComputerLevel;
+}
+
+export interface ComputerLevelRequest {
+  level: ComputerLevel;
+}
+
+export interface ComputerCodeResponse {
+  /** Eight characters without look-alikes; shown as two groups of four. */
+  code: string;
+  expiresAt: number;
+  /** What a computer that links by it may do here. */
+  level: ComputerLevel;
+  /** The address to type on the other computer. */
+  url: string | null;
+  now: number;
+}
+
+export interface ComputerLinkRequest {
+  /** The other computer's address, with or without `https://`. */
+  url: string;
+  /** The code it shows, in any case, with or without spaces. */
+  code: string;
+}
+
+/** 400, 429 or 502 with `{ error }`, in words for the page, when linking did not go through. */
+export interface ComputerLinkResponse extends ComputersResponse {
+  /** The computer linked now. */
+  id: string;
+  /** It sees the sessions here too; false: it cannot reach this computer. */
+  twoWay: boolean;
+}
+
+export interface ComputerRevokeResponse extends ComputersResponse {
+  /** The other computer knows. False: it could not be told, and is to be ended there too. */
+  told: boolean;
+}
+
+// ------------------------------------------- what a session asks the desktop app to do
+
+/**
+ * The named actions a session may ask for (docs/desktop.md, "What a session may ask for"); `run`: one
+ * the owner saved and marked for sessions ("Saved actions").
+ */
+export type SystemAction = 'open-url' | 'open-folder' | 'show-file' | 'run';
+export type SystemPlace = 'editor' | 'terminal' | 'files';
+/** `allowed`: by the owner or a rule; `refused`: by Vitrine, before anyone was asked. */
+export type SystemState = 'waiting' | 'allowed' | 'denied' | 'lapsed' | 'refused' | 'cancelled';
+/** How far a yes reaches: this once, the session, or every session of its project. */
+export type SystemReach = 'once' | 'session' | 'project';
+export type SystemOutcome = 'done' | 'failed' | 'not-here';
+
+/** One request of a session. */
+export interface SystemRequest {
+  id: string;
+  /** The Claude session that asked. */
+  sessionId: string;
+  /** Its project as it asked; null: it cannot be allowed for one. */
+  projectId: string | null;
+  action: SystemAction;
+  /** Null for an address and a saved action. */
+  place: SystemPlace | null;
+  /**
+   * The whole address, or the file's path from the session's folder; '' for the folder itself. For a
+   * saved action its name and values as JSON, which `systemTarget` puts in words.
+   */
+  target: string;
+  /** The session's folder; '' for an address and a saved action. */
+  folder: string;
+  /**
+   * What remembering it would fix: an address's host and port, a saved action in its present text,
+   * else the place.
+   */
+  fixed: string;
+  /** The session's own line; never Vitrine's word. */
+  why: string;
+  state: SystemState;
+  /** A rule covers it: it waits only because the session had something opened just now. */
+  ready: boolean;
+  decidedBy: 'owner' | 'rule' | 'vitrine' | null;
+  reach: SystemReach | null;
+  /** Null until the app said what came of it. */
+  outcome: SystemOutcome | null;
+  /** Why it was refused or failed. */
+  say: string | null;
+  createdAt: number;
+  decidedAt: number | null;
+  endedAt: number | null;
+  /** When it lapses if nobody decides. */
+  lapsesAt: number;
+}
+
+/** A request as the owner's pages list it. */
+export interface SystemAsk extends SystemRequest {
+  session: DesktopSession;
+  /** The saved action asked for is a script that runs shell commands. */
+  shell?: boolean;
+}
+
+/** GET /api/system/requests: those that wait, oldest first, and the newest that no longer do. */
+export interface SystemRequestsResponse {
+  waiting: SystemAsk[];
+  /** Newest first, at most 100; of one session with `?session=`. */
+  record: SystemAsk[];
+  /** Whether the desktop app runs now: without it what is allowed waits. */
+  appOpen: boolean;
+}
+
+/** POST /api/system/requests/:id/answer. */
+export interface SystemAnswerRequest {
+  allow: boolean;
+  /** With `allow`; once when left out. */
+  remember?: SystemReach;
+}
+
+export interface SystemAnswerResponse {
+  request: SystemRequest;
+}
+
+/** A line of the allow list. */
+export interface SystemRule {
+  id: string;
+  action: SystemAction;
+  fixed: string;
+  /** Who it is for: one session, or every session of a project. */
+  reach: 'session' | 'project';
+  /** The session's title or the project's name; null when Vitrine no longer has it. */
+  name: string | null;
+  /** The saved action's name, for `run`; null when it is gone. */
+  runs?: string | null;
+  sessionId: string | null;
+  /** The checkout its sessions started in: it holds for no other, of the same project either. */
+  root: string;
+  createdAt: number;
+  usedAt: number | null;
+  uses: number;
+  /** When it goes by itself if it is not used before. */
+  expiresAt: number;
+}
+
+/** GET /api/system/rules. */
+export interface SystemRulesResponse {
+  rules: SystemRule[];
+}
+
+/** POST /api/system/agent/request, by `vitrine system`. */
+export interface SystemAgentRequest {
+  action: SystemAction;
+  place?: SystemPlace;
+  /** For `run`: the saved action's name. */
+  target?: string;
+  /** For `run`: its inputs by name. */
+  values?: Record<string, string>;
+  why?: string;
+}
+
+/** What the agent's routes answer: its own request, and what to know while it waits. */
+export interface SystemAgentResponse {
+  request: SystemRequest;
+  /** "The desktop app is not open." and the like. */
+  note?: string | null;
+  /** What a saved action answered, whole; kept a few minutes only. */
+  output?: string | null;
+}
+
+/** All a session is told of a saved action marked for sessions: never its kind or its text. */
+export type OfferedAction = Pick<SavedAction, 'name' | 'args'>;
+
+export interface SystemAgentListResponse {
+  requests: SystemRequest[];
+  /** The saved actions a session may ask for. */
+  actions?: OfferedAction[];
+}
+
+// ------------------------------------------------------ the owner's saved actions
+
+/** What a saved action is (docs/desktop.md, "Saved actions"; src/core/saved-actions.ts). */
+export type SavedKind = 'applescript' | 'jxa' | 'shortcut' | 'dbus' | 'command';
+/** `path`: a file or a folder by its whole path; `file-url`: the same, handed on as a file:// address. */
+export type SavedArgType = 'text' | 'number' | 'yes-no' | 'path' | 'file-url';
+export interface SavedArg {
+  name: string;
+  type: SavedArgType;
+}
+
+/** A saved action as it is written. */
+export interface SavedDraft {
+  name: string;
+  kind: SavedKind;
+  /** The owner's own line on what it does. */
+  about: string;
+  /** The script; the Shortcut's name; or the D-Bus call or the command, one word to a line. */
+  text: string;
+  /** Its inputs, in the order it gets them. */
+  args: SavedArg[];
+  /** Sessions may ask for it by its name. */
+  sessions: boolean;
+  /** One a session may have run without a question also runs while the owner is away. */
+  whileAway: boolean;
+}
+
+export interface SavedAction extends SavedDraft {
+  id: string;
+  /** SHA-256 of what runs: what a session was allowed holds for this text alone. */
+  hash: string;
+  createdAt: number;
+  updatedAt: number;
+  /** When it last ran and how that ended; null before the first time. */
+  lastRun: { at: number; outcome: SystemOutcome; say: string | null } | null;
+}
+
+/** GET /api/system/actions. */
+export interface SavedActionsResponse {
+  /** By name. */
+  actions: SavedAction[];
+  /** The kinds that run on this computer. */
+  kinds: SavedKind[];
+  /** Why none can be run now, in one sentence; null when they can. */
+  note: string | null;
+}
+
+/** POST /api/system/actions and PUT /api/system/actions/:id. */
+export interface SavedActionResponse {
+  action: SavedAction;
+}
+
+/** POST /api/system/actions/:id/run. */
+export interface SavedRunRequest {
+  values: Record<string, string>;
+}
+
+/** POST /api/system/actions/test: a text not saved yet, with made-up values for what is left out. */
+export interface SavedTestRequest extends Pick<SavedDraft, 'kind' | 'text' | 'args'> {
+  values?: Record<string, string>;
+}
+
+/** One run the owner started; the server forgets it after a few minutes. */
+export interface SavedRun {
+  id: string;
+  /** Null until it is over. */
+  outcome: SystemOutcome | null;
+  /** Why it failed. */
+  say: string | null;
+  /** What it answered. */
+  output: string | null;
+}
+
+/** What the two POSTs answer, and GET /api/system/runs/:id. */
+export interface SavedRunResponse {
+  run: SavedRun;
+}
+
+/** A saved action to run, as the desktop app gets it: every value apart from the text. */
+export interface SavedWork {
+  kind: SavedKind;
+  text: string;
+  args: { name: string; type: SavedArgType; value: string }[];
+  /** A session asked for it, and not the owner. */
+  session: boolean;
+}
+
+/** What the desktop app does next, in the words of its own enum (desktop/src-tauri/src/system/work.rs). */
+export type DesktopWork = { id: string } & (
+  | { action: 'open-url'; address: string }
+  | ({ action: 'open-folder'; place: SystemPlace } & DesktopFolderResponse)
+  | ({ action: 'show-file'; place: 'editor' | 'files'; file: string } & DesktopFolderResponse)
+  | ({ action: 'run' } & SavedWork)
+);
+
+/**
+ * POST /api/desktop/work/claim, with a proof as the folder: the oldest allowed request, which is
+ * handed out once and never again; null for none.
+ */
+export interface DesktopWorkResponse {
+  work: DesktopWork | null;
+}
+
+/** POST /api/desktop/work/:id/outcome. Answers 204. */
+export interface DesktopOutcomeRequest {
+  outcome: SystemOutcome;
+  say?: string;
+  /** What a saved action answered. */
+  output?: string;
 }

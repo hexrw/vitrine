@@ -158,7 +158,7 @@ const UNDER: Record<IndexHeading, readonly string[]> = {
     'improvements',
   ],
   'comes-in': ['inbox', 'usage'],
-  connections: ['remote', 'providers', 'composio', 'vault'],
+  connections: ['remote', 'computers', 'providers', 'composio', 'vault'],
   computer: ['desktop'],
 };
 /** The page's last group, which ends with Uninstall. */

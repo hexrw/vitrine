@@ -1115,8 +1115,11 @@ elif [ "$MANAGER" = systemd ]; then
     run_change "server $start (systemd user unit: vitrine.service)"
     apply systemctl --user restart vitrine.service
   fi
-  [ -e "/var/lib/systemd/linger/$(id -un)" ] ||
-    echo "to keep it running while logged out: sudo loginctl enable-linger $(id -un)"
+  # Without lingering, systemd stops a user's services at the last logout and starts none at boot.
+  [ -e "/var/lib/systemd/linger/$(id -un)" ] || {
+    echo "lingering is off for $(id -un): Vitrine and its sessions stop when you log out, and start again only when you log in. To keep them running with nobody logged in:"
+    echo "  sudo loginctl enable-linger $(id -un)"
+  }
 else
   echo "$NO_SERVICE. Run the server yourself: vitrine serve"
 fi

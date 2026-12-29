@@ -81,6 +81,17 @@ export const ROW_MENU = {
   keepAwakeMany: (n: number) => `Keep ${n} awake`,
 } as const;
 
+/** The desktop app's Open in … for a session's folder and its files (lib/open-with.ts). */
+export const OPEN_WITH = {
+  openIn: (program: string) => `Open in ${program}`,
+  terminal: 'Open in terminal',
+  showIn: (files: string) => `Show in ${files}`,
+  finder: 'Finder',
+  /** The file manager on Linux, whichever the desktop has. */
+  files: 'Files',
+  refused: 'The desktop app did not open it',
+} as const;
+
 /** The palette's list of what the page offers for what it shows. */
 export const PAGE_ACTION = {
   on: 'on',

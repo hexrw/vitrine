@@ -6,6 +6,7 @@ import type {
   HostedSession,
   MilestoneThumb,
   SessionCard,
+  SystemAsk,
   TodoDialog,
   TodoItem,
   TodoResponse,
@@ -14,6 +15,7 @@ import { isoDay } from './days';
 import { WAITING_FOR_CHECK } from './glossary';
 import { HOME } from './glossary-home';
 import { REMINDERS } from './glossary-reminders';
+import { SYSTEM_ASKS } from './glossary-system';
 import { ACTION_KIND, AUTOMATION, IMPROVE_TODO } from './glossary-todo';
 import { screenAsk } from './hosted';
 import { isArchived } from './lifecycle';
@@ -21,6 +23,7 @@ import { lastActive } from './names';
 import { asksOnScreen } from './needs-you';
 import { checkStateWords } from './owners-word';
 import { asksNow } from './session-row';
+import { systemDialog } from './system-asks';
 import { automationKey, filterTodo, improvementKey, reminderKey, sessionsToCheck } from './todo';
 import { stateWords, wakeUpsOf } from './wake-ups';
 
@@ -35,17 +38,30 @@ export const WALL_CAP = 4;
 
 export type NeedsCard =
   | { kind: 'dialog'; key: string; dialog: TodoDialog }
+  | { kind: 'system'; key: string; dialog: TodoDialog; ask: SystemAsk }
   | { kind: 'item'; key: string; item: TodoItem };
 
 /**
  * What needs the owner, in To do's order: Claude Code's own dialogs (a question, a held
- * permission), then the open action items and questions as To do lists them (`filterTodo`).
+ * permission), what sessions ask the desktop app to do (`system`), then the open action items and
+ * questions as To do lists them (`filterTodo`).
  */
-export function needsCards(todo: Pick<TodoResponse, 'items' | 'dialogs'> | undefined): NeedsCard[] {
+export function needsCards(
+  todo: Pick<TodoResponse, 'items' | 'dialogs'> | undefined,
+  system: readonly SystemAsk[] = [],
+): NeedsCard[] {
   if (!todo) return [];
   return [
     ...(todo.dialogs ?? []).map(
       (dialog): NeedsCard => ({ kind: 'dialog', key: `dialog-${dialog.session.id}`, dialog }),
+    ),
+    ...system.map(
+      (ask): NeedsCard => ({
+        kind: 'system',
+        key: `system-${ask.id}`,
+        dialog: systemDialog(ask),
+        ask,
+      }),
     ),
     ...filterTodo(todo.items, 'all').map(
       (item): NeedsCard => ({ kind: 'item', key: item.record.id, item }),
@@ -100,6 +116,21 @@ function dialogLine(card: Extract<NeedsCard, { kind: 'dialog' }>): HomeLine {
     return { ...base, what: HOME.waits.permission, text: asked || said };
   }
   return { ...base, what: HOME.waits.other, text: waitingFor ?? null };
+}
+
+/** "Open here: Open an address: http://localhost:5173/". */
+function systemLine(card: Extract<NeedsCard, { kind: 'system' }>): HomeLine {
+  const { session, tool, action, since } = card.dialog;
+  return {
+    key: card.key,
+    session: session.id,
+    what: SYSTEM_ASKS.what,
+    text: [tool, action].filter(Boolean).join(': '),
+    at: since,
+    card,
+    hosted: null,
+    check: null,
+  };
 }
 
 function itemLine(card: Extract<NeedsCard, { kind: 'item' }>): HomeLine {
@@ -177,8 +208,8 @@ function todoLines(todo: HomeTodo, kinds: 'first' | 'last'): HomeLine[] {
 
 /**
  * What "Needs you" lists, the most urgent first: Claude Code's own dialogs, the sessions Vitrine
- * runs that ask on their own screen before Claude has a status, the routines and held wake-ups and
- * the reminders that came due, the open items (`needsCards`), the sessions that wait for the
+ * runs that ask on their own screen before Claude has a status, what sessions ask to have done on
+ * this computer, the routines and held wake-ups and the reminders that came due, the open items (`needsCards`), the sessions that wait for the
  * owner's check, newest first, and the improvements to decide. As many lines as `needsYou`
  * (lib/needs-you.ts) counts from the same answers.
  */
@@ -211,6 +242,7 @@ export function needsLines(
   return [
     ...cards.flatMap((c) => (c.kind === 'dialog' ? [dialogLine(c)] : [])),
     ...screens,
+    ...cards.flatMap((c) => (c.kind === 'system' ? [systemLine(c)] : [])),
     ...todoLines(todo, 'first'),
     ...cards.flatMap((c) => (c.kind === 'item' ? [itemLine(c)] : [])),
     ...checks,
@@ -272,14 +304,15 @@ export const LINE_CAP = 8;
  * it), the item's own text; with what kind of wait it is only where the words alone do not say.
  */
 export function lineTitle(line: HomeLine): string {
-  if (line.card?.kind === 'item') return line.text ?? line.what;
+  // What a session asks to have done here names itself: "Open an address: http://localhost:5173/".
+  if (line.card && line.card.kind !== 'dialog') return line.text ?? line.what;
   const asks = line.card?.kind === 'dialog' ? asksNow(line.card.dialog) : null;
   return asks ?? (line.text ? `${line.what}: ${line.text}` : line.what);
 }
 
 /** A session stands still until this is answered: its mark is the diamond, any other's a ring. */
 export const holdsUp = (line: Pick<HomeLine, 'card' | 'hosted'>): boolean =>
-  line.card?.kind === 'dialog' || line.hosted !== null;
+  line.card?.kind === 'dialog' || line.card?.kind === 'system' || line.hosted !== null;
 
 /** What works now, as the board counts it (boardTally): the latest active first. */
 export const workingNow = (sessions: readonly SessionCard[]): SessionCard[] =>

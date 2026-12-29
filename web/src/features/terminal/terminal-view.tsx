@@ -30,10 +30,12 @@ import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { ErrorDetails } from '@/features/errors/error-details';
 import { errorView } from '@/features/errors/view';
+import { useAppDrop } from '@/hooks/use-app-drop';
 import { usePhoneLayout } from '@/hooks/use-phone';
 import { readStored, writeStored } from '@/hooks/use-stored';
 import { terminalTakesFocus } from '@/lib/attach-focus';
 import { cleanSelection, type ScreenRow, shownText } from '@/lib/clean-copy';
+import { shellWords } from '@/lib/drops';
 import { ERRORS } from '@/lib/glossary-errors';
 import { REMOTE } from '@/lib/glossary-remote';
 import { COPY, KEY_ROW, LIFECYCLE, NO_CLAUDE, TERMINAL } from '@/lib/glossary-terminal';
@@ -769,6 +771,18 @@ export function TerminalView({
       () => say(KEY_ROW.pasteRefused, true),
     );
   };
+
+  // Files dropped on the terminal in the desktop app, which knows their paths: as a paste, so that
+  // nothing runs by itself.
+  useAppDrop(screenRef, ({ files }) => {
+    const words = shellWords(files);
+    if (!words) {
+      say(TERMINAL.dropRefused, true);
+      return;
+    }
+    termRef.current?.paste(words);
+    termRef.current?.focus();
+  });
 
   const run = (what: 'wake' | 'stop') => {
     action.reset();

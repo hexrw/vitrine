@@ -14,6 +14,7 @@ import { GoneWays } from '@/features/errors/gone-ways';
 import { NoticeStrip } from '@/features/inbox/notice-strip';
 import { useOfferActions } from '@/features/palette/page-actions';
 import { isPairedDevice } from '@/features/remote/caller';
+import { looking } from '@/features/terminal/looking';
 import { HeavyNotice } from '@/features/usage/heavy-notice';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { usePhoneLayout } from '@/hooks/use-phone';
@@ -22,6 +23,7 @@ import { ERRORS } from '@/lib/glossary-errors';
 import { ROW_MENU } from '@/lib/glossary-menus';
 import { TERMINAL } from '@/lib/glossary-terminal';
 import { displayTitle, titleText } from '@/lib/names';
+import { openEntries } from '@/lib/open-with';
 import { keyHint } from '@/lib/row-menu';
 import { continueEntry } from '@/lib/session-can';
 import { comingWait, isComing } from '@/lib/session-coming';
@@ -41,6 +43,7 @@ import { useSessionTodo } from './session-todo';
 import { SessionViews, useHostedRecord, useOpenPane } from './session-views';
 import { useContinueHere, useSessionCan } from './use-continue-here';
 import { useExhibitKeys } from './use-exhibit-keys';
+import { runOpen, useOpenWith } from './use-open-with';
 
 const isNotFound = (error: unknown): boolean => error instanceof ApiError && error.notFound;
 
@@ -95,6 +98,7 @@ export function SessionPage({ id }: { id: string }) {
   const { can, cost } = useSessionCan(data?.session ?? null, data?.liveWhere);
   const here = continueEntry(can, cost);
   const goOn = useContinueHere();
+  const programs = useOpenWith();
   useOfferActions(
     data
       ? {
@@ -124,6 +128,14 @@ export function SessionPage({ id }: { id: string }) {
               disabled: null,
               run: () => copyResumeCommand(data.session),
             },
+            // In the desktop app: its folder in the person's own programs, as its menu has them.
+            ...(data.session.cwd ? openEntries(programs) : []).map(({ id: action, label }) => ({
+              id: action,
+              label,
+              hint: null,
+              disabled: null,
+              run: () => runOpen(data.session.id, action),
+            })),
             // Not in Vitrine: Continue in Vitrine, as its menu has it, or why not now.
             ...(here
               ? [
@@ -157,8 +169,12 @@ export function SessionPage({ id }: { id: string }) {
     if (!data || marked.current) return;
     marked.current = true;
     setSeenAt(data.session.viewedAt ?? null);
-    markViewed.mutate();
-  }, [data, markViewed]);
+  }, [data]);
+  // Seen once the person does something here, not as the page loads: a session can have its address
+  // opened in their browser, by a page of its own that leads on to it too.
+  const { mutate: view } = markViewed;
+  const known = seenAt !== undefined;
+  useEffect(() => (known ? looking.whenLooked(() => view()) : undefined), [known, view]);
 
   if (!data || notFound) {
     return (

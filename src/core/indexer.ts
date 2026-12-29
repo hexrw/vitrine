@@ -42,6 +42,7 @@ import {
 import type { Db } from './db.ts';
 import { Extractor, loadState } from './extract.ts';
 import { forgetKeptUsage } from './history.ts';
+import { isLeftOut } from './moves.ts';
 import { claudeDir, HOST, realFolder, serverFolders } from './paths.ts';
 import * as t from './schema.ts';
 import { learnLineage, lineageRead } from './session-links.ts';
@@ -192,6 +193,8 @@ function addNew(db: Db, sessionId: string, main: string, known: readonly KnownRo
  * when there is no transcript on this machine.
  */
 export function discover(db: Db, sessionId: string, cwd: string | null): Cursor[] {
+  // It is on another computer, and is read and counted there (src/core/moves.ts).
+  if (isLeftOut(db, sessionId)) return [];
   const rows = rowsOf(db, sessionId);
   let main = rows.find((r) => r.agentId === null)?.path ?? null;
   if (main && !existsSync(main)) main = null;
@@ -266,6 +269,7 @@ export function indexStep(
   limits: Limits = DEFAULT_LIMITS,
   only?: ReadonlySet<string>,
 ): StepResult {
+  if (isLeftOut(db, sessionId)) return { stored: false, done: true, bytes: 0 };
   const version = storedVersion(db, sessionId);
   if (version !== null && version !== PARSER_VERSION) {
     // The usage history goes too only when there is a transcript to read it again from.

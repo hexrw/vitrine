@@ -270,8 +270,11 @@ function PageLink({ page, ...bits }: LinkBits & { page: Page }): ReactNode {
   }
 }
 
-/** How tall the rail's room for pages is, taken again as the window or the rail's foot changes. */
-function useHeight(): [(el: HTMLElement | null) => void, number] {
+/**
+ * How tall the rail's room for pages is, taken again as the window or the rail's foot changes; and
+ * its element, once it is on the page.
+ */
+function useHeight(): [(el: HTMLElement | null) => void, number, HTMLElement | null] {
   const [el, setEl] = useState<HTMLElement | null>(null);
   const [height, setHeight] = useState(0);
   useLayoutEffect(() => {
@@ -282,7 +285,7 @@ function useHeight(): [(el: HTMLElement | null) => void, number] {
     observer.observe(el);
     return () => observer.disconnect();
   }, [el]);
-  return [setEl, height];
+  return [setEl, height, el];
 }
 
 /** An icon with its tooltip: the page's name, what it is about, its key. */
@@ -491,7 +494,7 @@ export function AppSidebar({
   const settings = useQuery(settingsQuery).data?.settings;
   const saveSetting = useSaveSetting();
   const scale = useRootScale();
-  const [roomRef, room] = useHeight();
+  const [roomRef, room, pagesBox] = useHeight();
   const [slotAsked, setSlotAsked] = useState(false);
 
   const search = location.search as Record<string, unknown>;
@@ -622,20 +625,19 @@ export function AppSidebar({
   const PART = 'flex w-full flex-col items-center gap-[0.25rem]';
 
   // The drawer opens on the page you are on (the dialog would pick its first button), and closes
-  // once a row of the list opens a session (the address changes).
+  // once a row of the list opens a session (the address changes). Its content can come well after
+  // the press, on a page just loaded: from then on.
   useEffect(() => {
-    if (!isMobile || !openMobile) return;
+    if (!isMobile || !openMobile || !pagesBox) return;
     const frame = requestAnimationFrame(() => {
-      const sheet = document.querySelector<HTMLElement>(
-        '[data-sidebar="sidebar"][data-mobile="true"]',
-      );
+      const sheet = pagesBox.closest<HTMLElement>('[data-sidebar="sidebar"][data-mobile="true"]');
       const target =
         sheet?.querySelector<HTMLElement>('[data-column-icon][data-active="true"]') ??
         sheet?.querySelector<HTMLElement>('[data-column-icon]');
       target?.focus();
     });
     return () => cancelAnimationFrame(frame);
-  }, [isMobile, openMobile]);
+  }, [isMobile, openMobile, pagesBox]);
   const lastPath = useRef(path);
   useEffect(() => {
     if (lastPath.current === path) return;

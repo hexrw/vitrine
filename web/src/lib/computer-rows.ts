@@ -12,8 +12,14 @@ export interface ComputerRow {
   needsYou: boolean;
   /** The computer's name, as its heading says it. */
   computer: string;
-  /** Its page on that computer: opened in a new tab. */
-  href: string;
+  /** Its page on that computer: opened in a new tab; null when that has no address here. */
+  href: string | null;
+  /** Its state in the words of its own computer; without it the list's word for `state`. */
+  word?: string;
+  /** What it waits for. */
+  waitingFor?: string | null;
+  /** Its computer cannot be reached: when the row was last right (ms). */
+  lastSeenAt?: number | null;
 }
 
 export interface ComputerGroup {
@@ -23,6 +29,8 @@ export interface ComputerGroup {
   rows: ComputerRow[];
   /** Of them, those that need the owner. */
   needs: number;
+  /** The computer cannot be reached: when its rows were last right (ms). */
+  lastSeenAt: number | null;
   collapsed: boolean;
 }
 
@@ -56,6 +64,7 @@ export function computerGroups(
         computer,
         rows: [...asks, ...list.filter((r) => !asks.includes(r))],
         needs: asks.length,
+        lastSeenAt: list[0]?.lastSeenAt ?? null,
         collapsed: collapsed.includes(key),
       };
     });

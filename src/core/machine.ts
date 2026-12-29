@@ -258,6 +258,26 @@ export function screenSession(sessions: readonly LoginSession[]): LoginSession |
 }
 
 /**
+ * Linux: whether lingering is on for the account asked for, from what
+ * `loginctl show-user <name> -p Linger` printed on either stream; null when it does not say. An
+ * account with no login session is only known to logind while it lingers.
+ */
+export function parseLinger(text: string): boolean | null {
+  const said = /^Linger=(yes|no)$/m.exec(text)?.[1];
+  if (said) return said === 'yes';
+  return /not logged in|known or logged in/.test(text) ? false : null;
+}
+
+/** `vitrine doctor`'s line on lingering; none when it could not be read. */
+export function lingerLine(on: boolean | null, user: string): string | null {
+  if (on === null) return null;
+  return on
+    ? `on: the services of ${user} keep running with nobody logged in, and start with the computer`
+    : `off: the services of ${user} stop at the last logout and start at the next login. ` +
+        `To keep them running: sudo loginctl enable-linger ${user}`;
+}
+
+/**
  * Linux: what the desktop says of its session. `IdleSinceHint` is when it last changed its mind, in
  * microseconds since the epoch, so while it says idle the last input is at least that long ago;
  * while it does not, no time is known, only that it does not count the session as idle.

@@ -1,11 +1,12 @@
-// The combination that shows the needs-you panel from any program, as the setting `panelShortcut`
-// keeps it and the desktop app registers it (docs/desktop.md, "The shortcut"): two to four
+// The combinations that show the needs-you panel and quick capture from any program, as the settings
+// `panelShortcut` and `captureShortcut` keep them and the desktop app registers it (docs/desktop.md, "The shortcut"): two to four
 // modifiers, or one before F1 to F12, then one key, joined by +, always in the same order and
 // spelling. The one place that says what counts: the server checks a write with it, the Settings
 // page what was pressed. The app reads the same form (`shortcut` in desktop/src-tauri/src/rules.rs).
 
 /** What the app registers while the setting is empty. */
 export const PANEL_SHORTCUT = 'Ctrl+Option+Space';
+export const CAPTURE_SHORTCUT = 'Ctrl+Option+N';
 
 /** The modifiers in the order a combination names them. */
 export const SHORTCUT_MODIFIERS = ['Ctrl', 'Option', 'Shift', 'Command'] as const;
@@ -61,6 +62,12 @@ export function readShortcut(text: string): ShortcutRead {
   if (!enough) return { refused: SHORTCUT_REFUSED.few };
   return { shortcut: [...held, key].join('+') };
 }
+
+/** Why the two cannot be set so together, or null. Empty stands for the usual one. */
+export const sameShortcut = (panel: string | undefined, capture: string | undefined) =>
+  (panel || PANEL_SHORTCUT) === (capture || CAPTURE_SHORTCUT)
+    ? 'the needs-you panel and quick capture need two different shortcuts'
+    : null;
 
 /** A combination as this computer's keyboard has it: off a Mac, Alt and Super. */
 export const shortcutWords = (shortcut: string, mac: boolean): string =>

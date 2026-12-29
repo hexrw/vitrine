@@ -147,6 +147,8 @@ test('Tab reaches a session row, the terminal and a board card in a few presses'
     // Skip to the list, second on the page, lands on the open session's row.
     await page.goto(`/sessions/${two}`);
     await expect(page.locator('[data-terminal-title]')).toHaveText('Reach two');
+    // The terminal takes the focus by itself as it attaches, and Tab with it: counted after that.
+    await expect(page.locator('[data-terminal] .xterm-helper-textarea')).toBeFocused();
     const skip = page.getByRole('button', { name: 'Skip to the list' });
     expect(await tabsTo(page, skip)).toBe(2);
     await expect(skip).toBeVisible();

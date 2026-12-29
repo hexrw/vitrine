@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::rules::{self, is_id, record_page, Keys};
+use crate::rules::{self, is_id, record_page, Keys, Small};
 
 /// A session as the server names it (`DesktopSession` in src/shared/types.ts).
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -14,6 +14,8 @@ pub struct Session {
     pub hosted_id: Option<String>,
     pub project: Option<String>,
     pub title: String,
+    /// Since when it asks or works, in milliseconds of the clock.
+    pub since: Option<f64>,
 }
 
 /// One that asks, with what it asks in one line.
@@ -23,6 +25,31 @@ pub struct Asking {
     #[serde(flatten)]
     pub session: Session,
     pub text: String,
+    /// What is held for the person's answer; None when Vitrine holds nothing for this session, and
+    /// from a server older than the app's notifications.
+    pub request: Option<Request>,
+}
+
+/// A held permission request, question or plan.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Request {
+    pub id: String,
+    pub kind: String,
+    pub tool: String,
+    /// All that is asked, when a notification may answer it (`wholeOf` in src/core/desktop.ts).
+    pub whole: Option<String>,
+}
+
+/// What the owner wants of the app's notifications (Settings, Desktop app).
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Notify {
+    pub on: bool,
+    /// Allow and Deny may stand on one.
+    pub answers: bool,
+    /// One names the session alone.
+    pub hide: bool,
 }
 
 /// The sessions at work: all of them counted, the latest active named.
@@ -32,16 +59,32 @@ pub struct Working {
     pub sessions: Vec<Session>,
 }
 
-/// The part of the server's answer (`GET /api/desktop/status`) that the menu shows.
+/// The part of the server's answer (`GET /api/desktop/status`) that the menu and the notifications
+/// (notices.rs) are made of.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 pub struct Waiting {
     /// Everything that waits on the person: the sessions that ask, and what To do holds.
     pub count: usize,
     pub asking: Vec<Asking>,
     pub working: Working,
+    /// The sessions Vitrine runs that rest now, by their ids.
+    #[serde(default)]
+    pub resting: Vec<String>,
+    /// None from a server older than the app's notifications.
+    pub notify: Option<Notify>,
     /// The shortcut the owner set for the panel; None for the app's own, and from an older server.
     #[serde(rename = "panelShortcut")]
     pub shortcut: Option<String>,
+    /// The shortcut for quick capture, the owner's or Vitrine's own; None from a server without that
+    /// page.
+    #[serde(rename = "captureShortcut")]
+    pub capture: Option<String>,
+    /// Whether the app is to start at login (login.rs); None from an older server.
+    #[serde(rename = "openAtLogin")]
+    pub login: Option<bool>,
+    /// How many allowed requests of sessions wait to be done here (system/work.rs).
+    #[serde(default)]
+    pub work: usize,
 }
 
 /// What the last look at the server gave.
@@ -54,22 +97,40 @@ pub enum Seen {
     Now(Waiting),
 }
 
-/// How long until the next look: sooner while a session asks or works.
+/// How long until the next look: sooner while a session asks or works, or has something to do here.
 pub fn next_look(seen: &Seen) -> Duration {
-    let lively = matches!(seen, Seen::Now(now) if !now.asking.is_empty() || now.working.total > 0);
+    let lively = matches!(seen, Seen::Now(now) if !now.asking.is_empty() || now.working.total > 0 || now.work > 0);
     Duration::from_secs(if lively { 5 } else { 15 })
 }
 
-/// The shortcut this answer asks for: the owner's, else the app's own, which also stands in for one
-/// this app cannot read. None when nothing answered.
-pub fn shortcut(seen: &Seen) -> Option<&str> {
-    let set = match seen {
+/// Whether the server has the page of quick capture.
+pub fn captures(seen: &Seen) -> bool {
+    matches!(seen, Seen::Now(now) if now.capture.is_some())
+}
+
+/// The shortcut this answer asks for. The panel's: the owner's, else the app's own, which also stands
+/// in for one this app cannot read. Quick capture's: what the server says, unless the panel has the
+/// same. None when nothing answered.
+pub fn shortcut(seen: &Seen, small: Small) -> Option<&str> {
+    let known = |text: &&str| rules::shortcut(text).is_some();
+    let panel = match seen {
         Seen::Down => return None,
-        Seen::Older => None,
-        Seen::Now(now) => now.shortcut.as_deref(),
+        Seen::Older => rules::SHORTCUT,
+        Seen::Now(now) => now
+            .shortcut
+            .as_deref()
+            .filter(known)
+            .unwrap_or(rules::SHORTCUT),
     };
-    let known = set.filter(|text| rules::shortcut(text).is_some());
-    Some(known.unwrap_or(rules::SHORTCUT))
+    match (small, seen) {
+        (Small::Panel, _) => Some(panel),
+        (Small::Capture, Seen::Now(now)) => now
+            .capture
+            .as_deref()
+            .filter(known)
+            .filter(|text| *text != panel),
+        (Small::Capture, _) => None,
+    }
 }
 
 /// The number beside the icon and on the Dock's; None for none.
@@ -86,6 +147,7 @@ pub enum Act {
     /// Opens this page of the server in the main window.
     Page(String),
     Panel,
+    Capture,
     Open,
     Quit,
 }
@@ -97,6 +159,7 @@ impl Act {
         match self {
             Act::Page(path) => format!("tray:{path}"),
             Act::Panel => "tray:panel".into(),
+            Act::Capture => "tray:capture".into(),
             Act::Open => "tray:open".into(),
             Act::Quit => "tray:quit".into(),
         }
@@ -106,6 +169,7 @@ impl Act {
     pub fn of(id: &str) -> Option<Act> {
         match id.strip_prefix("tray:")? {
             "panel" => Some(Act::Panel),
+            "capture" => Some(Act::Capture),
             "open" => Some(Act::Open),
             "quit" => Some(Act::Quit),
             path if path.starts_with('/') => Some(Act::Page(path.into())),
@@ -134,31 +198,41 @@ const WORKING: usize = 5;
 const TITLE: usize = 48;
 const PROJECT: usize = 24;
 
-/// Said under the panel's row when there is no shortcut to show beside it.
+/// Said under a small window's row when there is no shortcut to show beside it.
 const TAKEN: &str = "The shortcut is taken by another program";
 const NEVER: &str = "Wayland gives programs no shortcut";
 
-/// The menu's rows. `keys`: how the panel's shortcut is with this app.
-pub fn rows(seen: &Seen, keys: &Keys) -> Vec<Row> {
+/// The menu's rows. `panel`, `capture`: how the shortcut of each is with this app.
+pub fn rows(seen: &Seen, panel: &Keys, capture: &Keys) -> Vec<Row> {
     let mut rows = match seen {
         Seen::Down => vec![said("Vitrine is not running")],
         Seen::Older => vec![said("Update Vitrine to see here what waits on you")],
         Seen::Now(now) => status(now),
     };
     rows.push(Row::Split);
-    rows.push(Row::Line {
-        text: "Needs you panel".into(),
-        // There is none without the server, and Open Vitrine offers to start it.
-        act: (*seen != Seen::Down).then_some(Act::Panel),
+    // There is no panel without the server, and Open Vitrine offers to start it.
+    let act = (*seen != Seen::Down).then_some(Act::Panel);
+    rows.extend(small("Needs you panel", act, panel));
+    if captures(seen) {
+        rows.extend(small("Quick capture", Some(Act::Capture), capture));
+    }
+    rows.push(does("Open Vitrine".into(), Act::Open));
+    rows.push(does("Quit Vitrine".into(), Act::Quit));
+    rows
+}
+
+/// A small window's row, and why it has no shortcut when it has none.
+fn small(text: &str, act: Option<Act>, keys: &Keys) -> Vec<Row> {
+    let mut rows = vec![Row::Line {
+        text: text.into(),
+        act,
         keys: keys.ours().map(String::from),
-    });
+    }];
     match keys {
         Keys::Taken(_) => rows.push(said(TAKEN)),
         Keys::Never => rows.push(said(NEVER)),
         Keys::Ours(_) | Keys::Unasked => {}
     }
-    rows.push(does("Open Vitrine".into(), Act::Open));
-    rows.push(does("Quit Vitrine".into(), Act::Quit));
     rows
 }
 
@@ -219,9 +293,9 @@ fn leads_to(session: &Session, asks: Option<&str>) -> Row {
     }
 }
 
-/// Where a session is opened from the menu: on the Sessions page when Vitrine runs it, where it can
+/// Where a session is opened from the menu and a notification: on the Sessions page when Vitrine runs it, where it can
 /// be answered, else its record. One that asks or works is awake, so this wakes none.
-fn page_of(session: &Session) -> Option<String> {
+pub fn page_of(session: &Session) -> Option<String> {
     match &session.hosted_id {
         Some(id) if is_id(id) => Some(format!("/sessions/{id}")),
         _ if is_id(&session.id) => Some(record_page(&session.id)),
@@ -230,7 +304,7 @@ fn page_of(session: &Session) -> Option<String> {
 }
 
 /// The start of a text, in at most this many characters, with an ellipsis when some is left out.
-fn cut(text: &str, most: usize) -> String {
+pub fn cut(text: &str, most: usize) -> String {
     if text.chars().count() <= most {
         return text.into();
     }
@@ -280,6 +354,7 @@ mod tests {
             hosted_id: hosted.map(String::from),
             project: Some(project.into()),
             title: title.into(),
+            since: None,
         }
     }
 
@@ -287,6 +362,7 @@ mod tests {
         Asking {
             session,
             text: text.into(),
+            request: None,
         }
     }
 
@@ -299,7 +375,7 @@ mod tests {
                 total,
                 sessions: working,
             },
-            shortcut: None,
+            ..Waiting::default()
         })
     }
 
@@ -370,16 +446,24 @@ mod tests {
             line("Shop · Search", Some("tray:/sessions/w")),
         ];
         wanted.extend(tail(true));
-        assert_eq!(read(&rows(&seen, &ours())), wanted);
+        assert_eq!(read(&rows(&seen, &ours(), &Keys::Unasked)), wanted);
     }
 
     #[test]
     fn nothing_waits_or_only_to_do_does() {
-        let quiet = read(&rows(&now(0, vec![], vec![]), &Keys::Unasked));
+        let quiet = read(&rows(
+            &now(0, vec![], vec![]),
+            &Keys::Unasked,
+            &Keys::Unasked,
+        ));
         assert_eq!(quiet[0], line("Nothing waits on you", None));
         assert_eq!(quiet[2], line("Working: 0", None));
         assert_eq!(quiet[3..], tail(true));
-        let items = read(&rows(&now(4, vec![], vec![]), &Keys::Unasked));
+        let items = read(&rows(
+            &now(4, vec![], vec![]),
+            &Keys::Unasked,
+            &Keys::Unasked,
+        ));
         assert_eq!(items[0], line("4 in To do", Some("tray:/todo")));
         assert_eq!(items[1], line("-", None));
     }
@@ -392,7 +476,11 @@ mod tests {
                 .collect()
         };
         let asks = many(14).into_iter().map(|s| asking(s, "Yes?")).collect();
-        let shown = read(&rows(&now(14, asks, many(9)), &Keys::Unasked));
+        let shown = read(&rows(
+            &now(14, asks, many(9)),
+            &Keys::Unasked,
+            &Keys::Unasked,
+        ));
         assert_eq!(shown[9].1.as_deref(), Some("tray:/s/s9"));
         assert_eq!(shown[10], line("4 more in To do", Some("tray:/todo")));
         assert_eq!(shown[12], line("Working: 9", None));
@@ -404,8 +492,8 @@ mod tests {
     fn a_server_that_is_down_or_older_says_so_and_counts_nothing() {
         let mut down = vec![line("Vitrine is not running", None)];
         down.extend(tail(false));
-        assert_eq!(read(&rows(&Seen::Down, &ours())), down);
-        let older = read(&rows(&Seen::Older, &ours()));
+        assert_eq!(read(&rows(&Seen::Down, &ours(), &Keys::Unasked)), down);
+        let older = read(&rows(&Seen::Older, &ours(), &Keys::Unasked));
         assert!(older[0].0.starts_with("Update Vitrine"));
         assert_eq!(older[1..], tail(true));
         assert_eq!(count(&Seen::Down), None);
@@ -418,7 +506,7 @@ mod tests {
     fn the_shortcut_stands_beside_the_panel_only_when_it_is_ours() {
         let quiet = now(0, vec![], vec![]);
         let beside = |keys: &Keys| -> Vec<Option<String>> {
-            let rows = rows(&quiet, keys).into_iter();
+            let rows = rows(&quiet, keys, &Keys::Unasked).into_iter();
             rows.filter_map(|row| match row {
                 Row::Line { keys, .. } => Some(keys),
                 Row::Split => None,
@@ -439,7 +527,7 @@ mod tests {
                 (Keys::Taken("Ctrl+Option+K".into()), TAKEN),
                 (Keys::Never, NEVER),
             ] {
-                let shown = read(&rows(&seen, &keys));
+                let shown = read(&rows(&seen, &keys, &Keys::Unasked));
                 let panel = shown.iter().position(|row| row.0 == "Needs you panel");
                 assert_eq!(shown[panel.unwrap() + 1], line(says, None));
             }
@@ -454,15 +542,79 @@ mod tests {
                 ..Waiting::default()
             })
         };
-        assert_eq!(shortcut(&set(Some("Command+F5"))), Some("Command+F5"));
-        assert_eq!(shortcut(&set(None)), Some(rules::SHORTCUT));
-        assert_eq!(shortcut(&set(Some("Hyper+F5"))), Some(rules::SHORTCUT));
-        assert_eq!(shortcut(&Seen::Older), Some(rules::SHORTCUT));
-        assert_eq!(shortcut(&Seen::Down), None);
+        assert_eq!(
+            shortcut(&set(Some("Command+F5")), Small::Panel),
+            Some("Command+F5")
+        );
+        assert_eq!(shortcut(&set(None), Small::Panel), Some(rules::SHORTCUT));
+        assert_eq!(
+            shortcut(&set(Some("Hyper+F5")), Small::Panel),
+            Some(rules::SHORTCUT)
+        );
+        assert_eq!(shortcut(&Seen::Older, Small::Panel), Some(rules::SHORTCUT));
+        assert_eq!(shortcut(&Seen::Down, Small::Panel), None);
         let said = r#"{"count":0,"asking":[],"working":{"total":0,"sessions":[]},
             "panelShortcut":"Ctrl+Option+K"}"#;
         let read: Waiting = serde_json::from_str(said).unwrap();
         assert_eq!(read.shortcut.as_deref(), Some("Ctrl+Option+K"));
+        assert_eq!((read.resting, read.notify), (vec![], None));
+    }
+
+    #[test]
+    fn quick_capture_is_there_when_the_server_has_its_page() {
+        let set = |panel: Option<&str>, capture: Option<&str>| {
+            Seen::Now(Waiting {
+                shortcut: panel.map(String::from),
+                capture: capture.map(String::from),
+                ..Waiting::default()
+            })
+        };
+        let of = |seen: &Seen| shortcut(seen, Small::Capture).map(String::from);
+        let there = set(None, Some("Ctrl+Option+N"));
+        assert_eq!(of(&there).as_deref(), Some("Ctrl+Option+N"));
+        // The panel's own keys stay the panel's, its usual ones too.
+        assert_eq!(of(&set(Some("Ctrl+Option+N"), Some("Ctrl+Option+N"))), None);
+        assert_eq!(of(&set(None, Some(rules::SHORTCUT))), None);
+        assert_eq!(of(&set(None, Some("Hyper+N"))), None);
+        for older in [set(None, None), Seen::Older, Seen::Down] {
+            assert_eq!(of(&older), None);
+            assert!(!captures(&older));
+            let shown = read(&rows(&older, &ours(), &Keys::Never));
+            assert!(shown.iter().all(|row| row.0 != "Quick capture"));
+        }
+        let shown = read(&rows(&there, &ours(), &Keys::Never));
+        let at = shown.iter().position(|row| row.0 == "Quick capture");
+        assert_eq!(shown[at.unwrap()].1.as_deref(), Some("tray:capture"));
+        assert_eq!(shown[at.unwrap() + 1], line(NEVER, None));
+        assert_eq!(Act::of("tray:capture"), Some(Act::Capture));
+        let said = r#"{"count":0,"asking":[],"working":{"total":0,"sessions":[]},
+            "captureShortcut":"Ctrl+Option+N"}"#;
+        assert!(captures(&Seen::Now(serde_json::from_str(said).unwrap())));
+    }
+
+    #[test]
+    fn what_the_notifications_need_is_read_beside_it() {
+        let said = r#"{"count":1,
+            "asking":[{"id":"a","hostedId":"h","project":null,"title":"Bake","kind":"permission",
+                "text":"Bash: npm test","since":1800000000000,
+                "request":{"id":"r1","kind":"permission","tool":"Bash","whole":"npm test"}}],
+            "working":{"total":1,"sessions":[{"id":"b","hostedId":null,"project":"Shop",
+                "title":"Mix","since":null}]},
+            "resting":["c"],"notify":{"on":true,"answers":false,"hide":true}}"#;
+        let read: Waiting = serde_json::from_str(said).unwrap();
+        assert_eq!(read.asking[0].session.since, Some(1.8e12));
+        let request = read.asking[0].request.as_ref().unwrap();
+        assert_eq!(
+            (request.id.as_str(), request.whole.as_deref()),
+            ("r1", Some("npm test"))
+        );
+        assert_eq!(read.working.sessions[0].since, None);
+        assert_eq!(read.resting, ["c"]);
+        let notify = read.notify.unwrap();
+        assert_eq!(
+            (notify.on, notify.answers, notify.hide),
+            (true, false, true)
+        );
     }
 
     #[test]
@@ -473,7 +625,7 @@ mod tests {
             vec![],
         );
         assert_eq!(
-            read(&rows(&odd, &Keys::Unasked))[0],
+            read(&rows(&odd, &Keys::Unasked, &Keys::Unasked))[0],
             line("Shop · Odd: ?", None)
         );
         let half = session("a", Some("../x"), "Shop", "Odd");
@@ -523,7 +675,7 @@ mod tests {
             vec![],
         );
         let told: serde_json::Value =
-            serde_json::from_str(&told(&seen, &rows(&seen, &ours()))).unwrap();
+            serde_json::from_str(&told(&seen, &rows(&seen, &ours(), &Keys::Unasked))).unwrap();
         assert_eq!(told["count"], 1);
         assert_eq!(told["up"], true);
         assert_eq!(told["rows"][0]["does"], "tray:/s/a");

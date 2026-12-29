@@ -81,7 +81,7 @@ const projectExists = (db: Db, id: string) =>
   undefined;
 
 /** A field checked: its type and limits; a scope that names a project the store knows. */
-function checked(db: Db, input: SavedPromptPatch): SavedPromptPatch {
+export function checkSavedPrompt(db: Db, input: SavedPromptPatch): SavedPromptPatch {
   const out: SavedPromptPatch = {};
   if (input.name !== undefined) {
     if (typeof input.name !== 'string') throw new SavedPromptError('name must be a string');
@@ -121,7 +121,7 @@ export function createSavedPrompt(
   if (input.name === undefined || input.text === undefined) {
     throw new SavedPromptError('expected { name, text, scope }');
   }
-  const fields = checked(db, { ...input, scope: input.scope ?? SAVED_EVERYWHERE });
+  const fields = checkSavedPrompt(db, { ...input, scope: input.scope ?? SAVED_EVERYWHERE });
   const id = newId();
   atomic(db, () => {
     const count = db.select({ n: sql<number>`count(*)` }).from(t.savedPrompts).get();
@@ -154,7 +154,7 @@ export function changeSavedPrompt(
   patch: SavedPromptPatch,
   now = Date.now(),
 ): SavedPrompt {
-  const fields = checked(db, patch);
+  const fields = checkSavedPrompt(db, patch);
   if (Object.keys(fields).length === 0) {
     throw new SavedPromptError('expected any of { name, text, scope }');
   }
@@ -163,6 +163,28 @@ export function changeSavedPrompt(
     .set({ ...fields, updatedAt: now })
     .where(eq(t.savedPrompts.id, id))
     .run();
+  return one(db, id);
+}
+
+/** One as a linked computer has it (src/core/shared-rows.ts): made, or changed to that. */
+export function putSavedPrompt(
+  db: Db,
+  { id, createdAt, ...input }: SavedPromptInput & { id: string; createdAt: number },
+  now = Date.now(),
+): SavedPrompt {
+  const { name = '', text = '', scope = SAVED_EVERYWHERE } = checkSavedPrompt(db, input);
+  const fields = { name, text, scope, createdAt, updatedAt: now };
+  atomic(db, () => {
+    const known = db.select().from(t.savedPrompts).where(eq(t.savedPrompts.id, id)).get();
+    const count = db.select({ n: sql<number>`count(*)` }).from(t.savedPrompts).get();
+    if (!known && (count?.n ?? 0) >= SAVED_PROMPTS_MAX) {
+      throw new SavedPromptError(`at most ${SAVED_PROMPTS_MAX} saved prompts`, 409);
+    }
+    db.insert(t.savedPrompts)
+      .values({ id, uses: 0, usedAt: null, ...fields })
+      .onConflictDoUpdate({ target: t.savedPrompts.id, set: fields })
+      .run();
+  });
   return one(db, id);
 }
 

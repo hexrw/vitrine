@@ -1783,6 +1783,138 @@ describe("upgrading to the gate's paired devices", () => {
   });
 });
 
+describe('upgrading to shared rows', () => {
+  const STEP = MIGRATIONS.findIndex((m) =>
+    String(m).includes('CREATE TABLE IF NOT EXISTS shared_rows'),
+  );
+
+  test('a store gains both empty tables, and what they copy stays as it was', () => {
+    expect(STEP).toBe(58);
+    expect(String(MIGRATIONS[STEP])).not.toMatch(/ALTER|DROP|hosted_sessions/);
+    const path = join(HOME, 'before-shared-rows.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `DROP TABLE shared_seen;
+       DROP TABLE shared_rows;
+       INSERT INTO settings (key, value, updated_at) VALUES ('theme', '"dark"', 1);
+       PRAGMA user_version = ${STEP};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(up.sqlite.query('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION });
+    expect(describeDb(up.sqlite, 'shared_rows')).toEqual(describeSchema(schema.sharedRows));
+    expect(describeDb(up.sqlite, 'shared_seen')).toEqual(describeSchema(schema.sharedSeen));
+    expect(up.sqlite.query('SELECT count(*) AS n FROM shared_rows').get()).toEqual({ n: 0 });
+    expect(up.sqlite.query("SELECT value FROM settings WHERE key = 'theme'").get()).toEqual({
+      value: '"dark"',
+    });
+    up.sqlite.close();
+  });
+});
+
+describe('upgrading to keys changed each week', () => {
+  const STEP = MIGRATIONS.findIndex((m) =>
+    String(m).includes('CREATE TABLE IF NOT EXISTS computer_keys'),
+  );
+
+  test('a store with a linked computer gains the empty table, and the link stays', () => {
+    expect(STEP).toBe(57);
+    expect(String(MIGRATIONS[STEP])).not.toMatch(/ALTER|DROP|hosted_sessions/);
+    const path = join(HOME, 'before-computer-keys.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `DROP TABLE computer_keys;
+       INSERT INTO computers (id, name, key_hash) VALUES ('c1', 'Second', 'abc');
+       PRAGMA user_version = ${STEP};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(up.sqlite.query('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION });
+    expect(describeDb(up.sqlite, 'computer_keys')).toEqual(describeSchema(schema.computerKeys));
+    expect(up.sqlite.query('SELECT count(*) AS n FROM computer_keys').get()).toEqual({ n: 0 });
+    expect(up.sqlite.query('SELECT name, key_hash FROM computers').all()).toEqual([
+      { name: 'Second', key_hash: 'abc' },
+    ]);
+    up.sqlite.close();
+  });
+});
+
+describe('upgrading to moves between computers', () => {
+  const STEP = MIGRATIONS.findIndex((m) => String(m).includes('CREATE TABLE IF NOT EXISTS moves'));
+
+  test('a store gains the empty table, keeps the rest, and a second run changes nothing', () => {
+    expect(STEP).toBe(59);
+    expect(String(MIGRATIONS[STEP])).not.toMatch(/ALTER|DROP|hosted_sessions/);
+    const path = join(HOME, 'before-moves.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `DROP TABLE moves;
+       INSERT INTO sessions (id, name) VALUES ('s1', 'Kept');
+       PRAGMA user_version = ${STEP};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(up.sqlite.query('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION });
+    expect(describeDb(up.sqlite, 'moves')).toEqual(describeSchema(schema.moves));
+    expect(up.sqlite.query('SELECT name FROM sessions').all()).toEqual([{ name: 'Kept' }]);
+    up.sqlite.exec(
+      `INSERT INTO moves (id, session_id, computer_id) VALUES ('m1', 's1', 'c1');
+       PRAGMA user_version = ${STEP};`,
+    );
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query('SELECT id, state, step, owed FROM moves').all()).toEqual([
+      { id: 'm1', state: 'going', step: 1, owed: 0 },
+    ]);
+    again.sqlite.close();
+  });
+});
+
+describe('upgrading to linked computers', () => {
+  const STEP = MIGRATIONS.findIndex((m) =>
+    String(m).includes('CREATE TABLE IF NOT EXISTS computers'),
+  );
+
+  test('the step makes only computers and computer_actions', () => {
+    const step = String(MIGRATIONS[STEP]);
+    expect(step).toContain('CREATE TABLE IF NOT EXISTS computer_actions');
+    expect(step).not.toMatch(/ALTER|DROP|hosted_sessions/);
+  });
+
+  test('a store gains both empty tables, keeps the rest, and a second run changes nothing', () => {
+    const path = join(HOME, 'before-computers.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `DROP TABLE computer_actions;
+       DROP TABLE computer_keys;
+       DROP TABLE computers;
+       INSERT INTO settings (key, value, updated_at) VALUES ('theme', '"dark"', 1);
+       PRAGMA user_version = ${STEP};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(up.sqlite.query('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION });
+    expect(describeDb(up.sqlite, 'computers')).toEqual(describeSchema(schema.computers));
+    expect(describeDb(up.sqlite, 'computer_actions')).toEqual(
+      describeSchema(schema.computerActions),
+    );
+    expect(up.sqlite.query('SELECT count(*) AS n FROM computers').get()).toEqual({ n: 0 });
+    expect(up.sqlite.query("SELECT value FROM settings WHERE key = 'theme'").get()).toEqual({
+      value: '"dark"',
+    });
+    up.sqlite.exec(
+      `INSERT INTO computers (id, name) VALUES ('c1', 'Second');
+       PRAGMA user_version = ${STEP};`,
+    );
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query('SELECT id, level, key_hash FROM computers').all()).toEqual([
+      { id: 'c1', level: 'look', key_hash: null },
+    ]);
+    again.sqlite.close();
+  });
+});
+
 describe("upgrading to Composio's relay", () => {
   // The step that makes the scopes' sessions and the record of calls, found by its content.
   const RELAY_STEP = MIGRATIONS.findIndex((m) =>
@@ -2306,5 +2438,82 @@ describe('upgrading to what follows the owner', () => {
       up.sqlite.exec('PRAGMA user_version = 53');
       up.sqlite.close();
     }
+  });
+});
+
+describe('upgrading to the owner’s saved actions', () => {
+  // src/core/saved-actions.ts: one step of one new table.
+  const STEP = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('system_actions'));
+
+  test('the step is schema 62 and makes only its table', () => {
+    expect(STEP).toBe(61);
+    const step = String(MIGRATIONS[STEP]);
+    expect(step.match(/CREATE TABLE IF NOT EXISTS (\w+)/g)).toEqual([
+      'CREATE TABLE IF NOT EXISTS system_actions',
+    ]);
+    expect(step).not.toMatch(/ALTER|DROP|RENAME|hosted_sessions/);
+  });
+
+  test('a store from before it gains it, and a second run keeps what it holds', () => {
+    const path = join(HOME, 'before-saved-actions.db');
+    const before = open(path);
+    before.sqlite.exec(`DROP TABLE system_actions; PRAGMA user_version = ${STEP};`);
+    before.sqlite.close();
+    const up = open(path);
+    expect(describeDb(up.sqlite, 'system_actions')).toEqual(describeSchema(schema.systemActions));
+    up.sqlite.exec(
+      `INSERT INTO system_actions (id) VALUES ('act-kept'); PRAGMA user_version = ${STEP};`,
+    );
+    up.sqlite.close();
+    const again = open(path);
+    // Offered to no session unless the owner says so.
+    expect(again.sqlite.query('SELECT id, sessions, args FROM system_actions').all()).toEqual([
+      { id: 'act-kept', sessions: 0, args: '[]' },
+    ]);
+    again.sqlite.close();
+  });
+});
+
+describe('upgrading to what sessions ask the desktop app to do', () => {
+  // The requests and the allow list (src/core/system-requests.ts), one step of new tables alone.
+  const STEP = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('system_requests'));
+  const TABLES = [
+    ['session_starts', schema.sessionStarts],
+    ['system_requests', schema.systemRequests],
+    ['system_rules', schema.systemRules],
+  ] as const;
+
+  test('the step is schema 61 and makes only its three tables', () => {
+    expect(STEP).toBe(60);
+    const step = String(MIGRATIONS[STEP]);
+    for (const [name] of TABLES) expect(step).toContain(`CREATE TABLE IF NOT EXISTS ${name}`);
+    expect(step.match(/CREATE TABLE/g)).toHaveLength(3);
+    expect(step).not.toMatch(/ALTER|DROP|RENAME|hosted_sessions/);
+  });
+
+  test('a store from before it gains them, and a second run keeps what they hold', () => {
+    const path = join(HOME, 'before-system.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `DROP TABLE session_starts; DROP TABLE system_requests; DROP TABLE system_rules;
+       PRAGMA user_version = ${STEP};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    for (const [name, table] of TABLES) {
+      expect(describeDb(up.sqlite, name)).toEqual(describeSchema(table));
+    }
+    up.sqlite.exec(`INSERT INTO system_requests (id) VALUES ('sys-kept');
+       INSERT INTO system_rules (id) VALUES ('rule-kept');
+       PRAGMA user_version = ${STEP};`);
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query('SELECT id, state FROM system_requests').all()).toEqual([
+      { id: 'sys-kept', state: 'waiting' },
+    ]);
+    expect(again.sqlite.query('SELECT id, uses FROM system_rules').all()).toEqual([
+      { id: 'rule-kept', uses: 0 },
+    ]);
+    again.sqlite.close();
   });
 });

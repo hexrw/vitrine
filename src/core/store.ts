@@ -61,6 +61,7 @@ import { givenTitleOf, givenTitles } from './given-titles.ts';
 import { iconField } from './icon-store.ts';
 import { sessionInboxMarks } from './inbox.ts';
 import { imageSize, imageThumbnail, videoDuration, videoPoster } from './media.ts';
+import { notShown } from './moves.ts';
 import { filesDir, HOST } from './paths.ts';
 import { taskProgress } from './plan.ts';
 import { openCounts, openQuestionCounts } from './records.ts';
@@ -69,6 +70,7 @@ import { liftRemovedSession, liftRemovedTicket } from './removed.ts';
 import * as t from './schema.ts';
 import { getSettings } from './settings.ts';
 import { heavyMarks } from './spend.ts';
+import { systemAskCounts } from './system-requests.ts';
 import { part } from './timed.ts';
 import { linkUrl, syncSession } from './work.ts';
 
@@ -963,15 +965,19 @@ export function listSessions(db: Db, { ids }: { ids?: string[] } = {}): SessionC
     answers: waitingCounts(db, ids),
   }));
   const checks = part('checks', () => checkBriefs(db, ids ?? null));
+  const systemAsks = part('system asks', () => systemAskCounts(db));
   const progress = part('tasks', () => taskProgress(db, ids));
   const decided = part('decisions', () => decisionCounts(db, ids));
   const activity = (card: SessionCard) => Math.max(card.updatedAt ?? 0, card.lastItemAt);
+  // One that has moved to another computer is on that one's board. Named, it is still read.
+  const elsewhere: ReadonlySet<string> = ids ? new Set() : notShown(db);
   const rows = part('session rows', () =>
     db
       .select()
       .from(t.sessions)
       .where(ids ? inArray(t.sessions.id, ids) : undefined)
-      .all(),
+      .all()
+      .filter((row) => !elsewhere.has(row.id)),
   );
   const needs = part('what waits', () =>
     needsBriefs(
@@ -1014,6 +1020,7 @@ export function listSessions(db: Db, { ids }: { ids?: string[] } = {}): SessionC
           pullRequests: refs.get(row.id)?.pullRequests ?? [],
           openQuestions: questions.get(row.id) ?? 0,
           openActions: actions.get(row.id) ?? 0,
+          systemAsks: systemAsks.get(row.id) ?? 0,
           answersWaiting: answers.get(row.id) ?? 0,
           progress: progress.get(row.id) ?? null,
           needs: needs.get(row.id) ?? null,

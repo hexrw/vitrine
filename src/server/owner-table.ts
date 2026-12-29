@@ -11,7 +11,8 @@
 //
 // A read is open unless a row refuses it, as one does the terminal's WebSocket. A rule is a method and a path as Hono registers it, as in
 // mac-only.ts. A row for the path itself wins over one for an area (`/*`), a longer area over a
-// shorter one. `session` and `secret` rows name one route each, never an area.
+// shorter one. `session` and `secret` rows name one route each, never an area, but a linked
+// computer's relay.
 import { covers, type RouteRule, reachesOne } from './mac-only.ts';
 
 const refusal = (what: string, instead: string) =>
@@ -64,6 +65,10 @@ export const NO_SESSION_SWITCHES = refusal(
   'moves a session between a terminal and the Agent SDK',
   'ask them to, on the session’s page',
 );
+export const NO_SESSION_MOVES = refusal(
+  'moves a session to another computer',
+  'ask them to, with Move to in its menu, or with vitrine session move in their own terminal',
+);
 /** These a session does with the command, which records who did it and tells the owner. */
 export const NO_SESSION_SENDS = refusal(
   'does this here, as themselves',
@@ -103,6 +108,10 @@ export const NO_SESSION_REMOTE = refusal(
   'turns remote access on or off, makes a pairing code or revokes a device',
   'ask them to, in Settings, Remote access, on this Mac',
 );
+export const NO_SESSION_LINKS = refusal(
+  'links computers, ends a link or sees and uses the sessions of a linked one',
+  'ask them to, in Settings, Computers',
+);
 export const NO_SESSION_LOGINS = refusal(
   'opens or changes the vault, and changes logins and connected apps',
   'ask them to, on the Vault page or in Settings, Connections; vitrine access says what a session may use',
@@ -122,6 +131,18 @@ export const NO_SESSION_MARKS = refusal(
 export const NO_SESSION_NOTIFIES = refusal(
   'sends a notification here',
   'use vitrine notify, which says which session sent it',
+);
+export const NO_SESSION_LEASES = refusal(
+  'says who sends this computer’s notifications',
+  'their desktop app does; use vitrine notify to tell them something',
+);
+export const NO_SESSION_OPENS = refusal(
+  'asks for what their desktop app opens and starts',
+  'their desktop app does; vitrine session list names each session’s folder',
+);
+export const NO_SESSION_ALLOWS = refusal(
+  'allows what a session asks this computer to do, reads or changes the list of what is allowed, and writes, reads or runs their saved actions',
+  'it waits for them in To do; vitrine system list shows what this session asked for and which saved actions it may ask for',
 );
 export const NO_SESSION_QUERIES = refusal(
   'asks the store here',
@@ -170,6 +191,11 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     ['POST', '/api/mail/agent/read'],
     ['POST', '/api/mail/agent/find'],
   ),
+  ...session(
+    'vitrine system: the route finds the session; it only asks, and takes its own request back',
+    ['POST', '/api/system/agent/request'],
+    ['POST', '/api/system/agent/requests/:id/cancel'],
+  ),
   ...session('vitrine mcp: a tool of an app in the session’s scope, checked, capped and recorded', [
     'POST',
     '/api/composio/agent/call',
@@ -177,6 +203,28 @@ export const SESSION_TABLE: readonly SessionRow[] = [
   ...secret('Claude Code’s hooks, with the hook secret', ['POST', '/api/hooks/:event']),
   ...secret('a device that pairs, with the code shown on the Mac', ['POST', '/api/remote/pair']),
   ...secret('a paired device that forgets itself, by its cookie', ['POST', '/api/remote/forget']),
+  ...secret('a computer that links, with the code shown here', ['POST', '/api/link/pair']),
+  ...secret('a linked computer that changes its key, by the one it has', ['POST', '/api/link/key']),
+  ...secret('a linked computer that ends the link, by its key', ['POST', '/api/link/forget']),
+  ...secret('a linked computer with the person’s arrangements, by its key', [
+    'POST',
+    '/api/link/shared',
+  ]),
+  ...secret(
+    'a linked computer at level Host that moves a session here, by its key',
+    ['POST', '/api/link/moves/facts'],
+    ['POST', '/api/link/moves'],
+    ['PUT', '/api/link/moves/:id/parts/:name'],
+    ['POST', '/api/link/moves/:id/unpack'],
+    ['POST', '/api/link/moves/:id/start'],
+    ['POST', '/api/link/moves/:id/arrived'],
+    ['POST', '/api/link/moves/:id/cancel'],
+  ),
+  // The one area here: each route it is relayed to has its own answer, by the computer's level.
+  ...secret('a linked computer, by its key, as far as computer-may.ts lets it', [
+    'writes',
+    '/api/link/relay/*',
+  ]),
 
   // ------------------------------------------------------------------------ a session's own page
   ...owner(
@@ -200,8 +248,18 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     ['writes', `${HOSTED}/answers/*`],
     ['POST', `${HOSTED}/dialogs/:session`],
     ['POST', '/api/master/cards/:id'],
+    // Allow and Deny on the desktop app's notification of a held request.
+    ['POST', '/api/desktop/answer'],
   ),
   ...owner(NO_SESSION_ACCEPTS, ['PUT', `${ONE}/auto-accept`]),
+  // Itself or another; its plan too, which asks the other computer.
+  ...owner(
+    NO_SESSION_MOVES,
+    ['GET', '/api/sessions/:id/move'],
+    ['POST', '/api/sessions/:id/move'],
+    ['POST', '/api/sessions/:id/move/cancel'],
+    ['POST', '/api/sessions/:id/move/keep'],
+  ),
   ...owner(NO_SESSION_SWITCHES, ['POST', `${ONE}/backing`]),
   ...owner(
     NO_SESSION_SENDS,
@@ -289,6 +347,27 @@ export const SESSION_TABLE: readonly SessionRow[] = [
   ),
   ...owner(NO_SESSION_NOTIFIES, ['POST', '/api/inbox']),
   ...owner(NO_SESSION_MARKS, ['writes', '/api/inbox/*']),
+  ...owner(
+    NO_SESSION_ALLOWS,
+    ['GET', '/api/system/requests'],
+    ['POST', '/api/system/requests/:id/answer'],
+    ['GET', '/api/system/rules'],
+    ['DELETE', '/api/system/rules/:id'],
+    // The owner's saved actions: their texts, and running one.
+    ['GET', '/api/system/actions'],
+    ['writes', '/api/system/actions'],
+    ['writes', '/api/system/actions/*'],
+    ['GET', '/api/system/runs/:id'],
+    // The desktop app takes what was allowed, and says what came of it.
+    ['POST', '/api/desktop/work/claim'],
+    ['POST', '/api/desktop/work/:id/outcome'],
+  ),
+  ...owner(NO_SESSION_LEASES, ['POST', '/api/desktop/lease']),
+  ...owner(
+    NO_SESSION_OPENS,
+    ['GET', '/api/desktop/sessions/:id/folder'],
+    ['GET', '/api/desktop/login'],
+  ),
   // Reads of the store's rows, the owner's conversations among them; one is a POST for its length.
   ...owner(
     NO_SESSION_QUERIES,
@@ -305,6 +384,18 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     ['POST', '/api/remote/off'],
     ['POST', '/api/remote/pair-code'],
     ['POST', '/api/remote/devices/:id/revoke'],
+  ),
+  // What comes over a link is the owner's to read, too: a session has no reach beyond its computer.
+  ...owner(
+    NO_SESSION_LINKS,
+    ['GET', '/api/computers'],
+    ['GET', '/api/computers/mine'],
+    ['POST', '/api/computers'],
+    ['POST', '/api/computers/code'],
+    ['POST', '/api/computers/:id/level'],
+    ['POST', '/api/computers/:id/revoke'],
+    // Whatever is asked of a linked computer, reads too: refused before anything is sent.
+    ['all', '/api/at/:computer/*'],
   ),
   ...owner(NO_SESSION_LOGINS, ['writes', '/api/vault/*'], ['writes', '/api/connections/*']),
   ...owner(NO_SESSION_SKILLS, ['writes', '/api/skills/*']),

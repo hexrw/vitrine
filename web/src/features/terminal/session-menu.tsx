@@ -26,6 +26,7 @@ import {
   Cpu,
   Ellipsis,
   Eye,
+  FileCode,
   FolderInput,
   FolderKanban,
   FolderOpen,
@@ -100,6 +101,7 @@ import { useOfferActions } from '../palette/page-actions';
 import { openRemind } from '../reminders/remind-store';
 import { isPairedDevice } from '../remote/caller';
 import { useCarryOnAction } from '../session/use-carry-on';
+import { runOpen, useOpenWith } from '../session/use-open-with';
 import { onMac } from '../shortcuts/keys-view';
 import { copyText } from './clipboard';
 import { toggleFit } from './phone-fit-store';
@@ -116,6 +118,9 @@ export const SESSION_ICONS: Partial<Record<DrawnAction, LucideIcon>> = {
   showTerminal: SquareTerminal,
   openElsewhere: SquareArrowOutUpRight,
   openTab: SquareArrowOutUpRight,
+  openEditor: FileCode,
+  openTerminal: SquareTerminal,
+  openFiles: FolderOpen,
   notices: Bell,
   full: Maximize2,
   fitPhone: Smartphone,
@@ -222,6 +227,11 @@ export function useSessionRunner(
         return;
       case 'openTab':
         window.open(`/sessions/${encodeURIComponent(s.id)}`, '_blank', 'noopener');
+        return;
+      case 'openEditor':
+      case 'openTerminal':
+      case 'openFiles':
+        runOpen(s.id, id);
         return;
       case 'full':
         actions.show(s, 'full');
@@ -403,13 +413,17 @@ function useSendNow(s: HostedSession): true | string | null {
 /** What a session's entries go by for its kind, beside its record. */
 function useKindContext(
   session: HostedSession | null,
-): Pick<SessionMenuContext, 'away' | 'chosenControls' | 'lastModel' | 'notices' | 'sdkOn'> {
+): Pick<
+  SessionMenuContext,
+  'away' | 'chosenControls' | 'lastModel' | 'notices' | 'openWith' | 'sdkOn'
+> {
   const sdkOn = useQuery(settingsQuery).data?.settings.sdkSessions === true;
   return {
     away: isPairedDevice(),
     chosenControls: useChosenControls(session?.id),
     lastModel: useLastModel(session),
     notices: useSessionInbox(session?.claudeSessionId)?.unread,
+    openWith: useOpenWith(),
     sdkOn,
   };
 }

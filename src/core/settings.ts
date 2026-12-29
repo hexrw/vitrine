@@ -3,8 +3,13 @@
 // fills in defaults and ignores stored values that no longer fit.
 import { inArray } from 'drizzle-orm';
 import { type ComputerWord, sayComputer } from '../shared/computer-word.ts';
-import { SETTING_GROUPS, SETTINGS, settingOf } from '../shared/settings-registry.ts';
-import { readShortcut } from '../shared/shortcut.ts';
+import {
+  DAEMON_NOTIFIES,
+  SETTING_GROUPS,
+  SETTINGS,
+  settingOf,
+} from '../shared/settings-registry.ts';
+import { readShortcut, sameShortcut } from '../shared/shortcut.ts';
 import type {
   AppSettings,
   SettingDefinition,
@@ -38,12 +43,15 @@ export function sayRegistry(
 sayRegistry(COMPUTER_WORD);
 
 const KEYS = SETTINGS.map((s) => s.key);
+/** What is read with the settings: they, and whether the session daemon may notify. */
+const READ = [...SETTINGS, DAEMON_NOTIFIES];
+const READ_KEYS = READ.map((s) => s.key);
 
 const copy = (value: unknown): unknown => (Array.isArray(value) ? [...value] : value);
 
 /** Every setting at its default. */
 export const DEFAULT_SETTINGS = Object.fromEntries(
-  SETTINGS.map((s) => [s.key, copy(s.default)]),
+  READ.map((s) => [s.key, copy(s.default)]),
 ) as unknown as AppSettings;
 
 const values = (def: { options?: { value: string }[] }) => (def.options ?? []).map((o) => o.value);
@@ -209,11 +217,11 @@ export function settingText(value: unknown): string {
 
 export function getSettings(db: Db): AppSettings {
   const settings: Record<string, unknown> = Object.fromEntries(
-    SETTINGS.map((s) => [s.key, copy(s.default)]),
+    READ.map((s) => [s.key, copy(s.default)]),
   );
-  const rows = db.select().from(t.settings).where(inArray(t.settings.key, KEYS)).all();
+  const rows = db.select().from(t.settings).where(inArray(t.settings.key, READ_KEYS)).all();
   for (const row of rows) {
-    const def = settingOf(row.key);
+    const def = row.key === DAEMON_NOTIFIES.key ? DAEMON_NOTIFIES : settingOf(row.key);
     if (!def) continue;
     try {
       settings[def.key] = checkSetting(def, JSON.parse(row.value), true);
@@ -224,19 +232,37 @@ export function getSettings(db: Db): AppSettings {
   return settings as unknown as AppSettings;
 }
 
+function put(db: Db, key: string, value: unknown): void {
+  const row = { key, value: JSON.stringify(value), updatedAt: Date.now() };
+  db.insert(t.settings)
+    .values(row)
+    .onConflictDoUpdate({
+      target: t.settings.key,
+      set: { value: row.value, updatedAt: row.updatedAt },
+    })
+    .run();
+}
+
+/**
+ * Whether the session daemon may notify. A daemon of any build reads it from the store at each
+ * notice, so this silences a running one, and lets it speak again, without a word to it.
+ */
+export function letDaemonNotify(db: Db, may: boolean): void {
+  if (getSettings(db).sessionNotifications !== may) put(db, DAEMON_NOTIFIES.key, may);
+}
+
 /** Stores the given settings (already checked) and returns all of them. */
 export function setSettings(db: Db, patch: SettingsPatch): AppSettings {
   atomic(db, () => {
-    const now = Date.now();
-    for (const key of KEYS) {
-      const value = patch[key];
-      if (value === undefined) continue;
-      const row = { key, value: JSON.stringify(value), updatedAt: now };
-      db.insert(t.settings)
-        .values(row)
-        .onConflictDoUpdate({ target: t.settings.key, set: { value: row.value, updatedAt: now } })
-        .run();
+    if (patch.panelShortcut !== undefined || patch.captureShortcut !== undefined) {
+      const { panelShortcut, captureShortcut } = { ...getSettings(db), ...patch };
+      const same = sameShortcut(panelShortcut, captureShortcut);
+      if (same) throw new SettingsError(same);
     }
+    for (const key of KEYS) if (patch[key] !== undefined) put(db, key, patch[key]);
+    // The daemon follows the owner's switch with no server running too; one that runs then says
+    // whether the desktop app notifies in its place (src/server/desktop-lease.ts).
+    if (patch.systemNotifications !== undefined) letDaemonNotify(db, patch.systemNotifications);
   });
   return getSettings(db);
 }
@@ -244,6 +270,11 @@ export function setSettings(db: Db, patch: SettingsPatch): AppSettings {
 /** Puts the named settings (null: every setting) back to their defaults; returns all of them. */
 export function resetSettings(db: Db, keys: readonly string[] | null): AppSettings {
   const chosen = keys === null ? KEYS : KEYS.filter((k) => keys.includes(k));
-  if (chosen.length > 0) db.delete(t.settings).where(inArray(t.settings.key, chosen)).run();
+  atomic(db, () => {
+    if (chosen.length > 0) db.delete(t.settings).where(inArray(t.settings.key, chosen)).run();
+    if (chosen.includes('systemNotifications')) {
+      letDaemonNotify(db, DEFAULT_SETTINGS.systemNotifications !== false);
+    }
+  });
   return getSettings(db);
 }

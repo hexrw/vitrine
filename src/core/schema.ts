@@ -2208,3 +2208,244 @@ export const chatDrafts = sqliteTable('chat_drafts', {
   /** A JSON array of the sessions picked with @ on the Master page. */
   picks: text('picks').notNull().default('[]'),
 });
+
+// ------------------------------------------------------------------------------- linked computers
+// The computers this one was linked with (src/core/computers.ts; docs/computers.md): the gate finds
+// a computer's request by its id and the hash of its key; the key itself is never stored.
+export const computers = sqliteTable('computers', {
+  /** The other computer's own id (Computer.id). */
+  id: text('id').primaryKey(),
+  /** This computer's id when they were linked: under another one the link counts as revoked. */
+  selfId: text('self_id').notNull().default(''),
+  name: text('name').notNull().default(''),
+  /** `own` or `server` (MachineKind). */
+  kind: text('kind').notNull().default('own'),
+  /** Where this computer reaches it; null when it cannot. */
+  url: text('url'),
+  /** SHA-256 of the key it calls this computer with, hex; null when it may not call. */
+  keyHash: text('key_hash'),
+  /** What it may do here (ComputerLevel). */
+  level: text('level').notNull().default('look'),
+  pairedAt: integer('paired_at').notNull().default(0),
+  /** When it last called this computer, written at most once a minute. */
+  lastSeenAt: integer('last_seen_at'),
+  revokedAt: integer('revoked_at'),
+});
+
+// A linked computer's keys beside the one in use (src/core/computer-keys.ts), changed each week.
+export const computerKeys = sqliteTable(
+  'computer_keys',
+  {
+    /** SHA-256 of the key, hex. */
+    hash: text('hash').primaryKey(),
+    computerId: text('computer_id')
+      .notNull()
+      .references(() => computers.id),
+    /** When another key took its place; null: given, and not used yet. */
+    replacedAt: integer('replaced_at'),
+  },
+  (table) => [index('computer_keys_computer').on(table.computerId)],
+);
+
+// A session's move to a linked computer or from one (src/core/moves.ts): one row on each of the two,
+// kept for good. `state`, `step`, `there` and `count` are MoveRecord's (src/core/move/plan.ts).
+export const moves = sqliteTable(
+  'moves',
+  {
+    /** Made by the computer the session leaves; the same on both. */
+    id: text('id').primaryKey(),
+    sessionId: text('session_id').notNull(),
+    /** The other computer, and its name when the move began. */
+    computerId: text('computer_id').notNull(),
+    computerName: text('computer_name').notNull().default(''),
+    /** `out`: it leaves this computer; `in`: it comes here. */
+    direction: text('direction').notNull().default('out'),
+    count: integer('count').notNull().default(1),
+    state: text('state').notNull().default('going'),
+    step: integer('step').notNull().default(1),
+    there: text('there'),
+    why: text('why'),
+    startedAt: integer('started_at').notNull().default(0),
+    /** When the state or the step last changed. */
+    at: integer('at').notNull().default(0),
+    /** What was asked for, JSON (MoveAsked). */
+    asked: text('asked').notNull().default('{}'),
+    /** The pack's list, JSON (SessionPack): as far as it is packed. */
+    pack: text('pack'),
+    /** Where each part goes, JSON (SessionArrival); on the computer it comes to. */
+    arrival: text('arrival'),
+    sentBytes: integer('sent_bytes').notNull().default(0),
+    allBytes: integer('all_bytes').notNull().default(0),
+    /** The way to the session once it has left, JSON (Signpost). */
+    post: text('post'),
+    /** Files an undo did not delete, JSON (paths). */
+    kept: text('kept'),
+    /** 1: the other computer still has to be told that it is not to go on. */
+    owed: integer('owed').notNull().default(0),
+  },
+  (table) => [index('moves_session').on(table.sessionId)],
+);
+
+// What crossed the link with a computer: `in`, it asked this one; `out`, this one asked it.
+export const computerActions = sqliteTable(
+  'computer_actions',
+  {
+    id: text('id').primaryKey(),
+    computerId: text('computer_id')
+      .notNull()
+      .references(() => computers.id),
+    at: integer('at').notNull().default(0),
+    direction: text('direction').notNull().default('in'),
+    method: text('method').notNull().default(''),
+    /** The path without its query. */
+    path: text('path').notNull().default(''),
+    /** The session it was about, on the computer that was asked. */
+    sessionId: text('session_id'),
+    status: integer('status'),
+  },
+  (table) => [index('computer_actions_computer').on(table.computerId, table.at)],
+);
+
+// The person's arrangements, the same on every linked computer (src/core/shared-rows.ts): the
+// settings that are the person's, saved prompts, the Sessions list's groups, when home was read.
+export const sharedRows = sqliteTable(
+  'shared_rows',
+  {
+    /** `setting`, `prompt`, `group` or `mark`. */
+    kind: text('kind').notNull(),
+    key: text('key').notNull(),
+    /** JSON, with a project as its repository's address; null once it is gone. */
+    value: text('value'),
+    gone: integer('gone').notNull().default(0),
+    /** 1: it names a project this computer does not have, and is written when it does. */
+    waits: integer('waits').notNull().default(0),
+    /** The clock of its last write: the time, a counter, the computer that wrote it. */
+    at: integer('at').notNull().default(0),
+    n: integer('n').notNull().default(0),
+    by: text('by').notNull().default(''),
+    /** Its place in this store; only ever grows. */
+    seq: integer('seq').notNull().default(0),
+  },
+  (table) => [
+    primaryKey({ columns: [table.kind, table.key] }),
+    index('shared_rows_seq').on(table.seq),
+  ],
+);
+
+// How far a linked computer and this one have each other's shared rows.
+export const sharedSeen = sqliteTable('shared_seen', {
+  computerId: text('computer_id')
+    .primaryKey()
+    .references(() => computers.id),
+  /** Its rows taken here, up to this place in its store. */
+  got: integer('got').notNull().default(0),
+  /** This computer's rows it said it has, up to this place here. */
+  sent: integer('sent').notNull().default(0),
+  /** What it might do here when its rows were last taken (ComputerLevel). */
+  level: text('level').notNull().default('look'),
+});
+
+// What sessions ask the desktop app to do on this computer (src/core/system-requests.ts).
+
+/**
+ * Where a session started, written once as the server first knew it (src/core/session-starts.ts):
+ * what a rule of the allow list hangs on, since the row in `sessions` follows the session's word.
+ */
+export const sessionStarts = sqliteTable('session_starts', {
+  sessionId: text('session_id').primaryKey(),
+  folder: text('folder').notNull().default(''),
+  /** The main checkout around the folder, or the folder itself. */
+  root: text('root').notNull().default(''),
+});
+
+/** Every request a session made, those refused and those a rule let through included. */
+export const systemRequests = sqliteTable(
+  'system_requests',
+  {
+    id: text('id').primaryKey(),
+    /** The Claude session that asked, as the server traced it. */
+    sessionId: text('session_id').notNull().default(''),
+    /** The project it started in, and that project's checkout (src/core/session-starts.ts). */
+    projectId: text('project_id'),
+    root: text('root').notNull().default(''),
+    /** One of the named actions (SystemAction in src/shared/types.ts). */
+    action: text('action').notNull().default(''),
+    /** Where a folder or a file opens: editor, terminal or files; null for the others. */
+    place: text('place'),
+    /**
+     * The whole address, or the file's path from the session's folder; '' for the folder itself; a
+     * saved action's name and values as JSON.
+     */
+    target: text('target').notNull().default(''),
+    /** The session's folder as it asked; '' for an address. */
+    folder: text('folder').notNull().default(''),
+    /** What a rule for it fixes: an address's host and port, a saved action's id and hash, else the place and the folder. */
+    fixed: text('fixed').notNull().default(''),
+    why: text('why').notNull().default(''),
+    /** waiting, allowed, denied, lapsed, refused or cancelled. */
+    state: text('state').notNull().default('waiting'),
+    /** 1: a rule covers it, and it waits only because the session had something opened just now. */
+    ready: integer('ready').notNull().default(0),
+    /** owner, rule or vitrine; null while it waits. */
+    decidedBy: text('decided_by'),
+    /** once, session or project: how far the owner's word reached, or the rule's reach. */
+    reach: text('reach'),
+    ruleId: text('rule_id'),
+    /** done, failed or not-here; null until the app said. */
+    outcome: text('outcome'),
+    /** Why it was refused or failed, in words. */
+    say: text('say'),
+    createdAt: integer('created_at').notNull().default(0),
+    decidedAt: integer('decided_at'),
+    /** When the app took it to do, which happens once. */
+    claimedAt: integer('claimed_at'),
+    endedAt: integer('ended_at'),
+  },
+  (table) => [
+    index('system_requests_state').on(table.state),
+    index('system_requests_session').on(table.sessionId, table.createdAt),
+  ],
+);
+
+/** The allow list: what sessions may have done here without being asked about it again. */
+export const systemRules = sqliteTable('system_rules', {
+  id: text('id').primaryKey(),
+  action: text('action').notNull().default(''),
+  /** The whole value a request has to have (`fixed` in system_requests). */
+  fixed: text('fixed').notNull().default(''),
+  /** For this session alone; null for a project's. */
+  sessionId: text('session_id'),
+  /** For every session that started in this project; null for one session's. */
+  projectId: text('project_id'),
+  /** The checkout they started in: a rule holds for no other folder, of the same project either. */
+  root: text('root').notNull().default(''),
+  uses: integer('uses').notNull().default(0),
+  createdAt: integer('created_at').notNull().default(0),
+  usedAt: integer('used_at'),
+});
+
+/**
+ * The owner's saved actions (src/core/saved-actions.ts). `text` is theirs: no route tells a session
+ * one, and `vitrine sql` there refuses this table (src/core/data.ts). The store's file and its
+ * backup hold it, as they hold all of the store.
+ */
+export const systemActions = sqliteTable('system_actions', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull().default(''),
+  /** applescript, jxa, shortcut, dbus or command (SavedKind in src/shared/types.ts). */
+  kind: text('kind').notNull().default('command'),
+  about: text('about').notNull().default(''),
+  text: text('text').notNull().default(''),
+  /** JSON: SavedArg[]. */
+  args: text('args').notNull().default('[]'),
+  /** 1: sessions may ask for it by its name. */
+  sessions: integer('sessions').notNull().default(0),
+  /** 1: what a rule lets through runs while the owner is away too. */
+  whileAway: integer('while_away').notNull().default(0),
+  createdAt: integer('created_at').notNull().default(0),
+  updatedAt: integer('updated_at').notNull().default(0),
+  /** The last run; null before the first. */
+  ranAt: integer('ran_at'),
+  outcome: text('outcome'),
+  say: text('say'),
+});

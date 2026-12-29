@@ -26,6 +26,8 @@ import { chunk, NotFoundPage, RootError, RouteError } from '@/features/errors/er
 import { onPhone } from '@/features/mode/mode-store';
 import { isPairedDevice } from '@/features/remote/caller';
 import { movedInside, noteArrival } from '@/features/terminal/arrival';
+// From the first page on: the click that opens a session is a sign that the person is there.
+import '@/features/terminal/looking';
 import { readStored } from '@/hooks/use-stored';
 import { parseStartPage, START_KEY, startRedirect } from '@/lib/appearance';
 import { sessionsOfTicket } from '@/lib/board';
@@ -194,6 +196,19 @@ const panelRoute = createRoute({
   component: lazyRouteComponent(
     chunk(() => import('@/routes/panel-route')),
     'PanelRoute',
+  ),
+});
+
+/**
+ * Quick capture: a box for a prompt, for a small window of the desktop app (docs/desktop.md, "Quick
+ * capture"). Nothing in its address fills or sends it.
+ */
+const captureRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/capture',
+  component: lazyRouteComponent(
+    chunk(() => import('@/routes/capture-route')),
+    'CaptureRoute',
   ),
 });
 
@@ -484,6 +499,7 @@ const routeTree = rootRoute.addChildren([
   settingsRoute,
   todoRoute,
   panelRoute,
+  captureRoute,
   calendarRoute,
   routinesRoute,
   improvementsRoute,
@@ -543,24 +559,26 @@ function handleSkippedTransitions(): void {
 /**
  * While a cross-fade runs the browser hit-tests nothing under it, whatever the pointer-events of
  * its pseudo-elements: a press lands on <html> and the click is lost. A press during the fade ends
- * it at once, and its click goes to what is under the pointer, as it would without the fade.
+ * it at once, and its click goes to what is under the pointer, as it would without the fade. So does
+ * the click of a press that came just before a fade began, whose release lands on <html>.
  */
 function pressesEndTheFade(running: () => ViewTransition | null): void {
   const root = document.documentElement;
   let down: Element | null = null;
   const press = (e: PointerEvent) => {
-    down = null;
+    down = e.target instanceof Element && e.target !== root ? e.target : null;
     const transition = running();
     if (!transition || e.target !== root) return;
     transition.skipTransition();
     down = document.elementFromPoint(e.clientX, e.clientY);
   };
-  // The press landed on <html>, so the browser clicks <html>: click what was pressed instead, or
-  // the nearest element holding both the press and the release, as a click would.
+  // The press or its release landed on <html>, so the browser clicks <html>: click what was pressed
+  // instead, or the nearest element holding both the press and the release, as a click would.
   const click = (e: MouseEvent) => {
     const pressed = down;
     down = null;
     if (!pressed || e.target !== root) return;
+    running()?.skipTransition();
     const released = document.elementFromPoint(e.clientX, e.clientY);
     let target: Element | null = pressed;
     while (target && released && !target.contains(released)) target = target.parentElement;

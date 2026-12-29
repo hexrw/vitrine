@@ -171,7 +171,7 @@ describe('the shell', () => {
         inset: 'min-w-0 bg-transparent',
       });
     }
-    expect(['/panel', '/panel/'].every(barePage)).toBe(true);
+    expect(['/panel', '/panel/', '/capture'].every(barePage)).toBe(true);
     expect(['/', '/todo', '/panels', '/s/panel', '/sessions/panel'].some(barePage)).toBe(false);
   });
   test('on a phone: no column and no toggle, the bar, the page clear of it', () => {

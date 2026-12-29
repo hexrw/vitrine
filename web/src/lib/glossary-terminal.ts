@@ -346,6 +346,8 @@ export const TERMINAL = {
   keysHint: 'Ctrl+\\ leaves the terminal; every key here, Tab too, goes to Claude Code',
   /** Ctrl+Z pressed in the terminal: Claude Code would suspend itself for good there. */
   suspendHeld: 'Ctrl+Z not sent: no shell here could bring a suspended Claude back',
+  /** A file dropped on it whose name holds a line's end or another control character. */
+  dropRefused: 'Not typed: its name holds a character a terminal acts on',
   /** The first plain drag a program that takes the mouse got (Claude Code's fullscreen view). */
   dragTaken: (mac: boolean) =>
     `Claude Code takes the mouse here: hold ${mac ? '⌥ or Shift' : 'Shift'} while dragging to select`,
@@ -1059,6 +1061,8 @@ export const GROUPS = {
   /** The heading over another computer's sessions, and what a row there does. */
   onComputer: (name: string) => `On ${name}`,
   newTab: 'opens in a new tab',
+  /** Its computer cannot be reached: when its sessions were last right. */
+  lastSeen: (when: string) => `last seen ${when}`,
   /** A new group's name until the owner types one. */
   newName: 'New group',
   /** The row's menu: into one of its project's groups (a submenu), a new one, out of its group. */

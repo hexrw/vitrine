@@ -7,7 +7,7 @@ keywords: [needs you panel, panel, one by one, queue, waiting, permission prompt
 since: 2026-12
 ---
 
-The **Needs you panel** shows one waiting session at a time: a permission prompt, a question or a plan, with its title, its project and how long it has waited in the bar. The longest wait comes first. It lists what **To do** has under **Claude Code asks**, with the same cards. A session that asks before Claude has started, such as whether to trust its folder, comes last and has no answer buttons: press **Open** and answer in its terminal.
+The **Needs you panel** shows one waiting session at a time: a permission prompt, a question or a plan, with its title, its project and how long it has waited in the bar. The longest wait comes first. It lists what **To do** has under **Claude Code asks** and **Asks to open something here**, with the same cards. A session that asks before Claude has started, such as whether to trust its folder, comes last and has no answer buttons: press **Open** and answer in its terminal.
 
 ## Open it
 

@@ -49,6 +49,8 @@ describe('a search over the settings', () => {
     expect(SETTINGS.filter((s) => matches(s, 'cursor')).map((s) => s.key)).toEqual([
       'terminalCursor',
       'terminalCursorBlink',
+      // Cursor is an editor too.
+      'editorProgram',
     ]);
     expect(matchesText('Heavy slot One heavy command', 'heavy')).toBe(true);
     expect(matches(def('theme'), '  ')).toBe(true);
@@ -340,6 +342,7 @@ describe('the index', () => {
   });
   test('a group no heading names is this computer’s; Retention, which ends with Uninstall, is last', () => {
     expect(headingOf('not-named-yet')).toBe('computer');
+    expect(headingOf('computers')).toBe('connections');
     expect(
       inIndexOrder(groups)
         .slice(-2)

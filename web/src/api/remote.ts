@@ -9,6 +9,7 @@ import type {
 } from '@shared/types';
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, jsonBody } from './client';
+import { COMPUTERS_KEY } from './computers';
 import { bridgeApi } from './hosted';
 
 export const REMOTE_KEY = ['remote'] as const;
@@ -42,6 +43,8 @@ export function useRemoteSwitch() {
       }),
     onSuccess: (status) => {
       client.setQueryData(REMOTE_KEY, status);
+      // Whether another computer can reach this one follows the switch (Settings, Computers).
+      void client.invalidateQueries({ queryKey: COMPUTERS_KEY });
       void client.invalidateQueries({ queryKey: REMOTE_DEVICES_KEY });
     },
   });

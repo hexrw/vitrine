@@ -3,6 +3,7 @@ import type {
   HostedSession,
   ReminderEntry,
   SessionCard,
+  SystemAsk,
   TodoAutomation,
   TodoDialog,
   TodoImprovements,
@@ -80,12 +81,36 @@ const dialog = (over: Partial<TodoDialog> = {}): TodoDialog => ({
 const answered = (id: string, of: string): TodoItem =>
   item(id, { kind: 'question', state: 'answered', delivery: { state: 'waiting' } }, session(of));
 
+const ASKED: SystemAsk = {
+  id: 'y1',
+  sessionId: 'y',
+  projectId: null,
+  session: { id: 'y', title: 'Try the page', project: 'shop', hostedId: 'hy' },
+  action: 'open-url',
+  place: null,
+  target: 'http://localhost:5173/',
+  folder: '',
+  fixed: 'localhost:5173',
+  why: '',
+  state: 'waiting',
+  ready: false,
+  decidedBy: null,
+  reach: null,
+  outcome: null,
+  say: null,
+  createdAt: NOW,
+  decidedAt: null,
+  endedAt: null,
+  lapsesAt: NOW + 1,
+};
+
 const OPEN: TodoOpen = {
   asks: [{ key: 'k', session: session('d'), dialog: dialog(), request: null, since: NOW } as Ask],
   automation: [
     { key: 'missed:m', kind: 'missed', title: 'Morning brief', why: 'The Mac slept', at: NOW },
   ],
   screens: [{ id: 'h1', title: 'Print the labels', cwd: '/x' } as unknown as HostedSession],
+  system: [ASKED],
   reminders: [
     { id: 'r1', kind: 'reminder', title: 'Check the deploy', at: NOW, links: {} },
   ] as unknown as ReminderEntry[],
@@ -103,6 +128,7 @@ describe('the open view’s sections', () => {
     const sections = openSections(OPEN, NOW);
     expect(sections.map((s) => s.key)).toEqual([
       'asks',
+      'system',
       'automation',
       'reminders',
       'session-s',
@@ -118,14 +144,13 @@ describe('the open view’s sections', () => {
   });
 
   test('the count is the lines that wait: answers on their way do not', () => {
-    expect(countLines(openSections(OPEN, NOW))).toBe(8);
+    expect(countLines(openSections(OPEN, NOW))).toBe(9);
   });
 
   test('nothing listed, no section', () => {
-    const none = { asks: [], screens: [], automation: [], reminders: [], groups: [], checks: [] };
-    expect(openSections({ ...none, improvements: [], waiting: [], waitingGone: [] }, NOW)).toEqual(
-      [],
-    );
+    const none = { asks: [], screens: [], system: [], automation: [], reminders: [], groups: [] };
+    const rest = { checks: [], improvements: [], waiting: [], waitingGone: [] };
+    expect(openSections({ ...none, ...rest }, NOW)).toEqual([]);
   });
 
   test('a group’s heading ends with the reason its first item stands there; a closed one never', () => {
@@ -156,6 +181,12 @@ describe('a line’s look', () => {
     });
     expect(look(item('a', { state: 'done', closedAt: NOW }), true).shape).toBe('done');
     expect(look(item('a', { state: 'dropped', closedAt: NOW }), true).shape).toBe('asleep');
+  });
+
+  test('what a session asks to have done here says what, with a diamond and whose it is', () => {
+    const line = lineLook({ kind: 'system', key: 'system-y1', ask: ASKED }, NOW);
+    expect(line.text).toBe('Open an address: http://localhost:5173/');
+    expect(line).toMatchObject({ second: 'Try the page', shape: 'waiting', at: NOW });
   });
 
   test('a routine only waits; a session whose wake-up is held stands still', () => {
@@ -258,7 +289,7 @@ describe('the field over the list', () => {
   });
 
   test('empty, it keeps everything', () => {
-    expect(found('  ').length).toBe(10);
+    expect(found('  ').length).toBe(11);
   });
 });
 

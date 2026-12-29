@@ -179,18 +179,34 @@ export const THIS_COMPUTER = {
   failed: 'What this computer is could not be read.',
 } as const;
 
-/** The field that records the shortcut for the needs-you panel (the setting panelShortcut). */
+/** The field that records the shortcut of one of the app's two small windows. */
 export const SHORTCUT_FIELD = {
   /** While the field has the focus. */
   recording:
     'Press the new combination. Escape keeps this one, Backspace goes back to the default.',
   /** Under the field at rest: the rule takes pairs other programs use, such as Ctrl+Shift+C. */
-  free: 'Pick a combination no other program uses: while the app runs, only the panel gets it.',
+  free: (opens: string) =>
+    `Pick a combination no other program uses: while the app runs, only ${opens} gets it.`,
+  /** What each one opens, in that sentence. */
+  panel: 'the panel',
+  capture: 'quick capture',
   /** Keys held, and more to come. */
   held: (keys: string) => `${keys}+…`,
   refused: (why: string) => `Not saved: ${why}.`,
   reset: 'Reset',
   resetLabel: (shortcut: string) => `Reset to ${shortcut}`,
+} as const;
+
+/** In the desktop app, under Notifications from the desktop app: how the system stands to them. */
+export const DESKTOP_NOTICES = {
+  allowed: 'On: the system lets Vitrine’s app notify.',
+  /** With the button beside it. */
+  'not-asked': 'Not on yet. The system asks you once whether Vitrine may notify.',
+  denied: 'Off in the system’s settings. Turn on Vitrine there, under Notifications.',
+  none: 'The app finds no notifications to use here, so they come without it, as before.',
+  turnOn: 'Turn on',
+  /** While the system's question is up. */
+  asking: 'The system is asking…',
 } as const;
 
 export const TERMINAL_SAMPLE = {

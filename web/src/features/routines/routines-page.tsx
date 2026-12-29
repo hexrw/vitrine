@@ -151,7 +151,11 @@ export function RoutinesPage() {
   const router = useRouter();
   /** Shows a routine's detail. On a phone it is a page of its own, which Back leaves. */
   const choose = (id: string | undefined, replace = true) =>
-    void navigate({ search: (prev) => ({ ...prev, runs: id }), replace });
+    void navigate({
+      search: (prev) => ({ ...prev, runs: id }),
+      replace,
+      viewTransition: false,
+    });
   const showDetail = (id: string) => {
     const asPage = phone && !chosen;
     if (asPage) pushed.current = true;

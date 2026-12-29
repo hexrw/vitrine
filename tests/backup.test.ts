@@ -12,6 +12,7 @@ import {
   renameSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -20,6 +21,8 @@ import { eq } from 'drizzle-orm';
 import {
   BackupError,
   backupManifest,
+  backupName,
+  pruneBackups,
   restoreBackup,
   snapshot,
   storeInUse,
@@ -488,7 +491,58 @@ describe('backup and restore', () => {
   });
 });
 
+describe('a folder of backups', () => {
+  test('keeps the newest of this computer’s archives and touches nothing else', () => {
+    const dir = mkdtempSync(join(ROOT, 'kept-'));
+    const now = Date.parse('2026-05-10T03:30:00Z');
+    const night = (n: number) => backupName(now - n * DAY);
+    const others = [
+      'vitrine-backup-some-other-host-20200101T033000.tar',
+      'vitrine-backup.tar',
+      `${night(9)}.txt`,
+      `${backupName(now - 60_000)}.partial`,
+    ];
+    // One stopped half-way two nights ago; the last one above may still be at work.
+    const stopped = `${night(2)}.partial`;
+    for (const name of [...others, stopped, ...[3, 0, 2, 1].map(night)]) {
+      writeFileSync(join(dir, name), 'x');
+    }
+    expect(pruneBackups(dir, 2, now).sort()).toEqual([night(3), night(2), stopped].sort());
+    expect(readdirSync(dir).sort()).toEqual([...others, night(1), night(0)].sort());
+    expect(pruneBackups(dir, 2, now)).toEqual([]);
+  });
+});
+
 describe('the commands', () => {
+  test('vitrine backup --into a folder, keeping the last ones', async () => {
+    const cli = makeCli('vitrine-backup-into-', 'one');
+    try {
+      const dir = join(cli.home, 'kept');
+      mkdirSync(dir);
+      const old = backupName(Date.parse('2026-01-01T03:30:00Z'));
+      writeFileSync(join(dir, old), 'x');
+      const made = await cli.run(['backup', '--into', dir, '--keep', '1']);
+      expect([made.code, made.err]).toEqual([0, '']);
+      expect(made.out).toContain(`removed ${old}`);
+      const left = readdirSync(dir);
+      expect(left).toHaveLength(1);
+      expect(backupManifest(join(dir, left[0] ?? '')).format).toBe('vitrine-backup');
+      expect((await cli.run(['backup', '--keep', '1'])).err).toContain('--keep goes with --into');
+      expect((await cli.run(['backup', '--into', dir, '--keep', '0'])).err).toContain('1 or more');
+      // Not into the data folder itself, whatever it is called.
+      const link = join(cli.home, 'link');
+      symlinkSync(cli.home, link);
+      for (const at of [cli.home, link]) {
+        const refused = await cli.run(['backup', '--into', at, '--keep', '1']);
+        expect([refused.code, refused.out]).toEqual([2, '']);
+        expect(refused.err).toContain('data folder');
+      }
+      expect(readdirSync(dir)).toEqual(left);
+    } finally {
+      rmSync(cli.home, { recursive: true, force: true });
+    }
+  }, 30_000);
+
   test('vitrine backup, then vitrine restore into an empty store, then a refusal', async () => {
     // restore asks whether this machine's server is up (paths.ts localUrl): at a port nothing answers.
     const QUIET = { env: { VITRINE_PORT: '9' } };

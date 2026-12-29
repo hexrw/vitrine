@@ -190,9 +190,9 @@ const INSET = 'min-w-0 bg-transparent';
 
 /**
  * A page shown without the column, the bars and the app-wide keys that lead to other pages: the
- * needs-you panel, which a small window of its own shows.
+ * needs-you panel and quick capture, each shown by a small window of its own.
  */
-export const barePage = (pathname: string): boolean => /^\/panel\/?$/.test(pathname);
+export const barePage = (pathname: string): boolean => /^\/(panel|capture)\/?$/.test(pathname);
 
 /**
  * The shell's parts: at a desk the column, its toggle and the page beside it, as before; on a

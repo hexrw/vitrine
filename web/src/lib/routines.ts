@@ -21,7 +21,6 @@ import type {
   StartEffort,
   StartPermissionMode,
 } from '@shared/types';
-import type { Shape } from '@/components/state-shape';
 import {
   ROUTINE_ACTIONS,
   ROUTINE_DETAIL,
@@ -33,6 +32,7 @@ import {
 } from './glossary-routines';
 import type { RoutineStarter } from './routine-starters';
 import type { MenuEntry } from './row-menu';
+import type { Shape } from './state-shape';
 import { readFor, type WhenRead } from './when-reader';
 
 /** How the page writes a moment: the date and clock by the settings ("Thu 17 Dec 09:00"). */

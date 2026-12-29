@@ -73,6 +73,8 @@ export const PAGES = {
   '/todo': 'both',
   // What waits on the owner, one at a time: To do's own cards, reached from To do and the palette.
   '/panel': 'both',
+  // A box for a prompt, in a small window of the desktop app.
+  '/capture': 'both',
   '/inbox': 'both',
   '/search': 'both',
   '/settings': 'both',
@@ -156,6 +158,10 @@ export const PALETTE = {
   // Settings' Remote access, and Pair a device there: in both modes, as the group is.
   'remote-access': 'both',
   'remote-pair': 'both',
+  // Settings' Computers, and the two halves of linking there (left out on a paired device).
+  computers: 'both',
+  'computer-link': 'both',
+  'computer-let-in': 'both',
   // Settings' Connections (the providers' section): Advanced mode's.
   connections: 'advanced',
   'connection-add': 'mac',
@@ -241,6 +247,10 @@ export const MENUS: {
     find: 'both',
     openElsewhere: 'both',
     openTab: 'both',
+    // Its folder in the person's own programs: only ever in the desktop app, in either mode.
+    openEditor: 'both',
+    openTerminal: 'both',
+    openFiles: 'both',
     notices: 'both',
     // The Activity panel.
     activity: 'advanced',
@@ -335,6 +345,9 @@ export const MENUS: {
     copyResume: 'both',
     copyLink: 'both',
     openPr: 'both',
+    openEditor: 'both',
+    openTerminal: 'both',
+    openFiles: 'both',
     changeIcon: 'both',
     remind: 'advanced',
     // Its page, Routines, is Advanced mode's.
@@ -488,7 +501,7 @@ export const KEYS: Readonly<Partial<Record<ShortcutId, Belongs>>> = {
 };
 
 /** The Settings page's own sections, which are not groups of the registry. */
-export type SettingsSection = 'slot' | 'providers' | 'chat-hooks' | 'remote';
+export type SettingsSection = 'slot' | 'providers' | 'chat-hooks' | 'remote' | 'computers';
 
 /**
  * The Settings page's groups. The simple mode keeps what a newcomer needs: the mode itself, how
@@ -503,6 +516,8 @@ export const SETTINGS_GROUPS: Table<SettingGroupId | SettingsSection> = {
   'chat-hooks': 'both',
   // Remote access: how anyone sets a phone up, so in both modes; on a device only This device.
   remote: 'both',
+  // Linked computers: found where the server's own words send a person, in either mode.
+  computers: 'both',
   vault: 'vault',
   terminal: 'advanced',
   layout: 'advanced',
@@ -531,7 +546,7 @@ export const SETTINGS_GROUPS: Table<SettingGroupId | SettingsSection> = {
 export const SIMPLE_SETTINGS: Readonly<
   Partial<Record<SettingGroupId, readonly (keyof AppSettings)[]>>
 > = {
-  sessions: ['sessionDefaultView', 'sessionNotifications', 'sessionSleepAfterHours'],
+  sessions: ['sessionDefaultView', 'systemNotifications', 'sessionSleepAfterHours'],
 };
 
 /** Whether a setting of a group that shows stands on the page here, nothing being searched. */

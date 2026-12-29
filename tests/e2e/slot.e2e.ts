@@ -111,9 +111,11 @@ test('a hold taken and released by another process shows within 2 s, with who ho
   page,
 }) => {
   const slot = await slotCommand(page);
-  // Two slots, both free: the seed's waiter is not ahead of a free one.
+  // Two slots, both free, and nobody waits: the seed's waiter has its turn and lets go.
   await slot(['release', '--force']);
   await slot(['count', '2']);
+  await slot(['acquire', '--no-wait', '--session', SESSIONS.checkout.id]);
+  await slot(['release', '--session', SESSIONS.checkout.id]);
   // The plan's limits are asked for once the rest of the page stands, which can be after the slot
   // shows: that first answer is waited for, so it is not taken for one the hold asked for.
   const limits = page.waitForResponse('**/api/usage/limits');

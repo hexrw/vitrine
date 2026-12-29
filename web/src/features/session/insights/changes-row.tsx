@@ -9,6 +9,7 @@ import { useStored } from '@/hooks/use-stored';
 import { loadDiffViewer } from '@/lazy';
 import { FILE_STATUS, repositoriesOf, splitPath, unavailableText } from '@/lib/diff';
 import { cn } from '@/lib/utils';
+import { OpenFile } from './open-file';
 import { Chips, RowError, RowLoading } from './parts';
 
 type DiffMode = 'unified' | 'split';
@@ -87,6 +88,7 @@ function FileRow({
   uncommitted,
   head,
   repository,
+  folder,
   mode,
   open,
   onOpen,
@@ -96,6 +98,8 @@ function FileRow({
   uncommitted: boolean;
   head: string | null;
   repository: string | null;
+  /** The repository's folder, as shown. */
+  folder: string | null;
   mode: DiffMode;
   open: boolean;
   onOpen: (open: boolean) => void;
@@ -158,6 +162,7 @@ function FileRow({
       </button>
       {open && (
         <div className="pt-1 pb-3 pl-2 sm:pl-7">
+          <OpenFile sessionId={sessionId} file={file} folder={folder} />
           <FileDiff
             sessionId={sessionId}
             file={file}
@@ -178,6 +183,7 @@ function FileList({
   uncommitted,
   head,
   repository,
+  folder,
   mode,
 }: {
   sessionId: string;
@@ -185,6 +191,7 @@ function FileList({
   uncommitted: boolean;
   head: string | null;
   repository: string | null;
+  folder: string | null;
   mode: DiffMode;
 }) {
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
@@ -208,6 +215,7 @@ function FileList({
             uncommitted={uncommitted}
             head={head}
             repository={repository}
+            folder={folder}
             mode={mode}
             open={open.has(file.path)}
             onOpen={(next) => toggle(file.path, next)}
@@ -303,6 +311,7 @@ function RepositoryChanges({
             uncommitted={false}
             head={diff.headSha}
             repository={repository}
+            folder={diff.repository}
             mode={mode}
           />
         </section>
@@ -319,6 +328,7 @@ function RepositoryChanges({
             uncommitted
             head={diff.headSha}
             repository={repository}
+            folder={diff.repository}
             mode={mode}
           />
         </section>

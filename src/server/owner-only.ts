@@ -10,9 +10,11 @@
 // It closes Vitrine's own door to an agent led astray by what it read. It is no wall: a process
 // that left its session passes, and so does a page's request whose caller cannot be told, so that
 // the owner is never locked out. One without a page's headers is told to try again then, since a
-// session can make the trace fail; it can write such a header too. A caller that hung up before it was looked at is refused: what it asked would be done
-// though nobody waits for the answer. A paired device is no process here and meets its own rules
-// (mac-only.ts). Claude Code's hooks come by routes of their own, with the hook secret
+// session can make the trace fail; it can write such a header too, so what gives another computer
+// something here asks for more than the header (GIVES_TRUST, callerTold), and what has the desktop
+// app do something is told that with them as well (hasThingsDone). A caller that hung up before it was looked at is refused: what it asked would be done
+// though nobody waits for the answer. A paired device and a linked computer are no process here and meet their own rules
+// (mac-only.ts, computer-may.ts). Claude Code's hooks come by routes of their own, with the hook secret
 // (chat-routes.ts); the helper and the master act inside this server, by no route.
 import type { Context, Hono } from 'hono';
 import { matchedRoutes } from 'hono/route';
@@ -23,7 +25,7 @@ import {
   traceUntold,
 } from '../core/vault/caller.ts';
 import { peerAddress, type TakenBy, verdictOf } from './gate.ts';
-import { sessionRefusal, TERMINAL_PATH, toPage } from './owner-table.ts';
+import { isRead, sessionRefusal, TERMINAL_PATH, toPage } from './owner-table.ts';
 import {
   CALLER_GONE,
   CALLER_GONE_STATUS,
@@ -37,18 +39,48 @@ import { tracedFrom } from './remote/own-page.ts';
  * Routes whose caller is looked at each time, whatever is known of its connection: they loosen a
  * check or clear what tells the owner of it, and no page asks for them each second. A terminal too:
  * a page opens its WebSocket over a connection of its own, so what is known of the port is of
- * whoever had it before.
+ * whoever had it before. A plain read of one of these paths is no such request.
  */
 const EACH_TIME: ReadonlySet<string> = new Set([
   '/api/settings',
   '/api/settings/reset',
   '/api/remote/on',
   '/api/remote/pair-code',
+  '/api/computers',
+  '/api/computers/code',
+  '/api/computers/:id/level',
+  '/api/sessions/:id/move',
   '/api/inbox/read',
   '/api/inbox/dismiss',
   '/api/inbox/restore',
   TERMINAL_PATH,
 ]);
+
+/**
+ * What lets another computer in, or do more here. A session that keeps the trace from answering
+ * would pass for the page by its header and reach beyond this computer, so the header is not
+ * enough: a caller that cannot be told is looked at twice, and the route then says no by
+ * `callerTold`. The route, not the guard, since to let a computer do less is never held up.
+ */
+const GIVES_TRUST: ReadonlySet<string> = new Set([
+  'POST /api/computers',
+  'POST /api/computers/code',
+  'POST /api/computers/:id/level',
+]);
+
+/** Requests whose caller was looked at, and found to be below no session. */
+const told = new WeakSet<Request>();
+/** Whether it was told who made this request: no session. False where the guard did not ask. */
+export const callerTold = (req: Request): boolean => told.has(req);
+
+/**
+ * The writes by which the desktop app runs or opens something, or a session is let have it done:
+ * code of the owner's choosing runs behind them, and this guard alone stands before it. So their
+ * caller is looked at each time too, and one that cannot be told does not pass, with a page's
+ * headers either: the owner presses again.
+ */
+const hasThingsDone = (method: string, path: string): boolean =>
+  method !== 'GET' && (path.startsWith('/api/system/') || path.startsWith('/api/desktop/'));
 
 /**
  * Whether a request carries what a browser puts on a page's: `Origin` on each write and WebSocket,
@@ -101,8 +133,12 @@ export function ownerGuard(
     const why = sessionRefusal(method, path);
     if (why === null) return null;
     const peer = peerAddress(req, server);
-    if (verdictOf(req, () => peer?.address ?? null).kind === 'device') return null;
-    const find = EACH_TIME.has(path) ? findSession : remembered;
+    const { kind } = verdictOf(req, () => peer?.address ?? null);
+    if (kind === 'device' || kind === 'computer') return null;
+    const strict = hasThingsDone(method, path);
+    if (strict && peer === null) return { error: NOT_TOLD, status: NOT_TOLD_STATUS };
+    const eachTime = strict || (EACH_TIME.has(path) && (path === TERMINAL_PATH || !isRead(method)));
+    const find = eachTime ? findSession : remembered;
     /** Who asks; `untold` when that failed: no answer, or one that says a caller still here is gone. */
     const look = async (at: PeerAddress | null) => {
       const seen: { said?: Awaited<ReturnType<FindSession>> } = {};
@@ -115,13 +151,19 @@ export function ownerGuard(
     };
     let by = await look(peer);
     if (by === 'untold') {
-      if (peer === null || fromPage(req) || SCRIPTS_CALL.has(`${method} ${path}`)) return null;
+      const asked = `${method} ${path}`;
+      const passes = !strict && (peer === null || fromPage(req) || SCRIPTS_CALL.has(asked));
+      if (passes && !GIVES_TRUST.has(asked)) return null;
       // Once more, as another request: a busy moment is over by then, a loop that stops lsof is not.
-      by = await look({ ...peer });
+      if (peer !== null) by = await look({ ...peer });
+      if (by === 'untold' && passes) return null;
     }
     if (by === 'untold') return { error: NOT_TOLD, status: NOT_TOLD_STATUS };
     if (by === 'gone') return { error: CALLER_GONE, status: CALLER_GONE_STATUS };
-    if (by !== 'session') return null;
+    if (by !== 'session') {
+      told.add(req);
+      return null;
+    }
     return { error: fromPage(req) ? toPage(why) : why, status: 403 };
   };
 }

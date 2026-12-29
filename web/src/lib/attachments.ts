@@ -25,7 +25,8 @@ export function sizeWords(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-const mention = (path: string) => (/\s/.test(path) ? `@"${path}"` : `@${path}`);
+/** A file as Claude Code takes it in a prompt. */
+export const mention = (path: string) => (/\s/.test(path) ? `@"${path}"` : `@${path}`);
 
 /**
  * The prompt sent: what is written, then each attachment as @path, and a space. Claude Code opens
