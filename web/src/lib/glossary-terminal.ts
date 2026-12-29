@@ -1287,6 +1287,8 @@ export const WAKE_UP = {
     'day-spend': 'today’s spend for scheduled work is reached',
     'wake-spend': 're-reading it would cost more than a wake-up may',
     failed: 'the note could not be typed',
+    paused: 'its long-living session is paused, or it is quiet hours',
+    bound: 'its long-living session reached its budget or your plan’s pace',
   } as Record<string, string>,
   /** The same for one in a branch. */
   branchFailed: 'the branch could not be made',

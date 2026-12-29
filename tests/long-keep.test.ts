@@ -301,6 +301,9 @@ describe('how it stands after a tick', () => {
     expect(after({ endedAt: NOW })).toEqual(['going', 'just-ended']);
     expect(after({ session: { status: 'busy' } })).toEqual(['going', 'working']);
     expect(after({ left: NONE })).toEqual(['waiting', 'nothing-left']);
+    // What may last for ever must not keep the computer awake.
+    expect(after({ session: { status: null } })).toEqual(['waiting', 'starting']);
+    expect(after({ session: { goal: true } })).toEqual(['waiting', 'goal']);
     expect(after({ limitUntil: NOW + 1 })).toEqual(['waiting', 'limit']);
     expect(after({ ownerAt: NOW })).toEqual(['going', 'owner-here']);
     expect(after({ ownerAt: NOW, left: NONE })).toEqual(['waiting', 'owner-here']);

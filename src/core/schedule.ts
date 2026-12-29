@@ -73,6 +73,8 @@ export type ScheduleWhy =
   | 'paused'
   | 'edited'
   | 'previous'
+  // a long-living session's own wake-up while a bound of its is reached (paused: it, or all of them)
+  | 'bound'
   | 'day-runs'
   | 'routine-runs'
   // a carry-on after the Mac slept (src/core/after-sleep.ts): waiting while a plan limit is hit;

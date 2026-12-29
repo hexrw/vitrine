@@ -51,11 +51,12 @@ export type StopWhy =
   | 'compaction'
   | 'unreachable';
 
-/** Those in which it is about to go on by itself: the computer and the session stay up for it. */
+/**
+ * Those in which it is about to go on by itself: the computer and the session stay up for it. Each is
+ * over by itself; one that may last for ever (a dialog before Claude is up, a goal) is not among them.
+ */
 export const GOES_ON: readonly KeepWhy[] = [
   'working',
-  'starting',
-  'goal',
   'clock',
   'compacting',
   'background',

@@ -177,15 +177,15 @@ export function goingHosted(db: Db): Set<string> {
  * Hosted records whose long-living session is not to be woken now either, by a wake-up it set: it or
  * all of them are paused, its quiet hours, or a bound on what it spends was reached.
  */
-export function heldWakes(db: Db, now: number): Map<string, 'paused' | 'day-spend'> {
-  const held = new Map<string, 'paused' | 'day-spend'>();
+export function heldWakes(db: Db, now: number): Map<string, 'paused' | 'bound'> {
+  const held = new Map<string, 'paused' | 'bound'>();
   const memories = longMemories(db);
   if (memories.length === 0) return held;
   const { pausedAll, quiet } = longLimits(getSettings(db));
   const rest = pausedAll || isQuiet(quiet, now);
   for (const m of memories) {
     const spent = m.state === 'stopped' && SPENT.includes(m.stoppedWhy ?? '');
-    const why = rest || m.state === 'paused' ? 'paused' : spent ? 'day-spend' : null;
+    const why = rest || m.state === 'paused' ? 'paused' : spent ? 'bound' : null;
     if (!why) continue;
     const ids = m.sessionId ? hostedIdsOf(db, m.sessionId) : m.hostedId ? [m.hostedId] : [];
     for (const id of ids) held.set(id, why);

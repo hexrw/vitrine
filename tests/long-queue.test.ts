@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { open } from '../src/core/db.ts';
 import { createHosted } from '../src/core/hosted.ts';
+import { idleRule } from '../src/core/lifecycle.ts';
 import {
   addEvent,
   createNudge,
@@ -14,6 +15,7 @@ import {
   eventsOf,
   failedTurns,
   goingHosted,
+  heldWakes,
   noteFailure,
   noteFixed,
   openNudge,
@@ -38,8 +40,16 @@ import {
   startItem,
 } from '../src/core/long/queue.ts';
 import { closeRecord, createRecord } from '../src/core/records.ts';
-import { addRun, createWake, deliver, openRuns, runsSince } from '../src/core/schedule-store.ts';
+import {
+  addRun,
+  createWake,
+  deliver,
+  openRuns,
+  runsSince,
+  setSince,
+} from '../src/core/schedule-store.ts';
 import { ensureSession } from '../src/core/store.ts';
+import { hostedWorking } from '../src/server/awake/keeper.ts';
 import { QUEUE_MAX, STEP_MAX } from '../src/shared/long-keep.ts';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'vitrine-long-queue-')));
@@ -180,6 +190,63 @@ describe('how it stands', () => {
       unwatched: false,
     });
     expect(optionsOf({ options: 'broken' }).may).toEqual([]);
+  });
+});
+
+describe('while it is about to go on', () => {
+  test('the idle rule leaves it running, and the computer stays awake for it', () => {
+    const idle = {
+      state: 'running',
+      status: 'idle',
+      keepAwake: false,
+      archived: false,
+      touchedAt: 0,
+      outputAt: null,
+      draft: '',
+      background: null,
+    } as const;
+    expect(idleRule(idle, T0, 60_000)).toEqual({ sleep: true });
+    expect(idleRule({ ...idle, goesOn: true }, T0, 60_000)).toEqual({
+      sleep: false,
+      why: 'goes-on',
+    });
+    const before = hostedWorking(db, new Map());
+    setWord(db, memory, 'going', 'just-ended', T0);
+    expect(hostedWorking(db, new Map())).toBe(before + 1);
+    setWord(db, getMemory(db, memory.id) as MemoryRow, 'waiting', 'nothing-left', T0);
+    expect(hostedWorking(db, new Map())).toBe(before);
+  });
+
+  test('its own wake-ups are held while it is paused, or a bound stopped it, and no other stop', () => {
+    const held = () => heldWakes(db, T0).get(hosted);
+    expect(held()).toBeUndefined();
+    setPaused(db, memory.id, true, T0);
+    expect(held()).toBe('paused');
+    setPaused(db, memory.id, false, T0);
+    const stop = (why: string) => {
+      db.sqlite
+        .query("UPDATE long_memories SET state = 'stopped', stopped_why = ? WHERE id = ?")
+        .run(why, memory.id);
+      return held();
+    };
+    expect([stop('budget'), stop('week'), stop('owner')]).toEqual(['bound', 'bound', undefined]);
+  });
+
+  test('its wake-ups count for itself, not among those of all sessions', () => {
+    const wake = (id: string, hostedId: string, sessionId: string) =>
+      createWake(
+        db,
+        { id, action: 'wake', hostedId, sessionId, at: T0, note: 'x', chain: 1, payload: null },
+        T0,
+      );
+    const other = createHosted(db, { cwd: root, state: 'running', origin: 'new' });
+    const all = setSince(db, T0, { hostedId: hosted, sessionId: sid }).all;
+    wake('w-00000002', hosted, sid);
+    wake('w-00000003', other.id, 'normal');
+    expect(setSince(db, T0, { hostedId: hosted, sessionId: sid })).toMatchObject({
+      mine: 1,
+      all: all + 1,
+    });
   });
 });
 
