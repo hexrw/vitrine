@@ -59,7 +59,7 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { promptAnswers, takeForPrompt } from '../core/answers.ts';
 import { briefCard, buildCard, type Card, refOf } from '../core/card.ts';
-import { ownerVerdicts } from '../core/checks.ts';
+import { ownerVerdicts, reportAnswers } from '../core/checks.ts';
 import {
   CLASSIFIER_ENV,
   classifierOff,
@@ -123,6 +123,7 @@ import {
   writeState,
 } from '../hooks/state.ts';
 import { wakePromptNote, wakeToolNote } from '../hooks/wake.ts';
+import type { HumanActionRecord } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 import { sessionId, tellOfAct, warn } from './common.ts';
 import { runSlotHook } from './slot-hook.ts';
@@ -252,11 +253,36 @@ export function verdictNote(texts: readonly string[]): string | null {
   );
 }
 
+/** What the owner said on the page of the checks this session reported they did. */
+export function reportNote(records: readonly HumanActionRecord[]): string | null {
+  const not = records.filter((r) => r.ownerWord?.word === 'disputed');
+  const yes = records.filter((r) => r.ownerWord?.word === 'confirmed');
+  const named = (list: readonly HumanActionRecord[]) =>
+    list.map((r) => `${refOf(r)} "${clip(r.text, 80)}"`);
+  return (
+    [
+      fit(
+        'Vitrine, from the owner: this is not what they said, so it is taken back: ',
+        named(not),
+        'Do not count it as their check; record only their own words.',
+      ),
+      fit(
+        'Vitrine, from the owner: they confirmed your report of their check: ',
+        named(yes),
+        'Do not ask them to check it again.',
+      ),
+    ]
+      .filter(Boolean)
+      .join('\n') || null
+  );
+}
+
 /**
  * The prompt hook's word on action items and checks, each thing once: what the owner changed
  * (each version told once), what expires soon (once per expiry), each "Looks right" or
- * "Not right" the owner gave the session's checks, and, once a day, how many of its open items
- * have waited unchanged for todoRemindAfterDays.
+ * "Not right" the owner gave the session's checks, their answer to a check it reported they
+ * did, and, once a day, how many of its open items have waited unchanged for
+ * todoRemindAfterDays.
  */
 function todoNews(sid: string, now = Date.now()): string | null {
   const db = open();
@@ -265,12 +291,17 @@ function todoNews(sid: string, now = Date.now()): string | null {
     .filter((c) => !(c.record.kind === 'question' && c.record.delivery))
     .filter((c) => claim(sid, `o-${c.record.id}-${c.n}`));
   const expiring = expiringSoon(db, sid, now).filter((r) => claim(sid, `x-${r.id}-${r.updatedAt}`));
-  const verdicts = ownerVerdicts(listRecords(db, sid), now).filter((h) => claim(sid, `v-${h.id}`));
+  const records = listRecords(db, sid);
+  const verdicts = ownerVerdicts(records, now).filter((h) => claim(sid, `v-${h.id}`));
+  const answered = reportAnswers(records, now).filter((h) =>
+    claim(sid, `r-${h.id}-${h.ownerWord?.word}`),
+  );
   return (
     [
       ownerNote(changes),
       expiryNote(expiring, db, now),
       verdictNote(verdicts.map((h) => h.text)),
+      reportNote(answered),
       oldItemsNews(db, sid, now),
     ]
       .filter(Boolean)

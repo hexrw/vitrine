@@ -112,7 +112,7 @@ function CriterionDetails({ record, all }: { record: CriterionRecord; all: Recor
           <span className="text-muted-foreground"> ({CHECK_LABEL[labelOf(proof.check)]})</span>
         </p>
       )}
-      {proof?.by === 'owner' && (
+      {(proof?.by === 'owner' || proof?.by === 'report') && (
         <p className="break-words">
           <span className="text-muted-foreground">{humanActionWords(proof.record)}: </span>
           {proof.record.text}

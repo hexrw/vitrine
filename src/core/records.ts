@@ -11,6 +11,8 @@ import {
   type AnswerDelivery,
   type CheckLabel,
   type HumanActionCategory,
+  type HumanActionRecord,
+  type OwnerWord,
   type QuestionAttachment,
   type QuestionRecord,
   RECORD_KINDS,
@@ -67,6 +69,8 @@ const STEPS_MAX = 20;
 /** The answers a question offers: at most this many, each this long. */
 const OPTIONS_MAX = 10;
 const OPTION_MAX = 200;
+/** What the owner says of a check the session reported they did. */
+const OWNER_WORDS: readonly OwnerWord[] = ['confirmed', 'disputed'];
 const TARGETS: readonly UntrackedTarget[] = ['server', 'database', 'service', 'file', 'other'];
 const AUTHORS: readonly RecordAuthor[] = ['owner', 'agent', 'classifier', 'system'];
 export const HUMAN_CATEGORIES: readonly HumanActionCategory[] = [
@@ -111,7 +115,7 @@ const FIELDS: Record<RecordKind, readonly string[]> = {
     'attachments',
     'closedWhy',
   ],
-  human: ['category', 'asked', 'relatesTo'],
+  human: ['category', 'asked', 'relatesTo', 'ownerWord'],
   action: ['actionKind', 'where', 'to', 'draft', 'why', 'key', 'closedWhy'],
 };
 
@@ -337,6 +341,10 @@ function check(kind: RecordKind, body: Record<string, unknown>, creating: boolea
     }
     d.relatesTo = id;
   }
+  if (body.ownerWord !== undefined) {
+    if (creating) throw new RecordError('ownerWord: said of a record that is there already');
+    d.ownerWord = oneOf(body.ownerWord, OWNER_WORDS, 'ownerWord');
+  }
   if (creating) {
     // Not verified: blocked, so a build that does not know the field never shows it passed.
     if (kind === 'verification' && d.notVerified === true) {
@@ -373,6 +381,37 @@ function checkState(state: string | undefined, by: RecordAuthor): void {
   if (state !== undefined && SYSTEM_STATES.has(state) && by !== 'system') {
     throw new RecordError(`state: ${state} is set by Vitrine itself, when nobody changed it`);
   }
+}
+
+/**
+ * The owner's answer to a check the session reported they did, put into `checked` with its time:
+ * confirmed keeps the record as it is, disputed retracts it. Only the owner gives it, so no
+ * session can confirm its own report, and only on a report. A session that then changes what the
+ * record says has written a new report: the owner's answer was to the words they read.
+ */
+function applyOwnerWord(row: RecordRow, checked: Checked, by: RecordAuthor, now: number): void {
+  const word = checked.data.ownerWord;
+  const data = parseData(row.data);
+  const before = ownerWordOf(data.ownerWord);
+  if (word === undefined) {
+    const rewritten =
+      checked.text !== undefined ||
+      checked.state !== undefined ||
+      Object.keys(checked.data).length > 0;
+    if (before && by !== 'owner' && rewritten) checked.data.ownerWord = null;
+    return;
+  }
+  if (by !== 'owner') {
+    throw new RecordError('ownerWord: only the owner says it, on the session’s page');
+  }
+  if (data.category !== 'checked' || row.createdBy === 'owner' || row.state !== 'done') {
+    throw new RecordError('ownerWord: only of a check the session reported the owner did');
+  }
+  if (Object.keys(checked.data).length > 1 || checked.text !== undefined || checked.state) {
+    throw new RecordError('ownerWord: given alone');
+  }
+  checked.data.ownerWord = before?.word === word ? before : { word, at: now };
+  if (word === 'disputed') checked.state = 'retracted';
 }
 
 /** The criteria a check meets must be criteria of the same session. */
@@ -470,6 +509,14 @@ export function deliveryOf(value: unknown): AnswerDelivery | null {
       : null;
   const wait = d.wait === 'held' || d.wait === 'taken' ? d.wait : null;
   return { via, state, at: d.at, failed, ...(wait ? { wait } : {}) };
+}
+
+/** The owner's answer to a reported check as stored; null when absent or unreadable. */
+function ownerWordOf(value: unknown): HumanActionRecord['ownerWord'] {
+  if (!value || typeof value !== 'object') return null;
+  const { word, at } = value as Record<string, unknown>;
+  const known = OWNER_WORDS.find((w) => w === word);
+  return known && typeof at === 'number' ? { word: known, at } : null;
 }
 
 /** How a closed question or action item was settled (SettledBy), and why it was dropped. */
@@ -587,6 +634,7 @@ function toRecord(row: RecordRow, evidence: number[]): WorkRecord | null {
         category: HUMAN_CATEGORIES.find((c) => c === d.category) ?? 'other',
         asked: d.asked === true,
         relatesTo: strOrNull(d.relatesTo),
+        ownerWord: ownerWordOf(d.ownerWord),
       };
     case 'action':
       return {
@@ -896,6 +944,7 @@ export function updateRecord(
     checkMeets(db, row.sessionId, checked.data.meets);
     checkAttachedItems(db, row.sessionId, checked.data);
     const now = options.now ?? Date.now();
+    applyOwnerWord(row, checked, by, now);
     // A check that was not verified stays blocked: nothing reads it as passed.
     const notVerified = (checked.data.notVerified ?? parseData(row.data).notVerified) === true;
     if (kind === 'verification' && notVerified) {

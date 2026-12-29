@@ -132,7 +132,8 @@ function howMet(
 ): string | null {
   const proof = criterionProof(record, records);
   if (proof?.by === 'check') return `${CHECK_LABEL[labelOf(proof.check)]}: ${proof.check.text}`;
-  if (proof?.by === 'owner') return `${humanActionWords(proof.record)}: ${proof.record.text}`;
+  if (proof?.by === 'owner' || proof?.by === 'report')
+    return `${humanActionWords(proof.record)}: ${proof.record.text}`;
   if (proof?.by === 'reason') return `${MET_WITHOUT_CHECK}: ${proof.why}`;
   return proof?.by === 'none' && linked ? MET_WITHOUT_CHECK : null;
 }

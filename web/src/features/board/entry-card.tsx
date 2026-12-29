@@ -505,7 +505,7 @@ export function CheckMark({ brief }: { brief: CheckBrief }) {
   const Icon = brief.state === 'wrong' ? CircleX : CircleCheck;
   return (
     <span
-      data-check-state={brief.state}
+      data-check-state={brief.recorded ? 'recorded' : brief.state}
       title={[counts, brief.waiting ? WAITING_FOR_CHECK : ''].filter(Boolean).join('. ')}
       className={cn(
         'inline-flex items-center gap-0.5',

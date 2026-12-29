@@ -2,6 +2,7 @@
 // run of the same command, place or words), how it was confirmed in one word, whether the
 // transcript shows its command running, what was not checked and why, the lines for the owner
 // to check it themselves, the one line its header shows, and the owner's word on it.
+import { ownerVerdict } from '@shared/owners-check';
 import { watchedFailing } from '@shared/record-view';
 import type {
   CheckLabel,
@@ -67,6 +68,8 @@ export interface VerifiedView {
   /** The owner's newest word, and whether it still stands (no passing check is newer). */
   verdict: HumanActionRecord | null;
   verdictStands: boolean;
+  /** The newest report the owner said is not what they said, while nothing said since stands. */
+  disputed: HumanActionRecord | null;
   /** The newest passing check, which an owner's answer is about. */
   latestPass: VerificationRecord | null;
   /** The session left the owner something to check themselves. */
@@ -76,17 +79,17 @@ export interface VerifiedView {
 const byTime = (a: WorkRecord, b: WorkRecord) =>
   a.createdAt - b.createdAt || a.position - b.position;
 
-/** The owner's newest "Looks right" or "Not right", or a check of theirs the session recorded. */
-export function verdictOf(records: readonly WorkRecord[]): HumanActionRecord | null {
-  const said = records
-    .filter(
-      (r): r is HumanActionRecord =>
-        r.kind === 'human' &&
-        r.state === 'done' &&
-        (r.category === 'checked' || (r.category === 'rejected' && r.createdBy === 'owner')),
-    )
-    .sort(byTime);
-  return said.at(-1) ?? null;
+/** The newest report the owner said is not what they said; null when they said something since. */
+function disputedOf(
+  records: readonly WorkRecord[],
+  verdict: HumanActionRecord | null,
+): HumanActionRecord | null {
+  const newest = records
+    .filter((r): r is HumanActionRecord => r.kind === 'human' && r.ownerWord?.word === 'disputed')
+    .sort((a, b) => (a.ownerWord?.at ?? 0) - (b.ownerWord?.at ?? 0))
+    .at(-1);
+  if (!newest) return null;
+  return verdict && verdict.createdAt >= (newest.ownerWord?.at ?? 0) ? null : newest;
 }
 
 /** The Verified block's content; null when there are no checks and no word from the owner. */
@@ -97,8 +100,9 @@ export function verifiedView(
   const checks = records
     .filter((r): r is VerificationRecord => r.kind === 'verification')
     .sort(byTime);
-  const verdict = verdictOf(records);
-  if (checks.length === 0 && !verdict) return null;
+  const verdict = ownerVerdict(records);
+  const disputed = disputedOf(records, verdict);
+  if (checks.length === 0 && !verdict && !disputed) return null;
   const done = checks.filter((c) => !c.notVerified);
   const rows: CheckRow[] = [];
   for (const c of [...done].reverse()) {
@@ -129,6 +133,7 @@ export function verifiedView(
     open: rows.filter((r) => r.record.state !== 'passed').length,
     verdict,
     verdictStands: verdict !== null && verdict.createdAt >= (latestPass?.createdAt ?? 0),
+    disputed,
     latestPass,
     asksOwner: checks.some((c) => !!c.checkYourself),
   };

@@ -15,6 +15,7 @@ import {
   checkHints,
   checksSince,
   ownerVerdicts,
+  reportAnswers,
   verifiedText,
 } from '../src/core/checks.ts';
 import { type Db, open } from '../src/core/db.ts';
@@ -290,12 +291,17 @@ describe('hints', () => {
     // The page may say so: this session's checks could name their criteria.
     expect(sessionWork(db, sid).checksLinked).toBe(true);
     add(sid, check('Covers one', { meets: [c1.id] }));
-    createRecord(
+    const two = createRecord(
       db,
       sid,
       { kind: 'human', text: 'Checked two', category: 'checked', asked: true, relatesTo: c2.id },
       'agent',
-    );
+    )!;
+    expect(hints(sid)).toEqual([
+      'c3 met with no check behind it',
+      "c2 met only on your report of the owner's check",
+    ]);
+    updateRecord(db, two.id, { ownerWord: 'confirmed' }, 'owner');
     expect(hints(sid)).toEqual(['c3 met with no check behind it']);
     updateRecord(db, c3.id, { na: 'the type checker covers it' }, 'agent');
     expect(hints(sid)).toEqual([]);
@@ -305,6 +311,8 @@ describe('hints', () => {
     const sid = session('refactor', [check('Read the new module', { method: 'code' })]);
     expect(hints(sid)).toEqual([]);
     store.setSession(db, sid, { summary: 'Split the module.' });
+    expect(hints(sid)).toEqual(['only read the code so far']);
+    add(sid, { kind: 'human', text: 'They ran it', category: 'checked', asked: true });
     expect(hints(sid)).toEqual(['only read the code so far']);
     createRecord(
       db,
@@ -518,16 +526,17 @@ describe("the board's state and the owner's word", () => {
     expect(brief(listRecords(db, session('feature')))).toBeNull();
   });
 
-  test('a check of the owner’s the session recorded: said as recorded, theirs once they say so', () => {
+  test('a check of the owner’s the session reports: said as reported, still waiting for them', () => {
     const sid = session('feature', [
       check('Cart test', { command: 'bun test tests/cart.test.ts' }),
       { kind: 'human', text: 'They removed SAVE15 on staging', category: 'checked', asked: true },
     ]);
     const lines = () => verifiedText(listRecords(db, sid), 'http://x/s/9').split('\n');
-    expect(brief(listRecords(db, sid))).toMatchObject({ state: 'checked', recorded: true });
+    const reported = { state: 'checked', recorded: true, waiting: true };
+    expect(brief(listRecords(db, sid))).toMatchObject(reported);
     expect(lines().slice(-3)).toEqual([
-      'Your word:',
-      '- Recorded: They removed SAVE15 on staging',
+      'Reported as checked by you, until you confirm it on the page:',
+      '- They removed SAVE15 on staging',
       'view: http://x/s/9',
     ]);
     createRecord(
@@ -536,9 +545,54 @@ describe("the board's state and the owner's word", () => {
       { kind: 'human', text: 'Looks right', category: 'checked', asked: false },
       'owner',
     );
-    expect(brief(listRecords(db, sid))?.recorded).toBeUndefined();
-    expect(brief(listRecords(db, sid))).toMatchObject({ state: 'checked' });
+    const own = brief(listRecords(db, sid));
+    expect(own).toMatchObject({ state: 'checked', waiting: false });
+    expect(own?.recorded).toBeUndefined();
     expect(lines()).toContain('- Confirmed: Looks right');
+    // A later report takes nothing from their own word while no newer check passed.
+    add(sid, { kind: 'human', text: 'They saw it again', category: 'checked', asked: true });
+    expect(brief(listRecords(db, sid))?.recorded).toBeUndefined();
+    add(sid, check('Cart test on a phone'), Date.now() + 10);
+    add(
+      sid,
+      { kind: 'human', text: 'They saw it on a phone', category: 'checked', asked: true },
+      Date.now() + 20,
+    );
+    expect(brief(listRecords(db, sid))).toMatchObject(reported);
+  });
+
+  test('the owner confirms the report, or says it is not what they said', async () => {
+    const app = createApp({ db, hub: new ChangeHub(1), webRoot: join(HOME, 'web') });
+    const answer = async (id: string, ownerWord: string) =>
+      (
+        await app.request(`/api/records/${id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ownerWord }),
+        })
+      ).status;
+    const reported = () => {
+      const sid = session('feature', [
+        check('Cart test'),
+        { kind: 'human', text: 'They removed SAVE15', category: 'checked', asked: true },
+      ]);
+      return { sid, id: listRecords(db, sid).find((r) => r.kind === 'human')?.id ?? '' };
+    };
+    const yes = reported();
+    expect(await answer(yes.id, 'confirmed')).toBe(200);
+    const confirmed = brief(listRecords(db, yes.sid));
+    expect(confirmed).toMatchObject({ state: 'checked', waiting: false });
+    expect(confirmed?.recorded).toBeUndefined();
+    expect(verifiedText(listRecords(db, yes.sid), 'x')).toContain(
+      '- Confirmed: They removed SAVE15',
+    );
+    expect(reportAnswers(listRecords(db, yes.sid)).map((r) => r.id)).toEqual([yes.id]);
+
+    const no = reported();
+    expect(await answer(no.id, 'disputed')).toBe(200);
+    expect(brief(listRecords(db, no.sid))).toMatchObject({ state: 'verified', waiting: true });
+    expect(verifiedText(listRecords(db, no.sid), 'x')).not.toContain('SAVE15');
+    expect(reportAnswers(listRecords(db, no.sid)).map((r) => r.id)).toEqual([no.id]);
   });
 
   test('their word alone is no check: the text still asks for one', () => {
@@ -547,8 +601,8 @@ describe("the board's state and the owner's word", () => {
     ]);
     expect(verifiedText(listRecords(db, sid), 'http://x/s/9').split('\n')).toEqual([
       'Verified: nothing recorded yet. Record each check with vitrine verify.',
-      'Your word:',
-      '- Recorded: They saw it on staging',
+      'Reported as checked by you, until you confirm it on the page:',
+      '- They saw it on staging',
       'view: http://x/s/9',
     ]);
   });
