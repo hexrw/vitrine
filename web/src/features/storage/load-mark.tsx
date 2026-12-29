@@ -8,14 +8,17 @@ import { Gauge, OctagonAlert } from 'lucide-react';
 import { useState } from 'react';
 import { machineLoadQuery } from '@/api/machine-load';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { useMode } from '@/hooks/use-mode';
 import { LOAD } from '@/lib/glossary-load';
 import { markLevel } from '@/lib/machine-load';
+import { settingsGroupShows } from '@/lib/modes';
 import { cn } from '@/lib/utils';
 import { MachineLoadView } from './machine-load';
 
 export default function LoadMark({ className }: { className?: string }) {
   const load = useQuery({ ...machineLoadQuery, retry: false }).data?.load;
   const [open, setOpen] = useState(false);
+  const settings = settingsGroupShows('load', useMode().ctx);
   const level = markLevel(load);
   // Open, it stays until it is closed, also when the machine is fine again meanwhile.
   if (!load || !(level || open)) return null;
@@ -53,14 +56,16 @@ export default function LoadMark({ className }: { className?: string }) {
         >
           <p className="px-1 pt-1 font-medium text-sm">{LOAD.title}</p>
           <MachineLoadView />
-          <Link
-            to="/settings"
-            search={{ group: 'load' }}
-            onClick={() => setOpen(false)}
-            className="flex min-h-7 items-center px-1 text-xs pointer-coarse:min-h-11"
-          >
-            {LOAD.settings}
-          </Link>
+          {settings && (
+            <Link
+              to="/settings"
+              search={{ group: 'load' }}
+              onClick={() => setOpen(false)}
+              className="flex min-h-7 items-center px-1 text-xs pointer-coarse:min-h-11"
+            >
+              {LOAD.settings}
+            </Link>
+          )}
         </PopoverContent>
       </Popover>
     </li>

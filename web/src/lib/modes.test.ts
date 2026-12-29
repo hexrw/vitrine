@@ -539,6 +539,8 @@ describe('what the simple mode shows', () => {
       expect(partShows(part, SIMPLE)).toBe(false);
       expect(partShows(part, ADVANCED)).toBe(true);
     }
+    // The machine's load shows only while something is wrong: to everyone.
+    expect(partShows('load', SIMPLE)).toBe(true);
   });
 
   test('an unanswered thing shows in Advanced mode only', () => {

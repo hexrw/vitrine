@@ -560,11 +560,13 @@ export function settingShows(group: string, key: string, ctx: ModeContext): bool
 }
 
 /** Parts of pages the simple mode shows that it leaves out (each reads this, not the mode). */
-export const PARTS: Table<'activity' | 'slot' | 'listView' | 'herdr'> = {
+export const PARTS: Table<'activity' | 'slot' | 'load' | 'listView' | 'herdr'> = {
   // The Activity panel beside a session.
   activity: 'advanced',
   // The heavy slot's mark over the Sessions list and its panel.
   slot: 'advanced',
+  // The machine's load on the rail: there only while something is wrong, which a newcomer must see.
+  load: 'both',
   // The Sessions list's grouping and ordering (its view options).
   listView: 'advanced',
   // Bringing sessions over from herdr (Settings' Sessions group).

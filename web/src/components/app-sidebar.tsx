@@ -672,7 +672,7 @@ export function AppSidebar({
                 {slot && (
                   <RailSlot asked={slotAsked} onAsked={setSlotAsked} className={RAIL_ITEM} />
                 )}
-                <LoadMark className={RAIL_ITEM} />
+                {partShows('load', modes.ctx) && <LoadMark className={RAIL_ITEM} />}
                 <LimitsBadge className={RAIL_ITEM} />
               </Suspense>
               <More
