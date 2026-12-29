@@ -102,6 +102,8 @@ In a browser and on a phone there are none of these.
 - A folder, or a file larger than 10 MB, is added as its path.
 - Drop files on a terminal to type their paths there. Nothing runs until you press Enter.
 
+Rest a dragged file on another session in the list and that session opens, so you can drop it there ([Send a message](../chat/send-a-message.md)).
+
 In a browser a dropped file is always a copy.
 
 ## Attach a picture of a window
