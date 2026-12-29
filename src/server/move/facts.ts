@@ -294,8 +294,9 @@ export function repositoryHere(db: Db, origin: string, near: readonly string[]):
   return null;
 }
 
-const isFree = async (path: string): Promise<boolean> =>
-  !existsSync(path) || (await readdir(path).catch(() => ['a file'])).length === 0;
+/** Whether a folder that is there holds nothing. One that may not be written to is not looked into. */
+const isEmpty = async (path: string): Promise<boolean> =>
+  canBeMade(path) && (await readdir(path).catch(() => ['a file'])).length === 0;
 
 /** The folder as the person typed it: whole, or from the home folder. */
 export function typedFolder(typed: string): string {
@@ -322,7 +323,8 @@ async function folderState(
   post: Signpost | null,
 ): Promise<TargetFacts['folder']['state']> {
   const left = post?.left ?? null;
-  if (await isFree(path)) return canBeMade(path) ? 'free' : 'shut';
+  if (!existsSync(path)) return canBeMade(path) ? 'free' : 'shut';
+  if (await isEmpty(path)) return 'free';
   if (left !== null && realFolder(path) === left.top) {
     if (left.kind === 'git') return (await asLeft(path, left, ask.session)) ? 'left' : 'changed';
     try {
