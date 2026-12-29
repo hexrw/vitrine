@@ -5,16 +5,21 @@
 //   routine add NAME [--at WHEN [--repeat RULE]] [--cwd DIR] (--command LINE | --prompt-file FILE|-)
 //   routine edit NAME [the same options]
 //   routine propose NAME [--at WHEN [--repeat RULE]] [--cwd DIR] [--prompt-file FILE|-]
+//   routine result failed|done|nothing [WHY]
 // It writes its rows itself, as `vitrine remind` does; the server's clock runs them (Run now is an
 // entry the next tick takes). Inside a Claude Code session ($CLAUDE_CODE_SESSION_ID or
-// $VITRINE_TERMINAL) only list, show, history and propose are allowed: a session may propose a
-// routine, never make, change, run or resume one, and never one that runs a command. Exit codes:
+// $VITRINE_TERMINAL) only list, show, history, propose and result are allowed: a session may propose a
+// routine, never make, change, run or resume one, and never one that runs a command; a check it
+// proposes runs once the owner accepted it. result is for the session of a run, about that run
+// alone. Exit codes:
 // 0 done, 2 refused (inside a session, a cap), 1 otherwise.
 import { readFileSync } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
 import { open } from '../core/db.ts';
+import { TERMINAL_ENV } from '../core/hosted.ts';
 import { projectHolding } from '../core/hosted-rows.ts';
 import { raiseNotification } from '../core/inbox.ts';
+import { clip, redact } from '../core/redact.ts';
 import { timePrefs } from '../core/reminders.ts';
 import {
   createRoutine,
@@ -23,7 +28,9 @@ import {
   listRoutines,
   type NewRoutine,
   NOTIFY,
+  noteRunData,
   openRoutineRuns,
+  ownRun,
   pauseRoutine,
   proposalRefusal,
   queueRunNow,
@@ -39,6 +46,8 @@ import {
 import { getSettings } from '../core/settings.ts';
 import { homeRelative } from '../core/start.ts';
 import { parseRepeat, parseTimePhrase, type Repeat } from '../shared/repeat.ts';
+import { CHECK_SECONDS, CHECK_SECONDS_MAX, pausedItself } from '../shared/routine-check.ts';
+import { readUntil } from '../shared/routine-when.ts';
 import {
   CLAUDE_DEFAULT,
   EFFORTS,
@@ -48,9 +57,13 @@ import {
 } from '../shared/start-options.ts';
 import { whenText } from '../shared/time-format.ts';
 import type {
+  RoutineCheck,
   RoutineMissed,
   RoutineNotify,
   RoutinePermissionMode,
+  RoutineRunView,
+  RoutineSaid,
+  RoutineView,
   RoutineWhen,
   StartEffort,
 } from '../shared/types.ts';
@@ -70,10 +83,14 @@ const ACTIONS = [
   'add',
   'edit',
   'propose',
+  'result',
 ] as const;
 type Action = (typeof ACTIONS)[number];
 /** What a command run inside a session may do. */
-const IN_SESSION: readonly Action[] = ['list', 'show', 'history', 'propose'];
+const IN_SESSION: readonly Action[] = ['list', 'show', 'history', 'propose', 'result'];
+/** What a run's session may say came of it. */
+const RESULTS: readonly RoutineSaid[] = ['failed', 'done', 'nothing'];
+const WHY_CHARS = 500;
 
 const OWNER_ONLY =
   'Inside a Claude Code session a routine can only be proposed (vitrine routine propose): making, changing, running and resuming one are for the owner, on the Routines page or in their own terminal.';
@@ -162,11 +179,65 @@ const num = (input: Input, name: string) => {
   return n;
 };
 
+/** The check the options give: null to take it away; undefined when none of them is there. */
+function checkOf(input: Input, before: RoutineCheck | null): RoutineCheck | null | undefined {
+  const command = input.str('check');
+  const seconds = num(input, 'check-seconds');
+  const nothingExit = num(input, 'check-nothing');
+  if (input.flag('no-check')) return null;
+  if (command === undefined && seconds === undefined && nothingExit === undefined) return undefined;
+  if (command === undefined && !before)
+    die('--check-seconds and --check-nothing need --check, the command line itself', 1);
+  return {
+    // Another command is another check: what the one before it named does not hold for it.
+    ...(command === undefined ? before : {}),
+    command: command ?? before?.command ?? '',
+    ...(seconds === undefined ? {} : { seconds }),
+    ...(nothingExit === undefined ? {} : { nothingExit }),
+  };
+}
+
+/** When it ends: `none` for never; undefined when it is not named. */
+function untilOf(input: Input, now: number): number | null | undefined {
+  const text = input.str('until');
+  if (text === undefined) return undefined;
+  if (text.trim().toLowerCase() === 'none') return null;
+  const read = readUntil(text, now);
+  return 'error' in read ? die(`--until: ${read.error}`, 1) : read.at;
+}
+
+/** The most runs it has: `none` for no such end. */
+function maxRunsOf(input: Input): number | null | undefined {
+  return input.str('max-runs')?.trim().toLowerCase() === 'none' ? null : num(input, 'max-runs');
+}
+
+/** The lines of `show` on a check, and on its end. */
+function moreLines(v: RoutineView, when: (ms: number) => string): string[] {
+  const c = v.check;
+  const nothing = c?.nothingExit ? `exit ${c.nothingExit}` : 'exit 1 to 99';
+  const runs = v.maxRuns ? `at most ${v.maxRuns} runs (${v.ran ?? 0} so far)` : null;
+  const ends = [v.until ? `until ${when(v.until)}` : null, runs].filter(Boolean).join(', ');
+  return [
+    ...(c
+      ? [
+          `  Runs this check first, at most ${c.seconds} s; ${nothing} is nothing to do:`,
+          ...c.command.split('\n').map((line) => `    ${line}`),
+        ]
+      : []),
+    ...(ends ? [`  Ends: ${ends}.`] : []),
+  ];
+}
+
+/** An outcome as the command says it. */
+const outcomeWord = (outcome: RoutineRunView['outcome']): string =>
+  outcome === 'nothing' ? 'nothing to do' : outcome;
+
 /** The fields the options give, for add, edit and propose. */
 async function fieldsOf(
   input: Input,
   now: number,
   promptRequired: boolean,
+  before: RoutineCheck | null = null,
 ): Promise<Partial<NewRoutine>> {
   const command = input.str('command');
   const cwdText = input.str('cwd');
@@ -195,6 +266,9 @@ async function fieldsOf(
     maxRunsPerDay: num(input, 'runs-per-day'),
     timeoutMinutes: num(input, 'timeout'),
     keepRuns: num(input, 'keep'),
+    check: checkOf(input, before),
+    until: untilOf(input, now),
+    maxRuns: maxRunsOf(input),
   };
 }
 
@@ -220,7 +294,7 @@ async function routine(input: Input): Promise<void> {
           );
         for (const r of all) {
           const next = r.nextAt ? `next ${whenText(r.nextAt, prefs, now)}` : 'no time to come';
-          const last = r.lastRun ? `, last ${r.lastRun.outcome}` : '';
+          const last = r.lastRun ? `, last ${outcomeWord(r.lastRun.outcome)}` : '';
           console.log(
             `${r.id}  ${r.name}  ${r.action === 'run' ? 'script' : 'session'}  ${r.whenText}  ${r.state}  ${next}${last}`,
           );
@@ -231,7 +305,7 @@ async function routine(input: Input): Promise<void> {
         const v = view(routineOf(db, name));
         if (json) return void console.log(JSON.stringify(v, null, 2));
         console.log(
-          `${v.name} (${v.id}), ${v.state}${v.pausedWhy === 'failures' ? ' by itself after failures' : ''}`,
+          `${v.name} (${v.id}), ${v.state}${pausedItself(v.pausedWhy) ? (v.pausedWhy === 'blocked' ? ' by itself: it cannot run' : ' by itself after failures') : ''}`,
         );
         console.log(
           `  ${v.action === 'run' ? `Runs: ${v.command}` : `Starts a session (${v.sessionMode}) with: ${(v.prompt ?? '').split('\n')[0]}`}`,
@@ -239,6 +313,7 @@ async function routine(input: Input): Promise<void> {
         console.log(
           `  In ${v.cwd}. ${v.whenText}${v.nextAt ? `, next ${whenText(v.nextAt, prefs, now)}` : ''}. When missed: ${v.missed}.`,
         );
+        for (const line of moreLines(v, (ms) => whenText(ms, prefs, now))) console.log(line);
         if (v.action === 'start') {
           const own = lenientStartOptions({ permissionMode: v.permissionMode, effort: v.effort });
           console.log(
@@ -256,7 +331,7 @@ async function routine(input: Input): Promise<void> {
         const last = v.lastRun;
         if (last)
           console.log(
-            `  Last run: ${whenText(last.startedAt ?? last.dueAt, prefs, now)}, ${last.outcome}${last.result ? `: ${last.result}` : ''}`,
+            `  Last run: ${whenText(last.startedAt ?? last.dueAt, prefs, now)}, ${outcomeWord(last.outcome)}${last.result ? `: ${last.result}` : ''}`,
           );
         return;
       }
@@ -271,9 +346,11 @@ async function routine(input: Input): Promise<void> {
               ? ` exit ${x.exitCode}`
               : x.sessionId
                 ? ` session ${x.sessionId}`
-                : '';
+                : x.check
+                  ? ` check exit ${x.check.exit ?? 'none'}`
+                  : '';
           console.log(
-            `${whenText(x.startedAt ?? x.dueAt, prefs, now)}  ${x.outcome}${what}${x.why ? `  ${x.why}` : ''}${x.result ? `  ${x.result}` : ''}`,
+            `${whenText(x.startedAt ?? x.dueAt, prefs, now)}  ${outcomeWord(x.outcome)}${what}${x.why ? `  ${x.why}` : ''}${x.result ? `  ${x.result}` : ''}`,
           );
         }
         return;
@@ -311,6 +388,32 @@ async function routine(input: Input): Promise<void> {
         const v = view(done.routine);
         console.log(
           `Skipped the next run of ${v.name}${v.skippedAt ? ` (${whenText(v.skippedAt, prefs, now)})` : ''}: ${v.nextAt ? `next ${whenText(v.nextAt, prefs, now)}` : 'no time to come'}.`,
+        );
+        return;
+      }
+      case 'result': {
+        const result = RESULTS.find((x) => x === name);
+        if (!result) die(`say how the run went: ${RESULTS.join(', ')}, then why in quotes`, 1);
+        if (!insideSession())
+          die(
+            'result is for the session of a routine’s run, about that run; you see its runs with vitrine routine history',
+            EXIT_REFUSED,
+          );
+        const run = ownRun(db, {
+          hostedId: process.env[TERMINAL_ENV] || null,
+          sessionId: sessionOf(),
+        });
+        if (!run)
+          die(
+            'No routine’s run is under way in this session: there is nothing to say.',
+            EXIT_REFUSED,
+          );
+        const why = clip(redact((input.str('why') ?? '').replace(/\s+/g, ' ').trim()), WHY_CHARS);
+        if (result === 'failed' && !why)
+          die('say why it failed: vitrine routine result failed "the login expired"', 1);
+        noteRunData(db, run.id, { said: { result, why: why || null, at: now } });
+        console.log(
+          `Noted for this run: ${outcomeWord(result)}${why ? `, ${why}` : ''}. It is the run’s result once your turn ends.`,
         );
         return;
       }
@@ -357,6 +460,9 @@ async function routine(input: Input): Promise<void> {
           maxRunsPerDay: f.maxRunsPerDay,
           timeoutMinutes: f.timeoutMinutes,
           keepRuns: f.keepRuns,
+          check: f.check,
+          until: f.until,
+          maxRuns: f.maxRuns,
           createdBy: proposing ? 'session' : 'owner',
           createdByRef: proposing ? sid : null,
           createdVia: 'command',
@@ -371,7 +477,7 @@ async function routine(input: Input): Promise<void> {
             raiseNotification(db, {
               kind: 'routine-proposed',
               title: `Routine proposed: ${v.name}`,
-              body: `${v.whenText}, in ${v.cwd}. A session proposed it; nothing runs until you accept it on the Routines page.\n\n${(v.prompt ?? '').slice(0, 500)}`,
+              body: `${v.whenText}, in ${v.cwd}. A session proposed it; nothing runs until you accept it on the Routines page.${v.check ? `\n\nIt runs this check first, by itself and with your rights:\n${v.check.command}` : ''}\n\n${(v.prompt ?? '').slice(0, 500)}`,
               key: `routine-proposed:${v.id}`,
               about: { type: 'routine', id: v.id },
             });
@@ -390,7 +496,7 @@ async function routine(input: Input): Promise<void> {
       }
       case 'edit': {
         const r = routineOf(db, name);
-        const f = await fieldsOf(input, now, false);
+        const f = await fieldsOf(input, now, false, view(r).check ?? null);
         const rename = input.str('rename');
         const done = editRoutine(
           db,
@@ -427,14 +533,24 @@ export const ROUTINE: CommandSpec[] = [
         'environment, a deadline. --at "every weekday 9", "mon 9" with --repeat weekly, or a single time; no ' +
         '--at is on demand (run). The prompt comes from --prompt-file FILE or standard input; {date} and ' +
         '{last_run} in it are filled in.',
+      'A check decides whether a session starts at all, with no model: --check "gh pr list | grep -q ." ' +
+        `runs first, as you and with nobody there, at most --check-seconds (${CHECK_SECONDS}). Exit 0 starts the ` +
+        'session, which is given what the check printed, as data; exit 1 to 99 (or the one --check-nothing ' +
+        'names) is nothing to do, and nothing starts; 100 and more, or its time limit, is a failed run.',
+      'An end: --until "15 jan" and --max-runs 5 finish the routine, once and for all; edit with a later one ' +
+        '(or none) takes it up again.',
       'list, show and history read; run (now, within the day’s caps), pause, resume, skip (its next time ' +
         'only), add and edit are the ' +
-        'owner’s, in their own terminal. Inside a Claude Code session only list, show, history and propose ' +
-        'work: propose records a routine the owner accepts or dismisses on the Routines page; it runs nothing ' +
-        'by itself and never runs a command.',
+        'owner’s, in their own terminal. Inside a Claude Code session only list, show, history, propose and ' +
+        'result work: propose records a routine the owner accepts or dismisses on the Routines page, with its ' +
+        'check in full; it runs nothing by itself and never runs a command.',
+      'result, from the session of a routine’s run, says what came of that run: failed "why" counts it as ' +
+        'failed, nothing says there was nothing to do; without it a run whose turn ended is done.',
       'Limits (Settings, Scheduling): routine runs a day, the longest run and its spend, the longest script ' +
         'run, the day’s spend of all scheduled work, the scheduled work at once, and the switch that stops ' +
-        'every scheduled start. Three failed or limited runs in a row pause a routine.',
+        'every scheduled start. Three failed or limited runs in a row pause a routine; a failure that cannot pass ' +
+        '(its folder or its command is gone, a login) pauses it at once, and one that passes by itself (the ' +
+        'network, an overload, a plan limit) is tried once more and not counted.',
       'Exit status: 0 done, 2 refused (inside a session, or a cap), 1 anything else.',
     ],
     args: [
@@ -442,8 +558,9 @@ export const ROUTINE: CommandSpec[] = [
       {
         name: 'name',
         count: '?',
-        help: 'the routine’s name (or id); for add and propose, its new name',
+        help: 'the routine’s name (or id); for add and propose, its new name; for result, failed, done or nothing',
       },
+      { name: 'why', count: '?', help: 'for result: why, in one line' },
     ],
     options: [
       {
@@ -476,6 +593,37 @@ export const ROUTINE: CommandSpec[] = [
         type: 'string',
         metavar: 'LINE',
         help: 'a script routine’s command line (owner only)',
+      },
+      {
+        name: 'check',
+        type: 'string',
+        metavar: 'LINE',
+        help: 'a command line that decides whether the session starts: 0 yes, 1 to 99 nothing to do, 100 and more failed',
+      },
+      {
+        name: 'check-seconds',
+        type: 'string',
+        metavar: 'N',
+        help: `how long the check may take (${CHECK_SECONDS}, at most ${CHECK_SECONDS_MAX})`,
+      },
+      {
+        name: 'check-nothing',
+        type: 'string',
+        metavar: 'EXIT',
+        help: 'the one exit that means nothing to do; any other is a failure (grep: 1)',
+      },
+      { name: 'no-check', type: 'boolean', help: 'with edit: its session starts each time again' },
+      {
+        name: 'until',
+        type: 'string',
+        metavar: 'DATE',
+        help: 'its last day, "15 jan" or 2027-01-15 (none: no end)',
+      },
+      {
+        name: 'max-runs',
+        type: 'string',
+        metavar: 'N',
+        help: 'at most this many runs from now, then it is finished (none: no end)',
       },
       {
         name: 'continued',
@@ -540,6 +688,8 @@ export const ROUTINE: CommandSpec[] = [
       'vitrine routine add "Daily review" --at "every weekday 9" --cwd ~/Work/shop --prompt-file review.md',
       'vitrine routine add "Nightly backup" --at "every day 2:00" --cwd ~/Work/shop --command "./scripts/backup.sh"',
       'vitrine routine propose "Weekly dependency check" --at "every mon 9" <<\'EOF\'\nList outdated dependencies and open one pull request per major update.\nEOF',
+      'vitrine routine add "Triage" --at "every day 8:00" --prompt-file triage.md --check "gh issue list --search created:>=@yesterday | grep ." --check-nothing 1',
+      'vitrine routine result failed "the staging login expired"',
       'vitrine routine list',
       'vitrine routine run "Daily review"',
       'vitrine routine skip "Daily review"',

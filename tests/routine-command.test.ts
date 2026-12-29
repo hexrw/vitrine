@@ -1,12 +1,12 @@
 // `vitrine routine` (src/cli/routine.ts): the owner adds a session routine (prompt on standard
 // input) and a script routine, lists, shows, runs now (an entry the next tick takes), pauses,
-// resumes, edits and reads the history; inside a session only list, show, history and propose work,
-// a proposal runs nothing and can never run a command.
+// resumes, edits and reads the history; inside a session only list, show, history, propose and result
+// work: a proposal runs nothing and can never run a command, and a result is of the session's own run.
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type Db, open } from '../src/core/db.ts';
-import { addRoutineRun, findRoutine } from '../src/core/routines.ts';
+import { addRoutineRun, findRoutine, getRoutineRun, runData } from '../src/core/routines.ts';
 import { forRuns, makeCli } from './run-cli.ts';
 
 const SID = 'routine-session-0001';
@@ -171,6 +171,10 @@ describe('vitrine routine', () => {
       ['resume', 'Nightly backup'],
       ['skip', 'Nightly backup'],
       ['edit', 'Nightly backup', '--timeout', '1'],
+      // Nor a check, on a routine that is there or a new one.
+      ['add', 'X', '--check', 'true'],
+      ['edit', 'Morning review', '--check', 'true'],
+      ['edit', 'Morning review', '--no-check'],
     ]) {
       const r = await asSession(args, 'a prompt');
       expect(r.code).toBe(2);
@@ -222,6 +226,96 @@ describe('vitrine routine', () => {
     }
     expect(findRoutine(db, 'Freer')).toBe('none');
   });
+
+  test(
+    'a check and an end: added, shown, changed and taken away',
+    async () => {
+      const add = await asOwner(
+        ['add', 'Triage', '--at', 'every day 8:00', '--check', 'ls new | grep .'].concat([
+          '--check-nothing',
+          '1',
+          '--until',
+          '15 jan',
+          '--max-runs',
+          '5',
+        ]),
+        'Sort the new ones.',
+      );
+      expect(add.err).toBe('');
+      expect(add.code).toBe(0);
+      const shown = (await asOwner(['show', 'Triage'])).out;
+      expect(shown).toContain(
+        '\n  Runs this check first, at most 30 s; exit 1 is nothing to do:\n    ls new | grep .\n',
+      );
+      expect(shown).toMatch(/\n {2}Ends: until .*15 Jan.*, at most 5 runs \(0 so far\)\.\n/);
+      expect((await asOwner(['edit', 'Triage', '--check-seconds', '60'])).code).toBe(0);
+      expect((await asOwner(['show', 'Triage'])).out).toContain('at most 60 s; exit 1 is');
+      const refused = await asOwner(['edit', 'Triage', '--check', 'rm -rf new']);
+      expect(refused.code).toBe(1);
+      expect(refused.err).toContain('which Vitrine never runs by itself');
+      const none = ['--no-check', '--until', 'none', '--max-runs', 'none'];
+      expect((await asOwner(['edit', 'Triage', ...none])).code).toBe(0);
+      const r = findRoutine(db, 'Triage');
+      expect(typeof r === 'string' ? r : r.options).toBeNull();
+      db.sqlite.query("DELETE FROM routines WHERE name = 'Triage'").run();
+    },
+    forRuns(7),
+  );
+
+  test(
+    'a session proposes a check: the owner reads all of it before anything runs',
+    async () => {
+      const check = `gh pr list --search "${'label:x '.repeat(80)}" | grep .`;
+      const p = await asSession(['propose', 'Checked', '--check', check], 'Review them.');
+      expect(p.err).toBe('');
+      const r = findRoutine(db, 'Checked');
+      expect(r).toMatchObject({ state: 'proposed', createdBy: 'session' });
+      const told = db.sqlite
+        .query("SELECT body FROM notifications WHERE key = 'routine-proposed:' || ?")
+        .get(typeof r === 'string' ? r : r.id) as { body: string };
+      expect(told.body).toContain(`with your rights:\n${check}\n`);
+      const never = await asSession(['propose', 'Bad', '--check', 'sudo true'], 'Do it.');
+      expect(never.code).toBe(1);
+      expect(findRoutine(db, 'Bad')).toBe('none');
+    },
+    forRuns(2),
+  );
+
+  test(
+    'result: the session of a run says what came of it, about that run alone',
+    async () => {
+      const r = findRoutine(db, 'Morning review');
+      if (typeof r === 'string') throw new Error(r);
+      const start = (sessionId: string) =>
+        addRoutineRun(db, {
+          routineId: r.id,
+          trigger: 'now',
+          dueAt: Date.now(),
+          startedAt: Date.now(),
+          outcome: 'running',
+          sessionId,
+        });
+      const other = start('another-session');
+      const nobody = await asSession(['result', 'failed', 'x']);
+      expect(nobody.code).toBe(2);
+      expect(nobody.err).toContain('No routine’s run is under way in this session');
+      const own = start(SID);
+      expect((await asSession(['result', 'failed'])).err).toContain('say why it failed');
+      const said = await asSession(['result', 'failed', 'the login\n expired']);
+      expect(said.err).toBe('');
+      expect(said.out).toContain('Noted for this run: failed, the login expired.');
+      expect(runData(getRoutineRun(db, own.id) ?? own).said).toMatchObject({
+        result: 'failed',
+        why: 'the login expired',
+      });
+      expect(runData(getRoutineRun(db, other.id) ?? other)).toEqual({});
+      expect((await asSession(['result', 'perfect'])).code).toBe(1);
+      const owner = await asOwner(['result', 'done']);
+      expect(owner.code).toBe(2);
+      db.sqlite.query("DELETE FROM routine_runs WHERE outcome = 'running'").run();
+    },
+    forRuns(5),
+  );
 
   test(
     'a session proposes from a file of its working folder alone; the owner adds from any',
