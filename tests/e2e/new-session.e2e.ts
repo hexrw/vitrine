@@ -564,10 +564,15 @@ test('resuming: the project chosen above lists its sessions, a ticket found in a
     await search.fill('spring catalog with last year');
     const title = dialog.locator('[data-resume-title]').filter({ hasText: long });
     await expect(title).toBeVisible();
-    const lines = await title.evaluate((el) => ({
-      cut: el.scrollHeight - el.clientHeight,
-      count: Math.round(el.clientHeight / Number.parseFloat(getComputedStyle(el).lineHeight)),
-    }));
+    const lines = await title.evaluate((el) => {
+      const words = el.closest('[data-line-words]') as Element;
+      return {
+        cut: words.scrollHeight - words.clientHeight,
+        count: Math.round(
+          words.clientHeight / Number.parseFloat(getComputedStyle(words).lineHeight),
+        ),
+      };
+    });
     expect(lines.cut).toBeLessThanOrEqual(1);
     expect(lines.count).toBe(2);
     await search.fill('');
