@@ -1348,6 +1348,10 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
     box-shadow: inset 0 0 0 1px var(--ring);
   }
 }
+/* The needs-you panel's bar and the session's card under it stand on one ground (panel-page.tsx). */
+[data-over-card] {
+  border-bottom-color: transparent;
+}
 /* A phone's list page opens with its name, large, on the list's own ground: no line under the bar,
    and what else the bar holds at its right (features/terminal/list-controls.tsx has the same). */
 :where(html[data-phone] [data-app-header]:has([data-large-name])) {

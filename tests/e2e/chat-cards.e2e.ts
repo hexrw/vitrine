@@ -562,8 +562,11 @@ test('the needs-you panel: what waits one at a time, by its keys alone, at 420 p
   await expect.poll(async () => (await under()).gap).toBeLessThanOrEqual(16);
   await page.setViewportSize({ width: 420, height: 560 });
   await expect.poll(async () => Math.round((await under()).foot)).toBe(560);
-  // A 40 px bar, the card, a 48 px foot.
+  // A 40 px bar, the session's card as in the list, what it asks, a 48 px foot.
   expect((await panel.locator('header').boundingBox())?.height).toBe(40);
+  const who = panel.locator('[data-panel-session]');
+  expect((await who.boundingBox())?.height).toBe(52);
+  await expect(who.locator('[data-session-icon]')).toBeVisible();
   expect((await panel.locator('footer').boundingBox())?.height).toBe(48);
 
   const held = panel.locator('[data-panel-card]');
