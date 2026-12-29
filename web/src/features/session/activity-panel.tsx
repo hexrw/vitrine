@@ -39,7 +39,7 @@ function Capped<T>({
   );
 }
 
-const ROW = 'flex min-w-0 items-baseline gap-3 py-1.5 text-sm';
+const ROW = 'flex min-w-0 items-baseline gap-3 py-2 text-sm';
 const WHEN = 'w-28 shrink-0 text-muted-foreground text-xs tabular-nums';
 
 const STATUS_CLASS = {
