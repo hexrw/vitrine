@@ -19,7 +19,7 @@ import { base } from './vault.ts';
 
 /** Why a session moves none, itself included: it would send its work to another computer. */
 const OWNER_MOVES =
-  'only the owner moves a session: with Move to in its menu, or with vitrine session move outside a Claude Code session';
+  'only the owner moves a session: with vitrine session move outside a Claude Code session';
 const LOOK_MS = 700;
 
 /** Either answer of a session's move: the plan is null when none was asked for. */
