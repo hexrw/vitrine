@@ -540,7 +540,7 @@ export function Overview({
         {/* What it is, said by a machine: one line, wrapped where it does not fit. */}
         <div
           data-answer-facts=""
-          className="fact mt-1 flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1"
+          className="fact mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1"
         >
           {waiting ? (
             <NeedsBadge
@@ -578,7 +578,7 @@ export function Overview({
               {cost}
             </span>
           )}
-          <CacheMark cache={session.cache} words className="phone:hidden" />
+          <CacheMark cache={session.cache} className="phone:hidden" />
           <HeavyMark heavy={session.heavy} />
         </div>
         <ThreadLine
@@ -671,12 +671,7 @@ function WaitingBlock({
     actions > 0 ? count(actions, 'action item', 'action items') : null,
   ].filter((c) => c !== null);
   return (
-    <CardFrame
-      as="section"
-      tone="waiting"
-      aria-labelledby="waiting-title"
-      className="gap-2.5 text-sm"
-    >
+    <CardFrame as="section" tone="waiting" aria-labelledby="waiting-title" className="text-sm">
       <h2 id="waiting-title" className="type-section">
         {NEEDS_YOU}
         {counts.length > 0 && (

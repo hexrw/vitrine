@@ -23,7 +23,7 @@ import { menuIn } from '@/lib/modes';
 import { sessionEnded, settledText, todoSessionTitle } from '@/lib/todo';
 import { type TodoAction, todoMenu } from '@/lib/todo-menu';
 import { cn } from '@/lib/utils';
-import { Source, TODO_ICONS, TodoBody } from './todo-parts';
+import { Source, TODO_ICONS, TodoBody, Where } from './todo-parts';
 import type { TodoRunner } from './todo-run';
 
 export { Source, TODO_ICONS, todoSessionTitle as sessionLabel };
@@ -107,7 +107,7 @@ export function TodoRow({
         aria-labelledby={open ? titleId : undefined}
         aria-label={open ? undefined : r.text}
         // Under a line of the home pane, which has the list's own padding, the rest starts at its words.
-        className={cn('group/row', !line && 'px-4 py-3.5 sm:px-5')}
+        className={cn('group/row', !line && 'py-2.5 first:pt-0 last:pb-0')}
         {...menu.triggers(item)}
       >
         {line && (
@@ -128,8 +128,8 @@ export function TodoRow({
             </p>
           )}
           <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
-            <div className="grid min-w-0 flex-[1_1_18rem] gap-1">
-              <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground text-xs">
+            <div className="grid min-w-0 flex-[1_1_18rem] gap-0.5">
+              <p className="order-last flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground text-xs">
                 <span>{r.kind === 'action' ? ACTION_KIND[r.actionKind] : QUESTION}</span>
                 {r.kind === 'action' && r.to && <span>to {r.to}</span>}
                 {settled && r.closedAt !== null && (
@@ -138,8 +138,9 @@ export function TodoRow({
                   </span>
                 )}
                 {ended && <span>{SESSION_ENDED}</span>}
+                {r.kind === 'action' && r.where && <Where where={r.where} />}
               </p>
-              <h3 id={titleId} className="break-words type-card-title leading-6">
+              <h3 id={titleId} className="break-words type-card-title">
                 {r.text}
               </h3>
             </div>
@@ -164,6 +165,7 @@ export function TodoRow({
             view={view}
             now={now}
             onHome={place === 'home'}
+            where={false}
             history={history}
             onHistory={() => setHistory((on) => !on)}
           />

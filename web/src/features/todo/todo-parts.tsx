@@ -256,6 +256,7 @@ export function TodoBody({
   view,
   now,
   onHome = false,
+  where = true,
   actions,
   history,
   onHistory,
@@ -264,6 +265,8 @@ export function TodoBody({
   view: TodoView;
   now: number;
   onHome?: boolean;
+  /** Where to do it; false where the line of its kind says it already. */
+  where?: boolean;
   actions?: ReactNode;
   history: boolean;
   onHistory: () => void;
@@ -274,7 +277,7 @@ export function TodoBody({
   const asks = r.kind === 'question' && r.state === 'open';
   return (
     <>
-      {r.kind === 'action' && r.where && (
+      {where && r.kind === 'action' && r.where && (
         <p className="flex min-w-0 text-sm">
           <Where where={r.where} />
         </p>

@@ -85,7 +85,7 @@ export function PinButton({ session }: { session: Session }) {
     <Tooltip>
       <TooltipTrigger asChild>
         <Button
-          variant={pinned ? 'secondary' : 'outline'}
+          variant={pinned ? 'secondary' : 'ghost'}
           size="sm"
           data-pin-session=""
           aria-pressed={pinned}
@@ -297,7 +297,7 @@ export function SessionMenu({
       <Tooltip>
         <TooltipTrigger asChild>
           <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="icon-sm" aria-label="More for this session">
+            <Button variant="ghost" size="icon-sm" aria-label="More for this session">
               <Ellipsis aria-hidden="true" />
             </Button>
           </DropdownMenuTrigger>
