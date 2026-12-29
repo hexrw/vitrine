@@ -3,7 +3,7 @@ title: Open Vitrine in its own window
 summary: Add the desktop app, a window of its own for Vitrine, with what waits on you in the menu bar, a panel you open from any program with a shortcut, notifications you can answer, and a session's folder in your own editor or terminal.
 section: Start here
 order: 120
-keywords: [desktop app, native app, mac app, linux app, own window, dock, launcher, without a browser, vitrine is not running, start vitrine, close window, quit, menu bar, tray icon, badge, number, needs you panel, floating panel, shortcut, hotkey, global shortcut, wayland, vitrine link, deep link, notifications, notify, allow, deny, turn on notifications, system settings, focus, open in editor, open in vs code, open in zed, open in terminal, show in finder, reveal, file manager, open folder, drag and drop, drop a file, path of a file, start at login, autostart, session opens a page, open url, open browser, allow list, let a session open, vitrine system]
+keywords: [desktop app, applescript, osascript, jxa, shortcuts, automation, script, d-bus, dbus, saved action, native app, mac app, linux app, own window, dock, launcher, without a browser, vitrine is not running, start vitrine, close window, quit, menu bar, tray icon, badge, number, needs you panel, floating panel, shortcut, hotkey, global shortcut, wayland, vitrine link, deep link, notifications, notify, allow, deny, turn on notifications, system settings, focus, open in editor, open in vs code, open in zed, open in terminal, show in finder, reveal, file manager, open folder, drag and drop, drop a file, path of a file, start at login, autostart, session opens a page, open url, open browser, allow list, let a session open, vitrine system]
 since: 2026-12
 ---
 
@@ -98,6 +98,26 @@ A question nobody answers goes after 12 hours, or when the session ends. While y
 **Settings**, **Desktop app** lists **What sessions may do here**. **Remove** takes a line away, and the session asks again. A line you have not needed for 30 days goes by itself. **What sessions asked for** under it is the whole list, with what became of each.
 
 A session cannot ask to type or click in your programs, to read your screen, clipboard or passwords, or to open Vitrine itself. On a phone you see that something waits, and answer at the computer.
+
+## Save an action of your own
+
+An action is a script or a command of yours that Vitrine runs when you press **Run**: an AppleScript, a JavaScript for Automation or a Shortcut on a Mac, a D-Bus call on Linux, or a command on either.
+
+1. Open **Settings**, **Desktop app** and find **Actions**. Press **New action**, or open **Examples** and press **Look** on one.
+2. Give it a name, choose the kind and write the text. The line above the text says how that kind is written.
+3. If it needs a value each time, such as a folder, press **Add an input**. There can be three.
+4. Press **Test**. It runs the text for real, and an input you leave empty gets a made-up value.
+5. Press **Save**. **Run** beside the action runs it from then on, and shows what it answered.
+
+It runs as you, with all you may do on this computer, and is stopped after a minute. Save only what you have read and understand. The app has to be open.
+
+On a Mac, the first time an action controls another program, the system asks whether Vitrine may. Allow it, or the action fails. If you refused, open System Settings, Privacy & Security, Automation and turn it on under Vitrine. After an update that rebuilt the app, the system asks again.
+
+### Let sessions ask for it
+
+Turn on **Sessions may ask for it** on the action. Every session then sees its name and its inputs, not its text, and can ask you to run it. You see the name and every value, and answer as for a page or a folder. If you allow it for a session or a project, it runs without a question until you change its text, turn this off or remove the line under **What sessions may do here**. While you are away it waits, unless you turn on **Also while I am away**.
+
+An action that types or clicks in other programs, or is about passwords or administrator's rights, cannot be turned on for sessions. You can still run it yourself.
 
 ## Drop a file on a session
 
