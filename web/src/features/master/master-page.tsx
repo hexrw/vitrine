@@ -48,7 +48,7 @@ import { useNow } from '@/hooks/use-now';
 import { usePhoneLayout } from '@/hooks/use-phone';
 import { MASTER } from '@/lib/glossary';
 import { CHECKIN_TEXT, MASTER_TEXT, MEMORY_TEXT } from '@/lib/glossary-master';
-import { actsSwitchOn, boxNote, cannotSend, money, repliesUnder, submitOf } from '@/lib/master';
+import { actsSwitchOn, cannotSend, money, repliesUnder, submitOf } from '@/lib/master';
 import { checkInLine } from '@/lib/master-checkins';
 import { MASTER_DRAFT, masterBox } from '@/lib/prompt-box';
 import { cn } from '@/lib/utils';
@@ -302,15 +302,6 @@ export function MasterPage(): ReactNode {
           chat; less the line under the bar where the simple mode hides the page (hidden-page-line.tsx). */}
       <ConversationColumn className="flex min-h-[calc(100dvh-var(--bar-h)-3.75rem-var(--hidden-line,0px))] flex-col gap-4 phone:min-h-[calc(100dvh-var(--phone-bar)-env(safe-area-inset-top)-var(--bar-h)-2rem-var(--hidden-line,0px))]!">
         <PageTitle>{MASTER_TEXT.title}</PageTitle>
-        {!actsOn && (
-          <p role="status" className="flex items-center text-sm">
-            <span className="grid w-[var(--chat-gutter,1.75rem)] shrink-0 place-items-center">
-              <StateShape shape="asleep" />
-            </span>
-            {MASTER_TEXT.actsOff}
-          </p>
-        )}
-
         {messages.length === 0 && state && (
           <>
             <EmptyState text={MASTER_TEXT.empty} className="pl-[var(--chat-gutter,1.75rem)]">
@@ -355,9 +346,9 @@ export function MasterPage(): ReactNode {
               {MASTER_TEXT.watching(state.watching.length)}
             </p>
           )}
-          {(error || offline || (boxNote(blocked) && !answering)) && (
+          {(error || offline || (blocked && !answering)) && (
             <p role="status" className="pl-[var(--chat-gutter,1.75rem)] text-waiting-ink text-xs">
-              {offline ? MASTER_TEXT.offline : (error ?? boxNote(blocked))}
+              {offline ? MASTER_TEXT.offline : (error ?? blocked)}
             </p>
           )}
           <PromptBox

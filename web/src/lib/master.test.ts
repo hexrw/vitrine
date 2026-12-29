@@ -12,7 +12,6 @@ import {
   actsSwitchOn,
   applyEvent,
   arrivalSessions,
-  boxNote,
   cannotSend,
   cardLines,
   cardPress,
@@ -110,10 +109,6 @@ describe('the chat', () => {
     expect(cannotSend(state(), '', NOW)).toBe('');
     expect(cannotSend(state(), 'hi', NOW)).toBeNull();
     expect(cannotSend(state({ acts: 'off' }), 'hi', NOW)).toMatch(/Master acts is off/);
-    // Said once, in the header: the box's line leaves it out and says any other reason.
-    expect(boxNote(cannotSend(state({ acts: 'off' }), 'hi', NOW))).toBeNull();
-    expect(boxNote('')).toBeNull();
-    expect(boxNote('Another reason')).toBe('Another reason');
     expect(cannotSend(state({ today: { costUsd: 3, capUsd: 3, messages: 9 } }), 'hi', NOW)).toMatch(
       /Today's limit of \$3\.00 is used up/,
     );
