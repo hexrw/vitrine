@@ -62,6 +62,7 @@ export const APP_CLOSED = 'The desktop app is not open.';
 export const TOO_MANY = `${WAITING_MAX} requests of this session wait for the person already. Wait for one, or take one back with vitrine system cancel <id>.`;
 const NO_ANSWER = 'The desktop app took it and never said what came of it.';
 const LAPSED = 'Nobody decided in time.';
+const MOVED = 'Another folder or file is there now than the one that was asked about.';
 
 type Row = typeof t.systemRequests.$inferSelect;
 type Rule = typeof t.systemRules.$inferSelect;
@@ -132,10 +133,22 @@ export function fileInside(folder: string, file: string): string | null {
   }
 }
 
-/** What is asked for, checked; a text is why it is refused. */
+/** A folder with every link in its path followed; null for one that is not there. */
+const realFolder = (folder: string): string | null => {
+  try {
+    return realpathSync(folder);
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * What is asked for, checked; a text is why it is refused. The folder is part of what a rule fixes:
+ * one that is another by now, or that a link leads elsewhere, is another question.
+ */
 export function check(
   asked: { action: Opens; place?: unknown; target?: unknown },
-  folder: string | null,
+  itsFolder: string | null,
   own: OwnAddress,
 ): Checked | string {
   const { action } = asked;
@@ -148,18 +161,27 @@ export function check(
   const wanted = asked.place ?? (action === 'show-file' ? 'files' : 'editor');
   const place = PLACES[action].find((one) => one === wanted);
   if (!place) return `${action} opens in one of: ${PLACES[action].join(', ')}.`;
-  if (!folder) return 'This session has no folder Vitrine knows of.';
+  if (!itsFolder) return 'This session has no folder Vitrine knows of.';
+  const folder = realFolder(itsFolder);
+  if (!folder) return 'This session’s folder is not there any more.';
   if (UNSEEN.test(folder)) return 'The folder’s name holds characters that cannot be seen.';
+  const fixed = `${place}:${folder}`;
   if (action === 'open-folder') {
     if (target) return 'open-folder takes no path: it opens this session’s own folder.';
-    return { action, place, target: '', folder, fixed: place };
+    return { action, place, target: '', folder, fixed };
   }
   if (!target) return 'show-file needs a file of this session’s folder.';
   const file = fileInside(folder, target);
   if (file === null) return 'That is no file of this session’s folder.';
   if (UNSEEN.test(file)) return 'The file’s name holds characters that cannot be seen.';
-  return { action, place, target: file, folder, fixed: place };
+  return { action, place, target: file, folder, fixed };
 }
+
+/** Whether what was asked about is still what its path leads to; the app looks once more itself. */
+const stillThere = ({ action, folder, target }: Row): boolean =>
+  !(action === 'open-folder' || action === 'show-file') ||
+  (realFolder(folder) === folder &&
+    (action === 'open-folder' || fileInside(folder, target) === target));
 
 /** The saved action a session names, with its values, checked; a text is why it is refused. */
 export function checkRun(db: Db, asked: { target?: unknown; values?: unknown }): Checked | string {
@@ -678,6 +700,10 @@ export function claimWork(
       // The text that was allowed, and no other.
       if (action === 'run' && !offeredAs(db, fixed)) {
         set(db, row.id, { state: 'refused', decidedBy: 'vitrine', say: CHANGED, endedAt: now });
+        continue;
+      }
+      if (!stillThere(row)) {
+        set(db, row.id, { state: 'refused', decidedBy: 'vitrine', say: MOVED, endedAt: now });
         continue;
       }
       if (row.decidedBy === 'rule') {

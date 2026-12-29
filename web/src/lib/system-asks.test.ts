@@ -84,9 +84,14 @@ describe('the answers an ask offers', () => {
     expect(ruleWords({ ...rule, reach: 'project', name: 'Shop' })).toBe(
       'Sessions of Shop may open addresses on localhost:5173',
     );
-    expect(
-      ruleWords({ action: 'open-folder', fixed: 'terminal', reach: 'session', name: 'Cart' }),
-    ).toBe('The session “Cart” may open its folder in the terminal');
+    // Which folder is a part of what is remembered.
+    const cart = { reach: 'session', name: 'Cart' } as const;
+    expect(ruleWords({ ...cart, action: 'open-folder', fixed: 'terminal:/srv/a:b' })).toBe(
+      'The session “Cart” may open the folder /srv/a:b in the terminal',
+    );
+    expect(ruleWords({ ...cart, action: 'show-file', fixed: 'files:/srv/shop' })).toBe(
+      'The session “Cart” may show files of /srv/shop in the file manager',
+    );
   });
 });
 

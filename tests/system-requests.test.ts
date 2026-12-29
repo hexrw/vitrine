@@ -2,7 +2,15 @@
 // what is refused before anyone is asked; the allow list's grain, matched on whole values; what the
 // owner's presence changes, as a table; lapsing; and the work, handed out once.
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
@@ -330,6 +338,32 @@ describe('the allow list', () => {
     expect(requestById(db, none.id)?.state).toBe('waiting');
   });
 
+  test('a rule for a folder is for that folder, wherever a link in its place leads', () => {
+    const other = join(dir, 'other');
+    const link = join(dir, 'link');
+    mkdirSync(join(other, 'src'), { recursive: true });
+    writeFileSync(join(other, 'src/cart.ts'), '');
+    symlinkSync(shop, link);
+    for (const what of [
+      { action: 'open-folder', place: 'editor' },
+      { action: 'show-file', place: 'editor', target: 'src/cart.ts' },
+    ] as const) {
+      const first = ask(A, what, at(NOW, 'here', { folder: link }));
+      expect(first.folder).toBe(shop);
+      allow(first, 'session');
+      expect(passes(A, what, at(LATER, 'away', { folder: shop }))).toBe(true);
+      claimWork(db, 'away', AUTO, LATER);
+      expect(passes(A, what, at(LATER, 'away', { folder: other }))).toBe(false);
+      rmSync(link);
+      symlinkSync(other, link);
+      expect(passes(A, what, at(LATER, 'away', { folder: link }))).toBe(false);
+      settleAll();
+      rmSync(link);
+      symlinkSync(shop, link);
+    }
+    rmSync(link);
+  });
+
   test('revoked, the next ask is a question again; unused for thirty days, too', () => {
     allow(ask(A, url(DEV)), 'session');
     const [rule] = listRules(db, () => 'Cart', NOW);
@@ -403,6 +437,25 @@ describe('the work', () => {
     });
     expect(claimWork(db, 'here', programs, NOW)).toBeNull();
     expect(workCount(db, NOW)).toBe(0);
+  });
+
+  test('is refused when another folder or file came in the place of what was allowed', () => {
+    const cart = join(dir, 'cart');
+    mkdirSync(cart);
+    writeFileSync(join(cart, 'a.ts'), '');
+    const yes = (what: Parameters<typeof ask>[1]) => {
+      const r = ask(A, what, at(NOW, 'here', { folder: cart }));
+      answerRequest(db, r.id, { allow: true }, NOW);
+      return r.id;
+    };
+    const ids = [
+      yes({ action: 'open-folder', place: 'files' }),
+      yes({ action: 'show-file', place: 'files', target: 'a.ts' }),
+    ];
+    renameSync(cart, `${cart}-was`);
+    symlinkSync(shop, cart);
+    expect(claimWork(db, 'here', AUTO, NOW)).toBeNull();
+    for (const id of ids) expect(requestById(db, id)).toMatchObject({ state: 'refused' });
   });
 
   test('ends once, by the app’s word or its silence', () => {

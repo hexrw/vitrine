@@ -100,7 +100,7 @@ In a browser and on a phone there are none of these.
 A session can ask to open a page in your browser, its own folder, or a file of that folder. Nothing opens until you say so.
 
 1. The question shows in the needs-you panel, on **To do**, in the session's chat and as a notification. It has the whole address or path, and the session's own reason.
-2. Press **Allow once**, or **Don’t allow**. To stop being asked, press **Allow in this session** or **Allow in this project**: that counts for the same site, or for opening the folder in the same place, and nothing else.
+2. Press **Allow once**, or **Don’t allow**. To stop being asked, press **Allow in this session** or **Allow in this project**: that counts for the same site, or for the same folder in the same program, and nothing else.
 3. The app opens it behind the program you are in, so you can go on typing.
 
 A question nobody answers goes after 12 hours, or when the session ends. While you are at the computer, a session you allowed opens one thing a minute; more than that waits for you with **Open**.

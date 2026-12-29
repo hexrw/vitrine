@@ -53,13 +53,23 @@ export const systemTarget = ({
 }: Pick<SystemRequest, 'action' | 'target' | 'folder'>): string =>
   action === 'open-folder' ? folder : action === 'run' ? runWords(target) : target;
 
+/** What a rule for a folder or its files fixes: `terminal:/srv/shop`, the place and the folder. */
+function placed(fixed: string): { where: string; folder: string; editor: boolean } {
+  const at = fixed.indexOf(':');
+  const place = fixed.slice(0, at) as SystemPlace;
+  return { where: IN[place] ?? place, folder: fixed.slice(at + 1), editor: place === 'editor' };
+}
+
 const FIXED: Readonly<Record<Exclude<SystemAction, 'run'>, (fixed: string) => string>> = {
   'open-url': (host) => `open addresses on ${host}`,
-  'open-folder': (place) => `open their folder ${IN[place as SystemPlace] ?? place}`,
-  'show-file': (place) =>
-    place === 'editor'
-      ? 'open files of their folder in the editor'
-      : 'show files of their folder in the file manager',
+  'open-folder': (fixed) => {
+    const { folder, where } = placed(fixed);
+    return `open the folder ${folder} ${where}`;
+  },
+  'show-file': (fixed) => {
+    const { folder, where, editor } = placed(fixed);
+    return `${editor ? 'open' : 'show'} files of ${folder} ${where}`;
+  },
 };
 
 /**
@@ -86,7 +96,7 @@ export function ruleWords(
       ? `Sessions of ${rule.name ?? 'a project that is gone'}`
       : `The session “${rule.name ?? 'that is gone'}”`;
   const may = rule.action === 'run' ? runReach(rule.runs) : FIXED[rule.action](rule.fixed);
-  return `${who} may ${rule.reach === 'project' ? may : may.replace('their folder', 'its folder')}`;
+  return `${who} may ${may}`;
 }
 
 /** Where a request stands, for the record and for the session that asked. */

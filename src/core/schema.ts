@@ -2242,7 +2242,7 @@ export const systemRequests = sqliteTable(
     target: text('target').notNull().default(''),
     /** The session's folder as it asked; '' for an address. */
     folder: text('folder').notNull().default(''),
-    /** What a rule for it fixes: an address's host and port, a saved action's id and hash, else the place. */
+    /** What a rule for it fixes: an address's host and port, a saved action's id and hash, else the place and the folder. */
     fixed: text('fixed').notNull().default(''),
     why: text('why').notNull().default(''),
     /** waiting, allowed, denied, lapsed, refused or cancelled. */
@@ -2274,7 +2274,7 @@ export const systemRequests = sqliteTable(
 export const systemRules = sqliteTable('system_rules', {
   id: text('id').primaryKey(),
   action: text('action').notNull().default(''),
-  /** The whole value a request has to have: an address's host and port, else the place. */
+  /** The whole value a request has to have (`fixed` in system_requests). */
   fixed: text('fixed').notNull().default(''),
   /** For this session alone; null for a project's. */
   sessionId: text('session_id'),
