@@ -262,6 +262,19 @@ describe('removing a session for good', () => {
       plant('work_record_evidence', { record_id: record.id, item_id: item }),
     );
     planted.set('question_waits:own', plant('question_waits', { record_id: record.id }));
+    // What hangs on its long-living memory, and another session's, which stays.
+    const memory = (
+      db.sqlite.query('SELECT id FROM long_memories WHERE session_id = ?').get(sid) as {
+        id: string;
+      }
+    ).id;
+    planted.set('long_texts:own', plant('long_texts', { memory_id: memory }));
+    planted.set('long_lessons:own', plant('long_lessons', { id: 'l-own', memory_id: memory }));
+    planted.set(
+      'long_lesson_versions:own',
+      plant('long_lesson_versions', { lesson_id: 'l-own' }),
+    );
+    plant('long_lessons', { id: 'l-other', memory_id: 'another' });
     const wake = plant('schedules', { kind: 'wake', session_id: sid, target_kind: 'hosted' });
     const wakeId = (
       db.sqlite.query('SELECT id FROM schedules WHERE rowid = ?').get(wake) as { id: string }
@@ -337,12 +350,16 @@ describe('removing a session for good', () => {
       'schedule_runs:wake',
       'work_record_evidence:own',
       'question_waits:own',
+      'long_texts:own',
+      'long_lessons:own',
+      'long_lesson_versions:own',
     ]) {
       const [table = ''] = id.split(':');
       expect(
         db.sqlite.query(`SELECT 1 FROM ${table} WHERE rowid = ?`).get(planted.get(id) ?? 0),
       ).toBeNull();
     }
+    expect(db.sqlite.query('SELECT id FROM long_lessons').all()).toEqual([{ id: 'l-other' }]);
     for (const table of ['sessions', 'hosted_sessions']) {
       const n = db.sqlite.query(`SELECT count(*) AS n FROM ${table}`).get() as { n: number };
       expect([table, n.n]).toEqual([table, table === 'sessions' ? 3 : 1]);

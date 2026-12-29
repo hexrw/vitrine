@@ -327,6 +327,28 @@ export interface CopiedConversation {
 }
 
 /**
+ * The prompts of a session's transcript, oldest first, without those another session or the session
+ * itself sent it by command. By their words alone, whenever they were sent: words a command once
+ * sent count for nobody's here, though the owner typed them again. What Vitrine and the master
+ * typed is still among them (ownerTyped tells those).
+ */
+export function promptsNotSent(
+  db: Db,
+  sessionId: string,
+  path: string,
+): { id: string; at: number | null; text: string }[] {
+  const sent = new Set(
+    db
+      .select({ hash: t.sessionSends.textHash })
+      .from(t.sessionSends)
+      .where(and(sentTo(db, sessionId), ne(t.sessionSends.sender, 'owner')))
+      .all()
+      .map((r) => r.hash),
+  );
+  return promptsIn(path).filter((p) => !sent.has(promptHash(p.text)));
+}
+
+/**
  * Gives a branch's copied prompts the senders they have in the original: the copy's messages have
  * new ids, and nobody sent it anything, so without this a session's prompt would read as the
  * owner's there. Which copied message is which is no guess: the Agent SDK writes the original's id

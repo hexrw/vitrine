@@ -1764,6 +1764,8 @@ export interface AppSettings {
   sdkSessions?: boolean;
   /** What a new session runs in unless chosen otherwise. Default 'terminal'. */
   startBacking?: HostedBacking;
+  /** The sessions the owner starts are long-living unless chosen otherwise. Default false. */
+  longDefault?: boolean;
   /**
    * Days an open action item or open question is kept after its last change, 1 to 3650; then it
    * expires (state 'expired', out of the To do list) and goes for good after the trash's
@@ -3528,9 +3530,15 @@ export interface TodoItem {
  * Something Vitrine does by itself that waits for the owner. proposed: a routine a session
  * proposed; paused: a routine that paused itself; missed: a routine's time that passed while
  * nothing ran; wake-held and carry-on: a session's wake-up, or its carrying on after a sleep of
- * the machine, that was held back.
+ * the machine, that was held back; charter: a change a long-living session proposed for its charter.
  */
-export type TodoAutomationKind = 'proposed' | 'paused' | 'missed' | 'wake-held' | 'carry-on';
+export type TodoAutomationKind =
+  | 'proposed'
+  | 'paused'
+  | 'missed'
+  | 'wake-held'
+  | 'carry-on'
+  | 'charter';
 
 export interface TodoAutomation {
   /** Its own in the list, the same from one answer to the next. */
@@ -3547,6 +3555,8 @@ export interface TodoAutomation {
   scheduleId?: string;
   hostedId?: string;
   sessionId?: string;
+  /** charter: the proposed text's id (LongText). */
+  textId?: string;
 }
 
 /**
@@ -5021,6 +5031,11 @@ export interface HostedSession {
    * web server; absent from older ones, null when it asked for nothing.
    */
   selfControl?: SelfControlView | null;
+  /**
+   * Set while it is long-living (docs/long-living.md); null for a normal one. Added by the web
+   * server; absent from older ones.
+   */
+  long?: LongMark | null;
   /**
    * Its carry-on held after the Mac slept (docs/scheduling.md, "After the Mac slept"), the newest
    * when there are several: its Carry on is offered in the row's menu and the palette. Added by
@@ -12066,4 +12081,153 @@ export interface DesktopOutcomeRequest {
   say?: string;
   /** What a saved action answered. */
   output?: string;
+}
+
+// ------------------------------------------------------------------ long-living sessions
+// docs/long-living.md. The routes take a Claude session's id or a hosted record's, under
+// /api/sessions/:id/long, and are the owner's: a session has `vitrine charter` and `vitrine lesson`.
+
+/** Whether a session is long-living. `normal` keeps its memory and gives none of it back. */
+export type LongMode = 'long' | 'normal';
+
+/** What a long-living session's card and menu say of it. */
+export interface LongMark {
+  mode: 'long';
+}
+
+/**
+ * A part of the charter: what the session is for, the owner's words (one text a sentence), its
+ * bounds, and what to do when nothing is left.
+ */
+export type LongCharterPart = 'purpose' | 'words' | 'bounds' | 'idle';
+
+/** Who wrote a text or a lesson. */
+export type LongAuthor = 'owner' | 'session';
+
+/** A text of the charter. */
+export interface LongText {
+  id: string;
+  part: LongCharterPart;
+  text: string;
+  by: LongAuthor;
+  /** proposed: the session's, waiting for the owner's Keep or Drop. */
+  state: 'kept' | 'proposed';
+  /** When the owner said it, for their words. */
+  saidAt: number | null;
+  at: number;
+}
+
+/** candidate: waits for the owner. merged: another lesson says it now. */
+export type LongLessonState = 'kept' | 'candidate' | 'dropped' | 'merged';
+
+export interface LongLesson {
+  id: string;
+  /** Its short name in the session: l4. */
+  ref: string;
+  state: LongLessonState;
+  rule: string;
+  happened: string;
+  /** When it applies (lessonMoment in src/shared/long.ts); null: always. */
+  when: string | null;
+  /** What shows that it happened: a record (v3), a commit or a pull request. */
+  proof: string[];
+  /** How often it was seen. */
+  count: number;
+  pinned: boolean;
+  /** Seen twice or more: loaded before the others. */
+  hard: boolean;
+  by: LongAuthor;
+  /** It comes back to the session; false: listed only (no room, or its moment stopped coming). */
+  loaded: boolean;
+  /** Its moment stopped coming, so it is no longer loaded. */
+  faded: boolean;
+  /** Why it was dropped, or the lesson that took its place. */
+  why: string | null;
+  /** When what it is about was last seen. */
+  seenAt: number;
+  createdAt: number;
+  updatedAt: number;
+  versions: number;
+}
+
+/** One change of a lesson. */
+export interface LongLessonVersion {
+  n: number;
+  change: 'added' | 'edited' | 'again' | 'pinned' | 'unpinned' | 'dropped' | 'kept' | 'merged';
+  rule: string;
+  happened: string;
+  when: string | null;
+  count: number;
+  by: LongAuthor;
+  why: string | null;
+  at: number;
+}
+
+/** A handoff the session wrote. */
+export interface LongState {
+  id: string;
+  text: string;
+  at: number;
+}
+
+/** A session's lasting memory, as its page shows it. */
+export interface LongMemory {
+  id: string;
+  mode: LongMode;
+  modeAt: number;
+  charter: {
+    purpose: LongText | null;
+    words: LongText[];
+    bounds: LongText | null;
+    idle: LongText | null;
+    /** What the session proposed, oldest first. */
+    proposed: LongText[];
+    /** How long it is as the session gets it, and the most it may be. */
+    chars: number;
+    max: number;
+  };
+  /** Kept and candidate ones in the order they are loaded, then the dropped and merged ones. */
+  lessons: LongLesson[];
+  playbook: { chars: number; max: number; kept: number; keptMax: number };
+  /** Newest first. */
+  states: LongState[];
+}
+
+/** GET /api/sessions/:id/long. `memory`: null for a session that never was long-living. */
+export interface LongResponse {
+  memory: LongMemory | null;
+}
+
+/** POST /api/sessions/:id/long/mode. A paired device may set `normal` only. Answers LongResponse. */
+export interface LongModeRequest {
+  mode: LongMode;
+  /** With `long`: what it is for, when its charter has no purpose yet. */
+  purpose?: string;
+}
+
+/**
+ * POST /api/sessions/:id/long/charter. set: a new text of a part in place of the one before (for
+ * `words`, one more sentence); an empty one takes the part away. keep and drop: a text by its id,
+ * a proposal or one of the owner's own words. Answers LongResponse.
+ */
+export type LongCharterRequest =
+  | { act: 'set'; part: LongCharterPart; text: string }
+  | { act: 'keep' | 'drop'; id: string };
+
+/** POST /api/sessions/:id/long/lessons: a lesson the owner writes. Answers LongResponse. */
+export interface LongLessonRequest {
+  rule: string;
+  happened?: string;
+  when?: string | null;
+}
+
+/** POST /api/sessions/:id/long/lessons/:lesson, by its id. Answers LongResponse. */
+export type LongLessonChange =
+  | ({ act: 'edit' } & LongLessonRequest)
+  | { act: 'pin' | 'unpin' | 'keep' }
+  | { act: 'drop'; why?: string };
+
+/** GET /api/sessions/:id/long/lessons/:lesson: its versions, newest first. */
+export interface LongLessonVersionsResponse {
+  versions: LongLessonVersion[];
 }

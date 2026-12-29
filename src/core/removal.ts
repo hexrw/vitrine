@@ -94,6 +94,9 @@ export const SESSION_COLUMNS: Readonly<Record<string, ColumnRule>> = {
   // Self-compaction (src/core/compact-store.ts).
   'compact_reminders.session_id': gone(),
   'compact_requests.session_id': gone(),
+  // A long-living session's memory (src/core/long/memory.ts), with its texts and lessons (removeSteps).
+  'long_memories.session_id': gone(),
+  'long_memories.hosted_id': gone('hosted'),
   // Prompts accepted by themselves, and its switch.
   'auto_accepts.session_id': gone(),
   'auto_accepts.hosted_id': gone('hosted'),
@@ -253,7 +256,23 @@ function removeSteps(s: Scope): Step[] {
     ],
     ['schedules', wakeups],
   ]);
+  // What hangs on its long-living memory, by that one's id.
+  const memories = sqlOf(
+    `SELECT id FROM long_memories WHERE session_id IN ${S().text} OR hosted_id IN ${H().text}`,
+    S().params,
+    H().params,
+  );
+  const ofMemory = sqlOf(`memory_id IN (${memories.text})`, memories.params);
   const steps: Step[] = [
+    {
+      table: 'long_lesson_versions',
+      where: sqlOf(
+        `lesson_id IN (SELECT id FROM long_lessons WHERE ${ofMemory.text})`,
+        ofMemory.params,
+      ),
+    },
+    { table: 'long_lessons', where: ofMemory },
+    { table: 'long_texts', where: ofMemory },
     {
       table: 'work_record_evidence',
       where: sqlOf(
