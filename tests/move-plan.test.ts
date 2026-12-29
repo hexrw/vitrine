@@ -77,6 +77,7 @@ const there = (more: Partial<TargetFacts> = {}): TargetFacts => ({
   repository: { state: 'there', path: '/home/me/shop' },
   folder: { path: '/home/me/shop/.claude/worktrees/footer', state: 'free' },
   freeBytes: 50_000_000_000,
+  folds: false,
   conversation: 'none',
   elsewhere: false,
   record: 'none',
@@ -186,6 +187,7 @@ describe('what a move would do', () => {
       bytes: 0,
       files: 0,
       env: [],
+      twins: [],
       blocked: [{ code: 'too-big' as const, why: 'The folder holds more than 1.0 GB' }],
     };
     const facts = here({ work: large });
