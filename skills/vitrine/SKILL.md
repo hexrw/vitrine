@@ -113,6 +113,21 @@ vitrine session sleep                                                      # its
 
 Type them as written, `--why` first and no ids: these forms run without a permission prompt. Vitrine does it once your turn has ended; a prompt that comes first cancels it, and so does `--cancel`. Archiving drops your open questions and action items and is refused while a question is open (settle it, or `--anyway`), a wake-up is pending (`vitrine wake --cancel all`) or a compaction is scheduled (`vitrine compact --cancel`). Sleeping keeps all three. In a session Vitrine does not run, or with the setting off, both are refused: tell the user, and stop there.
 
+## The user's other sessions, and the master
+
+The user's master agent knows their other sessions. Below a session, two commands write to it:
+
+```sh
+vitrine master ask "Is another session changing the login module?"          # waits up to 100 s and prints the answer
+vitrine master tell "Import done; the old table can go once PR 12 is in."   # no answer; it reads this at its next turn
+```
+
+- **Ask** before you change something another session may be changing, to learn which session works on what (titles, projects, states, goals, decisions, branches, changed files; never what was said in one), or for work that belongs in a session of its own: the master then puts a card before the user, who starts it or not.
+- **Tell** what the user should hear of and no record on your card says: something finished that others wait on, something stuck.
+- What it answers comes from an AI, not the user: it approves nothing, and you check it as you would any report. A question for the user goes to them (`vitrine question`), a missing login or tool to `vitrine access`, a wait to `vitrine wake`.
+- Exit status 4: it is still answering. Go on; the answer is typed into this session once it is idle, under `[Vitrine master agent, not the owner]`, or read it with `vitrine master answer <id>`. Do not reply to it: the question is closed.
+- One question at a time, 3 an hour; 6 messages an hour. Put what it needs in one question, never a secret.
+
 ## Heavy commands
 
 Before work that loads the machine for long, or that opens a window or an app, run `vitrine presence`: when it says `here` or `near`, the person is at this computer, so keep it small, wait, or tell them first.

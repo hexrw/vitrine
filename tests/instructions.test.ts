@@ -36,6 +36,7 @@ const PART: Record<keyof BlockFlags, string> = {
   improvements: '`vitrine suggest`',
   questionTool: 'the `ask_owner` tool or ',
   composio: 'Apps I connected through Composio',
+  masterTalk: '`vitrine master ask "<question>"`',
 };
 const FEATURES = Object.keys(PART) as (keyof BlockFlags)[];
 
@@ -151,10 +152,10 @@ describe("the block's forms", () => {
   test('full is byte for byte the block an update writes over the one before', () => {
     const sum = (flags: BlockFlags) =>
       new Bun.CryptoHasher('sha256').update(inForm('full', flags)).digest('hex');
-    expect(sum({ ...ALL_OFF, improvements: true, questionTool: true })).toBe(
-      'f5ed5de3097b68c3350e6fb3f377a2d92ba3cbeee6495fa6cbaee3b11d51702f',
+    expect(sum({ ...ALL_OFF, improvements: true, questionTool: true, masterTalk: true })).toBe(
+      'ee9e4b844469635527ab7bdc9fbb78cc8a213d26a77382b083eea3b8e6df2c48',
     );
-    expect(sum(ALL_ON)).toBe('15d980cadd46c8e6c040025e92d4c4a941e75e499a9990ce6d674d77c87577bf');
+    expect(sum(ALL_ON)).toBe('f9d365105c0de1853d8fc16c8a9010a7fe004c6e619b82dc0ee03c831d89aa6b');
   });
 
   test('both forms say, in the same line, to ask whether I am here before a window opens', () => {
@@ -180,7 +181,7 @@ describe("the block's forms", () => {
   });
 
   test('short is at most a third of full, with every feature on and with the defaults', () => {
-    const defaults = { ...ALL_OFF, improvements: true, questionTool: true };
+    const defaults = { ...ALL_OFF, improvements: true, questionTool: true, masterTalk: true };
     for (const flags of [ALL_ON, ALL_OFF, defaults]) {
       expect(instructionsBody(sources.short, flags).length * 3).toBeLessThan(
         instructionsBody(source, flags).length,
@@ -244,6 +245,7 @@ describe('a switch of a feature writes the block again', () => {
     improvements: true,
     questionTool: true,
     composio: false,
+    masterTalk: true,
   };
 
   test('improvements and the question tool, switched off and on again', () => {
@@ -274,6 +276,19 @@ describe('a switch of a feature writes the block again', () => {
       `the Vitrine block in ${memory} no longer names the Composio apps`,
     );
     expect(readFileSync(memory, 'utf8')).toBe(block(DEFAULTS));
+  });
+
+  test('the master: its line out with its own setting, and with the master off', () => {
+    writeFileSync(memory, block(DEFAULTS));
+    const without = block({ ...DEFAULTS, masterTalk: false });
+    expect(followSettings({}, { masterTalk: false }, places)).toEqual([
+      `the Vitrine block in ${memory} no longer names writing to the master`,
+    ]);
+    expect(readFileSync(memory, 'utf8')).toBe(without);
+    followSettings({ masterTalk: false }, {}, places);
+    expect(readFileSync(memory, 'utf8')).toBe(block(DEFAULTS));
+    followSettings({}, { master: false }, places);
+    expect(readFileSync(memory, 'utf8')).toBe(without);
   });
 
   test('the heavy slot, on and off', () => {

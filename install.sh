@@ -265,6 +265,7 @@ block() {
   improvements=true
   questions=true
   composio=false
+  talk=true
   if [ "$1" = add ]; then
     form=$(setting instructions full)
     vault=$(setting vault false)
@@ -272,14 +273,16 @@ block() {
     improvements=$(setting improvements true)
     questions=$(setting questionTool true)
     composio=$(setting composio false)
+    talk=$(setting masterTalk true)
+    [ "$(setting master true)" = true ] || talk=false
   fi
   # shellcheck disable=SC2016 # JavaScript, not shell
   out=$(cd / && FORM=$form MEMORY=$MEMORY ROOT=$ROOT DATA=$DATA VAULT=$vault IMPROVEMENTS=$improvements \
-    QUESTIONS=$questions MAILBOXES=$mailboxes COMPOSIO=$composio DRY=$DRY "$BUN" -e '
+    QUESTIONS=$questions MAILBOXES=$mailboxes COMPOSIO=$composio TALK=$talk DRY=$DRY "$BUN" -e '
     const fs = require("node:fs");
     const { FORM, MEMORY: path, ROOT, DATA, VAULT, IMPROVEMENTS, QUESTIONS, MAILBOXES, COMPOSIO } =
       process.env;
-    const { DRY } = process.env;
+    const { DRY, TALK } = process.env;
     const { blockSources, formText } = require(`${ROOT}/src/hooks/instructions.ts`);
     let text = "";
     try {
@@ -297,6 +300,7 @@ block() {
       improvements: IMPROVEMENTS !== "false",
       questionTool: QUESTIONS !== "false",
       composio: COMPOSIO === "true",
+      masterTalk: TALK !== "false",
     };
     const next = formText(text, FORM, blockSources(ROOT), flags);
     if (next.did) {
