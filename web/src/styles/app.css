@@ -1815,7 +1815,9 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
   background: var(--glass);
 }
 /* A field on the grey is a white one, as in the system's own lists. */
-:root:not(.dark) [data-ground="grouped"] :is([data-slot="input"], [data-slot="select-trigger"]) {
+:root:not(.dark)
+  [data-ground="grouped"]
+  :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"]) {
   background-color: var(--card);
 }
 /* A list with nothing in it keeps its group, with the one line that says what comes there. */

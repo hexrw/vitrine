@@ -153,10 +153,10 @@ export function DataGrid({
   const headers = table.getHeaderGroups()[0]?.headers ?? [];
 
   return (
-    <div className="max-h-[calc(100dvh-13rem)] min-h-40 overflow-auto border-y [&_[data-slot=table-container]]:overflow-visible">
+    <div className="max-h-[calc(100dvh-13rem)] card min-h-40 overflow-auto [&_[data-slot=table-container]]:overflow-visible">
       <Table className="text-sm">
         <caption className="sr-only">{caption}</caption>
-        <TableHeader className="sticky top-0 z-10 bg-background shadow-[inset_0_-1px_0_var(--border)]">
+        <TableHeader className="sticky top-0 z-10 bg-card shadow-[inset_0_-1px_0_var(--border)]">
           <TableRow className="hover:bg-transparent">
             {onOpenRow && (
               <TableHead className="w-9 px-2">
@@ -189,7 +189,7 @@ export function DataGrid({
                       onClick={() => header.column.toggleSorting(undefined, false)}
                       title={gc.column.type ? `${gc.name}, ${gc.column.type}` : gc.name}
                       className={cn(
-                        'group/head inline-flex items-center gap-1 rounded-md px-1 py-0.5 font-medium outline-none enabled:hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring',
+                        'group/head inline-flex items-center gap-1 rounded-md px-1 py-0.5 font-medium outline-none enabled:hover:bg-accent phone:min-h-11 phone:min-w-11 focus-visible:ring-2 focus-visible:ring-ring',
                         sorted ? 'text-foreground' : 'text-muted-foreground',
                       )}
                     >
@@ -225,7 +225,7 @@ export function DataGrid({
                       event.stopPropagation();
                       onOpenRow(row.original);
                     }}
-                    className="grid size-6 place-items-center rounded-sm text-muted-foreground outline-none hover:bg-fill hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                    className="grid size-6 place-items-center rounded-sm text-muted-foreground outline-none hover:bg-fill hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring phone:-my-1 phone:size-11"
                   >
                     <PanelRightOpen aria-hidden="true" className="size-3.5" />
                   </button>
@@ -245,7 +245,7 @@ export function DataGrid({
                   >
                     <CellValue column={gc.column} value={value} />
                     {value !== null && (
-                      <span className="absolute inset-y-0 right-0 hidden items-center bg-[color-mix(in_oklab,var(--card),var(--muted)_50%)] pl-1 group-hover/cell:flex">
+                      <span className="absolute inset-y-0 right-0 hidden items-center bg-(--card-nested) pl-1 group-hover/cell:flex">
                         <CopyButton
                           text={cellCopyText(value)}
                           what="the cell"
