@@ -19,6 +19,13 @@ export function phoneNow(): boolean {
   });
 }
 
+/**
+ * Where a toast with Undo stands: at a desk in the window's lower right corner, clear of the list
+ * and of the detail one goes on with; on a phone where every toast does, its foot being the bar's.
+ */
+export const undoToastAt = (): { position?: 'bottom-right' } =>
+  phoneNow() ? {} : { position: 'bottom-right' };
+
 function subscribe(listener: () => void): () => void {
   const queries = [COARSE, NARROW]
     .map((q) => window.matchMedia?.(q))

@@ -419,6 +419,7 @@ export function InboxPage() {
     lastUndo.current = run;
     toast.success(title, {
       id: 'inbox',
+      ...undoToastAt(),
       description,
       ...(run
         ? {
@@ -433,7 +434,7 @@ export function InboxPage() {
   /** A line in the toasts' place that offers nothing: what the last one undid is no longer offered. */
   const tell = (words: string) => {
     lastUndo.current = null;
-    toast(words, { id: 'inbox' });
+    toast(words, { id: 'inbox', ...undoToastAt() });
   };
   /** Their marks put back as they were, read or not, and the first of them current again. */
   const putBack = (gone: readonly InboxNotification[], pickFirst = true) => {

@@ -27,7 +27,7 @@ import { useOfferActions } from '@/features/palette/page-actions';
 import { useShortcuts } from '@/features/shortcuts/registry';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
-import { usePhoneLayout } from '@/hooks/use-phone';
+import { undoToastAt, usePhoneLayout } from '@/hooks/use-phone';
 import { language, timePrefsNow } from '@/lib/format';
 import { whenLabel } from '@/lib/format-when';
 import { ROW_MENU } from '@/lib/glossary-menus';
@@ -205,6 +205,7 @@ export function RoutinesPage() {
       );
     };
     const id = toast.success(words, {
+      ...undoToastAt(),
       duration: UNDO_MS,
       action: { label: ROUTINES.undo, onClick: run },
     });

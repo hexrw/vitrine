@@ -1,7 +1,7 @@
 // Undo in a toast, and on `z` while that toast shows (docs/web.md, "To do, the frame"): the newest
 // one offered. The toast tells when it has gone, so a pointer resting on it keeps the key too.
 import { toast } from 'sonner';
-import { phoneNow } from '@/hooks/use-phone';
+import { phoneNow, undoToastAt } from '@/hooks/use-phone';
 import { UNDO } from '@/lib/glossary-todo';
 import { UNDO_DESK_MS, UNDO_TOAST_MS } from '@/lib/swipe';
 
@@ -14,6 +14,7 @@ export function toastUndo(words: string, run: () => void, description?: string):
   };
   const id = toast.success(words, {
     description,
+    ...undoToastAt(),
     duration: phoneNow() ? UNDO_TOAST_MS : UNDO_DESK_MS,
     action: { label: UNDO, onClick: run },
     onDismiss: gone,
