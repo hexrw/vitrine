@@ -83,8 +83,11 @@ import { lifecycleSweep } from './lifecycle.ts';
 import { PlanLimitsService, readAlone } from './limits.ts';
 import { LinkBoard } from './link/board.ts';
 import { LinkClient } from './link/client.ts';
+import { LinkDoor } from './link/door.ts';
 import { LinkPairing } from './link/pair.ts';
-import { isLinkPath, isLinkStream, linkApp } from './link/routes.ts';
+import { atTarget, relayTarget } from './link/paths.ts';
+import { LinkRelay } from './link/relay.ts';
+import { isForget, isLinkPath, isLinkStream, linkApp } from './link/routes.ts';
 import { Self } from './link/self.ts';
 import { LoadLog } from './load-log.ts';
 import { serverAnswers } from './master/acts.ts';
@@ -568,7 +571,13 @@ export function serve({
     remote,
     remoteAccess,
     pairing,
-    computers: { db, self, linking, client: linkClient },
+    computers: {
+      db,
+      self,
+      linking,
+      client: linkClient,
+      door: new LinkDoor({ db, gate: remote, client: linkClient }),
+    },
     vaultFindSession: findSession,
   });
   // The names Host may give, read once as the server starts: a change to config.json or the
@@ -622,7 +631,7 @@ export function serve({
       // Recorded also when the route failed or was cut off: the attempt, without a status.
       if (
         !['GET', 'HEAD', 'OPTIONS'].includes(req.method.toUpperCase()) &&
-        !followsOwner(pathname)
+        !followsOwner(atTarget(pathname)?.path ?? pathname)
       ) {
         try {
           recordDeviceAction(db, {
@@ -646,7 +655,7 @@ export function serve({
     answer: Response | undefined | Promise<Response | undefined>,
   ) => {
     // The answer to the request that ends the link is the last one it gets.
-    if (req.method === 'POST') return answer;
+    if (isForget(new URL(req.url).pathname)) return answer;
     const res = await answerWhileOn(remote, computer, answer, { direct });
     if (res === null) return endedAnswer();
     return res && heldAnswer(remote, computer, res, { direct });
@@ -695,6 +704,8 @@ export function serve({
       srv.timeout(req, 0);
       return links.fetch(req, srv);
     }
+    // A route here that a linked computer asks for comes back as a request of its own.
+    if (relayTarget(path) !== null) return relay.answer(req, srv);
     if (isLinkPath(path)) {
       // Linking waits while the other computer's address is tried.
       srv.timeout(req, 30);
@@ -712,11 +723,17 @@ export function serve({
     else return loadLog.request(req.method, path, () => app.fetch(req, srv));
     return app.fetch(req, srv);
   }
+  const relay = new LinkRelay<typeof server>({
+    db,
+    gate: (inner, peer) => gate(inner, gateContext, peer),
+    route: (inner, srv) => route(inner, srv),
+  });
   const routes = [
     ...routesOf(app),
     ...terminals.routes,
     ...routesOf(openRemote),
     ...routesOf(links),
+    ...relay.routes,
   ];
   loadLog.nameRoutes(routes);
   // VITRINE_PROVIDER_SYNC=off: no background refresh (tests, demos); a manual sync still runs.

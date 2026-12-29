@@ -381,9 +381,10 @@ export function lifecycleRoutes(
 
   app.post(`${PREFIX}/:id/open`, async (c) => {
     const b = await body(c.req.raw).catch(() => ({}) as Record<string, unknown>);
-    // A paired device never sizes the Mac's terminal (as on its WebSocket, terminals.ts): its
-    // wake starts the session at the size the daemon keeps.
-    const device = callerOf(c).kind === 'device';
+    // A paired device never sizes the Mac's terminal (as on its WebSocket, terminals.ts), nor does
+    // one paired with a linked computer: its wake starts the session at the size the daemon keeps.
+    const caller = callerOf(c);
+    const device = caller.kind === 'device' || (caller.kind === 'computer' && caller.device);
     const size = (key: string) =>
       !device && typeof b[key] === 'number' ? (b[key] as number) : undefined;
     const session = await openSession(

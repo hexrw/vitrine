@@ -9,15 +9,28 @@ import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { computerId } from '../src/core/computer.ts';
-import { keyHeader, makeKey, saveComputer } from '../src/core/computers.ts';
+import {
+  keyHeader,
+  LEVELS,
+  makeKey,
+  saveComputer,
+  setComputerLevel,
+} from '../src/core/computers.ts';
 import { open } from '../src/core/db.ts';
 import { createDevice } from '../src/core/devices.ts';
 import { allowedNames, extraHostNames, parseHost } from '../src/core/host-names.ts';
 import { terminalToken } from '../src/daemon/paths.ts';
 import { HOOK_HEADER, hookSecret } from '../src/hooks/chat-hooks.ts';
-import { COMPUTER_MAY, computerMay, LINK_PAIR } from '../src/server/computer-may.ts';
+import {
+  COMPUTER_MAY,
+  computerMay,
+  LINK_PAIR,
+  RELAY_MAY,
+  relayReach,
+} from '../src/server/computer-may.ts';
 import {
   answerWhileOn,
+  asRelayed,
   callersLine,
   clip,
   DEVICE_COOKIE,
@@ -38,6 +51,7 @@ import {
   traceSummary,
   type Verdict,
 } from '../src/server/gate.ts';
+import { ONCE_HEADER, RELAY_PREFIX, RELAYED_METHODS } from '../src/server/link/paths.ts';
 import {
   covers,
   DEVICE_MAY,
@@ -60,7 +74,9 @@ import { type Running, serve } from '../src/server/serve.ts';
 import { SETTINGS } from '../src/shared/settings-registry.ts';
 import type { ComputerLevel, KeepAwakeResponse } from '../src/shared/types.ts';
 import {
+  COMPUTER_NEVER,
   DECIDE_ALL,
+  DECIDE_COMPUTER,
   DECIDE_DEVICE,
   DECIDE_READ,
   DEVICE_WRITES,
@@ -551,6 +567,46 @@ describe('the ten checks, one request each', () => {
       expect(by(linked(board, { Upgrade: 'websocket' }))).toBe('403 computer');
     });
 
+    test('of the WebSockets a terminal’s alone, relayed, from the level that gives it', () => {
+      const socket = { Upgrade: 'websocket' };
+      const terminal = '/api/link/relay/api/hosted-sessions/h1/terminal';
+      try {
+        expect(by(linked(terminal, socket))).toBe('403 computer');
+        level = 'work';
+        expect(by(linked(terminal, socket))).toBe('computer');
+        // It carries no Origin, as no browser sends it; one that does is refused.
+        expect(by(linked(terminal, { ...socket, Origin: `https://${TAILNET}` }))).toBe(
+          '403 computer',
+        );
+        for (const path of [
+          '/api/link/relay/api/events',
+          '/api/link/events',
+          '/api/hosted-sessions/h1/terminal',
+        ]) {
+          expect(`${path} ${by(linked(path, socket))}`).toBe(`${path} 403 computer`);
+        }
+      } finally {
+        level = 'look';
+      }
+    });
+
+    test('a route is relayed under its own path alone: its key reaches it no other way', () => {
+      try {
+        level = 'host';
+        expect(by(linked('/api/link/relay/api/sessions/c1'))).toBe('computer');
+        expect(by(linked('/api/sessions/c1'))).toBe('403 computer');
+        // No request is taken for a relayed one unless the gate let one in first.
+        const headers = { Host: 'localhost:4747', Authorization: key };
+        const outer = new Request('http://localhost:4747/api/link/relay/api/vault', { headers });
+        const inner = new Request('http://localhost:4747/api/sessions/c1', { headers });
+        expect(gate(outer, context, '127.0.0.1')?.status).toBe(403);
+        expect(asRelayed(outer, inner)).toBe(false);
+        expect(by(decide(inner, context, '127.0.0.1'))).toBe('403 computer');
+      } finally {
+        level = 'look';
+      }
+    });
+
     test('the table refuses by default: another spelling, method or level, and linking anew', () => {
       for (const [method, path] of [
         ['HEAD', board],
@@ -786,7 +842,8 @@ describe('the ten checks, one request each', () => {
       ['PUT', '/api/connections/composio'],
       ['POST', '/api/remote/on'],
       ['POST', '/api/remote/pair-code'],
-      ['POST', '/api/remote/devices/x/revoke'],
+      ['POST', '/api/computers/code'],
+      ['POST', '/api/computers'],
       ['POST', '/api/hosted-sessions/remove-preview'],
       ['POST', '/api/hosted-sessions/remove'],
       ['DELETE', '/api/work-items/0190a0b0-0000-7000-8000-000000000001'],
@@ -799,6 +856,16 @@ describe('the ten checks, one request each', () => {
     }
     expect(by(remote('/api/skills'))).toBe('device');
     expect(by(remote('/api/slot/config'))).toBe('device');
+    // Any of them cuts a device or a computer off, or gives a computer less; none adds one.
+    for (const path of [
+      '/api/remote/devices/x/revoke',
+      '/api/computers/x/revoke',
+      '/api/computers/x/level',
+    ]) {
+      const token = { 'X-Vitrine-Token': 'terminal-token' };
+      expect(`${path} ${by(remote(path, token, 'POST'))}`).toBe(`${path} device`);
+    }
+    expect(by(remote('/api/remote/devices'))).toBe('device');
     // The trash is a device's to read; what is in it goes back from there too.
     expect(by(remote('/api/trash'))).toBe('device');
     expect(by(remote('/api/items/7/restore', {}, 'POST'))).toBe('device');
@@ -1196,6 +1263,21 @@ describe('the server with remote access on (test only)', () => {
     return [...seen.values()];
   };
 
+  /** What a linked computer sends, through the proxy and over loopback: its key, and no page's header. */
+  const asLinked = () => ({
+    proxy: {
+      Cookie: null,
+      Origin: null,
+      'X-Vitrine-Token': null,
+      Authorization: keyHeader(LINKED, linkKey),
+    },
+    loopback: {
+      ...LOOPBACK,
+      'X-Vitrine-Token': null,
+      Authorization: keyHeader(LINKED, linkKey),
+    },
+  });
+
   /** Every route that answers one method: no `app.use`, and `app.all` has its own test. */
   const own = () => running.routes.filter((r) => r.method !== 'ALL');
   const named = (r: { method: string; path: string }) => `${r.method} ${r.path}`;
@@ -1275,7 +1357,10 @@ describe('the server with remote access on (test only)', () => {
     );
     expect(stale).toEqual([]);
     const wide = SESSION_TABLE.filter(({ who, rule }) => who !== 'owner' && rule[1].endsWith('*'));
-    expect(wide).toEqual([]);
+    // A linked computer's relay: each route behind it has its own answer (the test of the levels).
+    expect(wide.map(({ who, rule }) => [who, ...rule])).toEqual([
+      ['secret', 'writes', `${RELAY_PREFIX}/*`],
+    ]);
   });
 
   test('every route meets the gate: without a paired device, only the shell and pairing answer', async () => {
@@ -1322,11 +1407,7 @@ describe('the server with remote access on (test only)', () => {
     const allowed = COMPUTER_MAY.map(([, method, path]) => `${method} ${path}`);
     for (const { method, path } of inventory()) {
       if (allowed.includes(`${method} ${path}`)) continue;
-      const ways = {
-        proxy: { Cookie: null, Origin: null, Authorization: keyHeader(LINKED, linkKey) },
-        loopback: { ...LOOPBACK, Authorization: keyHeader(LINKED, linkKey) },
-      };
-      for (const [way, headers] of Object.entries(ways)) {
+      for (const [way, headers] of Object.entries(asLinked())) {
         const res = await device(method, path, headers);
         const text = await res.text();
         if (res.status !== 403 || text !== 'Forbidden.\n') wrong.push(`${way} ${method} ${path}`);
@@ -1336,8 +1417,85 @@ describe('the server with remote access on (test only)', () => {
     // Each row names a route that exists; linking itself takes the code instead of the key.
     const registered = own().map(named);
     expect([...allowed, `POST ${LINK_PAIR}`].filter((r) => !registered.includes(r))).toEqual([]);
-    expect(own().filter((r) => r.path.startsWith('/api/link')).length).toBe(allowed.length + 1);
+    expect(own().filter((r) => r.path.startsWith('/api/link')).length).toBe(
+      allowed.length + 1 + RELAYED_METHODS.length,
+    );
   }, 60_000);
+
+  test('may a computer at Look, Work, Host have it run here? Every route is answered for', async () => {
+    const routes = own();
+    const undecided = routes.filter((r) => relayReach(r.method, r.path) === null).map(named);
+    expect(undecided.map((route) => `${route}: ${DECIDE_COMPUTER}`)).toEqual([]);
+    // What a level gives is a route that exists, by the name it is registered under.
+    const given = RELAY_MAY.filter(({ may }) => may !== 'never').flatMap(({ rules }) => rules);
+    const names = routes.map(named);
+    expect(given.map(([how, path]) => `${how} ${path}`).filter((r) => !names.includes(r))).toEqual(
+      [],
+    );
+    const never = COMPUTER_NEVER.flatMap(([, those]) => those);
+    expect(never.filter((route) => !names.includes(route))).toEqual([]);
+
+    const secrets = { hook: hookSecret(), board: BOARD, terminal, key: linkKey };
+    const wrong: string[] = [];
+    const refusedAt = new Map<string, string[]>();
+    const db = open();
+    try {
+      for (const level of LEVELS) {
+        setComputerLevel(db, LINKED, level);
+        for (const route of routes) {
+          const path = route.path.replace(/:\w+(\{[^}]*\})?\??/g, 'x').replace(/\*/g, 'x');
+          const reach = relayReach(route.method, route.path);
+          const may = reach === level || (reach === 'work' && level === 'host');
+          // Refused, a route is asked for both ways; one it may have run, over loopback alone.
+          const { loopback, proxy } = asLinked();
+          for (const headers of may ? [loopback] : [loopback, proxy]) {
+            const res = await device(route.method, `${RELAY_PREFIX}${path}`, {
+              ...headers,
+              [ONCE_HEADER]: crypto.randomUUID(),
+            });
+            const text = await peek(res);
+            const refused = res.status === 403 && text.endsWith('Forbidden.\n');
+            if (refused === may) wrong.push(`${level} ${named(route)} ${res.status}`);
+            if (refused)
+              refusedAt.set(named(route), [...(refusedAt.get(named(route)) ?? []), level]);
+            if (may && !text.includes('x-vitrine-relayed: 1'))
+              wrong.push(`${named(route)} unmarked`);
+            for (const [name, value] of Object.entries(secrets)) {
+              if (text.includes(value)) wrong.push(`${named(route)} hands over ${name}`);
+            }
+          }
+        }
+      }
+    } finally {
+      setComputerLevel(db, LINKED, 'look');
+      db.sqlite.close();
+    }
+    expect(wrong).toEqual([]);
+    for (const [what, those] of COMPUTER_NEVER) {
+      for (const route of those) {
+        expect([what, route, new Set(refusedAt.get(route))]).toEqual([
+          what,
+          route,
+          new Set(LEVELS),
+        ]);
+      }
+    }
+  }, 120_000);
+
+  test('a write over a link has a one-time id, and none of it runs without', async () => {
+    const db = open();
+    try {
+      setComputerLevel(db, LINKED, 'work');
+      const res = await device('POST', `${RELAY_PREFIX}/api/todo/close`, asLinked().loopback);
+      expect([res.status, await res.json()]).toEqual([
+        400,
+        { error: 'A write over a link carries a one-time id.' },
+      ]);
+    } finally {
+      setComputerLevel(db, LINKED, 'look');
+      db.sqlite.close();
+    }
+  });
 
   test("a device's stored file answers a Range request in part, through the held body", async () => {
     mkdirSync(join(HOME, 'files', 'gate'), { recursive: true });

@@ -15,6 +15,7 @@ import {
   linkedComputers,
   linkKey,
   makeKey,
+  saveLinkKey,
 } from '../src/core/computers.ts';
 import { type Db, open } from '../src/core/db.ts';
 import { allowedNames } from '../src/core/host-names.ts';
@@ -35,7 +36,7 @@ import { linkApp } from '../src/server/link/routes.ts';
 import { Self } from '../src/server/link/self.ts';
 import type { LinkFetch } from '../src/server/link/wire.ts';
 import { CODE_MS, FREE_TRIES, Pairing } from '../src/server/remote/pairing.ts';
-import type { LinkBoard as LinkBoardAnswer } from '../src/shared/types.ts';
+import type { LinkBoard as LinkBoardAnswer, LinkKeyResponse } from '../src/shared/types.ts';
 
 const OWNER = 'owner@example.com';
 const ROOT = mkdtempSync(join(tmpdir(), 'vitrine-link-'));
@@ -394,6 +395,65 @@ describe('ending a link', () => {
     });
     await as(b, () => b.pairing.end(idOf(a), 'from Settings'));
     expect(ended).toBe(true);
+  });
+});
+
+describe('the key, changed each week', () => {
+  const board = '/api/link/board';
+  /** Asked for with the key held, as the client asks (link/client.ts), and kept as it keeps it. */
+  const change = async () => {
+    const res = await asks(a, b, '/api/link/key', 'POST');
+    expect(res.status).toBe(200);
+    const { key } = (await res.json()) as LinkKeyResponse;
+    saveLinkKey(idOf(b), key, a.home);
+    return key;
+  };
+  const opens = async (key: string) => (await asks(a, b, board, 'GET', key)).status;
+
+  test('the old one, used again after its ten minutes, shuts the link both ways and warns', async () => {
+    await link();
+    const old = String(linkKey(idOf(b), a.home));
+    const key = await change();
+    expect(key).not.toBe(old);
+    expect(await opens(old)).toBe(200);
+    expect(await opens(key)).toBe(200);
+    clock += 9 * 60_000;
+    expect(await opens(old)).toBe(200);
+    clock += 60_000;
+    // The proxy names no more than an id that is not linked, or a key nobody was given.
+    expect(await opens(makeKey())).toBe(401);
+    expect(linksOf(b)).toHaveLength(1);
+    expect(await opens(old)).toBe(401);
+    expect(linksOf(b)).toEqual([]);
+    expect(await opens(key)).toBe(401);
+    expect(linkKey(idOf(a), b.home)).toBeNull();
+    expect(titles(b)).toContain('A link was shut: First');
+    expect(
+      listInbox(b.db).notifications.find((n) => n.title.startsWith('A link was')),
+    ).toMatchObject({ kind: 'remote-access', about: { type: 'page', id: 'computers' } });
+    // The other computer is told, as of any end, and holds no key any more.
+    for (let i = 0; i < 40 && linksOf(a).length > 0; i++) await Bun.sleep(5);
+    expect(linksOf(a)).toEqual([]);
+    expect(titles(a)).toContain('A link with a computer was ended');
+    // Once is enough: the link is over, and the same key is nobody's now.
+    const warned = titles(b).length;
+    expect(await opens(old)).toBe(401);
+    expect(titles(b)).toHaveLength(warned);
+  });
+
+  test('both ask for it in the record, and an old key asks for none', async () => {
+    await link();
+    const old = String(linkKey(idOf(b), a.home));
+    const key = await change();
+    expect(await opens(key)).toBe(200);
+    const again = await asks(a, b, '/api/link/key', 'POST', old);
+    expect(again.status).toBe(409);
+    expect(
+      computerActions(b.db, idOf(a))
+        .filter((x) => x.path === '/api/link/key')
+        .map((x) => `${x.direction} ${x.method} ${x.status}`)
+        .sort(),
+    ).toEqual(['in POST 200', 'in POST 409']);
   });
 });
 

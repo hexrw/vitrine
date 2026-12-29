@@ -11,7 +11,8 @@
 //
 // A read is open unless a row refuses it, as one does the terminal's WebSocket. A rule is a method and a path as Hono registers it, as in
 // mac-only.ts. A row for the path itself wins over one for an area (`/*`), a longer area over a
-// shorter one. `session` and `secret` rows name one route each, never an area.
+// shorter one. `session` and `secret` rows name one route each, never an area, but a linked
+// computer's relay.
 import { covers, type RouteRule, reachesOne } from './mac-only.ts';
 
 const refusal = (what: string, instead: string) =>
@@ -104,7 +105,7 @@ export const NO_SESSION_REMOTE = refusal(
   'ask them to, in Settings, Remote access, on this Mac',
 );
 export const NO_SESSION_LINKS = refusal(
-  'links computers, ends a link or sees the sessions of a linked one',
+  'links computers, ends a link or sees and uses the sessions of a linked one',
   'ask them to, in Settings, Computers',
 );
 export const NO_SESSION_LOGINS = refusal(
@@ -182,7 +183,13 @@ export const SESSION_TABLE: readonly SessionRow[] = [
   ...secret('a device that pairs, with the code shown on the Mac', ['POST', '/api/remote/pair']),
   ...secret('a paired device that forgets itself, by its cookie', ['POST', '/api/remote/forget']),
   ...secret('a computer that links, with the code shown here', ['POST', '/api/link/pair']),
+  ...secret('a linked computer that changes its key, by the one it has', ['POST', '/api/link/key']),
   ...secret('a linked computer that ends the link, by its key', ['POST', '/api/link/forget']),
+  // The one area here: each route it is relayed to has its own answer, by the computer's level.
+  ...secret('a linked computer, by its key, as far as computer-may.ts lets it', [
+    'writes',
+    '/api/link/relay/*',
+  ]),
 
   // ------------------------------------------------------------------------ a session's own page
   ...owner(
@@ -318,7 +325,10 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     ['GET', '/api/computers'],
     ['POST', '/api/computers'],
     ['POST', '/api/computers/code'],
+    ['POST', '/api/computers/:id/level'],
     ['POST', '/api/computers/:id/revoke'],
+    // Whatever is asked of a linked computer, reads too: refused before anything is sent.
+    ['all', '/api/at/:computer/*'],
   ),
   ...owner(NO_SESSION_LOGINS, ['writes', '/api/vault/*'], ['writes', '/api/connections/*']),
   ...owner(NO_SESSION_SKILLS, ['writes', '/api/skills/*']),

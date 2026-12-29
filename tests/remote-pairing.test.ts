@@ -374,7 +374,7 @@ describe('pairing through the server, with remote access on (test only)', () => 
     expect(titles).toContain('remote-access A device was paired: iPhone, Safari');
   });
 
-  test('a device never calls the switch, the code, the list or Revoke; it forgets itself only', async () => {
+  test('a device never calls the switch or the code; it forgets itself', async () => {
     const db = open();
     const mine = createDevice(db, { name: 'Mine', login: LOGIN });
     const other = createDevice(db, { name: 'Other', login: LOGIN });
@@ -384,8 +384,6 @@ describe('pairing through the server, with remote access on (test only)', () => 
       ['POST', '/api/remote/on'],
       ['POST', '/api/remote/off'],
       ['POST', '/api/remote/pair-code'],
-      ['GET', '/api/remote/devices'],
-      ['POST', `/api/remote/devices/${other.device.id}/revoke`],
     ] as const) {
       const res = await remote(method, path, mine.token);
       expect(`${method} ${path} ${res.status}`).toBe(`${method} ${path} 403`);
@@ -415,6 +413,35 @@ describe('pairing through the server, with remote access on (test only)', () => 
     expect(actions).toContain('POST /api/remote/forget');
     expect((await remote('GET', '/api/sessions', mine.token)).status).toBe(401);
     expect((await remote('GET', '/api/sessions', other.token)).status).toBe(200);
+  });
+
+  test('any paired device cuts another off, and sees them by name; an unpaired one does neither', async () => {
+    const db = open();
+    const phone = createDevice(db, { name: 'Phone', login: LOGIN });
+    const laptop = createDevice(db, { name: 'Laptop', login: LOGIN });
+    db.sqlite.close();
+    // The laptop did something, which is told at the Mac alone.
+    expect(
+      (await remote('POST', '/api/inbox/read', laptop.token, { ids: [], read: true })).status,
+    ).toBeLessThan(500);
+    const list = async (res: Response) => ((await res.json()) as RemoteDevicesResponse).devices;
+    const seen = await list(await remote('GET', '/api/remote/devices', phone.token));
+    const there = seen.find((d) => d.id === laptop.device.id);
+    expect(there).toMatchObject({ name: 'Laptop', actions: [], opened: [] });
+    const here = await list(await page('GET', '/api/remote/devices'));
+    expect(here.find((d) => d.id === laptop.device.id)?.actions).toHaveLength(1);
+    const path = `/api/remote/devices/${laptop.device.id}/revoke`;
+    expect((await remote('POST', path, null)).status).toBe(401);
+    expect((await page('POST', path, { command: true })).status).toBe(403);
+    const done = await remote('POST', path, phone.token);
+    expect(done.status).toBe(200);
+    expect((await list(done)).find((d) => d.id === laptop.device.id)?.revokedAt).toBeNumber();
+    expect((await remote('GET', '/api/sessions', laptop.token)).status).toBe(401);
+    expect((await remote('GET', '/api/sessions', phone.token)).status).toBe(200);
+    const db2 = open();
+    const bodies = listInbox(db2).notifications.map((n) => n.body);
+    db2.sqlite.close();
+    expect(bodies).toContain('Laptop, from Phone, a paired device');
   });
 
   test("Revoke ends that device's stream at once and leaves another's open", async () => {

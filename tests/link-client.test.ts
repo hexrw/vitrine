@@ -10,8 +10,11 @@ import {
   computerActions,
   isKeyHeader,
   linkedComputers,
+  linkKey,
+  linkKeyMadeAt,
   linksFile,
   makeKey,
+  readKeyHeader,
   revokeComputer,
   saveComputer,
   saveLinkKey,
@@ -20,7 +23,7 @@ import { type Db, open } from '../src/core/db.ts';
 import { ChangeHub } from '../src/server/app.ts';
 import { LinkClient, SILENCE_MS } from '../src/server/link/client.ts';
 import { linksFolder, readBoard, readKept, readRow } from '../src/server/link/heard.ts';
-import type { LinkFetch } from '../src/server/link/wire.ts';
+import { askOther, type LinkFetch, NoAnswer } from '../src/server/link/wire.ts';
 import type { LinkedSession } from '../src/shared/types.ts';
 
 const ROOT = mkdtempSync(join(tmpdir(), 'vitrine-link-client-'));
@@ -56,6 +59,8 @@ class Other {
   sessions: unknown[] = [row('h1')];
   id = OTHER;
   name = 'Second';
+  /** The key it gives in place of the one it is asked with; null: an older one, which gives none. */
+  nextKey: string | null = null;
   /** Null: nothing answers. */
   status: number | null = 200;
   streams = new Set<ReadableStreamDefaultController<Uint8Array>>();
@@ -68,6 +73,11 @@ class Other {
     if (this.status === null) throw Object.assign(new Error('x'), { code: 'ConnectionRefused' });
     if (this.status !== 200) return new Response('Unauthorized.\n', { status: this.status });
     if (path === '/api/link/events') return this.#stream(init.signal ?? null);
+    if (path === '/api/link/key') {
+      return this.nextKey === null
+        ? new Response('Forbidden.\n', { status: 403 })
+        : Response.json({ key: this.nextKey });
+    }
     const text = JSON.stringify({
       computer: { id: this.id, name: this.name, kind: 'server', url: null, vitrine: '1', link: 1 },
       now: 1,
@@ -224,7 +234,7 @@ describe('a line', () => {
       expect([...headers.keys()].filter((n) => /origin|cookie|sec-fetch/.test(n))).toEqual([]);
     }
     // An answer that points elsewhere is an error: the key would go along.
-    expect(new Set(other.redirects)).toEqual(new Set(['error']));
+    expect(new Set(other.redirects)).toEqual(new Set(['manual']));
     expect(computerActions(db, OTHER).map((x) => `${x.direction} ${x.path} ${x.status}`)).toEqual([
       'out /api/link/events 200',
     ]);
@@ -387,5 +397,83 @@ describe('what it says is checked', () => {
       1,
     );
     expect(readBoard({ sessions: [] })).toBeNull();
+  });
+});
+
+describe('the key it calls with', () => {
+  const WEEK = 7 * 86_400_000;
+  const keysSent = () =>
+    other.headers.map((h) => readKeyHeader(h.get('authorization') ?? '')?.key ?? null);
+
+  test('is changed once it is a week old, kept, and used at once', async () => {
+    const first = makeKey();
+    linkIt(first);
+    saveLinkKey(OTHER, first, undefined, Date.now() - WEEK + 60_000);
+    other.nextKey = makeKey();
+    page();
+    await until('live', () => state() === 'live');
+    client.look();
+    await Bun.sleep(20);
+    expect([other.times('key'), linkKey(OTHER)]).toEqual([0, first]);
+    // An hour later it is due; the line stays open meanwhile.
+    late = 61 * 60_000;
+    client.look();
+    late = 0;
+    await until('another key', () => linkKey(OTHER) === other.nextKey);
+    await until('used', () => keysSent().at(-1) === other.nextKey);
+    expect(other.asked.at(-1)).toBe('/api/link/board');
+    expect([other.times('key'), other.times('events'), state()]).toEqual([1, 1, 'live']);
+    expect(Number(linkKeyMadeAt(OTHER))).toBeGreaterThan(Date.now() - 60_000);
+    expect(computerActions(db, OTHER)[0]).toMatchObject({
+      direction: 'out',
+      method: 'POST',
+      path: '/api/link/key',
+      status: 200,
+    });
+  });
+
+  test('stays as it is when none is given, and the link with it', async () => {
+    const first = makeKey();
+    linkIt(first);
+    saveLinkKey(OTHER, first, undefined, Date.now() - 2 * WEEK);
+    page();
+    await until('asked', () => other.times('key') === 1);
+    await Bun.sleep(20);
+    expect([linkKey(OTHER), state()]).toEqual([first, 'live']);
+    // Not asked again with each look.
+    client.look();
+    await Bun.sleep(20);
+    expect(other.times('key')).toBe(1);
+  });
+});
+
+describe('one request to another computer', () => {
+  test('a 304 is an answer; a redirect is none, and the key goes nowhere it points', async () => {
+    const asked: string[] = [];
+    const server = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      fetch: (req) => {
+        const { pathname } = new URL(req.url);
+        asked.push(`${pathname} ${req.headers.get('authorization')}`);
+        return pathname === '/same'
+          ? new Response(null, { status: 304, headers: { ETag: '"v1"' } })
+          : new Response(null, { status: 307, headers: { Location: '/elsewhere' } });
+      },
+    });
+    try {
+      const at = `http://127.0.0.1:${server.port}`;
+      const same = await askOther(`${at}/same`, { key: 'k', etag: '"v1"', timeoutMs: 2000 });
+      expect([same.status, same.headers.get('etag')]).toEqual([304, '"v1"']);
+      const sent = askOther(`${at}/moved`, { key: 'k', timeoutMs: 2000 });
+      expect(await sent.catch((error: unknown) => error)).toBeInstanceOf(NoAnswer);
+      expect(asked).toEqual(['/same k', '/moved k']);
+    } finally {
+      await server.stop(true);
+    }
+    const nobody = await askOther(`http://127.0.0.1:${server.port}/`, { timeoutMs: 2000 }).catch(
+      (error: unknown) => error,
+    );
+    expect(nobody).toMatchObject({ why: 'network', sent: false });
   });
 });

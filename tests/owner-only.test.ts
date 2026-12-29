@@ -217,7 +217,10 @@ describe('the table', () => {
       'POST /api/remote/pair',
       'POST /api/remote/forget',
       'POST /api/link/pair',
+      'POST /api/link/key',
       'POST /api/link/forget',
+      // Each route behind it has its own answer, by the computer's level (computer-may.ts).
+      'writes /api/link/relay/*',
     ]);
   });
 

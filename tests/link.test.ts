@@ -2,10 +2,12 @@
 // second is `vitrine serve` as a child with its own folders and port. They reach each other over
 // plain http on 127.0.0.1, which VITRINE_LINK_LOOPBACK allows a test. A change there is seen here;
 // it is stopped, and its rows stay with when they were right; started again, it is live; and what
-// it answers to a wrong key, one with a page's header, and one whose link is over.
+// it answers to a wrong key, one with a page's header, and one whose link is over. The second one has
+// a session daemon with the fake claude (tests/sessions-env.ts): its session is read, prompted and
+// typed to from the first, as far as the level it gives goes.
 import { Database } from 'bun:sqlite';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { knownComputerId } from '../src/core/computer.ts';
@@ -14,18 +16,27 @@ import { type Db, open } from '../src/core/db.ts';
 import * as t from '../src/core/schema.ts';
 import { type Running, serve } from '../src/server/serve.ts';
 import type {
+  AtFailure,
   ComputerCodeResponse,
+  ComputerLevel,
   ComputerLinkResponse,
   ComputerRevokeResponse,
   ComputersResponse,
+  ConversationResponse,
+  HostedSessionResponse,
+  HostedSessionsResponse,
   HostedTokenResponse,
   LinkBoard,
   LinkedComputer,
+  SessionCallsResponse,
+  SessionResponse,
 } from '../src/shared/types.ts';
+import { type Daemon, sandbox, startDaemon } from './sessions-env.ts';
 
 const ROOT = mkdtempSync(join(tmpdir(), 'vitrine-two-'));
 const MAIN = join(import.meta.dir, '..', 'src', 'cli', 'main.ts');
-const homes = { first: join(ROOT, 'first'), second: join(ROOT, 'second') };
+const box = sandbox('vitrine-two-second-');
+const homes = { first: join(ROOT, 'first'), second: box.data };
 const envOf = (home: string, name: string) => ({
   VITRINE_HOME: home,
   CLAUDE_CONFIG_DIR: join(home, 'claude'),
@@ -42,6 +53,9 @@ const before = Object.fromEntries(Object.keys(own).map((key) => [key, process.en
 
 let first: Running;
 let second: ReturnType<typeof Bun.spawn> | null = null;
+let daemon: Daemon | null = null;
+/** Whose process asks the first one: the owner's, or a Claude Code session's. */
+let session = false;
 let port = 0;
 /** The page of the first, open: its event stream. */
 const events = new AbortController();
@@ -58,7 +72,9 @@ function freePort(): number {
 async function startSecond(): Promise<void> {
   const env: Record<string, string | undefined> = {
     ...process.env,
+    ...box.env,
     ...envOf(homes.second, 'Second'),
+    CLAUDE_CONFIG_DIR: box.claudeDir,
   };
   for (const key of Object.keys(env)) {
     if (key.startsWith('CLAUDE_CODE_') || key === 'CLAUDECODE' || key === 'VITRINE_ROOT') {
@@ -162,7 +178,7 @@ beforeAll(async () => {
   first = serve({
     host: '127.0.0.1',
     port: 0,
-    findSession: async () => null,
+    findSession: async () => (session ? { sessionId: 'c1', cwd: null, pid: 1 } : null),
     helper: none,
     master: none,
     improve: { claude: none.claude },
@@ -170,6 +186,9 @@ beforeAll(async () => {
   port = freePort();
   put(homes.first, 'c-first', 'Of the first');
   put(homes.second, 'c-second', 'Of the second');
+  // What is typed goes to the transcript, as Claude Code writes it.
+  writeFileSync(join(box.work, '.transcript'), '');
+  daemon = await startDaemon(box);
   await startSecond();
   const stream = await fetch(`${base('first')}/api/events`, { signal: events.signal });
   void (async () => {
@@ -180,17 +199,19 @@ beforeAll(async () => {
       said.push(new TextDecoder().decode(value));
     }
   })().catch(() => {});
-}, 30_000);
+}, 60_000);
 
 afterAll(async () => {
   events.abort();
   await stopSecond();
+  await daemon?.stop();
   await first?.stop();
   for (const [key, value] of Object.entries(before)) {
     if (value === undefined) delete process.env[key];
     else process.env[key] = value;
   }
   rmSync(ROOT, { recursive: true, force: true });
+  box.cleanup();
 });
 
 describe('two linked computers', () => {
@@ -273,6 +294,241 @@ describe('two linked computers', () => {
       for (const key of keys) expect(rows).not.toContain(String(key));
     }
     expect(readFileSync(join(homes.first, 'links.json'), 'utf8')).not.toContain(String(keys[1]));
+  });
+
+  describe('a session there, from here', () => {
+    const there = (path: string) => `/api/at/${knownComputerId(homes.second)}${path}`;
+    /** The hosted session there, and Claude's own id of it. */
+    let hosted = '';
+    let claude = '';
+
+    /** As the first one's page asks: whatever comes back. */
+    const ask = async (
+      method: string,
+      path: string,
+      more: { once?: string; body?: unknown } = {},
+    ) => {
+      const { token } = await page<HostedTokenResponse>(
+        'first',
+        'GET',
+        '/api/hosted-sessions/token',
+      );
+      return fetch(`${base('first')}${there(path)}`, {
+        method,
+        keepalive: false,
+        headers: {
+          Origin: base('first'),
+          'Sec-Fetch-Site': 'same-origin',
+          'Content-Type': 'application/json',
+          'X-Vitrine-Token': token,
+          ...(more.once ? { 'X-Vitrine-Once': more.once } : {}),
+        },
+        body: more.body === undefined ? undefined : JSON.stringify(more.body),
+      });
+    };
+    /** What the second one lets the first one do, chosen on its own page. */
+    const give = async (level: ComputerLevel) => {
+      const id = knownComputerId(homes.first);
+      await page('second', 'POST', `/api/computers/${id}/level`, { level });
+      await until(
+        `told of ${level}`,
+        async () => {
+          const other = await theOther();
+          return other?.state === 'live' && other.levelThere === level;
+        },
+        10_000,
+      );
+    };
+    const whyNot = async (res: Response) =>
+      `${res.status} ${((await res.json()) as AtFailure).at.why}`;
+    const record = async (which: 'first' | 'second') =>
+      ((await theOther(which))?.actions ?? []).map(
+        (a) => `${a.direction} ${a.method} ${a.path} ${a.status}`,
+      );
+
+    test('at Look its card is not read; at Work it is', async () => {
+      const made = await page<HostedSessionResponse>('second', 'POST', '/api/hosted-sessions', {
+        cwd: box.work,
+        title: 'Worked on from here',
+      });
+      hosted = made.session.id;
+      await until('it is ready', async () => {
+        const { sessions } = await page<HostedSessionsResponse>(
+          'second',
+          'GET',
+          '/api/hosted-sessions',
+        );
+        const it = sessions.find((s) => s.id === hosted);
+        claude = it?.claudeSessionId ?? '';
+        return it?.status === 'idle' && claude !== '';
+      });
+      await until('its level is known', async () => (await theOther())?.levelThere === 'look');
+      expect(await whyNot(await ask('GET', '/api/sessions/c-second'))).toBe('409 level');
+      expect(await whyNot(await ask('POST', `/api/hosted-sessions/${hosted}/stop`))).toBe(
+        '409 level',
+      );
+      await give('work');
+      const card = await ask('GET', '/api/sessions/c-second');
+      expect(card.status).toBe(200);
+      expect(((await card.json()) as SessionResponse).session.name).toBe('While it was off');
+    }, 40_000);
+
+    test('a prompt sent twice under one id is typed once', async () => {
+      const path = `/api/hosted-sessions/${hosted}/chat/prompt`;
+      const once = crypto.randomUUID();
+      const body = { text: 'say it once' };
+      const [one, two] = await Promise.all([
+        ask('POST', path, { once, body }),
+        ask('POST', path, { once, body }),
+      ]);
+      expect([one.status, two.status]).toEqual([200, 200]);
+      expect(await two.json()).toEqual(await one.json());
+      expect((await ask('POST', path, { once, body })).status).toBe(200);
+      // One after it, so that a second one of the first would be there by now.
+      expect((await ask('POST', path, { body: { text: 'and then this' } })).status).toBe(200);
+      let prompts: string[] = [];
+      await until('both are in its transcript', async () => {
+        const res = await ask('GET', `/api/sessions/${claude}/conversation`);
+        const { items } = (await res.json()) as ConversationResponse;
+        prompts = items.flatMap((i) => (i.kind === 'prompt' ? [i.text] : []));
+        return prompts.includes('and then this');
+      });
+      expect(prompts.filter((text) => text === 'say it once')).toHaveLength(1);
+      const line = `POST ${path} 200`;
+      expect((await record('second')).filter((l) => l === `in ${line}`)).toHaveLength(2);
+      expect((await record('first')).filter((l) => l === `out ${line}`)).toHaveLength(4);
+      const calls = await page<SessionCallsResponse>(
+        'second',
+        'GET',
+        `/api/sessions/${claude}/calls`,
+      );
+      expect(calls.fromComputers?.map((a) => `${a.computer} ${a.path}`)).toEqual([
+        `First ${path}`,
+        `First ${path}`,
+      ]);
+    }, 40_000);
+
+    test('a session here is refused before anything is sent', async () => {
+      const before = await record('second');
+      session = true;
+      try {
+        for (const [method, path] of [
+          ['GET', `/api/sessions/${claude}`],
+          ['POST', `/api/hosted-sessions/${hosted}/stop`],
+        ] as const) {
+          const res = await ask(method, path);
+          expect([path, res.status]).toEqual([path, 403]);
+          expect(await res.text()).toContain('Only the owner links computers');
+        }
+      } finally {
+        session = false;
+      }
+      expect(await record('second')).toEqual(before);
+    });
+
+    test('at Host no computer has what is never another’s, asked here or with the key', async () => {
+      await give('host');
+      const key = String(linkKey(String(knownComputerId(homes.second)), homes.first));
+      const Authorization = keyHeader(String(knownComputerId(homes.first)), key);
+      expect((await ask('GET', '/api/hosted-sessions/start-options')).status).toBe(200);
+      for (const path of [
+        '/api/vault',
+        '/api/backup',
+        '/api/hosted-sessions/token',
+        '/api/computers',
+        '/api/link/board',
+        `/api/at/${knownComputerId(homes.first)}/api/sessions`,
+      ]) {
+        expect(`${path} ${await whyNot(await ask('GET', path))}`).toBe(`${path} 409 never`);
+        const res = await fetch(`${base('second')}/api/link/relay${path}`, {
+          headers: { Authorization },
+        });
+        expect(`${path} ${res.status} ${await res.text()}`).toBe(`${path} 403 Forbidden.\n`);
+      }
+    }, 20_000);
+
+    test('its events come as they happen, and end when it gives less', async () => {
+      const stream = await ask('GET', '/api/events');
+      expect(stream.headers.get('content-type')).toContain('text/event-stream');
+      const reader = (stream.body as ReadableStream<Uint8Array>).getReader();
+      let text = '';
+      let over = false;
+      void (async () => {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          text += new TextDecoder().decode(value);
+        }
+      })()
+        .catch(() => {})
+        .finally(() => {
+          over = true;
+        });
+      await until('it is open', () => text.includes('connected'));
+      put(homes.second, 'c-second', 'Heard over the link');
+      await until('the change', () => /event: change/.test(text), 5000);
+      expect(over).toBe(false);
+      await give('look');
+      await until('the end', () => over, 5000);
+    }, 30_000);
+
+    test('its terminal: keys there, the screen here, closed as it gives less', async () => {
+      const { token } = await page<HostedTokenResponse>(
+        'first',
+        'GET',
+        '/api/hosted-sessions/token',
+      );
+      const open = () => {
+        const query = new URLSearchParams({ token, cols: '100', rows: '30' });
+        const path = there(`/api/hosted-sessions/${hosted}/terminal`);
+        const ws = new WebSocket(`${base('first').replace('http', 'ws')}${path}?${query}`, {
+          headers: { Origin: base('first') },
+        } as unknown as string[]);
+        const seen = { text: '', closed: 0 };
+        ws.binaryType = 'arraybuffer';
+        ws.onmessage = ({ data }) => {
+          seen.text +=
+            typeof data === 'string'
+              ? data
+              : new TextDecoder().decode((data as ArrayBuffer).slice(1));
+        };
+        ws.onclose = ({ code }) => {
+          seen.closed = code;
+        };
+        return { ws, seen };
+      };
+      const refused = open();
+      await until('it says why not', () => refused.seen.closed !== 0);
+      expect(refused.seen.text).toContain('Second does not let this computer do that');
+      await give('work');
+      const { ws, seen } = open();
+      await until('its screen', () => seen.text.includes('reply: and then this'));
+      // This computer's page sizes it, as one there does; a device paired with this one does not.
+      await until('its size', () => seen.text.includes('"cols":100'));
+      const key = String(linkKey(String(knownComputerId(homes.second)), homes.first));
+      const relay = `${base('second').replace('http', 'ws')}/api/link/relay/api/hosted-sessions`;
+      const phone = new WebSocket(`${relay}/${hosted}/terminal?cols=41&rows=12`, {
+        headers: {
+          Authorization: keyHeader(String(knownComputerId(homes.first)), key),
+          'X-Vitrine-For': 'device',
+        },
+      } as unknown as string[]);
+      const sizes: string[] = [];
+      phone.onmessage = ({ data }) => {
+        if (typeof data === 'string' && data.includes('"size"')) sizes.push(data);
+      };
+      await until('the phone’s view', () => sizes.length > 0);
+      phone.send(JSON.stringify({ t: 'resize', cols: 42, rows: 12 }));
+      await Bun.sleep(400);
+      expect(sizes.join()).not.toMatch(/"cols":4[12]/);
+      phone.close();
+      ws.send(new Uint8Array([2, ...new TextEncoder().encode('over the wire\r')]));
+      await until('the reply', () => seen.text.includes('reply: over the wire'));
+      expect(await record('second')).toContain(`in WS /api/hosted-sessions/${hosted}/terminal 101`);
+      await give('look');
+      await until('the socket is closed', () => seen.closed !== 0, 5000);
+      expect(seen.closed).toBe(1008);
+    }, 40_000);
   });
 
   test('ended here, it is over there too, and the key opens nothing', async () => {

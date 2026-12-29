@@ -11,8 +11,8 @@
 // that left its session passes, and so does a page's request whose caller cannot be told, so that
 // the owner is never locked out. One without a page's headers is told to try again then, since a
 // session can make the trace fail; it can write such a header too. A caller that hung up before it was looked at is refused: what it asked would be done
-// though nobody waits for the answer. A paired device is no process here and meets its own rules
-// (mac-only.ts). Claude Code's hooks come by routes of their own, with the hook secret
+// though nobody waits for the answer. A paired device and a linked computer are no process here and meet their own rules
+// (mac-only.ts, computer-may.ts). Claude Code's hooks come by routes of their own, with the hook secret
 // (chat-routes.ts); the helper and the master act inside this server, by no route.
 import type { Context, Hono } from 'hono';
 import { matchedRoutes } from 'hono/route';
@@ -46,6 +46,7 @@ const EACH_TIME: ReadonlySet<string> = new Set([
   '/api/remote/pair-code',
   '/api/computers',
   '/api/computers/code',
+  '/api/computers/:id/level',
   '/api/inbox/read',
   '/api/inbox/dismiss',
   '/api/inbox/restore',
@@ -103,7 +104,8 @@ export function ownerGuard(
     const why = sessionRefusal(method, path);
     if (why === null) return null;
     const peer = peerAddress(req, server);
-    if (verdictOf(req, () => peer?.address ?? null).kind === 'device') return null;
+    const { kind } = verdictOf(req, () => peer?.address ?? null);
+    if (kind === 'device' || kind === 'computer') return null;
     const eachTime = EACH_TIME.has(path) && (path === TERMINAL_PATH || !isRead(method));
     const find = eachTime ? findSession : remembered;
     /** Who asks; `untold` when that failed: no answer, or one that says a caller still here is gone. */
