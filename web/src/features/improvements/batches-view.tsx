@@ -789,9 +789,12 @@ export function BatchesView({
   first,
   ask = false,
   askApply = false,
+  onDetail,
 }: {
   names: Names;
   now: number;
+  /** Told whether a change is open. */
+  onDetail: (open: boolean) => void;
   first?: string;
   /** Open the first waiting batch's Approve the rest confirm (the palette). */
   ask?: boolean;
@@ -818,6 +821,11 @@ export function BatchesView({
   const [mode, setMode] = useState<Mode>(null);
   // The change picked; beside the list the first one, of the batch an address named, until another is.
   const [picked, setPicked] = useState<string | null>(null);
+  const isOpen = picked !== null;
+  useEffect(() => {
+    onDetail(isOpen);
+    return () => onDetail(false);
+  }, [isOpen, onDetail]);
   const batches = query.data?.batches ?? [];
   const firstWaiting = batches.findIndex((b) => b.waiting > 0 && b.run.outcome !== 'running');
   const changes = batches.flatMap((b) => b.changes);
@@ -1213,7 +1221,7 @@ export function BatchesView({
             {current && detail(current)}
           </DetailPane>
         }
-        open={picked !== null}
+        open={isOpen}
         keep="vitrine.improvements.listWidth"
         under
       />

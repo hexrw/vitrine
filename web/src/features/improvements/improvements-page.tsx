@@ -122,6 +122,8 @@ const TAB =
 export function ImprovementsPage() {
   useDocumentTitle(IMPROVE.page);
   const marks = useMarks();
+  // A change of a batch is open: on a phone that is a page under the list, as a suggestion is.
+  const [deep, setDeep] = useState(false);
   const now = useNow();
   const router = useRouter();
   const phone = usePhoneLayout();
@@ -400,6 +402,7 @@ export function ImprovementsPage() {
           first={search.batch}
           ask={search.ask === 'rest'}
           askApply={search.ask === 'apply'}
+          onDetail={setDeep}
         />
       );
     }
@@ -476,7 +479,7 @@ export function ImprovementsPage() {
   return (
     <div className="flex h-dvh min-h-0 flex-col phone:h-[calc(100dvh-var(--phone-bar))]">
       <AppHeader>
-        <ListName>{IMPROVE.page}</ListName>
+        <ListName large={!deep && picked === null}>{IMPROVE.page}</ListName>
         {all.length > 0 && <span className="fact shrink-0 phone:text-sm">{all.length}</span>}
         {!phone && tabs('ml-1 min-w-0')}
       </AppHeader>

@@ -75,7 +75,7 @@ What changed in Vitrine, for the person who installs or updates it. How to updat
 
 - To do lists what Claude Code asks first, then the other items under the title of their session.
 - **Answer one by one** on To do opens a panel with one waiting session at a time, the longest wait first.
-- The Sessions page opens on what waits on you and what works now. "Needs you" means the same and counts the same on every page.
+- The Sessions page opens on what waits on you and what works now, as the same cards as the list's; the needs-you panel shows the session that asks as its card too. "Needs you" means the same and counts the same on every page.
 - **Guide**, at the foot of the sidebar, holds the user guide with a search.
 - The Inbox puts a day's housekeeping of one kind in one row. **Mark all read** marks only what the filters list.
 - Settings shows one group at a time, and Usage starts with what was spent.
