@@ -1877,6 +1877,24 @@ html[data-phone] .page-rows {
   }
 }
 
+/* A table in a `card`: its rows are 36 px (44 on a phone), a hairline between two, its first and last
+   columns set in as a group's rows are. */
+.page-table {
+  --row-h: 2.25rem;
+}
+html[data-phone] .page-table {
+  --row-h: 2.75rem;
+}
+.page-table :is(th, td):first-child {
+  padding-left: 0.75rem;
+}
+.page-table :is(th, td):last-child {
+  padding-right: 0.75rem;
+}
+.page-table :is(tbody tr + tr, tfoot tr) > * {
+  border-top: 1px solid var(--border);
+}
+
 /* A card that is one link or one button: hovered, the grey of a hovered row over its own ground. */
 @utility card-press {
   @media (hover: hover) {

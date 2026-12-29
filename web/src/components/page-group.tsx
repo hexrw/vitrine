@@ -12,6 +12,9 @@ export const CARDS = 'grid gap-(--session-gap)';
 /** One group: its children are its rows, a hairline between two of them. */
 export const GROUP = 'card page-rows';
 
+/** What a page says over or under a group, in line with its rows' words. */
+export const GROUP_NOTE = 'px-3 text-muted-foreground text-xs';
+
 /** A row that is one link or button and no `Line`: its height, its inset, its fill and its ring. */
 export const PAGE_ROW =
   'flex min-h-(--row-h) w-full min-w-0 items-center gap-3 rounded-sm px-2 text-left text-foreground text-sm no-underline outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset';
