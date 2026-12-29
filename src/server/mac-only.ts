@@ -268,6 +268,14 @@ export const MAC_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof A
   'startBacking',
   // What comes back to every new session after a compaction, for work with nobody watching.
   'longDefault',
+  // What those that go on by themselves may spend, and how often (pausing them all is no such thing).
+  'longDayUsd',
+  'longAllDayUsd',
+  'longWeekAhead',
+  'longFiveHourMax',
+  'longQuiet',
+  'longNudgesPerDay',
+  'longWakesPerDay',
   // What every session is told of this machine: whether a person sits at it (docs/machine.md).
   'thisComputer',
   // Keep this Mac awake: holds this machine's idle sleep off, and on battery costs its charge.
@@ -405,6 +413,7 @@ const DEVICE_MAY_GROUPS: readonly (readonly [why: string, keys: readonly (keyof 
       ['ticketStartsWork', 'ticketStartPrompt'],
     ],
     ['How long a question waits for its answer in the chat.', ['questionWaitSeconds']],
+    ['Long-living sessions paused, all at once, from where the owner is.', ['longPaused']],
     [
       'When a session is told its context fills up, and where it writes its handoff.',
       [

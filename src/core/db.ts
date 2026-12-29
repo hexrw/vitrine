@@ -923,6 +923,21 @@ export const MIGRATIONS: readonly Migration[] = [
      happened TEXT NOT NULL DEFAULT '', moment TEXT, count INTEGER NOT NULL DEFAULT 1,
      by TEXT NOT NULL DEFAULT 'session', why TEXT, at INTEGER NOT NULL DEFAULT 0);
    CREATE INDEX IF NOT EXISTS long_lesson_versions_lesson ON long_lesson_versions (lesson_id, n);`,
+  // Long-living sessions going on by themselves (src/core/long/queue.ts, keep-store.ts;
+  // docs/long-living.md): what each has left to do, in its order, and what happened to it (a turn's
+  // end, a nudge, a stop). Both hang on the memory's own id. Tables of their own; nothing the daemon
+  // reads changes.
+  `CREATE TABLE IF NOT EXISTS long_queue (
+     id TEXT PRIMARY KEY, memory_id TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 1,
+     place INTEGER NOT NULL DEFAULT 0, text TEXT NOT NULL DEFAULT '',
+     state TEXT NOT NULL DEFAULT 'open', by TEXT NOT NULL DEFAULT 'session', waits TEXT,
+     until_at INTEGER, proof TEXT, why TEXT, created_at INTEGER NOT NULL DEFAULT 0,
+     updated_at INTEGER NOT NULL DEFAULT 0, started_at INTEGER, closed_at INTEGER);
+   CREATE INDEX IF NOT EXISTS long_queue_memory ON long_queue (memory_id, state, place);
+   CREATE TABLE IF NOT EXISTS long_events (
+     id TEXT PRIMARY KEY, memory_id TEXT NOT NULL, kind TEXT NOT NULL DEFAULT '',
+     at INTEGER NOT NULL DEFAULT 0, item TEXT, why TEXT, data TEXT NOT NULL DEFAULT '{}');
+   CREATE INDEX IF NOT EXISTS long_events_memory ON long_events (memory_id, kind, at);`,
 ];
 
 /** routines' column of its run options, added when missing. */

@@ -1772,6 +1772,21 @@ export interface AppSettings {
   /** The sessions the owner starts are long-living unless chosen otherwise. Default false. */
   longDefault?: boolean;
   /**
+   * Long-living sessions going on by themselves (docs/long-living.md): all of them paused (false);
+   * what one, and all together, may spend a day in turns the owner did not start, at list price (40,
+   * 80); how many points the week's use may run ahead of the week, 0 for any (10); the share of the
+   * 5-hour window they leave the rest of to the owner (80); hours without any of it, 23:00-07:00
+   * (''); nudges, and wake-ups it sets itself, a day (40, 40).
+   */
+  longPaused?: boolean;
+  longDayUsd?: number;
+  longAllDayUsd?: number;
+  longWeekAhead?: number;
+  longFiveHourMax?: number;
+  longQuiet?: string;
+  longNudgesPerDay?: number;
+  longWakesPerDay?: number;
+  /**
    * Days an open action item or open question is kept after its last change, 1 to 3650; then it
    * expires (state 'expired', out of the To do list) and goes for good after the trash's
    * retention. Default 30. Always sent; optional only so older fixtures compile.
@@ -12102,9 +12117,83 @@ export interface DesktopOutcomeRequest {
 /** Whether a session is long-living. `normal` keeps its memory and gives none of it back. */
 export type LongMode = 'long' | 'normal';
 
+/**
+ * How a long-living session goes on by itself. going: it works, or is about to go on; waiting: it
+ * goes on once something is over (a limit, quiet hours) or nothing is left; paused: its owner paused
+ * it; stopped: Vitrine stopped it and said why in the Inbox.
+ */
+export type LongWord = 'going' | 'waiting' | 'paused' | 'stopped';
+
 /** What a long-living session's card and menu say of it. */
 export interface LongMark {
   mode: 'long';
+  // Optional: older servers do not send them, nor is there one before the clock first looked.
+  state?: LongWord | null;
+  /** Why it waits or stopped (KeepWhy and StopWhy in src/shared/long-keep.ts). */
+  why?: string | null;
+  /** The step that comes next, in the session's words. */
+  next?: string | null;
+}
+
+/**
+ * What a long-living session may do with nobody there, each off until the owner ticks it: merge a
+ * pull request; deploy or publish a release; force-push; delete a branch, or files outside its
+ * folder; write to people.
+ */
+export type LongMay = 'merge' | 'deploy' | 'force-push' | 'delete' | 'people';
+
+/** open: still to do; doing: started; done and dropped: closed. */
+export type LongItemState = 'open' | 'doing' | 'done' | 'dropped';
+
+/** One step a long-living session has left. */
+export interface LongItem {
+  id: string;
+  /** Its short name in the session: n4. */
+  ref: string;
+  text: string;
+  state: LongItemState;
+  by: LongAuthor;
+  /** The question or action item it waits for (q3, a2), and the time it waits for. */
+  waits: string | null;
+  until: number | null;
+  /** What holds it back now: the owner, a time, or nothing. */
+  held: 'owner' | 'time' | null;
+  proof: string | null;
+  why: string | null;
+  createdAt: number;
+  closedAt: number | null;
+}
+
+/** How a long-living session goes on by itself, as its page shows it. */
+export interface LongKeeping {
+  state: LongWord | null;
+  why: string | null;
+  since: number | null;
+  /** All long-living sessions are paused (the setting longPaused). */
+  pausedAll: boolean;
+  /** What is left, in order; then the last ones closed, newest first. */
+  next: LongItem[];
+  closed: LongItem[];
+  today: {
+    nudges: number;
+    nudgesMax: number;
+    /** List price of the turns its owner did not start. */
+    spentUsd: number;
+    dayUsd: number;
+  };
+  bounds: {
+    /** Its own budget a day; null: the setting longDayUsd. */
+    dayUsd: number | null;
+    may: LongMay[];
+    /** The project's own commands that deploy, as they begin: `make deploy`. */
+    deploy: string[];
+    /** May go on with nobody watching though its permissions ask for nothing. */
+    unwatched: boolean;
+  };
+  /** Its permission mode asks for nothing (Bypass permissions, Don't ask) and `unwatched` is not ticked. */
+  needsTick: boolean;
+  /** Claude Code calls the guard that holds the ticks; false: `vitrine hooks install` adds it. */
+  guarded: boolean;
 }
 
 /**
@@ -12203,6 +12292,8 @@ export interface LongMemory {
   playbook: { chars: number; max: number; kept: number; keptMax: number };
   /** Newest first. */
   states: LongState[];
+  /** How it goes on by itself. Optional: older servers do not send it. */
+  keeping?: LongKeeping;
 }
 
 /** GET /api/sessions/:id/long. `memory`: null for a session that never was long-living. */
@@ -12215,6 +12306,39 @@ export interface LongModeRequest {
   mode: LongMode;
   /** With `long`: what it is for, when its charter has no purpose yet. */
   purpose?: string;
+  /** With `long`: it may go on with nobody watching though its permissions ask for nothing. */
+  unwatched?: boolean;
+}
+
+/** POST /api/sessions/:id/long/next: a step the owner adds. Answers LongResponse. */
+export interface LongNextRequest {
+  text: string;
+  /** Before all others. */
+  top?: boolean;
+}
+
+/** POST /api/sessions/:id/long/next/:item, by its id or n4. Answers LongResponse. */
+export type LongNextChange =
+  | { act: 'done' }
+  | { act: 'drop'; why?: string }
+  /** To this place among the open ones, from 1. */
+  | { act: 'move'; place: number }
+  | { act: 'edit'; text: string };
+
+/** POST /api/sessions/:id/long/pause: this session alone. Answers LongResponse. */
+export interface LongPauseRequest {
+  paused: boolean;
+}
+
+/**
+ * POST /api/sessions/:id/long/bounds: what is left out stays; `dayUsd` null: the setting again. Only
+ * at the computer that runs the session. Answers LongResponse.
+ */
+export interface LongBoundsRequest {
+  dayUsd?: number | null;
+  may?: LongMay[];
+  deploy?: string[];
+  unwatched?: boolean;
 }
 
 /**
