@@ -39,7 +39,7 @@ import { onlyRecorded } from '@/lib/owners-word';
 import { cn } from '@/lib/utils';
 import { type CheckRow, stateLine, type VerifiedView, verifiedView } from '@/lib/verified';
 import { Evidence, TONE_CLASS, type Tone } from './record-list';
-import { ROW_TRIGGER } from './row-look';
+import { ROW_BODY, ROW_TRIGGER } from './row-look';
 
 const LABEL_TONE: Record<CheckLabel, Tone> = {
   ran: 'good',
@@ -90,7 +90,7 @@ function CheckYourself({ text }: { text: string }) {
     <figure
       aria-labelledby={id}
       data-check-yourself=""
-      className="grid min-w-0 gap-0.5 rounded-lg bg-tint px-3 pt-1 pb-2 text-foreground"
+      className="grid min-w-0 gap-0.5 rounded-sm bg-tint px-3 pt-1 pb-2 text-foreground"
     >
       <figcaption className="flex items-center justify-between gap-2">
         <span id={id} className="font-semibold text-tint-ink text-xs">
@@ -115,7 +115,7 @@ function CheckItem({ row, items }: { row: CheckRow; items: ReadonlyMap<number, I
     <li
       data-record={c.id}
       tabIndex={-1}
-      className="grid scroll-mt-24 gap-2 rounded-md bg-(--card-nested) px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="grid scroll-mt-24 gap-2 rounded-md bg-(--card-nested) px-3.5 py-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <div className="flex items-start gap-2">
         <LabelChip label={row.label} />
@@ -124,7 +124,7 @@ function CheckItem({ row, items }: { row: CheckRow; items: ReadonlyMap<number, I
             {CHECK_RESULT[c.state] ?? c.state}
           </span>
         )}
-        <p className="min-w-0 flex-1 break-words font-semibold leading-5">{c.text}</p>
+        <p className="min-w-0 flex-1 break-words font-semibold text-base">{c.text}</p>
       </div>
       {(c.command || c.at || (row.failedFirst && !row.red)) && (
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground text-xs">
@@ -196,9 +196,9 @@ function NotChecked({ checks }: { checks: readonly VerificationRecord[] }) {
             key={c.id}
             data-record={c.id}
             tabIndex={-1}
-            className="grid gap-1.5 rounded-lg border border-dashed px-4 py-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="grid gap-1.5 rounded-md border border-dashed px-3.5 py-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <p className="break-words font-semibold leading-5">{c.text}</p>
+            <p className="break-words font-semibold text-base">{c.text}</p>
             {c.why && <p className="break-words text-muted-foreground leading-5">{c.why}</p>}
             {c.checkYourself && <CheckYourself text={c.checkYourself} />}
           </li>
@@ -360,7 +360,7 @@ export function VerifiedBlock({
         : 'checked';
   return (
     <Collapsible open={open} onOpenChange={onOpenChange} asChild>
-      <section id={id} data-row={id} aria-label={VERIFIED} className="scroll-mt-20">
+      <section id={id} data-row={id} aria-label={VERIFIED} className="panel-group scroll-mt-20">
         <h2>
           <CollapsibleTrigger data-row-trigger="" className={ROW_TRIGGER}>
             <ChevronRight
@@ -382,7 +382,7 @@ export function VerifiedBlock({
             )}
           </CollapsibleTrigger>
         </h2>
-        <CollapsibleContent className="grid gap-4 pt-1 pb-4 sm:pl-6">
+        <CollapsibleContent className={cn(ROW_BODY, 'grid gap-4 pt-3')}>
           {view.rows.length > 0 && (
             <ol className="grid max-w-[80ch] gap-3">
               {view.rows.map((row) => (

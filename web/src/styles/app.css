@@ -1842,10 +1842,11 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
     border-radius: var(--card-radius);
     background-color: var(--panel-card);
   }
-  .panel-group > * {
+  /* `panel-rows`: rows inside a group that stand in an element of their own. */
+  :is(.panel-group, .panel-rows) > * {
     position: relative;
   }
-  .panel-group > * + *::before {
+  :is(.panel-group, .panel-rows) > * + *::before {
     content: "";
     position: absolute;
     inset-block-start: 0;
@@ -1854,6 +1855,14 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
     background: var(--panel-line);
     pointer-events: none;
   }
+}
+/* A session's Overview stands on the ground whole, not in a box of it: the pane is the ground while
+   it shows. Its groups hold reading, so their padding is a step wider than a form's. */
+[data-slot="sidebar-inset"]:has([data-overview]) {
+  background: var(--panel-ground);
+}
+[data-overview] {
+  --panel-pad: 1rem;
 }
 /* A session among the results of the palette and the switcher (features/switcher/picks.tsx), under
    the keys: its own colour stays, a little stronger, and the accent rings it. Outside any layer, so

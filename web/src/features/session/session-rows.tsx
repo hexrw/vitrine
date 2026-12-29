@@ -240,7 +240,7 @@ function RowHeader({
   const count = row.type === 'activity' ? null : row.count;
   const viewLabel = grid ? 'Show as a strip' : 'Show the whole grid';
   return (
-    <div className="flex min-h-(--row-h) items-center gap-1">
+    <div className="flex min-h-(--panel-row-h) items-center gap-1 has-[>button]:pr-1.5">
       <h3 className="min-w-0 flex-1">
         <CollapsibleTrigger
           data-row-trigger=""
@@ -814,11 +814,12 @@ export function SessionRows({
     );
   };
 
-  const list = 'grid min-w-0';
+  // One group, a row for each block; open, a row holds its block under a line.
+  const list = 'panel-group min-w-0';
 
   const evidenceBlock = (
     <>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-3 pl-(--panel-pad)">
         <h2 className="type-section">
           {EVIDENCE}{' '}
           <span className="font-normal text-muted-foreground tabular-nums">{items.length}</span>
@@ -846,11 +847,11 @@ export function SessionRows({
           </Button>
         )}
       </div>
-      <div className={cn(list, 'mt-3')}>
+      <div className={cn(list, 'mt-2')}>
         {evidence.length > 0 ? (
           evidence.map(renderRow)
         ) : (
-          <p className="py-1 text-muted-foreground">
+          <p className="px-(--panel-pad) py-3 text-muted-foreground">
             {items.length > 0 ? (
               'Nothing of this kind.'
             ) : allItems.length > 0 ? (
@@ -965,7 +966,7 @@ export function SessionRows({
             label: CHAT.conversation,
             count: null,
             anchor: null,
-            render: () => conversation,
+            render: () => <div className="card card-pad">{conversation}</div>,
           },
         ]
       : []),
@@ -1007,7 +1008,7 @@ export function SessionRows({
         // that scrolls inside itself, and the column never grows past the screen for a wide entry
         // (docs/web.md, "The index").
         className={cn(
-          'mx-auto grid w-full items-start gap-x-6 gap-y-4',
+          'mx-auto grid w-full items-start gap-x-6 gap-y-5',
           beside
             ? 'grid-cols-[minmax(12.5rem,1fr)_minmax(0,51.25rem)_minmax(0,1fr)]'
             : 'max-w-[51.25rem] grid-cols-[minmax(0,1fr)]',
@@ -1021,8 +1022,8 @@ export function SessionRows({
           className={cn(
             'w-full items-stretch',
             beside
-              ? 'sticky top-[calc(var(--bar-h)+0.75rem)] col-start-1 row-span-2 row-start-1 h-fit max-w-[12.5rem] justify-self-end gap-0 p-0'
-              : 'h-8! justify-start gap-0 overflow-x-auto overscroll-x-contain border-b p-0 [scrollbar-width:none] pointer-coarse:h-11!',
+              ? 'sticky top-[calc(var(--bar-h)+0.75rem)] col-start-1 row-span-2 row-start-1 h-fit max-w-[12.5rem] justify-self-end gap-0.5 p-0'
+              : 'h-9! items-center justify-start gap-1 overflow-x-auto overscroll-x-contain p-0 [scrollbar-width:none] pointer-coarse:h-11!',
           )}
         >
           {entries.map((entry) => (
@@ -1032,10 +1033,10 @@ export function SessionRows({
               data-entry={entry.value}
               title={entry.about ? `${entry.label}: ${entry.about}` : undefined}
               className={cn(
-                'gap-3 text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:min-h-11',
-                beside
-                  ? 'h-7 flex-none justify-between rounded-sm px-2 hover:bg-fill after:hidden data-[state=active]:bg-fill-strong!'
-                  : 'h-full flex-none px-2.5 group-data-[orientation=horizontal]/tabs:after:bottom-0',
+                // As a sidebar's: the chosen one is a filled row, with no bar at its edge. On a phone
+                // it is 36 px in a strip of 44, all of which takes the touch.
+                'h-8 flex-none gap-3 rounded-md px-3 text-muted-foreground after:hidden hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-[state=active]:bg-fill-strong! pointer-coarse:min-h-11 phone:min-h-9',
+                beside && 'justify-between px-2.5',
               )}
             >
               <span className="truncate">{entry.label}</span>

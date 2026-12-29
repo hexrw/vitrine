@@ -60,6 +60,14 @@ test('the Overview: the answer block, the story in time order, the index, no vie
   // Each criterion says whether it is met: one of the two is.
   await expect(line.locator('[data-answer-criterion]')).toHaveCount(2);
   await expect(line.locator('[data-answer-criterion="met"]')).toHaveCount(1);
+  // Groups on the frame's grey: the answer is one, with 12 px corners, and its rows are 40 px.
+  const ground = await page
+    .locator('[data-slot="sidebar-inset"]')
+    .evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(ground).not.toBe(await line.evaluate((el) => getComputedStyle(el).backgroundColor));
+  await expect(line).toHaveCSS('border-top-left-radius', '12px');
+  const pull = line.locator('[data-answer-work] > div').first();
+  expect((await pull.boundingBox())?.height).toBe(40);
   // One column of 820 px at most, and the index above it: this pane has under 1,100 px.
   const column = await main.locator('section[aria-labelledby="overview-title"]').boundingBox();
   expect(column?.width ?? 999).toBeLessThanOrEqual(820);
@@ -80,6 +88,10 @@ test('the Overview: the answer block, the story in time order, the index, no vie
 
   // The story is the default: its steps in time order, the goal and the owner's word among them.
   await expect(entry(page, 'Story')).toHaveAttribute('aria-selected', 'true');
+  // The chosen entry is a filled row of 32 px, as in a sidebar, with no bar at its edge.
+  await expect(entry(page, 'Story')).toHaveCSS('border-top-left-radius', '8px');
+  expect((await entry(page, 'Story').boundingBox())?.height).toBe(32);
+  await expect(entry(page, 'Story')).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   const story = main.locator('[data-story]');
   await expect(story).toBeVisible();
   const times = await story
