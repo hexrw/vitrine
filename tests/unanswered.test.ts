@@ -221,6 +221,17 @@ describe('a question a session asked', () => {
     expect(s.said[1]?.body).toContain('told three times');
   });
 
+  test('one its session went on without is told once more and no last time', async () => {
+    s.session('cart');
+    const id = s.ask('cart', 'Red or blue?');
+    s.db.sqlite.run('UPDATE work_records SET data = ? WHERE id = ?', [
+      JSON.stringify({ wentOn: { text: 'red', at: 1 } }),
+      id,
+    ]);
+    await s.pass(2 * HOUR);
+    expect(s.said).toHaveLength(1);
+  });
+
   test('open again after an answer, its time begins anew', async () => {
     s.session('cart');
     const id = s.ask('cart', 'Red or blue?');

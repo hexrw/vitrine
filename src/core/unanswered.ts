@@ -7,7 +7,7 @@
 // How often each was told is one row of `settings` that is no setting (UNANSWERED), so a server
 // that starts again neither begins anew nor forgets one, and whoever shows what waits can read it
 // (`tellings`). It is written only when an entry comes, goes or is told.
-import { and, eq, inArray, isNotNull, isNull, ne } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import type { AppSettings, NeedsBrief } from '../shared/types.ts';
 import type { Db } from './db.ts';
 import { needsBriefs } from './decisions.ts';
@@ -97,8 +97,10 @@ export function waitingNow(db: Db, now = Date.now()): Waiting[] {
   const elsewhere = notShown(db);
   const away = putOffs(db);
   const { id, sessionId, createdAt } = t.workRecords;
+  // Where a build keeps the session's word that it went on: `wentOn` in the record's data.
+  const wentOn = sql<number>`json_extract(${t.workRecords.data}, '$.wentOn') IS NOT NULL`;
   const questions = db
-    .select({ id, sessionId, createdAt, cwd: t.sessions.cwd })
+    .select({ id, sessionId, createdAt, cwd: t.sessions.cwd, wentOn })
     .from(t.workRecords)
     .leftJoin(t.sessions, eq(t.sessions.id, sessionId))
     .where(and(eq(t.workRecords.kind, 'question'), isNull(t.workRecords.closedAt)))
@@ -110,7 +112,7 @@ export function waitingNow(db: Db, now = Date.now()): Waiting[] {
       kind: 'question',
       sessionId: q.sessionId,
       since: q.createdAt,
-      wentOn: false,
+      wentOn: q.wentOn === 1,
       cwd: q.cwd,
     }));
   // Only sessions Vitrine runs: the first notification was about those alone.
@@ -150,16 +152,6 @@ export function waitingNow(db: Db, now = Date.now()): Waiting[] {
     .map(({ cwd: _, ...w }) => w);
 }
 
-/**
- * Whether the session went on without the answer, where a question's record says so. This build
- * keeps no such word; one that does (`wentOn` on the record) is heard with no change here.
- */
-export function wentOnWithout(db: Db, key: string): boolean {
-  if (!key.startsWith('q:')) return false;
-  const record = getRecord(db, key.slice(2));
-  return record !== null && 'wentOn' in record && Boolean(record.wentOn);
-}
-
 export interface Due extends Waiting {
   /** When the time began to run. */
   from: number;
@@ -192,16 +184,13 @@ export function lookAtWaiting(
     }
     told[w.key] = known;
     const over = steps.filter((ms) => now - known.from >= ms).length;
-    if (over > known.steps) due.push({ ...w, from: known.from, told: known.told });
+    // Gone on without, once more is enough.
+    const enough = w.wentOn && known.told > 1;
+    if (over > known.steps && !enough) due.push({ ...w, from: known.from, told: known.told });
   }
   if (Object.keys(book?.told ?? {}).some((key) => !(key in told))) changed = true;
   if (changed) writeBook(db, told, now);
-  // Asked of the records only once it matters: this reads each one whole.
-  return due.filter((w) => {
-    const last = wentOnWithout(db, w.key) && w.told > 1;
-    if (last) passStep(db, [w.key], [], steps, now);
-    return !last;
-  });
+  return due;
 }
 
 /** The step of these is over: `heard` were told, the others kept quiet. */
