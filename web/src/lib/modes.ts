@@ -533,6 +533,8 @@ export const SETTINGS_GROUPS: Table<SettingGroupId | SettingsSection> = {
   composio: 'advanced',
   improvements: 'advanced',
   slot: 'advanced',
+  // When this machine is loaded, what waits, and how many sessions run.
+  load: 'advanced',
   providers: 'advanced',
   // Whoever added the app looks here for its keys.
   desktop: 'both',

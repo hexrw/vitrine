@@ -154,6 +154,7 @@ const UNDER: Record<IndexHeading, readonly string[]> = {
     'compaction',
     'scheduling',
     'slot',
+    'load',
     'master',
     'improvements',
   ],

@@ -100,6 +100,8 @@ const TodoBadge = lazy(() => import('@/features/todo/todo-badge'));
 // How many notifications are unread in the Inbox: its own chunk too.
 const InboxBadge = lazy(() => import('@/features/inbox/inbox-badge'));
 // The plan's limit nearest to it, when one is near: its own chunk too.
+// This machine's load, only while it is strained or critical: its own chunk too.
+const LoadMark = lazy(() => import('@/features/storage/load-mark'));
 const LimitsBadge = lazy(() => import('@/features/usage/limits-badge'));
 // The heavy slot, while someone holds it or waits for it: its own chunk too.
 const RailSlot = lazy(() => import('@/features/terminal/slot-indicator'));
@@ -670,6 +672,7 @@ export function AppSidebar({
                 {slot && (
                   <RailSlot asked={slotAsked} onAsked={setSlotAsked} className={RAIL_ITEM} />
                 )}
+                <LoadMark className={RAIL_ITEM} />
                 <LimitsBadge className={RAIL_ITEM} />
               </Suspense>
               <More

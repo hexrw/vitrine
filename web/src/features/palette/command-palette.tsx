@@ -545,7 +545,8 @@ export default function CommandPalette({
     {
       id: 'storage',
       label: 'Storage and backup',
-      words: 'disk space size cleanup retention download archive restore',
+      words:
+        'disk space size cleanup retention download archive restore machine load strained critical cpu memory busy slow',
       icon: HardDrive,
       hint: hintOf('goStorage'),
       run: then(() => void navigate({ to: '/storage' })),
