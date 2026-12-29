@@ -133,7 +133,7 @@ export const MASTER_TALK: CommandSpec[] = [
     options: [
       {
         name: 'wait',
-        type: 'number',
+        type: 'int',
         metavar: 'SECONDS',
         help: `how long to wait for the answer (default ${WAIT_S}, 0 for not at all)`,
       },
