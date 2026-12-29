@@ -50,6 +50,9 @@ What changed in Vitrine, for the person who installs or updates it. How to updat
 - `vitrine doctor` starts with a verdict: whether Vitrine works, and which of its lines to look at. The timings it printed are behind `--timings`. `vitrine --help` starts with the commands a person runs first.
 - Usage, the Inbox, Everything and the helper say on a new install what will show there, or offer a newcomer's questions. While Tailscale is missing, Settings, Remote access, numbers every step to your phone.
 - When a session writes down that you checked its work, its page now says so as the session's report: "The session says you checked it: looks right". It counts as your check once you press **Confirm** there, and until then the session stays under Waiting for your check. **That is not what I said** takes the report back and tells the session. Checks that sessions wrote down before this update read as reports too; nothing is deleted.
+- **Worktrees.** A project's page lists its git worktrees with one word each: **Safe to remove**, **Has work**, **In use** or **Unknown**, and why. **Storage and backup** has those of every project with their sizes. Press one to remove it: what you would lose is listed and ticked piece by piece, its branch is kept, and **Undo** makes it again for an hour. `vitrine worktrees` prints the list.
+- When two sessions change the same file in worktrees of their own, their rows and pages say so, and each session is told once a file. `vitrine worktrees --conflicts` lists every such file.
+- A project can have a **Setup command** for its new worktrees, such as `npm ci`. New session shows it with a button to copy it; Vitrine does not run it.
 
 ## 0.3.1
 

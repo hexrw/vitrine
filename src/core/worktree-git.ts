@@ -75,7 +75,7 @@ export function readWorktreeList(text: string): ListedTree[] {
       block
         .split('\n')
         .filter(Boolean)
-        .map((line) => {
+        .map((line): [string, string] => {
           const cut = line.indexOf(' ');
           return cut < 0 ? [line, ''] : [line.slice(0, cut), line.slice(cut + 1)];
         }),

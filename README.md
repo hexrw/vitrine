@@ -448,6 +448,7 @@ A recording shows what the script does without help from it. The script's `step(
 | `vitrine backup [file]` | Writes one archive: a manifest, a consistent copy of the database, every stored file and the projects' folders (`data/projects/`, the project sections' instructions). Safe while the server runs. `--into <folder> --keep <number>` names the archive itself and keeps only the newest ones there, for a backup on a schedule |
 | `vitrine restore <file>` | Restores an archive into an empty store (`--force` replaces one, keeping it in `data/before-restore-<time>/`); migrates older archives. Stop the server first |
 | `vitrine sql "SELECT ..."` | One read-only statement on the store (`--json`) |
+| `vitrine worktrees` | Each project's git worktrees with one word: safe to remove, has work, in use or unknown (`--project NAME`, `--json`); `--conflicts` lists the files that two sessions change in worktrees of their own |
 | `vitrine issue-keys [project] [prefix]` | The ticket keys each project's own issues go by; sets one, `none` or `auto` |
 
 ### Improvements

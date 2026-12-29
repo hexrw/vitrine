@@ -14,6 +14,7 @@ Vitrine's command is `vitrine`. Most commands are for sessions to publish their 
 |---|---|
 | `vitrine guide <words>` | Searches this guide; `--read <id>` prints a page, `--list` every page |
 | `vitrine doctor` | Checks the install ([Check Vitrine with vitrine doctor](../troubleshooting/vitrine-doctor.md)) |
+| `vitrine worktrees` | Which git worktrees of your projects can go, and why the others cannot; `--conflicts` lists files two sessions change ([See which worktrees can go](../projects/worktrees.md)) |
 | `vitrine presence` | Whether you are at this computer now, as agents ask before they show a window or start long heavy work, and what this computer is (**This computer** in **Settings**, **Sessions**) |
 | `vitrine access "<what>"` | Whether Vitrine has a login, a code, a token or a tool ([vitrine access](../vault/vitrine-access.md)) |
 | `vitrine connections` | The GitHub, GitLab, Jira and Composio logins, and where each comes from |

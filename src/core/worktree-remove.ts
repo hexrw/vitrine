@@ -13,7 +13,7 @@ import { type Db, newId } from './db.ts';
 import { gitAct, gitEnv } from './git.ts';
 import { HostedError } from './hosted.ts';
 import { runCommand } from './run.ts';
-import { type GitAnswer, hasWorktrees } from './worktree-git.ts';
+import { type GitAnswer, treesOnDisk } from './worktree-git.ts';
 import { sessionPlaces } from './worktree-sessions.ts';
 import { forgetRemoved, noteRemoved, removedTrees, UNDO_MS } from './worktree-setup.ts';
 import type { WorktreeSizes } from './worktree-size.ts';
@@ -61,19 +61,17 @@ export const removeWorktree = (
   deps: RemoveDeps,
 ): Promise<WorktreeRemoveResponse> =>
   alone(request.path, async () => {
-    const places = sessionPlaces(db);
-    let found = null;
-    for (const checkout of projectCheckouts(db, request.project)) {
-      if (!hasWorktrees(checkout.path)) continue;
-      const read = await readCheckout(db, checkout, deps, places);
-      const tree = read.trees.find((x) => x.path === request.path);
-      if (tree) {
-        found = { checkout: checkout.path, base: read.base, tree };
-        break;
-      }
-    }
-    if (!found) throw new HostedError('No such worktree in this project.', 404);
-    const { checkout, base, tree } = found;
+    const { path } = request;
+    const holding = projectCheckouts(db, request.project).find((c) =>
+      treesOnDisk(c.path).some((x) => x.path === path),
+    );
+    if (!holding) throw new HostedError('No such worktree in this project.', 404);
+    const checkout = holding.path;
+    // Counted first: it may take half a minute, and what is read after it must still hold.
+    const size = path === checkout ? null : (deps.sizes.known(path) ?? (await deps.sizes.of(path)));
+    const { base, trees } = await readCheckout(db, holding, deps, sessionPlaces(db));
+    const tree = trees.find((x) => x.path === path);
+    if (!tree) throw new HostedError('git does not list this worktree.', 404);
     if (tree.held !== null) throw new HostedError(tree.held, 409);
     if (tree.mark !== request.mark) {
       throw new HostedError('It changed since it was shown: look at it again first.', 409);
@@ -92,7 +90,6 @@ export const removeWorktree = (
     }
     if (!head) throw new HostedError('It has no commit: remove it with git yourself.', 409);
 
-    const size = deps.sizes.known(tree.path) ?? (await deps.sizes.of(tree.path));
     const force = tree.losses.includes('files') ? ['--force'] : [];
     const gone = await deps.act(
       checkout,
@@ -113,7 +110,7 @@ export const removeWorktree = (
         branchDeleted = deleted.code === 0;
       }
     }
-    if (branchDeleted) return { freed: size.bytes, branchDeleted, undo: null };
+    if (branchDeleted) return { freed: size?.bytes ?? null, branchDeleted, undo: null };
     const at = deps.now();
     const undo = {
       id: newId(),
@@ -125,7 +122,7 @@ export const removeWorktree = (
       until: at + UNDO_MS,
     };
     noteRemoved(db, { ...undo, checkout, head }, at);
-    return { freed: size.bytes, branchDeleted, undo };
+    return { freed: size?.bytes ?? null, branchDeleted, undo };
   });
 
 /** Makes a removed worktree again, at its path and on its branch, as of its last commit. */
