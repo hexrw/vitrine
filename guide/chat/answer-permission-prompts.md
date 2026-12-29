@@ -34,4 +34,4 @@ To do lists every permission prompt a session waits on, first on the page, with 
 
 ## Not every time
 
-To let Vitrine allow some prompts for you after a short wait: [Accept prompts by itself](accept-prompts-by-itself.md).
+To let Vitrine allow some prompts for you after a short wait: [Accept prompts by itself](accept-prompts-by-itself.md). What happens to one you do not see: [When nobody answers](when-nobody-answers.md). What no session may run at all: [Commands never run](commands-never-run.md).

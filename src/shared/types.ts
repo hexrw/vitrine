@@ -2028,6 +2028,14 @@ export interface AppSettings {
   autoAcceptSessions?: AutoAcceptScope;
   /** The owner's own patterns: a prompt whose command or file holds one is never accepted. Default []. */
   autoAcceptNever?: string[];
+  /** A permission prompt nobody answers is declined while the person is away (docs/chat.md). Default false. */
+  declineUnanswered?: boolean;
+  /** Minutes it waits first, 1 to 240. Default 15. */
+  declineAfterMinutes?: number;
+  /** The hosted sessions whose prompts wait however long. Default []. */
+  declineExcept?: string[];
+  /** Commands no session runs, whatever its permission mode (src/shared/never-run.ts). */
+  neverRun?: string[];
   // Scheduling (docs/scheduling.md): sessions' wake-ups and their caps.
   /** Vitrine wakes sessions by itself at the times they asked for. Default true. */
   schedulerRuns?: boolean;
@@ -2113,6 +2121,10 @@ export interface AppSettings {
   questionToolOnly?: boolean;
   /** Seconds ask_owner waits for the answer, 10 to 100. Default 75. */
   questionWaitSeconds?: number;
+  /** Minutes until an open question or permission prompt is told again; 0: never. Default 15. */
+  remindAfterMinutes?: number;
+  /** Hours until it is told a last time; 0: no last time. Default 4. */
+  remindLastHours?: number;
   // Improvements (docs/improvements.md).
   /** Sessions are nudged to suggest improvements, and suggestions are filed. Default true. */
   improvements?: boolean;
@@ -5166,6 +5178,11 @@ export interface HostedSession {
    */
   autoAccept?: HostedAutoAccept | null;
   /**
+   * Its permission prompts are declined while the person is away (docs/chat.md): true, or false for
+   * one left waiting (`declineExcept`). Null while the setting is off; absent from older servers.
+   */
+  declinedWhenAway?: boolean | null;
+  /**
    * The group the owner put it in on the Sessions list (SessionGroup); null in none. Added by the
    * web server; absent from older ones.
    */
@@ -7160,6 +7177,11 @@ export interface SessionCallsResponse {
   autoAccepts?: AutoAcceptRecord[];
   /** Who switched its "Accept prompts by itself" on or off, newest first. Absent from older servers. */
   autoAcceptSwitches?: AutoAcceptSwitchRecord[];
+  /**
+   * What Vitrine refused it by itself, newest first (docs/chat.md): commands on the never-run list,
+   * and prompts declined while the person was away. Absent from older servers.
+   */
+  refusals?: RefusalRecord[];
   /** What the master agent did to it, newest first (docs/master.md). Absent from older servers. */
   masterActions?: MasterActionRecord[];
   /**
@@ -8422,10 +8444,11 @@ export interface InboxMember {
 
 /**
  * What the owner may do about a notification without leaving the Inbox. run, resume, accept and
- * decline: a routine, by its id; wake and carryOn: a held entry (`schedules`), by its id.
+ * decline: a routine, by its id; wake and carryOn: a held entry (`schedules`), by its id; allow: a
+ * permission prompt declined while the person was away, by the decline's id.
  */
 export interface InboxAct {
-  act: 'run' | 'resume' | 'accept' | 'decline' | 'wake' | 'carryOn';
+  act: 'run' | 'resume' | 'accept' | 'decline' | 'wake' | 'carryOn' | 'allow';
   id: string;
 }
 
@@ -9249,6 +9272,34 @@ export interface AutoAcceptRecord {
   /** The command, the file, the address; clipped. */
   target: string | null;
   rule: AutoAcceptRule;
+}
+
+/** A call of a session's that Vitrine refused by itself. */
+export interface RefusalRecord {
+  at: number;
+  /** never-run: on the owner's never-run list; away: a prompt nobody answered. */
+  by: 'never-run' | 'away';
+  tool: string;
+  /** The command, the file, the address; clipped. */
+  target: string | null;
+  /** The line of the list it is on; null for a prompt nobody answered. */
+  line: string | null;
+}
+
+/**
+ * POST /api/hosted-sessions/declined/:id/allow: the owner allows a prompt declined while they were
+ * away; the session is told. 404 when it is allowed already, 409 when the session cannot be told.
+ */
+export interface DeclinedAllowResponse {
+  allowed: true;
+}
+
+/** GET /api/never-run: what the page needs beside the list itself (the setting `neverRun`). */
+export interface NeverRunResponse {
+  /** Claude Code's settings hold the hook that looks at the list before each command. */
+  hooked: boolean;
+  /** This computer's home folder, for trying a command. */
+  home: string;
 }
 
 /** Where in the page a session's switch was asked for: its row's menu, the bar's, the palette, a key. */
@@ -11702,7 +11753,13 @@ export interface MineCounts {
 export type MineTodo = Required<
   Pick<TodoResponse, 'items' | 'waiting' | 'waitingGone' | 'dialogs' | 'reminders'>
 > &
-  Pick<TodoResponse, 'expiryDays' | 'retentionDays'>;
+  Pick<TodoResponse, 'expiryDays' | 'retentionDays'> & {
+    /**
+     * How often what still waits was told there, by `q:<record>` or `d:<session>`, for what was told
+     * more than once (docs/inbox.md, "Told again"). Absent from an older computer.
+     */
+    told?: Record<string, number>;
+  };
 
 /** What waits for the person on the computer that is asked. */
 export interface LinkMine {

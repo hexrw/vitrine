@@ -264,6 +264,28 @@ How it runs:
 
 Checked with the real Claude Code (accept file edits and commands, wait 5 s): a Write was accepted after 5.3 s ("Allowed by PermissionRequest hook") and the session went on; `rm -rf build-old` kept waiting with the list's reason and the folder stayed; a question kept waiting; the record, the count and the Inbox notification followed.
 
+## Declining while you are away
+
+The other way out for a session nobody watches (`src/server/away-decline.ts`): a permission prompt nobody answered is answered with No while the person is away. Off by default (`declineUnanswered`), after `declineAfterMinutes` (15).
+
+- **Which.** Kind `permission` alone, in a session Vitrine runs that is not in `declineExcept` (hosted ids; "Decline prompts while I am away" in a session's menu, there while the setting is on). Never one the rules would accept, nor one the owner chose Don't accept for.
+- **When.** Looked at every 15 s. The presence is read only once a prompt has waited its time ([machine.md](machine.md)): `away` or `nobody` declines; `here`, `near` and `unknown` do not. Not within 2 minutes of the session having been looked at on any page. A prompt in a terminal is held 585 s by its hook and then only the terminal can answer it, so it is declined 40 s before that when the setting's time is longer; one through the Agent SDK waits the whole time.
+- **How.** `ChatLive.respond` with `deny`, the card's own way, for either kind of session. The reason Claude reads (`declinedText`): nobody was there, the owner has not said no, go on with what needs no permission. Nothing of it is in the daemon.
+- **The record.** A row of `auto_accepts` with the rule `away:<call>` (`src/core/refusals.ts`), a line in the session's Activity ("Declined while you were away"), and the Inbox's `auto-declined`, one per session and call.
+- **Allow it now** (`POST /api/hosted-sessions/declined/:id/allow`, the notice's act). The row becomes `granted:<until>:<call>` and the session is told by a prompt, woken when it sleeps; when it cannot be told, the grant is taken back. `<call>` is a digest of the tool and its input, without the words Claude writes about a command (`description`, `timeout`). The session's next request that is that very call is accepted at once, once, within the hour. The owner at this computer, a paired device and a linked computer at Work may; a session gets 403.
+
+## The never-run list
+
+Commands no session runs, in any permission mode, Bypass included (`src/shared/never-run.ts`). The setting `neverRun` holds a command per line; `src/shared/never-run-list.ts` has the default. It is another thing than Never accept above, which only keeps a prompt for a person.
+
+- **Where it holds.** The `PreToolUse` hook on Bash that the heavy slot has too (`src/cli/slot-hook.ts`), one process for both. An install writes it while a line is on the list, whether the slot is on or not (`hookSpecs`, `never`). It answers `deny` with a reason that names the line and tells the session to ask the owner. Claude Code honours a hook's denial in every mode.
+- **What the hook reads.** `<data>/never-run.json`, written with each change of the setting and put right as the server starts, so no command waits for the store. No file, or a spoilt one: the default list. The store is opened only for a refusal, to keep it (`never-run:<line>` in `auto_accepts`) and to tell the Inbox once per session and line; a store that cannot be opened does not undo the refusal.
+- **How a line of shell is read** (`src/shared/shell-line.ts`, the slot's reader). Each simple command: behind `;`, `&&`, `|`, in `$(...)`, backticks and subshells, after `sudo`, `env`, `nohup`, `timeout`, in `sh -c`, `eval`, `su -c` and a here-document a shell reads, with the variables the line sets and the folders it changes to. Quoted text is text: `"~"` is not the home folder, and a command named in an `echo`, a commit message or a `grep` is not one that runs. `docker run ... sh -c` and `ssh` run elsewhere.
+- **How a line of the list matches.** Program and words in any order, `*` for any text, short options alone or together, a folder however it is written, `sudo` for another user's rights, `a | b` for a command whose output `b` runs. The file's head has the grammar, `tests/never-run.test.ts` some 80 commands, half of them look-alikes that pass.
+- **What is not known passes:** a variable the line does not set, a folder it does not say. A script's file, a program that deletes by itself and another tool than Bash are not looked at. A seat belt, not a sandbox.
+- **What it costs.** About 5 ms in the hook's process (the module, the file and one match; 0.1 ms once loaded). With the slot off the process itself is new before each Bash command.
+- **Who changes it.** The owner at this computer: `helper: 'never'`, Mac-only, refused to `vitrine settings` in a session. `GET /api/never-run` says whether the hook is in place, for the Settings page, whose Try a command runs the same function in the browser.
+
 ## Sending
 
 Hosted sessions only (`chatBridgeRoutes`, on the terminal bridge with its checks and the terminal token):

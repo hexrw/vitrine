@@ -249,6 +249,8 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     NO_SESSION_ANSWERS,
     ['POST', `${HOSTED}/chat/requests/:request`],
     ['POST', `${HOSTED}/chat/requests/:request/keep`],
+    // What was declined while the owner was away: only they allow it.
+    ['POST', `${HOSTED}/declined/:id/allow`],
     ['POST', `${HOSTED}/answers`],
     ['writes', `${HOSTED}/answers/*`],
     ['POST', `${HOSTED}/dialogs/:session`],

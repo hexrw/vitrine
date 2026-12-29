@@ -20,7 +20,7 @@ import { eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import packageJson from '../../package.json' with { type: 'json' };
 import type { Db } from '../core/db.ts';
-import { desktopNow, wholeOf, wholeOfSystem } from '../core/desktop.ts';
+import { desktopNow, requestOf, wholeOf, wholeOfSystem } from '../core/desktop.ts';
 import { getHosted, listHosted, toHosted, withSdkStatus } from '../core/hosted.ts';
 import { MachineReader } from '../core/machine-reads.ts';
 import { menuActions, ranSaved, savedById, workFor } from '../core/saved-actions.ts';
@@ -163,10 +163,10 @@ export function desktopRoutes(
       notify?.([done.sessionId]);
       return c.json({ outcome: 'answered', ended: null } satisfies ChatAnswerResponse);
     }
-    const asked = live.requests().find((r) => r.id === request);
+    const asked = live.requests().find((r) => r.id === requestOf(request));
     if (!asked || wholeOf(asked, getSettings(db)) !== whole) return c.json({ error: CHANGED }, 409);
     try {
-      const result = await live.respond(request, { kind: answer });
+      const result = await live.respond(asked.id, { kind: answer });
       if (result.outcome === 'gone') return c.json({ error: CHANGED }, 409);
       return c.json(result satisfies ChatAnswerResponse);
     } catch (error) {

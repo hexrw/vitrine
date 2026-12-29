@@ -165,6 +165,8 @@ Markdown, Mermaid, the dialog and the table load with the first card that has an
 | `questionWaitSeconds` | 75 | How long `ask_owner` waits, 10 to 100 |
 | `answerLateAfterMinutes` | 30 | From when an answer is late by its time alone, 1 to 1,440 |
 | `questionNoteAfterHours` | 2 | When a session is told, once, to note what it will need for an open question or to say that it went on, 0 (never) to 168 |
+| `remindAfterMinutes` | 15 | An open question, or a waiting dialog, is told again after this many minutes; 0 never ([inbox.md](inbox.md), "Told again") |
+| `remindLastHours` | 4 | And a last time after this many hours; 0 no last time |
 
 ## Registration
 

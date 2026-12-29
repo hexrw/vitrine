@@ -22,7 +22,7 @@ import { countReason, RULE } from '../core/slot-count.ts';
 import { slotNames, slotView, viewSessions } from '../core/slot-view.ts';
 import { tellHeld } from '../core/start-held.ts';
 import { followSlot } from '../hooks/follow-settings.ts';
-import { installedHooks } from '../hooks/settings.ts';
+import { slotHooked } from '../hooks/settings.ts';
 import { LEVEL_WORD, loadNumbers } from '../shared/load-words.ts';
 import type { MachineLoad, SlotHolder, SlotResponse } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
@@ -331,7 +331,7 @@ function toggle(on: boolean): void {
   const file = join(claudeDir(), 'settings.json');
   let hooked = false;
   try {
-    hooked = installedHooks(readFileSync(file, 'utf8')).includes('PreToolUse');
+    hooked = slotHooked(readFileSync(file, 'utf8'));
   } catch {
     hooked = false;
   }

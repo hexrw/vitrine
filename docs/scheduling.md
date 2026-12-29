@@ -96,7 +96,7 @@ A wake-up can wait for a thing in place of a time. No model runs meanwhile: the 
 A check command runs later and again and again, without anyone at the prompt, so:
 
 - It has a command of its own, `vitrine wake-check`. Every install allows `Bash(vitrine wake *)`, and an allow rule must not let a command run another one; `wake-check` has no rule, so Claude Code asks as for any command. `vitrine wake --when-exit` only says so.
-- Refused when it is set: what the never list holds (`NEVER` in `src/core/auto-accept.ts` and the owner's own `autoAcceptNever`), `claude`, and heavy work while the heavy slot is on.
+- Refused when it is set: what the never-run list holds ([chat.md](chat.md#the-never-run-list)), what the never list holds (`NEVER` in `src/core/auto-accept.ts` and the owner's own `autoAcceptNever`), `claude`, and heavy work while the heavy slot is on.
 - It runs as `/bin/sh -c`, no profile read, in the session's folder, with the few variables a script routine gets (`KEPT_ENV`), the session's own `PATH`, and the session's markers (`$VITRINE_TERMINAL`, `$CLAUDE_CODE_SESSION_ID`). What it leaves running is killed when it ends.
 - Nothing it runs passes for the owner. The guards find who asks by the `claude` process above the caller, and a command the server starts has none, so the server names its process as the session's while it runs (`startedFor` in `src/core/vault/caller.ts`).
 

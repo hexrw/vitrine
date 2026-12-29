@@ -105,7 +105,7 @@ Hooks in `settings.json`. The command hooks run `~/.local/bin/vitrine hook <name
 | `Stop` | A compaction reminder that went unanswered ([Compaction and handoffs](guide/sessions/compaction-and-handoffs.md)) |
 | `MessageDisplay` | `http`: the chat view's lines ([docs/chat.md](docs/chat.md)) |
 | `PermissionRequest` | `http`: permission prompts answered from the board ([docs/chat.md](docs/chat.md)) |
-| `PreToolUse` | On `AskUserQuestion` while the question tool is on (the default); on Bash while "Coordinate heavy commands" is on ([The heavy slot](guide/slot/the-heavy-slot.md)) |
+| `PreToolUse` | On `AskUserQuestion` while the question tool is on (the default); on Bash while the never-run list has a line (it does by default, [docs/chat.md](docs/chat.md#the-never-run-list)) or "Coordinate heavy commands" is on ([The heavy slot](guide/slot/the-heavy-slot.md)) |
 | `SessionEnd` | Frees a session's heavy slot; only while "Coordinate heavy commands" is on |
 
 Allow rules in `permissions.allow`, so a session does these without a permission prompt:

@@ -125,6 +125,7 @@ export const RELAY_MAY: readonly RelayRow[] = [
       ['GET', '/api/chat/requests'],
       ['POST', `${HOSTED}/chat/requests/:request`],
       ['POST', `${HOSTED}/chat/requests/:request/keep`],
+      ['POST', `${HOSTED}/declined/:id/allow`],
       ['GET', `${HOSTED}/answers`],
       ['POST', `${HOSTED}/answers`],
       ['PATCH', `${HOSTED}/answers/:question`],
@@ -358,6 +359,7 @@ export const RELAY_MAY: readonly RelayRow[] = [
     rules: [
       ['writes', '/api/settings'],
       ['all', '/api/settings/*'],
+      ['GET', '/api/never-run'],
       ['all', '/api/machine'],
       ['all', '/api/machine/*'],
       ['all', '/api/desktop/*'],

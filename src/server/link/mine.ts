@@ -12,6 +12,7 @@ import { listInbox } from '../../core/inbox.ts';
 import { liveSignature } from '../../core/sessions.ts';
 import { inParts, part } from '../../core/timed.ts';
 import { listTodo } from '../../core/todo.ts';
+import { tellings } from '../../core/unanswered.ts';
 import { waitsOnOwner } from '../../shared/late-answer.ts';
 import type {
   ComputerLevel,
@@ -46,6 +47,8 @@ export function mineNow(db: Db, hosted: readonly HostedSession[], now = Date.now
     (i) => i.record.kind === 'question' && waitsOnOwner(i.record),
   ).length;
   const actions = items.filter((i) => i.record.kind === 'action').length;
+  // A dialog by its session alone: the other computer names it so.
+  const told = [...tellings(db)].map(([key, n]) => [key.replace(/^(d:.*):\d+$/, '$1'), n]);
   return {
     counts: {
       needs: count,
@@ -63,6 +66,7 @@ export function mineNow(db: Db, hosted: readonly HostedSession[], now = Date.now
       reminders: reminders.slice(0, LIST_MAX),
       expiryDays: open.expiryDays,
       retentionDays: open.retentionDays,
+      ...(told.length > 0 ? { told: Object.fromEntries(told) } : {}),
     },
     inbox: inbox.notifications.filter((n) => n.readAt === null),
   };

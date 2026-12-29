@@ -159,6 +159,7 @@ import type { PlanLimitsService } from './limits.ts';
 import type { LoadLog } from './load-log.ts';
 import { LoadWatch, loadRoutes } from './load-watch.ts';
 import { machineRoutes } from './machine-routes.ts';
+import { neverRunRoutes } from './never-run-routes.ts';
 import { ownerOnlyRoutes } from './owner-only.ts';
 import { reminderRoutes } from './reminder-routes.ts';
 import { savedRoutes } from './saved-routes.ts';
@@ -947,6 +948,7 @@ export function createApp({
   inboxRoutes(app, db, { notify: (sessions) => hub.notify(sessions) });
   reminderRoutes(app, db, { notify: () => hub.notify() });
   suggestionRoutes(app, db, { notify: (sessions) => hub.notify(sessions) });
+  neverRunRoutes(app); // whether the never-run list's hook is in place (never-run-routes.ts)
   usageRoutes(app, db, { indexer, ...(planLimits ? { limits: planLimits } : {}) });
   iconRoutes(app, db, icons, { notify: (sessions) => hub.notify(sessions) });
 

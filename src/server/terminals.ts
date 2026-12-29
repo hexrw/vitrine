@@ -125,6 +125,7 @@ import type { AfterSleep } from './after-sleep.ts';
 import { afterSleepRoutes } from './after-sleep-routes.ts';
 import { answerRoutes } from './answer-routes.ts';
 import { listAsks, startAsk, stopAsk, stopAsks } from './ask.ts';
+import { type AwayDecline, awayDeclineRoutes } from './away-decline.ts';
 import { branchSession } from './branch.ts';
 import type { ChatLive } from './chat-live.ts';
 import { chatBridgeRoutes } from './chat-routes.ts';
@@ -257,6 +258,8 @@ export interface TerminalBridgeOptions {
   scheduler?: Scheduler;
   /** Carrying on after the Mac slept (src/server/after-sleep.ts); its Carry on route is left out when not given. */
   afterSleep?: Pick<AfterSleep, 'carryOn'>;
+  /** Prompts declined while the person was away: the owner's Allow (src/server/away-decline.ts). */
+  awayDecline?: Pick<AwayDecline, 'allow'>;
   /** What sessions asked for themselves: the owner's Cancel (src/server/self-control.ts). */
   selfControl?: Pick<SelfControl, 'cancel'>;
   /** The When box's small-model reader (src/server/routine-when.ts); unavailable when not given. */
@@ -1073,6 +1076,8 @@ export class TerminalBridge {
     if (this.#options.scheduler) scheduleRoutes(app, db, this.#options.scheduler, facts);
     // A held carry-on after the Mac slept: the owner's Carry on (src/server/after-sleep-routes.ts).
     if (this.#options.afterSleep) afterSleepRoutes(app, this.#options.afterSleep, facts);
+    // What was declined while the owner was away: their Allow.
+    if (this.#options.awayDecline) awayDeclineRoutes(app, this.#options.awayDecline);
     // A session's sleep or archive of its own, still to come: the owner's Cancel.
     if (this.#options.selfControl) selfControlRoutes(app, this.#options.selfControl);
     // Routines: the page's list, one with its runs, making, Run now, pause and the rest

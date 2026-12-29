@@ -17,9 +17,15 @@
 // opens a database.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import {
+  dropLeading,
+  SHELL,
+  type SimpleCommand,
+  shellRun,
+  simpleCommands,
+} from '../shared/shell-line.ts';
 import { folderAfter, runsHeavyTest } from './heavy-tests.ts';
 import { homeDir } from './paths.ts';
-import { type SimpleCommand, simpleCommands } from './shell-line.ts';
 import { isWrapperScript, runtimeOf } from './wrapper-script.ts';
 
 export const KIND_IDS = ['server', 'e2e', 'tests', 'build', 'install', 'deploy'] as const;
@@ -319,73 +325,8 @@ export const patternsOf = (kind: SlotKind): readonly string[] =>
 
 // ------------------------------------------------------------------- matching
 
-/** Words that run the command after them: `nohup npm run dev` is `npm run dev`. */
-const WRAPPERS = new Set([
-  'nohup',
-  'time',
-  'exec',
-  'env',
-  'command',
-  'sudo',
-  'npx',
-  'bunx',
-  'pnpx',
-  'caffeinate',
-  'nice',
-  'timeout',
-  'gtimeout',
-  'xargs',
-  '--',
-]);
-
 /** The override for one call: `VITRINE_SLOT=light <command>` or `VITRINE_SLOT=heavy <command>`. */
 export const OVERRIDE = 'VITRINE_SLOT';
-
-/** Reserved words the shell reads before a command: `if ./x; then ./y; fi`, `{ ./x; }`, `! ./x`. */
-const RESERVED = new Set(['if', 'then', 'else', 'elif', 'do', 'while', 'until', '!', '{']);
-
-const TIMEOUT_VALUED = ['-s', '--signal', '-k', '--kill-after'];
-
-/** Wrappers' options whose value is the next word: `env -u NAME`, `timeout -s KILL 600`. */
-const VALUED = new Map<string, readonly string[]>([
-  ['env', ['-u', '--unset', '-C', '--chdir', '-P']],
-  ['timeout', TIMEOUT_VALUED],
-  ['gtimeout', TIMEOUT_VALUED],
-  ['nice', ['-n', '--adjustment']],
-  ['time', ['-o', '--output', '-f', '--format']],
-  ['exec', ['-a']],
-  ['caffeinate', ['-t', '-w']],
-  ['xargs', ['-I', '-J', '-L', '-n', '-P', '-R', '-S', '-s', '-E', '-d', '-a']],
-  ['npx', ['-p', '--package', '-w', '--workspace']],
-  ['bunx', ['-p', '--package']],
-  ['pnpx', ['-p', '--package']],
-  [
-    'sudo',
-    ['-u', '--user', '-g', '--group', '-C', '-D', '--chdir', '-p', '--prompt', '-r', '-t', '-U'],
-  ],
-]);
-
-/**
- * Leading `VAR=value` words, reserved words, wrappers (by name or by path: `/usr/bin/env`), their
- * options and those options' values, `timeout 600`'s duration.
- */
-function dropLeading(words: readonly string[]): string[] {
-  let wrapper = '';
-  let i = 0;
-  while (i < words.length) {
-    const first = words[i] ?? '';
-    const name = first.replace(/^.*\//, '');
-    if (/^\w+=/.test(first) || RESERVED.has(first)) i++;
-    else if (WRAPPERS.has(name)) {
-      wrapper = name;
-      i++;
-    } else if (first.startsWith('-')) i += VALUED.get(wrapper)?.includes(first) ? 2 : 1;
-    else if (/^\d+(\.\d+)?[smhd]?$/.test(first) && i + 1 < words.length)
-      i++; // timeout 600 ...
-    else break;
-  }
-  return words.slice(i);
-}
 
 /**
  * Where the command after a wrapper script may start when one of the script's own options takes
@@ -423,53 +364,6 @@ function shape(words: readonly string[]): string {
 
 /** A word the shell expands from a variable the line does not set: its program is unknown. */
 const UNRESOLVED = /\$(\w|\{)/;
-
-const SHELL = /^(?:ba|da|k|z)?sh$/;
-
-interface ShellRun {
-  /** `-n`: the shell reads the commands for their syntax and runs none. */
-  syntaxOnly: boolean;
-  /** Where `-c`'s command text is in the words, or null. */
-  text: number | null;
-  /** Where the script file it runs is (`bash ./setup.sh --yes`), or null. */
-  script: number | null;
-  /** It runs what comes on its input: no script and no `-c`, or `-s`. */
-  input: boolean;
-}
-
-/** How a shell (`sh`, `bash`, `zsh`, `dash`, `ksh`) as `words[0]` runs; null for another program. */
-function shellRun(words: readonly string[]): ShellRun | null {
-  if (!SHELL.test((words[0] ?? '').replace(/^.*\//, ''))) return null;
-  let text = false;
-  let syntaxOnly = false;
-  let input = false;
-  let i = 1;
-  for (; i < words.length; i++) {
-    const word = words[i] ?? '';
-    if (word === '--' || word === '-') {
-      i++;
-      break;
-    }
-    if (word.startsWith('--')) {
-      if (word === '--rcfile' || word === '--init-file') i++; // its file follows
-      continue;
-    }
-    if (!/^[-+]\w/.test(word)) break; // the first operand
-    if (word.startsWith('-')) {
-      text ||= word.includes('c');
-      syntaxOnly ||= word.includes('n');
-      input ||= word.includes('s');
-    }
-    if (/[oO]/.test(word)) i++; // `-o pipefail`: the option's name follows
-  }
-  const operand = i < words.length ? i : null;
-  return {
-    syntaxOnly,
-    text: text ? operand : null,
-    script: text || input ? null : operand,
-    input: !text && (input || operand === null),
-  };
-}
 
 /**
  * The forms one simple command takes for the patterns: the command as it stands, then, while
@@ -620,7 +514,7 @@ function nestedLines({ words, input }: SimpleCommand): string[] {
 
 /**
  * Whether a shell command line starts heavy work, and what kind. Reads the line as the shell
- * does (`shell-line.ts`): only a word in a command's place is a program, so a script named as
+ * does (`src/shared/shell-line.ts`): only a word in a command's place is a program, so a script named as
  * another program's argument (`grep -n x install.sh`, `sed -n 1,40p setup.sh`) never counts, and
  * single quotes and quoted here-documents are data. Looks into what a shell is given to run
  * (`nestedLines`), puts in the variables the line sets itself, and checks each simple command.

@@ -45,6 +45,8 @@ keywords: [i want to, how do i, how to, index, contents, table of contents, ever
 
 - leave a session alone, safely: [Leave a session to work alone](../sessions/leave-a-session-to-work-alone.md)
 - stop answering every prompt: [Accept prompts by itself](../chat/accept-prompts-by-itself.md)
+- forbid a command in every session: [Commands never run](../chat/commands-never-run.md)
+- have prompts nobody answers declined while I am away: [When nobody answers](../chat/when-nobody-answers.md)
 - run something every day: [Routines](../scheduling/routines.md)
 - let a session wait and go on at a time: [Wake-ups](../scheduling/wake-ups.md)
 - let one wait for something to happen, such as a pull request's checks: [Waiting for something to happen](../scheduling/wake-ups.md#waiting-for-something-to-happen)

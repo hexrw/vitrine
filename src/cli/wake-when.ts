@@ -5,12 +5,14 @@
 //
 // A check command has a command of its own, `wake-check`: every install lets `vitrine wake` run
 // without a permission prompt, and an allow rule must never let a command run another one.
+import { homedir } from 'node:os';
 import { resolve } from 'node:path';
 import { neverOf } from '../core/auto-accept.ts';
 import type { Db } from '../core/db.ts';
 import { parseRemote } from '../core/forge.ts';
 import { gitRead, gitReadEnv } from '../core/git.ts';
 import { findHosted, getHosted, type HostedRow, withSdkStatus } from '../core/hosted.ts';
+import { neverRunLines } from '../core/never-run-file.ts';
 import { runCommand } from '../core/run.ts';
 import { readLive } from '../core/sessions.ts';
 import { classify, compile, readConfig } from '../core/slot-config.ts';
@@ -32,6 +34,7 @@ import {
 } from '../core/wake-when.ts';
 import { call } from '../daemon/client.ts';
 import { baseName, parseShell, unwrap } from '../hooks/shell.ts';
+import { neverRunLine } from '../shared/never-run.ts';
 import type { AppSettings } from '../shared/types.ts';
 import { parseDuration, parseWhen } from '../shared/when.ts';
 import { die, type Input } from './args.ts';
@@ -141,13 +144,18 @@ export function checkRefusal(
   cwd: string,
   never: readonly string[],
 ): string | null {
+  const barred = neverRunLine(command, neverRunLines(), {
+    home: process.env.HOME || homedir(),
+    cwd,
+  });
+  if (barred) return `it is on the never-run list (“${barred}”), which holds for every session`;
   const held = neverOf({ tool: 'Bash', input: { command }, cwd }, never);
   if (held) return `it ${held}, which Vitrine never runs by itself`;
   if (parseShell(command).some((c) => baseName(unwrap(c.argv).argv[0] ?? '') === 'claude')) {
     return 'it starts Claude, and nothing but a plain command runs while a session waits';
   }
   const slot = readConfig();
-  const heavy = slot.enabled ? classify(command, compile(slot)) : null;
+  const heavy = slot.enabled ? classify(command, compile(slot), cwd) : null;
   return heavy
     ? 'it is heavy work, which waits for the heavy slot: run that yourself, and wait here for what it leaves behind'
     : null;

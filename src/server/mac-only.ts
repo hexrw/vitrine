@@ -223,6 +223,8 @@ export const DEVICE_MAY: readonly RouteRule[] = [
   ['GET', '/api/connections'],
   ['GET', '/api/connections/*'],
   ['GET', '/api/slot/config'],
+  // Whether the never-run list's hook is in place; the list itself is a setting, Mac-only.
+  ['GET', '/api/never-run'],
 ];
 
 /**
@@ -237,6 +239,11 @@ export const MAC_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof A
   'autoAcceptWaitSeconds',
   'autoAcceptSessions',
   'autoAcceptNever',
+  // What becomes of a prompt while nobody is there, and the commands no session runs at all.
+  'declineUnanswered',
+  'declineAfterMinutes',
+  'declineExcept',
+  'neverRun',
   'vault',
   'vaultLockMinutes',
   'vaultBw',
@@ -414,8 +421,14 @@ const DEVICE_MAY_GROUPS: readonly (readonly [why: string, keys: readonly (keyof 
       ['ticketStartsWork', 'ticketStartPrompt'],
     ],
     [
-      'How long a question waits for its answer in the chat, when an answer is late, and when a session is asked for a note on it.',
-      ['questionWaitSeconds', 'answerLateAfterMinutes', 'questionNoteAfterHours'],
+      'How long a question waits for its answer in the chat, when it is told again, when an answer is late, and when a session is asked for a note on it.',
+      [
+        'questionWaitSeconds',
+        'remindAfterMinutes',
+        'remindLastHours',
+        'answerLateAfterMinutes',
+        'questionNoteAfterHours',
+      ],
     ],
     [
       'When a session is told its context fills up, and where it writes its handoff.',

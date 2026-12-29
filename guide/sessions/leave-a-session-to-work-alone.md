@@ -31,7 +31,7 @@ For most work, **Auto** or **Accept edits** in a worktree of its own (**Where** 
 
 With **Accept by themselves** on, some prompts always wait for you, such as deleting folders, force-pushing or touching credentials ([the list](../chat/accept-prompts-by-itself.md#always-waits-for-you)). Add words of your own under **Never accept**, such as "deploy" or "production".
 
-This looks at the prompts Claude Code shows, so it is a help and no wall. What a session may do without a prompt never comes past it, and in **Bypass permissions** there are no prompts at all. What must never happen belongs in a deny rule of Claude Code's own settings.
+This looks at the prompts Claude Code shows. What a session may do without a prompt never comes past it, and in **Bypass permissions** there are no prompts at all. Commands that no session may run in any mode go under **Never run** ([Commands never run](../chat/commands-never-run.md)). That list reads the command line only: a script can get past it.
 
 ## What holds it back
 
@@ -58,7 +58,7 @@ Choose **Stop** in the session's menu, also from the phone. To stop everything V
 
 | Why | What to do |
 |---|---|
-| It asked for a permission or an answer | Answer it in **To do**. Next time choose freer permissions |
+| It asked for a permission or an answer | Answer it in **To do**. Next time choose freer permissions, or have prompts nobody answers declined so that it goes on without them ([When nobody answers](../chat/when-nobody-answers.md)) |
 | The Mac slept | [Carry on after the Mac slept](../scheduling/after-the-mac-slept.md) |
 | Your plan's limit was reached | See when it resets under **Plan limits** on **Usage**, then write to the session. To have it go on by itself, turn on **Carry on after a limit** in its menu before you leave ([Carry on after a plan limit](../scheduling/after-a-plan-limit.md)) |
 | It finished its turn | Sessions do not go on by themselves. Write to it, or have it ask to be woken ([Wake-ups](../scheduling/wake-ups.md)) |

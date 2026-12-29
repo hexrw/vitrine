@@ -20,6 +20,7 @@ import { actsFromComputers } from '../core/computers.ts';
 import type { Db } from '../core/db.ts';
 import { hostedIdsOf } from '../core/hosted.ts';
 import { locateTranscript } from '../core/indexer.ts';
+import { refusalsOf } from '../core/refusals.ts';
 import { sendsOf } from '../core/session-sends.ts';
 import { readLive } from '../core/sessions.ts';
 import * as store from '../core/store.ts';
@@ -81,6 +82,7 @@ export function callRoutes(app: Hono, db: Db): void {
     const accepted = {
       autoAccepts: autoAcceptsOf(db, answer.sessionId),
       autoAcceptSwitches: switchesOf(db, answer.sessionId),
+      refusals: refusalsOf(db, answer.sessionId),
       masterActions: actionsOf(db, answer.sessionId, hostedIds),
       sends: sendsOf(db, answer.sessionId),
       fromComputers: actsFromComputers(db, [answer.sessionId, ...hostedIds]),

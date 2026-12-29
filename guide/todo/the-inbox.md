@@ -6,7 +6,7 @@ order: 520
 keywords: [inbox, notifications, alerts, warnings, messages, unread, dismiss, mute, toast, system notification, bell, what happened]
 ---
 
-The **Inbox** (G N, its unread count beside it) holds what happened and is worth knowing: an answer that could not be sent, a session resumed after a restart, sessions archived by themselves (or by their own command, with what they finished), a device paired, a plugin update, a session using far more than usual, a cache about to run out while answers wait, what sessions and scripts send. Nothing in it waits on you: that is To do. Until the first one comes it says "Finished work, problems and limits show here as sessions report them."
+The **Inbox** (G N, its unread count beside it) holds what happened and is worth knowing: an answer that could not be sent, a session resumed after a restart, sessions archived by themselves (or by their own command, with what they finished), a device paired, a plugin update, a session using far more than usual, a cache about to run out while answers wait, a question still open after a while, a command that was refused or a prompt declined while you were away ([When nobody answers](../chat/when-nobody-answers.md)), what sessions and scripts send. Nothing in it waits on you: that is To do. Until the first one comes it says "Finished work, problems and limits show here as sessions report them."
 
 ## Read and tidy
 

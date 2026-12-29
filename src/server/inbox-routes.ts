@@ -55,6 +55,7 @@ export const ACT_ROUTES: Record<InboxAct['act'], (id: string) => string> = {
   decline: (id) => `/api/routines/${id}/dismiss`,
   wake: (id) => `/api/hosted-sessions/wake-ups/${id}/now`,
   carryOn: (id) => `/api/hosted-sessions/after-sleep/${id}/carry-on`,
+  allow: (id) => `/api/hosted-sessions/declined/${id}/allow`,
 };
 
 /**

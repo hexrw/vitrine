@@ -20,7 +20,12 @@ import type {
   SDKToolProgressMessage,
 } from '@anthropic-ai/claude-agent-sdk';
 import { limitInfoOf, windowName } from '../core/agent/limits.ts';
-import { type AutoAcceptPolicy, type AutoVerdict, autoVerdict } from '../core/auto-accept.ts';
+import {
+  type AutoAcceptPolicy,
+  type AutoVerdict,
+  autoVerdict,
+  ruleOf,
+} from '../core/auto-accept.ts';
 import { clip, redact } from '../core/redact.ts';
 import { toolAction } from '../core/transcript.ts';
 import {
@@ -772,6 +777,8 @@ export interface SdkAuto {
   /** The session's folder. */
   cwd: string | null;
   home?: string;
+  /** The owner allowed this very call after it was declined (src/core/refusals.ts): it runs at once. */
+  granted?: (tool: string, input: Record<string, unknown>) => boolean;
 }
 
 /** An answer to give back to the SDK, beside the next state. Null: no such request (any more). */
@@ -791,6 +798,8 @@ export function sdkVerdict(
   auto: SdkAuto,
 ): AutoVerdict {
   const { tool, input } = request;
+  // A rule that asks for a person had one.
+  if (auto.granted?.(tool, input)) return { accept: true, rule: ruleOf(tool), waitMs: 0 };
   const verdict = autoVerdict({ tool, input, cwd: auto.cwd }, auto.policy, auto.session, auto.home);
   if (!verdict.accept) return verdict;
   if (request.matchedAskRule) {

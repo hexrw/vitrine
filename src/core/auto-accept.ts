@@ -401,6 +401,9 @@ export function switchedOn(db: Db, hostedIds: readonly string[]): Set<string> {
   );
 }
 
+/** The rows of `auto_accepts` that are answers accepted; the others are refusals (refusals.ts). */
+const isAccept = inArray(t.autoAccepts.rule, ['edits', 'commands', 'everything']);
+
 export interface AcceptedInput {
   sessionId: string;
   hostedId: string | null;
@@ -432,7 +435,11 @@ export function recordAutoAccept(db: Db, input: AcceptedInput): number {
       .select({ n: sql<number>`count(*)` })
       .from(t.autoAccepts)
       .where(
-        and(eq(t.autoAccepts.sessionId, input.sessionId), gte(t.autoAccepts.at, day.getTime())),
+        and(
+          eq(t.autoAccepts.sessionId, input.sessionId),
+          gte(t.autoAccepts.at, day.getTime()),
+          isAccept,
+        ),
       )
       .get()?.n ?? 1
   );
@@ -443,7 +450,7 @@ export function autoAcceptsOf(db: Db, sessionId: string, limit = 100): AutoAccep
   return db
     .select()
     .from(t.autoAccepts)
-    .where(eq(t.autoAccepts.sessionId, sessionId))
+    .where(and(eq(t.autoAccepts.sessionId, sessionId), isAccept))
     .orderBy(desc(t.autoAccepts.at), desc(sql`rowid`))
     .limit(limit)
     .all()
@@ -469,7 +476,7 @@ export function hostedAutoAccept(
       : db
           .select({ id: t.autoAccepts.sessionId, n: sql<number>`count(*)` })
           .from(t.autoAccepts)
-          .where(inArray(t.autoAccepts.sessionId, claudeIds))
+          .where(and(inArray(t.autoAccepts.sessionId, claudeIds), isAccept))
           .groupBy(t.autoAccepts.sessionId)
           .all()
     ).map((r) => [r.id, r.n]),

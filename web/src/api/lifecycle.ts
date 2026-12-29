@@ -4,6 +4,7 @@
 // the Done dialog only, never with the board's first load.
 import type {
   CarryOnResponse,
+  DeclinedAllowResponse,
   HostedArchiveResponse,
   HostedCompactRequest,
   HostedSession,
@@ -181,6 +182,16 @@ export function useCarryOn() {
       void client.invalidateQueries({ queryKey: HOSTED_KEY });
       void client.invalidateQueries({ queryKey: ['session'] });
     },
+  });
+}
+
+/** The owner allows what was declined while they were away: the session is told and may do it. */
+export function useAllowDeclined() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      hostedApi<DeclinedAllowResponse>(`/declined/${encodeURIComponent(id)}/allow`, post()),
+    onSettled: () => void client.invalidateQueries({ queryKey: HOSTED_KEY }),
   });
 }
 
