@@ -34,7 +34,9 @@ import {
   statSync,
 } from 'node:fs';
 import { basename, join } from 'node:path';
-import type { SlotCount } from '../shared/types.ts';
+import { strainAdvice } from '../shared/load-words.ts';
+import type { MachineLoad, SlotCount } from '../shared/types.ts';
+import { lastLoad } from './load-file.ts';
 import { claudeDir, homeDir } from './paths.ts';
 import { runCommand } from './run.ts';
 import {
@@ -46,6 +48,7 @@ import {
   slotDir,
 } from './slot-config.ts';
 import { type MachineFacts, machine, slotCount } from './slot-count.ts';
+import { mayStartByItself, type StartHold } from './start-gate.ts';
 
 /** History kept for the page: the last day. */
 export const HISTORY_MS = 24 * 3600_000;
@@ -158,6 +161,10 @@ export interface SlotDeps {
   sleep(ms: number): Promise<void>;
   /** What the machine has, for the automatic count; without it, `auto` gives one slot. */
   machine?(): Promise<MachineFacts | null>;
+  /** Why no session may be given a slot it does not hold (src/core/start-gate.ts); null: it may. */
+  gate?(): StartHold | null;
+  /** This machine's load as last read, for the advice a session gets; null: not known. */
+  load?(): MachineLoad | null;
 }
 
 /** Now, or the fixed time a test gives in $VITRINE_SLOT_NOW (ms). */
@@ -179,6 +186,8 @@ export const systemDeps = (): SlotDeps => ({
   },
   sleep: (ms) => Bun.sleep(ms),
   machine,
+  gate: () => mayStartByItself('slot'),
+  load: () => lastLoad(),
 });
 
 // ------------------------------------------------------------------- sessions
@@ -713,6 +722,13 @@ export type Request =
 
 export type Take = 'held' | 'granted' | 'waiting';
 
+/** Why a free slot is given to nobody: this machine is under load. */
+export const gateState = (hold: StartHold, count: number): string =>
+  `${count <= 1 ? 'the slot is' : 'they are'} given to nobody new for now: ${hold.words}`;
+
+/** A person's own shell (`vitrine slot acquire` typed in a terminal): nothing holds it back. */
+const byHand = (who: Who) => who.session.startsWith('manual-');
+
 export interface Released {
   /** False when no hold was released: none, or not this session's and not forced. */
   released: boolean;
@@ -918,6 +934,17 @@ export class Slot {
     return { ahead, queued: Number.isFinite(first) };
   }
 
+  /** Why this machine gives `me` no slot now, whether or not one is free; null when it may. */
+  #gate(me: Who): StartHold | null {
+    return byHand(me) ? null : (this.deps.gate?.() ?? null);
+  }
+
+  /** The machine's state for a session that asks, with what to do about it; '' while it is fine. */
+  #strain(): string {
+    const advice = strainAdvice(this.deps.load?.() ?? null);
+    return advice && ` ${advice}`;
+  }
+
   // -------------------------------------------------------------- writing
 
   #event(
@@ -1015,6 +1042,8 @@ export class Slot {
     const config = this.config();
     const limits = config.limits;
     const count = this.count(config).value;
+    const gate = this.#gate(me);
+    const strain = this.#strain();
     return this.#tx((): Request => {
       for (const hold of this.#holds()) {
         if (hold.session === me.session) continue;
@@ -1037,15 +1066,18 @@ export class Slot {
       const queue = this.#queue();
       const { ahead, queued } = this.#place(queue, me.session, holds);
       const free = count - holds.length;
-      if (free > ahead.length) {
-        const note = this.#takeNotice(me.session);
+      if (free > ahead.length && !gate) {
+        const note = this.#takeNotice(me.session) + strain;
         const slot = this.#grant(me, heavy, command);
         this.#record(slot, heavy, command);
         return { outcome: 'granted', text: grantText(heavy.phrase, limits, note, count) };
       }
-      const note = this.#takeNotice(me.session);
+      const note = this.#takeNotice(me.session) + strain;
       this.#event('refused', me, heavy.phrase);
-      const says = refusalState(holds, this.#runs(), count, this.deps.now());
+      const says =
+        gate && free > ahead.length
+          ? gateState(gate, count)
+          : refusalState(holds, this.#runs(), count, this.deps.now());
       return {
         outcome: 'refused',
         text: refusalText(heavy.phrase, says, { ahead: ahead.length, queued }, note, count),
@@ -1074,10 +1106,12 @@ export class Slot {
    * One try of a waiter: its session holds a slot already, it gets one now (a slot is free and
    * fewer sessions wait ahead of it than there are free slots), or it waits.
    */
-  take(ticket: number, me: Who): { take: Take; text: string } {
+  take(ticket: number, me: Who): { take: Take; text: string; gate?: StartHold } {
     const config = this.config();
     const limits = config.limits;
     const count = this.count(config).value;
+    const gate = this.#gate(me);
+    const strain = this.#strain();
     return this.#tx(() => {
       const holds = this.#holds();
       if (holds.some((h) => h.session === me.session)) {
@@ -1086,8 +1120,10 @@ export class Slot {
       }
       const queue = this.#queue();
       const { ahead, queued } = this.#place(queue, me.session, holds);
-      if (queued && count - holds.length > ahead.length) {
-        const note = this.#takeNotice(me.session);
+      const turn = queued && count - holds.length > ahead.length;
+      if (turn && gate) return { take: 'waiting' as const, text: `waiting; ${gate.words}`, gate };
+      if (turn) {
+        const note = this.#takeNotice(me.session) + strain;
         const slot = this.#grant(me, { kind: null, phrase: 'what this session runs next' }, '');
         const which = count <= 1 ? '' : ` slot ${slot} of ${count}`;
         return {
