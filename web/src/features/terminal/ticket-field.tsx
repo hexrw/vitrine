@@ -208,10 +208,8 @@ export function TicketField({
         value ? (
           // The ticket as the tracker names it; the session's own title is the Title field's.
           <>
-            <span className="shrink-0 font-semibold tabular-nums">{value.key}</span>
-            {value.title && (
-              <span className="min-w-0 truncate text-muted-foreground">{value.title}</span>
-            )}
+            <span className="shrink-0 text-foreground tabular-nums">{value.key}</span>
+            {value.title && <span className="min-w-0 truncate">{value.title}</span>}
           </>
         ) : null
       }

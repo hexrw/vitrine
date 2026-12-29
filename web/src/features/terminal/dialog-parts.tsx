@@ -1,7 +1,7 @@
 // The New session dialog's building blocks, shared by its parts (src/features/terminal/
 // new-session-dialog.tsx, github-source.tsx): control sizes, a labelled field, a path and a note
 // line, and the combobox every list of the dialog opens in.
-import { Check, ChevronDown, ChevronsUpDown, type LucideIcon, X } from 'lucide-react';
+import { Check, ChevronsUpDown, type LucideIcon, X } from 'lucide-react';
 import {
   type KeyboardEvent,
   type ReactNode,
@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/button';
 import { Command, CommandInput, CommandList } from '@/components/ui/command';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { shortPath } from '@/lib/hosted';
 import { cn } from '@/lib/utils';
@@ -24,11 +25,33 @@ export const FIELD = 'h-9 pointer-coarse:h-11';
 /** A text field: as FIELD, its text 16 px to a finger (iOS zooms into smaller text on focus). */
 export const TEXT_FIELD = `${FIELD} pointer-coarse:text-base`;
 /**
- * A fact that is a button, in the line under the first prompt (project, where, model, permissions,
- * ticket): as wide as its words, cut before it would fill the line.
+ * A row of a group (`panel-group`, styles/app.css) that is one button: what it sets at its left,
+ * what is set and an arrow at its right, and the whole row to press.
  */
-export const FACT =
-  'h-7 w-auto min-w-0 max-w-56 justify-start gap-1.5 px-2 font-normal text-sm shadow-none pointer-coarse:h-11';
+export const ROW =
+  'h-(--panel-row-h) w-full min-w-0 justify-start gap-2 px-(--panel-pad) py-0 font-normal text-foreground text-sm shadow-none focus-visible:ring-2 focus-visible:ring-inset';
+/** What is set, in a ROW: the second ink, cut before it reaches the name. */
+export const ROW_VALUE =
+  'ml-auto flex min-w-0 items-center justify-end gap-1.5 text-right text-muted-foreground';
+
+/** A ROW's name. The button's own label says it to a screen reader. */
+export function RowName({ children }: { children: ReactNode }) {
+  return (
+    <span aria-hidden="true" className="shrink-0">
+      {children}
+    </span>
+  );
+}
+
+/** A row still waiting for what it shows, as high as it will be. */
+export function RowWaits() {
+  return (
+    <div className="flex h-(--panel-row-h) items-center justify-between px-(--panel-pad)">
+      <Skeleton className="h-4 w-16" />
+      <Skeleton className="h-4 w-28" />
+    </div>
+  );
+}
 /** A list's search field (cmdk's), likewise. */
 export const SEARCH_FIELD = 'pointer-coarse:h-11 pointer-coarse:text-base';
 
@@ -149,7 +172,7 @@ export function Combo({
    * chosen, so Enter takes the first entry shown, not the one first before the answers came.
    */
   first?: string;
-  /** Drawn as a fact (FACT) rather than a field. */
+  /** Drawn as a row of a group (ROW), its label at the left, rather than a field. */
   fact?: boolean;
   children: (query: string, close: (focusNext?: () => void) => void) => ReactNode;
 }) {
@@ -229,7 +252,7 @@ export function Combo({
             ref={trigger}
             id={id}
             type="button"
-            variant="outline"
+            variant={fact ? 'ghost' : 'outline'}
             role="combobox"
             aria-expanded={open}
             aria-label={label}
@@ -238,27 +261,27 @@ export function Combo({
             onKeyDown={onKeyDown}
             onClick={() => setQuery('')}
             className={
-              fact
-                ? cn(FACT, wide && 'max-w-72')
-                : cn('w-full min-w-0 justify-between gap-2 px-3 font-normal', FIELD)
+              fact ? ROW : cn('w-full min-w-0 justify-between gap-2 px-3 font-normal', FIELD)
             }
           >
+            {fact && <RowName>{label}</RowName>}
             {/* Its text stops short of the clear button, which sits before the chevron. */}
             <span
               className={cn(
-                'flex min-w-0 flex-1 items-center text-left',
-                fact ? 'gap-1.5' : 'gap-2',
+                fact ? ROW_VALUE : 'flex min-w-0 flex-1 items-center gap-2 text-left',
                 !display && 'text-muted-foreground',
                 clearable && (fact ? 'mr-5 pointer-coarse:mr-10' : 'mr-6 pointer-coarse:mr-10'),
               )}
             >
               {display || placeholder}
             </span>
-            {fact ? (
-              <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 opacity-80" />
-            ) : (
-              <ChevronsUpDown aria-hidden="true" className="size-4 shrink-0 opacity-50" />
-            )}
+            <ChevronsUpDown
+              aria-hidden="true"
+              className={cn(
+                'shrink-0',
+                fact ? 'size-3.5 text-muted-foreground' : 'size-4 opacity-50',
+              )}
+            />
           </Button>
         </PopoverTrigger>
         {clearable && (
@@ -276,7 +299,9 @@ export function Combo({
                 }}
                 className={cn(
                   'absolute top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground pointer-coarse:size-9',
-                  fact ? 'right-6 size-5 pointer-coarse:right-7' : 'right-8 pointer-coarse:right-9',
+                  fact
+                    ? 'right-[1.875rem] size-5 pointer-coarse:right-8'
+                    : 'right-8 pointer-coarse:right-9',
                 )}
               >
                 <X aria-hidden="true" />
@@ -288,12 +313,20 @@ export function Combo({
       </div>
       <PopoverContent
         ref={content}
-        align="start"
+        // A row's list opens under what is set, at the row's right end.
+        align={fact ? 'end' : 'start'}
         // Inside the window, whatever room the field leaves: the list gives way to it.
         collisionPadding={8}
         className={cn(
-          'flex max-h-(--radix-popover-content-available-height) w-(--radix-popover-trigger-width) max-w-[calc(100vw-2rem)] flex-col p-0',
-          wide ? 'min-w-[min(28rem,calc(100vw-2rem))]' : 'min-w-72',
+          'flex max-h-(--radix-popover-content-available-height) max-w-[calc(100vw-2rem)] flex-col p-0',
+          fact
+            ? wide
+              ? 'w-[28rem]'
+              : 'w-[22rem]'
+            : cn(
+                'w-(--radix-popover-trigger-width)',
+                wide ? 'min-w-[min(28rem,calc(100vw-2rem))]' : 'min-w-72',
+              ),
         )}
         // The search takes the focus with the caret after what was typed (not all of it selected,
         // which the next key would replace).
