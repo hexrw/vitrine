@@ -46,10 +46,8 @@ async function stopSecond(): Promise<void> {
   await over;
 }
 
-test.beforeAll(async () => {
-  await resetState();
-  await startSecond();
-});
+test.beforeAll(resetState);
+test.beforeAll(() => startSecond());
 
 test.afterAll(async () => {
   await stopSecond();
