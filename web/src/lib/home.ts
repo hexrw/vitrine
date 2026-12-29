@@ -17,14 +17,23 @@ import { HOME } from './glossary-home';
 import { REMINDERS } from './glossary-reminders';
 import { SYSTEM_ASKS } from './glossary-system';
 import { ACTION_KIND, AUTOMATION, IMPROVE_TODO } from './glossary-todo';
-import { screenAsk } from './hosted';
+import { rowTitle, screenAsk } from './hosted';
+import type { MarkOf } from './icons';
 import { isArchived } from './lifecycle';
-import { lastActive } from './names';
+import { displayTitle, lastActive } from './names';
 import { asksOnScreen } from './needs-you';
 import { checkStateWords } from './owners-word';
 import { asksNow } from './session-row';
+import { type Marks, sessionMark } from './session-tint';
 import { systemDialog } from './system-asks';
-import { automationKey, filterTodo, improvementKey, reminderKey, sessionsToCheck } from './todo';
+import {
+  automationKey,
+  filterTodo,
+  improvementKey,
+  reminderKey,
+  sessionsToCheck,
+  todoSessionTitle,
+} from './todo';
 import { stateWords, wakeUpsOf } from './wake-ups';
 
 const DAY = 86_400_000;
@@ -88,9 +97,9 @@ export interface HomeLine {
   check: SessionCard | null;
   /**
    * A line decided on To do (a routine, a wake-up held, a reminder, a batch of improvements): its
-   * key there, which the address takes, and the name of a block no session names.
+   * key there, which the address takes, the name of a block no session names, and which it is.
    */
-  todo?: { key: string; title: string };
+  todo?: { key: string; title: string; kind: 'automation' | 'reminder' | 'improvement' };
 }
 
 const hostedKey = (s: HostedSession): string => s.claudeSessionId ?? s.id;
@@ -167,6 +176,7 @@ export type HomeTodo = Pick<TodoResponse, 'automation' | 'reminders' | 'improvem
 /** Lines that are decided on To do, each with the way to its line there. */
 function todoLines(todo: HomeTodo, kinds: 'first' | 'last'): HomeLine[] {
   const line = (
+    kind: NonNullable<HomeLine['todo']>['kind'],
     key: string,
     title: string,
     over: Pick<HomeLine, 'what' | 'text' | 'at'> & { session?: string },
@@ -176,12 +186,12 @@ function todoLines(todo: HomeTodo, kinds: 'first' | 'last'): HomeLine[] {
     card: null,
     hosted: null,
     check: null,
-    todo: { key, title },
+    todo: { key, title, kind },
     ...over,
   });
   if (kinds === 'last') {
     return (todo.improvements ?? []).map((e) =>
-      line(improvementKey(e), IMPROVE_TODO.section, {
+      line('improvement', improvementKey(e), IMPROVE_TODO.section, {
         what: IMPROVE_TODO.line(e.waiting, e.global),
         text: null,
         at: e.at,
@@ -190,7 +200,7 @@ function todoLines(todo: HomeTodo, kinds: 'first' | 'last'): HomeLine[] {
   }
   return [
     ...(todo.automation ?? []).map((a) =>
-      line(automationKey(a), a.title, {
+      line('automation', automationKey(a), a.title, {
         what: AUTOMATION.kinds[a.kind].what,
         text: a.why || null,
         at: a.at,
@@ -201,7 +211,11 @@ function todoLines(todo: HomeTodo, kinds: 'first' | 'last'): HomeLine[] {
       }),
     ),
     ...(todo.reminders ?? []).map((e) =>
-      line(reminderKey(e), e.title, { what: REMINDERS.kinds[e.kind], text: e.notes, at: e.at }),
+      line('reminder', reminderKey(e), e.title, {
+        what: REMINDERS.kinds[e.kind],
+        text: e.notes,
+        at: e.at,
+      }),
     ),
   ];
 }
@@ -248,6 +262,19 @@ export function needsLines(
     ...checks,
     ...todoLines(todo, 'last'),
   ];
+}
+
+/**
+ * Whose a line is, as the mark its card draws and takes its colour from: the one on that session's
+ * card in the list. Null for what no session asks (a routine, a reminder, a batch).
+ */
+export function homeMark(line: HomeLine, marks: Marks): MarkOf | null {
+  const { hosted, check, card, todo } = line;
+  if (hosted) return sessionMark(hosted, rowTitle(hosted).name);
+  if (check) return marks.session(check.id, displayTitle(check).name);
+  if (todo) return line.session === line.key ? null : marks.session(line.session, todo.title);
+  const from = card?.kind === 'item' ? card.item.session : card?.dialog.session;
+  return from ? marks.session(from.id, todoSessionTitle(from).name) : null;
 }
 
 /** A session that stopped with an error keeps its line for a day: after that it is history. */

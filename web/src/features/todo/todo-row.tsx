@@ -51,8 +51,8 @@ export function TodoRow({
   busy: boolean;
   /** Its own session's page, or the Sessions page's home pane. */
   place: 'session' | 'home';
-  /** Its one line (the home pane's); the rest shows under it while `open`. */
-  line?: ReactNode;
+  /** Its card (the home pane's), given its menu's button; the rest shows under it while `open`. */
+  line?: (more: ReactNode) => ReactNode;
   open?: boolean;
 }) {
   const modes = useMode();
@@ -106,20 +106,18 @@ export function TodoRow({
         data-todo={r.id}
         aria-labelledby={open ? titleId : undefined}
         aria-label={open ? undefined : r.text}
-        // Under a line of the home pane, which has the list's own padding, the rest starts at its words.
-        className={cn('group/row', !line && 'py-2.5 first:pt-0 last:pb-0')}
+        // The home pane's card has its own look and its time: `group/row` would hide that on hover.
+        className={cn(!line && 'group/row py-2.5 first:pt-0 last:pb-0')}
         {...menu.triggers(item)}
       >
-        {line && (
-          <div className="flex min-w-0 items-center gap-1">
-            {line}
-            {more}
-          </div>
-        )}
+        {line?.(more)}
         {/* One column that may shrink below its words' widest line, so large text wraps. */}
         <div
           hidden={!open}
-          className={cn('grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2', line && 'pt-2 pb-1.5 pl-7')}
+          className={cn(
+            'grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2',
+            line && 'pt-2 pb-1.5 pl-(--list-indent)',
+          )}
         >
           {/* On the home pane its session comes first: the card's first stop, Enter opens it. */}
           {place === 'home' && !line && (
