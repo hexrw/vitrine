@@ -297,10 +297,11 @@ describe('starting from the board', () => {
       expect(res.status).toBe(201);
       const { session } = (await res.json()) as HostedSessionResponse;
       const file = join(cwd, 'claude.args');
-      const args = await until(
-        () => (existsSync(file) ? readFileSync(file, 'utf8').split('\n') : null),
-        `claude in ${name}`,
-      );
+      // The shell makes the file before anything is written to it.
+      const args = await until(() => {
+        const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
+        return text ? text.split('\n') : null;
+      }, `claude in ${name}`);
       await api(`/${session.id}`, { method: 'DELETE' });
       return args;
     };
