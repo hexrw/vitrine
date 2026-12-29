@@ -231,6 +231,7 @@ export const SESSION_READS: readonly string[] = [
   `${HOSTED}/clones/destination`,
   `${HOSTED}/chat/saved-prompts`,
   `${HOSTED}/answers`,
+  `${HOSTED}/answers/given`,
   `${HOSTED}/dialogs/:session`,
   `${ONE}/replies`,
   `${ONE}/chat/screen`,
@@ -363,6 +364,7 @@ export const DEVICE_WRITES: readonly string[] = [
   `PATCH ${HOSTED}/answers/:question`,
   `DELETE ${HOSTED}/answers/:question`,
   `POST ${HOSTED}/answers/:question/send`,
+  `POST ${HOSTED}/answers/:question/change`,
   `POST ${HOSTED}/dialogs/:session`,
   // /api/helper, /api/master, /api/improve, /api/routines
   'POST /api/helper/messages',

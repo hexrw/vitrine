@@ -6,6 +6,7 @@ import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, or } from 'drizzle-
 import { clockText } from '../shared/time-format.ts';
 import type {
   ActionRecord,
+  AnswerFixed,
   HostedState,
   QuestionRecord,
   RecordAuthor,
@@ -23,6 +24,7 @@ import { carryOnPayload, getCarryOn, heldCarryOns } from './after-sleep-store.ts
 import { goneSessions, isHeld, undeliveredAnswers, waitingCounts } from './answers.ts';
 import { FRESH_WINDOW_MS, sessionCaches } from './cache.ts';
 import { refOf } from './card.ts';
+import { answerFixed } from './changed-answers.ts';
 import { atomic, type Db } from './db.ts';
 import { givenTitles } from './given-titles.ts';
 import { getHosted } from './hosted.ts';
@@ -242,9 +244,19 @@ export function listTodo(db: Db, view: TodoView, now = Date.now()): TodoResponse
     now,
   ).map((item) => ({ ...item, session: { ...item.session, gone: gone.get(item.session.id) } }));
   const all = todoItems(db, records, times, now);
+  // An answered question says whether its answer can still be changed.
+  const fixedOf = new Map<string, AnswerFixed | null>();
+  const listed =
+    view === 'open'
+      ? all.filter((i) => i.laterUntil == null)
+      : all.map((i) =>
+          i.record.kind === 'question' && i.record.state === 'answered'
+            ? { ...i, fixed: answerFixed(db, i.record, fixedOf) }
+            : i,
+        );
   return {
     view,
-    items: all.filter((i) => i.laterUntil == null),
+    items: listed,
     ...(view === 'open'
       ? {
           later: all

@@ -1,5 +1,6 @@
 // The owner's answers to sessions' questions (src/core/answers.ts): give one now or for the next
-// prompt, change or withdraw one that waits, send one that waits now. Mounted on the terminal
+// prompt, change or withdraw one that waits, send one that waits now; what the owner answered a
+// session, and changing one it has heard (src/core/changed-answers.ts). Mounted on the terminal
 // bridge, so behind the same checks as every hosted-sessions endpoint (src/server/terminals.ts):
 // an answer sent now is typed into a session. Each request names a question by its id; the
 // server looks the question and its session up itself, and the text goes into the session as
@@ -24,6 +25,7 @@ import {
   screenQuestion,
 } from '../core/ask-dialog.ts';
 import { sessionAsking } from '../core/calls.ts';
+import { changeAnswer, givenAnswers } from '../core/changed-answers.ts';
 import type { Db } from '../core/db.ts';
 import { hasTerminal } from '../core/hosted.ts';
 import { locateTranscript } from '../core/indexer.ts';
@@ -34,14 +36,17 @@ import { sessionsOf, todoItems } from '../core/todo.ts';
 import { answerAskDialog } from '../daemon/ask.ts';
 import { call } from '../daemon/client.ts';
 import type {
+  AnswerFrom,
   AnswerResponse,
   AnswersResponse,
   AnswerVia,
   DialogAnswerResponse,
   DialogResponse,
+  GivenAnswersResponse,
   QuestionRecord,
   SessionAsking,
 } from '../shared/types.ts';
+import { callerOf } from './gate.ts';
 
 export const ANSWERS_PATH = '/api/hosted-sessions/answers';
 export const DIALOGS_PATH = '/api/hosted-sessions/dialogs';
@@ -59,6 +64,12 @@ export interface AnswerRoutesOptions {
 }
 
 const VIAS: readonly AnswerVia[] = ['now', 'next'];
+
+/** Where the owner gives an answer, from who asks: this machine's page, a paired device, a linked computer. */
+function answerFrom(c: Context): AnswerFrom {
+  const { kind } = callerOf(c);
+  return kind === 'device' ? 'phone' : kind === 'computer' ? 'computer' : 'page';
+}
 
 export function answerRoutes(
   app: Hono,
@@ -101,9 +112,43 @@ export function answerRoutes(
     const via = VIAS.find((v) => v === input.via);
     if (!id || !via) return c.json({ error: 'expected { question, text, via: now | next }' }, 400);
     try {
-      const record = giveAnswer(db, id, text, via);
+      const record = giveAnswer(db, id, text, via, Date.now(), answerFrom(c));
       notify([record.sessionId]);
       if (via === 'now') send(record);
+      return respond(c, record);
+    } catch (error) {
+      return refused(c, error);
+    }
+  });
+
+  app.get(`${ANSWERS_PATH}/given`, (c) => {
+    const session = c.req.query('session') ?? '';
+    if (!/^[\w.-]{1,100}$/.test(session)) return c.json({ error: 'expected ?session=ID' }, 400);
+    return c.json({
+      session: sessionsOf(db, [session]).get(session) ?? null,
+      items: givenAnswers(db, session),
+    } satisfies GivenAnswersResponse);
+  });
+
+  app.post(`${ANSWERS_PATH}/:question/change`, async (c) => {
+    const input = await body(c.req.raw);
+    const via = VIAS.find((v) => v === input.via);
+    if (!via || typeof input.text !== 'string' || typeof input.id !== 'string') {
+      return c.json({ error: 'expected { text, via: now | next, id, why? }' }, 400);
+    }
+    try {
+      const { record, first } = changeAnswer(db, c.req.param('question'), {
+        text: input.text,
+        why: typeof input.why === 'string' ? input.why : null,
+        via,
+        id: input.id,
+        from: answerFrom(c),
+      });
+      // The same press again (a retry after a lost answer) changed nothing, so nothing is sent.
+      if (first) {
+        notify([record.sessionId]);
+        if (via === 'now') send(record);
+      }
       return respond(c, record);
     } catch (error) {
       return refused(c, error);

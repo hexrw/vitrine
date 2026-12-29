@@ -9,7 +9,9 @@ import {
   ACTION_KINDS,
   type ActionKind,
   type AnswerDelivery,
+  type AnswerFrom,
   type CheckLabel,
+  type EarlierAnswer,
   type HumanActionCategory,
   type QuestionAttachment,
   type QuestionRecord,
@@ -472,6 +474,31 @@ export function deliveryOf(value: unknown): AnswerDelivery | null {
   return { via, state, at: d.at, failed, ...(wait ? { wait } : {}) };
 }
 
+const FROMS: readonly AnswerFrom[] = ['page', 'phone', 'computer', 'master', 'command', 'claude'];
+const fromOf = (value: unknown): AnswerFrom | null => FROMS.find((f) => f === value) ?? null;
+
+/**
+ * The owner's answers before this one and what changed it (src/core/changed-answers.ts), kept in
+ * the question's data by Vitrine's own code; nothing for a question answered once.
+ */
+function changedOf(
+  d: Record<string, unknown>,
+): Pick<QuestionRecord, 'earlier' | 'change' | 'answerFrom'> {
+  const earlier = (Array.isArray(d.earlier) ? d.earlier : []).flatMap((e: unknown) => {
+    if (!e || typeof e !== 'object') return [];
+    const { answer, at, from } = e as Record<string, unknown>;
+    if (typeof at !== 'number') return [];
+    return [{ answer: strOrNull(answer), at, from: fromOf(from) } satisfies EarlierAnswer];
+  });
+  const c = d.change as { at?: unknown; why?: unknown } | null | undefined;
+  const from = fromOf(d.answerFrom);
+  return {
+    ...(earlier.length > 0 ? { earlier } : {}),
+    ...(typeof c?.at === 'number' ? { change: { at: c.at, why: strOrNull(c.why) } } : {}),
+    ...(from ? { answerFrom: from } : {}),
+  };
+}
+
 /** How a closed question or action item was settled (SettledBy), and why it was dropped. */
 function settledOf(
   base: { closedAt: number | null; closedBy: RecordAuthor | null },
@@ -479,6 +506,8 @@ function settledOf(
 ): { settledBy: SettledBy | null; closedWhy: string | null } {
   const closedWhy = base.closedAt === null ? null : strOrNull(d.closedWhy);
   if (base.closedAt === null) return { settledBy: null, closedWhy };
+  // A changed answer is the owner's, given in Vitrine, whoever closed the question before.
+  if (d.change) return { settledBy: 'owner', closedWhy };
   const via = d.closedVia;
   if (via === 'archived' || via === 'chat') return { settledBy: via, closedWhy };
   const by = base.closedBy;
@@ -577,6 +606,7 @@ function toRecord(row: RecordRow, evidence: number[]): WorkRecord | null {
         freeText: d.freeText !== false,
         attachments: attachmentsOf(d.attachments),
         waitingUntil: null,
+        ...changedOf(d),
         ...settledOf(base, d),
       };
     case 'human':
@@ -748,6 +778,16 @@ export function checkAttachedItems(db: Db, sessionId: string, data: Record<strin
   }
 }
 
+/** A record's data as it is stored, with what only Vitrine's own code writes there. */
+export function recordData(db: Db, id: string): Record<string, unknown> {
+  const row = db
+    .select({ data: t.workRecords.data })
+    .from(t.workRecords)
+    .where(eq(t.workRecords.id, id))
+    .get();
+  return parseData(row?.data ?? null);
+}
+
 export function getRecord(db: Db, id: string): WorkRecord | null {
   const row = db.select().from(t.workRecords).where(eq(t.workRecords.id, id)).get();
   const record = row ? toRecord(row, evidenceOf(db, [id]).get(id) ?? []) : null;
@@ -915,6 +955,9 @@ export function updateRecord(
         delete data.closedWhy;
       }
       if (options.internal?.closedVia === undefined) delete data.closedVia;
+      // Closed again, it is a new answer, not a change of the one before.
+      delete data.change;
+      if (options.internal?.answerFrom === undefined) delete data.answerFrom;
     }
     for (const [key, value] of Object.entries(options.internal ?? {})) {
       if (value === null) delete data[key];
