@@ -6,7 +6,7 @@ Merging to `main` changes no install. An install is a checkout of this repositor
 
 Most updates move no number. When one does:
 
-1. One commit moves `version` in `package.json` and `web/package.json` and turns `## Unreleased` of `CHANGELOG.md` into a section headed with the number (`tests/changelog.test.ts`).
+1. One commit moves `version` in `package.json` and `web/package.json` and turns `## Unreleased` of `CHANGELOG.md` into a section headed with the number (`tests/changelog.test.ts`). With new migrations in it, the same commit pins them ([migration.md](migration.md#at-a-release)).
 2. A full run of CI is green on that commit ([ci.md](ci.md)). What CI cannot run is checked by hand on a Mac: the installer, launchd, the macOS binary, the desktop app.
 3. The commit gets the tag `v<number>`.
 

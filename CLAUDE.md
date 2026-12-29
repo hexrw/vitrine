@@ -60,7 +60,7 @@ cd web/dist && grep -oE '(src|href)="/assets/[^"]+\.js"' index.html | cut -d'"' 
 ## Rules
 
 **The store and the two services**
-- Migrations are append-only: a new entry at the end of `MIGRATIONS` in `src/core/db.ts`, mirrored in `schema.ts`, because an entry's position is the schema number of every store out there. Two branches that each added one: the second to merge moves its own to the end and changes its number. New columns are nullable or have a default, since the previous build still writes.
+- Migrations are append-only: a new entry at the end of `MIGRATIONS` in `src/core/db.ts`, mirrored in `schema.ts`, because an entry's position is the schema number of every store out there; `tests/shipped-migrations.test.ts` pins those that shipped. Two branches that each added one: the second to merge moves its own to the end and changes its number. New columns are nullable or have a default, since the previous build still writes.
 - The daemon runs the build it was started with, often for weeks, so a new server must work with an older daemon: only optional fields and new methods in `src/daemon/protocol.ts`, and `PROTOCOL` stays. A change in `src/daemon/` or what it imports is live only after a restart that puts people's sessions to sleep; say so in the pull request.
 - `src/shared/types.ts` only grows: a new field is optional, none is renamed or removed. Pages, servers and daemons of different builds talk to each other.
 - No synchronous child process (`spawnSync`, `execSync`): it can freeze Bun for good. Use `runCommand` (`src/core/run.ts`); in tests `child()` or `makeCli().run`.
