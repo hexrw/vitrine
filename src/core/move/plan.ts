@@ -64,11 +64,14 @@ export interface TargetFacts {
     path: string;
     /**
      * free: nothing is there; left: the folder it left, as it was; changed: the same, worked on
-     * since; copied: the person copied it by hand; taken: something else.
+     * since; copied: the person copied it by hand; taken: something else; shut: nothing is there
+     * and no folder can be made.
      */
-    state: 'free' | 'left' | 'changed' | 'copied' | 'taken';
+    state: 'free' | 'left' | 'changed' | 'copied' | 'taken' | 'shut';
   };
   freeBytes: number | null;
+  /** Its disk takes names for one that differ in case or in how an accent is written, as a Mac's. */
+  folds: boolean;
   /** The conversation's id there: beginning: the copy it left, which this one goes on from. */
   conversation: 'none' | 'beginning' | 'diverged' | 'other' | 'two-others';
   /** One other project folder of Claude Code there holds the id. */
@@ -206,6 +209,12 @@ export function planMove(here: SourceFacts, there: TargetFacts): MovePlan {
     if (!(copied && blocked.code === 'too-big')) stop(blocked.code, blocked.why);
   }
   if (folder.state === 'taken') stop('folder', `A folder is at ${folder.path} on ${name} already`);
+  if (folder.state === 'shut') {
+    stop(
+      'folder-shut',
+      `No folder can be made at ${folder.path} on ${name}: name one from ~/, its home folder, or another it may write to`,
+    );
+  }
   if (folder.state === 'changed') {
     stop(
       'folder-changed',
@@ -214,6 +223,12 @@ export function planMove(here: SourceFacts, there: TargetFacts): MovePlan {
   }
   if (!work && !copied) {
     stop('folder-gone', 'The session’s folder is gone here: say which folder it goes on in there');
+  }
+  if (there.folds && !copied && work && work.twins.length > 0) {
+    stop(
+      'twins',
+      `${name} takes names that differ only in upper and lower case, or in how an accent is written, for one file: ${listed(work.twins.map((names) => names.join(' and ')))}. Rename one of them first`,
+    );
   }
   const git = work?.kind === 'git' ? work : null;
   if (git?.origin && there.repository?.state === 'missing') {

@@ -52,6 +52,7 @@ const git: GitFacts = {
   hidden: [],
   submodules: [],
   stashes: 0,
+  twins: [],
   blocked: [],
 };
 const here = (more: Partial<SourceFacts> = {}): SourceFacts => ({
@@ -149,6 +150,19 @@ describe('what a move would do', () => {
       ['under-way'],
     ],
     ['a folder there', {}, { folder: { path: '/x', state: 'taken' } }, ['folder']],
+    [
+      'a path of a Mac’s on Linux',
+      {},
+      { folder: { path: '/Users/me/code/shop', state: 'shut' } },
+      ['folder-shut'],
+    ],
+    [
+      'names a Mac takes for one',
+      { work: { ...git, twins: [['a.md', 'A.md']] } },
+      { folds: true },
+      ['twins'],
+    ],
+    ['and Linux keeps apart', { work: { ...git, twins: [['a.md', 'A.md']] } }, {}, []],
     [
       'the old folder changed',
       {},

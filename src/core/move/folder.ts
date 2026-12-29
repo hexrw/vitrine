@@ -1,7 +1,7 @@
 // A session's folder that lies in no git repository, as a move between two computers carries it:
 // all of it as one archive, up to 1 GB, never a home folder. `.env` and its like stay unless they
 // are named. A larger one is for the person to copy by hand, and to say where it went.
-import type { Stats } from 'node:fs';
+import { accessSync, constants, type Stats, statSync } from 'node:fs';
 import { copyFile, lstat, mkdir, readdir, rename, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join } from 'node:path';
@@ -15,6 +15,7 @@ import {
   present,
   type TreeEntry,
   treeHash,
+  twinNames,
   unpackTree,
   walkTree,
 } from './parts.ts';
@@ -59,6 +60,34 @@ export function isHomeFolder(path: string, home = homedir()): boolean {
   return folder === own || own.startsWith(folder === '/' ? '/' : `${folder}/`);
 }
 
+/** A path on this disk: nothing there, a folder that takes new ones, or neither. */
+export type Standing = 'none' | 'open' | 'shut';
+
+function standingAt(path: string): Standing {
+  try {
+    const st = statSync(path, { throwIfNoEntry: false });
+    if (!st) return 'none';
+    if (!st.isDirectory()) return 'shut';
+    accessSync(path, constants.W_OK | constants.X_OK);
+    return 'open';
+  } catch {
+    return 'shut';
+  }
+}
+
+/**
+ * Whether a folder can be made at a path here: the nearest of its folders that is there takes new
+ * ones. The top of the disk does not count as one: a path of the other kind of computer
+ * (`/Users/me/...` on Linux) leads there, and a server run by root would make it.
+ */
+export function canBeMade(path: string, standing: (path: string) => Standing = standingAt) {
+  for (let at = path; at !== dirname(at); at = dirname(at)) {
+    const is = standing(at);
+    if (is !== 'none') return is === 'open';
+  }
+  return false;
+}
+
 /** Names that hold keys and passwords by custom: never taken along unasked. */
 export const envLike = (path: string): boolean =>
   /^(\.env(\..+)?|.+\.env|\.envrc|\.dev\.vars(\..+)?)$/i.test(basename(path)) &&
@@ -71,6 +100,8 @@ export interface FolderFacts {
   files: number;
   /** `.env` and its like: they stay unless they are named. */
   env: Sized[];
+  /** Files whose names a Mac's disk takes for one (twinNames). */
+  twins: string[][];
   blocked: { code: 'too-big' | 'home-folder'; why: string }[];
 }
 
@@ -87,6 +118,7 @@ export async function folderFacts(
     bytes: 0,
     files: 0,
     env: [],
+    twins: [],
     blocked: [],
   };
   if (isHomeFolder(folder, home)) {
@@ -104,6 +136,7 @@ export async function folderFacts(
       why: `The folder holds more than ${gb(max)}: copy it by hand (rsync does that well) and say where it is there`,
     });
   }
+  facts.twins = twinNames(entries.filter((e) => e.kind !== 'dir').map((e) => e.path));
   for (const e of entries) {
     if (e.kind !== 'file') continue;
     const size = { path: e.path, bytes: e.size ?? 0, files: 1 };
