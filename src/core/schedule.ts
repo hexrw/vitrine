@@ -50,6 +50,8 @@ export type ScheduleWhy =
   | 'draft'
   | 'at-once'
   | 'starts'
+  // this machine is under load (src/core/start-gate.ts)
+  | 'load'
   // riding on the next prompt
   | 'waits-on-you'
   // held for the owner
@@ -356,6 +358,8 @@ export interface DueInput {
   startedLast10: number;
   /** What the wake will read again cold, at list price; null when warm or unknown. */
   coldUsd: number | null;
+  /** Why nothing may start by itself now (mayStartByItself); absent or null when it may. */
+  gate?: ScheduleWhy | null;
 }
 
 export type Verdict =
@@ -390,6 +394,7 @@ export function decide(d: DueInput): Verdict {
   }
   if (d.daySpent >= d.limits.daySpendUsd) return { do: 'hold', why: 'day-spend' };
   if (d.coldUsd !== null && d.coldUsd > d.limits.spendUsd) return { do: 'hold', why: 'wake-spend' };
+  if (d.gate) return { do: 'wait', why: d.gate };
   if (d.runningNow >= d.limits.atOnce) return { do: 'wait', why: 'at-once' };
   if (d.startedLast10 >= d.limits.startsPer10Min) return { do: 'wait', why: 'starts' };
   return { do: 'fire', late: late === 'late' };
@@ -424,6 +429,7 @@ export const WHY_SETTING: Partial<Record<ScheduleWhy, keyof AppSettings>> = {
   'cache-gone': 'afterSleep',
   'at-once': 'scheduledAtOnce',
   starts: 'scheduledStartsPer10Min',
+  load: 'loadHoldsStarts',
 };
 
 // ------------------------------------------------------------------ the clock

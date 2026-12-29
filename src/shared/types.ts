@@ -1982,6 +1982,18 @@ export interface AppSettings {
   /** Woken sessions working at once, and wake-ups delivered per 10 minutes. Defaults 3 and 6. */
   scheduledAtOnce?: number;
   scheduledStartsPer10Min?: number;
+  /** The load per performance core from which this machine counts as strained. Default 2. */
+  loadStrainedPerCore?: number;
+  /** The same for critical. Default 4. */
+  loadCriticalPerCore?: number;
+  /** Nothing starts by itself while this machine is critical. Default true. */
+  loadHoldsStarts?: boolean;
+  /** The most sessions running at once, whoever starts them; 0: no cap, the default. */
+  sessionsAtOnce?: number;
+  /** The most running that sessions, routines and the master started. Default 6. */
+  startedSessionsAtOnce?: number;
+  /** The most running that one of them started. Default 3. */
+  startedSessionsEach?: number;
   /**
    * A hosted session Claude Code stopped because the Mac slept mid-response: never carried on,
    * only while its cache is still alive (the default), or always (docs/scheduling.md).
@@ -2209,6 +2221,56 @@ export interface MachineState {
 }
 export interface MachineResponse {
   machine: MachineState;
+}
+/** How loaded this machine is (docs/machine.md, "Its load"). */
+export type LoadLevel = 'fine' | 'strained' | 'critical';
+export type MemoryPressure = 'ok' | 'warn' | 'critical';
+/** What makes it so: work waiting for the processor, memory, or a swap that grows fast. */
+export type LoadReason = 'cpu' | 'memory' | 'swap';
+export interface MachineLoad {
+  /** null: nothing could be read, or the last reading is old. */
+  level: LoadLevel | null;
+  /** Since when it is at this level. */
+  since: number | null;
+  reasons: LoadReason[];
+  /** The load averages over 1 and 5 minutes; null where the system has none. */
+  load1: number | null;
+  load5: number | null;
+  /** The performance cores the load is held against, and the loads that count as each level. */
+  cores: number;
+  strainedAt: number;
+  criticalAt: number;
+  memory: MemoryPressure | null;
+  swapUsedMb: number | null;
+  /** How much the swap grew in the last 5 minutes. */
+  swapGrewMb: number | null;
+  /** Since when nothing starts by itself; null while things do. */
+  heldSince: number | null;
+  /** When it was last read, in milliseconds since the epoch. */
+  at: number | null;
+}
+/** One reading of the last hour. */
+export interface LoadPoint {
+  at: number;
+  load1: number | null;
+  level: LoadLevel | null;
+}
+/** A process a session on this machine started: its program's name alone, never its arguments. */
+export interface LoadProcess {
+  command: string;
+  /** Percent of one core. */
+  cpu: number;
+  /** The Claude session, the name Vitrine shows for it, and its hosted record when it has one. */
+  session: string;
+  name: string;
+  hosted: string | null;
+}
+/** GET /api/machine/load; `history` (oldest first) and `top` only with ?detail=1. */
+export interface MachineLoadResponse {
+  load: MachineLoad;
+  history?: LoadPoint[];
+  /** The three that use the most processor time; null: the processes could not be read. */
+  top?: LoadProcess[] | null;
 }
 /** auto, "16 Dec 2026", "Dec 16, 2026", "2026-12-16". */
 export type DateFormat = 'auto' | 'd MMM yyyy' | 'MMM d, yyyy' | 'yyyy-MM-dd';

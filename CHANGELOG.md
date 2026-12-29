@@ -55,6 +55,10 @@ What changed in Vitrine, for the person who installs or updates it. How to updat
 - `vitrine --help` lists `system propose` with the other `system` commands; it stood above everything else.
 - On a Mac the `vitrine` program carries a valid signature. The build left one that no longer fitted the file, and macOS may kill such a program as it starts.
 - What `vitrine session move` and the server say when a session may not move one no longer names a menu entry that does not exist.
+- **Vitrine knows how loaded this machine is**: fine, strained or critical, from the load per performance core, the system's word on memory and a swap that grows. The foot of the sidebar shows a mark only when it is not fine; **Storage and backup** has the numbers, the last hour and the three busiest programs that sessions started, and `vitrine presence` says it too.
+- **Nothing starts by itself while the machine is critical.** Routines, wake-ups, sessions that sessions or the Master start and the heavy slot for a new session wait, and run once it has room; your Inbox says so once. What you start yourself is never held: New session tells you on a line and starts. Settings, **This machine’s load**, turns it off and sets the lines.
+- Sessions that other sessions, routines and the Master started: at most 6 run at once, and 3 for each of them. One more is refused with the reason. Settings has both numbers, and a cap for all sessions, yours too, which is off.
+- Before a heavy command Claude reads when the machine is strained and what to do about it, and `vitrine slot status` says how loaded it is.
 
 ## 0.3.1
 

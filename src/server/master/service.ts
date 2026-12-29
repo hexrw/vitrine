@@ -31,6 +31,8 @@ import { gapAround } from '../../core/schedule-store.ts';
 import { secret, secretsFile } from '../../core/secrets.ts';
 import { MASTER_FOLDER } from '../../core/sessions.ts';
 import { getSettings } from '../../core/settings.ts';
+import { mayStartByItself } from '../../core/start-gate.ts';
+import { tellHeld } from '../../core/start-held.ts';
 import { timed } from '../../core/timed.ts';
 import { APART_MS, checkInTimes, dueSlot, nextSlot } from '../../shared/check-ins.ts';
 import { remoteAnswerRefusal } from '../../shared/sdk-control.ts';
@@ -1056,6 +1058,9 @@ export class Master {
 
   // ---------------------------------------------------------------- check-ins
 
+  /** The check-in held while this machine is under load. */
+  #heldSlot: number | null = null;
+
   /**
    * The scheduler's tick (src/server/scheduler.ts, `settled` as it decides it): the check-in slot
    * due now, if any, decided once (docs/master.md, "Check-ins"). Off: nothing runs and nothing is
@@ -1069,9 +1074,16 @@ export class Master {
       settled,
       times: checkInTimes(getSettings(db).masterCheckInTimes),
       decided: decidedSlot(db),
-      gapAt: (at) => gapAround(db, at) !== null,
+      // One that this machine's load held is late as one the Mac slept through is.
+      gapAt: (at) => gapAround(db, at) !== null || at === this.#heldSlot,
     });
     if (slot === null) return false;
+    const gate = mayStartByItself('check-in');
+    if (gate) {
+      this.#heldSlot = slot;
+      tellHeld(db, gate, 'a check-in of the Master');
+      return false;
+    }
     await this.#checkIn('schedule', slot, now);
     return true;
   }

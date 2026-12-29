@@ -66,6 +66,7 @@ tests/link-pairing.test.ts
 tests/link-relay.test.ts
 tests/link-terminal.test.ts
 tests/link.test.ts
+tests/load-cli.test.ts
 tests/machine.test.ts
 tests/mail-cli.test.ts
 tests/mail-composio.test.ts

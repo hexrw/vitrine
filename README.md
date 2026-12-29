@@ -363,6 +363,7 @@ The variables below are for the install, for servers and for scripts. A person r
 | `VITRINE_HERDR_BIN` | `herdr` on `PATH` | The herdr `import-herdr` reads |
 | `VITRINE_AWAKE_BIN`, `VITRINE_PMSET_BIN` | `/usr/bin/caffeinate`, `/usr/bin/pmset` | Tests only: the program Keep this Mac awake holds with (given caffeinate's arguments) and the one it reads the power source with |
 | `VITRINE_IOREG_BIN` | `/usr/sbin/ioreg` | Tests only: the program `vitrine presence` reads the last input, the lid and the lock with on a Mac ([docs/machine.md](docs/machine.md)) |
+| `VITRINE_TEST_LOAD`, `VITRINE_LOAD_SAMPLE_MS` | unset, 15000 | Tests only: a file with a reading that stands for this machine's load, and the time between two readings ([docs/machine.md](docs/machine.md#its-load)) |
 | `VITRINE_COMPUTER_WORD` | `Mac` on macOS, else `computer` | What Vitrine calls the computer it runs on. The pages take it when they are built ([docs/web.md](docs/web.md#the-word-for-this-computer)) |
 | `VITRINE_TAILSCALE_BIN` | `tailscale` on `PATH`, else the Mac app's binary | The program remote access's way in runs ([docs/remote.md](docs/remote.md)) |
 | `VITRINE_GITHUB_TOKEN`, `VITRINE_GITLAB_TOKEN`, `VITRINE_GITLAB_URL`, `VITRINE_JIRA_URL`, `VITRINE_JIRA_EMAIL`, `VITRINE_JIRA_TOKEN`, `VITRINE_BOARD_TOKEN` | `data/secrets.env` | Secrets; the environment wins over the file, and both over a login added in Settings, Connections (`data/connections.json`). For servers and scripts; a person adds logins in the app |

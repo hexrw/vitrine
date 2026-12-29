@@ -193,6 +193,15 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     from: 'vitrine',
   },
   {
+    kind: 'start-held',
+    label: 'Starts held',
+    description:
+      'This machine is under load, so a routine, a wake-up, a session started by a session or the heavy slot waits. Said once while it lasts, and once more after half an hour.',
+    severity: 'notice',
+    on: true,
+    from: 'vitrine',
+  },
+  {
     kind: 'after-sleep',
     label: 'Carry on held',
     description:

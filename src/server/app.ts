@@ -157,6 +157,7 @@ import { inboxRoutes } from './inbox-routes.ts';
 import { KeptAnswer } from './kept-answer.ts';
 import type { PlanLimitsService } from './limits.ts';
 import type { LoadLog } from './load-log.ts';
+import { LoadWatch, loadRoutes } from './load-watch.ts';
 import { machineRoutes } from './machine-routes.ts';
 import { ownerOnlyRoutes } from './owner-only.ts';
 import { reminderRoutes } from './reminder-routes.ts';
@@ -344,6 +345,8 @@ export interface AppOptions {
   lease?: DesktopLease;
   /** What reads this computer for GET /api/machine; the system's when not given (tests). */
   machine?: MachineReader;
+  /** This machine's load (load-watch.ts); one that never reads when not given. */
+  load?: LoadWatch;
   /** Whether the desktop app is on this computer; its settings' folder tells when not given. */
   desktopInstalled?: () => boolean;
   /** Where this Vitrine answers itself, remote access's name too (system-routes.ts). */
@@ -620,6 +623,7 @@ export function createApp({
   planLimits,
   awake,
   machine = new MachineReader(),
+  load,
   lease = new DesktopLease(db),
   desktopInstalled = appInstalled,
   own,
@@ -1517,6 +1521,7 @@ export function createApp({
   callRoutes(app, db);
   guideRoutes(app); // the Guide page
   machineRoutes(app, db, { reader: machine, awake });
+  loadRoutes(app, load ?? new LoadWatch({ db }));
   // What a session asks the desktop app to do, and the owner's answer.
   const runs = new SavedRuns();
   const desktop = { open: () => lease.open(), installed: desktopInstalled };

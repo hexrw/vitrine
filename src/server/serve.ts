@@ -40,6 +40,7 @@ import { liveSignature, readLive, syncLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
 import { skillPlaces } from '../core/skills.ts';
 import { sweepSkillsTrash } from '../core/skills-manage.ts';
+import { mayStartByItself } from '../core/start-gate.ts';
 import { applyVideoRetention } from '../core/storage.ts';
 import { purgeExpiredTrash } from '../core/store.ts';
 import { fileVitrineSuggestions } from '../core/suggestion-signals.ts';
@@ -98,6 +99,7 @@ import { isForget, isLinkPath, isLinkStream, linkApp } from './link/routes.ts';
 import { Self } from './link/self.ts';
 import { LinkShared } from './link/shared.ts';
 import { LoadLog } from './load-log.ts';
+import { LoadWatch } from './load-watch.ts';
 import { serverAnswers } from './master/acts.ts';
 import { Master, type MasterOptions, masterFolder } from './master/service.ts';
 import { Far } from './move/far.ts';
@@ -394,6 +396,9 @@ export function serve({
   // that was cut off left in the store.
   const lease = new DesktopLease(db);
   lease.settle();
+  // How loaded this machine is, read every 15 s (src/server/load-watch.ts).
+  const load = new LoadWatch({ db, notify: () => hub.notify(undefined, ['machine-load']) });
+  load.start();
   const app = createApp({
     db,
     hub,
@@ -407,6 +412,7 @@ export function serve({
     }),
     gateLog,
     loadLog,
+    load,
     planLimits,
     findSession,
     awake: { state: () => awake.state(), changed: () => void awake.evaluate() },
@@ -924,7 +930,8 @@ export function serve({
     ],
     // The improvements' reviewer: one batch when enough suggestions wait and nothing holds it,
     // not waited for; otherwise why is kept for its status (src/core/review-schedule.ts).
-    ['reviewer', () => void improve.sweep()],
+    // Held while this machine is under load: the next sweep tries again.
+    ['reviewer', () => (mayStartByItself('review') ? undefined : void improve.sweep())],
   ];
   const purge = ([name, step]: (typeof purges)[number]) => {
     try {
@@ -1015,6 +1022,7 @@ export function serve({
       planLimits.stop();
       linkShared.stop();
       linkClient.stop();
+      load.stop();
       slot.close();
       terminals.close();
       stopWatching();

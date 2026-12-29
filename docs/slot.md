@@ -57,7 +57,7 @@ Before any of them ran, the system, a browser and a few Claude Code sessions alr
 
 Lowering the count stops nobody: the holds there are run on and end by their own rules, and no hold is granted until fewer sessions hold one than the count. Raising it lets the sessions waiting in `vitrine slot acquire` take the new slots within 2 s.
 
-There is no guard on memory pressure. macOS has a pressure level of its own (`kern.memorystatus_vm_pressure_level`), but it reads "normal" well past the point that matters: in the measurements above it stayed at 1 with 12 of 16 GB in use and the swap almost full. Linux has no level at all: pressure stall information (`/proc/pressure/memory`) is a share of time lost waiting for memory, the threshold would be a guess, and some kernels and containers do not have it. A guard that holds on one system and guesses on the other is left out; the count, from the machine's totals, is the guard.
+The count has no guard on memory pressure (what holds a new slot while the machine is critical is [Under load](#under-load), which goes by the load and takes memory's word only as a further reason). macOS has a pressure level of its own (`kern.memorystatus_vm_pressure_level`), but it reads "normal" well past the point that matters: in the measurements above it stayed at 1 with 12 of 16 GB in use and the swap almost full. Linux has no level at all: pressure stall information (`/proc/pressure/memory`) is a share of time lost waiting for memory, the threshold would be a guess, and some kernels and containers do not have it. A guard that holds on one system and guesses on the other is left out; the count, from the machine's totals, is the guard.
 
 ## What counts as heavy
 
@@ -145,6 +145,12 @@ Time, measured on the built binary on a laptop: about 26 ms for the process to s
 ## Acquire and the queue
 
 `vitrine slot acquire` adds a waiter (its own pid), then tries every 2 s: its session holds a slot already (done), more slots free than sessions waiting ahead of it (granted, done), or waiting (a line a minute says on whom). It exits 0 once its session holds a slot; `--no-wait` exits 3 when none is free for it now. A waiter whose process ended is dropped; Ctrl-C or SIGTERM takes it out of the queue. Waiters are served in the order they came, one per freed slot: each try counts the holds in its own transaction, so when one slot comes free exactly one waiter gets it, whichever tries first; the hook does not jump the queue.
+
+## Under load
+
+While this machine is critical ([machine.md](machine.md#its-load)) no session is given a slot it does not hold, though one may be free: the hook refuses with the load as the reason, and `acquire` keeps its place in the queue and gets the slot once the machine has room (`gate` of `SlotDeps`, [scheduling.md](scheduling.md#held-while-the-machine-is-under-load)). A session that holds one goes on. A person's own shell is not held.
+
+While it is strained or critical the hook's answer, granted or refused, ends with the state and what to do: "The machine is strained (load 14): run one test file, wait before starting agents." `vitrine slot status` ends with the state and its numbers. Both read the small file the server writes; with no server running, or a file older than a minute, nothing is said and nothing is held.
 
 ## Release, and what a hold stops
 

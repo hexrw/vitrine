@@ -136,6 +136,23 @@ When the Mac sleeps while a session is in the middle of a response, Claude Code 
 - **A session without a terminal.** The same, with no draft to wait for and no Enter to press. Claude Code writes the same transcript there, so the same error entry is expected, but none cut by a real sleep has been seen yet. The matcher therefore also asks the sleep log (`stoppedBySleep`, `sdk`): a last turn that ended in an error whose `error` is `server_error`, `unknown` or missing, during a recorded sleep or within three minutes after it, counts whatever its `apiError` and text say. What the API refused never does.
 - **Tests.** `tests/after-sleep.test.ts` (the decision's table, the matcher, the transcript's end), `tests/after-sleep-scheduler.test.ts` (on the scheduler's tick with the fake daemon: once per entry across ticks and restarts, gaps, drafts, the caps, the fourth in a day, held and its Carry on, the Inbox fold), `tests/settings.test.ts`, `web/src/lib/after-sleep.test.ts`, one case in `tests/e2e/settings.e2e.ts`.
 
+## Held while the machine is under load
+
+While this machine is critical and for a minute after ([machine.md](machine.md#its-load)) nothing starts by itself. One function says so, `mayStartByItself(kind)` in `src/core/start-gate.ts`: null, go ahead, or why not in words, since when and, where it is known, until when. It is asked right before a start and tried again by whoever asked. A further reason to hold is one more function in its list `REASONS`.
+
+| What would start | Asked in | While held |
+|---|---|---|
+| A wake-up | `Scheduler` (`gate` of `decide`) | It waits, its why `load` |
+| A routine's run at its time | `RoutineRunner` | It waits and did not miss its time, whatever the routine does with missed runs, unless the clock stopped meanwhile; its run says "late: this machine was under load" |
+| Carrying on after the Mac slept | `AfterSleep` (`gate` of `decideCarryOn`) | It waits |
+| The master's check-in | `Master.checkInTick` | It waits, up to the 3 hours a late one has |
+| A batch of the improvements' reviewer | the hourly sweep in `serve.ts` | Left for the next hour |
+| A session a session starts | `vitrine session new` | Exit 2 with the reason; with `--wait` it waits and starts |
+| A session the master starts with no card | `acts.start` in `src/server/master/acts.ts` | The master is told; a card the owner presses starts it |
+| The heavy slot for a session that does not hold it | `Slot.request` and `take` | Refused, or waiting in the queue ([slot.md](slot.md#under-load)) |
+
+What the owner starts is never held: Run now, Wake now, New session, a card they press, a command in their own shell. New session says on a line under its button that the machine is under load. The Inbox tells of a hold once (`start-held`, `src/core/start-held.ts`), whatever is held and wherever, and once more after 30 minutes. The setting `loadHoldsStarts` turns all of it off.
+
 ## What the session is told
 
 The prompt hook (`wakePromptNote`) recognises a prompt that begins with the marker and adds, once: that it is the session's own wake-up, not a message from the owner, carrying no approval of theirs (permission prompts and the accept setting apply as to any prompt); when it was asked and due, how late and why; whether the owner opened the session since; its place in the chain; whether the cache was warm or what it read again and cost; the spend it may draw. For a fresh session: that it continues another session, to read its handoff and card first. Notes queued for the next prompt are delivered there, each saying when it came due and why it came this way. Spend notes come from the prompt and the post-tool hooks (a woken session works on its own), never to a subagent.

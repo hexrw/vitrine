@@ -533,6 +533,8 @@ export const SETTINGS_GROUPS: Table<SettingGroupId | SettingsSection> = {
   composio: 'advanced',
   improvements: 'advanced',
   slot: 'advanced',
+  // When this machine is loaded, what waits, and how many sessions run.
+  load: 'advanced',
   providers: 'advanced',
   // Whoever added the app looks here for its keys.
   desktop: 'both',
@@ -558,11 +560,13 @@ export function settingShows(group: string, key: string, ctx: ModeContext): bool
 }
 
 /** Parts of pages the simple mode shows that it leaves out (each reads this, not the mode). */
-export const PARTS: Table<'activity' | 'slot' | 'listView' | 'herdr'> = {
+export const PARTS: Table<'activity' | 'slot' | 'load' | 'listView' | 'herdr'> = {
   // The Activity panel beside a session.
   activity: 'advanced',
   // The heavy slot's mark over the Sessions list and its panel.
   slot: 'advanced',
+  // The machine's load on the rail: there only while something is wrong, which a newcomer must see.
+  load: 'both',
   // The Sessions list's grouping and ordering (its view options).
   listView: 'advanced',
   // Bringing sessions over from herdr (Settings' Sessions group).

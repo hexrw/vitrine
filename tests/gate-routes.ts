@@ -189,6 +189,7 @@ export const SESSION_READS: readonly string[] = [
   '/api/settings/keep-awake',
   '/api/settings/registry',
   '/api/machine',
+  '/api/machine/load',
   '/api/slot/config',
   '/api/skills',
   '/api/skills/search',

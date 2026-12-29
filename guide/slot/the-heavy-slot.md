@@ -46,4 +46,6 @@ vitrine slot unkeep        # let it end by itself again
 vitrine slot release
 ```
 
+While this machine is critical, no new session gets a slot: [When this machine is under load](when-the-machine-is-loaded.md).
+
 The helper does not change it.

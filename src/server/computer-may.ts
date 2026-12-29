@@ -358,6 +358,7 @@ export const RELAY_MAY: readonly RelayRow[] = [
       ['writes', '/api/settings'],
       ['all', '/api/settings/*'],
       ['all', '/api/machine'],
+      ['all', '/api/machine/*'],
       ['all', '/api/desktop/*'],
       ['all', '/api/gate'],
     ],

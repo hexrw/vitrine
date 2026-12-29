@@ -3,7 +3,7 @@
 // command writes its row itself, as `vitrine notify` does), by the server's clock
 // (src/server/scheduler.ts) and by the prompt hook; every change of state goes through one
 // conditional update, so a tick and a hook never both deliver a note.
-import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lte } from 'drizzle-orm';
 import type { WakeForecast, WakeUpView } from '../shared/types.ts';
 import { DEFAULT_LIFETIME } from './cache.ts';
 import { atomic, type Db, newId } from './db.ts';
@@ -489,6 +489,10 @@ export function gapAround(db: Db, at: number): Gap | null {
     ? { from: row.fromAt, to: row.toAt, why: row.why === 'down' ? 'down' : 'asleep' }
     : null;
 }
+
+/** Whether the clock stopped at any time after `at`. */
+export const gapSince = (db: Db, at: number): boolean =>
+  !!db.select({ id: t.clockGaps.id }).from(t.clockGaps).where(gt(t.clockGaps.toAt, at)).get();
 
 // ------------------------------------------------------------------ views
 

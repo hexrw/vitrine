@@ -204,6 +204,8 @@ export const DEVICE_MAY: readonly RouteRule[] = [
   // What this computer is and whether its person is at it (docs/machine.md): a read; the setting
   // This computer is Mac-only (below).
   ['GET', '/api/machine'],
+  // How loaded this computer is, and which programs of sessions make it so: a read.
+  ['GET', '/api/machine/load'],
   // That a session waits for the owner's word on this computer, as To do shows it: a read.
   ['GET', '/api/system/requests'],
   // Reads: usage, days, search, storage, the user guide, icons, Skills, logins' list, the slot's configuration.
@@ -300,6 +302,12 @@ export const MAC_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof A
   'routineScriptMinutes',
   // Keeps the machine from overload, as the heavy slot's configuration does.
   'scheduledAtOnce',
+  'loadHoldsStarts',
+  'loadStrainedPerCore',
+  'loadCriticalPerCore',
+  'sessionsAtOnce',
+  'startedSessionsAtOnce',
+  'startedSessionsEach',
   // Calls of the owner's connected apps: nothing else holds them.
   'composioCallsPerHour',
   'composioCallsPerDay',

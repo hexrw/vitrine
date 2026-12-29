@@ -1282,6 +1282,7 @@ export const WAKE_UP = {
     draft: 'your unsent text in its box',
     'at-once': 'three woken sessions work already',
     starts: 'enough wake-ups went out in the last ten minutes',
+    load: 'this machine is under load',
     'waits-on-you': 'it waits on you',
     off: 'scheduling is off',
     missed: 'missed while this Mac slept for over a week',

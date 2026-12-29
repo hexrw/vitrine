@@ -149,6 +149,10 @@ Object.assign(process.env, {
   VITRINE_PS_BIN: join(root, 'fake-ps'),
   // The heavy slot's automatic count reads this machine, not the one running the specs: one slot.
   VITRINE_SLOT_MACHINE: '16,4,6',
+  // How loaded this machine is: quiet, or what a spec writes to machine-load-now (load.e2e.ts),
+  // never the load of the machine running the specs. Four readings a second shorten every window.
+  VITRINE_TEST_LOAD: join(root, 'machine-load-now'),
+  VITRINE_LOAD_SAMPLE_MS: '250',
   // The scheduler's clock (docs/scheduling.md): a tick every half second, and moved forward by
   // what a spec writes to clock-skew (milliseconds), never by waiting.
   VITRINE_SCHEDULER_TICK_MS: '500',

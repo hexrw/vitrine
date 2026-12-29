@@ -35,9 +35,11 @@ import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { ago, bytes } from '@/lib/format';
 import { REMOVE_FOR_GOOD } from '@/lib/glossary';
+import { LOAD } from '@/lib/glossary-load';
 import { groupOf, isItemKind, KIND_LABEL } from '@/lib/kinds';
 import { RESTORE_COMMAND, share, topGroups } from '@/lib/storage';
 import { cn } from '@/lib/utils';
+import { MachineLoadView } from './machine-load';
 
 const plural = (n: number, one: string, many: string) =>
   `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
@@ -338,6 +340,12 @@ export function StoragePage() {
       ) : (
         <StorageBody data={data} settings={settings} now={now} />
       )}
+      <section aria-labelledby="machine-load" className="mt-5">
+        <h2 id="machine-load" className={GROUP_HEADING}>
+          {LOAD.title}
+        </h2>
+        <MachineLoadView />
+      </section>
     </PageFrame>
   );
 }
