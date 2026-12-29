@@ -11,6 +11,7 @@ import type {
   TodoItem,
   TodoResponse,
 } from '@shared/types';
+import type { Marks } from './card-mark';
 import { isoDay } from './days';
 import { WAITING_FOR_CHECK } from './glossary';
 import { HOME } from './glossary-home';
@@ -24,7 +25,7 @@ import { displayTitle, lastActive } from './names';
 import { asksOnScreen } from './needs-you';
 import { checkStateWords } from './owners-word';
 import { asksNow } from './session-row';
-import { type Marks, sessionMark } from './session-tint';
+import { sessionMark } from './session-tint';
 import { systemDialog } from './system-asks';
 import {
   automationKey,

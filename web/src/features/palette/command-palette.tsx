@@ -85,6 +85,7 @@ import { useBoxActions } from '@/features/conversation/box-actions';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { isPairedDevice } from '@/features/remote/caller';
 import { useSpeak } from '@/features/voice/voice-boxes';
+import { useMarks } from '@/hooks/use-marks';
 import { useMode } from '@/hooks/use-mode';
 import { useNow } from '@/hooks/use-now';
 import { useSaveSetting } from '@/hooks/use-save-setting';
@@ -144,7 +145,7 @@ import { hitMark, type MarkOf, projectMark } from '@/lib/icons';
 import type { ShortcutId } from '@/lib/keymap';
 import { keyShows, paletteShows } from '@/lib/modes';
 import { displayTitle, lastActive } from '@/lib/names';
-import { boardMark, PALETTE, paletteLine, RECENT } from '@/lib/palette';
+import { PALETTE, paletteLine, RECENT } from '@/lib/palette';
 import { handFocus } from '@/lib/return-focus';
 import { keyHint } from '@/lib/row-menu';
 import type { BoardSearch } from '@/lib/search';
@@ -267,6 +268,7 @@ export default function CommandPalette({
   const queryClient = useQueryClient();
   const now = useNow();
   const projects = useQuery(projectsQuery).data?.projects ?? [];
+  const marks = useMarks();
   const sidebar = useSidebar();
   const saveSetting = useSaveSetting();
   const appSettings = useQuery(settingsQuery).data?.settings;
@@ -1090,7 +1092,7 @@ export default function CommandPalette({
   const item = (entry: BoardEntry) => {
     const own =
       entry.kind === 'session'
-        ? { mark: boardMark(entry.session, projects), ...displayTitle(entry.session) }
+        ? { mark: marks.card(entry.session), ...displayTitle(entry.session) }
         : null;
     return (
       <CommandItem
@@ -1299,7 +1301,7 @@ export default function CommandPalette({
                 {hits.map((hit, i) => {
                   // A hit that is a session shows its mark, as the board draws it.
                   const card = hit.sessionId ? cardsById.get(hit.sessionId) : undefined;
-                  const mark = hitMark(hit, card && boardMark(card, projects));
+                  const mark = hitMark(hit, card && marks.card(card));
                   const said = hit.snippet && !hit.inTitle && (
                     <HitSnippet snippet={hit.snippet} highlights={hit.highlights} />
                   );

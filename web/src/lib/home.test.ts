@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { HostedSession, Milestone, SessionCard, TodoDialog, TodoItem } from '@shared/types';
+import { marksOf } from './card-mark';
 import {
   type HomeTodo,
   holdsUp,
@@ -19,7 +20,6 @@ import {
   wallTiles,
 } from './home';
 import { needsYou } from './needs-you';
-import { marksOf } from './session-tint';
 
 const DAY = 86_400_000;
 const NOW = new Date(2026, 11, 18, 15, 0).getTime();

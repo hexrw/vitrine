@@ -10,8 +10,8 @@ import type {
   TodoItem,
   TodoSession,
 } from '@shared/types';
+import { marksOf } from './card-mark';
 import type { Ask } from './panel';
-import { marksOf } from './session-tint';
 import { groupTodo } from './todo';
 import {
   countLines,

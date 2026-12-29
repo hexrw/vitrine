@@ -27,7 +27,7 @@ import { INBOX, kindLabel } from '@/lib/glossary-inbox';
 import { type InboxLine, kindsOf, noticeMark, noticeOwner, noticeSecond } from '@/lib/inbox';
 import { settled } from '@/lib/inbox-acts';
 import { canDismiss } from '@/lib/inbox-menu';
-import type { Marks } from '@/lib/session-tint';
+import type { Marks } from '@/lib/card-mark';
 import { cn } from '@/lib/utils';
 
 /** What a line can do; the page has the functions (inbox-page.tsx). */

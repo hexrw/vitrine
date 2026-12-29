@@ -14,9 +14,10 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { PullRequestChips } from '@/components/work-chips';
 import { PullRequestHover } from '@/components/work-hover';
 import { SessionWorkLine } from '@/components/work-line';
-import { OwnMark, useMarks } from '@/features/board/own-mark';
+import { OwnMark } from '@/features/board/own-mark';
 import { cardTint } from '@/features/terminal/session-card';
 import { useDocumentTitle } from '@/hooks/use-document-title';
+import { useMarks } from '@/hooks/use-marks';
 import { useNow } from '@/hooks/use-now';
 import { type DayEntry, dayEntries, dayLanes, milestoneAnchor } from '@/lib/day-lanes';
 import { addDays, dayTitle, isoDay, olderRange, weeksToReach } from '@/lib/days';
@@ -323,7 +324,7 @@ function SessionDay({ session, milestones }: { session: DaySession; milestones: 
   const [all, setAll] = useState(false);
   // The board's card says where the session's ticket and pull requests stand.
   const card = useQuery(boardQuery).data?.sessions.find((s) => s.id === session.sessionId);
-  const markOf = useMarks();
+  const markOf = useMarks().card;
   const mark = card && markOf(card);
   const entries = dayEntries(milestones);
   const shown = all ? entries : entries.slice(0, ENTRIES_SHOWN);

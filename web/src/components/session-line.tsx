@@ -2,8 +2,8 @@ import type { SessionCard } from '@shared/types';
 import { Link } from '@tanstack/react-router';
 import { KindCounts } from '@/components/kind-counts';
 import { StatusDot } from '@/components/status-dot';
-import { useMarks } from '@/features/board/own-mark';
 import { CardFace, cardLink, cardTint } from '@/features/terminal/session-card';
+import { useMarks } from '@/hooks/use-marks';
 import { STATUS_LABEL } from '@/lib/board';
 import { ago } from '@/lib/format';
 import { displayTitle, lastActive } from '@/lib/names';
@@ -43,7 +43,7 @@ export function SessionLine({
   ]
     .filter(Boolean)
     .join(' · ');
-  const mark = useMarks()(session);
+  const mark = useMarks().card(session);
   return (
     <li className="session-card" style={cardTint(mark)} data-needs={waiting || undefined}>
       <Link to="/s/$id" params={{ id: session.id }} className={cardLink(second !== '')}>

@@ -10,6 +10,7 @@ import type {
   PromptAuditStatus,
   SuggestionEntry,
 } from '@shared/types';
+import { marksOf } from './card-mark';
 import { setTimePrefs } from './format';
 import { AUDIT, DECIDE, IMPROVE, RULES } from './glossary-improvements';
 import {
@@ -54,7 +55,6 @@ import {
   verdictCounts,
   verdictLine,
 } from './improvements';
-import { marksOf } from './session-tint';
 
 beforeAll(() => setTimePrefs({ dateFormat: 'yyyy-MM-dd' }));
 afterAll(() => setTimePrefs({}));

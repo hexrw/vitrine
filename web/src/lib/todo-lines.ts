@@ -17,6 +17,7 @@ import type {
   TodoSession,
 } from '@shared/types';
 import { waitingBySession } from './answers';
+import type { Marks } from './card-mark';
 import { clockTime } from './format';
 import { WAITING_FOR_CHECK } from './glossary';
 import { CARD } from './glossary-chat';
@@ -37,7 +38,7 @@ import type { MarkOf } from './icons';
 import { displayTitle } from './names';
 import { checkStateWords } from './owners-word';
 import type { Ask } from './panel';
-import { type Marks, sessionMark } from './session-tint';
+import { sessionMark } from './session-tint';
 import { systemDialog } from './system-asks';
 import {
   automationKey,

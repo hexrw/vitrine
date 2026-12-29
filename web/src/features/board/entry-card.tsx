@@ -15,6 +15,7 @@ import { StatusDot } from '@/components/status-dot';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { PullRequestMark, WorkItemStateChip } from '@/components/work-mark';
 import { InboxMark, mergeMarks } from '@/features/inbox/inbox-mark';
+import { useMarks } from '@/hooks/use-marks';
 import { CARD_SIZE, cardHeight, type RowSize, rem } from '@/lib/app';
 import { archivedNote } from '@/lib/archived';
 import { type BoardEntry, type CardFace, cardFace } from '@/lib/board';
@@ -33,7 +34,7 @@ import { CardAnswerButton, CardMoreButton } from './card-menu-host';
 import { CoverImage, Covers } from './covers';
 import { EntryLink } from './entry-link';
 import { entryTitle, sessionsLabel } from './entry-title';
-import { OwnMark, useMarks } from './own-mark';
+import { OwnMark } from './own-mark';
 
 // The mark of a session a routine started: after the board is drawn, with the hosted sessions.
 const CardRoutineMark = lazy(() => import('./card-routine-mark'));
@@ -154,7 +155,7 @@ function StackLink({
   className?: string;
 }) {
   'use no memo';
-  const markOf = useMarks();
+  const markOf = useMarks().card;
   return (
     <Link
       to="/s/$id"
@@ -588,7 +589,7 @@ export function EntryCard({
   const waiting = entry.status === 'waiting';
   const ticket = entry.kind === 'ticket' ? entry : null;
   // A session's card takes its icon's colour; a ticket's, which holds several, none.
-  const markOf = useMarks();
+  const markOf = useMarks().card;
   const mark = entry.kind === 'session' ? markOf(entry.session) : null;
   const frame = { className: FRAME, 'data-needs': waiting || undefined };
   const look = (height: number) => ({ ...(mark && cardTint(mark)), height: rem(height) });

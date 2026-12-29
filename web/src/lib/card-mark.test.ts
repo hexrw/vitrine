@@ -3,9 +3,10 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { ICON_COLORS } from '@shared/icons';
-import { boardMark, projectsByName } from './card-mark';
+import type { ProjectRef } from '@shared/types';
+import { boardMark, marksOf, projectsByName } from './card-mark';
 import { contrast, over, parseColour, type Rgb } from './contrast';
-import { sessionMark } from './session-tint';
+import { sessionMark, tintOf } from './session-tint';
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const APP_CSS = read('styles/app.css');
@@ -26,6 +27,7 @@ const card = {
   cwd: '/work/shop',
   ticket: null,
   icon: null,
+  project: null,
 };
 
 describe('a session’s mark on the board’s pages', () => {
@@ -51,6 +53,42 @@ describe('a session’s mark on the board’s pages', () => {
     expect(by.get('shop')?.icon).toEqual(shelf);
     expect(by.get('catalog')?.icon).toBeNull();
     expect(by.get('nothing')).toBeUndefined();
+  });
+});
+
+describe('the mark and colour of a session the board knows', () => {
+  const bug = { name: 'lucide:bug', color: 'violet', by: 'agent' } as const;
+  const shelf = { name: 'lucide:library', color: 'olive', by: 'owner' } as const;
+  const shop: ProjectRef = {
+    id: 'p1',
+    name: 'shop',
+    forge: null,
+    forgeHost: null,
+    repoPath: null,
+    icon: shelf,
+  };
+  const card = { id: 'c1', name: 'Fix the cart', cwd: '/shop', ticket: null, project: 'shop' };
+  const hosted = { id: 'h1', claudeSessionId: 'c1', project: shop };
+
+  test('are those of its card in the Sessions list, with an icon, its project’s or neither', () => {
+    for (const [icon, project] of [
+      [bug, shop],
+      [null, shop],
+      [null, { ...shop, icon: null }],
+    ] as const) {
+      expect(marksOf([], [project]).card({ ...card, icon })).toEqual(
+        sessionMark({ ...hosted, icon, project }, 'Fix the cart'),
+      );
+    }
+    expect(tintOf(marksOf([], [shop]).card({ ...card, icon: null }))).toBe('var(--icon-olive)');
+  });
+
+  test('a session of no project the page knows has its letter’s colour', () => {
+    expect(marksOf([], [shop]).card({ ...card, icon: null, project: 'other' })).toEqual({
+      icon: null,
+      label: 'Fix the cart',
+      seed: 'c1',
+    });
   });
 });
 

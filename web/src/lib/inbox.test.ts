@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { InboxNotification, InboxToast } from '@shared/types';
+import { marksOf } from './card-mark';
 import {
   appPath,
   broughtBack,
@@ -30,7 +31,6 @@ import {
   toastKey,
   toastsToShow,
 } from './inbox';
-import { marksOf } from './session-tint';
 
 const at = (day: number, hour: number) => new Date(2026, 11, day, hour, 0).getTime();
 const NOW = at(10, 15);

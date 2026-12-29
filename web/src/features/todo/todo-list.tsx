@@ -27,7 +27,7 @@ import { formatDateTime } from '@/lib/format';
 import { whenLabel } from '@/lib/format-when';
 import { TODO_PAGE } from '@/lib/glossary';
 import { TODO_PAGE_WORDS } from '@/lib/glossary-todo';
-import type { Marks } from '@/lib/session-tint';
+import type { Marks } from '@/lib/card-mark';
 import { shortAgo } from '@/lib/terminal-list';
 import { lineLook, lineMark, type TodoLine, type TodoSection } from '@/lib/todo-lines';
 import { type TodoAction, todoMain } from '@/lib/todo-menu';

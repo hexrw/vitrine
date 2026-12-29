@@ -10,10 +10,10 @@ import type {
   InboxToast,
   Item,
 } from '@shared/types';
+import type { Marks } from './card-mark';
 import { dayTitle, isoDay } from './days';
 import type { MarkOf } from './icons';
 import type { InboxSearch } from './route-search';
-import type { Marks } from './session-tint';
 
 export { type InboxSearch, parseInboxSearch } from './route-search';
 

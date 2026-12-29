@@ -6,6 +6,7 @@ import { SessionTitle } from '@/components/session-title';
 import { StatusDot } from '@/components/status-dot';
 import { Badge } from '@/components/ui/badge';
 import { pageVirtualizer } from '@/hooks/page-scroll';
+import { useMarks } from '@/hooks/use-marks';
 import { useScrollMargin } from '@/hooks/use-scroll-margin';
 import { type BoardEntry, STATUS_LABEL } from '@/lib/board';
 import { ago } from '@/lib/format';
@@ -15,7 +16,7 @@ import { CardMoreButton } from './card-menu-host';
 import { cardTriggers } from './card-menu-store';
 import { EntryLink } from './entry-link';
 import { entryTitle, sessionsLabel } from './entry-title';
-import { OwnMark, useMarks } from './own-mark';
+import { OwnMark } from './own-mark';
 
 const ROW_HEIGHT = 41;
 const cell = 'border-b px-3 py-2.5 align-top';
@@ -32,7 +33,7 @@ export function BoardList({
 }) {
   // TanStack Virtual hands back a mutable instance; the compiler must not memoize around it.
   'use no memo';
-  const markOf = useMarks();
+  const markOf = useMarks().card;
   const bodyRef = useRef<HTMLTableSectionElement>(null);
   const scrollMargin = useScrollMargin(bodyRef);
   const virtualizer = useWindowVirtualizer({

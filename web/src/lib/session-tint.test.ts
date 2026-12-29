@@ -7,7 +7,8 @@ import { defaultColor, ICON_COLORS, markLook } from '@shared/icons';
 import type { SessionCard } from '@shared/types';
 import { CONTEXT_INK, type ContextStep } from './context';
 import { contrast, over, parseColour, type Rgb } from './contrast';
-import { marksOf, sessionMark, tintOf } from './session-tint';
+import { marksOf } from './card-mark';
+import { sessionMark, tintOf } from './session-tint';
 
 const APP_CSS = readFileSync(new URL('../styles/app.css', import.meta.url), 'utf8');
 const LIST = readFileSync(

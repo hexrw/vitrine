@@ -25,12 +25,12 @@ import {
   type SuggestionTarget,
   type SuggestionVerdict,
 } from '@shared/types';
+import type { Marks } from './card-mark';
 import { formatDate } from './format';
 import { ONLY_ON_MAC } from './glossary';
 import { AUDIT, countsLine, DECIDE, IMPROVE, RULES } from './glossary-improvements';
 import type { MarkOf } from './icons';
 import type { MenuEntry } from './row-menu';
-import type { Marks } from './session-tint';
 
 export type ImprovementTab = SuggestionState | 'all';
 
