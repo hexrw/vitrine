@@ -33,6 +33,7 @@ import { desktopKey, proofOf } from '../src/server/desktop-key.ts';
 import { desktopRoutes } from '../src/server/desktop-routes.ts';
 import { needsYou } from '../src/shared/needs-you.ts';
 import type { DesktopStatusResponse, HostedSession } from '../src/shared/types.ts';
+import { asApp } from './desktop-proof.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'vd-'));
 process.env.VITRINE_HOME = join(dir, 'data');
@@ -65,7 +66,9 @@ const appOn = (socket: string) => {
 };
 
 const ask = async (socket: string, headers: Record<string, string> = {}) => {
-  const res = await appOn(socket).request('/api/desktop/status', { headers }, env);
+  const path = '/api/desktop/status';
+  const all = { ...asApp('GET', path), ...headers };
+  const res = await appOn(socket).request(path, { headers: all }, env);
   expect(res.status).toBe(200);
   return (await res.json()) as DesktopStatusResponse;
 };
@@ -370,11 +373,9 @@ describe('what a notification may answer', () => {
 describe('what the app says', () => {
   const NONE = join(dir, 'none.sock');
   const post = async (path: string, body: unknown, headers: Record<string, string> = {}) => {
-    const res = await appOn(NONE).request(
-      path,
-      { method: 'POST', headers, body: JSON.stringify(body) },
-      env,
-    );
+    const said = JSON.stringify(body);
+    const all = { ...asApp('POST', path, said), ...headers };
+    const res = await appOn(NONE).request(path, { method: 'POST', headers: all, body: said }, env);
     return [res.status, await res.json().catch(() => null)] as const;
   };
 

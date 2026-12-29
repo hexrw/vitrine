@@ -64,7 +64,12 @@ pub fn run(app: &AppHandle, id: String) {
     let app = app.clone();
     std::thread::spawn(move || {
         let desk = app.state::<Desk>();
-        let told = service::tell(&desk.address, Word::Runs { id: &id }, service::LIMIT);
+        let told = service::tell(
+            &desk.address,
+            desk.data.as_deref(),
+            Word::Runs { id: &id },
+            service::LIMIT,
+        );
         desk.say(format_args!("runs {id} told {told}"));
         desk.look_now();
     });

@@ -24,6 +24,7 @@ import type {
   SavedAction,
   SavedDraft,
 } from '../src/shared/types.ts';
+import { asApp, NONCE } from './desktop-proof.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'vda-'));
 process.env.VITRINE_HOME = join(dir, 'data');
@@ -35,7 +36,6 @@ afterAll(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-const NONCE = 'ab'.repeat(16);
 // As the server gives it: a caller on this computer (peerOf in src/server/gate.ts).
 const env = { requestIP: () => ({ address: '127.0.0.1' }) };
 const app = new Hono();
@@ -47,7 +47,7 @@ desktopRoutes(app, db, {
 
 test('the saved actions in its menu, and a click on one, which it then takes as work', async () => {
   const post = (path: string, extra: Record<string, string> = {}) =>
-    app.request(path, { method: 'POST', headers: { 'X-Vitrine-Nonce': NONCE, ...extra } }, env);
+    app.request(path, { method: 'POST', headers: { ...asApp('POST', path), ...extra } }, env);
   const list = async () => {
     const headers = { 'X-Vitrine-Nonce': NONCE };
     const res = await app.request('/api/desktop/actions', { headers }, env);

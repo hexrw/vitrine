@@ -34,6 +34,7 @@ import type {
   SystemRequestsResponse,
   SystemRulesResponse,
 } from '../src/shared/types.ts';
+import { asApp, NONCE } from './desktop-proof.ts';
 
 const dir = realpathSync(mkdtempSync(join(tmpdir(), 'vsr-')));
 process.env.VITRINE_HOME = join(dir, 'data');
@@ -104,14 +105,19 @@ const call = async (
   headers: Record<string, string> = {},
 ) => {
   caller = who;
+  const said = payload && JSON.stringify(payload);
   // A connection of its own each time: the guard remembers whose one was.
   const from = { address: '127.0.0.1', port: ++port };
   const res = await server.request(
     path,
     {
       method,
-      headers: { ...(payload ? { 'content-type': 'application/json' } : {}), ...headers },
-      body: payload ? JSON.stringify(payload) : undefined,
+      headers: {
+        ...(payload ? { 'content-type': 'application/json' } : {}),
+        ...(who === null && path.startsWith('/api/desktop/') ? asApp(method, path, said) : {}),
+        ...headers,
+      },
+      body: said,
     },
     { requestIP: () => from, port: 4747 },
   );
@@ -123,11 +129,10 @@ const ASK = '/api/system/agent/request';
 const URL_5173 = { action: 'open-url', target: 'http://localhost:5173/cart', why: 'the cart' };
 const asks = async (who: string, what: object = URL_5173) =>
   (await call(who, 'POST', ASK, what)).body as SystemAgentResponse;
-const NONCE = { 'X-Vitrine-Nonce': 'ab'.repeat(16) };
 const claim = async () => {
   const path = '/api/desktop/work/claim';
-  const { body, res, text } = await call(null, 'POST', path, undefined, NONCE);
-  const proof = proofOf(desktopKey(), NONCE['X-Vitrine-Nonce'], path, text);
+  const { body, res, text } = await call(null, 'POST', path);
+  const proof = proofOf(desktopKey(), NONCE, path, text);
   expect(res.headers.get('X-Vitrine-Proof')).toBe(proof);
   return (body as DesktopWorkResponse).work;
 };
@@ -223,7 +228,9 @@ describe('a session', () => {
       ['POST', '/api/desktop/work/claim', undefined],
       ['POST', `/api/desktop/work/${request.id}/outcome`, { outcome: 'done' }],
     ] as const) {
-      const { status, body } = await call('sys-a', method, path, payload, NONCE);
+      // With the app's own proof too: the key is a file a session can read.
+      const proof = asApp(method, path, payload && JSON.stringify(payload));
+      const { status, body } = await call('sys-a', method, path, payload, proof);
       expect([method, path, status]).toEqual([method, path, 403]);
       if (path !== '/api/desktop/answer') expect(body.error).toBe(NO_SESSION_ALLOWS);
     }
@@ -508,11 +515,39 @@ describe('the app', () => {
     expect(own.body.request).toMatchObject({ state: 'allowed', outcome: 'done' });
   });
 
-  test('gives no work without its nonce', async () => {
+  test('is known by its proof: nobody else takes work, ends it or hears what is asked', async () => {
     const { request } = await asks('sys-a');
+    const path = '/api/desktop/work/claim';
+    const none = { 'X-Vitrine-Nonce': '', 'X-Vitrine-Proof': '' };
+    // A program below no session, which the server takes for the owner's.
+    const plain = await call(null, 'GET', '/api/desktop/status', undefined, none);
+    const [asking] = (plain.body as DesktopStatusResponse).asking ?? [];
+    expect(asking).toMatchObject({ id: 'sys-a', text: 'Open an address' });
+    expect(asking?.request).toBeUndefined();
+    expect(plain.text).not.toContain('localhost:5173');
+    const [told] = (await status()).asking ?? [];
+    expect(told?.request?.id).toBe(request.id);
+    expect(told?.text).toBe('Open an address: http://localhost:5173/cart');
+
     await call(null, 'POST', `/api/system/requests/${request.id}/answer`, { allow: true });
-    expect((await call(null, 'POST', '/api/desktop/work/claim')).status).toBe(400);
+    const outcome = `/api/desktop/work/${request.id}/outcome`;
+    for (const headers of [
+      none,
+      { 'X-Vitrine-Proof': '' },
+      { 'X-Vitrine-Proof': '0'.repeat(64) },
+      // Another request's, and the one of an answer.
+      asApp('GET', path),
+      asApp('POST', outcome),
+      asApp('POST', path, '{}'),
+      { 'X-Vitrine-Proof': proofOf(desktopKey(), NONCE, path, '') },
+    ]) {
+      expect((await call(null, 'POST', path, undefined, headers)).status).toBe(403);
+    }
     // And it was not taken by that.
     expect((await claim())?.id).toBe(request.id);
+    const done = { outcome: 'done' };
+    const other = asApp('POST', outcome, JSON.stringify({ outcome: 'failed' }));
+    expect((await call(null, 'POST', outcome, done, other)).status).toBe(403);
+    expect((await call(null, 'POST', outcome, done)).status).toBe(204);
   });
 });

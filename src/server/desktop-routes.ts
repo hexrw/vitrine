@@ -8,12 +8,14 @@
 // folder, to open it for the person, that work, and whether to start at login.
 //
 // Who may: any process of the owner's on this computer, a session's too, as the session list
-// (`GET /api/sessions`) says the same of each session. A paired device has no use for it
+// (`GET /api/sessions`) says the same of each session. What is asked, whole, and the request it is
+// answered by are for the app alone, which proves itself. A paired device has no use for it
 // (src/server/mac-only.ts). A caller from outside, another account of this computer among them,
 // hears the version and the daemon only: part of the rest is the daemon's list, which such a caller
 // does not get without the board access token either (src/server/terminals.ts). What the app says is
 // the owner's at this computer alone: no session (src/server/owner-table.ts), no paired device, and
-// from outside not with the board access token either. So is what it acts on.
+// from outside not with the board access token either; and it carries the app's proof, as a program
+// below no session could say it too. So is what it acts on.
 import { eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import packageJson from '../../package.json' with { type: 'json' };
@@ -40,7 +42,7 @@ import type {
   SystemOutcome,
 } from '../shared/types.ts';
 import { ChatAnswerError, type ChatLive } from './chat-live.ts';
-import { proven, unprovable } from './desktop-key.ts';
+import { byApp, desktopKey, proven } from './desktop-key.ts';
 import type { DesktopLease } from './desktop-lease.ts';
 import { callerOf } from './gate.ts';
 import { SavedRuns } from './saved-runs.ts';
@@ -69,6 +71,7 @@ const folderOf = (db: Db, id: string): string | null =>
   null;
 
 const OUTCOMES: readonly SystemOutcome[] = ['done', 'failed', 'not-here'];
+const NOT_THE_APP = 'Only the desktop app says this, with its proof.';
 const CHANGED = 'That is no longer what is asked: answer it on its page.';
 
 export interface DesktopRouteOptions {
@@ -115,6 +118,11 @@ export function desktopRoutes(
     app.use(path, async (c, next) => {
       if (callerOf(c).kind !== 'local') {
         return c.json({ error: 'Only the desktop app on this computer asks this.' }, 403);
+      }
+      if (c.req.method === 'POST' && !(await byApp(c))) {
+        // Made now when there is none yet, for the app's next try.
+        desktopKey();
+        return c.json({ error: NOT_THE_APP }, 403);
       }
       await next();
     });
@@ -203,9 +211,6 @@ export function desktopRoutes(
   // whether that may be done is decided here, as it is taken, and what it comes to is the app's to
   // say.
   app.post('/api/desktop/work/claim', async (c) => {
-    // First: what is taken here is not handed out again.
-    const refused = unprovable(c);
-    if (refused) return refused;
     const own = runs.claim();
     if (own) return proven(c, { work: own } satisfies DesktopWorkResponse);
     const word = await presenceNow(db, machine);
@@ -246,7 +251,7 @@ export function desktopRoutes(
     const { daemon, hosted } = await askDaemon(db, socket);
     const about = { version: packageJson.version, daemon };
     if (callerOf(c).kind !== 'local') return c.json(about satisfies DesktopStatusResponse);
-    const now = desktopNow(db, hosted, live.requests());
+    const now = desktopNow(db, hosted, live.requests(), { app: await byApp(c) });
     return c.json({
       ...about,
       ...now,

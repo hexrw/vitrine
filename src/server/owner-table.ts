@@ -377,6 +377,8 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     ['POST', '/api/data/query'],
     ['GET', '/api/data/tables/:table/rows'],
     ['GET', '/api/data/tables/:table/row'],
+    // All of them at once, the saved actions' texts too.
+    ['GET', '/api/backup'],
   ),
 
   // -------------------------------------------------------------------- this machine, and Settings

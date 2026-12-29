@@ -193,12 +193,14 @@ export function wholeOfSystem(request: SystemRequest, settings: AppSettings): st
 
 /**
  * `hosted`: the sessions Vitrine runs, as the daemon lists them. `requests`: those held now for an
- * answer, the oldest first.
+ * answer, the oldest first. `app`: the app itself asks; any other caller, every session among them,
+ * hears that a session asks this app for something, and neither for what nor the request.
  */
 export function desktopNow(
   db: Db,
   hosted: readonly HostedSession[],
   requests: readonly ChatRequest[] = [],
+  { app = true }: { app?: boolean } = {},
 ): Required<Omit<DesktopStatusResponse, 'version' | 'daemon'>> {
   const settings = getSettings(db);
   const held = new Map<string, DesktopRequest>();
@@ -261,7 +263,7 @@ export function desktopNow(
             kind: asks?.kind ?? 'input',
             text: line(asks?.text ?? row.waitingFor ?? 'Waiting for your input'),
             since: asks?.since ?? row.statusAt,
-            ...(request ? { request } : {}),
+            ...(request && app ? { request } : {}),
           };
         })
         .sort((a, b) => (b.since ?? 0) - (a.since ?? 0)),
@@ -275,9 +277,9 @@ export function desktopNow(
             {
               ...nameOf(row),
               kind: 'permission',
-              text: line(`${act}: ${systemTarget(wanted)}`),
+              text: app ? line(`${act}: ${systemTarget(wanted)}`) : act,
               since: wanted.createdAt,
-              request: { id: wanted.id, kind: 'permission', tool: act, whole },
+              ...(app ? { request: { id: wanted.id, kind: 'permission', tool: act, whole } } : {}),
             },
           ];
         })

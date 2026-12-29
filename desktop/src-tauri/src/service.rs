@@ -5,12 +5,13 @@
 use std::ffi::OsString;
 use std::io::{Error, ErrorKind, Read, Result, Write};
 use std::net::{TcpStream, ToSocketAddrs};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
 use tauri::Url;
 
+use crate::proof::{self, Signed};
 use crate::waiting::{Seen, Waiting};
 
 /// How long the server has to answer.
@@ -31,11 +32,14 @@ pub struct Answer {
 }
 
 /// Asks the server; None when nothing answers there. Any answer counts as running: a Vitrine from
-/// before this route says 404.
-pub fn status(address: &Url) -> Option<Answer> {
+/// before this route says 404. `data`: the install's data folder, for the proof that the app asks:
+/// without it the server leaves out what a notification could answer.
+pub fn status(address: &Url, data: Option<&Path>) -> Option<Answer> {
+    let path = "/api/desktop/status";
+    let signed = proof::sign(data, "GET", path, "").headers();
     let asked = send(address, LIMIT, |host| {
         format!(
-            "GET /api/desktop/status HTTP/1.1\r\nHost: {host}\r\nAccept: application/json\r\nConnection: close\r\n\r\n"
+            "GET {path} HTTP/1.1\r\nHost: {host}\r\nAccept: application/json\r\n{signed}Connection: close\r\n\r\n"
         )
     });
     parse(&asked.ok()?)
@@ -50,15 +54,16 @@ pub struct Said {
 
 /// Asks for something the app acts on: the server puts a proof made with the nonce beside it. None
 /// when nothing answers.
-pub fn ask(address: &Url, method: &str, path: &str, nonce: &str) -> Option<Said> {
+pub fn ask(address: &Url, method: &str, path: &str, signed: &Signed) -> Option<Said> {
     let length = if method == "GET" {
         ""
     } else {
         "Content-Length: 0\r\n"
     };
+    let signed = signed.headers();
     let said = send(address, LIMIT, |host| {
         format!(
-            "{method} {path} HTTP/1.1\r\nHost: {host}\r\nAccept: application/json\r\nX-Vitrine-Nonce: {nonce}\r\n{length}Connection: close\r\n\r\n"
+            "{method} {path} HTTP/1.1\r\nHost: {host}\r\nAccept: application/json\r\n{signed}{length}Connection: close\r\n\r\n"
         )
     });
     let (code, head, body) = read(&said.ok()?)?;
@@ -129,18 +134,19 @@ impl Word<'_> {
         .to_string()
     }
 
-    fn request(&self, host: &str) -> String {
+    fn request(&self, host: &str, data: Option<&Path>) -> String {
         let (path, body) = (self.path(), self.body());
+        let signed = proof::sign(data, "POST", &path, &body).headers();
         format!(
-            "POST {path} HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            "POST {path} HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n{signed}Connection: close\r\n\r\n{body}",
             body.len()
         )
     }
 }
 
-/// Tells the server; whether it took it.
-pub fn tell(address: &Url, word: Word, limit: Duration) -> bool {
-    let said = send(address, limit, |host| word.request(host));
+/// Tells the server, with the proof that the app does; whether it took it.
+pub fn tell(address: &Url, data: Option<&Path>, word: Word, limit: Duration) -> bool {
+    let said = send(address, limit, |host| word.request(host, data));
     let code = said.ok().and_then(|said| parse(&said)).map(|it| it.code);
     code.is_some_and(|code| (200..300).contains(&code))
 }
@@ -391,7 +397,6 @@ mod tests {
     use std::fs;
     use std::net::TcpListener;
     use std::os::unix::fs::PermissionsExt;
-    use std::path::Path;
 
     /// A home folder of a test's own, with fakes of the service managers first on its PATH; removed
     /// at the end. No test asks the real ones.
@@ -594,12 +599,15 @@ mod tests {
                 .unwrap();
             String::from_utf8_lossy(&request[..count]).into_owned()
         });
-        assert_eq!(status(&address).unwrap().version.as_deref(), Some("9"));
+        assert_eq!(
+            status(&address, None).unwrap().version.as_deref(),
+            Some("9")
+        );
         let request = server.join().unwrap();
         assert!(request.starts_with("GET /api/desktop/status HTTP/1.1\r\n"));
         assert!(request.contains(&format!("\r\nHost: localhost:{port}\r\n")));
         // The listener went with its thread.
-        assert_eq!(status(&address), None);
+        assert_eq!(status(&address, None), None);
     }
 
     #[test]
@@ -655,7 +663,7 @@ mod tests {
                     r#"{"answer":"deny","request":"r1","whole":"echo \"é\""}"#,
                 ),
             };
-            let request = word.request("localhost:4747");
+            let request = word.request("localhost:4747", None);
             let (head, sent) = request.split_once("\r\n\r\n").unwrap();
             assert!(head.starts_with(&format!("POST {path} HTTP/1.1\r\nHost: localhost:4747\r\n")));
             assert!(head.contains(&format!("\r\nContent-Length: {}\r\n", sent.len())));
@@ -680,9 +688,9 @@ mod tests {
                 let _ = stream.read(&mut [0; 1024]).unwrap();
                 let _ = stream.write_all(format!("HTTP/1.1 {answer}\r\n\r\n").as_bytes());
             });
-            assert_eq!(tell(&address, Word::Notifies(true), LIMIT), taken);
+            assert_eq!(tell(&address, None, Word::Notifies(true), LIMIT), taken);
             server.join().unwrap();
-            assert!(!tell(&address, Word::Notifies(true), LIMIT));
+            assert!(!tell(&address, None, Word::Notifies(true), LIMIT));
         }
     }
 }

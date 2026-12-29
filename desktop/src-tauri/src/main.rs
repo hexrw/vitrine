@@ -218,7 +218,7 @@ fn set_up(app: &AppHandle, switches: Switches, hidden: bool) -> tauri::Result<()
             rules::install_data(install.as_deref()),
         ),
     };
-    let answer = service::status(&address);
+    let answer = service::status(&address, data.as_deref());
     let said = format!("status {answer:?}");
     let shown = if answer.is_some() {
         Shown::Server
@@ -708,7 +708,7 @@ fn wait_for_server(app: &AppHandle) {
             if desk.wait.load(Ordering::SeqCst) != mine || desk.shown() != Shown::Own {
                 return;
             }
-            if service::status(&desk.address).is_some() {
+            if service::status(&desk.address, desk.data.as_deref()).is_some() {
                 return load(&app, Shown::Server);
             }
         }
@@ -727,7 +727,7 @@ struct Found {
 #[tauri::command(async)]
 fn retry(app: AppHandle) -> Found {
     let desk = app.state::<Desk>();
-    if service::status(&desk.address).is_some() {
+    if service::status(&desk.address, desk.data.as_deref()).is_some() {
         load(&app, Shown::Server);
     }
     let found = Found {
@@ -753,7 +753,10 @@ fn start_service(app: AppHandle) -> Result<(), String> {
 #[cfg(target_os = "macos")]
 fn reload(app: &AppHandle) {
     let desk = app.state::<Desk>();
-    match (service::status(&desk.address).is_some(), desk.shown()) {
+    match (
+        service::status(&desk.address, desk.data.as_deref()).is_some(),
+        desk.shown(),
+    ) {
         (true, Shown::Server) => {
             if let Some(window) = app.get_webview_window(MAIN) {
                 let _ = window.reload();

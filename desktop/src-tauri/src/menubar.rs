@@ -73,7 +73,7 @@ pub fn watch(app: &AppHandle, nudge: Receiver<()>) {
             // The sender lives as long as the app, so only the time runs out.
             let _ = nudge.recv_timeout(wait);
             while nudge.try_recv().is_ok() {}
-            let seen = service::seen(service::status(&desk.address));
+            let seen = service::seen(service::status(&desk.address, desk.data.as_deref()));
             if seen != Seen::Down {
                 if let Err(error) = panel::make(&app, Small::Panel) {
                     desk.say(format_args!("the panel could not be made: {error}"));
