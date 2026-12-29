@@ -31,6 +31,7 @@ import {
 import { setTaskType } from '../core/store.ts';
 import { listSuggestions, targetText } from '../core/suggestions.ts';
 import { NOTHING_UNTRACKED, TASK_TYPE_DEFS, taskTypeDef } from '../core/task-types.ts';
+import { reportedCheck } from '../shared/owners-check.ts';
 import { criterionProof, type DecisionGroup, decisionGroups } from '../shared/record-view.ts';
 import {
   type CriterionRecord,
@@ -571,6 +572,7 @@ function metBy(r: CriterionRecord, c: Card): string {
   const proof = criterionProof(r, c.records);
   if (proof?.by === 'check') return `met by ${refOf(proof.check)}`;
   if (proof?.by === 'owner') return `met by ${refOf(proof.record)}`;
+  if (proof?.by === 'report') return `met on your report ${refOf(proof.record)}, not confirmed`;
   return proof?.by === 'none' && c.gated ? 'met, without a check' : '';
 }
 
@@ -618,7 +620,13 @@ function detail(r: WorkRecord, byId: Map<string, WorkRecord>, c: Card): string {
     }
     case 'human': {
       const related = r.relatesTo ? byId.get(r.relatesTo) : undefined;
-      return [r.asked ? 'asked' : 'own initiative', related ? `re ${refOf(related)}` : '']
+      return [
+        r.asked ? 'asked' : 'own initiative',
+        related ? `re ${refOf(related)}` : '',
+        r.ownerWord?.word === 'disputed' ? 'the owner says it is not what they said' : '',
+        r.ownerWord?.word === 'confirmed' ? 'confirmed by the owner' : '',
+        r.state === 'done' && reportedCheck(r) ? 'your report, not confirmed by the owner' : '',
+      ]
         .filter(Boolean)
         .join('; ');
     }
@@ -681,7 +689,8 @@ const CATEGORY_HELP: Record<string, string> = {
   approved: 'they approved something (a plan, a change, a result)',
   rejected: 'they rejected something',
   cancelled: 'they cancelled or stopped something',
-  checked: 'they checked or verified something themselves',
+  checked:
+    'they checked or verified something themselves (your report until they confirm it on the page)',
   manual: 'they did a manual step: made an account, changed a setting',
   supplied: 'they supplied information or a credential',
   instructed: 'they gave an instruction that changes the plan',

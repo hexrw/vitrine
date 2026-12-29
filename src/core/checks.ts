@@ -5,6 +5,7 @@
 // does not apply (`--na`), which silences the hint. None of it applies to sessions that
 // started before the store first ran this code (`checksSince`, set by a migration).
 import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { ownersCheck, ownerVerdict, reportedCheck } from '../shared/owners-check.ts';
 import { criterionProof, decisionGroup, watchedFailing } from '../shared/record-view.ts';
 import type {
   CheckBrief,
@@ -52,21 +53,6 @@ function sameCheck(a: VerificationRecord, b: VerificationRecord): boolean {
   if (a.command && b.command) return squash(a.command) === squash(b.command);
   if (a.at && b.at) return squash(a.at) === squash(b.at);
   return squash(a.text) === squash(b.text);
-}
-
-/**
- * The owner's word on the session's work: the newest of their "Looks right" or "Not right"
- * (human records the owner wrote), or a check the session recorded they did themselves.
- */
-export function ownerVerdict(records: readonly WorkRecord[]): HumanActionRecord | null {
-  const said = ofKind(records, 'human')
-    .filter(
-      (h) =>
-        h.state === 'done' &&
-        (h.category === 'checked' || (h.category === 'rejected' && h.createdBy === 'owner')),
-    )
-    .sort(byTime);
-  return said.at(-1) ?? null;
 }
 
 // ------------------------------------------------------------------ hints
@@ -161,6 +147,16 @@ export function checkHints({
       fix: `vitrine verify ... --meets ${refs[0]}, or vitrine mark ${refs[0]} --na "why"`,
     });
   }
+  const reported = ofKind(records, 'criterion').filter(
+    (c) => criterionProof(c, records)?.by === 'report',
+  );
+  if (reported.length > 0) {
+    const refs = reported.slice(0, 3).map((c) => ref('c', c));
+    hints.push({
+      text: `${refs.join(' ')}${reported.length > 3 ? '...' : ''} met only on your report of the owner's check`,
+      fix: `they press Confirm on the session's page, or vitrine verify ... --meets ${refs[0]}`,
+    });
+  }
 
   if (
     !answered &&
@@ -168,7 +164,7 @@ export function checkHints({
     reportedDone &&
     passing.length > 0 &&
     passing.every((c) => label(c) === 'read') &&
-    verdict?.category !== 'checked'
+    !(verdict && ownersCheck(verdict))
   ) {
     hints.push({
       text: 'only read the code so far',
@@ -257,8 +253,8 @@ function latest(list: readonly VerificationRecord[]): VerificationRecord[] {
  * The block a reply that reports work done can end with: what was verified and how (Ran,
  * Seen, Read only, watched failing first), what did not pass, what was not checked and why,
  * what the owner can do to check it themselves (shortest first), their word on it while no
- * passing check is newer (Confirmed on the page, or Recorded by the session from what they said
- * elsewhere), what was seen and left out, and the session's page.
+ * passing check is newer (said or confirmed on the page; a check only the session reports they
+ * did is printed as reported), what was seen and left out, and the session's page.
  */
 export function verifiedText(records: readonly WorkRecord[], view: string): string {
   const checks = ofKind(records, 'verification').sort(byTime);
@@ -317,8 +313,11 @@ export function verifiedText(records: readonly WorkRecord[], view: string): stri
   const word = ownerVerdict(records);
   const lastPass = Math.max(0, ...done.filter((c) => c.state === 'passed').map((c) => c.createdAt));
   if (word && word.createdAt >= lastPass) {
-    const by = word.createdBy === 'owner' ? 'Confirmed' : 'Recorded';
-    section('Your word', [word.category === 'rejected' ? word.text : `${by}: ${word.text}`]);
+    if (reportedCheck(word)) {
+      section('Reported as checked by you, until you confirm it on the page', [word.text]);
+    } else {
+      section('Your word', [word.category === 'rejected' ? word.text : `Confirmed: ${word.text}`]);
+    }
   }
   // What was seen on the way and left (--out-of-scope), so the report says it unasked.
   section(
@@ -412,11 +411,13 @@ export function checkBrief(
   } else if (passing.some((c) => label(c) !== 'read')) state = 'verified';
   else if (passing.length > 0) state = 'read';
   if (!state) return null;
+  const reported = state === 'checked' && verdict !== null && reportedCheck(verdict);
   return {
     state,
-    ...(state === 'checked' && verdict?.createdBy !== 'owner' ? { recorded: true } : {}),
+    ...(reported ? { recorded: true } : {}),
+    // A check only the session reports is no look of the owner's: it waits for them as before.
     waiting:
-      (state === 'verified' || state === 'read') &&
+      (state === 'verified' || state === 'read' || reported) &&
       status !== 'busy' &&
       reportedDone(summary, records),
     ran: count('ran'),
@@ -428,6 +429,17 @@ export function checkBrief(
 }
 
 // -------------------------------------------------------------- the hooks
+
+/** The owner's answers to checks the session reported they did, in the last `withinMs`. */
+export function reportAnswers(
+  records: readonly WorkRecord[],
+  now = Date.now(),
+  withinMs = 7 * 86_400_000,
+): HumanActionRecord[] {
+  return ofKind(records, 'human')
+    .filter((h) => !!h.ownerWord && now - h.ownerWord.at <= withinMs)
+    .sort((a, b) => (a.ownerWord?.at ?? 0) - (b.ownerWord?.at ?? 0));
+}
 
 /** The owner's "Looks right" and "Not right" on this session in the last `withinMs`, oldest first. */
 export function ownerVerdicts(

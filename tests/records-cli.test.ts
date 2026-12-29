@@ -6,7 +6,7 @@ import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { inferTarget } from '../src/cli/records.ts';
 import { type Db, open } from '../src/core/db.ts';
-import { listRecords } from '../src/core/records.ts';
+import { listRecords, updateRecord } from '../src/core/records.ts';
 import * as store from '../src/core/store.ts';
 import type { WorkRecord } from '../src/shared/types.ts';
 import { BASE, makeCli, type Run } from './run-cli.ts';
@@ -431,11 +431,12 @@ describe('decisions, changes, questions and the human', () => {
       'human     h1  instructed Said to drop the old endpoint now  (asked; re q1)',
     );
     expect(card).toContain(
-      '          h2  checked   Checked the cart on their phone  (own initiative; re c1)',
+      '          h2  checked   Checked the cart on their phone  (own initiative; re c1; ' +
+        'your report, not confirmed by the owner)',
     );
   });
 
-  test('a check the human did counts for the type, shown as theirs', async () => {
+  test('a check the human did counts for the type once they confirm the report of it', async () => {
     const sid = ['--session', 'human-check'];
     await run(['type', 'refactor', ...sid]);
     await run(['goal', 'Split the cart service', ...sid]);
@@ -447,6 +448,9 @@ describe('decisions, changes, questions and the human', () => {
       '--asked',
       ...sid,
     ]);
+    expect(last(await run(['ls', ...sid]))).toContain('passing check');
+    const report = byRef('h1', 'human-check');
+    updateRecord(store$(), report?.id ?? '', { ownerWord: 'confirmed' }, 'owner');
     expect(last(await run(['ls', ...sid]))).not.toContain('passing check');
   });
 });

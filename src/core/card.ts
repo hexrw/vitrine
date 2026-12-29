@@ -4,6 +4,7 @@
 import { homedir } from 'node:os';
 import { and, eq, max, notLike } from 'drizzle-orm';
 import { type Noticed, readNoticed } from '../hooks/state.ts';
+import { reportedCheck } from '../shared/owners-check.ts';
 import type { RecordKind, Session, WorkRecord } from '../shared/types.ts';
 import {
   checkHints,
@@ -123,7 +124,8 @@ export function cardGaps({ type, records, noticed, lastEditAt }: CardInput): Gap
     .filter((r) => !r.notVerified)
     .sort((a, b) => a.createdAt - b.createdAt);
   const decisions = of('decision').filter((r) => r.state === 'made');
-  const humans = of('human').filter((r) => r.state === 'done');
+  // A check of the owner's that only the session reports stands for nothing until they confirm it.
+  const humans = of('human').filter((r) => r.state === 'done' && !reportedCheck(r));
 
   if (expects.has('goal') && goals.length === 0) gaps.push({ text: 'goal', fix: 'vitrine goal' });
   if (expects.has('criteria') && criteria.length === 0) {
