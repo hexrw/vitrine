@@ -395,19 +395,19 @@ export function readSharedRow(value: unknown, now = Date.now()): SharedRow | nul
 
 /**
  * Takes the rows another computer sent, each when its clock is later than the one here: the same
- * row twice, or an older one, changes nothing. `texts`: words the person will send to Claude are
- * taken from it, too (the saved prompts). How many were taken.
+ * row twice, or an older one, changes nothing. Whether it may send any is its caller's to know
+ * (src/server/link/shared.ts). How many were taken.
  */
 export function takeRows(
   db: Db,
   given: readonly unknown[],
-  { texts, now = Date.now() }: { texts: boolean; now?: number },
+  { now = Date.now() }: { now?: number } = {},
 ): number {
   return atomic(db, () => {
     let taken = 0;
     for (const one of given) {
       const row = readSharedRow(one, now);
-      if (row === null || (row.kind === 'prompt' && !texts) || !isKind(row.kind)) continue;
+      if (row === null || !isKind(row.kind)) continue;
       const { kind, key, at, n, by } = row;
       const known = db
         .select()

@@ -41,6 +41,7 @@ export const isLinkStream = (path: string): boolean => path === `${LINK_PREFIX}/
 const SHARED_MAX = 4 * 1024 * 1024;
 
 const NOT_THIS_KEY = 'A new key is given for the one in use alone.';
+const NOT_FOR_LOOK = 'It may only look here: what is the person’s own is not shared with it.';
 const NOT_LINKED = 'Only a linked computer asks for this, with its key.';
 
 export interface LinkRoutesOptions {
@@ -171,7 +172,9 @@ export function linkApp({
                 },
                 { linked: true },
               );
-        const leave = shared.listen((to) => send('shared', { to } satisfies LinkSharedEvent));
+        const leave = shared.listen(computer, (to) =>
+          send('shared', { to } satisfies LinkSharedEvent),
+        );
         const beat = setInterval(() => send('ping', {}), pingMs ?? WAITS[mode].pingMs);
         seen.streams++;
         stop = () => {
@@ -202,9 +205,8 @@ export function linkApp({
   });
 
   app.post(SHARED_PATH, async (c) => {
-    const caller = callerOf(c);
     const computer = linked(c);
-    if (computer === null || caller.kind !== 'computer') return refused(c);
+    if (computer === null) return refused(c);
     // Its rows are its reader's to check, one by one.
     const body = await readJson(new Response(c.req.raw.body), { max: SHARED_MAX }).catch(
       (error: unknown) => {
@@ -214,7 +216,9 @@ export function linkApp({
     );
     const asked = readRequest(body);
     if (asked === null) return c.json({ error: 'expected { have, from, to, rows }' }, 400);
-    return c.json(shared.answer(computer, caller.level, asked));
+    // The level it has now: it may have gone down while the body was on its way.
+    const answer = shared.answer(computer, asked);
+    return answer === null ? c.json({ error: NOT_FOR_LOOK }, 403) : c.json(answer);
   });
 
   app.post(`${LINK_PREFIX}/key`, (c) => {

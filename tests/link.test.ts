@@ -351,6 +351,13 @@ describe('two linked computers', () => {
   }, 40_000);
 
   test('the person’s arrangements: changed apart and joined, the later one is on both', async () => {
+    // The first one still lets the second one only look: nothing goes either way.
+    await page('second', 'PATCH', '/api/settings', { accent: 'pink' });
+    await Bun.sleep(2500);
+    const alone = await page<SettingsResponse>('first', 'GET', '/api/settings');
+    expect(alone.settings.accent).not.toBe('pink');
+    const other = knownComputerId(homes.second);
+    await page('first', 'POST', `/api/computers/${other}/level`, { level: 'work' });
     await stopSecond();
     await page('first', 'PATCH', '/api/settings', { theme: 'dark', accent: 'teal' });
     await Bun.sleep(20);

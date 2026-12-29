@@ -1,7 +1,7 @@
 // The person's arrangements passed between two computers in one process (src/server/link/shared.ts):
-// what is changed on one is on the other soon after, by whichever may work on the other; what a
-// computer that may only look here sends is taken but for words for Claude; and nothing runs while
-// no computer is linked. The rows themselves are tests/shared-rows.test.ts's.
+// what is changed on one is on the other soon after, by whichever reaches the other; with a computer
+// that may only look here nothing is exchanged, whatever it says; and nothing runs while no
+// computer is linked. The rows themselves are tests/shared-rows.test.ts's.
 import { afterAll, afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,7 +13,7 @@ import * as t from '../src/core/schema.ts';
 import { getSettings, setSettings } from '../src/core/settings.ts';
 import { ChangeHub } from '../src/server/app.ts';
 import { LinkShared, readRequest } from '../src/server/link/shared.ts';
-import type { ComputerLevel } from '../src/shared/types.ts';
+import type { ComputerLevel, LinkSharedRequest } from '../src/shared/types.ts';
 
 const ROOT = mkdtempSync(join(tmpdir(), 'vitrine-link-shared-'));
 const kept = process.env.VITRINE_HOME;
@@ -28,7 +28,9 @@ class One {
   /** What this one may do on the other. */
   level: ComputerLevel = 'work';
   reachable = true;
-  asked = 0;
+  /** What it was asked to send, and what came back in place of the other one's own answer. */
+  sent: LinkSharedRequest[] = [];
+  answers: unknown = null;
 
   constructor(readonly id: string) {
     this.db = open(join(ROOT, `${crypto.randomUUID()}.db`));
@@ -40,13 +42,18 @@ class One {
       client: {
         mayWorkOn: () => this.reachable && this.level !== 'look',
         request: async (_, __, ___, body) => {
-          this.asked++;
           const asked = readRequest(JSON.parse(JSON.stringify(body)));
           if (!asked || !this.other?.other) return null;
-          return Response.json(this.other.shared.answer(this.id, this.level, asked));
+          this.sent.push(asked);
+          const said = this.answers ?? this.other.shared.answer(this.id, asked);
+          return Response.json(said, { status: said === null ? 403 : 200 });
         },
       },
     });
+  }
+
+  get asked(): number {
+    return this.sent.length;
   }
 
   /** The other one as a linked computer here, at the level it has here. */
@@ -61,7 +68,7 @@ class One {
 
   /** Its open stream to the other: told of further rows there. */
   listen(): () => void {
-    return this.other!.shared.listen((to) => this.shared.heard(this.other!.id, to));
+    return this.other!.shared.listen(this.id, (to) => this.shared.heard(this.other!.id, to));
   }
 }
 
@@ -111,8 +118,8 @@ describe('passed on', () => {
     await until('at rest', () => a.shared.idle);
   });
 
-  test('a change on either is on the other, though one of them alone may ask', async () => {
-    b.level = 'look';
+  test('a change on either is on the other, though one of them alone can ask', async () => {
+    b.reachable = false;
     a.link(b);
     b.link(a);
     const leave = a.listen();
@@ -178,29 +185,78 @@ describe('passed on', () => {
   });
 });
 
-describe('from a computer that may only look here', () => {
-  test('its look is taken, its words for Claude are not, until it may do more', async () => {
+describe('with a computer that may only look here', () => {
+  /** A row the other one wrote, later than any here. */
+  const row = (kind: string, key: string, value: unknown) => {
+    return { kind, key, value, at: Date.now() + 1000, n: 0, by: b.id };
+  };
+
+  test('nothing leaves this computer and nothing here changes, whatever it says it gives', async () => {
+    // It lets this one work there, or says so: that is its own word, and gives it nothing here.
     b.level = 'look';
-    a.link(b);
+    a.answers = {
+      have: 0,
+      took: 0,
+      to: 9,
+      more: false,
+      rows: [
+        row('setting', 'sidebarHidden', ['inbox', 'todo']),
+        row('setting', 'theme', 'dark'),
+        row('group', 'g1', { name: 'x', project: 'f:shop' }),
+        row('prompt', 'p1', { name: 'x', text: 'x', scope: 'global' }),
+      ],
+    };
+    createSavedPrompt(a.db, { name: 'Tests', text: 'Run them', scope: 'global' });
+    const before = getSettings(a.db);
     b.link(a);
-    setSettings(b.db, { theme: 'dark' });
-    createSavedPrompt(b.db, { name: 'Tests', text: 'Run them', scope: 'global' });
-    b.shared.find();
-    void a.shared.exchange(b.id);
-    await until('its look', () => theme(a) === 'dark');
+    a.link(b);
+    let told = 0;
+    const leave = a.shared.listen(b.id, () => told++);
+    a.shared.heard(b.id, 9_000_000);
+    await a.shared.exchange(b.id);
+    setSettings(a.db, { accent: 'teal' });
+    a.shared.find();
     await quiet();
-    expect(listSavedPrompts(a.db)).toEqual([]);
-    setComputerLevel(a.db, b.id, 'work');
-    a.shared.follow();
-    await until('taken', () => listSavedPrompts(a.db).length === 1);
+    expect(a.sent).toEqual([]);
+    expect(told).toBe(0);
+    expect(getSettings(a.db)).toEqual({ ...before, accent: 'teal' });
+    expect(listSavedPrompts(a.db).map((p) => p.text)).toEqual(['Run them']);
+    // Nor when it asks: the gate refuses it before, and this does so by itself.
+    const asked = { have: 0, from: 0, to: 9, rows: [row('setting', 'theme', 'dark')] };
+    expect(a.shared.answer(b.id, asked)).toBeNull();
+    expect(a.shared.answer('33333333-3333-4333-8333-333333333333', asked)).toBeNull();
+    expect(getSettings(a.db).theme).toBe(before.theme);
+    leave();
   });
 
+  test('allowed to work here, all of it goes both ways; lowered again, nothing more', async () => {
+    b.level = 'look';
+    b.link(a);
+    a.link(b);
+    setSettings(b.db, { theme: 'dark' });
+    createSavedPrompt(b.db, { name: 'Tests', text: 'Run them', scope: 'global' });
+    await quiet();
+    expect(theme(a)).toBe('system');
+    setComputerLevel(a.db, b.id, 'work');
+    a.shared.follow();
+    await until('taken', () => theme(a) === 'dark' && listSavedPrompts(a.db).length === 1);
+    await quiet();
+    setComputerLevel(a.db, b.id, 'look');
+    a.shared.follow();
+    const { asked } = a;
+    setSettings(a.db, { theme: 'light' });
+    await quiet();
+    expect([a.asked, theme(b)]).toEqual([asked, 'dark']);
+  });
+});
+
+describe('one request', () => {
   test('a hole is told: rows that begin past what is had are sent again', () => {
     b.link(a);
     const row = { kind: 'setting', key: 'theme', value: 'dark', at: 5, n: 0, by: a.id };
-    const said = b.shared.answer(a.id, 'work', { have: 0, from: 900, to: 1000, rows: [row] });
+    const said = b.shared.answer(a.id, { have: 0, from: 900, to: 1000, rows: [row] });
     expect(said).toMatchObject({ have: 0, took: 1, more: false, rows: [] });
-    const again = b.shared.answer(a.id, 'work', { have: said.to, from: 0, to: 1000, rows: [row] });
+    const again = b.shared.answer(a.id, { have: said?.to ?? 0, from: 0, to: 1000, rows: [row] });
     expect(again).toMatchObject({ have: 1000, took: 0, rows: [] });
   });
 

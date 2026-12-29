@@ -10966,10 +10966,11 @@ export interface ComputerActRecord {
 //                           `ping` ({}) every 15 s; 35 s of silence: it cannot be reached. With
 //                           `?quiet=1`, for a computer with no page open: `waits` (LinkWaits) alone,
 //                           when what waits changed, and `ping` every 30 s
-//                           `shared` (LinkShared) on both: that computer has further shared rows
+//                           `shared` (LinkShared) on both: that computer has further shared rows, for
+//                           one that may work there
 //   GET  /api/link/presence -> LinkPresence: whether the person is at that computer, one word
 //   POST /api/link/shared   LinkSharedRequest -> LinkSharedResponse: the person's arrangements, both
-//                           ways in one exchange; from `work` on
+//                           ways in one exchange; from `work` on, on both computers
 //   POST /api/link/key      -> LinkKeyResponse: a new key in place of the one it is asked with, which
 //                           stands until the new one is used, and ten minutes more
 //   POST /api/link/forget   -> { ok: true }: the caller ended the link

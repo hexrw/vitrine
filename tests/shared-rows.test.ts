@@ -99,11 +99,10 @@ const on = (one: One, change: (db: Db) => void) => {
   reconcile(one.db, one.id, clock(one));
 };
 /** Everything one has, sent to the other: how many it took. */
-const send = (from: One, to: One, texts = true): number => {
+const send = (from: One, to: One): number => {
   reconcile(from.db, from.id, clock(from));
   reconcile(to.db, to.id, clock(to));
   return takeRows(to.db, JSON.parse(JSON.stringify(rowsAfter(from.db, 0).rows)), {
-    texts,
     now: clock(to),
   });
 };
@@ -360,7 +359,7 @@ describe('what is never copied', () => {
       null,
       'theme',
     ];
-    expect(takeRows(b.db, refused, { texts: true, now })).toBe(0);
+    expect(takeRows(b.db, refused, { now })).toBe(0);
     expect(getSettings(b.db)).toEqual(before);
     expect(b.db.select().from(t.sharedRows).all()).toEqual([]);
   });
@@ -383,7 +382,7 @@ describe('what is never copied', () => {
         { ...row, kind: 'mark', key: 'home', value: 'x' },
         { ...row, kind: 'setting', key: 'accent', value: 'teal' },
       ],
-      { texts: true, now },
+      { now },
     );
     expect([taken, seen(b).theme, seen(b).accent]).toEqual([1, 'light', 'teal']);
   });
@@ -411,7 +410,7 @@ describe('what is never copied', () => {
       createdAt: 1,
     };
     const row = { kind: 'prompt', key: 'p1', value, at: T, n: 0, by: A };
-    expect(takeRows(b.db, [row], { texts: true, now })).toBe(1);
+    expect(takeRows(b.db, [row], { now })).toBe(1);
     expect(listSavedPrompts(b.db)[0]).toMatchObject({ name: 'x', text: 'run this' });
     expect(reconcile(b.db, B, now)).toBe(0);
   });
@@ -452,11 +451,6 @@ describe('how far each has the other', () => {
   });
 
   test('a computer that may do more here than before is heard from the start', () => {
-    on(b, (db) => void createSavedPrompt(db, { name: 'x', text: 'x', scope: 'global' }));
-    on(b, theme('dark'));
-    // One that may only look here: its words for Claude are not taken.
-    expect(send(b, a, false)).toBe(1);
-    expect(seen(a)).toMatchObject({ theme: 'dark', prompts: [] });
     setPlace(a.db, B, { got: 9, sent: 4 }, 'look');
     expect(placeOf(a.db, B, 'look')).toEqual({ got: 9, sent: 4 });
     expect(placeOf(a.db, B, 'work')).toEqual({ got: 0, sent: 4 });

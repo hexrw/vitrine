@@ -3,11 +3,14 @@
 // theirs in the same request, and those that listen here are told to ask. The rows and who wins are
 // src/core/shared-rows.ts's.
 //
+// Both ways only with a computer that may work here, by the level THIS computer keeps for it: with
+// one that may only look, nothing is sent, taken or told, whoever asks. What the other one says
+// this computer may do there (`mayWorkOn`) is its own word: it spares a request that would be
+// refused, and allows nothing.
+//
 //   found    at once after something here said that anything changed, else within ten seconds: a
 //            command in a terminal writes to the store by itself
-//   asked    by the computer that may work on the other one; both do when both may
-//   taken    from one that may only look here too, but for the saved prompts: they are words the
-//            person sends to Claude
+//   asked    by whichever reaches the other; both do when both can
 //
 // With no computer linked nothing here runs: no timer, no read.
 import { computerId } from '../../core/computer.ts';
@@ -69,7 +72,7 @@ export interface LinkSharedOptions {
 export class LinkShared {
   readonly #options: LinkSharedOptions;
   readonly #now: () => number;
-  readonly #told = new Set<(to: number) => void>();
+  readonly #told = new Set<{ computer: string; tell: (to: number) => void }>();
   /** The exchanges that run, and whether another one is wanted after it. */
   readonly #running = new Map<string, { again: boolean }>();
   #finding: ReturnType<typeof setInterval> | null = null;
@@ -126,10 +129,11 @@ export class LinkShared {
     return this.#finding === null && this.#soon === null && this.#running.size === 0;
   }
 
-  /** The place of the last row here, for one that begins to listen, and whenever it moves on. */
-  listen(tell: (to: number) => void): () => void {
-    this.#told.add(tell);
-    return () => this.#told.delete(tell);
+  /** Tells a computer the place of the last row here whenever it moves on, while it may have it. */
+  listen(computer: string, tell: (to: number) => void): () => void {
+    const one = { computer, tell };
+    this.#told.add(one);
+    return () => this.#told.delete(one);
   }
 
   /** Looks for what was changed here, and passes it on. */
@@ -153,7 +157,9 @@ export class LinkShared {
   #passOn(but: string | null = null): void {
     const { db, client } = this.#options;
     const to = topSeq(db);
-    for (const tell of [...this.#told]) tell(to);
+    for (const { computer, tell } of [...this.#told]) {
+      if (this.#levelHere(computer) !== null) tell(to);
+    }
     for (const { id } of linkedComputers(db)) {
       if (id !== but && client.mayWorkOn(id)) void this.exchange(id);
     }
@@ -168,13 +174,18 @@ export class LinkShared {
 
   // ------------------------------------------------------------------- asked by the other one
 
-  /** Answers a computer that may work here: takes its rows, gives those it does not have. */
-  answer(computer: string, level: ComputerLevel, asked: LinkSharedRequest): LinkSharedResponse {
+  /**
+   * Answers a computer: takes its rows, gives those it does not have. Null: it may not work here
+   * (any more), and nothing was taken.
+   */
+  answer(computer: string, asked: LinkSharedRequest): LinkSharedResponse | null {
     const { db } = this.#options;
+    const level = this.#levelHere(computer);
+    if (level === null) return null;
     const now = this.#now();
     if (this.#changed()) this.#passOn(computer);
     const { got } = placeOf(db, computer, level);
-    const taken = takeRows(db, asked.rows, { texts: level !== 'look', now });
+    const taken = takeRows(db, asked.rows, { now });
     // Rows that begin past what is had here would leave a hole: it is told, and sends them again.
     const have = asked.from <= got ? Math.max(got, asked.to) : got;
     setPlace(db, computer, { got: have, sent: asked.have }, level);
@@ -198,14 +209,16 @@ export class LinkShared {
     }
   }
 
+  /** What it may do here, as this computer keeps it; null: too little for any of this, or nothing. */
   #levelHere(computer: string): ComputerLevel | null {
     const row = linkedComputers(this.#options.db).find((one) => one.id === computer);
-    return row ? (row.level ?? 'look') : null;
+    return row?.level === 'work' || row?.level === 'host' ? row.level : null;
   }
 
   /** Gives a computer the rows it does not have and takes those it has, until neither has more. */
   async exchange(computer: string): Promise<void> {
-    if (this.#stopped || !this.#options.client.mayWorkOn(computer)) return;
+    if (this.#stopped || this.#levelHere(computer) === null) return;
+    if (!this.#options.client.mayWorkOn(computer)) return;
     const running = this.#running.get(computer);
     if (running) {
       running.again = true;
@@ -251,7 +264,7 @@ export class LinkShared {
     // The link may have ended meanwhile, or the level changed.
     if (said === null || this.#stopped || this.#levelHere(computer) !== level) return false;
     const now = this.#now();
-    const taken = takeRows(db, rowsOf(said.rows), { texts: level !== 'look', now });
+    const taken = takeRows(db, rowsOf(said.rows), { now });
     const after = { got: place(said.to), sent: place(said.have) };
     if (after.got !== before.got || after.sent !== before.sent) {
       setPlace(db, computer, after, level);
