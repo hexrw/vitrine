@@ -1529,6 +1529,8 @@ export interface SessionResponse {
   work?: SessionWork;
   /** While its Claude session runs on this machine: where, when read (see LiveWhere). */
   liveWhere?: LiveWhere | null;
+  /** Other sessions whose worktree changes the same files (docs/worktrees.md); null when none. */
+  overlaps?: WorktreeOverlap[] | null;
   /**
    * Its project's sections that apply to it (it was told about them, or put something in them),
    * in the project's order, with what it filled; removed and turned-off ones only with content.
@@ -4986,6 +4988,8 @@ export interface HostedSession {
   archivedWhy?: ArchivedWhy | null;
   /** The session whose command archived it (`owner` in archivedWhy); absent when none did. */
   archivedFrom?: SessionSender | null;
+  /** Other sessions whose worktree changes the same files (docs/worktrees.md); null when none. */
+  overlaps?: WorktreeOverlap[] | null;
   /** When the daemon resumed it by itself after a forced restart (rule C); null otherwise. */
   restartResumedAt?: number | null;
   /** That restart cut it off in the middle of a turn: "Interrupted while working". */

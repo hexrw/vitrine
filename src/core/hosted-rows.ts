@@ -29,6 +29,7 @@ import { readLive } from './sessions.ts';
 import { heavyMarks } from './spend.ts';
 import { part } from './timed.ts';
 import { type LiveProcess, whereSoon } from './where-running.ts';
+import { overlapsWith } from './worktree-overlaps.ts';
 
 /** The Claude sessions whose process runs now, from Claude Code's live session files. */
 export type LiveSessions = () => ReadonlyMap<string, unknown>;
@@ -346,6 +347,7 @@ export function withBoardFacts(
           : null,
       cache,
       heavy: s.claudeSessionId ? (heavy.get(s.claudeSessionId) ?? null) : null,
+      overlaps: overlapsWith(s.claudeSessionId ?? s.id),
       context,
       answersWaiting: s.claudeSessionId ? (waiting.get(s.claudeSessionId) ?? 0) : 0,
       groupId: groupOf.get(s.id) ?? null,

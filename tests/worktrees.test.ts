@@ -17,7 +17,7 @@ import {
 } from '../src/core/worktree-setup.ts';
 import { readSizes, WorktreeSizes } from '../src/core/worktree-size.ts';
 import { listProjectWorktrees, onlyHere, type WorktreeDeps } from '../src/core/worktrees.ts';
-import { A, B, C, fakeShop, NOW, said } from './worktrees-fake.ts';
+import { A, B, C, fakeShop, NOW, said, TOUCHED } from './worktrees-fake.ts';
 
 const fake = fakeShop();
 const { root, shop, cart, LIST, BASE, played } = fake;
@@ -178,7 +178,7 @@ describe('who is in it', () => {
   });
 
   test('one git touched minutes ago with no session known is somebody’s', async () => {
-    const got = await tree(played(BASE).git, 'cart', { now: () => NOW - 86_400_000 + 60_000 });
+    const got = await tree(played(BASE).git, 'cart', { now: () => TOUCHED + 60_000 });
     expect(got.verdict).toBe('in-use');
   });
 });

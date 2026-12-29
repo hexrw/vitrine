@@ -3,13 +3,13 @@
 // only. Where fewer than two worktrees have one, no git is started. The server reads it on a slow
 // clock (src/server/worktree-watch.ts) and keeps the names in a small file, which the hook reads
 // after an edit (src/hooks/overlap.ts).
-import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { WorktreeOverlap } from '../shared/types.ts';
 import type { Db } from './db.ts';
 import { readStatus } from './move/git.ts';
 import { homeDir } from './paths.ts';
-import { type GitReader, inTurns, mainBranchOf } from './worktree-git.ts';
+import { type GitReader, inTurns, mainBranchOf, treesOnDisk } from './worktree-git.ts';
 import { sessionPlaces, sessionsByTree } from './worktree-sessions.ts';
 import { holds } from './worktree-verdict.ts';
 import { mergedPulls, projectCheckouts } from './worktrees.ts';
@@ -32,27 +32,6 @@ export interface Changing {
   checkouts: { path: string; trees: ChangingTree[] }[];
 }
 
-/** A checkout's own folder and its worktrees', as git's files name them. */
-function treesOf(checkout: string): { path: string; git: string }[] {
-  const at = join(checkout, '.git', 'worktrees');
-  let names: string[];
-  try {
-    names = readdirSync(at).sort();
-  } catch {
-    return [];
-  }
-  const out = [{ path: checkout, git: join(checkout, '.git') }];
-  for (const name of names) {
-    try {
-      const said = readFileSync(join(at, name, 'gitdir'), 'utf8').trim();
-      if (said.startsWith('/')) out.push({ path: dirname(said), git: join(at, name) });
-    } catch {
-      // being made or removed now
-    }
-  }
-  return out;
-}
-
 const branchOf = (git: string): string | null => {
   try {
     return /^ref: refs\/heads\/(.+)$/m.exec(readFileSync(join(git, 'HEAD'), 'utf8'))?.[1] ?? null;
@@ -64,7 +43,7 @@ const branchOf = (git: string): string | null => {
 export async function readChanging(db: Db, git: GitReader, now = Date.now()): Promise<Changing> {
   const out: Changing = { at: now, checkouts: [] };
   const checkouts = projectCheckouts(db)
-    .map((c) => ({ ...c, trees: treesOf(c.path) }))
+    .map((c) => ({ ...c, trees: treesOnDisk(c.path) }))
     .filter((c) => c.trees.length > 1);
   if (checkouts.length === 0) return out;
   const living = sessionPlaces(db).filter((s) => holds(s.state));
@@ -168,6 +147,16 @@ export function overlapsOf(
   }
   return out;
 }
+
+/** What the server read last, for the sessions' rows and cards. */
+let latest: { at: number; sessions: Record<string, WorktreeOverlap[]> } | null = null;
+export const overlapsNow = () => latest;
+export const keepOverlaps = (next: typeof latest): void => {
+  latest = next;
+};
+/** Who else changes this session's files; null when nobody does. */
+export const overlapsWith = (sessionId: string | null | undefined): WorktreeOverlap[] | null =>
+  (sessionId ? latest?.sessions[sessionId] : null) ?? null;
 
 // ------------------------------------------------------------------------ the file for the hook
 

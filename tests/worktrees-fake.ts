@@ -9,6 +9,8 @@ import * as t from '../src/core/schema.ts';
 import type { GitAnswer, GitReader } from '../src/core/worktree-git.ts';
 
 export const NOW = 1_800_000_000_000;
+/** When git last did something in the two worktrees: long ago, by the real clock too. */
+export const TOUCHED = 1_700_000_000_000;
 export const [A, B, C] = ['a', 'b', 'c'].map((x) => x.repeat(40)) as [string, string, string];
 
 export const said = (out = '', code = 0): GitAnswer => ({
@@ -36,8 +38,8 @@ export function fakeShop() {
   };
   mkdirSync(join(shop, '.git/worktrees'), { recursive: true });
   writeFileSync(join(shop, '.git/HEAD'), 'ref: refs/heads/main\n');
-  linked(cart, 'worktree-cart', NOW - 86_400_000);
-  linked(pay, null, NOW - 86_400_000);
+  linked(cart, 'worktree-cart', TOUCHED);
+  linked(pay, null, TOUCHED);
 
   const LIST = [
     `worktree ${shop}\nHEAD ${A}\nbranch refs/heads/main`,

@@ -2,7 +2,7 @@
 // command only reads, starts nothing a repository names (src/core/git.ts) and has a time limit. The
 // runner is handed in, so that the logic over it is tested without a repository.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { gitRead, gitReadEnv, gitTreeEnv } from './git.ts';
 import { runCommand } from './run.ts';
 
@@ -104,6 +104,27 @@ export function hasWorktrees(checkout: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** A checkout's own folder and its worktrees', as git's files name them. */
+export function treesOnDisk(checkout: string): { path: string; git: string }[] {
+  const at = join(checkout, '.git', 'worktrees');
+  let names: string[];
+  try {
+    names = readdirSync(at).sort();
+  } catch {
+    return [];
+  }
+  const out = [{ path: checkout, git: join(checkout, '.git') }];
+  for (const name of names) {
+    try {
+      const said = readFileSync(join(at, name, 'gitdir'), 'utf8').trim();
+      if (said.startsWith('/')) out.push({ path: dirname(said), git: join(at, name) });
+    } catch {
+      // being made or removed now
+    }
+  }
+  return out;
 }
 
 const UNDER_WAY: readonly [file: string, what: string][] = [

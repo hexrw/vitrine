@@ -149,6 +149,10 @@ export const NO_SESSION_QUERIES = refusal(
   'use vitrine sql, which reads the same store but for their own conversations',
 );
 /** The rest, and a route no row names. */
+export const NO_SESSION_WORKTREES = refusal(
+  'removes a worktree, makes one again or sets a project’s setup command',
+  'ask them to, on the project’s page; vitrine worktrees shows which can go',
+);
 export const NO_SESSION_ACTS = refusal(
   'does this here, on the page',
   'ask them to, or use the vitrine command where it has one for it (vitrine --help), which records it as yours',
@@ -344,6 +348,7 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     ['POST', '/api/providers/sync'],
     ['POST', '/api/usage/limits/forget'],
   ),
+  ...owner(NO_SESSION_WORKTREES, ['writes', '/api/worktrees/*']),
   ...owner(
     NO_SESSION_REMOVES,
     ['DELETE', '/api/trash'],
