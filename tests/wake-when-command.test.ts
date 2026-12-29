@@ -166,9 +166,10 @@ describe('a check command', () => {
   });
 
   test('runs in the folder with the session’s markers and nothing else, its last lines kept', async () => {
-    const r = await check(['env; pwd; exit 3', 'Go on', '--every', '2m'], { API_TOKEN: 'secret' });
+    const command = 'env | grep -E "VITRINE|TOKEN"; pwd; exit 3';
+    const r = await check([command, 'Go on', '--every', '2m'], { API_TOKEN: 'secret' });
     expect(r.code).toBe(0);
-    expect(r.out).toContain('waits for “env; pwd; exit 3” to succeed, until ');
+    expect(r.out).toContain(`waits for “${command}” to succeed, until `);
     const wait = readWait(only());
     expect(wait).toMatchObject({ on: { kind: 'command', everyMs: 120_000 }, trouble: false });
     expect(wait?.said).toStartWith('it exited 3\n');

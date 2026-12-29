@@ -1606,7 +1606,7 @@ const DEFINITIONS: {
     type: 'boolean',
     label: 'Let Vitrine wake and start sessions by itself',
     description:
-      'Off: no session is woken at the time it asked for; each wake-up due is held, with its note in the Inbox, until you wake the session or cancel it. No routine runs at its time either (Run now still does).',
+      'Off: no session is woken at the time it asked for, and nothing a session waits for is looked at; each wake-up due is held, with its note in the Inbox, until you wake the session or cancel it. No routine runs at its time either (Run now still does).',
     default: true,
     helper: 'never',
   },

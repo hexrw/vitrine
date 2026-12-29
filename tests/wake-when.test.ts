@@ -6,7 +6,8 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { checkRefusal, lastMoment } from '../src/cli/wake-when.ts';
+import { Input } from '../src/cli/args.ts';
+import { askedWait, checkRefusal, lastMoment } from '../src/cli/wake-when.ts';
 import type { HostedRow } from '../src/core/hosted.ts';
 import type { Ran } from '../src/core/run.ts';
 import { sessionAbove, startedFor } from '../src/core/vault/caller.ts';
@@ -36,6 +37,7 @@ import {
   waitWords,
   wakeWords,
 } from '../src/core/wake-when.ts';
+import { ALLOW_RULES } from '../src/hooks/settings.ts';
 import type { HostedSession } from '../src/shared/types.ts';
 
 const HOME = mkdtempSync(join(tmpdir(), 'vitrine-wake-when-'));
@@ -412,6 +414,28 @@ describe('what may not be a check', () => {
     expect(checkRefusal('curl -fsS https://example.com/health', HOME, [])).toBeNull();
     expect(checkRefusal('grep -q claude notes.md', HOME, [])).toBeNull();
   });
+});
+
+test('no allow rule covers a check command: Claude Code asks for it as for any command', () => {
+  const covered = (line: string) =>
+    ALLOW_RULES.some((rule) => {
+      const pattern = /^Bash\((.*)\*\)$/.exec(rule)?.[1];
+      return pattern !== undefined && line.startsWith(pattern);
+    });
+  expect(covered('vitrine wake --when-pr 12 "x"')).toBe(true);
+  expect(covered('vitrine wake-check "touch x" "y"')).toBe(false);
+});
+
+test('the words after the options: the state meant, then the note', () => {
+  const asked = (values: Record<string, unknown>, command: string | null = null) =>
+    askedWait(new Input('wake', values as never), command);
+  expect(asked({ 'when-pr': '12', note: ['merged', 'Deploy'] })).toEqual({
+    note: 'Deploy',
+    when: { option: 'when-pr', value: '12', goal: 'merged' },
+  });
+  expect(asked({ 'when-session': '3f2a', note: ['Go on'] }).when?.goal).toBe('idle');
+  expect(asked({ in: '2h', note: ['Look'] })).toEqual({ note: 'Look', when: null });
+  expect(asked({ note: ['Go on'] }, 'test -f x').when).toMatchObject({ value: 'test -f x' });
 });
 
 test('the last moment: twelve hours without --by, a length or a time with it', () => {

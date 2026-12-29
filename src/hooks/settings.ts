@@ -121,7 +121,8 @@ export const RETIRED_RULES: readonly string[] = ['Bash(vitrine vault *)'];
 
 /**
  * Rules Vitrine adds to `permissions.allow`: `vitrine compact` carries the handoff and schedules
- * the compaction, `vitrine wake` sets a wake-up, `vitrine session sleep` and
+ * the compaction, `vitrine wake` sets a wake-up (it runs no command of the session's: a check
+ * command is `vitrine wake-check`, which has no rule), `vitrine session sleep` and
  * `vitrine session archive --why` end the session that runs them once its turn has ended (never
  * another one: neither form takes one), `vitrine remind` sets a reminder for the owner,
  * `vitrine routine` proposes a routine (it runs nothing until the owner accepts it on the Routines

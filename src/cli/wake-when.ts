@@ -64,7 +64,10 @@ export function askedWait(input: Input, command: string | null): AskedWait {
     if (words.length > 1) {
       goal = words.shift() ?? '';
       if (!goals.includes(goal)) die(`--${option}: one of ${goals.join(', ')}, got '${goal}'`, 1);
-    } else goal = goals[0] ?? null;
+    } else {
+      if (goals.includes(words[0] ?? '')) die(`give the note after ${words[0]}`, 1);
+      goal = goals[0] ?? null;
+    }
   }
   if (words.length > 1) die(`unexpected argument: ${words.slice(1).join(' ')}`, 1);
   const when =
