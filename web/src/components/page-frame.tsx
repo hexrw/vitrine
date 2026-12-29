@@ -112,8 +112,10 @@ export function PageFrame({
             {name}
           </p>
         ) : (
-          <h1 ref={setBar} data-page-name="" tabIndex={-1} className={NAME}>
-            {taken ? null : name}
+          <h1 data-page-name="" tabIndex={-1} className={NAME}>
+            {/* A place of its own: the name going away clears its parent, a title already in too. */}
+            <span ref={setBar} />
+            {taken ? null : <span>{name}</span>}
           </h1>
         )}
         {count !== undefined && <span className="fact shrink-0">{count}</span>}
