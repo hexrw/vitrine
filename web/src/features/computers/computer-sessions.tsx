@@ -83,12 +83,25 @@ function SessionRow({ row }: { row: ComputerRow }) {
       : row.needsYou && row.state !== 'needs'
         ? `${ASKING}, ${row.stateWord}`
         : row.stateWord;
+  // Two lines for one that asks, as in every list; the others say where they are at the right.
+  const asks = row.needsYou && !dim;
+  const place = [project, branch].filter(Boolean).join(' · ');
   const line = (
     <Line
       mark={<StatusDot status={dim ? 'ended' : row.dot} />}
-      second={[says, project, branch].filter(Boolean).join(' · ')}
-      tone={row.needsYou && !dim ? 'waiting' : 'plain'}
-      facts={row.href && <ArrowUpRight aria-hidden="true" className="size-3" />}
+      second={asks ? [says, place].filter(Boolean).join(' · ') : undefined}
+      tone="waiting"
+      quiet={says}
+      facts={
+        <>
+          {!asks && place && (
+            <span title={place} className="max-w-60 truncate phone:hidden">
+              {place}
+            </span>
+          )}
+          {row.href && <ArrowUpRight aria-hidden="true" className="size-3 shrink-0" />}
+        </>
+      }
     >
       <span title={row.title} className={cn(dim && 'text-muted-foreground')}>
         {row.title}
@@ -103,12 +116,12 @@ function SessionRow({ row }: { row: ComputerRow }) {
           target="_blank"
           rel="noopener noreferrer"
           aria-label={COMPUTERS.opensOn(row.title, row.computer)}
-          className={lineClass({ two: true })}
+          className={lineClass({ two: asks })}
         >
           {line}
         </a>
       ) : (
-        <div className={lineClass({ two: true })}>{line}</div>
+        <div className={lineClass({ two: asks })}>{line}</div>
       )}
     </li>
   );
