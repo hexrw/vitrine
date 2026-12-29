@@ -150,6 +150,7 @@ import { handFocus } from '@/lib/return-focus';
 import { keyHint } from '@/lib/row-menu';
 import type { BoardSearch } from '@/lib/search';
 import { rowFailed } from '@/lib/session-row';
+import { sessionMark } from '@/lib/session-tint';
 import { findShortcuts } from '@/lib/shortcuts';
 import { activeAtOf, nextNeedingYou, shortAgo, sortSessions, stateOf } from '@/lib/terminal-list';
 import { cn } from '@/lib/utils';

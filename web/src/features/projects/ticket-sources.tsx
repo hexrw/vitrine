@@ -14,6 +14,7 @@ import { ChevronRight, CircleAlert, CircleCheck } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { saveTicketSources, ticketSourcesQuery } from '@/api/tickets';
+import { GROUP_HEADING } from '@/components/page-group';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import {
