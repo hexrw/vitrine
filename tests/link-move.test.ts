@@ -33,7 +33,14 @@ import type {
   SessionMoveResponse,
   SessionResponse,
 } from '../src/shared/types.ts';
-import { cleanUp, dirtyWork, git, statusOf, testRoot, twoCheckouts } from './move-repositories.ts';
+import {
+  cleanUp,
+  dirtyWork,
+  git,
+  moveFolder,
+  statusOf,
+  twoCheckouts,
+} from './move-repositories.ts';
 import {
   type Daemon,
   MAIN,
@@ -43,6 +50,8 @@ import {
   vitrine,
   writeFakeClaude,
 } from './sessions-env.ts';
+
+const { testRoot } = moveFolder();
 
 type Which = 'first' | 'second';
 interface Computer {

@@ -1,22 +1,29 @@
 // Two computers' checkouts of one repository, for the tests of a session's move: a bare origin,
 // a clone "here" and a clone "there", in a temporary folder with a home and git settings of its own.
+// Every test file asks for that folder at its top (`moveFolder`) and removes it at its end
+// (`cleanUp`): the files of one `bun test` share this module, so none can be made as it loads.
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { runCommand } from '../src/core/run.ts';
 
-const root = realpathSync(mkdtempSync(join(tmpdir(), 'vitrine-move-git-')));
-const home = join(root, 'home');
-mkdirSync(home);
-writeFileSync(
-  join(home, '.gitconfig'),
-  '[user]\n\tname = Test\n\temail = test@example.com\n[init]\n\tdefaultBranch = main\n',
-);
-const { HOME: ownHome } = process.env;
-process.env.HOME = home;
+let root = '';
+let home = '';
+let ownHome: string | undefined;
 
-export const testRoot = root;
-export const testHome = home;
+/** A new temporary folder, with the home that git and this process have until `cleanUp`. */
+export function moveFolder(): { testRoot: string; testHome: string } {
+  root = realpathSync(mkdtempSync(join(tmpdir(), 'vitrine-move-git-')));
+  home = join(root, 'home');
+  mkdirSync(home);
+  writeFileSync(
+    join(home, '.gitconfig'),
+    '[user]\n\tname = Test\n\temail = test@example.com\n[init]\n\tdefaultBranch = main\n',
+  );
+  ownHome = process.env.HOME;
+  process.env.HOME = home;
+  return { testRoot: root, testHome: home };
+}
 export function cleanUp(): void {
   if (ownHome === undefined) delete process.env.HOME;
   else process.env.HOME = ownHome;

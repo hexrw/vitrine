@@ -38,14 +38,14 @@ import {
   cleanUp,
   dirtyWork,
   git,
+  moveFolder,
   statusOf,
-  testHome,
-  testRoot,
   twoCheckouts,
   write,
 } from './move-repositories.ts';
 
 setDefaultTimeout(60_000);
+const { testRoot, testHome } = moveFolder();
 afterAll(cleanUp);
 
 let serial = 0;

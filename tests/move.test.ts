@@ -42,14 +42,15 @@ import {
   cleanUp,
   dirtyWork,
   git,
+  moveFolder,
   statusOf,
-  testRoot,
   twoCheckouts,
   write,
 } from './move-repositories.ts';
 import { jsonl, lines } from './transcript-lines.ts';
 
 setDefaultTimeout(60_000);
+const { testRoot } = moveFolder();
 
 const SID = '0190cccc-0000-7000-8000-000000000001';
 
