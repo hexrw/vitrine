@@ -26,6 +26,8 @@ import { chunk, NotFoundPage, RootError, RouteError } from '@/features/errors/er
 import { onPhone } from '@/features/mode/mode-store';
 import { isPairedDevice } from '@/features/remote/caller';
 import { movedInside, noteArrival } from '@/features/terminal/arrival';
+// From the first page on: the click that opens a session is a sign that the person is there.
+import '@/features/terminal/looking';
 import { readStored } from '@/hooks/use-stored';
 import { parseStartPage, START_KEY, startRedirect } from '@/lib/appearance';
 import { sessionsOfTicket } from '@/lib/board';

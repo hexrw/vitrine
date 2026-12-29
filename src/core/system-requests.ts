@@ -111,7 +111,8 @@ export function checkAddress(text: string, own: OwnAddress): URL | string {
   }
   if (url.username || url.password)
     return 'An address with a user name or a password is not opened.';
-  // Whatever the name: any name can lead to this computer.
+  // Whatever the name: any name can lead to this computer. An address let through may still send the
+  // browser on to it, so a page of Vitrine's changes nothing as it loads (docs/sessions.md).
   const port = Number(url.port || (url.protocol === 'https:' ? 443 : 80));
   const name = url.hostname.replace(/\.$/, '').toLowerCase();
   if (port === own.port || own.names.some((one) => one.toLowerCase() === name)) {
