@@ -417,12 +417,32 @@ export const VERSION = 2;
 const version = (db: Database) =>
   Number((db.query('PRAGMA user_version').get() as Row | null)?.user_version ?? 0);
 
+const BUSY_MS = 5000;
+
+/**
+ * Turns a new file to WAL. SQLite does not wait here, whatever `busy_timeout` says: several
+ * commands that open the slot for the first time at once would fail but one, so each tries again.
+ */
+function toWal(db: Database): void {
+  const until = Date.now() + BUSY_MS;
+  for (;;) {
+    try {
+      db.exec('PRAGMA journal_mode = WAL');
+      return;
+    } catch (error) {
+      const busy = String((error as { code?: string }).code).startsWith('SQLITE_BUSY');
+      if (!busy || Date.now() >= until) throw error;
+      Bun.sleepSync(10);
+    }
+  }
+}
+
 function init(path: string): Database {
   const db = new Database(path, { create: true });
   try {
-    db.exec('PRAGMA busy_timeout = 5000');
+    db.exec(`PRAGMA busy_timeout = ${BUSY_MS}`);
     if (version(db) < VERSION) {
-      db.exec('PRAGMA journal_mode = WAL');
+      toWal(db);
       db.transaction(() => {
         const was = version(db);
         if (was >= VERSION) return;
