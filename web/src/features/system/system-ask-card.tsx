@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { onlyOnMac } from '@/features/remote/caller';
 import { SYSTEM_ASKS } from '@/lib/glossary-system';
-import { reachLine, systemChoices } from '@/lib/system-asks';
+import { reachLine, readyLine, systemChoices } from '@/lib/system-asks';
 
 /**
  * What a session asks to have opened on this computer, whole, with its own line for why, and the
@@ -24,6 +24,7 @@ export function SystemAskCard({
   const open = useQuery(systemRequestsQuery).data?.appOpen;
   const elsewhere = onlyOnMac();
   const reach = reachLine(ask);
+  const ready = readyLine(ask);
   return (
     <div data-system-ask={ask.id} className="grid max-w-3xl gap-2 text-sm">
       <p className="font-medium">{systemAct(ask)}</p>
@@ -39,7 +40,7 @@ export function SystemAskCard({
         <p className="text-muted-foreground">{elsewhere}</p>
       ) : (
         <>
-          {ask.ready && <p className="text-muted-foreground">{SYSTEM_ASKS.ready}</p>}
+          {ready && <p className="text-muted-foreground">{ready}</p>}
           <div className="flex flex-wrap gap-2">
             {systemChoices(ask).map((choice) => (
               <Button

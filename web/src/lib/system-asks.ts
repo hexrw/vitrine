@@ -42,10 +42,13 @@ export interface SystemChoice {
  * The answers an ask offers, the one for this once first. One a rule covers already is only opened
  * or not; one of a session without a project cannot be allowed for one.
  */
-export function systemChoices(ask: Pick<SystemAsk, 'ready' | 'projectId'>): SystemChoice[] {
+export function systemChoices(
+  ask: Pick<SystemAsk, 'ready' | 'projectId'> & { action?: SystemAsk['action'] },
+): SystemChoice[] {
+  const now = ask.action === 'run' ? SYSTEM_ASKS.run : SYSTEM_ASKS.open;
   const once: SystemChoice = {
     id: 'once',
-    label: ask.ready ? SYSTEM_ASKS.open : SYSTEM_ASKS.once,
+    label: ask.ready ? now : SYSTEM_ASKS.once,
     answer: { allow: true, remember: 'once' },
   };
   const deny: SystemChoice = { id: 'deny', label: SYSTEM_ASKS.deny, answer: { allow: false } };
@@ -61,6 +64,10 @@ export function systemChoices(ask: Pick<SystemAsk, 'ready' | 'projectId'>): Syst
     );
   return [once, ...rest, deny];
 }
+
+/** Why one that a rule covers waits all the same; null for the others. */
+export const readyLine = (ask: Pick<SystemAsk, 'ready' | 'action'>): string | null =>
+  !ask.ready ? null : ask.action === 'run' ? SYSTEM_ASKS.readyToRun : SYSTEM_ASKS.ready;
 
 /** What the two answers that remember would allow, in a sentence; null when none is offered. */
 export const reachLine = (ask: SystemAsk): string | null =>

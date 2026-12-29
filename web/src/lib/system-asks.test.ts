@@ -3,7 +3,14 @@ import { ruleWords } from '@shared/system-words';
 import type { SessionCard, SystemAsk } from '@shared/types';
 import { needsCards, needsLines } from './home';
 import { needsYou } from './needs-you';
-import { reachLine, recordLine, systemChoices, systemDialog, systemEntries } from './system-asks';
+import {
+  reachLine,
+  readyLine,
+  recordLine,
+  systemChoices,
+  systemDialog,
+  systemEntries,
+} from './system-asks';
 
 const ask = (over: Partial<SystemAsk> = {}): SystemAsk => ({
   id: 'sys-1',
@@ -46,6 +53,28 @@ describe('the answers an ask offers', () => {
     expect(ids({ projectId: null })).toEqual(['once', 'session', 'deny']);
     expect(ids({ ready: true })).toEqual(['once', 'deny']);
     expect(systemChoices(ask({ ready: true }))[0]?.label).toBe('Open');
+  });
+
+  test('a saved action is shown by its name with every value, and waits for another reason', () => {
+    const run = ask({
+      action: 'run',
+      target: JSON.stringify({ name: 'Say hello', values: [['to', 'a\n"b"']] }),
+      fixed: 'a1:0f',
+    });
+    expect(systemDialog(run)).toMatchObject({
+      tool: 'Run a saved action',
+      action: 'Say hello (to: "a\\n\\"b\\"")',
+    });
+    expect(reachLine(run)).toContain('it may run “Say hello”, with any input without asking');
+    expect(systemChoices({ ...run, ready: true })[0]?.label).toBe('Run');
+    expect(readyLine({ ...run, ready: true })).toContain('you were away');
+    expect(readyLine(ask({ ready: true }))).toContain('a moment ago');
+    expect(readyLine(run)).toBeNull();
+    const rule = { action: 'run', fixed: 'a1:0f', reach: 'project', name: 'Shop' } as const;
+    expect(ruleWords({ ...rule, runs: 'Say hello' })).toBe(
+      'Sessions of Shop may run “Say hello”, with any input',
+    );
+    expect(ruleWords({ ...rule, runs: null })).toContain('gone or was changed');
   });
 
   test('how far a yes reaches is said in words', () => {

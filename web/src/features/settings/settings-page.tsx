@@ -109,6 +109,7 @@ import { BROWSER_NOTIFICATIONS_WORDS, BrowserNotificationsRow } from './notifica
 import { AppearancePreview, TerminalPreview } from './previews';
 import { PROVIDERS_TITLE, PROVIDERS_WORDS, ProvidersSection } from './providers-section';
 import { RemoteSection } from './remote-section';
+import { SavedActions } from './saved-actions';
 import { Group, GroupSections, Row, type RowReset, SearchedFor } from './settings-group';
 import { ShortcutField } from './shortcut-field';
 import { SidebarEditor } from './sidebar-editor';
@@ -1582,7 +1583,12 @@ function Groups({
             <Setting ctx={ctx} setting="terminalProgram" here={programs?.terminals} />
           ),
         }}
-        after={<SystemRules />}
+        after={
+          <>
+            <SavedActions />
+            <SystemRules />
+          </>
+        }
       />
     ),
   };

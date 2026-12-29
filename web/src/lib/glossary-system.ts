@@ -18,6 +18,9 @@ export const SYSTEM_ASKS = {
   /** A rule covers it already. */
   open: 'Open',
   ready: 'Allowed already. It waits because this session had something opened a moment ago.',
+  /** The same for a saved action, which is not held to a pace. */
+  run: 'Run',
+  readyToRun: 'Allowed already. It waited because you were away.',
   /** What the two that remember would allow: "open addresses on localhost:5173". */
   reach: (what: string) =>
     `Allowed in this session or project, it may ${what} without asking, until you remove that in Settings or it goes 30 days unused.`,
