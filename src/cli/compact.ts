@@ -41,7 +41,7 @@ import {
   updateRequest,
 } from '../core/compact-store.ts';
 import { type Db, open } from '../core/db.ts';
-import { getHosted, hasTerminal, liveRecordOf, statusOf } from '../core/hosted.ts';
+import { getHosted, hasTerminal, liveRecordOf } from '../core/hosted.ts';
 import { locateTranscript } from '../core/indexer.ts';
 import { keepState } from '../core/long/memory.ts';
 import { sessionUrl } from '../core/paths.ts';
@@ -53,7 +53,7 @@ import { addItem, getSession } from '../core/store.ts';
 import { call } from '../daemon/client.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 import { fileWithin, sessionId } from './common.ts';
-import { statusNow } from './hosted-status.ts';
+import { statusNow, turnEnded } from './hosted-status.ts';
 
 /** The prompt that follows a compaction when Claude asked to go on. */
 export const CONTINUE_PROMPT = 'Continue from the handoff.';
@@ -337,9 +337,9 @@ async function hostedIdle(db: Db, request: CompactRequest, until: number): Promi
       const verdict = notRunning(row);
       return verdict.wake ? { kind: 'asleep' } : { kind: 'stopped', why: verdict.why };
     }
-    const status = await statusNow(row);
+    const ended = await turnEnded(row);
     const now = Date.now();
-    if (status === 'idle') {
+    if (ended) {
       idleSince ??= now;
       if (now - idleSince >= settleMs()) return { kind: 'idle' };
     } else idleSince = null;
@@ -397,7 +397,7 @@ async function runHosted(db: Db, request: CompactRequest, goOn: boolean): Promis
     // transcript, the /compact did nothing.
     if (row && !hasTerminal(row)) return (await statusNow(row)) === 'idle';
     const live = row ? liveRecordOf(row, readLive()) : undefined;
-    return statusOf(live) === 'idle' && (live?.statusAt ?? 0) < typedAt;
+    return !!row && (live?.statusAt ?? 0) < typedAt && (await turnEnded(row));
   };
   const done = await compacted(db, request, sentAt, stalled);
   if (done === null || done === 'stalled') {
@@ -432,7 +432,7 @@ async function hostedIdleAfter(db: Db, target: string, until: number): Promise<b
     const row = getHosted(db, target);
     if (row?.state !== 'running') return false;
     const now = Date.now();
-    if ((await statusNow(row)) === 'idle') {
+    if (await turnEnded(row)) {
       idleSince ??= now;
       if (now - idleSince >= settleMs()) return true;
     } else idleSince = null;
