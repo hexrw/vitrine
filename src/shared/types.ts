@@ -2071,6 +2071,13 @@ export interface AppSettings {
    */
   panelShortcut?: string;
   /**
+   * The same for quick capture; empty (the default): Ctrl+Option+N. Never the panel's. Mac-only,
+   * never the helper's.
+   */
+  captureShortcut?: string;
+  /** Where quick capture sends unless told otherwise: the Master (the default), or a new session. */
+  captureTarget?: 'master' | 'session';
+  /**
    * The desktop app sends the system notifications while it runs, once the system allows it to.
    * Default true. This and the two below: Mac-only, never the helper's or a session's.
    */
@@ -10900,6 +10907,11 @@ export interface DesktopStatusResponse {
   resting?: string[];
   /** The shortcut for the needs-you panel (the setting panelShortcut); null for the app's own. */
   panelShortcut?: string | null;
+  /**
+   * The shortcut for quick capture, the owner's or the usual one. A server without that page leaves it
+   * out: the app then has none.
+   */
+  captureShortcut?: string;
   /** The setting openAtLogin; an older server leaves it out: change nothing. */
   openAtLogin?: boolean;
   /** What the owner wants of the app's notifications; an older server leaves it out: send none. */

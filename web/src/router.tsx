@@ -196,6 +196,19 @@ const panelRoute = createRoute({
 });
 
 /**
+ * Quick capture: a box for a prompt, for a small window of the desktop app (docs/desktop.md, "Quick
+ * capture"). Nothing in its address fills or sends it.
+ */
+const captureRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/capture',
+  component: lazyRouteComponent(
+    chunk(() => import('@/routes/capture-route')),
+    'CaptureRoute',
+  ),
+});
+
+/**
  * The Calendar: reminders, events and sessions' wake-ups as an agenda, a month, a week or a day
  * (docs/scheduling.md, "The calendar"): `/calendar`, its view and day in the address. `/agenda`,
  * where the agenda first lived, opens its agenda view.
@@ -482,6 +495,7 @@ const routeTree = rootRoute.addChildren([
   settingsRoute,
   todoRoute,
   panelRoute,
+  captureRoute,
   calendarRoute,
   routinesRoute,
   improvementsRoute,

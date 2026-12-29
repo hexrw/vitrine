@@ -7,6 +7,7 @@
 import { asc, inArray } from 'drizzle-orm';
 import { askingCards, asksInShell, asksOnScreen, needsYou } from '../shared/needs-you.ts';
 import { sessionTitle, titleGiven } from '../shared/session-title.ts';
+import { CAPTURE_SHORTCUT } from '../shared/shortcut.ts';
 import { systemAct, systemTarget } from '../shared/system-words.ts';
 import type {
   AppSettings,
@@ -281,6 +282,7 @@ export function desktopNow(
       s.state === 'running' && s.status === 'idle' && s.claudeSessionId ? [s.claudeSessionId] : [],
     ),
     panelShortcut: settings.panelShortcut || null,
+    captureShortcut: settings.captureShortcut || CAPTURE_SHORTCUT,
     openAtLogin: settings.openAtLogin === true,
     notify: notifyOf(settings),
     work: workCount(db),

@@ -1,6 +1,6 @@
 // The Settings page's field for a shortcut: it shows the combination and, while it has the focus,
 // takes the next one pressed (lib/shortcut-keys.ts says what a key means).
-import { PANEL_SHORTCUT, shortcutWords } from '@shared/shortcut';
+import { shortcutWords } from '@shared/shortcut';
 import { type KeyboardEvent, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -11,11 +11,14 @@ import { onMac } from '../shortcuts/keys-view';
 
 export function ShortcutField({
   id,
+  usual: byDefault,
   value,
   onSave,
   onReset,
 }: {
   id: string;
+  /** The default. */
+  usual: string;
   /** Empty for the default. */
   value: string;
   onSave: (shortcut: string) => void;
@@ -25,7 +28,7 @@ export function ShortcutField({
   const [focused, setFocused] = useState(false);
   const [held, setHeld] = useState('');
   const [why, setWhy] = useState<string | null>(null);
-  const usual = shortcutWords(PANEL_SHORTCUT, mac);
+  const usual = shortcutWords(byDefault, mac);
   const noteId = `${id}-note`;
   const note = why
     ? SHORTCUT_FIELD.refused(why)

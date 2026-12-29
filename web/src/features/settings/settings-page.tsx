@@ -7,7 +7,7 @@
 import type { DesktopProgram } from '@shared/desktop-programs';
 import { NEVER_ACCEPT } from '@shared/never-accept';
 import { LANGUAGE_PATTERN, SETTINGS as REGISTRY, SETTING_GROUPS } from '@shared/settings-registry';
-import { shortcutWords } from '@shared/shortcut';
+import { CAPTURE_SHORTCUT, PANEL_SHORTCUT, shortcutWords } from '@shared/shortcut';
 import { FOLDER_PATTERN, START_OPTION_SETTINGS } from '@shared/start-options';
 import type {
   AppSettings,
@@ -1029,6 +1029,7 @@ function Groups({
   const mutedDef = defOf('inboxMuted');
   const neverDef = defOf('autoAcceptNever');
   const shortcutLabel = defOf('panelShortcut').label;
+  const captureLabel = defOf('captureShortcut').label;
   const programs = useProgramsHere();
   const appNotifies =
     settings.systemNotifications !== false && settings.desktopNotifications !== false;
@@ -1545,6 +1546,7 @@ function Groups({
               {(id) => (
                 <ShortcutField
                   id={id}
+                  usual={PANEL_SHORTCUT}
                   value={settings.panelShortcut ?? ''}
                   onSave={(next) =>
                     ctx.save(
@@ -1553,6 +1555,24 @@ function Groups({
                     )
                   }
                   onReset={() => ctx.reset(['panelShortcut'], SETTINGS.resetDone(shortcutLabel))}
+                />
+              )}
+            </Setting>
+          ),
+          captureShortcut: (
+            <Setting ctx={ctx} setting="captureShortcut" ownReset>
+              {(id) => (
+                <ShortcutField
+                  id={id}
+                  usual={CAPTURE_SHORTCUT}
+                  value={settings.captureShortcut ?? ''}
+                  onSave={(next) =>
+                    ctx.save(
+                      { captureShortcut: next },
+                      SETTINGS.saved(captureLabel, shortcutWords(next, onMac())),
+                    )
+                  }
+                  onReset={() => ctx.reset(['captureShortcut'], SETTINGS.resetDone(captureLabel))}
                 />
               )}
             </Setting>

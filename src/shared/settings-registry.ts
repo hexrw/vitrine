@@ -2064,6 +2064,33 @@ const DEFINITIONS: {
     empty: 'Ctrl+Option+Space (Ctrl+Alt+Space on Linux)',
     helper: 'never',
   },
+  captureShortcut: {
+    group: 'desktop',
+    type: 'text',
+    label: 'Shortcut for quick capture',
+    description:
+      'Shows and hides a small box for a prompt from any program while the desktop app runs. Click the field and press the new combination, as for the needs-you panel; the two cannot be the same.',
+    default: '',
+    pattern: '^[A-Za-z0-9 ]+(\\+[A-Za-z0-9 ]+)+$',
+    maxLength: 64,
+    hint: 'a combination of keys, such as Ctrl+Option+N',
+    format: 'shortcut',
+    empty: 'Ctrl+Option+N (Ctrl+Alt+N on Linux)',
+    helper: 'never',
+  },
+  captureTarget: {
+    group: 'desktop',
+    type: 'choice',
+    label: 'Quick capture sends to',
+    description:
+      'Where the prompt goes unless you choose otherwise in the box. While the Master is off it goes to a new session.',
+    default: 'master',
+    options: [
+      { value: 'master', label: 'The Master' },
+      { value: 'session', label: 'A new session in the folder used last' },
+    ],
+    helper: 'never',
+  },
   // Who notifies, and what a notification may answer and show (docs/desktop.md, "Notifications").
   desktopNotifications: {
     group: 'desktop',

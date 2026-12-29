@@ -1,16 +1,34 @@
 // The shortcut for the needs-you panel (src/shared/shortcut.ts): what counts as a combination, its
 // one spelling, and the setting that keeps it, whose write the server checks by the same function.
-import { describe, expect, test } from 'bun:test';
-import { DEFAULT_SETTINGS, parseSettingsPatch, SettingsError } from '../src/core/settings.ts';
+import { afterAll, describe, expect, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { open } from '../src/core/db.ts';
+import {
+  DEFAULT_SETTINGS,
+  parseSettingsPatch,
+  SettingsError,
+  setSettings,
+} from '../src/core/settings.ts';
 import { MAC_ONLY_SETTINGS, sessionMayChange } from '../src/server/mac-only.ts';
 import { settingOf } from '../src/shared/settings-registry.ts';
 import {
+  CAPTURE_SHORTCUT,
   PANEL_SHORTCUT,
   readShortcut,
   SHORTCUT_KEYS,
   SHORTCUT_REFUSED,
+  sameShortcut,
   shortcutWords,
 } from '../src/shared/shortcut.ts';
+
+const dir = mkdtempSync(join(tmpdir(), 'vshort-'));
+const db = open(join(dir, 'vitrine.db'));
+afterAll(() => {
+  db.sqlite.close();
+  rmSync(dir, { recursive: true, force: true });
+});
 
 const spelled = (text: string) => {
   const read = readShortcut(text);
@@ -100,6 +118,27 @@ describe('the setting', () => {
     expect(() => parseSettingsPatch({ panelShortcut: 'Command+C' })).toThrow(
       `panelShortcut: ${SHORTCUT_REFUSED.few}`,
     );
+  });
+
+  test('of quick capture is never the panel’s, whichever is set', () => {
+    const sets = (patch: object) => setSettings(db, parseSettingsPatch(patch));
+    expect(sameShortcut('', '')).toBeNull();
+    for (const patch of [
+      { captureShortcut: PANEL_SHORTCUT },
+      { panelShortcut: CAPTURE_SHORTCUT },
+      { panelShortcut: 'Ctrl+Option+K', captureShortcut: 'Alt+Ctrl+K' },
+    ]) {
+      expect(() => sets(patch)).toThrow('two different shortcuts');
+    }
+    sets({ panelShortcut: 'Ctrl+Option+K' });
+    expect(() => sets({ captureShortcut: 'Ctrl+Option+K' })).toThrow(SettingsError);
+    // Free again, and the two change places in one write.
+    expect(sets({ captureShortcut: PANEL_SHORTCUT }).captureShortcut).toBe(PANEL_SHORTCUT);
+    sets({ panelShortcut: PANEL_SHORTCUT, captureShortcut: 'Ctrl+Option+K' });
+    for (const key of ['captureShortcut', 'captureTarget'] as const) {
+      expect(MAC_ONLY_SETTINGS.has(key)).toBe(true);
+      expect(settingOf(key)).toMatchObject({ group: 'desktop', helper: 'never' });
+    }
   });
 
   test('is the owner’s at this computer: no device, no helper, no session', () => {

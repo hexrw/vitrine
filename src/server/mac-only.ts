@@ -278,8 +278,10 @@ export const MAC_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof A
   // Calls of the owner's connected apps: nothing else holds them.
   'composioCallsPerHour',
   'composioCallsPerDay',
-  // Keys the desktop app takes from every program on this computer.
+  // Keys the desktop app takes from every program on this computer, and where a prompt typed there goes.
   'panelShortcut',
+  'captureShortcut',
+  'captureTarget',
   // Its notifications: who sends them, whether one can allow a command, what is read over a shoulder.
   'desktopNotifications',
   'notificationAnswers',

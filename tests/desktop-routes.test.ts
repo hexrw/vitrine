@@ -74,6 +74,7 @@ const NOTHING = {
   working: { total: 0, sessions: [] },
   resting: [],
   panelShortcut: null,
+  captureShortcut: 'Ctrl+Option+N',
   openAtLogin: false,
   notify: { on: true, answers: true, hide: false },
   work: 0,
