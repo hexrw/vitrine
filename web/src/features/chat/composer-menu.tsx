@@ -156,7 +156,7 @@ export function ComposerMenu({
           if (el && i === active) el.scrollIntoView({ block: 'nearest' });
         }}
         className={cn(
-          'flex min-w-0 cursor-pointer items-baseline gap-2 rounded-lg px-2 py-1.5 text-sm pointer-coarse:py-2.5',
+          'flex min-w-0 cursor-pointer items-baseline gap-2 rounded-md px-2 py-1.5 text-sm pointer-coarse:py-2.5',
           i === active ? 'bg-fill' : 'hover:bg-fill/50',
         )}
       >
@@ -187,7 +187,7 @@ export function ComposerMenu({
       data-composer-menu={token.kind}
       // The app's glass for what floats over content (app.css), as its menus have.
       data-slot="popover-content"
-      className="absolute inset-x-0 bottom-full z-20 mb-2 grid max-h-[min(18rem,50dvh)] grid-rows-[minmax(0,1fr)_auto] overflow-hidden rounded-lg border bg-popover text-popover-foreground shadow-lg"
+      className="absolute inset-x-0 bottom-full z-20 mb-2 grid max-h-[min(18rem,50dvh)] grid-rows-[minmax(0,1fr)_auto] overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-lg"
     >
       {choices === null ? (
         <p role="status" className="px-3 py-2 text-muted-foreground text-xs">

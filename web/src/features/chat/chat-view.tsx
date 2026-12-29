@@ -1005,7 +1005,7 @@ export default function ChatView({
                     : {})}
                   className={cn(
                     // The ring is drawn inside: the row clips what leaves it, and calls touch.
-                    'group/message relative min-w-0 scroll-mt-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
+                    'group/message relative min-w-0 scroll-mt-2 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
                     // The gap is this alone, not the last paragraph's margin over it too.
                     gapHolds(row) &&
                       'pointer-coarse:pb-[1.375rem] pointer-coarse:[&_.chat-prose>:last-child]:mb-0!',
@@ -1095,7 +1095,7 @@ export default function ChatView({
           {phone && <div aria-hidden="true" className="h-[var(--card-room,0px)]" />}
         </ConversationColumn>
       </div>
-      <div className="relative bg-card px-3 pt-2 pb-3 sm:px-6">
+      <div data-chat-foot="" className="relative bg-card px-3 pt-2 pb-3 sm:px-6">
         {/* The way back to the end floats above what stands at the box, out of its row: at a desk
             over the middle of the box, clear of the calls' durations, on a phone at the right. */}
         {showJump &&

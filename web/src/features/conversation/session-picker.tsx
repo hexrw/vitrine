@@ -44,7 +44,7 @@ export function SessionMenu({
       id={id}
       role="listbox"
       aria-label={label}
-      className="glass absolute bottom-full left-0 z-20 mb-2 max-h-72 w-[min(26rem,100%)] overflow-y-auto rounded-lg p-1 shadow-lg"
+      className="glass absolute bottom-full left-0 z-20 mb-2 max-h-72 w-[min(26rem,100%)] overflow-y-auto rounded-xl p-1 shadow-lg"
     >
       {matches.length === 0 ? (
         <p className="px-2 py-1.5 text-muted-foreground text-sm">{none}</p>
@@ -62,7 +62,7 @@ export function SessionMenu({
             }}
             onMouseEnter={() => onActive(i)}
             className={cn(
-              'cursor-default rounded-lg px-2 py-1.5 text-sm',
+              'cursor-default rounded-md px-2 py-1.5 text-sm',
               i === active && 'bg-tint text-tint-ink',
             )}
           >

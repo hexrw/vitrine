@@ -2306,3 +2306,18 @@ html:not([data-phone]) [data-chat-view] {
   --text-base: 0.9375rem;
   --chat-leading: 1.4375rem;
 }
+
+/*
+ * What waits on the owner over the message box: the foot of the chat turns to the frame's grey under
+ * it, so the card and the box stand off the conversation as two cards. The card's edge is stronger
+ * there, for 3:1 on the grey. Nothing moves as it comes or goes.
+ */
+[data-chat-foot]:has([data-card-tone="waiting"]) {
+  --waiting-edge: color-mix(in srgb, var(--mark-waiting) 80%, var(--input));
+  background: var(--glass);
+  box-shadow: 0 -1px 0 0 var(--glass-line);
+}
+/* On a phone the line that tells of it has the corner of the box under it. */
+html[data-phone] [data-card-line][data-variant][data-size] {
+  border-radius: 1rem;
+}

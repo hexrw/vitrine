@@ -141,6 +141,20 @@ describe('grouped pages and sheets', () => {
     expect(below).toEqual([]);
   });
 
+  test('the edge of what waits holds 3:1 on the grey under it and on its own card, in both themes', () => {
+    const share = Number(
+      /\[data-chat-foot\]:has\([^{]+\{\s*--waiting-edge: color-mix\(in srgb, var\(--mark-waiting\) (\d+)%, var\(--input\)\);/.exec(
+        APP_CSS,
+      )?.[1],
+    );
+    for (const t of [light, dark]) {
+      const edge = over(at(t, '--mark-waiting'), share / 100, at(t, '--input'));
+      for (const beside of ['--glass', '--glass-thick'] as const) {
+        expect(contrast(edge, at(t, beside))).toBeGreaterThanOrEqual(3);
+      }
+    }
+  });
+
   test('Back’s words, in the colour of links, on a bar and on a card, with every accent', () => {
     const below: string[] = [];
     for (const accent of ['blue', 'teal', 'pink', 'graphite']) {

@@ -358,7 +358,7 @@ export function CardSheet({
               '--card-sheet-bottom': `${covered}px`,
             } as CSSProperties
           }
-          className="gap-0 rounded-t-lg outline-none"
+          className="gap-0 rounded-t-2xl outline-none"
           onOpenAutoFocus={(event) => event.preventDefault()}
           onCloseAutoFocus={(event) => event.preventDefault()}
           // A tap on the conversation is the page's (above); anything else outside leaves it.
