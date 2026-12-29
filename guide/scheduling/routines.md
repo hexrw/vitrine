@@ -37,6 +37,10 @@ The sessions of older runs are archived by themselves, never removed: a routine 
 
 Its prompt may end with "archive yourself when you are done": the session then [archives itself](../sessions/archive-and-bring-back.md) once its turn has ended.
 
+## Held for your plan's limits
+
+When little of your plan's 5-hour window is left, a routine's session waits for the reset and runs then. Its details say "Held until 15:00: 12% of the 5-hour window is left, kept for you". **Run now** does not wait, nor does a routine that runs a command. How much is kept: [Plan limits](../usage/plan-limits.md).
+
 ## Proposed by a session
 
 Sessions and the helper may only propose a routine: it shows **Proposed by a session** with **Accept** and **Decline**. It runs only once you accept it.

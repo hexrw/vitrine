@@ -28,6 +28,10 @@ In the session's menu or the palette:
 - **Wake now with its note** types it now, whatever the caps. One in a branch starts the branch.
 - **Cancel the wake-up**.
 
+## When it waits for your plan's limits
+
+While little of your plan's 5-hour window is left, a wake-up waits for the reset: "Waits for your plan's limits until 15:00". **Wake now** does not wait. One that says "Stopped by the plan limit; carries on at 15:01" was made by Vitrine: [Carry on after a plan limit](after-a-plan-limit.md).
+
 ## When it cannot be delivered
 
 A cap reached, scheduling off, the Mac asleep for over a week, or the session open in another terminal: the wake-up waits for you, its note in the Inbox.

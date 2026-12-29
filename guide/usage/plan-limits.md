@@ -3,10 +3,26 @@ title: Plan limits and several accounts
 summary: How much of your Claude plan's 5-hour window and weekly limits is used, when they reset, and figures for more than one account.
 section: Usage and limits
 order: 1120
-keywords: [plan limits, limits, usage limit, 5 hour window, weekly limit, rate limit, quota, reset, max plan, accounts, several accounts, switch account]
+keywords: [plan limits, limits, forecast, when does my limit run out, at this rate, even pace, ahead of pace, keep a share, held, vitrine usage, usage limit, 5 hour window, weekly limit, rate limit, quota, reset, max plan, accounts, several accounts, switch account]
 ---
 
 The **Usage** page shows **Plan limits**: how much of your plan's **5-hour window**, its **Weekly, all models** limit and each model's weekly limit is used, and when each resets. It stands beside what the spend went to, or under it in a narrow window. A reading more than five hours old is one line with its age and the weekly share, unless a limit in it is near: press **Plan limits** to open it.
+
+## When a limit runs out
+
+The mark on each bar shows where an even use would stand by now: a bar past its mark runs ahead. Under it stands what the window comes to at this rate: "At this rate spent at 14:20, 50 min before it resets", or that it lasts to the reset. For the week it also says how many points you are ahead of or behind an even pace. Nothing is said early in a window, or from a reading more than an hour old (a day for the week).
+
+With more than one account, a line on top says the same for all of them together. The mark in the sidebar shows the percent once a window is near its limit, or once half of it is used and it runs out before its reset.
+
+`vitrine usage` prints all of this in a terminal. A session is told in one line when use runs ahead, so that it spends less (**Tell sessions when use runs ahead**, on).
+
+## Work that waits so the rest stays yours
+
+Once 85% of the 5-hour window is used on every account Vitrine knows, work that starts by itself waits for the reset and runs then: routines, wake-ups, and sessions that another session starts. The Inbox says so once, with the time. What you start yourself never waits, **Run now** and **Wake now** included.
+
+Settings, **Scheduling** has the share (**Keep the rest of the 5-hour window for me from**; 0 turns it off) and, off by default, **Hold it too when the week is ahead by**.
+
+A session that a limit stopped can go on by itself: [Carry on after a plan limit](../scheduling/after-a-plan-limit.md).
 
 ## Where the figures come from
 

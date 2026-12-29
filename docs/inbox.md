@@ -46,6 +46,7 @@ Stored in `notifications` (migration 19):
 | `routine-paused` | `resume` | It is paused by the failures this one tells of |
 | `routine-proposed` | `accept`, `decline` | It is still proposed |
 | `wake-held` | `wake` | The wake-up is held, and Vitrine runs its session |
+| `plan-held` | `wake` | Its wake-up is still open (a routine's has none here: Run now is on its page) |
 | `after-sleep` | `carryOn` | A stop of that session is held; the newest one's id |
 
 Each is a route of its own with its own checks (`ACT_ROUTES` in `src/server/inbox-routes.ts`), which refuses what is settled meanwhile. A paired device gets only the acts whose route it may use; with none left there is no `acts`, since an empty list would say settled. One that stands for several has none: each of those has its own. No permission, plan or question is answered from the Inbox.
@@ -82,6 +83,7 @@ Each is a route of its own with its own checks (`ACT_ROUTES` in `src/server/inbo
 | Kind | Over when |
 |---|---|
 | `reminder-due`, `wake-held`, `after-sleep` | Its entry is no longer held |
+| `plan-held` | Its entry ran or was cancelled |
 | `routine-proposed`, `routine-paused` | The routine is no longer proposed; no longer paused by those failures |
 | `routine-missed` | The routine has a newer run |
 | `routine-waiting` | The run waits no more |
@@ -180,6 +182,7 @@ The body is an `InboxSend` (`title`, `body`, `kind`, `severity`, `key`, `about`,
 | `remote-device` | Paired devices | notice | yes | `tell` in `src/server/remote/routes.ts`: a device was revoked, from Settings, by another device or by itself; a link with a computer ended (`src/server/link/pair.ts`) |
 | `heavy-use` | Heavy use | notice at the first step, warning above | yes | `checkHeavy` in `src/core/heavy.ts`: a session working now, or one of its subagents, reached a step of its usual cost ([usage.md](usage.md)); one per session and day (`heavy-use:<session>:<day>`), raised again on each sweep that passes a step and rewritten from every flag of the session, its own first; only while a page is open, every minute. Its test is in `tests/heavy.test.ts` |
 | `plan-limit` | Plan limit | warning | yes | `src/server/limits.ts`: a window of the plan's limits reached `planLimitsWarnAt`, or Claude Code warned or refused on a run Vitrine made ([usage.md](usage.md), "Plan limits"); once per account, window and reset (`plan-limit:<account>:<window>:<reset>`); a refusal after the warning folds into it. Its test is in `tests/limits.test.ts` |
+| `plan-held` | Waits for the plan’s limits | info | yes | The scheduler (`src/server/scheduler.ts`, `routine-runner.ts`): a wake-up, a routine's run or a session another one starts waits so that some of the 5-hour window stays the owner's, once per piece of work, with the time it runs; and `limit-carry-on.ts`: a plan limit stopped a session again within an hour of carrying on, or did not say when it resets ([scheduling.md](scheduling.md#the-plans-share-kept-for-you)) |
 
 ### Finished work
 

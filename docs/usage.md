@@ -1,6 +1,6 @@
 # Usage
 
-What Vitrine keeps of the owner's Claude usage, how it prices it, how it notices a session (or one subagent) that uses far more than the owner's sessions usually do, and how much of the plan's limits is used. The code: `src/core/prices.ts` (the price table), `extract.ts` (what a transcript says), `history.ts` (what is stored), `spend.ts` (reading it back, priced), `usage-tail.ts` (a working session's unread end), `heavy.ts` (the flag), `src/core/agent/limits.ts` and `src/server/limits.ts` (the plan's limits), `src/server/usage-routes.ts`, the Usage page in `web/src/features/usage/`.
+What Vitrine keeps of the owner's Claude usage, how it prices it, how it notices a session (or one subagent) that uses far more than the owner's sessions usually do, and how much of the plan's limits is used. The code: `src/core/prices.ts` (the price table), `extract.ts` (what a transcript says), `history.ts` (what is stored), `spend.ts` (reading it back, priced), `usage-tail.ts` (a working session's unread end), `heavy.ts` (the flag), `src/core/agent/limits.ts` and `src/server/limits.ts` (the plan's limits), `src/shared/plan-forecast.ts` (when they run out), `src/server/usage-routes.ts`, the Usage page in `web/src/features/usage/`.
 
 ## What is collected, and from where
 
@@ -22,7 +22,7 @@ Everything comes from Claude Code's transcripts (`<claude dir>/projects/**/<sess
 
 **Cache writes after the cache expired** (`cache_rewrite`): the cache writes of a reply that came longer after the transcript's previous reply than the lifetime that reply's writes had (an hour when it wrote one-hour entries, else five minutes). That is the context written again because the cache had gone: a session left waiting past its cache's life, or a subagent whose tools ran longer than five minutes. It is measured from line times, so it is close, not exact.
 
-Claude Code also writes `cost-state` lines (its own cost estimate per process) and, on a reply a limit refused, `quotaLimits` (which window, when it resets). Neither is used: the first is per process and resets with `/clear`, the second says only that a limit was hit.
+Claude Code also writes `cost-state` lines (its own cost estimate per process) and, on a reply a limit refused, `quotaLimits` (which window, when it resets). The first is not used: it is per process and resets with `/clear`. The second is how a session a limit stopped is known ([scheduling.md](scheduling.md#after-a-plan-limit)).
 
 ## What is stored
 
@@ -118,6 +118,22 @@ The latest read of each account is kept in memory and in one row of `settings` (
 
 **Warnings.** A window at `planLimitsWarnAt` or past it, or one Claude Code warned or refused on, raises one Inbox notification (kind `plan-limit`, key `plan-limit:<account>:<window>:<reset>`), "Plan limit: the 5-hour window is at 92%, resets at 14:00"; with more than one account known it names the account: "Plan limit, ad…@example.com: …". A refusal after the warning folds into it as "is used up". Once per account, window and reset period. An account that is not active raises none from an old reading; only a fresh one (under 15 minutes) from the accounts file can.
 
+### The forecast
+
+`src/shared/plan-forecast.ts`, plain functions shared by the server, the command, the hooks and the page; `tests/plan-forecast.test.ts` has the table.
+
+- **The readings.** Beside each window's latest figure the kept row holds a few of its readings (`series`, by account and window: `addReading`), the last hour's for the 5-hour window and the last day's for a week, thinned to about 30. A reset (its time moved by more than 15 minutes) or a figure that went down begins them anew.
+- **The pace.** The share of the window's time gone against the share used, as of the reading: `even` and `ahead`, in points.
+- **The rate.** From the readings once they span 15 minutes (5-hour window) or 20 hours (a week: an afternoon alone would say a week is gone by Wednesday); else the window's average since it began. None with under 5% of the window gone and under 10% used, and none from a last reading older than an hour (a day for a week).
+- **What it says** (`says`): `spent`; `runs-out` with `emptyAt`; `lasts`; `early` when there is no rate.
+- **Several accounts together** (`forecastTogether`, 5-hour windows and weeks): what all of them have left, at the highest rate known (one account is used at a time, so never the sum), against the first reset that gives any of it back.
+
+`GET /api/usage/limits` carries it as `accounts[].windows[].forecast` and `together`; `limits` stays as read.
+
+### What a session is told
+
+The prompt hook adds one line when use runs ahead (`src/hooks/limits.ts`): the 5-hour window runs out before its reset, or the week does or is 5 points or more ahead of an even pace; with several accounts, the same of all of them together. Once per session, window and period (a claim in the session's hook state). `planLimitsTell` off: never. It reads what is kept and asks nobody.
+
 **The routes.** `GET /api/usage/limits` returns `PlanLimitsResponse`: the active account's latest limits however old (`limits`), every account's (`accounts`: key, label, active, readAt, plan, windows, source), why none, when the last read was tried and when the next may run; `?refresh=1` is the owner's Refresh. Without it nothing is read from Claude Code; the accounts file is looked at when a minute has passed. `POST /api/usage/limits/forget` with `{account}` forgets an account that is not the active one (403 from another machine, 409 for the active one, 404 for one not known).
 
 ## Where it shows
@@ -126,9 +142,10 @@ The latest read of each account is kept in memory and in one row of `settings` (
 - **A flagged session**: a mark with the factor ("4x usual") on its board card and its row in the Sessions list; on its page and its terminal, a notice with the figures and the reasons in words, linking to its part of the Usage page.
 - **The Activity panel**, State section, Context group: the session's usage so far and its subagents' part.
 - **The Inbox**: kinds `heavy-use` and `plan-limit`, on by default.
-- **The sidebar's Usage entry and the heavy-use notice**: the active account's highest window's percent once it is at `planLimitsWarnAt` or past it.
+- **The sidebar's Usage entry and the heavy-use notice**: the active account's highest window's percent once it is at `planLimitsWarnAt` or past it. The sidebar's also once half of a window is used and it runs out before its reset (`limitsMark`).
+- **`vitrine usage`** (`src/cli/usage.ts`): each account's windows with their forecast, all together, and whether work that starts by itself waits; `--json` names accounts by their label, never by the key (the whole e-mail).
 - **`vitrine doctor`**: a `limits` line, read when and the highest window, or why they are not known; with several accounts, how many and a line per account (label, age, highest window); a line when the accounts file is not used and why.
-- **The helper**: `usage_summary` (a period: today, yesterday, this week, the last 7 days, this month, the last 30 days, or from-to) and `usage_now` (sessions working now against usual).
+- **The helper**: `usage_summary` (a period: today, yesterday, this week, the last 7 days, this month, the last 30 days, or from-to) and `usage_now` (sessions working now against usual, and the plan's limits as `vitrine usage` prints them).
 
 ## Settings (group Usage)
 
@@ -142,11 +159,12 @@ The latest read of each account is kept in memory and in one row of `settings` (
 | `planLimits` | true | read the plan's limits on turns Vitrine runs anyway |
 | `planLimitsRefresh` | false | also read them by themselves every 10 minutes while a page is open |
 | `planLimitsWarnAt` | 90 | percent from which a window is near its limit; 0 only Claude Code's own warning |
+| `planLimitsTell` | true | sessions are told in a line when use runs ahead, once per period |
 | `planLimitsAccountsFile` | empty (off) | an account switcher's cache file with every account's limits, an absolute path or one starting with `~` |
 
 ## What cannot be known
 
-- **The plan's limits from transcripts or hooks.** Transcripts never hold them (a reply refused at a limit carries only `quotaLimits`: which window, when it resets) and hooks do not get them; they come from the Agent SDK (Plan limits, above). Only the login Claude Code uses on this machine is read: other accounts, and use on other machines between two reads, show only in the next read's figures.
+- **The plan's limits from transcripts or hooks.** Transcripts never hold the share used (a reply refused at a limit carries only `quotaLimits`: which window, when it resets; the reading is then set to spent, `PlanLimitsService.stopped`) and hooks do not get them; they come from the Agent SDK (Plan limits, above). Only the login Claude Code uses on this machine is read: other accounts, and use on other machines between two reads, show only in the next read's figures.
 - What was paid: on a subscription nothing per token; with an API key, discounts and batch prices the transcript does not show.
 - Requests the transcripts do not record: the compaction's own summary, the classifier's and the helper's runs outside a session (the helper keeps its own cost), other machines' sessions.
 - Cache expiry is told from line times, not the provider's: an entry evicted early, or a lifetime changed between requests, is not seen.
