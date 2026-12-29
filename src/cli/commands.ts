@@ -24,6 +24,7 @@ import { REMIND } from './remind.ts';
 import { ROUTINE } from './routine.ts';
 import { SECTION_COMMANDS } from './sections.ts';
 import { SESSION } from './session.ts';
+import { sessionMoveCommand } from './session-move.ts';
 import { SETTINGS_COMMANDS } from './settings.ts';
 import { SLOT } from './slot.ts';
 import { SUGGEST } from './suggest.ts';
@@ -50,13 +51,13 @@ const ORDER = [
   'mail boxes', 'mail folders', 'mail list', 'mail search', 'mail read', 'mail code', 'mail link',
   'master status', 'master on', 'master off',
   'session list', 'session new', 'session attach', 'session prompt', 'session keys',
-  'session wait', 'session read', 'session stop', 'session sleep', 'session archive', 'session unarchive', 'session switch', 'session branch', 'session ask', 'session wake', 'session rename', 'session rm',
+  'session wait', 'session read', 'session stop', 'session sleep', 'session archive', 'session unarchive', 'session switch', 'session branch', 'session move', 'session ask', 'session wake', 'session rename', 'session rm',
   'session import-herdr', 'session daemon',
 ];
 // biome-ignore format: a list
 export const COMMANDS: CommandSpec[] = [
   ...PUBLISH, ...CAPTURE, ...BATCH, ...RECORDS, ...ACTIONS, ...NOTIFY, ...ADMIN, ...HOOK, ...SLOT,
-  ...SESSION, ...SETTINGS_COMMANDS, ...CONNECTIONS_COMMANDS, ...COMPACT, ...SECTION_COMMANDS, ...ICON, ...WAKE, ...REMIND, ...ROUTINE, ...MCP, ...SUGGEST, ...MASTER, ...VAULT, ...MAIL, ...UPDATE, ...UNINSTALL,
+  ...SESSION, sessionMoveCommand, ...SETTINGS_COMMANDS, ...CONNECTIONS_COMMANDS, ...COMPACT, ...SECTION_COMMANDS, ...ICON, ...WAKE, ...REMIND, ...ROUTINE, ...MCP, ...SUGGEST, ...MASTER, ...VAULT, ...MAIL, ...UPDATE, ...UNINSTALL,
   ...GUIDE, ...PRESENCE,
   ...accessCommands(() => COMMANDS),
 ].sort(

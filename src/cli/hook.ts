@@ -71,7 +71,9 @@ import {
 import { type Db, open } from '../core/db.ts';
 import { getHosted, nestedSession, reportHostedSession, TERMINAL_ENV } from '../core/hosted.ts';
 import { chosenIcon } from '../core/icon-store.ts';
+import { raiseQuietly } from '../core/inbox.ts';
 import { MASTER_CLAIMED_NOTE, MASTER_NOTE, matchSend } from '../core/master-sends.ts';
+import { movedOf, noteStarted, signpostOf } from '../core/moves.ts';
 import { claudeDir, dbPath, homeDir, listenHost, listenPort } from '../core/paths.ts';
 import { listRecords } from '../core/records.ts';
 import * as t from '../core/schema.ts';
@@ -498,6 +500,11 @@ async function sessionStart(data: Data): Promise<string | null> {
   const terminal = process.env[TERMINAL_ENV];
   const previousId = terminal ? (getHosted(db, terminal)?.claudeSessionId ?? null) : null;
   const moved = terminal && !(await nested()) ? await reportHostedSession(db, sid) : false;
+  // It was moved here and starts for the first time: this is how it has arrived. Or it has moved
+  // away, and somebody resumed what stayed here.
+  noteStarted(db, sid, str(data.cwd));
+  const away = signpostOf(db, sid) && !(await nested()) ? resumedHere(db, sid) : null;
+  if (away) return away;
   // A branch (Claude Code's fork) names the session it was copied from.
   if (data.source === 'fork') noteFork(db, sid, data, moved ? previousId : null);
   const built = getSession(db, sid)?.taskType ? buildCard(db, sid) : null;
@@ -511,6 +518,25 @@ async function sessionStart(data: Data): Promise<string | null> {
   if (!said || (await nested())) return null;
   if (sections) noteTold(db, sid, str(data.cwd), sections.ids);
   return said;
+}
+
+/** The session lives on another computer: told here, and once a day in the Inbox. */
+function resumedHere(db: Db, sid: string): string | null {
+  const moved = movedOf(db, sid);
+  if (!moved) return null;
+  const where = moved.url ? ` (${moved.url})` : '';
+  raiseQuietly(db, {
+    kind: 'remote-access',
+    title: `Resumed here, though it has moved to ${moved.computer.name}`,
+    body: `${moved.words}. What is written to the copy that stayed here does not reach it: end it here and go on there${where}.`,
+    about: { type: 'page', id: 'computers' },
+    key: `remote-access moved ${sid}`,
+  });
+  return (
+    `Vitrine: this session is not here any more. ${moved.words}${where}, with its work. What is ` +
+    'done in this copy does not reach it, and it cannot be moved back once both went on. Tell the ' +
+    'person so before doing anything else.'
+  );
 }
 
 /** Records what a forked session was branched from (src/core/session-links.ts). */

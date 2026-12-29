@@ -21,8 +21,8 @@ import { covers, macOnlyRoute, matches, pathForms, type RouteRule } from './mac-
 
 export { LINK_PAIR, LINK_PREFIX } from './link/paths.ts';
 
-/** The wire's own: from which level on, a method and a path, both exactly. */
-export const COMPUTER_MAY: readonly (readonly [ComputerLevel, string, string])[] = [
+/** The wire's own: from which level on, and a route by its method and the path it is registered under. */
+export const COMPUTER_MAY: readonly (readonly [ComputerLevel, ...RouteRule])[] = [
   ['look', 'GET', `${LINK_PREFIX}/board`],
   ['look', 'GET', `${LINK_PREFIX}/events`],
   // What waits for the person here: the numbers alone at `look` (link/mine.ts).
@@ -36,6 +36,16 @@ export const COMPUTER_MAY: readonly (readonly [ComputerLevel, string, string])[]
   ['work', 'POST', `${LINK_PREFIX}/shared`],
   // Ending the link from the other side: only ever takes away.
   ['look', 'POST', `${LINK_PREFIX}/forget`],
+  // A session moved here starts here, with this computer's start options or tighter (move/in.ts).
+  // What the folder and the id would find here is said at the same level, to nobody below it.
+  ['host', 'POST', `${LINK_PREFIX}/moves/facts`],
+  ['host', 'POST', `${LINK_PREFIX}/moves`],
+  ['host', 'GET', `${LINK_PREFIX}/moves/:id`],
+  ['host', 'PUT', `${LINK_PREFIX}/moves/:id/parts/:name`],
+  ['host', 'POST', `${LINK_PREFIX}/moves/:id/unpack`],
+  ['host', 'POST', `${LINK_PREFIX}/moves/:id/start`],
+  ['host', 'POST', `${LINK_PREFIX}/moves/:id/arrived`],
+  ['host', 'POST', `${LINK_PREFIX}/moves/:id/cancel`],
 ];
 
 /** From which level on a computer reaches a route here, or never. */
@@ -362,6 +372,9 @@ export const RELAY_MAY: readonly RelayRow[] = [
       ['GET', '/api/suggestions'],
       ['POST', '/api/suggestions/:id/withdraw'],
       ['POST', '/api/inbox'],
+      // A session goes from the computer it is on to one that is linked with that one: a third.
+      ['all', `${CARD}/move`],
+      ['all', `${CARD}/move/*`],
       ['PUT', `${HOSTED}/order`],
       ['writes', `${HOSTED}/groups`],
       ['writes', `${HOSTED}/groups/*`],
@@ -422,6 +435,8 @@ export function computerMay(level: ComputerLevel | null, method: string, path: s
   const target = relayTarget(path);
   if (target !== null) return relayMay(level, method, target);
   return COMPUTER_MAY.some(
-    ([from, how, what]) => how === method && what === path && reaches(level, from),
+    // In this one spelling: any other names none.
+    ([from, how, what]) =>
+      how === method && matches([how, what], method, path) && reaches(level, from),
   );
 }

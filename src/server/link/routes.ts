@@ -22,6 +22,8 @@ import type {
 import type { ChangeHub } from '../app.ts';
 import { LINK_PAIR, LINK_PREFIX } from '../computer-may.ts';
 import { callerOf } from '../gate.ts';
+import type { MoveIn } from '../move/in.ts';
+import { linkMoves } from '../move/routes.ts';
 import type { LinkBoard } from './board.ts';
 import type { LinkMine } from './mine.ts';
 import { type LineMode, WAITS } from './modes.ts';
@@ -53,6 +55,8 @@ export interface LinkRoutesOptions {
   self: Pick<Self, 'presence'>;
   /** A linked computer opened its stream: it is there, and may be tried from here. */
   arrived?: (computer: string) => void;
+  /** Sessions that move here (src/server/move/). */
+  moves?: MoveIn;
   /** Tests make them short. */
   pingMs?: number;
   waitsEveryMs?: number;
@@ -68,6 +72,7 @@ export function linkApp({
   pairing,
   self,
   arrived,
+  moves,
   pingMs,
   waitsEveryMs,
   now = Date.now,
@@ -247,6 +252,8 @@ export function linkApp({
     pairing.forgotten(computer);
     return c.json({ ok: true });
   });
+
+  if (moves) linkMoves(app, { db, moves, linked });
 
   return app;
 }

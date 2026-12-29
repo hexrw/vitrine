@@ -227,6 +227,13 @@ describe('the table', () => {
       'POST /api/link/key',
       'POST /api/link/forget',
       'POST /api/link/shared',
+      'POST /api/link/moves/facts',
+      'POST /api/link/moves',
+      'PUT /api/link/moves/:id/parts/:name',
+      'POST /api/link/moves/:id/unpack',
+      'POST /api/link/moves/:id/start',
+      'POST /api/link/moves/:id/arrived',
+      'POST /api/link/moves/:id/cancel',
       // Each route behind it has its own answer, by the computer's level (computer-may.ts).
       'writes /api/link/relay/*',
     ]);

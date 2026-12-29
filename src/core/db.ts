@@ -847,6 +847,19 @@ export const MIGRATIONS: readonly Migration[] = [
    CREATE TABLE IF NOT EXISTS shared_seen (
      computer_id TEXT PRIMARY KEY REFERENCES computers (id), got INTEGER NOT NULL DEFAULT 0,
      sent INTEGER NOT NULL DEFAULT 0, level TEXT NOT NULL DEFAULT 'look');`,
+  // Moves of a session between two linked computers (src/core/moves.ts), one row on each: how far
+  // it is, written before each step is done, and on the computer it left the way to it (`post`).
+  // A table of its own; a daemon from before it lets a session wake that is on its way.
+  `CREATE TABLE IF NOT EXISTS moves (
+     id TEXT PRIMARY KEY, session_id TEXT NOT NULL, computer_id TEXT NOT NULL,
+     computer_name TEXT NOT NULL DEFAULT '', direction TEXT NOT NULL DEFAULT 'out',
+     count INTEGER NOT NULL DEFAULT 1, state TEXT NOT NULL DEFAULT 'going',
+     step INTEGER NOT NULL DEFAULT 1, there TEXT, why TEXT,
+     started_at INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL DEFAULT 0,
+     asked TEXT NOT NULL DEFAULT '{}', pack TEXT, arrival TEXT,
+     sent_bytes INTEGER NOT NULL DEFAULT 0, all_bytes INTEGER NOT NULL DEFAULT 0,
+     post TEXT, kept TEXT, owed INTEGER NOT NULL DEFAULT 0);
+   CREATE INDEX IF NOT EXISTS moves_session ON moves (session_id);`,
 ];
 
 /** routines' column of its run options, added when missing. */

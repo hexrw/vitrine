@@ -61,6 +61,7 @@ import { givenTitleOf, givenTitles } from './given-titles.ts';
 import { iconField } from './icon-store.ts';
 import { sessionInboxMarks } from './inbox.ts';
 import { imageSize, imageThumbnail, videoDuration, videoPoster } from './media.ts';
+import { notShown } from './moves.ts';
 import { filesDir, HOST } from './paths.ts';
 import { taskProgress } from './plan.ts';
 import { openCounts, openQuestionCounts } from './records.ts';
@@ -966,12 +967,15 @@ export function listSessions(db: Db, { ids }: { ids?: string[] } = {}): SessionC
   const progress = part('tasks', () => taskProgress(db, ids));
   const decided = part('decisions', () => decisionCounts(db, ids));
   const activity = (card: SessionCard) => Math.max(card.updatedAt ?? 0, card.lastItemAt);
+  // One that has moved to another computer is on that one's board. Named, it is still read.
+  const elsewhere: ReadonlySet<string> = ids ? new Set() : notShown(db);
   const rows = part('session rows', () =>
     db
       .select()
       .from(t.sessions)
       .where(ids ? inArray(t.sessions.id, ids) : undefined)
-      .all(),
+      .all()
+      .filter((row) => !elsewhere.has(row.id)),
   );
   const needs = part('what waits', () =>
     needsBriefs(

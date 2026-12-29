@@ -17,6 +17,7 @@ import { and, eq, inArray, isNull, ne, or } from 'drizzle-orm';
 import type { SessionStatus } from '../shared/types.ts';
 import { atomic, type Db } from './db.ts';
 import { KeptFiles } from './kept-file.ts';
+import { leftOut } from './moves.ts';
 import {
   claudeDir,
   HELPER_FOLDER,
@@ -420,6 +421,8 @@ function withoutAsks(db: Db, live: Map<string, LiveRecord>): Map<string, LiveRec
     .where(inArray(t.sessionAsks.id, [...live.keys()]))
     .all();
   for (const { id } of asks) live.delete(id);
+  // One that has moved away, resumed here by hand, or one that has not arrived yet (moves.ts).
+  for (const id of leftOut(db)) live.delete(id);
   return live;
 }
 
@@ -587,6 +590,7 @@ export function importHistory(
   }
   let added = 0;
   atomic(db, () => {
+    const elsewhere = leftOut(db);
     for (const path of paths) {
       let mtime: number;
       let size: number;
@@ -599,6 +603,8 @@ export function importHistory(
       }
       if (mtime < cutoff || seen.get(path) === `${Math.trunc(mtime)}:${size}`) continue;
       const id = basename(path, extname(path));
+      // Its transcript stays when a session moves away: it counts where the session is.
+      if (elsewhere.has(id)) continue;
       const info = scanTranscript(path);
       const record = { path, mtime: Math.trunc(mtime), size };
       db.insert(t.historyFiles)

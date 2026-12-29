@@ -48,6 +48,7 @@ const EACH_TIME: ReadonlySet<string> = new Set([
   '/api/computers',
   '/api/computers/code',
   '/api/computers/:id/level',
+  '/api/sessions/:id/move',
   '/api/inbox/read',
   '/api/inbox/dismiss',
   '/api/inbox/restore',

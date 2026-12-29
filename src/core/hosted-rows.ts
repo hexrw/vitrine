@@ -15,6 +15,7 @@ import type { Db } from './db.ts';
 import { deriveTicket } from './derive.ts';
 import { withSdkStatus } from './hosted.ts';
 import { iconField } from './icon-store.ts';
+import { withMoves } from './moves.ts';
 import { HOST } from './paths.ts';
 import { type Location, locate, throwawayFolder } from './projects.ts';
 import { type SessionRefs, sessionRefs, toProjectRef } from './refs.ts';
@@ -134,10 +135,11 @@ function startOf(prompt: string | null | undefined): string | null {
  */
 export function withBoardFacts(
   db: Db,
-  given: readonly HostedSession[],
+  all: readonly HostedSession[],
   now = Date.now(),
   live: LiveSessions = readLive,
 ): HostedSession[] {
+  const given = part('moves', () => withMoves(db, all));
   const sessions = part('threads', () =>
     withThreads(db, withArchivedFrom(db, withSelfReasons(db, given.map(withSdkStatus)))),
   );

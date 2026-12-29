@@ -203,6 +203,64 @@ On the terminal bridge (the terminal token).
 
 **A list of this computer's sessions** takes them from `useComputerRows(ready)`, with the choices of a filter by computer; both are empty while none is linked. `ready` is true once the list's own sessions stand, so the first load asks nothing of it.
 
+## Moving a session
+
+A session goes to a linked computer whole: it stops here, its conversation, its folder's work and its page go over the link, and it starts there under the same id. Here a signpost stays. `src/server/move/` does it; the packing, the rules and the words are `src/core/move/`.
+
+| File | What it does |
+|---|---|
+| `src/core/moves.ts` | The rows (table `moves`, one on each computer) and what everything else asks of them: `leftOut`, `notShown`, `wakeRefusal`, `signpostOf`, and the start hook's word (`noteStarted`) |
+| `src/server/move/facts.ts` | Step 0: what this computer knows of a session it would send, and what it says to one that wants to send it one |
+| `src/server/move/out.ts` | The computer a session leaves: the steps, their undo, the switch |
+| `src/server/move/in.ts` | The computer it goes to: the parts as they come, the unpack, the start, the undo |
+| `src/server/move/far.ts` | What the first asks of the second |
+| `src/server/move/words.ts` | What the two say to each other, and the checks of it |
+| `src/server/move/routes.ts` | The page's routes and the link's |
+| `src/cli/session-move.ts` | `vitrine session move` |
+
+**The steps.** Each is in the move's row before it is done, so a restart goes on or takes it back: 1 stop, 2 to 4 pack the conversation, the work and the records, 5 send, 6 unpack there, 7 start there, 8 switch, 9 tidy. A step that fails takes back what was done, and the session wakes here if it ran. While it is sent, a computer that cannot be reached is waited for up to a day.
+
+- **Awake in one place.** The session daemon asks `wakeRefusal` before every start: "Moving to office-server", or "Moved to office-server on 3 January: open it there". A daemon from before that check has no `moves` in its features, and then nothing is moved until it is restarted.
+- **It has arrived** when Claude Code's start hook reports its id in its new folder. The hook writes that itself, and a cancel and that word exclude each other in one update. Where the hooks are not installed, a session that runs and says how it is for 10 seconds counts as well. A trust question for the folder is the person's to answer there, and is waited for.
+- **Cancel** works until it has arrived. When the other computer does not say whether it has, the session may be kept here (`keep`): the copy there is put aside as soon as that computer is reached.
+- **The switch** writes the signpost and drops what was read of the transcript in one transaction. The transcript stays, and no importer reads it: usage is counted where the session is.
+- **What arrives** lies in `<data>/moves/<id>/` (0700) until it is over: at most 10 GB, with twice that free on the disk. A part comes in pieces of 4 MB, each put after what is there, and is checked against its SHA-256 when it is whole.
+- **The repository** there is found by its origin, among the known projects and sessions and beside them. One that is missing is not cloned: the plan says so.
+- **Moved back**, it takes its old folder again when that is as it was left. Resumed by hand where it left, it is told so by the start hook, and the Inbox says it.
+
+The page's routes, with the terminal token like the other session routes:
+
+| Route | Body | Answer |
+|---|---|---|
+| `GET /api/sessions/:id/move` | | `SessionMoveResponse`: the move under way or the last one, and the signpost |
+| `GET /api/sessions/:id/move?to=<computer>&folder=&take=` | | The same with `plan`: what a move would do. Changes nothing |
+| `POST /api/sessions/:id/move` | `SessionMoveRequest` | The same; 409 `SessionMoveRefusal` with the plan when something is in the way |
+| `POST /api/sessions/:id/move/cancel`, `.../keep` | | The same; 409 when it is too late |
+
+They are the owner's: from the page, a paired device or their own shell. A Claude Code session is refused for itself and for any other, reads too, and a linked computer at every level. A device takes no `.env` along. Every other route of a session that has moved answers 410 with `SessionMovedAnswer`.
+
+The link's routes, each at level Host alone: `POST /api/link/moves/facts` (step 0), `POST /api/link/moves` (open), `GET .../:id` (how far it is), `PUT .../:id/parts/:name?at=<byte>` (one piece), `POST .../:id/unpack`, `/start`, `/arrived` (the signpost stands), `/cancel`. The slow ones answer at once and are asked again.
+
+### The core
+
+`src/core/move/` packs a session on the computer it leaves and unpacks it on the one it goes to, as functions over folders and a store.
+
+| File | What it does |
+|---|---|
+| `plan.ts` | What stands in the way, goes, stays and is lost, from facts of both computers (`planMove`); the nine steps as functions over one record (`nextAct`, `stepDone`, `stepFailed`, `cancelMove`, `otherSaid`, `keepHere`); the signpost's shape. Pure |
+| `conversation.ts` | Claude Code's file of the conversation and the `<id>/` folder beside it, byte for byte, into the project folder of the new folder; that folder's name (`projectFolderName`), for a path over 200 characters too |
+| `git.ts` | Commits no remote has, the index and the files in one bundle; put back as uncommitted work. Nothing is pushed |
+| `folder.ts` | A folder in no repository, as an archive up to 1 GB, never a home folder |
+| `records.ts` | The word for each column that names a session (`MOVE_COLUMNS`), the rows that go as one JSON document, their import in one transaction |
+| `parts.ts` | A part and its SHA-256, trees of files in a tar, `MoveError` and its codes |
+| `pack.ts` | All of it together: `packSession`, `placeSession`, `unpackSession`, `undoSession`, `settleSession`, `tidySession` |
+
+- **Placed first, then done.** `placeSession` works out every path, branch and replaced file and refuses what cannot go there. Its answer is plain data, to be written down before `unpackSession` begins; `undoSession` needs that alone, however far the unpack got, and does no harm twice.
+- **Nothing written since is deleted.** An undo leaves a worktree somebody has worked in, and keeps a conversation that went on, and says where (`kept`).
+- **Awake in one place.** Once the start on the other computer was asked for, only its word lets the session wake here again (`mayWakeHere`).
+- **A new column that names a session** needs its word in `MOVE_COLUMNS` beside its rule in `SESSION_COLUMNS`; `tests/move-records.test.ts` fails without it. A table of the word `goes` is exported by that word alone, so look at what its rows hold: nothing secret may go.
+- **Usage is counted once.** What is read from the transcript is read again on the other computer and dropped here by `leaveRecords`, in the transaction that writes the signpost.
+
 ## Two on one machine
 
 For a test, or a look: two data folders, two Claude Code folders, two ports, and `VITRINE_LINK_LOOPBACK=1` on both, which lets a link go over plain http to `127.0.0.1` and lets a code be made with remote access off. No install sets it.
@@ -214,8 +272,8 @@ VITRINE_LINK_LOOPBACK=1 VITRINE_COMPUTER_NAME=Second VITRINE_HOME=/tmp/second \
 
 ## Tests
 
-`tests/computer.test.ts`, `tests/computers.test.ts` (the id, the keys, the level, the record), `tests/computer-keys.test.ts` (the weekly change), `tests/computer-may.test.ts` (each row of the table), `tests/link-relay.test.ts`, `tests/link-door.test.ts`, `tests/link-terminal.test.ts` (acting from here, each side by itself), `tests/gate.test.ts` (the check, every route), `tests/link-pairing.test.ts` (linking and ending, both sides in one process), `tests/link-board.test.ts` (the rows), `tests/link-client.test.ts` (the lines), `tests/link-modes.test.ts` (their modes, who is told that something waits), `tests/link-mine.test.ts` (what waits, as it is answered and as it is believed), `tests/shared-rows.test.ts` (two stores changed apart and joined in both orders, a clock an hour wrong, what is never copied), `tests/link-shared.test.ts` (the exchange), `tests/link-notices.test.ts` (who tells the person, by a table), `tests/computer-routes.test.ts` (the page's routes), `tests/link.test.ts` (two processes), `tests/e2e/computers.e2e.ts` (two servers, two browsers; the second case through Settings), `web/src/lib/computers.test.ts` (the states, the rows, the filter, a shown code).
+`tests/computer.test.ts`, `tests/computers.test.ts` (the id, the keys, the level, the record), `tests/computer-keys.test.ts` (the weekly change), `tests/computer-may.test.ts` (each row of the table), `tests/link-relay.test.ts`, `tests/link-door.test.ts`, `tests/link-terminal.test.ts` (acting from here, each side by itself), `tests/gate.test.ts` (the check, every route), `tests/link-pairing.test.ts` (linking and ending, both sides in one process), `tests/link-board.test.ts` (the rows), `tests/link-client.test.ts` (the lines), `tests/link-modes.test.ts` (their modes, who is told that something waits), `tests/link-mine.test.ts` (what waits, as it is answered and as it is believed), `tests/shared-rows.test.ts` (two stores changed apart and joined in both orders, a clock an hour wrong, what is never copied), `tests/link-shared.test.ts` (the exchange), `tests/link-notices.test.ts` (who tells the person, by a table), `tests/computer-routes.test.ts` (the page's routes), `tests/link.test.ts` (two processes), `tests/moves-store.test.ts` (where a session is), `tests/move-words.test.ts` (what is said over the link, and the levels), `tests/link-move.test.ts` (a move there, cut, cancelled and back, two processes), `tests/e2e/computers.e2e.ts` (two servers, two browsers; the second case through Settings), `web/src/lib/computers.test.ts` (the states, the rows, the filter, a shown code). A session's move: `tests/move-conversation.test.ts`, `tests/move-git.test.ts` (real git in temporary repositories), `tests/move-records.test.ts`, `tests/move-plan.test.ts` (each step broken once) and `tests/move.test.ts` (a whole move there and back on one machine).
 
 ## Not built yet
 
-The pages for acting on a session of the other computer, for choosing a level and for what waits there; moving a session; a notification held back on the computer the person is not at.
+The pages for acting on a session of the other computer, for choosing a level and for what waits there; the dialog that moves a session; a notification held back on the computer the person is not at, and cloning a repository the other computer lacks.

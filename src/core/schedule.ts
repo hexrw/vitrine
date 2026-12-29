@@ -65,6 +65,8 @@ export type ScheduleWhy =
   | 'archived'
   | 'removed'
   | 'gone'
+  // its session went to another computer, and its wake-ups with it (src/core/move/records.ts)
+  | 'moved'
   // a reminder's occurrence passed by the next one before it was done
   | 'passed'
   // a routine's time: its routine paused or edited, its previous run still working, a day's cap

@@ -332,6 +332,9 @@ export async function defaultsRefusal(
   return isDefaultStart(defaults) ? null : startOptionsRefusal(defaults, await hello());
 }
 
+/** Hello.features of a daemon that starts no session that is on its way to another computer. */
+export const MOVES_FEATURE = 'moves';
+
 /** Hello.features of a daemon that runs sessions through the Agent SDK. */
 export const SDK_FEATURE = 'sdk';
 
