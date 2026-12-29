@@ -48,7 +48,10 @@ export function PageFrame({
   underBoard?: boolean;
   /** The pages above this one, as links, when it sits under another page than Everything. */
   parents?: readonly React.ReactElement[];
-  /** The way back in the bar where it is too narrow for `parents`, which fold away: a phone's. */
+  /**
+   * The way back in the bar: a phone's, for a page under another (components/bar-back.tsx). Beside
+   * `parents` only where the bar is too narrow for them and they fold away.
+   */
   back?: React.ReactNode;
   /** How many the page lists, a fact beside its name. */
   count?: React.ReactNode;
@@ -90,7 +93,7 @@ export function PageFrame({
     // on a phone"); at a desk no box at all, and the document scrolls.
     <div data-page-scroll="page" data-scroll-restoration-id="page" className="contents">
       <AppHeader actions={actions} session={session}>
-        {back && <div className="shrink-0 sm:hidden">{back}</div>}
+        {back && <div className={cn('shrink-0', above.length > 0 && 'sm:hidden')}>{back}</div>}
         {above.length > 0 && (
           <Breadcrumb className="shrink-0 max-sm:hidden">
             <BreadcrumbList className="flex-nowrap gap-1.5 sm:gap-1.5">

@@ -1,5 +1,4 @@
 import { Link } from '@tanstack/react-router';
-import { ChevronLeft } from 'lucide-react';
 import type * as React from 'react';
 import { Button } from '@/components/ui/button';
 import { SidebarTrigger, useSidebar } from '@/components/ui/sidebar';
@@ -11,6 +10,7 @@ import { usePhoneLayout } from '@/hooks/use-phone';
 import { SESSIONS_PAGE } from '@/lib/glossary';
 import { switcherShown } from '@/lib/header';
 import { shellParts } from '@/lib/phone';
+import { BACK_LOOK, BackFace } from './bar-back';
 
 /** The sidebar's toggle, first in the header's row (and in the Sessions page's bar that is its header). */
 export function HeaderToggle({ className }: { className?: string }) {
@@ -71,15 +71,9 @@ export function AppHeader({
         {toggle && <HeaderToggle />}
         {/* A session's page on a phone: Back to Sessions, where the column's list would be. */}
         {!toggle && session && (
-          <Button
-            asChild
-            variant="ghost"
-            size="icon-sm"
-            data-header-back=""
-            className="shrink-0 pointer-coarse:size-11"
-          >
-            <Link to="/sessions/{-$id}" params={{ id: undefined }} aria-label={SESSIONS_PAGE}>
-              <ChevronLeft aria-hidden="true" />
+          <Button asChild variant="ghost" size="sm" data-header-back="" className={BACK_LOOK}>
+            <Link to="/sessions/{-$id}" params={{ id: undefined }}>
+              <BackFace name={SESSIONS_PAGE} />
             </Link>
           </Button>
         )}
@@ -93,7 +87,11 @@ export function AppHeader({
             children
           )}
         </div>
-        {actions && <div className="flex shrink-0 items-center gap-1.5">{actions}</div>}
+        {actions && (
+          <div data-header-actions="" className="flex shrink-0 items-center gap-1.5">
+            {actions}
+          </div>
+        )}
       </header>
       <HiddenPageLine />
     </>
