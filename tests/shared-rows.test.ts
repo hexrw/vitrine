@@ -462,38 +462,40 @@ describe('what another computer may leave here', () => {
     const many = (n: number, one: (i: number) => unknown) =>
       Array.from({ length: n }, (_, i) => one(i));
     const count = (is: (r: ReturnType<typeof rows>[number]) => boolean) => rows().filter(is).length;
+    // Each a little past its limit: every row is a few writes.
+    const past = 50;
     takeRows(
       b.db,
-      many(3000, (i) => gone(`never-${i}`)),
+      many(GONE_MAX + past, (i) => gone(`never-${i}`)),
       { now },
     );
-    expect(count((r) => r.gone === 1)).toBeLessThanOrEqual(GONE_MAX);
+    expect(count((r) => r.gone === 1)).toBe(GONE_MAX);
     // Made and removed again, over and over.
-    const made = many(1500, (i) => [
+    const made = many(past, (i) => [
       row('prompt', `m-${i}`, { name: 'x', text: 'x', scope: 'global' }),
       { ...gone(`m-${i}`), n: 1 },
     ]).flat();
     takeRows(b.db, made, { now });
-    expect(count((r) => r.gone === 1)).toBeLessThanOrEqual(GONE_MAX);
+    expect(count((r) => r.gone === 1)).toBe(GONE_MAX);
     takeRows(
       b.db,
-      many(900, (i) => row('group', `w-${i}`, { name: 'x', project: NOWHERE })),
+      many(WAITING_MAX + past, (i) => row('group', `w-${i}`, { name: 'x', project: NOWHERE })),
       { now },
     );
-    expect(count((r) => r.waits === 1)).toBeLessThanOrEqual(WAITING_MAX);
+    expect(count((r) => r.waits === 1)).toBe(WAITING_MAX);
     takeRows(
       b.db,
-      many(900, (i) => row('group', `g-${i}`, { name: 'x', project: 'f:x' })),
+      many(GROUPS_MAX + past, (i) => row('group', `g-${i}`, { name: 'x', project: 'f:x' })),
       { now },
     );
-    expect(listGroups(b.db).length).toBeLessThanOrEqual(GROUPS_MAX);
-    expect(rows().length).toBeLessThanOrEqual(GONE_MAX + WAITING_MAX + GROUPS_MAX);
+    expect(listGroups(b.db).length).toBe(GROUPS_MAX);
+    expect(rows().length).toBe(GONE_MAX + WAITING_MAX + GROUPS_MAX);
     const last = [
       row('setting', 'theme', 'dark'),
       row('prompt', 'mine', { name: 'Mine', text: 'x', scope: 'global' }),
     ];
     expect(takeRows(b.db, last, { now })).toBe(2);
-  });
+  }, 20_000);
 
   test('no setting of the person’s takes a value without end', () => {
     const long = 'a'.repeat(100_000);
