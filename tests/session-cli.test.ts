@@ -25,6 +25,7 @@ import { listInbox } from '../src/core/inbox.ts';
 import { recordLink } from '../src/core/session-links.ts';
 import { sendsOf } from '../src/core/session-sends.ts';
 import { readLive } from '../src/core/sessions.ts';
+import { setSettings } from '../src/core/settings.ts';
 import { PROTOCOL, SDK_NO_TERMINAL } from '../src/daemon/protocol.ts';
 import { ticketStartPrompt } from '../src/shared/ticket-start.ts';
 import type { HostedSession, SdkState } from '../src/shared/types.ts';
@@ -335,6 +336,15 @@ describe('vitrine session', () => {
     };
     const made = await vitrine(box, ['session', 'new', folder('child'), '-t', 'child'], { env });
     expect(made.code).toBe(0);
+    expect(made.out).toContain('running now: 1 of 3 this session may start');
+    // One more than one starter may have: refused with the count, and nothing is started.
+    setSettings(db, { startedSessionsEach: 1 });
+    const more = await vitrine(box, ['session', 'new', folder('child2')], { env });
+    setSettings(db, { startedSessionsEach: null });
+    expect([more.code, more.err]).toEqual([
+      2,
+      expect.stringContaining('1 of 1 sessions that this session started run now'),
+    ]);
     const id = /started (\S+)/.exec(made.out)?.[1] ?? '';
     const child = await until(
       async () =>
