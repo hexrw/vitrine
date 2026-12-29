@@ -159,7 +159,7 @@ export function Source({ session, inMenu = false }: { session: TodoSession; inMe
       >
         {/* Cut inside the link: its touch area is wider than its words. */}
         <span className="block truncate">
-          {title.ticket && <span className="mr-1 font-medium">{title.ticket}</span>}
+          {title.ticket && `${title.ticket} `}
           {title.name}
         </span>
       </Link>
