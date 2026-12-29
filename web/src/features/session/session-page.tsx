@@ -183,6 +183,7 @@ export function SessionPage({ id }: { id: string }) {
   const named = [title.ticket, title.name].filter(Boolean).join(' ');
   return (
     <PageFrame
+      width="pane"
       // One row (docs/web.md, "The header"): the title with its state mark; Pin, the views and the
       // menu at the right.
       crumb={

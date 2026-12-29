@@ -995,19 +995,21 @@ export function SessionRows({
 
   return (
     <ExhibitContext value={context}>
+      {/* The room is the pane's: the tabs themselves are never wider than their column. */}
+      <div ref={paneRef} />
       <Tabs
-        ref={paneRef}
         orientation={beside ? 'vertical' : 'horizontal'}
         value={shown}
         onValueChange={choose}
         data-overview=""
         // One column of 820 px, in the middle of the pane as the chat's; from INDEX_BESIDE the
-        // index stands at its left, else it is a row of tabs that scrolls inside itself, and the
-        // column never grows past the screen for a wide entry (docs/web.md, "The index").
+        // index stands at its left, in the margin while that has the room, else it is a row of tabs
+        // that scrolls inside itself, and the column never grows past the screen for a wide entry
+        // (docs/web.md, "The index").
         className={cn(
           'mx-auto grid w-full items-start gap-x-6 gap-y-4',
           beside
-            ? 'max-w-[calc(12.5rem+1.5rem+51.25rem)] grid-cols-[12.5rem_minmax(0,1fr)]'
+            ? 'grid-cols-[minmax(12.5rem,1fr)_minmax(0,51.25rem)_minmax(0,1fr)]'
             : 'max-w-[51.25rem] grid-cols-[minmax(0,1fr)]',
         )}
       >
@@ -1019,7 +1021,7 @@ export function SessionRows({
           className={cn(
             'w-full items-stretch',
             beside
-              ? 'sticky top-[calc(var(--bar-h)+0.75rem)] col-start-1 row-span-2 row-start-1 h-fit gap-0 p-0'
+              ? 'sticky top-[calc(var(--bar-h)+0.75rem)] col-start-1 row-span-2 row-start-1 h-fit max-w-[12.5rem] justify-self-end gap-0 p-0'
               : 'h-8! justify-start gap-0 overflow-x-auto overscroll-x-contain border-b p-0 [scrollbar-width:none] pointer-coarse:h-11!',
           )}
         >

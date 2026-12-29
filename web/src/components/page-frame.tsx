@@ -25,7 +25,8 @@ const NAME = 'min-w-0 truncate font-semibold text-sm outline-none';
  * count and its actions, then the page in one column beside the sidebar, 12 px under the bar. Every
  * page has the same gutters and one of two widths (`width`): a list page's (--page-list) or a
  * reading page's (--page-reading, 48rem). The column starts on the bar's edge and keeps to it on a
- * wide window.
+ * wide window. A session's page takes the pane (`pane`): its column stands in the middle, as the
+ * chat's does.
  */
 export function PageFrame({
   crumb,
@@ -54,8 +55,8 @@ export function PageFrame({
   actions?: React.ReactNode;
   /** The session the page shows: with the session switcher shown, its button is the title. */
   session?: SwitcherCurrent | null;
-  /** A list page's width (most pages) or a reading page's, narrower. */
-  width?: 'list' | 'reading';
+  /** A list page's width (most pages), a reading page's, narrower, or the whole pane. */
+  width?: 'list' | 'reading' | 'pane';
   children: React.ReactNode;
 }) {
   // The simple mode has no Everything: the pages under it sit under Sessions (lib/modes.ts).
@@ -125,7 +126,8 @@ export function PageFrame({
           data-page-width={width}
           className={cn(
             'page-column pt-3 pb-12',
-            width === 'reading' ? 'max-w-(--page-reading)' : 'max-w-(--page-list)',
+            width === 'reading' && 'max-w-(--page-reading)',
+            width === 'list' && 'max-w-(--page-list)',
           )}
         >
           <TitleSlot.Provider value={session ? null : slot}>{children}</TitleSlot.Provider>
