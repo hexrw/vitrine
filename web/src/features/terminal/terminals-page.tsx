@@ -123,7 +123,8 @@ import { loadChatView, loadHomePane } from '@/lazy';
 import { canChange } from '@/lib/answers';
 import { listView } from '@/lib/column';
 import { computerGroups } from '@/lib/computer-rows';
-import { listRows } from '@/lib/computers';
+import { filterNow, listRows, passesComputer } from '@/lib/computers';
+import { computerGroup } from '@/lib/filter-menu';
 import { EVERYTHING, PHONE, REMOVE_FOR_GOOD, SESSIONS_PAGE } from '@/lib/glossary';
 import { PANEL } from '@/lib/glossary-activity';
 import { BOX, CHAT } from '@/lib/glossary-chat';
@@ -302,7 +303,8 @@ export function TerminalsPage({
   const sessions = list.data?.sessions ?? [];
   const daemon = list.data?.daemon ?? true;
   // The linked computers' sessions, asked for once this computer's own stand.
-  const linked = useComputerRows(list.data !== undefined).rows;
+  const others = useComputerRows(list.data !== undefined);
+  const linked = others.rows;
   const known = id ? sessions.find((s) => s.id === id) : undefined;
   useEffect(() => sawSessions(sessions.map((s) => s.id)), [sessions]);
   // The list follows every change; until it has the session, what its terminal said of it. What
@@ -537,7 +539,14 @@ export function TerminalsPage({
     archiveAfterDays: settings?.sessionArchiveAfterDays ?? 30,
   };
   const [storedView, setStoredView] = useStored(LIST_VIEW_KEY, (raw) => raw);
-  const view = parseView(storedView, listDefaults);
+  const stored = parseView(storedView, listDefaults);
+  // One computer's sessions, while the one chosen is linked; else every computer's.
+  const computer = filterNow(stored.filters.computer ?? 'all', others.list);
+  const hereToo = passesComputer(computer, null);
+  const view: ListView = {
+    ...stored,
+    filters: { ...stored.filters, computer: computer === 'all' ? undefined : computer },
+  };
   const setView = (next: ListView) => setStoredView(viewWord(next, listDefaults));
   // The Archived view, from a toast that outlives this render.
   const showArchived = useRef(() => {});
@@ -554,7 +563,7 @@ export function TerminalsPage({
   // Filtered, ordered, grouped: the same function draws the header's session switcher.
   const { sorted, groups } = listShown(
     {
-      sessions,
+      sessions: hereToo ? sessions : [],
       view,
       sessionGroups,
       stateLabel: TERMINAL.state,
@@ -576,7 +585,8 @@ export function TerminalsPage({
     isNew: isNewBranch,
   };
   const shownIds = visibleIds(groups, (run) => threadIds(run, threads));
-  const computers = computerGroups(listRows(linked), view.collapsed);
+  const linkedShown = linked.filter((r) => passesComputer(computer, r.computerId));
+  const computers = computerGroups(listRows(linkedShown), view.collapsed);
   const needs = askingCount(sessions);
   const now = useNow();
   const filterInput = useRef<HTMLInputElement>(null);
@@ -1379,8 +1389,18 @@ export function TerminalsPage({
         }
         inputRef={filterInput}
         openHidden={Boolean(id && current && filtering && !sorted.some((s) => s.id === id))}
-        matches={sorted.length > 0}
-        shown={sorted.length}
+        // With one computer chosen, linked ones' rows count too; else the count is this one's.
+        matches={sorted.length > 0 || (computer !== 'all' && linkedShown.length > 0)}
+        shown={sorted.length + (computer === 'all' ? 0 : linkedShown.length)}
+        total={sessions.length + (computer === 'all' ? 0 : linked.length)}
+        computers={computerGroup({
+          choices: others.filters,
+          value: computer,
+          here: sessions.filter((s) => !isArchived(s)).length,
+          rows: linked,
+          onChange: (next) =>
+            setFilters({ ...view.filters, computer: next === 'all' ? undefined : next }),
+        })}
         onSubmit={() => {
           const first = shownIds[0];
           if (!first) return;
@@ -1436,7 +1456,7 @@ export function TerminalsPage({
               )}
             </div>
           )
-        ) : sorted.length === 0 ? (
+        ) : !hereToo && linkedShown.length > 0 ? null : sorted.length === 0 ? (
           <div role="status" className="grid justify-items-start gap-2 px-3 py-3 text-sm">
             <p className="text-muted-foreground">{empty.text}</p>
             <Button

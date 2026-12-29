@@ -113,6 +113,13 @@ describe('one list for the column and the switcher', () => {
     ).toEqual([]);
   });
 
+  test('it lists this computer’s sessions whichever computer the column is set to', () => {
+    const one = view();
+    const other = { ...one, filters: { ...one.filters, computer: 'b' } };
+    expect(switcherView(other, '').filters.computer).toBeUndefined();
+    expect(switcherView(other, '')).toEqual(switcherView(one, ''));
+  });
+
   test('ungrouped, one section without a heading; an empty section is left out', () => {
     const flat = switcherSections(listShown(src(switcherView(view({ group: 'none' }), ''))).groups);
     expect(flat).toHaveLength(1);

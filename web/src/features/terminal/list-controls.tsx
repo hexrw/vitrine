@@ -31,6 +31,7 @@ import { Input } from '@/components/ui/input';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useMode } from '@/hooks/use-mode';
 import { useSaveSetting } from '@/hooks/use-save-setting';
+import type { FilterGroup } from '@/lib/filter-menu';
 import { SESSIONS_PAGE } from '@/lib/glossary';
 import { TERMINAL } from '@/lib/glossary-terminal';
 import { partShows } from '@/lib/modes';
@@ -69,6 +70,8 @@ export function ListControls({
   view,
   onView,
   sessions,
+  total = sessions.length,
+  computers = null,
   sdkOn,
   groupKeys,
   inputRef,
@@ -91,6 +94,10 @@ export function ListControls({
   onView: (view: TerminalView) => void;
   /** Every session, filters aside: the menus count from them. */
   sessions: readonly HostedSession[];
+  /** How many `shown` is of: more than `sessions` while other computers' are chosen from too. */
+  total?: number;
+  /** The filter by computer (lib/filter-menu.ts computerGroup); null while none is linked. */
+  computers?: FilterGroup | null;
   /** The setting sdkSessions: sessions without a terminal can be made. */
   sdkOn: boolean;
   /** The groups shown, for folding them all. */
@@ -114,7 +121,9 @@ export function ListControls({
     onView({ ...view, filters: { ...filters, ...patch } });
   const projects = projectChoices(sessions);
   const states = stateChoices(sessions, TERMINAL.state);
+  const oneComputer = computers && computers.value !== computers.none ? computers : null;
   const on =
+    (oneComputer ? 1 : 0) +
     filters.projects.length +
     filters.states.length +
     (filters.cache ? 1 : 0) +
@@ -141,6 +150,17 @@ export function ListControls({
             remove: () => setFilters({ quick: 'all' }),
           },
         ]),
+    ...(oneComputer
+      ? [
+          {
+            key: 'computer',
+            label:
+              oneComputer.options.find((o) => o.value === oneComputer.value)?.label ??
+              oneComputer.value,
+            remove: () => oneComputer.onChange(oneComputer.none),
+          },
+        ]
+      : []),
     ...states
       .filter((c) => filters.states.includes(c.key))
       .map((c) => ({
@@ -186,7 +206,7 @@ export function ListControls({
         </Heading>
         {ready && counts.all > 0 && (
           <span className="ml-1.5 shrink-0 text-muted-foreground text-xs tabular-nums phone:text-sm">
-            {filtering && !filters.query ? TERMINAL.shown(shown, sessions.length) : counts.all}
+            {filtering && !filters.query ? TERMINAL.shown(shown, total) : counts.all}
           </span>
         )}
         <span className="flex-1" />
@@ -229,7 +249,7 @@ export function ListControls({
               />
               {/* How many the filters let through; read out as it changes. */}
               <span aria-live="polite" className="fact shrink-0">
-                {filters.query ? TERMINAL.shown(shown, sessions.length) : ''}
+                {filters.query ? TERMINAL.shown(shown, total) : ''}
               </span>
               {filters.query !== '' && (
                 <Button
@@ -314,6 +334,30 @@ export function ListControls({
                     {TERMINAL.filters}
                   </DropdownMenuSubTrigger>
                   <DropdownMenuSubContent className="w-60">
+                    {computers && (
+                      <>
+                        <DropdownMenuLabel className={LABEL}>{computers.label}</DropdownMenuLabel>
+                        <DropdownMenuRadioGroup
+                          aria-label={computers.label}
+                          data-computer-filter=""
+                          value={computers.value}
+                          onValueChange={computers.onChange}
+                        >
+                          {computers.options.map((o) => (
+                            <DropdownMenuRadioItem
+                              key={o.value}
+                              value={o.value}
+                              className={TOUCH_ITEM}
+                              onSelect={keepOpen}
+                            >
+                              <span className="min-w-0 flex-1 truncate">{o.label}</span>
+                              {o.count !== undefined && <Count n={o.count} needs={false} />}
+                            </DropdownMenuRadioItem>
+                          ))}
+                        </DropdownMenuRadioGroup>
+                        <DropdownMenuSeparator />
+                      </>
+                    )}
                     <DropdownMenuLabel className={LABEL}>{TERMINAL.states}</DropdownMenuLabel>
                     {states.map((c) => (
                       <DropdownMenuCheckboxItem

@@ -235,6 +235,15 @@ describe('the quick filter', () => {
     expect(parseView('{"filters":{"quick":"bogus"}}').filters.quick).toBe('all');
     expect(parseView(null).filters.quick).toBe('all');
   });
+
+  test('one computer chosen counts as a filter and is kept; which sessions stay is the page’s', () => {
+    const filters = { ...NO_FILTERS, computer: 'b' };
+    expect(hasFilters(filters)).toBe(true);
+    expect(hasFilters({ ...NO_FILTERS, computer: undefined })).toBe(false);
+    expect(parseView(viewWord({ ...DEFAULT_VIEW, filters })).filters.computer).toBe('b');
+    expect(parseView('{"filters":{"computer":3}}').filters.computer).toBeUndefined();
+    expect(ids(filterSessions(list, filters))).toEqual(ids(filterSessions(list, NO_FILTERS)));
+  });
 });
 
 describe('order', () => {
