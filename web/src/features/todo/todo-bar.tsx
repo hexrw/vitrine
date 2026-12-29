@@ -55,11 +55,16 @@ import { ActButton } from './todo-parts';
 const ICON = 'shrink-0 text-glass-ink-soft hover:text-glass-ink pointer-coarse:size-11';
 const ENTRY = 'text-foreground no-underline pointer-coarse:min-h-11';
 
-/** The page's name, its one h1, and how many lines wait. `large`: see `ListName`. */
-export function BarName({ count, large }: { count: number | undefined; large?: boolean }) {
+/**
+ * The page's name, its one h1, and how many lines wait. `under`: on a phone's detail, where Back
+ * shows the name, so here it is for a screen reader alone.
+ */
+export function BarName({ count, under = false }: { count: number | undefined; under?: boolean }) {
   return (
     <>
-      <ListName large={large}>{TODO_PAGE}</ListName>
+      <ListName large={!under} className={cn(under && 'sr-only')}>
+        {TODO_PAGE}
+      </ListName>
       {count !== undefined && (
         <span data-todo-count="" className="fact shrink-0 phone:text-sm">
           {count}

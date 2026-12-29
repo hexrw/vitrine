@@ -67,9 +67,8 @@ export const ROUTINES = {
   filterPlaceholder: 'Name, prompt or folder',
   noMatch: 'No routine matches.',
   clearFilter: 'Clear the filter',
-  /** The detail, for a screen reader, and its way back on a phone. */
+  /** The detail, for a screen reader. */
   detail: (name: string) => `Routine ${name}`,
-  back: 'Back to the list',
   /** Shown when the scheduler's switch is off; the switch's own name comes from the settings. */
   off: (switchName: string) =>
     `Routines do not run at their times now: “${switchName}” is off in Settings, Scheduling. Run now still works.`,

@@ -13,8 +13,7 @@ export const INBOX = {
   pageMenu: 'Inbox options',
   aboutPage: 'About this page',
   kindsLink: 'Which kinds come in',
-  /** A phone's page of one notice: the way back, and what stands there once it is gone. */
-  back: 'Back to the list',
+  /** What stands on a phone's page of one notice once it is gone. */
   notHere: 'This notification is no longer in the Inbox.',
   kept: (days: number) => `A notification goes ${days} days after it last came in.`,
   /** Unread sessions on the board: the other "new", one click away. */

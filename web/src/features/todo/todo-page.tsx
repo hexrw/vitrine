@@ -629,8 +629,8 @@ export function TodoPage() {
             )
           }
         >
-          <BarBack label={TODO_PAGE_WORDS.back} onBack={back} />
-          <BarName count={undefined} large={false} />
+          <BarBack name={TODO_PAGE} onBack={back} />
+          <BarName count={undefined} under />
           <span className="fact">
             {ids.indexOf(at ?? '') + 1} / {ids.length}
           </span>

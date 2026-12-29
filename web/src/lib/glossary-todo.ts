@@ -77,7 +77,6 @@ export const NEW_ABOVE = (n: number) => `${n} new above`;
 export const NEW_ABOVE_HINT = 'Sorts the list again';
 /** To do's own controls: the list, the chosen line's detail and the page's menu. */
 export const TODO_PAGE_WORDS = {
-  back: 'Back to the list',
   menu: 'More for To do',
   selected: 'Selected items',
   selectAll: 'Select every item shown',

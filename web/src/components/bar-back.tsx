@@ -13,26 +13,23 @@ export const BACK_LOOK =
   'h-7 max-w-36 shrink-0 gap-0 px-1 font-normal text-link hover:text-link pointer-coarse:h-11';
 
 /** The chevron and the page's name. */
-export function BackFace({ name }: { name?: string }): ReactNode {
+export function BackFace({ name }: { name: string }): ReactNode {
   return (
     <>
       <ChevronLeft aria-hidden="true" className="size-5 phone:size-6" />
-      {name && <span className="min-w-0 truncate pr-1 @max-[19rem]/pane:sr-only">{name}</span>}
+      <span className="min-w-0 truncate pr-1 @max-[19rem]/pane:sr-only">{name}</span>
     </>
   );
 }
 
 export function BarBack({
   name,
-  label,
   onBack,
   className,
   ...rest
 }: {
   /** The page it leads to, by its name: shown beside the chevron. */
-  name?: string;
-  /** Its name for a screen reader, where the words shown do not say it. */
-  label?: string;
+  name: string;
   onBack: () => void;
 } & Omit<ComponentProps<typeof Button>, 'name' | 'onClick'>): ReactNode {
   return (
@@ -40,10 +37,9 @@ export function BarBack({
       variant="ghost"
       size="sm"
       data-bar-back=""
-      aria-label={label}
       onClick={onBack}
       {...rest}
-      className={cn(BACK_LOOK, !name && 'w-7 justify-center pointer-coarse:w-11', className)}
+      className={cn(BACK_LOOK, className)}
     >
       <BackFace name={name} />
     </Button>

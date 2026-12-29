@@ -955,8 +955,8 @@ export function InboxPage() {
             )
           }
         >
-          <BarBack label={INBOX.back} onBack={back} />
-          <BarName unread={0} large={false} />
+          <BarBack name={INBOX_PAGE} onBack={back} />
+          <BarName unread={0} under />
         </AppHeader>
       ) : (
         <AppHeader

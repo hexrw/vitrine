@@ -860,13 +860,13 @@ test('To do: a line opens its detail as a page of its own, Back returns to the l
   await page.goto('/todo');
   const main = page.getByRole('main');
   const detail = main.locator('[data-todo-detail]');
-  const back = page.getByRole('button', { name: 'Back to the list' });
   const line = todoLine(page, ACTIONS.cart.title);
   await expect(line).toBeVisible();
   await expect(detail).toHaveCount(0);
   // The list opens with the page's name, large, in a bar with no line under it; its detail does not.
   const head = page.locator('header[data-app-header]');
   const name = head.locator('[data-page-name]');
+  const back = head.getByRole('button', { name: 'To do', exact: true });
   await expect(name).toHaveCSS('font-size', '22px');
   await expect(head).toHaveCSS('border-bottom-color', 'rgba(0, 0, 0, 0)');
   expect((await head.boundingBox())?.height).toBe(48);
@@ -874,7 +874,10 @@ test('To do: a line opens its detail as a page of its own, Back returns to the l
   await line.locator('[data-todo-open]').tap();
   await expect(page).toHaveURL(/item=/);
   await expect(detail).toBeVisible();
-  await expect(name).toHaveCSS('font-size', '15px');
+  // Back shows the page's name; the heading beside it stays for a screen reader alone.
+  await expect(back).toHaveText('To do');
+  await expect(name).toHaveText('To do');
+  expect((await name.boundingBox())?.width).toBe(1);
   await expect(line).toBeHidden();
   for (const name of ['Mark done', 'Drop', 'Copy the draft']) {
     const button = detail.getByRole('button', { name });
@@ -987,7 +990,10 @@ test('the Inbox: a notice opens on a page of its own, Back to its line; what it 
   const link = page.locator('[data-inbox-detail]').getByRole('link', { name: about.label });
   await expect(link).toBeVisible();
   await expect(note).toBeHidden();
-  await page.getByRole('button', { name: 'Back to the list' }).tap();
+  await page
+    .locator('header[data-app-header]')
+    .getByRole('button', { name: 'Inbox', exact: true })
+    .tap();
   await expect(note.locator('[data-inbox-row]')).toBeFocused();
   await note.locator('[data-inbox-row]').tap();
   await expect(link).toBeVisible();

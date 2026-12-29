@@ -472,8 +472,12 @@ export function RoutinesPage() {
           </>
         }
       >
-        {phone && chosen && <BarBack label={ROUTINES.back} onBack={leaveDetail} />}
-        <ListName large={!(phone && chosen)} className="shrink-0">
+        {phone && chosen && <BarBack name={ROUTINES_PAGE} onBack={leaveDetail} />}
+        {/* On a phone's detail Back shows the name, so here it is for a screen reader alone. */}
+        <ListName
+          large={!(phone && chosen)}
+          className={cn('shrink-0', phone && chosen && 'sr-only')}
+        >
           {ROUTINES_PAGE}
         </ListName>
         {today && (

@@ -159,21 +159,21 @@ export function SearchField({
 /** The page's name and how many are unread, at the bar's left; or the search in their place. */
 export function BarName({
   unread,
-  large = true,
+  under = false,
   search,
   children,
 }: {
   unread: number;
-  /** Off on a phone's detail (`ListName`). */
-  large?: boolean;
+  /** On a phone's detail: Back shows the name, so here it is for a screen reader alone. */
+  under?: boolean;
   search?: ReactNode;
   children?: ReactNode;
 }) {
   return (
     <>
       <ListName
-        large={large && search === undefined}
-        className={cn(search !== undefined && 'sr-only')}
+        large={!under && search === undefined}
+        className={cn((under || search !== undefined) && 'sr-only')}
       >
         {INBOX_PAGE}
       </ListName>
