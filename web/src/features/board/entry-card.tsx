@@ -665,7 +665,10 @@ export function EntryCard({
         )}
         <div className={cn('grid min-h-0 flex-1 content-center gap-1 px-3.5', beside)}>
           <Title entry={entry} />
-          <Meta entry={entry} now={now} rows={2} />
+          {/* At a desk Answer stands over the facts' right end; on touch the whole block keeps clear. */}
+          <div className={cn(answerOnCard(entry) !== null && 'pointer-fine:pr-20')}>
+            <Meta entry={entry} now={now} rows={2} />
+          </div>
         </div>
       </EntryLink>
       {ticket && !waiting && row !== 'bare' && (

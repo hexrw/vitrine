@@ -298,7 +298,11 @@ test('a session opens on its overview with every row collapsed', async ({ page }
     // Several rows: every one is closed, so no tile has loaded yet.
     await expect(main.locator('[aria-expanded="true"]')).toHaveCount(0);
   }
-  await expect(main.getByRole('button', { name: having(CART_ITEMS.before) })).toHaveCount(0);
+  // The pictures at the page's top aside, which are what proves the work.
+  await showEntry(page, 'Evidence');
+  await expect(
+    row(page, 'Before and After').getByRole('button', { name: having(CART_ITEMS.before) }),
+  ).toHaveCount(0);
   // An entry that is one block shows what is in it at once.
   for (const name of ['Changes', 'Usage', 'Activity']) {
     await showEntry(page, name);

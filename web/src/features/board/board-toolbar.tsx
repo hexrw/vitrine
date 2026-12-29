@@ -157,7 +157,7 @@ export function BoardToolbar({
         aria-label="Find a session"
         placeholder="Find a session"
         aria-keyshortcuts="/"
-        className="h-8 pl-9 phone:h-11"
+        className="h-7 pl-9 phone:h-11"
         value={text}
         onChange={(event) => {
           setText(event.target.value);
