@@ -32,8 +32,8 @@ function HintsButton({
       title={on ? SKILLS.hintsAll : SKILLS.hintsShow}
       onClick={() => onHints(!on)}
       className={cn(
-        'h-7 gap-1.5 rounded-full bg-fill px-3 tabular-nums pointer-coarse:h-11',
-        on && 'bg-tint text-tint-ink',
+        'h-7 gap-1.5 bg-fill px-3 tabular-nums pointer-coarse:h-11',
+        on && 'bg-fill-strong text-foreground',
         className,
       )}
     >
@@ -59,7 +59,7 @@ function TrashButton({
       aria-current={open ? 'page' : undefined}
       onClick={onTrash}
       className={cn(
-        'h-7 gap-1.5 rounded-full px-3 text-muted-foreground tabular-nums pointer-coarse:h-11',
+        'h-7 gap-1.5 px-3 text-muted-foreground tabular-nums pointer-coarse:h-11',
         open && 'bg-fill text-foreground',
       )}
     >
@@ -139,7 +139,7 @@ export function SkillOverview({
   const largest = bySource[0]?.chars ?? 0;
   const hints = hintTally(data.skills);
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6">
+    <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 sm:px-6">
       <div className="grid grid-cols-[minmax(0,1fr)] max-w-[72ch] gap-8">
         <p className="text-muted-foreground">{SKILLS.pickOne}</p>
 
@@ -161,9 +161,9 @@ export function SkillOverview({
                   className="grid grid-cols-[minmax(6rem,11rem)_1fr_auto] items-center gap-3 text-sm"
                 >
                   <span className="truncate">{row.label}</span>
-                  <span aria-hidden="true" className="h-2 rounded-full bg-fill">
+                  <span aria-hidden="true" className="h-[2px] bg-fill">
                     <span
-                      className="block h-2 rounded-full bg-primary/80"
+                      className="block h-[2px] bg-mark-quiet"
                       style={{ width: `${Math.max(2, (row.chars / Math.max(1, largest)) * 100)}%` }}
                     />
                   </span>

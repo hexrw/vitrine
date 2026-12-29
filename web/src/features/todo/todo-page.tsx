@@ -1,87 +1,44 @@
-import type {
-  HostedSession,
-  SessionCard,
-  SystemAsk,
-  TodoImprovements,
-  TodoItem,
-  TodoView,
-} from '@shared/types';
+import type { SessionCard, TodoItem, TodoView } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useNavigate, useSearch } from '@tanstack/react-router';
-import {
-  BellPlus,
-  CalendarDays,
-  Check,
-  ChevronDown,
-  CircleCheck,
-  Lightbulb,
-  ListChecks,
-  MessageCircleQuestion,
-  MessageSquareReply,
-  RotateCcw,
-  X,
-} from 'lucide-react';
-import { useEffect, useId, useState } from 'react';
-import { toast } from 'sonner';
+import { Link, useNavigate, useRouter, useSearch } from '@tanstack/react-router';
+import { ArrowUp } from 'lucide-react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { hostedSessionsQuery } from '@/api/hosted';
-import { boardQuery, settingsQuery, todoQuery } from '@/api/queries';
-import { useCloseOlder } from '@/api/todo';
+import { boardQuery, todoQuery } from '@/api/queries';
+import { AppHeader } from '@/components/app-header';
+import { BarBack } from '@/components/bar-back';
 import { EmptyLine } from '@/components/empty-state';
-import { FilterMenu } from '@/components/filter-menu';
-import { oneTabStop } from '@/components/one-tab-stop';
-import { PageFrame, PageTitle } from '@/components/page-frame';
-import { SkipTarget } from '@/components/skip-links';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from '@/components/ui/alert-dialog';
-import { Badge } from '@/components/ui/badge';
+import { Line, lineClass } from '@/components/line';
+import { ListDetail } from '@/components/list-detail';
+import { MoreButton, useRowMenu } from '@/components/row-menu';
+import { StateShape } from '@/components/state-shape';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
-import { WaitingAnswers } from '@/features/answers/waiting-answers';
-import { toastFailure } from '@/features/errors/toast-failure';
+import { draftOf } from '@/features/answers/answer-drafts';
+import { useAnswerQuestion } from '@/features/answers/use-answer-question';
+import { type PageAction, useOfferActions } from '@/features/palette/page-actions';
 import { useWaiting } from '@/features/panel/use-waiting';
-import { Chips } from '@/features/session/insights/parts';
-import { SystemAskCard } from '@/features/system/system-ask-card';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
-import { answersOnTheirWay, waitingBySession } from '@/lib/answers';
-import { ago } from '@/lib/format';
-import { TODO_PAGE, WAITING_FOR_CHECK } from '@/lib/glossary';
+import { usePhoneLayout } from '@/hooks/use-phone';
+import { TODO_PAGE } from '@/lib/glossary';
 import { HOME } from '@/lib/glossary-home';
-import { PANEL } from '@/lib/glossary-panel';
 import { REMINDERS } from '@/lib/glossary-reminders';
-import { SYSTEM_ASKS } from '@/lib/glossary-system';
 import {
-  ANSWER,
-  DROP,
-  IMPROVE_TODO,
-  MARK_DONE,
-  NOTHING_TO_ANSWER,
-  OPEN_CHECKS,
-  REOPEN,
+  LATER,
+  NEW_ABOVE,
+  NEW_ABOVE_HINT,
   SHOW_MORE_CLOSED,
+  TODO_ABOUT,
   TODO_EMPTY,
   TODO_FILTER,
   TODO_FIRST,
-  TODO_VIEW,
+  TODO_PAGE_WORDS,
 } from '@/lib/glossary-todo';
-import { hostedTitle, screenAsk } from '@/lib/hosted';
-import { displayTitle } from '@/lib/names';
-import { checkStateWords } from '@/lib/owners-word';
-import { type Ask, asksNow } from '@/lib/panel';
-import { systemDialog } from '@/lib/system-asks';
+import { workingNow } from '@/lib/home';
+import { titleText } from '@/lib/names';
+import { asksNow } from '@/lib/panel';
+import { keyHint } from '@/lib/row-menu';
 import {
   CLOSED_STEP,
   defaultGroup,
@@ -94,530 +51,334 @@ import {
   parseFilter,
   parseGroupBy,
   sessionsToCheck,
-  settledText,
   TODO_GROUPS,
   type TodoGroupBy,
+  type TodoPlace,
   unlistedAsks,
 } from '@/lib/todo';
-import { cn } from '@/lib/utils';
-import { WaitingDialogBox } from '../answers/waiting-dialog';
+import { defaultLines } from '@/lib/todo-default';
+import { LATER_PICK, laterUntil } from '@/lib/todo-later';
+import {
+  countLines,
+  currentLine,
+  groupSections,
+  lineText,
+  openSections,
+  searchLines,
+  stepLine,
+  type TodoLine,
+  type TodoOpen,
+  viewsShown,
+} from '@/lib/todo-lines';
+import { type TodoAction, todoMenu } from '@/lib/todo-menu';
+import { arrangeTodo, type TodoOrder } from '@/lib/todo-order';
 import { openRemind } from '../reminders/remind-store';
-import { ReminderList } from '../reminders/reminder-rows';
-import { Source, TodoRow } from './todo-row';
-import { focusNextTodo, type TodoRunner, useTodoChange, useTodoRun } from './todo-run';
+import { PickTime, useReminderActs } from '../reminders/reminder-rows';
+import { CloseOlder } from './close-older';
+import { DefaultsDialog } from './defaults-dialog';
+import { BarActions, BarName, FindField, SelectionBar, Views } from './todo-bar';
+import { TodoDetail } from './todo-detail';
+import { type ListActs, TodoList } from './todo-list';
+import { hasMenu, TodoLineMenu } from './todo-menu-box';
+import { useTodoChange, useTodoRun } from './todo-run';
+import { onPutBack } from './undo';
+import { detailShown, openMenuOf, useTodoKeys } from './use-todo-keys';
 
-const DAY = 86_400_000;
-
-/** "2 ran, 1 seen, 1 not checked": what a session's checks say, in a few words. */
-function checkCounts(s: SessionCard): string {
-  const c = s.checks;
-  if (!c) return '';
-  return [
-    [c.ran, 'ran'],
-    [c.seen, 'seen'],
-    [c.read, 'read only'],
-    [c.notChecked, 'not checked'],
-  ]
-    .filter(([n]) => Number(n) > 0)
-    .map(([n, what]) => `${n} ${what}`)
-    .join(', ');
-}
+/** How many working sessions the empty page names. */
+const WORKING_SHOWN = 8;
 
 /**
- * Sessions that reported their work done and that the owner has not looked at: each opens its
- * Verified block, where "Looks right" and "Not right" are. One line that opens, so a long list of
- * them does not push the items below the first screen.
+ * Gives a line the focus and brings it into view: at once, so the next key acts on it, or with the
+ * next frame when it is not drawn yet.
  */
-function WaitingForCheck({
+function focusLine(key: string | null): void {
+  if (key === null) return;
+  const put = (): boolean => {
+    const line = document.querySelector<HTMLElement>(`[data-todo-open="${CSS.escape(key)}"]`);
+    line?.focus({ preventScroll: true });
+    line?.scrollIntoView({ block: 'nearest' });
+    return line !== null && document.activeElement === line;
+  };
+  if (!put()) requestAnimationFrame(put);
+}
+
+/** Whether the person works in the list now: a line or its detail has the focus. */
+const inUse = (): boolean =>
+  document.activeElement?.closest('[data-todo-line], [data-todo-detail]') != null;
+
+/** Nothing waits: what the page holds, what works meanwhile, and the one thing to do from here. */
+function NothingWaits({
+  view,
+  first,
   sessions,
-  now,
-  startOpen,
 }: {
+  view: TodoPlace;
+  /** Nothing was ever listed here, so nothing closed either. */
+  first: boolean;
   sessions: readonly SessionCard[];
-  now: number;
-  /** Nothing else is listed: the checks are what there is to do. */
-  startOpen: boolean;
 }) {
-  const [chosen, setChosen] = useState<boolean | null>(null);
-  const open = chosen ?? startOpen;
+  const working = view === 'open' ? workingNow(sessions).slice(0, WORKING_SHOWN) : [];
   return (
-    <Collapsible open={open} onOpenChange={setChosen} asChild>
-      <section aria-label={WAITING_FOR_CHECK} className="card overflow-hidden">
-        <h2 className="text-muted-foreground type-section">
-          <CollapsibleTrigger className="flex min-h-11 w-full items-center gap-2 px-4 text-left outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:px-5">
-            <CircleCheck aria-hidden="true" className="size-4 shrink-0" />
-            <span>{WAITING_FOR_CHECK}</span>{' '}
-            <span className="font-normal tabular-nums">{sessions.length}</span>
-            <ChevronDown
-              aria-hidden="true"
-              className={cn('ml-auto size-4 shrink-0 transition-transform', open && 'rotate-180')}
-            />
-          </CollapsibleTrigger>
-        </h2>
-        <CollapsibleContent asChild>
-          <ul className="divide-y border-t">
-            {sessions.map((s) => {
-              const title = displayTitle(s);
-              return (
-                <li
-                  key={s.id}
-                  data-check-session={s.id}
-                  className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3.5 sm:px-5"
-                >
-                  <div className="grid min-w-0 flex-[1_1_18rem] gap-1">
-                    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground text-xs">
-                      <Badge variant="secondary" className="gap-1">
-                        <CircleCheck aria-hidden="true" className="size-3" />
-                        {s.checks ? checkStateWords(s.checks) : ''}
-                      </Badge>
-                      <span>{checkCounts(s)}</span>
-                    </p>
-                    <h3 className="break-words type-card-title leading-6">
-                      <Link
-                        to="/s/$id"
-                        params={{ id: s.id }}
-                        hash="verified"
-                        className="text-foreground no-underline hover:underline"
-                      >
-                        {title.ticket && (
-                          <span className="mr-1.5 text-muted-foreground">{title.ticket}</span>
-                        )}
-                        {title.name}
-                      </Link>
-                    </h3>
-                    <p className="flex flex-wrap gap-x-3 text-muted-foreground text-xs">
-                      {s.project && <span>{s.project}</span>}
-                      {s.checks && <span>{ago(s.checks.at, now)}</span>}
-                    </p>
-                  </div>
-                  <Button asChild size="sm" variant="secondary" className="sm:ml-auto">
-                    <Link to="/s/$id" params={{ id: s.id }} hash="verified">
-                      {OPEN_CHECKS}
-                    </Link>
-                  </Button>
-                </li>
-              );
-            })}
-          </ul>
-        </CollapsibleContent>
-      </section>
-    </Collapsible>
-  );
-}
-
-/**
- * Answers given here that wait for their session's next prompt (or are being sent), per session.
- * One stands as its row; more are one line that opens, so they do not push the items below the
- * first screen (`answersOnTheirWay`).
- */
-function AnswersOnTheirWay({ items }: { items: readonly TodoItem[] }) {
-  const [chosen, setChosen] = useState(false);
-  const { groups, total, folds } = answersOnTheirWay(items);
-  if (total === 0) return null;
-  const rows = groups.map((group) => {
-    const first = group.items[0];
-    if (!first) return null;
-    return (
-      <li key={group.sessionId} className="grid gap-2 px-4 py-3.5 sm:px-5">
-        <p className="text-muted-foreground text-xs">
-          <Source session={first.session} />
-        </p>
-        <WaitingAnswers items={group.items} target={first.session} />
-      </li>
-    );
-  });
-  if (!folds) {
-    return (
-      <section aria-label={ANSWER.waitingShort(total)} className="grid gap-2">
-        <h2 className="text-muted-foreground type-section">{ANSWER.waitingShort(total)}</h2>
-        <ul className="card divide-y overflow-hidden">{rows}</ul>
-      </section>
-    );
-  }
-  return (
-    <Collapsible open={chosen} onOpenChange={setChosen} asChild>
-      <section
-        aria-label={ANSWER.waitingShort(total)}
-        data-answers-fold=""
-        className="card overflow-hidden"
+    <div className="grid max-w-(--page-reading) content-start gap-3 p-6 phone:p-4">
+      <EmptyLine
+        className="px-0"
+        action={
+          view === 'open' && (
+            <Button size="sm" variant="outline" onClick={() => openRemind()}>
+              {REMINDERS.remindMe}
+            </Button>
+          )
+        }
       >
-        <h2 className="text-muted-foreground type-section">
-          <CollapsibleTrigger className="flex min-h-11 w-full items-center gap-2 px-4 text-left outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:px-5">
-            <MessageSquareReply aria-hidden="true" className="size-4 shrink-0" />
-            <span>{ANSWER.waitingFold(total)}</span>
-            <ChevronDown
-              aria-hidden="true"
-              className={cn('ml-auto size-4 shrink-0 transition-transform', chosen && 'rotate-180')}
-            />
-          </CollapsibleTrigger>
-        </h2>
-        <CollapsibleContent asChild>
-          <ul className="divide-y border-t">{rows}</ul>
-        </CollapsibleContent>
-      </section>
-    </Collapsible>
+        {first ? TODO_FIRST : TODO_EMPTY[view]}
+      </EmptyLine>
+      {view === 'open' && !first && <p className="text-muted-foreground">{TODO_ABOUT}</p>}
+      {working.length > 0 && (
+        <section aria-label={HOME.workingNow} className="-mx-1">
+          <h2 className="flex h-(--row-h) items-center px-1 font-semibold text-sm">
+            {HOME.workingNow}
+          </h2>
+          <ul>
+            {working.map((s) => (
+              <li key={s.id}>
+                <Link to="/s/$id" params={{ id: s.id }} className={lineClass()}>
+                  <Line mark={<StateShape shape="working" />} facts={s.project}>
+                    {titleText(s)}
+                  </Line>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
   );
 }
 
 /**
- * Answers left for sessions that are gone (archived, or their folder removed): no open item, as
- * they wait for no prompt; apart, quiet, each with Withdraw (`vitrine answer --withdraw` too).
- */
-function AnswersLeftBehind({ items }: { items: readonly TodoItem[] }) {
-  const groups = waitingBySession(items);
-  if (groups.length === 0) return null;
-  const total = groups.reduce((n, g) => n + g.items.length, 0);
-  return (
-    <section aria-label={ANSWER.left(total)} data-answers-left="" className="grid gap-2">
-      <h2 className="text-muted-foreground type-section">{ANSWER.left(total)}</h2>
-      <p className="text-muted-foreground text-xs">{ANSWER.leftNote}</p>
-      <ul className="card divide-y overflow-hidden">
-        {groups.map((group) => {
-          const first = group.items[0];
-          if (!first) return null;
-          return (
-            <li key={group.sessionId} className="grid gap-2 px-4 py-3.5 sm:px-5">
-              <p className="text-muted-foreground text-xs">
-                <Source session={first.session} />
-              </p>
-              <WaitingAnswers
-                items={group.items}
-                target={first.session}
-                gone={first.session.gone ?? 'archived'}
-              />
-            </li>
-          );
-        })}
-      </ul>
-    </section>
-  );
-}
-
-/**
- * Claude Code's own dialogs that sessions wait on now: a question dialog with its answer box
- * (answered in the session's terminal after a check of its screen), a permission prompt or
- * anything else with a way to the session. The needs-you panel shows the same ones, one at a time.
- * `screens`: the sessions that ask before Claude has started (the folder's trust, the login
- * shell), answered in their terminal: what they ask, and Open.
- */
-function NativeDialogs({
-  asks,
-  screens,
-}: {
-  asks: readonly Ask[];
-  screens: readonly HostedSession[];
-}) {
-  return (
-    <section aria-label={ANSWER.dialogs} className="grid gap-2">
-      <h2 className="text-muted-foreground type-section">
-        {ANSWER.dialogs}{' '}
-        <span className="font-normal tabular-nums">{asks.length + screens.length}</span>
-      </h2>
-      <ul className="card divide-y overflow-hidden">
-        {asks.map(({ dialog: d }) => (
-          <li
-            key={d.session.id}
-            data-native-dialog={d.session.id}
-            className="grid gap-2 px-4 py-3.5 sm:px-5"
-          >
-            <p className="text-muted-foreground text-xs">
-              <Source session={d.session} />
-            </p>
-            {/* A held request's card (the chat view's), else the dialog read from the screen. */}
-            <WaitingDialogBox dialog={d} className="max-w-3xl" />
-          </li>
-        ))}
-        {screens.map((s) => (
-          <li
-            key={s.id}
-            data-screen-ask={s.id}
-            className="flex min-w-0 items-center gap-3 px-4 py-3.5 sm:px-5"
-          >
-            <div className="grid min-w-0 flex-1 gap-0.5">
-              <p className="truncate text-muted-foreground text-xs">{hostedTitle(s)}</p>
-              <p className="text-sm break-words">{screenAsk(s)}</p>
-            </div>
-            <Button asChild size="sm" variant="outline" className="pointer-coarse:h-11">
-              <Link
-                to="/sessions/{-$id}"
-                params={{ id: s.id }}
-                aria-label={HOME.actionOn(HOME.open, hostedTitle(s))}
-                className="text-foreground no-underline"
-              >
-                {HOME.open}
-              </Link>
-            </Button>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-/** What sessions ask the desktop app to open on this computer; the panel shows the same ones. */
-function SystemAsks({ asks }: { asks: readonly SystemAsk[] }) {
-  return (
-    <section aria-label={SYSTEM_ASKS.section} className="grid gap-2">
-      <h2 className="text-muted-foreground type-section">
-        {SYSTEM_ASKS.section} <span className="font-normal tabular-nums">{asks.length}</span>
-      </h2>
-      <ul className="card divide-y overflow-hidden">
-        {asks.map((ask) => (
-          <li key={ask.id} className="grid gap-2 px-4 py-3.5 sm:px-5">
-            <p className="text-muted-foreground text-xs">
-              <Source session={systemDialog(ask).session} />
-            </p>
-            <SystemAskCard ask={ask} />
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-/**
- * One entry per reviewer batch with changes waiting for the owner; it goes once every change is
- * decided. Each opens the batch on the Improvements page (docs/improvements.md, "Deciding").
- */
-function ImprovementsWaiting({
-  entries,
-  now,
-}: {
-  entries: readonly TodoImprovements[];
-  now: number;
-}) {
-  return (
-    <section aria-label={IMPROVE_TODO.section} className="grid gap-2">
-      <h2 className="text-muted-foreground type-section">
-        {IMPROVE_TODO.section} <span className="font-normal tabular-nums">{entries.length}</span>
-      </h2>
-      <ul className="card divide-y overflow-hidden">
-        {entries.map((e) => (
-          <li
-            key={e.runId}
-            data-todo-improvements={e.runId}
-            className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3.5 sm:px-5"
-          >
-            <Lightbulb aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-            <span className="min-w-0 flex-[1_1_16rem]">
-              {IMPROVE_TODO.line(e.waiting, e.global)}
-            </span>
-            <span className="text-muted-foreground text-xs">
-              {IMPROVE_TODO.started} {ago(e.at, now)}
-            </span>
-            <Button asChild variant="outline" size="sm">
-              <Link to="/improvements" search={{ view: 'batches', batch: e.runId }}>
-                {IMPROVE_TODO.open}
-              </Link>
-            </Button>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-/** Drops everything nobody changed in N days, after saying how many that is. */
-function CloseOlder({ items, now }: { items: readonly TodoItem[]; now: number }) {
-  const id = useId();
-  const [days, setDays] = useState('14');
-  const closeOlder = useCloseOlder();
-  const n = Number(days);
-  const valid = Number.isInteger(n) && n >= 1 && n <= 3650;
-  const count = valid ? items.filter((i) => i.record.updatedAt < now - n * DAY).length : 0;
-  return (
-    <AlertDialog>
-      <AlertDialogTrigger asChild>
-        <Button variant="outline" size="sm" disabled={items.length === 0}>
-          <ListChecks aria-hidden="true" />
-          <span className="max-sm:hidden">Close older items</span>
-          <span className="sm:hidden">Older</span>
-        </Button>
-      </AlertDialogTrigger>
-      <AlertDialogContent size="sm">
-        <AlertDialogHeader>
-          <AlertDialogTitle>Drop everything older?</AlertDialogTitle>
-          <AlertDialogDescription>
-            Open items nobody changed in this many days are dropped as no longer needed. They stay
-            in {TODO_VIEW.closed} until they go for good, and can be reopened there.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <div className="grid gap-1.5">
-          <Label htmlFor={id}>Not changed in</Label>
-          <div className="flex items-center gap-2">
-            <Input
-              id={id}
-              type="number"
-              inputMode="numeric"
-              min={1}
-              max={3650}
-              value={days}
-              aria-invalid={!valid}
-              onChange={(event) => setDays(event.target.value)}
-              className="h-8 w-24 text-right tabular-nums"
-            />
-            <span className="text-muted-foreground">days</span>
-          </div>
-          <p role="status" className="text-muted-foreground text-sm">
-            {valid
-              ? `${count} ${count === 1 ? 'item' : 'items'} would be dropped.`
-              : 'Enter a whole number of days from 1 to 3,650.'}
-          </p>
-        </div>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Keep them</AlertDialogCancel>
-          <AlertDialogAction
-            variant="destructive"
-            disabled={!valid || count === 0}
-            onClick={() =>
-              closeOlder.mutate(n, {
-                onSuccess: ({ closed }) =>
-                  toast.success(`Dropped ${closed} ${closed === 1 ? 'item' : 'items'}`),
-                onError: (error) => toastFailure('Could not drop them', error),
-              })
-            }
-          >
-            Drop {count} {count === 1 ? 'item' : 'items'}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
-}
-
-/**
- * A closed item: one line, its title and how it was settled, with Reopen at a desk (in its menu on
- * a phone); the line opens the whole item under it.
- */
-function ClosedTodo({
-  item,
-  now,
-  named,
-  run,
-  busy,
-}: {
-  item: TodoItem;
-  now: number;
-  named: boolean;
-  run: TodoRunner;
-  busy: boolean;
-}) {
-  const [open, setOpen] = useState(false);
-  const { text, closedAt } = item.record;
-  const settled = settledText(item.record);
-  return (
-    <TodoRow
-      item={item}
-      view="closed"
-      now={now}
-      named={named}
-      run={run}
-      busy={busy}
-      open={open}
-      line={
-        <>
-          <button
-            type="button"
-            aria-expanded={open}
-            data-todo-closed=""
-            onClick={() => setOpen(!open)}
-            className="flex min-h-8 min-w-0 flex-1 items-center gap-3 rounded-lg text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring phone:min-h-11 phone:flex-col phone:items-start phone:justify-center phone:gap-0"
-          >
-            <span className="line-clamp-1 min-w-0 max-w-full flex-1 break-words phone:flex-none">
-              {text}
-            </span>
-            {settled && closedAt !== null && (
-              <span className="line-clamp-1 max-w-full shrink-0 text-muted-foreground text-xs">
-                {settled.label} {ago(closedAt, now)}
-              </span>
-            )}
-          </button>
-          {!open && (
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={busy}
-              className="phone:hidden"
-              onClick={() => run(item, 'reopen')}
-            >
-              <RotateCcw aria-hidden="true" />
-              {REOPEN}
-            </Button>
-          )}
-        </>
-      }
-    />
-  );
-}
-
-/** The items are one Tab stop: ↑ ↓ move between them, Tab walks the one in focus, then out. */
-const TODO_KEYS = oneTabStop({
-  // A session's heading, a link to it, is on the arrows' way; Tab enters the list at an item.
-  items: '[data-todo], [data-todo-session]',
-  current: '[data-todo]',
-  keepTab: '[data-todo], [data-todo-session]',
-});
-
-/**
- * What every session needs the owner to do outside the chat (post a comment, send a message,
- * do something by hand), and the questions they asked: newest change first, under the session that
- * asks (or in one list, or by project or ticket), filtered by kind. Each item's draft copies in one click; marking it done here is
- * the owner's doing, and its session is told. The closed view holds what was done, dropped or
- * expired until it goes for good.
+ * What waits on the owner, across sessions: a list at the left, the current line's detail with its
+ * answer box and buttons at the right (docs/web.md, "To do, the frame"). What Claude Code asks and
+ * reminders come first, then the items under the session that asks, the most urgent first
+ * (lib/todo-order.ts). Everything is done by keys as well (use-todo-keys.ts). The closed view holds
+ * what was done, dropped or expired until it goes for good.
  */
 export function TodoPage() {
   useDocumentTitle(TODO_PAGE);
   const now = useNow();
+  const phone = usePhoneLayout();
+  const router = useRouter();
   const search = useSearch({ from: '/todo' });
   const navigate = useNavigate({ from: '/todo' });
-  const view: TodoView = search.view ?? 'open';
+  const place: TodoPlace = search.view ?? 'open';
+  // What was put off is open too, and comes with the open list.
+  const view: TodoView = place === 'closed' ? 'closed' : 'open';
+  const open = place === 'open';
   const filter = parseFilter(search.kind);
-  const groupBy = parseGroupBy(search.group, view);
+  const groupBy = parseGroupBy(search.group, place);
   const { data } = useQuery(todoQuery(view));
-  const expiryDays = useQuery(settingsQuery).data?.settings.todoExpiryDays ?? data?.expiryDays;
-  // Sessions reported done that wait for the owner's look, newest first, from the board's cards.
-  const toCheck =
-    useQuery({
-      ...boardQuery,
-      select: (board) => sessionsToCheck(board.sessions),
-    }).data ?? [];
+  const board = useQuery(boardQuery).data;
+  const sessions = board?.sessions ?? [];
   // What the needs-you panel counts too (lib/panel.ts).
-  const waiting = useWaiting(view === 'open');
-  const asks = view === 'open' && data ? asksNow(waiting.from) : [];
+  const waiting = useWaiting(open);
+  const hosted = useQuery({ ...hostedSessionsQuery, enabled: open }).data?.sessions;
+  // Asked once, for whether the views show: closing here makes it hold something.
+  const closed = useQuery({
+    ...todoQuery('closed'),
+    enabled: (query) => view === 'closed' || query.state.data === undefined,
+  }).data;
+  const [closedHere, setClosedHere] = useState(false);
+
+  // ---------------------------------------------------------------- what is listed
+  // Known in the closed view too, from the list read last.
+  const away = useQuery({ ...todoQuery('open'), enabled: view === 'open' }).data?.later ?? [];
+  const all = place === 'later' ? away : (data?.items ?? []);
+  const kept = filterTodo(all, filter);
+  // The closed list comes twenty lines at a time.
+  const [limit, setLimit] = useState(CLOSED_STEP);
+  const [query, setQuery] = useState<string | null>(null);
+  const asks = open && data ? asksNow(waiting.from) : [];
   const dialogs = asks.filter((a) => !a.system);
-  const system = asks.flatMap((a) => a.system ?? []);
-  const hosted = useQuery({ ...hostedSessionsQuery, enabled: view === 'open' }).data?.sessions;
   const screens =
-    view === 'open' && data
+    open && data
       ? unlistedAsks(
           hosted ?? [],
           dialogs.map((a) => a.dialog),
         )
       : [];
-  const asking = asks.length + screens.length;
-  const showChecks = view === 'open' && filter === 'all' && toCheck.length > 0;
-  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [current, setCurrent] = useState<string | null>(search.item ?? null);
+  // The order as it was last made; it holds while the person works in the list.
+  const orderKey = `${filter} ${groupBy}`;
+  const order = useRef<{ key: string; kept: TodoOrder } | null>(null);
+  const arranged = open
+    ? arrangeTodo({
+        items: kept,
+        by: groupBy,
+        now,
+        kept: order.current?.key === orderKey ? order.current.kept : null,
+        held: inUse() || kept.some((i) => draftOf(i.record.id) !== undefined),
+        current,
+      })
+    : null;
+  useEffect(() => {
+    if (arranged && data) order.current = { key: orderKey, kept: arranged.kept };
+  });
+  const rest: Omit<TodoOpen, 'groups'> = {
+    asks: dialogs,
+    screens,
+    system: asks.flatMap((a) => a.system ?? []),
+    automation: data?.automation ?? [],
+    reminders: data?.reminders ?? [],
+    checks: open ? sessionsToCheck(sessions) : [],
+    improvements: data?.improvements ?? [],
+    waiting: data?.waiting ?? [],
+    waitingGone: data?.waitingGone ?? [],
+  };
+  const everything = openSections({ ...rest, groups: groupTodo(all, 'none') }, now);
+  // A kind keeps its items, and what a session is stopped at.
+  const whole =
+    filter === 'all'
+      ? rest
+      : {
+          ...rest,
+          automation: [],
+          reminders: [],
+          checks: [],
+          improvements: [],
+          waiting: [],
+          waitingGone: [],
+        };
+  const listed = arranged
+    ? openSections({ ...whole, groups: arranged.groups }, now)
+    : groupSections(
+        groupTodo(query || place === 'later' ? kept : kept.slice(0, limit), groupBy),
+        null,
+      );
+  const sections = searchLines(listed, query ?? '');
+  const left = place !== 'closed' || query ? 0 : kept.length - limit;
+  const lines = sections.flatMap((s) => s.lines);
+  const ids = lines.map((l) => l.key);
+  const items = lines.filter((l): l is TodoLine & { kind: 'item' } => l.kind === 'item');
 
-  const all = data?.items ?? [];
-  // The closed list comes twenty lines at a time.
-  const [limit, setLimit] = useState(CLOSED_STEP);
-  const kept = filterTodo(all, filter);
-  const items = view === 'closed' ? kept.slice(0, limit) : kept;
-  const left = kept.length - items.length;
-  const groups = groupTodo(items, groupBy);
-  const chosen = keepSelected(selected, items);
+  // ---------------------------------------------------------------- the current line
+  const before = useRef<readonly string[]>([]);
+  const at = data ? currentLine(before.current, ids, current) : current;
+  const known = !open || waiting.failed || (waiting.loaded && board !== undefined);
+  const line = lines.find((l) => l.key === at) ?? null;
+  // On a phone the detail is a page of its own, the address says which.
+  const page = phone && search.item !== undefined && (line !== null || !data);
+  /** The focus was in the list or the detail last: a line that leaves hands it on. */
+  const used = useRef(false);
+  const go = (item: string | undefined, replace: boolean) =>
+    void navigate({
+      search: (prev) => ({ ...prev, item }),
+      replace,
+      resetScroll: false,
+      viewTransition: false,
+    });
+  useEffect(() => {
+    if (search.item !== undefined) setCurrent(search.item);
+  }, [search.item]);
+  useEffect(() => {
+    if (!data) return;
+    before.current = ids;
+    // Until all that waits is known the first line is current, whichever it is.
+    if (at === current || (current === null && !known)) return;
+    setCurrent(at);
+    if (search.item !== undefined && !ids.includes(search.item)) go(at ?? undefined, true);
+    if (!used.current || document.activeElement !== document.body) return;
+    if (page) detailShown()?.focus();
+    else focusLine(at);
+  });
+  // Back from a detail's page: to the line it was opened from.
+  const wasPage = useRef(page);
+  useEffect(() => {
+    if (wasPage.current && !page) focusLine(at);
+    wasPage.current = page;
+  }, [page, at]);
+  const pushed = useRef(false);
+  const back = () => {
+    if (pushed.current) router.history.back();
+    else go(undefined, true);
+    pushed.current = false;
+  };
+  const pick = (key: string) => {
+    setCurrent(key);
+    if (!phone) return;
+    pushed.current = true;
+    go(key, false);
+  };
+  // The requests met here keep what is written in their card while another line shows.
+  const seen = useRef(new Set<string>());
+  useEffect(() => {
+    if (line?.kind === 'dialog') seen.current.add(line.key);
+  });
+
+  // ---------------------------------------------------------------- what can be done
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const chosen = keepSelected(
+    selected,
+    items.map((l) => l.item),
+  );
   // A selection drops what left the list (closed here or by a session) and resets with the view.
   useEffect(() => {
     if (chosen.length !== selected.size) setSelected(new Set(chosen));
   });
+  const select = (key: string, on: boolean) =>
+    setSelected((old) => {
+      const next = new Set(old);
+      if (on) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  const [history, setHistory] = useState<string | null>(null);
+  // Undo: the first of them is current again.
+  const wasPutBack = (ids: readonly string[]) => {
+    setCurrent(ids[0] ?? null);
+    if (!page) focusLine(ids[0] ?? null);
+  };
+  const change = useTodoChange(() => setClosedHere(true), wasPutBack);
+  const heard = useRef(wasPutBack);
+  useEffect(() => {
+    heard.current = wasPutBack;
+  });
+  useEffect(() => onPutBack((ids) => heard.current(ids)), []);
+  const run = useTodoRun(change);
+  const reminders = useReminderActs();
+  const menu = useRowMenu<TodoLine>((a, b) => a.key === b.key);
+  /** The items a time is being picked for. */
+  const [putting, setPutting] = useState<readonly TodoItem[] | null>(null);
+  const act = (on: TodoLine & { kind: 'item' }, id: TodoAction, arg?: string) => {
+    if (id === 'select') select(on.key, !selected.has(on.key));
+    else if (id === 'history') {
+      setHistory(history === on.key ? null : on.key);
+      if (on.key !== at) pick(on.key);
+    } else if (id === 'later' && arg === LATER_PICK) setPutting([on.item]);
+    else run(on.item, id, arg);
+  };
+  const chosenItems = () => items.flatMap((l) => (chosen.includes(l.key) ? [l.item] : []));
+  const laterMany = (arg: string) => {
+    const until = laterUntil(arg, Date.now());
+    if (until !== null) change.later(chosenItems(), until);
+    else setPutting(chosenItems());
+  };
+  const closeMany = (state: 'done' | 'dropped') => {
+    if (chosen.length === 0 || change.pending) return chosen.length > 0;
+    change.close(chosenItems(), state);
+    return true;
+  };
+  const { goWithDefaults } = useAnswerQuestion();
+  const defaults = defaultLines(chosenItems());
+  /** The list of them shows, before the press that agrees. */
+  const [agreeing, setAgreeing] = useState(false);
+  const [older, setOlder] = useState(false);
 
-  const set = (patch: { view?: TodoView; kind?: string; group?: TodoGroupBy }) =>
+  const set = (patch: { view?: TodoPlace; kind?: string; group?: TodoGroupBy }) =>
     void navigate({
       search: (prev) => {
         const next = { ...prev, ...patch };
-        const to: TodoView = next.view === 'closed' ? 'closed' : 'open';
+        const to: TodoPlace = next.view ?? 'open';
         return {
-          view: to === 'closed' ? to : undefined,
+          view: to === 'open' ? undefined : to,
           kind: next.kind === 'all' ? undefined : next.kind,
           group: next.group === defaultGroup(to) ? undefined : next.group,
         };
@@ -626,330 +387,343 @@ export function TodoPage() {
       resetScroll: false,
       viewTransition: false,
     });
+  const views = [
+    { value: 'open' as const },
+    { value: 'later' as const, count: away.length },
+    { value: 'closed' as const },
+  ];
+  const tabs = viewsShown(place, [away.length, closedHere ? 1 : closed?.items.length]);
 
-  // Rows left the list: the next one takes the focus (the one before when they were last).
-  const change = useTodoChange((gone) =>
-    focusNextTodo(
-      items.map((i) => i.record.id),
-      gone,
-    ),
+  // ---------------------------------------------------------------- by keys
+  const field = useRef<HTMLInputElement>(null);
+  const find = () => {
+    if (query === null) setQuery('');
+    else field.current?.select();
+  };
+  useTodoKeys({
+    step: (by) => {
+      const next = stepLine(ids, at, by);
+      setCurrent(next);
+      focusLine(next);
+    },
+    many: closeMany,
+    defaults: () => {
+      if (defaults.length > 0) setAgreeing(true);
+      return chosen.length > 0;
+    },
+    select: () => {
+      if (view === 'closed' || line?.kind !== 'item') return false;
+      select(line.key, !selected.has(line.key));
+    },
+    view: () => {
+      const next = views[(views.findIndex((v) => v.value === place) + 1) % views.length];
+      if (tabs && next) set({ view: next.value });
+    },
+    find,
+    filters: () => openMenuOf('[data-todo-filters] button'),
+    menu: () => {
+      if (!line || !hasMenu(line)) return false;
+      const row = document.querySelector<HTMLElement>(`[data-todo-open="${CSS.escape(line.key)}"]`);
+      menu.openAt(line, row, 'row');
+    },
+    leave: () => {
+      if (document.activeElement?.closest('[data-todo-detail]')) {
+        if (page) return false;
+        focusLine(at);
+      } else if (query !== null) setQuery(null);
+      else if (selected.size > 0) setSelected(new Set());
+      else return false;
+      return true;
+    },
+  });
+  const closeOlder = open && all.length > 0;
+  const offered = line?.kind === 'item' ? line : null;
+  const offers: PageAction[] = [
+    ...(offered
+      ? todoMenu(offered.item, {
+          view,
+          selected: selected.has(offered.key),
+          history: history === offered.key,
+          busy: change.busy === offered.key,
+          pick: true,
+        }).flatMap((entry) =>
+          (entry.sub ?? [entry]).map((one) => ({
+            id: `todo-${one.id}${one.arg ?? ''}`,
+            label: one === entry ? entry.label : `${entry.label}, ${one.label}`,
+            hint: one === entry ? keyHint(entry) : null,
+            disabled: entry.disabled ?? null,
+            checked: entry.checked,
+            run: () => act(offered, one.id, one.arg),
+          })),
+        )
+      : []),
+    ...(closeOlder
+      ? [
+          {
+            id: 'todo-older',
+            label: TODO_PAGE_WORDS.closeOlder,
+            hint: null,
+            disabled: null,
+            run: () => setOlder(true),
+          },
+        ]
+      : []),
+  ];
+  useOfferActions(
+    offers.length > 0 ? { title: offered ? lineText(offered) : TODO_PAGE, actions: offers } : null,
   );
-  const run = useTodoRun(change);
-  const { close, busy } = change;
-  const toggle = (id: string, on: boolean) =>
-    setSelected((old) => {
-      const next = new Set(old);
-      if (on) next.add(id);
-      else next.delete(id);
-      return next;
-    });
-  const allChosen = items.length > 0 && chosen.length === items.length;
-  // Nothing listed, and nothing closed either: how the page fills is said, not yet how it empties.
-  const nothing =
-    view === 'open' &&
-    data !== undefined &&
-    all.length === 0 &&
-    asking === 0 &&
-    toCheck.length === 0 &&
-    [data.waiting, data.waitingGone, data.reminders, data.improvements].every((l) => !l?.length);
-  const closed = useQuery({ ...todoQuery('closed'), enabled: nothing }).data;
-  const first = nothing && closed?.items.length === 0;
-  // The panel shows the same rows, one at a time.
-  const noneToAnswer = data !== undefined && asking === 0;
-  const expires = !first && (
-    <>
-      {expiryDays
-        ? `An open item nobody changes for ${expiryDays} days expires.`
-        : 'An open item nobody changes for a while expires.'}{' '}
-      <Link to="/settings" search={{ group: 'retention' }} className="no-underline hover:underline">
-        Change how long
-      </Link>
-    </>
+
+  // ---------------------------------------------------------------- drawn
+  const acts: ListActs = { pick, look: setCurrent, select, item: act };
+  const detailOf = (l: TodoLine, look: { inline?: boolean; hidden?: boolean } = {}) => (
+    <TodoDetail
+      key={l.key}
+      line={l}
+      view={view}
+      now={now}
+      busy={change.busy === l.key}
+      history={history === l.key}
+      onHistory={() => setHistory(history === l.key ? null : l.key)}
+      acts={{ item: act, reminders, menu }}
+      {...look}
+    />
   );
-
-  return (
-    <PageFrame
-      crumb={TODO_PAGE}
-      underBoard={false}
-      actions={
-        // On a phone the two show their icons only, so the header fits 390 px beside Close older.
-        <div className="flex items-center gap-1.5">
-          {view === 'open' && (
-            <Button
-              size="sm"
-              variant="outline"
-              className="aria-disabled:opacity-50 phone:hidden"
-              asChild
-            >
-              <Link
-                to="/panel"
-                aria-disabled={noneToAnswer || undefined}
-                title={noneToAnswer ? NOTHING_TO_ANSWER : undefined}
-                onClick={(event) => {
-                  if (noneToAnswer) event.preventDefault();
-                }}
-              >
-                <MessageCircleQuestion aria-hidden="true" className="sm:hidden" />
-                <span className="max-sm:sr-only">{PANEL.from}</span>
-              </Link>
-            </Button>
-          )}
-          <Button size="sm" variant="outline" asChild>
-            <Link to="/calendar">
-              <CalendarDays aria-hidden="true" className="sm:hidden" />
-              <span className="max-sm:sr-only">{REMINDERS.openCalendar}</span>
-            </Link>
-          </Button>
-          <Button size="sm" variant="outline" onClick={() => openRemind()}>
-            <BellPlus aria-hidden="true" className="sm:hidden" />
-            <span className="max-sm:sr-only">{REMINDERS.remindMe}</span>
-          </Button>
-          {view === 'open' && data ? <CloseOlder items={items} now={now} /> : null}
-        </div>
-      }
-    >
-      <PageTitle>{TODO_PAGE}</PageTitle>
-      <p className="mt-1 max-w-[70ch] text-muted-foreground">
-        What sessions need you to do outside the chat, and the questions they asked.{' '}
-        <span className="max-sm:hidden">{expires}</span>
-      </p>
-
-      {/* One row: open or closed, and the rest behind Filters, so the items come first. */}
-      <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-3">
-        <Chips
-          label={TODO_FILTER.view}
-          value={view}
-          options={(['open', 'closed'] as const).map((v) => ({ value: v, label: TODO_VIEW[v] }))}
-          onChange={(next) => set({ view: next })}
+  // In the bar; over the list where the bar has no room for them, as on a phone.
+  const viewsAt = (className: string) =>
+    tabs && (
+      <Views
+        view={place}
+        views={views}
+        onChange={(next) => set({ view: next })}
+        className={className}
+      />
+    );
+  const over = viewsAt('hidden h-9 px-2 @max-[36rem]/pane:flex phone:h-12');
+  const listOf = (inline: boolean): ReactNode => (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      {over}
+      {query !== null && (
+        <FindField
+          value={query}
+          field={field}
+          onChange={setQuery}
+          onDone={() => focusLine(ids[0] ?? null)}
+          onLeave={() => {
+            setQuery(null);
+            focusLine(at);
+          }}
         />
-        <FilterMenu
-          groups={[
-            {
-              label: TODO_FILTER.kind,
-              value: filter,
-              none: 'all',
-              options: filterCounts(all).map((f) => ({
-                value: f.filter,
-                label: FILTER_LABEL[f.filter],
-                count: f.count,
-              })),
-              onChange: (kind) => set({ kind }),
-            },
-            {
-              label: TODO_FILTER.group,
-              value: groupBy,
-              none: defaultGroup(view),
-              options: TODO_GROUPS.map((g) => ({
-                value: g,
-                label: GROUP_BY_LABEL[g],
-              })),
-              onChange: (group) => set({ group: parseGroupBy(group, view) }),
-            },
-          ]}
+      )}
+      {chosen.length > 0 && (
+        <SelectionBar
+          chosen={chosen.length}
+          all={items.length}
+          pending={change.pending}
+          onAll={(on) => setSelected(new Set(on ? items.map((l) => l.key) : []))}
+          onClose={closeMany}
+          onLater={laterMany}
+          onBack={place === 'later' ? () => change.back(chosenItems()) : null}
+          defaults={defaults.length}
+          onDefaults={() => setAgreeing(true)}
+          onClear={() => setSelected(new Set())}
         />
-      </div>
-
-      {/* First: each of these sessions stands still until its dialog is answered. */}
-      {dialogs.length + screens.length > 0 && (
-        <div className="mt-4">
-          <NativeDialogs asks={dialogs} screens={screens} />
-        </div>
       )}
-
-      {system.length > 0 && (
-        <div className="mt-4">
-          <SystemAsks asks={system} />
-        </div>
-      )}
-
-      {showChecks && (
-        <div className="mt-4">
-          <WaitingForCheck
-            sessions={toCheck}
-            now={now}
-            startOpen={data !== undefined && items.length === 0}
-          />
-        </div>
-      )}
-
-      {view === 'open' && (data?.reminders?.length ?? 0) > 0 && (
-        <div className="mt-4">
-          <ReminderList
-            items={data?.reminders ?? []}
-            now={now}
-            label={REMINDERS.todoSection}
-            link={
-              <Link
-                to="/calendar"
-                className="text-sm no-underline hover:underline"
-                data-reminders-calendar=""
-              >
-                {REMINDERS.openCalendar}
-              </Link>
-            }
-          />
-        </div>
-      )}
-
-      {view === 'open' && (data?.improvements?.length ?? 0) > 0 && (
-        <div className="mt-4">
-          <ImprovementsWaiting entries={data?.improvements ?? []} now={now} />
-        </div>
-      )}
-
-      {view === 'open' && (data?.waiting?.length ?? 0) > 0 && (
-        <div className="mt-4">
-          <AnswersOnTheirWay items={data?.waiting ?? []} />
-        </div>
-      )}
-
-      {view === 'open' && (data?.waitingGone?.length ?? 0) > 0 && (
-        <div className="mt-4">
-          <AnswersLeftBehind items={data?.waitingGone ?? []} />
-        </div>
-      )}
-
-      {view === 'open' && items.length > 0 && (
-        <div
-          role="toolbar"
-          aria-label="Selected items"
-          className="sticky top-14 z-10 mt-4 flex min-h-11 flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-card/90 px-4 py-1.5 backdrop-blur sm:px-5"
+      {(arranged?.above ?? 0) > 0 && (
+        <Button
+          variant="ghost"
+          size="sm"
+          data-new-above=""
+          title={NEW_ABOVE_HINT}
+          className="mx-1 mt-1 shrink-0 justify-start text-link"
+          onClick={() => {
+            // Sorted again, from its top.
+            order.current = null;
+            setCurrent(null);
+          }}
         >
-          <Checkbox
-            checked={allChosen}
-            onCheckedChange={(on) =>
-              setSelected(on === true ? new Set(items.map((i) => i.record.id)) : new Set())
-            }
-            aria-label="Select every item shown"
-          />
-          <span className="text-muted-foreground text-sm" aria-live="polite">
-            {chosen.length > 0 ? `${chosen.length} selected` : `${items.length} open`}
-          </span>
-          {chosen.length > 0 && (
-            <span className="ml-auto flex flex-wrap gap-1.5">
-              <Button
-                size="sm"
-                variant="secondary"
-                disabled={change.pending}
-                onClick={() =>
-                  close(
-                    chosen,
-                    'done',
-                    `${chosen.length} ${chosen.length === 1 ? 'item' : 'items'}`,
-                  )
-                }
-              >
-                <Check aria-hidden="true" />
-                {MARK_DONE} ({chosen.length})
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={change.pending}
-                onClick={() =>
-                  close(
-                    chosen,
-                    'dropped',
-                    `${chosen.length} ${chosen.length === 1 ? 'item' : 'items'}`,
-                  )
-                }
-              >
-                <X aria-hidden="true" />
-                {DROP} ({chosen.length})
-              </Button>
-            </span>
-          )}
-        </div>
-      )}
-
-      {!data ? (
-        <div
-          role="status"
-          aria-label="Loading the list"
-          className="mt-6 grid gap-px overflow-hidden rounded-2xl"
-        >
-          {[0, 1, 2].map((i) => (
-            <Skeleton key={i} className="h-28 rounded-none" />
-          ))}
-        </div>
-      ) : items.length === 0 && (showChecks || asking > 0) ? null : items.length === 0 ? (
-        <EmptyLine icon={ListChecks} className="mt-6">
-          {first ? TODO_FIRST : TODO_EMPTY[view]}
-        </EmptyLine>
-      ) : (
-        <div
-          className="mt-3 grid gap-6 phone:gap-3"
-          data-page-list="[data-todo] :is(button, a[href])"
-          {...TODO_KEYS}
-        >
-          <SkipTarget />
-          {groups.map((group) => (
-            <section
-              key={group.key}
-              aria-label={group.label ?? TODO_PAGE}
-              className="grid gap-2 phone:gap-0.5"
-            >
-              {group.session ? (
-                // On a phone one 24 px line, so the first item stands higher. Its link stays 44 px
-                // tall for a finger: it reaches past the line, into the gaps around it, above the
-                // card's edge (z-1).
-                <h2
-                  data-todo-session={group.session.id}
-                  className="flex min-w-0 items-center gap-2 type-section phone:relative phone:z-1 phone:h-6"
-                >
-                  <Source session={group.session} inMenu />
-                  {group.items.length > 1 && (
-                    <span className="font-normal text-muted-foreground tabular-nums">
-                      {group.items.length}
-                    </span>
-                  )}
-                </h2>
-              ) : (
-                group.label && (
-                  <h2 className="text-muted-foreground type-section">
-                    {group.label}{' '}
-                    <span className="font-normal tabular-nums">{group.items.length}</span>
-                  </h2>
-                )
-              )}
-              <ul className="card divide-y overflow-hidden">
-                {group.items.map((item) =>
-                  view === 'closed' ? (
-                    <ClosedTodo
-                      key={item.record.id}
-                      item={item}
-                      now={now}
-                      named={!group.session}
-                      run={run}
-                      busy={busy === item.record.id}
-                    />
-                  ) : (
-                    <TodoRow
-                      key={item.record.id}
-                      item={item}
-                      view={view}
-                      now={now}
-                      named={!group.session}
-                      selected={selected.has(item.record.id)}
-                      onSelect={(on) => toggle(item.record.id, on)}
-                      run={run}
-                      busy={busy === item.record.id}
-                    />
-                  ),
-                )}
-              </ul>
-            </section>
-          ))}
-        </div>
-      )}
-      {/* After the list, not in it: the list is one Tab stop. */}
-      {left > 0 && (
-        <Button variant="outline" className="mt-3" onClick={() => setLimit(limit + CLOSED_STEP)}>
-          {SHOW_MORE_CLOSED(Math.min(left, CLOSED_STEP))}
+          <ArrowUp aria-hidden="true" />
+          {NEW_ABOVE(arranged?.above ?? 0)}
         </Button>
       )}
-      {/* At a phone's width it stands here, so that the first item is in the first screen. */}
-      {expires && <p className="mt-4 text-muted-foreground sm:hidden">{expires}</p>}
-    </PageFrame>
+      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
+        {lines.length > 0 ? (
+          <TodoList
+            sections={sections}
+            look={{
+              view,
+              now,
+              current: at,
+              selected,
+              busy: change.busy,
+              menu,
+              acts,
+              under: inline && line ? detailOf(line, { inline: true }) : null,
+            }}
+          >
+            {left > 0 && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-2 ml-7"
+                onClick={() => setLimit(limit + CLOSED_STEP)}
+              >
+                {SHOW_MORE_CLOSED(Math.min(left, CLOSED_STEP))}
+              </Button>
+            )}
+          </TodoList>
+        ) : (
+          <EmptyLine bare role="status">
+            {TODO_FILTER.none}
+          </EmptyLine>
+        )}
+      </div>
+    </div>
+  );
+  const none = data !== undefined && (open ? everything.length === 0 : all.length === 0);
+  const count = data && open ? countLines(everything) : undefined;
+  const groups = [
+    {
+      label: TODO_FILTER.kind,
+      value: filter,
+      none: 'all',
+      options: filterCounts(all).map((f) => ({
+        value: f.filter,
+        label: FILTER_LABEL[f.filter],
+        count: f.count,
+      })),
+      onChange: (kind: string) => set({ kind }),
+    },
+    {
+      label: TODO_FILTER.group,
+      value: groupBy,
+      none: defaultGroup(place),
+      options: TODO_GROUPS.map((g) => ({ value: g, label: GROUP_BY_LABEL[g] })),
+      onChange: (group: string) => set({ group: parseGroupBy(group, place) }),
+    },
+  ];
+
+  return (
+    // On a phone the bar at the bottom takes its part of the height (--phone-bar, app.css).
+    <div className="flex h-dvh min-h-0 flex-col phone:h-[calc(100dvh-var(--phone-bar))]">
+      {page ? (
+        <AppHeader
+          actions={
+            line &&
+            hasMenu(line) && (
+              <MoreButton
+                name={lineText(line)}
+                expanded={menu.isOpenFor(line)}
+                onOpen={(button) => menu.openAt(line, button, 'button')}
+                className="size-11"
+              />
+            )
+          }
+        >
+          <BarBack label={TODO_PAGE_WORDS.back} onBack={back} />
+          <BarName count={undefined} />
+          <span className="fact">
+            {ids.indexOf(at ?? '') + 1} / {ids.length}
+          </span>
+        </AppHeader>
+      ) : (
+        <AppHeader
+          actions={
+            <BarActions
+              place={place}
+              groups={groups}
+              noneToAnswer={open && data !== undefined && asks.length + screens.length === 0}
+              noneOpen={!closeOlder}
+              onFind={find}
+              onCloseOlder={() => setOlder(true)}
+            />
+          }
+        >
+          <BarName count={count} />
+          {viewsAt('ml-1 flex @max-[36rem]/pane:hidden')}
+        </AppHeader>
+      )}
+      <div
+        id="main"
+        tabIndex={-1}
+        className="@container/pane flex min-h-0 flex-1 outline-none"
+        onFocusCapture={() => {
+          used.current = true;
+        }}
+        onBlurCapture={(event) => {
+          const to = event.relatedTarget;
+          if (to instanceof Node && !event.currentTarget.contains(to)) used.current = false;
+        }}
+      >
+        {!data ? (
+          <div
+            role="status"
+            aria-label="Loading the list"
+            className="grid flex-1 content-start gap-1 p-2"
+          >
+            {[0, 1, 2].map((i) => (
+              <Skeleton key={i} className="h-(--row-two-h) rounded-sm" />
+            ))}
+          </div>
+        ) : none ? (
+          <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
+            {over}
+            <NothingWaits
+              view={place}
+              first={open && !closedHere && closed?.items.length === 0}
+              sessions={sessions}
+            />
+          </div>
+        ) : (
+          <ListDetail
+            list={listOf}
+            detail={
+              // The requests met stay as they are behind the line that shows.
+              lines
+                .filter((l) => l.key === at || (l.kind === 'dialog' && seen.current.has(l.key)))
+                .map((l) => detailOf(l, { hidden: l.key !== at }))
+            }
+            open={page}
+            keep="vitrine.todo.listWidth"
+            under
+          />
+        )}
+      </div>
+      <TodoLineMenu
+        menu={menu}
+        view={view}
+        selected={selected}
+        history={history}
+        busy={change.busy}
+        onItem={act}
+        reminders={reminders}
+      />
+      {reminders.dialog}
+      {agreeing && defaults.length > 0 && (
+        <DefaultsDialog
+          lines={defaults}
+          onGo={() => void goWithDefaults(defaults)}
+          onClose={() => setAgreeing(false)}
+        />
+      )}
+      {putting && (
+        <PickTime
+          title={LATER.pickTitle}
+          save={LATER.pickSave}
+          onPick={(until) => {
+            change.later(putting, until);
+            setPutting(null);
+          }}
+          onClose={() => setPutting(null)}
+        />
+      )}
+      {older && (
+        <CloseOlder
+          items={all}
+          now={now}
+          onDrop={(days) => change.closeOlder(days, all)}
+          onClose={() => setOlder(false)}
+        />
+      )}
+    </div>
   );
 }

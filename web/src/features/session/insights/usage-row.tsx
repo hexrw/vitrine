@@ -12,7 +12,7 @@ function Totals({ usage }: { usage: SessionUsageResponse }) {
   const figure = (value: string, label: string) => (
     <div className="flex min-w-0 flex-col-reverse">
       <dt className="text-muted-foreground text-xs">{label}</dt>
-      <dd className="font-semibold text-[1.0625rem] tabular-nums leading-6">{value}</dd>
+      <dd className="font-semibold text-base tabular-nums leading-6">{value}</dd>
     </div>
   );
   return (
@@ -34,7 +34,7 @@ function Totals({ usage }: { usage: SessionUsageResponse }) {
 function ModelRow({ name, t }: { name: string; t: UsageTotals }) {
   return (
     <tr className="border-t">
-      <th scope="row" className="py-2 pr-3 text-left font-medium">
+      <th scope="row" className="py-2 pr-3 text-left font-semibold">
         {name}
       </th>
       <td className={NUM}>{t.replies.toLocaleString('en-US')}</td>
@@ -72,7 +72,7 @@ function Days({ usage }: { usage: SessionUsageResponse }) {
             <span className="text-muted-foreground tabular-nums">{shortDay(d.day)}</span>
             <span className="h-2 rounded-full bg-fill">
               <span
-                className="block h-full rounded-full bg-primary"
+                className="block h-full rounded-full bg-(--chart-1)"
                 style={{ width: `${(d.total.output / max) * 100}%` }}
               />
             </span>

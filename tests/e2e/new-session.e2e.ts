@@ -30,7 +30,7 @@ import type {
   WorkItemsResponse,
 } from '../../src/shared/types.ts';
 import { WORK_ITEMS } from './fixture.ts';
-import { otherProcess } from './hosted.ts';
+import { openWhere, otherProcess } from './hosted.ts';
 import { resetState } from './reset.ts';
 import { wholeAnswer } from './whole-answer.ts';
 
@@ -133,26 +133,36 @@ test('new sessions: a new worktree for a ticket from a project heading, then one
     await expect(plus).toBeFocused();
     await plus.click();
     await expect(dialog.getByRole('combobox', { name: 'Project' })).toContainText('kiosk');
+    const whereButton = dialog.locator('[data-where-fact]');
+    await expect(whereButton).toHaveAccessibleName('Where: Folder');
+
+    // What Claude starts on comes first, with the focus, 14 px on four lines; under it one line of
+    // buttons: the project, where, the model, the permissions, the ticket.
+    const firstPrompt = dialog.getByRole('textbox', { name: 'First prompt' });
+    await expect(firstPrompt).toBeFocused();
+    await expect(firstPrompt).toHaveCSS('font-size', '14px');
+    const facts = dialog.locator('[data-start-facts]');
+    await expect(facts.getByRole('combobox', { name: 'Project' })).toBeVisible();
+    await expect(facts.getByRole('combobox', { name: 'Model' })).toContainText('Default model');
+    await expect(facts.getByRole('combobox', { name: 'Permissions' })).toBeVisible();
+    await expect(facts.getByRole('combobox', { name: 'Ticket' })).toContainText('No ticket');
+    const above = await firstPrompt.boundingBox();
+    const place = await facts.boundingBox();
+    expect((above?.y ?? 9999) + (above?.height ?? 0)).toBeLessThanOrEqual(place?.y ?? 0);
+    // One line: every button as high as the line.
+    expect(place?.height ?? 99).toBeLessThanOrEqual(29);
+    // A known project's folder is trusted: nothing is asked of it.
+    await expect(dialog.getByRole('checkbox', { name: 'Trust this folder' })).toHaveCount(0);
+    // Where's choices, by the keyboard alone: Enter on its button opens them.
+    await whereButton.focus();
+    await page.keyboard.press('Enter');
     await expect(dialog.getByRole('radio', { name: 'Folder' })).toHaveAttribute(
       'aria-checked',
       'true',
     );
-
-    // What Claude starts on comes first, with the focus; the ticket and the title are in Start
-    // options, closed.
-    const firstPrompt = dialog.getByRole('textbox', { name: 'First prompt' });
-    await expect(firstPrompt).toBeFocused();
-    await expect(dialog.getByRole('combobox', { name: 'Ticket' })).toHaveCount(0);
-    await expect(dialog.getByTestId('start-options-summary')).toContainText(/^No ticket · /);
-    const above = await firstPrompt.boundingBox();
-    const place = await dialog.getByRole('radio', { name: 'Folder' }).boundingBox();
-    expect(above?.y ?? 9999).toBeLessThan(place?.y ?? 0);
-    // Reached by the keyboard alone: from the fold, Enter opens it and Tab goes to the ticket.
-    await dialog.getByTestId('start-options').focus();
-    await page.keyboard.press('Enter');
-    await expect(dialog.getByRole('combobox', { name: 'Ticket' })).toBeVisible();
-    await page.keyboard.press('Tab');
-    await expect(dialog.getByRole('combobox', { name: 'Ticket' })).toBeFocused();
+    // The title is in Start options, closed.
+    await expect(dialog.getByRole('textbox', { name: 'Title' })).toHaveCount(0);
+    await dialog.getByTestId('start-options').click();
 
     // A new worktree, from the origin's default branch, for a ticket typed by its key: the key
     // names the worktree (in lower case) and the session.
@@ -204,6 +214,7 @@ test('new sessions: a new worktree for a ticket from a project heading, then one
     // The same name again is refused before anything is made; that worktree is there to choose,
     // a session running in it.
     await plus.click();
+    await openWhere(dialog);
     await dialog.getByRole('radio', { name: 'New worktree' }).click();
     await dialog.getByRole('textbox', { name: 'Name' }).fill('kio-7');
     await expect(dialog.getByText('A worktree named kio-7 already exists.')).toBeVisible();
@@ -231,7 +242,6 @@ test('new sessions: a new worktree for a ticket from a project heading, then one
     // The ticket again: its worktree is chosen, and says so; the session running there is what
     // Enter opens (one session per ticket), and nothing new starts.
     const pickKio7 = async () => {
-      await dialog.getByTestId('start-options').click();
       await dialog.getByRole('combobox', { name: 'Ticket' }).focus();
       await page.keyboard.type('kio-7');
       // Known by now (its session ran in a worktree named after it), or taken as typed.
@@ -282,8 +292,7 @@ test('new sessions: a new worktree for a ticket from a project heading, then one
     await dialog.getByRole('button', { name: 'Start another here' }).click();
     const promptField = dialog.getByRole('textbox', { name: 'First prompt' });
     await expect(promptField).toBeFocused();
-    await expect(dialog.getByRole('textbox', { name: 'Title' })).toBeVisible();
-    await expect(dialog.getByRole('checkbox', { name: 'Trust this folder' })).toBeVisible();
+    await expect(dialog.getByTestId('start-options')).toBeVisible();
     await expect(dialog.getByRole('button', { name: 'Start session' })).toBeEnabled();
     await expect(dialog.getByRole('button', { name: 'Start another here' })).toHaveCount(0);
     await expect(dialog.getByRole('button', { name: 'Open it' })).toBeVisible();
@@ -293,7 +302,7 @@ test('new sessions: a new worktree for a ticket from a project heading, then one
     await expect(dialog.getByText('Enter starts a second session in this worktree.')).toBeVisible();
     const secondPrompt = 'check the receipt totals';
     await page.keyboard.type(secondPrompt);
-    await dialog.getByRole('textbox', { name: 'Title' }).focus();
+    // Enter in the first prompt starts it, as it sends in the chat.
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/sessions\/[0-9a-f-]{36}$/);
     await expect.poll(async () => (await opened())?.id).not.toBe(inTree?.id);
@@ -329,10 +338,7 @@ test('new sessions: a new worktree for a ticket from a project heading, then one
     await page.getByRole('menuitem', { name: 'More', exact: true }).click();
     await page.getByRole('menuitem', { name: 'New session here' }).click();
     await expect(dialog.getByRole('combobox', { name: 'Project' })).toContainText('shop');
-    await expect(dialog.getByRole('radio', { name: 'Folder' })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    );
+    await expect(whereButton).toHaveAccessibleName('Where: Folder');
     await dialog.getByTestId('start-options').click();
     await dialog.getByRole('combobox', { name: 'Ticket' }).click();
     await page.getByRole('option', { name: new RegExp(WORK_ITEMS.checkout.key) }).click();
@@ -379,6 +385,7 @@ test('new sessions: a new worktree for a ticket from a project heading, then one
     await expect(dialog.getByRole('button', { name: 'Start session' })).toBeDisabled();
     await folderField.fill('~/work/tool');
     await expect(dialog.getByText('Project: work')).toBeVisible();
+    await openWhere(dialog);
     await dialog.getByRole('radio', { name: 'New worktree' }).click();
     await expect(dialog.getByRole('textbox', { name: 'From' })).toHaveValue('origin/main');
     await dialog.getByRole('textbox', { name: 'Name' }).fill('t-1');
@@ -527,8 +534,8 @@ test('resuming: the project chosen above lists its sessions, a ticket found in a
   let resumed: string | null = null;
 
   try {
-    // On a phone: the Project field above the tabs, nothing wider than the screen; the keys go
-    // from the Project field to the tabs, then to the tab's search; Esc gives the focus back.
+    // On a phone: the tabs above the project and the search, nothing wider than the screen; the
+    // keys go from the tabs to the project, then to the tab's search; Esc gives the focus back.
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/sessions');
     const opener = page.locator('[data-new-session]:visible').first();
@@ -537,18 +544,19 @@ test('resuming: the project chosen above lists its sessions, a ticket found in a
     const projectBox = dialog.getByRole('combobox', { name: 'Project' });
     const resumeTab = dialog.getByRole('tab', { name: 'Resume' });
     const search = dialog.getByRole('combobox', { name: 'Session to resume' });
-    // Keys alone: the Project field, Tab to the tabs, an arrow to Resume, Tab to its search.
-    await projectBox.focus();
-    await page.keyboard.press('Tab');
-    await expect(dialog.getByRole('tab', { name: 'New' })).toBeFocused();
+    // Keys alone: the tabs, an arrow to Resume, Tab to the project and to the search.
+    await dialog.getByRole('tab', { name: 'New' }).focus();
     await page.keyboard.press('ArrowRight');
     await expect(resumeTab).toBeFocused();
     await expect(resumeTab).toHaveAttribute('aria-selected', 'true');
-    // The tab's panel takes no focus of its own: Tab goes straight to its search.
+    // The tab's panel takes no focus of its own: Tab goes straight to its first control.
+    await page.keyboard.press('Tab');
+    await expect(projectBox).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(search).toBeFocused();
     const top = async (l: typeof projectBox) => (await l.boundingBox())?.y ?? Number.NaN;
-    expect(await top(projectBox)).toBeLessThan(await top(dialog.getByRole('tablist')));
+    expect(await top(dialog.getByRole('tablist'))).toBeLessThan(await top(projectBox));
+    expect(await top(projectBox)).toBeLessThan(await top(search));
     expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
     // A long title there takes two lines and is not cut.
     await projectBox.click();
@@ -556,10 +564,15 @@ test('resuming: the project chosen above lists its sessions, a ticket found in a
     await search.fill('spring catalog with last year');
     const title = dialog.locator('[data-resume-title]').filter({ hasText: long });
     await expect(title).toBeVisible();
-    const lines = await title.evaluate((el) => ({
-      cut: el.scrollHeight - el.clientHeight,
-      count: Math.round(el.clientHeight / Number.parseFloat(getComputedStyle(el).lineHeight)),
-    }));
+    const lines = await title.evaluate((el) => {
+      const words = el.closest('[data-line-words]') as Element;
+      return {
+        cut: words.scrollHeight - words.clientHeight,
+        count: Math.round(
+          words.clientHeight / Number.parseFloat(getComputedStyle(words).lineHeight),
+        ),
+      };
+    });
     expect(lines.cut).toBeLessThanOrEqual(1);
     expect(lines.count).toBe(2);
     await search.fill('');
@@ -735,6 +748,7 @@ test('the ticket field: GitHub and Jira searched as typed, chosen by mouse and b
   const search = page.getByPlaceholder('Search GitHub and Jira, or type a key');
   const option = (name: RegExp) => page.getByRole('option', { name });
   // Where it starts and what names it before any ticket, once the project's folders are read.
+  await openWhere(dialog);
   const where = dialog.getByRole('radio', { checked: true });
   await expect(where).toHaveCount(1);
   const whereBefore = await where.textContent();
@@ -910,9 +924,16 @@ test('a path typed in the Project list is taken as the folder, and the ways on s
     });
     await page.goto('/sessions');
     await page.locator('[data-new-session]').click();
-    // No project chosen: the dialog opens on that field, and says what Start session waits for.
+    // No project chosen: the dialog says what Start session waits for, and Enter in the first
+    // prompt goes to that choice, keeping what is written.
     const projectBox = dialog.getByRole('combobox', { name: 'Project' });
+    const words = dialog.getByRole('textbox', { name: 'First prompt' });
+    await expect(words).toBeFocused();
+    await expect(projectBox).toContainText('Choose a project');
+    await page.keyboard.type('sort the shelves');
+    await page.keyboard.press('Enter');
     await expect(projectBox).toBeFocused();
+    await expect(words).toHaveValue('sort the shelves');
     const start = dialog.getByRole('button', { name: 'Start session' });
     await expect(start).toBeDisabled();
     await expect(start).toHaveAccessibleDescription('Choose a folder first');
@@ -978,23 +999,19 @@ test('start options: the part opens on the defaults, and a choice goes with the 
     await dialog.getByRole('textbox', { name: 'Folder' }).fill(folder);
     await expect(dialog.getByRole('button', { name: 'Start session' })).toBeEnabled();
     const summary = dialog.getByTestId('start-options-summary');
-    // Closed, one line of what applies: the defaults, Claude Code's own; no restart line.
-    await expect(summary).toHaveText(
-      'No ticket · Permissions: Claude Code’s default · Effort: default',
-    );
+    // Closed, one line of what applies besides the buttons over it: Claude Code's own effort; no
+    // restart line.
+    await expect(summary).toHaveText('Effort: default');
     await expect(dialog.getByTestId('start-options-note')).toHaveCount(0);
-    await expect(dialog.getByRole('combobox', { name: 'Permissions' })).toHaveCount(0);
-    await dialog.getByTestId('start-options').click();
+    // The model and the permissions are buttons of the line under the prompt, side by side.
     const permissions = dialog.getByRole('combobox', { name: 'Permissions' });
-    await expect(permissions).toContainText('Claude Code’s own default');
-    await expect(dialog.getByTestId('start-runs-in')).toHaveCount(0);
-    // Two fields beside each other at a desk, so the open part leaves room for the rest.
-    const [left, right] = [
-      await dialog.getByRole('combobox', { name: 'Model' }).boundingBox(),
-      await permissions.boundingBox(),
-    ];
+    await expect(permissions).toContainText('Default mode');
+    const model = dialog.getByRole('combobox', { name: 'Model' });
+    const [left, right] = [await model.boundingBox(), await permissions.boundingBox()];
     expect(Math.abs((left?.y ?? 0) - (right?.y ?? 999))).toBeLessThanOrEqual(1);
     expect(right?.x ?? 0).toBeGreaterThan((left?.x ?? 0) + (left?.width ?? 0));
+    await dialog.getByTestId('start-options').click();
+    await expect(dialog.getByTestId('start-runs-in')).toHaveCount(0);
     await expect(dialog.getByRole('combobox', { name: 'Effort' })).toContainText(
       'Claude Code’s own default',
     );
@@ -1003,24 +1020,19 @@ test('start options: the part opens on the defaults, and a choice goes with the 
     const folders = dialog.getByRole('textbox', { name: 'Add to Other folders' });
     await folders.fill(folder);
     await folders.press('Enter');
-    await expect(summary).toHaveText(
-      'No ticket · Permissions: Claude Code’s default · Effort: default · Other folders: 1',
-    );
+    await expect(summary).toHaveText('Effort: default · Other folders: 1');
     await dialog.getByRole('button', { name: `Remove “${folder}”` }).click();
-    await expect(summary).toHaveText(
-      'No ticket · Permissions: Claude Code’s default · Effort: default',
-    );
+    await expect(summary).toHaveText('Effort: default');
+    // The mode chosen shows on its button, what it means under the line.
     await permissions.click();
     await page.getByRole('option', { name: 'Plan only' }).click();
-    await expect(summary).toHaveText('No ticket · Permissions: Plan only · Effort: default');
+    await expect(permissions).toContainText('Plan only');
+    await expect(dialog.locator('[data-mode-note]')).toContainText(/^Plan only: /);
     // The model, Claude Code's own default until one is chosen.
-    const model = dialog.getByRole('combobox', { name: 'Model' });
-    await expect(model).toContainText('Claude Code’s own default');
+    await expect(model).toContainText('Default model');
     await model.click();
     await page.getByRole('option', { name: 'Sonnet' }).click();
-    await expect(summary).toHaveText(
-      'No ticket · Model: Sonnet · Permissions: Plan only · Effort: default',
-    );
+    await expect(model).toContainText('Sonnet');
 
     const sent = page.waitForRequest(
       (r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/hosted-sessions',

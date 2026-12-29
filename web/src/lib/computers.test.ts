@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { ComputersResponse, LinkedComputer, LinkedSession } from '@shared/types';
+import { computerGroups } from './computer-rows';
 import {
   codeNow,
   computerFilters,
@@ -9,6 +10,7 @@ import {
   filterNow,
   firstRows,
   linkedLine,
+  listRows,
   mayLine,
   passesComputer,
   recordLine,
@@ -275,6 +277,38 @@ describe('its sessions as rows', () => {
     expect(rowsOf(like.computers[0] as LinkedComputer, like)[0]?.computer).toBe(
       'desk (server.example)',
     );
+  });
+});
+
+describe('its sessions in the Sessions list', () => {
+  const rows = (over: Partial<LinkedComputer>, of: Partial<LinkedSession> = {}) => {
+    const answer = list(computer({ sessions: [session(of)], ...over }));
+    return listRows(rowsOf(answer.computers[0] as LinkedComputer, answer));
+  };
+
+  test('a row keeps its title, its state’s word and its address there', () => {
+    const [row] = rows({ url: 'https://server.example' }, { path: '/sessions/one' });
+    expect(row).toMatchObject({
+      title: 'Tidy the shop',
+      href: 'https://server.example/sessions/one',
+      lastSeenAt: null,
+    });
+    expect(rows({ url: null })[0]?.href).toBeNull();
+  });
+
+  test('of a computer that is away none asks or works; the heading has when they were right', () => {
+    const asks = { state: 'running', status: 'waiting', needsYou: true } as const;
+    expect(rows({ state: 'live' }, asks)[0]).toMatchObject({ state: 'needs', needsYou: true });
+    const away = rows({ state: 'away', seenAt: 7 }, asks);
+    expect(away[0]).toMatchObject({ state: 'sleeping', needsYou: false, lastSeenAt: 7 });
+    expect(computerGroups(away)).toMatchObject([{ needs: 0, lastSeenAt: 7 }]);
+  });
+
+  test('one that ended there has the dash, and says that it ended', () => {
+    expect(rows({}, { state: 'archived' as LinkedSession['state'] })[0]).toMatchObject({
+      state: 'sleeping',
+      word: 'Ended',
+    });
   });
 });
 

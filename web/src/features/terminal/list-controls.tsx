@@ -1,15 +1,17 @@
-// The Sessions list's controls: the quick filter over the top (All, Running, Needs you, with their
-// counts, each segment as wide as its words), the text filter (how many it shows, inside it) with
-// Archived beside it (named, with its count, shown even when empty: the one way to list archived
-// sessions), the Filters menu (states, sessions whose cache is alive, those without a terminal, and
-// projects, several of each at once, with their counts), the View menu (group and order), and a
-// chip for each filter on, each removable, all of them cleared in one go. One notice and one Clear filters
-// at a time: beside the chips, or with the notice that the open session is hidden, or (nothing
-// matching) in the list itself. What is chosen is remembered (the page keeps it in this browser,
-// as the board keeps its own). On a touch screen every control is 44px tall.
+// The Sessions list's bar, one row in line with the page's beside it: the list's name and how many
+// it holds, Filter, View and New session. The filter field stands in the bar's place while it has
+// the focus or words in it (`/`; Esc clears it, then gives the bar back), with how many it lets
+// through. View is the one menu for what the list shows: all, what runs, what asks or the archive
+// (what Done put away, with its count, there before anything is archived), the filters (states,
+// sessions whose cache is alive, those without a terminal, projects, several of each at once, with
+// their counts), the groups, the order and the density. Under the bar, only while something is
+// filtered, a chip for each filter on, each removable, all of them cleared in one go. One notice and
+// one Clear filters at a time: beside the chips, or with the notice that the open session is hidden,
+// or (nothing matching) in the list itself. What is chosen is remembered (the page keeps it in this
+// browser, as the board keeps its own). On a touch screen every control is 44 px tall.
 import type { HostedSession } from '@shared/types';
-import { Archive, ListFilter, Search, SlidersHorizontal, X } from 'lucide-react';
-import type { RefObject } from 'react';
+import { Plus, Search, SlidersHorizontal, X } from 'lucide-react';
+import type { ReactNode, RefObject } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -20,13 +22,16 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
-import { Toggle } from '@/components/ui/toggle';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useMode } from '@/hooks/use-mode';
+import { useSaveSetting } from '@/hooks/use-save-setting';
+import { SESSIONS_PAGE } from '@/lib/glossary';
 import { TERMINAL } from '@/lib/glossary-terminal';
 import { partShows } from '@/lib/modes';
 import {
@@ -50,10 +55,17 @@ import { TOUCH_ITEM } from './touch';
 const toggled = <K extends string>(list: readonly K[], key: K): K[] =>
   list.includes(key) ? list.filter((k) => k !== key) : [...list, key];
 
+const DENSITIES = ['compact', 'comfortable'] as const;
+
 /** A menu item that changes a choice and leaves the menu open for the next one. */
 const keepOpen = (event: Event) => event.preventDefault();
 
 export function ListControls({
+  ready,
+  heading: Heading = 'h2',
+  notice,
+  onNew,
+  density,
   view,
   onView,
   sessions,
@@ -66,6 +78,15 @@ export function ListControls({
   onSubmit,
   onLeave,
 }: {
+  /** The sessions are here; the bar stands before them, with its name alone. */
+  ready: boolean;
+  /** Its name's element: the page's h1 where the list is the page (a phone). */
+  heading?: 'h1' | 'h2';
+  /** Under the bar, before the chips. */
+  notice?: ReactNode;
+  /** New session, from the button given; none while no session can be started. */
+  onNew: ((from: HTMLElement) => void) | null;
+  density: 'compact' | 'comfortable';
   view: TerminalView;
   onView: (view: TerminalView) => void;
   /** Every session, filters aside: the menus count from them. */
@@ -87,6 +108,7 @@ export function ListControls({
   onLeave: () => void;
 }) {
   const viewShown = partShows('listView', useMode().ctx);
+  const saveSetting = useSaveSetting();
   const filters = view.filters;
   const setFilters = (patch: Partial<TerminalFilters>) =>
     onView({ ...view, filters: { ...filters, ...patch } });
@@ -96,7 +118,8 @@ export function ListControls({
     filters.projects.length +
     filters.states.length +
     (filters.cache ? 1 : 0) +
-    (filters.noTerminal ? 1 : 0);
+    (filters.noTerminal ? 1 : 0) +
+    (filters.quick === 'all' ? 0 : 1);
   const alive = aliveCount(sessions);
   const screenless = noTerminalChoice(sessions, filters, sdkOn);
   const folded = groupKeys.length > 0 && groupKeys.every((k) => view.collapsed.includes(k));
@@ -109,6 +132,15 @@ export function ListControls({
   // The chips: what is on, in the menus' order. A project chosen once that no session runs in
   // any more still shows, so it can be taken off.
   const chips: { key: string; label: string; remove: () => void }[] = [
+    ...(filters.quick === 'all'
+      ? []
+      : [
+          {
+            key: 'quick',
+            label: TERMINAL.quick[filters.quick],
+            remove: () => setFilters({ quick: 'all' }),
+          },
+        ]),
     ...states
       .filter((c) => filters.states.includes(c.key))
       .map((c) => ({
@@ -135,311 +167,359 @@ export function ListControls({
     })),
   ];
 
+  const LABEL = 'text-muted-foreground text-xs';
+  const BUTTON =
+    'size-7 shrink-0 text-glass-ink-soft hover:text-glass-ink data-[state=open]:bg-fill-strong data-[state=open]:text-glass-ink pointer-coarse:size-11';
   return (
-    <search className="grid gap-(--list-head-gap) px-2 py-(--list-head-gap)">
-      <div className="flex items-center gap-1.5">
-        <ToggleGroup
-          type="single"
-          aria-label={TERMINAL.quickLabel}
-          variant="default"
-          size="sm"
-          spacing={0.5}
-          value={filters.quick}
-          onValueChange={(next) => {
-            const quick = QUICK_FILTERS.find((q) => q === next);
-            if (quick) setFilters({ quick });
-          }}
-          // Each segment as wide as its words and count, so none is cut at the list's narrowest.
-          className="segmented grid min-w-0 flex-1 grid-flow-col auto-cols-[minmax(0,auto)]"
+    <search className="shrink-0">
+      <div data-list-bar="" className="bar relative gap-0.5 pr-1.5 pl-3 phone:pr-1">
+        <Heading
+          data-page-name={Heading === 'h1' ? '' : undefined}
+          tabIndex={-1}
+          className="truncate font-semibold text-sm outline-none"
         >
-          {QUICK_FILTERS.filter((q) => q !== 'archived').map((q) => (
-            <ToggleGroupItem
-              key={q}
-              value={q}
-              data-quick={q}
-              className="h-(--list-segment-h) gap-1 px-2 text-(length:--list-segment-size) pointer-coarse:h-11"
-            >
-              {q === 'running' && (
-                <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-mark-busy" />
-              )}
-              <span className="truncate">{TERMINAL.quick[q]}</span>
-              <span
-                className={cn(
-                  'shrink-0 text-xs tabular-nums',
-                  q === 'needs' && counts.needs > 0
-                    ? 'rounded-full bg-waiting-wash px-1.5 font-semibold text-waiting-ink'
-                    : 'text-foreground/70',
-                )}
-              >
-                <span className="sr-only">, </span>
-                {counts[q]}
-              </span>
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
-      </div>
-
-      <div className="flex items-center gap-1.5">
-        <div className="relative min-w-0 flex-1">
-          <Search
-            aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground"
-          />
-          <Input
-            ref={inputRef}
-            type="search"
-            aria-label={TERMINAL.filterLabel}
-            placeholder={TERMINAL.filterPlaceholder}
-            aria-keyshortcuts="/"
-            value={filters.query}
-            onChange={(event) => setFilters({ query: event.target.value })}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') {
-                event.preventDefault();
-                if (filters.query) setFilters({ query: '' });
-                else onLeave();
-              } else if (event.key === 'ArrowDown') {
-                event.preventDefault();
-                onLeave();
-              } else if (event.key === 'Enter') {
-                event.preventDefault();
-                onSubmit();
-              }
-            }}
-            className={cn(
-              'h-(--list-button-h) rounded-full border-transparent bg-fill pr-3 pl-8 text-(length:--list-field-size) shadow-none md:text-(length:--list-field-size) focus-visible:bg-card pointer-coarse:h-11 [&::-webkit-search-cancel-button]:hidden',
-              filtering && 'pr-16',
-            )}
-          />
-          {/* How many the filters let through, at the field's end; read out as it changes. */}
-          <span
-            aria-live="polite"
-            className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-muted-foreground text-xs tabular-nums"
-          >
-            {filtering ? TERMINAL.shown(shown, sessions.length) : ''}
+          {SESSIONS_PAGE}
+        </Heading>
+        {ready && counts.all > 0 && (
+          <span className="fact ml-1.5 shrink-0">
+            {filtering && !filters.query ? TERMINAL.shown(shown, sessions.length) : counts.all}
           </span>
-        </div>
-        {/* Archived: what Done put away, the one way to list it; beside the filter, named, and
-            there before anything is archived, so a person who pressed Done knows where to look. */}
-        <Toggle
-          size="sm"
-          data-quick="archived"
-          aria-label={`${TERMINAL.quick.archived}, ${counts.archived}`}
-          pressed={filters.quick === 'archived'}
-          onPressedChange={(on) => setFilters({ quick: on ? 'archived' : 'all' })}
-          className="h-(--list-button-h) shrink-0 gap-1 rounded-full bg-fill px-2.5 text-muted-foreground text-xs tabular-nums data-[state=on]:bg-foreground data-[state=on]:text-background pointer-coarse:h-11"
-        >
-          <Archive aria-hidden="true" className="size-3.5" />
-          <span aria-hidden="true">{TERMINAL.quick.archived}</span>
-          <span aria-hidden="true">{counts.archived}</span>
-        </Toggle>
-
-        <DropdownMenu>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="secondary"
-                  size="icon-sm"
-                  aria-label={TERMINAL.filtersCount(on)}
-                  className={cn(
-                    'relative size-(--list-button-h) rounded-full bg-fill pointer-coarse:size-11',
-                    on > 0 && 'bg-tint text-tint-ink',
-                  )}
-                >
-                  <ListFilter aria-hidden="true" />
-                  {on > 0 && (
-                    <span
-                      aria-hidden="true"
-                      className="absolute -top-1 -right-1 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 font-semibold text-[0.625rem] text-primary-foreground tabular-nums"
-                    >
-                      {on}
-                    </span>
-                  )}
-                </Button>
-              </DropdownMenuTrigger>
-            </TooltipTrigger>
-            <TooltipContent>{TERMINAL.filters}</TooltipContent>
-          </Tooltip>
-          <DropdownMenuContent align="end" className="w-64">
-            <DropdownMenuLabel className="text-muted-foreground text-xs">
-              {TERMINAL.states}
-            </DropdownMenuLabel>
-            {states.map((c) => (
-              <DropdownMenuCheckboxItem
-                key={c.key}
-                className={TOUCH_ITEM}
-                checked={filters.states.includes(c.key)}
-                disabled={c.count === 0 && !filters.states.includes(c.key)}
-                onSelect={keepOpen}
-                onCheckedChange={() =>
-                  setFilters({ states: toggled<StateKey>(filters.states, c.key) })
-                }
-              >
-                <span className="min-w-0 flex-1 truncate">{c.label}</span>
-                <Count n={c.count} needs={c.key === 'needs' && c.count > 0} />
-              </DropdownMenuCheckboxItem>
-            ))}
-            <DropdownMenuSeparator />
-            <DropdownMenuLabel className="text-muted-foreground text-xs">
-              {TERMINAL.cache}
-            </DropdownMenuLabel>
-            <DropdownMenuCheckboxItem
-              className={TOUCH_ITEM}
-              checked={filters.cache === true}
-              disabled={alive === 0 && !filters.cache}
-              onSelect={keepOpen}
-              onCheckedChange={(checked) => setFilters({ cache: checked === true })}
+        )}
+        <span className="flex-1" />
+        {ready && sessions.length > 0 && (
+          <>
+            {/* The field, over the bar but for View and New: shown with the focus or with words. */}
+            <div
+              data-list-filter=""
+              data-on={filters.query !== ''}
+              className={cn(
+                'peer pointer-events-none absolute inset-y-0 left-0 z-[1] flex items-center gap-2 bg-(--glass) pr-1 pl-3 opacity-0 focus-within:pointer-events-auto focus-within:opacity-100 data-[on=true]:pointer-events-auto data-[on=true]:opacity-100',
+                onNew
+                  ? 'right-[4rem] pointer-coarse:right-[6rem]'
+                  : 'right-[2.25rem] pointer-coarse:right-[3.25rem]',
+              )}
             >
-              <span className="min-w-0 flex-1 truncate">{TERMINAL.cacheAlive}</span>
-              <Count n={alive} needs={false} />
-            </DropdownMenuCheckboxItem>
-            {screenless !== null && (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuLabel className="text-muted-foreground text-xs">
-                  {TERMINAL.startRunsIn}
-                </DropdownMenuLabel>
-                <DropdownMenuCheckboxItem
-                  className={TOUCH_ITEM}
-                  checked={filters.noTerminal === true}
-                  disabled={screenless === 0 && !filters.noTerminal}
-                  onSelect={keepOpen}
-                  onCheckedChange={(checked) => setFilters({ noTerminal: checked === true })}
+              <Search aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+              <Input
+                ref={inputRef}
+                type="search"
+                aria-label={TERMINAL.filterLabel}
+                placeholder={TERMINAL.filterPlaceholder}
+                aria-keyshortcuts="/"
+                value={filters.query}
+                onChange={(event) => setFilters({ query: event.target.value })}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape') {
+                    event.preventDefault();
+                    if (filters.query) setFilters({ query: '' });
+                    else onLeave();
+                  } else if (event.key === 'ArrowDown') {
+                    event.preventDefault();
+                    onLeave();
+                  } else if (event.key === 'Enter') {
+                    event.preventDefault();
+                    onSubmit();
+                  }
+                }}
+                className="h-7 min-w-0 flex-1 border-0 bg-transparent px-0 text-sm shadow-none focus-visible:ring-0 md:text-sm dark:bg-transparent pointer-coarse:h-11 [&::-webkit-search-cancel-button]:hidden"
+              />
+              {/* How many the filters let through; read out as it changes. */}
+              <span aria-live="polite" className="fact shrink-0">
+                {filters.query ? TERMINAL.shown(shown, sessions.length) : ''}
+              </span>
+              {filters.query !== '' && (
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={TERMINAL.clearFilter}
+                  className="size-6 shrink-0 text-muted-foreground pointer-coarse:size-11"
+                  onClick={() => {
+                    setFilters({ query: '' });
+                    inputRef.current?.focus();
+                  }}
                 >
-                  <span className="min-w-0 flex-1 truncate">{TERMINAL.noTerminalFilter}</span>
-                  <Count n={screenless} needs={false} />
-                </DropdownMenuCheckboxItem>
-              </>
-            )}
-            <DropdownMenuSeparator />
-            <DropdownMenuLabel className="text-muted-foreground text-xs">
-              {TERMINAL.projects}
-            </DropdownMenuLabel>
-            <div className="max-h-[min(18rem,40dvh)] overflow-y-auto overscroll-contain">
-              {projects.map((c) => (
-                <DropdownMenuCheckboxItem
-                  key={c.key}
-                  className={TOUCH_ITEM}
-                  checked={filters.projects.includes(c.key)}
-                  onSelect={keepOpen}
-                  onCheckedChange={() => setFilters({ projects: toggled(filters.projects, c.key) })}
-                >
-                  <span className="min-w-0 flex-1 truncate">{c.label}</span>
-                  <Count n={c.count} needs={c.needs > 0} />
-                </DropdownMenuCheckboxItem>
-              ))}
+                  <X aria-hidden="true" />
+                </Button>
+              )}
             </div>
-            {hasFilters(filters) && (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem className={TOUCH_ITEM} onSelect={() => setFilters(NO_FILTERS)}>
-                  <X aria-hidden="true" /> {TERMINAL.clearFilters}
-                </DropdownMenuItem>
-              </>
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
-
-        {/* Grouping and ordering: Advanced mode's (lib/modes.ts PARTS). */}
-        {viewShown && (
-          <DropdownMenu>
             <Tooltip>
               <TooltipTrigger asChild>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    variant="secondary"
-                    size="icon-sm"
-                    aria-label={`${TERMINAL.viewOptions}: ${TERMINAL.group[view.group]}, ${TERMINAL.order[view.order]}`}
-                    className="size-(--list-button-h) rounded-full bg-fill pointer-coarse:size-11"
-                  >
-                    <SlidersHorizontal aria-hidden="true" />
-                  </Button>
-                </DropdownMenuTrigger>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={TERMINAL.filterPlaceholder}
+                  aria-keyshortcuts="/"
+                  // The field is the keyboard's stop; this is where a pointer looks for it.
+                  tabIndex={-1}
+                  className={BUTTON}
+                  onClick={() => inputRef.current?.focus()}
+                >
+                  <Search aria-hidden="true" />
+                </Button>
               </TooltipTrigger>
-              <TooltipContent>{TERMINAL.viewOptions}</TooltipContent>
+              <TooltipContent>{TERMINAL.filterPlaceholder} (/)</TooltipContent>
             </Tooltip>
-            <DropdownMenuContent align="end" className="w-60">
-              <DropdownMenuLabel className="text-muted-foreground text-xs">
-                {TERMINAL.groupBy}
-              </DropdownMenuLabel>
-              <DropdownMenuRadioGroup
-                value={view.group}
-                onValueChange={(value) => {
-                  const group = GROUPINGS.find((g) => g === value);
-                  if (group) onView({ ...view, group });
-                }}
+            <DropdownMenu>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      data-list-view=""
+                      aria-label={TERMINAL.viewCount(on)}
+                      className={cn(BUTTON, 'relative')}
+                    >
+                      <SlidersHorizontal aria-hidden="true" />
+                      {on > 0 && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute top-1 right-1 size-1.5 rounded-full bg-link"
+                        />
+                      )}
+                    </Button>
+                  </DropdownMenuTrigger>
+                </TooltipTrigger>
+                <TooltipContent>{TERMINAL.viewAbout}</TooltipContent>
+              </Tooltip>
+              <DropdownMenuContent align="end" className="w-60">
+                <DropdownMenuRadioGroup
+                  aria-label={TERMINAL.quickLabel}
+                  value={filters.quick}
+                  onValueChange={(next) => {
+                    const quick = QUICK_FILTERS.find((q) => q === next);
+                    if (quick) setFilters({ quick });
+                  }}
+                >
+                  {QUICK_FILTERS.map((q) => (
+                    <DropdownMenuRadioItem
+                      key={q}
+                      value={q}
+                      data-quick={q}
+                      className={TOUCH_ITEM}
+                      onSelect={keepOpen}
+                    >
+                      <span className="min-w-0 flex-1 truncate">{TERMINAL.quick[q]}</span>
+                      <Count n={counts[q]} needs={q === 'needs' && counts.needs > 0} />
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+                <DropdownMenuSeparator />
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger inset className={TOUCH_ITEM}>
+                    {TERMINAL.filters}
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent className="w-60">
+                    <DropdownMenuLabel className={LABEL}>{TERMINAL.states}</DropdownMenuLabel>
+                    {states.map((c) => (
+                      <DropdownMenuCheckboxItem
+                        key={c.key}
+                        className={TOUCH_ITEM}
+                        checked={filters.states.includes(c.key)}
+                        disabled={c.count === 0 && !filters.states.includes(c.key)}
+                        onSelect={keepOpen}
+                        onCheckedChange={() =>
+                          setFilters({ states: toggled<StateKey>(filters.states, c.key) })
+                        }
+                      >
+                        <span className="min-w-0 flex-1 truncate">{c.label}</span>
+                        <Count n={c.count} needs={c.key === 'needs' && c.count > 0} />
+                      </DropdownMenuCheckboxItem>
+                    ))}
+                    <DropdownMenuSeparator />
+                    <DropdownMenuLabel className={LABEL}>{TERMINAL.cache}</DropdownMenuLabel>
+                    <DropdownMenuCheckboxItem
+                      className={TOUCH_ITEM}
+                      checked={filters.cache === true}
+                      disabled={alive === 0 && !filters.cache}
+                      onSelect={keepOpen}
+                      onCheckedChange={(checked) => setFilters({ cache: checked === true })}
+                    >
+                      <span className="min-w-0 flex-1 truncate">{TERMINAL.cacheAlive}</span>
+                      <Count n={alive} needs={false} />
+                    </DropdownMenuCheckboxItem>
+                    {screenless !== null && (
+                      <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuLabel className={LABEL}>
+                          {TERMINAL.startRunsIn}
+                        </DropdownMenuLabel>
+                        <DropdownMenuCheckboxItem
+                          className={TOUCH_ITEM}
+                          checked={filters.noTerminal === true}
+                          disabled={screenless === 0 && !filters.noTerminal}
+                          onSelect={keepOpen}
+                          onCheckedChange={(checked) =>
+                            setFilters({ noTerminal: checked === true })
+                          }
+                        >
+                          <span className="min-w-0 flex-1 truncate">
+                            {TERMINAL.noTerminalFilter}
+                          </span>
+                          <Count n={screenless} needs={false} />
+                        </DropdownMenuCheckboxItem>
+                      </>
+                    )}
+                    <DropdownMenuSeparator />
+                    <DropdownMenuLabel className={LABEL}>{TERMINAL.projects}</DropdownMenuLabel>
+                    <div className="max-h-[min(18rem,40dvh)] overflow-y-auto overscroll-contain">
+                      {projects.map((c) => (
+                        <DropdownMenuCheckboxItem
+                          key={c.key}
+                          className={TOUCH_ITEM}
+                          checked={filters.projects.includes(c.key)}
+                          onSelect={keepOpen}
+                          onCheckedChange={() =>
+                            setFilters({ projects: toggled(filters.projects, c.key) })
+                          }
+                        >
+                          <span className="min-w-0 flex-1 truncate">{c.label}</span>
+                          <Count n={c.count} needs={c.needs > 0} />
+                        </DropdownMenuCheckboxItem>
+                      ))}
+                    </div>
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
+                {/* Grouping and ordering: Advanced mode's (lib/modes.ts PARTS). */}
+                {viewShown && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuLabel className={LABEL}>{TERMINAL.groupBy}</DropdownMenuLabel>
+                    <DropdownMenuRadioGroup
+                      value={view.group}
+                      onValueChange={(value) => {
+                        const group = GROUPINGS.find((g) => g === value);
+                        if (group) onView({ ...view, group });
+                      }}
+                    >
+                      {GROUPINGS.map((g) => (
+                        <DropdownMenuRadioItem
+                          key={g}
+                          value={g}
+                          className={TOUCH_ITEM}
+                          onSelect={keepOpen}
+                        >
+                          {TERMINAL.group[g]}
+                        </DropdownMenuRadioItem>
+                      ))}
+                    </DropdownMenuRadioGroup>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuLabel className={LABEL}>{TERMINAL.orderBy}</DropdownMenuLabel>
+                    <DropdownMenuRadioGroup
+                      value={view.order}
+                      onValueChange={(value) => {
+                        const order = ORDERINGS.find((o) => o === value);
+                        if (order) onView({ ...view, order });
+                      }}
+                    >
+                      {ORDERINGS.map((o) => (
+                        <DropdownMenuRadioItem
+                          key={o}
+                          value={o}
+                          className={TOUCH_ITEM}
+                          onSelect={keepOpen}
+                        >
+                          {TERMINAL.order[o]}
+                        </DropdownMenuRadioItem>
+                      ))}
+                    </DropdownMenuRadioGroup>
+                    {view.order !== 'manual' && (
+                      <p className="px-2 pt-1 pb-1.5 text-muted-foreground text-xs">
+                        {TERMINAL.dragHint}
+                      </p>
+                    )}
+                    {view.group !== 'none' && groupKeys.length > 0 && (
+                      <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          className={TOUCH_ITEM}
+                          onSelect={() =>
+                            onView({
+                              ...view,
+                              collapsed: folded
+                                ? view.collapsed.filter((k) => !groupKeys.includes(k))
+                                : [...new Set([...view.collapsed, ...groupKeys])],
+                            })
+                          }
+                        >
+                          {folded ? TERMINAL.expandAll : TERMINAL.collapseAll}
+                        </DropdownMenuItem>
+                      </>
+                    )}
+                  </>
+                )}
+                <DropdownMenuSeparator />
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger inset className={TOUCH_ITEM}>
+                    {TERMINAL.density.label}
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent>
+                    <DropdownMenuRadioGroup
+                      value={density}
+                      onValueChange={(value) => {
+                        const next = DENSITIES.find((d) => d === value);
+                        if (next) saveSetting({ sessionsDensity: next });
+                      }}
+                    >
+                      {DENSITIES.map((d) => (
+                        <DropdownMenuRadioItem
+                          key={d}
+                          value={d}
+                          className={TOUCH_ITEM}
+                          onSelect={keepOpen}
+                        >
+                          {TERMINAL.density[d]}
+                        </DropdownMenuRadioItem>
+                      ))}
+                    </DropdownMenuRadioGroup>
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
+                {filtering && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      inset
+                      className={TOUCH_ITEM}
+                      onSelect={() => setFilters(NO_FILTERS)}
+                    >
+                      {TERMINAL.clearFilters}
+                    </DropdownMenuItem>
+                  </>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </>
+        )}
+        {onNew && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                data-new-session=""
+                aria-label={TERMINAL.newSession}
+                aria-keyshortcuts="n"
+                className={BUTTON}
+                onClick={(event) => onNew(event.currentTarget)}
               >
-                {GROUPINGS.map((g) => (
-                  <DropdownMenuRadioItem
-                    key={g}
-                    value={g}
-                    className={TOUCH_ITEM}
-                    onSelect={keepOpen}
-                  >
-                    {TERMINAL.group[g]}
-                  </DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
-              <DropdownMenuSeparator />
-              <DropdownMenuLabel className="text-muted-foreground text-xs">
-                {TERMINAL.orderBy}
-              </DropdownMenuLabel>
-              <DropdownMenuRadioGroup
-                value={view.order}
-                onValueChange={(value) => {
-                  const order = ORDERINGS.find((o) => o === value);
-                  if (order) onView({ ...view, order });
-                }}
-              >
-                {ORDERINGS.map((o) => (
-                  <DropdownMenuRadioItem
-                    key={o}
-                    value={o}
-                    className={TOUCH_ITEM}
-                    onSelect={keepOpen}
-                  >
-                    {TERMINAL.order[o]}
-                  </DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
-              {view.order !== 'manual' && (
-                <p className="px-2 pt-1 pb-1.5 text-muted-foreground text-xs">
-                  {TERMINAL.dragHint}
-                </p>
-              )}
-              {view.group !== 'none' && groupKeys.length > 0 && (
-                <>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    className={TOUCH_ITEM}
-                    onSelect={() =>
-                      onView({
-                        ...view,
-                        collapsed: folded
-                          ? view.collapsed.filter((k) => !groupKeys.includes(k))
-                          : [...new Set([...view.collapsed, ...groupKeys])],
-                      })
-                    }
-                  >
-                    {folded ? TERMINAL.expandAll : TERMINAL.collapseAll}
-                  </DropdownMenuItem>
-                </>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
+                <Plus aria-hidden="true" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>{TERMINAL.newSession} (N)</TooltipContent>
+          </Tooltip>
         )}
       </div>
+      {notice}
 
       {chips.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1">
+        <div data-list-chips="" className="flex flex-wrap items-center gap-1 px-3 pt-2 pb-1">
           {chips.map((chip) => (
             <button
               key={chip.key}
               type="button"
               onClick={chip.remove}
               aria-label={TERMINAL.removeFilter(chip.label)}
-              className="inline-flex h-6 max-w-full items-center gap-1 rounded-full bg-tint pr-1.5 pl-2.5 font-medium text-tint-ink text-xs outline-none hover:bg-tint/80 focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:h-11 pointer-coarse:pr-3 pointer-coarse:pl-3.5"
+              className="inline-flex h-6 max-w-full items-center gap-1 rounded-sm bg-tint pr-1.5 pl-2 text-tint-ink text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11 pointer-coarse:pr-3 pointer-coarse:pl-3.5"
             >
               <span className="truncate">{chip.label}</span>
               <X aria-hidden="true" className="size-3 shrink-0" />
@@ -449,7 +529,7 @@ export function ListControls({
         </div>
       )}
       {hiddenNotice && (
-        <div className="flex items-center gap-2 rounded-xl bg-fill py-1 pr-1 pl-3 text-xs">
+        <div className="mx-3 my-1 flex items-center gap-2 rounded-md bg-fill py-1 pr-1 pl-3 text-xs">
           <p className="min-w-0 flex-1 text-muted-foreground">{TERMINAL.hiddenOpen}</p>
           <ClearFilters onClick={() => setFilters(NO_FILTERS)} />
         </div>
@@ -463,7 +543,7 @@ function ClearFilters({ onClick }: { onClick: () => void }) {
     <Button
       variant="ghost"
       size="xs"
-      className="h-6 shrink-0 rounded-full px-2 text-muted-foreground pointer-coarse:h-11 pointer-coarse:px-3"
+      className="h-6 shrink-0 px-2 text-muted-foreground pointer-coarse:h-11 pointer-coarse:px-3"
       onClick={onClick}
     >
       {TERMINAL.clearFilters}
@@ -472,14 +552,5 @@ function ClearFilters({ onClick }: { onClick: () => void }) {
 }
 
 function Count({ n, needs }: { n: number; needs: boolean }) {
-  return (
-    <span
-      className={cn(
-        'shrink-0 text-xs tabular-nums',
-        needs ? 'font-semibold text-waiting-ink' : 'text-muted-foreground',
-      )}
-    >
-      {n}
-    </span>
-  );
+  return <span className={cn('fact ml-auto shrink-0', needs && 'text-waiting-ink')}>{n}</span>;
 }

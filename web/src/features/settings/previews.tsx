@@ -18,13 +18,8 @@ const ROW_ICONS = [SquareTerminal, ListChecks, LayoutGrid] as const;
 export function AppearancePreview() {
   return (
     <figure className="hidden gap-1.5 lg:grid lg:w-104">
-      <figcaption className="font-medium text-muted-foreground text-xs">
-        {SETTINGS.preview}
-      </figcaption>
-      <div
-        aria-hidden="true"
-        className="glass grid grid-cols-2 items-center gap-3 rounded-2xl p-2.5"
-      >
+      <figcaption className="text-muted-foreground text-xs">{SETTINGS.preview}</figcaption>
+      <div aria-hidden="true" className="glass grid grid-cols-2 items-center gap-3 rounded-lg p-2">
         <ul className="grid gap-0.5">
           {SETTINGS.previewRows.map((row, i) => {
             const Icon = ROW_ICONS[i] ?? LayoutGrid;
@@ -32,8 +27,8 @@ export function AppearancePreview() {
               <li
                 key={row}
                 className={cn(
-                  'flex h-8 items-center gap-2 rounded-full px-2.5 text-sm',
-                  i === 0 ? 'bg-tint font-medium text-tint-ink' : 'text-glass-ink',
+                  'flex h-7 items-center gap-2 rounded-sm px-2 text-sm',
+                  i === 0 ? 'bg-fill-strong' : 'text-glass-ink',
                 )}
               >
                 <Icon className="size-4" />
@@ -45,7 +40,7 @@ export function AppearancePreview() {
         <div className="grid gap-2 px-1">
           <p className="text-glass-ink-soft text-xs">{SETTINGS.previewText}</p>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <span className="inline-flex h-8 items-center rounded-full bg-primary px-3.5 font-semibold text-primary-foreground text-sm">
+            <span className="inline-flex h-7 items-center rounded-md bg-primary px-2.5 font-semibold text-primary-foreground text-sm">
               {SETTINGS.previewButton}
             </span>
             <span className="text-link text-sm underline underline-offset-2">
@@ -63,12 +58,10 @@ export function TerminalPreview({ settings }: { settings: AppSettings }) {
   const s = TERMINAL_SAMPLE;
   return (
     <figure className="grid gap-1.5 lg:w-64">
-      <figcaption className="font-medium text-muted-foreground text-xs">
-        {SETTINGS.terminalPreview}
-      </figcaption>
+      <figcaption className="text-muted-foreground text-xs">{SETTINGS.terminalPreview}</figcaption>
       <div
         aria-hidden="true"
-        className="terminal-sample rounded-xl border px-3 py-2.5"
+        className="terminal-sample rounded-lg border px-3 py-2.5"
         style={{
           fontFamily: look.fontFamily,
           fontSize: `${look.fontSize}px`,

@@ -10,13 +10,13 @@ When Claude Code asks permission (to run a command, edit a file, fetch a page), 
 
 ## Answer from the chat
 
-The chat shows a card, such as "Claude wants to run a command", with what it wants to do.
+The chat shows a card over the message box, such as "Run a command?" with Claude's reason beside it, and under it what it wants to do. An orange diamond marks it, as it marks the session in the list.
 
 - **Allow once**: this time only.
-- The other choices Claude Code offers, such as always allowing it, saved for this session, this project or all your projects as the card says.
+- The other choices Claude Code offers, such as always allowing it. Point at one to see where it is saved: this session, this project or all your projects.
 - **Deny**, or **Deny…** to tell Claude why (**Why you deny it**; Claude reads it).
 
-⌘Enter (Ctrl+Enter off a Mac) presses the card's main button, **Allow once** here. It works from the message box too while nothing is written there; with something written the key sends it, as always. It does nothing in any other text field, nor in the first half second of a card, so a stray key allows nothing. A command or a change longer than its box has **Read on** under it, and the key reads on until the end was in view; only then does it allow. Once a card is answered, the message box has the focus, so the same key answers the next one.
+⌘Enter (Ctrl+Enter off a Mac) presses the card's main button, **Allow once** here. It works from the message box too while nothing is written there, as the box then says; with something written the key sends it, as always. It does nothing in any other text field, nor in the first half second of a card, so a stray key allows nothing. A command or a change longer than its box has **Read on** under it, and the key reads on until the end was in view; only then does it allow. Once a card is answered, the message box has the focus, so the same key answers the next one.
 
 A file edit shows as a diff: the lines that go and the lines that come, among those that stay. An edit whose old and new text are the same says that it changes nothing. A file written whole shows all its lines; the card cannot say what stood there before.
 

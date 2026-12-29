@@ -40,10 +40,7 @@ function Body({
       aria-label={USAGE.notice.label}
       data-heavy-notice={heavy.step}
       className={cn(
-        'grid gap-1 rounded-xl border px-3 py-2 text-sm',
-        warning
-          ? 'border-destructive/25 bg-destructive/[0.06]'
-          : 'border-waiting-ink/25 bg-waiting-ink/[0.06]',
+        'grid gap-1 rounded-lg border border-card-edge bg-background px-3 py-2 text-sm',
         className,
       )}
     >
@@ -52,14 +49,14 @@ function Body({
           aria-hidden="true"
           className={cn('size-4 shrink-0', warning ? 'text-destructive' : 'text-waiting-ink')}
         />
-        <p className="min-w-0 flex-1 font-medium">{notice.title}</p>
+        <p className="min-w-0 flex-1 font-semibold">{notice.title}</p>
         {compact && notice.reasons.length > 0 && (
           <button
             type="button"
             aria-expanded={open}
             aria-controls={listId}
             onClick={() => setOpen(!open)}
-            className="inline-flex shrink-0 items-center gap-0.5 rounded-sm text-muted-foreground text-xs outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:min-h-11"
+            className="inline-flex shrink-0 items-center gap-0.5 rounded-sm text-muted-foreground text-xs outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
           >
             <ChevronRight
               aria-hidden="true"

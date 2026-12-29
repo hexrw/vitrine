@@ -14,9 +14,11 @@ import type {
   SettingsResponse,
   TodoResponse,
 } from '../../src/shared/types.ts';
+import { moreEntry } from './column.ts';
 import { asDevice, DEVICE_ORIGIN } from './device.ts';
 import { ACTIONS, SESSIONS, SKILLS_SEED } from './fixture.ts';
 import { resetState } from './reset.ts';
+import { openTodo } from './todo-frame.ts';
 
 test.beforeAll(resetState);
 
@@ -121,7 +123,7 @@ test('On with the way in ready: the warning once, the address, a code and its co
     await expect(
       page.locator('[data-remote-address-block]').getByRole('button', { name: 'Copy' }),
     ).toBeVisible();
-    await page.getByRole('button', { name: 'Pair a device' }).click();
+    await page.getByRole('button', { name: 'Pair a device', exact: true }).click();
     const code = page.locator('[data-pair-code]');
     await expect(code.locator('code')).toHaveText(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/);
     await expect(code).toContainText(/[0-4]:[0-5][0-9] left/);
@@ -225,15 +227,16 @@ test('On a paired device a link to the Mac’s own Vitrine opens here; a dev ser
     await route.fulfill({ json: answer });
   });
   await page.goto(`${DEVICE_ORIGIN}/todo`);
-  const item = (title: string) => page.locator('li[data-todo]').filter({ hasText: title });
   // An address is shown without its scheme.
   const shown = (url: string) => url.replace('http://', '');
-  await expect(item(ACTIONS.cart.title).getByRole('link', { name: shown(own) })).toHaveAttribute(
+  const cart = await openTodo(page, ACTIONS.cart.title);
+  await expect(cart.getByRole('link', { name: shown(own) })).toHaveAttribute(
     'href',
     `${DEVICE_ORIGIN}/s/${SESSIONS.checkout.id}`,
   );
-  await expect(item(ACTIONS.checkout.title)).toContainText(`${shown(dev)} (on the Mac)`);
-  await expect(item(ACTIONS.checkout.title).getByRole('link', { name: shown(dev) })).toHaveCount(0);
+  const checkout = await openTodo(page, ACTIONS.checkout.title);
+  await expect(checkout).toContainText(`${shown(dev)} (on the Mac)`);
+  await expect(checkout.getByRole('link', { name: shown(dev) })).toHaveCount(0);
 });
 
 test.describe('A paired phone', () => {
@@ -296,8 +299,7 @@ test('A paired computer has the desk’s layout, starts simple, and switches to 
   await expect(column.locator('[data-column-icon="board"]')).toHaveCount(0);
 
   // Switched there, its pages are in the column, but not the Mac's own two, through a reload.
-  const toggle = column.locator('[data-mode-switch]');
-  await toggle.click();
+  await (await moreEntry(page, 'mode')).click();
   await expect(column.locator('[data-column-icon="board"]')).toBeVisible();
   await page.reload();
   await expect(column.locator('[data-column-icon="board"]')).toBeVisible();
@@ -305,7 +307,7 @@ test('A paired computer has the desk’s layout, starts simple, and switches to 
     await expect(column.locator(`[data-column-icon="${macs}"]`)).toHaveCount(0);
 
   // And back. The Mac's own mode is as it was, and Settings does not offer to change it.
-  await toggle.click();
+  await (await moreEntry(page, 'mode')).click();
   await expect(column.locator('[data-column-icon="board"]')).toHaveCount(0);
   expect(await installed()).toBe(true);
   await page.goto(`${DEVICE_ORIGIN}/settings?group=mode`);

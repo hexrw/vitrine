@@ -6,17 +6,19 @@ import { whenLabel } from '@/lib/format-when';
 import { CALENDAR, REMINDERS } from '@/lib/glossary-reminders';
 import { cn } from '@/lib/utils';
 
-/** The tint of an entry by its layer and kind; text stays the foreground, so it reads at 4.5:1. */
+/**
+ * The edge of an entry: red for what is overdue or failed, ink for an event, grey for the rest. No
+ * other colour, as each would name a state; a wake-up and a repeating one have their icon.
+ */
 export function entryTone(item: CalendarItem): string {
-  if (item.overdue || item.failed) return 'border-destructive bg-destructive/15';
-  if (item.layer === 'routineRuns') return 'border-chart-3 bg-chart-3/20';
-  if (item.layer === 'wakeUps') return 'border-chart-4 bg-chart-4/20';
-  if (item.layer === 'expiry') return 'border-muted-foreground/50 bg-muted';
-  if (item.ref.kind === 'reminder' && item.ref.entry.kind === 'event') {
-    return 'border-chart-2 bg-chart-2/20';
-  }
-  return 'border-primary bg-primary/12';
+  if (item.overdue || item.failed) return 'border-destructive';
+  if (item.ref.kind === 'reminder' && item.ref.entry.kind === 'event') return 'border-foreground';
+  return 'border-mark-quiet';
 }
+
+/** The same as a dot, where a day has no room for words (a phone's month). */
+export const entryDot = (item: CalendarItem): string =>
+  item.overdue || item.failed ? 'bg-destructive' : 'bg-mark-quiet';
 
 /** What a screen reader hears for an entry: what it is, its title, when, overdue or repeating. */
 export function entryLabel(item: CalendarItem, now: number): string {
@@ -76,7 +78,7 @@ export function CalendarEntry({
         onOpen(item);
       }}
       className={cn(
-        'min-w-0 overflow-hidden rounded-md border-l-[3px] px-1.5 text-left text-foreground text-xs outline-none hover:brightness-95 focus-visible:ring-2 focus-visible:ring-ring dark:hover:brightness-125',
+        'min-w-0 overflow-hidden rounded-sm border-l-2 bg-[color-mix(in_oklab,var(--foreground)_7%,var(--background))] px-1.5 text-left text-foreground text-xs outline-none hover:bg-[color-mix(in_oklab,var(--foreground)_12%,var(--background))] focus-visible:ring-2 focus-visible:ring-ring',
         entryTone(item),
         item.projected && 'border-dashed',
         block
@@ -90,10 +92,10 @@ export function CalendarEntry({
         {(item.projected || item.layer === 'routineRuns') && (
           <Repeat aria-hidden="true" className="size-3 shrink-0" />
         )}
-        {time && !block && <span className="shrink-0 tabular-nums">{time}</span>}
-        <span className={cn('truncate', block && 'font-medium')}>{item.title}</span>
+        {time && !block && <span className="shrink-0 font-mono">{time}</span>}
+        <span className={cn('truncate', block && 'font-semibold')}>{item.title}</span>
       </span>
-      {time && block && <span className="truncate tabular-nums">{time}</span>}
+      {time && block && <span className="truncate font-mono">{time}</span>}
     </button>
   );
 }

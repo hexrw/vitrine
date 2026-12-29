@@ -10,10 +10,11 @@
 import { type ColdRule, coldSend, DEFAULT_COLD_RULE } from '@shared/cold-send';
 import type { HostedSession } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
-import { FoldVertical, Hourglass, X } from 'lucide-react';
+import { FoldVertical, X } from 'lucide-react';
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
 import { hostedSessionsQuery } from '@/api/hosted';
 import { settingsQuery } from '@/api/queries';
+import { StateShape } from '@/components/state-shape';
 import { Button } from '@/components/ui/button';
 import { usePageActions } from '@/features/palette/page-actions';
 import { useNow } from '@/hooks/use-now';
@@ -134,10 +135,12 @@ export function useColdConfirm(
       <fieldset
         aria-label={COLD.confirmName}
         data-cold-confirm=""
-        className="absolute inset-x-0 bottom-full z-10 mb-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-waiting-ink/25 bg-waiting-wash px-3 py-1.5 text-sm shadow-md"
+        className="absolute inset-x-0 bottom-full z-10 mb-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-input bg-popover py-1.5 pr-3 text-sm shadow-(--lift-shadow)"
       >
-        <Hourglass aria-hidden="true" className="size-4 shrink-0 text-waiting-ink" />
-        <p role="alert" title={COLD.why} className="min-w-0 flex-[1_1_12rem] font-medium">
+        <span className="grid w-(--chat-gutter) shrink-0 place-items-center">
+          <StateShape shape="waiting" />
+        </span>
+        <p role="alert" title={COLD.why} className="-ml-2 min-w-0 flex-[1_1_12rem]">
           {words} {COLD.enterAgain}.
         </p>
         <span className="ml-auto flex shrink-0 items-center gap-1.5">

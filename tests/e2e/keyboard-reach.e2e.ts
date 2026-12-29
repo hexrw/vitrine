@@ -77,6 +77,12 @@ test('Tab reaches a session row, the terminal and a board card in a few presses'
     await page.keyboard.press('ArrowDown');
     await expect(page.locator('[data-session-link]').nth(1)).toBeFocused();
     await expect(facts).toBeVisible();
+    // A full stop opens the menu of the row in focus; Esc gives the focus back to the list.
+    await page.keyboard.press('.');
+    await expect(page.getByRole('menu')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu')).toHaveCount(0);
+    await page.locator('[data-session-link]').nth(1).focus();
     await page.keyboard.press('Tab');
     await expect(facts).toHaveCount(0);
 

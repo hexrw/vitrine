@@ -15,6 +15,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -30,6 +31,7 @@ import {
 } from '@/api/helper';
 import { hostedSessionsQuery, useHostedAction } from '@/api/hosted';
 import { boardQuery } from '@/api/queries';
+import { Line, lineClass } from '@/components/line';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -42,6 +44,8 @@ import {
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { CardFrame } from '@/features/conversation/card-frame';
+import { StepLine } from '@/features/conversation/step-line';
 import { VoiceButton } from '@/features/voice/voice-button';
 import { useNow } from '@/hooks/use-now';
 import { usePhoneLayout } from '@/hooks/use-phone';
@@ -150,6 +154,7 @@ export function HelperPanel({
     if (mine.current.has(message)) go(path);
   });
   const [text, setText] = useState('');
+  const keysId = useId();
   const [error, setError] = useState<string | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -293,16 +298,18 @@ export function HelperPanel({
       onKeyDown={onPanelKey}
       style={{ '--helper-bottom': `${bottom}px` } as CSSProperties}
       className={cn(
-        'glass fixed z-40 flex flex-col overflow-hidden',
-        'right-4 bottom-(--helper-bottom) h-[min(38rem,calc(100dvh-5rem-var(--helper-bottom)))] w-[26rem] rounded-2xl',
+        // What floats: its own surface, one line round it, a shadow. The conversation's shared pieces
+        // take the gutter of a list here, as the panel is half a chat's width.
+        'fixed z-40 flex flex-col overflow-hidden border border-(--glass-line) bg-popover text-popover-foreground shadow-lg [--chat-gutter:var(--gutter-w)]',
+        'right-4 bottom-(--helper-bottom) h-[min(38rem,calc(100dvh-5rem-var(--helper-bottom)))] w-[26rem] rounded-lg',
         'max-sm:inset-x-0 max-sm:right-0 max-sm:bottom-0 max-sm:h-[82dvh] max-sm:w-full max-sm:rounded-b-none',
       )}
     >
-      <header className="flex items-center gap-2 border-glass-ink/10 border-b py-2 pr-2 pl-4">
-        <div className="min-w-0 flex-1">
-          <h2 className="font-semibold text-sm leading-5">{HELPER_TEXT.title}</h2>
+      <header className="flex h-(--bar-h) shrink-0 items-center gap-1 border-(--glass-line) border-b pr-1.5 pl-3">
+        <div className="flex min-w-0 flex-1 items-baseline gap-2">
+          <h2 className="shrink-0 font-semibold text-sm">{HELPER_TEXT.title}</h2>
           {state && (
-            <p className="truncate text-muted-foreground text-xs">
+            <p className="fact min-w-0 truncate">
               {HELPER_TEXT.model(state.model)} ·{' '}
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -310,7 +317,7 @@ export function HelperPanel({
                   <span
                     // biome-ignore lint/a11y/noNoninteractiveTabindex: a tooltip's trigger.
                     tabIndex={0}
-                    className="rounded-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                    className="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                   >
                     {HELPER_TEXT.today(money(state.today.costUsd), money(state.today.capUsd))}
                   </span>
@@ -329,25 +336,19 @@ export function HelperPanel({
           onContinue={(id) => void run(() => continueHelper({ id }))}
         />
         {/* The guide it answers from, to read by oneself. */}
-        <Button asChild variant="ghost" size="icon" className="size-8">
+        <Button asChild variant="ghost" size="icon-sm">
           <Link to="/guide" search={{}} aria-label={COLUMN.guide} title={COLUMN.guide}>
             <BookOpen aria-hidden="true" />
           </Link>
         </Button>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="size-8"
-          aria-label={HELPER_TEXT.close}
-          onClick={close}
-        >
+        <Button variant="ghost" size="icon-sm" aria-label={HELPER_TEXT.close} onClick={close}>
           <X aria-hidden="true" />
         </Button>
       </header>
 
       <div
         ref={list}
-        className="min-h-0 flex-1 overflow-y-auto px-4 py-3"
+        className="min-h-0 flex-1 overflow-y-auto px-3 py-3"
         onScroll={(event) => {
           const box = event.currentTarget;
           atBottom.current = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
@@ -360,7 +361,7 @@ export function HelperPanel({
             {items.map((item) => {
               if (item.kind === 'start') {
                 return (
-                  <li key="start" className="text-center text-muted-foreground text-xs">
+                  <li key="start" className="pl-(--gutter-w) text-muted-foreground text-xs">
                     <span>{item.text}</span>
                     {item.previous && (
                       <>
@@ -368,7 +369,7 @@ export function HelperPanel({
                         <Button
                           variant="link"
                           size="xs"
-                          className="h-auto p-0 text-muted-foreground text-xs underline decoration-glass-ink/30 underline-offset-2 hover:text-foreground"
+                          className="h-auto p-0 text-muted-foreground text-xs underline decoration-input underline-offset-2 hover:text-foreground"
                           onClick={() => {
                             const id = item.previous?.id;
                             if (id) void run(() => continueHelper({ id }));
@@ -383,12 +384,12 @@ export function HelperPanel({
               }
               if (item.kind === 'fresh') {
                 return (
-                  <li key="fresh" className="text-center text-muted-foreground text-xs">
+                  <li key="fresh" className="pl-(--gutter-w) text-muted-foreground text-xs">
                     <span>{item.text}</span>{' '}
                     <Button
                       variant="link"
                       size="xs"
-                      className="h-auto p-0 text-muted-foreground text-xs underline decoration-glass-ink/30 underline-offset-2 hover:text-foreground"
+                      className="h-auto p-0 text-muted-foreground text-xs underline decoration-input underline-offset-2 hover:text-foreground"
                       onClick={() => void run(() => continueHelper({ id: item.conversation }))}
                     >
                       {HELPER_TEXT.keepThis}
@@ -411,30 +412,33 @@ export function HelperPanel({
         )}
       </div>
 
-      <footer className="border-glass-ink/10 border-t p-3">
+      <footer className="border-(--glass-line) border-t p-2">
         {(error || warning || offline) && (
-          <p role="status" className="mb-2 text-waiting-ink text-xs">
+          <p role="status" className="mb-2 px-1 text-waiting-ink text-xs">
             {offline ? HELPER_TEXT.offline : (error ?? warning)}
           </p>
         )}
-        <div className="flex items-end gap-2">
+        {/* One row that grows, its buttons inside its edge, as a session's message box. */}
+        <div className="flex items-end gap-1 rounded-md border border-input bg-background p-0.5 has-[textarea:focus-visible]:border-ring">
           <Textarea
             ref={input}
             rows={1}
             value={text}
             aria-label={HELPER_TEXT.label}
+            aria-describedby={keysId}
             aria-keyshortcuts={helperOnMac() ? 'Meta+J' : 'Control+J'}
             placeholder={HELPER_TEXT.placeholder}
             onChange={(event) => setText(event.target.value)}
             onKeyDown={onInputKey}
-            className="max-h-40 min-h-9 resize-none bg-card py-2"
+            className="max-h-40 min-h-8 resize-none border-0 bg-transparent px-2 py-1.5 text-base shadow-none focus-visible:ring-0 dark:bg-transparent"
           />
-          <VoiceButton field={input} text={text} className="size-9" />
+          <VoiceButton field={input} text={text} className="size-8" />
           {answering ? (
             <Button
               size="icon"
               variant="outline"
               className="size-9 shrink-0"
+              title={HELPER_TEXT.keysAnswering}
               aria-label={HELPER_TEXT.stop}
               onClick={stop}
             >
@@ -453,7 +457,7 @@ export function HelperPanel({
           )}
         </div>
         {waiting !== null && (
-          <div className="mt-2 flex items-start gap-3 rounded-lg bg-foreground/[0.05] px-2.5 py-1.5 text-xs">
+          <div className="mt-2 flex items-start gap-3 rounded-md bg-fill px-2.5 py-1.5 text-xs">
             <p className="min-w-0 flex-1">
               <span className="text-muted-foreground">{HELPER_TEXT.waiting}</span>{' '}
               <span className="line-clamp-2 whitespace-pre-wrap break-words">{waiting}</span>
@@ -484,7 +488,7 @@ export function HelperPanel({
             </Button>
           </div>
         )}
-        <p className="mt-1.5 text-muted-foreground text-xs max-sm:sr-only">
+        <p id={keysId} className="sr-only">
           {answering ? HELPER_TEXT.keysAnswering : HELPER_TEXT.keys}
         </p>
       </footer>
@@ -507,13 +511,7 @@ function EarlierMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="size-8"
-          aria-label={HELPER_TEXT.earlier}
-          disabled={!state}
-        >
+        <Button variant="ghost" size="icon-sm" aria-label={HELPER_TEXT.earlier} disabled={!state}>
           <History aria-hidden="true" />
         </Button>
       </DropdownMenuTrigger>
@@ -546,21 +544,21 @@ function Empty({ onAsk, disabled }: { onAsk: (words: string) => void; disabled: 
   const hosted = useQuery({ ...hostedSessionsQuery, select: (r) => r.sessions.length }).data;
   return (
     <div className="grid h-full content-end gap-3 pb-1">
-      <p className="text-muted-foreground">{HELPER_TEXT.empty}</p>
-      <div className="flex flex-wrap gap-1.5">
+      <p className="pl-[calc(var(--gutter-w)+0.5rem)] text-muted-foreground">{HELPER_TEXT.empty}</p>
+      <ul>
         {suggestionsFor(known, hosted).map((s) => (
-          <Button
-            key={s}
-            variant="outline"
-            size="sm"
-            className="h-7 rounded-full bg-card"
-            disabled={disabled}
-            onClick={() => onAsk(s)}
-          >
-            {s}
-          </Button>
+          <li key={s}>
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => onAsk(s)}
+              className={cn(lineClass(), 'disabled:opacity-50')}
+            >
+              <Line>{s}</Line>
+            </button>
+          </li>
         ))}
-      </div>
+      </ul>
     </div>
   );
 }
@@ -580,8 +578,11 @@ function Message({
 }) {
   if (message.role === 'owner') {
     return (
-      <li className="ml-10 justify-self-end whitespace-pre-wrap rounded-2xl rounded-br-md bg-foreground/[0.07] px-3 py-2">
-        {message.text}
+      <li className="grid grid-cols-[var(--gutter-w)_minmax(0,1fr)] rounded-md bg-fill py-1.5 pr-2 text-base">
+        <span aria-hidden="true" className="text-center font-mono text-muted-foreground">
+          ›
+        </span>
+        <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{message.text}</span>
       </li>
     );
   }
@@ -589,28 +590,29 @@ function Message({
   return (
     <li className="grid gap-2" aria-busy={answering || undefined}>
       {message.steps.length > 0 && (
-        <ul className="grid gap-0.5 text-muted-foreground text-xs">
+        <ul className="grid text-muted-foreground text-xs">
           {message.steps.map((step, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: steps only ever grow at the end
-            <li key={i} className="flex items-center gap-1.5">
-              <span aria-hidden="true" className="size-1 rounded-full bg-current opacity-60" />
-              {stepLabel(step)}
+            <li key={i}>
+              <StepLine verb={stepLabel(step)} />
             </li>
           ))}
         </ul>
       )}
       {message.text ? (
-        <p className="whitespace-pre-wrap">{message.text}</p>
+        <p className="whitespace-pre-wrap pl-(--gutter-w) text-base [overflow-wrap:anywhere]">
+          {message.text}
+        </p>
       ) : (
         answering && (
-          <p className="flex items-center gap-2 text-muted-foreground">
+          <p className="flex items-center gap-2 pl-(--gutter-w) text-muted-foreground">
             <Spinner className="size-3.5" aria-label={HELPER_TEXT.thinking} />
             {HELPER_TEXT.thinking}
           </p>
         )
       )}
       {(message.rows.length > 0 || message.links.length > 0) && (
-        <ul className="grid gap-px overflow-hidden rounded-xl bg-card shadow-card">
+        <ul>
           {[...message.rows, ...message.links].map((row) => (
             <RowLink key={`${row.id}-${row.path}`} row={row} now={now} go={go} />
           ))}
@@ -626,12 +628,14 @@ function Message({
         ),
       )}
       {message.changes.length > 0 && (
-        <ChangeList changes={message.changes} undo={undoable(message) ? onUndo : null} />
+        <div className="pl-(--gutter-w)">
+          <ChangeList changes={message.changes} undo={undoable(message) ? onUndo : null} />
+        </div>
       )}
       {note && (
         <p
           className={cn(
-            'text-xs',
+            'pl-(--gutter-w) text-xs',
             note.kind === 'failed' ? 'text-waiting-ink' : 'text-muted-foreground',
           )}
         >
@@ -707,8 +711,7 @@ function Card({
         : null;
 
   return (
-    <div className="grid gap-2 rounded-xl bg-card p-3 shadow-card">
-      <p className="font-medium">{title}</p>
+    <CardFrame tone={done === null || action.isError ? 'waiting' : 'plain'} title={title}>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
         {lines
           .filter(([, value]) => value)
@@ -723,7 +726,6 @@ function Card({
         <Button
           ref={button}
           size="sm"
-          className="h-7"
           aria-haspopup={
             card.kind === 'new-session' || card.kind === 'resume' ? 'dialog' : undefined
           }
@@ -754,6 +756,6 @@ function Card({
           />
         </Suspense>
       )}
-    </div>
+    </CardFrame>
   );
 }

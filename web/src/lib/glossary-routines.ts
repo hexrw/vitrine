@@ -1,5 +1,5 @@
-// The words of routines (docs/scheduling.md, "Routines"): the Routines page, its rows and menus,
-// the New routine dialog and a routine's history. One word per thing: a routine is the saved task,
+// The words of routines (docs/scheduling.md, "Routines"): the Routines page, its lines, details and
+// menus, the New routine dialog and a routine's runs. One word per thing: a routine is the saved task,
 // a run one start of it. Loaded with the Routines page and the palette; the words the first load
 // needs are in glossary-routine-mark.ts.
 import type { RoutineAction, RoutineMissed, RoutineNotify } from '@shared/types';
@@ -18,23 +18,29 @@ export const ROUTINE_PALETTE_WORDS = {
 /** What a row's menu, its buttons and the palette call each action. */
 export type RoutineMenuAction =
   | 'run'
+  | 'skip'
+  | 'unskip'
   | 'pause'
   | 'resume'
   | 'accept'
   | 'decline'
   | 'history'
   | 'edit'
+  | 'duplicate'
   | 'delete';
 
 export const ROUTINE_ACTIONS: Record<RoutineMenuAction, string> = {
   run: 'Run now',
+  skip: 'Skip the next one',
+  unskip: 'Put it back',
   pause: 'Pause',
   resume: 'Resume',
   accept: 'Accept',
   decline: 'Decline',
   history: 'History',
   edit: 'Edit…',
-  delete: 'Delete…',
+  duplicate: 'Duplicate…',
+  delete: 'Delete',
 };
 
 export const ROUTINES = {
@@ -44,9 +50,26 @@ export const ROUTINES = {
   newRoutineWords: ROUTINE_PALETTE_WORDS.newRoutine,
   description:
     'Saved tasks Vitrine runs at their times or on Run now: a Claude Code session started with a prompt, or a command.',
-  empty: 'No routines yet.',
-  today: (runs: number, runsMax: number, spend: string, spendMax: string) =>
-    `Today: ${runs} of ${runsMax} runs, ${spend} of ${spendMax} spent`,
+  empty: 'No routines yet. Start from one of these, or make your own.',
+  starters: 'Routines to start from',
+  /** In the bar, beside the page's name: "1 of 30 today", then "$2.10 of $25". */
+  todayRuns: (runs: number, runsMax: number) => `${runs} of ${runsMax} today`,
+  todaySpend: (spend: string, spendMax: string) => `${spend} of ${spendMax}`,
+  todayAbout: 'Runs and spend of today, against the most Settings, Scheduling allows',
+  groups: {
+    proposed: 'Proposed',
+    failures: 'Paused by failures',
+    on: 'On',
+    paused: 'Paused',
+  },
+  filter: 'Filter',
+  filterField: 'Filter the routines',
+  filterPlaceholder: 'Name, prompt or folder',
+  noMatch: 'No routine matches.',
+  clearFilter: 'Clear the filter',
+  /** The detail, for a screen reader, and its way back on a phone. */
+  detail: (name: string) => `Routine ${name}`,
+  back: 'Back to the list',
   /** Shown when the scheduler's switch is off; the switch's own name comes from the settings. */
   off: (switchName: string) =>
     `Routines do not run at their times now: “${switchName}” is off in Settings, Scheduling. Run now still works.`,
@@ -68,11 +91,30 @@ export const ROUTINES = {
     proposed: 'Runs once you accept it',
     paused: 'No runs while paused',
     none: 'No more runs',
+    /** After the next run's words, while a skipped time is ahead. */
+    skipped: (next: string, when: string) => `${next}. ${when} skipped`,
   },
+  /** On its line, while a skipped time is ahead. */
+  skippedLine: (when: string) => `Skipped ${when}`,
+  /** Why there is nothing to skip. */
+  noSkip: {
+    paused: 'It is paused: no run comes.',
+    demand: 'It runs only on Run now.',
+    none: 'It has no next run.',
+  },
+  undo: 'Undo',
+  /** The time of its next run on its line, where there is none by a rule. */
+  nextShort: { demand: 'on demand' },
   last: {
     never: 'Not run yet',
     run: (outcome: string, ago: string) => `Last run: ${outcome}, ${ago}`,
+    /** On its line, where the mark shows how it ended. */
+    line: (outcome: string, ago: string) => `${outcome}, ${ago}`,
+    working: (ago: string) => `Running, started ${ago}`,
+    waits: 'Its run waits for you',
   },
+  /** An outcome or a time, then what the run found. */
+  found: (before: string, result: string) => `${before}: ${result}`,
   outcomes: ROUTINE_OUTCOMES,
   triggers: { schedule: 'At its time', now: 'Run now', retry: 'Retry' },
   late: 'late',
@@ -85,6 +127,9 @@ export const ROUTINES = {
     accepted: (name: string) => `${name} accepted`,
     declined: (name: string) => `${name} declined`,
     deleted: (name: string) => `${name} deleted`,
+    restored: (name: string) => `${name} is back`,
+    skipped: (name: string) => `${name}: the next run is skipped`,
+    unskipped: (name: string) => `${name}: the skipped run is back`,
   },
   failed: {
     save: 'Could not save the routine',
@@ -92,6 +137,7 @@ export const ROUTINES = {
     load: 'Could not load the routines',
   },
   list: 'Routines, the ones that need you first',
+  loading: 'Loading the routines…',
 } as const;
 
 /** The New routine and Edit dialog. */
@@ -99,6 +145,14 @@ export const ROUTINE_DIALOG = {
   newTitle: NEW_ROUTINE,
   editTitle: (name: string) => `Edit ${name}`,
   description: 'It runs by itself at its times, within the limits below and those in Settings.',
+  /** New routine's first field: a starter fills the rest. */
+  starter: 'Start from',
+  starterPlaceholder: 'An empty form',
+  /** The name a duplicate is offered under. */
+  copyOf: (name: string) => `${name} copy`,
+  /** While New routine is filled in from a session. */
+  readingSession: 'Reading the session…',
+  noSession: 'The session could not be read, so nothing is filled in.',
   kind: 'What it does',
   name: 'Name',
   namePlaceholder: 'Daily review',
@@ -122,8 +176,13 @@ export const ROUTINE_DIALOG = {
   demand: 'On demand',
   once: (when: string) => `Once, ${when}`,
   repeat: (rule: string, clock: string, first: string) => `${rule} at ${clock}, first ${first}`,
+  /** Before the first times of a repeat. */
+  nextTimes: 'Next times:',
   sessionMode: 'Session',
   sessionModes: { fresh: 'A fresh session each run', continued: 'One continued session' },
+  keepRuns: 'Keep the last runs’ sessions',
+  keepAbout:
+    'Older ones are archived, never removed. One you took over, pinned or left a question in stays.',
   missed: 'When a time is missed',
   missedChoices: {
     'late-once': 'Run late once',
@@ -133,9 +192,23 @@ export const ROUTINE_DIALOG = {
   notify: 'Notify me',
   notifyChoices: {
     always: 'Always',
+    news: 'When there is something to say',
     failure: 'Only on failure',
     never: 'Never',
-  } satisfies Record<Exclude<RoutineNotify, 'news'>, string>,
+  } satisfies Record<RoutineNotify, string>,
+  /** Under the choice, for `news`: how a run says it, by its kind. */
+  newsAbout: {
+    start: 'Its last message says whether there is something. A failure or a limit is always told.',
+    run: 'When it printed something. A failure or a limit is always told.',
+  } satisfies Record<RoutineAction, string>,
+  permissions: 'Permissions',
+  model: 'Model',
+  /** The choice that sets nothing of its own, with what new sessions start with now. */
+  asSessions: (now: string) => `As new sessions (${now})`,
+  /** Under a mode that asks before it acts. */
+  asks: 'A run that asks waits for you on To do.',
+  /** For one continued session: the mode is the session's from its start. */
+  modeOnce: 'It applies when the session is first started.',
   limits: 'Limits',
   limitsNote: (cap: string) => `Empty uses the setting; never above it (${cap}).`,
   maxWorkMinutes: 'Longest run, minutes',
@@ -158,25 +231,60 @@ export const ROUTINE_PROBLEMS = {
   reading: 'Wait until the schedule is read back, then save.',
   notUnderstood: ROUTINE_DIALOG.notUnderstood,
   limit: 'Limits are positive numbers.',
+  keepRuns: 'Give a whole number, 1 or more.',
 } as const;
 
-/** A routine's history: its runs. */
+/** A routine's detail: what it runs, by which rules, its times and its runs. */
+export const ROUTINE_DETAIL = {
+  prompt: 'Prompt',
+  copiesPrompt: 'the prompt',
+  command: 'Command',
+  copiesCommand: 'the command',
+  times: 'Next times',
+  timesOnce: {
+    paused: 'once resumed',
+    proposed: 'once accepted',
+  },
+  skipped: 'skipped',
+  facts: 'How it runs',
+  when: 'When',
+  folder: 'Folder',
+  session: 'Session',
+  /** How many of its runs' sessions stay out of the archive. */
+  keeps: 'Keeps',
+  keepsLast: (n: number) => (n === 1 ? 'The last run’s session' : `The last ${n} runs’ sessions`),
+  model: 'Model',
+  /** Nothing of its own set: as Settings, Sessions starts them. */
+  asSessions: 'As new sessions',
+  missed: 'A missed time',
+  notify: 'Notify me',
+  limits: 'Limits',
+  /** "60 min, $5, 24 runs a day". */
+  startLimits: (minutes: number, spend: string, runs: number) =>
+    `${minutes} min, ${spend}, ${runs} runs a day`,
+  runLimits: (minutes: number) => `${minutes} min`,
+} as const;
+
+/** A routine's history: its runs, in its detail. */
 export const ROUTINE_HISTORY = {
-  title: (name: string) => `${name}: runs`,
-  description: 'Newest first: when each ran, how it ended and why, and what it cost.',
+  heading: 'Runs',
+  /** Read before the heading, so it names whose runs they are. */
+  of: (name: string) => `${name}: `,
+  /** "Last 30 days: 22 runs, 2 failed, $9.40". */
+  month: 'Last 30 days',
+  lastRuns: (n: number) => `Last ${n} runs`,
+  runs: (n: number) => `${n} ${n === 1 ? 'run' : 'runs'}`,
+  failed: (n: number) => `${n} failed`,
   empty: 'No runs yet. Run now starts one.',
   session: 'Open the session',
+  archived: 'archived',
+  bringBack: 'Bring back',
+  broughtBack: 'The session is back in the list',
   exitCode: (code: number) => `exit code ${code}`,
   output: 'Output, last lines',
-  spend: (usd: string) => `${usd} spent`,
-  worked: (minutes: number) => `${minutes} min of work`,
+  /** Over a session run's last reply. */
+  said: 'What it said',
+  copiesSaid: 'what it said',
+  copiesOutput: 'the output',
   loading: 'Loading the runs…',
-} as const;
-
-/** Delete's confirmation. */
-export const ROUTINE_DELETE = {
-  title: (name: string) => `Delete ${name}?`,
-  body: 'It stops running and leaves the list. Its past runs’ sessions stay where they are.',
-  confirm: 'Delete',
-  cancel: 'Cancel',
 } as const;

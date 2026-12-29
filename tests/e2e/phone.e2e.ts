@@ -20,9 +20,11 @@ import type {
   RecordResponse,
   RemoteDevicesResponse,
 } from '../../src/shared/types.ts';
+import { showInList } from './column.ts';
 import { ACTIONS, OPEN_QUESTION, SESSIONS, WORK_ITEMS } from './fixture.ts';
 import { startThread } from './hosted.ts';
 import { resetState } from './reset.ts';
+import { todoLine } from './todo-frame.ts';
 import { wholeAnswer } from './whole-answer.ts';
 
 test.beforeAll(resetState);
@@ -177,11 +179,14 @@ test('Sessions is home: the list full width with its filter and New session; a r
     const width = (await nav.boundingBox())?.width ?? 0;
     expect(width).toBeGreaterThan(340);
     await expect(page.locator('[data-new-session]')).toBeVisible();
-    // The quick filter, from the list's own function.
-    const needs = page.locator('[data-quick="needs"]');
-    await needs.tap();
-    await expect(needs).toHaveAttribute('data-state', 'on');
-    await page.locator('[data-quick="all"]').tap();
+    // The list's bar is the page's: 48 px, the page's name in it, and what the list shows.
+    await expect(page.locator('header[data-app-header]')).toHaveCount(0);
+    const listBar = nav.locator('[data-list-bar]');
+    expect((await listBar.boundingBox())?.height).toBe(48);
+    await expect(listBar.getByRole('heading', { level: 1, name: 'Sessions' })).toBeVisible();
+    await showInList(page, 'running');
+    await expect(nav.getByRole('button', { name: 'Remove the filter Running' })).toBeVisible();
+    await showInList(page, 'all');
 
     await nav.locator(`[data-session-link][href$="/${made.id}"]`).tap();
     await expect(page).toHaveURL(new RegExp(`/sessions/${made.id}`));
@@ -306,57 +311,47 @@ test('Everything: one row of controls, search and Filters; the sheet holds the r
   await expect(row.getByRole('button', { name: 'Filters, 2 on' })).toBeVisible();
 });
 
-test('no row’s status is cut: the facts give way, and a long one goes on in a second line', async ({
+test('a row is 44 px, 56 with a second line, which is cut and never wrapped; its age stays', async ({
   page,
 }) => {
   const s = await api(page);
   const made = await s.start('Status in full');
-  // Answers kept for its next prompt: a fact beside its status.
+  // A context past the compaction reminder: the one warning before its age.
   await page.route('**/api/hosted-sessions', async (route) => {
     const res = await wholeAnswer(route);
     const body = (await res.json()) as HostedSessionsResponse;
-    for (const one of body.sessions) if (one.id === made.id) one.answersWaiting = 3;
+    for (const one of body.sessions) {
+      if (one.id === made.id) {
+        const context = { tokens: 900_000, window: 1_000_000, at: Date.now() };
+        Object.assign(one, { context, status: 'idle' });
+      }
+    }
     await route.fulfill({ response: res, json: body });
   });
   try {
     await page.setViewportSize({ width: 393, height: 852 });
     await page.goto('/sessions');
-    const row = page.locator('li', {
-      has: page.locator(`[data-session-link][href$="/${made.id}"]`),
-    });
-    const state = row.locator('[data-row-state]');
-    const facts = row.locator('[data-row-facts]');
-    await expect(state).toBeVisible();
-    await expect(facts.locator('> *')).toHaveCount(1);
-    /** The words of the rows whose status is wider or taller than its box. */
-    const cut = () =>
-      page
-        .locator('[data-row-state]')
-        .evaluateAll((els) =>
-          els
-            .filter(
-              (el) => el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight + 1,
-            )
-            .map((el) => el.textContent),
-        );
-    expect(await cut()).toEqual([]);
+    const row = page.locator(`[data-session-row="${made.id}"]`);
+    const height = async () => Math.round((await row.boundingBox())?.height ?? 0);
+    await expect(row.locator('[data-row-facts] > :not(time)')).toHaveCount(1);
+    await expect(row.locator('time')).toBeVisible();
+    await expect.poll(height).toBe(44);
 
-    // Longer than the row: a second line, the row grows with it, and the fact is out of sight whole.
-    const before = (await row.boundingBox())?.height ?? 0;
+    // Working, it says what it does on a second line.
+    await page.unroute('**/api/hosted-sessions');
+    await page.route('**/api/hosted-sessions', async (route) => {
+      const res = await wholeAnswer(route);
+      const body = (await res.json()) as HostedSessionsResponse;
+      for (const one of body.sessions) if (one.id === made.id) one.status = 'busy';
+      await route.fulfill({ response: res, json: body });
+    });
+    await page.reload();
+    await expect.poll(height).toBe(56);
+    const state = row.locator('[data-row-state]');
     await state.evaluate((el) => {
       el.textContent = 'Rounding the totals of the export per region, one rate for every line';
     });
-    expect(await cut()).toEqual([]);
-    expect((await row.boundingBox())?.height ?? 0).toBeGreaterThan(before + 8);
-    // The age stays on the first line.
-    const top = async (one: typeof state) => (await one.boundingBox())?.y ?? 0;
-    expect(Math.abs((await top(row.locator('time'))) - (await top(state)))).toBeLessThanOrEqual(1);
-    expect(
-      await facts.evaluate((box) => {
-        const fact = box.lastElementChild?.getBoundingClientRect();
-        return fact ? fact.top >= box.getBoundingClientRect().bottom - 1 : false;
-      }),
-    ).toBe(true);
+    await expect.poll(height).toBe(56);
     expect(await sideways(page)).toBeLessThanOrEqual(0);
   } finally {
     await page.unroute('**/api/hosted-sessions');
@@ -775,6 +770,9 @@ test('links in rows a finger can press: a To do item’s session, a Usage sessio
   // An item's session is the heading over it, said once.
   const list = page.getByRole('main').locator('[data-page-list]');
   expect(await tall(list.locator('h2 a[href^="/s/"]').first())).toBeGreaterThanOrEqual(44);
+  // A line is taller than a finger needs, and so is what opens its menu.
+  expect((await list.locator('li[data-todo]').first().boundingBox())?.height).toBe(56);
+  expect(await tall(list.locator('[data-row-more]').first())).toBeGreaterThanOrEqual(44);
   // Its terminal is in the row's menu, not a 14 px icon beside the link.
   await expect(list.locator('a[href^="/sessions/"]').filter({ visible: true })).toHaveCount(0);
 
@@ -786,7 +784,7 @@ test('links in rows a finger can press: a To do item’s session, a Usage sessio
   expect(await tall(page.locator('th[aria-sort] button').first())).toBeGreaterThanOrEqual(44);
 });
 
-test('To do: a session’s title over its items is one compact line, so the first item stands higher', async ({
+test('To do: a session’s title over its items is one line that takes a finger, cut at its end', async ({
   page,
 }) => {
   await page.goto('/todo');
@@ -799,12 +797,7 @@ test('To do: a session’s title over its items is one compact line, so the firs
     if (!b) throw new Error('not drawn');
     return b;
   };
-  // The title's line is 24 px, as a line of an item's own title, and 2 px and the card's edge
-  // stand between it and the first item: 27 px. At a finger's height (44 px) it was 47.
-  expect((await box(title)).height).toBeLessThanOrEqual(24.5);
-  const top = (await box(list)).y;
-  expect((await box(list.locator('li[data-todo]').first())).y - top).toBeLessThanOrEqual(30);
-  // One line, its end cut; the link still takes a finger, and opens the session from its lower edge.
+  expect((await box(title)).height).toBe(44);
   const link = title.locator('a[href^="/s/"]');
   const words = link.locator('> span');
   await expect(words).toHaveCSS('text-overflow', 'ellipsis');
@@ -816,58 +809,47 @@ test('To do: a session’s title over its items is one compact line, so the firs
   await expect(page).toHaveURL(new RegExp(`${href}$`));
 });
 
-test('To do: an open item comes in short, and unfolds with every button; a closed one is a line', async ({
+test('To do: a line opens its detail as a page of its own, Back returns to the line; what is written stays', async ({
   page,
 }) => {
   await page.goto('/todo');
   const main = page.getByRole('main');
-  const row = (text: string) => main.locator('li[data-todo]').filter({ hasText: text });
-  const action = row(ACTIONS.cart.title);
-  await expect(action).toBeVisible();
-  await settled(page);
-  const heights = await main
-    .locator('li[data-todo]')
-    .evaluateAll((all) => all.map((li) => li.getBoundingClientRect().height));
-  expect(Math.max(...heights)).toBeLessThanOrEqual(230);
+  const detail = main.locator('[data-todo-detail]');
+  const back = page.getByRole('button', { name: 'Back to the list' });
+  const line = todoLine(page, ACTIONS.cart.title);
+  await expect(line).toBeVisible();
+  await expect(detail).toHaveCount(0);
+  await line.locator('[data-todo-open]').tap();
+  await expect(page).toHaveURL(/item=/);
+  await expect(detail).toBeVisible();
+  await expect(line).toBeHidden();
+  for (const name of ['Mark done', 'Drop', 'Copy the draft']) {
+    const button = detail.getByRole('button', { name });
+    await expect(button).toBeVisible();
+  }
+  expect((await back.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  await back.tap();
+  await expect(page).not.toHaveURL(/item=/);
+  await expect(line).toBeInViewport();
+  await expect(line.locator('[data-todo-open]')).toBeFocused();
 
-  // An action item: Mark done and the rest behind Show more; its draft is not drawn yet.
-  await expect(action.getByRole('button', { name: 'Mark done' })).toBeVisible();
-  await expect(action.getByRole('button', { name: 'Drop' })).toHaveCount(0);
-  await expect(action.getByRole('button', { name: 'Copy the draft' })).toHaveCount(0);
-  const fold = action.locator('[data-todo-fold]');
-  await expect(fold).toHaveAccessibleName('Show more');
-  await expect(fold).toHaveAttribute('aria-expanded', 'false');
-  await fold.tap();
-  await expect(action.getByRole('button', { name: 'Copy the draft' })).toBeVisible();
-  await expect(action.getByRole('button', { name: 'Drop' })).toBeVisible();
-  await expect(fold).toHaveAccessibleName('Show less');
-  await fold.tap();
-  await expect(action.getByRole('button', { name: 'Copy the draft' })).toBeHidden();
-
-  // A question: Answer opens its box; what is written stays when it folds.
-  const question = row(OPEN_QUESTION);
-  await question.getByRole('button', { name: 'Answer', exact: true }).first().tap();
-  const box = question.getByRole('textbox').first();
+  // An answer half written is there when its question is opened again; the browser's own Back too.
+  await todoLine(page, OPEN_QUESTION).locator('[data-todo-open]').tap();
+  const box = detail.getByRole('textbox').first();
   await box.fill('Yes, for one release');
-  await question.locator('[data-todo-fold]').tap();
-  await expect(box).toBeHidden();
-  await question.locator('[data-todo-fold]').tap();
+  await page.goBack();
+  await expect(detail).toHaveCount(0);
+  await todoLine(page, OPEN_QUESTION).locator('[data-todo-open]').tap();
   await expect(box).toHaveValue('Yes, for one release');
   await box.fill('');
   expect(await sideways(page)).toBeLessThanOrEqual(0);
 
-  // Closed: a line each, at least a finger tall; Reopen is in its menu.
+  // Closed: Reopen is in the line's menu and in its detail.
   await page.goto('/todo?view=closed');
-  const line = main.locator('[data-todo-closed]').first();
-  await expect(line).toBeVisible();
-  const height = (await main.locator('li[data-todo]').first().boundingBox())?.height ?? 0;
-  expect(height).toBeGreaterThanOrEqual(44);
-  expect(height).toBeLessThanOrEqual(68);
-  await main
-    .locator('li[data-todo]')
-    .first()
-    .getByRole('button', { name: /: more$/ })
-    .tap();
+  const first = main.locator('li[data-todo]').first();
+  await expect(first).toBeVisible();
+  expect((await first.boundingBox())?.height).toBe(56);
+  await first.getByRole('button', { name: /: more$/ }).tap();
   await expect(
     page.locator('[data-sheet-menu]').getByRole('button', { name: 'Reopen' }),
   ).toBeVisible();
@@ -893,7 +875,7 @@ test('the Guide: sections that open, a page, and Back to the list with its secti
   const back = page.locator('header[data-app-header] [data-guide-back]');
   await expect(back).toBeVisible();
   await expect(back).toHaveAccessibleName('Guide');
-  // Its title is in the bar, beside Back, once it has scrolled away.
+  // Its title is in the bar, beside Back, and stays there.
   await settled(page);
   await scrollAt(page, await middleOf(page));
   await expect(page.locator('header[data-app-header] [data-page-name]')).toBeVisible();
@@ -911,7 +893,9 @@ test('the Guide: sections that open, a page, and Back to the list with its secti
   );
 });
 
-test('the Inbox: what a notice is about can be pressed, 44 px of it', async ({ page }) => {
+test('the Inbox: a notice opens on a page of its own, Back to its line; what it is about can be pressed, 44 px of it', async ({
+  page,
+}) => {
   const now = Date.now();
   const about = { label: 'Fix the cart total', path: `/s/${SESSIONS.cart.id}` };
   await page.route('**/api/inbox', async (route) => {
@@ -939,13 +923,21 @@ test('the Inbox: what a notice is about can be pressed, 44 px of it', async ({ p
     await route.fulfill({ json: list });
   });
   await page.goto('/inbox');
-  const link = page.getByRole('main').getByRole('link', { name: about.label });
-  await expect(link).toBeVisible();
-  // The row's right holds its menu alone: Dismiss is a swipe and in the menu.
+  // The line's right holds its menu alone: Dismiss is a swipe and in the menu.
   const note = page.locator('li[data-notification="about-one"]');
-  await expect(note.getByRole('button', { name: /^Dismiss/ })).toHaveCount(0);
-  // Its title's 44 px, two lines of small text and the row's padding.
-  expect((await note.boundingBox())?.height ?? 999).toBeLessThanOrEqual(110);
+  await expect(note).toBeVisible();
+  await expect(
+    note.getByRole('button', { name: /^Dismiss/ }).filter({ visible: true }),
+  ).toHaveCount(0);
+  expect(Math.round((await note.boundingBox())?.height ?? 999)).toBe(56);
+  await note.locator('[data-inbox-row]').tap();
+  const link = page.locator('[data-inbox-detail]').getByRole('link', { name: about.label });
+  await expect(link).toBeVisible();
+  await expect(note).toBeHidden();
+  await page.getByRole('button', { name: 'Back to the list' }).tap();
+  await expect(note.locator('[data-inbox-row]')).toBeFocused();
+  await note.locator('[data-inbox-row]').tap();
+  await expect(link).toBeVisible();
   // The words stay a line of small text; the area a finger hits, above and under them, is not.
   const hit = await link.evaluate((a) => {
     const { height } = a.getBoundingClientRect();
@@ -973,9 +965,9 @@ test('scrolling: a long page scrolls in its region; the header and the bar stay 
   const held = [page.locator('header[data-app-header]').first(), bar(page)];
   const tops = () => Promise.all(held.map(async (l) => (await l.boundingBox())?.y ?? -1));
   const was = await tops();
-  // The bar says the page's name only while the page's own title is out of sight.
+  // The bar says the page's name, before and after a scroll.
   const name = page.locator('header[data-app-header] [data-page-name]');
-  await expect(name).toBeHidden();
+  await expect(name).toBeVisible();
   await scrollAt(page, await middleOf(page));
   expect((await fit()).top).toBeGreaterThan(0);
   await expect(name).toBeVisible();
@@ -994,7 +986,7 @@ test('scrolling: a long page scrolls in its region; the header and the bar stay 
   expect(Math.abs(end.gap)).toBeLessThanOrEqual(1);
 });
 
-test('scrolling: on Sessions the list scrolls; the header, the filter and the bar stay put', async ({
+test('scrolling: on Sessions the list scrolls; its bar and the bar at the bottom stay put', async ({
   page,
 }) => {
   const s = await api(page);
@@ -1003,7 +995,8 @@ test('scrolling: on Sessions the list scrolls; the header, the filter and the ba
     for (const title of ['Scroll one', 'Scroll two', 'Scroll three', 'Scroll four']) {
       made.push(await s.start(title));
     }
-    await page.setViewportSize({ width: 390, height: 340 });
+    // Four lines of 44 px and their heading need 220 px: more than the bars leave of this.
+    await page.setViewportSize({ width: 390, height: 290 });
     await page.goto('/sessions');
     const list = page.locator('[data-page-scroll="list"]');
     await expect(list).toBeVisible();
@@ -1014,11 +1007,7 @@ test('scrolling: on Sessions the list scrolls; the header, the filter and the ba
       list.evaluate((el) => ({ over: el.scrollHeight - el.clientHeight, top: el.scrollTop }));
     await settled(page);
     expect((await fit()).over).toBeGreaterThan(0);
-    const held = [
-      page.locator('header[data-app-header]').first(),
-      page.locator('[data-quick="all"]'),
-      bar(page),
-    ];
+    const held = [page.locator('[data-list-bar]'), bar(page)];
     const tops = () => Promise.all(held.map(async (l) => (await l.boundingBox())?.y ?? -1));
     const was = await tops();
     await scrollAt(page, await middleOf(page));
@@ -1094,7 +1083,7 @@ test('New session: Runs in and the start options, whole at 393 px; the kind take
   }
 });
 
-test('New session opened on a ticket: the start options open, the focused Ticket field on screen at 393 px', async ({
+test('New session opened on a ticket: the focused Ticket button on screen at 393 px', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 393, height: 852 });
@@ -1107,7 +1096,6 @@ test('New session opened on a ticket: the start options open, the focused Ticket
   const field = dialog.getByRole('combobox', { name: 'Ticket' });
   await expect(field).toBeFocused();
   await expect(field).toContainText(key);
-  await expect(dialog.getByTestId('start-options')).toHaveAttribute('aria-expanded', 'true');
   // Settled: opened, its actions at the foot, its form filled.
   await expect(dialog.getByRole('button', { name: 'Start session' })).toBeEnabled();
   await dialog.evaluate(async (el) => {
@@ -1240,7 +1228,8 @@ test('a long title takes two lines, then an ellipsis: in the list, the session�
     const row = page.locator('li', {
       has: page.locator(`[data-session-link][href$="/${made.id}"]`),
     });
-    expect((await lines(row.locator('[data-row-title]'))).shown).toBe(2);
+    // One line in the list; the whole title in the session's own bar.
+    await expect(row.locator('[data-line-words]')).toHaveCSS('white-space', 'nowrap');
 
     await page.goto(`/sessions/${made.id}`);
     const title = page.locator('[data-terminal-bar] [data-terminal-title]');
@@ -1907,7 +1896,7 @@ test.describe('what waits on the owner, in the chat on a phone', () => {
       await expect(input).toBeFocused();
       answer = chat.ask('bake rye');
       await expect(line(page)).toBeVisible({ timeout: 15_000 });
-      await expect(line(page)).toContainText('Claude wants to run a command');
+      await expect(line(page)).toContainText('Run a command?');
       await expect(up(page)).toHaveCount(0);
       await expect(input).toBeFocused();
       await line(page).tap();
@@ -1956,7 +1945,7 @@ test.describe('what waits on the owner, in the chat on a phone', () => {
       const corners = await rows.evaluateAll((all) =>
         all.map((el) => getComputedStyle(el).borderRadius),
       );
-      expect(corners).toEqual(['12px', '12px', '12px']);
+      expect(corners).toEqual(['4px', '4px', '4px']);
       // No open field until it is asked for; then 44 px of it, with the caret in it.
       const own = sheet.getByRole('textbox');
       await expect(own).toHaveCount(0);
@@ -2116,7 +2105,14 @@ test.describe('the chat’s prompt row at a desk', () => {
       await expect(page.locator('html')).not.toHaveAttribute('data-phone', '');
       await expect(page.locator('[data-phone-row], [data-phone-plus]')).toHaveCount(0);
       const row = input.locator('xpath=..');
-      // "+", Speak and Send beside the box; Attach, Saved prompts and Set aside behind the "+".
+      // One line of 40 px that holds all of it; with its margins, 60 px under the conversation.
+      expect(Math.round((await row.boundingBox())?.height ?? 0)).toBe(40);
+      const foot = await row.evaluate((el) => {
+        const pane = el.closest('[data-chat-view]') as Element;
+        return pane.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom;
+      });
+      expect(Math.round(foot)).toBe(12);
+      // "+", Speak and Send in the box; Attach, Saved prompts and Set aside behind the "+".
       await expect(row.locator(':scope > button')).toHaveCount(3);
       await row.getByRole('button', { name: 'More for this message' }).click();
       for (const label of ['Attach a file', 'Saved prompts', 'Set aside this prompt']) {

@@ -109,6 +109,41 @@ const IN_VITRINE: Record<HostedState, string> = {
     'It is open in Vitrine and has ended: opening it shows its last screen, and resuming it there starts Claude again. Enter opens it.',
 };
 
+/**
+ * What a session does now, by its call's tool: the chat's verbs (VERB in glossary-activity.ts) in
+ * the present, before what the call names ("Runs bun test"). A tool not named here is said in a
+ * word of DOING.
+ */
+export const DOES: Record<string, string> = {
+  Bash: 'Runs',
+  Edit: 'Edits',
+  MultiEdit: 'Edits',
+  NotebookEdit: 'Edits',
+  Write: 'Writes',
+  Read: 'Reads',
+  LS: 'Lists',
+  Grep: 'Searches for',
+  Glob: 'Looks for files',
+  WebSearch: 'Searches the web for',
+  WebFetch: 'Fetches',
+  Agent: 'Waits for a subagent:',
+  Task: 'Waits for a subagent:',
+  Skill: 'Uses the skill',
+};
+
+/** What a permission asks, as a question: the same tools' verbs, "Run bun test?". */
+export const ASKS: Record<string, string> = {
+  Bash: 'Run',
+  Edit: 'Edit',
+  MultiEdit: 'Edit',
+  NotebookEdit: 'Edit',
+  Write: 'Write',
+  Read: 'Read',
+  WebSearch: 'Search the web for',
+  WebFetch: 'Fetch',
+  Skill: 'Use the skill',
+};
+
 export const TERMINAL = {
   page: SESSIONS_PAGE,
   /** What the page holds, told apart from the board's sessions. */
@@ -130,9 +165,8 @@ export const TERMINAL = {
   /** Under it, a link to the guide's first page. */
   noneGuide: 'New to Vitrine? Read Start here in the guide',
   noneOpen: 'No session open',
-  /** The list, empty: what will be in it. */
-  noneList: (herdr: boolean) =>
-    `Sessions you ${herdr ? 'start, resume or bring over from herdr' : 'start or resume'} show here, each in its terminal.`,
+  /** The list, empty. */
+  noneList: 'No sessions yet',
   pickOne: 'Choose one on the left to work in it, or start a new one.',
   /** After either, where the page Everything shows (Advanced mode); its name follows, a link. */
   everySession: 'Every session’s work, here or not, is in',
@@ -150,6 +184,10 @@ export const TERMINAL = {
   },
   showAll: 'Show all',
   needCount: askingWords,
+  /** On the heading of the sessions that ask now. */
+  needsTip: 'The sessions that ask you something now, the longest wait first. W: the next one',
+  /** The key W, as the palette names it. */
+  nextNeeds: 'Next session that needs you',
   // the list's filters, groups and order
   filterPlaceholder: 'Filter sessions',
   filterLabel: 'Filter by title, folder, ticket or project',
@@ -162,10 +200,19 @@ export const TERMINAL = {
   /** The filter for sessions through the Agent SDK, under "Runs in". */
   noTerminalFilter: 'Without a terminal',
   clearFilters: 'Clear filters',
+  /** The filter field's own X. */
+  clearFilter: 'Clear the filter',
   removeFilter: (label: string) => `Remove the filter ${label}`,
   noMatch: 'No session matches the filters.',
   hiddenOpen: 'The open session is hidden by the filters.',
   view: 'View',
+  /** The list's one menu, with how many of its filters are on. */
+  viewCount: (n: number) => (n === 0 ? 'View' : `View, ${n} on`),
+  viewAbout: 'View: what the list shows, its groups and order',
+  /** The setting `sessionsDensity`, in the same menu. */
+  density: { label: 'List density', compact: 'Compact', comfortable: 'Comfortable' },
+  /** Why a row under Needs you does not drag. */
+  needsOrder: 'Under Needs you the longest wait comes first',
   viewOptions: 'Group and order',
   groupBy: 'Group by',
   group: { project: 'Project', state: 'State', ticket: 'Ticket', none: 'None' },
@@ -219,6 +266,8 @@ export const TERMINAL = {
   claudeMissing: CLAUDE_MISSING,
   /** Claude Code's folder trust dialog shows and waits on the owner. */
   asksTrust: 'Asks to trust this folder',
+  /** A permission for a tool with no verb of its own (ASKS), before what it wants to do. */
+  asksTool: (tool: string) => `Allow ${tool}:`,
   /** The login shell shows something that waits on the owner (a start-up file's question). */
   waitsInShell: 'Waiting in the shell before Claude starts',
   /** Claude Code ended at that dialog ("No, exit"). */
@@ -322,10 +371,10 @@ export const TERMINAL = {
   newDescription: 'A Claude Code session that Vitrine keeps running.',
   /** What Enter does there, said after it at a desk: a phone starts it with the button. */
   newEnter: (does: NewAction | 'resume' | 'reopen' | 'clone') => ENTER_DOES[does],
-  /** Said after it where the first prompt shows, whose own Enter is a new line. */
+  /** Said after it where the first prompt shows: how a line is added there. */
   newFromPrompt: (does: NewAction | 'resume' | 'reopen' | 'clone') =>
     does === 'start' || does === 'new-worktree' || does === 'another'
-      ? 'In the first prompt ⌘Enter does.'
+      ? 'Shift+Enter adds a line to the prompt.'
       : null,
   newTab: 'New',
   resumeTab: 'Resume',
@@ -474,7 +523,8 @@ export const TERMINAL = {
   /** The Title field left empty for a ticket with a title: the session takes both. */
   titleFromTicket: 'The ticket’s key and title',
   firstPrompt: 'First prompt',
-  firstPromptPlaceholder: 'What Claude starts on (optional)',
+  /** In the field, which has no label over it. */
+  firstPromptPlaceholder: 'First prompt: what Claude starts on (optional)',
   /** Under the First prompt holding a ticket's prompt: the session starts on it at once. */
   ticketStarts: 'Starts on the ticket right away. Clear the words to have it wait, or',
   /** The link that ends it, to the setting that holds the words. */
@@ -495,6 +545,12 @@ export const TERMINAL = {
   startRunsIn: 'Runs in',
   /** The row of the model, for either kind; its choices are SESSION_MODELS. */
   startModel: 'Model',
+  /** On the buttons under the first prompt, while nothing is chosen there. */
+  defaultModel: 'Default model',
+  defaultMode: 'Default mode',
+  /** That line of buttons, named for a screen reader. */
+  startFacts: 'Where and how it starts',
+  whereIs: (where: string) => `Where: ${where}`,
   startModelAbout:
     'For this start only (claude --model): once it has slept, it wakes on Claude Code’s own default.',
   startOptionsFolder: '/Users/me/other-folder',
@@ -781,9 +837,7 @@ export const SLOT = {
   keptUntil: (time: string) => `Kept until ${time}`,
   keptForever: 'Kept until released',
   // a row of the list
-  rowHolds: 'Slot',
   rowHoldsLong: 'Holds the heavy slot',
-  rowWaits: (place: number) => `Waits ${place}`,
   rowWaitsLong: (place: number) => `Waits for the heavy slot, ${place} in line`,
   // the panel
   holder: 'Holds it',
@@ -1004,6 +1058,11 @@ export const AUTO = {
  * (lib/session-groups.ts). "Group" is the one word for them, as for the list's headings: both fold.
  */
 export const GROUPS = {
+  /** The heading over another computer's sessions, and what a row there does. */
+  onComputer: (name: string) => `On ${name}`,
+  newTab: 'opens in a new tab',
+  /** Its computer cannot be reached: when its sessions were last right. */
+  lastSeen: (when: string) => `last seen ${when}`,
   /** A new group's name until the owner types one. */
   newName: 'New group',
   /** The row's menu: into one of its project's groups (a submenu), a new one, out of its group. */

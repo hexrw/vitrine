@@ -105,8 +105,8 @@ export function NewPasswordFields({
 
 function Panel({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="card card-pad mt-6 grid max-w-md gap-4">
-      <h2 className="font-medium text-base">{title}</h2>
+    <section className="mt-4 grid max-w-md gap-4 px-1">
+      <h2 className="type-section">{title}</h2>
       {children}
     </section>
   );

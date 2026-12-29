@@ -83,8 +83,9 @@ const ACTION: Record<Exclude<MoreAction, 'theme'>, { label: string; icon: Lucide
   refresh: { label: PHONE.refresh, icon: RefreshCw },
 };
 
+// Beside the icon's top corner, on the bar's own ground, so it never lies on a line of the drawing.
 const COUNT =
-  'pointer-events-none absolute -top-1.5 right-auto left-3 h-4 min-w-4 rounded-full bg-primary px-1 font-semibold text-[0.625rem] text-primary-foreground leading-4';
+  'pointer-events-none absolute -top-1.5 right-auto left-[1.125rem] h-4 min-w-4 rounded-sm px-1 font-mono font-normal text-[0.6875rem] leading-4';
 
 /** Whether the on-screen keyboard is up, as the visual viewport says. */
 function useKeyboardUp(): boolean {
@@ -199,7 +200,7 @@ export function PhoneBar(): ReactNode {
         aria-label={PHONE.bar}
         data-phone-bar=""
         className={cn(
-          'glass fixed inset-x-0 bottom-0 z-40 rounded-none border-t pb-[env(safe-area-inset-bottom)]',
+          'glass fixed inset-x-0 bottom-0 z-40 pb-[env(safe-area-inset-bottom)]',
           hidden && 'hidden',
         )}
       >
@@ -212,8 +213,12 @@ export function PhoneBar(): ReactNode {
                 <span className="relative">
                   <Icon aria-hidden="true" className="size-5" />
                   <Suspense fallback={null}>
-                    {entry.count === 'open' && <TodoBadge className={COUNT} />}
-                    {entry.count === 'unread' && <InboxBadge className={COUNT} />}
+                    {entry.count === 'open' && (
+                      <TodoBadge className={cn(COUNT, 'bg-waiting-wash text-waiting-ink')} />
+                    )}
+                    {entry.count === 'unread' && (
+                      <InboxBadge className={cn(COUNT, 'bg-(--glass) text-foreground')} />
+                    )}
                   </Suspense>
                 </span>
                 <span className="max-w-full truncate">{label}</span>

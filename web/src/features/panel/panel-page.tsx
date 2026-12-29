@@ -6,9 +6,10 @@
 import type { ChatAnswer, ChatAnswerResponse } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useCanGoBack, useRouter } from '@tanstack/react-router';
-import { ArrowLeft, CircleCheck } from 'lucide-react';
+import { ArrowLeft, SquareArrowOutUpRight } from 'lucide-react';
 import { type ReactNode, type Ref, useEffect, useId, useRef, useState } from 'react';
 import { boardQuery } from '@/api/queries';
+import { StateShape } from '@/components/state-shape';
 import { Button } from '@/components/ui/button';
 import { Kbd } from '@/components/ui/kbd';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -37,6 +38,7 @@ import {
   systemText,
   turnOf,
 } from '@/lib/panel';
+import { shortAgo } from '@/lib/terminal-list';
 import { todoSessionTitle } from '@/lib/todo';
 import { cn } from '@/lib/utils';
 import { useSettledClicks } from './use-settled-clicks';
@@ -45,10 +47,13 @@ import { useWaiting } from './use-waiting';
 /** The tab the links open in: the one they opened before, never the panel's own. */
 const TAB = 'vitrine';
 
+/** The bar's, the card's and the foot's one column: the small panel's width, at most 42rem. */
+const COLUMN = 'mx-auto w-full max-w-2xl px-3';
+
 /** The card answers its key here. */
 const keyed = () => {};
 
-/** The time, each second: the line in the header goes after a few. */
+/** The time, each second: the line in the foot goes after a few. */
 function useSecond(): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -103,21 +108,30 @@ function OpenLink({ ask, ref }: { ask: Ask; ref: Ref<HTMLAnchorElement> }) {
   );
 }
 
-/** Which session asks, and since when. */
+/** Which session asks, where it is and since when, in the bar. */
 function Who({ ask, now, id }: { ask: Ask; now: number; id: string }) {
   const title = todoSessionTitle(ask.session);
   const name = [title.ticket, title.name].filter(Boolean).join(' ');
+  const waited = waitedFor(ask.since, now);
   return (
-    <div className="grid min-w-0 gap-0.5" data-panel-session={ask.session.id}>
-      <p className="flex min-w-0 gap-2 text-muted-foreground text-xs">
-        <span className="min-w-0 flex-1 truncate">{ask.session.project}</span>
-        <span className="shrink-0 tabular-nums" data-panel-since="">
-          {PANEL.since(waitedFor(ask.since, now))}
-        </span>
-      </p>
-      <h2 id={id} className="truncate font-medium text-[0.9375rem]" title={name}>
+    <div
+      className="flex min-w-0 flex-1 items-baseline gap-2"
+      data-panel-session={ask.session.id}
+      title={ask.session.project ? `${name}\n${ask.session.project}` : name}
+    >
+      <h2 id={id} className="min-w-0 truncate font-semibold text-sm">
         {name}
       </h2>
+      {ask.session.project && (
+        <span className="min-w-0 shrink-[4] truncate text-muted-foreground text-xs">
+          {ask.session.project}
+        </span>
+      )}
+      {waited && (
+        <span className="fact ml-auto shrink-0" title={PANEL.since(waited)} data-panel-since="">
+          {ask.since === null ? waited : shortAgo(ask.since, now)}
+        </span>
+      )}
     </div>
   );
 }
@@ -129,12 +143,23 @@ function Nothing() {
     select: (board) => boardTally(board.sessions).working,
   }).data;
   return (
-    <div className="m-auto grid justify-items-center gap-1.5 text-center" data-panel-empty="">
-      <CircleCheck aria-hidden="true" className="size-6 text-muted-foreground" />
-      <p>{PANEL.empty}</p>
+    <div className="grid justify-items-start gap-2" data-panel-empty="">
+      <p className="flex items-center gap-1">
+        <span className="grid w-(--gutter-w) place-items-center">
+          <StateShape shape="done" />
+        </span>
+        {PANEL.empty}
+      </p>
       {working !== undefined && (
-        <p className="text-muted-foreground text-xs">{PANEL.working(working)}</p>
+        <p className="pl-[calc(var(--gutter-w)+0.25rem)] text-muted-foreground text-xs">
+          {PANEL.working(working)}
+        </p>
       )}
+      <Button asChild variant="outline" size="sm" className="ml-[calc(var(--gutter-w)+0.25rem)]">
+        <Link to="/" target={TAB}>
+          {PANEL.openVitrine}
+        </Link>
+      </Button>
     </div>
   );
 }
@@ -169,7 +194,7 @@ export function PanelPage(): ReactNode {
   }, [shown]);
 
   const next = () => setState(skip);
-  /** What an answer sent from the card of `ask` came to: said in the header. */
+  /** What an answer sent from the card of `ask` came to: said in the foot. */
   const say = (ask: Ask, text: string) => {
     const { key, session, request, system } = ask;
     const held = request?.id ?? system?.id ?? null;
@@ -204,6 +229,7 @@ export function PanelPage(): ReactNode {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  const turn = turnOf(to, queue);
   return (
     <div
       ref={page}
@@ -211,108 +237,125 @@ export function PanelPage(): ReactNode {
       tabIndex={-1}
       data-panel=""
       onClickCapture={settled}
-      className="mx-auto flex h-dvh w-full min-w-0 max-w-2xl flex-col outline-none"
+      className="flex h-dvh w-full min-w-0 flex-col outline-none"
     >
-      <header className="flex shrink-0 flex-wrap items-center gap-x-1.5 border-b px-3 py-2">
-        {back && (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="-ml-1.5"
-            aria-label={PANEL.back}
-            onClick={() => router.history.back()}
-          >
-            <ArrowLeft aria-hidden="true" />
-          </Button>
-        )}
-        <h1 tabIndex={-1} className="min-w-0 flex-1 truncate font-semibold text-sm outline-none">
-          {loaded ? PANEL.waiting(turnOf(to, queue)) : PANEL.title}
-        </h1>
-        <Link
-          to="/"
-          target={TAB}
-          className="shrink-0 text-muted-foreground text-xs no-underline hover:underline"
-        >
-          {PANEL.openVitrine}
-        </Link>
-        {/* Its line is there with nothing in it too: the card under it never moves. */}
-        <p
-          role="status"
-          data-panel-said=""
-          className="h-4 w-full truncate text-muted-foreground text-xs"
-        >
-          {to.said?.text}
-        </p>
+      <header className="bar">
+        <div className={cn(COLUMN, 'flex items-center gap-2')}>
+          {back && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="-ml-1.5 shrink-0"
+              aria-label={PANEL.back}
+              onClick={() => router.history.back()}
+            >
+              <ArrowLeft aria-hidden="true" />
+            </Button>
+          )}
+          <h1 tabIndex={-1} className="shrink-0 font-semibold text-sm outline-none">
+            {!loaded ? (
+              PANEL.title
+            ) : more ? (
+              <span className="fact">
+                {PANEL.turn(turn)}
+                <span className="sr-only"> {PANEL.turnWaits}</span>
+              </span>
+            ) : (
+              PANEL.waiting(turn)
+            )}
+          </h1>
+          {ask ? <Who ask={ask} now={now} id={who} /> : <span className="flex-1" />}
+          {ask && (
+            <Button asChild variant="ghost" size="icon-sm" className="-mr-1.5 shrink-0">
+              <Link to="/" target={TAB} aria-label={PANEL.openVitrine} title={PANEL.openVitrine}>
+                <SquareArrowOutUpRight aria-hidden="true" />
+              </Link>
+            </Button>
+          )}
+        </div>
       </header>
       <div
         ref={region}
         className={cn(
-          'flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 py-3',
+          COLUMN,
+          'flex min-h-0 flex-1 flex-col overflow-y-auto px-0',
           // In a window, not the small panel: as tall as the card, so Skip and Open stand under it.
           ask && 'sm:flex-initial',
         )}
       >
         {ask ? (
-          <>
-            <Who ask={ask} now={now} id={who} />
-            <section
-              ref={box}
-              tabIndex={-1}
-              aria-labelledby={who}
-              data-panel-card=""
-              // The page's own part scrolls, and a plan leaves room for its buttons.
-              className="min-w-0 rounded-xl outline-none **:data-request-card:max-h-none **:data-plan-text:max-h-[34dvh] **:data-[asked=edit]:max-h-[30dvh]"
-            >
-              <SessionTab.Provider value={TAB}>
-                {ask.system ? (
-                  <SystemAskCard
-                    key={ask.key}
-                    ask={ask.system}
-                    onAnswered={(allowed) => say(ask, systemText(ask, allowed))}
-                  />
-                ) : ask.request ? (
-                  <RequestCard
-                    key={ask.key}
-                    request={ask.request}
-                    keyed={keyed}
-                    onAnswered={heard(ask)}
-                  />
-                ) : ask.onScreen ? (
-                  <div className="grid gap-1" data-panel-screen="">
-                    <p className="break-words font-medium text-waiting-ink">{ask.dialog.action}</p>
-                    <p className="text-muted-foreground text-sm">{PANEL.inTerminal}</p>
-                  </div>
-                ) : (
-                  <ScreenDialogBox
-                    key={ask.key}
-                    dialog={ask.dialog}
-                    onAnswered={() => say(ask, answeredText(ask, null))}
-                  />
-                )}
-              </SessionTab.Provider>
-            </section>
-          </>
+          <section
+            ref={box}
+            tabIndex={-1}
+            aria-labelledby={who}
+            data-panel-card=""
+            // The window is the card: it has no edge and no ground of its own. The page's own part
+            // scrolls, and a plan leaves room for its buttons.
+            className={cn(
+              'min-w-0 outline-none **:data-request-card:max-h-none **:data-request-card:rounded-none **:data-request-card:border-0 **:data-request-card:bg-transparent **:data-request-card:shadow-none **:data-plan-text:max-h-[34dvh] **:data-[asked=edit]:max-h-[30dvh]',
+              !ask.request && !ask.system && 'p-3',
+            )}
+          >
+            <SessionTab.Provider value={TAB}>
+              {ask.system ? (
+                <SystemAskCard
+                  key={ask.key}
+                  ask={ask.system}
+                  onAnswered={(allowed) => say(ask, systemText(ask, allowed))}
+                  className="rounded-none border-0 bg-transparent shadow-none"
+                />
+              ) : ask.request ? (
+                <RequestCard
+                  key={ask.key}
+                  request={ask.request}
+                  cwd={from.hosted?.find((h) => h.id === ask.session.hostedId)?.cwd}
+                  keyed={keyed}
+                  onAnswered={heard(ask)}
+                />
+              ) : ask.onScreen ? (
+                <div className="grid gap-1" data-panel-screen="">
+                  <p className="break-words font-semibold text-waiting-ink">{ask.dialog.action}</p>
+                  <p className="text-muted-foreground text-xs">{PANEL.inTerminal}</p>
+                </div>
+              ) : (
+                <ScreenDialogBox
+                  key={ask.key}
+                  dialog={ask.dialog}
+                  onAnswered={() => say(ask, answeredText(ask, null))}
+                />
+              )}
+            </SessionTab.Provider>
+          </section>
         ) : loaded ? (
-          <Nothing />
+          <div className="p-3">
+            <Nothing />
+          </div>
         ) : failed ? (
-          <div className="m-auto grid justify-items-center gap-2 text-center">
+          <div className="grid justify-items-start gap-2 p-3">
             <p>{PANEL.failed}</p>
             <Button size="sm" variant="outline" onClick={retry}>
               {PANEL.retry}
             </Button>
           </div>
         ) : (
-          <div role="status" aria-label={PANEL.reading} className="grid gap-3">
-            <Skeleton className="h-9 w-2/3" />
-            <Skeleton className="h-32 rounded-xl" />
+          <div role="status" aria-label={PANEL.reading} className="grid gap-3 p-3">
+            <Skeleton className="h-5 w-2/3" />
+            <Skeleton className="h-32" />
           </div>
         )}
       </div>
-      {ask && (
-        <footer className="flex shrink-0 items-center justify-between gap-2 border-t px-3 py-2">
+      <footer
+        className={cn(
+          COLUMN,
+          'flex h-12 shrink-0 items-center gap-2 border-t phone:h-14',
+          !ask && 'border-transparent',
+        )}
+      >
+        {ask && (
           <Button
             variant="ghost"
             size="sm"
+            className="-ml-2.5"
             disabled={!more}
             title={more ? undefined : PANEL.skipOnly}
             aria-keyshortcuts="s ArrowDown"
@@ -320,9 +363,18 @@ export function PanelPage(): ReactNode {
           >
             {PANEL.skip} <Kbd aria-hidden="true">S</Kbd>
           </Button>
-          <OpenLink ask={ask} ref={open} />
-        </footer>
-      )}
+        )}
+        {/* Between the two, so nothing moves as it comes or goes. */}
+        <p
+          role="status"
+          data-panel-said=""
+          title={to.said?.text}
+          className="min-w-0 flex-1 truncate text-muted-foreground text-xs"
+        >
+          {to.said?.text}
+        </p>
+        {ask && <OpenLink ask={ask} ref={open} />}
+      </footer>
     </div>
   );
 }

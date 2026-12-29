@@ -1,6 +1,6 @@
-// The heavy slot on the Sessions page against the seeded store (seed.ts): two slots, the cart's
-// session holding slot 1, the search's slot 2, the checkout's waiting. The bar says how many are
-// held; the panel lists each slot and the queue; the owner lowers the count (nobody is stopped),
+// The heavy slot on the rail against the seeded store (seed.ts): two slots, the cart's
+// session holding slot 1, the search's slot 2, the checkout's waiting. The mark says how many
+// are held; the panel lists each slot and the queue; the owner lowers the count (nobody is stopped),
 // releases one hold from its slot, asked once more first, puts the count back to automatic and
 // releases the other.
 import { execFile } from 'node:child_process';
@@ -8,6 +8,7 @@ import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, type Page, test } from '@playwright/test';
 import type { ProjectsResponse } from '../../src/shared/types.ts';
+import { moreEntry } from './column.ts';
 import { SESSIONS } from './fixture.ts';
 import { resetState } from './reset.ts';
 
@@ -117,8 +118,15 @@ test('a hold taken and released by another process shows within 2 s, with who ho
   // shows: that first answer is waited for, so it is not taken for one the hold asked for.
   const limits = page.waitForResponse('**/api/usage/limits');
   await page.goto('/sessions');
-  await expect(page.getByRole('button', { name: /^Heavy slots: 2 slots free/ })).toBeVisible();
+  // Nobody holds one and nobody waits: the rail has no mark, and its More leads to the panel.
+  const mark = page.locator('[data-slot-indicator]');
   await limits;
+  await expect(mark).toHaveCount(0);
+  await (await moreEntry(page, 'slot')).click();
+  await expect(page.getByRole('button', { name: /^Heavy slots: 2 slots free/ })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'At once' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(mark).toHaveCount(0);
 
   // What the page asks while the hold comes to show: the slot alone. A change of the slot that
   // had the page ask every answer again queued the slot's own behind the board's on a busy server.
@@ -140,8 +148,6 @@ test('a hold taken and released by another process shows within 2 s, with who ho
   expect(new Set(asked)).toEqual(new Set(['/api/hosted-sessions/slot']));
 
   await slot(['release', '--session', SESSIONS.invoices.id]);
-  await expect(page.getByRole('button', { name: /^Heavy slots: 2 slots free/ })).toBeVisible({
-    timeout: 2000,
-  });
+  await expect(mark).toHaveCount(0, { timeout: 2000 });
   await slot(['count', 'auto']);
 });

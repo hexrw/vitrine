@@ -53,6 +53,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { InboxKindsEditor } from '@/features/inbox/inbox-kinds-editor';
+import { MutedSessions } from '@/features/inbox/muted-sessions';
 import { useRightAwaySwitch } from '@/features/master/right-away-switch';
 import { useOfferActions } from '@/features/palette/page-actions';
 import { isPairedDevice, macOnlyHere, onlyOnMac } from '@/features/remote/caller';
@@ -68,6 +69,7 @@ import { GROUP_BY, GROUP_LABEL, LAYOUT_LABEL } from '@/lib/glossary';
 import { HOOKS } from '@/lib/glossary-chat';
 import { COMPOSIO, COMPOSIO_APPS } from '@/lib/glossary-composio';
 import { COMPUTERS, COMPUTERS_WORDS } from '@/lib/glossary-computers';
+import { INBOX_KIND_CHOICE } from '@/lib/glossary-inbox';
 import { MODE } from '@/lib/glossary-mode';
 import { REMOTE, REMOTE_WORDS } from '@/lib/glossary-remote';
 import { KEEP_MAC_AWAKE, SETTINGS, SETTINGS_PAGE, THIS_COMPUTER } from '@/lib/glossary-settings';
@@ -80,14 +82,17 @@ import type { SettingsSearch } from '@/lib/route-search';
 import { type BoardView, defaultViewWord, parseDefaultView } from '@/lib/search';
 import {
   anchorOf,
+  CHANGED_ENTRY,
   changedOf,
   currentGroup,
   groupOn,
+  inIndexOrder,
   isChanged,
   matches,
   matchesRow,
   matchesText,
   pageGroups,
+  rowsOf,
   searchedGroups,
   sectionsOf,
   sectionTitles,
@@ -112,7 +117,14 @@ import { AppearancePreview, TerminalPreview } from './previews';
 import { PROVIDERS_TITLE, PROVIDERS_WORDS, ProvidersSection } from './providers-section';
 import { RemoteSection } from './remote-section';
 import { SavedActions } from './saved-actions';
-import { Group, GroupSections, Row, type RowReset, SearchedFor } from './settings-group';
+import {
+  Group,
+  GroupSections,
+  OnlyChanged,
+  Row,
+  type RowReset,
+  SearchedFor,
+} from './settings-group';
 import { ShortcutField } from './shortcut-field';
 import { SidebarEditor } from './sidebar-editor';
 import { SLOT_WORDS, SlotSection } from './slot-section';
@@ -131,7 +143,7 @@ function defOf(key: keyof AppSettings): SettingDefinition {
 
 const choiceOf = (key: keyof AppSettings) => defOf(key) as ChoiceSettingDefinition;
 const groupOf = (id: SettingGroupId) => SETTING_GROUPS.find((g) => g.id === id);
-const defsOf = (id: SettingGroupId) => REGISTRY.filter((s) => s.group === id);
+const defsOf = (id: SettingGroupId) => rowsOf(REGISTRY.filter((s) => s.group === id));
 
 /**
  * A group's settings on the page and those the simple mode leaves to More in Advanced mode: none
@@ -214,7 +226,7 @@ const TERMINAL_SWATCHES: Decor = Object.fromEntries(
         <span
           aria-hidden="true"
           data-swatch={o.value}
-          className="term-swatch grid h-4 w-6 shrink-0 place-items-center rounded font-mono text-[0.5625rem] leading-none"
+          className="term-swatch grid h-4 w-6 shrink-0 place-items-center rounded font-mono text-xs leading-none"
         >
           A
         </span>
@@ -382,6 +394,7 @@ function Setting({
       description={description ?? def.description}
       htmlFor={labelled && !macOnly ? id : undefined}
       reset={macOnly || ownReset ? null : reset}
+      changed={isChanged(def, value)}
       match={ctx.query !== '' && matches(def, ctx.query)}
       query={ctx.query}
     >
@@ -400,7 +413,7 @@ function KeepMacAwakeRows({ ctx }: { ctx: Ctx }) {
     <div id={KEEP_MAC_AWAKE_ANCHOR} className="scroll-mt-32 divide-y">
       <Setting ctx={ctx} setting="keepMacAwake" />
       <Setting ctx={ctx} setting="keepAwakeOnBattery" />
-      <p className="px-5 py-3 text-muted-foreground text-sm" role="status" data-keep-awake-state>
+      <p className="px-3 pb-2 text-muted-foreground text-xs" role="status" data-keep-awake-state>
         {state ? keepAwakeLine(state) : KEEP_MAC_AWAKE.reading}
       </p>
     </div>
@@ -413,7 +426,7 @@ function ThisComputerRow({ ctx }: { ctx: Ctx }) {
   return (
     <div className="divide-y">
       <Setting ctx={ctx} setting="thisComputer" />
-      <p className="px-5 py-3 text-muted-foreground text-sm" data-machine-state>
+      <p className="px-3 pb-2 text-muted-foreground text-xs" data-machine-state>
         {data ? machineLine(data.machine) : isError ? THIS_COMPUTER.failed : THIS_COMPUTER.reading}
       </p>
     </div>
@@ -481,9 +494,9 @@ const startFolder = new RegExp(FOLDER_PATTERN);
 const languageTag = new RegExp(LANGUAGE_PATTERN);
 
 /**
- * The groups `Groups` lays out itself, in the page's order: groups of the registry and the page's
- * own sections (`OWN`). Every other group of the registry follows them, drawn by type, and the
- * index lists them all from the same list (`GROUPS`).
+ * The groups `Groups` lays out itself: groups of the registry and the page's own sections (`OWN`).
+ * Every other group of the registry is drawn by type. The index lists them all from the same list
+ * (`GROUPS`), in its headings' order (`inIndexOrder`).
  */
 const LAID_OUT = [
   'mode',
@@ -512,10 +525,12 @@ const OWN: Record<string, { label: string; words: readonly string[] }> = {
   remote: { label: REMOTE.title, words: REMOTE_WORDS },
   computers: { label: COMPUTERS.title, words: COMPUTERS_WORDS },
 };
-const GROUPS = pageGroups(
-  SETTING_GROUPS,
-  LAID_OUT,
-  Object.fromEntries(Object.entries(OWN).map(([id, own]) => [id, own.label])),
+const GROUPS = inIndexOrder(
+  pageGroups(
+    SETTING_GROUPS,
+    LAID_OUT,
+    Object.fromEntries(Object.entries(OWN).map(([id, own]) => [id, own.label])),
+  ),
 );
 /** The page's last group (a registry group drawn by type): Uninstall is its last row. */
 const LAST = GROUPS[GROUPS.length - 1]?.id;
@@ -554,9 +569,19 @@ function groupFound(id: string, query: string, extra = EXTRA): boolean {
 const groupShown = (id: string, query: string, modes: ModeContext, extra = EXTRA): boolean =>
   settingsGroupShows(id, modes) && groupFound(id, query, extra);
 
-/** Whether a group's section shows: every one the search finds, else the one the page is at. */
+/** A group's settings that differ from their defaults. */
+const changedIn = (id: string, settings: AppSettings): number =>
+  changedOf(defsOf(id as SettingGroupId), settings).length;
+
+/**
+ * Whether a group's section shows: every one the search finds, else the one the page is at, or
+ * under Changed each that has a changed setting.
+ */
 const sectionShown = (ctx: Ctx, id: string): boolean =>
-  groupShown(id, ctx.query, ctx.modes, ctx.extra) && (ctx.query !== '' || id === ctx.group);
+  groupShown(id, ctx.query, ctx.modes, ctx.extra) &&
+  (ctx.query !== '' ||
+    id === ctx.group ||
+    (ctx.group === CHANGED_ENTRY && changedIn(id, ctx.settings) > 0));
 
 /** Rows this page draws itself, by their setting. */
 type SettingRows = Partial<Record<keyof AppSettings, ReactNode>>;
@@ -630,11 +655,11 @@ function MoreInAdvanced({ id, sections }: { id: SettingGroupId; sections: readon
   return (
     <div
       data-more-settings=""
-      className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3 px-5 py-4"
+      className="flex min-h-11 flex-wrap items-center justify-between gap-x-8 gap-y-2 py-1 pr-1 pl-3"
     >
       <div className="min-w-0 flex-[1_1_18rem]">
-        <p className="type-card-title">{SETTINGS.moreInAdvanced}</p>
-        <p className="mt-0.5 text-muted-foreground text-sm">{sections.join(', ')}</p>
+        <p className="text-sm">{SETTINGS.moreInAdvanced}</p>
+        <p className="text-muted-foreground text-xs">{sections.join(', ')}</p>
       </div>
       <Button
         variant="outline"
@@ -685,6 +710,7 @@ export function SettingsPage({
   }
   const query = useDeferredValue(search.trim());
   const searchId = useId();
+  const changedId = useId();
 
   // Every change saves at once and says so; one toast at a time (the newest replaces it).
   const store = (change: Partial<AppSettings>, done: string) =>
@@ -741,7 +767,8 @@ export function SettingsPage({
   // One group at a time; a search shows the rows it finds in every group, and the index follows
   // the scroll.
   const phone = usePhoneLayout();
-  const group = groupOn(shown, asked, phone);
+  const group = asked === CHANGED_ENTRY ? asked : groupOn(shown, asked, phone);
+  const changed = settings ? shown.reduce((n, g) => n + changedIn(g.id, settings), 0) : 0;
   const [scrolledTo, choose] = useCurrentGroup(settings !== undefined, query);
   const current = query ? scrolledTo : group;
   // A phone's list of groups and its one group stand alone; else the index is beside or above.
@@ -822,36 +849,20 @@ export function SettingsPage({
     <PageFrame crumb={SETTINGS_PAGE} underBoard={false}>
       {rightAway.dialog}
       <PageTitle>{SETTINGS_PAGE}</PageTitle>
-      <p className="mt-1 text-muted-foreground">{SETTINGS.lead}</p>
-      {/* The index first in the tab order: beside the settings on a wide screen, above them on a narrow one. */}
+      {/* The search and the index first in the tab order: beside the settings on a wide screen, above
+          them on a narrow one, where their box is none, so the chooser sticks to the page. */}
       <div
         data-settings=""
-        className={cn('mt-5', indexed && 'xl:grid xl:grid-cols-[11rem_minmax(0,1fr)] xl:gap-x-10')}
+        className={cn(indexed && 'xl:grid xl:grid-cols-[12.5rem_minmax(0,1fr)] xl:gap-x-10')}
       >
-        {!indexed ? null : settings && shown.length > 0 ? (
-          <GroupIndex
-            groups={shown}
-            current={current}
-            onJump={go}
-            // While a search shows several groups, by their rows: the groups alone.
-            sections={
-              query || !group
-                ? []
-                : sectionTitles(defsShown(group as SettingGroupId, settings, query, modes.ctx).defs)
-            }
-          />
-        ) : (
-          // Its column stays, or the search would stand in it.
-          <div className="hidden xl:block" />
-        )}
-        <div className="min-w-0">
-          <div className="relative max-w-md">
+        <div className="max-xl:contents xl:sticky xl:top-[calc(var(--bar-h)+0.75rem)] xl:flex xl:max-h-[calc(100dvh-var(--bar-h)-1.5rem)] xl:flex-col xl:gap-3 xl:self-start">
+          <div className="relative max-xl:max-w-md">
             <Label htmlFor={searchId} className="sr-only">
               {SETTINGS.searchLabel}
             </Label>
             <Search
               aria-hidden="true"
-              className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+              className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
             />
             <Input
               id={searchId}
@@ -870,7 +881,7 @@ export function SettingsPage({
                   setSearch('');
                 }
               }}
-              className="h-9 bg-card pr-9 pl-9"
+              className="h-8 pr-9 pl-8"
             />
             {search && (
               <Button
@@ -884,20 +895,40 @@ export function SettingsPage({
               </Button>
             )}
           </div>
+          {!indexed ? null : settings && shown.length > 0 ? (
+            <GroupIndex
+              groups={shown}
+              changed={query ? 0 : changed}
+              current={current}
+              onJump={go}
+              // While a search shows several groups, by their rows: the groups alone.
+              sections={
+                query || !group
+                  ? []
+                  : sectionTitles(
+                      defsShown(group as SettingGroupId, settings, query, modes.ctx).defs,
+                    )
+              }
+            />
+          ) : null}
+        </div>
+        <div className="min-w-0 max-w-[47.5rem]">
           {!settings ? (
-            <div role="status" aria-label={SETTINGS.loading} className="mt-6 grid max-w-6xl gap-3">
-              <Skeleton className="h-32 rounded-2xl" />
-              <Skeleton className="h-40 rounded-2xl" />
+            <div role="status" aria-label={SETTINGS.loading} className="grid gap-3 max-xl:mt-4">
+              <Skeleton className="h-32" />
+              <Skeleton className="h-40" />
             </div>
           ) : (
-            <div className="mt-6 grid max-w-6xl grid-cols-[minmax(0,1fr)] gap-10">
-              {!indexed && group === null && <GroupList groups={shown} onJump={go} />}
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-8 max-xl:mt-4">
+              {!indexed && group === null && (
+                <GroupList groups={shown} changed={changed} onJump={go} />
+              )}
               {!indexed && group !== null && (
                 <Button
                   variant="ghost"
                   size="sm"
                   onClick={() => go(null)}
-                  className="-mb-6 -ml-2 w-fit"
+                  className="-mb-4 -ml-2 w-fit"
                 >
                   <ChevronLeft aria-hidden="true" />
                   {SETTINGS.allGroups}
@@ -932,23 +963,39 @@ export function SettingsPage({
                   )}
                 </p>
               )}
-              <SearchedFor.Provider value={query}>
-                <Groups
-                  ctx={{
-                    settings,
-                    save,
-                    reset,
-                    query,
-                    extra,
-                    herdr,
-                    connection,
-                    composioConnect,
-                    group,
-                    modes: modes.ctx,
-                  }}
-                  projects={projects}
-                />
-              </SearchedFor.Provider>
+              {group === CHANGED_ENTRY && !query && (
+                <section id={anchorOf(CHANGED_ENTRY)} aria-labelledby={changedId}>
+                  <h2
+                    id={changedId}
+                    tabIndex={-1}
+                    className="w-fit type-section outline-none focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {SETTINGS.changed}
+                  </h2>
+                  <p className="text-muted-foreground text-xs">
+                    {changed > 0 ? SETTINGS.changedAbout : SETTINGS.changedNone}
+                  </p>
+                </section>
+              )}
+              <OnlyChanged.Provider value={group === CHANGED_ENTRY && !query}>
+                <SearchedFor.Provider value={query}>
+                  <Groups
+                    ctx={{
+                      settings,
+                      save,
+                      reset,
+                      query,
+                      extra,
+                      herdr,
+                      connection,
+                      composioConnect,
+                      group,
+                      modes: modes.ctx,
+                    }}
+                    projects={projects}
+                  />
+                </SearchedFor.Provider>
+              </OnlyChanged.Provider>
             </div>
           )}
         </div>
@@ -1031,6 +1078,7 @@ function Groups({
   const shownProjects = new Set(settings.hiddenProjects);
   const projectsDef = defOf('hiddenProjects');
   const mutedDef = defOf('inboxMuted');
+  const quietDef = defOf('inboxQuiet');
   const neverDef = defOf('autoAcceptNever');
   const shortcutLabel = defOf('panelShortcut').label;
   const captureLabel = defOf('captureShortcut').label;
@@ -1267,8 +1315,8 @@ function Groups({
               ) : projects.length === 0 ? (
                 <p className="text-muted-foreground">{SETTINGS.projectsNone}</p>
               ) : (
-                // Two columns on a wide screen; the lines between are the gaps over the border colour.
-                <div className="card grid gap-px overflow-hidden bg-border! xl:grid-cols-2 xl:[&>*:last-child:nth-child(odd)]:col-span-2">
+                // Two columns on a wide screen.
+                <div className="grid gap-x-8 lg:grid-cols-2">
                   {projects.map((p) => (
                     <ProjectRow
                       key={p.id}
@@ -1376,37 +1424,56 @@ function Groups({
         ctx={ctx}
         id="inbox"
         rows={{
-          // The server keeps to these; the page has no row for them yet.
+          // One choice of three per kind, in the two lists' one row.
           inboxQuiet: null,
-          inboxMutedSessions: null,
-          inboxFinishedAfterMinutes: null,
+          inboxMutedSessions: (
+            <Setting ctx={ctx} setting="inboxMutedSessions">
+              {() => (
+                <MutedSessions
+                  ids={settings.inboxMutedSessions ?? []}
+                  onChange={(next, title) =>
+                    ctx.save({ inboxMutedSessions: next }, SETTINGS.wordRemoved(title))
+                  }
+                />
+              )}
+            </Setting>
+          ),
           inboxMuted: (
             <Row
-              title={mutedDef.label}
-              settings="inboxMuted"
-              description={mutedDef.description}
+              title={INBOX_KIND_CHOICE.title}
+              settings="inboxMuted inboxQuiet"
+              description={INBOX_KIND_CHOICE.about}
               wide
-              match={query !== '' && matches(mutedDef, query)}
+              match={query !== '' && (matches(mutedDef, query) || matches(quietDef, query))}
               query={query}
               reset={
-                isChanged(mutedDef, settingValue(settings, mutedDef))
+                [mutedDef, quietDef].some((def) => isChanged(def, settingValue(settings, def)))
                   ? {
-                      setting: mutedDef.label,
-                      to: valueText(mutedDef, mutedDef.default, WORDS),
+                      setting: INBOX_KIND_CHOICE.title,
+                      to: [mutedDef, quietDef]
+                        .map((def) => `${def.label}: ${valueText(def, def.default, WORDS)}`)
+                        .join('; '),
                       list: true,
-                      onReset: () => ctx.reset([mutedDef.key], SETTINGS.resetDone(mutedDef.label)),
+                      onReset: () =>
+                        ctx.reset(
+                          [mutedDef.key, quietDef.key],
+                          SETTINGS.resetDone(INBOX_KIND_CHOICE.title),
+                        ),
                     }
                   : null
               }
             >
               <InboxKindsEditor
-                muted={settings.inboxMuted ?? []}
-                onChange={(next, kind, on) =>
+                lists={{
+                  inboxMuted: settings.inboxMuted ?? [],
+                  inboxQuiet: settings.inboxQuiet ?? [],
+                }}
+                onChange={(lists, kind, choice) =>
                   ctx.save(
-                    { inboxMuted: next },
+                    lists,
                     SETTINGS.saved(
                       choiceLabel(mutedDef, kind) ?? kind,
-                      on ? SETTINGS.on : SETTINGS.off,
+                      INBOX_KIND_CHOICE.words[choice],
                     ),
                   )
                 }
@@ -1476,7 +1543,7 @@ function Groups({
         after={
           // Which accounts Composio holds is read on the Mac alone.
           onlyOnMac() ? (
-            <p className="px-5 py-4">
+            <p className="px-3 py-2">
               <OnMac>{null}</OnMac>
             </p>
           ) : (
@@ -1536,11 +1603,7 @@ function Groups({
           ),
         }}
       >
-        <p
-          role="note"
-          data-auto-accept-warning=""
-          className="mx-5 mt-4 rounded-xl bg-waiting-wash px-3.5 py-2.5 text-sm text-waiting-ink"
-        >
+        <p role="note" data-auto-accept-warning="" className="px-3 py-1 text-waiting-ink text-xs">
           {SETTINGS.autoAcceptWarning}
         </p>
       </RegistryGroup>
@@ -1657,9 +1720,9 @@ function ProjectRow({
 }) {
   const id = useId();
   return (
-    <div className="flex items-center justify-between gap-4 bg-card px-4 py-3">
+    <div className="flex min-h-11 items-center justify-between gap-4 py-1">
       <div className="min-w-0">
-        <Label htmlFor={id} className="font-medium">
+        <Label htmlFor={id} className="font-normal">
           {name}
         </Label>
         <p title={detail} className="line-clamp-2 break-words text-muted-foreground text-xs">

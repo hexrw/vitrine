@@ -1,5 +1,5 @@
-// What the Improvements page and a session page's Suggestions block share: a suggestion's state
-// chip, its row's menu, its details and Withdraw (docs/improvements.md, "The pages").
+// What the Improvements page and a session page's Suggestions block share: a suggestion's state in
+// a word, its row's menu, its details and Withdraw (docs/improvements.md, "The pages").
 import type { SuggestionEntry, SuggestionState } from '@shared/types';
 import { Link } from '@tanstack/react-router';
 import {
@@ -34,20 +34,14 @@ import {
 } from '@/lib/improvements';
 import { cn } from '@/lib/utils';
 
-const TONE: Partial<Record<SuggestionState, string>> = {
-  new: 'bg-waiting-wash text-waiting-ink',
-  parked: 'bg-waiting-wash text-waiting-ink',
-  approved: 'bg-busy/15 text-[#1c6b33] dark:text-[#7ee2a0]',
-  applied: 'bg-busy/15 text-[#1c6b33] dark:text-[#7ee2a0]',
-};
-
+/** A suggestion's state in a word; ink while it waits on the owner's decision. */
 export function StateChip({ state, className }: { state: SuggestionState; className?: string }) {
   return (
     <span
       data-suggestion-state={state}
       className={cn(
-        'inline-flex h-5 shrink-0 items-center rounded-full px-2 font-medium text-xs',
-        TONE[state] ?? 'bg-fill text-muted-foreground',
+        'shrink-0 text-xs',
+        state === 'proposed' ? 'font-semibold text-foreground' : 'text-muted-foreground',
         className,
       )}
     >
@@ -144,8 +138,8 @@ export function SuggestionDetails({
   return (
     <div className="grid max-w-[80ch] gap-3 text-sm">
       <div>
-        <h3 className="mb-1 font-medium text-muted-foreground text-xs">{IMPROVE.field.change}</h3>
-        <p className="whitespace-pre-wrap break-words text-[0.9375rem] leading-6">{entry.text}</p>
+        <h3 className="mb-1 text-muted-foreground text-xs">{IMPROVE.field.change}</h3>
+        <p className="whitespace-pre-wrap break-words text-base">{entry.text}</p>
       </div>
       <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1.5">
         {detailFields(entry).map((f) => (
@@ -193,27 +187,30 @@ export function SuggestionDetails({
         <p data-verdict-line="" className="text-sm">
           {verdictLine(entry)}
           {decisionWords(entry) ? ` · ${decisionWords(entry)}` : ''}{' '}
-          {entry.batchId && (
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {/* A proposed one is decided in its batch, where its drafted change is. */}
+        {entry.batchId && (
+          <Button asChild size="sm" variant={entry.state === 'proposed' ? 'default' : 'outline'}>
             <Link
               to="/improvements"
               search={{ view: 'batches', batch: entry.batchId }}
-              className="inline-flex items-center gap-1 text-link no-underline hover:underline"
+              className="no-underline"
             >
-              <Layers aria-hidden="true" className="size-3.5" />
+              <Layers aria-hidden="true" />
               {DECIDE.openBatch}
             </Link>
-          )}
-        </p>
-      )}
-      <div className="flex flex-wrap gap-1.5">
+          </Button>
+        )}
         {canWithdraw(entry.state) && (
-          <Button size="sm" variant="secondary" disabled={withdrawing} onClick={onWithdraw}>
+          <Button size="sm" variant="outline" disabled={withdrawing} onClick={onWithdraw}>
             <Undo2 aria-hidden="true" />
             {IMPROVE.withdraw}
           </Button>
         )}
         {canDelete(entry.state) && onDelete && (
-          <Button size="sm" variant="secondary" disabled={deleting} onClick={onDelete}>
+          <Button size="sm" variant="outline" disabled={deleting} onClick={onDelete}>
             <Trash2 aria-hidden="true" />
             {IMPROVE.delete}
           </Button>

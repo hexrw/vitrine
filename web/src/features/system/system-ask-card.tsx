@@ -3,34 +3,46 @@ import type { SystemAsk } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { systemRequestsQuery, useAnswerSystem } from '@/api/system';
 import { Button } from '@/components/ui/button';
+import { CardActions, CardFrame } from '@/features/conversation/card-frame';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { onlyOnMac } from '@/features/remote/caller';
 import { SYSTEM_ASKS } from '@/lib/glossary-system';
 import { reachLine, readyLine, systemChoices } from '@/lib/system-asks';
+import { cn } from '@/lib/utils';
 
 /**
  * What a session asks to have opened on this computer, whole, with its own line for why, and the
  * answers: this once, remembered for the session or its project, or no. Only at this computer: a
- * paired device sees what waits and where it is answered.
+ * paired device sees what waits and where it is answered. The chat's waiting card, for To do, the
+ * needs-you panel, the home pane and the chat.
  */
 export function SystemAskCard({
   ask,
   onAnswered,
+  className,
 }: {
   ask: SystemAsk;
   onAnswered?: (allowed: boolean) => void;
+  className?: string;
 }) {
   const answer = useAnswerSystem();
   const open = useQuery(systemRequestsQuery).data?.appOpen;
   const elsewhere = onlyOnMac();
   const reach = reachLine(ask);
   const ready = readyLine(ask);
+  const act = systemAct(ask);
   return (
-    <div data-system-ask={ask.id} className="grid max-w-3xl gap-2 text-sm">
-      <p className="font-medium">{systemAct(ask)}</p>
-      <p className="whitespace-pre-wrap break-all rounded-lg bg-fill px-3 py-2 font-mono text-xs">
+    <CardFrame
+      as="section"
+      tone="waiting"
+      title={act}
+      aria-label={act}
+      data-system-ask={ask.id}
+      className={cn('text-sm', className)}
+    >
+      <pre className="max-h-[max(10rem,24dvh)] overflow-auto whitespace-pre-wrap rounded-md border bg-(--code-bg) px-2.5 py-1 font-mono text-(--code-plain) text-sm [overflow-wrap:anywhere]">
         {systemTarget(ask)}
-      </p>
+      </pre>
       {ask.shell && <p>{SYSTEM_ASKS.shell}</p>}
       {ask.why && (
         <p className="break-words text-muted-foreground">
@@ -42,12 +54,13 @@ export function SystemAskCard({
       ) : (
         <>
           {ready && <p className="text-muted-foreground">{ready}</p>}
-          <div className="flex flex-wrap gap-2">
+          <CardActions className="flex flex-wrap items-start gap-2">
             {systemChoices(ask).map((choice) => (
               <Button
                 key={choice.id}
                 size="sm"
                 variant={choice.id === 'once' ? 'default' : 'outline'}
+                className="pointer-coarse:h-11"
                 disabled={answer.isPending}
                 onClick={() =>
                   answer.mutate(
@@ -62,13 +75,13 @@ export function SystemAskCard({
                 {choice.label}
               </Button>
             ))}
-          </div>
+          </CardActions>
           {reach && <p className="text-muted-foreground text-xs">{reach}</p>}
           {open === false && (
             <p className="text-muted-foreground text-xs">{SYSTEM_ASKS.appClosed}</p>
           )}
         </>
       )}
-    </div>
+    </CardFrame>
   );
 }

@@ -13,7 +13,7 @@ export function ChatSystemAsks({ sessionId }: { sessionId: string }) {
     <section
       data-chat-system=""
       aria-label={SYSTEM_ASKS.section}
-      className="grid max-h-[min(45vh,28rem)] shrink-0 gap-4 overflow-y-auto rounded-xl bg-tint px-3.5 py-3"
+      className="grid max-h-[min(45vh,28rem)] shrink-0 gap-2 overflow-y-auto"
     >
       {asks.map((ask) => (
         <SystemAskCard key={ask.id} ask={ask} />

@@ -7,6 +7,7 @@ import type {
   ComputerCodeResponse,
   ComputersResponse,
   LinkedComputer,
+  LinkedComputerState,
   MachineKind,
 } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
@@ -22,6 +23,7 @@ import {
 } from '@/api/computers';
 import { machineQuery } from '@/api/settings';
 import { CopyButton } from '@/components/copy-button';
+import { type Shape, StateShape } from '@/components/state-shape';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -33,7 +35,6 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -366,7 +367,7 @@ function LinkedRow({
         {list.computers.length === 0 ? (
           <p className="text-muted-foreground text-sm">{COMPUTERS.none}</p>
         ) : (
-          <ul className="card divide-y overflow-hidden" data-linked-computers>
+          <ul className="divide-y border-y" data-linked-computers>
             {list.computers.map((computer) => (
               <ComputerItem
                 key={computer.id}
@@ -385,6 +386,15 @@ function LinkedRow({
   );
 }
 
+/** Its state as a mark; the word stands beside it. */
+const STATE: Record<LinkedComputerState, Shape> = {
+  live: 'working',
+  connecting: 'idle',
+  away: 'asleep',
+  refused: 'failed',
+  inward: 'elsewhere',
+};
+
 function ComputerItem({
   computer,
   list,
@@ -402,57 +412,60 @@ function ComputerItem({
 }) {
   return (
     <li
-      className="grid gap-2 px-4 py-3"
+      className="grid grid-cols-[var(--gutter-w)_minmax(0,1fr)] gap-x-1 py-3 pr-1"
       data-computer={computer.id}
       data-computer-state={computer.state}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0 flex-[1_1_18rem]">
-          <p className="flex flex-wrap items-center gap-2 font-medium text-sm">
-            <span className="min-w-0 break-words">{name}</span>
-            <Badge variant={computer.state === 'live' ? 'secondary' : 'outline'}>
-              {stateWord(computer)}
-            </Badge>
-          </p>
-          <p className="text-muted-foreground text-sm">
-            {COMPUTERS.linkedOn(computer.kind, when(computer.pairedAt))}
-          </p>
-          <p className="text-muted-foreground text-sm" data-computer-line>
-            {stateLine(computer, when)}
-          </p>
-          <p className="text-muted-foreground text-sm">{mayLine(computer, when)}</p>
-        </div>
-        <AlertDialog>
-          <AlertDialogTrigger asChild>
-            <Button variant="outline" size="sm" disabled={ending}>
-              {COMPUTERS.end}
-            </Button>
-          </AlertDialogTrigger>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>{COMPUTERS.endTitle(name)}</AlertDialogTitle>
-              <AlertDialogDescription>{endBody(computer)}</AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>{COMPUTERS.cancel}</AlertDialogCancel>
-              <AlertDialogAction onClick={() => onEnd(computer, name)}>
+      <span className="grid h-5 place-items-center">
+        <StateShape shape={STATE[computer.state]} label={stateWord(computer)} />
+      </span>
+      <div className="grid min-w-0 gap-2">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="min-w-0 flex-[1_1_18rem]">
+            <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
+              <span className="min-w-0 break-words font-semibold">{name}</span>
+              <span className="text-muted-foreground text-xs">{stateWord(computer)}</span>
+            </p>
+            <p className="text-muted-foreground text-xs">
+              {COMPUTERS.linkedOn(computer.kind, when(computer.pairedAt))}
+            </p>
+            <p className="text-muted-foreground text-xs" data-computer-line>
+              {stateLine(computer, when)}
+            </p>
+            <p className="text-muted-foreground text-xs">{mayLine(computer, when)}</p>
+          </div>
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button variant="outline" size="sm" disabled={ending}>
                 {COMPUTERS.end}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>{COMPUTERS.endTitle(name)}</AlertDialogTitle>
+                <AlertDialogDescription>{endBody(computer)}</AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>{COMPUTERS.cancel}</AlertDialogCancel>
+                <AlertDialogAction onClick={() => onEnd(computer, name)}>
+                  {COMPUTERS.end}
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </div>
+        <ComputerSessions computer={computer} list={list} when={when} />
+        {/* The record is told on the Mac alone. */}
+        {!isPairedDevice() && (
+          <Records title={COMPUTERS.records} none={COMPUTERS.noRecords} mono>
+            {computer.actions.map((action) => (
+              <li key={`${action.at}-${action.direction}-${action.method}-${action.path}`}>
+                {recordLine(action, when)}
+              </li>
+            ))}
+          </Records>
+        )}
       </div>
-      <ComputerSessions computer={computer} list={list} when={when} />
-      {/* The record is told on the Mac alone. */}
-      {!isPairedDevice() && (
-        <Records title={COMPUTERS.records} none={COMPUTERS.noRecords} mono>
-          {computer.actions.map((action) => (
-            <li key={`${action.at}-${action.direction}-${action.method}-${action.path}`}>
-              {recordLine(action, when)}
-            </li>
-          ))}
-        </Records>
-      )}
     </li>
   );
 }

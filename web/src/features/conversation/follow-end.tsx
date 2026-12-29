@@ -195,7 +195,7 @@ export function JumpToEnd({ onJump, className }: { onJump: () => void; className
       aria-label={CHAT.jumpToEnd}
       title={CHAT.jumpToEnd}
       onClick={onJump}
-      className={cn('size-9 rounded-full shadow-md', className)}
+      className={cn('size-9 bg-popover shadow-md', className)}
     >
       <ArrowDown aria-hidden="true" />
     </Button>

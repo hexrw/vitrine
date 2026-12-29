@@ -120,7 +120,7 @@ export function SkillControls({
               }
             }}
             className={cn(
-              'h-8 rounded-full border-transparent bg-fill pr-3 pl-8 text-sm shadow-none focus-visible:bg-card pointer-coarse:h-11 [&::-webkit-search-cancel-button]:hidden',
+              'h-8 pr-3 pl-8 text-sm pointer-coarse:h-11 [&::-webkit-search-cancel-button]:hidden',
               filtering && 'pr-16',
             )}
           />
@@ -139,20 +139,20 @@ export function SkillControls({
                 <Button
                   variant="secondary"
                   size="icon-sm"
+                  data-page-filters=""
                   aria-label={SKILLS.filtersCount(on)}
                   className={cn(
-                    'relative rounded-full bg-fill pointer-coarse:size-11',
-                    on > 0 && 'bg-tint text-tint-ink',
+                    'relative bg-fill pointer-coarse:size-11',
+                    on > 0 && 'bg-fill-strong text-foreground',
                   )}
                 >
                   <ListFilter aria-hidden="true" />
                   {on > 0 && (
+                    // How many are on is in the button's name and tooltip.
                     <span
                       aria-hidden="true"
-                      className="absolute -top-1 -right-1 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 font-semibold text-[0.625rem] text-primary-foreground tabular-nums"
-                    >
-                      {on}
-                    </span>
+                      className="absolute top-1 right-1 size-1.5 rounded-full bg-link"
+                    />
                   )}
                 </Button>
               </DropdownMenuTrigger>
@@ -224,7 +224,7 @@ export function SkillControls({
                   variant="secondary"
                   size="icon-sm"
                   aria-label={`${SKILLS.viewOptions}: ${SKILLS.group[view.group]}, ${SKILLS.order[view.order]}`}
-                  className="rounded-full bg-fill pointer-coarse:size-11"
+                  className="bg-fill pointer-coarse:size-11"
                 >
                   <SlidersHorizontal aria-hidden="true" />
                 </Button>
@@ -296,7 +296,7 @@ export function SkillControls({
               type="button"
               onClick={chip.remove}
               aria-label={SKILLS.removeFilter(chip.label)}
-              className="inline-flex h-6 max-w-full items-center gap-1 rounded-full bg-tint pr-1.5 pl-2.5 font-medium text-tint-ink text-xs outline-none hover:bg-tint/80 focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:h-11 pointer-coarse:pr-3 pointer-coarse:pl-3.5"
+              className="inline-flex h-6 max-w-full items-center gap-1 rounded-md bg-fill-strong pr-1.5 pl-2 text-xs outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:h-11 pointer-coarse:pr-3 pointer-coarse:pl-3.5"
             >
               <span className="truncate">{chip.label}</span>
               <X aria-hidden="true" className="size-3 shrink-0" />
@@ -306,7 +306,7 @@ export function SkillControls({
             <Button
               variant="ghost"
               size="xs"
-              className="h-6 shrink-0 rounded-full px-2 text-muted-foreground pointer-coarse:h-11 pointer-coarse:px-3"
+              className="h-6 shrink-0 px-2 text-muted-foreground pointer-coarse:h-11 pointer-coarse:px-3"
               onClick={() => setFilters(NO_SKILL_FILTERS)}
             >
               {SKILLS.clearFilters}

@@ -57,7 +57,7 @@ const DEFAULT_TABLE = 'sessions';
 
 type SetSearch = (patch: Partial<DataSearch>) => void;
 
-/** The tables, each with its rows; the chosen one is tinted like the sidebar's. */
+/** The tables, a line each with its rows; the chosen one is the open line. */
 function TableList({
   tables,
   current,
@@ -69,7 +69,7 @@ function TableList({
 }) {
   return (
     <nav aria-label="Tables" className="max-lg:hidden">
-      <ul className="grid gap-0.5">
+      <ul>
         {tables.map((t) => {
           const active = t.name === current;
           return (
@@ -79,17 +79,12 @@ function TableList({
                 aria-current={active ? 'true' : undefined}
                 onClick={() => onPick(t.name)}
                 className={cn(
-                  'flex h-8 w-full items-center justify-between gap-3 rounded-full px-3 text-left text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50',
-                  active ? 'bg-tint font-medium text-tint-ink' : 'hover:bg-accent',
+                  'flex h-(--row-h) w-full items-center justify-between gap-3 rounded-sm px-2 text-left font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
+                  active ? 'bg-fill-strong' : 'hover:bg-fill',
                 )}
               >
                 <span className="min-w-0 truncate">{t.name}</span>
-                <span
-                  className={cn(
-                    'shrink-0 text-xs tabular-nums',
-                    !active && 'text-muted-foreground',
-                  )}
-                >
+                <span className="shrink-0 text-muted-foreground">
                   {t.rows.toLocaleString('en-US')}
                 </span>
               </button>
@@ -122,7 +117,7 @@ function RowSearch({ value, onChange }: { value: string; onChange: (q: string) =
         placeholder="Find in text columns"
         value={text}
         onChange={(event) => setText(event.target.value)}
-        className="h-8 bg-card pl-8"
+        className="h-8 pl-8"
       />
     </div>
   );
@@ -185,7 +180,7 @@ function TableBrowser({
         />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="sm" className="bg-card">
+            <Button variant="outline" size="sm">
               <Columns3 aria-hidden="true" />
               Columns
               {hidden > 0 && <span className="text-muted-foreground">{hidden} hidden</span>}
@@ -240,9 +235,9 @@ function TableBrowser({
         />
       ) : !data ? (
         <div role="status" aria-label="Loading the rows" className="grid gap-1">
-          <Skeleton className="h-10 w-full rounded-xl" />
+          <Skeleton className="h-8 w-full" />
           {[0, 1, 2, 3, 4, 5].map((i) => (
-            <Skeleton key={i} className="h-8 w-full rounded-lg" />
+            <Skeleton key={i} className="h-7 w-full" />
           ))}
         </div>
       ) : (
@@ -283,7 +278,7 @@ function TableBrowser({
             </p>
           )}
           <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
-            <p className="text-muted-foreground tabular-nums">
+            <p className="fact">
               {pageRange(page * size, Math.min(size, Math.max(0, total - page * size)), total)}
             </p>
             <div className="flex items-center gap-2">
@@ -295,7 +290,7 @@ function TableBrowser({
                     setSearch({ size: next === DEFAULT_SIZE ? undefined : next, page: undefined });
                 }}
               >
-                <SelectTrigger size="sm" aria-label="Rows per page" className="bg-card">
+                <SelectTrigger size="sm" aria-label="Rows per page">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -374,7 +369,7 @@ function DataTables() {
   return (
     <PageFrame crumb="Data" underBoard={false}>
       <PageTitle>Data</PageTitle>
-      <p className="mt-1 text-muted-foreground">
+      <p className="px-2 text-muted-foreground text-xs">
         The database, read-only: nothing on this page can change it.
         {data && (
           <>
@@ -390,37 +385,33 @@ function DataTables() {
           title={ERRORS.reads.dataTables}
           onTryAgain={() => void refetch()}
           retrying={isFetching}
-          className="mt-6"
+          className="mt-3"
         />
       ) : !data ? (
-        <div role="status" aria-label="Loading the tables" className="mt-6 grid gap-3">
-          <Skeleton className="h-9 w-48 rounded-full" />
-          <Skeleton className="h-96 w-full rounded-2xl" />
+        <div role="status" aria-label="Loading the tables" className="mt-3 grid gap-3">
+          <Skeleton className="h-8 w-48" />
+          <Skeleton className="h-96 w-full" />
         </div>
       ) : (
         <Tabs
           value={tab}
           onValueChange={(next) => setSearch({ tab: next === 'sql' ? 'sql' : undefined })}
-          className="mt-5"
+          className="mt-2"
         >
-          <TabsList className="bg-fill">
-            <TabsTrigger value="browse" className="px-4">
-              Tables
-            </TabsTrigger>
-            <TabsTrigger value="sql" className="px-4">
-              SQL
-            </TabsTrigger>
+          <TabsList>
+            <TabsTrigger value="browse">Tables</TabsTrigger>
+            <TabsTrigger value="sql">SQL</TabsTrigger>
           </TabsList>
-          <TabsContent value="browse" className="mt-4">
+          <TabsContent value="browse" className="mt-2">
             <div className="grid items-start gap-6 lg:grid-cols-[15rem_minmax(0,1fr)]">
               <TableList tables={tables} current={tableName} onPick={pick} />
               <div className="grid min-w-0 gap-3">
                 <div className="flex flex-wrap items-baseline gap-x-3 gap-y-2">
-                  <h2 id={`${id}-table`} className="font-semibold text-[1.0625rem] max-lg:hidden">
+                  <h2 id={`${id}-table`} className="type-section max-lg:hidden">
                     {tableName}
                   </h2>
                   <Select value={tableName} onValueChange={pick}>
-                    <SelectTrigger aria-label="Table" className="bg-card lg:hidden">
+                    <SelectTrigger aria-label="Table" className="lg:hidden">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -432,7 +423,7 @@ function DataTables() {
                     </SelectContent>
                   </Select>
                   {table && (
-                    <p className="text-muted-foreground text-sm">
+                    <p className="fact">
                       {table.rows.toLocaleString('en-US')} rows, {table.columns.length} columns
                       {table.primaryKey.length > 0 && `, keyed by ${table.primaryKey.join(', ')}`}
                     </p>
@@ -455,7 +446,7 @@ function DataTables() {
               </div>
             </div>
           </TabsContent>
-          <TabsContent value="sql" className="mt-4">
+          <TabsContent value="sql" className="mt-2">
             <SqlPanel />
           </TabsContent>
         </Tabs>

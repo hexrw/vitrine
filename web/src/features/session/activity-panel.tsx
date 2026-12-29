@@ -75,9 +75,7 @@ function Figure({ value, label }: { value: ReactNode; label: string }) {
     // The term comes first, as a list of terms needs; the figure shows above it.
     <div className="flex min-w-0 flex-col-reverse">
       <dt className="text-muted-foreground text-xs">{label}</dt>
-      <dd className="whitespace-nowrap font-semibold text-[1.0625rem] tabular-nums leading-6">
-        {value}
-      </dd>
+      <dd className="whitespace-nowrap font-semibold text-base tabular-nums leading-6">{value}</dd>
     </div>
   );
 }
@@ -158,7 +156,7 @@ export function ActivityPanel({
                   <span
                     className={cn(
                       'w-28 shrink-0 text-xs',
-                      entry.kind === 'prompt' ? 'font-medium text-link' : 'text-muted-foreground',
+                      entry.kind === 'prompt' ? 'font-semibold text-link' : 'text-muted-foreground',
                       entry.status && STATUS_CLASS[entry.status],
                     )}
                   >

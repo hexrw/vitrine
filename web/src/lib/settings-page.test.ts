@@ -8,6 +8,9 @@ import {
   groupAsked,
   groupHref,
   groupOn,
+  headingOf,
+  INDEX_HEADINGS,
+  inIndexOrder,
   isChanged,
   markWords,
   matches,
@@ -15,12 +18,14 @@ import {
   matchesText,
   namesGroup,
   pageGroups,
+  rowsOf,
   searchedGroups,
   sectionAnchor,
   sectionsOf,
   sectionTitles,
   settingValue,
   stepGroup,
+  underHeadings,
   valueText,
 } from './settings-page';
 
@@ -322,5 +327,32 @@ describe('a search in the simple mode', () => {
       shown: ['sessions'],
       hidden: [],
     });
+  });
+});
+
+describe('the index', () => {
+  const groups = [...SETTING_GROUPS, { id: 'not-named-yet', label: 'New' }];
+  test('five headings, each with groups, every group once, in the page’s order', () => {
+    const ordered = inIndexOrder(groups);
+    const under = underHeadings(ordered);
+    expect(under.map((h) => h.heading)).toEqual([...INDEX_HEADINGS]);
+    expect(under.flatMap((h) => h.groups)).toEqual(ordered);
+    expect(ordered).toHaveLength(groups.length);
+    expect(ordered[0]?.id).toBe('mode');
+  });
+  test('a group no heading names is this computer’s; Retention, which ends with Uninstall, is last', () => {
+    expect(headingOf('not-named-yet')).toBe('computer');
+    expect(headingOf('computers')).toBe('connections');
+    expect(
+      inIndexOrder(groups)
+        .slice(-2)
+        .map((g) => g.id),
+    ).toEqual(['not-named-yet', 'retention']);
+  });
+  test('Glass has no row: its key stays in the registry and does nothing', () => {
+    expect(SETTINGS.some((s) => s.key === 'glass')).toBe(true);
+    expect(rowsOf(SETTINGS).map((s) => s.key)).toEqual(
+      SETTINGS.filter((s) => s.key !== 'glass').map((s) => s.key),
+    );
   });
 });

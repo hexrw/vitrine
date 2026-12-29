@@ -118,12 +118,16 @@ export const COLUMN = {
   guide: 'Guide',
   settings: 'Settings',
   shortcuts: 'Keyboard shortcuts',
+  /** The slot's name (SLOT in glossary-terminal.ts), which More offers while the rail has no mark. */
+  slot: 'Heavy slot',
   hide: 'Hide the sidebar',
   show: 'Show the sidebar',
   /** The toggle's own name, as its key's line in the ? overlay and the menu's key name it. */
   toggle: 'Sidebar',
   resize: 'Resize the sidebar',
   resizeHint: 'Drag, or use the arrow keys; double-click resets the width',
+  /** The line between a page's list and its detail (components/list-detail.tsx). */
+  resizeList: 'Resize the list',
   theme: (now: string, next: string) => `Theme: ${now} (click for ${next})`,
 } as const;
 export const QUESTIONS = 'Questions for you';
@@ -383,6 +387,8 @@ export const inboxMarkLabel = (n: number, warning: boolean) =>
 /** The heavy-use mark on a session's card and row (docs/usage.md); the rest is in glossary-usage.ts. */
 export const HEAVY = {
   factor: (times: string) => `${times}x usual`,
+  /** The same on a row of the Sessions list, where its sentence is on hover. */
+  times: (times: string) => `${times}x`,
   label: (factor: string) => `Heavy use: ${factor} for your sessions`,
   agentLabel: (factor: string) => `Heavy use: a subagent at ${factor} for its kind`,
   /** What the flame means, under its words on hover. */
@@ -484,7 +490,7 @@ export const BOARD_FAILED = 'The board could not be loaded';
  * glossary file of their own; the others keep theirs beside their words.
  */
 export const EMPTY = {
-  projects: 'No projects yet.',
+  projects: 'No projects yet. One appears with the first session that runs in its folder.',
   projectSessions: 'No session has run here yet.',
   projectTickets: 'No ticket mentioned by its sessions.',
   projectPulls: 'No pull request opened or mentioned yet.',

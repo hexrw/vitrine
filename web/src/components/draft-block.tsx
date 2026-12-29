@@ -22,10 +22,7 @@ export function DraftBlock({
     <figure
       aria-labelledby={id}
       data-slot="draft"
-      className={cn(
-        'grid min-w-0 gap-1 rounded-xl bg-fill px-3 pt-1.5 pb-2.5 text-foreground',
-        className,
-      )}
+      className={cn('grid min-w-0 rounded-md bg-fill px-3 pt-1 pb-2 text-foreground', className)}
     >
       <figcaption className="flex items-center justify-between gap-2">
         <span id={id} className="text-muted-foreground text-xs">
@@ -34,7 +31,7 @@ export function DraftBlock({
         <CopyButton text={text} what={what} label={COPY_DRAFT} className="-mr-1.5" />
       </figcaption>
       {/* The browser lets the keyboard into a long draft that scrolls. */}
-      <div className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-sm text-sm leading-6 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
+      <div className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-sm text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
         {text}
       </div>
     </figure>

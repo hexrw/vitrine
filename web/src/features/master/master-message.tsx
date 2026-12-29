@@ -63,7 +63,7 @@ export function Message({
     if (!note) return null;
     // An event's entry carries its proposal, a card of the master's own kinds, under its line.
     return (
-      <li className="chat-measure grid gap-2" data-master-note={note.kind}>
+      <li className="grid min-w-0 gap-2" data-master-note={note.kind}>
         <CardFrame className="gap-1.5">
           <NoteBody note={note} go={go} onReply={onReply} />
         </CardFrame>
@@ -93,9 +93,11 @@ export function Message({
       aria-busy={answering || undefined}
       data-master-checkin={mark ? message.checkIn?.by : undefined}
     >
-      {mark && <p className="text-muted-foreground text-xs">{mark}</p>}
+      {mark && (
+        <p className="pl-[var(--chat-gutter,1.75rem)] text-muted-foreground text-xs">{mark}</p>
+      )}
       {message.steps.length > 0 && (
-        <ul className="grid gap-0.5 text-muted-foreground text-xs">
+        <ul className="grid text-muted-foreground text-xs">
           {message.steps.map((step, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: steps only ever grow at the end
             <li key={i}>
@@ -107,8 +109,8 @@ export function Message({
       {(message.text || answering) && (
         <ReplyBlock text={message.text} waiting={answering ? MASTER_TEXT.thinking : null} />
       )}
-      {/* What comes with the answer ends where its words do; a table or code in them may be wider. */}
-      <div className="chat-measure grid min-w-0 gap-2 empty:hidden" data-master-cards="">
+      {/* What comes with the answer takes the column, edge to edge with the box under it. */}
+      <div className="grid min-w-0 gap-2 empty:hidden" data-master-cards="">
         {message.cards.map((card) =>
           card.kind === 'remember' ? (
             <RememberCard key={card.id} card={card} now={now} run={run} go={go} />
@@ -141,7 +143,7 @@ export function Message({
           ) : null,
         )}
         {changes.length > 0 && (
-          <div data-master-changes="">
+          <div data-master-changes="" className="pl-[var(--chat-gutter,1.75rem)]">
             <ChangeList
               changes={changes}
               undo={undoable({ changes }) ? () => void run(() => undoChanges(message.id)) : null}
@@ -149,14 +151,20 @@ export function Message({
           </div>
         )}
         {rows.length > 0 && (
-          <ul className="grid gap-px overflow-hidden rounded-xl bg-card shadow-card">
+          <ul>
             {rows.map((row) => (
               <RowLink key={`${row.id}-${row.path}`} row={row} now={now} go={go} />
             ))}
           </ul>
         )}
       </div>
-      {end && <EndNote text={end.text} warn={end.kind === 'failed'} />}
+      {end && (
+        <EndNote
+          text={end.text}
+          warn={end.kind === 'failed'}
+          className="pl-[var(--chat-gutter,1.75rem)]"
+        />
+      )}
     </li>
   );
 }

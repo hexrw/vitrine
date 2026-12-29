@@ -51,7 +51,7 @@ export function ScheduledBlock({
       },
     );
   return (
-    <section aria-labelledby="session-scheduled" className="card mt-6 card-pad-compact">
+    <section aria-labelledby="session-scheduled" className="card mt-4 card-pad-compact">
       <h2 id="session-scheduled" className="flex items-center gap-2 type-section">
         <AlarmClock aria-hidden="true" className="size-5 text-muted-foreground" />
         {WAKE_UP.scheduled}
@@ -65,7 +65,7 @@ export function ScheduledBlock({
               ) : (
                 <Moon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
               )}
-              <span className="font-medium">{selfControlLine(selfControl)}</span>
+              <span className="font-semibold">{selfControlLine(selfControl)}</span>
             </p>
             <p className="text-muted-foreground text-xs">
               {SELF_CONTROL.asked(ago(selfControl.at, now))} · {SELF_CONTROL.note}
@@ -89,7 +89,7 @@ export function ScheduledBlock({
             return (
               <li key={w.id} data-wake-up={w.id} className="grid gap-1">
                 <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
-                  <span className="font-medium tabular-nums">
+                  <span className="font-semibold tabular-nums">
                     {WAKE_UP.wakes(whenWords(w.at, now))}
                   </span>
                   <span className="text-muted-foreground">

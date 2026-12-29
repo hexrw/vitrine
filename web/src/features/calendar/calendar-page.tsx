@@ -206,26 +206,23 @@ export function CalendarPage() {
       }
     >
       <PageTitle>{CALENDAR_PAGE}</PageTitle>
-      <p className="mt-1 max-w-[70ch] text-muted-foreground">{CALENDAR.description}</p>
-      <div className="mt-4 flex flex-wrap items-center gap-2" data-calendar-header="">
+      <div className="flex flex-wrap items-center gap-2" data-calendar-header="">
         <Button size="sm" variant="outline" onClick={today}>
           {CALENDAR.today}
         </Button>
         {grid && (
           <div className="flex items-center">
             <Button
-              size="icon"
+              size="icon-sm"
               variant="ghost"
-              className="size-8"
               aria-label={CALENDAR.previous}
               onClick={() => step(-1)}
             >
               <ChevronLeft aria-hidden="true" />
             </Button>
             <Button
-              size="icon"
+              size="icon-sm"
               variant="ghost"
-              className="size-8"
               aria-label={CALENDAR.next}
               onClick={() => step(1)}
             >
@@ -234,11 +231,7 @@ export function CalendarPage() {
           </div>
         )}
         {grid && (
-          <h2
-            className="min-w-0 font-semibold text-base sm:text-lg"
-            aria-live="polite"
-            data-calendar-title=""
-          >
+          <h2 className="min-w-0 type-section" aria-live="polite" data-calendar-title="">
             {title}
           </h2>
         )}
@@ -287,7 +280,7 @@ export function CalendarPage() {
           </DropdownMenu>
         </div>
       </div>
-      <div className="mt-4">
+      <div className="mt-3">
         {view === 'agenda' ? (
           <AgendaView now={now} />
         ) : view === 'month' ? (

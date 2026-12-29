@@ -71,7 +71,7 @@ export function ColumnFilter({
             apply();
           }}
         >
-          <p className="font-medium text-sm">{column}</p>
+          <p className="font-semibold text-sm">{column}</p>
           <Select
             value={op}
             onValueChange={(next) => {
@@ -138,17 +138,17 @@ export function FilterChips({
       {filters.map((f, i) => (
         <li
           key={`${f.column}:${f.op}:${f.value}`}
-          className="inline-flex h-7 items-center gap-1 rounded-full bg-tint pr-1 pl-3 text-sm text-tint-ink"
+          className="inline-flex h-7 items-center gap-1 rounded-md bg-fill-strong pr-1 pl-2 text-sm"
         >
           <span>
-            <span className="font-medium">{f.column}</span> {FILTER_LABEL[f.op]}
+            <span className="font-mono text-xs">{f.column}</span> {FILTER_LABEL[f.op]}
             {takesValue(f.op) && <> “{f.value}”</>}
           </span>
           <button
             type="button"
             aria-label={`Remove the filter on ${f.column}`}
             onClick={() => onRemove(i)}
-            className="grid size-5 place-items-center rounded-full outline-none hover:bg-tint-ink/15 focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            className="grid size-5 place-items-center rounded-sm outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring"
           >
             <X aria-hidden="true" className="size-3" />
           </button>

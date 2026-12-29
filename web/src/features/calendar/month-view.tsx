@@ -13,7 +13,7 @@ import {
 import { dayLabel } from '@/lib/format-when';
 import { CALENDAR } from '@/lib/glossary-reminders';
 import { cn } from '@/lib/utils';
-import { CalendarEntry, entryTone } from './calendar-entry';
+import { CalendarEntry, entryDot } from './calendar-entry';
 
 /** How many lines a day shows before "+3 more". */
 const LINES = 3;
@@ -76,13 +76,10 @@ export function MonthView({
   };
 
   return (
-    <section ref={grid} aria-label={title} className="card overflow-hidden" data-calendar-month="">
+    <section ref={grid} aria-label={title} className="border-y" data-calendar-month="">
       <div className="grid grid-cols-7 border-b" aria-hidden="true">
         {weekdayNames(weekStart, prefs, locale).map((name) => (
-          <div
-            key={name}
-            className="px-2 py-1.5 font-medium text-muted-foreground text-xs max-sm:text-center"
-          >
+          <div key={name} className="px-2 py-1 text-muted-foreground text-xs max-sm:text-center">
             {name}
           </div>
         ))}
@@ -103,7 +100,7 @@ export function MonthView({
                 key={day.key}
                 className={cn(
                   'relative flex min-h-16 min-w-0 flex-col gap-0.5 border-r p-1 pt-8 last:border-r-0 sm:min-h-28',
-                  !day.inMonth && 'bg-muted/50',
+                  !day.inMonth && 'bg-(--card-nested)',
                 )}
                 data-day={day.key}
                 data-today={today || undefined}
@@ -116,11 +113,11 @@ export function MonthView({
                   data-focus={focused}
                   onKeyDown={onKeyDown}
                   onClick={() => (opensDay ? onOpenDay(day) : onNew(day))}
-                  className="absolute inset-0 flex items-start p-1 outline-none hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset max-sm:justify-center"
+                  className="absolute inset-0 flex items-start p-1 outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset max-sm:justify-center"
                 >
                   <span
                     className={cn(
-                      'inline-flex size-6 items-center justify-center rounded-full text-xs tabular-nums',
+                      'inline-flex size-6 items-center justify-center rounded-full font-mono text-xs',
                       !day.inMonth && 'text-muted-foreground',
                       today && 'bg-primary font-semibold text-primary-foreground',
                     )}
@@ -137,14 +134,10 @@ export function MonthView({
                       {list.slice(0, 3).map((item) => (
                         <span
                           key={item.id}
-                          className={cn('size-1.5 rounded-full border', entryTone(item))}
+                          className={cn('size-1.5 rounded-full', entryDot(item))}
                         />
                       ))}
-                      {list.length > 3 && (
-                        <span className="text-[0.625rem] text-muted-foreground leading-none">
-                          +{list.length - 3}
-                        </span>
-                      )}
+                      {list.length > 3 && <span className="fact">+{list.length - 3}</span>}
                     </span>
                   )
                 ) : (

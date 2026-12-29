@@ -255,7 +255,7 @@ const DEFINITIONS: {
     of: 'person',
     type: 'choice',
     label: 'Accent',
-    description: 'The colour of buttons, links, the focus ring and the chosen row.',
+    description: 'The colour of links, the focus ring, a selection and what is unread.',
     default: 'blue',
     options: [
       { value: 'blue', label: 'Blue' },
@@ -270,7 +270,7 @@ const DEFINITIONS: {
     type: 'choice',
     label: 'Glass',
     description:
-      'How much the sidebar, menus and dialogs let through: see-through and blurred, denser, or solid.',
+      'Does nothing since the sidebar, menus and dialogs became solid; kept for settings saved before.',
     default: 'full',
     options: [
       { value: 'full', label: 'Full' },
@@ -283,7 +283,8 @@ const DEFINITIONS: {
     of: 'person',
     type: 'choice',
     label: 'Density',
-    description: 'Row heights and paddings in lists, tables, cards and menus.',
+    description:
+      'The size of buttons and fields and the space inside cards, menus and dialogs: Compact is an eighth tighter.',
     default: 'comfortable',
     options: [
       { value: 'comfortable', label: 'Comfortable' },

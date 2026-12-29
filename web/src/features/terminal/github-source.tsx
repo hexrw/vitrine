@@ -213,7 +213,7 @@ export function GitHubSource({
         {source.status.error.message}
       </p>
     ) : (
-      <Skeleton className="h-9 rounded-xl" />
+      <Skeleton className="h-9 rounded-md" />
     );
   }
   if (state.kind !== 'ready') {
@@ -244,7 +244,7 @@ export function GitHubSource({
         </Note>
       </Field>
 
-      {source.chosen && source.check.isPending && <Skeleton className="h-9 rounded-xl" />}
+      {source.chosen && source.check.isPending && <Skeleton className="h-9 rounded-md" />}
       {info?.problem && (
         <p role="alert" className="text-destructive text-sm">
           {info.problem}
@@ -252,7 +252,7 @@ export function GitHubSource({
       )}
 
       {info?.found && info.here.length > 0 && (
-        <div className="grid min-w-0 gap-2 rounded-xl bg-tint/60 px-3 py-2.5 text-sm text-tint-ink">
+        <div className="grid min-w-0 gap-2 rounded-md bg-tint px-3 py-2.5 text-sm text-tint-ink">
           <p className="min-w-0 break-words">{TERMINAL.alreadyHere(repositoryName(info.found))}</p>
           <ul className="grid min-w-0 gap-1.5">
             {info.here.map((here) => (
@@ -286,7 +286,7 @@ export function GitHubSource({
           role="status"
           aria-live="polite"
           aria-label={TERMINAL.cloning}
-          className="grid min-w-0 gap-2 rounded-xl bg-fill/60 px-3 py-2.5"
+          className="grid min-w-0 gap-2 rounded-md bg-fill px-3 py-2.5"
         >
           <div className="flex min-w-0 items-center justify-between gap-3 text-sm">
             <span className="flex min-w-0 items-center gap-2">
@@ -316,7 +316,7 @@ export function GitHubSource({
       {clone.kind === 'failed' && (
         <p
           role="alert"
-          className="min-w-0 break-words rounded-xl bg-destructive/10 px-3 py-2 text-destructive text-sm"
+          className="min-w-0 break-words rounded-md bg-destructive/10 px-3 py-2 text-destructive text-sm"
         >
           {TERMINAL.cloneFailed(clone.error)}
           {failedAt && !/Nothing was left/.test(clone.error)
@@ -346,7 +346,7 @@ function NotConnected({ source }: { source: GitHubSourceState }) {
     </div>
   );
   return (
-    <div role="alert" className="grid min-w-0 gap-2 rounded-xl bg-fill/60 px-3 py-3 text-sm">
+    <div role="alert" className="grid min-w-0 gap-2 rounded-md bg-fill px-3 py-3 text-sm">
       <p className="font-medium">{state.problem}</p>
       <p className="text-muted-foreground">
         {state.kind === 'missing' ? TERMINAL.ghMissingBody : TERMINAL.ghLoggedOutBody}
@@ -474,9 +474,9 @@ function RepositoryCombo({
               )}
               {list.isPending ? (
                 <div className="grid gap-2 p-2">
-                  <Skeleton className="h-7 rounded-lg" />
-                  <Skeleton className="h-7 rounded-lg" />
-                  <Skeleton className="h-7 rounded-lg" />
+                  <Skeleton className="h-7 rounded-sm" />
+                  <Skeleton className="h-7 rounded-sm" />
+                  <Skeleton className="h-7 rounded-sm" />
                 </div>
               ) : list.error && all.length === 0 ? (
                 <p className="px-3 py-3 text-muted-foreground text-sm">{list.error.message}</p>
@@ -594,7 +594,7 @@ function DestinationField({ id, source }: { id: string; source: GitHubSourceStat
           <ul
             aria-label={TERMINAL.folderSuggestions}
             onBlur={(event) => leave(event.relatedTarget)}
-            className="grid max-h-40 grid-cols-[minmax(0,1fr)] gap-0.5 overflow-y-auto overscroll-contain rounded-xl bg-fill/50 p-1"
+            className="grid max-h-40 grid-cols-[minmax(0,1fr)] gap-0.5 overflow-y-auto overscroll-contain rounded-md bg-fill p-1"
             onKeyDown={(event) => {
               const buttons = [
                 ...(box.current?.querySelectorAll<HTMLButtonElement>('li button') ?? []),
@@ -616,7 +616,7 @@ function DestinationField({ id, source }: { id: string; source: GitHubSourceStat
                     source.setDestination(`${shortPath(f.path)}/${name}`);
                     document.getElementById(id)?.focus();
                   }}
-                  className="flex w-full min-w-0 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-sm outline-none hover:bg-fill focus-visible:bg-fill focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:py-3"
+                  className="flex w-full min-w-0 items-center gap-2.5 rounded-sm px-2 py-1.5 text-left text-sm outline-none hover:bg-fill focus-visible:bg-fill focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:py-3"
                 >
                   <Folder aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
                   <span className="min-w-0 flex-1 truncate">{shortPath(f.path)}/</span>

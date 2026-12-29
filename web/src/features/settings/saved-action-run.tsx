@@ -63,8 +63,8 @@ export function SavedOutcome({ run }: { run: ReturnType<typeof useRunAction> }) 
   if (!end) return null;
   return (
     <div role="status" data-saved-outcome={end.ok ? 'done' : 'failed'} className="grid gap-1">
-      <p className="font-medium">{end.ok ? SAVED_ACTIONS.answer : SAVED_ACTIONS.why}</p>
-      <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-fill px-3 py-2 font-mono text-xs">
+      <p className="font-semibold">{end.ok ? SAVED_ACTIONS.answer : SAVED_ACTIONS.why}</p>
+      <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md border bg-(--code-bg) px-2.5 py-1 font-mono text-(--code-plain) text-sm">
         {end.text}
       </pre>
     </div>

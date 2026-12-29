@@ -68,20 +68,20 @@ export function Chips<T extends string>({
       aria-label={label}
       variant="default"
       size="sm"
-      spacing={1.5}
+      spacing={0.5}
       value={value}
       onValueChange={(next) => {
         const option = options.find((o) => o.value === next);
         if (option) onChange(option.value);
       }}
-      className={cn('flex-wrap', className)}
+      className={cn('flex-wrap phone:gap-y-4', className)}
     >
       {options.map((o) => (
         <ToggleGroupItem
           key={o.value}
           value={o.value}
           title={o.title}
-          className="chip h-7 bg-fill px-3 font-normal data-[state=on]:font-medium"
+          className="chip h-7 bg-transparent px-2.5 font-normal text-muted-foreground hover:bg-fill hover:text-foreground data-[state=on]:bg-fill-strong data-[state=on]:font-semibold data-[state=on]:text-foreground"
         >
           {o.label}
         </ToggleGroupItem>

@@ -30,7 +30,6 @@ import {
 } from 'lucide-react';
 import {
   lazy,
-  type ReactNode,
   Suspense,
   useDeferredValue,
   useEffect,
@@ -96,7 +95,6 @@ import {
   DropdownMenuContent,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Kbd } from '@/components/ui/kbd';
 import { useSidebar } from '@/components/ui/sidebar';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
@@ -106,11 +104,13 @@ import { onBranched } from '@/features/branch/branch-store';
 import { AutoAcceptMark } from '@/features/chat/auto-accept-mark';
 import { PaneSwitch, type PaneView, usePaneView } from '@/features/chat/pane-switch';
 import { SdkPanel } from '@/features/chat/sdk-panel';
+import { useComputerRows } from '@/features/computers/use-computer-rows';
 import { PartBoundary } from '@/features/errors/error-host';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { IconPickerHost } from '@/features/icons/picker-host';
 import { NoticeStrip } from '@/features/inbox/notice-strip';
 import { isPairedDevice } from '@/features/remote/caller';
+import { press } from '@/features/shortcuts/line-menu';
 import { dialogOpen, useShortcuts } from '@/features/shortcuts/registry';
 import { SessionSwitcher, type SwitcherCurrent } from '@/features/switcher/session-switcher';
 import { HeavyNotice } from '@/features/usage/heavy-notice';
@@ -122,6 +122,8 @@ import { useStored } from '@/hooks/use-stored';
 import { loadChatView, loadHomePane } from '@/lazy';
 import { canChange } from '@/lib/answers';
 import { listView } from '@/lib/column';
+import { computerGroups } from '@/lib/computer-rows';
+import { listRows } from '@/lib/computers';
 import { EVERYTHING, PHONE, REMOVE_FOR_GOOD, SESSIONS_PAGE } from '@/lib/glossary';
 import { PANEL } from '@/lib/glossary-activity';
 import { BOX, CHAT } from '@/lib/glossary-chat';
@@ -145,7 +147,6 @@ import {
   automaticTitle,
   hostedLook,
   hostedTitle,
-  rowTitle,
   sawSession,
   sawSessions,
   shortName,
@@ -187,6 +188,8 @@ import {
   noneShown,
   parseView,
   projectKey,
+  projectLabel,
+  rowPlace,
   sleepFacts,
   sortSessions,
   stateOf,
@@ -210,6 +213,7 @@ import { ACTIVITY_KEY, ActivityDock, DOCK_WIDTH, TERMINAL_MIN, useWidth } from '
 import { putOnClipboard } from './clipboard';
 import { ColdNotice } from './cold-notice';
 import { CompactDialog } from './compact-dialog';
+import { ComputerGroup } from './computer-group';
 import { ContextMeter } from './context-meter';
 import { CopyPanel } from './copy-panel';
 import { DoneDialog } from './done-dialog';
@@ -223,7 +227,6 @@ import { SdkControls } from './sdk-controls';
 import { SelfControlLine } from './self-control-mark';
 import { type GroupActions, rowLink, SessionList, type SessionListActions } from './session-list';
 import { BarMenuEntries, OfferSessionActions } from './session-menu';
-import { SlotIndicator } from './slot-indicator';
 import { StateMark } from './state-mark';
 import { StateMarks } from './state-marks';
 import { TerminalView, type TerminalViewHandle } from './terminal-view';
@@ -242,7 +245,7 @@ const HomePane = lazy(loadHomePane);
 const WIDE = '(min-width: 48rem)';
 /** A link inside a sentence. */
 const INLINE_LINK =
-  'rounded-sm text-link underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/50';
+  'rounded-sm text-link underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring';
 
 /** The bar is one Tab stop: ← → Home End move between its buttons, Tab leaves it. */
 const BAR_KEYS = oneTabStop({
@@ -298,6 +301,8 @@ export function TerminalsPage({
   const list = useQuery(hostedSessionsQuery);
   const sessions = list.data?.sessions ?? [];
   const daemon = list.data?.daemon ?? true;
+  // The linked computers' sessions, asked for once this computer's own stand.
+  const linked = useComputerRows(list.data !== undefined).rows;
   const known = id ? sessions.find((s) => s.id === id) : undefined;
   useEffect(() => sawSessions(sessions.map((s) => s.id)), [sessions]);
   // The list follows every change; until it has the session, what its terminal said of it. What
@@ -571,6 +576,7 @@ export function TerminalsPage({
     isNew: isNewBranch,
   };
   const shownIds = visibleIds(groups, (run) => threadIds(run, threads));
+  const computers = computerGroups(listRows(linked), view.collapsed);
   const needs = askingCount(sessions);
   const now = useNow();
   const filterInput = useRef<HTMLInputElement>(null);
@@ -1109,10 +1115,11 @@ export function TerminalsPage({
     if (!s) return false;
     run(s);
   };
+  // On every page: the list in the app's column answers it on the others.
+  useShortcuts('everywhere', { nextNeeds });
   useShortcuts(listOnly ? null : 'terminals', {
     'terminals.next': () => step(1),
     'terminals.prev': () => step(-1),
-    'terminals.needsYou': nextNeeds,
     'terminals.search': () => {
       filterInput.current?.focus();
       filterInput.current?.select();
@@ -1120,7 +1127,12 @@ export function TerminalsPage({
     'terminals.toggleGroup': foldGroup,
     'terminals.focus': typeHere,
     'terminals.new': () => openNewSession({}),
-    'terminals.full': onTarget((s) => actions.show(s, 'full')),
+    // Full window; with no session to show, what the list shows (its View menu).
+    'terminals.full': () => {
+      const s = keyTarget();
+      if (s) actions.show(s, 'full');
+      else return press(document.querySelector<HTMLElement>('[data-list-view]'));
+    },
     // L, as ⌘B: the column with the list hides or shows (components/app-sidebar.tsx).
     'terminals.list': () => (listState ? sidebar.toggleSidebar() : false),
     'terminals.find': () => (current?.claudeSessionId ? actions.show(current, 'find') : false),
@@ -1181,17 +1193,22 @@ export function TerminalsPage({
   const doingOf = (s: HostedSession) =>
     s.state === 'running' ? doingFrom(nowData, s.claudeSessionId) : null;
   const doing = current ? doingOf(current) : null;
-  // The bar's second line after the state: what it waits on, what it does now, or its folder.
+  // The bar's facts after the state: what it waits on, what it does now, or where it runs, its
+  // project and its folder where that says more (the whole path is the tooltip's).
   const barDetails = current
     ? (look?.needsYou && waitingWords(current)) ||
       restart?.words ||
       doing?.words ||
-      shortPath(current.cwd)
+      [projectLabel(current), rowPlace(current, true)].filter(Boolean).join(' · ')
     : '';
+  // Idle is what the mark says: in words only for a screen reader.
+  const barIdle = current ? stateOf(current) === 'idle' : false;
 
   // The list draws in the app's column (components/column-slot.ts); on a phone with no session
   // open, where the column is a drawer, in the page as before.
   const listInPage = !listOnly && !wide && !id && !columnSlot;
+  // On a phone the list is the page, and its bar the page's: its name is the h1.
+  const headInList = listInPage && phone;
   // Nothing open: the home pane, unless the sessions cannot be listed, or none was ever started
   // and nothing needs the owner (lib/home.ts homeShows; the empty state then says why, or how to
   // start one). Questions and items of sessions Vitrine does not run count too. On a phone it
@@ -1324,95 +1341,101 @@ export function TerminalsPage({
   const nav = (
     <nav
       aria-label={TERMINAL.list}
-      className={cn(
-        'flex h-full min-h-0 w-full flex-col',
-        // In the page (a phone with no session open): the card it was beside the pane.
-        listInPage && 'card',
-      )}
+      // The frame's ground wherever it stands, as its sticky headings have; the page's on a phone.
+      className="flex h-full min-h-0 w-full flex-col bg-sidebar phone:bg-background"
     >
-      {list.data && !refused && (
-        <div className="px-2 pt-(--list-head-gap)">
-          <Button
-            size="sm"
-            data-new-session=""
-            aria-keyshortcuts="n"
-            className="h-(--list-button-h) w-full justify-start gap-2 rounded-full pointer-coarse:h-11"
-            onClick={(event) => openNewSession({}, event.currentTarget)}
-          >
-            <Plus aria-hidden="true" />
-            {TERMINAL.newSession}
-            <Kbd aria-hidden="true" className="ml-auto bg-black/20 text-current max-md:hidden">
-              N
-            </Kbd>
-          </Button>
-        </div>
-      )}
-      {list.data && sessions.length > 0 && (
-        <ListControls
-          view={view}
-          onView={setView}
-          sessions={sessions}
-          sdkOn={settingsRead.data?.settings.sdkSessions === true}
-          groupKeys={
-            view.group === 'none'
-              ? []
-              : groups.flatMap((g) => [g.key, ...(g.folders ?? []).map((f) => f.key)])
-          }
-          inputRef={filterInput}
-          openHidden={Boolean(id && current && filtering && !sorted.some((s) => s.id === id))}
-          matches={sorted.length > 0}
-          shown={sorted.length}
-          onSubmit={() => {
-            const first = shownIds[0];
-            if (!first) return;
-            wakeOnOpen.mark('enter');
-            chooseSession(first, true);
-          }}
-          onLeave={backToList}
-        />
-      )}
-      {list.data && !daemon && (
-        <div
-          role="status"
-          className="mx-2 mb-2 rounded-xl bg-waiting-wash px-3 py-2.5 text-waiting-ink text-xs"
-        >
-          <p className="font-semibold">{TERMINAL.daemonTitle}</p>
-          <p className="mt-0.5">
-            <Phrase>{TERMINAL.daemonCommand}</Phrase> {TERMINAL.daemonAfter}
-          </p>
-        </div>
-      )}
+      <ListControls
+        ready={list.data !== undefined}
+        heading={headInList ? 'h1' : 'h2'}
+        // The first screen on a phone has its own New session, filled, under its words.
+        onNew={
+          list.data && !refused && !(headInList && firstStart)
+            ? (from) => openNewSession({}, from)
+            : null
+        }
+        density={settingsRead.data?.settings.sessionsDensity ?? 'compact'}
+        notice={
+          list.data &&
+          !daemon && (
+            <div
+              role="status"
+              className="mx-3 my-2 border-mark-waiting border-l-2 pl-2 text-waiting-ink text-xs"
+            >
+              <p className="font-semibold">{TERMINAL.daemonTitle}</p>
+              <p className="mt-0.5">
+                <Phrase>{TERMINAL.daemonCommand}</Phrase> {TERMINAL.daemonAfter}
+              </p>
+            </div>
+          )
+        }
+        view={view}
+        onView={setView}
+        sessions={sessions}
+        sdkOn={settingsRead.data?.settings.sdkSessions === true}
+        groupKeys={
+          view.group === 'none'
+            ? []
+            : groups.flatMap((g) => [g.key, ...(g.folders ?? []).map((f) => f.key)])
+        }
+        inputRef={filterInput}
+        openHidden={Boolean(id && current && filtering && !sorted.some((s) => s.id === id))}
+        matches={sorted.length > 0}
+        shown={sorted.length}
+        onSubmit={() => {
+          const first = shownIds[0];
+          if (!first) return;
+          wakeOnOpen.mark('enter');
+          chooseSession(first, true);
+        }}
+        onLeave={backToList}
+      />
       {/* Rows truncate to the list's width: it never scrolls sideways, at any width. On a phone
           the page's one scrolling region, under the filter (app.css, "Scrolling on a phone"). */}
       <div
         data-page-scroll="list"
-        className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-1.5 pb-1.5"
+        className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-1.5 pt-1 pb-1.5"
       >
         {list.isPending ? (
-          <div role="status" aria-label="Loading" className="grid gap-1 p-1">
+          <div role="status" aria-label="Loading" className="grid px-1 pt-1">
             {[0, 1, 2, 3, 4, 5].map((i) => (
-              <Skeleton key={i} className="h-11 rounded-xl" />
+              <div key={i} className="flex h-(--row-h) items-center">
+                <Skeleton className="h-3 w-full" />
+              </div>
             ))}
           </div>
         ) : refused ? (
           <p className="px-3 py-2 text-muted-foreground text-sm">{list.error?.message}</p>
         ) : sessions.length === 0 ? (
           listInPage && !home ? (
-            // No pane beside it (a phone): the first screen's words stand here, under New session.
+            // No pane beside it (a phone): the first screen's words and its New session stand here.
             <EmptyState
               icon={SquareTerminal}
               title={TERMINAL.noneTitle}
               className="mt-0 min-h-full border-0 bg-transparent"
-              action={checkAgain}
+              action={
+                <>
+                  <Button
+                    data-new-session=""
+                    className="pointer-coarse:h-11"
+                    onClick={(event) => openNewSession({}, event.currentTarget)}
+                  >
+                    <Plus aria-hidden="true" /> {TERMINAL.newSession}
+                  </Button>
+                  {checkAgain}
+                </>
+              }
             >
               {introWords}
             </EmptyState>
           ) : (
-            <div className="grid gap-3 px-3 py-3 text-sm">
-              <p className="text-muted-foreground">
-                {TERMINAL.noneList(herdrHere)}
-                {everySession}
-              </p>
+            // One line. Its New session is filled where no first screen beside it has one.
+            <div className="grid justify-items-start gap-2 px-3 py-3 text-sm">
+              <p className="text-muted-foreground">{TERMINAL.noneList}</p>
+              {listOnly && (
+                <Button size="sm" onClick={(event) => openNewSession({}, event.currentTarget)}>
+                  <Plus aria-hidden="true" /> {TERMINAL.newSession}
+                </Button>
+              )}
             </div>
           )
         ) : sorted.length === 0 ? (
@@ -1443,6 +1466,7 @@ export function TerminalsPage({
             now={now}
             isUnseen={isUnseen}
             onToggleGroup={toggleGroup}
+            computers={computers}
             threads={threads}
             onToggleThread={(head, folded) =>
               setView({ ...view, collapsed: toggleThread(view.collapsed, head, folded) })
@@ -1461,6 +1485,18 @@ export function TerminalsPage({
             pageList={!listOnly}
           />
         )}
+        {/* A linked computer's sessions are listed too where this one has none to list. */}
+        {list.data !== undefined &&
+          !refused &&
+          sorted.length === 0 &&
+          computers.map((group) => (
+            <ComputerGroup
+              key={group.key}
+              group={group}
+              now={now}
+              onToggle={() => toggleGroup(group.key)}
+            />
+          ))}
       </div>
       <RemoveForGoodDialog
         ids={forGood}
@@ -1478,9 +1514,9 @@ export function TerminalsPage({
           role="toolbar"
           aria-label={LIFECYCLE.choiceLabel}
           data-choice={chosen.length > 0 ? '' : undefined}
-          className="mx-1.5 mb-1.5 flex items-center gap-2 rounded-xl bg-fill px-3 py-1.5 text-sm"
+          className="flex min-h-(--bar-h) shrink-0 items-center gap-2 border-(--glass-line) border-t px-3 py-1 text-sm"
         >
-          <span className="min-w-0 flex-1 truncate font-medium tabular-nums">
+          <span className="min-w-0 flex-1 truncate font-semibold tabular-nums">
             {chosen.length > 0 ? LIFECYCLE.selected(chosen.length) : null}
           </span>
           {archivedShown.length > 0 && (
@@ -1564,37 +1600,36 @@ export function TerminalsPage({
       className={cn(
         // A container: the bar fits what it shows to the pane's width (the list beside it takes
         // a part of the window). Clipped, not hidden: a control taking the focus never scrolls it.
+        // Flush with the bar's edges and the window's: no margin, no frame, no corners.
         '@container/pane flex min-h-0 min-w-0 flex-1 flex-col overflow-clip',
-        // The home pane's blocks are cards of their own, on the page as on To do.
-        !home && 'card',
         !id && !home && 'max-md:hidden',
         // On a phone the Sessions page is the list, full width: no home pane over it.
         !id && 'phone:hidden',
         home && 'max-md:order-first max-md:max-h-[60%] max-md:flex-none',
         full &&
-          'fixed inset-0 z-50 rounded-none border-0 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]',
+          'fixed inset-0 z-50 bg-background pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]',
       )}
     >
       {id && current && look ? (
         <>
-          {/* The bar is the page's header while a session is open (docs/web.md, "The header"): one
-              row, never wrapped, a toolbar and one Tab stop. What a person reaches for all day is in it;
-              copying, Full window and Stop are in its menu and the palette. Its labels and the
-              context's figures show as the pane's width allows (container queries, never the focus or a hover), the marks that
-              may go wrap out of sight. The title takes the room its text needs first: the context's
-              share and those marks give way before it is cut with an ellipsis (`shrink-[9999]`,
-              then 100, then the title's 1). On a narrow window
-              the buttons whose actions its "more" menu offers fold into it (lib/header.ts). */}
+          {/* The bar is the page's while a session is open (docs/web.md, "The header"): one row, in
+              line with the list's, never wrapped, a toolbar and one Tab stop. What a person reaches for
+              all day is in it; copying, Full window and Stop are in its menu and the palette. Its
+              labels and the context's figures show as the pane's width allows (container queries, never
+              the focus or a hover), the marks that may go wrap out of sight. The title takes the room
+              its text needs first: the facts after it take only what is left, then the marks and the
+              context's share give way before it is cut with an ellipsis. On a narrow window the
+              buttons whose actions its "more" menu offers fold into it (lib/header.ts). */}
           <div
             data-terminal-bar=""
             role="toolbar"
             aria-label={TERMINAL.bar}
             {...BAR_KEYS}
-            className="flex h-10 shrink-0 flex-nowrap items-center gap-x-2 border-b px-2 pointer-coarse:h-12 @xl/pane:pr-[5px] @xl/pane:pl-3 @xl/pane:pointer-coarse:pr-3"
+            className="bar gap-x-1.5 px-1.5 phone:px-1"
           >
             {!full && (
               // On a phone, Back leads to the page whose header has it.
-              <HeaderToggle className="-ml-0.5 size-8 shrink-0 text-muted-foreground max-md:hidden pointer-coarse:size-11" />
+              <HeaderToggle className="size-7 shrink-0 text-glass-ink-soft hover:text-glass-ink max-md:hidden pointer-coarse:size-11" />
             )}
             <Button
               variant="ghost"
@@ -1606,7 +1641,7 @@ export function TerminalsPage({
             >
               <ChevronLeft aria-hidden="true" />
             </Button>
-            <StateMark state={stateOf(current)} label={look.label} className="ml-1" />
+            <StateMark state={stateOf(current)} label={look.label} className="mx-1" />
             {/* On a phone the bar keeps Back, this and its one menu (app.css). */}
             <div data-phone-keep="" className="contents">
               {barRenaming === current.id ? (
@@ -1622,62 +1657,62 @@ export function TerminalsPage({
                   }}
                 />
               ) : (
-                <BarTitle
-                  switcher={switcherInBar}
-                  current={{
-                    title: hostedTitle(current),
-                    icon: current.icon,
-                    seed: current.claudeSessionId ?? current.id,
-                  }}
-                  mark={
-                    <IconMark
-                      icon={current.icon}
-                      label={rowTitle(current).name}
-                      seed={current.claudeSessionId ?? current.id}
-                    />
-                  }
-                >
-                  <span data-terminal-title="" className="block truncate font-medium">
-                    {hostedTitle(current)}
-                  </span>
-                  {/* While the terminal has the focus, its line names the key that leaves it, in
-                    place of the details: the same box, so nothing in the bar moves as the focus
-                    comes and goes (a click that blurs the terminal lands where it was aimed). */}
+                <>
+                  <BarTitle
+                    switcher={switcherInBar}
+                    title={hostedTitle(current)}
+                    icon={current.icon}
+                    seed={current.claudeSessionId ?? current.id}
+                  />
+                  {/* While the terminal has the focus, this names the key that leaves it, in place of
+                      the details: the same box, so nothing in the bar moves as the focus comes and
+                      goes (a click that blurs the terminal lands where it was aimed). */}
                   <span
                     data-terminal-line=""
-                    title={barCan?.place === 'elsewhere' ? (barCan.type ?? undefined) : undefined}
-                    className={cn(
-                      // Its length asks for no room: the title's alone does (BarTitle).
-                      'block h-4 truncate text-xs leading-4 contain-inline-size [&_kbd]:h-4 [&_kbd]:bg-fill',
-                      look.needsYou ? 'text-waiting-ink' : 'text-muted-foreground',
-                    )}
+                    title={
+                      barCan?.place === 'elsewhere'
+                        ? (barCan.type ?? undefined)
+                        : shortPath(current.cwd)
+                    }
+                    // Its length asks for no room: it takes what the title and the rest leave, and
+                    // shows only where that is enough to read. The empty first item holds the line
+                    // it wraps out of sight from.
+                    className="flex h-4 min-w-0 flex-1 flex-wrap overflow-hidden pl-1 contain-inline-size before:h-4 before:w-0"
                   >
                     <span
-                      data-terminal-state=""
-                      // Working, in the green that holds as text; idle stays as grey as the rest.
                       className={cn(
-                        current.state === 'running' &&
-                          current.status === 'busy' &&
-                          'font-medium text-(--icon-green)',
+                        'fact min-w-[8rem] flex-1 truncate [&_kbd]:h-4 [&_kbd]:bg-fill',
+                        look.needsYou && 'text-waiting-ink',
                       )}
                     >
-                      {barCan?.place === 'elsewhere'
-                        ? barCan.short
-                        : barState(current, now, limits)}
+                      <span
+                        data-terminal-state=""
+                        // Working, in the green that holds as text.
+                        className={cn(
+                          barIdle && 'sr-only',
+                          current.state === 'running' &&
+                            current.status === 'busy' &&
+                            'text-(--icon-green)',
+                        )}
+                      >
+                        {barCan?.place === 'elsewhere'
+                          ? barCan.short
+                          : barState(current, now, limits)}
+                        {' · '}
+                      </span>
+                      {focused && !screenless && kind.terminal ? (
+                        <>
+                          <span className="pointer-coarse:hidden">
+                            <Keys keys={['Control+\\']} mac={mac} /> {TERMINAL.leaveKey}
+                          </span>
+                          <span className="pointer-fine:hidden">{barDetails}</span>
+                        </>
+                      ) : (
+                        barDetails
+                      )}
                     </span>
-                    {' · '}
-                    {focused && !screenless && kind.terminal ? (
-                      <>
-                        <span className="pointer-coarse:hidden">
-                          <Keys keys={['Control+\\']} mac={mac} /> {TERMINAL.leaveKey}
-                        </span>
-                        <span className="pointer-fine:hidden">{barDetails}</span>
-                      </>
-                    ) : (
-                      barDetails
-                    )}
                   </span>
-                </BarTitle>
+                </>
               )}
               {/* At a desk the button that opens its panel says what it runs in. */}
               <KindMark session={current} className="hidden phone:inline-flex" />
@@ -1712,7 +1747,8 @@ export function TerminalsPage({
               context={current.context}
               wide
               now={now}
-              className="px-1 max-sm:hidden"
+              // Under 576 px of pane it goes before the title is cut.
+              className="@max-xl/pane:hidden px-1 max-sm:hidden"
               parts={{ window: '@max-3xl/pane:hidden', ago: '@max-6xl/pane:hidden' }}
             />
             {restart?.interrupted && (
@@ -1753,11 +1789,6 @@ export function TerminalsPage({
               </Tooltip>
             )}
             <SdkControls session={current} daemon={daemon} />
-            {partShows('slot', modes.ctx) && (
-              <span className="contents max-sm:hidden">
-                <SlotIndicator view={slot.data} now={now} compact />
-              </span>
-            )}
             {!kind.terminal && (
               // Where the terminal would be offered: what it runs in instead.
               <Tooltip>
@@ -1815,15 +1846,14 @@ export function TerminalsPage({
                 <TooltipContent>{TERMINAL.leaveFullWindow} (F)</TooltipContent>
               </Tooltip>
             )}
-            {/* Right before the menu, on the header's line on a session's page: its place there
-                too (the menu's edge 18 px from the window's, 6 px between them). */}
+            {/* Right before the menu, 6 px from it, as in the header of a session's page: the switch
+                stands still between the views. */}
             <PaneSwitch
               view={paneView}
               onView={setPaneView}
               onOverview={current.claudeSessionId ? () => openOverview(current) : null}
               terminal={kind.terminal}
               inToolbar
-              className="-mr-0.5"
             />
             {phone ? (
               // On a phone the bar's one menu is a sheet holding the views and the session's
@@ -1916,7 +1946,7 @@ export function TerminalsPage({
             <div
               role="status"
               data-screen-shown=""
-              className="mx-2 mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-waiting-wash px-3 py-1.5 text-sm text-waiting-ink"
+              className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 py-1 text-sm"
             >
               <span className="min-w-0 flex-1">
                 {CHAT.screen.opened(screenFor?.name ?? null, screenFor?.auto === true)}
@@ -1924,7 +1954,6 @@ export function TerminalsPage({
               <Button
                 size="sm"
                 variant="outline"
-                className="h-7 bg-card"
                 onClick={() => {
                   setPaneView('chat');
                   window.setTimeout(() => chatInput.current?.focus(), 50);
@@ -1938,7 +1967,7 @@ export function TerminalsPage({
             <div
               role="alert"
               data-kind-kept=""
-              className="mx-2 mt-2 flex items-center gap-3 rounded-lg border bg-fill py-1 pr-1 pl-3 text-sm"
+              className="flex items-center gap-3 border-b py-1 pr-1 pl-3 text-sm"
             >
               <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{kept.why}</span>
               <Button
@@ -1964,7 +1993,7 @@ export function TerminalsPage({
               className="mx-2 mt-2"
             />
           )}
-          {!chat && <ColdNotice session={current} className="mx-2 mt-2" />}
+          {!chat && <ColdNotice session={current} />}
           <div className="flex min-h-0 min-w-0 flex-1">
             {/* The terminal stays under the chat with its size, screen and scroll, and says no size
                 of its own there (lib/terminal-size.ts). A session without one mounts none. */}
@@ -2211,15 +2240,17 @@ export function TerminalsPage({
       />
       {/* With a session open its bar is the page's header (one row, docs/web.md "The header"):
           the sidebar's toggle, the session's title (the switcher's button while the column's list
-          is out of sight), the heavy slot's mark and its actions. New session is beside the list,
-          and on a phone in the switcher's foot. */}
-      {!barOpen && (
-        <AppHeader
-          actions={
-            partShows('slot', modes.ctx) ? <SlotIndicator view={slot.data} now={now} /> : undefined
-          }
-        >
-          <p className="truncate font-medium">{SESSIONS_PAGE}</p>
+          is out of sight) and its actions. On a phone with none open the list's bar is. New session
+          is in the list's bar, and on a phone in the switcher's foot too. */}
+      {!barOpen && !headInList && (
+        <AppHeader>
+          <h1
+            data-page-name=""
+            tabIndex={-1}
+            className="truncate font-semibold text-sm outline-none"
+          >
+            {SESSIONS_PAGE}
+          </h1>
         </AppHeader>
       )}
       {/* Over the page, not above it: the terminal's box keeps its size while the server
@@ -2231,16 +2262,8 @@ export function TerminalsPage({
       <div
         id="main"
         tabIndex={-1}
-        className={cn(
-          'flex min-h-0 flex-1 gap-3 px-2 pb-2 outline-none sm:px-3 sm:pb-3 md:gap-0',
-          barOpen ? 'pt-2' : 'pt-3',
-          listInPage && home && 'max-md:flex-col',
-        )}
+        className={cn('flex min-h-0 flex-1 outline-none', listInPage && home && 'max-md:flex-col')}
       >
-        {/* The page's title is in the bar above; here it names the page for screen readers. */}
-        <h1 tabIndex={-1} className="sr-only">
-          {SESSIONS_PAGE}
-        </h1>
         {listInPage && nav}
         {box}
       </div>
@@ -2252,42 +2275,44 @@ export function TerminalsPage({
 }
 
 /**
- * The bar's title: the session's icon and its two lines (the title, then its state and details).
- * While the header shows the session switcher (the column's list out of sight), the title is the
- * switcher's button, so the row holds one title (docs/web.md, "The header").
+ * The bar's title, the page's h1: the icon the owner chose, if any, and the session's title. While
+ * the column's list is out of sight it is the session switcher's button, so the row holds one title
+ * (docs/web.md, "The header").
  */
 function BarTitle({
   switcher,
-  current,
-  mark,
-  children,
+  title,
+  icon,
+  seed,
 }: {
   switcher: boolean;
-  current: SwitcherCurrent;
-  mark: ReactNode;
-  children: ReactNode;
+  title: string;
+  icon: SwitcherCurrent['icon'];
+  seed: string;
 }) {
+  const mark = icon ? <IconMark icon={icon} label={title} seed={seed} size="line" /> : null;
+  const words = 'min-w-0 truncate font-semibold text-sm';
   if (!switcher) {
     return (
       <>
         {mark}
-        <div className="grid min-w-0 flex-auto leading-tight">{children}</div>
+        <h1 data-terminal-title="" title={title} className={cn(words, 'phone:flex-1')}>
+          {title}
+        </h1>
       </>
     );
   }
   return (
-    <SessionSwitcher
-      current={current}
-      // Under 640 px its padding gives the title the room it had before it was a button.
-      className="h-auto min-w-0 flex-auto rounded-lg py-0.5 font-normal text-foreground hover:text-foreground max-sm:has-[>svg]:px-1"
-    >
-      {/* The pointer passes through to the button: the line under the title changes as the
-          terminal's focus comes and goes, and a press that blurs the terminal must still click
-          the button rather than a part that was swapped out under it. */}
-      <span className="pointer-events-none flex min-w-0 flex-1 items-center gap-1.5">
+    <h1 className="flex min-w-0 phone:flex-1">
+      <SessionSwitcher
+        current={{ title, icon, seed }}
+        className="h-7 min-w-0 gap-1.5 px-1.5 text-foreground hover:text-foreground"
+      >
         {mark}
-        <span className="grid min-w-0 flex-1 text-left leading-tight">{children}</span>
-      </span>
-    </SessionSwitcher>
+        <span data-terminal-title="" className={words}>
+          {title}
+        </span>
+      </SessionSwitcher>
+    </h1>
   );
 }

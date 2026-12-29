@@ -17,7 +17,7 @@ import type {
 } from '@shared/types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { Bot, Hourglass, SquareTerminal, Target } from 'lucide-react';
+import { Bot, ChevronDown, ChevronUp, Hourglass, SquareTerminal, Target } from 'lucide-react';
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useSessionCalls } from '@/api/calls';
@@ -39,6 +39,7 @@ import { ApiError } from '@/api/client';
 import { settingsQuery } from '@/api/queries';
 import { sendWithImages } from '@/api/sdk';
 import { oneTabStop } from '@/components/one-tab-stop';
+import { StateShape } from '@/components/state-shape';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { SessionDialogBox } from '@/features/answers/dialog-box';
@@ -50,6 +51,7 @@ import { PromptBox, putInDraft } from '@/features/conversation/prompt-box';
 import { ReplyBlock } from '@/features/conversation/reply-block';
 import { InlineError } from '@/features/errors/error-box';
 import { toastFailure } from '@/features/errors/toast-failure';
+import { useShortcuts } from '@/features/shortcuts/registry';
 import { usePhoneLayout } from '@/hooks/use-phone';
 import { withImages } from '@/lib/attachments';
 import { type DrawnRow, foldCalls, lastCopied, rowHolds, withOpened } from '@/lib/call-fold';
@@ -84,7 +86,8 @@ import { hooksNote, lastTextAt, ownSince, SILENT_AFTER_MS } from '@/lib/hooks-no
 import { startProblem } from '@/lib/hosted';
 import { archivedChat, DEFAULT_LIMITS } from '@/lib/lifecycle';
 import { phoneStateLine } from '@/lib/phone-box';
-import { sessionBox } from '@/lib/prompt-box';
+import { boxFacts, sessionBox } from '@/lib/prompt-box';
+import { promptStep } from '@/lib/prompt-step';
 import { commandOf, FROM_HERE_MS, screenNotice } from '@/lib/screen-notice';
 import { InFlight, newSendId, promptSendKey } from '@/lib/send-once';
 import { asleepLine, kindOffer } from '@/lib/session-kind';
@@ -102,6 +105,7 @@ import { hasMenu, MessageMenu, MessageMore, messageTriggers, useMessageMenu } fr
 import { NextPrompt } from './next-prompt';
 import { PhoneCards } from './phone-cards';
 import { QueuedMessages } from './queued-messages';
+import { RecentPrompts } from './recent-prompts';
 import { EndedNote, RequestCard } from './request-card';
 import { ScreenNoticeCard } from './screen-notice';
 import { TrustNote } from './trust-note';
@@ -519,7 +523,8 @@ export default function ChatView({
     setFindSeen(find);
     if (find > 0) setFindAsk(find);
   }
-  const showing = useRef<string | null>(null);
+  /** The row to bring into view once it is drawn; `top`: to the top of the view, as a turn starts. */
+  const showing = useRef<{ id: string; top?: boolean } | null>(null);
   /** A found item among the rows held: the window takes it in, the view goes to it. */
   const showFound = (id: string): boolean => {
     const at = rows.findIndex((r) => rowHolds(r, id));
@@ -529,24 +534,82 @@ export default function ChatView({
     atEnd.current = false;
     reading.current = null;
     if (at < start) setAnchor({ key: rows[Math.max(0, at - 3)]?.key ?? null, owed: 0 });
-    showing.current = id;
+    showing.current = { id };
     setNow(Date.now());
     return true;
   };
   useLayoutEffect(() => {
-    const id = showing.current;
+    const wanted = showing.current;
     const box = scroller.current;
-    if (!id || !box) return;
+    if (!wanted || !box) return;
+    const { id, top: toTop } = wanted;
     const row = [...box.querySelectorAll<HTMLElement>('[data-chat-rows] > li')].find(
       (li) => li.dataset.rowKey === id,
     );
     const article = row?.querySelector<HTMLElement>(':scope > article');
     if (!article) return;
     showing.current = null;
-    article.scrollIntoView({ block: 'center' });
+    article.scrollIntoView({ block: toTop ? 'start' : 'center' });
     article.focus({ preventScroll: true });
+    if (toTop) return;
     article.setAttribute('data-flash', '');
     window.setTimeout(() => article.removeAttribute('data-flash'), 1600);
+  });
+
+  // ------------------------------------------------------- [ and ]: from prompt to prompt
+
+  /**
+   * To the prompt before or after the row the focus is in, else the one at the top of the view; at
+   * the end, back from there. Before the first one held, earlier messages are read; after the last
+   * one the end shows again.
+   */
+  const stepPrompt = (by: 1 | -1): boolean => {
+    const box = scroller.current;
+    if (!box || rows.length === 0) return false;
+    const isPrompt = (r: DrawnRow) => r.kind === 'item' && r.item.kind === 'prompt';
+    const holder = document.activeElement?.closest<HTMLElement>('[data-chat-rows] > li');
+    const { top: view, bottom: foot } = box.getBoundingClientRect();
+    // A row left behind by scrolling is not where the person is any more.
+    const at = holder && box.contains(holder) ? holder.getBoundingClientRect() : null;
+    const inView = at !== null && at.bottom > view && at.top < foot;
+    const inRow = inView ? rows.findIndex((r) => r.key === holder?.dataset.rowKey) : -1;
+    const byRow = inRow >= 0 || atEnd.current;
+    const topOf = new Map<string, number>();
+    if (!byRow) {
+      for (const li of box.querySelectorAll<HTMLElement>('[data-chat-rows] > li')) {
+        topOf.set(li.dataset.rowKey ?? '', li.getBoundingClientRect().top - view);
+      }
+    }
+    const prompts = rows.flatMap((r, i) =>
+      isPrompt(r)
+        ? [{ key: r.key, at: byRow ? i : (topOf.get(r.key) ?? Number.NEGATIVE_INFINITY) }]
+        : [],
+    );
+    // By place, the prompt already at the top is the one the person is at: a few px either way.
+    const from = !byRow ? (by > 0 ? 16 : -2) : inRow >= 0 ? inRow : rows.length;
+    const key = promptStep(prompts, from, by);
+    if (key === null) {
+      if (by > 0) jump();
+      else if ((held?.from ?? null) === null) return false;
+      else {
+        atEnd.current = false;
+        box.scrollTop = 0;
+        growRef.current();
+      }
+      return true;
+    }
+    atEnd.current = false;
+    reading.current = null;
+    const found = rows.findIndex((r) => r.key === key);
+    if (found < start) setAnchor({ key: rows[Math.max(0, found - 3)]?.key ?? null, owed: 0 });
+    showing.current = { id: key, top: true };
+    setNow(Date.now());
+    return true;
+  };
+  // On the Sessions page, whose keys these are; never under the terminal.
+  useShortcuts(active && labelled ? 'terminals' : null, {
+    'terminals.prevPrompt': () => stepPrompt(-1),
+    'terminals.nextPrompt': () => stepPrompt(1),
   });
 
   // ------------------------------------------------------- the prompt box
@@ -733,21 +796,13 @@ export default function ChatView({
   const lastReply = rows.findLast((r) => r.kind === 'item' && r.item.kind === 'text')?.key;
   const gapHolds = (row: DrawnRow | undefined): boolean =>
     row?.kind === 'item' && row.item.kind === 'text' && row.key !== lastReply && hasMenu(row.item);
-  // Under a prompt its own button's area is the gap already: an answer stands as near to its prompt
-  // as the next prompt to it.
-  const underPrompt = (row: DrawnRow, prev: DrawnRow | undefined): boolean =>
-    row.kind === 'item' &&
-    row.item.kind === 'text' &&
-    prev?.kind === 'item' &&
-    prev.item.kind === 'prompt' &&
-    hasMenu(prev.item);
   const spacing = (row: DrawnRow, prev: DrawnRow | undefined) => {
     const call = (r: DrawnRow | undefined) =>
       r?.kind === 'fold' || (r?.kind === 'item' && r.item.kind === 'call');
-    if (!prev) return '';
-    if (call(row) && call(prev)) return 'mt-0.5';
-    if (call(row) || call(prev)) return 'mt-2.5';
-    return 'mt-5';
+    // Calls touch: a run of them is one block, with 10 px around it. A prompt starts a turn.
+    if (!prev || (call(row) && call(prev))) return '';
+    const starts = row.kind === 'sent' || (row.kind === 'item' && row.item.kind === 'prompt');
+    return starts ? 'mt-4' : 'mt-2.5';
   };
 
   // What waits on the owner: cards above the box; on a phone they wait in a sheet over the
@@ -756,9 +811,9 @@ export default function ChatView({
   const inSheet = phone && sessionId !== null;
   const lostCard = card?.kind === 'lost' && (
     <CardFrame tone="waiting" role="status" data-request-lost="" className="text-sm">
-      <p className="text-waiting-ink">{CARD.lost}</p>
+      <p>{CARD.lost}</p>
       {card.request.kind === 'question' && hosted && sessionId && (
-        <SessionDialogBox sessionId={sessionId} className="text-[0.8125rem]" />
+        <SessionDialogBox sessionId={sessionId} />
       )}
       {onTerminal && (
         <Button variant="outline" size="sm" className="w-fit" onClick={() => onTerminal()}>
@@ -840,11 +895,12 @@ export default function ChatView({
           touched(event.target);
         }}
         data-code-root=""
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain [overflow-anchor:none]"
+        // Room for a scrollbar at both sides: the column stays in the middle, over the box's own.
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 [overflow-anchor:none] sm:px-6 sm:[scrollbar-gutter:stable_both-edges]"
       >
         <ConversationColumn
           className={cn(
-            'px-4 pt-4 pb-6 sm:px-6',
+            'pt-3 pb-4',
             // Nothing said yet: at a desk where to write is said just over the box, not a screen away.
             !phone &&
               'has-[[data-chat-empty]]:flex has-[[data-chat-empty]]:min-h-full has-[[data-chat-empty]]:flex-col has-[[data-chat-empty]]:justify-end',
@@ -870,7 +926,7 @@ export default function ChatView({
             </Button>
           )}
           {held && held.from === null && start === 0 && held.items.length > 0 && (
-            <p className="pb-4 text-center text-muted-foreground text-xs">{CHAT.start}</p>
+            <p className="pb-3 pl-(--chat-gutter) text-muted-foreground text-xs">{CHAT.start}</p>
           )}
           {conversation.isPending && sessionId && !first ? (
             <p role="status" className="flex items-center gap-2 text-muted-foreground text-sm">
@@ -887,7 +943,18 @@ export default function ChatView({
             trustNote
           ) : first ? null : (unwritten || rows.length === 0) && canType ? (
             // A new session: nothing written yet, and where to write.
-            <EmptyState data-chat-empty="" text={CHAT.emptyHere} />
+            <EmptyState
+              data-chat-empty=""
+              text={CHAT.emptyHere}
+              className="gap-1.5 [&>p]:pl-(--chat-gutter)"
+            >
+              {hosted?.project && (
+                <RecentPrompts
+                  project={hosted.project.id}
+                  onTake={(text) => setRestore({ text, key: Date.now(), note: BOX.taken })}
+                />
+              )}
+            </EmptyState>
           ) : unwritten || (!sessionId && (kind.terminal || rows.length === 0)) ? (
             <EmptyState text={CHAT.missing} />
           ) : rows.length === 0 ? (
@@ -927,10 +994,7 @@ export default function ChatView({
                 className={cn(
                   'min-w-0 [contain-intrinsic-size:auto_4rem] [content-visibility:auto]',
                   spacing(row, shown[i - 1]),
-                  (gapHolds(shown[i - 1]) || underPrompt(row, shown[i - 1])) &&
-                    'pointer-coarse:mt-0',
-                  // Under the line of its fold, from where that line's words start.
-                  row.kind !== 'fold' && row.inFold && 'pl-6 [--chat-in:1.5rem]',
+                  gapHolds(shown[i - 1]) && 'pointer-coarse:mt-0',
                 )}
               >
                 <article
@@ -940,7 +1004,8 @@ export default function ChatView({
                     ? messageTriggers(messageMenu, row.item)
                     : {})}
                   className={cn(
-                    'group/message relative min-w-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-4 focus-visible:ring-offset-card',
+                    // The ring is drawn inside: the row clips what leaves it, and calls touch.
+                    'group/message relative min-w-0 scroll-mt-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
                     // The gap is this alone, not the last paragraph's margin over it too.
                     gapHolds(row) &&
                       'pointer-coarse:pb-5 pointer-coarse:[&_.chat-prose>:last-child]:mb-0!',
@@ -958,7 +1023,7 @@ export default function ChatView({
                           <MessageMore
                             menu={messageMenu}
                             item={row.item}
-                            className="size-7 bg-card/90 opacity-0 focus-visible:opacity-100 group-focus-within/message:opacity-100 group-hover/message:opacity-100 data-[state=open]:opacity-100 pointer-coarse:size-11 pointer-coarse:bg-transparent pointer-coarse:opacity-100"
+                            className="size-7 opacity-0 focus-visible:opacity-100 group-focus-within/message:opacity-100 group-hover/message:opacity-100 data-[state=open]:opacity-100 pointer-coarse:size-11 pointer-coarse:bg-transparent pointer-coarse:opacity-100"
                           />
                         )
                       }
@@ -1017,9 +1082,9 @@ export default function ChatView({
             <p
               role="status"
               data-chat-working=""
-              className="mt-4 flex min-w-0 items-center gap-2 text-muted-foreground text-sm"
+              className="mt-2.5 grid min-h-6 min-w-0 grid-cols-[var(--chat-gutter)_minmax(0,1fr)] items-center text-muted-foreground text-sm"
             >
-              <Spinner className="size-3.5 shrink-0 text-mark-busy" aria-hidden="true" />
+              <StateShape shape="working" className="justify-self-center" />
               <span className="min-w-0 truncate">
                 {doing ? CHAT.workingOn(doing) : CHAT.working}
               </span>
@@ -1030,22 +1095,46 @@ export default function ChatView({
           {phone && <div aria-hidden="true" className="h-[var(--card-room,0px)]" />}
         </ConversationColumn>
       </div>
-      <div className="relative border-t bg-card px-3 pt-2.5 pb-3 sm:px-4">
+      <div className="relative bg-card px-3 pt-2 pb-3 sm:px-6">
         {/* The way back to the end floats above what stands at the box, out of its row: at a desk
             over the middle of the box, clear of the calls' durations, on a phone at the right. */}
-        {showJump && (
-          <JumpToEnd
-            onJump={jump}
-            className={
-              phone
-                ? 'absolute right-3 -top-14 size-11'
-                : 'absolute inset-x-0 -top-12 mx-auto max-sm:hidden'
-            }
-          />
-        )}
-        <ConversationColumn className="grid gap-2.5">
+        {showJump &&
+          (phone ? (
+            <JumpToEnd onJump={jump} className="absolute right-3 -top-14 size-11" />
+          ) : (
+            <div
+              data-chat-jumps=""
+              className="absolute inset-x-0 -top-10 mx-auto flex w-fit rounded-md border bg-popover shadow-md max-sm:hidden"
+            >
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={CHAT.prevPrompt}
+                title={`${CHAT.prevPrompt} ([)`}
+                aria-keyshortcuts="["
+                // The focus stays in the row it is in, from which the next step counts.
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => stepPrompt(-1)}
+              >
+                <ChevronUp aria-hidden="true" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={CHAT.nextPrompt}
+                title={`${CHAT.nextPrompt} (])`}
+                aria-keyshortcuts="]"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => stepPrompt(1)}
+              >
+                <ChevronDown aria-hidden="true" />
+              </Button>
+              <JumpToEnd onJump={jump} className="size-8 bg-transparent shadow-none" />
+            </div>
+          ))}
+        <ConversationColumn className="grid gap-2">
           {shownStrips.length > 0 && (
-            <ul aria-label={CHAT.strips.label} className="grid gap-0.5" data-chat-strips="">
+            <ul aria-label={CHAT.strips.label} className="grid" data-chat-strips="">
               {shownStrips.map((strip) => {
                 const what = strip.labels.join(', ');
                 const words =
@@ -1065,9 +1154,9 @@ export default function ChatView({
                     key={strip.kind}
                     data-chat-strip={strip.kind}
                     title={words}
-                    className="flex min-w-0 items-center gap-2 px-1 text-muted-foreground text-xs leading-5"
+                    className="grid min-w-0 grid-cols-[var(--chat-gutter)_minmax(0,1fr)] items-center text-muted-foreground text-xs leading-5"
                   >
-                    <Icon aria-hidden="true" className="size-3.5 shrink-0" />
+                    <Icon aria-hidden="true" className="size-3.5 justify-self-center" />
                     <span className="min-w-0 truncate">{words}</span>
                   </li>
                 );
@@ -1078,6 +1167,7 @@ export default function ChatView({
             <RequestCard
               request={card.request}
               waiting={live?.sdk?.pending}
+              cwd={cwd}
               // On the Sessions page, whose keys these are; never under the terminal.
               keyed={active && labelled ? setCardKey : null}
             />
@@ -1091,7 +1181,7 @@ export default function ChatView({
           {sessionId && <NextPrompt sessionId={sessionId} />}
           {archived && (
             <p
-              className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 pb-2 text-muted-foreground text-sm"
+              className="flex flex-wrap items-center gap-x-3 gap-y-1 pl-(--chat-gutter) text-muted-foreground text-sm"
               data-chat-archived=""
             >
               <span>{archived.why}</span>
@@ -1104,7 +1194,7 @@ export default function ChatView({
           )}
           {asleep && (
             <p
-              className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 pb-2 text-muted-foreground text-xs"
+              className="flex flex-wrap items-center gap-x-3 gap-y-1 pl-(--chat-gutter) text-muted-foreground text-xs"
               data-chat-asleep=""
             >
               <span>{asleep}</span>
@@ -1119,6 +1209,7 @@ export default function ChatView({
           {inSheet && (
             <PhoneCards
               sessionId={sessionId}
+              cwd={cwd}
               active={active}
               request={card?.kind === 'request' ? card.request : null}
               pending={live?.sdk?.pending ?? 0}
@@ -1158,6 +1249,8 @@ export default function ChatView({
             held={notice !== null}
             onCloseScreen={notice?.escCloses ? closeScreen : null}
             state={state}
+            facts={kind.terminal ? boxFacts(calls.data?.state?.modes ?? null) : null}
+            carded={!inSheet && cardHolds}
             words={{
               ...(archived?.placeholder
                 ? {

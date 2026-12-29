@@ -10,7 +10,7 @@ Removing deletes a session's page, records, activity, links and files from Vitri
 
 ## Remove
 
-1. On the Sessions page, press **Archived** beside the filter.
+1. On the Sessions page, open **View** over the list and choose **Archived**.
 2. Choose the sessions to remove (Cmd or Ctrl click), or none to mean every one shown.
 3. Press **Remove for good…**. A single row's menu has it too, last, as **Delete its records for good…**.
 4. The confirmation says how many go, their rows and files and their size, any it refuses and why ("it still runs"). Above ten sessions, type the count.

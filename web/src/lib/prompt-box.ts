@@ -2,7 +2,9 @@
 // session's chat and the Master page draw the same box, with what differs turned on or off here.
 // Plain data.
 import { MASTER_DRAFT } from '@shared/kept-draft';
+import type { SessionModes } from '@shared/types';
 import { type BoxState, canSend } from './conversation';
+import { MODE_WORDS } from './glossary-chat';
 import type { KindOffer } from './session-kind';
 
 export interface BoxConfig {
@@ -176,4 +178,19 @@ export function pickMatches<T extends Pickable>(
       return words.every((w) => text.includes(w));
     })
     .slice(0, max);
+}
+
+/**
+ * The model and the permission mode the session ran in last, for the box's right edge: "Opus 5.6 ·
+ * plan mode". The mode most sessions run in is not said.
+ */
+export function boxFacts(
+  modes: Pick<SessionModes, 'permission' | 'model' | 'modelName'> | null,
+): string | null {
+  const mode = modes?.permission;
+  const said = [
+    modes?.modelName ?? modes?.model ?? null,
+    mode && mode !== 'default' && mode !== 'manual' ? (MODE_WORDS[mode] ?? mode) : null,
+  ].filter(Boolean);
+  return said.length > 0 ? said.join(' · ') : null;
 }

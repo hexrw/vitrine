@@ -77,7 +77,7 @@ export function ChatHooksSection({ anchor, query = '' }: { anchor?: string; quer
               aria-expanded={unfolded}
               data-hooks-more=""
               onClick={() => setUnfolded(!unfolded)}
-              className="flex min-h-11 w-full items-center justify-between gap-3 px-5 py-3 text-left text-muted-foreground text-sm outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
+              className="flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left text-muted-foreground text-sm outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
             >
               {HOOKS.more}
               <ChevronDown
@@ -127,7 +127,7 @@ export function ChatHooksSection({ anchor, query = '' }: { anchor?: string; quer
                 </Button>
               </Row>
               <div
-                className="grid gap-1 px-5 py-4 text-muted-foreground text-sm"
+                className="grid gap-1 px-3 py-2 text-muted-foreground text-sm"
                 data-hooks-heard=""
               >
                 <p>
@@ -140,7 +140,7 @@ export function ChatHooksSection({ anchor, query = '' }: { anchor?: string; quer
                 )}
               </div>
               <div
-                className="grid gap-1.5 px-5 py-4 text-sm"
+                className="grid gap-1.5 px-3 py-2 text-sm"
                 data-match={found(HOOKS.stillWhole) || undefined}
               >
                 <p className="font-medium">{HOOKS.stillWhole}</p>

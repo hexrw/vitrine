@@ -45,7 +45,7 @@ export function HooksNote({ note }: { note: Note }) {
     <div
       role="note"
       data-hooks-note={note.kind}
-      className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-muted-foreground text-xs leading-5"
+      className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 pl-(--chat-gutter) text-muted-foreground text-xs leading-5"
     >
       <p className="min-w-0 flex-[1_1_16rem]">{words(note)}</p>
       <span className="flex shrink-0 flex-wrap gap-1.5">

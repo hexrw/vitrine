@@ -14,6 +14,7 @@ import { useNowPoller } from '@/api/now';
 import { boardQuery, settingsQuery } from '@/api/queries';
 import { PageFrame, PageTitle } from '@/components/page-frame';
 import { SkipTarget } from '@/components/skip-links';
+import { StateShape } from '@/components/state-shape';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { isPairedDevice } from '@/features/remote/caller';
@@ -363,25 +364,25 @@ export function BoardPage({
 function Tally({ tally }: { tally: BoardTally }) {
   'use no memo';
   return (
-    <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground">
+    <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground text-xs">
       <span className="inline-flex items-center gap-1.5">
         {/* The orange dot only while a session asks: orange is "waiting on you" and nothing else. */}
         {tally.waiting === 0 ? (
           askingWords(0)
         ) : (
           <>
-            <span aria-hidden="true" className="size-2 rounded-full bg-waiting" />
-            <span className="font-medium text-foreground">{askingWords(tally.waiting)}</span>
+            <StateShape shape="waiting" />
+            <span className="text-foreground">{askingWords(tally.waiting)}</span>
           </>
         )}
       </span>
       <span className="inline-flex items-center gap-1.5">
-        <span aria-hidden="true" className="size-2 rounded-full bg-busy" />
+        <StateShape shape="working" />
         {tally.working} working
       </span>
       {tally.unread > 0 && (
         <span className="inline-flex items-center gap-1.5">
-          <span aria-hidden="true" className="size-2 rounded-full bg-primary" />
+          <span aria-hidden="true" className="size-2 rounded-full bg-link" />
           {tally.unread} with something new
         </span>
       )}
@@ -400,22 +401,22 @@ export function BoardSkeleton({ bare = false }: { bare?: boolean }) {
     <div role="status" aria-label="Loading the board">
       {!bare && (
         <>
-          <Skeleton className="h-7 w-40" />
-          <div className="mt-4 mb-5 flex gap-3">
-            <Skeleton className="h-8 w-44 rounded-full phone:h-11 phone:flex-1" />
-            <Skeleton className="h-8 w-64 rounded-full phone:h-11 phone:w-28" />
-            <Skeleton className="h-8 w-56 rounded-full phone:hidden" />
+          <Skeleton className="h-4 w-40" />
+          <div className="mt-3 mb-4 flex gap-3">
+            <Skeleton className="h-8 w-44 phone:h-11 phone:flex-1" />
+            <Skeleton className="h-8 w-64 phone:h-11 phone:w-28" />
+            <Skeleton className="h-8 w-56 phone:hidden" />
           </div>
         </>
       )}
-      <Skeleton className="mb-2 h-8 w-32 rounded-full" />
+      <Skeleton className="mb-2 h-8 w-32" />
       <div className="mb-6 grid grid-cols-[repeat(auto-fill,minmax(232px,1fr))] gap-3">
         {[0, 1, 2, 3].map((i) => (
-          <Skeleton key={i} className="h-[198px] rounded-2xl max-sm:[&:nth-child(n+2)]:hidden" />
+          <Skeleton key={i} className="h-[198px] max-sm:[&:nth-child(n+2)]:hidden" />
         ))}
       </div>
-      <Skeleton className="mb-6 h-11 rounded-2xl" />
-      <Skeleton className="h-11 rounded-2xl" />
+      <Skeleton className="mb-6 h-11" />
+      <Skeleton className="h-11" />
     </div>
   );
 }

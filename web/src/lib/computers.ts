@@ -11,6 +11,7 @@ import type {
   RemoteCodeState,
   SessionStatus,
 } from '@shared/types';
+import type { ComputerRow as ListRow } from './computer-rows';
 import { ASKING } from './glossary';
 import { COMPUTERS } from './glossary-computers';
 import { TERMINAL } from './glossary-terminal';
@@ -141,7 +142,7 @@ export interface ComputerRow {
   state: ComputerRowState;
   /** The state as the Sessions page says it. */
   stateWord: string;
-  /** The colour of the state's dot (components/status-dot.tsx). */
+  /** What the state's mark is drawn from (components/status-dot.tsx). */
   dot: SessionStatus;
   /** Something of it waits for the person, whether it runs or not. */
   needsYou: boolean;
@@ -233,6 +234,26 @@ export function rowsOf(
 /** Every linked computer's sessions as rows, each computer's together; none while none is linked. */
 export const computerRows = (list: ComputersResponse | undefined): ComputerRow[] =>
   list ? list.computers.flatMap((computer) => rowsOf(computer, list)) : [];
+
+/**
+ * The same rows for the Sessions list (lib/computer-rows.ts). While their computer cannot be reached
+ * none of them asks or works: they are the last ones known.
+ */
+export const listRows = (rows: readonly ComputerRow[]): ListRow[] =>
+  rows.map((row) => {
+    const away = row.lastSeenAt !== null;
+    return {
+      key: row.id,
+      title: row.title,
+      state: away || row.state === 'ended' ? 'sleeping' : row.state,
+      needsYou: row.needsYou && !away,
+      computer: row.computer,
+      href: row.href,
+      word: row.stateWord,
+      waitingFor: row.waitingFor,
+      lastSeenAt: row.lastSeenAt,
+    };
+  });
 
 /** How many of a computer's sessions stand before "Show all". */
 const FIRST = 5;

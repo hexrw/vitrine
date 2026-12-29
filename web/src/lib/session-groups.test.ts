@@ -98,7 +98,7 @@ function shape(
 
 const SESSIONS = [
   hosted('a', { position: 0 }),
-  hosted('b', { position: 1, groupId: 'release', state: 'running', status: 'waiting' }),
+  hosted('b', { position: 1, groupId: 'release', state: 'running', status: 'busy' }),
   hosted('c', { position: 2, groupId: 'release', state: 'running', status: 'busy' }),
   hosted('d', { position: 3, groupId: 'bugs', state: 'running', status: 'idle' }),
   hosted('e', { position: 4, project: CATALOG, groupId: 'release' }),
@@ -130,6 +130,18 @@ describe('groups under a project', () => {
     expect(ids(catalog?.sessions)).toEqual(['e']);
   });
 
+  test('a row that needs you leaves its group for the first heading, and its group stays', () => {
+    const asks = SESSIONS.map((s) => (s.id === 'b' ? { ...s, status: 'waiting' as const } : s));
+    const [needs, shop] = shape(asks, GROUPS);
+    expect([needs?.key, ids(needs?.sessions)]).toEqual(['needs', ['b']]);
+    expect(needs?.folders).toBeUndefined();
+    expect(shop?.folders?.map((f) => [f.name, ids(f.sessions)])).toEqual([
+      ['Release', ['c']],
+      ['Bugs', ['d']],
+      ['Ideas', []],
+    ]);
+  });
+
   test('every order sorts the rows inside a group; by name the groups go by name too', () => {
     const attention = shape(SESSIONS, GROUPS, { order: 'attention' })[0];
     expect(attention?.folders?.map((f) => ids(f.sessions))).toEqual([['b', 'c'], ['d'], []]);
@@ -145,17 +157,19 @@ describe('groups under a project', () => {
   });
 
   test('a filter or a search hides the groups it leaves empty', () => {
-    const needs = shape(SESSIONS, GROUPS, { filters: { ...NO_FILTERS, quick: 'needs' } })[0];
-    expect(needs?.folders?.map((f) => [f.name, ids(f.sessions)])).toEqual([['Release', ['b']]]);
-    expect(ids(needs?.loose)).toEqual([]);
+    const working = shape(SESSIONS, GROUPS, { filters: { ...NO_FILTERS, states: ['working'] } })[0];
+    expect(working?.folders?.map((f) => [f.name, ids(f.sessions)])).toEqual([
+      ['Release', ['b', 'c']],
+    ]);
+    expect(ids(working?.loose)).toEqual([]);
     const query = shape(SESSIONS, GROUPS, { filters: { ...NO_FILTERS, query: 'd' } })[0];
     expect(query?.folders?.map((f) => f.name)).toEqual(['Bugs']);
   });
 
-  test('a folded group says how many it holds, how many need you and how many work', () => {
+  test('a folded group says how many it holds and how many work', () => {
     const [shop] = shape(SESSIONS, GROUPS, { collapsed: ['g:release'] });
     const release = shop?.folders?.[0];
-    expect(release).toMatchObject({ collapsed: true, needs: 1, working: 1 });
+    expect(release).toMatchObject({ collapsed: true, needs: 0, working: 2 });
     expect(release?.sessions).toHaveLength(2);
     expect(shop?.folders?.[1]?.collapsed).toBe(false);
   });

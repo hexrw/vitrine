@@ -27,10 +27,10 @@ export function DesktopNoticesLine() {
   if (!state) return null;
   return (
     <div
-      className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3 px-5 py-3"
+      className="flex min-h-11 flex-wrap items-center justify-between gap-x-8 gap-y-2 py-1 pr-1 pl-3"
       data-desktop-notices={state}
     >
-      <p className="text-muted-foreground text-sm" role="status">
+      <p className="text-muted-foreground text-xs" role="status">
         {DESKTOP_NOTICES[state]}
       </p>
       {state === 'not-asked' && (

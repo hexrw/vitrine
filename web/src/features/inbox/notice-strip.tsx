@@ -3,15 +3,16 @@
 // card says one is there, so a calm session costs nothing.
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { BellRing, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { useDismiss } from '@/api/inbox';
 import { boardQuery, inboxQuery } from '@/api/queries';
+import { StateShape } from '@/components/state-shape';
 import { Button } from '@/components/ui/button';
 import { orToast } from '@/features/errors/or-toast';
 import { useNow } from '@/hooks/use-now';
 import { ago } from '@/lib/format';
 import { INBOX, kindLabel } from '@/lib/glossary-inbox';
-import { stripNotices } from '@/lib/inbox';
+import { noticeMark, stripNotices } from '@/lib/inbox';
 import { cn } from '@/lib/utils';
 
 const SHOWN = 2;
@@ -27,23 +28,18 @@ function Notices({ sessionId, className }: { sessionId: string; className?: stri
     <section
       aria-label={INBOX.strip}
       data-notice-strip=""
-      className={cn(
-        'grid gap-1 rounded-xl border border-destructive/25 bg-destructive/[0.06] px-3 py-1.5 text-sm',
-        className,
-      )}
+      className={cn('grid gap-1 rounded-md border bg-card px-3 py-1.5 text-sm', className)}
     >
       {notices.slice(0, SHOWN).map((n) => (
         <div key={n.id} className="flex min-w-0 items-center gap-2">
-          <BellRing aria-hidden="true" className="size-4 shrink-0 text-destructive" />
+          <StateShape shape={noticeMark(n)} />
           <p className="min-w-0 flex-1 truncate" title={n.title}>
             <span className="sr-only">
               {INBOX.severityWord.warning}, {kindLabel(n.kind)}:{' '}
             </span>
             {n.title}
           </p>
-          <span className="shrink-0 text-muted-foreground text-xs max-sm:hidden">
-            {ago(n.latestAt, now)}
-          </span>
+          <span className="fact shrink-0 max-sm:hidden">{ago(n.latestAt, now)}</span>
           <Button
             variant="ghost"
             size="icon-sm"
@@ -60,7 +56,7 @@ function Notices({ sessionId, className }: { sessionId: string; className?: stri
       {more > 0 && (
         <Link
           to="/inbox"
-          search={{ severity: 'warning' }}
+          search={{ session: sessionId }}
           className="justify-self-start text-link text-xs no-underline hover:underline"
         >
           {INBOX.stripMore(more)}

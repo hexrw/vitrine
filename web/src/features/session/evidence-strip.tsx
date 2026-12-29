@@ -37,13 +37,13 @@ export function warmThumbnails(items: readonly Item[], count = 8): void {
 }
 
 const FRAME =
-  'press relative grid aspect-[16/10] w-full justify-items-center overflow-hidden rounded-xl bg-muted p-0 text-left no-underline shadow-card outline-none ring-1 ring-card-edge hover:shadow-lift focus-visible:ring-[3px] focus-visible:ring-ring/50';
+  'press relative grid aspect-[16/10] w-full justify-items-center overflow-hidden rounded-lg bg-muted p-0 text-left no-underline shadow-card outline-none ring-1 ring-card-edge hover:shadow-lift focus-visible:ring-2 focus-visible:ring-ring';
 
 function TextPreview({ item }: { item: Item }) {
   const key = item.objectKey;
   const head = useQuery({ ...textHeadQuery(key ?? ''), enabled: key !== null });
   return (
-    <span className="block size-full overflow-hidden whitespace-pre px-3 py-2.5 text-left font-mono text-[0.625rem] text-muted-foreground leading-[0.875rem] [mask-image:linear-gradient(to_bottom,#000_70%,transparent)]">
+    <span className="block size-full overflow-hidden whitespace-pre px-3 py-2.5 text-left font-mono text-xs text-muted-foreground leading-[0.875rem] [mask-image:linear-gradient(to_bottom,#000_70%,transparent)]">
       {head.data?.slice(0, 900) ?? ''}
     </span>
   );
@@ -70,7 +70,7 @@ function TileFace({ item }: { item: Item }) {
         {view.fullPage && (
           <span
             aria-hidden="true"
-            className="glass-media absolute right-1.5 bottom-1.5 rounded-full px-1.5 py-px font-medium text-[0.625rem]"
+            className="glass-media absolute right-1.5 bottom-1.5 rounded-sm px-1 text-xs"
           >
             Full page
           </span>
@@ -103,7 +103,7 @@ function TileFace({ item }: { item: Item }) {
         {item.meta.duration ? (
           <span
             aria-hidden="true"
-            className="glass-media absolute right-1.5 bottom-1.5 rounded-full px-1.5 py-px font-medium text-[0.625rem] tabular-nums"
+            className="glass-media absolute right-1.5 bottom-1.5 rounded-sm px-1 text-xs tabular-nums"
           >
             {clock(item.meta.duration)}
           </span>
@@ -113,7 +113,7 @@ function TileFace({ item }: { item: Item }) {
   }
   if (item.kind === 'note') {
     return (
-      <span className="block size-full overflow-hidden whitespace-pre-line bg-card px-3 py-2.5 text-left text-[0.75rem] leading-4 [mask-image:linear-gradient(to_bottom,#000_70%,transparent)]">
+      <span className="block size-full overflow-hidden whitespace-pre-line bg-card px-3 py-2.5 text-left text-xs [mask-image:linear-gradient(to_bottom,#000_70%,transparent)]">
         {item.body ?? ''}
       </span>
     );
@@ -188,12 +188,12 @@ export function Tile({ item }: { item: Item }) {
       data-kind={item.kind}
       data-tile=""
       tabIndex={-1}
-      className="m-0 min-w-0 rounded-xl outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-offset-4 focus-visible:ring-offset-card"
+      className="m-0 min-w-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-4 focus-visible:ring-offset-card"
     >
       {frame}
       <figcaption className="flex items-center gap-1 pt-1.5">
         <span
-          className="min-w-0 flex-1 truncate font-medium text-[0.8125rem] leading-5"
+          className="min-w-0 flex-1 truncate font-semibold text-sm"
           title={item.title ?? undefined}
         >
           {name}
@@ -271,7 +271,7 @@ export function Strip({ items, label }: { items: readonly Item[]; label: string 
           aria-label="Scroll back"
           tabIndex={-1}
           onClick={() => page(-1)}
-          className="glass absolute top-[calc(50%-1.5rem)] -left-2 rounded-full max-sm:hidden"
+          className="absolute top-[calc(50%-1.5rem)] -left-2 border bg-popover shadow-md max-sm:hidden"
         >
           <ChevronLeft aria-hidden="true" />
         </Button>
@@ -283,7 +283,7 @@ export function Strip({ items, label }: { items: readonly Item[]; label: string 
           aria-label="Scroll on"
           tabIndex={-1}
           onClick={() => page(1)}
-          className="glass absolute top-[calc(50%-1.5rem)] -right-2 rounded-full max-sm:hidden"
+          className="absolute top-[calc(50%-1.5rem)] -right-2 border bg-popover shadow-md max-sm:hidden"
         >
           <ChevronRight aria-hidden="true" />
         </Button>
@@ -320,7 +320,7 @@ export function ItemChip({ item }: { item: Item }) {
       data-kind={item.kind}
       data-tile=""
       tabIndex={-1}
-      className="m-0 flex h-10 min-w-0 max-w-full items-center gap-2 rounded-full bg-fill pr-1 pl-3 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+      className="m-0 flex h-8 min-w-0 max-w-full items-center gap-2 rounded-md border pr-1 pl-2.5 pointer-coarse:h-11 outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <KindIcon group={groupOf(item.kind)} className="size-3.5 shrink-0 text-muted-foreground" />
       {href ? (
@@ -329,13 +329,13 @@ export function ItemChip({ item }: { item: Item }) {
           {...(item.kind === 'link'
             ? { target: '_blank', rel: 'noopener noreferrer' }
             : { download: true })}
-          className="min-w-0 truncate rounded-sm font-medium text-foreground text-sm no-underline outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
+          className="min-w-0 truncate rounded-sm font-semibold text-foreground text-sm no-underline outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
           title={item.caption ?? item.title ?? undefined}
         >
           {name}
         </a>
       ) : (
-        <span className="min-w-0 truncate font-medium text-sm">{name}</span>
+        <span className="min-w-0 truncate font-semibold text-sm">{name}</span>
       )}
       <span className="shrink-0 text-muted-foreground text-xs max-sm:hidden">{fine}</span>
       <ItemActions item={item} />

@@ -78,16 +78,17 @@ function List({
   onRun: (action: SavedAction) => void;
 }) {
   const now = useNow();
-  if (actions.length === 0) return <p className="text-muted-foreground">{SAVED_ACTIONS.empty}</p>;
+  if (actions.length === 0)
+    return <p className="py-1 pl-3 text-muted-foreground">{SAVED_ACTIONS.empty}</p>;
   return (
-    <ul className="divide-y">
+    <ul>
       {actions.map((action) => (
         <li
           key={action.id}
           data-saved-action={action.id}
-          className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-2.5"
+          className="flex min-h-11 flex-wrap items-center justify-between gap-x-6 gap-y-2 py-1 pr-1 pl-3"
         >
-          <div className="grid min-w-0 flex-[1_1_16rem] gap-0.5">
+          <div className="grid min-w-0 flex-[1_1_16rem]">
             <p className="break-words">{action.name}</p>
             <p className="break-words text-muted-foreground text-xs">
               {[
@@ -139,22 +140,19 @@ function Examples({
   if (starters.length === 0) return null;
   return (
     <Collapsible>
-      <CollapsibleTrigger className="group flex min-h-9 items-center gap-1.5 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+      <CollapsibleTrigger className="group flex min-h-(--row-h) items-center gap-1.5 rounded-sm pl-3 text-muted-foreground text-xs outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11">
         {SAVED_ACTIONS.examples}
-        <ChevronDown
-          aria-hidden="true"
-          className="size-4 transition-transform group-data-[state=open]:rotate-180"
-        />
+        <ChevronDown aria-hidden="true" className="size-3.5 group-data-[state=open]:rotate-180" />
       </CollapsibleTrigger>
       <CollapsibleContent className="grid gap-1">
-        <p className="text-muted-foreground text-xs">{SAVED_ACTIONS.examplesAbout}</p>
-        <ul className="divide-y">
+        <p className="pl-3 text-muted-foreground text-xs">{SAVED_ACTIONS.examplesAbout}</p>
+        <ul>
           {starters.map((draft) => (
             <li
               key={draft.name}
-              className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-2"
+              className="flex min-h-11 flex-wrap items-center justify-between gap-x-6 gap-y-2 py-1 pr-1 pl-3"
             >
-              <div className="grid min-w-0 flex-[1_1_16rem] gap-0.5">
+              <div className="grid min-w-0 flex-[1_1_16rem]">
                 <p className="break-words">{draft.name}</p>
                 <p className="break-words text-muted-foreground text-xs">
                   {SAVED_KINDS[draft.kind].name} · {draft.about}
@@ -186,12 +184,12 @@ export function SavedActions() {
     <section
       aria-label={SAVED_ACTIONS.title}
       data-saved-actions=""
-      className="grid gap-3 px-5 py-4 text-sm"
+      className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-1 text-sm"
     >
-      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
-        <div className="grid flex-[1_1_16rem] gap-1">
-          <h3 className="font-medium">{SAVED_ACTIONS.title}</h3>
-          <p className="text-muted-foreground">{SAVED_ACTIONS.about}</p>
+      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2 pr-1">
+        <div className="min-w-0 max-w-[70ch] flex-[1_1_16rem]">
+          <h3 className="font-semibold text-muted-foreground text-xs">{SAVED_ACTIONS.title}</h3>
+          <p className="text-muted-foreground text-xs">{SAVED_ACTIONS.about}</p>
         </div>
         <Button
           size="sm"
@@ -201,9 +199,11 @@ export function SavedActions() {
           {SAVED_ACTIONS.add}
         </Button>
       </div>
-      {data.note && <p className="text-muted-foreground">{data.note}</p>}
-      <List data={data} onEdit={setEditing} onRun={setRunning} />
-      <Examples data={data} onEdit={setEditing} />
+      <div className="min-w-0 border-t pt-1">
+        {data.note && <p className="py-1 pl-3 text-muted-foreground text-xs">{data.note}</p>}
+        <List data={data} onEdit={setEditing} onRun={setRunning} />
+        <Examples data={data} onEdit={setEditing} />
+      </div>
       {editing && (
         <SavedActionEditor
           {...editing}

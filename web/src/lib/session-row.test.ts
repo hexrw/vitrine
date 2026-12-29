@@ -1,23 +1,26 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { SETTINGS } from '@shared/settings-registry';
-import type { HostedSession } from '@shared/types';
+import type { HostedSession, SessionsNowResponse, TodoDialog } from '@shared/types';
 import { CONTEXT_INK, type ContextStep } from './context';
-import { contrast, deltaE, over, parseColour, type Rgb } from './contrast';
+import { contrast, over, parseColour, type Rgb } from './contrast';
 import { CONTEXT } from './glossary-context';
 import { LIFECYCLE } from './glossary-terminal';
 import {
+  asksNow,
+  doesNow,
   type FactWords,
   factTone,
   factWords,
-  ROW_FACTS,
-  type RowShade,
+  quietLine,
+  ROW_LOOK,
   type RowWorld,
   rowDetails,
+  rowFailed,
   rowLine,
   rowLook,
-  rowShade,
-  shownFacts,
+  rowWarning,
+  secondLine,
 } from './session-row';
 
 const NOW = 1_800_000_000_000;
@@ -57,23 +60,174 @@ const hosted = (over: Partial<HostedSession> = {}): HostedSession => ({
   ...over,
 });
 
-describe('rowShade', () => {
-  test('what runs here is shaded by its state; what does not, never', () => {
-    const shades = [
-      hosted({ state: 'running', status: 'waiting' }),
-      hosted({ state: 'running', status: 'busy' }),
-      hosted({ state: 'running', status: null }),
-      hosted({ state: 'running', status: 'idle' }),
-      hosted({ state: 'sleeping' }),
-      hosted({ state: 'exited', exitReason: 'stopped', exitedAt: NOW }),
-      hosted({ state: 'sleeping', archivedAt: NOW, archivedWhy: 'owner' }),
-      hosted({ state: 'sleeping', liveElsewhere: true }),
-    ].map(rowShade);
-    expect(shades).toEqual(['needs', 'working', 'working', 'idle', null, null, null, null]);
+describe('secondLine: only a session with something to say has one', () => {
+  const line = (over: Partial<HostedSession>, doing: string | null = null) => {
+    const s = hosted(over);
+    const said = rowLine(s, doing ? { words: doing, browser: false } : null, true, NOW);
+    return secondLine(s, said, NOW);
+  };
+
+  test('idle, asleep, stopped by the owner, archived: none', () => {
+    for (const quiet of [
+      { state: 'running', status: 'idle' },
+      { state: 'sleeping' },
+      { state: 'exited', exitReason: 'stopped', exitedAt: NOW },
+      { state: 'sleeping', archivedAt: NOW, archivedWhy: 'owner' },
+    ] as const) {
+      expect(line(quiet)).toBeNull();
+    }
+  });
+
+  test('what asks says so in the waiting ink; what works, what it does now', () => {
+    expect(line({ state: 'running', status: 'waiting' })).toMatchObject({ tone: 'waiting' });
+    expect(line({ state: 'running', status: 'busy' }, 'Runs bun test')).toEqual({
+      text: 'Runs bun test',
+      tone: 'plain',
+    });
+    // With nothing known of it yet the line stays, so the row keeps its height.
+    expect(line({ state: 'running', status: 'busy' })).toEqual({ text: 'Working', tone: 'plain' });
+    expect(line({ state: 'sleeping', liveElsewhere: true })?.text).toMatch(/elsewhere/i);
+  });
+
+  test('stopped with an error: why, for a day, then it is quiet', () => {
+    const crashed = { state: 'exited', exitReason: 'crashed', exitCode: 1 } as const;
+    // The mark is red; its words are muted, as every line's that does not wait on the owner.
+    expect(line({ ...crashed, exitedAt: NOW - HOUR })).toEqual({
+      text: 'Crashed, code 1',
+      tone: 'plain',
+    });
+    expect(rowFailed(hosted({ ...crashed, exitedAt: NOW - HOUR }), NOW)).toBe(true);
+    expect(line({ ...crashed, exitedAt: NOW - 25 * HOUR })).toBeNull();
+  });
+
+  test('what it asks stands in place of its state, once its dialog is known', () => {
+    const s = hosted({ state: 'running', status: 'waiting', waitingFor: 'permission prompt' });
+    const said = rowLine(s, null, true, NOW);
+    expect(secondLine(s, said, NOW)?.text).toBe('Asking now · permission prompt');
+    expect(secondLine(s, said, NOW, 'Run bun test?')).toEqual({
+      text: 'Run bun test?',
+      tone: 'waiting',
+    });
+  });
+
+  test('a wake-up that is due, and a turn a restart cut off: said without the word Idle', () => {
+    const due = (at: number) =>
+      line({
+        state: 'running',
+        status: 'idle',
+        wakeUps: [
+          { id: 'w-1', at, as: 'same', state: 'active', note: 'Check the deploy' },
+        ] as unknown as HostedSession['wakeUps'],
+      });
+    expect(due(NOW + HOUR)).toBeNull();
+    expect(due(NOW - HOUR)).toEqual({ text: 'Wake-up due: Check the deploy', tone: 'plain' });
+    const cut = { state: 'running', status: 'idle', restartResumedAt: NOW, cutBusy: true } as const;
+    expect(line(cut)).toEqual({ text: LIFECYCLE.interrupted, tone: 'plain' });
+  });
+
+  test('no second line, and no line of a comfortable list, says Idle or Sleeping', () => {
+    for (const quiet of [
+      { state: 'running', status: 'idle' },
+      { state: 'sleeping', sleptWhy: 'idle', sleptAt: NOW - 7 * HOUR },
+    ] as const) {
+      expect(quietLine(hosted(quiet), true, NOW)).not.toMatch(/^(Idle|Sleeping)/);
+    }
+    expect(quietLine(hosted({ state: 'running', status: 'idle' }), true, NOW)).toBe('shop-coupon');
+    // The folder only repeats the project: the project, so that the line is never empty.
+    const same = hosted({ state: 'running', status: 'idle', cwd: '/Users/me/Work/shop' });
+    expect(quietLine(same, true, NOW)).toBe('shop');
+    expect(quietLine(hosted({ sleptWhy: 'idle', sleptAt: NOW - 7 * HOUR }), true, NOW)).toBe(
+      'Slept after 6 h idle · 7h ago · shop-coupon',
+    );
   });
 });
 
-describe('rowLine: the state in words first, so no state rests on the shade alone', () => {
+describe('what a session does and asks, in the chat’s verbs', () => {
+  const doing = (name: string, target: string | null, over: Record<string, unknown> = {}) =>
+    doesNow(
+      {
+        now: NOW,
+        sessions: {
+          c: {
+            call: { name, target, state: 'running', at: NOW, endAt: null, browser: false, ...over },
+            browserAt: null,
+            browserRunning: false,
+          },
+        },
+      } as SessionsNowResponse,
+      'c',
+    );
+
+  test('a command, a file by its name, a search', () => {
+    expect(doing('Bash', 'bun test')).toBe('Runs bun test');
+    expect(doing('Bash', 'cd /Users/me/Work/shop && bun test')).toBe('Runs bun test');
+    expect(doing('Bash', "cd '/Users/me/My Work' && ls")).toBe('Runs ls');
+    expect(doing('Edit', '/Users/me/Work/shop/src/cart.ts')).toBe('Edits cart.ts');
+    expect(doing('Grep', 'discount')).toBe('Searches for discount');
+  });
+
+  test('a word where the call names nothing, or has no verb; nothing between calls', () => {
+    expect(doing('Bash', null)).toBe('Running a command');
+    expect(doing('mcp__tracker__get_issue', 'PRJ-1')).toBe('Using a tool');
+    expect(doing('toString', 'x')).toBe('Using a tool');
+    expect(doing('mcp__browser__click', 'Pay', { browser: true })).toBe('Using a browser');
+    expect(doing('Bash', 'ls', { state: 'done', endAt: NOW - HOUR })).toBeNull();
+    expect(doesNow(undefined, 'c')).toBeNull();
+  });
+
+  test('what it asks: the question itself, a permission as a question', () => {
+    const dialog = (over: Partial<TodoDialog>) =>
+      asksNow({
+        session: { id: 'c' },
+        kind: 'permission',
+        waitingFor: 'permission prompt',
+        asking: null,
+        tool: null,
+        action: null,
+        since: NOW,
+        ...over,
+      } as TodoDialog);
+    expect(dialog({ tool: 'Bash', action: 'docker compose up -d queue' })).toBe(
+      'Run docker compose up -d queue?',
+    );
+    expect(dialog({ tool: 'Write', action: '/Users/me/Work/shop/todo.md' })).toBe('Write todo.md?');
+    expect(dialog({ tool: 'mcp__mail__send', action: 'the report' })).toBe(
+      'Allow mcp__mail__send: the report?',
+    );
+    const asking = {
+      questions: [{ question: 'Where should drafts be left out?' }],
+    } as unknown as TodoDialog['asking'];
+    expect(dialog({ kind: 'question', asking })).toBe('Where should drafts be left out?');
+    // Its state says as much then.
+    for (const none of [{}, { tool: 'Bash' }, { kind: 'other' }] as const) {
+      expect(dialog(none)).toBeNull();
+    }
+    expect(asksNow(undefined)).toBeNull();
+  });
+});
+
+describe('the marks: states told apart by shape, not by colour or a fill', () => {
+  test('each state of a hosted session and each status draws a shape of its own', () => {
+    for (const [file, states] of [
+      ['../features/terminal/state-mark.tsx', 5],
+      ['../components/status-dot.tsx', 4],
+    ] as const) {
+      const code = readFileSync(new URL(file, import.meta.url), 'utf8');
+      const table = code.slice(code.indexOf('const SHAPE'), code.indexOf('};'));
+      const shapes = [...table.matchAll(/: '([a-z]+)',/g)].map((m) => m[1]);
+      expect(shapes).toHaveLength(states);
+      expect(new Set(shapes).size).toBe(states);
+    }
+  });
+
+  test('a row has a fill only while it is hovered, open or chosen', () => {
+    expect(rowLook(false, false)).toBe('hover:bg-fill');
+    expect(rowLook(true, false)).toBe('bg-fill-strong');
+    expect(rowLook(true, true)).toBe('bg-tint');
+  });
+});
+
+describe('rowLine: the state in words first, so no state rests on its mark alone', () => {
   const line = (over: Partial<HostedSession>, doing: { words: string | null } | null = null) =>
     rowLine(hosted(over), doing ? { ...doing, browser: false } : null, true, NOW).text;
 
@@ -130,7 +284,7 @@ describe('rowLine: the state in words first, so no state rests on the shade alon
   });
 });
 
-describe('the facts of line 2', () => {
+describe('the one warning before the age', () => {
   const MIN = 60_000;
   const world = (over: Partial<RowWorld> = {}): RowWorld => ({
     now: NOW,
@@ -144,66 +298,62 @@ describe('the facts of line 2', () => {
   const context = (tokens: number) =>
     ({ tokens, window: 1_000_000, at: NOW }) as HostedSession['context'];
   const heavy = { step: 1, factor: 4.2 } as HostedSession['heavy'];
-  const shown = (
-    over: Partial<HostedSession>,
-    w: Partial<RowWorld> = {},
-    view = { byProject: true, byCache: false },
-  ) => {
+  const shown = (over: Partial<HostedSession>, w: Partial<RowWorld> = {}, byCache = false) => {
     const s = hosted(over);
-    return shownFacts(s, factWords(s, world(w)), world(w), view);
+    return rowWarning(s, factWords(s, world(w)), world(w), byCache);
   };
   const IDLE = { state: 'running', status: 'idle' } as const;
 
   test('at rest none: a cache alive or expired and a context below the reminder stay off', () => {
-    expect(shown({ ...IDLE, cache: cache(40 * MIN), context: context(300_000) })).toEqual([]);
-    expect(shown({ cache: cache(-HOUR), context: context(590_000) })).toEqual([]);
+    expect(shown({ ...IDLE, cache: cache(40 * MIN), context: context(300_000) })).toBeNull();
+    expect(shown({ cache: cache(-HOUR), context: context(590_000) })).toBeNull();
   });
 
-  test('past a limit they show: the cache in its last ten minutes, the context from the reminder', () => {
-    expect(shown({ ...IDLE, cache: cache(8 * MIN), context: context(610_000) })).toEqual([
-      'cache',
-      'context',
-    ]);
-    expect(shown({ ...IDLE, context: context(300_000) }, { remindAt: 25 })).toEqual(['context']);
+  test('past a limit it shows: the cache in its last ten minutes, the context from the reminder', () => {
+    expect(shown({ ...IDLE, cache: cache(8 * MIN) })).toBe('cache');
+    expect(shown({ ...IDLE, context: context(610_000) })).toBe('context');
+    expect(shown({ ...IDLE, context: context(300_000) }, { remindAt: 25 })).toBe('context');
+    expect(shown({ ...IDLE, heavy })).toBe('heavy');
   });
 
-  test('two at most, picked by the state', () => {
-    const all = { cache: cache(8 * MIN), context: context(700_000), heavy, answersWaiting: 2 };
-    const holds: Partial<RowWorld> = {
+  test('of several the one that matters in its state', () => {
+    const all = { cache: cache(8 * MIN), context: context(700_000), heavy };
+    expect(shown({ ...all, state: 'running', status: 'waiting' })).toBe('cache');
+    expect(shown({ ...all, state: 'running', status: 'busy' })).toBe('heavy');
+    expect(shown({ ...all, ...IDLE })).toBe('cache');
+  });
+
+  test('nothing else takes its place: the slot, answers kept, notices are in the details', () => {
+    const over = { ...IDLE, answersWaiting: 2 };
+    const w: Partial<RowWorld> = {
       slot: { role: 'holds' },
       marks: ['Goal: ship it'],
       inbox: { unread: 3, warning: false },
     };
-    expect(shown({ ...all, state: 'running', status: 'waiting' }, holds)).toEqual([
-      'cache',
-      'heavy',
-    ]);
-    expect(shown({ ...all, state: 'running', status: 'busy' }, holds)).toEqual(['slot', 'heavy']);
-    expect(shown({ ...all, ...IDLE }, holds)).toEqual(['cache', 'answers']);
-    expect(shown(all, holds)).toHaveLength(ROW_FACTS);
+    expect(shown(over, w)).toBeNull();
+    const s = hosted(over);
+    const known = factWords(s, world(w));
+    const details = rowDetails(s, known, { words: null, browser: true }, true, NOW);
+    for (const words of [known.slot, known.answers, known.marks, known.inbox, 'Using a browser']) {
+      expect(details).toContain(words ?? '');
+    }
   });
 
-  test('what it scheduled for itself takes no fact’s place: it has a line of its own', () => {
+  test('what it scheduled for itself has a line of its own, and its words in the details', () => {
     const asked = { id: 's1', action: 'sleep', why: null, at: NOW } as HostedSession['selfControl'];
     const over = { state: 'running', status: 'busy', selfControl: asked } as const;
-    expect(shown(over)).toEqual([]);
+    expect(shown(over)).toBeNull();
     const s = hosted(over);
     const known = factWords(s, world({}));
     expect(known.self).toBeTruthy();
     expect(rowDetails(s, known, null, true, NOW)).toContain(known.self ?? '');
   });
 
-  test('the project named on the line counts as one', () => {
-    const over = { ...IDLE, cache: cache(8 * MIN), context: context(700_000) };
-    expect(shown(over, {}, { byProject: false, byCache: false })).toEqual(['cache']);
-  });
-
-  test('ordered by cache, every row shows its own first, whatever its state', () => {
-    const view = { byProject: true, byCache: true };
-    expect(shown({ cache: cache(-HOUR) }, {}, view)).toEqual(['cache']);
+  test('ordered by cache, every row shows its own, whatever its state', () => {
+    expect(shown({ cache: cache(-HOUR) }, {}, true)).toBe('cache');
     const busy = { state: 'running', status: 'busy', cache: cache(40 * MIN), heavy } as const;
-    expect(shown(busy, { slot: { role: 'holds' } }, view)).toEqual(['cache', 'slot']);
-    expect(shown({}, {}, view)).toEqual([]);
+    expect(shown(busy, {}, true)).toBe('cache');
+    expect(shown({ heavy }, {}, true)).toBeNull();
   });
 
   test('what the row leaves out is in its details, in words', () => {
@@ -250,14 +400,6 @@ describe('factTone: the warning colours are for a session that runs or is about 
   });
 });
 
-describe('the list’s type', () => {
-  test('nothing in a row is under 12 px, at either size of the list', () => {
-    const sizes = [...APP_CSS.matchAll(/--list-(?:title|line|count|heading)-size: ([\d.]+)rem;/g)];
-    expect(sizes.length).toBeGreaterThanOrEqual(8);
-    for (const [rule, rem] of sizes) expect(Number(rem) * 16, rule).toBeGreaterThanOrEqual(12);
-  });
-});
-
 // ---------------------------------------------------------------- the rows' colours
 
 const APP_CSS = readFileSync(new URL('../styles/app.css', import.meta.url), 'utf8');
@@ -287,84 +429,60 @@ const PALETTES = [':root', ':root.dark'].flatMap((scheme) =>
   }),
 );
 
-/** The colour a class paints with (`bg-busy-wash`, `bg-fill/60`, `text-destructive`) over `under`. */
+/** The colour a class paints with (`bg-fill-strong`, `text-destructive`) over `under`. */
 function paint(t: Record<string, string>, name: string, under: Rgb): Rgb {
-  const m = /^(?:bg|text)-([a-z-]+?)(?:\/(\d+))?$/.exec(name);
-  const value = m ? t[`--${m[1]}`] : undefined;
-  if (!m || !value) throw new Error(`no token for ${name}`);
+  const value = t[name.replace(/^(?:hover:)?(?:bg|text)-/, '--')];
+  if (!value) throw new Error(`no token for ${name}`);
   const { rgb, alpha } = parseColour(value);
-  return over(rgb, alpha * (m[2] ? Number(m[2]) / 100 : 1), under);
+  return over(rgb, alpha, under);
 }
 
-/** What lies behind a row's line 2 (the list is a card): at rest and under the pointer. */
-function behind(t: Record<string, string>, look: string[]): { rest: Rgb; hover: Rgb } {
-  const card = paint(t, 'bg-card', [0, 0, 0]);
-  const names = look.join(' ').split(/\s+/);
-  const rest = names.filter((n) => n.startsWith('bg-')).at(-1);
-  const hover =
-    names
-      .filter((n) => n.startsWith('hover:bg-'))
-      .map((n) => n.slice('hover:'.length))
-      .at(-1) ?? rest;
-  return {
-    rest: rest ? paint(t, rest, card) : card,
-    hover: hover ? paint(t, hover, card) : card,
-  };
-}
-
-const SHADES: RowShade[] = [null, 'needs', 'working', 'idle'];
 const STEPS = Object.keys(CONTEXT_INK) as ContextStep[];
 
 describe('the rows’ colours, light and dark, with every accent', () => {
-  test('every step of the context meter holds 4.5:1 on every row look, at rest and hovered', () => {
+  /** What lies behind a row's facts: the frame (a desk's list) or the page (a phone's). */
+  const grounds = (t: Record<string, string>): [string, Rgb][] =>
+    (['--glass', '--background'] as const).flatMap((surface) => {
+      const under = parseColour(t[surface] ?? '').rgb;
+      return [
+        [`at rest on ${surface}`, under] as [string, Rgb],
+        ...Object.entries(ROW_LOOK).map(([look, name]): [string, Rgb] => [
+          `${look} on ${surface}`,
+          paint(t, name, under),
+        ]),
+      ];
+    });
+
+  test('every step of the context meter, the words and the facts hold 4.5:1 on every row', () => {
     const below: string[] = [];
     for (const { name, t } of PALETTES) {
-      for (const shade of SHADES) {
-        for (const [open, chosen] of [
-          [false, false],
-          [true, false],
-          [false, true],
-          [true, true],
-        ] as const) {
-          const bg = behind(t, rowLook(shade, open, chosen));
-          for (const step of STEPS) {
-            for (const [how, under] of [
-              ['rest', bg.rest],
-              ['hovered', bg.hover],
-            ] as const) {
-              const ratio = contrast(paint(t, CONTEXT_INK[step], under), under);
-              const row = `${shade ?? 'plain'}${open ? ', open' : ''}${chosen ? ', chosen' : ''}`;
-              if (ratio < 4.5)
-                below.push(`${name}: ${step} on ${row}, ${how}: ${ratio.toFixed(2)}`);
-            }
-          }
+      for (const [row, under] of grounds(t)) {
+        for (const ink of [
+          ...STEPS.map((step) => CONTEXT_INK[step]),
+          'text-foreground',
+          'text-muted-foreground',
+          'text-waiting-ink',
+          'text-destructive',
+        ]) {
+          const ratio = contrast(paint(t, ink, under), under);
+          if (ratio < 4.5) below.push(`${name}: ${ink}, ${row}: ${ratio.toFixed(2)}`);
         }
       }
     }
     expect(below).toEqual([]);
   });
 
-  test('a running row is told from a hovered one at a glance: no look is within ΔE 6 of another', () => {
-    const near: string[] = [];
-    for (const { name, t } of PALETTES.filter((p) => p.name.endsWith(', blue'))) {
-      const looks = SHADES.map((shade) => ({
-        shade: shade ?? 'plain',
-        ...behind(t, rowLook(shade, false, false)),
-      }));
-      for (const a of looks) {
-        for (const b of looks) {
-          if (a === b) continue;
-          for (const [how, colour] of [
-            ['rest', a.rest],
-            ['hovered', a.hover],
-          ] as const) {
-            const d = deltaE(colour, b.rest);
-            if (d < 6) near.push(`${name}: ${a.shade} ${how} vs ${b.shade}: ΔE ${d.toFixed(1)}`);
-          }
+  test('every mark holds 3:1 on every row', () => {
+    const below: string[] = [];
+    for (const { name, t } of PALETTES) {
+      for (const [row, under] of grounds(t)) {
+        for (const mark of ['bg-mark-waiting', 'bg-mark-busy', 'bg-mark-quiet']) {
+          const ratio = contrast(paint(t, mark, under), under);
+          if (ratio < 3) below.push(`${name}: ${mark}, ${row}: ${ratio.toFixed(2)}`);
         }
       }
     }
-    expect(near).toEqual([]);
+    expect(below).toEqual([]);
   });
 });
 

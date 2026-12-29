@@ -6,14 +6,15 @@ import { projectsQuery, settingsQuery } from '@/api/queries';
 import { EmptyLine } from '@/components/empty-state';
 import { IconMark } from '@/components/icon-mark';
 import { PageFrame, PageTitle } from '@/components/page-frame';
+import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { ago } from '@/lib/format';
-import { EMPTY } from '@/lib/glossary';
+import { EMPTY, SESSIONS_PAGE } from '@/lib/glossary';
 import { cn } from '@/lib/utils';
 
-const NUM = 'px-3 py-2.5 text-right tabular-nums whitespace-nowrap';
+const NUM = 'px-3 text-right font-mono text-xs tabular-nums whitespace-nowrap';
 
 /** Where the project lives: owner/repo on its forge, or the folder it is in. */
 export function projectPlace(p: Pick<ProjectSummary, 'repoPath' | 'forgeHost' | 'roots'>): string {
@@ -30,59 +31,72 @@ export function ProjectsPage() {
   const hidden = new Set(useQuery(settingsQuery).data?.settings.hiddenProjects ?? []);
   const projects = data?.projects ?? [];
   return (
-    <PageFrame crumb="Projects" underBoard={false}>
+    <PageFrame
+      crumb="Projects"
+      underBoard={false}
+      count={projects.length > 0 ? projects.length : undefined}
+    >
       <PageTitle>Projects</PageTitle>
-      <p className="mt-1 text-muted-foreground">
-        Each repository or folder sessions ran in, with what they worked on.
-      </p>
       {!data ? (
-        <div
-          role="status"
-          aria-label="Loading the projects"
-          className="mt-6 grid gap-px overflow-hidden rounded-2xl"
-        >
+        <div role="status" aria-label="Loading the projects" className="grid gap-1">
           {[0, 1, 2, 3].map((i) => (
-            <Skeleton key={i} className="h-12 rounded-none" />
+            <Skeleton key={i} className="h-(--row-two-h)" />
           ))}
         </div>
       ) : projects.length === 0 ? (
-        <EmptyLine icon={FolderKanban} className="mt-6">
+        <EmptyLine
+          icon={FolderKanban}
+          action={
+            <Button asChild variant="outline" size="sm" className="no-underline">
+              <Link to="/sessions/{-$id}" params={{ id: undefined }}>
+                {SESSIONS_PAGE}
+              </Link>
+            </Button>
+          }
+        >
           {EMPTY.projects}
         </EmptyLine>
       ) : (
-        <div className="card mt-6 overflow-x-auto">
-          <table className="w-full min-w-[40rem] text-sm">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[40rem] text-sm phone:min-w-0">
             <caption className="sr-only">Projects</caption>
             <thead>
-              <tr className="text-muted-foreground text-xs">
-                <th scope="col" className="w-2/5 px-4 pt-3 pb-2 text-left font-normal">
+              <tr className="h-7 border-b text-muted-foreground text-xs">
+                <th scope="col" className="w-2/5 px-1 text-left font-normal">
                   Project
                 </th>
-                <th scope="col" className="px-3 pt-3 pb-2 text-right font-normal">
+                <th scope="col" className="px-3 text-right font-normal">
                   Sessions
                 </th>
-                <th scope="col" className="px-3 pt-3 pb-2 text-right font-normal">
+                <th scope="col" className="px-3 text-right phone:hidden font-normal">
                   Not ended
                 </th>
-                <th scope="col" className="px-3 pt-3 pb-2 text-right font-normal">
+                <th scope="col" className="px-3 text-right phone:hidden font-normal">
                   Tickets
                 </th>
-                <th scope="col" className="px-3 pt-3 pb-2 text-right font-normal">
+                <th scope="col" className="px-3 text-right phone:hidden font-normal">
                   Pull requests
                 </th>
-                <th scope="col" className="px-4 pt-3 pb-2 text-right font-normal">
+                <th scope="col" className="px-1 text-right font-normal">
                   Active
                 </th>
               </tr>
             </thead>
             <tbody>
               {projects.map((p) => (
-                <tr key={p.id} className={cn('border-t', hidden.has(p.id) && 'opacity-60')}>
-                  <th scope="row" className="max-w-0 px-4 py-2.5 text-left font-normal">
+                <tr
+                  key={p.id}
+                  className={cn(
+                    'h-(--row-two-h) hover:bg-fill',
+                    hidden.has(p.id) && 'text-muted-foreground',
+                  )}
+                >
+                  <th scope="row" className="max-w-0 px-1 text-left font-normal">
                     <Link
                       to="/p/$id"
                       params={{ id: p.id }}
-                      className="inline-flex max-w-full items-center gap-2 font-medium text-foreground no-underline hover:underline"
+                      data-touch=""
+                      className="inline-flex max-w-full items-center gap-2 text-inherit no-underline hover:underline"
                     >
                       <IconMark icon={p.icon} label={p.name} seed={p.name} size="xs" />
                       <span className="truncate">{p.name}</span>
@@ -93,19 +107,16 @@ export function ProjectsPage() {
                     </span>
                   </th>
                   <td className={NUM}>{p.sessions}</td>
-                  <td className={NUM}>
+                  <td className={cn(NUM, 'phone:hidden')}>
                     {p.liveSessions > 0 ? (
-                      <span className="inline-flex items-center gap-1.5">
-                        <span aria-hidden="true" className="size-1.5 rounded-full bg-busy" />
-                        {p.liveSessions}
-                      </span>
+                      p.liveSessions
                     ) : (
                       <span className="text-muted-foreground">0</span>
                     )}
                   </td>
-                  <td className={NUM}>{p.workItems}</td>
-                  <td className={NUM}>{p.pullRequests}</td>
-                  <td className="whitespace-nowrap px-4 py-2.5 text-right text-muted-foreground">
+                  <td className={cn(NUM, 'phone:hidden')}>{p.workItems}</td>
+                  <td className={cn(NUM, 'phone:hidden')}>{p.pullRequests}</td>
+                  <td className="fact whitespace-nowrap px-1 text-right">
                     {p.lastActiveAt ? ago(p.lastActiveAt, now) : '–'}
                   </td>
                 </tr>

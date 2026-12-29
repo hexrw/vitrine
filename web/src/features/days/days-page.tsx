@@ -394,11 +394,7 @@ function DaySection({ day, today }: { day: Day; today: string }) {
   return (
     <section aria-labelledby={`day-${day.day}`} className="mt-8 first:mt-6">
       <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h2
-          id={`day-${day.day}`}
-          tabIndex={-1}
-          className="scroll-mt-20 font-semibold text-[1.0625rem] tracking-[-0.015em] outline-none"
-        >
+        <h2 id={`day-${day.day}`} tabIndex={-1} className="scroll-mt-20 type-section outline-none">
           {title}
         </h2>
         {title !== long && <span className="text-muted-foreground text-sm">{long}</span>}

@@ -75,6 +75,15 @@ export function stateWords(w: WakeUpView, now: number, schedulerOn = true): stri
   return null;
 }
 
+/**
+ * A wake-up of the session's that is due or held, in words with its note, as its row's second line
+ * says it; null while none is.
+ */
+export function dueWakeUp(s: Pick<HostedSession, 'wakeUps'>, now: number): string | null {
+  const due = wakeUpsOf(s).find((w) => w.state === 'held' || w.at <= now);
+  return due ? [stateWords(due, now), due.note].filter(Boolean).join(': ') : null;
+}
+
 /** What Wake now did. */
 export const wokenWords = (w: Pick<WakeUpView, 'as'>): string =>
   w.as === 'branch' ? WAKE_UP.wokenBranch : WAKE_UP.woken;

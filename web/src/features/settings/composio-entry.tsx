@@ -103,7 +103,7 @@ function KeyForm({
     >
       <div className="grid gap-3 sm:grid-cols-[1fr_12rem]">
         <div className="grid min-w-0 gap-1.5">
-          <Label htmlFor={ids.key} className="text-[0.8125rem]">
+          <Label htmlFor={ids.key} className="text-sm">
             {COMPOSIO.key}
           </Label>
           <Input
@@ -115,15 +115,15 @@ function KeyForm({
             placeholder={kept ? COMPOSIO.keyKept : COMPOSIO.keyPlaceholder}
             aria-invalid={refused ? true : undefined}
             onChange={(e) => setKey(e.target.value)}
-            className="h-8 bg-card"
+            className="h-8"
           />
         </div>
         <div className="grid min-w-0 gap-1.5">
-          <Label htmlFor={ids.region} className="text-[0.8125rem]">
+          <Label htmlFor={ids.region} className="text-sm">
             {COMPOSIO.region}
           </Label>
           <Select value={region} onValueChange={(v) => isComposioRegion(v) && setRegion(v)}>
-            <SelectTrigger id={ids.region} size="sm" className="w-full bg-card">
+            <SelectTrigger id={ids.region} size="sm" className="w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -288,7 +288,7 @@ export function ComposioEntry({
     </>
   );
   return (
-    <div className="grid gap-3 px-5 py-4" id="composio" data-composio={view.kind}>
+    <div className="grid gap-3 px-3 py-2" id="composio" data-composio={view.kind}>
       {body}
       <AlertDialog open={asking} onOpenChange={setAsking}>
         <AlertDialogContent>

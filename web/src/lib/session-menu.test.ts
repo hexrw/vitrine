@@ -53,6 +53,16 @@ const ids = (entries: readonly MenuEntry[]) => entries.map((e) => e.id);
 const entry = (entries: readonly MenuEntry[], id: string) =>
   entries.flatMap((e) => (e.sub ? [e, ...e.sub] : [e])).find((e) => e.id === id);
 
+describe('the way to a session’s notices', () => {
+  test('offered while the Inbox holds unread ones about it, with how many', () => {
+    const entry = (notices?: number) =>
+      sessionMenu(hosted(), ctx({ notices })).find((e) => e.id === 'notices')?.label;
+    expect(entry(3)).toBe('Its notifications, 3 unread');
+    expect(entry(0)).toBeUndefined();
+    expect(entry()).toBeUndefined();
+  });
+});
+
 describe('a row’s menu, by state', () => {
   test('running and idle: open and view, stop and Keep awake, organise with Copy, Remove last', () => {
     const menu = sessionMenu(hosted(), ctx());
@@ -68,6 +78,7 @@ describe('a row’s menu, by state', () => {
       'rename',
       'changeIcon',
       'remind',
+      'makeRoutine',
       'newHere',
       'branch',
       'ask',
@@ -851,12 +862,23 @@ describe('the session page’s menu (/s/$id)', () => {
     expect(menu[menu.findIndex((e) => e.id === 'changeIcon') + 1]?.id).toBe('remind');
   });
 
+  test('Make a routine from this… in both menus, disabled with why before its Claude session', () => {
+    const row = (s: HostedSession) => sessionMenu(s, ctx()).find((e) => e.id === 'makeRoutine');
+    expect(row(hosted())).toMatchObject({ label: 'Make a routine from this…', disabled: null });
+    expect(row(hosted({ claudeSessionId: null }))?.disabled).toBe(
+      'Its Claude session is not known yet',
+    );
+    const menu = pageMenu(page, { rename: false, resume: false });
+    expect(menu.find((e) => e.id === 'makeRoutine')?.label).toBe('Make a routine from this…');
+  });
+
   test('Carry on while a carry-on is held, before Archive, under the row’s name', () => {
     const menu = pageMenu(page, { rename: false, resume: false, carryOn: true });
     expect(menu.map((e) => e.id)).toEqual([
       'copyLink',
       'changeIcon',
       'remind',
+      'makeRoutine',
       'carryOn',
       'archive',
     ]);
@@ -867,7 +889,7 @@ describe('the session page’s menu (/s/$id)', () => {
   });
 
   test('Rename with its key where the page renames in place, the resume command where asked', () => {
-    expect(ids()).toEqual(['rename', 'copyLink', 'changeIcon', 'remind', 'archive']);
+    expect(ids()).toEqual(['rename', 'copyLink', 'changeIcon', 'remind', 'makeRoutine', 'archive']);
     expect(pageMenu(page, { rename: true, resume: false })[0]).toMatchObject({
       label: 'Rename',
       shortcut: 'session.rename',
@@ -877,6 +899,7 @@ describe('the session page’s menu (/s/$id)', () => {
       'copyLink',
       'changeIcon',
       'remind',
+      'makeRoutine',
       'archive',
     ]);
   });
@@ -895,7 +918,7 @@ describe('the session page’s menu (/s/$id)', () => {
 });
 
 describe('More, what is rarely needed', () => {
-  const rare = ['list', 'remind', 'newHere', 'choose'];
+  const rare = ['list', 'remind', 'makeRoutine', 'newHere', 'choose'];
   const states: [string, MenuEntry<BarAction>[]][] = [
     ['running', sessionMenu(hosted(), ctx())],
     ['open', sessionMenu(hosted({ status: 'busy' }), ctx({ open: true, list: 'shown' }))],

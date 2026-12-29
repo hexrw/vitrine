@@ -26,6 +26,7 @@ import type {
   SdkSendRequest,
   StartOptionsResponse,
 } from '../../src/shared/types.ts';
+import { openListFilters } from './column.ts';
 import { hostedHeaders, hostedSessions } from './hosted.ts';
 import { resetState } from './reset.ts';
 import { wholeAnswer } from './whole-answer.ts';
@@ -178,9 +179,9 @@ test('a session through the Agent SDK: its chat, its cards, Send now, and never 
     await expect(chat.locator('[data-chat-rows]')).toContainText('reply: read this first');
     await expect(chat.locator('[data-chat-rows]')).toContainText('reply: this one waits');
 
-    // Its mark in the list, and Show the terminal disabled with why in its menu.
+    // Its row's description says it, and Show the terminal is disabled with why in its menu.
     const row = page.locator(`[data-session-row="${id}"]`);
-    await expect(row.locator('[data-kind-mark]:visible')).toHaveAttribute('aria-label', KIND);
+    await expect(row.locator('[data-session-link]')).toHaveAccessibleDescription(new RegExp(KIND));
     await row.locator('[data-row-more]').click();
     await expect(page.getByRole('menuitem', { name: /Show the terminal/ })).toHaveAttribute(
       'aria-disabled',
@@ -419,8 +420,9 @@ test('the list’s Filters keep the sessions without a terminal', async ({ page 
     const other = ((await made.json()) as HostedSessionResponse).session.id;
     try {
       await expect(page.locator(`[data-session-row="${other}"]`)).toBeVisible();
-      await page.getByRole('button', { name: 'Filters', exact: true }).click();
+      await openListFilters(page);
       await page.getByRole('menuitemcheckbox', { name: /^Without a terminal/ }).click();
+      await page.keyboard.press('Escape');
       await page.keyboard.press('Escape');
       await expect(page.locator(`[data-session-row="${other}"]`)).toHaveCount(0);
       await expect(page.locator(`[data-session-row="${id}"]`)).toBeVisible();

@@ -44,7 +44,7 @@ export function SessionMenu({
       id={id}
       role="listbox"
       aria-label={label}
-      className="glass absolute bottom-full left-0 z-20 mb-2 max-h-72 w-[min(26rem,100%)] overflow-y-auto rounded-xl p-1 shadow-lg"
+      className="glass absolute bottom-full left-0 z-20 mb-2 max-h-72 w-[min(26rem,100%)] overflow-y-auto rounded-lg p-1 shadow-lg"
     >
       {matches.length === 0 ? (
         <p className="px-2 py-1.5 text-muted-foreground text-sm">{none}</p>
@@ -66,7 +66,7 @@ export function SessionMenu({
               i === active && 'bg-tint text-tint-ink',
             )}
           >
-            <span className="block truncate font-medium">{s.title}</span>
+            <span className="block truncate font-semibold">{s.title}</span>
             <span className="block truncate text-muted-foreground text-xs">
               {[s.project, s.state === 'running' ? (s.status ?? s.state) : s.state]
                 .filter(Boolean)
@@ -113,7 +113,7 @@ export function PickButton({ label, onPress }: { label: string; onPress: () => v
     <Button
       variant="ghost"
       size="icon"
-      className="size-10 shrink-0 rounded-xl"
+      className="my-[5px] size-8 shrink-0"
       aria-label={label}
       onClick={onPress}
     >

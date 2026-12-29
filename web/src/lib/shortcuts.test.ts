@@ -17,6 +17,7 @@ describe('the catalogue', () => {
       'terminals',
       'skills',
       'inbox',
+      'todo',
       'panel',
       'calendar',
       'routines',
@@ -37,6 +38,32 @@ describe('the catalogue', () => {
 });
 
 describe('bindingsFor', () => {
+  test('To do: g i from anywhere; on its page the keys of a list with its detail', () => {
+    const page = bindingsFor(['everywhere', 'todo']);
+    expect(page.get('g i')).toBe('goTodo');
+    for (const [key, id] of [
+      ['j', 'todo.next'],
+      ['k', 'todo.prev'],
+      ['Enter', 'todo.open'],
+      ['e', 'todo.close'],
+      ['d', 'todo.drop'],
+      ['l', 'todo.later'],
+      ['y', 'todo.default'],
+      ['o', 'todo.session'],
+      ['x', 'todo.select'],
+      ['z', 'todo.undo'],
+      ['v', 'todo.view'],
+      ['/', 'todo.find'],
+      ['f', 'todo.filters'],
+      ['.', 'todo.menu'],
+    ] as const) {
+      expect([key, page.get(key)]).toEqual([key, id]);
+    }
+    // The page answers the digits itself; elsewhere / searches everything.
+    expect(page.get('1')).toBeUndefined();
+    expect(bindingsFor(['everywhere']).get('/')).toBe('search');
+  });
+
   test('Routines: g r from anywhere; on its page c makes a new one', () => {
     const page = bindingsFor(['everywhere', 'routines']);
     expect(page.get('g r')).toBe('goRoutines');
@@ -81,11 +108,13 @@ describe('bindingsFor', () => {
     expect(page.has('Enter')).toBe(false);
   });
 
-  test('the Inbox: g n from anywhere; on its page j and k move, r reads, e dismisses, c clears the read, m mutes, o goes there', () => {
+  test('the Inbox: g n from anywhere; on its page j and k move, Enter and o open, r reads, e dismisses, z undoes, c clears the read, m mutes, v and u the views, f the filters, . the menu', () => {
     const page = bindingsFor(['everywhere', 'inbox']);
     expect(page.get('g n')).toBe('goInbox');
     expect(page.get('j')).toBe('inbox.next');
     expect(page.get('k')).toBe('inbox.prev');
+    expect(page.get('ArrowDown')).toBe('inbox.next');
+    expect(page.get('ArrowUp')).toBe('inbox.prev');
     expect(page.get('r')).toBe('inbox.read');
     expect(page.get('e')).toBe('inbox.dismiss');
     expect(page.get('c')).toBe('inbox.dismissRead');
@@ -93,8 +122,17 @@ describe('bindingsFor', () => {
     expect(page.get('m')).toBe('inbox.mute');
     expect(page.get('o')).toBe('inbox.go');
     expect(page.get('u')).toBe('inbox.unread');
-    // Enter belongs to the row's own button.
-    expect(page.has('Enter')).toBe(false);
+    expect(page.get('v')).toBe('inbox.view');
+    expect(page.get('f')).toBe('inbox.filters');
+    // Before the search page's own.
+    expect(page.get('/')).toBe('inbox.search');
+    expect(page.get('.')).toBe('inbox.menu');
+    expect(page.get('z')).toBe('inbox.undo');
+    expect(page.get('y')).toBe('inbox.act');
+    expect(page.get('q')).toBe('inbox.quiet');
+    expect(page.get('s')).toBe('inbox.muteSession');
+    // The current line's, wherever the focus is; a control with the focus keeps its own.
+    expect(page.get('Enter')).toBe('inbox.open');
   });
 
   test('r renames: on the session page and on Sessions, where the Inbox’s r reads', () => {
@@ -138,6 +176,31 @@ describe('bindingsFor', () => {
     expect(anywhere.get('g o')).toBe('goStorage');
     // On the board, / still finds a session on the board itself.
     expect(bindingsFor(['everywhere', 'board']).get('/')).toBe('board.search');
+  });
+
+  test('w, . and f work on every page, where the letter is not the page’s own', () => {
+    for (const scope of ['board', 'session', 'settings', 'skills'] as const) {
+      const page = bindingsFor(['everywhere', scope]);
+      expect(page.get('w')).toBe('nextNeeds');
+      expect(page.get('.')).toBe('lineMenu');
+      expect(page.get('f')).toBe('filters');
+    }
+    // The lists with a detail answer both themselves: the line's menu, the filters of their bar.
+    for (const scope of ['inbox', 'todo'] as const) {
+      const page = bindingsFor(['everywhere', scope]);
+      expect(page.get('w')).toBe('nextNeeds');
+      expect(page.get('.')).toBe(`${scope}.menu`);
+      expect(page.get('f')).toBe(`${scope}.filters`);
+    }
+    expect(bindingsFor(['everywhere', 'routines']).get('.')).toBe('routines.menu');
+    expect(bindingsFor(['everywhere', 'terminals']).get('f')).toBe('terminals.full');
+    expect(bindingsFor(['everywhere', 'calendar']).get('w')).toBe('calendar.week');
+    expect(bindingsFor(['everywhere', 'improvements']).get('w')).toBe('improvements.withdraw');
+    // The filters' key is listed on a page only while it has filters.
+    const filters = SHORTCUT_GROUPS.find((g) => g.scope === 'everywhere')?.shortcuts.find(
+      (s) => s.id === 'filters',
+    );
+    expect(filters?.shownWith).toBe('main [data-page-filters]');
   });
 
   test('the session page moves between rows and opens them', () => {
@@ -202,9 +265,15 @@ describe('the sessions page', () => {
 
   test('jumps to what needs you, filters the list and folds a group', () => {
     const page = bindingsFor(['everywhere', 'terminals']);
-    expect(page.get('w')).toBe('terminals.needsYou');
+    expect(page.get('w')).toBe('nextNeeds');
     expect(page.get('/')).toBe('terminals.search');
     expect(page.get('o')).toBe('terminals.toggleGroup');
+  });
+
+  test('[ and ] move between the prompts of the chat', () => {
+    const page = bindingsFor(['everywhere', 'terminals']);
+    expect(page.get('[')).toBe('terminals.prevPrompt');
+    expect(page.get(']')).toBe('terminals.nextPrompt');
   });
 
   test('the way out of the message box and the way back into it are listed', () => {

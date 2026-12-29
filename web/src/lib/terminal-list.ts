@@ -4,6 +4,7 @@
 import type { HostedSession, WorkItemRef } from '@shared/types';
 import { cacheAlive, compareCache } from './cache';
 import { formatDate } from './format';
+import { NEEDS_YOU } from './glossary';
 import { TERMINAL } from './glossary-terminal';
 import { folderName, hostedLook, hostedTitle, waitingWords } from './hosted';
 import {
@@ -264,7 +265,10 @@ export function sortSessions(
 // -------------------------------------------------------------------- groups
 
 export interface TerminalGroup {
-  /** p:<project id>, f:<folder name>, s:<state>, t:<ticket key> (`t:` for none), or "all". */
+  /**
+   * p:<project id>, f:<folder name>, s:<state>, t:<ticket key> (`t:` for none), "all", or
+   * NEEDS_KEY.
+   */
   key: string;
   label: string;
   /** In the list's order. */
@@ -316,10 +320,18 @@ function ticketLabel(key: string, titles: ReadonlyMap<string, string>): string {
   return title ? TERMINAL.ticketGroup(ticket, title) : ticket;
 }
 
+/** The group of the sessions that ask the owner something now: first, whatever the grouping. */
+export const NEEDS_KEY = 'needs';
+
+/** Since when a session has waited on the owner, as far as is known. */
+const waitsSince = (s: HostedSession): number => s.statusAt ?? activeAtOf(s);
+
 /**
- * The sorted sessions under their headings. By project or ticket, a group comes where its first
+ * The sorted sessions under their headings: what needs the owner first, the longest wait on top, and
+ * not again below; then the rest. By project or ticket, a group comes where its first
  * session does (by name, groups go by name), and by ticket No ticket comes last; by state, most
- * urgent first. Not grouped: one group, "all", which never folds. `titles`: the tickets' titles
+ * urgent first. Not grouped: one group, "all", which
+ * never folds. `titles`: the tickets' titles
  * (ticketTitles), for the Ticket headings.
  */
 export function groupSessions(
@@ -338,9 +350,25 @@ export function groupSessions(
     needs: list.filter((s) => stateOf(s) === 'needs').length,
     collapsed: grouping !== 'none' && folded.has(key),
   });
-  if (grouping === 'none') return sorted.length > 0 ? [make('all', '', [...sorted])] : [];
+  const asking = sorted.filter((s) => stateOf(s) === 'needs');
+  // The longest wait first, whatever the order: that is what this group is for.
+  const needs: TerminalGroup[] =
+    asking.length === 0
+      ? []
+      : [
+          {
+            ...make(
+              NEEDS_KEY,
+              NEEDS_YOU,
+              asking.toSorted((a, b) => waitsSince(a) - waitsSince(b)),
+            ),
+            collapsed: folded.has(NEEDS_KEY),
+          },
+        ];
+  const rest = sorted.filter((s) => stateOf(s) !== 'needs');
+  if (grouping === 'none') return rest.length > 0 ? [...needs, make('all', '', rest)] : needs;
   const groups = new Map<string, { label: string; list: HostedSession[] }>();
-  for (const s of sorted) {
+  for (const s of rest) {
     const key = groupKeyOf(s, grouping);
     const label =
       grouping === 'state'
@@ -366,10 +394,13 @@ export function groupSessions(
   if (grouping === 'ticket' && groups.has(NO_TICKET)) {
     keys = [...keys.filter((k) => k !== NO_TICKET), NO_TICKET];
   }
-  return keys.flatMap((key) => {
-    const group = groups.get(key);
-    return group ? [make(key, group.label, group.list)] : [];
-  });
+  return [
+    ...needs,
+    ...keys.flatMap((key) => {
+      const group = groups.get(key);
+      return group ? [make(key, group.label, group.list)] : [];
+    }),
+  ];
 }
 
 /**

@@ -41,7 +41,7 @@ function Inputs({
     onChange(args.map((arg, at) => (at === n ? { ...arg, ...more } : arg)));
   return (
     <fieldset className="grid gap-2">
-      <legend className="mb-1.5 font-medium">{WORDS.inputs}</legend>
+      <legend className="mb-1.5 font-semibold">{WORDS.inputs}</legend>
       <p className="text-muted-foreground text-xs">{WORDS.inputsAbout}</p>
       {args.map((arg, n) => (
         // By its place: a name changes as it is typed.
@@ -232,7 +232,7 @@ export function SavedActionEditor({
             />
           )}
           <fieldset className="grid gap-3">
-            <legend className="mb-1.5 font-medium">{WORDS.test}</legend>
+            <legend className="mb-1.5 font-semibold">{WORDS.test}</legend>
             <p className="text-muted-foreground text-xs">
               {WORDS.testAbout} {kinds.includes('applescript') && SAVED_ACTIONS.permission}
             </p>

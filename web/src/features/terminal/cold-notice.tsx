@@ -5,8 +5,9 @@
 // works), when dismissed, or when the condition ends; dismissed, it stays away for that cache and
 // that context, until either changes.
 import type { HostedSession } from '@shared/types';
-import { FoldVertical, Hourglass } from 'lucide-react';
+import { FoldVertical } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { StateShape } from '@/components/state-shape';
 import { Button } from '@/components/ui/button';
 import { useColdSend, useCompactAction } from '@/features/chat/cold-confirm';
 import { COLD } from '@/lib/glossary-context';
@@ -31,12 +32,12 @@ export function ColdNotice({ session, className }: { session: HostedSession; cla
       aria-label={COLD.noticeName}
       data-cold-notice=""
       className={cn(
-        'flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-waiting-ink/25 bg-waiting-ink/[0.06] px-3 py-1.5 text-sm',
+        'flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 border-b px-3 py-1 text-sm',
         className,
       )}
     >
-      <Hourglass aria-hidden="true" className="size-4 shrink-0 text-waiting-ink" />
-      <p role="status" title={COLD.why} className="min-w-0 flex-1 font-medium">
+      <StateShape shape="waiting" />
+      <p role="status" title={COLD.why} className="min-w-0 flex-1">
         {words}
       </p>
       {compact && (

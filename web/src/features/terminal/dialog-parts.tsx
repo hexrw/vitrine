@@ -1,7 +1,7 @@
 // The New session dialog's building blocks, shared by its parts (src/features/terminal/
 // new-session-dialog.tsx, github-source.tsx): control sizes, a labelled field, a path and a note
 // line, and the combobox every list of the dialog opens in.
-import { Check, ChevronsUpDown, type LucideIcon, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronsUpDown, type LucideIcon, X } from 'lucide-react';
 import {
   type KeyboardEvent,
   type ReactNode,
@@ -23,6 +23,12 @@ import { cn } from '@/lib/utils';
 export const FIELD = 'h-9 pointer-coarse:h-11';
 /** A text field: as FIELD, its text 16 px to a finger (iOS zooms into smaller text on focus). */
 export const TEXT_FIELD = `${FIELD} pointer-coarse:text-base`;
+/**
+ * A fact that is a button, in the line under the first prompt (project, where, model, permissions,
+ * ticket): as wide as its words, cut before it would fill the line.
+ */
+export const FACT =
+  'h-7 w-auto min-w-0 max-w-56 justify-start gap-1.5 px-2 font-normal text-sm shadow-none pointer-coarse:h-11';
 /** A list's search field (cmdk's), likewise. */
 export const SEARCH_FIELD = 'pointer-coarse:h-11 pointer-coarse:text-base';
 
@@ -39,7 +45,7 @@ export function Field({
 }) {
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-1.5">
-      <Label htmlFor={id} className={cn('font-medium', small ? 'text-xs' : 'text-[0.8125rem]')}>
+      <Label htmlFor={id} className={cn('font-medium', small ? 'text-xs' : 'text-sm')}>
         {label}
       </Label>
       {children}
@@ -49,7 +55,7 @@ export function Field({
 
 export function PathLine({ icon: Icon, path }: { icon: LucideIcon; path: string }) {
   return (
-    <p className="flex min-w-0 items-center gap-2 rounded-xl bg-fill/60 px-3 py-2 text-sm">
+    <p className="flex min-w-0 items-center gap-2 rounded-md bg-fill px-3 py-2 text-sm">
       <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
       <span className="min-w-0 truncate" title={path}>
         {shortPath(path)}
@@ -113,6 +119,7 @@ export function Combo({
   onSearch,
   onOpen,
   first,
+  fact = false,
   children,
 }: {
   id?: string;
@@ -142,6 +149,8 @@ export function Combo({
    * chosen, so Enter takes the first entry shown, not the one first before the answers came.
    */
   first?: string;
+  /** Drawn as a fact (FACT) rather than a field. */
+  fact?: boolean;
   children: (query: string, close: (focusNext?: () => void) => void) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -228,19 +237,28 @@ export function Combo({
             data-first-focus={firstFocus ? '' : undefined}
             onKeyDown={onKeyDown}
             onClick={() => setQuery('')}
-            className={cn('w-full min-w-0 justify-between gap-2 px-3 font-normal', FIELD)}
+            className={
+              fact
+                ? cn(FACT, wide && 'max-w-72')
+                : cn('w-full min-w-0 justify-between gap-2 px-3 font-normal', FIELD)
+            }
           >
             {/* Its text stops short of the clear button, which sits before the chevron. */}
             <span
               className={cn(
-                'flex min-w-0 flex-1 items-center gap-2 text-left',
+                'flex min-w-0 flex-1 items-center text-left',
+                fact ? 'gap-1.5' : 'gap-2',
                 !display && 'text-muted-foreground',
-                clearable && 'mr-6 pointer-coarse:mr-10',
+                clearable && (fact ? 'mr-5 pointer-coarse:mr-10' : 'mr-6 pointer-coarse:mr-10'),
               )}
             >
               {display || placeholder}
             </span>
-            <ChevronsUpDown aria-hidden="true" className="size-4 shrink-0 opacity-50" />
+            {fact ? (
+              <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 opacity-80" />
+            ) : (
+              <ChevronsUpDown aria-hidden="true" className="size-4 shrink-0 opacity-50" />
+            )}
           </Button>
         </PopoverTrigger>
         {clearable && (
@@ -256,7 +274,10 @@ export function Combo({
                   onClear?.();
                   trigger.current?.focus();
                 }}
-                className="absolute top-1/2 right-8 -translate-y-1/2 text-muted-foreground hover:text-foreground pointer-coarse:right-9 pointer-coarse:size-9"
+                className={cn(
+                  'absolute top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground pointer-coarse:size-9',
+                  fact ? 'right-6 size-5 pointer-coarse:right-7' : 'right-8 pointer-coarse:right-9',
+                )}
               >
                 <X aria-hidden="true" />
               </Button>

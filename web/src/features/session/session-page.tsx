@@ -151,11 +151,11 @@ export function SessionPage({ id }: { id: string }) {
               : []),
             // Its open items' actions, as their rows' menus name them, the item after the name.
             ...todoPaletteEntries(todo.items, todo.busy).map(({ item, entry, label }) => ({
-              id: `todo-${item.record.id}-${entry.id}`,
+              id: `todo-${item.record.id}-${entry.id}${entry.arg ?? ''}`,
               label,
               hint: null,
               disabled: entry.disabled ?? null,
-              run: () => todo.run(item, entry.id),
+              run: () => todo.run(item, entry.id, entry.arg),
             })),
           ],
         }
@@ -196,9 +196,10 @@ export function SessionPage({ id }: { id: string }) {
 
   const { session, items, work } = data;
   const title = displayTitle(session);
-  const named = title.ticket ?? title.name;
+  const named = [title.ticket, title.name].filter(Boolean).join(' ');
   return (
     <PageFrame
+      width="pane"
       // One row (docs/web.md, "The header"): the title with its state mark; Pin, the views and the
       // menu at the right.
       crumb={

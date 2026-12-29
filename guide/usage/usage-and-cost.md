@@ -6,14 +6,14 @@ order: 1110
 keywords: [usage, cost, spend, tokens, price, money, expensive, how much, budget, subagents, heavy use, usual, bill]
 ---
 
-The **Usage** page (an icon at the top of the sidebar, or under **More pages** when it has no room there; G Y, or the palette) shows what your sessions and their subagents used, kept even after Claude Code cleans up their transcripts.
+The **Usage** page (an icon in the sidebar, or under **More pages** when it has no room there; G Y, or the palette) shows what your sessions and their subagents used, kept even after Claude Code cleans up their transcripts.
 
 ## What it shows
 
-- Today, 7 or 30 days, or a **Range** you pick, against the period before: **Cost at list price**, **Tokens**, **Sessions** and **Working time**.
-- A chart **Per day** or **Per week**, with the subagents' part.
+- The large figure: **Cost at list price** for today, 7 or 30 days, or a **Range** you pick, against the period before. Beside it the tokens, the sessions and their working time.
+- A chart of it by day (by week for a long range): the lighter part of a column is subagents, the coloured column is today.
+- **Split by** project, model or kind of subagent: each one's share, tokens and cost.
 - **What the cost went on**: output, cache writes, cache reads, input, web searches.
-- **Split by** project, model or kind of subagent.
 - **Most expensive sessions** and **Most expensive subagents**; click one for **This session**: its own conversation, its subagents, its models and **Why it costs this**.
 - Below: **Working time and turns** per day, project or ticket.
 

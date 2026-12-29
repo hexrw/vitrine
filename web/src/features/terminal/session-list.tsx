@@ -1,17 +1,16 @@
-// The sessions in Vitrine's terminals as the list shows them: under their group's heading (a
-// project, a state, or none), each row two lines, three when its title needs a second line. The
-// title comes alone (its ticket and name), on two lines at most, cut there with an ellipsis, the
-// whole title and its pull request on hover. The last line says its state in words (what it asks,
-// what it does now, Idle, Sleeping), at most two facts that matter in that state
-// (lib/session-row.ts) and on its right edge how long since it last did something; everything else
-// known about it is in the line's tooltip and the row's description. The line never
-// wraps. A session that runs here is shaded (asking, working, idle); the rest read quiet. Its
-// menu (session-menu.tsx: a right-click, the menu key, Shift+F10, a long press or the row's "more"
-// button). Cmd or Ctrl click chooses a row, Shift click the rows from the last one chosen, for Done
-// on several at once. In the owner's own order (By hand) a row drags to a new place within its
-// group (Space on the handle, then the arrows, from the keyboard). The sessions branched from one
-// come under its row (lib/threads.ts), folded behind a line of their own that counts them; the
-// rows themselves are the same. On a touch screen every control is 44px tall.
+// The sessions in Vitrine's terminals as the list shows them: what needs the owner first, then
+// under their group's heading (a project, a state, or none), each row a `Line`
+// (components/line.tsx): the state's mark in the gutter, the title on one line (two on the open
+// row), one warning when there is one (lib/session-row.ts) and how long since it last did something. A
+// second line only for what asks, works, failed, runs elsewhere or has a wake-up due; everything else
+// known about it is in the row's tooltip and its description. No row has a fill unless it is hovered,
+// open or chosen. Its menu (session-menu.tsx: a right-click, the menu key, Shift+F10, a long press or
+// the row's "more" button, which stands in the age's place on hover). Cmd or Ctrl click chooses a
+// row, Shift click the rows from the last one chosen, for Done on several at once. In the owner's own
+// order (By hand) a row drags to a new place within its group (Space on the handle, then the arrows,
+// from the keyboard). The sessions branched from one come under its row (lib/threads.ts), folded
+// behind a line of their own that counts them; the rows themselves are the same. On a touch screen
+// every control is 44px tall.
 import {
   closestCenter,
   DndContext,
@@ -54,29 +53,26 @@ import {
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Doing } from '@/api/now';
-import { BrowserBadge } from '@/components/browser-badge';
 import { CacheMark } from '@/components/cache-mark';
-import { HeavyMark } from '@/components/heavy-mark';
 import { IconMark } from '@/components/icon-mark';
-import { KindMark } from '@/components/kind-mark';
+import { LINE_GRID, Line } from '@/components/line';
 import { oneTabStop } from '@/components/one-tab-stop';
-import { RoutineMark } from '@/components/routine-mark';
 import { MoreButton, type RowMenuControl, useRowMenu } from '@/components/row-menu';
 import { useSkipTarget } from '@/components/skip-links';
-import { StartBadge } from '@/components/start-badge';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { AnswersMark } from '@/features/answers/waiting-answers';
-import { AutoAcceptMark } from '@/features/chat/auto-accept-mark';
 import type { PaneView } from '@/features/chat/pane-switch';
 import { openIconPicker } from '@/features/icons/picker-host';
-import { SessionInboxMark } from '@/features/inbox/inbox-mark';
 import { useNow } from '@/hooks/use-now';
+import type { ComputerGroup as ComputerRowsGroup } from '@/lib/computer-rows';
+import { CONTEXT_INK, contextFigure, contextMeaning } from '@/lib/context';
 import { stamp } from '@/lib/format';
+import { CONTEXT } from '@/lib/glossary-context';
 import { GROUPS, LIFECYCLE, TERMINAL, THREADS } from '@/lib/glossary-terminal';
+import { heavyLabel, heavyTimes, heavyTone } from '@/lib/heavy-mark';
 import { automaticTitle, hostedLook, hostedTitle, rowTitle } from '@/lib/hosted';
 import { projectMark } from '@/lib/icons';
-import { keepAwakeMark, type LifecycleLimits } from '@/lib/lifecycle';
+import type { LifecycleLimits } from '@/lib/lifecycle';
 import type { NewSessionSeed } from '@/lib/new-session';
 import { moveId } from '@/lib/reorder';
 import type { CopyFormat } from '@/lib/reply-pieces';
@@ -89,13 +85,15 @@ import {
   type SessionFolder,
 } from '@/lib/session-groups';
 import type { HeadingAction } from '@/lib/session-menu';
-import { factTone, type RowFact, rowLook, rowShade } from '@/lib/session-row';
+import { factTone, type RowWarning, rowFailed, rowLook } from '@/lib/session-row';
 import type { SlotRole } from '@/lib/slot';
 import {
   activeAtOf,
+  NEEDS_KEY,
   projectKey,
   reorderRun,
   shortAgo,
+  stateOf,
   type TerminalGroup,
 } from '@/lib/terminal-list';
 import {
@@ -109,15 +107,13 @@ import {
 } from '@/lib/threads';
 import { cn } from '@/lib/utils';
 import { pullRequestSentence } from '@/lib/work-status';
-import { ContextMeter } from './context-meter';
-import { KeepAwakeMark } from './keep-awake-mark';
+import { ComputerGroup } from './computer-group';
+import { useRemindAt } from './context-meter';
 import { RenameField } from './rename-field';
 import { SelfControlLine } from './self-control-mark';
 import { HeadingRowMenu, SessionRowMenu } from './session-menu';
-import { SlotRowMark } from './slot-indicator';
-import { StateMarks } from './state-marks';
+import { StateMark } from './state-mark';
 import { useRowFacts } from './use-row-facts';
-import { WakeUpMark } from './wake-up-mark';
 
 /** A row's link, by session id. */
 export const rowLink = (id: string) =>
@@ -201,6 +197,11 @@ export interface SessionListActions {
 
 export interface SessionListProps {
   groups: readonly TerminalGroup[];
+  /**
+   * Other computers' sessions, after this one's groups (lib/computer-rows.ts computerGroups); a fold
+   * goes through `onToggleGroup` with the group's key, as any other's.
+   */
+  computers?: readonly ComputerRowsGroup[];
   /** Every session's id in the owner's order: what a drag rewrites. */
   allIds: readonly string[];
   /**
@@ -261,7 +262,7 @@ export interface GroupActions {
 
 /** The list is one Tab stop: Tab enters at the open session's row, ↑ ↓ move, → its menu button. */
 const LIST_KEYS = oneTabStop({
-  items: '[data-session-link], [data-group-heading], [data-thread-fold]',
+  items: '[data-session-link], [data-group-heading], [data-thread-fold], [data-computer-link]',
   current: ['[data-session-link][data-active="true"]', '[data-session-link]'],
   across: {
     row: '[data-session-row], [data-group-row]',
@@ -373,7 +374,7 @@ export function SessionList({ groups, ...props }: SessionListProps) {
       onDragEnd={onDragEnd}
     >
       <div
-        className="grid gap-1"
+        className="grid"
         data-page-list={
           props.pageList === false ? undefined : '[data-session-link][data-active="true"]'
         }
@@ -437,12 +438,50 @@ export function SessionList({ groups, ...props }: SessionListProps) {
               />
             );
           }
+          // What needs the owner: the longest wait first, so nothing drags, and each row's details
+          // name its project, which no heading over it does.
+          if (group.key === NEEDS_KEY) {
+            return (
+              <section
+                key={group.key}
+                aria-label={group.label}
+                data-group={group.key}
+                className="mt-2 first:mt-0"
+              >
+                <GroupHeading
+                  group={group}
+                  holdsSelected={group.sessions.some((s) => s.id === props.selected)}
+                  onToggle={() => props.onToggleGroup(group.key)}
+                  onNew={null}
+                  menu={null}
+                  target={{ kind: 'project', group }}
+                  drop={null}
+                  droppable={false}
+                />
+                {!group.collapsed && (
+                  <Rows
+                    sessions={group.sessions}
+                    label={group.label}
+                    movable={false}
+                    {...rows}
+                    byProject={false}
+                    dragOff={TERMINAL.needsOrder}
+                  />
+                )}
+              </section>
+            );
+          }
           // In a project with groups, rows move between them in every order.
           const movable = group.folders !== undefined;
           const ids = (group.folders ?? []).map((f) => f.id);
           const target: HeadingTarget = { kind: 'project', group };
           return (
-            <section key={group.key} aria-label={group.label} data-group={group.key}>
+            <section
+              key={group.key}
+              aria-label={group.label}
+              data-group={group.key}
+              className="mt-2 first:mt-0"
+            >
               <GroupHeading
                 group={group}
                 holdsSelected={group.sessions.some((s) => s.id === props.selected)}
@@ -482,6 +521,14 @@ export function SessionList({ groups, ...props }: SessionListProps) {
             </section>
           );
         })}
+        {props.computers?.map((group) => (
+          <ComputerGroup
+            key={group.key}
+            group={group}
+            now={props.now}
+            onToggle={() => props.onToggleGroup(group.key)}
+          />
+        ))}
       </div>
       {/* Over the page, so no box of the list clips or offsets it. */}
       {createPortal(
@@ -506,7 +553,7 @@ function DragGhost({ session, more }: { session: HostedSession | undefined; more
   if (!session) return null;
   const { ticket, name } = rowTitle(session);
   return (
-    <div className="flex h-full cursor-grabbing items-center gap-2 rounded-(--list-radius) bg-popover px-4 text-[0.875rem] shadow-lg ring-1 ring-foreground/10">
+    <div className="flex h-full cursor-grabbing items-center gap-2 rounded-(--list-radius) bg-popover px-4 text-sm shadow-md ring-1 ring-(--glass-line)">
       <GripVertical aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
       <span className="min-w-0 flex-1 truncate">
         {ticket && (
@@ -516,11 +563,7 @@ function DragGhost({ session, more }: { session: HostedSession | undefined; more
         )}
         {name}
       </span>
-      {more > 0 && (
-        <span className="shrink-0 rounded-full bg-primary/10 px-1.5 text-primary text-xs tabular-nums">
-          +{more}
-        </span>
-      )}
+      {more > 0 && <span className="shrink-0 fact">+{more}</span>}
     </div>
   );
 }
@@ -543,8 +586,8 @@ function groupSeed(group: TerminalGroup): NewSessionSeed {
 
 /** A heading's look while a row is dragged: a dashed edge where it may go, the accent where it will. */
 const DROP: Record<'can' | 'over', string> = {
-  can: 'outline-1 outline-dashed outline-primary/45 -outline-offset-1',
-  over: 'bg-primary/10 outline-2 outline-solid outline-primary -outline-offset-2',
+  can: 'outline-1 outline-dashed outline-ring/60 -outline-offset-1',
+  over: 'bg-tint outline-2 outline-solid outline-ring -outline-offset-2',
 };
 
 /**
@@ -582,39 +625,45 @@ function GroupHeading({
       data-drop={drop ?? undefined}
       {...(menu ? menu.triggers(target) : {})}
       className={cn(
-        'group/heading sticky top-0 z-[2] flex items-center gap-0.5 rounded-lg bg-card pt-0.5',
+        'group/heading sticky top-0 z-[2] flex items-center rounded-(--list-radius) bg-sidebar phone:bg-background',
         drop && DROP[drop],
       )}
     >
       <button
         type="button"
         aria-expanded={!group.collapsed}
+        title={group.key === NEEDS_KEY ? TERMINAL.needsTip : undefined}
         data-group-heading={group.key}
         onClick={onToggle}
-        className="flex h-(--list-heading-h) min-w-0 flex-1 items-center gap-1.5 rounded-lg px-2 text-left outline-none hover:bg-fill/60 focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:h-11"
+        className="flex h-(--row-h) min-w-0 flex-1 items-center gap-1 rounded-(--list-radius) pr-2 pl-1 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:h-11"
       >
-        <ChevronRight
-          aria-hidden="true"
-          className={cn(
-            'size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 ease-out-soft',
-            !group.collapsed && 'rotate-90',
-          )}
-        />
-        {project && <IconMark {...projectMark(project)} size="xs" />}
-        <span className="min-w-0 truncate font-semibold text-(length:--list-heading-size)">
-          {group.label}
+        <span aria-hidden="true" className="grid w-(--gutter-w) shrink-0 place-items-center">
+          <ChevronRight
+            className={cn('size-3 text-muted-foreground', !group.collapsed && 'rotate-90')}
+          />
         </span>
-        <span className="shrink-0 text-(length:--list-count-size) text-muted-foreground tabular-nums">
-          <span className="sr-only">, </span>
-          {group.sessions.length}
-          <span className="sr-only"> {group.sessions.length === 1 ? 'session' : 'sessions'}</span>
-        </span>
+        {project?.icon && <IconMark {...projectMark(project)} size="line" className="mr-0.5" />}
+        <span className="min-w-0 truncate font-semibold">{group.label}</span>
+        {group.key === NEEDS_KEY ? (
+          // In words: To do counts more than the sessions that ask now, so a bare number would read
+          // as To do's.
+          <span className="ml-0.5 shrink-0 text-muted-foreground text-xs">
+            <span className="sr-only">, </span>
+            {TERMINAL.needCount(group.sessions.length)}
+          </span>
+        ) : (
+          <span className="fact ml-0.5 shrink-0">
+            <span className="sr-only">, </span>
+            {group.sessions.length}
+            <span className="sr-only"> {group.sessions.length === 1 ? 'session' : 'sessions'}</span>
+          </span>
+        )}
         {holdsSelected && group.collapsed && (
-          <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-primary" />
+          <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-link" />
         )}
         {drop === 'over' && <span className="sr-only">, {GROUPS.dropOut}</span>}
-        {group.needs > 0 && (
-          <span className="ml-auto inline-flex h-5 shrink-0 items-center rounded-full bg-waiting-wash px-1.5 font-semibold text-xs text-waiting-ink tabular-nums">
+        {group.needs > 0 && group.key !== NEEDS_KEY && (
+          <span className="ml-auto shrink-0 text-waiting-ink text-xs">
             <span className="sr-only">, </span>
             {TERMINAL.needCount(group.needs)}
           </span>
@@ -629,8 +678,8 @@ function GroupHeading({
           title={TERMINAL.newIn(group.label)}
           data-group-new={group.key}
           onClick={(event) => onNew(event.currentTarget)}
-          // Always there in the muted ink; full strength on hover or focus. 44 px to a finger.
-          className="size-(--list-heading-button) shrink-0 rounded-lg text-muted-foreground hover:text-foreground focus-visible:text-foreground pointer-coarse:size-11"
+          // On hover and focus, as its menu; always there under a finger, 44 px.
+          className="size-6 shrink-0 text-muted-foreground opacity-0 hover:text-foreground focus-visible:opacity-100 group-hover/heading:opacity-100 pointer-coarse:size-11 pointer-coarse:opacity-100"
         >
           <Plus aria-hidden="true" />
         </Button>
@@ -640,7 +689,7 @@ function GroupHeading({
           name={GROUPS.projectMenuFor(group.label)}
           expanded={menu.isOpenFor(target)}
           onOpen={(button) => menu.openAt(target, button, 'button')}
-          className="size-(--list-heading-button) shrink-0 rounded-lg text-muted-foreground opacity-0 hover:text-foreground focus-visible:opacity-100 group-hover/heading:opacity-100 data-[state=open]:opacity-100 max-md:opacity-100 pointer-coarse:size-11 pointer-coarse:opacity-100"
+          className="size-6 shrink-0 text-muted-foreground opacity-0 hover:text-foreground focus-visible:opacity-100 group-hover/heading:opacity-100 data-[state=open]:opacity-100 max-md:opacity-100 pointer-coarse:size-11 pointer-coarse:opacity-100"
         />
       )}
     </h2>
@@ -682,7 +731,10 @@ function GroupSection({
         data-group-row=""
         data-drop={drop ?? undefined}
         {...(renaming ? {} : menu.triggers(target))}
-        className={cn('group/heading flex items-center gap-0.5 rounded-lg', drop && DROP[drop])}
+        className={cn(
+          'group/heading flex items-center rounded-(--list-radius)',
+          drop && DROP[drop],
+        )}
       >
         {renaming ? (
           <RenameField
@@ -698,20 +750,15 @@ function GroupSection({
             aria-expanded={!folder.collapsed}
             data-group-heading={folder.key}
             onClick={onToggle}
-            className="flex h-(--list-heading-h) min-w-0 flex-1 items-center gap-1.5 rounded-lg pr-2 pl-4 text-left text-muted-foreground outline-none hover:bg-fill/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:h-11"
+            className="flex h-(--row-h) min-w-0 flex-1 items-center gap-1 rounded-(--list-radius) pr-2 pl-4 text-left text-muted-foreground text-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:h-11"
           >
             <ChevronRight
               aria-hidden="true"
-              className={cn(
-                'size-3 shrink-0 transition-transform duration-200 ease-out-soft',
-                !folder.collapsed && 'rotate-90',
-              )}
+              className={cn('size-3 shrink-0', !folder.collapsed && 'rotate-90')}
             />
             <Mark aria-hidden="true" className="size-3.5 shrink-0" />
-            <span className="min-w-0 truncate text-(length:--list-heading-size)">
-              {folder.name}
-            </span>
-            <span className="shrink-0 text-(length:--list-count-size) tabular-nums">
+            <span className="min-w-0 truncate">{folder.name}</span>
+            <span className="fact ml-0.5 shrink-0">
               <span className="sr-only">, </span>
               {n}
               <span className="sr-only"> {n === 1 ? 'session' : 'sessions'}</span>
@@ -721,13 +768,13 @@ function GroupSection({
               <span className="ml-auto flex shrink-0 items-center gap-1.5">
                 {folder.working > 0 && (
                   <span className="inline-flex items-center gap-1 text-xs tabular-nums">
-                    <span aria-hidden="true" className="size-1.5 rounded-full bg-mark-busy" />
+                    <StateMark state="working" />
                     <span className="sr-only">, </span>
                     {GROUPS.working(folder.working)}
                   </span>
                 )}
                 {folder.needs > 0 && (
-                  <span className="inline-flex h-5 items-center rounded-full bg-waiting-wash px-1.5 font-semibold text-xs text-waiting-ink tabular-nums">
+                  <span className="text-waiting-ink text-xs">
                     <span className="sr-only">, </span>
                     {TERMINAL.needCount(folder.needs)}
                   </span>
@@ -741,13 +788,13 @@ function GroupSection({
             name={GROUPS.menuFor(folder.name)}
             expanded={menu.isOpenFor(target)}
             onOpen={(button) => menu.openAt(target, button, 'button')}
-            className="size-(--list-heading-button) shrink-0 rounded-lg opacity-0 focus-visible:opacity-100 group-hover/heading:opacity-100 data-[state=open]:opacity-100 max-md:opacity-100 pointer-coarse:size-11 pointer-coarse:opacity-100"
+            className="size-6 shrink-0 opacity-0 focus-visible:opacity-100 group-hover/heading:opacity-100 data-[state=open]:opacity-100 max-md:opacity-100 pointer-coarse:size-11 pointer-coarse:opacity-100"
           />
         )}
       </h3>
       {!folder.collapsed &&
         (n > 0 ? (
-          <div className="ml-[1.4375rem] border-foreground/10 border-l pl-1">{children}</div>
+          <div className="ml-[1.25rem] border-border border-l pl-1">{children}</div>
         ) : (
           <p className="py-1 pr-2 pl-[2.375rem] text-muted-foreground text-xs">{GROUPS.empty}</p>
         ))}
@@ -781,6 +828,7 @@ function Rows({
 }: Omit<
   SessionListProps,
   | 'groups'
+  | 'computers'
   | 'onToggleGroup'
   | 'openView'
   | 'paneView'
@@ -828,7 +876,7 @@ function Rows({
       items={shown.map((r) => r.session.id)}
       strategy={dragOff === null ? verticalListSortingStrategy : stayPut}
     >
-      <ul aria-label={label} className="grid gap-(--list-gap)">
+      <ul aria-label={label} className="grid">
         {shown.map((r) =>
           row(
             r.session,
@@ -863,7 +911,7 @@ function BranchLine({ of }: { of: ThreadSession }) {
     <p
       data-branch-of={of.id}
       title={text}
-      className="flex min-w-0 items-center gap-1 pr-2 pb-1 pl-(--list-indent) text-(length:--list-line-size) text-muted-foreground"
+      className="flex min-w-0 items-center gap-1 pr-2 pb-1 pl-(--list-indent) text-muted-foreground text-xs"
     >
       <Split aria-hidden="true" className="size-3 shrink-0" />
       <span className="truncate">{text}</span>
@@ -879,7 +927,7 @@ function BeforeLine({ was }: { was: RewoundSession }) {
       <Link
         to="/s/$id"
         params={{ id: was.id }}
-        className="flex h-6 min-w-0 items-center gap-1.5 rounded-lg px-2 text-(length:--list-line-size) text-muted-foreground outline-none hover:bg-fill/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:h-11"
+        className="flex h-6 min-w-0 items-center gap-1.5 rounded-(--list-radius) px-2 text-muted-foreground text-xs outline-none hover:bg-fill hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:h-11"
       >
         <Undo2 aria-hidden="true" className="size-3 shrink-0" />
         <span className="truncate">{was.title ?? THREADS.unknown}</span>
@@ -927,21 +975,18 @@ function ThreadBranches({
         aria-expanded={!folded}
         data-thread-fold={session.id}
         onClick={onToggle}
-        className="flex h-6 w-full min-w-0 items-center gap-1.5 rounded-lg pr-2 pl-(--list-indent) text-left text-(length:--list-line-size) text-muted-foreground outline-none hover:bg-fill/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:h-11"
+        className="flex h-6 w-full min-w-0 items-center gap-1.5 rounded-(--list-radius) pr-2 pl-(--list-indent) text-left text-muted-foreground text-xs outline-none hover:bg-fill hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:h-11"
       >
         <ChevronRight
           aria-hidden="true"
-          className={cn(
-            'size-3 shrink-0 transition-transform duration-200 ease-out-soft',
-            !folded && 'rotate-90',
-          )}
+          className={cn('size-3 shrink-0', !folded && 'rotate-90')}
         />
         <span className="shrink-0 tabular-nums">
           {count}
           <span className="sr-only"> {THREADS.of(title)}</span>
         </span>
         {folded && (unseen || holdsSelected) && (
-          <span className="size-1.5 shrink-0 rounded-full bg-primary">
+          <span className="size-1.5 shrink-0 rounded-full bg-link">
             {unseen && <span className="sr-only">, {TERMINAL.unseen}</span>}
           </span>
         )}
@@ -949,13 +994,13 @@ function ThreadBranches({
           <span className="ml-auto flex shrink-0 items-center gap-1.5">
             {working > 0 && (
               <span className="inline-flex items-center gap-1 text-xs tabular-nums">
-                <span aria-hidden="true" className="size-1.5 rounded-full bg-mark-busy" />
+                <StateMark state="working" />
                 <span className="sr-only">, </span>
                 {GROUPS.working(working)}
               </span>
             )}
             {needs > 0 && (
-              <span className="inline-flex h-5 items-center rounded-full bg-waiting-wash px-1.5 font-semibold text-xs text-waiting-ink tabular-nums">
+              <span className="text-waiting-ink text-xs">
                 <span className="sr-only">, </span>
                 {TERMINAL.needCount(needs)}
               </span>
@@ -965,10 +1010,7 @@ function ThreadBranches({
       </button>
       {!folded && (
         <SortableContext items={branches.map((s) => s.id)} strategy={stayPut}>
-          <ul
-            aria-label={name}
-            className="ml-3.5 grid gap-(--list-gap) border-foreground/10 border-l pl-1"
-          >
+          <ul aria-label={name} className="ml-3.5 grid border-border border-l pl-1">
             {children}
           </ul>
         </SortableContext>
@@ -1001,53 +1043,51 @@ function RowTip({ details, onEscape }: { details: readonly string[]; onEscape: (
   );
 }
 
-/** One of a row's facts, as its mark. */
-function FactMark({
-  fact,
-  session,
-  now,
-  slot,
-  limits,
-}: {
-  fact: RowFact;
-  session: HostedSession;
-  now: number;
-  slot: SlotRole;
-  limits?: LifecycleLimits;
-}) {
-  // The numbers keep the warning colours for a session that runs or is about to wake.
+/**
+ * The one warning before a row's age: a number in its ink, its sentence on hover and for a screen
+ * reader. The cache keeps its ring, so that its minutes are not read as an age.
+ */
+function Warning({ kind, session }: { kind: RowWarning; session: HostedSession }) {
+  const remindAt = useRemindAt();
+  // The warning colours are for a session that runs or is about to wake.
   const quiet = factTone(session) === 'quiet';
-  switch (fact) {
-    case 'cache':
-      return <CacheMark cache={session.cache} quiet={quiet} />;
-    case 'context':
-      return <ContextMeter context={session.context} quiet={quiet} />;
-    case 'heavy':
-      return <HeavyMark heavy={session.heavy} quiet={quiet} />;
-    case 'slot':
-      return <SlotRowMark role={slot} />;
-    case 'answers':
-      return <AnswersMark count={session.answersWaiting} />;
-    case 'start':
-      return <StartBadge options={session.startOptions} />;
-    case 'auto':
-      return <AutoAcceptMark auto={session.autoAccept} />;
-    case 'wake':
-      return <WakeUpMark session={session} now={now} />;
-    case 'marks':
-      return <StateMarks sessionId={session.claudeSessionId} />;
-    // On a line of its own under the row's link, with its Cancel (SelfControlLine).
-    case 'self':
-      return null;
-    case 'routine':
-      return <RoutineMark routine={session.routine} />;
-    case 'awake':
-      return <KeepAwakeMark label={keepAwakeMark(session, limits)} />;
-    case 'inbox':
-      return <SessionInboxMark sessionId={session.claudeSessionId} />;
-    case 'kind':
-      return <KindMark session={session} />;
+  if (kind === 'cache') return <CacheMark cache={session.cache} quiet={quiet} />;
+  if (kind === 'heavy') {
+    if (!session.heavy) return null;
+    const label = heavyLabel(session.heavy);
+    return (
+      <span
+        role="img"
+        aria-label={label}
+        title={label}
+        data-heavy-mark={session.heavy.step}
+        className={
+          quiet
+            ? undefined
+            : heavyTone(session.heavy) === 'warning'
+              ? 'text-destructive'
+              : 'text-waiting-ink'
+        }
+      >
+        <span aria-hidden="true">{heavyTimes(session.heavy)}</span>
+      </span>
+    );
   }
+  const figure = contextFigure(session.context, remindAt);
+  if (!figure) return null;
+  return (
+    <span
+      role="img"
+      aria-label={figure.long}
+      title={[figure.long, contextMeaning(figure.step), CONTEXT.why].filter(Boolean).join('\n')}
+      data-context-meter={figure.step}
+      className={CONTEXT_INK[quiet ? 'calm' : figure.step]}
+    >
+      <span aria-hidden="true">
+        {figure.percent === null ? figure.short : `${figure.percent}%`}
+      </span>
+    </span>
+  );
 }
 
 function Row({
@@ -1111,16 +1151,16 @@ function Row({
   const look = hostedLook(session);
   const title = hostedTitle(session);
   const { ticket, name } = rowTitle(session);
-  const running = session.state === 'running';
   const activeAt = activeAtOf(session);
   const style = {
     transform: CSS.Translate.toString(sortable.transform),
     transition: sortable.transition,
   };
-  const shade = rowShade(session);
-  // Two facts beside the state and the age; everything known in the row's tooltip (on hover, and
+  const state = stateOf(session);
+  const failed = rowFailed(session, now);
+  // One warning before the age; everything known in the row's tooltip (on hover, and
   // while the keyboard's focus is on it) and, but for what the row says already, in its description.
-  const { busy, line, facts, details, described } = useRowFacts(session, {
+  const { line, second, quiet, warning, details, described } = useRowFacts(session, {
     slot,
     doing,
     byProject,
@@ -1146,13 +1186,12 @@ function Row({
         data-active={active}
         data-needs={look.needsYou}
         data-chosen={chosen}
-        data-shade={shade ?? 'none'}
         data-session-row={session.id}
         {...(renaming ? {} : menu.triggers(session))}
         className={cn(
-          'group/row relative flex items-center rounded-(--list-radius) transition-colors',
+          'group/row relative flex items-center rounded-(--list-radius)',
           session.selfControl && 'flex-wrap',
-          rowLook(shade, active, chosen),
+          rowLook(active, chosen),
         )}
       >
         {drags ? (
@@ -1164,7 +1203,7 @@ function Row({
             {...sortable.listeners}
             aria-label={`${dragOff === null ? TERMINAL.reorder : GROUPS.drag}: ${title}`}
             title={dragOff === null ? TERMINAL.reorder : GROUPS.drag}
-            className="absolute top-1/2 left-0 grid h-(--list-handle-h) w-(--list-mark-x) -translate-y-1/2 cursor-grab place-items-center rounded text-muted-foreground opacity-0 outline-none focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/50 group-hover/row:opacity-100 active:cursor-grabbing max-md:hidden"
+            className="absolute top-1/2 -left-1.5 grid h-6 w-3.5 -translate-y-1/2 cursor-grab place-items-center rounded text-muted-foreground opacity-0 outline-none focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/50 group-hover/row:opacity-100 active:cursor-grabbing max-md:hidden"
           >
             <GripVertical aria-hidden="true" className="size-3.5" />
           </button>
@@ -1173,7 +1212,7 @@ function Row({
           <span
             aria-hidden="true"
             title={dragOff}
-            className="absolute top-1/2 left-0 grid h-(--list-handle-h) w-(--list-mark-x) -translate-y-1/2 cursor-not-allowed place-items-center text-muted-foreground/50 opacity-0 group-hover/row:opacity-100 max-md:hidden"
+            className="absolute top-1/2 -left-1.5 grid h-6 w-3.5 -translate-y-1/2 cursor-not-allowed place-items-center text-muted-foreground/50 opacity-0 group-hover/row:opacity-100 max-md:hidden"
           >
             <GripVertical className="size-3.5" />
           </span>
@@ -1215,107 +1254,85 @@ function Row({
               actions.open(session);
             }}
             className={cn(
-              // Line 1 keeps its right end for the row's menu; line 2 runs under it to the edge.
-              // Its left: the drag handle's room, then the session's mark and a gap. Sizes are the
-              // list's tokens (app.css, List density); a finger gets 44 px whatever the size.
-              'grid min-w-0 flex-1 rounded-(--list-radius) py-(--list-pad-y) pr-(--list-pad-r) pl-(--list-indent) no-underline outline-none [-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:min-h-[2.75rem] pointer-coarse:py-1.5 pointer-coarse:pr-12',
-              running || active ? 'text-foreground' : 'text-muted-foreground',
+              LINE_GRID,
+              'flex-1 rounded-(--list-radius) text-foreground no-underline outline-none [-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:pr-12',
+              second ? 'min-h-(--row-two-h)' : 'min-h-(--list-row-h) pointer-coarse:min-h-11',
+              active && 'py-1',
             )}
           >
-            {/* The mark sits where a one-line title's row centres it, and stays there when the
-                title takes a second line: beside the title's first line, not the row's middle. */}
-            <IconMark
-              icon={session.icon}
-              label={name}
-              seed={session.claudeSessionId ?? session.id}
-              className="absolute top-(--list-mark-top) left-(--list-mark-x) size-(--list-mark) pointer-coarse:top-(--list-mark-top-coarse)"
-            />
-            {/* Up to two lines: a title that needs the second takes it, cut there with an
-                ellipsis; a short one keeps the row at two lines in all. The menu's room is a
-                float one line high, so only line 1 leaves it; line 2 runs to the row's edge. */}
-            <span
-              data-row-title=""
-              title={tooltip}
-              className="line-clamp-2 min-w-0 text-(length:--list-title-size) leading-(--list-title-lh) [overflow-wrap:anywhere]"
-            >
-              <span
-                aria-hidden="true"
-                data-row-room=""
-                className="float-right h-[calc(var(--list-title-lh)_-_1px)] w-(--list-title-pr) pointer-coarse:hidden"
-              />
-              {/* A real space after the key, so the row reads "PRJ-123 Coupon rounding" to a
-                  screen reader; with mr-0.5 the gap stays about the 6 px it was. */}
-              {ticket && (
-                <>
-                  <span className="mr-0.5 font-semibold tabular-nums tracking-[-0.01em]">
-                    {ticket}
-                  </span>{' '}
-                </>
-              )}
-              <span className={cn(running && 'font-medium', unseen && 'font-semibold')}>
-                {name}
-                {chosen && <span className="sr-only">, {LIFECYCLE.chosen}</span>}
-              </span>
-            </span>
-            <span
-              data-row-line=""
-              title={details.join('\n')}
-              className="flex h-(--list-line-h) min-w-0 items-center gap-2 md:max-[1439px]:gap-1 text-(length:--list-line-size) leading-(--list-line-lh) phone:h-auto phone:min-h-(--list-line-h) phone:items-start"
-            >
-              {chosen ? (
-                <Check
-                  aria-hidden="true"
-                  strokeWidth={3}
-                  className="size-3 shrink-0 text-primary"
-                />
-              ) : (
-                unseen && (
-                  <span className="size-1.5 shrink-0 rounded-full bg-primary phone:mt-[calc((var(--list-line-lh)-0.375rem)/2)]">
-                    <span className="sr-only">{TERMINAL.unseen}</span>
+            <Line
+              mark={
+                chosen ? (
+                  <Check
+                    aria-hidden="true"
+                    strokeWidth={2.25}
+                    className="size-[0.875rem] text-link"
+                  />
+                ) : (
+                  <StateMark state={state} failed={failed} label={look.label} />
+                )
+              }
+              unread={unseen}
+              wrap={active}
+              second={
+                second && (
+                  <span data-row-state={look.label} title={details.join('\n')}>
+                    {second.text}
                   </span>
                 )
-              )}
-              {busy?.browser && <BrowserBadge compact={line.text !== ''} />}
-              {/* On a phone the state has the room first: the facts take what it leaves, and one
-                  longer than the line goes on in a second. No tooltip there says it whole. */}
-              <span
-                data-row-state={look.label}
-                className={cn(
-                  'min-w-[5rem] flex-1 truncate phone:line-clamp-2 phone:min-w-0 phone:flex-[0_1_auto] phone:whitespace-normal phone:[overflow-wrap:anywhere]',
-                  line.tone === 'needs' && 'font-medium text-waiting-ink',
-                  line.tone === 'elsewhere' && 'font-medium text-foreground',
-                  line.tone === 'plain' && 'text-muted-foreground',
-                )}
-              >
-                {line.text}
-              </span>
-              {/* Two facts at most (shownFacts); one that does not fit wraps out of sight, on a
-                  phone the first too: an empty first item holds the line it wraps from. */}
-              {facts.length > 0 && (
+              }
+              tone={second?.tone}
+              // Its state for a screen reader; on screen, in a list with two lines a row, what
+              // the mark does not say.
+              quiet={
+                <>
+                  <span data-row-state={look.label} className="sr-only">
+                    {line.text}
+                  </span>
+                  <span aria-hidden="true" data-row-quiet="">
+                    {quiet}
+                  </span>
+                </>
+              }
+              // The age's place is the menu's on hover and focus: a finger has both.
+              facts={
                 <span
                   data-row-facts=""
-                  className="flex max-h-4 min-w-0 flex-[0_1_auto] flex-wrap items-center gap-x-2 overflow-hidden phone:flex-[1_1_0] phone:justify-end phone:before:-mr-2 phone:before:h-4 phone:before:w-0"
+                  title={details.join('\n')}
+                  className="flex items-center gap-1.5 pointer-fine:group-focus-within/row:opacity-0 pointer-fine:group-hover/row:opacity-0 group-has-[[data-row-more][data-state=open]]/row:opacity-0"
                 >
-                  {facts.map((fact) => (
-                    <FactMark
-                      key={fact}
-                      fact={fact}
-                      session={session}
-                      now={now}
-                      slot={slot}
-                      limits={limits}
-                    />
-                  ))}
+                  {warning && <Warning kind={warning} session={session} />}
+                  <time
+                    dateTime={new Date(activeAt).toISOString()}
+                    title={TERMINAL.activeAgo(stamp(activeAt, now))}
+                  >
+                    {shortAgo(activeAt, now)}
+                  </time>
                 </span>
-              )}
-              <time
-                dateTime={new Date(activeAt).toISOString()}
-                title={TERMINAL.activeAgo(stamp(activeAt, now))}
-                className="min-w-[1.375rem] shrink-0 text-right text-muted-foreground tabular-nums phone:ml-auto"
-              >
-                {shortAgo(activeAt, now)}
-              </time>
-            </span>
+              }
+            >
+              <span data-row-title="" title={tooltip}>
+                {session.icon && (
+                  <IconMark
+                    icon={session.icon}
+                    label={name}
+                    seed={session.claudeSessionId ?? session.id}
+                    size="line"
+                    className="mr-1 inline-grid align-[-2px]"
+                  />
+                )}
+                {/* A real space after the key, so the row reads "PRJ-123 Coupon rounding" to a
+                    screen reader. */}
+                {ticket && (
+                  <>
+                    <span className="font-mono text-muted-foreground text-xs">{ticket}</span>{' '}
+                  </>
+                )}
+                {name}
+                {chosen && <span className="sr-only">, {LIFECYCLE.chosen}</span>}
+                {unseen && <span className="sr-only">, {TERMINAL.unseen}</span>}
+              </span>
+            </Line>
           </Link>
         )}
         {!renaming && (
@@ -1333,7 +1350,7 @@ function Row({
             name={title}
             expanded={menu.isOpenFor(session)}
             onOpen={(button) => menu.openAt(session, button, 'button')}
-            className="absolute top-(--list-more-top) right-1 size-(--list-more) opacity-0 focus-visible:opacity-100 group-focus-within/row:opacity-100 group-hover/row:opacity-100 group-data-[active=true]/row:opacity-100 data-[state=open]:opacity-100 max-md:opacity-100 pointer-coarse:top-0 pointer-coarse:right-0 pointer-coarse:size-11 pointer-coarse:opacity-100"
+            className="absolute top-0.5 right-1 size-6 opacity-0 focus-visible:opacity-100 group-focus-within/row:opacity-100 group-hover/row:opacity-100 data-[state=open]:opacity-100 pointer-coarse:top-0 pointer-coarse:right-0 pointer-coarse:size-11 pointer-coarse:opacity-100"
           />
         )}
         {/* What it scheduled for itself, a line of its own: a button cannot sit in the row's link. */}
@@ -1341,7 +1358,7 @@ function Row({
           session={session}
           title={title}
           onCancel={() => actions.cancelSelf(session)}
-          className="basis-full pr-(--list-pad-r) pb-(--list-pad-y) pl-(--list-indent)"
+          className="basis-full pr-2 pb-1 pl-(--list-indent)"
         />
       </div>
       {children}

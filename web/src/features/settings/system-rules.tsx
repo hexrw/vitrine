@@ -26,79 +26,81 @@ export function SystemRules() {
     <section
       aria-label={SYSTEM_RULES.title}
       data-system-rules=""
-      className="grid gap-3 px-5 py-4 text-sm"
+      className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-1 text-sm"
     >
-      <div className="grid gap-1">
-        <h3 className="font-medium">{SYSTEM_RULES.title}</h3>
-        <p className="text-muted-foreground">{SYSTEM_RULES.about}</p>
+      <div className="max-w-[70ch]">
+        <h3 className="font-semibold text-muted-foreground text-xs">{SYSTEM_RULES.title}</h3>
+        <p className="text-muted-foreground text-xs">{SYSTEM_RULES.about}</p>
       </div>
-      {rules.length === 0 ? (
-        <p className="text-muted-foreground">{SYSTEM_RULES.empty}</p>
-      ) : (
-        <ul className="divide-y">
-          {rules.map((rule) => {
-            const words = ruleWords(rule);
-            return (
-              <li
-                key={rule.id}
-                data-system-rule={rule.id}
-                className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-2.5"
-              >
-                <div className="grid min-w-0 flex-[1_1_16rem] gap-0.5">
-                  <p className="break-words">{words}</p>
-                  <p className="break-words text-muted-foreground text-xs">
-                    {rule.root && `${SYSTEM_RULES.where(rule.root)}, `}
-                    {SYSTEM_RULES.made(ago(rule.createdAt, now))},{' '}
-                    {SYSTEM_RULES.used(rule.uses, rule.usedAt ? ago(rule.usedAt, now) : null)}
-                  </p>
-                </div>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  aria-label={SYSTEM_RULES.removeLabel(words)}
-                  disabled={remove.isPending}
-                  onClick={() =>
-                    remove.mutate(rule.id, {
-                      onSuccess: () => toast.success(SYSTEM_RULES.removed),
-                      onError: (error) => toastFailure(SYSTEM_RULES.failed, error),
-                    })
-                  }
+      <div className="min-w-0 border-t pt-1">
+        {rules.length === 0 ? (
+          <p className="py-1 pl-3 text-muted-foreground">{SYSTEM_RULES.empty}</p>
+        ) : (
+          <ul>
+            {rules.map((rule) => {
+              const words = ruleWords(rule);
+              return (
+                <li
+                  key={rule.id}
+                  data-system-rule={rule.id}
+                  className="flex min-h-11 flex-wrap items-center justify-between gap-x-6 gap-y-2 py-1 pr-1 pl-3"
                 >
-                  {SYSTEM_RULES.remove}
-                </Button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      <Collapsible>
-        <CollapsibleTrigger className="group flex min-h-9 items-center gap-1.5 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
-          {SYSTEM_RULES.record}
-          <ChevronDown
-            aria-hidden="true"
-            className="size-4 transition-transform group-data-[state=open]:rotate-180"
-          />
-        </CollapsibleTrigger>
-        <CollapsibleContent>
-          {record?.length ? (
-            <ul className="divide-y" data-system-record="">
-              {record.map((ask) => {
-                const line = recordLine(ask);
-                return (
-                  <li key={ask.id} className="grid gap-0.5 py-2">
-                    <p className="break-all">{line.what}</p>
+                  <div className="grid min-w-0 flex-[1_1_16rem]">
+                    <p className="break-words">{words}</p>
                     <p className="break-words text-muted-foreground text-xs">
-                      {ask.session.title}, {ago(ask.createdAt, now)}. {line.stands}. {line.say}
+                      {rule.root && `${SYSTEM_RULES.where(rule.root)}, `}
+                      {SYSTEM_RULES.made(ago(rule.createdAt, now))},{' '}
+                      {SYSTEM_RULES.used(rule.uses, rule.usedAt ? ago(rule.usedAt, now) : null)}
                     </p>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : (
-            <p className="text-muted-foreground">{SYSTEM_RULES.noRecord}</p>
-          )}
-        </CollapsibleContent>
-      </Collapsible>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    aria-label={SYSTEM_RULES.removeLabel(words)}
+                    disabled={remove.isPending}
+                    onClick={() =>
+                      remove.mutate(rule.id, {
+                        onSuccess: () => toast.success(SYSTEM_RULES.removed),
+                        onError: (error) => toastFailure(SYSTEM_RULES.failed, error),
+                      })
+                    }
+                  >
+                    {SYSTEM_RULES.remove}
+                  </Button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        <Collapsible>
+          <CollapsibleTrigger className="group flex min-h-(--row-h) items-center gap-1.5 rounded-sm pl-3 text-muted-foreground text-xs outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11">
+            {SYSTEM_RULES.record}
+            <ChevronDown
+              aria-hidden="true"
+              className="size-3.5 group-data-[state=open]:rotate-180"
+            />
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            {record?.length ? (
+              <ul data-system-record="">
+                {record.map((ask) => {
+                  const line = recordLine(ask);
+                  return (
+                    <li key={ask.id} className="grid py-1 pr-1 pl-3">
+                      <p className="break-all">{line.what}</p>
+                      <p className="break-words text-muted-foreground text-xs">
+                        {ask.session.title}, {ago(ask.createdAt, now)}. {line.stands}. {line.say}
+                      </p>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="py-1 pl-3 text-muted-foreground">{SYSTEM_RULES.noRecord}</p>
+            )}
+          </CollapsibleContent>
+        </Collapsible>
+      </div>
     </section>
   );
 }

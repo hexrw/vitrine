@@ -15,6 +15,7 @@ import {
   ArchiveRestore,
   ArrowDown,
   ArrowUp,
+  Bell,
   BellPlus,
   ChevronsDownUp,
   CircleStop,
@@ -45,6 +46,7 @@ import {
   Pencil,
   Play,
   Plus,
+  Repeat,
   ScanText,
   Search,
   Send,
@@ -94,6 +96,7 @@ import {
 import { openAsk } from '../ask/ask-store';
 import { openBranch } from '../branch/branch-store';
 import { openIconPicker } from '../icons/picker-host';
+import { useSessionInbox } from '../inbox/inbox-mark';
 import { useOfferActions } from '../palette/page-actions';
 import { openRemind } from '../reminders/remind-store';
 import { isPairedDevice } from '../remote/caller';
@@ -118,6 +121,7 @@ export const SESSION_ICONS: Partial<Record<DrawnAction, LucideIcon>> = {
   openEditor: FileCode,
   openTerminal: SquareTerminal,
   openFiles: FolderOpen,
+  notices: Bell,
   full: Maximize2,
   fitPhone: Smartphone,
   list: PanelLeftClose,
@@ -147,6 +151,7 @@ export const SESSION_ICONS: Partial<Record<DrawnAction, LucideIcon>> = {
   branch: Split,
   ask: MessageCircleQuestion,
   remind: BellPlus,
+  makeRoutine: Repeat,
   moveToGroup: FolderInput,
   newGroup: FolderPlus,
   leaveGroup: FolderOutput,
@@ -215,6 +220,10 @@ export function useSessionRunner(
         return;
       case 'showTerminal':
         actions.view(s, 'terminal');
+        return;
+      case 'notices':
+        if (s.claudeSessionId)
+          void navigate({ to: '/inbox', search: { session: s.claudeSessionId } });
         return;
       case 'openTab':
         window.open(`/sessions/${encodeURIComponent(s.id)}`, '_blank', 'noopener');
@@ -326,6 +335,10 @@ export function useSessionRunner(
       case 'remind':
         openRemind({ hostedId: s.id, sessionTitle: hostedTitle(s) });
         return;
+      case 'makeRoutine':
+        if (s.claudeSessionId)
+          void navigate({ to: '/routines', search: { new: true, from: s.claudeSessionId } });
+        return;
       case 'moveToGroup':
         if (arg) actions.moveToGroup([s], arg);
         return;
@@ -400,12 +413,16 @@ function useSendNow(s: HostedSession): true | string | null {
 /** What a session's entries go by for its kind, beside its record. */
 function useKindContext(
   session: HostedSession | null,
-): Pick<SessionMenuContext, 'away' | 'chosenControls' | 'lastModel' | 'openWith' | 'sdkOn'> {
+): Pick<
+  SessionMenuContext,
+  'away' | 'chosenControls' | 'lastModel' | 'notices' | 'openWith' | 'sdkOn'
+> {
   const sdkOn = useQuery(settingsQuery).data?.settings.sdkSessions === true;
   return {
     away: isPairedDevice(),
     chosenControls: useChosenControls(session?.id),
     lastModel: useLastModel(session),
+    notices: useSessionInbox(session?.claudeSessionId)?.unread,
     openWith: useOpenWith(),
     sdkOn,
   };

@@ -136,6 +136,22 @@ export function cardHeading(r: ChatRequest): string {
   return r.kind === 'plan' ? CARD.plan : CARD.asks(r.tool);
 }
 
+/** A reason this long still reads as part of the heading. */
+const REASON_CHARS = 200;
+
+/**
+ * Claude's own words on why it asks (a command's description), said after the heading, whole. Null
+ * where there are none, and where they are long or an input written out: those stand in the card,
+ * in a box that is read to its end.
+ */
+export function cardReason(
+  r: Pick<ChatRequest, 'kind' | 'tool' | 'detail' | 'cut'>,
+): string | null {
+  const said = r.detail?.trim();
+  if (r.kind !== 'permission' || r.tool !== 'Bash' || !said || r.cut) return null;
+  return said.length > REASON_CHARS || said.includes('\n') || said.startsWith('{') ? null : said;
+}
+
 /** What the Agent SDK says of a request, a line each under its heading; none for a hook's. */
 export function cardNotes(r: ChatRequest): string[] {
   const out: string[] = [];

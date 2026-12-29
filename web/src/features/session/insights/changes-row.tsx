@@ -19,11 +19,9 @@ const DiffViewer = lazy(loadDiffViewer);
 const SHOWN = 100;
 
 const STATUS_CLASS: Record<string, string> = {
-  A: 'bg-busy/15 text-[#1c6b33] dark:text-[#7ee2a0]',
-  U: 'bg-busy/15 text-[#1c6b33] dark:text-[#7ee2a0]',
-  D: 'bg-destructive/12 text-destructive',
-  R: 'bg-tint text-tint-ink',
-  C: 'bg-tint text-tint-ink',
+  A: 'text-(--code-inserted)',
+  U: 'text-(--code-inserted)',
+  D: 'text-(--code-deleted)',
 };
 
 const n = (value: number) => value.toLocaleString('en-US');
@@ -126,23 +124,23 @@ function FileRow({
         onClick={() => onOpen(!open)}
         onPointerEnter={warm}
         onFocus={warm}
-        className="group/file flex min-h-9 w-full min-w-0 items-center gap-2.5 rounded-lg px-2 py-1 text-left outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        className="group/file flex min-h-(--row-h) w-full min-w-0 items-center gap-2.5 rounded-lg px-2 py-1 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
       >
         <ChevronRight
           aria-hidden="true"
-          className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-[var(--duration-ui)] ease-spring group-aria-expanded/file:rotate-90"
+          className="size-3.5 shrink-0 text-muted-foreground group-aria-expanded/file:rotate-90"
         />
         <span
           title={status.word}
           className={cn(
-            'grid size-5 shrink-0 place-items-center rounded-md font-semibold text-[0.6875rem]',
-            STATUS_CLASS[status.letter] ?? 'bg-fill text-muted-foreground',
+            'grid size-4 shrink-0 place-items-center font-mono text-xs',
+            STATUS_CLASS[status.letter] ?? 'text-muted-foreground',
           )}
         >
           {status.letter}
           <span className="sr-only"> {status.word}</span>
         </span>
-        <span className="min-w-0 flex-1 truncate font-mono text-[0.8125rem]" title={file.path}>
+        <span className="min-w-0 flex-1 truncate font-mono text-sm" title={file.path}>
           {file.oldPath && file.oldPath !== file.path && (
             <span className="text-muted-foreground">{file.oldPath} → </span>
           )}
@@ -245,7 +243,7 @@ function Where({ diff, showRepository }: { diff: DiffRepository; showRepository:
       {diff.source === 'branch' ? (
         <p className="flex min-w-0 flex-wrap items-center gap-x-1.5">
           <GitBranch aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
-          <span className="break-all font-medium">{diff.branch ?? 'Its branch'}</span>
+          <span className="break-all font-semibold">{diff.branch ?? 'Its branch'}</span>
           <span className="text-muted-foreground">
             {commits} past{' '}
             {diff.base ? <span className="text-foreground">{diff.base}</span> : 'its base'}
@@ -257,7 +255,7 @@ function Where({ diff, showRepository }: { diff: DiffRepository; showRepository:
             aria-hidden="true"
             className="size-3.5 shrink-0 text-muted-foreground"
           />
-          <span className="font-medium">The session's own {commits}</span>
+          <span className="font-semibold">The session's own {commits}</span>
           <span className="break-all text-muted-foreground">
             {diff.branch ? `on ${diff.branch}, added up` : 'added up'}
           </span>
@@ -320,7 +318,7 @@ function RepositoryChanges({
       )}
       {diff.uncommitted.length > 0 && (
         <section aria-labelledby={label} className="grid gap-1">
-          <h4 id={label} className="font-medium text-sm">
+          <h4 id={label} className="font-semibold text-sm">
             Not committed yet{' '}
             <span className="font-normal text-muted-foreground">{diff.uncommitted.length}</span>
           </h4>

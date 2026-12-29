@@ -16,9 +16,9 @@ import type {
   HostedSessionResponse,
   ProjectsResponse,
 } from '../../src/shared/types.ts';
-import { eachTestFromNoSessions } from './hosted.ts';
+import { openListFilters, showInList } from './column.ts';
+import { eachTestFromNoSessions, openWhere } from './hosted.ts';
 import { resetState } from './reset.ts';
-import { pillOnChosen } from './segmented.ts';
 import { wholeAnswer } from './whole-answer.ts';
 
 test.beforeAll(resetState);
@@ -154,12 +154,10 @@ test('a session in a browser terminal: start, type, reload, copy, paste, stop, r
   await expect(page.locator('[data-guide-page="start/start-here"]')).toBeVisible();
   await page.goto('/sessions');
 
-  // herdr is not on this machine: nothing names it or offers its import, here or in Settings. The
-  // page with every session's work is a link, by its own name (Advanced mode).
+  // herdr is not on this machine: nothing names it or offers its import, here or in Settings.
   await expect(page.getByRole('button', { name: 'Import from herdr' })).toHaveCount(0);
   const list = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
-  await expect(list).toContainText('Sessions you start or resume show here');
-  await expect(list.getByRole('link', { name: 'Everything', exact: true })).toBeVisible();
+  await expect(list).toContainText('No sessions yet');
   await expect(list).not.toContainText(/herdr|board/);
   await expect(page.getByRole('main')).not.toContainText(/herdr|board/);
   await expectHerdrInSettings(page, false);
@@ -170,6 +168,7 @@ test('a session in a browser terminal: start, type, reload, copy, paste, stop, r
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('combobox', { name: 'Project' }).click();
   await page.getByRole('option', { name: /^shop/ }).click();
+  await openWhere(dialog);
   await expect(dialog.getByRole('radio', { name: 'Folder' })).toHaveAttribute(
     'aria-checked',
     'true',
@@ -234,15 +233,22 @@ test('a session in a browser terminal: start, type, reload, copy, paste, stop, r
 
   // Full window with f takes the window's size; Ctrl+\ there and f again bring the terminal back
   // at this box's size, with nothing left to fit.
-  const rows = () => page.locator('.xterm-rows > div').count();
-  const inPage = await rows();
+  // The bar stays above it, so what it gains is the width of the rail and the list, in columns:
+  // the screen is as wide as the columns the session was given.
+  const size = () =>
+    page.locator('.xterm-screen').evaluate((el) => ({
+      width: el.clientWidth,
+      rows: el.querySelectorAll('.xterm-rows > div').length,
+    }));
+  const inPage = await size();
   await page.keyboard.press('f');
   await expect(page.getByRole('button', { name: 'Leave full window' })).toBeVisible();
-  await expect.poll(rows).toBeGreaterThan(inPage);
+  await expect.poll(async () => (await size()).width).toBeGreaterThan(inPage.width + 300);
+  expect((await size()).rows).toBeGreaterThanOrEqual(inPage.rows);
   await page.keyboard.press('Control+Backslash');
   await page.keyboard.press('f');
   await expect(page.getByRole('button', { name: 'Leave full window' })).toHaveCount(0);
-  await expect.poll(rows).toBe(inPage);
+  await expect.poll(size).toEqual(inPage);
   await expect(page.getByText('Fit to this window')).toHaveCount(0);
 
   // Rename from the terminal bar's menu while the terminal holds the keys: the title is edited in
@@ -1017,7 +1023,7 @@ test('a list of sessions: grouped by project, filtered, ordered, folded, and liv
     await expect(nav.getByRole('button', { name: /^Drag to reorder/ })).toHaveCount(0);
 
     // A session that is slow to start shows Claude Code's folder trust dialog after its record's
-    // last write: its row says so while another terminal is open, under its folder's name.
+    // last write: its row says so while another terminal is open, first in the list.
     const vendor = join(dirname(shop), 'vendor');
     mkdirSync(vendor, { recursive: true });
     writeFileSync(join(vendor, '.untrusted'), '');
@@ -1026,9 +1032,7 @@ test('a list of sessions: grouped by project, filtered, ordered, folded, and liv
     await expect(row('Vendor import')).toContainText('Asks to trust this folder', {
       timeout: 15_000,
     });
-    await expect(headings.first()).toHaveText(/^vendor.*1.*asking now/);
-    const quick = (name: string) => nav.getByRole('radio', { name: new RegExp(`^${name}`) });
-    await expect(quick('Asking now')).toHaveText(/Asking now\W*1$/);
+    await expect(headings.first()).toHaveText(/^Needs you, 1 asking now$/);
 
     // Claude asks a question in a session whose terminal is open in another page only.
     const other = await context.newPage();
@@ -1036,8 +1040,24 @@ test('a list of sessions: grouped by project, filtered, ordered, folded, and liv
     await shows(other, /fake claude \S+ ready/);
     await other.keyboard.type('ask');
     await other.keyboard.press('Enter');
-    await expect(row('Cart totals')).toContainText('Asking now · permission to run Bash');
-    await expect(quick('Asking now')).toHaveText(/Asking now\W*2$/);
+    // What it asks: its state's words, or the permission as a question once its call is known.
+    await expect(row('Cart totals')).toContainText(
+      /Asking now · permission to run Bash|(Run|Allow Bash:) .+\?/,
+    );
+    // The longest wait first; neither stands again under its project.
+    await expect(headings.first()).toHaveText(/^Needs you, 2 asking now$/);
+    const needs = nav.locator('section[data-group="needs"] [data-session-link]');
+    await expect(needs).toHaveText([/Vendor import/, /Cart totals/]);
+    await expect(nav.locator('[data-session-link]')).toHaveCount(4);
+    // From any page, w goes to the next session that asks.
+    await other.goto('/usage');
+    await expect(
+      other
+        .getByRole('navigation', { name: 'Sessions running in Vitrine' })
+        .locator('section[data-group="needs"] [data-session-link]'),
+    ).toHaveCount(2);
+    await other.keyboard.press('w');
+    await expect(other).toHaveURL(/\/sessions\/[0-9a-f-]{36}$/);
     await other.close();
 
     // The keys go back to the page; / filters by text (here a ticket-less title), Esc clears.
@@ -1051,27 +1071,23 @@ test('a list of sessions: grouped by project, filtered, ordered, folded, and liv
     await page.keyboard.press('Escape');
     await expect(nav.locator('[data-session-link]')).toHaveCount(4);
 
-    // The quick filter: what needs the owner, what runs here (all four), everything.
-    await quick('Asking now').click();
+    // What the list shows, in View: what asks the owner, what runs here (all four), everything.
+    await showInList(page, 'needs');
     await expect(nav.locator('[data-session-link]')).toHaveCount(2);
     await expect(row('Vendor import')).toBeVisible();
     await expect(row('Cart totals')).toBeVisible();
     await expect(nav.getByText('2 of 4')).toBeVisible();
-    await quick('Running').click();
-    await expect(quick('Running')).toHaveAttribute('aria-checked', 'true');
+    await showInList(page, 'running');
+    await expect(nav.getByRole('button', { name: 'Remove the filter Running' })).toBeVisible();
     await expect(nav.locator('[data-session-link]')).toHaveCount(4);
-    await quick('All').click();
+    await showInList(page, 'all');
+    await expect(nav.locator('[data-list-chips]')).toHaveCount(0);
     await expect(nav.locator('[data-session-link]')).toHaveCount(4);
-    // Its pill lies on the chosen segment, each as wide as its words and count.
-    const filter = nav.getByRole('radiogroup', { name: 'Show' });
-    for (const name of ['All', 'Running', 'Asking now', 'All']) {
-      await quick(name).click();
-      await expect.poll(() => pillOnChosen(filter)).toBe('ok');
-    }
 
     // A project filter, shown as a chip that takes it off again.
-    await nav.getByRole('button', { name: 'Filters', exact: true }).click();
+    await openListFilters(page);
     await page.getByRole('menuitemcheckbox', { name: /^catalog/ }).click();
+    await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
     await expect(nav.locator('[data-session-link]')).toHaveText([/Search speed/]);
     // The open session is hidden now: said once, beside the one Clear filters.
@@ -1087,25 +1103,28 @@ test('a list of sessions: grouped by project, filtered, ordered, folded, and liv
     await nav.getByRole('button', { name: 'Remove the filter catalog' }).click();
     await expect(nav.locator('[data-session-link]')).toHaveCount(4);
 
-    // By name, the groups and their rows go in alphabetical order; not grouped, one list.
-    const view = nav.getByRole('button', { name: /^Group and order/ });
+    // By name, the groups and their rows go in alphabetical order; not grouped, one list. What
+    // needs the owner stays first in both.
+    const view = nav.locator('[data-list-view]');
     await view.click();
     await page.getByRole('menuitemradio', { name: 'Name' }).click();
     await page.keyboard.press('Escape');
-    await expect(headings).toHaveText([/^catalog/, /^shop/, /^vendor/]);
+    await expect(headings).toHaveText([/^Needs you/, /^catalog/, /^shop/]);
     await view.click();
     await page.getByRole('menuitemradio', { name: 'None' }).click();
     await page.keyboard.press('Escape');
-    await expect(headings).toHaveCount(0);
+    await expect(headings).toHaveText([/^Needs you/]);
     await expect(nav.locator('[data-session-link]')).toHaveText([
+      /Vendor import/,
       /Cart totals/,
       /Coupon fix/,
       /Search speed/,
-      /Vendor import/,
     ]);
 
-    // Back to projects, by hand: a row drags within its group from the keyboard (dnd-kit: Space,
+    // Back to projects, by hand (a second session there that asks nothing): a row drags within its group from the keyboard (dnd-kit: Space,
     // an arrow, Space), the full order goes to the server and stays after a reload.
+    made.push(await start(shop, 'Gift notes'));
+    await expect(row('Gift notes')).toBeVisible();
     await view.click();
     await page.getByRole('menuitemradio', { name: 'Project' }).click();
     await page.getByRole('menuitemradio', { name: 'By hand' }).click();
@@ -1136,7 +1155,7 @@ test('a list of sessions: grouped by project, filtered, ordered, folded, and liv
     await frames();
     await page.keyboard.press('Space');
     const order = await sent;
-    expect((order.postDataJSON() as { ids: string[] }).ids).toHaveLength(4);
+    expect((order.postDataJSON() as { ids: string[] }).ids).toHaveLength(5);
     await expect.poll(shopOrder).toEqual([second, top]);
     // Leaving before the server answered would take it back.
     expect((await order.response())?.ok()).toBe(true);
@@ -1149,7 +1168,8 @@ test('a list of sessions: grouped by project, filtered, ordered, folded, and liv
     await expect(row('Coupon fix')).toHaveCount(0);
     await page.reload();
     await expect(headings.filter({ hasText: /^shop/ })).toHaveAttribute('aria-expanded', 'false');
-    await expect(row('Cart totals')).toHaveCount(0);
+    await expect(row('Gift notes')).toHaveCount(0);
+    await expect(row('Cart totals')).toBeVisible();
     await expect(row('Search speed')).toBeVisible();
   } finally {
     for (const s of made) {

@@ -1,0 +1,301 @@
+import { describe, expect, test } from 'bun:test';
+import type {
+  HostedSession,
+  ReminderEntry,
+  SessionCard,
+  SystemAsk,
+  TodoAutomation,
+  TodoDialog,
+  TodoImprovements,
+  TodoItem,
+  TodoSession,
+} from '@shared/types';
+import type { Ask } from './panel';
+import { groupTodo } from './todo';
+import {
+  countLines,
+  currentLine,
+  dialogWords,
+  groupSections,
+  lineLook,
+  openSections,
+  searchLines,
+  stepLine,
+  type TodoOpen,
+  viewsShown,
+} from './todo-lines';
+
+const NOW = Date.UTC(2026, 11, 7, 12);
+
+const session = (id: string, over: Partial<TodoSession> = {}): TodoSession => ({
+  id,
+  name: `Session ${id}`,
+  summary: null,
+  status: 'idle',
+  project: null,
+  projectId: null,
+  ticket: null,
+  workItemId: null,
+  hostedId: null,
+  ...over,
+});
+
+const item = (
+  id: string,
+  record: Record<string, unknown> = {},
+  of: TodoSession = session('s'),
+): TodoItem =>
+  ({
+    record: {
+      id,
+      kind: 'action',
+      actionKind: 'message',
+      state: 'open',
+      text: `Item ${id}`,
+      to: null,
+      why: null,
+      where: null,
+      draft: null,
+      updatedAt: NOW,
+      closedAt: null,
+      ...record,
+    },
+    ref: id,
+    versions: 1,
+    session: of,
+    expiresAt: null,
+    purgeAt: null,
+  }) as unknown as TodoItem;
+
+const dialog = (over: Partial<TodoDialog> = {}): TodoDialog => ({
+  session: session('d'),
+  kind: 'permission',
+  waitingFor: 'permission prompt',
+  asking: null,
+  tool: 'Bash',
+  action: 'git push',
+  since: NOW,
+  ...over,
+});
+
+const answered = (id: string, of: string): TodoItem =>
+  item(id, { kind: 'question', state: 'answered', delivery: { state: 'waiting' } }, session(of));
+
+const ASKED: SystemAsk = {
+  id: 'y1',
+  sessionId: 'y',
+  projectId: null,
+  session: { id: 'y', title: 'Try the page', project: 'shop', hostedId: 'hy' },
+  action: 'open-url',
+  place: null,
+  target: 'http://localhost:5173/',
+  folder: '',
+  fixed: 'localhost:5173',
+  why: '',
+  state: 'waiting',
+  ready: false,
+  decidedBy: null,
+  reach: null,
+  outcome: null,
+  say: null,
+  createdAt: NOW,
+  decidedAt: null,
+  endedAt: null,
+  lapsesAt: NOW + 1,
+};
+
+const OPEN: TodoOpen = {
+  asks: [{ key: 'k', session: session('d'), dialog: dialog(), request: null, since: NOW } as Ask],
+  automation: [
+    { key: 'missed:m', kind: 'missed', title: 'Morning brief', why: 'The Mac slept', at: NOW },
+  ],
+  screens: [{ id: 'h1', title: 'Print the labels', cwd: '/x' } as unknown as HostedSession],
+  system: [ASKED],
+  reminders: [
+    { id: 'r1', kind: 'reminder', title: 'Check the deploy', at: NOW, links: {} },
+  ] as unknown as ReminderEntry[],
+  groups: groupTodo([item('a'), item('b', {}, session('t', { name: 'Fix the cart' }))], 'session'),
+  checks: [
+    { id: 'c', name: 'Invoices', checks: { waiting: true, at: NOW } },
+  ] as unknown as SessionCard[],
+  improvements: [{ runId: 'i', waiting: 3, global: 0, at: NOW }] as unknown as TodoImprovements[],
+  waiting: [answered('q1', 'w'), answered('q2', 'w')],
+  waitingGone: [answered('q3', 'g')],
+};
+
+describe('the open view’s sections', () => {
+  test('what stands still first, then the items, then what can wait', () => {
+    const sections = openSections(OPEN, NOW);
+    expect(sections.map((s) => s.key)).toEqual([
+      'asks',
+      'system',
+      'automation',
+      'reminders',
+      'session-s',
+      'session-t',
+      'checks',
+      'improvements',
+      'answers',
+      'left',
+    ]);
+    expect(sections.map((s) => s.label)).toContain('2 answers waiting');
+    const keys = sections.flatMap((s) => s.lines.map((l) => l.key));
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  test('the count is the lines that wait: answers on their way do not', () => {
+    expect(countLines(openSections(OPEN, NOW))).toBe(9);
+  });
+
+  test('nothing listed, no section', () => {
+    const none = { asks: [], screens: [], system: [], automation: [], reminders: [], groups: [] };
+    const rest = { checks: [], improvements: [], waiting: [], waitingGone: [] };
+    expect(openSections({ ...none, ...rest }, NOW)).toEqual([]);
+  });
+
+  test('a group’s heading ends with the reason its first item stands there; a closed one never', () => {
+    const waits = item('q', { kind: 'question', waitingUntil: NOW + 1 });
+    const groups = groupTodo([waits, item('a')], 'session');
+    expect(groupSections(groups, NOW)[0]?.reason).toBe('waits for you now');
+    expect(groupSections(groups, null)[0]?.reason).toBeNull();
+    // One list under no heading has nowhere to say it.
+    expect(groupSections(groupTodo([waits], 'none'), NOW)[0]?.reason).toBeNull();
+  });
+});
+
+describe('a line’s look', () => {
+  const look = (it: TodoItem, named: boolean) =>
+    lineLook({ kind: 'item', key: it.record.id, item: it }, NOW, named);
+
+  test('a diamond only while a session stands still for it', () => {
+    expect(lineLook({ kind: 'dialog', key: 'd', ask: OPEN.asks[0] as Ask }, NOW).shape).toBe(
+      'waiting',
+    );
+    expect(look(item('q', { kind: 'question', waitingUntil: NOW + 1 }), true)).toMatchObject({
+      shape: 'waiting',
+      tone: 'waiting',
+    });
+    expect(look(item('q', { kind: 'question' }), true)).toMatchObject({
+      shape: 'idle',
+      tone: 'plain',
+    });
+    expect(look(item('a', { state: 'done', closedAt: NOW }), true).shape).toBe('done');
+    expect(look(item('a', { state: 'dropped', closedAt: NOW }), true).shape).toBe('asleep');
+  });
+
+  test('what a session asks to have done here says what, with a diamond and whose it is', () => {
+    const line = lineLook({ kind: 'system', key: 'system-y1', ask: ASKED }, NOW);
+    expect(line.text).toBe('Open an address: http://localhost:5173/');
+    expect(line).toMatchObject({ second: 'Try the page', shape: 'waiting', at: NOW });
+  });
+
+  test('a routine only waits; a session whose wake-up is held stands still', () => {
+    const entry = (kind: TodoAutomation['kind']) =>
+      lineLook(
+        { kind: 'automation', key: 'a', entry: { key: 'a', kind, title: 'T', why: 'W', at: NOW } },
+        NOW,
+      );
+    expect(entry('missed')).toMatchObject({ shape: 'idle', second: 'Missed run · W' });
+    expect(entry('proposed').shape).toBe('idle');
+    expect(entry('wake-held').shape).toBe('waiting');
+    expect(entry('carry-on').shape).toBe('waiting');
+  });
+
+  test('its session where no heading says it, else what is asked', () => {
+    const of = session('s', { ticket: 'SHOP-42', name: 'Fix the cart' });
+    const send = item('a', { to: 'Design' }, of);
+    expect(look(send, true).second).toBe('SHOP-42 Fix the cart');
+    expect(look(send, false).second).toBe('Send a message, to Design');
+    const asks = item('q', { kind: 'question', defaultAction: 'keep it' }, of);
+    expect(look(asks, false).second).toBe('Meanwhile: keep it');
+    const ended = session('s', { status: 'ended' });
+    expect(look(item('a', {}, ended), false).second).toBe('Send a message · Its session has ended');
+  });
+
+  test('put off, it says when it comes back; back at its time, since when', () => {
+    expect(look({ ...item('a'), laterUntil: NOW + 5 }, true).until).toBe(NOW + 5);
+    expect(look(item('a'), true).until).toBeUndefined();
+    expect(look({ ...item('a'), backAt: NOW }, true).second).toMatch(
+      /^Back since \d.* · Session s$/,
+    );
+  });
+
+  test('a dialog in one line: the question, the call, or what it waits for', () => {
+    expect(dialogWords(dialog())).toBe('Bash: git push');
+    const asking = { questions: [{ question: 'Which port?', options: [] }] };
+    expect(
+      dialogWords(dialog({ kind: 'question', tool: null, action: null, asking: asking as never })),
+    ).toBe('Which port?');
+    expect(dialogWords(dialog({ tool: null, action: null }))).toBe('permission prompt');
+    // A file is named by its end; a plan says that it is one.
+    expect(dialogWords(dialog({ tool: 'Edit', action: '/srv/shop/src/price/round.ts' }))).toBe(
+      'Edit: price/round.ts',
+    );
+    expect(dialogWords(dialog({ kind: 'other', tool: 'ExitPlanMode', action: null }))).toBe(
+      'Claude has a plan for you to approve',
+    );
+  });
+
+  test('a request held here says its question before the list read last knows it', () => {
+    const early = dialog({ kind: 'question', tool: 'AskUserQuestion', action: null, asking: null });
+    const questions = [
+      {
+        question: 'Where to?',
+        header: null,
+        multiSelect: false,
+        options: [],
+        answer: null,
+        notes: null,
+      },
+    ];
+    expect(dialogWords(early, { kind: 'question', questions })).toBe('Where to?');
+    expect(dialogWords(early, { kind: 'plan', questions: null })).toMatch(/^Claude has a plan/);
+  });
+});
+
+describe('the current line', () => {
+  test('a step moves one line and stops at the ends', () => {
+    const ids = ['a', 'b', 'c'];
+    expect(stepLine(ids, 'a', 1)).toBe('b');
+    expect(stepLine(ids, 'c', 1)).toBe('c');
+    expect(stepLine(ids, 'a', -1)).toBe('a');
+    expect(stepLine(ids, null, 1)).toBe('a');
+    expect(stepLine([], null, 1)).toBeNull();
+  });
+
+  test('chosen on arrival, kept while listed, handed on to the next one once it leaves', () => {
+    expect(currentLine([], ['a', 'b'], null)).toBe('a');
+    expect(currentLine(['a', 'b'], ['x', 'a', 'b'], 'b')).toBe('b');
+    expect(currentLine(['a', 'b', 'c'], ['a', 'c'], 'b')).toBe('c');
+    // Several left at once, or the last one did.
+    expect(currentLine(['a', 'b', 'c', 'd'], ['a', 'd'], 'b')).toBe('d');
+    expect(currentLine(['a', 'b', 'c'], ['a', 'b'], 'c')).toBe('b');
+    expect(currentLine(['a'], [], 'a')).toBeNull();
+    // Another view's list.
+    expect(currentLine(['a'], ['x', 'y'], 'a')).toBe('x');
+  });
+});
+
+describe('the field over the list', () => {
+  const found = (query: string) =>
+    searchLines(openSections(OPEN, NOW), query).flatMap((s) => s.lines.map((l) => l.key));
+
+  test('every word, in the item, its session or its section', () => {
+    expect(found('item b')).toEqual(['b']);
+    expect(found('the cart')).toEqual(['b']);
+    expect(found('PUSH git')).toEqual(['dialog-d']);
+    expect(found('labels')).toEqual(['screen-h1']);
+    expect(found('nothing like it')).toEqual([]);
+  });
+
+  test('empty, it keeps everything', () => {
+    expect(found('  ').length).toBe(11);
+  });
+});
+
+test('the views show once another one holds something, or is shown', () => {
+  expect(viewsShown('open', [0])).toBe(false);
+  expect(viewsShown('open', [0, 2])).toBe(true);
+  expect(viewsShown('open', [undefined])).toBe(true);
+  expect(viewsShown('closed', [0])).toBe(true);
+});

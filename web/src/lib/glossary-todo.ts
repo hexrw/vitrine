@@ -3,7 +3,8 @@
 // history names. Kept apart from glossary.ts because only pages loaded on demand show them (To
 // do, a session's page), so the board's first load does not carry them. The same rule holds:
 // one label per concept, taken from here.
-import type { ActionKind, RecordAuthor } from '@shared/types';
+import type { LaterChoice } from '@shared/repeat';
+import type { ActionKind, RecordAuthor, TodoAutomationKind } from '@shared/types';
 
 export const ACTION_KIND: Record<ActionKind, string> = {
   manual: 'By hand',
@@ -22,8 +23,21 @@ export const MARK_DONE = 'Mark done';
 export const MARK_ANSWERED = 'Mark answered';
 export const DROP = 'Drop';
 export const REOPEN = 'Reopen';
-/** On a phone, in the toast after an item is closed: opens it again. */
+/** In the toast after items are closed: opens them again. */
 export const UNDO = 'Undo';
+/** What the toasts say after items are closed, and after they are taken back. */
+export const CLOSED_TOAST = {
+  items: (n: number) => `${n} ${n === 1 ? 'item' : 'items'}`,
+  done: (what: string) => `Done: ${what}`,
+  dropped: (what: string) => `Dropped: ${what}`,
+  reopened: (what: string) => `Reopened: ${what}`,
+  /** A call of its session was waiting for the answer, so the session knows it is closed. */
+  heard: (n: number) =>
+    n === 1 ? '1 was already heard by its session' : `${n} were already heard by their sessions`,
+  heardOne: 'Its session has already heard it, so it cannot be taken back',
+  failed: 'Could not change it',
+  notReopened: 'Could not reopen it',
+} as const;
 export const HISTORY = 'History';
 /** An open item chosen for closing several at once, or left out again. */
 export const SELECT = 'Select';
@@ -33,17 +47,47 @@ export const EXPIRED = 'Expired';
 export const EVERYTHING = 'Everything';
 export const NO_PROJECT = 'No project';
 export const NO_TICKET = 'No ticket';
+/** The names of To do's filters: its views, then its Filters menu's two groups, then the field. */
+export const TODO_FILTER = {
+  view: 'Open or closed',
+  kind: 'Kind',
+  group: 'Group',
+  /** The field over the list, and the button that opens it. */
+  find: 'Find in this list',
+  findHint: 'Words of an item, its session or its answer',
+  none: 'Nothing here holds that.',
+  clear: 'Clear',
+} as const;
 /** How the To do list is laid out: one list, or grouped. */
-/** The names of To do's filters: open or closed, then its Filters menu's two groups. */
-export const TODO_FILTER = { view: 'Open or closed', kind: 'Kind', group: 'Group' } as const;
 export const TODO_GROUP_LABEL = {
   session: 'By session',
   none: 'Newest first',
   project: 'By project',
   ticket: 'By ticket',
 } as const;
-/** An item in short, on a phone: what unfolds the rest of it, and folds it again. */
-export const TODO_FOLD = { answer: 'Answer', more: 'Show more', less: 'Show less' } as const;
+/** Why a group stands where it does, at its heading's right. */
+export const TODO_REASON = {
+  now: 'waits for you now',
+  cache: (clock: string) => `cache until ${clock}`,
+  /** `when`: "today", "tomorrow", "in 3 days". */
+  expires: (when: string) => `expires ${when}`,
+} as const;
+/** Items that came in while the list was in use, and the press that sorts it again. */
+export const NEW_ABOVE = (n: number) => `${n} new above`;
+export const NEW_ABOVE_HINT = 'Sorts the list again';
+/** To do's own controls: the list, the chosen line's detail and the page's menu. */
+export const TODO_PAGE_WORDS = {
+  back: 'Back to the list',
+  menu: 'More for To do',
+  selected: 'Selected items',
+  selectAll: 'Select every item shown',
+  selectOne: (text: string) => `Select “${text}”`,
+  chosen: (n: number) => `${n} selected`,
+  clear: 'Clear the selection',
+  closeOlder: 'Close older items…',
+  expiry: 'How long items stay open',
+  about: 'About this page',
+} as const;
 /** The closed list's next items. */
 export const SHOW_MORE_CLOSED = (n: number) => `Show ${n} more`;
 /** Who wrote a record or one of its versions. */
@@ -72,11 +116,12 @@ export const RECORD_FIELD = {
 export const OPEN_CHECKS = 'Look at the checks';
 /** One question, as a To do item's kind. */
 export const QUESTION = 'Question';
-/** The To do list's two views: what is open, and what was closed or expired. */
-export const TODO_VIEW = { open: 'Open', closed: 'Closed' } as const;
+/** The To do list's views: what is open, what was put off, and what was closed or expired. */
+export const TODO_VIEW = { open: 'Open', later: 'Later', closed: 'Closed' } as const;
 /** The one line of each view with nothing in it. */
 export const TODO_EMPTY = {
   open: 'Nothing waits on you.',
+  later: 'Nothing is put off. Later on an item puts it here until its time.',
   closed: 'Nothing closed recently.',
 } as const;
 /** The open view before a first item: how something gets there. */
@@ -84,6 +129,9 @@ export const TODO_FIRST =
   'Nothing waits on you yet. When a session asks you something or needs a step from you, it shows here.';
 /** Why Answer one by one is off. */
 export const NOTHING_TO_ANSWER = 'No session waits on an answer now';
+/** What To do holds, said where it is empty. */
+export const TODO_ABOUT =
+  'What sessions need you to do outside the chat, and the questions they asked, come here.';
 /** How an item was closed. */
 export const TODO_STATE: Record<string, string> = {
   done: 'Done',
@@ -121,7 +169,6 @@ export const ANSWER = {
   save: 'Save',
   cancel: 'Cancel',
   withdraw: 'Withdraw',
-  undo: 'Undo',
   keys: 'Enter sends, Shift+Enter starts a new line.',
   hintAnswer: 'Sends it to the session now, while its cache is warm.',
   hintAnswerWakes:
@@ -137,9 +184,6 @@ export const ANSWER = {
   archivedSend: 'This session is archived: sending now brings it back.',
   waiting: (n: number) =>
     `${n} ${n === 1 ? 'answer' : 'answers'} waiting to be sent with the next prompt`,
-  /** To do's one line for several of them; it opens to their rows. */
-  waitingFold: (n: number) =>
-    `${n} ${n === 1 ? 'answer waits' : 'answers wait'} to go with the next prompt`,
   waitingShort: (n: number) => `${n} ${n === 1 ? 'answer' : 'answers'} waiting`,
   /** Answers waiting for a session that is gone (TodoResponse.waitingGone): apart, not open. */
   left: (n: number) => `${n} ${n === 1 ? 'answer' : 'answers'} left for sessions that are gone`,
@@ -173,6 +217,117 @@ export const ANSWER = {
   openSession: 'Open the session',
   dialogSent: 'Answered in the session',
   dialogFailed: 'Could not answer the dialog',
+} as const;
+
+/** Agreeing to what a session does if nobody answers its question. */
+export const DEFAULTS = {
+  go: 'Go with its default',
+  /** For the selected questions, their number after it. */
+  goMany: 'Go with their defaults',
+  /** What the session is told, in the owner's name. */
+  answer: (words: string) => `Yes, go with your default: ${words}`,
+  title: 'Go with these defaults?',
+  about:
+    'Each session is told so as if you had typed it: at once while its cache is warm, else with your next prompt to it. None is woken.',
+  confirm: (n: number) => `Go with ${n === 1 ? 'it' : `all ${n}`}`,
+  cancel: 'Not yet',
+  went: (n: number) =>
+    n === 1 ? 'Went with the default of 1 question' : `Went with the defaults of ${n} questions`,
+  allSent: 'Sent to their sessions',
+  allKept: 'Kept for the next prompt to each session',
+  someKept: (sent: number, kept: number) =>
+    `${sent} ${sent === 1 ? 'was' : 'were'} sent at once; Undo takes back the other${kept === 1 ? '' : ` ${kept}`}`,
+  takenBack: (n: number) =>
+    n === 1
+      ? 'Taken back; the question is open again'
+      : `Taken back; ${n} questions are open again`,
+} as const;
+
+/** Putting an item off until a time: the button and menu entry, its choices, what the page says. */
+export const LATER = {
+  name: 'Later',
+  choices: {
+    '1h': '1 hour',
+    evening: 'This evening',
+    morning: 'Tomorrow morning',
+    monday: 'Monday morning',
+  } satisfies Record<LaterChoice, string>,
+  pick: 'Pick a time…',
+  pickTitle: 'Back at',
+  pickSave: 'Put off',
+  /** Brings an item that is away back to Open now. */
+  back: 'Bring back',
+  put: (what: string, when: string) => `Put off until ${when}: ${what}`,
+  stays: (n: number) =>
+    n === 1 ? '1 stays: its session waits for the answer' : `${n} stay: their sessions wait`,
+  broughtBack: (what: string) => `Back on the list: ${what}`,
+  until: (when: string) => `Back ${when}`,
+  since: (when: string) => `Back since ${when}`,
+  failed: 'Could not put it off',
+  notBack: 'Could not bring it back',
+} as const;
+
+/** What Vitrine does by itself that waits for the owner: routines, wake-ups and carry-ons held. */
+export const AUTOMATION = {
+  section: 'Routines and wake-ups',
+  /** Per kind: what it is, its first act and the one that lets it go, and what the toasts say. */
+  kinds: {
+    proposed: {
+      what: 'Proposed routine',
+      main: 'Accept',
+      leave: 'Decline',
+      did: (name: string) => `${name} accepted`,
+      left: (name: string) => `${name} declined`,
+    },
+    paused: {
+      what: 'Paused itself',
+      main: 'Resume',
+      leave: '',
+      did: (name: string) => `${name} resumed`,
+      left: (name: string) => name,
+    },
+    missed: {
+      what: 'Missed run',
+      main: 'Run now',
+      leave: 'Leave it',
+      did: (name: string) => `${name} started`,
+      left: (name: string) => `Left the missed run of ${name}`,
+    },
+    'wake-held': {
+      what: 'Held wake-up',
+      main: 'Wake now',
+      leave: 'Cancel',
+      did: (name: string) => `Waking ${name}`,
+      left: (name: string) => `Cancelled the wake-up of ${name}`,
+    },
+    'carry-on': {
+      what: 'Stopped by a sleep',
+      main: 'Carry on',
+      leave: 'Leave it',
+      did: (name: string) => `${name} carries on`,
+      left: (name: string) => `Left ${name} as it is`,
+    },
+  } satisfies Record<
+    TodoAutomationKind,
+    {
+      what: string;
+      main: string;
+      leave: string;
+      did: (name: string) => string;
+      left: (name: string) => string;
+    }
+  >,
+  see: 'See it in Routines',
+  runs: 'See the runs',
+  folder: 'Folder',
+  times: 'When',
+  next: 'Next times',
+  model: 'Model',
+  effort: 'Effort',
+  permissions: 'Permissions',
+  reading: 'Reading the whole of it',
+  notRead: 'The whole of it could not be read, so it cannot be accepted here.',
+  failed: (act: string) => `${act} did not work`,
 } as const;
 
 /** A session's question card: its description, options, attachments and wait (docs/questions.md). */

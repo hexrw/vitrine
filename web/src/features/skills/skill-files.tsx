@@ -18,9 +18,9 @@ const nameOf = (path: string) => path.split('/').pop() ?? path;
 function FileViewer({ id, path, onClose }: { id: string; path: string; onClose: () => void }) {
   const file = useQuery(skillFileQuery(id, path));
   return (
-    <section aria-label={path} data-skill-file={path} className="card mt-3 overflow-hidden">
+    <section aria-label={path} data-skill-file={path} className="mt-3 border-y">
       <div className="flex min-w-0 items-center gap-2 bg-fill/60 py-1 pr-1 pl-3">
-        <p className="min-w-0 flex-1 truncate font-medium text-sm">{path}</p>
+        <p className="min-w-0 flex-1 truncate text-sm">{path}</p>
         {file.data && (
           <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
             {bytes(file.data.size)}
@@ -44,7 +44,7 @@ function FileViewer({ id, path, onClose }: { id: string; path: string; onClose: 
               : SKILLS.fileBinary}
           </p>
         ) : (
-          <pre className="max-h-[60dvh] overflow-auto px-3 py-2.5 font-mono text-[0.78125rem] leading-relaxed">
+          <pre className="max-h-[60dvh] overflow-auto px-3 py-2.5 font-mono text-xs leading-relaxed">
             {file.data.text}
           </pre>
         )
@@ -104,7 +104,7 @@ export function SkillFiles({
                   aria-pressed={open === f.path}
                   onClick={() => setOpen(open === f.path ? null : f.path)}
                   style={indent}
-                  className="flex h-7 w-full min-w-0 items-center gap-2 rounded-lg pr-2 text-left outline-none hover:bg-fill/60 focus-visible:ring-2 focus-visible:ring-ring/50 aria-pressed:bg-fill pointer-coarse:h-11"
+                  className="flex h-7 w-full min-w-0 items-center gap-2 rounded-sm pr-2 text-left outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-pressed:bg-fill pointer-coarse:h-11"
                 >
                   {inner}
                 </button>

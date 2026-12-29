@@ -264,7 +264,7 @@ function EntryDetails({
         </div>
         <Separator />
         <section className="grid gap-2 p-4" aria-label={VAULT.mailbox.uses}>
-          <h3 className="font-medium text-sm">{VAULT.mailbox.uses}</h3>
+          <h3 className="type-section">{VAULT.mailbox.uses}</h3>
           <UsesList entryId={entry.id} acts={['mail']} onClosed={onClosed} />
         </section>
       </>
@@ -379,7 +379,7 @@ function EntryDetails({
       </div>
       <Separator />
       <section className="grid gap-2 p-4" aria-label={VAULT.uses.title}>
-        <h3 className="font-medium text-sm">{VAULT.uses.title}</h3>
+        <h3 className="type-section">{VAULT.uses.title}</h3>
         <UsesList entryId={entry.id} onClosed={onClosed} />
       </section>
     </>

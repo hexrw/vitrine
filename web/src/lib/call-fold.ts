@@ -1,16 +1,15 @@
-// Runs of tool calls in the chat (docs/chat.md): four or more finished calls in a row are drawn as
-// one line ("12 steps: 5 reads, 4 edits, 3 commands") that opens in place. A call that runs,
-// failed or was stopped stands on its own, and so do a plan and questions, whose content is the
-// message itself. What is open is the page's alone: nothing is kept across a reload. Plain data.
+// Runs of tool calls in the chat (docs/chat.md): more than eight finished calls in a row are drawn
+// as one line ("12 calls · 3 files", how long at its end) that opens in place. A call that runs,
+// failed or was stopped stands on its own, and so does one that stands open (an edit's diff, a plan,
+// questions), whose content is the message itself. What is open is the page's alone: nothing is kept
+// across a reload. Plain data.
 import type { ChatCallItem, ChatTool } from '@shared/types';
+import { callTook, startsOpen } from './call-line';
 import type { ChatRow } from './conversation';
 import { CHAT } from './glossary-chat';
 
 /** This many finished calls in a row fold. */
-export const FOLD_AT = 4;
-
-/** Calls whose details show at once: what they carry is the message itself. */
-export const OPEN_TOOLS: ReadonlySet<ChatTool> = new Set<ChatTool>(['plan', 'question']);
+export const FOLD_AT = 9;
 
 export interface CallFold {
   kind: 'fold';
@@ -44,7 +43,7 @@ const folds = (row: ChatRow): ChatCallItem | null =>
   row.kind === 'item' &&
   row.item.kind === 'call' &&
   row.item.state === 'done' &&
-  !OPEN_TOOLS.has(row.item.tool)
+  !startsOpen(row.item)
     ? row.item
     : null;
 
@@ -118,4 +117,22 @@ export function foldWords(calls: readonly ChatCallItem[]): string {
     .sort(([, a], [, b]) => b - a)
     .map(([tool, n]) => CHAT.fold.kinds(tool, n))
     .join(', ');
+}
+
+/** The tools whose object is a file. */
+const FILE_TOOLS: ReadonlySet<ChatTool> = new Set<ChatTool>(['read', 'write', 'edit']);
+
+/** What a fold's line says after its count: how many files its calls read or wrote. */
+export function foldFiles(calls: readonly ChatCallItem[]): string | null {
+  const files = new Set(calls.flatMap((c) => (FILE_TOOLS.has(c.tool) && c.target ? c.target : [])));
+  return files.size > 0 ? CHAT.fold.files(files.size) : null;
+}
+
+/** How long a fold's calls took, one after the other. */
+export function foldTook(calls: readonly ChatCallItem[]): string | null {
+  const ms = calls.reduce(
+    (sum, { at, endAt }) => (at === null || endAt === null ? sum : sum + Math.max(0, endAt - at)),
+    0,
+  );
+  return callTook({ at: 0, endAt: ms, state: 'done' }, ms);
 }

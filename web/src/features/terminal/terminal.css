@@ -1,6 +1,7 @@
 /*
- * The browser terminal: its colours come from the app's tokens (the card it sits on, its ink,
- * the accent as the cursor and the selection) plus a sixteen-colour palette in the system's
+ * The browser terminal: flush to its bar and its pane's edges, on the page's own colour, so it and
+ * the chat are one pane. Its colours come from the app's tokens (the page, its ink, also as the
+ * cursor, the accent as the selection) plus a sixteen-colour palette in the system's
  * hues, one for light and one for dark. A named theme (Settings, Terminal, Colours: the
  * data-term-theme attribute on <html>) replaces them all and stays the same in light and dark.
  * Loaded with the terminal's own chunk.
@@ -13,37 +14,37 @@
   --term-scrollbar: #7676802e;
   --term-scrollbar-hover: #76768052;
   --term-scrollbar-active: #76768070;
-  --term-black: #1d1d1f;
+  --term-black: #161a18;
   --term-red: #c4161c;
   --term-green: #1f7a35;
   --term-yellow: #a05a00;
   --term-blue: #0058d0;
   --term-magenta: #a03ab5;
   --term-cyan: #00708f;
-  --term-white: #6e6e73;
-  --term-bright-black: #8e8e93;
+  --term-white: #5a625e;
+  --term-bright-black: #717a75;
   --term-bright-red: #e0242b;
   --term-bright-green: #248a3d;
   --term-bright-yellow: #b25000;
   --term-bright-blue: #0071e3;
   --term-bright-magenta: #b04fd0;
   --term-bright-cyan: #0088a8;
-  --term-bright-white: #3a3a3c;
+  --term-bright-white: #343a37;
 }
 
 :root.dark {
   --term-scrollbar: #7676804d;
   --term-scrollbar-hover: #76768073;
   --term-scrollbar-active: #76768099;
-  --term-black: #3a3a3c;
+  --term-black: #343a37;
   --term-red: #ff6961;
   --term-green: #30d158;
   --term-yellow: #ffd60a;
   --term-blue: #409cff;
   --term-magenta: #da8fff;
   --term-cyan: #70d7ff;
-  --term-white: #d1d1d6;
-  --term-bright-black: #8e8e93;
+  --term-white: #c3cac6;
+  --term-bright-black: #838c87;
   --term-bright-red: #ff8a82;
   --term-bright-green: #4be07a;
   --term-bright-yellow: #ffe14d;
@@ -152,7 +153,7 @@
   flex: none;
   margin-inline: auto;
   height: fit-content;
-  padding: 10px 12px;
+  padding: 8px;
 }
 
 .terminal-screen .xterm-viewport {

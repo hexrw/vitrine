@@ -96,7 +96,7 @@ test('appearance: at once, after a reload before first paint, and in another tab
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
   const before = await look(page);
   const comfortable = await rowHeight(page);
-  expect(before).toMatchObject({ accent: 'blue', rootFont: '16px', bodyFont: '14px' });
+  expect(before).toMatchObject({ accent: 'blue', rootFont: '16px', bodyFont: '13px' });
 
   // Another browser, open on the board: it hears of each change without a reload.
   const other = await browser.newContext({ baseURL: baseURL() });
@@ -112,16 +112,15 @@ test('appearance: at once, after a reload before first paint, and in another tab
   expect(after).toMatchObject({
     dark: true,
     accent: 'pink',
-    primary: '#d12a65',
+    // A filled button is ink whatever the accent.
+    primary: '#e8ecea',
     rootFont: '20px',
-    bodyFont: '17.5px',
-    background: 'rgb(0, 0, 0)',
+    bodyFont: '16.25px',
+    background: 'rgb(18, 21, 19)',
   });
-  // The sidebar's page icons: 28 px; Compact tightens them (its spacing, 0.875) and the larger
-  // text grows them.
-  expect(comfortable).toBe(28);
-  // (They ease to their new size.)
-  await expect.poll(() => rowHeight(page)).toBeCloseTo(28 * 1.25 * 0.875, 0);
+  // The rail's first page: 44 px; the larger text grows it, and Compact leaves the rail as it is.
+  expect(comfortable).toBe(44);
+  await expect.poll(() => rowHeight(page)).toBeCloseTo(44 * 1.25, 0);
 
   // The other tab asks for the first change at once and for those right after it in one round, up
   // to ten seconds later (change-rounds.ts, ROUND_MS): the last of the four may take all of that.
@@ -144,7 +143,12 @@ test('appearance: at once, after a reload before first paint, and in another tab
   await expect.poll(() => held).toBe(1);
   await expect
     .poll(() => look(fresh))
-    .toMatchObject({ dark: true, accent: 'pink', rootFont: '20px', background: 'rgb(0, 0, 0)' });
+    .toMatchObject({
+      dark: true,
+      accent: 'pink',
+      rootFont: '20px',
+      background: 'rgb(18, 21, 19)',
+    });
   await fresh.close();
 
   // And the app keeps it after a full reload.
@@ -322,14 +326,13 @@ test('the sidebar: a page moved from the keyboard and one hidden; the start page
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/settings?group=layout');
-  // The sidebar's top row, by its icons' names: the main pages, in the owner's order.
+  // The rail, by its icons' names: the main pages, in the owner's order once there is one.
   const pages = () =>
     page
       .locator('[data-slot="sidebar-header"] [data-column-icon]')
       .evaluateAll((icons) => icons.map((icon) => icon.getAttribute('aria-label') ?? ''));
-  const firstThree = async () =>
-    (await pages()).filter((name) => name !== 'Everything').slice(0, 3);
-  await expect.poll(firstThree).toEqual(['Inbox', 'To do', 'Sessions']);
+  const firstThree = async () => (await pages()).slice(0, 3);
+  await expect.poll(firstThree).toEqual(['Sessions', 'To do', 'Inbox']);
 
   // To do one place up, from the keyboard, on its handle.
   const handle = page.getByRole('button', { name: 'Move To do' });
@@ -444,9 +447,8 @@ test('each setting of the registry stands on the page once, in its own group', a
           .map((key) => `${row.closest('[data-group]')?.id ?? 'no group'} ${key}`),
       ),
     );
-  // The server keeps to these three already; the page has no row for them yet (settings-page.tsx).
-  const noRowYet = ['inboxFinishedAfterMinutes', 'inboxMutedSessions', 'inboxQuiet'];
-  const drawn = SETTINGS.filter((s) => !noRowYet.includes(s.key));
+  // Glass does nothing any more: its key stays, its row went.
+  const drawn = SETTINGS.filter((s) => s.key !== 'glass');
   expect(rows.sort()).toEqual(drawn.map((s) => `settings-${s.group} ${s.key}`).sort());
 });
 
@@ -621,9 +623,12 @@ test('the group index: every group, a jump by mouse and by key lands in the grou
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/settings');
   const index = page.getByRole('navigation', { name: 'Groups of settings' });
-  const links = index.getByRole('link');
+  const links = index.locator('a[data-index-group]');
   await expect(links.first()).toBeVisible();
-  // Every group of the page is in it, in the page's order; the page shows one of them.
+  // Every group of the page is in it, under five headings, in the page's order; the page shows one.
+  await expect(index.getByRole('list')).toHaveCount(5);
+  expect(Math.round((await index.boundingBox())?.width ?? 0)).toBe(200);
+  expect(Math.round((await links.first().boundingBox())?.height ?? 0)).toBe(28);
   const headings = await page
     .getByRole('main')
     .locator('section[data-group] h2')
@@ -632,18 +637,20 @@ test('the group index: every group, a jump by mouse and by key lands in the grou
   const shown = page.getByRole('main').locator('section[data-group]').filter({ visible: true });
   await expect(shown).toHaveCount(1);
   await expect(index.locator('[aria-current]')).toHaveText(headings[0] ?? '');
-  // Its title stands above its card, both on the same edge.
+  // Its title stands above its settings, both on the same edge; a setting is at most 52 px.
   const title = await shown.locator('h2').boundingBox();
-  const panel = await shown.locator('.card').first().boundingBox();
+  const panel = await shown.locator('[data-group-card]').first().boundingBox();
   expect(Math.abs((title?.x ?? 0) - (panel?.x ?? 99))).toBeLessThan(1);
   expect((title?.y ?? 999) + (title?.height ?? 0)).toBeLessThanOrEqual(panel?.y ?? 0);
   for (const group of SETTING_GROUPS)
     await expect(links.getByText(group.label, { exact: true })).toHaveCount(1);
 
-  // First in the page's tab order (where the skip link leads): the index.
+  // First in the page's tab order (where the skip link leads): the search, then the index.
   await page.locator('#main').focus();
   await page.keyboard.press('Tab');
-  await expect(links.first()).toBeFocused();
+  await expect(page.getByRole('searchbox')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(index.getByRole('link').first()).toBeFocused();
 
   // A click shows that group alone and its heading takes the focus; the address names it.
   const lastGroup = headings.at(-1) ?? '';
@@ -674,6 +681,36 @@ test('the group index: every group, a jump by mouse and by key lands in the grou
   await page.getByRole('option', { name: before, exact: true }).click();
   await expect(heading(before)).toBeFocused();
   await expect(chooser).toHaveText(before);
+});
+
+test('a changed setting has a bar in the gutter; Changed lists them all; a long help has More', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await patch(page.request, { chatWidth: 'wider', helperModel: 'sonnet' });
+  await page.goto('/settings?group=appearance');
+  const main = page.getByRole('main');
+  const row = main.locator('[data-setting="chatWidth"]');
+  await expect(row.locator('[data-changed-mark]')).toBeVisible();
+  await expect(main.locator('[data-setting="theme"] [data-changed-mark]')).toHaveCount(0);
+  // One line of help, cut, the rest behind More.
+  expect((await row.boundingBox())?.height ?? 99).toBeLessThanOrEqual(52);
+  await row.getByRole('button', { name: 'More about Chat width' }).click();
+  await expect(row.getByRole('button', { name: 'Less about Chat width' })).toBeVisible();
+  expect((await row.boundingBox())?.height ?? 0).toBeGreaterThan(52);
+
+  // The index's first entry: what is changed in every group, and nothing else.
+  const index = page.getByRole('navigation', { name: 'Groups of settings' });
+  await index.getByRole('link').first().click();
+  await expect(page).toHaveURL(/\/settings\?group=changed$/);
+  await expect(main.getByRole('heading', { level: 2, name: 'Changed' })).toBeFocused();
+  const rows = main.locator('[data-setting]').filter({ visible: true });
+  await expect(main.locator('[data-setting="helperModel"]')).toBeVisible();
+  await expect(row).toBeVisible();
+  expect(await rows.count()).toBe(await rows.locator('[data-changed-mark]').count());
+  // Reset, and it leaves the list.
+  await row.getByRole('button', { name: 'Reset Chat width to Wide' }).click();
+  await expect(row).toBeHidden();
 });
 
 test('the search shows the matching rows alone, then the whole group; one clear button', async ({
@@ -803,7 +840,7 @@ test('the group index: hovering a group looks unlike the current one', async ({ 
   const index = page.getByRole('navigation', { name: 'Groups of settings' });
   const current = index.locator('[aria-current]');
   await expect(current).toHaveCount(1);
-  const other = index.locator('a:not([aria-current])').nth(2);
+  const other = index.locator('a[data-index-group]:not([aria-current])').nth(2);
   await other.hover();
   const look = (link: typeof other) =>
     link.evaluate((el) => {
@@ -912,7 +949,8 @@ test('carry on after the Mac slept: three choices in Scheduling, the cache’s o
 test('a long group stands in titled sections; their names in the index jump to each', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
+  // A low window: at 900 px several sections show at once.
+  await page.setViewportSize({ width: 1440, height: 560 });
   await page.goto('/settings?group=sessions');
   const main = page.getByRole('main');
   const links = main.getByRole('list', { name: 'Sections of Sessions' });
@@ -936,6 +974,7 @@ test('a long group stands in titled sections; their names in the index jump to e
     main.getByRole('switch', { name: 'Task-type classifier', exact: true }),
   ).toBeVisible();
   // The index fits the window, however long the group's list of sections is.
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/settings?group=sessions');
   const index = page.getByRole('navigation', { name: 'Groups of settings' });
   const at = await index.boundingBox();

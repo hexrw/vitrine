@@ -1,6 +1,6 @@
-// The mark on a session's card and row: unread notifications about it in the Inbox, a bell with
-// their count, ringing in the warning colour when one is a warning. It loads with the board, so
-// it stays this small; its words are in glossary.ts.
+// The mark on a session's card: unread notifications about it in the Inbox, a bell with their
+// count, ringing in the warning colour when one is a warning; a session's row says the same in its
+// description. It loads with the board, so it stays this small; its words are in glossary.ts.
 import type { SessionInboxMark as Mark, SessionCard } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Bell, BellRing } from 'lucide-react';
@@ -54,15 +54,4 @@ export function useSessionInbox(sessionId: string | null | undefined): Mark | nu
     select: (board) =>
       sessionId ? (board.sessions.find((s) => s.id === sessionId)?.inbox ?? null) : null,
   }).data;
-}
-
-/** The mark of a session the board knows, by its Claude session id (a hosted session's row). */
-export function SessionInboxMark({
-  sessionId,
-  className,
-}: {
-  sessionId: string | null | undefined;
-  className?: string;
-}) {
-  return <InboxMark mark={useSessionInbox(sessionId)} className={className} />;
 }

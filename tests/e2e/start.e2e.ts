@@ -4,6 +4,7 @@
 // one heading.
 import { expect, type Page, test } from '@playwright/test';
 import type { HostedSessionResponse, ProjectsResponse } from '../../src/shared/types.ts';
+import { openListView } from './column.ts';
 import { resetState } from './reset.ts';
 
 test.beforeAll(resetState);
@@ -80,7 +81,7 @@ test('the app opens on Sessions; Everything holds the board, old links keep thei
 
     // Grouped by Ticket, the two sessions come under one heading named by the key.
     await page.goto('/sessions');
-    await page.getByRole('button', { name: /^Group and order:/ }).click();
+    await openListView(page);
     await page.getByRole('menuitemradio', { name: 'Ticket', exact: true }).click();
     await page.keyboard.press('Escape');
     const group = page.locator(`section[data-group="t:${TICKET}"]`);

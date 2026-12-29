@@ -23,6 +23,13 @@ export function isChanged(def: SettingDefinition, value: unknown): boolean {
   return !same(value, def.default);
 }
 
+/** Settings with no row: their keys stay for the settings kept under them, and they do nothing. */
+const NO_ROW: ReadonlySet<string> = new Set(['glass']);
+
+/** The settings that have a row on the page. */
+export const rowsOf = (defs: readonly SettingDefinition[]): SettingDefinition[] =>
+  defs.filter((def) => !NO_ROW.has(def.key));
+
 /** The settings of a list that differ from their defaults, in order. */
 export function changedOf(defs: readonly SettingDefinition[], settings: AppSettings) {
   return defs.filter((def) => isChanged(def, settingValue(settings, def)));
@@ -129,6 +136,57 @@ export function pageGroups(
   });
   const rest = registry.filter((g) => !laidOut.includes(g.id));
   return [...first, ...rest.map((g) => ({ id: g.id, label: g.label }))];
+}
+
+/** The page's entry that is not a group: every setting that differs from its default. */
+export const CHANGED_ENTRY = 'changed';
+
+/** The index's headings, in order, and the groups under each. */
+export const INDEX_HEADINGS = ['you', 'sessions', 'comes-in', 'connections', 'computer'] as const;
+export type IndexHeading = (typeof INDEX_HEADINGS)[number];
+const UNDER: Record<IndexHeading, readonly string[]> = {
+  you: ['mode', 'appearance', 'layout', 'board', 'helper'],
+  sessions: [
+    'sessions',
+    'terminal',
+    'permissions',
+    'chat-hooks',
+    'compaction',
+    'scheduling',
+    'slot',
+    'master',
+    'improvements',
+  ],
+  'comes-in': ['inbox', 'usage'],
+  connections: ['remote', 'computers', 'providers', 'composio', 'vault'],
+  computer: ['desktop'],
+};
+/** The page's last group, which ends with Uninstall. */
+const LAST_GROUP = 'retention';
+
+/** The heading a group stands under; a group no heading names is this computer's. */
+export const headingOf = (id: string): IndexHeading =>
+  INDEX_HEADINGS.find((h) => UNDER[h].includes(id)) ?? 'computer';
+
+/** The groups in the index's order, which is the page's: heading by heading. */
+export function inIndexOrder<G extends PageGroup>(groups: readonly G[]): G[] {
+  const place = (id: string): number => {
+    if (id === LAST_GROUP) return Number.MAX_SAFE_INTEGER;
+    const heading = headingOf(id);
+    const at = UNDER[heading].indexOf(id);
+    return INDEX_HEADINGS.indexOf(heading) * 100 + (at === -1 ? 99 : at);
+  };
+  return [...groups].sort((a, b) => place(a.id) - place(b.id));
+}
+
+/** The groups under their headings, for the index; a heading with none is left out. */
+export function underHeadings<G extends PageGroup>(
+  groups: readonly G[],
+): { heading: IndexHeading; groups: G[] }[] {
+  return INDEX_HEADINGS.map((heading) => ({
+    heading,
+    groups: groups.filter((g) => headingOf(g.id) === heading),
+  })).filter((h) => h.groups.length > 0);
 }
 
 /**

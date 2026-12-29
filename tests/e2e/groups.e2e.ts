@@ -11,6 +11,7 @@ import type {
   ProjectsResponse,
   SessionRemovalResponse,
 } from '../../src/shared/types.ts';
+import { openListView, showInList } from './column.ts';
 import { hostedHeaders, startThread } from './hosted.ts';
 import { resetState } from './reset.ts';
 
@@ -212,9 +213,7 @@ test('by hand: a row dragged to a new place shows there at once and keeps it aft
   try {
     await page.goto('/sessions');
     await expect(d).toBeVisible({ timeout: 30_000 });
-    await list(page)
-      .getByRole('button', { name: /^Group and order/ })
-      .click();
+    await openListView(page);
     await page.getByRole('menuitemradio', { name: 'By hand' }).click();
     await page.keyboard.press('Escape');
     const before = await titles(shop());
@@ -563,9 +562,7 @@ test('Rewind to before this: the prompt comes back to the box, and the conversat
       };
       await expect.poll(going, { timeout: 30_000 }).toEqual([second.claude]);
       await page.goto('/sessions');
-      await list(page)
-        .getByRole('button', { name: /^Archived, \d+$/ })
-        .click();
+      await showInList(page, 'archived');
       await row(page, 'The second way').click({ button: 'right' });
       await page.getByRole('menuitem', { name: /^Delete its records for good…/ }).click();
       const dialog = page.locator('[data-remove-for-good]');

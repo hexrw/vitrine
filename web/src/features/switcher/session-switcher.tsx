@@ -26,7 +26,7 @@ export interface SwitcherCurrent {
   icon?: IconChoice | null;
   /** What its icon's default colour comes from. */
   seed: string;
-  /** Its state mark, drawn after the title. */
+  /** Its state mark, drawn before the title. */
   mark?: ReactNode;
 }
 
@@ -61,7 +61,7 @@ export function SessionSwitcher({
               aria-keyshortcuts="Meta+O Control+O"
               aria-label={current ? `${SWITCHER.name}: ${current.title}` : SWITCHER.name}
               className={cn(
-                'h-8 min-w-0 max-w-full justify-start gap-1.5 rounded-full px-2 text-glass-ink hover:text-glass-ink pointer-coarse:h-11',
+                'h-7 min-w-0 max-w-full justify-start gap-1.5 px-2 text-glass-ink hover:text-glass-ink pointer-coarse:h-11',
                 className,
               )}
               {...props}
@@ -69,11 +69,18 @@ export function SessionSwitcher({
               {children ??
                 (current ? (
                   <>
-                    <IconMark icon={current.icon} label={current.title} seed={current.seed} />
-                    <span data-switcher-title="" className="min-w-0 truncate font-medium">
+                    {current.mark}
+                    {current.icon && (
+                      <IconMark
+                        icon={current.icon}
+                        label={current.title}
+                        seed={current.seed}
+                        size="line"
+                      />
+                    )}
+                    <span data-switcher-title="" className="min-w-0 truncate font-semibold">
                       {current.title}
                     </span>
-                    {current.mark}
                   </>
                 ) : (
                   <>

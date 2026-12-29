@@ -93,14 +93,14 @@ function Face({ face, tall }: { face: CardFace; tall: boolean }) {
       {text && (
         <p
           className={cn(
-            'break-words text-[0.8125rem] text-muted-foreground leading-[1.15rem]',
+            'break-words text-sm text-muted-foreground leading-[1.15rem]',
             tall ? 'line-clamp-4' : 'line-clamp-2',
           )}
         >
           {text}
         </p>
       )}
-      {branch && <p className="truncate text-[0.8125rem] text-muted-foreground">{branch}</p>}
+      {branch && <p className="truncate text-sm text-muted-foreground">{branch}</p>}
       {done.length > 0 && (
         <p className="flex items-center gap-3 text-xs text-muted-foreground">
           {done.map((part) => (
@@ -120,14 +120,14 @@ function Ask({ entry, tall }: { entry: BoardEntry; tall: boolean }) {
   return (
     <div
       className={cn(
-        'flex min-w-0 flex-1 flex-col gap-0.5 bg-waiting-wash px-3.5 text-waiting-ink',
+        'flex min-w-0 flex-1 flex-col gap-0.5 bg-(--card-nested) px-3.5 text-waiting-ink',
         tall ? 'py-2.5' : 'justify-center py-2',
       )}
     >
       {tall && heading && <p className="text-xs leading-4">{heading}</p>}
       <p
         className={cn(
-          'break-words font-medium text-[0.8125rem] leading-[1.15rem]',
+          'break-words text-sm leading-[1.15rem]',
           tall ? (heading ? 'line-clamp-4' : 'line-clamp-5') : 'line-clamp-2',
         )}
       >
@@ -155,7 +155,7 @@ function StackLink({
       to="/s/$id"
       params={{ id: session.id }}
       className={cn(
-        'press pointer-events-auto flex min-w-0 items-center gap-2 rounded-full px-2 text-foreground text-xs no-underline outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50',
+        'pointer-events-auto flex min-w-0 items-center gap-2 rounded-sm px-2 text-foreground text-xs no-underline outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring',
         className,
       )}
     >
@@ -168,7 +168,7 @@ function StackLink({
       />
       <span className="min-w-0 flex-1 truncate">{displayTitle(session).name}</span>
       {session.unread && (
-        <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-primary" />
+        <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-link" />
       )}
       {withTime && (
         <span className="shrink-0 text-muted-foreground">{ago(lastActive(session), now)}</span>
@@ -269,7 +269,7 @@ function PinButton({
           aria-keyshortcuts="p"
           onClick={() => onPin(entry)}
           className={cn(
-            'press absolute z-10 grid size-7 place-items-center rounded-full outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50',
+            'absolute z-10 grid size-7 place-items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring',
             entry.pinned
               ? 'opacity-100'
               : 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 max-md:opacity-100',
@@ -298,7 +298,7 @@ function Progress({ entry }: { entry: BoardEntry }) {
     >
       <span aria-hidden="true" className="h-1 w-8 overflow-hidden rounded-full bg-fill">
         <span
-          className="block h-full rounded-full bg-primary"
+          className="block h-full rounded-full bg-mark-quiet"
           style={{ width: `${share * 100}%` }}
         />
       </span>
@@ -420,7 +420,7 @@ function Meta({ entry, now, rows }: { entry: BoardEntry; now: number; rows: 1 | 
         />
         <HeavyMark heavy={topHeavy(sessionsOf(entry).map((s) => s.heavy))} />
         {waited ? (
-          <span className="font-medium text-waiting-ink">waiting {waited}</span>
+          <span className="font-semibold text-waiting-ink">waiting {waited}</span>
         ) : doing.words ? (
           <span
             data-doing=""
@@ -439,12 +439,12 @@ function Meta({ entry, now, rows }: { entry: BoardEntry; now: number; rows: 1 | 
         </Suspense>
         {entry.project && <span className="max-w-[50%] truncate">{entry.project}</span>}
         {entry.openQuestions > 0 && (
-          <span className="font-medium text-waiting-ink">
+          <span className="font-semibold text-waiting-ink">
             {entry.openQuestions} {entry.openQuestions === 1 ? 'question' : 'questions'}
           </span>
         )}
         {entry.openActions > 0 && (
-          <span className="font-medium text-waiting-ink">
+          <span className="font-semibold text-waiting-ink">
             {entry.openActions} {entry.openActions === 1 ? 'action item' : 'action items'}
           </span>
         )}
@@ -507,10 +507,10 @@ export function CheckMark({ brief }: { brief: CheckBrief }) {
       data-check-state={brief.state}
       title={[counts, brief.waiting ? WAITING_FOR_CHECK : ''].filter(Boolean).join('. ')}
       className={cn(
-        'inline-flex items-center gap-0.5 font-medium',
+        'inline-flex items-center gap-0.5',
         brief.state === 'wrong' && 'text-destructive',
         (brief.state === 'verified' || (brief.state === 'checked' && !brief.recorded)) &&
-          'text-[#1c6b33] dark:text-[#7ee2a0]',
+          'text-mark-busy',
       )}
     >
       <Icon aria-hidden="true" className="size-3" />
@@ -525,7 +525,7 @@ function Title({ entry }: { entry: BoardEntry }) {
   return (
     <h3 className="flex min-w-0 items-center gap-1.5 font-semibold text-sm leading-5">
       {entry.unread && (
-        <span className="size-2 shrink-0 rounded-full bg-primary">
+        <span className="size-2 shrink-0 rounded-full bg-link">
           <span className="sr-only">Something new: </span>
         </span>
       )}
@@ -556,10 +556,9 @@ function Title({ entry }: { entry: BoardEntry }) {
   );
 }
 
-const FRAME =
-  'card group relative overflow-hidden text-card-foreground transition-shadow hover:shadow-lift';
+const FRAME = 'card group relative overflow-hidden text-card-foreground hover:border-input';
 const LINK =
-  'block rounded-2xl text-card-foreground no-underline outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset';
+  'block rounded-lg text-card-foreground no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset';
 
 /**
  * One session, or one ticket's sessions, on the board. Cards fill their grid column, and every
@@ -598,7 +597,7 @@ export function EntryCard({
           entry={entry}
           className={cn(LINK, 'flex h-full items-center gap-3 pr-3 pl-2.5', beside)}
         >
-          <div className="grid h-10 w-14 shrink-0 place-items-center overflow-hidden rounded-lg bg-muted">
+          <div className="grid h-10 w-14 shrink-0 place-items-center overflow-hidden rounded-sm bg-muted">
             {cover ? (
               <CoverImage src={cover} className="size-full" />
             ) : (
@@ -608,7 +607,7 @@ export function EntryCard({
           <div className="grid min-w-0 flex-1 gap-0.5">
             <Title entry={entry} />
             {waiting ? (
-              <p className="truncate font-medium text-waiting-ink text-xs">
+              <p className="truncate font-semibold text-waiting-ink text-xs">
                 {needsLine(entry.needs, entry.waitingFor)}
               </p>
             ) : ticket ? (
@@ -624,12 +623,12 @@ export function EntryCard({
         />
         <CardMoreButton
           entry={entry}
-          className="top-1/2 right-10 -translate-y-1/2 bg-card text-muted-foreground shadow-sm hover:bg-accent pointer-coarse:right-1 pointer-coarse:bg-transparent pointer-coarse:shadow-none"
+          className="top-1/2 right-10 -translate-y-1/2 bg-card text-muted-foreground hover:bg-accent pointer-coarse:right-1 pointer-coarse:bg-transparent pointer-coarse:shadow-none"
         />
         <PinButton
           entry={entry}
           onPin={onPin}
-          className="top-1/2 right-2 -translate-y-1/2 bg-card text-muted-foreground shadow-sm hover:bg-accent"
+          className="top-1/2 right-2 -translate-y-1/2 bg-card text-muted-foreground hover:bg-accent"
         />
       </div>
     );
@@ -666,7 +665,10 @@ export function EntryCard({
         )}
         <div className={cn('grid min-h-0 flex-1 content-center gap-1 px-3.5', beside)}>
           <Title entry={entry} />
-          <Meta entry={entry} now={now} rows={2} />
+          {/* At a desk Answer stands over the facts' right end; on touch the whole block keeps clear. */}
+          <div className={cn(answerOnCard(entry) !== null && 'pointer-fine:pr-20')}>
+            <Meta entry={entry} now={now} rows={2} />
+          </div>
         </div>
       </EntryLink>
       {ticket && !waiting && row !== 'bare' && (

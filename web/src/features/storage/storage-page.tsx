@@ -38,7 +38,6 @@ import { groupOf, isItemKind, KIND_LABEL } from '@/lib/kinds';
 import { RESTORE_COMMAND, share, topGroups } from '@/lib/storage';
 import { cn } from '@/lib/utils';
 
-const CARD = 'card';
 const HEADING = 'type-section';
 const plural = (n: number, one: string, many: string) =>
   `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
@@ -71,7 +70,7 @@ function groupName(group: StorageGroup, by: 'kind' | 'project' | 'session'): Rea
   );
 }
 
-/** Groups ranked by size: a thin bar each in the accent, the largest the full width. */
+/** Groups ranked by size, a line each: the name, a 2 px bar (the largest's is full), size and share. */
 function BarList({
   groups,
   by,
@@ -84,28 +83,24 @@ function BarList({
   const max = Math.max(...groups.map((g) => g.bytes), 1);
   if (groups.length === 0) return <p className="text-muted-foreground text-sm">Nothing stored.</p>;
   return (
-    <ol className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
+    <ol className="min-w-0 border-t">
       {groups.map((g) => (
-        <li key={g.key} className="flex min-w-0 flex-col gap-1">
-          <div className="flex items-baseline justify-between gap-4 text-sm">
-            <span className="min-w-0 truncate">{groupName(g, by)}</span>
-            <span className="shrink-0 tabular-nums">
-              {bytes(g.bytes)}
-              <span className="ml-2 inline-block w-9 text-right text-muted-foreground">
-                {share(g.bytes, whole)}
-              </span>
-            </span>
-          </div>
-          <span className="block h-1.5 rounded-full bg-fill" aria-hidden="true">
+        <li
+          key={g.key}
+          className="grid min-h-(--row-h) min-w-0 grid-cols-[minmax(0,1fr)_4rem_4.5rem_2.25rem] items-center gap-x-3 text-sm"
+        >
+          <span className="min-w-0 truncate">
+            {groupName(g, by)}
+            <span className="sr-only">, {plural(g.items, 'item', 'items')}</span>
+          </span>
+          <span aria-hidden="true">
             <span
-              className={cn(
-                'block h-full rounded-full',
-                g.key === 'other' ? 'bg-idle' : 'bg-primary',
-              )}
-              style={{ width: `${Math.max(0.5, (g.bytes / max) * 100)}%` }}
+              className="block h-[2px] bg-mark-quiet"
+              style={{ width: `${Math.max(1.5, (g.bytes / max) * 100)}%` }}
             />
           </span>
-          <span className="sr-only">{plural(g.items, 'item', 'items')}</span>
+          <span className="text-right font-mono text-xs tabular-nums">{bytes(g.bytes)}</span>
+          <span className="fact text-right">{share(g.bytes, whole)}</span>
         </li>
       ))}
     </ol>
@@ -113,8 +108,7 @@ function BarList({
 }
 
 function Largest({ items, now }: { items: readonly StorageItem[]; now: number }) {
-  if (items.length === 0)
-    return <p className="px-4 py-3 text-muted-foreground">Nothing stored yet.</p>;
+  if (items.length === 0) return <p className="py-1 text-muted-foreground">Nothing stored yet.</p>;
   return (
     <div className="overflow-x-auto">
       <table className="w-full min-w-[40rem] table-fixed text-sm">
@@ -126,25 +120,25 @@ function Largest({ items, now }: { items: readonly StorageItem[]; now: number })
           <col className="w-[11%]" />
         </colgroup>
         <thead>
-          <tr className="text-muted-foreground text-xs">
-            <th scope="col" className="px-4 pt-3 pb-2 text-left font-normal">
+          <tr className="h-7 border-b text-muted-foreground text-xs">
+            <th scope="col" className="pr-3 text-left font-normal">
               Item
             </th>
-            <th scope="col" className="px-3 pt-3 pb-2 text-left font-normal">
+            <th scope="col" className="px-3 text-left font-normal">
               Session
             </th>
-            <th scope="col" className="px-3 pt-3 pb-2 text-right font-normal">
+            <th scope="col" className="px-3 text-right font-normal">
               Size
             </th>
-            <th scope="col" className="px-4 pt-3 pb-2 text-right font-normal">
+            <th scope="col" className="pl-3 text-right font-normal">
               Added
             </th>
           </tr>
         </thead>
         <tbody>
           {items.map((item) => (
-            <tr key={item.itemId} className="border-t">
-              <th scope="row" className="max-w-0 px-4 py-2 text-left font-normal">
+            <tr key={item.itemId} className="h-(--row-h) hover:bg-fill">
+              <th scope="row" className="max-w-0 pr-3 text-left font-normal">
                 <span className="flex min-w-0 items-center gap-2">
                   <KindIcon
                     group={groupOf(item.kind)}
@@ -168,21 +162,17 @@ function Largest({ items, now }: { items: readonly StorageItem[]; now: number })
                     </Link>
                   )}
                   {item.trashed && (
-                    <span className="shrink-0 rounded-full bg-fill px-2 text-xs text-muted-foreground leading-5">
-                      In the trash
-                    </span>
+                    <span className="shrink-0 text-muted-foreground text-xs">In the trash</span>
                   )}
                 </span>
               </th>
-              <td className="max-w-0 truncate px-3 py-2 text-muted-foreground">
+              <td className="max-w-0 truncate px-3 text-muted-foreground">
                 {item.sessionName ?? 'Unnamed session'}
               </td>
-              <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
+              <td className="whitespace-nowrap px-3 text-right font-mono text-xs tabular-nums">
                 {bytes(item.bytes)}
               </td>
-              <td className="whitespace-nowrap px-4 py-2 text-right text-muted-foreground">
-                {ago(item.createdAt, now)}
-              </td>
+              <td className="fact whitespace-nowrap pl-3 text-right">{ago(item.createdAt, now)}</td>
             </tr>
           ))}
         </tbody>
@@ -208,13 +198,13 @@ function Retention({ settings }: { settings: AppSettings }) {
     });
   const videoDays = settings.videoRetentionDays ?? null;
   return (
-    <div className={cn(CARD, 'divide-y')}>
-      <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3 px-5 py-4">
+    <div className="border-t pt-1">
+      <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-8 gap-y-2 py-1">
         <div className="min-w-0 flex-[1_1_18rem]">
-          <Label htmlFor={trashId} className="font-semibold text-[0.9375rem]">
+          <Label htmlFor={trashId} className="font-normal text-sm">
             Keep trashed items for
           </Label>
-          <p className="mt-0.5 text-muted-foreground text-sm">
+          <p className="text-muted-foreground text-xs">
             Then they and their files are deleted for good, unless restored.
           </p>
         </div>
@@ -226,12 +216,12 @@ function Retention({ settings }: { settings: AppSettings }) {
           }
         />
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3 px-5 py-4">
+      <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-8 gap-y-2 py-1">
         <div className="min-w-0 flex-[1_1_18rem]">
-          <Label htmlFor={`${videoId}-on`} className="font-semibold text-[0.9375rem]">
+          <Label htmlFor={`${videoId}-on`} className="font-normal text-sm">
             Move old videos to the trash
           </Label>
-          <p className="mt-0.5 text-muted-foreground text-sm">
+          <p className="text-muted-foreground text-xs">
             The hourly cleanup moves videos older than this to the trash, except those of pinned
             sessions. Off keeps videos for good.
           </p>
@@ -339,9 +329,9 @@ export function StoragePage() {
           <p>The server said: {error.message}</p>
         </EmptyState>
       ) : !data ? (
-        <div role="status" aria-label="Measuring the storage" className="mt-6 grid gap-4">
-          <Skeleton className="h-16 w-full max-w-3xl rounded-2xl" />
-          <Skeleton className="h-72 w-full rounded-2xl" />
+        <div role="status" aria-label="Measuring the storage" className="grid gap-4">
+          <Skeleton className="h-10 w-full max-w-3xl" />
+          <Skeleton className="h-64 w-full" />
         </div>
       ) : (
         <StorageBody data={data} settings={settings} now={now} />
@@ -364,10 +354,26 @@ function StorageBody({
   const cleanup = data.cleanup.trashBytes + data.cleanup.videoBytes;
   return (
     <>
-      <p className="mt-1 text-muted-foreground">
-        {bytes(total)} in all: {bytes(data.filesBytes)} of files and {bytes(data.databaseBytes)} of
-        database.
-      </p>
+      {/* The page's one large figure is all of it; what it is made of follows on the line. */}
+      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+        <p className="font-semibold text-lg tabular-nums">{bytes(total)}</p>
+        <dl className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+          {[
+            { label: 'files', value: bytes(data.filesBytes) },
+            { label: 'database', value: bytes(data.databaseBytes) },
+            {
+              label: `in the trash, ${plural(data.trash.items, 'item', 'items')}`,
+              value: bytes(data.trash.bytes),
+            },
+            { label: 'a cleanup would free', value: bytes(cleanup) },
+          ].map((f) => (
+            <div key={f.label} className="flex flex-row-reverse items-baseline gap-1.5">
+              <dt className="text-muted-foreground text-xs">{f.label}</dt>
+              <dd className="font-mono text-xs tabular-nums">{f.value}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
       {(data.archivedSessions ?? 0) > 0 && (
         // Where removing for good is found: the archived sessions, listed on the board.
         <p className="mt-1 text-muted-foreground text-sm" data-archived-sessions="">
@@ -378,43 +384,26 @@ function StorageBody({
         </p>
       )}
 
-      <dl className="mt-6 grid max-w-4xl grid-cols-2 gap-x-8 gap-y-4 sm:grid-cols-4">
-        {[
-          { label: 'files', value: bytes(data.filesBytes) },
-          { label: 'database', value: bytes(data.databaseBytes) },
-          {
-            label: `in the trash, ${plural(data.trash.items, 'item', 'items')}`,
-            value: bytes(data.trash.bytes),
-          },
-          { label: 'a cleanup would free', value: bytes(cleanup) },
-        ].map((f) => (
-          <div key={f.label} className="flex flex-col-reverse">
-            <dt className="text-muted-foreground text-xs">{f.label}</dt>
-            <dd className="font-semibold text-[1.375rem] tabular-nums leading-7">{f.value}</dd>
-          </div>
-        ))}
-      </dl>
-
-      <div className="mt-6 grid grid-cols-1 items-start gap-4 lg:grid-cols-3">
-        <section aria-labelledby="storage-kind" className={cn(CARD, 'min-w-0 card-pad-compact')}>
-          <h2 id="storage-kind" className={cn(HEADING, 'mb-3')}>
+      <div className="mt-6 grid grid-cols-1 items-start gap-x-8 gap-y-6 lg:grid-cols-3">
+        <section aria-labelledby="storage-kind" className="min-w-0">
+          <h2 id="storage-kind" className={cn(HEADING, 'mb-1')}>
             By kind
           </h2>
           <BarList groups={data.byKind.filter((g) => g.bytes > 0)} by="kind" whole={stored} />
         </section>
-        <section aria-labelledby="storage-project" className={cn(CARD, 'min-w-0 card-pad-compact')}>
-          <h2 id="storage-project" className={cn(HEADING, 'mb-3')}>
+        <section aria-labelledby="storage-project" className="min-w-0">
+          <h2 id="storage-project" className={cn(HEADING, 'mb-1')}>
             By project
           </h2>
           <BarList groups={topGroups(data.byProject, 6)} by="project" whole={stored} />
         </section>
-        <section aria-labelledby="storage-session" className={cn(CARD, 'min-w-0 card-pad-compact')}>
-          <h2 id="storage-session" className={cn(HEADING, 'mb-3')}>
+        <section aria-labelledby="storage-session" className="min-w-0">
+          <h2 id="storage-session" className={cn(HEADING, 'mb-1')}>
             By session
           </h2>
           <BarList groups={data.bySession.slice(0, 8)} by="session" whole={stored} />
           {data.bySession.length > 8 && (
-            <p className="mt-3 text-muted-foreground text-xs">
+            <p className="mt-1 text-muted-foreground text-xs">
               The 8 largest of {data.bySession.length} sessions with files.
             </p>
           )}
@@ -422,20 +411,18 @@ function StorageBody({
       </div>
 
       <section aria-labelledby="storage-largest" className="mt-8">
-        <h2 id="storage-largest" className={cn(HEADING, 'mb-3')}>
+        <h2 id="storage-largest" className={cn(HEADING, 'mb-1')}>
           Largest items
         </h2>
-        <div className={CARD}>
-          <Largest items={data.largest} now={now} />
-        </div>
+        <Largest items={data.largest} now={now} />
       </section>
 
       <div className="mt-8 grid grid-cols-1 items-start gap-x-6 gap-y-8 xl:grid-cols-2">
         <section aria-labelledby="storage-cleanup">
-          <h2 id="storage-cleanup" className={cn(HEADING, 'mb-3')}>
+          <h2 id="storage-cleanup" className={cn(HEADING, 'mb-1')}>
             Cleanup
           </h2>
-          <div className={cn(CARD, 'grid grid-cols-1 gap-3 card-pad-compact text-sm')}>
+          <div className="grid grid-cols-1 gap-3 border-t pt-2 text-sm">
             <p>
               Emptying the trash now frees{' '}
               <strong className="font-semibold">{bytes(data.cleanup.trashBytes)}</strong> (
@@ -475,10 +462,10 @@ function StorageBody({
         </section>
 
         <section aria-labelledby="storage-backup">
-          <h2 id="storage-backup" className={cn(HEADING, 'mb-3')}>
+          <h2 id="storage-backup" className={cn(HEADING, 'mb-1')}>
             Backup
           </h2>
-          <div className={cn(CARD, 'grid grid-cols-1 gap-3 card-pad-compact text-sm')}>
+          <div className="grid grid-cols-1 gap-3 border-t pt-2 text-sm">
             <p>
               One archive of the database and every stored file, about {bytes(total)}. It is safe to
               download while the server runs.
@@ -499,8 +486,8 @@ function StorageBody({
                 backup in Downloads; <Phrase>--force</Phrase> replaces a store in use and keeps it
                 aside.
               </p>
-              <div className="flex items-center gap-2 rounded-xl bg-muted py-1 pr-1 pl-3">
-                <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-[0.75rem]">
+              <div className="flex items-center gap-2 rounded-md bg-(--code-bg) py-1 pr-1 pl-3">
+                <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-xs">
                   {RESTORE_COMMAND}
                 </code>
                 <CopyButton text={RESTORE_COMMAND} what="the restore command" />
@@ -511,10 +498,10 @@ function StorageBody({
       </div>
 
       <section aria-labelledby="storage-retention" className="mt-8 max-w-3xl">
-        <h2 id="storage-retention" className={cn(HEADING, 'mb-3')}>
+        <h2 id="storage-retention" className={cn(HEADING, 'mb-1')}>
           Retention
         </h2>
-        {settings ? <Retention settings={settings} /> : <Skeleton className="h-36 rounded-2xl" />}
+        {settings ? <Retention settings={settings} /> : <Skeleton className="h-24" />}
       </section>
     </>
   );

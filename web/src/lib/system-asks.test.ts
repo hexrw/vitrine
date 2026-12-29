@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { ruleWords } from '@shared/system-words';
 import type { SessionCard, SystemAsk } from '@shared/types';
-import { needsCards, needsLines } from './home';
+import { holdsUp, lineTitle, needsCards, needsLines } from './home';
 import { needsYou } from './needs-you';
 import {
   reachLine,
@@ -125,6 +125,13 @@ describe('an ask among what waits', () => {
       text: 'Open an address: http://localhost:5173/cart',
     });
   });
+});
+
+test('its line on the home pane names the act and what with, and holds its session up', () => {
+  const [line] = needsLines(needsCards({ items: [], dialogs: [] }, [ask()]), [], []);
+  if (!line) throw new Error('no line');
+  expect(lineTitle(line)).toBe('Open an address: http://localhost:5173/cart');
+  expect(holdsUp(line)).toBe(true);
 });
 
 test('the record says how each stands and who decided', () => {

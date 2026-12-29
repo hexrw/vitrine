@@ -56,6 +56,7 @@ import {
   type KeyboardEvent,
   lazy,
   type MouseEvent,
+  type ReactNode,
   type RefObject,
   Suspense,
   useEffect,
@@ -358,7 +359,7 @@ function AttachedChip({
         <FileText aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
       )}
       <span className="grid min-w-0 leading-tight">
-        <span className="truncate font-medium">{file.original}</span>
+        <span className="truncate font-semibold">{file.original}</span>
         <span className={cn('truncate', failed ? 'text-destructive' : 'text-muted-foreground')}>
           {failed
             ? `${A.failed}: ${file.error ?? ''}`
@@ -431,9 +432,11 @@ function toPage(from: HTMLElement): void {
   if (document.activeElement === from) from.blur();
 }
 
+/** A button inside the box at a desk: 28 px, in the middle of its first line, at its foot after. */
+const BOX_BUTTON = 'my-[5px] size-8 shrink-0';
 /** Over the field's first and last 8 px, clear of its corners, in the field's own colour. */
 const BOX_EDGE =
-  'pointer-events-none absolute inset-x-4 h-2 bg-card dark:bg-linear-to-b dark:from-input/30 dark:to-input/30';
+  'pointer-events-none absolute inset-x-2 h-2 bg-card dark:bg-linear-to-b dark:from-input/30 dark:to-input/30';
 
 let ruler: CanvasRenderingContext2D | null = null;
 /** How wide a line of text stands in this field (px). */
@@ -490,6 +493,8 @@ export function PromptBox({
   inputRef,
   restore = null,
   jump = null,
+  facts = null,
+  carded = false,
   cwd = null,
   held = false,
   onCloseScreen = null,
@@ -534,6 +539,10 @@ export function PromptBox({
   restore?: { text: string; key: number; note?: string } | null;
   /** The conversation is scrolled up: on a phone, the way back to its end sits beside the box. */
   jump?: (() => void) | null;
+  /** At a desk, inside the box before its buttons: short facts (the model, the mode). */
+  facts?: ReactNode;
+  /** A card right above says what waits: the box's own line on it is for a screen reader alone. */
+  carded?: boolean;
   words?: Partial<BoxWords>;
   /** With `box.at` 'sessions': what @ offers and the chips picked. */
   sessions?: SessionPick;
@@ -1378,10 +1387,14 @@ export function PromptBox({
     }
   };
 
+  /** What the keys do now: the box's description and tooltip, and while a card waits its placeholder. */
+  const keysSaid =
+    (text.trim() || files.length > 0 ? null : words?.keysEmpty) ?? words?.keys ?? BOX.keys;
+  const pageSays = words?.keysEmpty ?? words?.placeholder;
   const placeholder = phone
     ? phonePlaceholder({ held, state, page: words?.phonePlaceholder ?? words?.placeholder })
-    : words?.placeholder
-      ? words.placeholder
+    : pageSays
+      ? pageSays
       : held
         ? BOX.placeholderHeld
         : state === 'busy'
@@ -1390,7 +1403,7 @@ export function PromptBox({
             ? BOX.placeholderAsleep
             : state === 'trust'
               ? BOX.placeholderTrust
-              : BOX.placeholder;
+              : BOX.placeholderDesk;
   // Waiting on a dialog: said here, unless the chat says what the terminal shows above the box.
   const blocked = held
     ? null
@@ -1401,8 +1414,13 @@ export function PromptBox({
         : null;
   const hasFiles = (types: readonly string[]) => types.includes('Files');
   const keysLine = (
-    <p id={hint} className="px-1 text-xs text-muted-foreground max-sm:sr-only phone:sr-only">
-      {(text.trim() || files.length > 0 ? null : words?.keysEmpty) ?? words?.keys ?? BOX.keys}
+    <p
+      id={hint}
+      className={
+        extra ? 'px-1 text-muted-foreground text-xs max-sm:sr-only phone:sr-only' : 'sr-only'
+      }
+    >
+      {keysSaid}
     </p>
   );
   const input = (
@@ -1427,6 +1445,7 @@ export function PromptBox({
         offered ? `${menuId}-${active}` : listed && current ? `${menuId}-${current.id}` : undefined
       }
       placeholder={placeholder}
+      title={phone || text ? undefined : keysSaid}
       onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
       // A pasted image or file is attached; pasted text goes in as text.
       onPaste={(event) => {
@@ -1454,10 +1473,11 @@ export function PromptBox({
       className={
         phone
           ? cn(
-              'max-h-[164px] min-h-11 resize-none rounded-[22px] bg-card py-[9px] pl-4 leading-6',
-              tall ? 'pr-4' : 'pr-10',
+              'max-h-[164px] min-h-11 resize-none rounded-lg bg-card py-[9px] pl-3 leading-6 shadow-none',
+              tall ? 'pr-3' : 'pr-10',
             )
-          : 'max-h-48 min-h-10 resize-none rounded-xl bg-card py-2.5 text-[0.9375rem] md:text-[0.9375rem]'
+          : // One line of 22 px in the box's 40, up to eight; the box around it has the edge.
+            'max-h-48 min-h-[2.375rem] flex-1 resize-none self-stretch rounded-none border-0 bg-transparent px-1 py-2 text-base shadow-none focus-visible:ring-0 md:text-base dark:bg-transparent'
       }
     />
   );
@@ -1470,11 +1490,8 @@ export function PromptBox({
       disabled={state === 'trust'}
       className={
         phone
-          ? cn(
-              'absolute size-11 rounded-full',
-              tall ? 'right-13 -bottom-[50px]' : 'right-0 bottom-0',
-            )
-          : 'size-10 rounded-xl'
+          ? cn('absolute size-11', tall ? 'right-13 -bottom-[50px]' : 'right-0 bottom-0')
+          : BOX_BUTTON
       }
     />
   );
@@ -1537,7 +1554,7 @@ export function PromptBox({
         <Button
           variant="outline"
           size="sm"
-          className="h-9 shrink-0 gap-1.5 rounded-full px-3 text-muted-foreground text-xs"
+          className="h-11 shrink-0 gap-1.5 px-3 text-muted-foreground text-xs"
           aria-expanded={preparedOpen}
           data-prepared-count={prepared.length}
           onClick={() => (preparedOpen ? setPreparedOpen(false) : showPrepared())}
@@ -1577,7 +1594,7 @@ export function PromptBox({
             <Button
               variant="ghost"
               size="sm"
-              className="-my-2.5 h-11 shrink-0 px-2.5 font-medium text-foreground text-xs"
+              className="-my-2.5 h-11 shrink-0 px-2.5 font-semibold text-foreground text-xs"
               title={stopHint}
               data-chat-interrupt=""
               data-phone-line-stop=""
@@ -1610,7 +1627,7 @@ export function PromptBox({
         <Button
           variant="secondary"
           size="icon"
-          className="size-11 shrink-0 rounded-full"
+          className="size-11 shrink-0"
           aria-label={BOX.phone.plus}
           title={BOX.phone.plus}
           aria-haspopup="dialog"
@@ -1636,7 +1653,7 @@ export function PromptBox({
       {rightControl(row) === 'stop' ? (
         <Button
           size="icon"
-          className="ml-auto size-11 shrink-0 rounded-full bg-foreground text-background hover:bg-foreground/90"
+          className="ml-auto size-11 shrink-0"
           aria-label={stopWord}
           title={stopHint}
           data-chat-interrupt=""
@@ -1649,7 +1666,7 @@ export function PromptBox({
         <Button
           ref={box.cold === 'send' ? cold.sendRef : undefined}
           size="icon"
-          className="ml-auto size-11 shrink-0 rounded-full"
+          className="ml-auto size-11 shrink-0"
           aria-label={(box.cold === 'send' && cold.send?.label) || BOX.send}
           title={(box.cold === 'send' && cold.send?.title) || BOX.send}
           disabled={empty || adding || !sendable}
@@ -1667,9 +1684,10 @@ export function PromptBox({
     <div
       ref={dropBox}
       className={cn(
-        'relative grid gap-1.5 rounded-xl',
+        'relative grid gap-1.5 rounded-lg',
         dragging && 'ring-2 ring-ring/50 ring-offset-4 ring-offset-card',
       )}
+      data-prompt-box=""
       data-dropping={dragging ? '' : undefined}
       onDragOver={(event) => {
         if (!box.attach || !hostedId || !hasFiles([...event.dataTransfer.types])) return;
@@ -1712,7 +1730,7 @@ export function PromptBox({
           {BOX.notSent}
         </p>
       ) : blocked ? (
-        <p role="status" className="px-1 text-waiting-ink text-xs leading-5">
+        <p role="status" className={carded ? 'sr-only' : 'px-1 text-waiting-ink text-xs leading-5'}>
           {blocked}
         </p>
       ) : draft ? (
@@ -1770,13 +1788,11 @@ export function PromptBox({
       {phone ? (
         phoneRow
       ) : (
-        <div className="flex items-end gap-2">
-          {jump && (
-            <JumpToEnd
-              onJump={jump}
-              className="size-10 shrink-0 rounded-xl shadow-none sm:hidden"
-            />
-          )}
+        <div
+          data-desk-row=""
+          className="flex min-h-10 min-w-0 items-end gap-1 rounded-lg border border-input bg-card px-1.5 has-[textarea:focus]:border-ring has-[textarea:focus]:ring-[3px] has-[textarea:focus]:ring-ring/30"
+        >
+          {jump && <JumpToEnd onJump={jump} className={cn(BOX_BUTTON, 'shadow-none sm:hidden')} />}
           {deskPlus.length > 0 && (
             <DropdownMenu
               onOpenChange={(open) => {
@@ -1787,12 +1803,12 @@ export function PromptBox({
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="size-10 shrink-0 rounded-xl text-muted-foreground"
+                  className={cn(BOX_BUTTON, 'text-muted-foreground')}
                   aria-label={BOX.phone.plus}
                   title={BOX.phone.plus}
                   data-desk-plus=""
                 >
-                  <Plus aria-hidden="true" className="size-5" />
+                  <Plus aria-hidden="true" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent
@@ -1822,12 +1838,20 @@ export function PromptBox({
           )}
           {sessions && <PickButton label={sessions.words.pick} onPress={pressAt} />}
           {input}
+          {facts && (
+            <span
+              data-box-facts=""
+              className="fact my-[5px] flex h-7 shrink-0 items-center px-1.5 max-md:hidden"
+            >
+              {facts}
+            </span>
+          )}
           {voice}
           {stopOnLine(row) && (
             <Button
               variant="outline"
               size="icon"
-              className="size-10 shrink-0 rounded-xl"
+              className={BOX_BUTTON}
               aria-label={stopWord}
               title={`${stopWord}: ${stopHint}`}
               data-chat-interrupt=""
@@ -1839,7 +1863,7 @@ export function PromptBox({
           {offer.now === 'ready' && (
             <Button
               variant="outline"
-              className="h-10 shrink-0 gap-1.5 rounded-xl"
+              className="my-[5px] h-8 shrink-0 gap-1.5 px-2 text-xs"
               title={`${BOX.sendNowHint} (${mac ? '⌥Enter' : 'Alt+Enter'})`}
               aria-keyshortcuts="Alt+Enter"
               data-send-now=""
@@ -1856,7 +1880,7 @@ export function PromptBox({
           {rightControl(row) === 'stop' ? (
             <Button
               size="icon"
-              className="size-10 shrink-0 rounded-xl bg-foreground text-background hover:bg-foreground/90"
+              className={BOX_BUTTON}
               aria-label={stopWord}
               title={`${stopWord}: ${stopHint}`}
               data-chat-interrupt=""
@@ -1871,7 +1895,7 @@ export function PromptBox({
             <Button
               ref={box.cold === 'send' ? cold.sendRef : undefined}
               size="icon"
-              className="size-10 shrink-0 rounded-xl"
+              className={BOX_BUTTON}
               aria-label={(box.cold === 'send' && cold.send?.label) || BOX.send}
               title={(box.cold === 'send' && cold.send?.title) || BOX.send}
               disabled={empty || adding || !sendable}
