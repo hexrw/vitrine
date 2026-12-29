@@ -175,7 +175,8 @@ async function acquire(input: Input): Promise<void> {
     for (;;) {
       if (slot.reapDue()) await slot.reap();
       const tried = slot.take(ticket, who);
-      if (tried.gate) tellHeld(open(), tried.gate, `the heavy slot, for ${who.label}`);
+      if (tried.gate?.why === 'load')
+        tellHeld(open(), tried.gate, `the heavy slot, for ${who.label}`);
       if (tried.take !== 'waiting') {
         ticket = null;
         say(tried.text);
