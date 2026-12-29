@@ -13,7 +13,9 @@ import { join } from 'node:path';
 import { knownComputerId } from '../src/core/computer.ts';
 import { keyHeader, linkKey, makeKey } from '../src/core/computers.ts';
 import { type Db, open } from '../src/core/db.ts';
+import { createRecord } from '../src/core/records.ts';
 import * as t from '../src/core/schema.ts';
+import { setSettings } from '../src/core/settings.ts';
 import { type Running, serve } from '../src/server/serve.ts';
 import type {
   AtFailure,
@@ -21,6 +23,7 @@ import type {
   ComputerLevel,
   ComputerLinkResponse,
   ComputerRevokeResponse,
+  ComputersMineResponse,
   ComputersResponse,
   ConversationResponse,
   HostedSessionResponse,
@@ -28,8 +31,10 @@ import type {
   HostedTokenResponse,
   LinkBoard,
   LinkedComputer,
+  LinkSharedResponse,
   SessionCallsResponse,
   SessionResponse,
+  SettingsResponse,
 } from '../src/shared/types.ts';
 import { type Daemon, sandbox, startDaemon } from './sessions-env.ts';
 
@@ -47,6 +52,8 @@ const envOf = (home: string, name: string) => ({
   VITRINE_TAILSCALE_BIN: join(ROOT, 'no-such-program'),
   VITRINE_IOREG_BIN: join(ROOT, 'no-such-program'),
   VITRINE_PMSET_BIN: join(ROOT, 'no-such-program'),
+  // A notification is a line in a file, never one on this machine's screen.
+  VITRINE_NOTIFY_LOG: join(home, 'notify.log'),
 });
 const own = envOf(homes.first, 'First');
 const before = Object.fromEntries(Object.keys(own).map((key) => [key, process.env[key]]));
@@ -148,23 +155,33 @@ const theOther = async (which: 'first' | 'second' = 'first'): Promise<LinkedComp
 const board = (headers: Record<string, string>) =>
   fetch(`${base('second')}/api/link/board`, { headers });
 
-/** A session's row, written into a store as the command writes it: from another process. */
-function put(home: string, id: string, title: string): void {
+/** A store written to as the command writes it: from another process. */
+function inStore<T>(home: string, write: (db: Db) => T): T {
   const kept = process.env.VITRINE_HOME;
   process.env.VITRINE_HOME = home;
   let db: Db | null = null;
   try {
     db = open();
-    const row = { name: title, updatedAt: Date.now() };
-    db.insert(t.sessions)
-      .values({ id, cwd: '/Users/me/shop', status: 'ended', ...row })
-      .onConflictDoUpdate({ target: t.sessions.id, set: row })
-      .run();
+    return write(db);
   } finally {
     db?.sqlite.close();
     process.env.VITRINE_HOME = kept;
   }
 }
+
+function put(home: string, id: string, title: string): void {
+  const row = { name: title, updatedAt: Date.now() };
+  inStore(home, (db) =>
+    db
+      .insert(t.sessions)
+      .values({ id, cwd: '/Users/me/shop', status: 'ended', ...row })
+      .onConflictDoUpdate({ target: t.sessions.id, set: row })
+      .run(),
+  );
+}
+
+const theme = (which: 'first' | 'second') =>
+  page<SettingsResponse>(which, 'GET', '/api/settings').then((r) => r.settings.theme);
 
 beforeAll(async () => {
   Object.assign(process.env, own);
@@ -295,6 +312,91 @@ describe('two linked computers', () => {
     }
     expect(readFileSync(join(homes.first, 'links.json'), 'utf8')).not.toContain(String(keys[1]));
   });
+
+  test('what waits there is here, the numbers at Look; a question answered there goes', async () => {
+    const mine = async () =>
+      (await page<ComputersMineResponse>('first', 'GET', '/api/computers/mine')).computers[0];
+    expect((await mine())?.counts?.questions).toBe(0);
+    const asked = inStore(homes.second, (db) =>
+      createRecord(db, 'c-second', { kind: 'question', text: 'Which of the two?' }, 'agent'),
+    );
+    const took = await until('it is here', async () => (await mine())?.counts?.questions === 1);
+    expect(took).toBeLessThan(5000);
+    expect(await mine()).toMatchObject({
+      state: 'live',
+      levelThere: 'look',
+      todo: null,
+      inbox: null,
+    });
+    const key = String(linkKey(String(knownComputerId(homes.second)), homes.first));
+    const Authorization = keyHeader(String(knownComputerId(homes.first)), key);
+    const said = await fetch(`${base('second')}/api/link/mine`, { headers: { Authorization } });
+    expect(await said.text()).not.toContain('Which of the two?');
+    const word = await fetch(`${base('second')}/api/link/presence`, { headers: { Authorization } });
+    expect(await word.json()).toEqual({ word: 'unknown' });
+
+    const level = { level: 'work' };
+    await page('second', 'POST', `/api/computers/${knownComputerId(homes.first)}/level`, level);
+    await until('the entry itself', async () => (await mine())?.todo?.items.length === 1);
+    expect((await mine())?.todo?.items[0]).toMatchObject({
+      computer: knownComputerId(homes.second),
+      record: { id: asked?.id, text: 'Which of the two?' },
+      session: { id: 'c-second' },
+    });
+    await page('second', 'POST', `/api/records/${asked?.id}/close`, {
+      state: 'answered',
+      answer: 'The first',
+    });
+    await until('it is gone', async () => (await mine())?.todo?.items.length === 0, 5000);
+  }, 40_000);
+
+  test('the person’s arrangements: changed apart and joined, the later one is on both', async () => {
+    await stopSecond();
+    await page('first', 'PATCH', '/api/settings', { theme: 'dark', accent: 'teal' });
+    await Bun.sleep(20);
+    inStore(homes.second, (db) => setSettings(db, { theme: 'light', keepMacAwake: 'remote' }));
+    await startSecond();
+    await until('the later one here', async () => (await theme('first')) === 'light', 40_000);
+    const second = await page<SettingsResponse>('second', 'GET', '/api/settings');
+    expect(second.settings).toMatchObject({ theme: 'light', accent: 'teal' });
+    // A setting of the computer's stays on it.
+    const here = await page<SettingsResponse>('first', 'GET', '/api/settings');
+    expect(here.settings.keepMacAwake).toBe('off');
+    // Then a change on either, by a page or by a command, is on the other.
+    await page('second', 'PATCH', '/api/settings', { theme: 'dark' });
+    expect(await until('from there', async () => (await theme('first')) === 'dark')).toBeLessThan(
+      5000,
+    );
+    inStore(homes.first, (db) => setSettings(db, { theme: 'system' }));
+    await until('from here', async () => (await theme('second')) === 'system');
+  }, 80_000);
+
+  test('a row that is never copied is not taken, whoever sends it', async () => {
+    const key = String(linkKey(String(knownComputerId(homes.second)), homes.first));
+    const id = String(knownComputerId(homes.first));
+    const row = { kind: 'setting', at: Date.now() + 1000, n: 0, by: id };
+    const res = await fetch(`${base('second')}/api/link/shared`, {
+      method: 'POST',
+      headers: { Authorization: keyHeader(id, key), 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        have: 0,
+        from: 0,
+        to: 0,
+        rows: [
+          { ...row, key: 'autoAccept', value: 'everything' },
+          { ...row, key: 'startPermissionMode', value: 'bypassPermissions' },
+          { ...row, kind: 'secret', key: 'boardToken', value: 'x' },
+        ],
+      }),
+    });
+    const said = (await res.json()) as LinkSharedResponse;
+    expect([res.status, said.took]).toEqual([200, 0]);
+    expect(said.rows.map((r) => r.key).sort()).toEqual(['accent', 'theme']);
+    const { settings } = await page<SettingsResponse>('second', 'GET', '/api/settings');
+    expect(settings).toMatchObject({ autoAccept: 'nothing', startPermissionMode: 'default' });
+    const level = { level: 'look' };
+    await page('second', 'POST', `/api/computers/${id}/level`, level);
+  }, 20_000);
 
   describe('a session there, from here', () => {
     const there = (path: string) => `/api/at/${knownComputerId(homes.second)}${path}`;

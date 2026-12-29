@@ -89,7 +89,9 @@ export class WaitsWatch {
       this.#last = key;
       if (changed) for (const tell of [...this.#told]) tell();
     } catch (error) {
-      console.error('vitrine: what waits here could not be read for a linked computer:', error);
+      // Nobody listens any more: the server may be stopping, its store closed.
+      if (this.#leave !== null)
+        console.error('vitrine: what waits here could not be read for a linked computer:', error);
     } finally {
       this.#looking = false;
       if (this.#again && this.#leave !== null) this.#soon();
