@@ -68,3 +68,10 @@ vitrine compact --save-only <<'END_HANDOFF'
 # Handoff: ...
 END_HANDOFF
 ```
+
+## In a long-living session
+
+Only when its start said "this is a long-living session": the handoff is kept in Vitrine as well and comes back after every compaction, with its charter and its playbook. Before you compact, while the detail is still there:
+
+- The owner said something that should hold for all of the work: `vitrine charter propose --words "<their sentence, exactly>"`. They keep or drop it.
+- Something went wrong that would go wrong again: `vitrine lesson add "<rule>" --happened "<what>" --proof <v3, a commit or a pull request>`, or `vitrine lesson again <l4> --proof <ref>` when a lesson says it already. At most three.

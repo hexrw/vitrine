@@ -28,4 +28,6 @@ It is offered only while the session is idle: a working session says "It is work
 
 To `.claude/handoffs` in the project's main checkout, or the **Handoffs folder** setting.
 
+For work of days or weeks, a [long-living session](long-living-sessions.md) also keeps what you told it and what it learned through every compaction.
+
 How full a context is shows in the session's bar, and on its row once it is getting full; hover the row to see it at any time. A send to a session whose cache is gone and whose context is large asks first ([Send a message](../chat/send-a-message.md)).

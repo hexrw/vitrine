@@ -11,7 +11,7 @@ keywords: [vitrine session, session commands, attach, prompt from terminal, scri
 | Command | Does |
 |---|---|
 | `vitrine session list` | The sessions Vitrine runs (`--archived`, `--all`, `--sdk`, `--terminal`, `--json`); a branch says which session it was copied from |
-| `vitrine session new <folder>` | Starts one: `-t` title, `-p` first prompt, `-m` model, `--ticket PRJ-123`, `--trust` answers the folder trust dialog, `--permission-mode`, `--effort`, `--add-dir`, `--sdk` or `--terminal` for what it runs in |
+| `vitrine session new <folder>` | Starts one: `-t` title, `-p` first prompt, `-m` model, `--ticket PRJ-123`, `--trust` answers the folder trust dialog, `--permission-mode`, `--effort`, `--add-dir`, `--sdk` or `--terminal` for what it runs in, `--long` for a long-living one |
 | `vitrine session attach <id>` | Shows it in this terminal; Ctrl+\ detaches; not from inside a session |
 | `vitrine session prompt <id> "<text>"` | Types a prompt and submits it (`--wait` until the turn ends) |
 | `vitrine session keys <id> esc` | Presses keys: enter, esc, tab, up, ctrl-c, y… |
@@ -26,6 +26,10 @@ keywords: [vitrine session, session commands, attach, prompt from terminal, scri
 | `vitrine session archive <id>`, `unarchive <id>` | Archives it or brings it back |
 | `vitrine session sleep`, `vitrine session archive --why "<text>"` | Run by a session on itself, when you tell it to: asleep or archived once its turn has ended (`--cancel`, `--status`) |
 | `vitrine session sleep --status <id>`, `--cancel <id>` | Run by you, outside a session: what that session scheduled for itself, sleep or archive, and taking it back |
+| `vitrine session mode`, `mode long <id>`, `mode normal <id>` | Whether it is [long-living](../sessions/long-living-sessions.md), and changing it (`--purpose` says what it is for); a session may only go back to normal |
+| `vitrine session memory export <id>` | A long-living session's charter, playbook and last handoff as Markdown (`--out FILE`, `--part charter`) |
+| `vitrine charter` | What a long-living session is for: `set`, `keep` and `drop` are yours, with `--session <id>`; inside a session `propose` asks you for a change |
+| `vitrine lesson` | Its notes about its own work: `list`, `add`, `again`, `drop`, `merge`, `show`, `import` |
 | `vitrine session rm <id>` | Ends it and forgets its record and screen. Yours alone: refused inside a session |
 
 Inside a session Vitrine runs, `$VITRINE_TERMINAL` is that session's own id.
