@@ -24,13 +24,15 @@ describe('where a prompt goes', () => {
 
   test('first where the setting says, else where it can', () => {
     const all = captureTargets(true, FOLDERS);
-    expect(firstTarget(all, 'master', '/w/tax')).toBe('master');
+    const says = (captureTarget?: 'master' | 'session') => ({ settings: { captureTarget } });
+    expect(firstTarget(all, says('master'), '/w/tax')).toBe('master');
     expect(firstTarget(all, undefined, null)).toBe('master');
-    expect(firstTarget(all, 'session', '/w/tax')).toBe('/w/tax');
-    expect(firstTarget(all, 'session', '/w/gone')).toBe('/w/shop');
-    expect(firstTarget(captureTargets(false, FOLDERS), 'master', null)).toBe('/w/shop');
-    expect(firstTarget(captureTargets(true, []), 'session', null)).toBe('master');
-    expect(firstTarget([], 'master', null)).toBeNull();
+    expect(firstTarget(all, says(), null)).toBe('master');
+    expect(firstTarget(all, says('session'), '/w/tax')).toBe('/w/tax');
+    expect(firstTarget(all, says('session'), '/w/gone')).toBe('/w/shop');
+    expect(firstTarget(captureTargets(false, FOLDERS), says('master'), null)).toBe('/w/shop');
+    expect(firstTarget(captureTargets(true, []), says('session'), null)).toBe('master');
+    expect(firstTarget([], says('master'), null)).toBeNull();
   });
 
   test('with the text as it was typed, and nothing empty', () => {

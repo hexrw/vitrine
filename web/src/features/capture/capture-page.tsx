@@ -45,7 +45,7 @@ export function CapturePage() {
   const [error, setError] = useState<unknown>(null);
   const [sent, setSent] = useState<keyof typeof CAPTURE.sent | null>(null);
   const [busy, setBusy] = useState(false);
-  const setting = useQuery(settingsQuery).data?.captureTarget;
+  const answer = useQuery(settingsQuery).data;
   const master = useQuery({
     queryKey: ['capture', 'master'],
     queryFn: async () => (await masterState()).enabled,
@@ -57,7 +57,7 @@ export function CapturePage() {
   const target =
     chosen && targets.includes(chosen)
       ? chosen
-      : firstTarget(targets, setting, lastFolder(localStorage));
+      : firstTarget(targets, answer, lastFolder(localStorage));
 
   // The app shows the window with the page as it was: the keyboard goes to the box each time.
   useEffect(() => {

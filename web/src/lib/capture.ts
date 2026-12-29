@@ -20,17 +20,18 @@ export const captureTargets = (
 ];
 
 /**
- * The one chosen when the box opens: what the setting says, a new session in the folder a prompt went
- * to last. Null when there is none to choose.
+ * The one chosen when the box opens: what the setting says, as GET /api/settings answers it, a new
+ * session in the folder a prompt went to last. Null when there is none to choose.
  */
 export function firstTarget(
   targets: readonly CaptureTarget[],
-  setting: AppSettings['captureTarget'],
+  answer: { settings: Pick<AppSettings, 'captureTarget'> } | undefined,
   last: string | null,
 ): CaptureTarget | null {
   const folders = targets.filter(isFolder);
   const folder = folders.find((path) => path === last) ?? folders[0];
   const master = targets.find((target) => target === TO_MASTER);
+  const setting = answer?.settings.captureTarget;
   return (setting === 'session' ? (folder ?? master) : (master ?? folder)) ?? null;
 }
 
@@ -46,10 +47,17 @@ export function captured(target: CaptureTarget | null, typed: string): Captured 
     : { to: 'session', body: { cwd: target, prompt: text } };
 }
 
+/** What of a key's event is looked at. */
+interface Pressed {
+  key: string;
+  shiftKey: boolean;
+  altKey: boolean;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  isComposing: boolean;
+}
 /** Whether a key sends: Enter alone, not one that ends a word an input method composes. */
-export const sendsCapture = (
-  event: Pick<KeyboardEvent, 'key' | 'shiftKey' | 'altKey' | 'ctrlKey' | 'metaKey' | 'isComposing'>,
-): boolean =>
+export const sendsCapture = (event: Pressed): boolean =>
   event.key === 'Enter' &&
   !event.shiftKey &&
   !event.altKey &&
