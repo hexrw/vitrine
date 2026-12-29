@@ -161,9 +161,9 @@ export function SkillOverview({
                   className="grid grid-cols-[minmax(6rem,11rem)_1fr_auto] items-center gap-3 text-sm"
                 >
                   <span className="truncate">{row.label}</span>
-                  <span aria-hidden="true" className="h-[2px] bg-fill">
+                  <span aria-hidden="true" className="h-1 rounded-full bg-fill">
                     <span
-                      className="block h-[2px] bg-mark-quiet"
+                      className="block h-1 rounded-full bg-mark-quiet"
                       style={{ width: `${Math.max(2, (row.chars / Math.max(1, largest)) * 100)}%` }}
                     />
                   </span>

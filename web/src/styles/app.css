@@ -1830,7 +1830,7 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
 html[data-phone] [data-large-title] > [data-app-header] {
   border-bottom-color: transparent;
 }
-html[data-phone] [data-large-title] > [data-app-header] > div:has([data-page-name]) {
+html[data-phone] [data-large-title] > [data-app-header] > div:has(h1, [data-page-name]) {
   order: -1;
   padding-left: 0.75rem;
 }

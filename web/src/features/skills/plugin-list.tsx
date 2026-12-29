@@ -8,6 +8,7 @@ import type { PluginMarketplace, PluginSummary } from '@shared/types';
 import { Link } from '@tanstack/react-router';
 import { ChevronRight, ListFilter, RefreshCw, Search, X } from 'lucide-react';
 import type { RefObject } from 'react';
+import { GROUP } from '@/components/page-group';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -266,17 +267,17 @@ export function PluginList({
   onRefresh: (name: string) => void;
 }) {
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-1">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
       {groups.map((group) => (
         <section key={group.key} aria-label={group.key} data-group={group.key}>
-          <div className="sticky top-0 z-[2] flex min-w-0 items-center gap-1 bg-background pt-0.5">
+          <div className="sticky top-0 z-[2] flex min-w-0 items-center gap-1 bg-(--glass) py-0.5">
             <h2 className="min-w-0 flex-1">
               <button
                 type="button"
                 aria-expanded={!group.collapsed}
                 data-group-heading={group.key}
                 onClick={() => onToggleGroup(group.key)}
-                className="flex h-6 w-full min-w-0 items-center gap-1.5 rounded-sm px-2 text-left outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:h-11"
+                className="flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md px-2 text-left text-muted-foreground outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:h-11"
               >
                 <ChevronRight
                   aria-hidden="true"
@@ -285,7 +286,9 @@ export function PluginList({
                     !group.collapsed && 'rotate-90',
                   )}
                 />
-                <span className="min-w-0 truncate font-semibold text-sm">{group.key}</span>
+                <span className="min-w-0 truncate font-semibold text-xs phone:text-sm">
+                  {group.key}
+                </span>
                 <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
                   <span className="sr-only">, </span>
                   {group.plugins.length}
@@ -331,7 +334,7 @@ export function PluginList({
             </p>
           )}
           {!group.collapsed && group.plugins.length > 0 && (
-            <ul aria-label={group.key} className="grid grid-cols-[minmax(0,1fr)]">
+            <ul aria-label={group.key} className={cn(GROUP, 'grid grid-cols-[minmax(0,1fr)]')}>
               {group.plugins.map((p) => (
                 <Row key={p.id} plugin={p} active={p.id === selected} />
               ))}
@@ -355,7 +358,7 @@ function Row({ plugin, active }: { plugin: PluginSummary; active: boolean }) {
         data-plugin-link={plugin.id}
         data-active={active}
         aria-current={active ? 'page' : undefined}
-        className="flex min-w-0 flex-col rounded-sm px-2 py-1 text-foreground no-underline outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-[active=true]:bg-fill-strong pointer-coarse:py-2"
+        className="flex min-h-(--row-two-h) min-w-0 flex-col justify-center rounded-sm px-2 py-1 text-foreground no-underline outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-[active=true]:bg-fill-strong"
       >
         <span className="flex min-w-0 items-baseline gap-1.5 text-sm">
           <span className={cn('min-w-0 flex-1 truncate', off && 'text-muted-foreground')}>
@@ -385,7 +388,7 @@ function Row({ plugin, active }: { plugin: PluginSummary; active: boolean }) {
         <span
           className={cn(
             'truncate text-xs leading-4',
-            plugin.description ? 'text-muted-foreground' : 'text-muted-foreground/70 italic',
+            plugin.description ? 'text-muted-foreground' : 'text-muted-foreground italic',
             off && 'text-muted-foreground',
           )}
         >

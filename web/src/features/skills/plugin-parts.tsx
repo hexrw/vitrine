@@ -218,7 +218,7 @@ export function CommandOutput({ message, output }: { message: string; output: st
       {output && output.trim() !== message.trim() && (
         <>
           <span className="text-muted-foreground text-xs">{PLUGINS.output}</span>
-          <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-md bg-(--code-bg) px-3 py-2 font-mono text-xs leading-relaxed">
+          <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-(--code-bg) px-3 py-2 font-mono text-xs leading-relaxed">
             {output}
           </pre>
         </>

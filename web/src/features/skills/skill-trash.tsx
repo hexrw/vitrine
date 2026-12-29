@@ -7,6 +7,7 @@ import { ChevronLeft, Link2, RotateCcw, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { emptySkillEntry, refreshSkills, restoreSkill, skillTrashQuery } from '@/api/skills';
+import { GROUP } from '@/components/page-group';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -68,7 +69,10 @@ export function SkillTrash({
           ) : trash.data.entries.length === 0 ? (
             <p className="text-sm">{SKILLS.trashEmpty}</p>
           ) : (
-            <ul aria-label={SKILLS.trashTitle} className="grid grid-cols-[minmax(0,1fr)] gap-2">
+            <ul
+              aria-label={SKILLS.trashTitle}
+              className={`${GROUP} grid grid-cols-[minmax(0,1fr)]`}
+            >
               {trash.data.entries.map((e) => (
                 <TrashRow key={e.id} entry={e} now={now} onOpen={onOpen} />
               ))}
@@ -122,7 +126,7 @@ function TrashRow({
   return (
     <li
       data-trash-entry={entry.id}
-      className="grid grid-cols-[minmax(0,1fr)] gap-2 border-b py-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
+      className="grid grid-cols-[minmax(0,1fr)] gap-2 rounded-sm px-2 py-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
     >
       <div className="grid min-w-0 gap-0.5">
         <p className="flex min-w-0 items-baseline gap-2">

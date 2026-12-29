@@ -26,6 +26,7 @@ import { useState } from 'react';
 import { skillQuery, skillsQuery } from '@/api/skills';
 import { Mark } from '@/components/brand';
 import { oneTabStop } from '@/components/one-tab-stop';
+import { GROUP } from '@/components/page-group';
 import {
   MenuEntries,
   MoreButton,
@@ -92,7 +93,7 @@ export function SkillList({
   const order = groups.flatMap((g) => (g.collapsed ? [] : g.skills.map((s) => s.id)));
   return (
     <div
-      className="grid grid-cols-[minmax(0,1fr)] gap-1"
+      className="grid grid-cols-[minmax(0,1fr)] gap-2"
       data-page-list='[data-skill-link][data-active="true"]'
       {...SKILL_KEYS}
     >
@@ -108,13 +109,13 @@ export function SkillList({
           />
         ) : (
           <section key={group.key} aria-label={group.label} data-group={group.key}>
-            <h2 className="sticky top-0 z-[2] bg-background pt-0.5">
+            <h2 className="sticky top-0 z-[2] bg-(--glass) py-0.5">
               <button
                 type="button"
                 aria-expanded={!group.collapsed}
                 data-group-heading={group.key}
                 onClick={() => onToggleGroup(group.key)}
-                className="flex h-6 w-full min-w-0 items-center gap-1.5 rounded-sm px-2 text-left outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:h-11"
+                className="flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md px-2 text-left text-muted-foreground outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:h-11"
               >
                 <ChevronRight
                   aria-hidden="true"
@@ -123,7 +124,9 @@ export function SkillList({
                     !group.collapsed && 'rotate-90',
                   )}
                 />
-                <span className="min-w-0 truncate font-semibold text-sm">{group.label}</span>
+                <span className="min-w-0 truncate font-semibold text-xs phone:text-sm">
+                  {group.label}
+                </span>
                 <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
                   <span className="sr-only">, </span>
                   {group.skills.length}
@@ -298,7 +301,7 @@ function Rows({
   menu: RowMenuControl<SkillSummary>;
 }) {
   return (
-    <ul aria-label={label} className="grid grid-cols-[minmax(0,1fr)]">
+    <ul aria-label={label} className={cn(GROUP, 'grid grid-cols-[minmax(0,1fr)]')}>
       {group.skills.map((s) => (
         <Row
           key={s.id}
@@ -420,7 +423,7 @@ function Row({
         data-off={off}
         aria-current={active ? 'page' : undefined}
         className={cn(
-          'flex min-w-0 flex-col rounded-sm px-2 py-1 no-underline outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-[active=true]:bg-fill-strong pointer-coarse:py-2',
+          'flex min-h-(--row-two-h) min-w-0 flex-col justify-center rounded-sm px-2 py-1 no-underline outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-[active=true]:bg-fill-strong',
           'text-foreground [-webkit-touch-callout:none]',
           switchable ? 'pointer-coarse:pr-24' : 'pointer-coarse:pr-12',
         )}
@@ -464,7 +467,7 @@ function Row({
         <span
           className={cn(
             'truncate text-xs leading-4',
-            said ? 'text-muted-foreground' : 'text-muted-foreground/70 italic',
+            said ? 'text-muted-foreground' : 'text-muted-foreground italic',
             off && 'text-muted-foreground',
           )}
         >

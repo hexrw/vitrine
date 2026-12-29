@@ -217,13 +217,13 @@ export function PluginDetail({
               <p className="whitespace-pre-line break-words text-base">{plugin.description}</p>
             )}
             {!plugin.listed && (
-              <p className="rounded-md bg-fill px-3 py-2 text-sm">{PLUGINS.unlisted}.</p>
+              <p className="rounded-lg bg-fill px-3 py-2 text-sm">{PLUGINS.unlisted}.</p>
             )}
             {marketplace && !marketplace.known && (
-              <p className="rounded-md bg-fill px-3 py-2 text-sm">{PLUGINS.unknown}</p>
+              <p className="rounded-lg bg-fill px-3 py-2 text-sm">{PLUGINS.unknown}</p>
             )}
             {!canChange && (
-              <p className="rounded-md bg-fill px-3 py-2 text-sm">{away ?? PLUGINS.noCommand}</p>
+              <p className="rounded-lg bg-fill px-3 py-2 text-sm">{away ?? PLUGINS.noCommand}</p>
             )}
           </header>
 
