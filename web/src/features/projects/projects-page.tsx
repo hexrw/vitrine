@@ -6,11 +6,12 @@ import { projectsQuery, settingsQuery } from '@/api/queries';
 import { EmptyLine } from '@/components/empty-state';
 import { IconMark } from '@/components/icon-mark';
 import { PageFrame, PageTitle } from '@/components/page-frame';
+import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { ago } from '@/lib/format';
-import { EMPTY } from '@/lib/glossary';
+import { EMPTY, SESSIONS_PAGE } from '@/lib/glossary';
 import { cn } from '@/lib/utils';
 
 const NUM = 'px-3 text-right font-mono text-xs tabular-nums whitespace-nowrap';
@@ -43,7 +44,18 @@ export function ProjectsPage() {
           ))}
         </div>
       ) : projects.length === 0 ? (
-        <EmptyLine icon={FolderKanban}>{EMPTY.projects}</EmptyLine>
+        <EmptyLine
+          icon={FolderKanban}
+          action={
+            <Button asChild variant="outline" size="sm" className="no-underline">
+              <Link to="/sessions/{-$id}" params={{ id: undefined }}>
+                {SESSIONS_PAGE}
+              </Link>
+            </Button>
+          }
+        >
+          {EMPTY.projects}
+        </EmptyLine>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[40rem] text-sm phone:min-w-0">

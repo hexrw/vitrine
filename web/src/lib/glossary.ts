@@ -490,7 +490,7 @@ export const BOARD_FAILED = 'The board could not be loaded';
  * glossary file of their own; the others keep theirs beside their words.
  */
 export const EMPTY = {
-  projects: 'No projects yet.',
+  projects: 'No projects yet. One appears with the first session that runs in its folder.',
   projectSessions: 'No session has run here yet.',
   projectTickets: 'No ticket mentioned by its sessions.',
   projectPulls: 'No pull request opened or mentioned yet.',
