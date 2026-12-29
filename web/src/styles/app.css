@@ -1904,8 +1904,9 @@ html[data-phone] .page-table {
   }
 }
 
-/* A session on Everything: the same colour, shares and edge as its card in the Sessions list, on a
-   card that also holds pictures, so the edge is a border round them. A ticket's card holds several
+/* A session on Everything or in a day: the same colour, shares and edge as its card in the Sessions list, on a
+   card that also holds pictures, so the edge is a border round them. Only one that is a link answers
+   the pointer. A ticket's card holds several
    sessions and has no colour of its own. What waits wears the same orange edge as there. */
 @utility entry-card {
   --session-share: var(--session-tint-rest);
@@ -1917,7 +1918,7 @@ html[data-phone] .page-table {
     var(--session-card)
   );
   @media (hover: hover) {
-    &:hover {
+    &:has(> a):hover {
       --session-share: var(--session-tint-hover);
     }
   }
