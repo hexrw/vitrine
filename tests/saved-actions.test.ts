@@ -2,7 +2,7 @@
 // values, which never become part of a text; what is never offered to a session; the examples; and
 // what a change takes away from sessions, which were allowed one text and no other.
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
@@ -53,7 +53,7 @@ afterAll(() => {
 });
 
 const NOW = 1_800_000_000_000;
-const A = { sessionId: 'saved-a', projectId: 'p-shop' };
+const A = { sessionId: 'saved-a', projectId: 'p-shop', root: dir };
 const HELLO: SavedDraft = {
   name: 'Say hello',
   kind: 'applescript',
@@ -337,6 +337,16 @@ describe('a session', () => {
     expect(asks()).toMatchObject({ state: 'refused', say: NOT_OFFERED });
   });
 
+  test('asks for a command only when that names its program by its whole path', () => {
+    const say = { ...HELLO, kind: 'command' as const, text: 'say\n{to}' };
+    expect(checkDraft(say)).toContain('whole path');
+    expect(checkDraft({ ...say, sessions: false })).toMatchObject({ text: say.text });
+    expect(checkDraft({ ...say, text: '/usr/bin/env\nsay\n{to}' })).toContain('whole path');
+    expect(checkDraft({ ...say, text: '/usr/bin/say\n{to}' })).toMatchObject({ sessions: true });
+    addSaved(db, say);
+    expect(offeredActions(db)).toEqual([]);
+  });
+
   test('asks with values the owner reads whole', () => {
     const action = save();
     const request = asks('say HELLO', { to: 'a "b"\n-c' });
@@ -401,6 +411,37 @@ describe('what was allowed of a saved action', () => {
     expect(rules()).toEqual([]);
     expect(requestById(db, waits.id)).toMatchObject({ state: 'refused', say: CHANGED });
     expect(asks()).toMatchObject({ state: 'waiting', ready: false });
+  });
+
+  test('holds for the files it names as they are, and not once one is changed', () => {
+    const script = join(dir, 'deploy.sh');
+    const made = join(dir, 'made-later.sh');
+    for (const draft of [
+      { kind: 'command', text: `${script}\n{to}` },
+      { kind: 'command', text: `/bin/sh\n${script}\n--with=${made}\n{to}` },
+      {
+        kind: 'applescript',
+        text: `on run argv\n\tdo shell script "${script} " & quoted form of (item 1 of argv)\nend run`,
+      },
+    ] as const) {
+      writeFileSync(script, 'echo 1');
+      const action = save(draft);
+      allow('session');
+      expect(asks('Say hello', { to: 'you' })).toMatchObject({ state: 'allowed' });
+      writeFileSync(script, 'echo 2');
+      // What was let through and not taken yet goes with it.
+      expect(claimWork(db, 'here', PROGRAMS, NOW)).toBeNull();
+      expect(asks('Say hello', { to: 'me' })).toMatchObject({ state: 'waiting', ready: false });
+      expect(rules().map(ruleWords)[0]).toContain('gone or was changed');
+      writeFileSync(script, 'echo 1');
+      expect(asks('Say hello', { to: 'all' })).toMatchObject({ state: 'allowed' });
+      if (draft.text.includes(made)) {
+        writeFileSync(made, '');
+        expect(asks('Say hello', { to: 'none' })).toMatchObject({ state: 'waiting' });
+      }
+      removeSaved(db, action.id, NOW);
+      db.sqlite.exec('DELETE FROM system_requests');
+    }
   });
 
   test('is gone when it is no longer offered, or removed', () => {

@@ -398,9 +398,10 @@ mod tests {
             serde_json::json!({ "id": "r1", "action": "run", "kind": "command", "text": text,
                 "args": [{ "name": "x", "type": "text", "value": "a b" }], "session": session })
         };
-        let (ends, did) = does(&[saved(true, "say\n{x}"), saved(true, "say\n{x}")]);
+        let say = "/usr/bin/say\n{x}";
+        let (ends, did) = does(&[saved(true, say), saved(true, say)]);
         assert_eq!(ends, [Some(End::Done(Some("hello".into()))), None]);
-        assert_eq!(did, [r#"run {"program":"say","words":["a b"]}"#]);
+        assert_eq!(did, [r#"run {"program":"/usr/bin/say","words":["a b"]}"#]);
         // What types into other programs is the person's own business alone.
         let (ends, did) = does(&[saved(true, "xdotool\nkey\n{x}")]);
         assert!(matches!(ends[..], [Some(End::Failed(_))]), "{ends:?}");

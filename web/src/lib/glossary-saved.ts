@@ -56,7 +56,7 @@ export const SAVED_ACTIONS = {
     removeInput: (name: string) => `Remove the input ${name}`,
     sessions: 'Sessions may ask for it',
     sessionsAbout:
-      'Every session then sees its name and its inputs, and can ask you to run it with any values it likes. You are asked each time, unless you allow it for a session or a project; a change to its text ends that. Leave this off for anything you would not hand to somebody else.',
+      'Every session then sees its name and its inputs, and can ask you to run it with any values it likes. You are asked each time, unless you allow it for a session or a project; a change to its text, or to a program or script it names, ends that. Leave this off for anything you would not hand to somebody else.',
     whileAway: 'Also while I am away',
     whileAwayAbout:
       'What you allowed a session to run then runs with nobody at the computer. Off: it waits until you are back.',

@@ -3,7 +3,7 @@
 //! from the server with its proof (work.rs), and the values beside it: a value is a word of the
 //! program's own, a typed D-Bus value or a file, never a part of the text, and no shell reads any of
 //! it. `Plan` says what will be started, and is all that the tests look at.
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs::OpenOptions;
 use std::io::{Read, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
@@ -286,7 +286,7 @@ impl Saved {
             });
         }
         Ok(Plan {
-            program: "gdbus".into(),
+            program: "/usr/bin/gdbus".into(),
             words,
             ..Plan::default()
         })
@@ -297,6 +297,10 @@ impl Saved {
         let program = lines.next().unwrap_or_default();
         if program.is_empty() || self.input(program).is_some() {
             return Err("It names no program.".into());
+        }
+        if self.session && !program.starts_with('/') {
+            // Which one a name leads to is not for a session to say.
+            return Err("For a session a program is named by its whole path.".into());
         }
         let mut words = vec![];
         for line in lines {
@@ -319,16 +323,26 @@ impl Saved {
     }
 }
 
-/// Where a command is looked for: this app's own PATH, which is short when it was started from the
-/// Dock, and the usual places.
+/// Where a command that is only a name is looked for: first where no program of this account can put
+/// one, so that none takes the place of the system's; then this app's own PATH, which is short when
+/// it was started from the Dock, and the usual places.
 fn folders() -> Vec<PathBuf> {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    let home = std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/bin"));
-    let usual = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"];
+    folders_in(
+        &std::env::var_os("PATH").unwrap_or_default(),
+        std::env::var_os("HOME"),
+    )
+}
+
+fn folders_in(path: &OsStr, home: Option<OsString>) -> Vec<PathBuf> {
+    let home = home.map(|home| PathBuf::from(home).join(".local/bin"));
+    let systems = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"].map(PathBuf::from);
+    let usual = ["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from);
     let mut found: Vec<PathBuf> = vec![];
-    for folder in std::env::split_paths(&path)
+    for folder in systems
+        .into_iter()
+        .chain(std::env::split_paths(path))
         .chain(home)
-        .chain(usual.map(PathBuf::from))
+        .chain(usual)
     {
         if folder.is_absolute() && !found.contains(&folder) {
             found.push(folder);
@@ -632,7 +646,7 @@ mod tests {
             ("y", "yes-no", "no"),
         ];
         let plan = saved("dbus", text, &args).plan(On::Linux).unwrap();
-        assert_eq!(plan.program, "gdbus");
+        assert_eq!(plan.program, "/usr/bin/gdbus");
         assert_eq!(
             plan.words[..4],
             ["call", "--session", "--timeout", "50"].map(String::from)
@@ -690,6 +704,12 @@ mod tests {
             .plan(On::Mac)
             .is_err());
         assert!(saved("command", "", &[]).plan(On::Mac).is_err());
+        for (text, runs) in [("/usr/bin/say\nhi", true), ("say\nhi", false)] {
+            let mut one = saved("command", text, &[]);
+            assert!(one.plan(On::Mac).is_ok());
+            one.session = true;
+            assert_eq!(one.plan(On::Mac).is_ok(), runs, "{text}");
+        }
     }
 
     #[test]
@@ -738,6 +758,21 @@ mod tests {
             ..Plan::default()
         }
     }
+    #[test]
+    fn a_name_is_looked_for_where_only_the_system_writes_first() {
+        let own = Own::new().unwrap();
+        let fake = own.file("ls", "#!/bin/sh\n").unwrap();
+        let runs = std::fs::Permissions::from_mode(0o755);
+        std::fs::set_permissions(&fake, runs).unwrap();
+        let path = std::env::join_paths([own.0.clone(), "/opt/homebrew/bin".into()]).unwrap();
+        let folders = folders_in(&path, Some(own.0.clone().into()));
+        assert!(folders.contains(&own.0));
+        assert_ne!(find("ls", &folders).unwrap(), fake);
+        // The app's own way to D-Bus is no name at all.
+        let call = saved("dbus", "session\na.b\n/\na.b.C", &[]);
+        assert_eq!(call.plan(On::Linux).unwrap().program, "/usr/bin/gdbus");
+    }
+
     fn usual() -> Vec<PathBuf> {
         ["/usr/bin", "/bin"].map(PathBuf::from).to_vec()
     }

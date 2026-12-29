@@ -5,7 +5,8 @@
 // app does, with the values apart from the text.
 //
 // What a session was allowed holds for one text: its hash is part of what a rule fixes. So a change
-// to what runs takes the rules for it, and what was asked of the old text, away.
+// to what runs takes the rules for it, and what was asked of the old text, away. The files that text
+// names are part of it too (named-files.ts): while one is another than it was, no rule holds.
 import { createHash } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 import { and, asc, eq, isNull, like, or, sql } from 'drizzle-orm';
@@ -22,6 +23,7 @@ import type {
   SystemOutcome,
 } from '../shared/types.ts';
 import { atomic, type Db, newId } from './db.ts';
+import { filesNamed } from './named-files.ts';
 import * as t from './schema.ts';
 
 const NAME_MAX = 60;
@@ -32,7 +34,8 @@ const VALUE_MAX = 2000;
 /** More than anyone reads through. */
 const ACTIONS_MAX = 100;
 
-export const CHANGED = 'The saved action was changed or taken away after this was asked.';
+export const CHANGED =
+  'The saved action, or a file it names, was changed or taken away after this was asked.';
 export const NOT_OFFERED =
   'No saved action of that name is there for sessions. vitrine system list names those that are.';
 export const NAME_TAKEN = 'Another saved action has that name.';
@@ -50,8 +53,11 @@ export const hashOf = ({ kind, text, args }: Pick<SavedDraft, 'kind' | 'text' | 
     .update(JSON.stringify([kind, text, args.map((arg) => [arg.name, arg.type])]))
     .digest('hex');
 
-/** What a rule for it fixes: this action in this text. */
-export const fixedOf = ({ id, hash }: Pick<SavedAction, 'id' | 'hash'>): string => `${id}:${hash}`;
+/** What a rule for it fixes: this action in this text, with the files it names as they are now. */
+export function fixedOf(action: Pick<SavedAction, 'id' | 'hash' | 'kind' | 'text'>): string {
+  const files = filesNamed(action);
+  return `${action.id}:${action.hash}${files ? `:${files}` : ''}`;
+}
 
 /** The kinds that run on a computer of this platform. */
 export const kindsOn = (platform: NodeJS.Platform = process.platform): SavedKind[] => {
@@ -156,7 +162,16 @@ const RIGHTS =
   /administrator ?privileges|\b(?:sudo|doas|pkexec|tccutil|security|secret-tool)\b|keychain|org\.freedesktop\.secrets|kwallet|system (?:settings|preferences)/i;
 const MADE_AS_IT_RUNS = /\b(?:run|load) script\b|\beval\s*\(|\bnew\s+Function\b|\bObjC\s*\./;
 
-export function neverForSessions({ text }: Pick<SavedDraft, 'text'>): string | null {
+/** A command that has a program looked up by its name, itself or through `env`. */
+function byName(text: string): boolean {
+  const [program = ''] = text.split('\n');
+  return !program.startsWith('/') || program.endsWith('/env');
+}
+
+export function neverForSessions({
+  kind,
+  text,
+}: Pick<SavedDraft, 'text'> & { kind?: SavedKind }): string | null {
   const low = text.toLowerCase();
   if (
     HANDS.some((word) => low.includes(word)) ||
@@ -167,8 +182,12 @@ export function neverForSessions({ text }: Pick<SavedDraft, 'text'>): string | n
   if (RIGHTS.test(text)) {
     return 'It is about passwords, the system’s settings or administrator’s rights, so sessions cannot ask for it. You can still run it.';
   }
-  return MADE_AS_IT_RUNS.test(text)
-    ? 'It runs a text that is made only as it runs, so sessions cannot ask for it. You can still run it.'
+  if (MADE_AS_IT_RUNS.test(text)) {
+    return 'It runs a text that is made only as it runs, so sessions cannot ask for it. You can still run it.';
+  }
+  // The app refuses it once more (desktop/src-tauri/src/system/saved.rs).
+  return kind === 'command' && byName(text)
+    ? 'It names its program without a whole path, which another program of that name could take the place of, so sessions cannot ask for it. Write /usr/bin/say in place of say. You can still run it.'
     : null;
 }
 

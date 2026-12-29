@@ -92,7 +92,7 @@ describe('vitrine system', () => {
         name: 'Say hello',
         kind: 'command',
         about: '',
-        text: 'echo\n{to}',
+        text: '/bin/echo\n{to}',
         args: [{ name: 'to', type: 'text' }],
         sessions: true,
         whileAway: false,
