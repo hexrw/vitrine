@@ -91,6 +91,8 @@ pub enum Word<'a> {
         say: Option<&'a str>,
         output: Option<&'a str>,
     },
+    /// The person's click on one of their saved actions in the menu.
+    Runs { id: &'a str },
 }
 
 impl Word<'_> {
@@ -99,6 +101,7 @@ impl Word<'_> {
             Word::Notifies(_) | Word::Leaves => "/api/desktop/lease".into(),
             Word::Answers { .. } => "/api/desktop/answer".into(),
             Word::Did { id, .. } => format!("/api/desktop/work/{id}/outcome"),
+            Word::Runs { id } => format!("/api/desktop/actions/{id}/run"),
         }
     }
 
@@ -106,6 +109,7 @@ impl Word<'_> {
         match self {
             Word::Notifies(notifying) => serde_json::json!({ "notifying": notifying }),
             Word::Leaves => serde_json::json!({ "notifying": false, "closing": true }),
+            Word::Runs { .. } => serde_json::json!({}),
             Word::Did {
                 outcome,
                 say,
@@ -609,7 +613,7 @@ mod tests {
     }
 
     #[test]
-    fn the_app_says_four_things_and_no_others() {
+    fn the_app_says_five_things_and_no_others() {
         let answers = |allow| Word::Answers {
             request: "r1",
             allow,
@@ -628,6 +632,7 @@ mod tests {
             answers(true),
             answers(false),
             did,
+            Word::Runs { id: "a1" },
         ];
         for word in words {
             let (path, body) = match word {
@@ -640,6 +645,7 @@ mod tests {
                     "/api/desktop/work/w1/outcome",
                     r#"{"outcome":"failed","output":null,"say":"No."}"#,
                 ),
+                Word::Runs { .. } => ("/api/desktop/actions/a1/run", "{}"),
                 Word::Answers { allow: true, .. } => (
                     "/api/desktop/answer",
                     r#"{"answer":"allow","request":"r1","whole":"echo \"é\""}"#,

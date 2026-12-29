@@ -12,6 +12,7 @@ import { isAbsolute } from 'node:path';
 import { and, asc, eq, isNull, like, or, sql } from 'drizzle-orm';
 import { MADE_UP, runsShell, SAVED_ARG_TYPES, SAVED_KINDS } from '../shared/saved-actions.ts';
 import type {
+  DesktopAction,
   OfferedAction,
   SavedAction,
   SavedArg,
@@ -382,6 +383,37 @@ export const listSaved = (db: Db): SavedAction[] =>
 export function savedById(db: Db, id: string): SavedAction | null {
   const row = db.select().from(t.systemActions).where(eq(t.systemActions.id, id)).get();
   return row ? actionOf(row) : null;
+}
+
+/** How many of them the desktop app's menu lists. */
+export const MENU_MAX = 5;
+
+/** The first by name of those that run on this computer, for that menu. */
+export function menuActions(db: Db, platform?: NodeJS.Platform): DesktopAction[] {
+  const kinds = kindsOn(platform);
+  return listSaved(db)
+    .filter(({ kind }) => kinds.includes(kind))
+    .slice(0, MENU_MAX)
+    .map(({ id, name, args, lastRun }) => ({
+      id,
+      name,
+      asks: args.length > 0,
+      failed:
+        lastRun && lastRun.outcome !== 'done'
+          ? (lastRun.say ?? '')
+              .replace(/[\p{C}\p{Z}]+/gu, ' ')
+              .trim()
+              .slice(0, FAILED_MAX)
+          : null,
+    }));
+}
+const FAILED_MAX = 80;
+
+/** Another word for another such list. It gives nothing of it away: the ids in it are guessed by nobody. */
+export function menuMark(db: Db, platform?: NodeJS.Platform): string | null {
+  const actions = menuActions(db, platform);
+  if (actions.length === 0) return null;
+  return createHash('sha256').update(JSON.stringify(actions)).digest('hex').slice(0, 16);
 }
 
 /** Those a session may ask for. One that became unfit for it, whatever its row says, is none. */

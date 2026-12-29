@@ -44,6 +44,7 @@ import {
   MoonStar,
   MousePointerClick,
   PanelLeft,
+  Play,
   Plus,
   Repeat,
   Search,
@@ -161,6 +162,7 @@ import { Keys, onMac } from '../shortcuts/keys-view';
 import { setSwitcherOpen } from '../switcher/switcher-store';
 import { StateMark } from '../terminal/state-mark';
 import { usePageActions } from './page-actions';
+import { useSavedLines } from './saved-lines';
 
 /** The palette's closing, after which it has handed the focus back (as in routes/root.tsx). */
 const PALETTE_CLOSED_MS = 350;
@@ -339,6 +341,8 @@ export default function CommandPalette({
     onOpenChange(false);
     run();
   };
+  // The owner's saved actions, in the desktop app: its own group, as data.
+  const saved = useSavedLines(query);
   const pageWords = query.toLowerCase().split(/\s+/).filter(Boolean);
   const pageShown = !page
     ? []
@@ -1122,6 +1126,7 @@ export default function CommandPalette({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
+      {saved.dialog}
       <DialogContent
         ref={content}
         showCloseButton={false}
@@ -1236,6 +1241,23 @@ export default function CommandPalette({
                     </Gutter>
                     <span className="min-w-0 flex-1 truncate">{action.label}</span>
                     {action.hint && <span className="fact shrink-0">{action.hint}</span>}
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+            )}
+            {saved.lines.length > 0 && (
+              <CommandGroup heading={PALETTE.saved}>
+                {saved.lines.map((line) => (
+                  <CommandItem
+                    key={line.id}
+                    value={`action:${line.id}`}
+                    onSelect={runBox(line.run)}
+                    className={LINE}
+                  >
+                    <Gutter>
+                      <Play aria-hidden="true" />
+                    </Gutter>
+                    <span className="min-w-0 flex-1 truncate">{line.label}</span>
                   </CommandItem>
                 ))}
               </CommandGroup>

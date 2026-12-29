@@ -284,6 +284,7 @@ export const SESSION_NEVER_READS: readonly string[] = [
   // What the desktop app opens on the owner's screen, and whether it starts at their login.
   '/api/desktop/sessions/:id/folder',
   '/api/desktop/login',
+  '/api/desktop/actions',
   // What every session asks this computer to do, and what the owner lets them.
   '/api/system/requests',
   '/api/system/rules',

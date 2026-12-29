@@ -33,6 +33,9 @@ export type FilePlace = Exclude<OpenPlace, 'terminal'>;
 const bridgeOf = (page: object): Partial<DesktopBridge> | undefined =>
   (page as { __VITRINE_DESKTOP_BRIDGE__?: Partial<DesktopBridge> }).__VITRINE_DESKTOP_BRIDGE__;
 
+/** Whether this page is in the desktop app's main window. */
+export const inApp = (page: object): boolean => bridgeOf(page) !== undefined;
+
 /** The folder's part of the bridge in this page (its `window`); null outside the app and in an app older than it. */
 export function desktopBridge(page: object): Pick<DesktopBridge, 'chooseFolder'> | null {
   const chooseFolder = bridgeOf(page)?.chooseFolder;

@@ -4,7 +4,7 @@
 // app waits two seconds in all, so a daemon that does not answer in one counts as down. The four
 // things it says: whether it sends the system notifications (desktop-lease.ts), the button pressed on
 // one, that it takes a piece of work a session asked for (src/core/system-requests.ts), and what came
-// of it. And what it acts on, with a proof that this server said it (desktop-key.ts): a session's
+// of it. A fifth is the owner's click on a saved action in its menu (saved-actions.ts). And what it acts on, with a proof that this server said it (desktop-key.ts): a session's
 // folder, to open it for the person, that work, and whether to start at login.
 //
 // Who may: any process of the owner's on this computer, a session's too, as the session list
@@ -21,7 +21,7 @@ import type { Db } from '../core/db.ts';
 import { desktopNow, wholeOf, wholeOfSystem } from '../core/desktop.ts';
 import { getHosted, listHosted, toHosted, withSdkStatus } from '../core/hosted.ts';
 import { MachineReader } from '../core/machine-reads.ts';
-import { ranSaved } from '../core/saved-actions.ts';
+import { menuActions, ranSaved, savedById, workFor } from '../core/saved-actions.ts';
 import * as t from '../core/schema.ts';
 import { getSettings } from '../core/settings.ts';
 import { answerRequest, claimWork, endWork, requestById, settle } from '../core/system-requests.ts';
@@ -30,11 +30,13 @@ import { call } from '../daemon/client.ts';
 import { FIRST_FOUND } from '../shared/desktop-programs.ts';
 import type {
   ChatAnswerResponse,
+  DesktopActionsResponse,
   DesktopFolderResponse,
   DesktopLoginResponse,
   DesktopStatusResponse,
   DesktopWorkResponse,
   HostedSession,
+  SavedRunResponse,
   SystemOutcome,
 } from '../shared/types.ts';
 import { ChatAnswerError, type ChatLive } from './chat-live.ts';
@@ -98,6 +100,8 @@ export function desktopRoutes(
   const FOLDER = '/api/desktop/sessions/:id/folder';
   const LOGIN = '/api/desktop/login';
   const OUTCOME = '/api/desktop/work/:id/outcome';
+  const ACTIONS = '/api/desktop/actions';
+  const RUN = '/api/desktop/actions/:id/run';
   for (const path of [
     '/api/desktop/lease',
     '/api/desktop/answer',
@@ -105,6 +109,8 @@ export function desktopRoutes(
     LOGIN,
     '/api/desktop/work/claim',
     OUTCOME,
+    ACTIONS,
+    RUN,
   ]) {
     app.use(path, async (c, next) => {
       if (callerOf(c).kind !== 'local') {
@@ -177,6 +183,21 @@ export function desktopRoutes(
   app.get(LOGIN, (c) =>
     proven(c, { open: getSettings(db).openAtLogin === true } satisfies DesktopLoginResponse),
   );
+
+  // The owner's saved actions in the app's menu: their names alone, and only with a proof, as a click
+  // on one runs it.
+  app.get(ACTIONS, (c) => proven(c, { actions: menuActions(db) } satisfies DesktopActionsResponse));
+
+  // That click. One with inputs is asked for them on a page (saved-routes.ts), so never from here.
+  app.post(RUN, (c) => {
+    const action = savedById(db, c.req.param('id'));
+    if (!action) return c.json({ error: 'That saved action is gone.' }, 404);
+    if (action.args.length > 0) return c.json({ error: 'It has inputs: run it on a page.' }, 409);
+    const run = runs.start(workFor(action, [], false), action.id);
+    return run
+      ? c.json({ run } satisfies SavedRunResponse, 202)
+      : c.json({ error: 'A few wait already.' }, 429);
+  });
 
   // A saved action the owner just started, or an allowed request of a session, handed out once:
   // whether that may be done is decided here, as it is taken, and what it comes to is the app's to

@@ -29,6 +29,7 @@ import { withBoardFacts } from './hosted-rows.ts';
 import { notShown } from './moves.ts';
 import { openCounts, openQuestionCounts } from './records.ts';
 import { clip } from './redact.ts';
+import { menuMark } from './saved-actions.ts';
 import * as t from './schema.ts';
 import { getSettings } from './settings.ts';
 import { waitingRequests, workCount } from './system-requests.ts';
@@ -294,5 +295,6 @@ export function desktopNow(
     openAtLogin: settings.openAtLogin === true,
     notify: notifyOf(settings),
     work: workCount(db),
+    saved: menuMark(db),
   };
 }

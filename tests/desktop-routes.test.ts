@@ -80,6 +80,7 @@ const NOTHING = {
   openAtLogin: false,
   notify: { on: true, answers: true, hide: false },
   work: 0,
+  saved: null,
 };
 
 /** A daemon on a socket of its own, with these sessions; null: it says nothing. */

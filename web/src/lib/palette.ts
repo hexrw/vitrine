@@ -20,6 +20,8 @@ export const PALETTE = {
   /** What the page in view offers, by its name. */
   onPage: (page: string) => `On this page: ${page}`,
   pages: 'Pages and actions',
+  /** The owner's saved actions, in the desktop app. */
+  saved: 'Actions',
   found: 'Found in everything',
   keys: 'Keyboard shortcuts',
   /** The foot, by what the highlighted line is. */

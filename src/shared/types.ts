@@ -11022,6 +11022,11 @@ export interface DesktopStatusResponse {
   notify?: DesktopNotify;
   /** How many allowed requests of sessions wait to be done: the app then claims them, one by one. */
   work?: number;
+  /**
+   * Another word once the menu's saved actions are others (GET /api/desktop/actions), and nothing
+   * more: every session can read this. Null for none.
+   */
+  saved?: string | null;
 }
 
 /** The settings behind the desktop app's notifications. */
@@ -11102,6 +11107,23 @@ export interface DesktopFolderResponse {
  */
 export interface DesktopLoginResponse {
   open: boolean;
+}
+
+/**
+ * GET /api/desktop/actions, with a proof as the folder: the owner's saved actions the menu bar item
+ * lists, asked for when the status has another `saved` than before. No session reads it.
+ */
+export interface DesktopActionsResponse {
+  actions: DesktopAction[];
+}
+
+export interface DesktopAction {
+  id: string;
+  name: string;
+  /** It has inputs: a page asks for them before it runs. */
+  asks: boolean;
+  /** Why its last run failed, in one short line; null when it did not. */
+  failed: string | null;
 }
 
 export interface DesktopAsking extends DesktopSession {
