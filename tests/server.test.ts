@@ -389,6 +389,27 @@ describe('live updates', () => {
     expect(hub.clients).toBe(0);
   });
 
+  test('a stream opened shortly after a change says how long ago it was', async () => {
+    const quiet = new ChangeHub(1);
+    const other = createApp({ db, hub: quiet, webRoot: WEB, heartbeatMs: 50 });
+    const beat = 'event: beat\ndata: 50\n\n';
+    const opened = async () => {
+      const reader = (await other.request('/api/events')).body!.getReader();
+      // The second beat: all that is said as it opens has come.
+      let text = await readUntil(reader, beat);
+      if (text.split(beat).length < 3) text += await readUntil(reader, beat);
+      await reader.cancel();
+      return text;
+    };
+    expect(await opened()).not.toContain('event: missed');
+    // Nobody listens as it changes: the page that opens its stream next still hears of it.
+    quiet.notify([SID]);
+    const text = await opened();
+    const ago = /event: missed\ndata: \{"ago":(\d+)\}\n\n/.exec(text)?.[1];
+    expect(Number(ago)).toBeLessThan(5000);
+    expect(text).not.toContain('event: change');
+  });
+
   test('HEAD /api/events answers its headers and keeps no listener (head.ts)', async () => {
     const res = await app.request('/api/events', { method: 'HEAD' });
     expect(res.status).toBe(200);

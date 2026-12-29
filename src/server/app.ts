@@ -105,6 +105,7 @@ import type {
   GateResponse,
   ItemMove,
   ItemPatch,
+  MissedEvent,
   PlanResponse,
   ProjectResponse,
   ProjectsResponse,
@@ -191,6 +192,8 @@ export class ChangeHub {
   readonly #told = new Set<Told>();
   readonly #changes = new Set<() => void>();
   readonly #watchers = new Set<(clients: number, pages: number, quiet: number) => void>();
+  /** When something last changed, whoever listened; null while nothing has. */
+  #last: number | null = null;
   #timer: ReturnType<typeof setTimeout> | null = null;
   /** The sessions of the notifications waiting; null once one named none. */
   #pending: Set<string> | null = new Set();
@@ -221,6 +224,7 @@ export class ChangeHub {
    * kinds of answers (the heavy slot's `slot`), whatever `sessions` says.
    */
   notify(sessions?: readonly string[], only?: readonly string[]): void {
+    this.#last = Date.now();
     if (!only) for (const fn of this.#changes) fn();
     if (this.#listeners.size === 0) return;
     if (only) {
@@ -244,6 +248,11 @@ export class ChangeHub {
       this.#general = false;
       for (const listener of this.#listeners) listener(at, named, kinds);
     }, this.delayMs);
+  }
+
+  /** How long ago something last changed, in milliseconds; null while nothing has. */
+  get quietFor(): number | null {
+    return this.#last === null ? null : Math.max(0, Date.now() - this.#last);
   }
 
   /** `linked`: it is a linked computer that listens, not a page; `quiet`: with no page open there. */
@@ -527,9 +536,13 @@ export async function versioned(c: Context): Promise<void> {
       : new Response(text, { status: 200, headers });
 }
 
+/** A page opens its stream well within this of its first answers, on a slow machine too. */
+const MISSED_MS = 30_000;
+
 /**
  * Server-Sent Events: `change` when the board should reload, `read` and `draft` for what follows the
- * owner (follow-routes.ts), and the heartbeat.
+ * owner (follow-routes.ts), the heartbeat, and as it opens `missed` when something changed shortly
+ * before.
  */
 function events(c: Context, hub: ChangeHub, heartbeatMs: number): Response {
   const encoder = new TextEncoder();
@@ -568,6 +581,12 @@ function events(c: Context, hub: ChangeHub, heartbeatMs: number): Response {
         } catch {}
       });
       send(`retry: 3000\n: connected\n\n${heartbeat(heartbeatMs)}`);
+      // The page asked for its answers before this stream was open: a change in between reached
+      // nobody, so the page hears how long ago the last one was.
+      const ago = hub.quietFor;
+      if (ago !== null && ago <= MISSED_MS) {
+        send(`event: missed\ndata: ${JSON.stringify({ ago } satisfies MissedEvent)}\n\n`);
+      }
     },
     cancel() {
       stop();

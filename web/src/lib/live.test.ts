@@ -1,5 +1,13 @@
 import { describe, expect, test } from 'bun:test';
-import { isQuick, isStale, LARGE_MS, LIVE_KEYS, parseChange, refetchIn } from './live';
+import {
+  isQuick,
+  isStale,
+  LARGE_MS,
+  LIVE_KEYS,
+  missedChange,
+  parseChange,
+  refetchIn,
+} from './live';
 
 describe('parseChange', () => {
   test('reads the sessions a change names', () => {
@@ -25,6 +33,13 @@ describe('parseChange', () => {
     });
     expect(parseChange('{"at":5,"only":[2]}').only).toBeNull();
   });
+});
+
+test('missedChange: only a change since the page began may be missing from its answers', () => {
+  expect(missedChange('{"ago":300}', 900)).toBe(true);
+  expect(missedChange('{"ago":900}', 300)).toBe(false);
+  expect(missedChange('{}', 900)).toBe(false);
+  expect(missedChange('not json', 900)).toBe(false);
 });
 
 describe('isStale', () => {

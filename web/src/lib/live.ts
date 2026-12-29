@@ -1,5 +1,5 @@
 // Which cached answers a server `change` event makes stale (api/live.ts applies it).
-import type { ChangeEvent } from '@shared/types';
+import type { ChangeEvent, MissedEvent } from '@shared/types';
 
 /**
  * Keys the server's change events make stale. Diffs are not among them: git
@@ -90,6 +90,19 @@ export function parseChange(data: string): {
   }
   const at = typeof parsed?.at === 'number' ? parsed.at : 0;
   return { at, sessions: strings(parsed?.sessions), only: strings(parsed?.only) };
+}
+
+/**
+ * Whether the last change, told as the stream opened (a `missed` event's data), came after the page
+ * began, `age` milliseconds ago: an answer it already holds may be from before that change.
+ */
+export function missedChange(data: string, age: number): boolean {
+  try {
+    const { ago } = JSON.parse(data) as Partial<MissedEvent>;
+    return typeof ago === 'number' && ago < age;
+  } catch {
+    return false;
+  }
 }
 
 /**

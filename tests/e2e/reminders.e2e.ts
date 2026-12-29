@@ -29,6 +29,43 @@ async function folders(page: Page) {
 const agenda = async (page: Page) =>
   ((await (await page.request.get('/api/reminders')).json()) as RemindersResponse).items;
 
+test('one that comes due after To do was read and before the page listens shows', async ({
+  page,
+}) => {
+  const { skew } = await folders(page);
+  writeFileSync(skew, '0');
+  const made = await page.request.post('/api/reminders', {
+    data: { kind: 'reminder', title: 'Call the bank', at: Date.now() + 2 * HOUR },
+  });
+  expect(made.status()).toBe(200);
+  const id = ((await made.json()) as { reminder: { reminderId: string } }).reminder.reminderId;
+  try {
+    // The page's stream of changes opens once the reminder came due, as on a slow machine.
+    let open = () => {};
+    const dueNow = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    await page.route('**/api/events', async (route) => {
+      await dueNow;
+      await route.continue();
+    });
+    const read = page.waitForResponse('**/api/todo*');
+    await page.goto('/todo');
+    await read;
+    writeFileSync(skew, String(2 * HOUR + 60_000));
+    await expect
+      .poll(async () => (await agenda(page)).find((i) => i.reminderId === id)?.state)
+      .toBe('due');
+    open();
+    await expect(
+      page.getByRole('region', { name: 'Reminders' }).locator(`[data-reminder="${id}"]`),
+    ).toBeVisible();
+  } finally {
+    writeFileSync(skew, '0');
+    await page.request.post(`/api/reminders/${id}/done`);
+  }
+});
+
 test('quick entry by keys, the agenda, due in To do, Snooze then Done, an event in the Inbox, Remind me on a session, at 390 px', async ({
   page,
 }) => {

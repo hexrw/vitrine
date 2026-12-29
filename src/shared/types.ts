@@ -83,6 +83,15 @@ export interface ChangeEvent {
   only?: string[];
 }
 
+/**
+ * Data of a `missed` event, sent once as a stream (`GET /api/events`) opens shortly after a change:
+ * how long ago the last one was, in milliseconds. A page that began before it may hold answers from
+ * before that change, and asks again; a younger one does not. Absent from older servers.
+ */
+export interface MissedEvent {
+  ago: number;
+}
+
 export interface Session {
   id: string;
   /** Claude Code's title for the session. */
