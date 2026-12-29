@@ -99,7 +99,14 @@ export function readFactsSaid(value: unknown, name: string): FactsSaid | null {
   const f = fields(v.facts);
   const folder = fields(f.folder);
   const at = path(folder.path);
-  const state = oneOf(folder.state, ['free', 'left', 'changed', 'copied', 'taken'] as const);
+  const state = oneOf(folder.state, [
+    'free',
+    'left',
+    'changed',
+    'copied',
+    'taken',
+    'shut',
+  ] as const);
   const conversation = oneOf(f.conversation, [
     'none',
     'beginning',
@@ -126,6 +133,7 @@ export function readFactsSaid(value: unknown, name: string): FactsSaid | null {
             : null,
       folder: { path: at, state },
       freeBytes: whole(f.freeBytes),
+      folds: f.folds === true,
       conversation,
       elsewhere: f.elsewhere === true,
       record,
