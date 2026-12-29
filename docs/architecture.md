@@ -11,15 +11,15 @@ Vitrine is one Bun program (`src/cli/main.ts`, compiled to `dist/vitrine` by `sc
 | Command | `src/cli/`, built to `dist/vitrine` | TypeScript on Bun, compiled to one binary. Writes to the store directly |
 | Core | `src/core/` | Store, Claude Code session sync, ffmpeg helpers. Drizzle on `bun:sqlite` |
 | Server | `src/server/`, run by `vitrine serve` | Hono: JSON API, live updates over server-sent events, files with range requests, the built UI |
-| Session daemon | `src/daemon/`, run by `vitrine session daemon` | One terminal per hosted Claude Code session, kept apart from the server so a server restart never ends one. See [Sessions in terminals](../README.md#sessions-in-terminals) |
+| Session daemon | `src/daemon/`, run by `vitrine session daemon` | One terminal per hosted Claude Code session, kept apart from the server so a server restart never ends one. See [Hosted sessions](sessions.md#in-short) |
 | Provider sync | `src/core/sync.ts`, `src/core/providers/` | Titles, states, CI and reviews of pull requests and tickets from GitHub, GitLab and Jira, read-only |
 | UI | `web/`, built to `web/dist` | React and Vite. Mermaid draws diagrams in the browser |
 | Shared types | `src/shared/types.ts` | The contract between the server and the UI |
 | Capture | `capture/run.mjs` | Headless Chromium through Playwright under Node, for `record` and `shot` |
 | Agent instructions | `instructions.md`, `instructions-short.md` (its short form), `skills/` | Installed into `~/.claude` by `install.sh` |
 | Hooks | `src/hooks/`, run by `vitrine hook` | Claude Code hooks `install.sh` adds to `~/.claude/settings.json`: the card after compaction, the task-type classifier, reminders to record changes outside version control and how the work was confirmed, what the owner did with the session's action items and said of its checks; and `http` hooks to the server for the chat view (the reply's lines, the cards). Listed in [What it changes on your machine](../README.md#what-it-changes-on-your-machine) |
-| Helper | `src/server/helper/`, `src/core/agent/` | A small Claude conversation in the web server that finds sessions, opens pages, changes settings and proposes sessions. See [The helper](../README.md#the-helper) |
-| Master agent | `src/server/master/`, `src/core/agent/` | One chat in the web server that knows every session and manages them: starts, wakes, stops, puts to sleep, compacts, archives, keeps awake and renames, as cards you press or at once when you pick the session with @. See [The master agent](../README.md#the-master-agent) |
+| Helper | `src/server/helper/`, `src/core/agent/` | A small Claude conversation in the web server that finds sessions, opens pages, changes settings and proposes sessions. See [The helper](helper.md) |
+| Master agent | `src/server/master/`, `src/core/agent/` | One chat in the web server that knows every session and manages them: starts, wakes, stops, puts to sleep, compacts, archives, keeps awake and renames, as cards you press or at once when you pick the session with @. See [The master agent](master.md) |
 | Remote access | `src/server/remote/`, `src/core/devices.ts` | A paired phone or laptop uses this Vitrine over a private network ([remote.md](remote.md)) |
 | Linked computers | `src/server/link/`, `src/server/move/`, `src/core/move/` | Two Vitrines show each other's sessions and move one from one to the other ([computers.md](computers.md)) |
 | Desktop app | `desktop/` | A Tauri window onto the installed server, a menu bar item, notifications ([desktop.md](desktop.md)) |
