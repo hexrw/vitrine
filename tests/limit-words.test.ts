@@ -1,14 +1,13 @@
-// The plan's limits in words outside the page: `vitrine usage` (src/cli/usage.ts) and the line a
+// The plan's limits in words outside the page: `vitrine usage` (usageLines in src/server/limits.ts) and the line a
 // session is told when use runs ahead (src/hooks/limits.ts, docs/usage.md).
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { usageLines } from '../src/cli/usage.ts';
 import { type Db, open } from '../src/core/db.ts';
 import { setSettings } from '../src/core/settings.ts';
 import { limitsPromptNote } from '../src/hooks/limits.ts';
-import { KEPT_KEY, readLimitsNow } from '../src/server/limits.ts';
+import { KEPT_KEY, readLimitsNow, usageLines } from '../src/server/limits.ts';
 import type { PlanLimitWindow } from '../src/shared/types.ts';
 
 const HOME = mkdtempSync(join(tmpdir(), 'vitrine-limit-words-'));

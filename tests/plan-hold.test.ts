@@ -26,6 +26,7 @@ import { ensureSession } from '../src/core/store.ts';
 import type { CreateParams } from '../src/daemon/protocol.ts';
 import { LimitCarryOn } from '../src/server/limit-carry-on.ts';
 import { KEPT_KEY } from '../src/server/limits.ts';
+import { sessionRefusal } from '../src/server/owner-table.ts';
 import { Scheduler, type SchedulerDaemon } from '../src/server/scheduler.ts';
 import type { HostedSession, PlanLimitWindow } from '../src/shared/types.ts';
 
@@ -463,4 +464,9 @@ describe('after a plan limit', () => {
     setLimitSwitch(db, b.id, false);
     expect(limitSwitches(db)).toEqual({ [b.id]: false });
   });
+});
+
+test('whether a session carries on after a limit is the owner’s to say: a session is refused', () => {
+  const path = '/api/hosted-sessions/:id/carry-on-after-limit';
+  expect(sessionRefusal('POST', path)).toEqual(expect.any(String));
 });
