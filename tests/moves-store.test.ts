@@ -156,13 +156,14 @@ describe('where a session is', () => {
 
   test('gone: what it left open waits there, not here', () => {
     const record = createRecord(db, SID, { kind: 'question', text: 'Which one?' }, 'agent');
+    if (!record) throw new Error('no question was kept');
     const waits = () => [
       listTodo(db, 'open').items.map((i) => i.record.id),
       desktopNow(db, []).count,
     ];
-    expect(waits()).toEqual([[record?.id], 1]);
+    expect(waits()).toEqual([[record.id], 1]);
     const id = move('out', { step: 5 });
-    expect(waits()).toEqual([[record?.id], 1]);
+    expect(waits()).toEqual([[record.id], 1]);
     setMove(db, id, { state: 'over', step: 9, there: 'arrived', post: post(1) });
     expect(waits()).toEqual([[], 0]);
   });

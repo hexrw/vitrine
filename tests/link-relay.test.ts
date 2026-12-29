@@ -70,8 +70,12 @@ beforeAll(() => {
   server = Bun.serve({
     hostname: '127.0.0.1',
     port: 0,
-    fetch: (req, srv) =>
-      gate(req, context, srv.requestIP(req)?.address ?? null) ?? relay.answer(req, srv),
+    async fetch(req, srv) {
+      const refused = gate(req, context, srv.requestIP(req)?.address ?? null);
+      const res = refused ?? (await relay.answer(req, srv));
+      if (!res) throw new Error('no route here takes a WebSocket');
+      return res;
+    },
   });
 });
 
@@ -150,7 +154,12 @@ describe('what is run', () => {
   });
 
   test('a write without a one-time id, or a broken one, is not run', async () => {
-    for (const headers of [{}, { [ONCE_HEADER]: 'short' }, { [ONCE_HEADER]: 'a b c d e f g h' }]) {
+    const broken: Record<string, string>[] = [
+      {},
+      { [ONCE_HEADER]: 'short' },
+      { [ONCE_HEADER]: 'a b c d e f g h' },
+    ];
+    for (const headers of broken) {
       expect((await ask('POST', PROMPT, headers, '{}')).status).toBe(400);
     }
     expect(ran).toEqual([]);

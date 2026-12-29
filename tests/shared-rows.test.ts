@@ -123,7 +123,7 @@ const meet = (first: One, second: One) => {
 const seen = ({ db }: One) => ({
   theme: getSettings(db).theme,
   accent: getSettings(db).accent,
-  order: getSettings(db).sidebarOrder.slice(0, 3),
+  order: getSettings(db).sidebarOrder?.slice(0, 3),
   prompts: listSavedPrompts(db).map((p) => `${p.name}: ${p.text} (${p.projectName ?? 'all'})`),
   groups: listGroups(db).map((g) => `${g.name} ${g.projectKey.replace(/-of-[ab]$/, '')}`),
 });
@@ -305,7 +305,7 @@ describe('two computers', () => {
 
   test('when home was last read follows, and never ahead of the clock here', () => {
     a.ahead = HOUR;
-    on(a, (db) => void keepReadMarks(db, { home: clock(a) }, clock(a)));
+    on(a, (db) => void keepReadMarks(db, { now: clock(a), home: clock(a) }, clock(a)));
     send(a, b);
     const home = () =>
       b.db
@@ -330,7 +330,7 @@ describe('what is never copied', () => {
       db.insert(t.settings)
         .values({ key: 'terminalToken', value: '"secret-token"', updatedAt: 1 })
         .run();
-      keepReadMarks(db, { since: 1, sessions: { h1: 1 } }, clock(a));
+      keepReadMarks(db, { now: clock(a), since: 1, sessions: { h1: 1 } }, clock(a));
     });
     // Even one that found its way among the rows.
     a.db

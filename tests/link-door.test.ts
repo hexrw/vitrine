@@ -51,7 +51,7 @@ let session = false;
 /** What reached the other computer's relay, and what it answers. */
 let got: { method: string; path: string; headers: Headers; body: string }[] = [];
 let says: (req: Request) => Response | Promise<Response> = () => Response.json({ ok: true });
-const relayed = (body: BodyInit | null, headers: Record<string, string> = {}, status = 200) =>
+const relayed = (body: Bun.BodyInit | null, headers: Record<string, string> = {}, status = 200) =>
   new Response(body, { status, headers: { [RELAYED_HEADER]: '1', ...headers } });
 
 let db: Db;
