@@ -27,6 +27,8 @@
 // and use a fake daemon, never waiting.
 
 import { and, asc, eq, lte } from 'drizzle-orm';
+import { AFTER_GAP_MS } from '../core/after-sleep.ts';
+import { asleepSince } from '../core/after-sleep-store.ts';
 import type { Db } from '../core/db.ts';
 import { getHosted, hasTerminal, liveRecordOf } from '../core/hosted.ts';
 import { type AboutRef, raiseNotification } from '../core/inbox.ts';
@@ -865,7 +867,11 @@ export class RoutineRunner {
   #failedTurn(run: RoutineRunRow, sid: string | null, cwd: string): FailureFacts | null {
     try {
       const path = sid ? this.#transcript(sid, cwd) : null;
-      return path ? failedTurn(transcriptEnd(path), run.startedAt ?? 0) : null;
+      if (!path) return null;
+      const since = run.startedAt ?? 0;
+      const row = run.hostedId ? getHosted(this.#db, run.hostedId) : null;
+      const gaps = asleepSince(this.#db, since - AFTER_GAP_MS);
+      return failedTurn(transcriptEnd(path), since, gaps, row !== null && !hasTerminal(row));
     } catch (error) {
       console.error(error);
       return null;

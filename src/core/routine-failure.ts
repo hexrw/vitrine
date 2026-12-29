@@ -2,8 +2,8 @@
 // failure that passes by itself is tried once more after a wait and counts for nothing, one that
 // cannot pass pauses the routine at once, any other counts toward the three that pause it. Plain
 // functions of the facts; the runner (src/server/routine-runner.ts) hands them in.
-import { lastTurn, timeOf } from './after-sleep.ts';
-import { MINUTE } from './schedule.ts';
+import { lastTurn, stoppedBySleep, timeOf } from './after-sleep.ts';
+import { type Gap, MINUTE } from './schedule.ts';
 
 /** Where it failed: its check, starting its session, its session's turn, its command, or its session said so. */
 export type FailureStep = 'check' | 'start' | 'session' | 'command' | 'said';
@@ -158,21 +158,23 @@ type Entry = Record<string, unknown>;
 const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
 const isEntry = (v: unknown): v is Entry => !!v && typeof v === 'object' && !Array.isArray(v);
 
-/** The Mac slept mid-response: carried on by itself (src/core/after-sleep.ts), so no failure here. */
-const CARRIED_ON: readonly string[] = ['computer_slept'];
-
 /**
  * The failure a transcript's end shows: the last turn of its main chain, no older than `since`, is
- * the entry Claude Code writes when a request failed for good. Null for a turn that ended as turns do.
+ * the entry Claude Code writes when a request failed for good. Null for a turn that ended as turns do,
+ * and for one this computer's sleep cut (`gaps`, `sdk`: stoppedBySleep), which is carried on.
  */
-export function failedTurn(entries: readonly unknown[], since: number): FailureFacts | null {
+export function failedTurn(
+  entries: readonly unknown[],
+  since: number,
+  gaps: readonly Gap[] = [],
+  sdk = false,
+): FailureFacts | null {
   const last = lastTurn(entries);
   if (last?.type !== 'assistant' || last.isApiErrorMessage !== true) return null;
   const at = timeOf(last);
-  if (at === null || at < since) return null;
+  if (at === null || at < since || stoppedBySleep(last, gaps, sdk)) return null;
   const quota = isEntry(last.quotaLimits) ? last.quotaLimits : null;
   const codes = [str(last.apiError), str(last.error)].filter((c) => c !== null);
-  if (codes.some((c) => CARRIED_ON.includes(c))) return null;
   const content = isEntry(last.message) ? last.message.content : null;
   const text = (Array.isArray(content) ? content : [])
     .map((part) => (isEntry(part) ? (str(part.text) ?? '') : ''))

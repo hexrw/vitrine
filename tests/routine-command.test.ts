@@ -103,6 +103,8 @@ describe('vitrine routine', () => {
     expect((await asOwner(['pause', 'Daily review'])).out).toBe(
       'Paused Daily review: nothing runs until you resume it.\n',
     );
+    // The clock would drop it: said, not queued.
+    expect((await asOwner(['run', 'Daily review'])).err).toContain('It is paused');
     expect((await asOwner(['resume', 'Daily review'])).out).toContain('Resumed Daily review: next');
     expect((await asOwner(['skip', 'Daily review'])).out).toMatch(
       /^Skipped the next run of Daily review \(.*09:00\): next .*09:00\.\n$/,

@@ -242,6 +242,10 @@ describe('a turn an error ended', () => {
     expect(failedTurn([entry()], NOW + 1)).toBeNull();
     expect(failedTurn([entry({ isSidechain: true })], 0)).toBeNull();
     expect(failedTurn([entry({ apiError: 'computer_slept' })], 0)).toBeNull();
+    const cut = entry({ apiError: 'connection_failed' });
+    const slept = { from: NOW - 60 * MIN, to: NOW - MIN, why: 'asleep' as const };
+    expect(failedTurn([cut], 0)?.code).toBe('connection_failed');
+    expect(failedTurn([cut], 0, [slept])).toBeNull();
     expect(failedTurn([], 0)).toBeNull();
   });
 });

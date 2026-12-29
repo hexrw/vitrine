@@ -367,6 +367,12 @@ async function routine(input: Input): Promise<void> {
         const r = routineOf(db, name);
         if (r.state === 'proposed')
           die('It is a proposal: accept it on the Routines page first.', EXIT_REFUSED);
+        // The clock takes a queued run of an active routine only.
+        if (r.state !== 'active')
+          die(
+            `It is ${r.state}: press Run now on its page, or take it up again first.`,
+            EXIT_REFUSED,
+          );
         if (openRoutineRuns(db, r.id).length > 0)
           die(`${r.name}'s previous run still works.`, EXIT_REFUSED);
         queueRunNow(db, r, now);
