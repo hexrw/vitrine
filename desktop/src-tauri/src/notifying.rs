@@ -50,6 +50,9 @@ impl Sender for Nobody {
     fn permission(&self) -> Permission {
         Permission::None
     }
+    fn by_hand(&self) -> bool {
+        false
+    }
     fn ask(&self) -> Permission {
         Permission::None
     }
@@ -77,6 +80,11 @@ impl Sender for Told {
             true => Permission::Allowed,
             false => Permission::NotAsked,
         }
+    }
+
+    /// As the system this runs on has it.
+    fn by_hand(&self) -> bool {
+        cfg!(target_os = "macos")
     }
 
     fn ask(&self) -> Permission {
@@ -122,6 +130,7 @@ pub fn start(app: &AppHandle) -> tauri::Result<()> {
         }
     };
     sender.clear();
+    desk.notifying.notices.lock().unwrap().by_hand = sender.by_hand();
     let _ = desk.notifying.sender.set(sender);
     app.add_capability(
         CapabilityBuilder::new("notices")

@@ -69,8 +69,8 @@ While the app runs, it tells you when a session Vitrine runs needs you, or finis
 Then:
 
 - Click a notification to open the session.
-- When a session asks to open something on your screen, "Allow" is for this once.
-- One about a permission has "Allow", "Deny" and "Open" when all it asks fits in it: a command, an address or a file to read. "Allow" and "Deny" answer the session, and you stay in the program you are in. On a locked Mac, "Allow" asks you to unlock it first.
+- On a Mac, one about a permission has "Allow", "Deny" and "Open" when all it asks fits in it: a command, an address or a file to read. "Allow" and "Deny" answer the session, and you stay in the program you are in. When a session asks to open something on your screen, "Allow" is for this once. On a locked Mac, "Allow" asks you to unlock it first.
+- On Linux none has "Allow" or "Deny", since another program could press them there. Click it and answer in Vitrine.
 - A change to a file has no buttons, as the notification cannot show the change. Neither has a longer command, one that cannot be taken back (such as deleting a folder), a question or a plan. Click it and answer on the session's page.
 - If the session asks something else by the time you press, nothing is answered, and its page opens.
 - You get none for a session whose page is in front of you, at most one per session in 30 seconds, and at most six a minute. When you answer elsewhere, the notification goes away.

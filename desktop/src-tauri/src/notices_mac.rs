@@ -108,6 +108,12 @@ impl Sender for Center {
         }
     }
 
+    /// A press comes by the system's own call to the delegate below and in no other way. Another
+    /// program could click the button only where the person let it control the computer.
+    fn by_hand(&self) -> bool {
+        true
+    }
+
     fn ask(&self) -> Permission {
         let (say, said) = channel();
         let answer = RcBlock::new(move |_allowed: Bool, _error: *mut NSError| {

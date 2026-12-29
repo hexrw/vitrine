@@ -36,6 +36,9 @@ impl Permission {
 /// (notices_linux.rs), and under test one that only says what it was given.
 pub trait Sender: Send + Sync {
     fn permission(&self) -> Permission;
+    /// Whether a press can only be the person's own. Where another program can say that one was
+    /// made, no notice offers an answer, and whatever is pressed opens the page.
+    fn by_hand(&self) -> bool;
     /// Has the system ask the person, where it does, and waits for the answer.
     fn ask(&self) -> Permission;
     fn show(&self, notice: &Notice);
@@ -60,6 +63,7 @@ pub enum Press {
 
 impl Press {
     /// A button's name in the system, and in a test's order.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn of(word: &str) -> Option<Press> {
         match word {
             "open" => Some(Press::Open),
@@ -165,6 +169,8 @@ struct Shown {
 
 #[derive(Default)]
 pub struct Notices {
+    /// `Sender::by_hand` of the system's side; until that is known, no notice offers an answer.
+    pub by_hand: bool,
     /// Whether the last look was one of an app that notifies: until then nothing is new.
     going: bool,
     asked: HashMap<String, Asked>,
@@ -220,7 +226,9 @@ impl Notices {
                 .as_ref()
                 .and_then(|request| Some(format!("{}: {}", request.tool, request.whole.as_ref()?)));
             let body = whole.unwrap_or_else(|| asking.text.clone());
-            let wanted = server.notify.as_ref().is_some_and(|notify| notify.answers) && !hide;
+            let wanted = self.by_hand
+                && server.notify.as_ref().is_some_and(|notify| notify.answers)
+                && !hide;
             let answers = asking
                 .request
                 .as_ref()
@@ -543,7 +551,10 @@ mod tests {
 
     /// One that notifies already, and saw nothing until now.
     fn going() -> Notices {
-        let mut notices = Notices::default();
+        let mut notices = Notices {
+            by_hand: true,
+            ..Notices::default()
+        };
         assert_eq!(notices.look(&quiet(), true, None, T), Step::default());
         notices
     }
@@ -789,6 +800,18 @@ mod tests {
         assert_eq!(one(Some("npm test"), Press::Open), page);
         assert_eq!(one(None, Press::Allow), page);
         assert_eq!(one(Some("npm test"), Press::Away), Does::Nothing);
+    }
+
+    #[test]
+    fn where_a_program_can_press_nothing_is_answered() {
+        let mut notices = going();
+        notices.by_hand = false;
+        let seen = asking(vec![asks("a", T, "r1", Some("npm test"))]);
+        let notice = notices.look(&seen, true, None, T).show.remove(0);
+        assert_eq!(notice.body, "Bash: npm test");
+        assert!(!notice.answers);
+        let page = Does::Page("/sessions/h-a".into());
+        assert_eq!(notices.press(&notice.key, Press::Allow), page);
     }
 
     #[test]
