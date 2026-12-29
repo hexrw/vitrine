@@ -63,7 +63,7 @@ import { isChatStream, longRequest } from './chat-routes.ts';
 import { compressor } from './compress.ts';
 import { COMPUTERS_PREFIX } from './computer-routes.ts';
 import { DesktopLease } from './desktop-lease.ts';
-import { errorsSaid } from './errors.ts';
+import { type Answer, errorsSaid } from './errors.ts';
 import { followsOwner } from './follow-routes.ts';
 import {
   answerWhileOn,
@@ -771,7 +771,7 @@ export function serve({
     return caller.kind === 'device' ? forDevice(caller.device, req, sent) : sent;
   }
   /** Where a request the gate let in goes. */
-  function route(req: Request, srv: typeof server) {
+  function route(req: Request, srv: typeof server): Answer {
     // The event stream is quiet between changes; keep Bun from closing it.
     // A provider sync of every record can take a minute before it answers.
     const path = new URL(req.url).pathname;

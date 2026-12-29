@@ -32,7 +32,8 @@ export function internalError(
   return c.json({ error: 'internal error', id } satisfies ErrorResponse, 500);
 }
 
-type Answer = Response | undefined | Promise<Response | undefined>;
+/** What a handler gives Bun; nothing once a request became a WebSocket. */
+export type Answer = Response | undefined | Promise<Response | undefined>;
 
 /**
  * A route's answer, with the sentence of a refusal (`error` of a 4xx or 5xx in JSON) in the word for
