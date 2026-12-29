@@ -70,7 +70,7 @@ function page(
           | 'openSessionFolder'
           | 'showSessionFile'
           | 'droppedFiles'
-          | 'readDropped',
+          | 'captureWindow',
           (...given: unknown[]) => Promise<unknown>
         >
       | undefined,

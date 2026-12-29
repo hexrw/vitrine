@@ -113,7 +113,7 @@ describe('changing an answer', () => {
       earlier: [{ answer: '8080', at: T0, from: 'page' }],
       delivery: { via: 'next', state: 'waiting' },
     });
-    const answers = listVersions(db, q.id).map((v) => (v.record as QuestionRecord).answer);
+    const answers = (listVersions(db, q.id) ?? []).map((v) => (v.record as QuestionRecord).answer);
     expect(answers).toContain('8080');
     expect(answers.at(0) === '9090' || answers.at(-1) === '9090').toBe(true);
   });
@@ -133,7 +133,7 @@ describe('changing an answer', () => {
     const q = heard(sid, 'Ship?', 'yes');
     const press = to('no');
     expect(changeAnswer(db, q.id, press).first).toBe(true);
-    const versions = listVersions(db, q.id).length;
+    const versions = listVersions(db, q.id)?.length ?? 0;
     expect(changeAnswer(db, q.id, press)).toMatchObject({ first: false, record: { answer: 'no' } });
     takeForPrompt(db, sid, 'next');
     changeAnswer(db, q.id, to('yes, after all'));
@@ -141,7 +141,7 @@ describe('changing an answer', () => {
       first: false,
       record: { answer: 'yes, after all' },
     });
-    expect(listVersions(db, q.id).length).toBe(versions + 2);
+    expect(listVersions(db, q.id)?.length).toBe(versions + 2);
   });
 
   test('an answer given in the chat, and a question marked answered, are changed the same way', () => {
@@ -275,7 +275,7 @@ describe('a session nothing reaches', () => {
     expect(givenAnswers(db, gone).map((g) => g.fixed)).toEqual(['folder']);
     const away = session('away', true);
     const kept = heard(away, 'Which port?', '8080');
-    archive(db, [givenHosted(away)]);
+    archive(db, [givenHosted(away)], 'owner');
     expect(changeAnswer(db, kept.id, to('9090')).record.delivery?.state).toBe('waiting');
   });
 });
