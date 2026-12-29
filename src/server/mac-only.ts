@@ -459,10 +459,15 @@ export const MAC_ONLY_TOOLS: ReadonlySet<string> = new Set<string>([]);
  * (src/cli/settings.ts); by a request it changes none (owner-table.ts). Decided from the registry
  * alone, so a new setting is answered for by its entry: not one the helper may never change (what
  * accepts prompts by itself, what bounds spending and scheduling, how sessions start, which notices
- * come in), nor one marked `session: 'never'`, nor one a paired device may not change.
+ * come in), nor one marked `session: 'never'`, nor one a paired device may not change. Nor one of
+ * the person's (`of`): it is copied to every linked computer, and a session has no reach beyond its
+ * own. Also while none is linked, since what stands here is copied as two are.
  */
 export const sessionMayChange = (def: SettingDefinition): boolean =>
-  def.helper !== 'never' && def.session !== 'never' && !MAC_ONLY_SETTINGS.has(def.key);
+  def.of !== 'person' &&
+  def.helper !== 'never' &&
+  def.session !== 'never' &&
+  !MAC_ONLY_SETTINGS.has(def.key);
 
 const READS = new Set(['GET', 'HEAD', 'OPTIONS']);
 

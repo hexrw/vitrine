@@ -219,6 +219,7 @@ describe('the table', () => {
       'POST /api/link/pair',
       'POST /api/link/key',
       'POST /api/link/forget',
+      'POST /api/link/shared',
       // Each route behind it has its own answer, by the computer's level (computer-may.ts).
       'writes /api/link/relay/*',
     ]);
@@ -765,7 +766,7 @@ describe('settings', () => {
       expect([key, may.has(key)]).toEqual([key, false]);
     }
     for (const key of MAC_ONLY_SETTINGS) expect([key, may.has(key)]).toEqual([key, false]);
-    expect(may.has('theme')).toBe(true);
+    expect([may.has('todoRemindAfterDays'), may.has('theme')]).toEqual([true, false]);
   });
 
   test('a paired device changes one no session may, when it is not the Mac’s alone', async () => {

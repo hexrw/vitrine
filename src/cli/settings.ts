@@ -97,7 +97,9 @@ export function ownersOnly(def: SettingDefinition): void {
     ? 'one of the start options of new sessions, which'
     : group
       ? `one of the ${group} settings, which`
-      : 'a setting';
+      : def.of === 'person'
+        ? 'a setting for all of the owner’s computers, which'
+        : 'a setting';
   throw new CliError(
     `${def.key} is ${what} only the owner changes: in Settings, or with vitrine settings outside a Claude Code session`,
     2,
@@ -182,7 +184,8 @@ export const SETTINGS_COMMANDS: CommandSpec[] = [
         'does not take is refused, naming what it does.',
       'Inside a Claude Code session the settings that hold sessions are refused (exit 2): what ' +
         'accepts permission prompts, spending and scheduling limits, how sessions start, the ' +
-        'master, the vault, which notices come in. The owner changes those, in Settings or in ' +
+        'master, the vault, which notices come in; and so are those that are the same on every ' +
+        'linked computer, such as how the pages look. The owner changes those, in Settings or in ' +
         'their own terminal.',
     ],
     args: [

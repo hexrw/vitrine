@@ -4,6 +4,7 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { rmSync } from 'node:fs';
 import { MAC_ONLY_SETTINGS, sessionMayChange } from '../src/server/mac-only.ts';
+import { sessionRefusal } from '../src/server/owner-table.ts';
 import { SETTINGS } from '../src/shared/settings-registry.ts';
 import { makeCli } from './run-cli.ts';
 
@@ -16,43 +17,13 @@ afterAll(() => rmSync(cli.home, { recursive: true, force: true }));
 const OWNER = { env: { CLAUDE_CODE_SESSION_ID: '' } };
 
 /**
- * What a session may change: how Vitrine looks and what its lists show, when it tells, tidies and
- * reminds. A setting added to the registry without `helper: 'never'` or `session: 'never'` fails
+ * What a session may change: when Vitrine on this computer tells, tidies and reminds. None that is
+ * the person's: with linked computers it would change every one of them. A setting added to the registry without `helper: 'never'` or `session: 'never'` fails
  * the test below until it is named here: does changing it loosen what holds a session, spend the
  * owner's usage or hide something from them? Then mark it instead.
  */
 const SESSION_MAY: readonly string[] = [
-  'advancedMode',
-  'theme',
-  'accent',
-  'glass',
-  'uiDensity',
-  'textSize',
-  'chatWidth',
-  'reduceMotion',
-  'timeFormat',
-  'dateFormat',
-  'terminalFont',
-  'terminalFontName',
-  'terminalFontSize',
-  'terminalLineHeight',
-  'terminalCursor',
-  'terminalCursorBlink',
-  'terminalScrollback',
-  'terminalTheme',
-  'startPage',
-  'sidebarOrder',
-  'sidebarHidden',
-  'defaultView',
-  'boardSort',
-  'density',
   'hiddenProjects',
-  'sessionsGroup',
-  'sessionsOrder',
-  'sessionsDensity',
-  'sessionDefaultView',
-  'chatHookNotes',
-  'voiceLanguages',
   'iconFetch',
   'sessionNotifications',
   'sessionSleepAfterHours',
@@ -66,7 +37,6 @@ const SESSION_MAY: readonly string[] = [
   'todoRemindAfterDays',
   'helperQuietMinutes',
   'helperAfterQuiet',
-  'inboxToasts',
   'compactReminders',
   'compactRemindAt',
   'compactRemindEvery',
@@ -74,7 +44,6 @@ const SESSION_MAY: readonly string[] = [
   'compactHandoffDir',
   'usageFlag',
   'usageFlagFloorUsd',
-  'usageShowCost',
   'planLimits',
   'planLimitsRefresh',
   'planLimitsWarnAt',
@@ -87,6 +56,34 @@ describe('sessionMayChange', () => {
     expect(answers).toEqual(pinned);
     const keys = SETTINGS.map((def): string => def.key);
     expect(SESSION_MAY.filter((key) => !keys.includes(key))).toEqual([]);
+  });
+
+  test('none that is the person’s: it is copied to every linked computer', () => {
+    const persons = SETTINGS.filter((def) => def.of === 'person');
+    expect(persons.length).toBeGreaterThan(20);
+    expect(persons.filter(sessionMayChange).map((def) => def.key)).toEqual([]);
+    // What says whether the person sees a warning is each computer's own, and no session's.
+    for (const key of ['inboxToasts', 'inboxQuiet', 'inboxMuted'] as const) {
+      const def = SETTINGS.find((one) => one.key === key);
+      expect([key, def?.of, def && sessionMayChange(def)]).toEqual([key, 'computer', false]);
+    }
+  });
+
+  test('nor does a request below a session change anything else that is copied', () => {
+    // The saved prompts, the groups, when the home pane was read (src/core/shared-rows.ts).
+    for (const [method, path] of [
+      ['PATCH', '/api/settings'],
+      ['POST', '/api/settings/reset'],
+      ['POST', '/api/hosted-sessions/chat/saved-prompts'],
+      ['PUT', '/api/hosted-sessions/chat/saved-prompts/p1'],
+      ['DELETE', '/api/hosted-sessions/chat/saved-prompts/p1'],
+      ['POST', '/api/hosted-sessions/groups'],
+      ['PATCH', '/api/hosted-sessions/groups/g1'],
+      ['DELETE', '/api/hosted-sessions/groups/g1'],
+      ['POST', '/api/hosted-sessions/read-marks'],
+    ] as const) {
+      expect([method, path, sessionRefusal(method, path) !== null]).toEqual([method, path, true]);
+    }
   });
 
   test('none the helper may never change, and none a paired device may not', () => {
@@ -104,6 +101,7 @@ describe('vitrine settings', () => {
     ['autoAcceptWaitSeconds', '0'],
     ['inboxMuted', 'session-sent'],
     ['inboxQuiet', 'session-sent'],
+    ['inboxToasts', 'false'],
     ['inboxMutedSessions', 'another-session'],
     ['askSpendUsd', '50'],
     ['sdkSessions', 'true'],
@@ -122,8 +120,13 @@ describe('vitrine settings', () => {
       env: { CLAUDE_CODE_SESSION_ID: '', VITRINE_TERMINAL: 'a-terminal' },
     });
     expect(hosted.code).toBe(2);
-    // What only changes how Vitrine looks is a session's to set, as before.
-    expect((await cli.run(['settings', 'set', 'accent', 'teal'])).code).toBe(0);
+    // How the pages look is the same on every linked computer: the owner's as well.
+    const look = await cli.run(['settings', 'set', 'accent', 'teal']);
+    expect(look.code).toBe(2);
+    expect(look.err).toContain(
+      'accent is a setting for all of the owner’s computers, which only the owner',
+    );
+    expect((await cli.run(['settings', 'set', 'todoRemindAfterDays', '9'])).code).toBe(0);
   });
 
   test('the owner at a shell sets them; a reset inside a session leaves them, by name or all', async () => {
@@ -131,13 +134,15 @@ describe('vitrine settings', () => {
     expect(set.err).toBe('');
     expect(set.code).toBe(0);
     expect((await cli.run(['settings', 'set', 'accent', 'teal'], OWNER)).code).toBe(0);
+    expect((await cli.run(['settings', 'set', 'todoRemindAfterDays', '9'])).code).toBe(0);
     const one = await cli.run(['settings', 'reset', 'autoAcceptWaitSeconds']);
     expect(one.code).toBe(2);
     expect(one.err).toContain('only the owner changes');
     const all = await cli.run(['settings', 'reset']);
     expect(all.code).toBe(0);
     expect(all.out).toContain('those only the owner changes stay as they are');
-    expect((await cli.run(['settings', 'get', 'accent'])).out.trim()).toBe('blue');
+    expect((await cli.run(['settings', 'get', 'todoRemindAfterDays'])).out.trim()).toBe('3');
+    expect((await cli.run(['settings', 'get', 'accent'])).out.trim()).toBe('teal');
     const kept = await cli.run(['settings', 'get', 'autoAcceptWaitSeconds']);
     expect(kept.out.trim()).toBe('45');
     expect((await cli.run(['settings', 'reset', 'autoAcceptWaitSeconds'], OWNER)).code).toBe(0);

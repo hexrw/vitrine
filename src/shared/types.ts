@@ -2278,7 +2278,7 @@ interface SettingBase {
   group: SettingGroupId;
   /**
    * person: copied to and from the linked computers (docs/computers.md, "The same on every
-   * computer"). Every setting has one; optional: older servers do not send it.
+   * computer"), so no Claude Code session may change it. Every setting has one; optional: older servers do not send it.
    */
   of?: SettingOwner;
   /**

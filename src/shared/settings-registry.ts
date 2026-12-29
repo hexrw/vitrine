@@ -156,8 +156,10 @@ const SIDEBAR_OPTIONS: SettingOption[] = [
  * A definition without its key: the key is its name in DEFINITIONS. Each says whose it is (`of`).
  *
  *   person    how the pages look, read and are ordered. With linked computers it is the same on each
- *             (src/core/shared-rows.ts), so another computer may change it here
- *   computer  what Vitrine does, keeps, spends, asks or holds back on this computer, and whatever
+ *             (src/core/shared-rows.ts), so another computer may change it here, and no Claude Code
+ *             session may, since it would change every one (sessionMayChange)
+ *   computer  what Vitrine does, keeps, spends, asks or holds back on this computer, what it tells
+ *             the person (a warning is raised where it happened), and whatever
  *             names something on it (a path, the id of a session or a project). Never copied; all
  *             that is Mac-only (src/server/mac-only.ts) is one of these
  *
@@ -1272,7 +1274,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   inboxQuiet: {
     group: 'inbox',
-    of: 'person',
+    of: 'computer',
     type: 'list',
     label: 'Quiet kinds',
     description:
@@ -1316,11 +1318,13 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   inboxToasts: {
     group: 'inbox',
-    of: 'person',
+    of: 'computer',
     type: 'boolean',
     label: 'Show new warnings',
     description: 'A new warning shows once in the corner of the page you are on.',
     default: true,
+    // A session that did what a warning tells of must not keep it from showing.
+    session: 'never',
   },
   inboxKeepDays: {
     group: 'inbox',

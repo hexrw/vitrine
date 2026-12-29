@@ -174,7 +174,7 @@ A system notification through the browser's Notification permission is worth off
 | `inboxQuiet` | the kinds marked `quiet`: `resumed`, `slept`, `archived`, `plugin-update`, `store`, `daemon`, `import` | no, as `inboxMuted` |
 | `inboxMutedSessions` | none | no, as `inboxMuted` |
 | `inboxFinishedAfterMinutes` | 10 (0 to 1440; 0 is off) | no, as `inboxMuted` |
-| `inboxToasts` | on | yes |
+| `inboxToasts` | on | yes; a session may not |
 | `inboxKeepDays` | 30 (1 to 365) | no: a retention period |
 
 ## The helper

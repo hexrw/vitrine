@@ -677,7 +677,7 @@ vitrine settings set sidebarHidden days,usage
 vitrine settings reset accent          # or every setting, without a key
 ```
 
-A value a setting does not take is refused, naming what it takes. Inside a Claude Code session `vitrine settings set` and `reset` refuse the settings that hold sessions (accepting permission prompts, spending and scheduling limits, how sessions start, the master, the vault, muted notices): you change those here or in your own terminal. The same through the API: `GET /api/settings`, `PATCH /api/settings` (one or several), `POST /api/settings/reset` (`{ "keys": [...] }`, or every setting), `GET /api/settings/registry`. Writes must come from this server's own pages on this machine (or carry the board access token), and a session's are refused: it uses the command. The registry, `src/shared/settings-registry.ts`, is the one list of them:
+A value a setting does not take is refused, naming what it takes. Inside a Claude Code session `vitrine settings set` and `reset` refuse the settings that hold sessions (accepting permission prompts, spending and scheduling limits, how sessions start, the master, the vault, which notices show) and those that are the same on every linked computer (how the pages look and are ordered): you change those here or in your own terminal. The same through the API: `GET /api/settings`, `PATCH /api/settings` (one or several), `POST /api/settings/reset` (`{ "keys": [...] }`, or every setting), `GET /api/settings/registry`. Writes must come from this server's own pages on this machine (or carry the board access token), and a session's are refused: it uses the command. The registry, `src/shared/settings-registry.ts`, is the one list of them:
 
 | Group | Key: default |
 |---|---|
