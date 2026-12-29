@@ -597,8 +597,9 @@ async function runSendMessage(ctx: MasterContext, args: SendArgs) {
   }
   const settings = getSettings(ctx.db);
   const confirm = confirmOf(settings);
-  // Act right away: each session decided on its own; a forward is still always a card.
-  if (!forward && confirm === 'auto') {
+  // Act right away: each session decided on its own; a forward is still always a card, and a turn
+  // with a session's message in front of it is decided as under "Ask with a card".
+  if (!forward && confirm === 'auto' && !ctx.turn.told) {
     return sendRightAway(ctx, composed, why, targets, hostedOf, coldRuleOf(settings), now);
   }
   let verdictWhy: string | null;

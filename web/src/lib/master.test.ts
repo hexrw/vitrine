@@ -12,6 +12,7 @@ import {
   actsSwitchOn,
   applyEvent,
   arrivalSessions,
+  askedAnswer,
   cannotSend,
   cardLines,
   cardPress,
@@ -467,6 +468,57 @@ describe('acting on events', () => {
     );
     expect(noteTitle({ kind: 'reply', target, text: 'Done.', at })).toBe('Docs sweep replied');
     expect(noteTitle({ kind: 'ended', target, text: 'gone', at })).toBe('Docs sweep');
+    expect(noteTitle({ kind: 'told', target, text: 'Done.', at })).toBe(
+      'Docs sweep wrote to the master',
+    );
+    expect(noteTitle({ kind: 'asked', target, text: 'Who?', at })).toBe(
+      'Docs sweep asked the master',
+    );
+  });
+
+  test('under a session’s question: the answer, that it comes, or why there is none', () => {
+    const asked = (state: MasterMessage['state'], text = '', error: string | null = null) =>
+      askedAnswer({
+        id: 'm1',
+        role: 'event',
+        text,
+        state,
+        at: NOW,
+        startedBy: 'event',
+        picks: [],
+        steps: [],
+        rows: [],
+        links: [],
+        cards: [],
+        error,
+        note: { kind: 'asked', target, text: 'Who changes the login?', at: NOW },
+      });
+    expect(asked('answering')).toEqual({ line: 'The master is answering…', text: null });
+    expect(asked('done', 'Billing does.')).toEqual({
+      line: 'The master answered',
+      text: 'Billing does.',
+    });
+    expect(asked('failed', '', 'It took longer than 90 s and was stopped.')).toEqual({
+      line: 'Not answered: It took longer than 90 s and was stopped.',
+      text: null,
+    });
+    expect(asked('stopped')?.line).toBe('Not answered');
+  });
+
+  test('a session’s Activity says it wrote to the master', () => {
+    const [line] = masterEntries([
+      {
+        id: 'a1',
+        at: NOW,
+        tool: 'asked',
+        approvedBy: 'session',
+        outcome: 'Sent.',
+        text: 'Who changes the login?',
+        undone: false,
+      },
+    ]);
+    expect(line?.title).toBe('A question to the master');
+    expect(line?.detail).toBe('this session ran vitrine master · Who changes the login?');
   });
 
   test('an answer card with no suggestion is chosen on its To do card and has no button', () => {

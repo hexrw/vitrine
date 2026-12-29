@@ -5,8 +5,8 @@
 // `<!-- if vault -->...<!-- end vault -->`, and is in the block only while that feature is on; the
 // markers never are. The features: the vault (`vault`), the mailboxes
 // (`mailboxes`: the setting, with the vault on), the heavy slot (its config's `enabled`),
-// improvements (`improvements`), the question tool (`questionTool`) and Composio's apps
-// (`composio`).
+// improvements (`improvements`), the question tool (`questionTool`), Composio's apps
+// (`composio`) and writing to the master (`masterTalk`, with the master on).
 // install.sh writes the block through formText (its inline script requires this file, so it
 // imports nothing but Node's own modules); a switch of one of them rewrites a block that is there
 // through refreshBlock, and a change of the form writes or removes it through writeForm (both from
@@ -36,6 +36,8 @@ export interface BlockFlags {
   questionTool: boolean;
   /** Composio's apps as tools of the vitrine MCP server: the `composio` setting. */
   composio: boolean;
+  /** Sessions may write to the master: `masterTalk`, with the master on. */
+  masterTalk: boolean;
 }
 
 /** Every marked part in: what an unknown name gets too. */
@@ -46,6 +48,7 @@ export const ALL_ON: BlockFlags = {
   improvements: true,
   questionTool: true,
   composio: true,
+  masterTalk: true,
 };
 
 /** Every marked part out. */
@@ -56,6 +59,7 @@ export const ALL_OFF: BlockFlags = {
   improvements: false,
   questionTool: false,
   composio: false,
+  masterTalk: false,
 };
 
 const MARKED = /<!-- if (\w+) -->([\s\S]*?)<!-- end \1 -->/g;

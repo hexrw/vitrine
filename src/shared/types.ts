@@ -1886,6 +1886,8 @@ export interface AppSettings {
   masterCheckIns?: boolean;
   /** Local times of day for check-ins, HH:MM, at most 6. Default ['09:00']. */
   masterCheckInTimes?: string[];
+  /** Sessions may write to the master (`vitrine master tell` and `ask`). Default true. Mac-only. */
+  masterTalk?: boolean;
   /** Kinds of notification (src/shared/inbox-kinds.ts) not raised at all. Default: the kinds off by default. */
   inboxMuted?: string[];
   /**
@@ -7868,15 +7870,65 @@ export interface MasterNote {
   /**
    * reply, question, ended: what a watch posted. waiting, failed, heavy, cache: what an event rule
    * posted while Master acts is "Also on events" (src/server/master/events.ts); its card, if any,
-   * is on the same message.
+   * is on the same message. told, asked: what a session wrote to the master itself with
+   * `vitrine master tell` or `ask` (src/server/master/talk.ts); an ask's answer is the message's
+   * text, and a session it proposed a start card on the same message.
    */
-  kind: 'reply' | 'question' | 'ended' | 'waiting' | 'failed' | 'heavy' | 'cache';
+  kind:
+    | 'reply'
+    | 'question'
+    | 'ended'
+    | 'waiting'
+    | 'failed'
+    | 'heavy'
+    | 'cache'
+    | 'told'
+    | 'asked';
   target: MasterTarget;
-  /** The reply's first 600 characters, the question, or why the watch ended. */
+  /** The reply's first 600 characters, the question, why the watch ended, or what a session wrote. */
   text: string;
   at: number;
   /** The card whose send it answers: the page shows it under that card. */
   card?: string | null;
+  /** told and asked: which session wrote it, and what became of the answer. */
+  talk?: MasterTalk | null;
+}
+
+/** What Vitrine keeps with a session's message to the master. */
+export interface MasterTalk {
+  /** The Claude session that wrote it, found by its process: it alone reads the answer. */
+  session: string;
+  /** When it went in front of a turn of the master's own chat; absent while it waits for one. */
+  heardAt?: number | null;
+  /**
+   * How the answer reached the session: read by its command, typed into it as a prompt, or kept
+   * for `vitrine master answer` alone (it could not be typed). Absent while it has not.
+   */
+  sent?: 'command' | 'prompt' | 'kept' | null;
+}
+
+// A session writes to the master (docs/master.md, "Sessions write to it"), by `vitrine master`:
+//
+//   POST /api/master-talk/messages            { kind: tell | ask, text } -> MasterTalkMessage
+//   POST /api/master-talk/messages/:id/take   { wait?: seconds, at most 8 } -> MasterTalkMessage:
+//                                             how it stands, and its answer once there is one
+//
+// A command on this machine below a Claude Code session only: the server finds the session by the
+// process that asks, so it writes as itself and takes its own answers. 403 while the master or the
+// setting masterTalk is off, 409 and 429 with the words why for a limit.
+
+/** A session's message to the master, as that session sees it. */
+export interface MasterTalkMessage {
+  id: string;
+  kind: 'tell' | 'ask';
+  at: number;
+  /** told: a tell, which gets no answer. waiting: being answered. */
+  state: 'told' | 'waiting' | 'answered' | 'failed';
+  answer: string | null;
+  /** Why there is no answer, in words. */
+  error: string | null;
+  /** Vitrine runs the session, so an answer that comes late is typed into it. */
+  typed: boolean;
 }
 
 export interface MasterMessage {

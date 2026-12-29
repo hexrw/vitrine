@@ -527,6 +527,10 @@ export function serve({
       await master.pendingTick(now).catch((error: unknown) => {
         console.warn('vitrine: master send when idle:', error);
       });
+      // And the master's answers to sessions whose command no longer waits for them.
+      await master.talks.tick(now).catch((error: unknown) => {
+        console.warn('vitrine: master answer to a session:', error);
+      });
       return master.checkInTick(now, settled);
     },
     everyTick: () => void awake.evaluate(),

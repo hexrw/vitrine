@@ -2,8 +2,8 @@
 // mailboxes (docs/mail.md): each one's allow rules in Claude Code's settings.json (ruleEdit, only
 // where Vitrine's hooks are). The Vitrine block of the global instructions (refreshBlock, only
 // where the block is) holds the parts marked for the vault, the mailboxes, the heavy slot,
-// improvements, the question tool and Composio's apps only while each is on, as install.sh writes
-// it, so a switch of any of them writes the block again. The `instructions` setting is the block's
+// improvements, the question tool, Composio's apps and the master only while each is on, as
+// install.sh writes it, so a switch of any of them writes the block again. The `instructions` setting is the block's
 // form: a change of it writes the block in that form, there before or not, or takes it out
 // (writeForm). Run by the settings'
 // routes (src/server/settings-routes.ts) and `vitrine settings set|reset`; the heavy slot's switch
@@ -27,7 +27,14 @@ export interface FollowPlaces {
 /** The settings the block follows: its form, and its marked parts' features. */
 export type BlockSettings = Pick<
   AppSettings,
-  'instructions' | 'vault' | 'mailboxes' | 'improvements' | 'questionTool' | 'composio'
+  | 'instructions'
+  | 'vault'
+  | 'mailboxes'
+  | 'improvements'
+  | 'questionTool'
+  | 'composio'
+  | 'master'
+  | 'masterTalk'
 >;
 
 /** The block's form from the settings: full when unset. */
@@ -42,6 +49,7 @@ export const blockFlags = (settings: BlockSettings, slot: boolean): BlockFlags =
   improvements: settings.improvements !== false,
   questionTool: settings.questionTool !== false,
   composio: settings.composio === true,
+  masterTalk: settings.master !== false && settings.masterTalk !== false,
 });
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -117,6 +125,7 @@ export function followSettings(
     was.improvements !== now.improvements ? said(now.improvements, 'improvements') : null,
     was.questionTool !== now.questionTool ? said(now.questionTool, 'the ask_owner tool') : null,
     was.composio !== now.composio ? said(now.composio, 'the Composio apps') : null,
+    was.masterTalk !== now.masterTalk ? said(now.masterTalk, 'writing to the master') : null,
   ].filter((part): part is string => part !== null);
   const form = blockForm(after);
   const reformed = form !== blockForm(before);

@@ -92,6 +92,9 @@ export const MAC_ONLY: readonly RouteRule[] = [
   // What a session asks this computer to do is decided at it, and so is the allow list; a device
   // reads only that something waits (GET /api/system/requests, system-routes.ts).
   ['all', '/api/system/agent/*'],
+  // A session's messages to the master: `vitrine master`, a command below a session on this
+  // machine only (master/talk-routes.ts). The owner reads them in the master's chat.
+  ['all', '/api/master-talk/*'],
   ['POST', '/api/system/requests/:id/answer'],
   ['all', '/api/system/rules'],
   ['all', '/api/system/rules/*'],
@@ -252,6 +255,8 @@ export const MAC_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof A
   // Turns the master on by itself at set times, spending the owner's usage.
   'masterCheckIns',
   'masterCheckInTimes',
+  // Lets every session on this machine have the master spend it.
+  'masterTalk',
   // How every new session starts, its permission mode included (src/shared/start-options.ts).
   'startPermissionMode',
   'startEffort',
