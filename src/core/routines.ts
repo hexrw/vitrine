@@ -1092,7 +1092,8 @@ export function replyNotice(reply: string): string {
 }
 
 /** What a command run gets of the server's environment: nothing that names a login or a session. */
-const KEPT_ENV = [
+/** The variables a command Vitrine runs by itself is given; nothing else of the server's reaches it. */
+export const KEPT_ENV = [
   'PATH',
   'HOME',
   'USER',

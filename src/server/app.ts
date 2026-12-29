@@ -720,7 +720,7 @@ export function createApp({
       liveWhere: session.status === 'ended' ? null : whereSoon(readLive().get(id)),
       sections: sessionSections(db, id, items),
       wakeUps: wakes.map((w) => ({
-        ...wakeView(w),
+        ...wakeView(w, (other) => getHosted(db, other)?.title ?? null),
         forecast: wakeForecast(w, { state: hosted?.state ?? 'sleeping', cache, context }),
       })),
       selfControl: asked ? selfView(asked) : null,

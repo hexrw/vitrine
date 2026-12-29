@@ -26,6 +26,7 @@ import {
 } from '../core/schedule-store.ts';
 import * as t from '../core/schema.ts';
 import { getSettings } from '../core/settings.ts';
+import { readWait, wakeWords } from '../core/wake-when.ts';
 import { claim } from './state.ts';
 
 const two = (n: number) => String(n).padStart(2, '0');
@@ -68,7 +69,10 @@ function markerNote(db: Db, id: string, now: number): string | null {
       : []),
     late
       ? `Due ${clock(due)}, delivered ${clock(firedAt)}, ${span(firedAt - due)} late${gap ? (gap.why === 'asleep' ? sayHere(': the Mac was asleep') : ': Vitrine was not running') : ''}.`
-      : `Due ${clock(due)}, delivered on time.`,
+      : // Of a wait the prompt itself says what happened and when.
+        readWait(entry)
+        ? ''
+        : `Due ${clock(due)}, delivered on time.`,
   ];
   if (run?.why === 'owner') parts.push('The owner woke it now with Wake now.');
   else if (entry.targetId) {
@@ -92,7 +96,7 @@ function markerNote(db: Db, id: string, now: number): string | null {
   parts.push(
     `It may spend $${limits.spendUsd} at list price before you are asked to stop. When done, say in one line what you found; set another wake-up only if you must wait again.`,
   );
-  return parts.join(' ');
+  return parts.filter(Boolean).join(' ');
 }
 
 /** Notes of wake-ups that came due while the session worked or waited: delivered with this prompt. */
@@ -123,7 +127,7 @@ function queuedNotes(db: Db, sid: string, now: number): string | null {
         ? 'while the session waited on the owner'
         : 'while you were working';
     out.push(
-      `Vitrine: a wake-up you asked for at ${clock(entry.createdAt)} (${entry.id}) came due at ${clock(entry.nextAt ?? now)} ${why}. Its note, from you, not from the owner: ${entry.note ?? ''} Deal with it after the prompt above, unless the prompt says otherwise.`,
+      `Vitrine: a wake-up you asked for at ${clock(entry.createdAt)} (${entry.id}) came due at ${clock(entry.nextAt ?? now)} ${why}. ${readWait(entry) ? '' : 'Its note, from you, not from the owner: '}${wakeWords(entry, clock)} Deal with it after the prompt above, unless the prompt says otherwise.`,
     );
   }
   return out.length > 0 ? out.join('\n') : null;

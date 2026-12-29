@@ -5283,6 +5283,28 @@ export interface WakeUpView {
   sleeps: boolean;
   /** What the wake will read again, as things stand now; null when nothing says. */
   forecast?: WakeForecast | null;
+  /** What it waits for in place of a time; `at` is its last moment until it has happened. */
+  waits?: WakeWaitView;
+}
+
+/** What a wake-up waits for, and what the last look at it saw. */
+export interface WakeWaitView {
+  /** In words, after "waits for": the checks of pull request 12, “make smoke” to succeed. */
+  for: string;
+  /** command, file, session, pull, run; a later build may send another word. */
+  kind: string;
+  /** Its last moment (ms): the session is woken then anyway, and told it did not happen. */
+  until: number;
+  looks: number;
+  lookedAt: number | null;
+  /** What the last look saw, a command's last lines on lines of their own; null before one. */
+  said: string | null;
+  /** The last look could not be made: `said` is why. */
+  trouble: boolean;
+  /** How the wait ended: happened, never (it cannot any more), time (its last moment came); null while it goes on. */
+  result: 'happened' | 'never' | 'time' | null;
+  /** The whole check command, for kind command. */
+  command?: string;
 }
 
 export interface WakeForecast {

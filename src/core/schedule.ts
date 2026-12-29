@@ -443,7 +443,8 @@ export function clockGap(lastTickAt: number | null, now: number, startedAt: numb
 
 // ------------------------------------------------------------------ the marker
 
-const clock = (ms: number) => {
+/** 14:02, as a wake-up's prompt says every time. */
+export const clock = (ms: number): string => {
   const d = new Date(ms);
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 };

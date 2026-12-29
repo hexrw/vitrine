@@ -211,6 +211,15 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     from: 'vitrine',
   },
   {
+    kind: 'wake-nothing',
+    label: 'Waited for nothing',
+    description:
+      'A session waited for something (a pull request’s checks, a file, another session, a check command) and its last moment came first. It is woken all the same, and told so.',
+    severity: 'notice',
+    on: true,
+    from: 'vitrine',
+  },
+  {
     kind: 'wake-owner',
     label: 'Wake-up for you',
     description:
