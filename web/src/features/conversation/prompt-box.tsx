@@ -26,14 +26,16 @@
 // attached, the draft keeps the chips, and ⌥Enter runs the page's extra action (Send as mine),
 // which the costly-send confirm guards there instead of the send.
 //
+// At a desk the text has the box's whole width and its buttons a row of their own under it, whose
+// words shorten by the box's own width (a container, `Facts` below).
+//
 // On a phone (docs/web.md, "On a phone"; lib/phone-box.ts) the row holds three things, each 44 px
-// high: "+" opening a bottom sheet of what sits beside the desk's box (the same functions, under the
+// high: "+" opening a bottom sheet of what sits in the desk's row (the same functions, under the
 // same names), the text box taking the rest of the width, and Send, or Interrupt while Claude works
 // and nothing is written. One state line above it (`phoneLine`, else the page's word while it
 // works) carries Interrupt once something is written; attached files and the prepared prompts'
 // count share one strip that scrolls sideways. What is written goes past one line: the text takes
-// the whole width and the buttons stand in a row under it (`useTall`). At a desk the row is as it
-// was.
+// the whole width and the buttons stand in a row under it (`useTall`).
 import { imagesRefusal } from '@shared/sdk-control';
 import type { KeptDraft, ProjectRef } from '@shared/types';
 import {
