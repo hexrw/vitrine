@@ -70,8 +70,21 @@ export function useEditRoutine() {
   });
 }
 
-/** The routes a row's actions call: Run now, Pause, Resume, Accept, Decline (dismiss), Delete. */
-export type RoutineCall = 'run' | 'pause' | 'resume' | 'accept' | 'dismiss' | 'delete';
+/**
+ * The routes a routine's actions call: Run now, Pause, Resume, Accept, Decline (dismiss), Delete,
+ * Skip the next one, and what takes one back: unskip (a skipped time, by its `dueAt`) and restore
+ * (after Delete or Decline).
+ */
+export type RoutineCall =
+  | 'run'
+  | 'pause'
+  | 'resume'
+  | 'accept'
+  | 'dismiss'
+  | 'delete'
+  | 'skip-next'
+  | 'unskip'
+  | 'restore';
 
 export function useRoutineCall() {
   const refresh = useRefresh();
@@ -79,15 +92,17 @@ export function useRoutineCall() {
     mutationFn: ({
       id,
       call,
+      dueAt,
     }: {
       id: string;
       call: RoutineCall;
+      dueAt?: number;
     }): Promise<{ ok: true } | RoutineSaved | RoutineRunStarted> =>
       call === 'delete'
         ? bridgeApi<{ ok: true }>(path(id), { method: 'DELETE' })
         : bridgeApi<RoutineSaved | RoutineRunStarted>(path(id, call), {
             method: 'POST',
-            body: jsonBody({}),
+            body: jsonBody(dueAt === undefined ? {} : { dueAt }),
           }),
     onSuccess: refresh,
   });

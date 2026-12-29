@@ -5,7 +5,7 @@
 // that fires raises an Inbox notification at its start (or its notice ahead) and is done. A repeat
 // makes its next occurrence as one comes due (or is done early); one not done by the time the next
 // comes passes. Written by the server (the pages, the helper) and by `vitrine remind`.
-import { and, asc, desc, eq, gte, inArray, isNull, lte } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, lte, ne } from 'drizzle-orm';
 import {
   instantOf,
   localZone,
@@ -31,6 +31,7 @@ import {
 } from './schedule-store.ts';
 import * as t from './schema.ts';
 import { getSession } from './store.ts';
+import { LATER_VIA } from './todo-later.ts';
 
 export type ReminderRow = typeof t.reminders.$inferSelect;
 
@@ -60,6 +61,8 @@ export interface NewReminder {
   hostedId?: string | null;
   projectId?: string | null;
   url?: string | null;
+  /** A To do item it brings back, with `createdVia` LATER_VIA (todo-later.ts). */
+  todoId?: string | null;
   createdBy: 'owner' | 'session' | 'helper';
   createdByRef?: string | null;
   createdVia: string;
@@ -137,7 +140,7 @@ export function createReminder(db: Db, r: NewReminder, now = Date.now()): Remind
     linkHostedId: r.hostedId ?? null,
     linkProjectId: r.projectId ?? null,
     linkTicket: null,
-    linkTodoId: null,
+    linkTodoId: r.todoId ?? null,
     linkUrl: r.url ?? null,
     createdBy: r.createdBy,
     createdByRef: r.createdByRef ?? null,
@@ -158,6 +161,8 @@ export function getReminder(db: Db, id: string): ReminderRow | null {
 }
 
 const zoneOf = (r: ReminderRow) => r.tz ?? localZone();
+/** It only brings a To do item back: no list shows it, and it raises nothing. */
+const bringsBack = (r: ReminderRow) => r.createdVia === LATER_VIA;
 const occurrenceOf = (entry: ScheduleRow) => Number(entry.rule);
 
 /** When an occurrence fires: an event's notice ahead of its start, else its time. */
@@ -278,7 +283,8 @@ const occurrenceEnd = (r: ReminderRow, at: number): number | null =>
  * Fires the occurrences whose time has come: a reminder is held for To do and noted once in the
  * Inbox; an event's notification is raised and the entry done. Nothing fires on a tick that saw a
  * gap (`settled` false), as for wake-ups; one that came due while the clock had stopped is shown
- * late with why, never dropped. Returns how many fired.
+ * late with why, never dropped. One that brings a To do item back is done with that, unsaid.
+ * Returns how many fired.
  */
 export function fireReminders(
   db: Db,
@@ -317,7 +323,7 @@ export function fireReminders(
       .where(eq(t.scheduleRuns.scheduleId, entry.id))
       .all().length;
     const claimed = atomic(db, () => {
-      const to = r.kind === 'reminder' ? 'held' : 'done';
+      const to = r.kind === 'reminder' && !bringsBack(r) ? 'held' : 'done';
       if (!moveEntry(db, entry.id, ['active'], to, { lastAt: now, why: null }, now)) return false;
       addRun(db, {
         scheduleId: entry.id,
@@ -333,6 +339,7 @@ export function fireReminders(
     });
     if (!claimed) continue;
     fired++;
+    if (bringsBack(r)) continue;
     const lateLine = late ? ` (${LATE_WORDS[gap?.why ?? 'down']})` : '';
     const notes = r.notes ? `\n\n${r.notes}` : '';
     const link = r.linkUrl ? `\n\n${r.linkUrl}` : '';
@@ -387,6 +394,7 @@ export function matchReminders(db: Db, ref: string, createdByRef?: string | null
     .where(
       and(
         isNull(t.reminders.deletedAt),
+        ne(t.reminders.createdVia, LATER_VIA),
         createdByRef ? eq(t.reminders.createdByRef, createdByRef) : undefined,
       ),
     )
@@ -619,7 +627,13 @@ function viewsOf(db: Db, entries: ScheduleRow[]): ReminderEntry[] {
     db
       .select()
       .from(t.reminders)
-      .where(and(inArray(t.reminders.id, ids), isNull(t.reminders.deletedAt)))
+      .where(
+        and(
+          inArray(t.reminders.id, ids),
+          isNull(t.reminders.deletedAt),
+          ne(t.reminders.createdVia, LATER_VIA),
+        ),
+      )
       .all()
       .map((r) => [r.id, r]),
   );

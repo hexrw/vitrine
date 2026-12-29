@@ -108,31 +108,29 @@ export function SkillList({
           />
         ) : (
           <section key={group.key} aria-label={group.label} data-group={group.key}>
-            <h2 className="sticky top-0 z-[2] bg-card pt-0.5">
+            <h2 className="sticky top-0 z-[2] bg-background pt-0.5">
               <button
                 type="button"
                 aria-expanded={!group.collapsed}
                 data-group-heading={group.key}
                 onClick={() => onToggleGroup(group.key)}
-                className="flex h-6 w-full min-w-0 items-center gap-1.5 rounded-lg px-2 text-left outline-none hover:bg-fill/60 focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:h-11"
+                className="flex h-6 w-full min-w-0 items-center gap-1.5 rounded-sm px-2 text-left outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:h-11"
               >
                 <ChevronRight
                   aria-hidden="true"
                   className={cn(
-                    'size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 ease-out-soft',
+                    'size-3.5 shrink-0 text-muted-foreground transition-transform duration-[var(--duration-ui)]',
                     !group.collapsed && 'rotate-90',
                   )}
                 />
-                <span className="min-w-0 truncate font-semibold text-[0.8125rem]">
-                  {group.label}
-                </span>
+                <span className="min-w-0 truncate font-semibold text-sm">{group.label}</span>
                 <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
                   <span className="sr-only">, </span>
                   {group.skills.length}
                   <span className="sr-only"> {group.skills.length === 1 ? 'skill' : 'skills'}</span>
                 </span>
                 {group.collapsed && group.skills.some((s) => s.id === selected) && (
-                  <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-primary" />
+                  <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-link" />
                 )}
               </button>
             </h2>
@@ -334,7 +332,7 @@ function QuickSwitch({ skill, quick }: { skill: SkillSummary; quick: RowSwitch }
       title={label}
       data-skill-switch={skill.id}
       onClick={() => quick.onSwitch(skill, !on)}
-      className="absolute top-1/2 right-1.5 grid size-7 -translate-y-1/2 place-items-center rounded-lg bg-card text-muted-foreground opacity-0 shadow-xs outline-none transition-opacity hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/50 group-hover/row:opacity-100 pointer-coarse:size-11 pointer-coarse:bg-transparent pointer-coarse:opacity-100 pointer-coarse:shadow-none"
+      className="absolute top-1/2 right-1.5 grid size-7 -translate-y-1/2 place-items-center rounded-sm bg-popover text-muted-foreground opacity-0 outline-none transition-opacity hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset group-hover/row:opacity-100 pointer-coarse:size-11 pointer-coarse:bg-transparent pointer-coarse:opacity-100 pointer-coarse:shadow-none"
     >
       {on ? (
         <Power aria-hidden="true" className="size-3.5 pointer-coarse:size-4" />
@@ -422,23 +420,23 @@ function Row({
         data-off={off}
         aria-current={active ? 'page' : undefined}
         className={cn(
-          'flex min-w-0 flex-col rounded-xl px-3 py-1 no-underline outline-none transition-colors hover:bg-fill/60 focus-visible:ring-2 focus-visible:ring-ring/50 data-[active=true]:bg-fill pointer-coarse:py-2',
+          'flex min-w-0 flex-col rounded-sm px-2 py-1 no-underline outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-[active=true]:bg-fill-strong pointer-coarse:py-2',
           'text-foreground [-webkit-touch-callout:none]',
           switchable ? 'pointer-coarse:pr-24' : 'pointer-coarse:pr-12',
         )}
       >
         <span
           className={cn(
-            'flex min-w-0 items-baseline gap-1.5 text-[0.875rem] leading-5',
-            off && 'opacity-60',
+            'flex min-w-0 items-baseline gap-1.5 text-sm',
+            off && 'text-muted-foreground',
           )}
         >
-          <span className="min-w-0 flex-1 truncate font-medium">
+          <span className="min-w-0 flex-1 truncate">
             {prefix && <span className="font-normal text-muted-foreground">{prefix}</span>}
             {skill.name}
           </span>
           {off && (
-            <span className="shrink-0 self-center rounded-md bg-fill px-1.5 font-medium text-xs text-muted-foreground leading-4">
+            <span className="shrink-0 self-center text-muted-foreground text-xs leading-4">
               {SKILLS.offMark}
             </span>
           )}
@@ -467,7 +465,7 @@ function Row({
           className={cn(
             'truncate text-xs leading-4',
             said ? 'text-muted-foreground' : 'text-muted-foreground/70 italic',
-            off && 'opacity-60',
+            off && 'text-muted-foreground',
           )}
         >
           {said ?? SKILLS.fallbackNote}
@@ -480,7 +478,7 @@ function Row({
         expanded={menu.isOpenFor(skill)}
         onOpen={(button) => menu.openAt(skill, button, 'button')}
         className={cn(
-          'absolute top-1/2 size-7 -translate-y-1/2 bg-card opacity-0 shadow-xs focus-visible:opacity-100 group-focus-within/row:opacity-100 group-hover/row:opacity-100 data-[state=open]:opacity-100 pointer-coarse:size-11 pointer-coarse:bg-transparent pointer-coarse:opacity-100 pointer-coarse:shadow-none',
+          'absolute top-1/2 size-7 -translate-y-1/2 bg-popover opacity-0 focus-visible:opacity-100 group-focus-within/row:opacity-100 group-hover/row:opacity-100 data-[state=open]:opacity-100 pointer-coarse:size-11 pointer-coarse:bg-transparent pointer-coarse:opacity-100 pointer-coarse:shadow-none',
           switchable ? 'right-9.5 pointer-coarse:right-12' : 'right-1.5',
         )}
       />

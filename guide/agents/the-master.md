@@ -12,6 +12,8 @@ The master is one long-lived chat on its own page: **Master** at the foot of the
 
 Write in **Message the master**: "what is waiting on me?", "which sessions are working?", "start a session in Shop on PRJ-123", "how do I pair my phone?". It answers how-to questions from this guide.
 
+Before the first message the page lists the sessions that wait on you, the longest wait first, and the ones that work; press one to open it. The bar says which model answers and what it has spent today.
+
 What you write and have not sent follows you: open the page on another device and it is in the box there, with the sessions you picked.
 
 To act on one session, pick it with @ (**Pick a session**) and ask: "@Billing stop", "@Docs rename to Docs v2".

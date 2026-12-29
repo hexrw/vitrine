@@ -15,6 +15,7 @@ import { dialogPlan } from '@/lib/answers';
 import { ANSWER } from '@/lib/glossary-todo';
 import { cn } from '@/lib/utils';
 import { AnswerComposer } from './answer-box';
+import { dropDraft } from './answer-drafts';
 
 /** The tab a way to a session opens in, where the page itself must stay (the needs-you panel). */
 export const SessionTab = createContext<string | undefined>(undefined);
@@ -82,9 +83,11 @@ export function DialogAnswerBox({
           options={asking.questions[0]?.options.map((o) => o.label) ?? []}
           plan={plan}
           pending={answer.isPending}
+          draftKey={asking.callId}
           onSend={(text) =>
             answer.mutateAsync({ session: sessionId, call: asking.callId, answer: text }).then(
               () => {
+                dropDraft(asking.callId);
                 if (onAnswered) return onAnswered();
                 toast.success(ANSWER.dialogSent, { description: asking.questions[0]?.question });
               },

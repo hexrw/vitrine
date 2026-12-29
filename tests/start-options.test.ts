@@ -418,19 +418,32 @@ describe('vitrine session new’s flags', () => {
 });
 
 describe('starts nobody chose options for', () => {
-  // The master's start, routines and a wake-up "fresh" name no start options: the daemon fills in
-  // the defaults. None of them has a parameter for it.
-  test('the master, routines and the scheduler pass none to the daemon', () => {
+  // The master's start and a wake-up "fresh" name no start options: the daemon fills in the
+  // defaults. None of them has a parameter for it.
+  test('the master and the scheduler pass none to the daemon', () => {
     for (const file of [
       'src/server/master/acts.ts',
       'src/server/master/tools.ts',
-      'src/server/routine-runner.ts',
       'src/server/scheduler.ts',
       'src/server/helper/tools.ts',
     ]) {
       const source = readFileSync(join(import.meta.dir, '..', file), 'utf8');
       expect([file, /startOptions\s*:/.test(source)]).toEqual([file, false]);
     }
+  });
+
+  // A routine passes start options in one place, and only those its owner chose for it: a routine
+  // that names none starts as before, with the daemon's defaults.
+  test('a routine passes only what its owner chose for it', () => {
+    const source = readFileSync(
+      join(import.meta.dir, '..', 'src/server/routine-runner.ts'),
+      'utf8',
+    );
+    const passed = source.split('\n').filter((line) => /startOptions\s*:/.test(line));
+    expect(passed.map((line) => line.trim())).toEqual([
+      '...(named ? { startOptions: options } : {}),',
+    ]);
+    expect(source).toContain('const named = !isDefaultStart(own);');
   });
 });
 

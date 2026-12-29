@@ -22,6 +22,7 @@ import {
 import { usePatchSettings } from '@/api/mutations';
 import { settingsQuery } from '@/api/queries';
 import { PageFrame, PageTitle } from '@/components/page-frame';
+import { StateShape } from '@/components/state-shape';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -40,16 +41,18 @@ import { JumpToEnd, useFollowEnd } from '@/features/conversation/follow-end';
 import { loadDraft, PromptBox } from '@/features/conversation/prompt-box';
 import { useOfferActions } from '@/features/palette/page-actions';
 import { macOnlyHere, onlyOnMac } from '@/features/remote/caller';
+import { onMac } from '@/features/shortcuts/keys-view';
 import { dialogOpen } from '@/features/shortcuts/registry';
 import { focusIsFree, useArrivalFocus } from '@/features/terminal/use-arrival-focus';
 import { useNow } from '@/hooks/use-now';
 import { usePhoneLayout } from '@/hooks/use-phone';
 import { MASTER } from '@/lib/glossary';
 import { CHECKIN_TEXT, MASTER_TEXT, MEMORY_TEXT } from '@/lib/glossary-master';
-import { actsSwitchOn, boxNote, cannotSend, money, repliesUnder, submitOf } from '@/lib/master';
+import { actsSwitchOn, cannotSend, money, repliesUnder, submitOf } from '@/lib/master';
 import { checkInLine } from '@/lib/master-checkins';
 import { MASTER_DRAFT, masterBox } from '@/lib/prompt-box';
 import { cn } from '@/lib/utils';
+import { MasterArrival } from './master-arrival';
 import { Message } from './master-message';
 import { pickable, useMasterState } from './master-state';
 import { useRightAwaySwitch } from './right-away-switch';
@@ -73,7 +76,6 @@ export function MasterPage(): ReactNode {
   const [text, setText] = useState('');
   const [picks, setPicks] = useState<string[]>(() => loadDraft(MASTER_DRAFT)?.picks ?? []);
   const [error, setError] = useState<string | null>(null);
-  const [fill, setFill] = useState<{ text: string; key: number } | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const list = useRef<HTMLOListElement>(null);
   // The page itself scrolls: it follows the end of the chat while it grows, as a session's chat does.
@@ -214,6 +216,14 @@ export function MasterPage(): ReactNode {
     <PageFrame
       crumb={MASTER}
       underBoard={false}
+      count={
+        state && (
+          <span className="max-sm:hidden" title={MASTER_TEXT.about}>
+            {MASTER_TEXT.model(state.model)} ·{' '}
+            {MASTER_TEXT.today(money(state.today.costUsd), money(state.today.capUsd))}
+          </span>
+        )
+      }
       actions={
         <div className="flex items-center gap-2">
           <Label className="flex items-center gap-2 text-sm" title={MASTER_TEXT.actsOnHint}>
@@ -224,7 +234,7 @@ export function MasterPage(): ReactNode {
             <span
               role="status"
               title={MASTER_TEXT.rightAwayHint}
-              className="text-muted-foreground text-xs"
+              className="text-muted-foreground text-xs max-lg:sr-only"
               data-acting-right-away=""
             >
               {MASTER_TEXT.actingRightAway}
@@ -232,16 +242,18 @@ export function MasterPage(): ReactNode {
           )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button
-                variant="outline"
-                size="icon"
-                className="size-8"
-                aria-label={MASTER_TEXT.menu}
-              >
+              <Button variant="outline" size="icon-sm" aria-label={MASTER_TEXT.menu}>
                 <MoreHorizontal aria-hidden="true" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="max-w-72">
+              {/* A phone's bar has no room for them. */}
+              {state && (
+                <DropdownMenuLabel className="fact font-normal sm:hidden">
+                  {MASTER_TEXT.model(state.model)} ·{' '}
+                  {MASTER_TEXT.today(money(state.today.costUsd), money(state.today.capUsd))}
+                </DropdownMenuLabel>
+              )}
               <DropdownMenuItem
                 disabled={Boolean(answering) || messages.length === 0}
                 onSelect={() => void run(newMasterConversation)}
@@ -285,51 +297,19 @@ export function MasterPage(): ReactNode {
         </div>
       }
     >
-      {/* As tall as the window under the header (its 44 px, 52 for a finger, and the page's gaps), so
-          the box stands at the window's foot from the first message on, as in a session's chat; less
-          the line under the header where the simple mode hides the page (hidden-page-line.tsx). */}
-      <ConversationColumn className="flex min-h-[calc(100dvh-7.25rem-var(--hidden-line,0px))] flex-col gap-4 pointer-coarse:min-h-[calc(100dvh-7.75rem-var(--hidden-line,0px))] phone:min-h-[calc(100dvh-var(--phone-bar)-env(safe-area-inset-top)-5.75rem-var(--hidden-line,0px))]!">
-        <header>
-          <PageTitle>{MASTER_TEXT.title}</PageTitle>
-          <p className="mt-1 text-muted-foreground text-sm">
-            {MASTER_TEXT.about}
-            {state && (
-              <>
-                {' '}
-                {MASTER_TEXT.model(state.model)} ·{' '}
-                {MASTER_TEXT.today(money(state.today.costUsd), money(state.today.capUsd))}
-                {state.watching.length > 0 && <> · {MASTER_TEXT.watching(state.watching.length)}</>}
-              </>
-            )}
-          </p>
-          {!actsOn && (
-            <p role="status" className="mt-2 text-sm text-waiting-ink">
-              {MASTER_TEXT.actsOff}
-            </p>
-          )}
-        </header>
-
-        {messages.length === 0 && (
-          <EmptyState text={MASTER_TEXT.empty}>
-            <div className="flex flex-wrap gap-1.5">
-              {MASTER_TEXT.suggestions.map((s) => (
-                <Button
-                  key={s}
-                  variant="outline"
-                  size="sm"
-                  className="h-7 rounded-full bg-card"
-                  disabled={Boolean(blocked)}
-                  onClick={() => {
-                    setFill({ text: s, key: Date.now() });
-                  }}
-                >
-                  {s}
-                </Button>
-              ))}
-            </div>
-            {/* Said once, before the first message; then it is in the page's menu. */}
-            <p className="text-muted-foreground text-xs">{MASTER_TEXT.writes}</p>
-          </EmptyState>
+      {/* As tall as the window under the bar and the page's gaps (12 px over it, 48 under; 20 on a
+          phone), so the box stands at the window's foot from the first message on, as in a session's
+          chat; less the line under the bar where the simple mode hides the page (hidden-page-line.tsx). */}
+      <ConversationColumn className="flex min-h-[calc(100dvh-var(--bar-h)-3.75rem-var(--hidden-line,0px))] flex-col gap-4 phone:min-h-[calc(100dvh-var(--phone-bar)-env(safe-area-inset-top)-var(--bar-h)-2rem-var(--hidden-line,0px))]!">
+        <PageTitle>{MASTER_TEXT.title}</PageTitle>
+        {messages.length === 0 && state && (
+          <>
+            <EmptyState text={MASTER_TEXT.empty} className="pl-[var(--chat-gutter,1.75rem)]">
+              {/* Said once, before the first message; then it is in the page's menu. */}
+              <p className="text-muted-foreground text-xs">{MASTER_TEXT.writes}</p>
+            </EmptyState>
+            <MasterArrival sessions={hostedList} now={now} />
+          </>
         )}
         {/* Drawn while empty too: the end is followed from the first message. */}
         <ol
@@ -354,13 +334,21 @@ export function MasterPage(): ReactNode {
           )}
         </ol>
 
-        <div className="sticky bottom-0 -mx-1 mt-auto grid gap-2 rounded-2xl bg-background/90 p-1 pb-3 backdrop-blur">
+        <div className="sticky bottom-0 -mx-1 mt-auto grid gap-2 bg-background p-1 pb-3">
           {follow.showJump && (
             <JumpToEnd onJump={follow.jump} className="absolute right-1 -top-11" />
           )}
-          {(error || offline || (boxNote(blocked) && !answering)) && (
-            <p role="status" className="text-waiting-ink text-xs">
-              {offline ? MASTER_TEXT.offline : (error ?? boxNote(blocked))}
+          {state && state.watching.length > 0 && (
+            <p className="flex items-center text-muted-foreground text-xs">
+              <span className="grid w-[var(--chat-gutter,1.75rem)] shrink-0 place-items-center">
+                <StateShape shape="working" />
+              </span>
+              {MASTER_TEXT.watching(state.watching.length)}
+            </p>
+          )}
+          {(error || offline || (blocked && !answering)) && (
+            <p role="status" className="pl-[var(--chat-gutter,1.75rem)] text-waiting-ink text-xs">
+              {offline ? MASTER_TEXT.offline : (error ?? blocked)}
             </p>
           )}
           <PromptBox
@@ -373,7 +361,7 @@ export function MasterPage(): ReactNode {
             words={{
               label: MASTER_TEXT.label,
               placeholder: MASTER_TEXT.placeholder,
-              keys: answering ? MASTER_TEXT.keysAnswering : MASTER_TEXT.keys,
+              keys: answering ? MASTER_TEXT.keysAnswering : MASTER_TEXT.keys(onMac()),
               stop: MASTER_TEXT.stop,
               stopHint: MASTER_TEXT.keysAnswering,
               phonePlaceholder: MASTER_TEXT.placeholderShort,
@@ -402,7 +390,6 @@ export function MasterPage(): ReactNode {
             coldFor={pickedOne?.id ?? null}
             refuse={(typed) => cannotSend(state, typed || ' ', now)}
             onText={setText}
-            fill={fill}
           />
         </div>
       </ConversationColumn>

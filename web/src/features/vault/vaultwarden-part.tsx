@@ -116,7 +116,7 @@ export function VaultwardenPart({
   return (
     <section className="mt-10 max-w-[70ch]" aria-labelledby="vaultwarden-title" data-vaultwarden="">
       <div className="flex flex-wrap items-center gap-2">
-        <h2 id="vaultwarden-title" className="font-semibold text-base">
+        <h2 id="vaultwarden-title" className="type-section">
           {VAULTWARDEN.title}
         </h2>
         <Button size="sm" variant="outline" onClick={() => setAdding(true)} data-vaultwarden-add="">
@@ -124,12 +124,9 @@ export function VaultwardenPart({
           {VAULTWARDEN.add}
         </Button>
       </div>
-      <p className="mt-1 text-muted-foreground text-sm">{VAULTWARDEN.intro}</p>
+      <p className="text-muted-foreground text-xs">{VAULTWARDEN.intro}</p>
       {notice && (
-        <p
-          className="mt-2 rounded-md border border-waiting-ink/40 bg-tint/30 px-3 py-2 text-sm"
-          data-vaultwarden-bw=""
-        >
+        <p className="mt-2 text-sm text-waiting-ink" data-vaultwarden-bw="">
           {notice}
         </p>
       )}
@@ -145,15 +142,15 @@ export function VaultwardenPart({
       ) : accesses.length === 0 && !answer.isPending ? (
         <p className="mt-3 text-muted-foreground text-sm">{VAULTWARDEN.none}</p>
       ) : (
-        <ul className="card mt-3 divide-y overflow-hidden" aria-label={VAULTWARDEN.title}>
+        <ul className="mt-1 border-t pt-1" aria-label={VAULTWARDEN.title}>
           {accesses.map((a) => {
             const failed = failureText(a.failure, a.message);
             const counts = countsText(a);
             return (
-              <li key={a.id} className="px-4 py-3 sm:px-5" data-vaultwarden-access={a.name}>
+              <li key={a.id} className="rounded-sm px-1 py-1" data-vaultwarden-access={a.name}>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                   <div className="min-w-0 grow basis-64">
-                    <p className="flex items-center gap-2 font-medium">
+                    <p className="flex items-center gap-2">
                       <KeyRound aria-hidden="true" className="size-4" />
                       {a.name}
                     </p>
@@ -271,15 +268,15 @@ function AccessEntries({ accessId, onClosed }: { accessId: string; onClosed: () 
   return (
     <>
       <p className="mt-2 text-muted-foreground text-xs">{VAULTWARDEN.readOnly}</p>
-      <ul className="card mt-2 divide-y overflow-hidden" data-vaultwarden-entries="">
+      <ul className="mt-1 border-t pt-1" data-vaultwarden-entries="">
         {entries.map((e) => (
           <li
             key={e.id}
-            className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5"
+            className="flex flex-wrap items-center min-h-(--row-h) gap-x-3 gap-y-1 px-1"
             data-vaultwarden-entry={e.name}
           >
             <div className="min-w-0 flex-1">
-              <p className="font-medium text-sm">{e.name}</p>
+              <p className="text-sm">{e.name}</p>
               {(e.site || e.username) && (
                 <p className="flex flex-wrap gap-x-2 text-muted-foreground text-xs">
                   {e.site && <span className="break-all">{e.site}</span>}

@@ -225,7 +225,7 @@ export function ChatFind({
                     aria-expanded={open}
                     onClick={() => choose(f)}
                     className={cn(
-                      'flex w-full min-w-0 cursor-pointer items-baseline gap-2 rounded-lg px-2 py-1 text-left text-[0.8125rem] leading-5 outline-none hover:bg-fill/60 focus-visible:ring-2 focus-visible:ring-ring/50',
+                      'flex w-full min-w-0 cursor-pointer items-baseline gap-2 rounded-lg px-2 py-1 text-left text-sm outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring',
                       open && 'bg-fill/60',
                     )}
                   >

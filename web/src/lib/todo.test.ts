@@ -179,7 +179,7 @@ describe('copying', () => {
 describe('the clock', () => {
   test('expiry and purge in days', () => {
     expect(expiryText(NOW + 27 * DAY + 5, NOW)).toBe('Expires in 27 days');
-    expect(expiryText(NOW + DAY + 5, NOW)).toBe('Expires in 1 day');
+    expect(expiryText(NOW + DAY + 5, NOW)).toBe('Expires tomorrow');
     expect(expiryText(NOW + 3_600_000, NOW)).toBe('Expires today');
     expect(expiryText(NOW + 30 * DAY - 60_000, NOW)).toBe('Expires in 30 days');
     expect(expiryText(NOW - 5, NOW)).toBe('Expires at the next cleanup');

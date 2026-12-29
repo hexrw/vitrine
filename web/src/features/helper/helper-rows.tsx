@@ -1,15 +1,16 @@
 // A row to open under an answer: a session with its state, an action item, a page. The helper's
 // panel and the Master page show what their tools found the same way.
-import type { HelperRow, HelperSessionState, SessionStatus } from '@shared/types';
-import { StatusDot } from '@/components/status-dot';
+import type { HelperRow, HelperSessionState } from '@shared/types';
+import { Line, lineClass } from '@/components/line';
+import { type Shape, StateShape } from '@/components/state-shape';
 import { ago } from '@/lib/format';
 import { HELPER_STATE, HELPER_TEXT } from '@/lib/glossary-helper';
 
-const DOT: Record<HelperSessionState, SessionStatus> = {
-  running: 'busy',
+const SHAPE: Record<HelperSessionState, Shape> = {
+  running: 'working',
   'needs-you': 'waiting',
-  sleeping: 'ended',
-  ended: 'ended',
+  sleeping: 'asleep',
+  ended: 'asleep',
 };
 
 export function RowLink({
@@ -22,6 +23,10 @@ export function RowLink({
   go: (path: string) => void;
 }) {
   const state = row.state ?? null;
+  // Running and sleeping are the mark's to say; what waits says so.
+  const second = [state === 'needs-you' ? HELPER_STATE[state] : null, row.detail]
+    .filter(Boolean)
+    .join(' · ');
   return (
     <li>
       <a
@@ -33,27 +38,22 @@ export function RowLink({
           event.preventDefault();
           go(row.path);
         }}
-        className="flex items-start gap-2.5 bg-card px-3 py-2 outline-none hover:bg-tint/60 focus-visible:bg-tint focus-visible:text-tint-ink"
+        className={lineClass({ two: second !== '' })}
       >
-        {state && <StatusDot status={DOT[state]} className="mt-1.5" />}
-        <span className="min-w-0 flex-1">
-          <span className="block truncate font-medium">
-            {row.ticket && !row.title.startsWith(row.ticket) && (
-              <span className="mr-1 font-semibold">{row.ticket}</span>
-            )}
-            {row.title}
+        <Line
+          mark={state && <StateShape shape={SHAPE[state]} label={HELPER_STATE[state]} />}
+          facts={row.at ? ago(row.at, now) : null}
+          second={second || null}
+          tone={state === 'needs-you' ? 'waiting' : 'plain'}
+        >
+          {row.ticket && !row.title.startsWith(row.ticket) && `${row.ticket} `}
+          {row.title}
+        </Line>
+        {row.match && (
+          <span className="col-start-2 col-end-4 line-clamp-2 text-muted-foreground text-xs">
+            {row.match}
           </span>
-          <span className="block truncate text-muted-foreground text-xs">
-            {[state ? HELPER_STATE[state] : null, row.detail, row.at ? ago(row.at, now) : null]
-              .filter(Boolean)
-              .join(' · ')}
-          </span>
-          {row.match && (
-            <span className="mt-0.5 line-clamp-2 block text-muted-foreground text-xs">
-              {row.match}
-            </span>
-          )}
-        </span>
+        )}
       </a>
     </li>
   );

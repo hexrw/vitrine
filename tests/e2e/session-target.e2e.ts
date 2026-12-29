@@ -78,7 +78,8 @@ test('each way of asking acts on the session it names', async ({ page }) => {
     const rowOf = (id: string) => nav.locator(`[data-session-link][href$="/${id}"]`);
     const rowBox = (id: string) =>
       nav.locator('li', { has: page.locator(`[data-session-link][href$="/${id}"]`) });
-    const markOn = (id: string) => rowBox(id).locator('[data-auto-accept-mark]');
+    /** Its row says so in its description (its tooltip). */
+    const ACCEPTS = /Accepts permission prompts by itself/;
     await expect(rowOf(a.id)).toBeVisible();
     await expect(page.locator('[data-terminal-title]')).toHaveText('Bravo open');
     const menu = page.getByRole('menu');
@@ -107,7 +108,7 @@ test('each way of asking acts on the session it names', async ({ page }) => {
       await entry.click();
       await confirmOn('Alpha row');
       await expect.poll(switched).toEqual(['Alpha row']);
-      await expect(markOn(a.id)).toBeVisible();
+      await expect(rowOf(a.id)).toHaveAccessibleDescription(ACCEPTS);
 
       const charlie = rowBox(c.id);
       await charlie.hover();
@@ -115,7 +116,7 @@ test('each way of asking acts on the session it names', async ({ page }) => {
       await entry.click();
       await confirmOn('Charlie row');
       await expect.poll(switched).toEqual(['Alpha row', 'Charlie row']);
-      await expect(markOn(c.id)).toBeVisible();
+      await expect(rowOf(c.id)).toHaveAccessibleDescription(ACCEPTS);
 
       // From the keyboard on Alpha's row: off again for Alpha alone, without a question.
       await rowOf(a.id).focus();
@@ -125,7 +126,7 @@ test('each way of asking acts on the session it names', async ({ page }) => {
       await page.keyboard.press('Enter');
       await expect(ask).toHaveCount(0);
       await expect.poll(switched).toEqual(['Charlie row']);
-      await expect(markOn(a.id)).toHaveCount(0);
+      await expect(rowOf(a.id)).not.toHaveAccessibleDescription(ACCEPTS);
     });
 
     await test.step('rows chosen together, and a row left out of the choice', async () => {

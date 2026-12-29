@@ -9,8 +9,16 @@ export const ANSWER = {
   /** The cost at list price and the working time: "$6.84, 1 h 12 min". */
   cost: (price: string | null, time: string) => (price ? `${price}, ${time}` : time),
   costTitle: 'Cost at list price and working time',
-  /** Beside the summary: the newest video, else the newest picture. */
-  proof: 'Proof',
+  /** A criterion's state, as its mark's word. */
+  criterion: { met: 'Met', failed: 'Not met', open: 'Open' },
+  /** Under the first criteria: how many more there are. */
+  moreCriteria: (n: number) => (n === 1 ? 'One more criterion' : `${n} more criteria`),
+  /** Beside Evidence, when the tiles do not show it all. */
+  showAll: (n: number) => `Show all ${n}`,
+  /** The files its branch or commits changed, the most changed first. */
+  files: 'Files changed',
+  moreFiles: (n: number) => (n === 1 ? 'One more file' : `${n} more files`),
+  changes: 'Open the changes',
   /** What waits on the owner, each list answered or acted on in place (To do's rows). */
   openQuestions: 'Open questions',
   openActions: 'Open action items',

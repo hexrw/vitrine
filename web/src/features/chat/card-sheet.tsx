@@ -5,7 +5,7 @@
 // (features/conversation/card-frame.tsx). When it opens by
 // itself, what is remembered and the words are lib/card-sheet.ts's. Not modal: the conversation
 // above it still scrolls. Putting it away never answers anything.
-import { ChevronLeft, ChevronRight, ChevronUp, MessageCircleQuestion } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ChevronUp } from 'lucide-react';
 import {
   type CSSProperties,
   type ReactNode,
@@ -15,6 +15,7 @@ import {
   useState,
 } from 'react';
 import { flushSync } from 'react-dom';
+import { StateShape } from '@/components/state-shape';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { CardFooter, CardHead } from '@/features/conversation/card-frame';
@@ -321,13 +322,13 @@ export function CardSheet({
             data-card-line=""
             data-told={state.told > toldBefore.current ? '' : undefined}
             title={CARD_SHEET.open}
-            className="h-11 w-full justify-start gap-2 rounded-xl bg-waiting-wash px-3.5 text-sm text-waiting-ink hover:bg-waiting-wash hover:text-waiting-ink"
+            className="h-11 w-full justify-start gap-2 border border-input bg-popover px-3 text-sm hover:bg-popover"
             // The message box keeps the focus until the click: losing it brings the bar back, which
             // moves the line from under the finger, and the tap would open nothing.
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => setState((s) => sheetAfter(s, { t: 'open' }))}
           >
-            <MessageCircleQuestion aria-hidden="true" className="size-4" />
+            <StateShape shape="waiting" />
             <span className="min-w-0 truncate">{lineWhat(cards, state.shown)}</span>
             {when && <span className="shrink-0 font-normal tabular-nums">· {when}</span>}
             <ChevronUp aria-hidden="true" className="ml-auto size-4" />
@@ -357,7 +358,7 @@ export function CardSheet({
               '--card-sheet-bottom': `${covered}px`,
             } as CSSProperties
           }
-          className="gap-0 rounded-t-2xl outline-none"
+          className="gap-0 rounded-t-lg outline-none"
           onOpenAutoFocus={(event) => event.preventDefault()}
           onCloseAutoFocus={(event) => event.preventDefault()}
           // A tap on the conversation is the page's (above); anything else outside leaves it.
@@ -396,7 +397,7 @@ export function CardSheet({
                 <div
                   ref={setHead}
                   data-card-title=""
-                  className="text-[0.875rem] leading-5 [overflow-wrap:anywhere] empty:hidden"
+                  className="text-sm [overflow-wrap:anywhere] empty:hidden"
                 />
                 <p data-card-when="" className="text-muted-foreground text-xs tabular-nums">
                   {when}

@@ -1,5 +1,5 @@
 // What waits on the owner, read for To do and the needs-you panel from the same answers
-// (lib/panel.ts asksNow), kept up to date by the page's event stream as every answer is.
+// (lib/panel.ts), kept up to date by the page's event stream as every answer is.
 import { useQuery } from '@tanstack/react-query';
 import { useChatRequests } from '@/api/chat';
 import { hostedSessionsQuery } from '@/api/hosted';
@@ -8,7 +8,7 @@ import type { Waiting } from '@/lib/panel';
 
 export function useWaiting(enabled = true): {
   from: Waiting;
-  /** Both answers are here: what is listed is what waits. */
+  /** The answers are here: what is listed is what waits. */
   loaded: boolean;
   /** They could not be read; `retry` asks again. */
   failed: boolean;
@@ -22,14 +22,15 @@ export function useWaiting(enabled = true): {
     ...boardQuery,
     select: (board) => board.sessions.filter((s) => asking.has(s.id)),
   }).data;
-  const hosted = useQuery({ ...hostedSessionsQuery, enabled: enabled && asking.size > 0 }).data;
-  const loaded = todo.data !== undefined && held.data !== undefined;
+  const hosted = useQuery({ ...hostedSessionsQuery, enabled });
+  // Without the sessions Vitrine runs (they could not be read) the rest is still listed.
+  const loaded = todo.data !== undefined && held.data !== undefined && !hosted.isPending;
   return {
     from: {
       dialogs: todo.data?.dialogs ?? [],
       requests,
       sessions: sessions ?? [],
-      hosted: hosted?.sessions ?? [],
+      hosted: hosted.data?.sessions ?? [],
     },
     loaded,
     failed: !loaded && (todo.isError || held.isError),

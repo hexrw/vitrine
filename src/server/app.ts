@@ -68,7 +68,17 @@ import {
   sourcePlan,
 } from '../core/ticket-sources.ts';
 import { inParts, part } from '../core/timed.ts';
-import { closeOlder, closeTodo, listTodo } from '../core/todo.ts';
+import {
+  bringBackTodo,
+  closeOlder,
+  closeTodo,
+  DAY_MS,
+  leaveAutomation,
+  listTodo,
+  putOffTodo,
+  reopenTodo,
+  todoCounts,
+} from '../core/todo.ts';
 import { sessionUsage, USAGE_ROWS_MAX, usageRollup } from '../core/usage.ts';
 import { type FindSession, traceOverAt } from '../core/vault/caller.ts';
 import { whereSoon } from '../core/where-running.ts';
@@ -116,7 +126,11 @@ import type {
   SessionWorkResponse,
   SlotConfigResponse,
   StorageResponse,
+  TodoBackResponse,
   TodoCloseResponse,
+  TodoLaterResponse,
+  TodoLeaveResponse,
+  TodoReopenResponse,
   TodoResponse,
   TrashResponse,
   UsageGroupBy,
@@ -591,6 +605,7 @@ export function createApp({
               sessions: brief ? cards.map(briefCard) : cards,
               projects: part('projects', () => allProjectRefs(db)),
               inbox,
+              todo: part('to do', () => todoCounts(db)),
             } satisfies Omit<BoardResponse, 'now'>,
             // A notification leaves the recent ones with time alone.
             until: Math.min(...inbox.recent.map((n) => n.latestAt + TOAST_WINDOW_MS)),
@@ -938,15 +953,21 @@ export function createApp({
     } satisfies TodoResponse);
   });
 
+  /** The record ids a To do write names, 1 to 1,000 of them; null for anything else. */
+  const todoIds = (ids: unknown): string[] | null =>
+    Array.isArray(ids) &&
+    ids.length > 0 &&
+    ids.length <= 1000 &&
+    ids.every((id): id is string => typeof id === 'string' && RECORD_ID.test(id))
+      ? ids
+      : null;
+
   app.post('/api/todo/close', async (c) => {
     const body = await readBody(c);
-    const ids = body?.ids;
+    const ids = todoIds(body?.ids);
     const state = body?.state;
     if (
-      !Array.isArray(ids) ||
-      ids.length === 0 ||
-      ids.length > 1000 ||
-      !ids.every((id): id is string => typeof id === 'string' && RECORD_ID.test(id)) ||
+      !ids ||
       (state !== 'done' && state !== 'dropped') ||
       Object.keys(body ?? {}).some((key) => key !== 'ids' && key !== 'state')
     ) {
@@ -954,7 +975,65 @@ export function createApp({
     }
     const result = closeTodo(db, ids, state, 'owner');
     if (result.sessions.length > 0) hub.notify(result.sessions);
-    return c.json({ closed: result.closed } satisfies TodoCloseResponse);
+    return c.json({ closed: result.closed, ids: result.ids } satisfies TodoCloseResponse);
+  });
+
+  app.post('/api/todo/reopen', async (c) => {
+    const body = await readBody(c);
+    const ids = todoIds(body?.ids);
+    if (!ids || Object.keys(body ?? {}).some((key) => key !== 'ids')) {
+      return c.json({ error: 'expected { ids: [record ids] }' }, 400);
+    }
+    const result = reopenTodo(db, ids);
+    if (result.sessions.length > 0) hub.notify(result.sessions);
+    return c.json(result satisfies TodoReopenResponse);
+  });
+
+  // Later: the owner puts items off until a time, and brings them back before it.
+  app.post('/api/todo/later', async (c) => {
+    const body = await readBody(c);
+    const ids = todoIds(body?.ids);
+    const until = body?.until;
+    if (
+      !ids ||
+      typeof until !== 'number' ||
+      !Number.isInteger(until) ||
+      Object.keys(body ?? {}).some((key) => key !== 'ids' && key !== 'until')
+    ) {
+      return c.json({ error: 'expected { ids: [record ids], until: epoch ms }' }, 400);
+    }
+    const now = Date.now();
+    if (until <= now || until > now + 366 * DAY_MS) {
+      return c.json({ error: 'until: a time ahead, at most a year' }, 400);
+    }
+    const moved = putOffTodo(db, ids, until, now);
+    if (moved.sessions.length > 0) hub.notify(moved.sessions);
+    return c.json({ later: moved.ids.length, ...moved } satisfies TodoLaterResponse);
+  });
+
+  app.post('/api/todo/back', async (c) => {
+    const body = await readBody(c);
+    const ids = todoIds(body?.ids);
+    if (!ids || Object.keys(body ?? {}).some((key) => key !== 'ids')) {
+      return c.json({ error: 'expected { ids: [record ids] }' }, 400);
+    }
+    const moved = bringBackTodo(db, ids);
+    if (moved.sessions.length > 0) hub.notify(moved.sessions);
+    return c.json({ back: moved.ids.length, ...moved } satisfies TodoBackResponse);
+  });
+
+  // The owner's Leave it for what Vitrine did not do by itself: a missed run, a held carry-on.
+  app.post('/api/todo/leave', async (c) => {
+    const body = await readBody(c);
+    const key = body?.key;
+    if (typeof key !== 'string' || !/^[\w-]{1,20}:[\w-]{1,64}$/.test(key)) {
+      return c.json({ error: 'expected { key: the entry’s key }' }, 400);
+    }
+    if (!leaveAutomation(db, key)) {
+      return c.json({ error: 'nothing of that key waits to be left' }, 404);
+    }
+    hub.notify();
+    return c.json({ ok: true } satisfies TodoLeaveResponse);
   });
 
   app.post('/api/todo/close-older', async (c) => {
@@ -971,7 +1050,7 @@ export function createApp({
     }
     const result = closeOlder(db, days);
     if (result.sessions.length > 0) hub.notify(result.sessions);
-    return c.json({ closed: result.closed } satisfies TodoCloseResponse);
+    return c.json({ closed: result.closed, ids: result.ids } satisfies TodoCloseResponse);
   });
 
   // -------------------------------------------------------------- work model

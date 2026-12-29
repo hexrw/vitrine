@@ -1,5 +1,5 @@
 // The badge of a session started with a permission mode that lets Claude act without asking
-// (bypassPermissions, dontAsk): on its Sessions row and its page, read from the start options
+// (bypassPermissions, dontAsk): on its page, read from the start options
 // kept with it (src/shared/start-options.ts). The rule: lib/start-options.ts.
 
 import { startSummary } from '@shared/start-options';

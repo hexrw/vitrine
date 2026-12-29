@@ -93,7 +93,7 @@ function FullValue({ column, value, now }: { column: DataColumn; value: DataValu
   const view = cellView(column, value);
   if (view.kind === 'json') {
     return (
-      <pre className="max-h-72 overflow-auto rounded-lg bg-muted px-3 py-2 font-mono text-[0.75rem] leading-5">
+      <pre className="max-h-72 overflow-auto rounded-md bg-(--code-bg) px-3 py-2 font-mono text-xs leading-5">
         {cellFull(value)}
       </pre>
     );
@@ -148,7 +148,7 @@ function Related({
                   <button
                     type="button"
                     onClick={() => onFollow({ table: related.table, key })}
-                    className="w-full min-w-0 truncate rounded-md px-2 py-1 text-left outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                    className="w-full min-w-0 truncate rounded-sm px-2 py-1 text-left outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {label}
                   </button>
@@ -216,7 +216,7 @@ function SheetBody({
     return (
       <div role="status" aria-label="Loading the row" className="grid gap-3 px-5">
         {[0, 1, 2, 3, 4].map((i) => (
-          <Skeleton key={i} className="h-9 w-full rounded-lg" />
+          <Skeleton key={i} className="h-9 w-full" />
         ))}
       </div>
     );
@@ -232,16 +232,16 @@ function SheetBody({
             what="the row as JSON"
             label="Copy the row as JSON"
             showLabel="Copy as JSON"
-            className="h-8 w-auto gap-1.5 rounded-full px-3 text-foreground"
+            className="h-8 w-auto gap-1.5 px-3 text-foreground"
           />
         </div>
-        <dl className="grid gap-px overflow-hidden rounded-xl bg-border">
+        <dl className="divide-y border-y">
           {data.columns.map((column) => {
             const value = data.row[column.name] ?? null;
             return (
-              <div key={column.name} className="group/field grid gap-0.5 bg-card px-3 py-2">
+              <div key={column.name} className="group/field grid gap-0.5 px-1 py-1.5">
                 <dt className="flex items-center gap-1.5 text-muted-foreground text-xs">
-                  <span className="font-medium text-foreground">{column.name}</span>
+                  <span className="font-mono text-foreground">{column.name}</span>
                   {column.type && <span>{column.type.toLowerCase()}</span>}
                   {column.primaryKey > 0 && <span>key</span>}
                   {value !== null && (
@@ -264,7 +264,7 @@ function SheetBody({
             <h3 id="row-related" className="type-section">
               Related rows
             </h3>
-            <Accordion type="multiple" className="rounded-xl border border-border px-3">
+            <Accordion type="multiple" className="border-y">
               {data.related.map((related) => {
                 const id = `${related.direction}:${related.table}:${related.columns.join(',')}`;
                 const filter = filterFor(related, data.row, table);
@@ -334,9 +334,7 @@ export function RowSheet({
                 <ArrowLeft aria-hidden="true" />
               </Button>
             )}
-            <SheetTitle className="min-w-0 truncate text-[1.0625rem]">
-              {target?.table ?? 'Row'}
-            </SheetTitle>
+            <SheetTitle className="min-w-0 truncate text-sm">{target?.table ?? 'Row'}</SheetTitle>
           </div>
           <SheetDescription className="truncate">{keyText}. Read-only.</SheetDescription>
         </SheetHeader>

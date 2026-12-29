@@ -1,16 +1,18 @@
-// The owner's message in a conversation: a bubble that ends where the reply's prose does, in its
-// size (`chat-measure`, app.css), with what goes above it (who it
-// went to, a wake-up's words) and below it (attachments, the time, how a send went). A session's
-// chat and the Master page draw it alike.
+// The person's message in a conversation: a band across the column with the prompt's sign in its
+// gutter and its words in the reply's size, so a turn is found by its band. What goes above the
+// words (who it went to, a wake-up's words) and under them (attachments, how a send went) stands in
+// the band too, its time and its menu's button at the right edge. A session's chat and the Master
+// page draw it alike.
 import type { HTMLAttributes, ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 
 const TONE = {
   /** Written: in the conversation. */
-  own: 'bg-foreground/[0.07]',
+  own: '',
   /** Sent from the box, not in the conversation yet. */
-  sent: 'bg-foreground/[0.05] text-foreground/80',
-  failed: 'bg-destructive/10',
+  sent: 'text-muted-foreground',
+  /** What went wrong is said under it, in red. */
+  failed: '',
 } as const;
 
 export function OwnerBubble({
@@ -18,6 +20,7 @@ export function OwnerBubble({
   tone = 'own',
   mono = false,
   above,
+  aside,
   children,
   className,
   ...rest
@@ -27,27 +30,42 @@ export function OwnerBubble({
   /** A command typed as one (`/compact`): set as code. */
   mono?: boolean;
   above?: ReactNode;
-  /** What goes under the bubble. */
+  /** At the right edge, on the first line. */
+  aside?: ReactNode;
+  /** What goes under the words. */
   children?: ReactNode;
 } & HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={cn('chat-measure grid justify-items-end gap-1.5 pl-[12%]', className)}
+      className={cn(
+        'grid min-w-0 grid-cols-[var(--chat-gutter)_minmax(0,1fr)_auto] rounded-md bg-fill py-[7px] text-base leading-(--chat-leading)',
+        className,
+      )}
       {...rest}
     >
-      {above}
-      {text && (
-        <div
-          className={cn(
-            'max-w-[min(100%,46rem)] whitespace-pre-wrap break-words rounded-2xl rounded-br-md px-3.5 py-2 [overflow-wrap:anywhere]',
-            TONE[tone],
-            mono && 'font-mono text-[0.8125rem]',
-          )}
-        >
-          {text}
-        </div>
-      )}
-      {children}
+      <span
+        aria-hidden="true"
+        className="select-none justify-self-center font-mono text-muted-foreground"
+      >
+        ›
+      </span>
+      <div className="grid min-w-0 max-w-(--chat-prose) justify-items-start gap-1.5">
+        {above}
+        {text && (
+          <div
+            data-prompt-words=""
+            className={cn(
+              'max-w-full whitespace-pre-wrap break-words [overflow-wrap:anywhere]',
+              TONE[tone],
+              mono && 'font-mono text-sm leading-(--chat-leading)',
+            )}
+          >
+            {text}
+          </div>
+        )}
+        {children}
+      </div>
+      <span className="fact flex h-(--chat-leading) items-center gap-1 px-2">{aside}</span>
     </div>
   );
 }

@@ -6,6 +6,7 @@
 import type { AppSettings } from '../shared/types.ts';
 import { DEFAULT_LIFETIME, ONE_HOUR } from './cache.ts';
 import { CACHE_WRITE_1H, CACHE_WRITE_5M, priceOf } from './prices.ts';
+import { sayHere } from './say.ts';
 
 export const MINUTE = 60_000;
 export const DAY = 86_400_000;
@@ -391,6 +392,27 @@ export function decide(d: DueInput): Verdict {
   if (d.startedLast10 >= d.limits.startsPer10Min) return { do: 'wait', why: 'starts' };
   return { do: 'fire', late: late === 'late' };
 }
+
+const HELD: Partial<Record<ScheduleWhy, string>> = {
+  off: 'Scheduling is turned off (Settings, Scheduling).',
+  missed: sayHere(
+    'It came due more than a week ago, while this Mac slept or Vitrine was not running.',
+  ),
+  elsewhere: 'The session runs in another terminal, so Vitrine cannot type into it.',
+  'day-spend': 'Scheduled work reached its spend for today (Settings, Scheduling).',
+  'wake-spend':
+    'Reading the session’s context again would cost more than a wake-up may spend (Settings, Scheduling).',
+  failed: 'The session daemon could not type the note.',
+};
+
+/**
+ * Why a wake-up is held, in words, for its Inbox notice and its row on To do. `branch`: it asked to
+ * be woken in a branch, which could not be made.
+ */
+export const wakeHeldWords = (why: string | null, branch = false): string =>
+  why === 'failed' && branch
+    ? 'The branch it asked to be woken in could not be made.'
+    : (HELD[why as ScheduleWhy] ?? why ?? '');
 
 /** The setting a held entry's reason names, for the words that say how to change it. */
 export const WHY_SETTING: Partial<Record<ScheduleWhy, keyof AppSettings>> = {

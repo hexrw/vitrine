@@ -103,13 +103,13 @@ export function TimelineStrip({ activity }: { activity: ActivityResponse | undef
   if (!activity) {
     return (
       <div className="h-[4.25rem]" role="status" aria-label="Reading the timeline">
-        <Skeleton className="h-11 w-full rounded-xl" />
+        <Skeleton className="h-11 w-full rounded-lg" />
       </div>
     );
   }
   if (!layout || layout.marks.length === 0) {
     return (
-      <p className="flex h-[4.25rem] items-center rounded-xl bg-fill px-4 text-muted-foreground text-sm">
+      <p className="flex h-[4.25rem] items-center rounded-lg bg-fill px-4 text-muted-foreground text-sm">
         {activity.state === 'missing'
           ? 'No transcript of this session on the Mac, so no timeline.'
           : activity.state === 'indexing'
@@ -129,7 +129,7 @@ export function TimelineStrip({ activity }: { activity: ActivityResponse | undef
         aria-label={`Timeline from ${stamp(layout.start, now)} to ${stamp(layout.end, now)}: ${counts.prompts} prompts and ${counts.commits} commits; ${layout.breaks.length} long pauses folded.`}
         onPointerMove={onMove}
         onPointerLeave={() => setHover(null)}
-        className="relative h-11 rounded-xl bg-fill px-2"
+        className="relative h-11 rounded-lg bg-fill px-2"
       >
         <div className="relative h-full">
           {/* The lanes: the owner's prompts on top, the work in the middle, checks and items below. */}

@@ -11,10 +11,11 @@
 // check-in carries come from the events' rules over a session's state (an answer card for a held
 // request, Continue for a failed session), at most CHECK_IN_CARDS, each for the owner to press.
 import { createHash } from 'node:crypto';
-import { and, desc, eq, gt, lte } from 'drizzle-orm';
+import { and, desc, eq, gt, lte, ne } from 'drizzle-orm';
 import type { Db } from '../../core/db.ts';
 import * as t from '../../core/schema.ts';
 import { allOpen } from '../../core/todo.ts';
+import { LATER_VIA } from '../../core/todo-later.ts';
 import { CHECK_IN_CARDS, CHECK_IN_WORDS } from '../../shared/check-ins.ts';
 import { usedNow } from '../../shared/plan-accounts.ts';
 import { clockText, type TimePrefs } from '../../shared/time-format.ts';
@@ -26,6 +27,7 @@ import type {
   PlanLimitKind,
   PlanLimitWindow,
 } from '../../shared/types.ts';
+import { turnEndedAt } from '../inbox-events.ts';
 import { loadKept } from '../limits.ts';
 import {
   considered,
@@ -170,7 +172,7 @@ export function checkInFacts(i: FactsInput): CheckInFacts {
       }
       continue;
     }
-    if (h.state === 'running' && h.status === 'idle' && (h.statusAt ?? 0) > since) {
+    if ((turnEndedAt(h) ?? 0) > since) {
       f.finished.push({
         key: `finished:${h.id}:${h.statusAt}`,
         text: nameOf(h),
@@ -207,6 +209,8 @@ export function checkInFacts(i: FactsInput): CheckInFacts {
     .where(
       and(
         eq(t.schedules.targetKind, 'reminder'),
+        // One that only brings a To do item back is no reminder of the owner's.
+        ne(t.schedules.createdVia, LATER_VIA),
         eq(t.schedules.state, 'active'),
         gt(t.schedules.nextAt, now),
         lte(t.schedules.nextAt, i.until),

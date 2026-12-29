@@ -29,7 +29,7 @@ export function PlanBar({ progress, className }: { progress: PlanProgress; class
 function TaskState({ task }: { task: PlanTask }) {
   if (task.state === 'completed') {
     return (
-      <span className="grid size-5 shrink-0 place-items-center rounded-full bg-busy text-white">
+      <span className="grid size-5 shrink-0 place-items-center text-mark-quiet">
         <Check aria-hidden="true" className="size-3" strokeWidth={3} />
         <span className="sr-only">Done</span>
       </span>
@@ -88,7 +88,7 @@ export function PlanBody({ sessionId }: { sessionId: string }) {
           <li
             key={task.id}
             className={cn(
-              'flex items-start gap-3 rounded-xl px-2 py-1.5',
+              'flex items-start gap-3 rounded-lg px-2 py-1.5',
               task.state === 'in_progress' && 'bg-tint',
             )}
           >
@@ -96,15 +96,15 @@ export function PlanBody({ sessionId }: { sessionId: string }) {
             <div className="min-w-0 flex-1">
               <p
                 className={cn(
-                  'break-words text-sm leading-5',
+                  'break-words text-sm',
                   task.state === 'completed' && 'text-muted-foreground',
-                  task.state === 'in_progress' && 'font-medium text-tint-ink',
+                  task.state === 'in_progress' && 'font-semibold text-tint-ink',
                 )}
               >
                 {task.state === 'in_progress' && task.activeForm ? task.activeForm : task.subject}
               </p>
               {task.description && (
-                <p className="mt-0.5 line-clamp-2 text-muted-foreground text-xs leading-4">
+                <p className="mt-0.5 line-clamp-2 text-muted-foreground text-xs">
                   {task.description}
                 </p>
               )}

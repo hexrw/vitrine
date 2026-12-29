@@ -133,7 +133,7 @@ export function MailboxesOff() {
     );
   return (
     <div
-      className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border bg-muted/40 px-3 py-2 text-sm"
+      className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md bg-fill px-3 py-2 text-sm"
       data-vault-mailboxes-off=""
     >
       <p className="min-w-56 flex-1">{VAULT.mailbox.settingOff}</p>

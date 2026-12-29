@@ -166,8 +166,10 @@ describe('in a terminal of the session daemon', () => {
     expect(requestOf(sid)?.state).toBe('cancelled');
     expect(await screen(s.id)).not.toContain('Compacted');
     expect((await asSession(['compact', '--cancel'], cwd, env)).out).toContain('nothing scheduled');
-    // --no-handoff goes without one, even with the session's own handoff in its folder.
-    await vitrine(box, ['session', 'prompt', s.id, 'busy 2']);
+    // --no-handoff goes without one, even with the session's own handoff in its folder. The turn is
+    // long enough for three commands to run before it ends on a slow machine: a /compact already
+    // typed cannot be taken back.
+    await vitrine(box, ['session', 'prompt', s.id, 'busy 6']);
     expect((await asSession(['compact', 'beta again', '--no-handoff'], cwd, env)).code).toBe(0);
     expect(requestOf(sid)).toMatchObject({ focus: 'beta again', handoff: null, itemId: null });
     expect((await asSession(['compact', '--cancel'], cwd, env)).out).toContain('cancelled');

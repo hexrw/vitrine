@@ -115,7 +115,7 @@ export function PluginControls({
               }
             }}
             className={cn(
-              'h-8 rounded-full border-transparent bg-fill pr-3 pl-8 text-sm shadow-none focus-visible:bg-card pointer-coarse:h-11 [&::-webkit-search-cancel-button]:hidden',
+              'h-8 pr-3 pl-8 text-sm pointer-coarse:h-11 [&::-webkit-search-cancel-button]:hidden',
               filtering && 'pr-16',
             )}
           />
@@ -133,20 +133,20 @@ export function PluginControls({
                 <Button
                   variant="secondary"
                   size="icon-sm"
+                  data-page-filters=""
                   aria-label={SKILLS.filtersCount(on)}
                   className={cn(
-                    'relative rounded-full bg-fill pointer-coarse:size-11',
-                    on > 0 && 'bg-tint text-tint-ink',
+                    'relative bg-fill pointer-coarse:size-11',
+                    on > 0 && 'bg-fill-strong text-foreground',
                   )}
                 >
                   <ListFilter aria-hidden="true" />
                   {on > 0 && (
+                    // How many are on is in the button's name and tooltip.
                     <span
                       aria-hidden="true"
-                      className="absolute -top-1 -right-1 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 font-semibold text-[0.625rem] text-primary-foreground tabular-nums"
-                    >
-                      {on}
-                    </span>
+                      className="absolute top-1 right-1 size-1.5 rounded-full bg-link"
+                    />
                   )}
                 </Button>
               </DropdownMenuTrigger>
@@ -233,7 +233,7 @@ export function PluginControls({
               type="button"
               onClick={chip.remove}
               aria-label={SKILLS.removeFilter(chip.label)}
-              className="inline-flex h-6 max-w-full items-center gap-1 rounded-full bg-tint pr-1.5 pl-2.5 font-medium text-tint-ink text-xs outline-none hover:bg-tint/80 focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:h-11 pointer-coarse:pr-3 pointer-coarse:pl-3.5"
+              className="inline-flex h-6 max-w-full items-center gap-1 rounded-md bg-fill-strong pr-1.5 pl-2 text-xs outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:h-11 pointer-coarse:pr-3 pointer-coarse:pl-3.5"
             >
               <span className="truncate">{chip.label}</span>
               <X aria-hidden="true" className="size-3 shrink-0" />
@@ -269,23 +269,23 @@ export function PluginList({
     <div className="grid grid-cols-[minmax(0,1fr)] gap-1">
       {groups.map((group) => (
         <section key={group.key} aria-label={group.key} data-group={group.key}>
-          <div className="sticky top-0 z-[2] flex min-w-0 items-center gap-1 bg-card pt-0.5">
+          <div className="sticky top-0 z-[2] flex min-w-0 items-center gap-1 bg-background pt-0.5">
             <h2 className="min-w-0 flex-1">
               <button
                 type="button"
                 aria-expanded={!group.collapsed}
                 data-group-heading={group.key}
                 onClick={() => onToggleGroup(group.key)}
-                className="flex h-6 w-full min-w-0 items-center gap-1.5 rounded-lg px-2 text-left outline-none hover:bg-fill/60 focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:h-11"
+                className="flex h-6 w-full min-w-0 items-center gap-1.5 rounded-sm px-2 text-left outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:h-11"
               >
                 <ChevronRight
                   aria-hidden="true"
                   className={cn(
-                    'size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 ease-out-soft',
+                    'size-3.5 shrink-0 text-muted-foreground transition-transform duration-[var(--duration-ui)]',
                     !group.collapsed && 'rotate-90',
                   )}
                 />
-                <span className="min-w-0 truncate font-semibold text-[0.8125rem]">{group.key}</span>
+                <span className="min-w-0 truncate font-semibold text-sm">{group.key}</span>
                 <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
                   <span className="sr-only">, </span>
                   {group.plugins.length}
@@ -295,12 +295,12 @@ export function PluginList({
                   </span>
                 </span>
                 {group.updates > 0 && (
-                  <span className="shrink-0 rounded-md bg-tint px-1.5 font-medium text-xs text-tint-ink leading-4">
+                  <span className="shrink-0 text-link text-xs leading-4">
                     {PLUGINS.updates(group.updates)}
                   </span>
                 )}
                 {group.collapsed && group.plugins.some((p) => p.id === selected) && (
-                  <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-primary" />
+                  <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-link" />
                 )}
               </button>
             </h2>
@@ -355,24 +355,24 @@ function Row({ plugin, active }: { plugin: PluginSummary; active: boolean }) {
         data-plugin-link={plugin.id}
         data-active={active}
         aria-current={active ? 'page' : undefined}
-        className="flex min-w-0 flex-col rounded-xl px-3 py-1 text-foreground no-underline outline-none transition-colors hover:bg-fill/60 focus-visible:ring-2 focus-visible:ring-ring/50 data-[active=true]:bg-fill pointer-coarse:py-2"
+        className="flex min-w-0 flex-col rounded-sm px-2 py-1 text-foreground no-underline outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-[active=true]:bg-fill-strong pointer-coarse:py-2"
       >
-        <span className="flex min-w-0 items-baseline gap-1.5 text-[0.875rem] leading-5">
-          <span className={cn('min-w-0 flex-1 truncate font-medium', off && 'opacity-60')}>
+        <span className="flex min-w-0 items-baseline gap-1.5 text-sm">
+          <span className={cn('min-w-0 flex-1 truncate', off && 'text-muted-foreground')}>
             {pluginLabel(plugin)}
           </span>
           {plugin.state === 'on' && (
-            <span className="shrink-0 self-center rounded-md bg-fill px-1.5 font-medium text-xs text-foreground leading-4">
+            <span className="shrink-0 self-center text-foreground text-xs leading-4">
               {PLUGINS.onMark}
             </span>
           )}
           {off && (
-            <span className="shrink-0 self-center rounded-md bg-fill px-1.5 font-medium text-xs text-muted-foreground leading-4">
+            <span className="shrink-0 self-center text-muted-foreground text-xs leading-4">
               {PLUGINS.offMark}
             </span>
           )}
           {plugin.update && (
-            <span className="shrink-0 self-center rounded-md bg-tint px-1.5 font-medium text-xs text-tint-ink leading-4">
+            <span className="shrink-0 self-center text-link text-xs leading-4">
               {PLUGINS.updateMark}
             </span>
           )}
@@ -386,7 +386,7 @@ function Row({ plugin, active }: { plugin: PluginSummary; active: boolean }) {
           className={cn(
             'truncate text-xs leading-4',
             plugin.description ? 'text-muted-foreground' : 'text-muted-foreground/70 italic',
-            off && 'opacity-60',
+            off && 'text-muted-foreground',
           )}
         >
           {plugin.listed ? (plugin.description ?? plugin.id) : PLUGINS.unlisted}

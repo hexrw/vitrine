@@ -1,7 +1,19 @@
-// The top of a session's page: its goal and the one summary it shows, the same way for every
-// session.
-import type { ActivityFacts, Item, WorkRecord } from '@shared/types';
+// The top of a session's page: its goal and the one summary it shows, the criteria with how each
+// was met, the evidence and the files it names, the same way for every session.
+import { criterionProof } from '@shared/record-view';
+import type {
+  ActivityFacts,
+  CriterionRecord,
+  DiffFile,
+  DiffResponse,
+  Item,
+  WorkRecord,
+} from '@shared/types';
+import { repositoriesOf } from './diff';
+import { CHECK_LABEL, MET_WITHOUT_CHECK } from './glossary-checks';
+import { humanActionWords } from './owners-word';
 import { plainText } from './timeline';
+import { labelOf } from './verified';
 
 /** Where the summary came from: the session's own words, Claude Code's recap, its report, the ask. */
 export type SummarySource = 'session' | 'recap' | 'report' | 'prompt';
@@ -82,14 +94,62 @@ export function overviewGoal(records: readonly WorkRecord[]): string | null {
   return newest?.text.trim() || null;
 }
 
-/**
- * The proof the answer block shows beside the summary: the newest video, else the newest picture;
- * null when the session published neither.
- */
-export function heroProof(items: readonly Item[]): Item | null {
+/** How many tiles of evidence the answer block shows. */
+const TILES = 4;
+
+/** The evidence the answer block shows: the newest video first, then the newest pictures. */
+export function proofTiles(items: readonly Item[], max = TILES): Item[] {
   const newest = (kind: Item['kind']) =>
-    items
-      .filter((i) => i.kind === kind)
-      .reduce<Item | null>((best, i) => (!best || i.createdAt > best.createdAt ? i : best), null);
-  return newest('video') ?? newest('image');
+    items.filter((i) => i.kind === kind).sort((a, b) => b.createdAt - a.createdAt);
+  const [video, ...videos] = newest('video');
+  return [...(video ? [video] : []), ...newest('image'), ...videos].slice(0, max);
+}
+
+/** An acceptance criterion as a line: whether it is met, and how that was confirmed. */
+export interface CriterionLine {
+  id: string;
+  text: string;
+  state: 'met' | 'failed' | 'open';
+  how: string | null;
+}
+
+/** The criteria that still stand, in the order they were set. `linked`: checks could name them. */
+export function criterionLines(records: readonly WorkRecord[], linked: boolean): CriterionLine[] {
+  return records
+    .filter((r): r is CriterionRecord => r.kind === 'criterion' && r.state !== 'dropped')
+    .map((r) => ({
+      id: r.id,
+      text: r.text,
+      state: r.state === 'met' ? 'met' : r.state === 'failed' ? 'failed' : 'open',
+      how: r.state === 'met' ? howMet(r, records, linked) : null,
+    }));
+}
+
+function howMet(
+  record: CriterionRecord,
+  records: readonly WorkRecord[],
+  linked: boolean,
+): string | null {
+  const proof = criterionProof(record, records);
+  if (proof?.by === 'check') return `${CHECK_LABEL[labelOf(proof.check)]}: ${proof.check.text}`;
+  if (proof?.by === 'owner') return `${humanActionWords(proof.record)}: ${proof.record.text}`;
+  if (proof?.by === 'reason') return `${MET_WITHOUT_CHECK}: ${proof.why}`;
+  return proof?.by === 'none' && linked ? MET_WITHOUT_CHECK : null;
+}
+
+/** How many changed files the answer block names. */
+const FILES = 5;
+
+/** The files a session changed, across repositories, the most changed first, and how many more. */
+export function changedFiles(
+  diff: DiffResponse | undefined,
+  max = FILES,
+): { files: DiffFile[]; more: number } {
+  if (!diff) return { files: [], more: 0 };
+  const lines = (f: DiffFile) => (f.added ?? 0) + (f.removed ?? 0);
+  const all = repositoriesOf(diff)
+    .filter((r) => r.state === 'ready')
+    .flatMap((r) => r.files)
+    .sort((a, b) => lines(b) - lines(a) || a.path.localeCompare(b.path));
+  return { files: all.slice(0, max), more: Math.max(0, all.length - max) };
 }

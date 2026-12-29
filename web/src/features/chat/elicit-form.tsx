@@ -142,7 +142,7 @@ function JsonField({
       {schema && (
         <figure className="grid min-w-0 gap-1">
           <figcaption className="text-muted-foreground text-xs">{WORDS.schema}</figcaption>
-          <pre className="max-h-40 min-w-0 overflow-auto whitespace-pre-wrap rounded-lg bg-card px-2.5 py-2 font-mono text-[0.75rem] leading-[1.45] [overflow-wrap:anywhere]">
+          <pre className="max-h-40 min-w-0 overflow-auto whitespace-pre-wrap rounded-lg bg-card px-2.5 py-2 font-mono text-xs leading-[1.5] [overflow-wrap:anywhere]">
             {schema}
           </pre>
         </figure>
@@ -157,7 +157,7 @@ function JsonField({
         aria-invalid={wrong ? true : undefined}
         aria-describedby={wrong ? `${id}-wrong` : undefined}
         onChange={(event) => onType(event.target.value)}
-        className="min-h-16 bg-card font-mono text-[0.75rem]"
+        className="min-h-16 bg-card font-mono text-xs"
       />
       {wrong && (
         <p id={`${id}-wrong`} className="text-destructive text-xs">

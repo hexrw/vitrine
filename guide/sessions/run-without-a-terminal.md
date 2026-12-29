@@ -29,13 +29,13 @@ If it cannot start, the line under **Runs in** says why, for the folder before y
 
 The other start options are the same as for a terminal. Bypass permissions is greyed out.
 
-An icon named "Runs through the Agent SDK" marks it on the board, and in the list while nothing more pressing stands on its row, and its page says "Runs in: The Agent SDK" under its folder. To list only these sessions, press **Filters** and choose **Without a terminal**.
+An icon named "Runs through the Agent SDK" marks it on the board, its row in the list says it on hover, and its page says "Runs in: The Agent SDK" under its folder. To list only these sessions, open **View** over the list, then **Filters**, and choose **Without a terminal**.
 
 ## What is different
 
 - There is no **Terminal** view. **Show the terminal** is greyed out in the menus, and T shows what the session runs in instead.
 - **Remove terminal** in its menu is **End and take off the list**: it ends the session and deletes its record in Vitrine. Claude's transcript stays.
-- While Claude works, **Send** has your message wait its turn. **Send now** (⌥Enter; on a phone, under the + button) interrupts Claude, which reads the message at once.
+- While Claude works, **Send** has your message wait its turn. **Send now** (⌥Enter on a Mac, Alt+Enter elsewhere; on a phone, under the + button) interrupts Claude, which reads the message at once.
 - Messages that wait show above the box. **Withdraw** takes one back into the box, unless Claude has read it already. Sometimes only their number shows.
 - Cards wait for you without a time limit, except an MCP server's question (below). When several wait, the card says "1 of 3" and the next one follows your answer.
 - Errors, retries and plan limits show as lines in the conversation.

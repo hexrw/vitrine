@@ -150,8 +150,8 @@ function tokens(selector: string): Record<string, string> {
 }
 
 describe('every accent holds its contrast in light and dark', () => {
-  const light = { ...tokens(':root'), page: '#f2f2f7', card: '#ffffff' };
-  const dark = { ...tokens(':root.dark'), page: '#000000', card: '#1c1c1e' };
+  const light = tokens(':root');
+  const dark = tokens(':root.dark');
   const accents = SETTINGS.find((s) => s.key === 'accent');
   const values = accents?.type === 'choice' ? accents.options.map((o) => o.value) : [];
 
@@ -161,22 +161,24 @@ describe('every accent holds its contrast in light and dark', () => {
       ['.dark', dark],
     ] as const) {
       const own = accent === 'blue' ? {} : tokens(`:root${scheme}[data-accent="${accent}"]`);
-      // Spreading the scheme's page and card colours drops the index signature: keep it typed.
       const t: Record<string, string> = { ...base, ...own };
       const at = (name: string) => t[name] ?? '';
-      const white = hex('#ffffff');
-      const page = hex(base.page);
-      const card = hex(base.card);
-      // White text on a filled button.
-      expect(contrast(white, hex(at('--primary')))).toBeGreaterThanOrEqual(4.5);
-      // The chosen row's label on its tint, over a card.
-      expect(contrast(hex(at('--tint-ink')), rgba(at('--tint'), card))).toBeGreaterThanOrEqual(4.5);
-      // Links on the page and on a card.
-      expect(contrast(hex(at('--link')), page)).toBeGreaterThanOrEqual(4.5);
-      expect(contrast(hex(at('--link')), card)).toBeGreaterThanOrEqual(4.5);
-      // The focus ring, drawn at full strength, against the page and a card.
-      expect(contrast(hex(at('--ring')), page)).toBeGreaterThanOrEqual(3);
-      expect(contrast(hex(at('--ring')), card)).toBeGreaterThanOrEqual(3);
+      // A filled button is ink on every accent: the accent is for links, focus and a selection.
+      expect(own).not.toHaveProperty('--primary');
+      const label = contrast(hex(at('--primary-foreground')), hex(at('--primary')));
+      expect(label).toBeGreaterThanOrEqual(7);
+      // The three surfaces: the frame, the page (a card is its colour), what floats.
+      for (const surface of ['--glass', '--background', '--card', '--glass-thick']) {
+        const ground = hex(at(surface));
+        // A selection's label on its tint.
+        const chosen = contrast(hex(at('--tint-ink')), rgba(at('--tint'), ground));
+        expect(chosen, `selection on ${surface}`).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(hex(at('--link')), ground), `link on ${surface}`).toBeGreaterThanOrEqual(
+          4.5,
+        );
+        // The focus ring, drawn at full strength.
+        expect(contrast(hex(at('--ring')), ground), `ring on ${surface}`).toBeGreaterThanOrEqual(3);
+      }
     }
   });
 });
@@ -195,11 +197,10 @@ describe('link-style buttons hold 4.5:1 in light and dark', () => {
   const accents = SETTINGS.find((s) => s.key === 'accent');
   const values = accents?.type === 'choice' ? accents.options.map((o) => o.value) : [];
   test.each(values)('%s: on every surface one sits on', (accent) => {
-    for (const [scheme, page, card] of [
-      ['', '#f2f2f7', '#ffffff'],
-      ['.dark', '#000000', '#1c1c1e'],
-    ] as const) {
+    for (const scheme of ['', '.dark'] as const) {
       const base = tokens(`:root${scheme}`);
+      const page = base['--background'] ?? '';
+      const card = base['--card'] ?? '';
       const own = accent === 'blue' ? {} : tokens(`:root${scheme}[data-accent="${accent}"]`);
       const t: Record<string, string> = { ...base, ...own };
       const at = (name: string) => t[name] ?? '';

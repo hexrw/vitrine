@@ -8,22 +8,13 @@
 // private text and are shown as text only, never as HTML.
 import type { CallAgent, ToolCall } from '@shared/types';
 import { Link } from '@tanstack/react-router';
-import {
-  Bot,
-  Check,
-  ChevronRight,
-  CircleSlash,
-  FoldVertical,
-  MessagesSquare,
-  ShieldCheck,
-  X,
-} from 'lucide-react';
+import { Bot, ChevronRight, FoldVertical, MessagesSquare, ShieldCheck } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { imageUrl, useSessionCalls } from '@/api/calls';
 import { OutLink } from '@/components/out-link';
+import { type Shape, StateShape } from '@/components/state-shape';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Spinner } from '@/components/ui/spinner';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { InlineError } from '@/features/errors/error-box';
 import {
@@ -61,25 +52,18 @@ function useTick(on: boolean): number {
 const clock = (ms: number | null) =>
   ms === null ? '' : formatClock(ms, { twoDigitHour: true, seconds: true });
 
+const CALL_SHAPE: Record<ToolCall['state'], Shape> = {
+  running: 'working',
+  done: 'done',
+  failed: 'failed',
+  stopped: 'asleep',
+};
+
 function StateMark({ call }: { call: ToolCall }) {
   const label = CALL_STATE[call.state];
-  const mark =
-    call.state === 'running' ? (
-      <Spinner aria-hidden="true" role="presentation" className="size-3.5 text-mark-busy" />
-    ) : call.state === 'done' ? (
-      <Check aria-hidden="true" className="size-3.5 text-muted-foreground" />
-    ) : call.state === 'failed' ? (
-      <X aria-hidden="true" className="size-3.5 text-destructive" />
-    ) : (
-      <CircleSlash aria-hidden="true" className="size-3.5 text-muted-foreground" />
-    );
   return (
-    <span
-      data-call-state={call.state}
-      className="grid size-4 shrink-0 place-items-center"
-      title={label}
-    >
-      {mark}
+    <span data-call-state={call.state} className="grid w-4 shrink-0 place-items-center">
+      <StateShape shape={CALL_SHAPE[call.state]} label={label} />
       <span className="sr-only">{label}</span>
     </span>
   );
@@ -90,7 +74,7 @@ function TextBlock({ label, text }: { label: string; text: string }) {
   return (
     <div className="grid min-w-0 gap-1">
       <p className="text-muted-foreground text-xs">{label}</p>
-      <pre className="max-h-48 min-w-0 overflow-auto whitespace-pre-wrap rounded-lg bg-fill px-2.5 py-2 font-mono text-[0.71875rem] leading-[1.45] [overflow-wrap:anywhere]">
+      <pre className="max-h-48 min-w-0 overflow-auto whitespace-pre-wrap rounded-md border bg-(--code-bg) px-2.5 py-1.5 font-mono text-xs leading-[1.5] [overflow-wrap:anywhere]">
         {text}
       </pre>
     </div>
@@ -125,7 +109,7 @@ function Thumb({
       aria-label={PANEL.openCapture(what)}
       title={capture.label}
       className={cn(
-        'group/thumb relative block overflow-hidden rounded-lg bg-fill outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+        'group/thumb relative block overflow-hidden rounded-lg bg-fill outline-none focus-visible:ring-2 focus-visible:ring-ring',
         className,
       )}
     >
@@ -177,7 +161,7 @@ function CallRow({
         aria-expanded={open}
         onClick={onToggle}
         title={`${full}${call.at ? ` · ${clock(call.at)}` : ''}`}
-        className="flex w-full min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[0.8125rem] leading-5 outline-none hover:bg-fill/60 focus-visible:ring-2 focus-visible:ring-ring/50 aria-expanded:bg-fill/60"
+        className="flex min-h-6 w-full min-w-0 items-center gap-2 rounded-sm px-2 text-left text-sm outline-none pointer-coarse:min-h-11 hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring aria-expanded:bg-fill"
       >
         <StateMark call={call} />
         <span className="min-w-0 flex-1 truncate">
@@ -186,7 +170,7 @@ function CallRow({
             <>
               {' '}
               {line.code ? (
-                <code className="font-mono text-[0.75rem] text-muted-foreground">{what}</code>
+                <code className="font-mono text-xs">{what}</code>
               ) : (
                 <span className="text-muted-foreground">{what}</span>
               )}
@@ -198,16 +182,7 @@ function CallRow({
             {PANEL.images(call.images)}
           </span>
         )}
-        {time && (
-          <span
-            className={cn(
-              'shrink-0 text-xs tabular-nums',
-              call.state === 'running' ? 'font-medium text-mark-busy' : 'text-muted-foreground',
-            )}
-          >
-            {time}
-          </span>
-        )}
+        {time && <span className="fact shrink-0">{time}</span>}
       </button>
       {open && (
         <div className="grid min-w-0 gap-2 pt-1 pr-1 pb-3 pl-8">
@@ -245,8 +220,8 @@ function CompactRow({ entry }: { entry: CompactEntry }) {
       <div
         title={[entry.title, entry.detail, clock(entry.at)].filter(Boolean).join(' · ')}
         className={cn(
-          'flex min-w-0 items-center gap-2 rounded-lg px-2 text-[0.8125rem] leading-5',
-          quiet ? 'py-1 text-muted-foreground text-xs' : 'py-1.5',
+          'flex min-h-6 min-w-0 items-center gap-2 px-2 text-sm',
+          quiet && 'text-muted-foreground text-xs',
         )}
       >
         <span aria-hidden="true" className="grid size-4 shrink-0 place-items-center">
@@ -277,7 +252,7 @@ function CompactRow({ entry }: { entry: CompactEntry }) {
         <span className="min-w-0 flex-1 truncate">
           <span
             className={cn(
-              entry.kind === 'compaction' && 'font-medium',
+              entry.kind === 'compaction' && 'font-semibold',
               entry.failed && 'text-destructive',
             )}
           >
@@ -304,9 +279,7 @@ function CompactRow({ entry }: { entry: CompactEntry }) {
             {SENT.open}
           </Link>
         )}
-        <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
-          {clock(entry.at).slice(0, 5)}
-        </span>
+        <span className="fact shrink-0">{clock(entry.at).slice(0, 5)}</span>
       </div>
     </li>
   );
@@ -349,7 +322,7 @@ function CallList({
     />
   );
   return (
-    <ol aria-label={PANEL.calls} className="grid min-w-0 gap-px">
+    <ol aria-label={PANEL.calls} className="grid min-w-0">
       {interleave(nodes, (n) => n.call?.at ?? n.at, entries).map(({ node, entry }) => {
         if (entry) return <CompactRow key={entry.key} entry={entry} />;
         if (!node.agent) return node.call ? row(node.call) : null;
@@ -357,17 +330,14 @@ function CallList({
         const running = node.call?.state === 'running';
         const shown = !(folded.get(key) ?? !running);
         const sub = node.children.length > 0 && (
-          <div className="grid min-w-0 gap-px">
+          <div className="grid min-w-0">
             <button
               type="button"
               aria-expanded={shown}
               onClick={() => setFolded(new Map(folded).set(key, shown))}
-              className="flex items-center gap-1 rounded-md py-0.5 pl-7 text-left text-muted-foreground text-xs outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+              className="flex items-center gap-1 rounded-md py-0.5 pl-7 text-left text-muted-foreground text-xs outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <ChevronRight
-                aria-hidden="true"
-                className={cn('size-3 transition-transform', shown && 'rotate-90')}
-              />
+              <ChevronRight aria-hidden="true" className={cn('size-3', shown && 'rotate-90')} />
               {PANEL.callCount(node.children.length)}
               {node.agent.type ? ` · ${node.agent.type}` : ''}
             </button>
@@ -400,7 +370,7 @@ function CallList({
         }
         return (
           <li key={key} className="min-w-0">
-            <p className="truncate px-2 py-1.5 text-[0.8125rem] text-muted-foreground">
+            <p className="truncate px-2 py-1.5 text-sm text-muted-foreground">
               {PANEL.subagent}: {node.agent.description ?? node.agent.id}
             </p>
             {sub}
@@ -427,7 +397,7 @@ function Browser({
     <div className="grid min-w-0 gap-4 px-1">
       {view.captures.length > 0 && (
         <section aria-label={PANEL.captures} className="grid gap-1.5">
-          <h3 className="px-1 font-medium text-muted-foreground text-xs">{PANEL.captures}</h3>
+          <h3 className="px-1 font-semibold text-muted-foreground text-xs">{PANEL.captures}</h3>
           <div className="grid grid-cols-2 gap-1.5">
             {view.captures.slice(0, 24).map((capture, i) => (
               <Thumb
@@ -444,13 +414,10 @@ function Browser({
       )}
       {view.pages.length > 0 && (
         <section aria-label={PANEL.pages} className="grid gap-0.5">
-          <h3 className="px-1 font-medium text-muted-foreground text-xs">{PANEL.pages}</h3>
+          <h3 className="px-1 font-semibold text-muted-foreground text-xs">{PANEL.pages}</h3>
           <ul className="grid min-w-0">
             {view.pages.map((page) => (
-              <li
-                key={page.url}
-                className="flex min-w-0 items-baseline gap-2 px-1 py-1 text-[0.8125rem]"
-              >
+              <li key={page.url} className="flex min-w-0 items-baseline gap-2 px-1 py-1 text-sm">
                 {isHttpUrl(page.url) ? (
                   <OutLink url={page.url} title={page.url} className="flex min-w-0 flex-1 gap-1">
                     <span className="truncate">{shortUrl(page.url)}</span>
@@ -470,13 +437,10 @@ function Browser({
       )}
       {view.steps.length > 0 && (
         <section aria-label={PANEL.steps} className="grid gap-0.5">
-          <h3 className="px-1 font-medium text-muted-foreground text-xs">{PANEL.steps}</h3>
+          <h3 className="px-1 font-semibold text-muted-foreground text-xs">{PANEL.steps}</h3>
           <ol className="grid min-w-0">
             {view.steps.slice(0, 200).map((step) => (
-              <li
-                key={step.id}
-                className="flex min-w-0 items-center gap-2 px-1 py-1 text-[0.8125rem]"
-              >
+              <li key={step.id} className="flex min-w-0 items-center gap-2 px-1 py-1 text-sm">
                 <StateMark call={step.call} />
                 <span title={step.words} className="min-w-0 flex-1 truncate">
                   {step.words}
@@ -616,12 +580,12 @@ export default function ActivityPanel({
       <div data-activity-panel="" className={cn('grid min-w-0 gap-4', className)}>
         {stateSection}
         <section aria-label={PANEL.calls} className="grid min-w-0 gap-1">
-          <h3 className="font-medium text-sm">{PANEL.calls}</h3>
+          <h3 className="font-semibold text-sm">{PANEL.calls}</h3>
           <div className="max-h-[28rem] min-w-0 overflow-y-auto overflow-x-hidden">{calls}</div>
         </section>
         {browserCount > 0 && browserPart && (
           <section aria-label={PANEL.browser} className="grid min-w-0 gap-1">
-            <h3 className="font-medium text-sm">{PANEL.browser}</h3>
+            <h3 className="font-semibold text-sm">{PANEL.browser}</h3>
             {browserPart}
           </section>
         )}

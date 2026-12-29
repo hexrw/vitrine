@@ -28,7 +28,12 @@ export function UninstallRow({ query = '' }: { query?: string }) {
       query={query}
     >
       <span data-uninstall="" className="shrink-0">
-        <Button variant="outline" size="sm" onClick={copy}>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={copy}
+          className="border-destructive text-destructive hover:text-destructive"
+        >
           <Copy aria-hidden="true" />
           {HOOKS.copy}
         </Button>

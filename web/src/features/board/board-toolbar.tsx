@@ -42,7 +42,7 @@ import { ProjectPicker } from './project-picker';
  * A segmented control: equal segments in a grey track, the chosen one under a sliding thumb
  * (app.css). Its segments are 26 px in the track's 3 px, so it is 32 px as every control here.
  */
-const SEGMENTED = 'segmented grid auto-cols-fr grid-flow-col';
+const SEGMENTED = 'segmented grid h-8 auto-cols-fr grid-flow-col';
 
 // The form inside loads when the pointer or focus comes to the button, not with the board.
 const loadForm = () => import('./view-options');
@@ -149,7 +149,7 @@ export function BoardToolbar({
     <div className={cn('relative', phone ? 'min-w-0 flex-1' : 'w-full max-sm:order-first sm:w-64')}>
       <Search
         aria-hidden="true"
-        className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground"
+        className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
       />
       <Input
         ref={inputRef}
@@ -157,7 +157,7 @@ export function BoardToolbar({
         aria-label="Find a session"
         placeholder="Find a session"
         aria-keyshortcuts="/"
-        className="h-8 rounded-full border-transparent bg-fill pl-10 focus-visible:bg-card phone:h-11"
+        className="h-7 pl-9 phone:h-11"
         value={text}
         onChange={(event) => {
           setText(event.target.value);
@@ -205,7 +205,7 @@ export function BoardToolbar({
             aria-label={FILTERS.count(on)}
             aria-haspopup="dialog"
             aria-expanded={sheet === 'open'}
-            className={cn('h-11 shrink-0 bg-fill px-4', on > 0 && 'bg-tint text-tint-ink')}
+            className={cn('h-11 shrink-0 bg-fill px-4', on > 0 && 'bg-fill-strong font-semibold')}
             onPointerDown={() => void loadSheet()}
             onClick={() => setSheet('open')}
           >
@@ -262,10 +262,10 @@ export function BoardToolbar({
           }}
           className={SEGMENTED}
         >
-          <ToggleGroupItem value="tickets" className="h-6.5 px-3.5">
+          <ToggleGroupItem value="tickets" className="h-full px-3.5">
             {GROUP_LABEL.tickets}
           </ToggleGroupItem>
-          <ToggleGroupItem value="sessions" className="h-6.5 px-3.5">
+          <ToggleGroupItem value="sessions" className="h-full px-3.5">
             {GROUP_LABEL.sessions}
           </ToggleGroupItem>
         </ToggleGroup>
@@ -278,7 +278,7 @@ export function BoardToolbar({
         <Toggle
           pressed={search.unread ?? false}
           onPressedChange={(pressed) => onChange({ unread: pressed })}
-          className="chip h-8 bg-fill px-3"
+          className="chip h-7 bg-fill px-3 phone:h-8"
         >
           <CircleDot aria-hidden="true" />
           {BOARD_FILTER.unread}
@@ -308,7 +308,7 @@ export function BoardToolbar({
                 <ToggleGroupItem
                   value="board"
                   aria-label={LAYOUT_LABEL.board}
-                  className="h-6.5 px-3"
+                  className="h-full px-3"
                 >
                   <LayoutGrid aria-hidden="true" />
                 </ToggleGroupItem>
@@ -320,7 +320,7 @@ export function BoardToolbar({
                 <ToggleGroupItem
                   value="columns"
                   aria-label={LAYOUT_LABEL.columns}
-                  className="h-6.5 px-3"
+                  className="h-full px-3"
                 >
                   <Columns3 aria-hidden="true" />
                 </ToggleGroupItem>
@@ -329,7 +329,11 @@ export function BoardToolbar({
             </Tooltip>
             <Tooltip>
               <TooltipTrigger asChild>
-                <ToggleGroupItem value="list" aria-label={LAYOUT_LABEL.list} className="h-6.5 px-3">
+                <ToggleGroupItem
+                  value="list"
+                  aria-label={LAYOUT_LABEL.list}
+                  className="h-full px-3"
+                >
                   <List aria-hidden="true" />
                 </ToggleGroupItem>
               </TooltipTrigger>

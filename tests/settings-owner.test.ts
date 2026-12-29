@@ -103,6 +103,8 @@ describe('vitrine settings', () => {
     ['autoAccept', 'everything'],
     ['autoAcceptWaitSeconds', '0'],
     ['inboxMuted', 'session-sent'],
+    ['inboxQuiet', 'session-sent'],
+    ['inboxMutedSessions', 'another-session'],
     ['askSpendUsd', '50'],
     ['sdkSessions', 'true'],
     ['masterConfirm', 'auto'],

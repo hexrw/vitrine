@@ -1,19 +1,11 @@
 // The Sessions page's home pane, shown while no session is open (features/terminal/home-pane.tsx):
-// its sentence, what needs the owner and the pictures and videos made since the owner last looked.
+// what needs the owner, what works, and the pictures and videos made since the owner last looked.
 import { NEEDS_YOU, SESSIONS_PAGE } from './glossary';
-
-/** "9 new pictures", "1 new video", "9 new pictures and videos". */
-function media(images: number, videos: number): string {
-  const n = images + videos;
-  if (videos === 0) return `${n} new ${n === 1 ? 'picture' : 'pictures'}`;
-  if (images === 0) return `${n} new ${n === 1 ? 'video' : 'videos'}`;
-  return `${n} new pictures and videos`;
-}
 
 export const HOME = {
   title: SESSIONS_PAGE,
   needsYou: NEEDS_YOU,
-  /** What each line waits for, before its own words (the question, the command, the note). */
+  /** What a line waits for, before its own words where those do not say it. */
   waits: {
     permission: 'Permission',
     question: 'Question',
@@ -31,37 +23,29 @@ export const HOME = {
   details: 'Details',
   hide: 'Hide',
   open: 'Open',
+  /** To work that waits for a check: its checks, on its session's page. */
+  checks: 'Checks',
   /** The action, named for a screen reader: "Answer: Keep the old endpoint?". */
   actionOn: (action: string, what: string) => `${action}: ${what}`,
   nothingWaits: 'Nothing waits on you.',
-  /** A list's sessions past the first few. */
-  showAll: (n: number) => `Show all (${n})`,
+  /** A list's lines, or the tiles, past the first few. */
+  showAll: (n: number) => `Show all ${n}`,
   showFewer: 'Show fewer',
-  /** Beside it: what works now, and what stopped or came due without asking anything. */
+  /** Under it: what works now, and what stopped or came due without asking anything. */
   workingNow: 'Working now',
   stoppedOrDue: 'Stopped or due',
-  /** The sentence's parts, each left out when its count is zero. */
-  needs: (n: number) => `${n} ${n === 1 ? 'needs' : 'need'} you.`,
-  working: (n: number) => `${n} working.`,
-  /** `at`: when the owner last looked; null when this browser never marked it (the last day). */
-  fresh: (images: number, videos: number, at: string | null) =>
-    at
-      ? `${media(images, videos)} since you last looked, at ${at}.`
-      : `${media(images, videos)} in the last day.`,
-  /** Every count zero. */
-  quiet: 'Nothing needs you, nothing is working and nothing is new since you last looked.',
   openTodo: 'Open To do',
-  /** How many and from how many sessions, beside a heading. */
-  countFrom: (n: number, sessions: number) =>
-    `${n} from ${sessions} ${sessions === 1 ? 'session' : 'sessions'}`,
   /** The wall's heading, its one line when empty and the way to everything else. */
   newSince: 'New since you last looked',
+  /** The same before the owner ever looked: the last day's. */
+  newDay: 'New in the last day',
+  /** When the owner last looked, beside it. */
+  since: (at: string) => `since ${at}`,
   wallEmpty: 'Nothing new since you last looked.',
   everything: 'Everything they produced',
   /** Moves the since-mark to now: the wall empties. */
   markAllSeen: 'Mark all seen',
   markedSeen: 'Marked all seen',
-  showMore: (n: number) => `Show ${n} more`,
   /** Claude Code's own dialog: what happens while nobody answers it. */
   dialogWaits: 'If nobody answers: the session keeps waiting.',
   /** An open question's default, under its answer box. */

@@ -20,6 +20,7 @@ export function archivedWhyWords(
   }
   if (s.archivedWhy === 'gone') return ARCHIVED.by.gone;
   if (s.archivedWhy === 'self') return ARCHIVED.by.self;
+  if (s.archivedWhy === 'routine') return ARCHIVED.by.routine;
   // The owner's by its reason: another session's command did it, when its send says so.
   if (s.archivedFrom) {
     const { title } = s.archivedFrom;

@@ -139,7 +139,7 @@ export function SkillSwitchControl({
 export function SwitchFact({ sw, plugin }: { sw: SkillSwitch; plugin: string | null }) {
   return (
     <span className="grid grid-cols-[minmax(0,1fr)] gap-0.5">
-      <code className="min-w-0 break-all font-mono text-[0.78125rem] leading-6">{sw.file}</code>
+      <code className="min-w-0 break-all font-mono text-xs leading-6">{sw.file}</code>
       <span className="text-muted-foreground">
         {SKILLS.switchKey(sw.key, sw.kind === 'plugin' ? 'enabledPlugins' : 'skillOverrides')}
       </span>
@@ -240,7 +240,7 @@ function PathLine({ label, path }: { label: string; path: string }) {
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-0.5 sm:grid-cols-[3rem_minmax(0,1fr)] sm:gap-3">
       <dt className="text-muted-foreground text-sm">{label}</dt>
-      <dd className="min-w-0 break-all font-mono text-[0.78125rem] leading-5">{path}</dd>
+      <dd className="min-w-0 break-all font-mono text-xs leading-5">{path}</dd>
     </div>
   );
 }
@@ -328,7 +328,7 @@ export function SkillMoveDialog({
         </AlertDialogHeader>
         <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
           <div className="grid gap-1.5">
-            <span id="skill-destination" className="font-medium text-sm">
+            <span id="skill-destination" className="font-semibold text-sm">
               {SKILLS.destination}
             </span>
             <Select
@@ -355,7 +355,7 @@ export function SkillMoveDialog({
           </div>
           {chosen && chosen.key !== 'personal' && chosen.checkouts.length > 1 && (
             <div className="grid gap-1.5">
-              <span id="skill-checkout" className="font-medium text-sm">
+              <span id="skill-checkout" className="font-semibold text-sm">
                 {SKILLS.checkout}
               </span>
               <Select value={String(checkout)} onValueChange={(v) => setCheckout(Number(v))}>
@@ -421,16 +421,13 @@ function PlanBox({
     );
   }
   return (
-    <div
-      data-skill-plan=""
-      className="grid grid-cols-[minmax(0,1fr)] gap-2 rounded-xl bg-fill/70 p-3"
-    >
+    <div data-skill-plan="" className="grid grid-cols-[minmax(0,1fr)] gap-2 rounded-md bg-fill p-3">
       <dl className="grid grid-cols-[minmax(0,1fr)] gap-1.5">
         <PathLine label={SKILLS.fromPath} path={plan.from} />
         {plan.to && <PathLine label={SKILLS.toPath} path={plan.to} />}
       </dl>
       {plan.refusal ? (
-        <p role="alert" className="font-medium text-sm">
+        <p role="alert" className="font-semibold text-sm">
           {SKILLS.refused}: {REFUSAL[plan.refusal]}
         </p>
       ) : (

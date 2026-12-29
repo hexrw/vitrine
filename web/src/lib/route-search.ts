@@ -34,23 +34,44 @@ export function parseFindSearch(raw: Record<string, unknown>): FindSearch {
   return search;
 }
 
-/** The Inbox's address (lib/inbox.ts filters by it): only unread, one kind, at least a severity. */
+/**
+ * The Inbox's address (lib/inbox.ts filters by it): only unread or those dismissed, what holds some
+ * words, one kind, at least a severity.
+ */
 export interface InboxSearch {
-  show?: 'unread';
+  show?: 'unread' | 'dismissed';
+  /** The search field's words; the server is asked from two characters on. */
+  q?: string;
   kind?: string;
   severity?: 'notice' | 'warning';
+  /** One session's notices, by its Claude session id. */
+  session?: string;
+  /** A heading per session instead of per day. */
+  group?: 'session';
+  /** The notice whose page shows (on a phone); beside the list, the one it starts on. */
+  open?: string;
 }
 
 const INBOX_KIND = /^[a-z][a-z-]{0,31}$/;
+/** What the server takes (GET /api/inbox). */
+const INBOX_WORDS_MAX = 100;
+const INBOX_ID = /^[\w:-]{1,64}$/;
 
 /** The Inbox route's validateSearch: what it does not know is left out. */
 export function parseInboxSearch(search: Record<string, unknown>): InboxSearch {
   const out: InboxSearch = {};
-  if (search.show === 'unread') out.show = 'unread';
+  if (search.show === 'unread' || search.show === 'dismissed') out.show = search.show;
+  const q = typeof search.q === 'number' ? String(search.q) : search.q;
+  if (typeof q === 'string' && q.trim()) out.q = q.trim().slice(0, INBOX_WORDS_MAX);
   if (typeof search.kind === 'string' && INBOX_KIND.test(search.kind)) out.kind = search.kind;
   if (search.severity === 'notice' || search.severity === 'warning') {
     out.severity = search.severity;
   }
+  if (typeof search.session === 'string' && INBOX_ID.test(search.session)) {
+    out.session = search.session;
+  }
+  if (search.group === 'session') out.group = 'session';
+  if (typeof search.open === 'string' && INBOX_ID.test(search.open)) out.open = search.open;
   return out;
 }
 
@@ -233,24 +254,27 @@ export function parseTerminalsSearch(raw: Record<string, unknown>): TerminalsSea
 }
 
 export interface TodoSearch {
-  /** closed: what was closed or expired, until it goes for good. */
-  view?: 'open' | 'closed';
+  /** later: what was put off; closed: what was closed or expired, until it goes for good. */
+  view?: 'open' | 'later' | 'closed';
   /** What kind of item: manual, comment, message, review, provide, question. */
   kind?: string;
   /** How the list is grouped, where it is not the view's own way (lib/todo.ts defaultGroup). */
   group?: 'session' | 'none' | 'project' | 'ticket';
+  /** The line whose detail shows: on a phone the detail is a page of its own, so Back leaves it. */
+  item?: string;
 }
 
 const TODO_KINDS = ['manual', 'comment', 'message', 'review', 'provide', 'question'];
 const TODO_GROUPS_NAMED = ['session', 'none', 'project', 'ticket'] as const;
 
-/** The To do page's address: the closed view, a kind, a grouping; anything else is dropped. */
+/** The To do page's address: a view, a kind, a grouping, the open line; anything else is dropped. */
 export function parseTodoSearch(raw: Record<string, unknown>): TodoSearch {
   const out: TodoSearch = {};
-  if (raw.view === 'closed') out.view = 'closed';
+  if (raw.view === 'later' || raw.view === 'closed') out.view = raw.view;
   if (typeof raw.kind === 'string' && TODO_KINDS.includes(raw.kind)) out.kind = raw.kind;
   const group = TODO_GROUPS_NAMED.find((g) => g === raw.group);
   if (group) out.group = group;
+  if (typeof raw.item === 'string' && /^[\w:.-]{1,200}$/.test(raw.item)) out.item = raw.item;
   return out;
 }
 
@@ -272,7 +296,9 @@ export function parseCalendarSearch(raw: Record<string, unknown>): CalendarSearc
 export interface RoutinesSearch {
   /** Open the New routine dialog (the palette's "New routine"). */
   new?: true;
-  /** The routine whose runs the side sheet shows. */
+  /** With `new`: the Claude session it is filled in from (a session's menu). */
+  from?: string;
+  /** The routine whose detail, with its runs, shows. */
   runs?: string;
 }
 
@@ -295,11 +321,14 @@ export function parseVaultSearch(raw: Record<string, unknown>): VaultSearch {
   };
 }
 
-/** The Routines page's address: New routine open, or one routine's runs. */
+/** The Routines page's address: New routine open, by itself or from a session, or one routine. */
 export function parseRoutinesSearch(raw: Record<string, unknown>): RoutinesSearch {
   const runs = text(raw.runs, /^r-[0-9a-f]{8}$/, 10);
+  const isNew = raw.new === true || raw.new === 'true' || raw.new === '1';
+  const from = isNew ? text(raw.from, /^[A-Za-z0-9-]{6,80}$/, 80) : undefined;
   return {
-    ...(raw.new === true || raw.new === 'true' || raw.new === '1' ? { new: true as const } : {}),
+    ...(isNew ? { new: true as const } : {}),
+    ...(from ? { from } : {}),
     ...(runs ? { runs } : {}),
   };
 }

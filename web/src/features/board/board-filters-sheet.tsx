@@ -77,7 +77,7 @@ export default function BoardFiltersSheet({
             ))}
           </div>
           <div className="grid gap-2">
-            <p className="font-medium text-sm">{BOARD_FILTER.project}</p>
+            <p className="font-semibold text-sm">{BOARD_FILTER.project}</p>
             <ProjectPicker
               projects={projects}
               value={project}
@@ -87,7 +87,7 @@ export default function BoardFiltersSheet({
             />
           </div>
           <div className="grid gap-2">
-            <p className="font-medium text-sm">{GROUP_BY}</p>
+            <p className="font-semibold text-sm">{GROUP_BY}</p>
             <ToggleGroup
               type="single"
               aria-label={GROUP_BY}
@@ -108,7 +108,7 @@ export default function BoardFiltersSheet({
             </ToggleGroup>
           </div>
           <div className="grid gap-2">
-            <p className="font-medium text-sm">{BOARD_FILTER.layout}</p>
+            <p className="font-semibold text-sm">{BOARD_FILTER.layout}</p>
             <ToggleGroup
               type="single"
               aria-label={BOARD_FILTER.layout}

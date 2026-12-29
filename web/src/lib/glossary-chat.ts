@@ -5,7 +5,7 @@
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-/** A tool call by its kind, one and several (ChatTool), in a folded run's line. */
+/** A tool call by its kind, one and several (ChatTool), in a folded run's name. */
 const FOLD_KINDS: Record<string, readonly [string, string]> = {
   bash: ['command', 'commands'],
   edit: ['edit', 'edits'],
@@ -81,6 +81,9 @@ export const CHAT = {
   openImage: (n: number) => `Open image ${n}`,
   cut: 'Cut here: the text is longer.',
   jumpToEnd: 'Jump to the end',
+  /** Beside it, and the keys [ and ]: to the prompt before or after what is in view. */
+  prevPrompt: 'Previous prompt',
+  nextPrompt: 'Next prompt',
   /**
    * A screen of Claude Code's own in the session's terminal (a slash command's panel, a dialog no
    * card holds), which the chat cannot draw.
@@ -105,7 +108,10 @@ export const CHAT = {
   },
   /** Finished tool calls in a row, in one line that opens to them (lib/call-fold.ts). */
   fold: {
-    steps: (n: number) => `${n} steps:`,
+    calls: (n: number) => plural(n, 'call', 'calls'),
+    files: (n: number) => plural(n, 'file', 'files'),
+    /** The line's name and tooltip: how many of each kind. */
+    label: (n: number, kinds: string) => `${plural(n, 'call', 'calls')}: ${kinds}`,
     kinds: (tool: string, n: number) => {
       const [one, many] = FOLD_KINDS[tool] ?? FOLD_OTHER;
       return plural(n, one, many);
@@ -181,6 +187,12 @@ export const CHAT = {
     noOutput: 'No output',
     showAll: (n: number) => `Show all ${n} lines`,
     showLess: 'Show less',
+    /** Under a diff's first lines: how many more it has. */
+    showMore: (n: number) => `Show ${n} more`,
+    /** At a call's line: the lines read or written, a test run's count. */
+    lineCount: (n: number) => plural(n, 'line', 'lines'),
+    passed: (n: number) => `${n} pass`,
+    failed: (n: number) => `${n} fail`,
     lines: (from: number, count: number | null) =>
       count === null ? `from line ${from}` : `lines ${from} to ${from + count - 1}`,
     added: (n: number) => `+${n}`,
@@ -210,6 +222,8 @@ export const CHAT = {
 export const BOX = {
   label: 'Message Claude',
   placeholder: 'Message Claude…',
+  /** At a desk, where there is room to say what the box offers. */
+  placeholderDesk: 'Message Claude: / for commands, @ for files',
   placeholderBusy: 'Claude works: a message now waits its turn',
   placeholderAsleep: 'Sleeping: sending wakes it',
   send: 'Send',
@@ -252,6 +266,8 @@ export const BOX = {
     'Interrupted before Claude answered: your message is back here, to change or send again.',
   /** A waiting message taken back with Withdraw (QUEUE): it is here again. */
   withdrawn: 'Taken back before Claude read it: your message is here, to change or send again.',
+  /** An earlier session's prompt taken from an empty chat's lines. */
+  taken: 'An earlier session was started with this: change it, or send it.',
   sendFailed: 'Could not send',
   /** Another device changed this session's draft while a text is being written here. */
   elsewhere: {
@@ -431,19 +447,19 @@ export const MODE_WORDS: Record<string, string> = {
 
 /** What a tool asks to do, as the card's first line. */
 const ASKS: Record<string, string> = {
-  Bash: 'Claude wants to run a command',
-  Edit: 'Claude wants to edit a file',
-  MultiEdit: 'Claude wants to edit a file',
-  Write: 'Claude wants to write a file',
-  NotebookEdit: 'Claude wants to edit a notebook',
-  Read: 'Claude wants to read a file',
-  WebFetch: 'Claude wants to fetch a page',
-  WebSearch: 'Claude wants to search the web',
+  Bash: 'Run a command?',
+  Edit: 'Edit a file?',
+  MultiEdit: 'Edit a file?',
+  Write: 'Write a file?',
+  NotebookEdit: 'Edit a notebook?',
+  Read: 'Read a file?',
+  WebFetch: 'Fetch a page?',
+  WebSearch: 'Search the web?',
 };
 
 /** The cards for what Claude Code asks the owner (a held PermissionRequest). */
 export const CARD = {
-  asks: (tool: string) => ASKS[tool] ?? `Claude wants to use ${tool}`,
+  asks: (tool: string) => ASKS[tool] ?? `Use ${tool}?`,
   questions: (n: number) => (n === 1 ? 'Claude asks you' : `Claude asks you ${n} questions`),
   plan: 'Claude has a plan for you to approve',
   allowOnce: 'Allow once',

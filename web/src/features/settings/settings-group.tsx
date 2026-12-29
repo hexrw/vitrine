@@ -1,16 +1,24 @@
+import { RotateCcw } from 'lucide-react';
 import {
   createContext,
   Fragment,
   type ReactNode,
   useContext,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { SETTINGS } from '@/lib/glossary-settings';
-import { markWords, matchesText, namesGroup, sectionAnchor } from '@/lib/settings-page';
+import {
+  CHANGED_ENTRY,
+  markWords,
+  matchesText,
+  namesGroup,
+  sectionAnchor,
+} from '@/lib/settings-page';
 import { cn } from '@/lib/utils';
 
 /** What the page is searched for ('' for nothing): a group then shows the rows it finds alone. */
@@ -37,21 +45,69 @@ export function Marked({ text, query }: { text: string; query?: string }): React
   );
 }
 
-/** A setting's way back to its default: shown while it differs. */
+/** A setting's way back to its default: a button beside its control while it differs. */
 export interface RowReset {
   /** The setting's name, for the button's label. */
   setting: string;
   /** The default, in words. */
   to: string;
-  /** The setting is a list: the button says so in short, its items in the tooltip. */
+  /** The setting is a list: its default is several items. */
   list?: boolean;
   onReset: () => void;
 }
 
+/** The page shows the settings that differ from their defaults alone (the index's Changed). */
+export const OnlyChanged = createContext(false);
+
 /**
- * One setting: what it is and does on the left, its control on the right (stacked on a phone),
- * and while it differs from its default a way back under the description. A row the search found
- * is tinted and its words marked; the others of its group are left out (Group).
+ * What a setting does: one line in grey under its name (two on a phone), cut where it does not
+ * fit, with More for the rest. Whole while the search marks words in it.
+ */
+function Help({ setting, text, query }: { setting: string; text: string; query?: string }) {
+  const line = useRef<HTMLParagraphElement>(null);
+  const [cut, setCut] = useState(false);
+  const [open, setOpen] = useState(false);
+  const whole = open || !!query;
+  useLayoutEffect(() => {
+    const el = line.current;
+    if (!el || whole) return;
+    const measure = () =>
+      setCut(el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1);
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [whole]);
+  return (
+    <div className={cn('text-muted-foreground text-xs', !whole && 'flex items-end gap-1.5')}>
+      <p
+        ref={line}
+        className={whole ? 'inline' : 'min-w-0 truncate phone:line-clamp-2 phone:whitespace-normal'}
+      >
+        <Marked text={text} query={query} />
+      </p>
+      {(cut || open) && !query && (
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-label={open ? SETTINGS.lessAbout(setting) : SETTINGS.moreAbout(setting)}
+          onClick={() => setOpen(!open)}
+          className={cn(
+            'shrink-0 rounded-sm text-link outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:relative pointer-coarse:before:absolute pointer-coarse:before:-inset-3',
+            open && 'ml-1.5',
+          )}
+        >
+          {open ? SETTINGS.less : SETTINGS.more}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * One setting: a line of 44 px with its name and what it does at the left, its control at the
+ * right (stacked on a phone). While it differs from its default a bar in ink stands in the gutter
+ * and the way back beside the control. The words a search found are marked; the group's other rows
+ * are left out (Group), as are the unchanged ones under Changed.
  */
 export function Row({
   title,
@@ -59,6 +115,7 @@ export function Row({
   description,
   htmlFor,
   reset,
+  changed = !!reset,
   match = false,
   query,
   wide,
@@ -70,6 +127,8 @@ export function Row({
   description: ReactNode;
   htmlFor?: string;
   reset?: RowReset | null;
+  /** It is not at its default; as `reset` says where nothing else is known. */
+  changed?: boolean;
   /** The search found this row. */
   match?: boolean;
   /** The search's words, marked in the title and description. */
@@ -78,50 +137,66 @@ export function Row({
   wide?: boolean;
   children: ReactNode;
 }) {
+  const only = useContext(OnlyChanged);
   const marked = match ? query : undefined;
   return (
     <div
-      data-match={match || undefined}
+      data-match={match || (only && changed) || undefined}
       data-setting={settings}
-      className={cn(
-        'flex flex-wrap items-center justify-between gap-x-8 gap-y-3 px-5 py-4',
-        match && 'bg-[var(--accent-wash)]',
-      )}
+      data-changed={changed || undefined}
+      className="relative flex min-h-11 flex-wrap items-center justify-between gap-x-8 gap-y-2 py-1 pr-1 pl-3 phone:py-2"
     >
+      {changed && (
+        <span
+          role="img"
+          aria-label={SETTINGS.isChanged}
+          title={SETTINGS.isChanged}
+          data-changed-mark=""
+          className="absolute top-1.5 left-0 h-4 w-0.5 bg-foreground phone:top-2.5"
+        />
+      )}
       <div className="min-w-0 flex-[1_1_18rem]">
         {htmlFor ? (
-          <Label htmlFor={htmlFor} className="font-semibold text-[0.9375rem]">
-            {/* One piece of text: the label lays its children out with gaps. */}
+          // One piece of text: the label lays its children out with gaps.
+          <Label htmlFor={htmlFor} className="font-normal text-sm leading-5">
             <span>
               <Marked text={title} query={marked} />
             </span>
           </Label>
         ) : (
-          <p className="type-card-title">
+          <p className="text-sm">
             <Marked text={title} query={marked} />
           </p>
         )}
-        <p className="mt-0.5 text-muted-foreground text-sm">
-          {typeof description === 'string' ? (
-            <Marked text={description} query={marked} />
-          ) : (
-            description
-          )}
-        </p>
-        {reset && (
-          <Button
-            variant="link"
-            size="sm"
-            onClick={reset.onReset}
-            aria-label={SETTINGS.resetLabel(reset.setting, reset.to)}
-            title={reset.list ? SETTINGS.resetTo(reset.to) : undefined}
-            className="mt-0.5 h-auto p-0 text-link text-sm"
-          >
-            {reset.list ? SETTINGS.resetToDefaults : SETTINGS.resetTo(reset.to)}
-          </Button>
+        {typeof description === 'string' ? (
+          <Help setting={title} text={description} query={marked} />
+        ) : (
+          // Words with a link, a button or a note in them are never cut.
+          <div className="text-muted-foreground text-xs">{description}</div>
         )}
       </div>
-      <div className={wide ? 'min-w-0 basis-full' : 'max-w-full shrink-0'}>{children}</div>
+      <div
+        className={cn(
+          'flex items-center gap-1',
+          wide ? 'min-w-0 basis-full' : 'max-w-full shrink-0',
+        )}
+      >
+        {reset && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            onClick={reset.onReset}
+            aria-label={SETTINGS.resetLabel(reset.setting, reset.to)}
+            title={
+              reset.list ? `${SETTINGS.resetToDefaults}: ${reset.to}` : SETTINGS.resetTo(reset.to)
+            }
+            className={cn('shrink-0 text-muted-foreground', wide && 'order-last self-start')}
+          >
+            <RotateCcw aria-hidden="true" />
+          </Button>
+        )}
+        {wide ? <div className="min-w-0 flex-1">{children}</div> : children}
+      </div>
     </div>
   );
 }
@@ -132,7 +207,7 @@ export interface GroupSection {
   rows: ReactNode;
 }
 
-/** A long group's settings: a titled card per section; the page's index lists them by name. */
+/** A long group's settings: a heading and a line per section; the page's index lists them by name. */
 export function GroupSections({
   group,
   sections,
@@ -148,17 +223,17 @@ export function GroupSections({
           key={title ?? ''}
           id={title === null ? undefined : sectionAnchor(group, title)}
           data-group-section={title ?? ''}
-          className="grid scroll-mt-32 grid-cols-[minmax(0,1fr)] gap-2 xl:scroll-mt-20"
+          className="grid scroll-mt-24 grid-cols-[minmax(0,1fr)] gap-1 xl:scroll-mt-14"
         >
           {title !== null && (
             <h3
               tabIndex={-1}
-              className="w-fit font-medium text-muted-foreground text-sm outline-none focus-visible:rounded-sm focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              className="w-fit font-semibold text-muted-foreground text-xs outline-none focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring"
             >
               {title}
             </h3>
           )}
-          <div data-group-card="" className="card min-w-0 divide-y overflow-hidden">
+          <div data-group-card="" className="min-w-0 border-t pt-1">
             {rows}
           </div>
         </div>
@@ -169,12 +244,12 @@ export function GroupSections({
 
 /**
  * A group of settings: its name and what it is about (with `aside` beside them: a preview, a way
- * to reset the group; under them on a narrow screen), then the settings on a panel of the page's
- * whole width, or on a panel per section (`sections`, a GroupSections) before what is left.
+ * to reset the group; under them on a narrow screen), one line, then the settings, or a heading
+ * and a line per section (`sections`, a GroupSections) before what is left.
  *
  * While the page is searched it shows the rows found alone under its name (`data-group-partial`;
  * app.css leaves the others out), with a button for the whole group. A search that is the group's
- * own name shows it whole.
+ * own name shows it whole. Under Changed it shows its changed rows alone, the same way.
  */
 export function Group({
   title,
@@ -200,10 +275,12 @@ export function Group({
   const query = useContext(SearchedFor);
   const [wholeFor, setWholeFor] = useState('');
   const heading = useRef<HTMLHeadingElement>(null);
-  const partial = query !== '' && wholeFor !== query && !namesGroup(title, query);
+  const onlyChanged = useContext(OnlyChanged);
+  const asked = onlyChanged ? CHANGED_ENTRY : query;
+  const partial = asked !== '' && wholeFor !== asked && !(query && namesGroup(title, query));
   // The search's own finding: the group by its name and description rather than by a row.
   const words = typeof description === 'string' ? description : '';
-  const described = !partial || matchesText(`${title} ${words}`, query);
+  const described = !partial || (query !== '' && matchesText(`${title} ${words}`, query));
   return (
     <section
       id={anchor}
@@ -211,7 +288,7 @@ export function Group({
       hidden={hidden}
       data-group={anchor}
       data-group-partial={partial || undefined}
-      className="grid scroll-mt-32 grid-cols-[minmax(0,1fr)] gap-3 xl:scroll-mt-20"
+      className="grid scroll-mt-24 grid-cols-[minmax(0,1fr)] gap-2 xl:scroll-mt-14"
     >
       <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3">
         <div className="min-w-0 max-w-[70ch] flex-[1_1_18rem] lg:flex-[1_1_12rem]">
@@ -219,12 +296,12 @@ export function Group({
             id={id}
             ref={heading}
             tabIndex={-1}
-            className="w-fit scroll-mt-32 type-section outline-none xl:scroll-mt-20 focus-visible:rounded-sm focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            className="w-fit scroll-mt-24 type-section outline-none xl:scroll-mt-14 focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring"
           >
             {title}
           </h2>
           {description && described && (
-            <p className="mt-1 text-muted-foreground text-sm">{description}</p>
+            <p className="text-muted-foreground text-xs">{description}</p>
           )}
         </div>
         {aside && !partial && <div className="grid gap-3 empty:hidden">{aside}</div>}
@@ -233,7 +310,7 @@ export function Group({
       {/* With sections it holds only what follows them, often nothing. */}
       <div
         data-group-card=""
-        className={cn('card min-w-0 divide-y overflow-hidden', !!sections && 'mt-3 empty:hidden')}
+        className={cn('min-w-0 border-t pt-1', !!sections && 'mt-3 empty:hidden')}
       >
         {children}
       </div>
@@ -245,7 +322,7 @@ export function Group({
           onClick={() => {
             // This button goes with its press: the focus goes to the group it opened.
             heading.current?.focus();
-            setWholeFor(query);
+            setWholeFor(asked);
           }}
           className="w-fit"
         >

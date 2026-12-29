@@ -16,6 +16,8 @@ import {
   choiceValue,
   folderToAsk,
   kindRefusal,
+  modeFact,
+  modelFact,
   modelRequest,
   optionRefusal,
   sameStart,
@@ -30,9 +32,9 @@ const plain: StartOptionsResponse = { applies: true, defaults: {} };
 
 describe('the one-line summary', () => {
   test('with no option: Claude Code’s defaults', () => {
-    expect(startPart(null, plain).summary).toBe(
-      'Permissions: Claude Code’s default · Effort: default',
-    );
+    expect(startPart(null, plain).summary).toBe('Effort: default');
+    expect(modeFact({})).toBe('Default mode');
+    expect(modelFact('default')).toBe('Default model');
   });
 
   test('prefilled with the defaults, then what is chosen for this session', () => {
@@ -40,14 +42,15 @@ describe('the one-line summary', () => {
       applies: true,
       defaults: { permissionMode: 'plan', effort: 'high' },
     };
-    expect(startPart(null, info).summary).toBe('Permissions: Plan only · Effort: High');
+    // The permission mode and the model are buttons of their own, so the line leaves them out.
+    expect(startPart(null, info).summary).toBe('Effort: High');
+    expect(modeFact(startPart(null, info).value)).toBe('Plan only');
     const chosen = {
       permissionMode: 'bypassPermissions' as const,
       addDirs: ['/Users/me/a', '/Users/me/b'],
     };
-    expect(startPart(chosen, info).summary).toBe(
-      'Permissions: Bypass permissions · Effort: default · Other folders: 2',
-    );
+    expect(startPart(chosen, info).summary).toBe('Effort: default · Other folders: 2');
+    expect(modeFact(chosen)).toBe('Bypass permissions');
     expect(startPart(chosen, info).changed).toBe(true);
     expect(startPart({ permissionMode: 'plan', effort: 'high' }, info).changed).toBe(false);
   });
@@ -185,24 +188,14 @@ describe('the options of a session through the Agent SDK', () => {
   const terminal = backingRow('terminal', true, can);
 
   test('the one line names the kind first; a terminal’s is as it was', () => {
-    expect(startPart(null, can, sdk).summary).toBe(
-      'Runs in: The Agent SDK · Permissions: Plan only · Effort: default',
-    );
+    expect(startPart(null, can, sdk).summary).toBe('Runs in: The Agent SDK · Effort: default');
     for (const row of [terminal, null]) {
-      expect(startPart(null, can, row).summary).toBe('Permissions: Plan only · Effort: default');
+      expect(startPart(null, can, row).summary).toBe('Effort: default');
     }
   });
 
-  test('a model chosen is named after the kind and sent by its alias; the default is neither', () => {
-    expect(startPart(null, can, sdk, 'opus').summary).toBe(
-      'Runs in: The Agent SDK · Model: Opus · Permissions: Plan only · Effort: default',
-    );
-    expect(startPart(null, can, terminal, 'haiku').summary).toBe(
-      'Model: Haiku · Permissions: Plan only · Effort: default',
-    );
-    expect(startPart(null, can, null, 'default').summary).toBe(
-      'Permissions: Plan only · Effort: default',
-    );
+  test('a model chosen is named on its button and sent by its alias; the default is not sent', () => {
+    expect(modelFact('opus')).toBe('Opus');
     expect(modelRequest('opus')).toEqual({ model: 'opus' });
     expect(modelRequest('default')).toEqual({});
   });

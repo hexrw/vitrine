@@ -1,6 +1,6 @@
 // A session's or a project's mark, at every size, from what the server sends: its chosen icon on a
 // tile of its colour, or, until one is chosen (or while its drawing cannot be had), the default:
-// the first letter in a thin ring, quieter, so a chosen one stands out. The drawing comes through
+// the first letter in a thin grey ring, so a chosen one stands out. The drawing comes through
 // the server only (api/icons.ts) and draws as a mask image (app.css, `[data-icon-mark]`).
 // Decorative: what it marks is named beside it.
 import { defaultGlyph, type MarkLook, markLook } from '@shared/icons';
@@ -10,8 +10,17 @@ import { useGlyph } from '@/api/icons';
 import { glyphUrl, inkOf, letterUrl } from '@/lib/icons';
 import { cn } from '@/lib/utils';
 
-/** Sizes: a heading or a picker's line, the bar, a row (both its lines), a page's heading. */
-const SIZE = { xs: 'size-4', sm: 'size-5', md: 'size-7', lg: 'size-10' } as const;
+/**
+ * Sizes: in a line of words (14 px, where a chosen icon is the drawing alone: on a tile it would be a
+ * few pixels), a heading or a picker's line, the bar, a page's heading, a picker's preview.
+ */
+const SIZE = {
+  line: 'size-[0.875rem]',
+  xs: 'size-4',
+  sm: 'size-5',
+  md: 'size-7',
+  lg: 'size-10',
+} as const;
 
 export interface IconMarkProps {
   icon?: IconChoice | null;
@@ -56,6 +65,7 @@ export function Mark({
   return (
     <span
       data-icon-mark={drawn ? 'icon' : 'default'}
+      data-icon-size={size}
       aria-hidden="true"
       className={cn(SIZE[size], className)}
       style={{ color: inkOf(look.color) }}

@@ -76,7 +76,7 @@ export function SqlPanel() {
   return (
     <div className="grid gap-4">
       <div className="grid gap-2">
-        <label htmlFor={id} className="font-medium text-sm">
+        <label htmlFor={id} className="font-semibold text-sm">
           Statement
         </label>
         <Textarea
@@ -93,7 +93,7 @@ export function SqlPanel() {
             }
           }}
           aria-describedby={`${id}-note`}
-          className="min-h-36 resize-y bg-card font-mono text-[0.8125rem] leading-5"
+          className="min-h-36 resize-y font-mono text-sm"
         />
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <Button size="sm" onClick={submit} disabled={run.isPending || !sql.trim()}>
@@ -135,16 +135,13 @@ export function SqlPanel() {
           Result
         </h2>
         {error ? (
-          <div
-            role="alert"
-            className="rounded-2xl border border-destructive/30 bg-destructive/8 px-4 py-3 text-sm"
-          >
-            <p className="font-medium text-destructive">
+          <div role="alert" className="border-y py-2 text-sm">
+            <p className="font-semibold text-destructive">
               {error instanceof ApiError && error.status === 504
                 ? 'The query ran past its time limit and was stopped'
                 : 'The query did not run'}
             </p>
-            <p className="mt-1 whitespace-pre-wrap font-mono text-[0.8125rem]">{error.message}</p>
+            <p className="mt-1 whitespace-pre-wrap font-mono text-xs">{error.message}</p>
           </div>
         ) : result && run.data ? (
           <>

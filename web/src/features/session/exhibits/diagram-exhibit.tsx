@@ -108,7 +108,7 @@ export function DiagramExhibit({ item, hidden }: { item: Item; hidden: boolean }
       <DiagramCard source={source} title={item.title} drawing={drawing} />
       {drawing.state === 'drawn' && (
         <details className="pt-1.5 text-sm">
-          <summary className="w-fit rounded-md px-1 text-muted-foreground text-xs outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50">
+          <summary className="w-fit rounded-md px-1 text-muted-foreground text-xs outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
             Source
           </summary>
           <Glass className="mt-1.5 bg-card">

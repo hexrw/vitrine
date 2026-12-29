@@ -10,8 +10,8 @@ Any Claude Code session on this machine can be resumed in Vitrine, also one star
 
 ## From New session
 
-1. Press **New session** and pick the project (or **All projects**).
-2. Open the **Resume** tab.
+1. Press **New session** and open the **Resume** tab.
+2. Pick the project (or **All projects**).
 3. In **Session to resume**, find it by title, ticket, folder or id. Sessions of other projects show under **In other projects**.
 4. Choose where it resumes (**Resume in**), then press Enter.
 

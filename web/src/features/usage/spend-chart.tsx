@@ -1,9 +1,9 @@
-// The Usage page's chart: what each day (or week) cost at list price, or its tokens, the
-// sessions' own conversations and their subagents stacked. recharts through the shadcn chart,
-// loaded on its own. Two hues checked for colour blindness in both themes (dataviz validator):
-// blue for the sessions, orange for the subagents, with a 2px gap between them.
+// The Usage page's chart: what each day (or week) cost at list price, or its tokens, a column each,
+// the sessions' own conversations with their subagents on top. recharts through the shadcn chart,
+// loaded on its own. One hue: grey for the days gone, the accent for the one that runs now; the
+// subagents are the lighter part of a column, told by its place and its shade, never by a colour.
 import type { ReactNode } from 'react';
-import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts';
+import { Bar, BarChart, CartesianGrid, Cell, XAxis, YAxis } from 'recharts';
 import {
   type ChartConfig,
   ChartContainer,
@@ -20,6 +20,8 @@ export interface SpendBar {
   label: string;
   own: number;
   subagents: number;
+  /** Today's, or this week's: the column that still grows. */
+  now: boolean;
 }
 
 const titleOf = (bar: unknown): string =>
@@ -29,6 +31,13 @@ const titleOf = (bar: unknown): string =>
 
 /** The axes' words in the muted ink: the library's own grey is 2.96:1 on a dark card. */
 const TICK = { fill: 'var(--muted-foreground)' } as const;
+
+const lighter = (color: string) => `color-mix(in oklab, ${color} 45%, var(--background))`;
+const PAST = { own: 'var(--mark-quiet)', subagents: lighter('var(--mark-quiet)') } as const;
+const NOW = { own: 'var(--ring)', subagents: lighter('var(--ring)') } as const;
+
+const shades = (bars: readonly SpendBar[], part: 'own' | 'subagents') =>
+  bars.map((b) => <Cell key={b.title} fill={(b.now ? NOW : PAST)[part]} />);
 
 export default function SpendChart({
   bars,
@@ -45,15 +54,14 @@ export default function SpendChart({
   labelledBy: string;
 }): ReactNode {
   const config = {
-    own: { label: names.own, theme: { light: '#0071e3', dark: '#0a84ff' } },
-    // Not orange: orange means waiting on you, everywhere in the app.
-    subagents: { label: names.subagents, theme: { light: '#0f766e', dark: '#2dd4bf' } },
+    own: { label: names.own, color: PAST.own },
+    subagents: { label: names.subagents, color: PAST.subagents },
   } satisfies ChartConfig;
   return (
     // The chart takes the keys (the arrows move along the days): its focus shows, as everywhere.
     <ChartContainer
       config={config}
-      className="aspect-auto h-60 w-full [&_.recharts-surface:focus-visible]:rounded-md [&_.recharts-surface:focus-visible]:outline-2 [&_.recharts-surface:focus-visible]:outline-ring [&_.recharts-surface:focus-visible]:outline-solid"
+      className="aspect-auto h-50 w-full [&_.recharts-surface:focus-visible]:rounded-md [&_.recharts-surface:focus-visible]:outline-2 [&_.recharts-surface:focus-visible]:outline-ring [&_.recharts-surface:focus-visible]:outline-solid"
     >
       <BarChart
         aria-labelledby={labelledBy}
@@ -93,7 +101,7 @@ export default function SpendChart({
                   <span className="text-muted-foreground">
                     {name === 'subagents' ? names.subagents : names.own}
                   </span>
-                  <span className="font-medium tabular-nums">{format(Number(value))}</span>
+                  <span className="font-mono tabular-nums">{format(Number(value))}</span>
                 </span>
               )}
             />
@@ -104,19 +112,23 @@ export default function SpendChart({
           dataKey="own"
           stackId="spend"
           fill="var(--color-own)"
-          stroke="var(--card)"
+          stroke="var(--background)"
           strokeWidth={2}
           maxBarSize={28}
-        />
+        >
+          {shades(bars, 'own')}
+        </Bar>
         <Bar
           dataKey="subagents"
           stackId="spend"
           fill="var(--color-subagents)"
-          stroke="var(--card)"
+          stroke="var(--background)"
           strokeWidth={2}
-          radius={[4, 4, 0, 0]}
+          radius={[2, 2, 0, 0]}
           maxBarSize={28}
-        />
+        >
+          {shades(bars, 'subagents')}
+        </Bar>
       </BarChart>
     </ChartContainer>
   );

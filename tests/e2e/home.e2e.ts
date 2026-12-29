@@ -1,9 +1,10 @@
 // The Sessions page's home pane against the seeded store (seed.ts, fixture.ts): with nothing open
-// it shows Needs you first, by session, one line each, whose action unfolds To do's row under it (a
-// question answered here is gone from To do), what works now beside it, the sentence with the store's counts, the wall of what is new with the newest video large, each tile a link
-// to its session's Overview at the item, Mark all seen (kept over a reload), one column at 390, and
-// a session opened from the column in its place. It asks its own question, so the seeded ones stay as later specs expect.
-import { expect, type Page, test } from '@playwright/test';
+// it shows Needs you first, a line each with its session's name, whose action unfolds To do's row
+// under it (a question answered here is gone from To do), what works now under it, then one row of
+// what is new with the newest video first, each tile a link to its session's Overview at the item,
+// Mark all seen (kept over a reload), one column at every width, and a session opened from the
+// column in its place. It asks its own question, so the seeded ones stay as later specs expect.
+import { expect, type Locator, type Page, test } from '@playwright/test';
 import type {
   BoardResponse,
   HostedSessionResponse,
@@ -22,15 +23,16 @@ const QUESTION = 'Show the gift message on the receipt as well?';
 
 const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** What needs the owner, as To do lists it: Claude Code's dialogs, the open items, the checks. */
+/** What needs the owner, as To do lists it: every line of its open view. */
 async function needsCount(page: Page): Promise<number> {
   const todo = (await (await page.request.get('/api/todo?view=open')).json()) as TodoResponse;
   const board = (await (await page.request.get('/api/sessions')).json()) as BoardResponse;
   const checks = board.sessions.filter((s) => s.checks?.waiting && !s.archived);
-  return todo.items.length + (todo.dialogs?.length ?? 0) + checks.length;
+  const beside = [todo.dialogs, todo.automation, todo.reminders, todo.improvements];
+  return beside.reduce((n, list) => n + (list?.length ?? 0), todo.items.length + checks.length);
 }
 
-test('the home pane: the sentence, Needs you, the wall, Mark all seen, and a session in its place', async ({
+test('the home pane: Needs you, what works, what is new, Mark all seen, and a session in its place', async ({
   page,
 }) => {
   const errors: string[] = [];
@@ -73,14 +75,13 @@ test('the home pane: the sentence, Needs you, the wall, Mark all seen, and a ses
     const home = page.locator('[data-home]');
     await expect(home).toBeVisible();
 
-    // The sentence: what To do counts, and (never marked) the last day's pictures.
-    const sentence = home.locator('[data-home-sentence]');
+    // Needs you counts what To do counts.
+    const needs = home.locator('[data-home-needs]');
     // Read again until both agree: a session's dialog may come or go meanwhile.
     const agrees = async () => {
       const n = await needsCount(page);
-      const said = n === 0 ? null : `${n} ${n === 1 ? 'needs' : 'need'} you.`;
-      const text = (await sentence.textContent()) ?? '';
-      return said === null ? !/needs? you\./.test(text) : text.includes(said);
+      const said = ((await needs.locator('h2').textContent()) ?? '').trim();
+      return said === (n === 0 ? 'Needs you' : `Needs you ${n}`);
     };
     await expect.poll(agrees).toBe(true);
     // The column's To do count says the same number.
@@ -88,21 +89,18 @@ test('the home pane: the sentence, Needs you, the wall, Mark all seen, and a ses
     await expect
       .poll(async () => (await count.textContent()) === `Needs you: ${await needsCount(page)}`)
       .toBe(true);
-    await expect(sentence).toContainText(/new pictures and videos in the last day\./);
+    // Never marked: what is new is the last day's.
+    const fresh = home.getByRole('region', { name: /^New in the last day/ });
+    await expect(fresh).toBeVisible();
 
-    // Needs you: a block per session, its title once over its lines. The question asked above on
-    // one line; Answer unfolds To do's own controls under it; answered here, it is gone from the
-    // pane and from To do.
+    // Needs you: a line each, with its session's name under it. The question asked above on one
+    // line; Answer unfolds To do's own controls under it; answered here, it is gone from the pane
+    // and from To do.
     const card = home.locator('li[data-todo]').filter({ hasText: QUESTION });
     await expect(card).toBeVisible();
-    const block = home
-      .locator('[data-home-block]')
-      .filter({ has: page.locator('li[data-todo]', { hasText: QUESTION }) });
-    await expect(block).toHaveCount(1);
     await expect(
-      block.getByRole('link', { name: new RegExp(literal(SESSIONS.checkout.name)) }),
+      card.getByRole('link', { name: new RegExp(literal(SESSIONS.checkout.name)) }),
     ).toHaveCount(1);
-    expect(await block.locator('[data-todo], [data-home-line]').count()).toBeGreaterThan(1);
     // An action item's button says what it does, unfolding its text here: Open only leads away.
     const item = home.locator('li[data-todo]').filter({ hasText: ACTIONS.cart.title });
     const details = item.getByRole('button', { name: `Details: ${ACTIONS.cart.title}` });
@@ -112,73 +110,77 @@ test('the home pane: the sentence, Needs you, the wall, Mark all seen, and a ses
     await item.getByRole('button', { name: `Hide: ${ACTIONS.cart.title}` }).click();
     await expect(item.getByRole('button', { name: 'Mark done' })).toBeHidden();
     await expect(home.getByRole('button', { name: /^Open:/ })).toHaveCount(0);
-    // What works now is in the first screen, beside what waits.
+    // What works now is a group of lines under what waits, not a second column.
     const working = home.getByRole('region', { name: /^Working now/ });
     await expect(
       working.getByRole('link', { name: new RegExp(literal(SESSIONS.cart.name)) }),
     ).toBeVisible();
-    const workingAt = await working.boundingBox();
-    const blockAt = await home.locator('[data-home-needs]').boundingBox();
-    expect(workingAt && blockAt && workingAt.x >= blockAt.x + blockAt.width).toBe(true);
-    expect(workingAt && workingAt.y < 300).toBe(true);
-    // Its blocks are cards on the page, not cards inside a card.
-    expect(await home.evaluate((el) => el.closest('.card') === null)).toBe(true);
-    await expect(home.locator('[data-home-needs] .card').first()).toBeVisible();
-    const line = await card.boundingBox();
-    expect(line && line.height < 60).toBe(true);
+    const box = async (of: Locator) => {
+      const at = await of.boundingBox();
+      if (!at) throw new Error('not shown');
+      return at;
+    };
+    const needsAt = await box(needs);
+    const workingAt = await box(working);
+    expect(workingAt.y).toBeGreaterThanOrEqual(needsAt.y + needsAt.height);
+    expect(Math.abs(workingAt.x - needsAt.x)).toBeLessThan(1);
+    // Lines, no cards: 46 px each, 880 px at most, their times on one edge.
+    await expect(home.locator('.card')).toHaveCount(0);
+    expect(needsAt.width).toBeLessThanOrEqual(880);
+    expect(Math.round((await box(card)).height)).toBe(46);
+    const edges = await needs
+      .locator('time')
+      .evaluateAll((times) => times.map((t) => Math.round(t.getBoundingClientRect().right)));
+    expect(new Set(edges).size).toBe(1);
     const answer = card.getByRole('button', { name: `Answer: ${QUESTION}` });
     await expect(answer).toHaveAttribute('aria-expanded', 'false');
     await expect(card.getByRole('button', { name: 'Mark answered' })).toBeHidden();
-    // Needs you is the pane's first block, above the header, at 390 and wide.
-    const needs = home.locator('[data-home-needs]');
-    const header = home.locator('header').first();
-    await page.setViewportSize({ width: 390, height: 844 });
-    await expect(card).toBeVisible();
-    const needsAt = await needs.boundingBox();
-    const headerAt = await header.boundingBox();
-    expect(needsAt && headerAt && needsAt.y + needsAt.height <= headerAt.y + 1).toBe(true);
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await expect(card).toBeVisible();
-    const wideNeeds = await needs.boundingBox();
-    const wideSentence = await sentence.boundingBox();
-    expect(wideNeeds && wideSentence && wideNeeds.y + wideNeeds.height <= wideSentence.y).toBe(
-      true,
-    );
+    // Needs you is the pane's first group, above what is new, at 390 and wide.
+    for (const size of [
+      { width: 390, height: 844 },
+      { width: 1440, height: 900 },
+    ]) {
+      await page.setViewportSize(size);
+      await expect(card).toBeVisible();
+      const top = await box(needs);
+      expect(top.y + top.height).toBeLessThanOrEqual((await box(fresh)).y + 1);
+    }
     await answer.click();
     await card.getByRole('button', { name: 'Mark answered' }).click();
     await expect(card).toHaveCount(0);
     await expect.poll(agrees).toBe(true);
 
-    // The wall: the newest video first and twice the size, then the pictures.
+    // What is new: the newest video first, then the pictures, four in a row of one height.
     const tiles = home.locator('[data-home-tile]');
     await expect(tiles.first()).toHaveAttribute('data-kind', 'video');
-    await expect(tiles.first()).toHaveAttribute('data-wide', '');
     await expect(tiles.first().locator('[data-home-link]')).toHaveAccessibleName(
       new RegExp(`^${literal(CART_ITEMS.video)}, from `),
     );
-    await expect(home.locator('[data-home-tile][data-wide]')).toHaveCount(1);
+    expect(await tiles.count()).toBeLessThanOrEqual(4);
+    const showAll = fresh.getByRole('button', { name: /^Show all \d+$/ });
+    if (await showAll.isVisible()) await showAll.click();
     const after = home.getByRole('link', {
       name: new RegExp(`^${literal(CART_ITEMS.after)}, from `),
     });
     await expect(after).toBeVisible();
-    const wide = await tiles.first().boundingBox();
-    const next = await tiles.nth(1).boundingBox();
-    expect(wide && next && wide.width > next.width * 1.8).toBe(true);
+    const one = await box(tiles.first());
+    const next = await box(tiles.nth(1));
+    expect(Math.abs(one.y - next.y)).toBeLessThan(2);
+    expect(Math.abs(one.width - next.width)).toBeLessThan(2);
 
     // Each tile is a link to its session's Overview at the item; followed at the end, since
     // leaving the pane moves the since-mark.
     await expect(after).toHaveAttribute('href', new RegExp(`/s/${SESSIONS.cart.id}#item-\\d+$`));
     const atItem = (await after.getAttribute('href')) ?? '';
 
-    // At 390 the pane is one column over the list: the sentence, then the wall two across.
+    // At 390 the tiles stand two across.
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(home).toBeVisible();
-    const top = await sentence.boundingBox();
-    const first = await tiles.first().boundingBox();
-    const second = await tiles.nth(1).boundingBox();
-    const third = await tiles.nth(2).boundingBox();
-    expect(top && first && top.y < first.y).toBe(true);
-    expect(second && third && Math.abs(second.y - third.y) < 2 && second.x < third.x).toBe(true);
+    const first = await box(tiles.first());
+    const second = await box(tiles.nth(1));
+    const third = await box(tiles.nth(2));
+    expect(Math.abs(first.y - second.y)).toBeLessThan(2);
+    expect(third.y).toBeGreaterThan(first.y + 2);
     await page.setViewportSize({ width: 1440, height: 900 });
 
     // Mark all seen empties the wall, and a reload keeps it empty.
@@ -190,9 +192,8 @@ test('the home pane: the sentence, Needs you, the wall, Mark all seen, and a ses
     await expect(home).toContainText('Nothing new since you last looked.');
     await page.reload();
     await expect(page.locator('[data-home]')).toBeVisible();
-    await expect(page.locator('[data-home-sentence]')).toBeVisible();
+    await expect(page.locator('[data-home]')).toContainText('Nothing new since you last looked.');
     await expect(page.locator('[data-home-tile]')).toHaveCount(0);
-    await expect(page.locator('[data-home-sentence]')).not.toContainText('new pictures');
 
     // A session opened from the column takes the pane's place; closing it brings the pane back.
     await page.locator('[data-session-link]', { hasText: 'Home pane' }).first().click();

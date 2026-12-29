@@ -131,7 +131,7 @@ function ConnectDialog({
 
 function HowItWorks() {
   return (
-    <Collapsible className="px-4 py-3">
+    <Collapsible className="px-1 py-2">
       <CollapsibleTrigger className="group flex items-center gap-1 text-sm underline-offset-2 hover:underline">
         <ChevronRight
           aria-hidden="true"
@@ -180,15 +180,15 @@ function Form({ project, data }: { project: string; data: ProjectTicketSourcesRe
 
   return (
     <form
-      className="card divide-y overflow-hidden"
+      className="divide-y border-y"
       onSubmit={(event) => {
         event.preventDefault();
         if (changed && !save.isPending) save.mutate();
       }}
     >
-      <div className="grid gap-3 px-4 py-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
+      <div className="grid gap-3 px-1 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
         <div className="min-w-0">
-          <p className="font-medium">{TICKET_SOURCES.github}</p>
+          <p className="font-semibold">{TICKET_SOURCES.github}</p>
           <p className="text-muted-foreground text-sm">{TICKET_SOURCES.githubAbout}</p>
         </div>
         <Switch3
@@ -212,9 +212,9 @@ function Form({ project, data }: { project: string; data: ProjectTicketSourcesRe
         </div>
       </div>
 
-      <div className="grid gap-3 px-4 py-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
+      <div className="grid gap-3 px-1 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
         <div className="min-w-0">
-          <p className="font-medium">{TICKET_SOURCES.jira}</p>
+          <p className="font-semibold">{TICKET_SOURCES.jira}</p>
           <p className="text-muted-foreground text-sm">{TICKET_SOURCES.jiraAbout}</p>
         </div>
         <Switch3
@@ -227,7 +227,7 @@ function Form({ project, data }: { project: string; data: ProjectTicketSourcesRe
           {!jiraOff && sites.length > 0 && (
             <div className="grid gap-3 sm:grid-cols-[minmax(0,14rem)_minmax(0,8rem)_minmax(0,1fr)]">
               <div className="grid min-w-0 content-start gap-1.5">
-                <Label htmlFor={ids.site} className="text-[0.8125rem]">
+                <Label htmlFor={ids.site} className="text-sm">
                   {TICKET_SOURCES.site}
                 </Label>
                 <Select
@@ -236,7 +236,7 @@ function Form({ project, data }: { project: string; data: ProjectTicketSourcesRe
                     setDraft((d) => ({ ...d, jiraSite: next === sites[0] ? null : next }))
                   }
                 >
-                  <SelectTrigger id={ids.site} size="sm" className="w-full bg-card">
+                  <SelectTrigger id={ids.site} size="sm" className="w-full">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -249,7 +249,7 @@ function Form({ project, data }: { project: string; data: ProjectTicketSourcesRe
                 </Select>
               </div>
               <div className="grid min-w-0 content-start gap-1.5">
-                <Label htmlFor={ids.key} className="text-[0.8125rem]">
+                <Label htmlFor={ids.key} className="text-sm">
                   {TICKET_SOURCES.projectKey}
                 </Label>
                 <Input
@@ -279,7 +279,7 @@ function Form({ project, data }: { project: string; data: ProjectTicketSourcesRe
                 )}
               </div>
               <div className="grid min-w-0 content-start gap-1.5">
-                <Label htmlFor={ids.jql} className="text-[0.8125rem]">
+                <Label htmlFor={ids.jql} className="text-sm">
                   {TICKET_SOURCES.jql}
                 </Label>
                 <Input
@@ -332,7 +332,7 @@ function Form({ project, data }: { project: string; data: ProjectTicketSourcesRe
         }}
       />
 
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-fill/40 px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-1 py-2">
         <p className="min-w-0 text-muted-foreground text-sm" aria-live="polite">
           {searched.length > 0
             ? `${TICKET_SOURCES.searches}: ${searched.map((s) => s.label).join(' and ')}.`
@@ -380,7 +380,7 @@ export function TicketSourcesSection({ project }: { project: string }) {
           retrying={isFetching}
         />
       ) : !data ? (
-        <Skeleton className="h-40 rounded-2xl" />
+        <Skeleton className="h-40" />
       ) : (
         <Form project={project} data={data} />
       )}

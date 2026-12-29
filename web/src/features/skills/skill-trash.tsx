@@ -41,16 +41,16 @@ export function SkillTrash({
         <Button
           variant="ghost"
           size="icon-sm"
-          className="md:hidden pointer-coarse:size-11"
+          className="in-data-[list-detail=beside]:hidden pointer-coarse:size-11"
           aria-label={SKILLS.back}
           onClick={onBack}
         >
           <ChevronLeft aria-hidden="true" />
         </Button>
-        <h2 className="min-w-0 flex-1 truncate pl-1 font-medium">{SKILLS.trashTitle}</h2>
+        <h2 className="min-w-0 flex-1 truncate pl-1 font-semibold">{SKILLS.trashTitle}</h2>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
-        <div className="grid grid-cols-[minmax(0,1fr)] max-w-[80ch] gap-4 px-4 py-5 sm:px-6">
+        <div className="grid grid-cols-[minmax(0,1fr)] max-w-[80ch] gap-4 px-4 py-3 sm:px-6">
           {trash.data && (
             <p className="break-words text-muted-foreground text-sm">
               {SKILLS.trashNote(trash.data.days, trash.data.folder)}
@@ -58,8 +58,8 @@ export function SkillTrash({
           )}
           {trash.isPending ? (
             <div role="status" aria-label="Loading" className="grid gap-2">
-              <Skeleton className="h-16 rounded-xl" />
-              <Skeleton className="h-16 rounded-xl" />
+              <Skeleton className="h-16 " />
+              <Skeleton className="h-16 " />
             </div>
           ) : trash.error ? (
             <p role="alert" className="text-muted-foreground text-sm">
@@ -122,14 +122,14 @@ function TrashRow({
   return (
     <li
       data-trash-entry={entry.id}
-      className="grid grid-cols-[minmax(0,1fr)] gap-2 rounded-xl bg-fill/60 px-3 py-2.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
+      className="grid grid-cols-[minmax(0,1fr)] gap-2 border-b py-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
     >
       <div className="grid min-w-0 gap-0.5">
         <p className="flex min-w-0 items-baseline gap-2">
           <span className="truncate font-medium">{entry.name}</span>
           <span className="shrink-0 text-muted-foreground text-xs">{source}</span>
         </p>
-        <p className="break-all font-mono text-[0.75rem] text-muted-foreground leading-5">
+        <p className="break-all font-mono text-xs text-muted-foreground leading-5">
           <span className="sr-only">{SKILLS.trashFrom} </span>
           {entry.from}
         </p>

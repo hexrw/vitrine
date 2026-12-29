@@ -19,7 +19,7 @@ export default function ViewOptionsForm({
   return (
     <>
       <div className="grid gap-2">
-        <p className="font-medium text-sm">Order cards by</p>
+        <p className="font-semibold text-sm">Order cards by</p>
         <ToggleGroup
           type="single"
           aria-label="Order cards by"
@@ -40,7 +40,7 @@ export default function ViewOptionsForm({
         </ToggleGroup>
       </div>
       <div className="grid gap-2">
-        <p className="font-medium text-sm">Cards</p>
+        <p className="font-semibold text-sm">Cards</p>
         <ToggleGroup
           type="single"
           aria-label="Card density"

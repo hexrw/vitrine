@@ -116,7 +116,6 @@ test('connections: where each login comes from; a Jira site connected from a pro
   // New session's Ticket field finds the Jira ticket.
   await page.goto(`/sessions?new&project=${shop.id}`);
   const newSession = page.getByRole('dialog', { name: 'New session' });
-  await newSession.getByTestId('start-options').click();
   await newSession.getByRole('combobox', { name: 'Ticket' }).click();
   await page.getByPlaceholder('Search GitHub and Jira, or type a key').fill('gift cards');
   await expect(page.getByRole('option', { name: /SHOP-77.*Gift cards at checkout/ })).toBeVisible();

@@ -8,9 +8,18 @@ import type {
   MasterNote,
   MasterState,
 } from '@shared/types';
-import { lazy, type ReactNode, Suspense, useId, useRef, useState } from 'react';
+import {
+  type HTMLAttributes,
+  lazy,
+  type ReactNode,
+  Suspense,
+  useId,
+  useRef,
+  useState,
+} from 'react';
 import { useChatRequests } from '@/api/chat';
 import { forgetMemory, masterState, pressCard, undoAct } from '@/api/master';
+import { type Shape, StateShape } from '@/components/state-shape';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
@@ -99,7 +108,7 @@ function SentBody({
     <>
       <figure className="min-w-0">
         <figcaption className="sr-only">{CARD.sendText}</figcaption>
-        <pre className="max-h-48 min-w-0 overflow-auto whitespace-pre-wrap rounded-lg bg-foreground/[0.04] px-2.5 py-2 font-mono text-xs [overflow-wrap:anywhere]">
+        <pre className="max-h-48 min-w-0 overflow-auto whitespace-pre-wrap rounded-md bg-(--code-bg) px-2.5 py-2 font-mono text-xs [overflow-wrap:anywhere]">
           {card.send.text}
         </pre>
       </figure>
@@ -108,11 +117,7 @@ function SentBody({
           <li key={row.target.hosted} className="min-w-0" data-send-target={row.target.hosted}>
             <div className="flex min-h-7 min-w-0 items-center gap-2 text-sm">
               {!named && (
-                <SessionLink
-                  hosted={row.target.hosted}
-                  go={go}
-                  className="min-w-0 truncate font-medium"
-                >
+                <SessionLink hosted={row.target.hosted} go={go} className="min-w-0 truncate">
                   {row.target.title}
                 </SessionLink>
               )}
@@ -156,7 +161,7 @@ function SendBody({
     <div className="grid gap-2">
       <figure className="grid gap-1">
         <figcaption className="text-muted-foreground text-xs">{CARD.sendText}</figcaption>
-        <pre className="max-h-48 min-w-0 overflow-auto whitespace-pre-wrap rounded-lg bg-foreground/[0.04] px-2.5 py-2 font-mono text-xs [overflow-wrap:anywhere]">
+        <pre className="max-h-48 min-w-0 overflow-auto whitespace-pre-wrap rounded-md bg-(--code-bg) px-2.5 py-2 font-mono text-xs [overflow-wrap:anywhere]">
           {send.text}
         </pre>
       </figure>
@@ -186,7 +191,7 @@ function SendBody({
                 className="mt-0.5"
               />
               <Label htmlFor={box} className="grid min-w-0 gap-0.5 font-normal">
-                <span className="font-medium">{x.target.title}</span>
+                <span>{x.target.title}</span>
                 {said && <span className="text-muted-foreground text-xs">{said}</span>}
               </Label>
             </li>
@@ -253,29 +258,28 @@ export function DoneLineCard({
   const { session } = line;
   const notes = replies.flatMap((m) => (m.note ? [m.note] : []));
   return (
-    <CardFrame
-      className="gap-1 px-3 py-2 text-sm"
+    <GutterLine
+      shape="done"
       data-master-card={card.kind}
       data-card-id={card.id}
       data-state={card.state}
       data-done-line="right-away"
     >
-      <div className="flex flex-wrap items-center gap-2">
-        <p className="min-w-0 grow basis-48 break-words">
+      <div className="flex min-h-7 flex-wrap items-center gap-2">
+        <p className="min-w-0 break-words">
           {line.verb}{' '}
           {session ? (
-            <SessionLink hosted={session} go={go} className="font-medium">
+            <SessionLink hosted={session} go={go}>
               {line.title}
             </SessionLink>
           ) : (
-            <span className="font-medium">{line.title}</span>
+            line.title
           )}
         </p>
         {line.undo && (
           <Button
             size="sm"
             variant="outline"
-            className="h-7"
             disabled={busy}
             onClick={() => {
               setBusy(true);
@@ -286,7 +290,7 @@ export function DoneLineCard({
             {line.undo}
           </Button>
         )}
-        <span className="text-muted-foreground text-xs">{line.status}</span>
+        <span className="fact ml-auto">{line.status}</span>
       </div>
       {line.field && (
         <p className="line-clamp-4 whitespace-pre-wrap break-words text-xs">
@@ -295,7 +299,7 @@ export function DoneLineCard({
         </p>
       )}
       {session && notes.length > 0 && (
-        <div className="flex items-start gap-2 border-t pt-2">
+        <div className="flex items-start gap-2">
           <ul aria-label={CARD.repliesUnder} className="grid min-w-0 grow gap-1.5">
             {notes.map((note) => (
               <li key={`${note.kind}-${note.at}`}>
@@ -308,7 +312,23 @@ export function DoneLineCard({
           )}
         </div>
       )}
-    </CardFrame>
+    </GutterLine>
+  );
+}
+
+/** What was done, as a line of the chat: its mark in the gutter, no edge and no ground. */
+function GutterLine({
+  shape,
+  children,
+  ...rest
+}: { shape: Shape; children: ReactNode } & HTMLAttributes<HTMLDivElement>) {
+  return (
+    <div className="grid grid-cols-[var(--chat-gutter,1.75rem)_minmax(0,1fr)]" {...rest}>
+      <span className="grid h-7 place-items-center">
+        <StateShape shape={shape} />
+      </span>
+      <div className="grid min-w-0 gap-1">{children}</div>
+    </div>
   );
 }
 
@@ -337,29 +357,23 @@ export function RememberCard({
     setBusy(false);
   };
   const id = card.memory?.id ?? null;
-  return (
-    <CardFrame
-      className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm"
-      data-master-card={card.kind}
-      data-card-id={card.id}
-      data-state={card.state}
-    >
-      <p className="min-w-0 grow basis-48 whitespace-pre-wrap break-words">{words.line}</p>
+  const what = {
+    'data-master-card': card.kind,
+    'data-card-id': card.id,
+    'data-state': card.state,
+  };
+  const inside = (
+    <div className="flex min-h-7 flex-wrap items-center gap-2">
+      <p className="min-w-0 whitespace-pre-wrap break-words">{words.line}</p>
       {open && (
         <>
-          <Button
-            size="sm"
-            className="h-7"
-            disabled={busy}
-            onClick={() => void act(() => pressCard(card.id))}
-          >
+          <Button size="sm" disabled={busy} onClick={() => void act(() => pressCard(card.id))}>
             {busy && <Spinner className="size-3.5" />}
             {MEMORY_TEXT.keep}
           </Button>
           <Button
             size="sm"
             variant="ghost"
-            className="h-7"
             disabled={busy}
             onClick={() => void act(() => pressCard(card.id, { dismiss: true }))}
           >
@@ -371,7 +385,6 @@ export function RememberCard({
         <Button
           size="sm"
           variant="outline"
-          className="h-7"
           disabled={busy}
           onClick={() => void act(() => forgetMemory(id).then(() => masterState()))}
         >
@@ -396,7 +409,6 @@ export function RememberCard({
         <Button
           size="sm"
           variant="outline"
-          className="h-7"
           disabled={busy}
           onClick={() => void act(() => undoAct(words.act ?? ''))}
         >
@@ -404,11 +416,21 @@ export function RememberCard({
         </Button>
       )}
       {!words.undo && !words.act && !open && (
-        <span className="text-muted-foreground text-xs">
+        <span className="fact ml-auto">
           {card.action?.undone ? CARD.undone : cardStatus(card, now)}
         </span>
       )}
+    </div>
+  );
+  // A rule that waits for Keep is a card, as anything that waits is; what is kept is a line.
+  return open ? (
+    <CardFrame tone="waiting" {...what}>
+      {inside}
     </CardFrame>
+  ) : (
+    <GutterLine shape="done" {...what}>
+      {inside}
+    </GutterLine>
   );
 }
 
@@ -444,6 +466,7 @@ export function Card({
   const notes = replies.flatMap((m) => (m.note ? [m.note] : []));
   const open = pressable(card);
   const target = card.target;
+  const held = open && Boolean(card.answer?.request);
   // A recorded question goes now, with the next prompt, or wakes its session: To do's choices.
   const ways =
     card.kind === 'answer_question' && card.answer?.question
@@ -463,7 +486,13 @@ export function Card({
       : null;
   return (
     <CardFrame
-      className={cn(!open && card.state !== 'done' && 'opacity-80')}
+      // What waits for the press is the chat's waiting card. A held request brings its own, so the
+      // master's words stand round it with no frame.
+      tone={open && !held && !card.pending ? 'waiting' : 'plain'}
+      className={cn(
+        held && 'border-0 bg-transparent p-0 shadow-none',
+        !open && card.state !== 'done' && 'text-muted-foreground',
+      )}
       data-master-card={card.kind}
       data-card-id={card.id}
       data-state={card.state}
@@ -513,7 +542,7 @@ export function Card({
           onReply={onReply}
         />
       )}
-      {open && card.answer?.request && <HeldAnswer card={card} run={run} />}
+      {held && <HeldAnswer card={card} run={run} />}
       <div className="flex flex-wrap items-center gap-2">
         {open && (
           <>
@@ -523,7 +552,6 @@ export function Card({
                   key={b.action}
                   size="sm"
                   variant={b.primary ? 'default' : 'outline'}
-                  className="h-7"
                   title={b.hint}
                   disabled={busy}
                   onClick={() => void act(() => pressCard(card.id, { via: b.via }))}
@@ -542,7 +570,6 @@ export function Card({
               <Button
                 ref={button}
                 size="sm"
-                className="h-7"
                 disabled={busy || (card.kind === 'send' && ticks.length === 0)}
                 onClick={() =>
                   void act(() => pressCard(card.id, card.kind === 'send' ? { ticks } : {}))
@@ -556,7 +583,6 @@ export function Card({
               <Button
                 size="sm"
                 variant="outline"
-                className="h-7"
                 aria-haspopup="dialog"
                 onPointerEnter={() => void loadNewSessionDialog()}
                 onClick={() => {
@@ -578,7 +604,6 @@ export function Card({
             <Button
               size="sm"
               variant="ghost"
-              className="h-7"
               disabled={busy}
               onClick={() => void act(() => pressCard(card.id, { dismiss: true }))}
             >
@@ -590,7 +615,6 @@ export function Card({
           <Button
             size="sm"
             variant="outline"
-            className="h-7"
             disabled={busy}
             onClick={() => void act(() => undoAct(card.action?.id ?? ''))}
           >
@@ -598,12 +622,7 @@ export function Card({
           </Button>
         )}
         {card.state === 'done' && card.started && (
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-7"
-            onClick={() => go(`/sessions/${card.started}`)}
-          >
+          <Button size="sm" variant="outline" onClick={() => go(`/sessions/${card.started}`)}>
             {CARD.started}
           </Button>
         )}
@@ -613,7 +632,7 @@ export function Card({
       </div>
       {ways?.note && open && <p className="text-waiting-ink text-xs">{ways.note}</p>}
       {card.kind !== 'send' && notes.length > 0 && (
-        <ul aria-label={CARD.repliesUnder} className="grid gap-2 border-t pt-2">
+        <ul aria-label={CARD.repliesUnder} className="grid gap-2">
           {notes.map((note) => (
             <li key={`${note.kind}-${note.at}`}>
               <NoteLine note={note} />

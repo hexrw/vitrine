@@ -3,7 +3,6 @@
 // 4.5:1 for words, 3:1 for a control's edge or an icon.
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { SETTINGS } from '@shared/settings-registry';
 import { contrast, over, parseColour, type Rgb } from './contrast';
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -39,26 +38,11 @@ describe('words: 4.5:1', () => {
     }
   });
 
-  test('a key hint on a filled button: white on the accent under a fifth of black, every accent', () => {
-    for (const file of [
-      'features/terminal/terminals-page.tsx',
-      'features/database/sql-panel.tsx',
-    ]) {
-      expect(read(file)).toMatch(/<Kbd[^>]*bg-black\/20 text-current/);
-      expect(read(file)).not.toContain('bg-white/20');
-    }
-    const accent = SETTINGS.find((s) => s.key === 'accent');
-    const accents = accent?.type === 'choice' ? accent.options.map((o) => o.value) : [];
-    expect(accents.length).toBeGreaterThan(1);
-    for (const [scheme, base] of [
-      [':root', LIGHT],
-      [':root.dark', DARK],
-    ] as const) {
-      for (const name of accents) {
-        const own = name === 'blue' ? {} : tokens(`${scheme}[data-accent="${name}"]`);
-        const filled = over([0, 0, 0], 0.2, at({ ...base, ...own }, '--primary'));
-        expect(contrast([255, 255, 255], filled)).toBeGreaterThanOrEqual(4.5);
-      }
+  test('a key hint on a filled button: its ink on the button under a fifth of black, both themes', () => {
+    expect(read('features/database/sql-panel.tsx')).toMatch(/<Kbd[^>]*bg-black\/20 text-current/);
+    for (const t of [LIGHT, DARK]) {
+      const filled = over([0, 0, 0], 0.2, at(t, '--primary'));
+      expect(contrast(at(t, '--primary-foreground'), filled)).toBeGreaterThanOrEqual(4.5);
     }
   });
 });

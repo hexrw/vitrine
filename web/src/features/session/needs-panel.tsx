@@ -3,7 +3,6 @@ import { useQuery } from '@tanstack/react-query';
 import { lazy, Suspense, useState } from 'react';
 import { decisionsQuery } from '@/api/page-queries';
 import { StatusDot } from '@/components/status-dot';
-import { Badge } from '@/components/ui/badge';
 import { WaitingDialogBox } from '@/features/answers/waiting-dialog';
 import { useNow } from '@/hooks/use-now';
 import { loadMarkdown } from '@/lazy';
@@ -22,20 +21,15 @@ function Question({ q }: { q: AskedQuestion }) {
       <p className="leading-5">
         {q.header && <span className="mr-1.5 font-semibold">{q.header}</span>}
         {q.question}
-        {q.multiSelect && <span className="text-xs opacity-80"> (any number)</span>}
+        {q.multiSelect && <span className="text-muted-foreground text-xs"> (any number)</span>}
       </p>
       {q.options.length > 0 && (
         <ul className="grid gap-1 sm:grid-cols-2" aria-label="Its options">
           {q.options.map((o) => (
-            <li
-              key={o.label}
-              className="rounded-lg bg-white/65 px-2.5 py-1.5 text-foreground text-sm leading-5 dark:bg-black/25"
-            >
-              <span className="font-medium">{o.label}</span>
+            <li key={o.label} className="rounded-md border px-2.5 py-1.5 text-sm">
+              <span className="font-semibold">{o.label}</span>
               {o.description && (
-                <span className="line-clamp-2 text-muted-foreground text-xs leading-4">
-                  {o.description}
-                </span>
+                <span className="line-clamp-2 text-muted-foreground text-xs">{o.description}</span>
               )}
             </li>
           ))}
@@ -62,22 +56,22 @@ function Detail({ needs, notHere }: { needs: NeedsYou; notHere: boolean }) {
           <button
             type="button"
             onClick={() => setAll((a) => !a)}
-            className="justify-self-start rounded-sm font-medium text-sm underline-offset-2 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            className="justify-self-start rounded-sm font-semibold text-sm underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
           >
             {all ? 'Fewer questions' : `${more} more ${more === 1 ? 'question' : 'questions'}`}
           </button>
         )}
         {/* Why its options are plain text: only the session's own terminal can answer it. */}
-        {notHere && <p className="text-xs opacity-85">{ANSWER.dialogNotHere}</p>}
+        {notHere && <p className="text-muted-foreground text-xs">{ANSWER.dialogNotHere}</p>}
       </>
     );
   }
   if (needs.kind === 'permission' && (needs.tool || needs.action)) {
     return (
       <div className="grid gap-1">
-        {needs.tool && <p className="font-medium">{toolName(needs.tool)}</p>}
+        {needs.tool && <p className="font-semibold">{toolName(needs.tool)}</p>}
         {needs.action && (
-          <code className="block whitespace-pre-wrap rounded-lg bg-white/65 px-2.5 py-1.5 font-mono text-foreground text-xs leading-5 [overflow-wrap:anywhere] dark:bg-black/25">
+          <code className="block whitespace-pre-wrap rounded-md border bg-(--code-bg) px-2.5 py-1 font-mono text-(--code-plain) text-sm [overflow-wrap:anywhere]">
             {needs.action}
           </code>
         )}
@@ -92,7 +86,7 @@ function Detail({ needs, notHere }: { needs: NeedsYou; notHere: boolean }) {
           type="button"
           aria-expanded={plan}
           onClick={() => setPlan((p) => !p)}
-          className="justify-self-start rounded-sm font-medium text-sm underline-offset-2 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          className="justify-self-start rounded-sm font-semibold text-sm underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
         >
           {plan ? 'Hide the plan' : 'Read the plan'}
         </button>
@@ -100,7 +94,7 @@ function Detail({ needs, notHere }: { needs: NeedsYou; notHere: boolean }) {
           <Suspense fallback={null}>
             <Markdown
               text={needs.plan}
-              className="max-h-[60vh] overflow-y-auto rounded-xl bg-white/65 px-4 py-3 text-foreground text-sm dark:bg-black/25"
+              className="max-h-[60vh] overflow-y-auto rounded-md border bg-(--code-bg) px-3 py-2"
             />
           </Suspense>
         )}
@@ -132,15 +126,15 @@ export function NeedsBadge({
   const waited = waitedFor(since, now);
   const title = kind ? NEEDS_TITLE[kind] : needsLine(null, waitingFor);
   return (
-    <Badge variant="waiting" className="gap-1.5 whitespace-normal text-left text-[0.8125rem]">
-      <StatusDot status="waiting" className="size-2" />
+    <span className="inline-flex items-center gap-1.5 font-sans text-waiting-ink">
+      <StatusDot status="waiting" />
       {title}
       {waited && (
         <span className="font-normal" title={since ? `Since ${stamp(since, now)}` : undefined}>
           · {waited}
         </span>
       )}
-    </Badge>
+    </span>
   );
 }
 
@@ -171,11 +165,5 @@ export function NeedsDetail({
       <Detail needs={needs} notHere={hostedId === null} />
     );
   if (!dialog) return detail;
-  return (
-    <WaitingDialogBox
-      dialog={dialog}
-      wait={detail}
-      className="rounded-lg bg-card px-3 py-2.5 text-foreground"
-    />
-  );
+  return <WaitingDialogBox dialog={dialog} wait={detail} />;
 }

@@ -1,6 +1,13 @@
 // A card in the chat and the keyboard (docs/chat.md): the key that presses its main button, shown
 // on it, and where the focus goes once the card is answered.
-import { createContext, type FocusEvent, useContext, useEffect, useRef } from 'react';
+import {
+  createContext,
+  type FocusEvent,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+} from 'react';
 import { Kbd } from '@/components/ui/kbd';
 import { onMac } from '@/features/shortcuts/keys-view';
 import { dialogOpen } from '@/features/shortcuts/registry';
@@ -8,6 +15,7 @@ import { CARD_KEY_AFTER_MS, type CardFocus, pressesCard } from '@/lib/card-key';
 import type { CardKeySays } from '@/lib/chat-cards';
 import { isTyping } from '@/lib/keys';
 import { keyHint } from '@/lib/row-menu';
+import { cn } from '@/lib/utils';
 
 /**
  * Given where the card shown answers the key: the chat of the Sessions page, while it is in view,
@@ -44,8 +52,13 @@ function focusNow(): { focus: CardFocus; written: boolean } {
 export function useCardKey(run: () => void, ready: boolean, action: string, click = false): void {
   const say = useContext(CardKeyed);
   const latest = useRef(run);
-  latest.current = run;
-  useEffect(() => {
+  // Both before the next key can come: what the key does, and the half second it waits for that. An
+  // ordinary effect runs later, and a key between the two would allow a command the moment its end
+  // was read.
+  useLayoutEffect(() => {
+    latest.current = run;
+  });
+  useLayoutEffect(() => {
     if (!say || !ready) return;
     let since = Date.now();
     const said = window.setTimeout(() => say({ action, click }), CARD_KEY_AFTER_MS);
@@ -90,11 +103,55 @@ export function useCardKey(run: () => void, ready: boolean, action: string, clic
   }, [say, ready, action, click]);
 }
 
-/** The key, on the button it presses; nothing where it does not answer. */
-export function CardKeyHint() {
+/**
+ * 1 to 9 choose an option of the question in view, where the card answers its key. Never from a
+ * field, nor in the first half second of a card, as that key. A permission and a plan never call
+ * this: no single key answers them.
+ */
+export function useOptionKeys(pick: (n: number) => boolean, ready: boolean): void {
+  const keyed = useContext(CardKeyed) !== null;
+  const latest = useRef(pick);
+  latest.current = pick;
+  useEffect(() => {
+    if (!keyed || !ready) return;
+    let since = Date.now();
+    const press = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat || event.isComposing) return;
+      if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      if (!/^[1-9]$/.test(event.key) || focusNow().focus !== 'page' || dialogOpen()) return;
+      if (Date.now() - since < CARD_KEY_AFTER_MS) return;
+      if (latest.current(Number(event.key))) event.preventDefault();
+    };
+    const came = () => {
+      since = Date.now();
+    };
+    window.addEventListener('keydown', press);
+    window.addEventListener('focus', came);
+    return () => {
+      window.removeEventListener('keydown', press);
+      window.removeEventListener('focus', came);
+    };
+  }, [keyed, ready]);
+}
+
+/** An option's key before its words; nothing where the keys do not answer (a phone, To do). */
+export function OptionKeyHint({ n }: { n: number }) {
+  if (!useContext(CardKeyed) || n > 9) return null;
+  return (
+    <Kbd aria-hidden="true" className="shrink-0 phone:hidden">
+      {n}
+    </Kbd>
+  );
+}
+
+/** The key, on the button it presses (`plain`: not a filled one); nothing where it does not answer. */
+export function CardKeyHint({ plain = false }: { plain?: boolean }) {
   if (!useContext(CardKeyed)) return null;
   return (
-    <Kbd aria-hidden="true" className="-mr-1 bg-black/20 text-current phone:hidden">
+    <Kbd
+      aria-hidden="true"
+      className={cn('phone:hidden', !plain && '-mr-1 bg-black/20 text-current')}
+    >
       {cardKeyShown()}
     </Kbd>
   );

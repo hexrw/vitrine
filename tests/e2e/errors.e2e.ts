@@ -7,6 +7,7 @@
 // Requests are changed in the browser only: the e2e server and its data stay as they are for the
 // specs after this one (a title given here is taken back).
 import { expect, type Page, type Route, test } from '@playwright/test';
+import { choosePage, column } from './column.ts';
 import { SESSIONS } from './fixture.ts';
 import { resetState } from './reset.ts';
 
@@ -34,7 +35,7 @@ test('a page that breaks: the error page, its details, Copy details and every wa
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/everything');
-  await expect(page.getByRole('link', { name: 'Storage and backup' })).toBeVisible();
+  await expect(column(page).getByRole('link', { name: 'Search everything' })).toBeVisible();
   await breakSession(page);
   await page.goto(BROKEN);
 
@@ -143,9 +144,9 @@ test('a part that breaks stays in its part; a part an update replaced offers Rel
 
 test('a page an update left behind offers Reload', async ({ page }) => {
   await page.goto('/everything');
-  await expect(page.getByRole('link', { name: 'Storage and backup' })).toBeVisible();
+  await expect(column(page).getByRole('link', { name: 'Search everything' })).toBeVisible();
   await page.route('**/assets/storage-route-*.js', (route) => route.fulfill({ status: 404 }));
-  await page.getByRole('link', { name: 'Storage and backup' }).click();
+  await choosePage(page, 'Storage and backup');
   // The router reloads once, the page once more; the file still missing, it asks.
   await expect(page.getByRole('heading', { level: 1, name: 'This page was updated' })).toBeVisible({
     timeout: 20_000,

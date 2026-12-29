@@ -8,6 +8,7 @@ import type {
   ChatAnswer,
   HelperRow,
   HelperStep,
+  HostedSession,
   MasterActs,
   MasterCard,
   MasterEvent,
@@ -19,6 +20,7 @@ import type {
 import { CARD as CHAT_CARD } from './glossary-chat';
 import { CARD, CARD_TITLE, MASTER_STEP, MASTER_TEXT, NOTE } from './glossary-master';
 import { cardWhere, clockOf, stepLabel as helperStepLabel, money } from './helper';
+import { activeAtOf, type StateKey, stateOf } from './terminal-list';
 
 export { clockOf, money };
 
@@ -144,13 +146,6 @@ export function endNote(
       return null;
   }
 }
-
-/**
- * The line under the box for why a message cannot go: the header already says Master acts is off,
- * so that reason is not said again; null when there is nothing to say.
- */
-export const boxNote = (blocked: string | null): string | null =>
-  blocked === MASTER_TEXT.actsOff ? null : blocked || null;
 
 /** Why a message to the master cannot go now, in words; '' when nothing is typed; null when it can. */
 export function cannotSend(state: MasterState | null, text: string, now: number): string | null {
@@ -509,4 +504,23 @@ export function rightAwayWarning(description: string): string {
   const at = description.indexOf(head);
   const part = at >= 0 ? description.slice(at + head.length).trim() : description.trim();
   return part.charAt(0).toUpperCase() + part.slice(1);
+}
+
+/** How many sessions the page lists before its first message. */
+const ARRIVAL_CAP = 8;
+
+/**
+ * What the page shows before its first message: the sessions that wait on the owner, the longest
+ * wait first, then the ones that work, the latest first. `more`: how many there was no room for.
+ */
+export function arrivalSessions(sessions: readonly HostedSession[]): {
+  shown: HostedSession[];
+  more: number;
+} {
+  const of = (state: StateKey) => sessions.filter((s) => stateOf(s) === state);
+  const all = [
+    ...of('needs').sort((a, b) => activeAtOf(a) - activeAtOf(b)),
+    ...of('working').sort((a, b) => activeAtOf(b) - activeAtOf(a)),
+  ];
+  return { shown: all.slice(0, ARRIVAL_CAP), more: Math.max(0, all.length - ARRIVAL_CAP) };
 }

@@ -24,7 +24,7 @@ The [Inbox](../todo/the-inbox.md) then tells you which session archived itself a
 
 ## Find archived sessions
 
-On the Sessions page, press **Archived** beside the filter: each archived session shows with why and when ("Archived by you", "Archived itself", "Archived after 30 days untouched", "Archived: its temporary folder is gone"). One that another session archived by a command says which: "Archived by the session “Fix the cart”".
+On the Sessions page, open **View** over the list and choose **Archived**: each archived session shows with why and when ("Archived by you", "Archived itself", "Archived after 30 days untouched", "Archived: its temporary folder is gone"). One that another session archived by a command says which: "Archived by the session “Fix the cart”".
 
 ## Bring one back
 

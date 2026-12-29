@@ -54,7 +54,7 @@ function KeyButton({
       data-key={entry.id}
       aria-label={entry.name}
       aria-pressed={pressed}
-      className="min-h-11 min-w-10 shrink-0 px-1 font-mono text-[0.8125rem]"
+      className="min-h-11 min-w-10 shrink-0 px-1 font-mono text-sm"
       // The focus stays in the terminal, so the keyboard stays up.
       onMouseDown={(event) => event.preventDefault()}
       onPointerDown={(event) => {

@@ -120,10 +120,10 @@ export function RemoveForGoodDialog({
                 </div>
               )}
               <p>{W.stays}</p>
-              <p className="font-medium">{W.noUndo}</p>
+              <p className="font-semibold">{W.noUndo}</p>
               {p.refused.length > 0 && (
                 <div data-refused="">
-                  <p className="font-medium">{n === 0 ? W.nothing : W.refusedHeading}</p>
+                  <p className="font-semibold">{n === 0 ? W.nothing : W.refusedHeading}</p>
                   <ul className="list-disc pl-5 text-muted-foreground">
                     {refusedLines(p.refused).map((line) => (
                       <li key={line}>{line}</li>

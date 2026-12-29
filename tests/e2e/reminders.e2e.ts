@@ -10,6 +10,7 @@ import type {
   RemindersResponse,
 } from '../../src/shared/types.ts';
 import { resetState } from './reset.ts';
+import { openLine } from './todo-frame.ts';
 
 test.beforeAll(resetState);
 
@@ -76,8 +77,8 @@ test('quick entry by keys, the agenda, due in To do, Snooze then Done, an event 
     await expect(due).toBeVisible({ timeout: 15_000 });
 
     // Snooze 10 minutes: it leaves To do; the clock moves on: it is back; Done.
-    await due.getByRole('button', { name: 'Snooze' }).click();
-    // The row is out of reach while the menu closes, so it says nothing yet: the clock moves once
+    await (await openLine(page, due)).getByRole('button', { name: 'Snooze' }).click();
+    // The line is out of reach while the menu closes, so it says nothing yet: the clock moves once
     // the server has snoozed it.
     const snoozed = page.waitForResponse(
       (r) => r.request().method() !== 'GET' && r.url().includes('/api/reminders/'),
@@ -87,7 +88,7 @@ test('quick entry by keys, the agenda, due in To do, Snooze then Done, an event 
     await expect(due).toHaveCount(0);
     writeFileSync(skew, String(2 * HOUR + 12 * 60_000));
     await expect(due).toBeVisible({ timeout: 15_000 });
-    await due.getByRole('button', { name: 'Done' }).click();
+    await (await openLine(page, due)).getByRole('button', { name: 'Done' }).click();
     await expect(due).toHaveCount(0);
 
     // An event raises an Inbox notification at its start.
@@ -97,7 +98,9 @@ test('quick entry by keys, the agenda, due in To do, Snooze then Done, an event 
     expect(ev.status()).toBe(200);
     writeFileSync(skew, String(3 * HOUR + 60_000));
     await page.goto('/inbox');
-    await expect(page.getByText('Release window starts now')).toBeVisible({ timeout: 15_000 });
+    await expect(
+      page.locator('li[data-notification]').filter({ hasText: 'Release window starts now' }),
+    ).toBeVisible({ timeout: 15_000 });
 
     // Remind me from a session's row menu links that session.
     const token = (

@@ -4,6 +4,7 @@
 import type { Item } from '@shared/types';
 import type { ReactNode } from 'react';
 import { EmptyLine } from '@/components/empty-state';
+import { type Shape, StateShape } from '@/components/state-shape';
 import { Button } from '@/components/ui/button';
 import { useNow } from '@/hooks/use-now';
 import { clockTime, stamp } from '@/lib/format';
@@ -18,13 +19,8 @@ const REST_SHOWN = 4;
 /** Pictures shown inline with one step; the rest are on the Evidence entry. */
 const PICTURES_SHOWN = 6;
 
-const NODE: Record<StoryTone, string> = {
-  plain: 'bg-muted-foreground/40',
-  ok: 'bg-busy',
-  fail: 'bg-destructive',
-  wait: 'bg-waiting',
-  you: 'bg-primary',
-};
+/** A step that ended somewhere has its state's mark; the rest have a point on the line of time. */
+const NODE: Partial<Record<StoryTone, Shape>> = { ok: 'done', fail: 'failed', wait: 'waiting' };
 
 function Step({
   step,
@@ -42,6 +38,7 @@ function Step({
     .filter((i): i is Item => i !== undefined)
     .slice(0, PICTURES_SHOWN);
   // An item shown has its name under it (one without a title, its kind): not in the lines too.
+  const node = NODE[step.tone];
   const line = stepLine(step, new Set(shown.map((i) => i.id)));
   const tiles = shown.filter((i) => !isChip(i));
   const chips = shown.filter(isChip);
@@ -51,22 +48,31 @@ function Step({
     <li
       data-story-step={step.kind}
       data-tone={step.tone}
-      className="grid grid-cols-[3.75rem_0.75rem_minmax(0,1fr)] gap-x-3 pb-5 last:pb-0"
+      className="grid grid-cols-[3.75rem_0.75rem_minmax(0,1fr)] gap-x-3 pb-3 last:pb-0"
     >
       <time
         dateTime={new Date(step.at).toISOString()}
         title={stamp(step.at, now)}
-        className="self-start whitespace-nowrap pt-0.5 text-right text-muted-foreground text-xs tabular-nums"
+        className="self-start whitespace-nowrap pt-0.5 fact text-right"
       >
         {clockTime(step.at)}
       </time>
-      <span aria-hidden="true" className="flex justify-center pt-1.5">
-        <span className={cn('size-2.5 rounded-full', NODE[step.tone])} />
+      <span aria-hidden="true" className="flex justify-center pt-1">
+        {node ? (
+          <StateShape shape={node} />
+        ) : (
+          <span
+            className={cn(
+              'mt-1 size-1 rounded-full',
+              step.tone === 'you' ? 'bg-foreground' : 'bg-mark-quiet',
+            )}
+          />
+        )}
       </span>
       {/* One column no wider than the step: the pictures' auto-fill row would otherwise make it
           as wide as four tiles, and the page would scroll sideways on a phone. */}
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
-        <p className="min-w-0 break-words text-sm leading-6">
+        <p className="min-w-0 break-words text-sm">
           <span className="font-semibold">{line.text ? `${line.lead}:` : line.lead}</span>
           {line.text && ` ${line.text}`}
           {line.answer && (
@@ -160,7 +166,7 @@ export function StoryView({
     <div data-story="" className="grid gap-5">
       {storyDays(steps, now).map(({ day, title, steps: ofDay }) => (
         <div key={day} data-story-day={day} className="min-w-0">
-          <h2 className="mb-3 font-medium text-muted-foreground text-xs">{title}</h2>
+          <h2 className="mb-3 font-semibold text-muted-foreground text-xs">{title}</h2>
           <ol aria-label={`${STORY.title}, ${title}`} className="grid">
             {ofDay.map((step) => (
               <Step key={step.key} step={step} items={items} now={now} control={control?.(step)} />

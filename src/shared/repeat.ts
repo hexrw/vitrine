@@ -354,12 +354,17 @@ export const SNOOZE_CHOICES: readonly SnoozeChoice[] = ['10m', '1h', 'evening', 
 export const EVENING_HOUR = 18;
 export const MORNING_HOUR = 9;
 
+/** Until when a To do item can be put off, beside a time of the owner's own. */
+export type LaterChoice = '1h' | 'evening' | 'morning' | 'monday';
+export const LATER_CHOICES: readonly LaterChoice[] = ['1h', 'evening', 'morning', 'monday'];
+
 /**
- * Until when a snooze choice puts a reminder off: 10 minutes, an hour, this evening (18:00 today;
- * null once that is less than 10 minutes away), tomorrow morning (09:00 tomorrow).
+ * Until when a choice puts a reminder or a To do item off: 10 minutes, an hour, this evening (18:00
+ * today; null once that is less than 10 minutes away), tomorrow morning (09:00 tomorrow), Monday
+ * morning (09:00 on the next Monday, never today; on a Sunday the same as tomorrow morning).
  */
 export function snoozeUntil(
-  choice: SnoozeChoice,
+  choice: SnoozeChoice | LaterChoice,
   now: number,
   tz: string = localZone(),
 ): number | null {
@@ -375,6 +380,10 @@ export function snoozeUntil(
     }
     case 'morning': {
       const next = dateOf(daysOf(today.y, today.m, today.d) + 1);
+      return instantOf({ ...next, h: MORNING_HOUR, min: 0 }, tz);
+    }
+    case 'monday': {
+      const next = dateOf(mondayOf(daysOf(today.y, today.m, today.d)) + 7);
       return instantOf({ ...next, h: MORNING_HOUR, min: 0 }, tz);
     }
   }
