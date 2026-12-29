@@ -36,6 +36,7 @@ import {
   skip,
   turnOf,
 } from '@/lib/panel';
+import { shortAgo } from '@/lib/terminal-list';
 import { todoSessionTitle } from '@/lib/todo';
 import { cn } from '@/lib/utils';
 import { useSettledClicks } from './use-settled-clicks';
@@ -126,7 +127,7 @@ function Who({ ask, now, id }: { ask: Ask; now: number; id: string }) {
       )}
       {waited && (
         <span className="fact ml-auto shrink-0" title={PANEL.since(waited)} data-panel-since="">
-          {waited}
+          {ask.since === null ? waited : shortAgo(ask.since, now)}
         </span>
       )}
     </div>
@@ -297,6 +298,7 @@ export function PanelPage(): ReactNode {
                 <RequestCard
                   key={ask.key}
                   request={ask.request}
+                  cwd={from.hosted?.find((h) => h.id === ask.session.hostedId)?.cwd}
                   keyed={keyed}
                   onAnswered={heard(ask)}
                 />
