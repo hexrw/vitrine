@@ -1796,7 +1796,8 @@ export function TerminalsPage({
                     size="icon-sm"
                     data-chat-find-open=""
                     aria-keyshortcuts="s"
-                    className="pointer-coarse:size-11 max-sm:hidden"
+                    // In the menu too, so a narrow pane gives its room to the title.
+                    className="@max-xl/pane:hidden pointer-coarse:size-11 max-sm:hidden"
                     aria-label={CHAT.find.action}
                     onClick={() => actions.show(current, 'find')}
                   >
