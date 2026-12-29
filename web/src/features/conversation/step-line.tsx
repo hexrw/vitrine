@@ -47,7 +47,8 @@ export function StepLine({
     return (
       <div className={GRID}>
         {gutter}
-        <span className="min-w-0">
+        {/* A path has no place to break of its own. */}
+        <span className="min-w-0 [overflow-wrap:anywhere]">
           {verb}
           {what && <> {what}</>}
         </span>
