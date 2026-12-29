@@ -1,7 +1,7 @@
 // The New session dialog's building blocks, shared by its parts (src/features/terminal/
 // new-session-dialog.tsx, github-source.tsx): control sizes, a labelled field, a path and a note
 // line, and the combobox every list of the dialog opens in.
-import { Check, ChevronsUpDown, type LucideIcon, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronsUpDown, type LucideIcon, X } from 'lucide-react';
 import {
   type KeyboardEvent,
   type ReactNode,
@@ -254,10 +254,11 @@ export function Combo({
             >
               {display || placeholder}
             </span>
-            <ChevronsUpDown
-              aria-hidden="true"
-              className={cn('shrink-0 opacity-50', fact ? 'size-3.5' : 'size-4')}
-            />
+            {fact ? (
+              <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 opacity-80" />
+            ) : (
+              <ChevronsUpDown aria-hidden="true" className="size-4 shrink-0 opacity-50" />
+            )}
           </Button>
         </PopoverTrigger>
         {clearable && (

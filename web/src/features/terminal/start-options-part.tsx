@@ -52,7 +52,8 @@ const FOLDER = new RegExp(FOLDER_PATTERN);
 /** 44 px for a finger; a minimum, as the stock trigger's own height is the stronger rule. */
 const TOUCH = 'pointer-coarse:min-h-11';
 /** A select drawn as one of the line's buttons. */
-const FACT_SELECT = cn(FACT, 'data-[size=sm]:h-7', TOUCH);
+// The edge of the buttons beside it, not a field's.
+const FACT_SELECT = cn(FACT, 'border-border! data-[size=sm]:h-7', TOUCH);
 
 /** The part's state: what is chosen for this session, and the record a create sends. */
 export function useStartOptions() {

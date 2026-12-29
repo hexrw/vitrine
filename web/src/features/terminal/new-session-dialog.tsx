@@ -166,6 +166,7 @@ import {
   stillChosen,
 } from '@/lib/resume-list';
 import { kindRefusal } from '@/lib/start-options';
+import { shortAgo } from '@/lib/terminal-list';
 import {
   promptFollows,
   promptIsTickets,
@@ -283,7 +284,8 @@ export function NewSessionDialog({
           if (target?.isConnected) target.focus();
         }}
         // Everything but the actions scrolls; the actions stay at the foot, below it.
-        className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[40rem] pointer-coarse:[&>[data-slot=dialog-close]]:top-2 pointer-coarse:[&>[data-slot=dialog-close]]:right-2 pointer-coarse:[&>[data-slot=dialog-close]]:grid pointer-coarse:[&>[data-slot=dialog-close]]:size-11 pointer-coarse:[&>[data-slot=dialog-close]]:place-items-center"
+        // Held by its top at a desk, so New and Resume, and what opens in them, do not move it.
+        className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:top-[12dvh] sm:max-h-[84dvh] sm:max-w-[40rem] sm:translate-y-0 pointer-coarse:[&>[data-slot=dialog-close]]:top-2 pointer-coarse:[&>[data-slot=dialog-close]]:right-2 pointer-coarse:[&>[data-slot=dialog-close]]:grid pointer-coarse:[&>[data-slot=dialog-close]]:size-11 pointer-coarse:[&>[data-slot=dialog-close]]:place-items-center"
       >
         <div
           data-dialog-body=""
@@ -1339,7 +1341,7 @@ function WhereFact({
       <span className="min-w-0 truncate">{words}</span>
       <ChevronDown
         aria-hidden="true"
-        className={cn('size-3.5 shrink-0 opacity-50', open && 'rotate-180')}
+        className={cn('size-3.5 shrink-0 opacity-80', open && 'rotate-180')}
       />
     </Button>
   );
@@ -1774,7 +1776,7 @@ function ResumeTab({
         }}
         className={cn(
           LINE_GRID,
-          'items-start rounded-sm py-1 pointer-coarse:min-h-11 pointer-coarse:py-2',
+          'items-start gap-y-0 rounded-sm py-1 pointer-coarse:min-h-11 pointer-coarse:py-2',
         )}
       >
         <Line
@@ -1794,7 +1796,7 @@ function ResumeTab({
             )
           }
           wrap={narrow}
-          facts={<time>{ago(s.lastAt || now, now)}</time>}
+          facts={<time title={ago(s.lastAt || now, now)}>{shortAgo(s.lastAt || now, now)}</time>}
           // What tells two sessions of one ticket apart: where it worked, how long it ran.
           second={
             [
