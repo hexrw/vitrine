@@ -52,18 +52,22 @@ export function faviconSvg(waiting: number): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${MARK.viewBox}">${style}<path class="t" d="${MARK.tile}"/><path d="${MARK.v}" fill="#fff"/>${dot}</svg>`;
 }
 
+/** From this width of window (px) the sessions list stands beside the page by itself. */
+export const LIST_BESIDE = 896;
+
 /**
- * The stock sidebar keeps its state in a cookie. Without one it starts open on
- * a wide window and folded to its icon rail on a narrower one (under `wide` px).
+ * Whether the column with the sessions list is open. The stock sidebar keeps what the person chose
+ * in a cookie, and that holds at every width. Without a choice the window's width says: at about
+ * half a screen the list would take the room of the page beside it, so it starts folded there.
  */
-export function sidebarOpenFromCookie(
-  cookie: string,
-  width = Number.POSITIVE_INFINITY,
-  wide = 1024,
-): boolean {
+export function sidebarOpen(chosen: boolean | null, width: number): boolean {
+  return chosen ?? width >= LIST_BESIDE;
+}
+
+/** What the person chose by folding or unfolding the column, from the page's cookies. */
+export function sidebarChoice(cookie: string): boolean | null {
   const value = /(?:^|;\s*)sidebar_state=(true|false)/.exec(cookie)?.[1];
-  if (value) return value === 'true';
-  return width >= wide;
+  return value ? value === 'true' : null;
 }
 
 /** How many cards of at least `min` px fit across `width` px with `gap` between them. */

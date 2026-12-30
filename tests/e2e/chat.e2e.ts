@@ -166,6 +166,13 @@ function commands(
   return text;
 }
 
+/** The sessions list as a person who unfolded it has it: open at every width, from the next load. */
+async function listKeptOpen(page: Page) {
+  const url = test.info().project.use.baseURL;
+  if (!url) throw new Error('no address of the app');
+  await page.context().addCookies([{ name: 'sidebar_state', value: 'true', url }]);
+}
+
 /** An entry of the menu behind the "+" beside the chat's box, by its label. */
 async function fromPlus(page: Page, label: string) {
   await page.getByRole('button', { name: 'More for this message' }).click();
@@ -1599,6 +1606,7 @@ test('half a screen: the message box gives its width to the text, the model goes
       commands(base, 'triticale', 2),
   );
   try {
+    await listKeptOpen(page);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`/sessions/${hosted.session.id}`);
     const chat = await showChat(page);
@@ -1644,7 +1652,8 @@ test('half a screen: the message box gives its width to the text, the model goes
       pageFits: true,
     };
     // Half of a 1440 and of a 1512 px screen, where the list is a drawer over the page; the
-    // narrowest window with the list beside the chat; half of a 1728 px screen; a whole one.
+    // narrowest window with the list beside the chat, which a person unfolds there themselves;
+    // half of a 1728 px screen; a whole one.
     for (const width of [720, 756, 768, 864, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       await expect.poll(measured, { message: `${width} px wide` }).toEqual(right);
@@ -1672,6 +1681,7 @@ test('the message box holds what is in it: an unbroken word, forty lines, a plac
   const hosted = await hostedWith(page, 'Spelt', (base) => commands(base, 'spelt', 2));
   try {
     // The narrowest box at a desk: the sessions list stands beside the chat.
+    await listKeptOpen(page);
     await page.setViewportSize({ width: 768, height: 900 });
     await page.goto(`/sessions/${hosted.session.id}`);
     const chat = await showChat(page);
