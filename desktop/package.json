@@ -2,6 +2,10 @@
   "name": "vitrine-desktop",
   "private": true,
   "description": "The Tauri command that builds the desktop app; nothing else is installed here",
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "homepage": "https://vitrine.hexrw.com",
+  "repository": { "type": "git", "url": "git+https://github.com/hexrw/vitrine.git", "directory": "desktop" },
+  "bugs": "https://github.com/hexrw/vitrine/issues",
   "scripts": {
     "build": "tauri build --bundles app",
     "build:debug": "tauri build --debug --no-bundle"

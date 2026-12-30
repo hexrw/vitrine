@@ -3,6 +3,9 @@ name = "vitrine-desktop"
 # The app's version is the repository's (package.json, named by tauri.conf.json).
 version = "0.0.0"
 description = "A window onto the Vitrine that runs on this computer"
+license = "PolyForm-Noncommercial-1.0.0"
+homepage = "https://vitrine.hexrw.com"
+repository = "https://github.com/hexrw/vitrine"
 edition = "2021"
 rust-version = "1.94"
 publish = false
