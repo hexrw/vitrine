@@ -74,14 +74,14 @@ ${shot('sessions', 'The Sessions page: the list of sessions on the left, the cha
 <div class="row"><div><h3>Answer from anywhere</h3>
 <p>Questions, permission prompts, plans to approve and things only you can do come together in To do. Take them one by one, the longest wait first, without opening a session.</p>
 <p>${guide('todo/to-do-and-questions')} ${guide('todo/answer-one-by-one')} ${guide('chat/answer-permission-prompts')}</p></div>
-${shot('todo', 'To do: the questions, prompts and action items that wait on you, with the chosen one beside the list', 1200, 750)}</div>
+${shot('todo', 'To do: the questions, prompts and action items that wait on you, with the chosen one beside the list', 1000, 540)}</div>
 <div class="row"><div><h3>Let sessions work alone safely</h3>
 <p>Choose which permission prompts are allowed by themselves, and which never are. Sessions can wake later to carry on, routines start on a schedule, and heavy commands take turns so the computer keeps up.</p>
 <p>${guide('chat/accept-prompts-by-itself')} ${guide('scheduling/wake-ups')} ${guide('scheduling/routines')} ${guide('slot/the-heavy-slot')}</p></div></div>
 <div class="row"><div><h3>Keep costs down</h3>
 <p>See what each session and its subagents used, priced at list price, and how much of your plan’s limits is left. A session that uses far more than usual is flagged. Long conversations compact at a good moment, with a handoff.</p>
 <p>${guide('usage/usage-and-cost')} ${guide('usage/plan-limits')} ${guide('sessions/compaction-and-handoffs')}</p></div>
-${shot('usage', 'Usage: what the sessions used and cost, by day and by session', 1200, 750)}</div>
+${shot('usage', 'Usage: what the sessions used and cost, by day and by session', 1000, 640)}</div>
 <div class="row"><div><h3>Use it on your phone</h3>
 <p>Pair a phone over your own Tailscale network, then read, answer and start sessions from it. Remote access is off until you turn it on, and a lost phone is revoked at once.</p>
 <p>${guide('remote/pair-a-device')} ${guide('remote/vitrine-on-a-phone')} ${guide('remote/revoke-a-device')}</p></div>
