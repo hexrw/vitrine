@@ -44,7 +44,7 @@ Role variables, set per host in `inventory.yml` or for all in `group_vars/all/va
 | `vitrine_user_home` | the user's `$HOME` | Set it when the role runs through `become_user` |
 | `vitrine_kind` | `own` | `server` sets Vitrine's setting This computer to A server (`vitrine settings set thisComputer server`): agents hear from `vitrine presence` that nobody sits at it. A `--check` run does not show this step. `own` leaves the setting alone, also one that an earlier run set: `vitrine settings set thisComputer auto` puts it back. Vitrine refuses the change inside a Claude Code session, so a deploy of the computer itself with `server` is run from your own terminal |
 | `vitrine_clone` | `true` | Clone or update the checkout; `false` leaves `vitrine_dir` as it is |
-| `vitrine_repo` | `https://github.com/hexrw/vitrine.git` | Private: the host needs read access |
+| `vitrine_repo` | `https://github.com/hexrw/vitrine.git` | Where the checkout is cloned from. A private fork: the host needs read access to it |
 | `vitrine_version` | `main` | Branch, tag or commit; pin a tag or commit for a fixed version |
 | `vitrine_dir` | `~/vitrine` | The checkout |
 | `vitrine_data_dir` | `<vitrine_dir>/data` | Database, files, `config.json`, `secrets.env`. Elsewhere, `<vitrine_dir>/data` links to it |

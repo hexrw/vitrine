@@ -81,7 +81,7 @@ Each of these has cost a failed pull request or a bug.
 ## How work flows
 
 - One change, one branch, one pull request, made from `origin/main` in its own worktree. Nothing is committed to `main` directly.
-- CI (`.github/workflows/ci.yml`) runs three jobs on every pull request: `server` (vault check, Biome on `src tests`, `tsc`, `bun test tests`, `scripts/build-bin`), `web` (typecheck, `bun test src/lib`, build, the first load's size) and `e2e` (typecheck of the specs, UI build, Playwright), each on the pinned Bun, on the self-hosted pool's label `build-pool` (Linux arm64; `docs/testing.md` says how to move them to GitHub's machines and which macOS paths stay a check by hand on a Mac). Merge only when all three are green, as a squash merge.
+- CI (`.github/workflows/ci.yml`) runs three jobs on every pull request: `server` (vault check, Biome on `src tests`, `tsc`, `bun test tests`, `scripts/build-bin`), `web` (typecheck, `bun test src/lib`, build, the first load's size) and `e2e` (typecheck of the specs, UI build, Playwright), each on the pinned Bun, on GitHub's machines (`docs/testing.md` says which macOS paths stay a check by hand on a Mac). Merge only when all three are green, as a squash merge.
 - A pull request description has four sections: What changes, Why, How to test, Rollback. It describes the change, never how the work went. It says whether the schema changes (and which migration) and whether the session daemon changes, since a daemon change takes effect only after a daemon restart.
 - Commit messages describe the change in the same way.
 
