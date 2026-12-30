@@ -165,6 +165,7 @@ article > .contents { display: none; }
 .ask { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; padding: 0.875rem; border: 1px solid var(--waiting-edge); border-radius: var(--radius); }
 .ask p { grid-column: 1 / -1; }
 .ask button, .end button { padding: 0.5rem 0.75rem; border: 1px solid var(--input); border-radius: var(--radius); background: var(--background); text-align: left; font-weight: 600; }
+.end button { flex: none; white-space: nowrap; }
 .ask button span { display: block; color: var(--muted-foreground); font-size: var(--small); font-weight: 400; }
 .ask button:hover, .end button:hover { background: var(--fill); }
 .said, .calls, .end { display: none; }
