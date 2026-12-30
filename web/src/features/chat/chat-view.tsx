@@ -1009,7 +1009,7 @@ export default function ChatView({
                     'group/message relative min-w-0 scroll-mt-2 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
                     // The gap is this alone, not the last paragraph's margin over it too.
                     gapHolds(row) &&
-                      'pointer-coarse:pb-[1.375rem] pointer-coarse:[&_.chat-prose>:last-child]:mb-0!',
+                      'pointer-coarse:pb-6 pointer-coarse:[&_.chat-prose>:last-child]:mb-0!',
                   )}
                 >
                   {row.kind === 'item' && sessionId ? (

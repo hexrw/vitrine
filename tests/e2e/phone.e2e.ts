@@ -2180,10 +2180,13 @@ test.describe('the chat’s prompt row at a desk', () => {
       await expect(input).toBeVisible({ timeout: 15_000 });
       await expect(page.locator('html')).not.toHaveAttribute('data-phone', '');
       await expect(page.locator('[data-phone-row], [data-phone-plus]')).toHaveCount(0);
-      const row = input.locator('xpath=..');
-      // One line of 40 px that holds all of it; with its margins, 60 px under the conversation.
-      expect(Math.round((await row.boundingBox())?.height ?? 0)).toBe(40);
-      const foot = await row.evaluate((el) => {
+      const field = page.locator('[data-desk-row]');
+      const row = field.locator('[data-box-row]');
+      // One field: the text over its whole width (38 px), its buttons in a row under it (34 px),
+      // 12 px off the window's foot.
+      expect(Math.round((await field.boundingBox())?.height ?? 0)).toBe(73);
+      expect((await input.boundingBox())?.width).toBe((await field.boundingBox())?.width);
+      const foot = await field.evaluate((el) => {
         const pane = el.closest('[data-chat-view]') as Element;
         return pane.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom;
       });
