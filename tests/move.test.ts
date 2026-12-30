@@ -36,8 +36,10 @@ import {
 import { MoveError } from '../src/core/move/parts.ts';
 import type { Signpost } from '../src/core/move/plan.ts';
 import { leaveRecords } from '../src/core/move/records.ts';
+import { getMove, insertMove, keptOf, setMove } from '../src/core/moves.ts';
 import { createRecord, listRecords } from '../src/core/records.ts';
 import * as store from '../src/core/store.ts';
+import { MoveIn } from '../src/server/move/in.ts';
 import {
   cleanUp,
   dirtyWork,
@@ -274,6 +276,70 @@ describe('a session moved to another computer', () => {
     }
     arrival = await place(there, { top });
     await unpackSession({ db: there.db, dir, pack, arrival });
+    expect(await statusOf(top)).toBe(status);
+  });
+
+  test('ran there, and its undo is cut off before it is noted: done again, it keeps the same', async () => {
+    const { db, home } = at(there);
+    const [report] = store.sessionItems(db, SID);
+    store.patchItem(db, report?.id ?? 0, { title: 'Report, written on there' });
+    const said = lines({ sessionId: SID, cwd: top });
+    const transcript = join(projectOf(there, top), `${SID}.jsonl`);
+    appendFileSync(transcript, jsonl([said.typed(60, 'And the header')]));
+    const [startedAt, asked] = [
+      Date.UTC(2026, 0, 2),
+      { when: 'now' as const, top, cwd: here.checkout, origin: null, title: 'Fix the footer' },
+    ];
+    insertMove(
+      db,
+      {
+        id: 'move-1',
+        sessionId: SID,
+        computerId: 'c-here',
+        count: 1,
+        state: 'undoing',
+        step: 7,
+        there: 'arrived',
+        why: 'kept there',
+        startedAt,
+        at: startedAt,
+      },
+      {
+        direction: 'in',
+        computerName: 'here',
+        asked: { ...asked, take: [], leaveFolder: false },
+      },
+    );
+    setMove(db, 'move-1', { pack: JSON.stringify(pack), arrival: JSON.stringify(arrival) });
+    /** As a server does that starts with the move in this state. */
+    const undone = async () => {
+      const noDaemon = () => Promise.reject(new Error('no session daemon here'));
+      const moves = new MoveIn({ db, notify: () => {}, call: noDaemon });
+      moves.resume();
+      await moves.settled();
+      const row = getMove(db, 'move-1');
+      expect([row?.state, row?.why]).toEqual(['undone', 'kept there']);
+      return (row ? keptOf(row) : []).toSorted();
+    };
+    const kept = await undone();
+    const words = kept.filter((path) => path.endsWith('.json') || path.endsWith('.jsonl'));
+    expect(words.map((path) => readFileSync(path, 'utf8'))).toEqual([
+      expect.stringContaining('And the header'),
+      expect.stringContaining('Report, written on there'),
+    ]);
+    expect([existsSync(top), store.getSession(db, SID)]).toEqual([false, null]);
+
+    const held = filesOf(join(home, 'moves', 'move-1'));
+    setMove(db, 'move-1', { state: 'undoing', kept: null });
+    expect(await undone()).toEqual(kept);
+    expect(filesOf(join(home, 'moves', 'move-1'))).toEqual(held);
+
+    // It arrives once more, for what follows.
+    db.sqlite.query('DELETE FROM moves').run();
+    rmSync(dir, { recursive: true });
+    dir = carried(pack, join(here.home, 'moves', 'move-1'), there);
+    arrival = await place(there, { top });
+    await unpackSession({ db, dir, pack, arrival });
     expect(await statusOf(top)).toBe(status);
   });
 
