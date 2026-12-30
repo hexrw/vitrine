@@ -119,11 +119,26 @@ describe('Esc in the box', () => {
   });
 });
 
-test('the box’s facts: the model, and a mode that is not the usual one', () => {
-  const modes = { model: 'claude-opus-5-6', modelName: 'Opus 5.6', permission: 'default' };
-  expect(boxFacts(modes)).toBe('Opus 5.6');
-  expect(boxFacts({ ...modes, permission: 'plan' })).toBe('Opus 5.6 · plan mode');
-  expect(boxFacts({ ...modes, modelName: null, permission: 'odd' })).toBe('claude-opus-5-6 · odd');
+test('the box’s facts: the model with its short name, and a mode that is not the usual one', () => {
+  const modes = {
+    model: 'claude-opus-5-6',
+    modelName: 'Opus 5.6 (1M context)',
+    permission: 'default',
+  };
+  const model = { name: 'Opus 5.6 (1M context)', short: 'Opus 5.6' };
+  expect(boxFacts(modes)).toEqual({ model, mode: null });
+  expect(boxFacts({ ...modes, permission: 'plan' })).toEqual({
+    model,
+    mode: { name: 'plan mode', short: 'plan' },
+  });
+  expect(boxFacts({ ...modes, modelName: null, permission: 'odd' })).toEqual({
+    model: { name: 'claude-opus-5-6', short: 'Opus 5.6' },
+    mode: { name: 'odd', short: 'odd' },
+  });
+  expect(boxFacts({ model: null, modelName: null, permission: 'plan' })).toEqual({
+    model: null,
+    mode: { name: 'plan mode', short: 'plan' },
+  });
   expect(boxFacts({ model: null, modelName: null, permission: 'manual' })).toBeNull();
   expect(boxFacts(null)).toBeNull();
 });

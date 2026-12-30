@@ -7,6 +7,7 @@ import {
   modelName,
   parseUsageSearch,
   percent,
+  shortModelName,
   sortUsageRows,
   tokens,
   usageRange,
@@ -23,6 +24,41 @@ describe('modelName', () => {
   test('leaves anything else as it is', () => {
     expect(modelName('gpt-4o')).toBe('gpt-4o');
     expect(modelName('<synthetic>')).toBe('<synthetic>');
+  });
+});
+
+describe('shortModelName', () => {
+  test('says family and version, from a name or an id', () => {
+    const said: [string, string][] = [
+      ['Opus 5.6', 'Opus 5.6'],
+      ['Opus 5.6 (1M context)', 'Opus 5.6'],
+      ['Claude Opus 5.6', 'Opus 5.6'],
+      ['Claude 3.5 Sonnet', 'Sonnet 3.5'],
+      ['claude-sonnet-5-6', 'Sonnet 5.6'],
+      ['claude-opus-5-6[1m]', 'Opus 5.6'],
+      ['claude-haiku-5-5', 'Haiku 5.5'],
+      ['claude-fable-5-2', 'Fable 5.2'],
+      ['claude-mythos-5-2', 'Mythos 5.2'],
+      ['claude-opus-4-20250514', 'Opus 4'],
+      ['claude-3-5-haiku-20241022', 'Haiku 3.5'],
+      ['us.anthropic.claude-opus-5-6-20260101-v1:0', 'Opus 5.6'],
+      ['anthropic/claude-sonnet-4-5@20250929', 'Sonnet 4.5'],
+    ];
+    for (const [name, short] of said) expect([name, shortModelName(name)]).toEqual([name, short]);
+  });
+
+  test('keeps the name of a model it does not know, and one without a version', () => {
+    expect(shortModelName('gpt-4o')).toBe('gpt-4o');
+    expect(shortModelName('Mythos Preview')).toBe('Mythos Preview');
+    expect(shortModelName('Claude Mythos Preview')).toBe('Mythos Preview');
+    expect(shortModelName('claude-opus')).toBe('Opus');
+    expect(shortModelName('opusplan')).toBe('opusplan');
+    expect(shortModelName('Claude')).toBe('Claude');
+    expect(shortModelName('(local)')).toBe('(local)');
+    expect(shortModelName('')).toBe('');
+    // A long one is cut by the box, never here: its title and a screen reader have all of it.
+    const long = 'a-model-of-our-own-tuned-for-long-reviews-and-nothing-else-v2';
+    expect(shortModelName(long)).toBe(long);
   });
 });
 

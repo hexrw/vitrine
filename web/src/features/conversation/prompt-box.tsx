@@ -26,14 +26,16 @@
 // attached, the draft keeps the chips, and ⌥Enter runs the page's extra action (Send as mine),
 // which the costly-send confirm guards there instead of the send.
 //
+// At a desk the text has the box's whole width and its buttons a row of their own under it, whose
+// words shorten by the box's own width (a container, `Facts` below).
+//
 // On a phone (docs/web.md, "On a phone"; lib/phone-box.ts) the row holds three things, each 44 px
-// high: "+" opening a bottom sheet of what sits beside the desk's box (the same functions, under the
+// high: "+" opening a bottom sheet of what sits in the desk's row (the same functions, under the
 // same names), the text box taking the rest of the width, and Send, or Interrupt while Claude works
 // and nothing is written. One state line above it (`phoneLine`, else the page's word while it
 // works) carries Interrupt once something is written; attached files and the prepared prompts'
 // count share one strip that scrolls sideways. What is written goes past one line: the text takes
-// the whole width and the buttons stand in a row under it (`useTall`). At a desk the row is as it
-// was.
+// the whole width and the buttons stand in a row under it (`useTall`).
 import { imagesRefusal } from '@shared/sdk-control';
 import type { KeptDraft, ProjectRef } from '@shared/types';
 import {
@@ -57,7 +59,6 @@ import {
   type KeyboardEvent,
   lazy,
   type MouseEvent,
-  type ReactNode,
   type RefObject,
   Suspense,
   useEffect,
@@ -138,6 +139,7 @@ import {
 } from '@/lib/prepared-prompts';
 import {
   type BoxConfig,
+  type BoxFacts,
   boxEscape,
   boxOffer,
   mentionAt,
@@ -434,8 +436,8 @@ function toPage(from: HTMLElement): void {
   if (document.activeElement === from) from.blur();
 }
 
-/** A button inside the box at a desk: 28 px, in the middle of its first line, at its foot after. */
-const BOX_BUTTON = 'my-[5px] size-8 shrink-0';
+/** A button in the row under the text at a desk: 28 px. */
+const BOX_BUTTON = 'size-8 shrink-0';
 /** Over the field's first and last 8 px, clear of its corners, in the field's own colour. */
 const BOX_EDGE = 'pointer-events-none absolute inset-x-2 h-2 bg-card';
 
@@ -480,6 +482,51 @@ function useTall(
     return () => window.removeEventListener('resize', look);
   }, [field, row, text, phone]);
   return phone && tall;
+}
+
+/**
+ * How the session runs, in the row under the text at a desk. As the box narrows (its own width, not
+ * the window's) the model goes to family and version first, then the mode to one word; the whole
+ * names stay in the title and for a screen reader. The model never takes over a quarter of the box.
+ */
+function Facts({ model, mode }: BoxFacts) {
+  return (
+    <span
+      data-box-facts=""
+      title={[model?.name, mode?.name].filter(Boolean).join(' · ')}
+      className="fact relative flex min-w-0 items-center gap-1 px-1"
+    >
+      {model && (
+        <span data-box-model="" className="max-w-[25cqi] shrink-0 truncate">
+          {model.short === model.name ? (
+            model.name
+          ) : (
+            <>
+              <span className="@max-xl/box:sr-only">{model.name}</span>
+              <span aria-hidden="true" className="@xl/box:hidden">
+                {model.short}
+              </span>
+            </>
+          )}
+        </span>
+      )}
+      {model && mode && <span aria-hidden="true">·</span>}
+      {mode && (
+        <span data-box-mode="" className="min-w-0 truncate">
+          {mode.short === mode.name ? (
+            mode.name
+          ) : (
+            <>
+              <span className="@max-[26rem]/box:sr-only">{mode.name}</span>
+              <span aria-hidden="true" className="@[26rem]/box:hidden">
+                {mode.short}
+              </span>
+            </>
+          )}
+        </span>
+      )}
+    </span>
+  );
 }
 
 export function PromptBox({
@@ -540,8 +587,8 @@ export function PromptBox({
   restore?: { text: string; key: number; note?: string } | null;
   /** The conversation is scrolled up: on a phone, the way back to its end sits beside the box. */
   jump?: (() => void) | null;
-  /** At a desk, inside the box before its buttons: short facts (the model, the mode). */
-  facts?: ReactNode;
+  /** At a desk, in the row under the text: the model and the mode. */
+  facts?: BoxFacts | null;
   /** A card right above says what waits: the box's own line on it is for a screen reader alone. */
   carded?: boolean;
   words?: Partial<BoxWords>;
@@ -1469,19 +1516,19 @@ export function PromptBox({
         // click raises no select event).
         setCaret(event.currentTarget.selectionStart);
       }}
-      className={
+      className={cn(
+        // The placeholder stays on one line: Safari and the desktop app do not make a field tall
+        // enough for one that wraps, and its last line is cut or falls out of the box.
+        'resize-none rounded-none border-0 bg-transparent shadow-none placeholder:truncate focus-visible:ring-0 dark:bg-transparent',
         phone
-          ? cn(
-              'max-h-[164px] min-h-11 resize-none rounded-none border-0 bg-transparent py-2.5 leading-6 shadow-none focus-visible:ring-0 dark:bg-transparent',
-              tall ? 'px-3.5' : 'pr-11 pl-1.5',
-            )
-          : // One line of 22 px in the box's 40, up to eight; the box around it has the edge.
-            'max-h-48 min-h-[2.375rem] flex-1 resize-none self-stretch rounded-none border-0 bg-transparent px-1 py-2 text-base shadow-none focus-visible:ring-0 md:text-base dark:bg-transparent'
-      }
+          ? cn('max-h-[164px] min-h-11 py-2.5 leading-6', tall ? 'px-3.5' : 'pr-11 pl-1.5')
+          : // The box's whole width, one line up to eight; the box around it has the edge.
+            'max-h-48 min-h-[2.375rem] px-3 pt-2.5 pb-1.5 text-base md:text-base',
+      )}
     />
   );
-  // Speak into the box: beside it at a desk, at its end inside it on a phone, and beside Send while
-  // the buttons stand under it (44 px below the text).
+  // Speak into the box: in the row under the text at a desk; on a phone at the text's end inside it,
+  // and beside Send while the buttons stand under it (44 px below the text).
   const voice = (
     <VoiceButton
       field={own}
@@ -1801,120 +1848,127 @@ export function PromptBox({
       ) : (
         <div
           data-desk-row=""
-          className="message-field flex min-h-10 min-w-0 items-end gap-1 rounded-xl px-[7px] py-px"
+          className="message-field @container/box grid min-w-0 rounded-xl pt-px"
         >
-          {jump && <JumpToEnd onJump={jump} className={cn(BOX_BUTTON, 'shadow-none sm:hidden')} />}
-          {deskPlus.length > 0 && (
-            <DropdownMenu
-              onOpenChange={(open) => {
-                if (open) plusRan.current = false;
-              }}
-            >
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className={cn(BOX_BUTTON, 'text-muted-foreground')}
-                  aria-label={BOX.phone.plus}
-                  title={BOX.phone.plus}
-                  data-desk-plus=""
-                >
-                  <Plus aria-hidden="true" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent
-                align="start"
-                side="top"
-                aria-label={BOX.phone.plus}
-                className="min-w-56 max-w-[min(22rem,calc(100vw-1rem))]"
-                onCloseAutoFocus={(event) => {
-                  // An entry done: back to the message, unless it opened a dialog, which has the
-                  // focus. Closed without one: the button, as every menu.
-                  if (!plusRan.current) return;
-                  event.preventDefault();
-                  const at = document.activeElement;
-                  if (at === null || at === document.body) own.current?.focus();
+          {input}
+          {/* biome-ignore lint/a11y/noStaticElementInteractions: a press on the row's bare ground goes to the text, which Tab reaches by keys */}
+          <div
+            data-box-row=""
+            className="flex min-w-0 cursor-text items-center gap-1 px-1.5 pb-1.5"
+            onMouseDown={(event) => {
+              if (event.target !== event.currentTarget) return;
+              event.preventDefault();
+              own.current?.focus();
+            }}
+          >
+            {deskPlus.length > 0 && (
+              <DropdownMenu
+                onOpenChange={(open) => {
+                  if (open) plusRan.current = false;
                 }}
               >
-                <MenuEntries<PlusId>
-                  entries={deskPlus}
-                  run={(id) => {
-                    plusRan.current = true;
-                    runPlus(id);
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className={cn(BOX_BUTTON, 'text-muted-foreground')}
+                    aria-label={BOX.phone.plus}
+                    title={BOX.phone.plus}
+                    data-desk-plus=""
+                  >
+                    <Plus aria-hidden="true" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  align="start"
+                  side="top"
+                  aria-label={BOX.phone.plus}
+                  className="min-w-56 max-w-[min(22rem,calc(100vw-1rem))]"
+                  onCloseAutoFocus={(event) => {
+                    // An entry done: back to the message, unless it opened a dialog, which has the
+                    // focus. Closed without one: the button, as every menu.
+                    if (!plusRan.current) return;
+                    event.preventDefault();
+                    const at = document.activeElement;
+                    if (at === null || at === document.body) own.current?.focus();
                   }}
-                  icons={PLUS_ICONS}
-                />
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
-          {sessions && <PickButton label={sessions.words.pick} onPress={pressAt} />}
-          {input}
-          {facts && (
-            <span
-              data-box-facts=""
-              className="fact my-[5px] flex h-7 shrink-0 items-center px-1.5 max-md:hidden"
-            >
-              {facts}
-            </span>
-          )}
-          {voice}
-          {stopOnLine(row) && (
-            <Button
-              variant="outline"
-              size="icon"
-              className={BOX_BUTTON}
-              aria-label={stopWord}
-              title={`${stopWord}: ${stopHint}`}
-              data-chat-interrupt=""
-              onClick={stopHere}
-            >
-              <Square aria-hidden="true" className="size-3.5 fill-current" />
-            </Button>
-          )}
-          {offer.now === 'ready' && (
-            <Button
-              variant="outline"
-              className="my-[5px] h-8 shrink-0 gap-1.5 px-2 text-xs"
-              title={`${BOX.sendNowHint} (${mac ? '⌥Enter' : 'Alt+Enter'})`}
-              aria-keyshortcuts="Alt+Enter"
-              data-send-now=""
-              disabled={adding}
-              onClick={sendNow}
-            >
-              <ChevronsUp aria-hidden="true" />
-              {BOX.sendNow}
-            </Button>
-          )}
-          {/* One place, as on a phone: Interrupt while Claude works and nothing is written, so
+                >
+                  <MenuEntries<PlusId>
+                    entries={deskPlus}
+                    run={(id) => {
+                      plusRan.current = true;
+                      runPlus(id);
+                    }}
+                    icons={PLUS_ICONS}
+                  />
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+            {sessions && <PickButton label={sessions.words.pick} onPress={pressAt} />}
+            {facts && <Facts {...facts} />}
+            <span aria-hidden="true" className="pointer-events-none flex-1" />
+            {jump && (
+              <JumpToEnd onJump={jump} className={cn(BOX_BUTTON, 'shadow-none sm:hidden')} />
+            )}
+            {voice}
+            {stopOnLine(row) && (
+              <Button
+                variant="outline"
+                size="icon"
+                className={BOX_BUTTON}
+                aria-label={stopWord}
+                title={`${stopWord}: ${stopHint}`}
+                data-chat-interrupt=""
+                onClick={stopHere}
+              >
+                <Square aria-hidden="true" className="size-3.5 fill-current" />
+              </Button>
+            )}
+            {offer.now === 'ready' && (
+              <Button
+                variant="outline"
+                className="h-8 shrink-0 gap-1.5 px-2 text-xs"
+                title={`${BOX.sendNowHint} (${mac ? '⌥Enter' : 'Alt+Enter'})`}
+                aria-keyshortcuts="Alt+Enter"
+                data-send-now=""
+                disabled={adding}
+                onClick={sendNow}
+              >
+                <ChevronsUp aria-hidden="true" />
+                <span className="@max-sm/box:sr-only">{BOX.sendNow}</span>
+              </Button>
+            )}
+            {/* One place, as on a phone: Interrupt while Claude works and nothing is written, so
               nothing in the row moves as it starts; else Send (Send anyway while the cold confirm
               asks: the same button, the same size). */}
-          {rightControl(row) === 'stop' ? (
-            <Button
-              size="icon"
-              className={BOX_BUTTON}
-              aria-label={stopWord}
-              title={`${stopWord}: ${stopHint}`}
-              data-chat-interrupt=""
-              // The second click of a double click on Send is no Interrupt.
-              onClick={(event) => {
-                if (event.detail < 2) stopHere();
-              }}
-            >
-              <Square aria-hidden="true" className="size-3.5 fill-current" />
-            </Button>
-          ) : (
-            <Button
-              ref={box.cold === 'send' ? cold.sendRef : undefined}
-              size="icon"
-              className={BOX_BUTTON}
-              aria-label={(box.cold === 'send' && cold.send?.label) || BOX.send}
-              title={(box.cold === 'send' && cold.send?.title) || BOX.send}
-              disabled={empty || adding || !sendable}
-              onClick={send}
-            >
-              <ArrowUp aria-hidden="true" />
-            </Button>
-          )}
+            {rightControl(row) === 'stop' ? (
+              <Button
+                size="icon"
+                className={BOX_BUTTON}
+                aria-label={stopWord}
+                title={`${stopWord}: ${stopHint}`}
+                data-chat-interrupt=""
+                // The second click of a double click on Send is no Interrupt.
+                onClick={(event) => {
+                  if (event.detail < 2) stopHere();
+                }}
+              >
+                <Square aria-hidden="true" className="size-3.5 fill-current" />
+              </Button>
+            ) : (
+              <Button
+                ref={box.cold === 'send' ? cold.sendRef : undefined}
+                size="icon"
+                className={BOX_BUTTON}
+                aria-label={(box.cold === 'send' && cold.send?.label) || BOX.send}
+                title={(box.cold === 'send' && cold.send?.title) || BOX.send}
+                disabled={empty || adding || !sendable}
+                onClick={send}
+              >
+                <ArrowUp aria-hidden="true" />
+              </Button>
+            )}
+          </div>
         </div>
       )}
       {extra ? (
@@ -1925,13 +1979,15 @@ export function PromptBox({
             ref={box.cold === 'extra' ? cold.sendRef : undefined}
             size="sm"
             variant="outline"
-            className="h-7"
+            className="h-7 max-w-full"
             aria-keyshortcuts="Alt+Enter"
             title={(box.cold === 'extra' && cold.send?.title) || extra.hint}
             disabled={extra.disabled || !text.trim()}
             onClick={sendExtra}
           >
-            {(box.cold === 'extra' && cold.send?.label) || extra.label}
+            <span className="truncate">
+              {(box.cold === 'extra' && cold.send?.label) || extra.label}
+            </span>
           </Button>
         </div>
       ) : (

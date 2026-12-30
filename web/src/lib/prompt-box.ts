@@ -4,8 +4,9 @@
 import { MASTER_DRAFT } from '@shared/kept-draft';
 import type { SessionModes } from '@shared/types';
 import { type BoxState, canSend } from './conversation';
-import { MODE_WORDS } from './glossary-chat';
+import { MODE_SHORT, MODE_WORDS } from './glossary-chat';
 import type { KindOffer } from './session-kind';
+import { shortModelName } from './usage';
 
 export interface BoxConfig {
   /** What @ picks: a file of the session's folder (put in the text) or a session (a chip). */
@@ -180,17 +181,31 @@ export function pickMatches<T extends Pickable>(
     .slice(0, max);
 }
 
+/** A fact in its row, and what a narrow box shows of it. */
+export interface BoxFact {
+  name: string;
+  short: string;
+}
+
+/** What the box says of how the session runs (features/conversation/prompt-box.tsx, Facts). */
+export interface BoxFacts {
+  model: BoxFact | null;
+  mode: BoxFact | null;
+}
+
 /**
- * The model and the permission mode the session ran in last, for the box's right edge: "Opus 5.6 ·
- * plan mode". The mode most sessions run in is not said.
+ * The model and the permission mode the session ran in last, for the row under the text: "Opus 5.6",
+ * "plan mode". The mode most sessions run in is not said.
  */
 export function boxFacts(
   modes: Pick<SessionModes, 'permission' | 'model' | 'modelName'> | null,
-): string | null {
-  const mode = modes?.permission;
-  const said = [
-    modes?.modelName ?? modes?.model ?? null,
-    mode && mode !== 'default' && mode !== 'manual' ? (MODE_WORDS[mode] ?? mode) : null,
-  ].filter(Boolean);
-  return said.length > 0 ? said.join(' · ') : null;
+): BoxFacts | null {
+  const model = modes?.modelName ?? modes?.model ?? null;
+  const mode = modes?.permission ?? null;
+  const said = mode !== null && mode !== 'default' && mode !== 'manual';
+  if (!model && !said) return null;
+  return {
+    model: model ? { name: model, short: shortModelName(model) } : null,
+    mode: said ? { name: MODE_WORDS[mode] ?? mode, short: MODE_SHORT[mode] ?? mode } : null,
+  };
 }
