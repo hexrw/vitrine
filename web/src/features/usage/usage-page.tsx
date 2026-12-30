@@ -382,7 +382,10 @@ function SpendLine({
         {name}
       </span>
       {after && (
-        <span className="min-w-0 shrink-[4] truncate text-muted-foreground text-xs">{after}</span>
+        // Where there is no room for it whole, the name has the line: a letter of it says nothing.
+        <span className="min-w-0 shrink-[4] truncate text-muted-foreground text-xs @max-[26rem]:hidden">
+          {after}
+        </span>
       )}
       <span className="ml-auto flex shrink-0 items-center gap-3 @max-[26rem]:[&>.fact]:hidden">
         {children}
