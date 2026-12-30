@@ -37,6 +37,7 @@ What changed in Vitrine, for the person who installs or updates it. How to updat
 - For a first visit: the guide's Start here opens with your first ten minutes in six steps, the README's top is the requirements, what changes on your machine and one command, and an install, or a dry run of it, ends with the way on.
 - `vitrine doctor` starts with a verdict: whether Vitrine works, and which of its lines to look at. The timings it printed are behind `--timings`. `vitrine --help` starts with the commands a person runs first.
 - Usage, the Inbox, Everything and the helper say on a new install what will show there, or offer a newcomer's questions. While Tailscale is missing, Settings, Remote access, numbers every step to your phone.
+- **The guide is on the web**, at https://vitrine.hexrw.com, with a search, beside this changelog. It is the same guide the app shows.
 
 ## 0.3.1
 

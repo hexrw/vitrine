@@ -33,10 +33,11 @@ export function landing({ index, pictures, version, problems }: Given): string {
 
   return `<main id="main" tabindex="-1">
 <section class="hero">
-<div class="say">
 <h1>See what your Claude Code sessions did</h1>
-<p class="lead">Vitrine is an app on your own Mac or Linux machine. It runs your sessions, shows what each one made, and brings you their questions.</p>
-<p class="acts"><a class="button" href="#install">Install Vitrine</a><a class="quiet" href="${pageUrl('start/start-here')}">Read the first ten minutes</a></p>
+<div class="say">
+<div><p class="lead">Vitrine is an app on your own Mac or Linux machine. It runs your sessions, shows what each one made, and brings you their questions.</p>
+<p class="acts"><a class="button" href="#install">Install Vitrine</a><a class="quiet" href="${pageUrl('start/start-here')}">Read the first ten minutes</a></p></div>
+<p class="facts">Early: version ${e(version)}, for macOS and Linux.${LICENSE_NAME ? ' Source available, free for non-commercial use.' : ''}</p>
 </div>
 <div class="stage">
 <div class="session" data-ui data-session="asks" aria-label="A session that waits for an answer: try it" role="group">
@@ -52,13 +53,14 @@ export function landing({ index, pictures, version, problems }: Given): string {
 <ul class="calls"><li>Edit <code>src/cart/total.ts</code></li><li>Run <code>bun test cart</code>: 14 pass</li></ul>
 <div class="end"><p>Fixed. The coupon comes off once, and the total and the receipt agree.</p><button type="button" data-again>Ask me again</button></div>
 </div>
+<p class="note">This is how a session asks. Choose an answer.</p>
 </div>
 </section>
 
 ${shot('sessions', 'The Sessions page: the list of sessions on the left, the chat of the chosen one on the right', 1440, 900, 'wide')}
 
 <section class="proofs">
-<h2>A place for the work, outside the terminal</h2>
+<h2>The work, where you can see it</h2>
 <div>
 <div><h3>Sessions outlive the window</h3><p>Each one runs in its own terminal, which keeps going when you close the browser. Open the page again and it is where you left it.</p></div>
 <div><h3>You look at the result</h3><p>Screenshots, videos, diagrams and changed files stand on the session’s page, beside the conversation that made them.</p></div>
@@ -68,31 +70,31 @@ ${shot('sessions', 'The Sessions page: the list of sessions on the left, the cha
 
 <section class="does">
 <h2>What it does</h2>
-<div class="row"><div><h3>See every session</h3>
-<p>One list of the sessions running, waiting and finished, grouped by project. Search finds any of them by a word somebody wrote, a ticket or a folder. Day by day shows prompts, commits and pull requests in order.</p>
-<p>${guide('sessions/the-sessions-page')} ${guide('search-and-data/search')} ${guide('search-and-data/day-by-day')}</p></div></div>
 <div class="row"><div><h3>Answer from anywhere</h3>
 <p>Questions, permission prompts, plans to approve and things only you can do come together in To do. Take them one by one, the longest wait first, without opening a session.</p>
 <p>${guide('todo/to-do-and-questions')} ${guide('todo/answer-one-by-one')} ${guide('chat/answer-permission-prompts')}</p></div>
 ${shot('todo', 'To do: the questions, prompts and action items that wait on you, with the chosen one beside the list', 1000, 540)}</div>
-<div class="row"><div><h3>Let sessions work alone safely</h3>
-<p>Choose which permission prompts are allowed by themselves, and which never are. Sessions can wake later to carry on, routines start on a schedule, and heavy commands take turns so the computer keeps up.</p>
+<div class="pair"><div><h3>See every session</h3>
+<p>One list holds the sessions that wait, work and rest, grouped by project. Search finds any of them by a word somebody wrote, a ticket or a folder, and Day by day shows prompts, commits and pull requests in order.</p>
+<p>${guide('sessions/the-sessions-page')} ${guide('search-and-data/search')} ${guide('search-and-data/day-by-day')}</p></div>
+<div><h3>Let sessions work alone safely</h3>
+<p>Choose which permission prompts are allowed by themselves; some never are. Sessions can wake later to carry on, routines start on a schedule, and heavy commands take turns so the computer keeps up.</p>
 <p>${guide('chat/accept-prompts-by-itself')} ${guide('scheduling/wake-ups')} ${guide('scheduling/routines')} ${guide('slot/the-heavy-slot')}</p></div></div>
-<div class="row"><div><h3>Keep costs down</h3>
+<div class="row turned">${shot('usage', 'Usage: what the sessions used and cost, by day and by session', 1000, 640)}
+<div><h3>Keep costs down</h3>
 <p>See what each session and its subagents used, priced at list price, and how much of your plan’s limits is left. A session that uses far more than usual is flagged. Long conversations compact at a good moment, with a handoff.</p>
-<p>${guide('usage/usage-and-cost')} ${guide('usage/plan-limits')} ${guide('sessions/compaction-and-handoffs')}</p></div>
-${shot('usage', 'Usage: what the sessions used and cost, by day and by session', 1000, 640)}</div>
-<div class="row"><div><h3>Use it on your phone</h3>
-<p>Pair a phone over your own Tailscale network, then read, answer and start sessions from it. Remote access is off until you turn it on, and a lost phone is revoked at once.</p>
+<p>${guide('usage/usage-and-cost')} ${guide('usage/plan-limits')} ${guide('sessions/compaction-and-handoffs')}</p></div></div>
+<div class="row phone"><div class="stack"><div><h3>Use it on your phone</h3>
+<p>Pair a phone over your own Tailscale network, then read and answer your sessions from it. Remote access is off until you turn it on, and a lost phone is cut off at once.</p>
 <p>${guide('remote/pair-a-device')} ${guide('remote/vitrine-on-a-phone')} ${guide('remote/revoke-a-device')}</p></div>
-${shot('phone', 'A session’s chat on a phone', 390, 844, 'tall')}</div>
-<div class="row"><div><h3>Work on more than one computer</h3>
+<div><h3>Work on more than one computer</h3>
 <p>Link a server and a laptop that each run Vitrine, and see in one place what the sessions of both are doing.</p>
 <p>${guide('remote/link-two-computers')} ${guide('remote/what-follows-you')}</p></div></div>
+<div class="stage">${shot('phone', 'A session’s chat on a phone, with a question to answer', 390, 844, 'tall')}</div></div>
 </section>
 
 <section class="install" id="install">
-<h2>Install it in one command</h2>
+<h2>Install it on your computer</h2>
 <div class="two">
 <div>
 <p>You need a Mac or a Linux machine that you alone use, git, Bun 1.3 or newer, and Claude Code 2.1.326 or newer, logged in.</p>
@@ -115,7 +117,7 @@ ${shot('phone', 'A session’s chat on a phone', 390, 844, 'tall')}</div>
 <h2>Where it stands</h2>
 <div class="two">
 <div><p>Vitrine is early: version ${e(version)}. It was built for one person’s Mac first, and macOS still gets most of the use. On Linux the desktop parts are the least tested. Windows is not supported.</p>
-<p>Your data stays in a folder on your computer. There is no account to make and no server of ours.</p></div>
+<p>What Vitrine keeps stays in a folder on your computer. There is no account to make, and no server of Vitrine’s own.</p></div>
 <div>${
     LICENSE_NAME
       ? `<p>Source available under the <a href="${LICENSE_URL}" rel="noopener">${e(LICENSE_NAME)}</a>: free for non-commercial use.</p>\n`
