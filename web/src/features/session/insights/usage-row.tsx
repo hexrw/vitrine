@@ -111,7 +111,7 @@ export function UsageBody({ sessionId }: { sessionId: string }) {
     <div className="grid gap-5">
       <Totals usage={data} />
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[36rem] max-w-4xl text-sm">
+        <table className="w-full min-w-[34rem] max-w-4xl text-sm">
           <caption className="sr-only">Tokens by model</caption>
           <thead>
             <tr className="text-muted-foreground text-xs">
