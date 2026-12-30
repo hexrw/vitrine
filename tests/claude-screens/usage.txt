@@ -25,14 +25,14 @@
   20%  Run fewer sessions at once · up to 5 at once
 
   Skills                  % of usage
-  /prj-start-ticket               1%
+  /shop-start-item               1%
   /humanizer                      1%
   /vitrine-compact                1%
 
   Subagents               % of usage
   general-purpose                40%
-  avesdo-sync                    12%
-  prj-review                      3%
+  pantry-sync                    12%
+  shop-review                     3%
   
   Usage credits
   Usage credits are off · /usage-credits to turn them on
