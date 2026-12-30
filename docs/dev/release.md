@@ -12,6 +12,8 @@ Most updates move no number. When one does:
 
 Between versions, each change a person can see adds its line under `## Unreleased`, in their words.
 
+The docs site shows the guide and the changelog, and nothing deploys it by itself: build and deploy it after a version ([releasing.md](../releasing.md#the-docs-site)).
+
 ## A deploy
 
 Only with the install owner's agreement, from the install's own checkout. The steps, with every command, are in the `vitrine-release` skill; [releasing.md](../releasing.md) says why.

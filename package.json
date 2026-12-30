@@ -4,6 +4,10 @@
   "private": true,
   "type": "module",
   "description": "A board of Claude Code sessions and the videos, screenshots, diagrams and files each one produced.",
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "homepage": "https://vitrine.hexrw.com",
+  "repository": { "type": "git", "url": "git+https://github.com/hexrw/vitrine.git" },
+  "bugs": "https://github.com/hexrw/vitrine/issues",
   "scripts": {
     "serve": "scripts/pinned-bun src/cli/main.ts serve",
     "build:web": "cd web && ../scripts/pinned-bun run build",

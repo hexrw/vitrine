@@ -1,6 +1,6 @@
 # CI: start it, read it, fix it
 
-`.github/workflows/ci.yml` has three jobs. CI is the only place that runs everything: the whole typecheck, every test, every spec.
+`.github/workflows/ci.yml` has three jobs, on GitHub's own machines (`ubuntu-latest`). CI is the only place that runs everything: the whole typecheck, every test, every spec.
 
 | Job | Runs | Often fails with |
 |---|---|---|
@@ -12,7 +12,7 @@
 
 ## Start a run
 
-The workflow starts by itself on a pull request and on a push to `main`, and by hand on any pushed branch:
+The workflow starts by itself on a pull request and on a push to `main`, and by hand on any pushed branch. A first pull request from a fork waits until a maintainer lets it run:
 
 ```sh
 gh workflow run CI --ref <branch>

@@ -4,6 +4,7 @@ What changed in Vitrine, for the person who installs or updates it. How to updat
 
 ## Unreleased
 
+- Vitrine has a licence: source available, free for non-commercial use ([PolyForm Noncommercial 1.0.0](LICENSE)). Faults and ideas go to the repository's issues on GitHub.
 - **A new look for the whole app.** State is a mark on every line: an orange diamond waits on you, green works, red failed; "Idle" is no longer written. Pages have one 40 px bar, the pages' icons stand in a rail that never folds, and Cmd+B folds the sessions list only. Type is the system's own on Apple devices and IBM Plex elsewhere, bundled with the app.
 - **The Sessions list is made of cards**, one a session, set apart, each with its icon and a very light background in the icon's colour. The state's mark stands at the right with the age, and what asks you something wears an orange edge. On a phone the cards are larger, and the list opens with its name.
 - **Everything, Projects, Usage, Search, Skills and the other list pages** stand on the same grey as the Sessions list: sessions and projects are cards in their icon's colour, the rest is rows in rounded groups. On a phone each opens with its name, large.
@@ -51,6 +52,7 @@ What changed in Vitrine, for the person who installs or updates it. How to updat
 - `vitrine doctor` starts with a verdict: whether Vitrine works, and which of its lines to look at. The timings it printed are behind `--timings`. `vitrine --help` starts with the commands a person runs first.
 - Usage, the Inbox, Everything and the helper say on a new install what will show there, or offer a newcomer's questions. While Tailscale is missing, Settings, Remote access, numbers every step to your phone.
 - When a session writes down that you checked its work, its page now says so as the session's report: "The session says you checked it: looks right". It counts as your check once you press **Confirm** there, and until then the session stays under Waiting for your check. **That is not what I said** takes the report back and tells the session. Checks that sessions wrote down before this update read as reports too; nothing is deleted.
+- **The guide is on the web**, at https://vitrine.hexrw.com, with a search, beside this changelog. It is the same guide the app shows.
 
 ## 0.3.1
 

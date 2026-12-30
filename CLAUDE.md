@@ -20,6 +20,7 @@ Read this file, then the one recipe in `docs/dev/` that fits the change. What us
 | `guide/` | The user guide, which people, the helper and the master read. `docs/` is for developers and is never shown in the app |
 | `capture/`, `desktop/`, `ios/` | The recorder behind `vitrine shot` and `record`; the desktop app's and the iPhone app's shells |
 | `install.sh`, `deploy`, `ansible/`, `scripts/` | Install, deploy, the pinned Bun, the binary |
+| `site/` | The docs site, built from `guide/` and `CHANGELOG.md` (`docs/releasing.md`) |
 
 To find a file: nearly every one in `src/` and `web/src/lib/` opens with what it holds and the `docs/` page about it, so `awk 'FNR==1{print FILENAME": "$0}' src/core/*.ts | grep -i <word>`, or `grep -rl 'docs/<area>.md' src web/src tests`.
 
@@ -85,6 +86,7 @@ cd web/dist && grep -oE '(src|href)="/assets/[^"]+\.js"' index.html | cut -d'"' 
 **What goes into the repository**
 - Only what someone else could use. No names of real people, companies, machines, projects or tickets, in code, tests, docs or commits; examples are invented (`example.atlassian.net`, `PRJ-123`, `/Users/me`).
 - Commits, pull requests and docs describe the change in plain words, never how the work went or with which tools.
+- The licence is PolyForm Noncommercial 1.0.0 (`LICENSE`): say "source available, free for non-commercial use", no other word for it. Code taken from others is named in `THIRD-PARTY-NOTICES.md`.
 - Bun is pinned in `package.json` alone (`devDependencies.bun`); move it with `bun add -d -E bun@<version>` and run `tests/bun-pin.test.ts`.
 
 ## A feature is finished when
@@ -119,7 +121,7 @@ Each that applies, in the same pull request:
 | cut a version, deploy, roll back | `docs/dev/release.md` |
 | start CI, or read a red run | `docs/dev/ci.md` |
 
-One change is one branch from `origin/main` in its own worktree and one pull request (What changes, Why, How to test, Rollback; whether the schema or the daemon changes), squashed when CI is green. The `vitrine-change` skill walks through it; `vitrine-agent-brief` is for briefing an agent, `vitrine-live-check` for looking at a real install, `vitrine-release` for deploying.
+One change is one branch from `origin/main` in its own worktree and one pull request (What changes, Why, How to test, Rollback; whether the schema or the daemon changes), squashed when CI's three jobs (`server`, `web`, `e2e`, on GitHub's machines) are green. The `vitrine-change` skill walks through it; `vitrine-agent-brief` is for briefing an agent, `vitrine-live-check` for looking at a real install, `vitrine-release` for deploying.
 
 ## Before touching an area
 
