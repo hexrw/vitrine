@@ -1219,14 +1219,28 @@ test('a swipe to the left: the main action on To do, Dismiss in the Inbox, each 
   try {
     await page.goto('/todo');
     const item = page.locator(`li[data-todo="${id}"]`);
+    // Which of the finger's moves the page kept from the browser.
+    await page.evaluate(() => {
+      const kept: boolean[] = [];
+      window.addEventListener('touchmove', (e) => kept.push(e.defaultPrevented), { passive: true });
+      Object.assign(window, { kept });
+    });
+    const kept = () =>
+      page.evaluate(() => (window as unknown as { kept: boolean[] }).kept.splice(0));
     await expect(item).toHaveAttribute('data-swipe', 'rest');
     await drag(page, item, -70);
     await expect(item).toHaveAttribute('data-swipe', 'rest');
+    await kept();
     await drag(page, item, 0, -120);
     await expect(item).toHaveAttribute('data-swipe', 'rest');
     await expect(item).toBeVisible();
+    expect(await kept(), 'a scroll is the browser’s').not.toContain(true);
     await drag(page, item, -240);
     await expect(item).toHaveCount(0);
+    // Else the browser runs on with a fling nobody sees, and takes the tap on Undo to stop it.
+    const swiped = await kept();
+    expect(swiped.length).toBeGreaterThan(0);
+    expect(swiped, 'a swipe is the row’s').not.toContain(false);
     await undo(page, text);
     await expect(item).toBeVisible();
 

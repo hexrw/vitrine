@@ -3,7 +3,7 @@
 // menu's entry calls. Around the menu's own handlers (menu-triggers.ts), so the long press, the
 // right-click and the "more" button work as before. At a desk it is those handlers and nothing else.
 import type { LucideIcon } from 'lucide-react';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, type RefCallback, useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { usePhoneLayout } from '@/hooks/use-phone';
 import { SWIPE_OPEN, type Swipe, swipeEnd, swipeMove, swipePast, swipeStart } from '@/lib/swipe';
@@ -38,11 +38,26 @@ function moveTo(el: HTMLElement | null, shift: number) {
 export function useRowSwipe(
   swipe: RowSwipe | null,
   triggers: RowMenuTriggers,
-): { row: RowMenuTriggers & { 'data-swipe'?: Phase }; strip: ReactNode } {
+): {
+  row: RowMenuTriggers & { 'data-swipe'?: Phase; ref?: RefCallback<HTMLElement> };
+  strip: ReactNode;
+} {
   const on = usePhoneLayout() && swipe !== null;
   const [phase, setPhase] = useState<Phase>('rest');
   const el = useRef<HTMLElement | null>(null);
   const live = useRef<{ swipe: Swipe; width: number } | null>(null);
+
+  // While the row follows the finger, its moves are the row's alone. Chromium else takes them for a
+  // scroll, though `touch-action` lets nothing scroll that way, and a quick one runs on unseen once
+  // the finger has lifted: the next tap, on the toast's Undo, then only ends it and clicks nothing.
+  // Not React's onTouchMove, whose listener is passive and can prevent nothing.
+  const ref = useCallback((node: HTMLElement | null) => {
+    const keep = (event: TouchEvent) => {
+      if (live.current?.swipe.step === 'moving' && event.cancelable) event.preventDefault();
+    };
+    node?.addEventListener('touchmove', keep, { passive: false });
+    return () => node?.removeEventListener('touchmove', keep);
+  }, []);
 
   useEffect(() => {
     if (on) return;
@@ -101,6 +116,7 @@ export function useRowSwipe(
   return {
     row: {
       ...triggers,
+      ref,
       'data-swipe': phase,
       onPointerDown: (event) => {
         triggers.onPointerDown(event);
