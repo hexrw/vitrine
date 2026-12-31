@@ -119,6 +119,7 @@ describe('help', () => {
         'lesson',
         'worktrees',
         'next',
+        'team',
         'ls',
         'edit',
         'rm',

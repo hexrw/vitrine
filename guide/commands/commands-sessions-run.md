@@ -58,6 +58,7 @@ A session cannot answer for you: `vitrine answer` is yours alone, as are changin
 | `vitrine wake` | Asks to be woken later ([Wake-ups](../scheduling/wake-ups.md)) |
 | `vitrine session sleep`, `vitrine session archive --why` | Goes to sleep or archives itself, when you told it to |
 | `vitrine slot acquire`, `vitrine slot release` | Waits for its turn with heavy work, and gives it back ([The heavy slot](../slot/the-heavy-slot.md)) |
+| `vitrine team` | Reads who is in its [team](../sessions/teams.md) and what each does; `team on`, `team blocked` and `team done` say how its own part goes; `team new` makes a team of itself and of sessions it started, and your Inbox says so |
 | `vitrine presence` | Asks whether you are at the computer |
 
 ## Look for a login or a code
