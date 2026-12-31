@@ -10,7 +10,7 @@ When your plan's 5-hour window or weekly limit is used up, Claude Code stops the
 
 ## Turn it on
 
-- For one session: **Carry on after a limit** in its menu, or under **Start options** when you start it. It works for a session a limit has stopped already, as long as the reset is still to come.
+- For one session: **Carry on after a limit** in its menu, under **More**, or under **Start options** when you start it. It works for a session a limit has stopped already, as long as the reset is still to come.
 - For every session: **Carry on after a limit** in Settings, **Scheduling**. Off by default. A session's own switch wins over it. Sessions of routines follow this setting.
 - From a terminal: `vitrine session new <folder> --carry-on`.
 

@@ -135,8 +135,11 @@ test('marks on the rows, Change icon… by mouse and by keys, the session kept f
 
     // By mouse: the row's menu, a search, an icon, a colour, Save.
     await one.click({ button: 'right' });
-    const menu = page.getByRole('menu');
-    await menu.getByRole('menuitem', { name: 'Change icon…' }).click();
+    const menu = page.getByRole('menu', { name: /^Actions for/ });
+    const more = menu.getByRole('menuitem', { name: 'More', exact: true });
+    const change = page.getByRole('menuitem', { name: 'Change icon…' });
+    await more.click();
+    await change.click();
     const dialog = page.getByRole('dialog', { name: 'Change icon' });
     await expect(dialog).toBeVisible();
     await dialog.getByRole('searchbox', { name: 'Search icons' }).fill('bug');
@@ -159,11 +162,13 @@ test('marks on the rows, Change icon… by mouse and by keys, the session kept f
     await expect(mark(one)).toHaveCSS('color', violet);
     await expect(mark(one).locator('[data-icon-glyph]')).toHaveCount(1);
 
-    // By keys: Shift+F10 on the row, down to Change icon…, type, ↓ into the icons, Enter, Tab to
-    // the colours, → to the next, then ⌘ or Ctrl+Enter saves.
+    // By keys: Shift+F10 on the row, down to More, → into it, down to Change icon…, type, ↓ into the
+    // icons, Enter, Tab to the colours, → to the next, then ⌘ or Ctrl+Enter saves.
     await two.locator('[data-session-link]').focus();
     await page.keyboard.press('Shift+F10');
-    const change = menu.getByRole('menuitem', { name: 'Change icon…' });
+    await downTo(page, more);
+    await expect(more).toBeFocused();
+    await page.keyboard.press('ArrowRight');
     await downTo(page, change);
     await expect(change).toBeFocused();
     await page.keyboard.press('Enter');
@@ -218,7 +223,8 @@ test('marks on the rows, Change icon… by mouse and by keys, the session kept f
 
     // Let the session choose: it picked none, so its letter comes back.
     await one.click({ button: 'right' });
-    await menu.getByRole('menuitem', { name: 'Change icon…' }).click();
+    await more.click();
+    await change.click();
     await dialog.getByRole('button', { name: 'Let the session choose' }).click();
     await expect(dialog).toHaveCount(0);
     await expect(mark(one)).toHaveAttribute('data-icon-mark', 'default');

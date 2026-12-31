@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { HostedAutoAccept, HostedSession, LongWord, Session, WakeUpView } from '@shared/types';
+import { menuIn, modeContext } from './modes';
 import { grouped, keyHint, MENU_GROUPS, type MenuEntry } from './row-menu';
 import type { GroupChoices } from './session-groups';
 import {
@@ -1062,13 +1063,41 @@ describe('the session page’s menu (/s/$id)', () => {
 });
 
 describe('More, what is rarely needed', () => {
-  const rare = ['list', 'remind', 'makeRoutine', 'newHere', 'choose'];
-  const states: [string, MenuEntry<BarAction>[]][] = [
-    ['running', sessionMenu(hosted(), ctx())],
-    ['open', sessionMenu(hosted({ status: 'busy' }), ctx({ open: true, list: 'shown' }))],
-    ['asleep', sessionMenu(hosted({ state: 'sleeping', status: null }), ctx())],
-    ['archived', sessionMenu(hosted({ state: 'sleeping', archivedAt: 1 }), ctx())],
+  const rare = [
+    'list',
+    'limitCarryOn',
+    'declineAway',
+    'makeLong',
+    'backToNormal',
+    'changeIcon',
+    'remind',
+    'makeRoutine',
+    'newHere',
+    'choose',
   ];
+  // All that a server says of a session, so every switch it brings to the menu is there.
+  const full = (over: Partial<HostedSession> = {}) =>
+    hosted({
+      limitCarryOn: false,
+      declinedWhenAway: true,
+      long: null,
+      autoAccept: auto(),
+      ...over,
+    });
+  const lists: Partial<SessionMenuContext> = {
+    groups: { shown: true, to: [], inGroup: false, off: null },
+    teams: { to: [{ id: 't1', name: 'Checkout' }], in: null, inTeam: false, canLead: false },
+  };
+  const running = sessionMenu(full(), ctx(lists));
+  const long = sessionMenu(full({ long: { mode: 'long', state: 'going' } }), ctx());
+  const states: [string, MenuEntry<BarAction>[]][] = [
+    ['running', running],
+    ['open', sessionMenu(full({ status: 'busy' }), ctx({ open: true, list: 'shown' }))],
+    ['long-living', long],
+    ['asleep', sessionMenu(full({ state: 'sleeping', status: null }), ctx())],
+    ['archived', sessionMenu(full({ state: 'sleeping', archivedAt: 1 }), ctx())],
+  ];
+  const under = (drawn: readonly MenuEntry[]) => ids(drawn.find((e) => e.id === 'more')?.sub ?? []);
 
   test('holds them in every state, last before the destructive ones, as they are', () => {
     for (const [state, entries] of states) {
@@ -1083,6 +1112,70 @@ describe('More, what is rarely needed', () => {
         ids(entries).filter((id) => !rare.includes(id)),
       );
     }
+  });
+
+  test('a running session’s menu holds what is done often, in both modes', () => {
+    const drawn = (mode: 'simple' | 'advanced') =>
+      withMore(menuIn(running, 'session', modeContext(mode, true, false)));
+    expect(ids(drawn('advanced'))).toEqual([
+      'open',
+      'showTerminal',
+      'full',
+      'activity',
+      'openElsewhere',
+      'stop',
+      'compact',
+      'keepAwake',
+      'autoAccept',
+      'rename',
+      'branch',
+      'ask',
+      'moveToGroup',
+      'team',
+      'done',
+      'copy',
+      'more',
+      'remove',
+    ]);
+    expect(under(drawn('advanced'))).toEqual([
+      'limitCarryOn',
+      'declineAway',
+      'makeLong',
+      'changeIcon',
+      'remind',
+      'makeRoutine',
+      'newHere',
+      'choose',
+    ]);
+    // What the simple mode leaves out is not under its More either.
+    expect(ids(drawn('simple'))).toEqual([
+      'open',
+      'showTerminal',
+      'full',
+      'openElsewhere',
+      'stop',
+      'keepAwake',
+      'rename',
+      'branch',
+      'done',
+      'copy',
+      'more',
+      'remove',
+    ]);
+    expect(under(drawn('simple'))).toEqual([
+      'limitCarryOn',
+      'makeLong',
+      'changeIcon',
+      'newHere',
+      'choose',
+    ]);
+  });
+
+  test('a long-living session keeps Pause in sight; Back to normal is under More', () => {
+    const drawn = withMore(long);
+    expect(ids(drawn)).toContain('pauseLong');
+    expect(ids(drawn)).not.toContain('backToNormal');
+    expect(under(drawn)).toContain('backToNormal');
   });
 
   test('a submenu is one level deep, and one entry makes none', () => {

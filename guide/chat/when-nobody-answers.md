@@ -24,7 +24,7 @@ Off by default. When on, a permission prompt that nobody answered is answered wi
 2. Turn on **Decline what nobody answers**.
 3. **Decline after**: how long a prompt waits first, 15 minutes by default. In a terminal it is declined before the tenth minute, since Claude Code lets go of the prompt then.
 
-Never declined: a question, a plan, and a prompt that is [accepted by itself](accept-prompts-by-itself.md). To leave one session's prompts waiting, switch **Decline prompts while I am away** off in its menu.
+Never declined: a question, a plan, and a prompt that is [accepted by itself](accept-prompts-by-itself.md). To leave one session's prompts waiting, switch **Decline prompts while I am away** off in its menu, under **More**.
 
 ## Allow it afterwards
 

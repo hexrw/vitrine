@@ -48,7 +48,7 @@ A branch is a copy of a session's conversation that goes on as a session of its 
 
 ## Actions
 
-Every action is in the row's menu: right-click, the menu key or Shift+F10, a long press, or the row's "more" button. **Wake** or **Stop**, **Keep awake**, **Rename**, **Change icon…**, **Branch**, **Mark as read**, **Done** or **Bring back**, **Copy**, **Open elsewhere** and **Remove terminal**. Under **More**: **New session here** and **Choose**. Advanced mode adds **Activity**, **Compact**, **Ask**, **Accept prompts by itself**, **Move to group** and, under **More**, **Remind me…** and **Make a routine from this…**; a phone has **Ask** too. With several rows chosen (Cmd or Ctrl click, Shift click, or x), the menu acts on all of them. The palette (⌘K) has the same for the open session.
+Every action is in the row's menu: right-click, the menu key or Shift+F10, a long press, or the row's "more" button. **Wake** or **Stop**, **Keep awake**, **Rename**, **Branch**, **Mark as read**, **Done** or **Bring back**, **Copy**, **Open elsewhere** and **Remove terminal**. Under **More** is what you need now and then: **Carry on after a limit**, **Make long-living…** or **Back to normal**, **Change icon…**, **New session here** and **Choose**. Advanced mode adds **Activity**, **Compact**, **Ask**, **Accept prompts by itself**, **Move to group** and, under **More**, **Decline prompts while I am away** (while that setting is on), **Remind me…** and **Make a routine from this…**; a phone has **Ask** too. With several rows chosen (Cmd or Ctrl click, Shift click, or x), the menu acts on all of them. The palette (⌘K) has the same for the open session.
 
 ## When one session types into another
 

@@ -58,6 +58,7 @@ test('a session is made long-living, its proposals kept, its lesson edited, and 
       await expect(row).toContainText('Idle');
       const before = await row.boundingBox();
       await row.click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'More', exact: true }).click();
       await page.getByRole('menuitem', { name: 'Make long-living…' }).click();
       const dialog = page.getByRole('dialog', { name: `Make “${TITLE}” long-living` });
       await dialog.getByLabel('What is it for?').fill(PURPOSE);

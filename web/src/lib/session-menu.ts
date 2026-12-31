@@ -771,16 +771,28 @@ export function barMenu(
 export type DrawnAction = BarAction | 'more';
 
 /**
- * What a person rarely needs from a session's menu, in any state: none of it is about what the
- * session does or waits on, and each has another door (L and ⌘B; the palette's Remind me; New
- * session, and + on a group's heading; the Routines page; X and a ⌘ click). The menu keeps them under More, so the
- * entries a session's state brings have room (it is near the window's height).
+ * What a person rarely needs from a session's menu, in any state. The menu keeps them under More, so
+ * that what is done often, and the entries a session's state brings, have room (it is near the
+ * window's height). None of them is what the session waits on. The palette lists them on their own.
  */
 const RARELY: ReadonlySet<string> = new Set<SessionAction>([
+  // L and ⌘B.
   'list',
+  // One session's own answer over a setting that holds for all of them, given once if ever; New
+  // session asks for the first as well. (Accept prompts by itself stays: it is turned on by session.)
+  'limitCarryOn',
+  'declineAway',
+  // One decision in a session's life; New session and the session's page have it. Pause and Go on,
+  // which come again and again, stay.
+  'makeLong',
+  'backToNormal',
+  // Once, if ever: a session picks its own icon; the session's page has it.
+  'changeIcon',
+  // The palette's Remind me, the Routines page, New session and the + of a group's heading.
   'remind',
   'makeRoutine',
   'newHere',
+  // X and a ⌘ click.
   'choose',
 ]);
 

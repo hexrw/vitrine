@@ -60,7 +60,7 @@ Choose **Stop** in the session's menu, also from the phone. To stop everything V
 |---|---|
 | It asked for a permission or an answer | Answer it in **To do**. Next time choose freer permissions, or have prompts nobody answers declined so that it goes on without them ([When nobody answers](../chat/when-nobody-answers.md)) |
 | The Mac slept | [Carry on after the Mac slept](../scheduling/after-the-mac-slept.md) |
-| Your plan's limit was reached | See when it resets under **Plan limits** on **Usage**, then write to the session. To have it go on by itself, turn on **Carry on after a limit** in its menu before you leave ([Carry on after a plan limit](../scheduling/after-a-plan-limit.md)) |
+| Your plan's limit was reached | See when it resets under **Plan limits** on **Usage**, then write to the session. To have it go on by itself, turn on **Carry on after a limit** in its menu, under **More**, before you leave ([Carry on after a plan limit](../scheduling/after-a-plan-limit.md)) |
 | It finished its turn | Sessions do not go on by themselves. Write to it, or have it ask to be woken ([Wake-ups](../scheduling/wake-ups.md)) |
 
 For work that comes back every day, make a [routine](../scheduling/routines.md) in place of a session.
