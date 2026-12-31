@@ -275,6 +275,7 @@ function removeSteps(s: Scope): Step[] {
     { table: 'long_texts', where: ofMemory },
     { table: 'long_queue', where: ofMemory },
     { table: 'long_events', where: ofMemory },
+    { table: 'long_days', where: ofMemory },
     {
       table: 'work_record_evidence',
       where: sqlOf(

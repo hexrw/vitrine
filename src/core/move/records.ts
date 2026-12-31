@@ -247,6 +247,7 @@ const MEMORY_TABLES = [
   'long_texts',
   'long_queue',
   'long_events',
+  'long_days',
   'long_lessons',
   'long_lesson_versions',
 ] as const;

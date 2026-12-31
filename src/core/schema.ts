@@ -2603,13 +2603,54 @@ export const longEvents = sqliteTable(
   {
     id: text('id').primaryKey(),
     memoryId: text('memory_id').notNull(),
-    /** turn-end, nudge, check-in, last-word, compact, failure, stopped, went-on; an open set. */
+    /** EventKind in src/core/long/keep-store.ts: turn-end, nudge, correction, look-back; an open set. */
     kind: text('kind').notNull().default(''),
     at: integer('at').notNull().default(0),
     /** The queue's item it is about: n4. */
     item: text('item'),
     why: text('why'),
     data: text('data').notNull().default('{}'),
+    /** Its short name for the session, e5, when it is one a look back shows (facts.ts). */
+    n: integer('n'),
   },
   (table) => [index('long_events_memory').on(table.memoryId, table.kind, table.at)],
+);
+
+/**
+ * What one finished day of a long-living session counted (src/core/long/score.ts). Kept for good: the
+ * transcripts and rows it was counted from are not.
+ */
+export const longDays = sqliteTable(
+  'long_days',
+  {
+    memoryId: text('memory_id').notNull(),
+    /** The local day: 2026-12-29. */
+    day: text('day').notNull(),
+    workMs: integer('work_ms').notNull().default(0),
+    /** At list price. */
+    usd: real('usd').notNull().default(0),
+    corrections: integer('corrections').notNull().default(0),
+    /** Checks and criteria that had passed and turned out wrong. */
+    passedWrong: integer('passed_wrong').notNull().default(0),
+    /** Idle though a step was left and nothing held it back. */
+    idleMs: integer('idle_ms').notNull().default(0),
+    /** Lessons seen again, and commands that failed three times. */
+    again: integer('again').notNull().default(0),
+    /** Its pull requests, on the day they were first seen merged; steps closed with a proof. */
+    merged: integer('merged').notNull().default(0),
+    steps: integer('steps').notNull().default(0),
+    /** Its own calls that were read, and of those the ones that failed or were refused. */
+    calls: integer('calls').notNull().default(0),
+    wasted: integer('wasted').notNull().default(0),
+    helpers: integer('helpers').notNull().default(0),
+    helpersLost: integer('helpers_lost').notNull().default(0),
+    /** Questions Vitrine had the answer to, and those it took back. */
+    questions: integer('questions').notNull().default(0),
+    checks: integer('checks').notNull().default(0),
+    nudges: integer('nudges').notNull().default(0),
+    wakes: integer('wakes').notNull().default(0),
+    compactions: integer('compactions').notNull().default(0),
+    at: integer('at').notNull().default(0),
+  },
+  (table) => [primaryKey({ columns: [table.memoryId, table.day] })],
 );
