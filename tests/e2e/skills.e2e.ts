@@ -175,6 +175,11 @@ test('skills: turned off and on, moved and back, copied, deleted and restored fr
   await expect(page.getByRole('button', { name: `Turn ${notes.name} off` })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(row(page, notes.name)).toContainText('Off');
+  // The notice, which names the whole path written to, stands over the list's filters here, and
+  // stays while the pointer is on it.
+  await page.mouse.move(0, 0);
+  await expect(toastOf(page, `${notes.name} turned off`)).toBeVisible();
+  await expect(toastOf(page, `${notes.name} turned off`)).toHaveCount(0, { timeout: 15_000 });
   // Found by the filter for skills turned off: the list's own Filters, not the session list's
   // beside it, which shows once any session runs.
   await list(page)
@@ -184,10 +189,6 @@ test('skills: turned off and on, moved and back, copied, deleted and restored fr
   await page.keyboard.press('Escape');
   await expect(row(page, notes.name)).toBeVisible();
   await expect(row(page, csv.name)).toHaveCount(0);
-  // The notice, which names the whole path written to, stands over the list's filters here, and
-  // stays while the pointer is on it.
-  await page.mouse.move(0, 0);
-  await expect(toastOf(page, `${notes.name} turned off`)).toHaveCount(0, { timeout: 15_000 });
   await list(page).getByRole('button', { name: 'Clear filters' }).first().click();
   await page.getByRole('button', { name: `Turn ${notes.name} on` }).click();
   await expect(row(page, notes.name)).not.toContainText('Off');
