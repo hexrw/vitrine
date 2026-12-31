@@ -14,7 +14,7 @@ Being in a team gives a session no power over the others. It can read what they 
 
 1. Turn on Advanced mode (at the foot of the sidebar).
 2. In the Sessions list open a row's menu, or choose several rows first, and press **Add to team**, then **New team…**.
-3. Give it a name. On its page, write its goal in a sentence or two: every session of the team can read it.
+3. Give it a name and, in a sentence or two, its goal: every session of the team can read it. You can change both later.
 
 There are more ways:
 
@@ -25,13 +25,13 @@ There are more ways:
 
 ## See how it goes
 
-Open the team's page with **Open the team** in its heading's menu, or press the team's name in the bar of one of its sessions. A press on the heading itself folds it. On the page, those that are blocked and those that wait on you stand first. Each line shows what the session was asked to do, what it says of its own work ("on it", "blocked", "done") and the last thing it wrote.
+The team's page opens with **Open the team**, in the menu of its heading. A press on the heading itself folds it. On the page, those that wait on you stand first, then those that are blocked. Each line shows what the session was asked to do, what it says of its own work ("on it", "blocked", "done") and the last thing it wrote.
 
-In an open session the team's name in its bar also lists the teammates; press one to go there.
+In an open session, press the team's name in its bar: it lists the teammates, to go to one, and has **Open the team** too.
 
 ## Change it
 
-- **Add sessions…**, **Make lead** and **Take out of team** are on the team's page and in a row's menu.
+- **Add sessions…** is on the team's page. **Make lead** and **Take out of team** are in the menu of each session, there and in the Sessions list.
 - **End team** ends the team and nothing else: its sessions go on, back under their projects. **Bring it back** on its page undoes that.
 - A session you archive stays in its team. When all of them are archived, the heading is gone from the list.
 - To see your sessions under their projects again, turn off **Teams first** in **View**.
