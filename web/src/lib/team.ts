@@ -236,7 +236,10 @@ export interface Teammates {
   brief: TeamBrief;
   /** The open session leads it. */
   lead: boolean;
-  /** Who is in it, the open one among them, the lead first; archived ones left out. */
+  /**
+   * Who is in it, the open one among them, archived ones left out; in the order of its page: who
+   * waits on the owner, who is blocked, then the lead and the others.
+   */
   members: HostedSession[];
 }
 
@@ -248,12 +251,14 @@ export function teammates(
   const id = current?.team?.id;
   const brief = id ? teams?.find((t) => t.id === id) : undefined;
   if (!current || !brief) return null;
+  const members = leadFirst(
+    sessions.filter((s) => s.team?.id === id && (s.id === current.id || !s.archivedAt)),
+  );
+  const rank = (s: HostedSession) => (stateOf(s) === 'needs' ? 0 : isBlocked(s) ? 1 : 2);
   return {
     brief,
     lead: isLead(current),
-    members: leadFirst(
-      sessions.filter((s) => s.team?.id === id && (s.id === current.id || !s.archivedAt)),
-    ),
+    members: [0, 1, 2].flatMap((at) => members.filter((s) => rank(s) === at)),
   };
 }
 

@@ -498,13 +498,17 @@ describe('what New session begins with from a team', () => {
 });
 
 describe('the open session’s teammates', () => {
-  test('its team, who leads, and everyone in it, the lead first', () => {
+  test('its team, who leads, and everyone in it, as its page has them', () => {
     const mates = teammates(TEAMED[0], TEAMED, TEAMS);
     expect(mates && [mates.brief.name, mates.lead, ids(mates.members)]).toEqual([
       'Checkout',
       false,
-      ['cart', 'coupon', 'notes'],
+      ['notes', 'cart', 'coupon'],
     ]);
+    // Who waits on you, who is blocked, then the lead and the others.
+    const stuck = hosted('stuck', { team: inTeam('checkout', { word: 'blocked', said: null }) });
+    const four = teammates(TEAMED[0], [...TEAMED, stuck], TEAMS);
+    expect(four && ids(four.members)).toEqual(['notes', 'stuck', 'cart', 'coupon']);
     expect(mates && chipWords(mates)).toBe('Checkout');
     const lead = teammates(TEAMED[2], TEAMED, TEAMS);
     expect(lead && chipWords(lead)).toBe('Checkout · lead');

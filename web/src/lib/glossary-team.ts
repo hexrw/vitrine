@@ -19,8 +19,8 @@ export const TEAM = {
     if (of === 0) return 'no sessions';
     return n === 0 ? sessions(of) : `${n} of ${of} working`;
   },
-  workingShort: (n: number, of: number) => `${n} of ${of}`,
-  atWork: 'working',
+  /** The same beside what is blocked, where the name needs the room. */
+  workingShort: (n: number) => `${n} working`,
   blocked: (n: number) => `${n} blocked`,
   /** The rows in none, under the teams when the list is not grouped otherwise. */
   rest: 'In no team',

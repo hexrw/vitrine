@@ -29,7 +29,7 @@ export const TEXT_FIELD = `${FIELD} pointer-coarse:text-base`;
  * set and an arrow at its right, and the whole row to press.
  */
 export const ROW =
-  'h-(--group-row-h) w-full min-w-0 justify-start gap-2 rounded-none px-(--group-pad) py-0 font-normal text-foreground text-sm shadow-none focus-visible:ring-2 focus-visible:ring-inset';
+  'h-(--group-row-h) w-full min-w-0 justify-start gap-2 rounded-none px-(--group-pad) has-[>svg]:px-(--group-pad) py-0 font-normal text-foreground text-sm shadow-none focus-visible:ring-2 focus-visible:ring-inset';
 /** What is set, in a ROW: the second ink, cut before it reaches the name. */
 export const ROW_VALUE =
   'ml-auto flex min-w-0 items-center justify-end gap-1.5 text-right text-muted-foreground';

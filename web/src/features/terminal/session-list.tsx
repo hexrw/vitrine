@@ -932,15 +932,9 @@ function TeamHeading({
             <span className="min-w-0 truncate font-semibold">{brief.name}</span>
             <span className="shrink-0 tabular-nums">
               <span className="sr-only">, </span>
-              {blocked > 0 && working > 0 ? (
-                // Beside what is blocked, the name needs the room.
-                <>
-                  {TEAM.workingShort(working, shown)}
-                  <span className="sr-only"> {TEAM.atWork}</span>
-                </>
-              ) : (
-                TEAM.working(working, shown)
-              )}
+              {blocked > 0 && working > 0
+                ? TEAM.workingShort(working)
+                : TEAM.working(working, shown)}
             </span>
             <ChevronRight
               aria-hidden="true"
