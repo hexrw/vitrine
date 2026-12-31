@@ -26,6 +26,7 @@ export function TeamHead({
   onRenamed,
   onGoal,
   onBringBack,
+  children,
 }: {
   team: TeamResponse['team'];
   icon: PickerTarget;
@@ -37,6 +38,8 @@ export function TeamHead({
   onRenamed: (name: string | null, how: RenameEnd) => void;
   onGoal: (goal: string | null) => void;
   onBringBack: () => void;
+  /** What is done with all of it, under its facts: Message…, Pause. */
+  children?: ReactNode;
 }): ReactNode {
   if (team.dissolvedAt !== null) {
     return (
@@ -100,6 +103,7 @@ export function TeamHead({
           {head && head.blocked > 0 && <span>{TEAM.blocked(head.blocked)}</span>}
           <span>{madeWords(team)}</span>
         </p>
+        {children}
       </div>
     </div>
   );

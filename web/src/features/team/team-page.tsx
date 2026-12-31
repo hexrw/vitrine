@@ -1,25 +1,32 @@
 // A team's own page, /team/<id> (docs/teams.md): what it is for, who is in it and what each works
-// on, those that wait on the owner or are blocked first; sessions put in and taken out; who was in
-// it before. Each member's state is the sessions list's, so a card here and there say the same.
+// on, those that wait on the owner or are blocked first; what they wrote to one another; what it
+// costs and its limits; sessions put in and taken out; who was in it before. What the owner does with
+// all of it, a message, Pause, Stop all, Archive all, is in its head and its menu. Each member's state is the sessions list's, so a card here and there say the same.
 
 import { settingOf } from '@shared/settings-registry';
-import type { TeamResponse } from '@shared/types';
+import type { HostedSession, TeamResponse } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import {
+  Archive,
   CircleStop,
   Crown,
   LayoutGrid,
+  ListTodo,
   type LucideIcon,
+  MessageSquare,
+  Pause,
   Pencil,
+  Play,
   Plus,
   Shapes,
+  Square,
   SquareTerminal,
   UserMinus,
   UserPlus,
   Users,
 } from 'lucide-react';
-import { type ReactNode, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { ApiError } from '@/api/client';
 import { hostedSessionsQuery } from '@/api/hosted';
 import { teamQuery } from '@/api/teams';
@@ -32,6 +39,8 @@ import { PageError } from '@/features/errors/error-page';
 import { GoneWays } from '@/features/errors/gone-ways';
 import { IconPickerHost, openIconPicker, type PickerTarget } from '@/features/icons/picker-host';
 import { useOfferActions } from '@/features/palette/page-actions';
+import { DoneDialog } from '@/features/terminal/done-dialog';
+import { useSessionEnds } from '@/features/terminal/use-session-ends';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useMode } from '@/hooks/use-mode';
 import { useNow } from '@/hooks/use-now';
@@ -40,26 +49,33 @@ import { ERRORS } from '@/lib/glossary-errors';
 import { TEAM, TEAM_PAGE } from '@/lib/glossary-team';
 import { TERMINAL } from '@/lib/glossary-terminal';
 import { hostedTitle } from '@/lib/hosted';
-import { isArchived } from '@/lib/lifecycle';
+import { endsOf, isArchived } from '@/lib/lifecycle';
 import { menuIn, partShows } from '@/lib/modes';
-import { teamSeed } from '@/lib/team';
+import { canWrite, teamSeed } from '@/lib/team';
 import {
   type MemberAction,
   memberMenu,
-  TEAM_PAGE_MENU,
   type TeamPageAction,
   type TeamRow,
+  teamPageMenu,
   teamSections,
 } from '@/lib/team-page';
+import { stateOf } from '@/lib/terminal-list';
 import { PageSkeleton } from '@/routes/root';
 import { AddSessions } from './add-sessions';
+import { TeamCostGroup, useShowsCost } from './team-cost';
 import { TeamHead } from './team-head';
 import { MemberSections, PastMembers } from './team-members';
+import { TeamMessages } from './team-messages';
+import { PausedNotice, StopDialog } from './team-pause';
+import { focusBackTo } from './team-store';
 import { useTeamActions } from './use-team-actions';
 
 const MEMBER_ICONS: Record<MemberAction, LucideIcon> = {
   open: SquareTerminal,
   sessionPage: LayoutGrid,
+  giveTask: ListTodo,
+  messageMember: MessageSquare,
   makeLead: Crown,
   leaveTeam: UserMinus,
 };
@@ -68,6 +84,11 @@ const PAGE_ICONS: Record<TeamPageAction, LucideIcon> = {
   newInTeam: Plus,
   renameTeam: Pencil,
   changeIcon: Shapes,
+  messageTeam: MessageSquare,
+  pauseTeam: Pause,
+  goOnTeam: Play,
+  stopTeam: Square,
+  archiveTeam: Archive,
   endTeam: CircleStop,
 };
 
@@ -156,8 +177,16 @@ function TeamView({ data }: { data: TeamResponse }) {
   const list = useQuery(hostedSessionsQuery).data;
   const sessions = list?.sessions ?? [];
   const actions = useTeamActions();
+  const ends = useSessionEnds({ sessions });
+  const showsCost = useShowsCost();
   const [renaming, setRenaming] = useState(false);
   const [adding, setAdding] = useState(false);
+  /** Stop all… and Archive all… ask first, each about those it was chosen for. */
+  const [stopping, setStopping] = useState<readonly HostedSession[] | null>(null);
+  const [archiving, setArchiving] = useState<readonly HostedSession[] | null>(null);
+  const goOnButton = useRef<HTMLButtonElement>(null);
+  const pauseButton = useRef<HTMLButtonElement>(null);
+  const costHeading = useRef<HTMLHeadingElement>(null);
   /** The page's menu button: the focus goes back to it once the name was changed from its menu. */
   const more = useRef<HTMLElement | null>(null);
   const rows = useRowMenu<TeamRow>((a, b) => a.member.hostedId === b.member.hostedId);
@@ -167,6 +196,11 @@ function TeamView({ data }: { data: TeamResponse }) {
   const arranges = !ended && partShows('teamArrange', ctx);
   const sections = teamSections(members, sessions);
   const inIt = new Set(members.map((m) => m.hostedId));
+  const mine = sessions.filter((s) => inIt.has(s.id));
+  const { live, running } = endsOf(mine);
+  const working = live.filter((s) => stateOf(s) === 'working').length;
+  const writes = !ended && canWrite(team);
+  const paused = ended ? null : (team.paused ?? null);
   const icon: PickerTarget = {
     kind: 'team',
     id: team.id,
@@ -181,10 +215,31 @@ function TeamView({ data }: { data: TeamResponse }) {
     search: { new: true, team: team.id, ...(seed.project ? { project: seed.project } : {}) },
   } as const;
 
+  // Pause and Go on take each other's place, and the button that was pressed goes with it.
+  const isPaused = paused !== null;
+  const lost = useRef(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the focus moves once the pause has changed
+  useEffect(() => {
+    if (!lost.current) return;
+    lost.current = false;
+    if (document.activeElement === document.body) {
+      (goOnButton.current ?? pauseButton.current)?.focus();
+    }
+  }, [isPaused]);
+  const press = (act: (id: string) => void) => {
+    lost.current = true;
+    act(team.id);
+  };
+
   const run = (action: TeamPageAction, from?: HTMLElement | null) => {
     if (action === 'newInTeam') void navigate(fresh);
     else if (action === 'renameTeam') setRenaming(true);
     else if (action === 'changeIcon') openIconPicker(icon, from);
+    else if (action === 'messageTeam') actions.message(team.id, 'all');
+    else if (action === 'pauseTeam') press(actions.pause);
+    else if (action === 'goOnTeam') press(actions.goOn);
+    else if (action === 'stopTeam') setStopping(running);
+    else if (action === 'archiveTeam') setArchiving(live);
     else actions.end(team);
   };
   const runMember = ({ session }: TeamRow, action: MemberAction) => {
@@ -192,11 +247,13 @@ function TeamView({ data }: { data: TeamResponse }) {
     if (action === 'open') void navigate({ to: '/sessions/{-$id}', params: { id: session.id } });
     else if (action === 'makeLead') actions.makeLead(session);
     else if (action === 'leaveTeam') actions.takeOut([session]);
+    else if (action === 'giveTask') actions.message(team.id, { hostedId: session.id }, true);
+    else if (action === 'messageMember') actions.message(team.id, { hostedId: session.id });
     else if (session.claudeSessionId) {
       void navigate({ to: '/s/$id', params: { id: session.claudeSessionId } });
     }
   };
-  const entries = ended ? [] : menuIn(TEAM_PAGE_MENU, 'heading', ctx);
+  const entries = ended ? [] : menuIn(teamPageMenu(team, mine), 'team', ctx);
   const offered = (id: string, label: string, run: () => void, note?: string | null) => ({
     id,
     label,
@@ -261,11 +318,27 @@ function TeamView({ data }: { data: TeamResponse }) {
     >
       <IconPickerHost />
       <PageTitle>{team.name}</PageTitle>
+      {paused && (
+        <div className="mb-4">
+          <PausedNotice
+            paused={paused}
+            spent={showsCost ? (data.cost?.byItselfUsd ?? null) : null}
+            working={working}
+            goOnRef={goOnButton}
+            onGoOn={() => press(actions.goOn)}
+            onInterrupt={() => actions.interrupt(team.id, working)}
+            onLimits={() => {
+              costHeading.current?.focus();
+              costHeading.current?.scrollIntoView({ block: 'start' });
+            }}
+          />
+        </div>
+      )}
       <div data-team-page={team.id}>
         <TeamHead
           team={team}
           icon={icon}
-          members={list ? sessions.filter((s) => inIt.has(s.id) && !isArchived(s)) : null}
+          members={list ? mine.filter((s) => !isArchived(s)) : null}
           now={now}
           renaming={renaming}
           onRenamed={(name, how) => {
@@ -275,7 +348,35 @@ function TeamView({ data }: { data: TeamResponse }) {
           }}
           onGoal={(goal) => actions.setGoal(team.id, goal)}
           onBringBack={() => actions.bringBack(team)}
-        />
+        >
+          {writes && live.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                data-team-message-open=""
+                className="pointer-coarse:h-11"
+                onClick={() => actions.message(team.id, 'all')}
+              >
+                <MessageSquare aria-hidden="true" />
+                {TEAM.message}
+              </Button>
+              {!paused && (
+                <Button
+                  ref={pauseButton}
+                  variant="outline"
+                  size="sm"
+                  title={TEAM.pauseNote}
+                  className="pointer-coarse:h-11"
+                  onClick={() => press(actions.pause)}
+                >
+                  <Pause aria-hidden="true" />
+                  {TEAM.pause}
+                </Button>
+              )}
+            </div>
+          )}
+        </TeamHead>
       </div>
 
       {!ended && members.length === 0 && (
@@ -284,6 +385,16 @@ function TeamView({ data }: { data: TeamResponse }) {
         </EmptyLine>
       )}
       <MemberSections sections={sections} listed={list !== undefined} now={now} menu={rows} />
+      {data.messages && (data.messages.length > 0 || (writes && members.length > 0)) && (
+        <TeamMessages messages={data.messages} now={now} />
+      )}
+      {(!ended || data.cost) && (members.length > 0 || past.length > 0) && (
+        <TeamCostGroup
+          data={ended || !partShows('teamLimits', ctx) ? { ...data, limits: undefined } : data}
+          headingRef={costHeading}
+          onLimits={(change) => actions.setLimits(team.id, change)}
+        />
+      )}
       <PastMembers past={past} sessions={sessions} ended={ended} now={now} />
 
       <RowMenu
@@ -294,7 +405,7 @@ function TeamView({ data }: { data: TeamResponse }) {
       >
         {(row) => (
           <MenuEntries
-            entries={menuIn(memberMenu(row), 'session', ctx)}
+            entries={menuIn(memberMenu(row, writes), 'member', ctx)}
             icons={MEMBER_ICONS}
             run={(action) => runMember(row, action)}
           />
@@ -309,6 +420,21 @@ function TeamView({ data }: { data: TeamResponse }) {
           />
         )}
       </RowMenu>
+      <StopDialog
+        team={team.name}
+        count={stopping?.length ?? null}
+        onStop={() => ends.stop(stopping ?? [])}
+        onClose={() => setStopping(null)}
+        onCloseAutoFocus={(event) => focusBackTo(more.current, event)}
+      />
+      <DoneDialog
+        sessions={archiving}
+        onOpenChange={(open) => {
+          if (!open) setArchiving(null);
+        }}
+        onArchive={(chosen) => ends.archive(chosen, true)}
+        onCloseAutoFocus={(event) => focusBackTo(more.current, event)}
+      />
       {adding && (
         <AddSessions
           data={data}
