@@ -33,20 +33,15 @@ import { modEnter } from '@/lib/composing';
 import { TEAM } from '@/lib/glossary-team';
 import { hostedTitle, shortName } from '@/lib/hosted';
 import { GOAL_MAX, leaving, NAME_MAX } from '@/lib/team';
-import { closeTeamAsk, useTeamAsk } from './team-store';
+import { closeTeamAsk, focusBackTo, useTeamAsk } from './team-store';
 import { useTeamActions } from './use-team-actions';
 
 export function TeamDialogs() {
   const { open, seq, ask, from } = useTeamAsk();
   const { add } = useTeamActions();
-  if (!ask) return null;
+  if (!ask || ask.kind === 'message') return null;
   const close = (next: boolean) => {
     if (!next) closeTeamAsk();
-  };
-  const focusBack = (event: Event) => {
-    if (!from?.isConnected) return;
-    event.preventDefault();
-    from.focus();
   };
   const title = ask.sessions[0] ? shortName(hostedTitle(ask.sessions[0])) : '';
   const n = ask.sessions.length;
@@ -56,7 +51,7 @@ export function TeamDialogs() {
     const moving = leaving(sessions, team.id).length;
     return (
       <AlertDialog open={open} onOpenChange={close}>
-        <AlertDialogContent data-team-add="" onCloseAutoFocus={focusBack}>
+        <AlertDialogContent data-team-add="" onCloseAutoFocus={(event) => focusBackTo(from, event)}>
           <AlertDialogHeader>
             <AlertDialogTitle className="break-words">
               {TEAM.askAdd(n, title, team.name)}
@@ -77,7 +72,11 @@ export function TeamDialogs() {
   const moving = leaving(ask.sessions, null).length;
   return (
     <Dialog open={open} onOpenChange={close}>
-      <DialogContent data-team-new="" className="sm:max-w-md" onCloseAutoFocus={focusBack}>
+      <DialogContent
+        data-team-new=""
+        className="sm:max-w-md"
+        onCloseAutoFocus={(event) => focusBackTo(from, event)}
+      >
         <DialogHeader>
           <DialogTitle>{TEAM.newTitle}</DialogTitle>
           <DialogDescription className="break-words">

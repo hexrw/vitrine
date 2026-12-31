@@ -1,16 +1,18 @@
 // What the owner does with teams, one function for every place that offers it: the list's menus and
 // headings, a dropped row, the open session's bar, the team's page, the palette. Each says what
 // happened, with Undo where it takes something away.
-import type { HostedSession, TeamBrief } from '@shared/types';
+import type { HostedSession, TeamBrief, TeamLimits } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { toast } from 'sonner';
 import { hostedSessionsQuery } from '@/api/hosted';
 import { useTeamWrites } from '@/api/teams';
 import { toastFailure } from '@/features/errors/toast-failure';
-import { TEAM } from '@/lib/glossary-team';
+import { TEAM, TEAM_COST } from '@/lib/glossary-team';
 import { hostedTitle, shortName, UNDO_TOAST_MS } from '@/lib/hosted';
 import { type WasIn, wereIn } from '@/lib/team';
+import type { SendTo } from '@/lib/team-messages';
+import { askTeam } from './team-store';
 
 type Named = Pick<TeamBrief, 'id' | 'name'>;
 
@@ -30,7 +32,7 @@ async function eachOf<T>(all: readonly T[], write: (one: T) => Promise<unknown>)
 export function useTeamActions() {
   const navigate = useNavigate();
   const teams = useQuery(hostedSessionsQuery).data?.teams ?? [];
-  const { edit, members, end } = useTeamWrites();
+  const { edit, members, end, pause, goOn, limits } = useTeamWrites();
 
   // By promise, so what follows is said also once the menu or the row that asked is gone.
   const then = (write: Promise<unknown>, done?: () => void) =>
@@ -112,6 +114,22 @@ export function useTeamActions() {
         ),
       ),
     bringBack,
+    /** The dialog that writes to it, begun with whom and whether it is a task. */
+    message: (id: string, to: SendTo, task = false) =>
+      askTeam({ kind: 'message', team: id, to, task }),
+    /** Nothing starts by itself in it from now on; its page and its heading say so. */
+    pause: (id: string) => then(pause.mutateAsync({ id })),
+    /** The same, and Esc to the `working` that are at work. */
+    interrupt: (id: string, working: number) =>
+      then(pause.mutateAsync({ id, interrupt: true }), () =>
+        toast.success(TEAM.interrupted(working)),
+      ),
+    goOn: (id: string) => then(goOn.mutateAsync(id)),
+    setLimits: (id: string, change: TeamLimits) =>
+      void limits.mutateAsync({ id, ...change }).then(
+        () => toast.success(TEAM_COST.saved, { id: 'team-limits' }),
+        (error) => toastFailure(TEAM_COST.failed, error, { id: 'team-limits' }),
+      ),
   };
 }
 

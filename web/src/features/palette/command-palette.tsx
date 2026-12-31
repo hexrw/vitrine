@@ -39,6 +39,7 @@ import {
   Mail,
   MessageCircle,
   MessageCircleQuestion,
+  MessageSquare,
   Mic,
   Monitor,
   Moon,
@@ -161,7 +162,7 @@ import type { BoardSearch } from '@/lib/search';
 import { rowFailed } from '@/lib/session-row';
 import { sessionMark } from '@/lib/session-tint';
 import { findShortcuts } from '@/lib/shortcuts';
-import { inOrder, teamMark } from '@/lib/team';
+import { canWrite, inOrder, teamMark } from '@/lib/team';
 import { activeAtOf, nextNeedingYou, shortAgo, sortSessions, stateOf } from '@/lib/terminal-list';
 import { cn } from '@/lib/utils';
 import { nextWakeUp } from '@/lib/wake-ups';
@@ -1074,6 +1075,15 @@ export default function CommandPalette({
             icon: teamMark(t),
             run: then(() => void navigate({ to: '/team/$id', params: { id: t.id } })),
           })),
+          ...inOrder(hosted.teams)
+            .filter(canWrite)
+            .map((t) => ({
+              id: `message-team:${t.id}`,
+              label: TEAM.paletteMessage(t.name),
+              words: `${TEAM.messageWords} ${t.goal ?? ''}`,
+              icon: MessageSquare,
+              run: then(() => askTeam({ kind: 'message', team: t.id, to: 'all' }, before.current)),
+            })),
         ]
       : []),
     // Carry on after the Mac slept: each session with a held carry-on (docs/scheduling.md).

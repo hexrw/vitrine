@@ -1,13 +1,17 @@
 // Teams (docs/teams.md): one with who is and was in it, for its page, and the owner's writes. Each
 // write that moves a row puts its change into the cached sessions list at once, as the groups' do
 // (api/session-groups.ts), and puts the list back when the server refuses; every answer is the
-// team, which its page then shows.
+// team, which its page then shows. What the owner writes to it is sent from here too.
 import type {
   HostedSessionsResponse,
   TeamCreate,
+  TeamLimits,
   TeamMembersPut,
   TeamPatch,
+  TeamPausePost,
   TeamResponse,
+  TeamSend,
+  TeamSent,
 } from '@shared/types';
 import { type QueryClient, queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 import { withMembers, withoutTeam } from '@/lib/team';
@@ -83,5 +87,45 @@ export function useTeamWrites() {
     ...answered,
   });
 
-  return { create, edit, members, end };
+  const pause = useMutation({
+    mutationFn: ({ id, ...body }: TeamPausePost & { id: string }) =>
+      bridgeApi<TeamResponse>(`${path(id)}/pause`, { method: 'POST', body: jsonBody(body) }),
+    ...answered,
+  });
+
+  const goOn = useMutation({
+    mutationFn: (id: string) =>
+      bridgeApi<TeamResponse>(`${path(id)}/go-on`, { method: 'POST', body: jsonBody({}) }),
+    ...answered,
+  });
+
+  /** On the Mac alone: a paired device and a linked computer are refused. */
+  const limits = useMutation({
+    mutationFn: ({ id, ...body }: TeamLimits & { id: string }) =>
+      bridgeApi<TeamResponse>(`${path(id)}/limits`, { method: 'PATCH', body: jsonBody(body) }),
+    ...answered,
+  });
+
+  return { create, edit, members, end, pause, goOn, limits };
+}
+
+/** Writes to a team; its page has what was written at once, and asks again what becomes of it. */
+export function useTeamSend(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: TeamSend) =>
+      bridgeApi<TeamSent>(`${path(id)}/messages`, { method: 'POST', body: jsonBody(body) }),
+    onSuccess: ({ messages }) => {
+      client.setQueryData<TeamResponse>(teamKey(id), (was) => {
+        if (!was?.messages) return was;
+        const sent = new Set(messages.map((m) => m.id));
+        return { ...was, messages: [...messages, ...was.messages.filter((m) => !sent.has(m.id))] };
+      });
+    },
+    onSettled: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: teamKey(id) }),
+        client.invalidateQueries({ queryKey: HOSTED_KEY }),
+      ]),
+  });
 }
