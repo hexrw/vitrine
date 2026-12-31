@@ -5761,7 +5761,7 @@ export interface TeamSend {
   to: 'all' | 'lead' | { hostedId: string };
   /** As a task: recorded as what the session is to do. */
   task?: boolean;
-  /** Wakes those asleep; without it they get it with their next prompt. */
+  /** Wakes those asleep; without it it is typed once they run again. */
   wake?: boolean;
   sendId?: string;
 }

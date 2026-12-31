@@ -201,6 +201,29 @@ describe('typing a message', () => {
     expect(got(lead)[1]).toContain('> Docs begun.');
   });
 
+  test('a task that waits for the one before holds nothing else back', async () => {
+    const give = (text: string, task: boolean) =>
+      ownerTells(db, team, { hostedId: tax.id }, text, { task }, clock.now);
+    const idle = async () => {
+      daemon.status.set(tax.id, 'idle');
+      await tick();
+    };
+    give('Write the rates', true);
+    await tick();
+    give('Check the rates', true);
+    give('July is out.', false);
+    tells(lead, { hostedId: tax.id }, 'The page is ready.');
+    await idle();
+    expect(got(tax).at(-1)).toBe('July is out.');
+    await idle();
+    expect(got(tax).at(-1)).toContain('The page is ready.');
+    await idle();
+    expect(got(tax)).toHaveLength(3);
+    sessionSays(db, as(tax), 'done', 'Written', clock.now);
+    await idle();
+    expect(got(tax).at(-1)).toBe('Check the rates');
+  });
+
   test('one that works, waits on the owner, or has words in its box gets it later', async () => {
     tells(tax, 'lead', 'Rates done.');
     daemon.status.set(lead.id, 'busy');

@@ -203,9 +203,9 @@ const toWhom = (db: Db, ref: string | undefined, act: string): TeamTo => {
   return ref === 'lead' || ref === 'all' ? ref : { hostedId: target(db, ref) };
 };
 
-const toldLine = ({ messages }: Told, what: string): string =>
+const toldLine = ({ messages }: Told, what: string, asleep: string): string =>
   `${what} ${messages.map((m) => `“${m.to.title}”`).join(', ')}: Vitrine types it there once that ` +
-  'session is idle, and gives it with its next prompt when it sleeps.';
+  `session is idle, and ${asleep}.`;
 
 /** By a Claude Code session: its own team, within what a session may (src/core/teams.ts). */
 async function bySession(
@@ -251,7 +251,8 @@ async function bySession(
       if (input.flag('wake')) die(`team ${act}: --wake is the owner’s; what you write waits`, 2);
       const how = { day, task: act === 'assign', add: input.flag('add') };
       const told = refusing(() => sessionTells(db, me, toWhom(db, given[0], act), words, how));
-      return say(toldLine(told, act === 'assign' ? 'The task goes to' : 'It goes to'));
+      const asleep = 'gives it with its next prompt when it sleeps';
+      return say(toldLine(told, act === 'assign' ? 'The task goes to' : 'It goes to', asleep));
     }
     case 'pause': {
       const team = refusing(() => sessionPauses(db, me, about || null));
@@ -387,7 +388,10 @@ async function byOwner(db: Db, act: Act, given: string[], input: Input, rules: T
       const words = given.slice(1).join(' ').trim();
       const how = { task: act === 'assign', wake: input.flag('wake') };
       const told = refusing(() => ownerTells(db, team.id, toWhom(db, given[0], act), words, how));
-      return console.log(toldLine(told, act === 'assign' ? 'The task goes to' : 'It goes to'));
+      const asleep = how.wake ? 'wakes it when it sleeps' : 'once it runs again when it sleeps';
+      return console.log(
+        toldLine(told, act === 'assign' ? 'The task goes to' : 'It goes to', asleep),
+      );
     }
     case 'pause': {
       const team = named();

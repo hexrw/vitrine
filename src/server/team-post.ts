@@ -160,9 +160,13 @@ export class TeamPost {
       const all = waiting.filter((m) => m.toHostedId === id);
       if (!row) continue;
       // The owner's own come first, one prompt each; what is only for the next prompt is not typed.
-      const own = all.find((m) => m.fromBy === 'owner');
+      // A task that waits for the one before it holds nothing else back.
+      const [own] = givable(
+        db,
+        all.filter((m) => m.fromBy === 'owner'),
+      );
       const loud = all.filter((m) => m.fromBy !== 'owner' && m.quiet === 0);
-      const rows = givable(db, own ? [own] : loud);
+      const rows = own ? [own] : givable(db, loud);
       for (const m of all) {
         if (!rows.includes(m)) wait([m], m.quiet === 1 ? 'next-prompt' : 'behind');
       }
