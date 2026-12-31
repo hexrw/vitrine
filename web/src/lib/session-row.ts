@@ -35,6 +35,7 @@ import { sessionCan } from './session-can';
 import { kindMark } from './session-kind';
 import type { SlotRole } from './slot';
 import { sessionStartBadge } from './start-options';
+import { blockedWords, teamFacts } from './team';
 import {
   activeAtOf,
   projectLabel,
@@ -100,8 +101,9 @@ export function asksNow(dialog: TodoDialog | null | undefined): string | null {
  * The row's second line, or null for a session with nothing to say: idle, asleep, archived, and
  * waiting for nothing to happen (docs/scheduling.md). A working one always has it, so its row keeps
  * its height between two things it does. In the waiting ink where it waits on the owner, else muted:
- * the mark says what failed. `line`: rowLine's words; `asks`: what it asks, when its dialog is known
- * (asksNow).
+ * the mark says what failed. A member of a team that says it is blocked says so, with its words,
+ * whatever else it does: somebody has to see it. `line`: rowLine's words; `asks`: what it asks, when
+ * its dialog is known (asksNow).
  */
 export function secondLine(
   s: HostedSession,
@@ -112,6 +114,8 @@ export function secondLine(
   if (rowFailed(s, now)) return { text: endedLabel(s), tone: 'plain' };
   const state = stateOf(s);
   if (state === 'needs') return { text: asks ?? line.text, tone: 'waiting' };
+  const blocked = isArchived(s) ? null : blockedWords(s);
+  if (blocked) return { text: blocked, tone: 'plain' };
   const shared = overlapSentence(s.overlaps);
   if (state === 'working' || state === 'elsewhere' || wakeWords(s)) {
     return { text: [line.text, shared].filter(Boolean).join(' · '), tone: 'plain' };
@@ -350,6 +354,7 @@ export function rowDetails(
     state,
     doing?.browser && line.text !== USING_BROWSER ? USING_BROWSER : null,
     restart && !restart.interrupted ? restart.words : null,
+    ...teamFacts(s),
     overlapSentence(s.overlaps),
     rowPlace(s, byProject),
     ...FACT_ORDER[stateOf(s)].map((fact) => known[fact]),

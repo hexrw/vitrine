@@ -4,13 +4,15 @@ import { OWNER_KINDS } from '@shared/inbox-kinds';
 import type { InboxNotification } from '@shared/types';
 import { INBOX } from './glossary-inbox';
 import { ROW_MENU } from './glossary-menus';
-import { ACTS, type ActName, actsOf, keyAct } from './inbox-acts';
+import { TEAM } from './glossary-team';
+import { ACTS, type ActName, actsOf, keyAct, teamOfNotice } from './inbox-acts';
 import type { MenuEntry } from './row-menu';
 
 export type InboxAction =
   | ActName
   | 'open'
   | 'go'
+  | 'openTeam'
   | 'read'
   | 'dismiss'
   | 'restore'
@@ -68,6 +70,7 @@ export function inboxMenu(
       group: 'open',
       shortcut: 'inbox.open',
     },
+    teamOfNotice(n) ? { id: 'openTeam', label: TEAM.open, group: 'open' } : null,
     ctx.path && n.about
       ? {
           id: 'go',

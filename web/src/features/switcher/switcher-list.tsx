@@ -74,6 +74,7 @@ export default function SwitcherList({ onDone }: { onDone: () => void }): ReactN
     sessionGroups: list.data?.groups,
     stateLabel: TERMINAL.state,
     titles: ticketTitles(cards ?? []),
+    teams: list.data?.teams,
     now,
   });
   const sections = switcherSections(groups);

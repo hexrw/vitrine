@@ -1,0 +1,142 @@
+// A team's own page, /team/<id> (docs/teams.md): who wants a look first, what stands under each
+// session's card, why one left, which sessions can still be added, and what the page's menus offer.
+// Its answer (GET /api/teams/:id) has the team and its members' words; each member's state and mark
+// come from the sessions list the pages hold already. Plain data in, plain data out.
+import type { HostedSession, TeamMember, TeamResponse } from '@shared/types';
+import { ago } from './format';
+import { ROW_MENU } from './glossary-menus';
+import { TEAM, TEAM_PAGE } from './glossary-team';
+import { TERMINAL } from './glossary-terminal';
+import { isArchived } from './lifecycle';
+import type { MenuEntry } from './row-menu';
+import { blockedWords } from './team';
+import { filterSessions, NO_FILTERS, sortSessions, stateOf } from './terminal-list';
+
+/** One who is in it, with its row of the sessions list; null when the list has none for it. */
+export interface TeamRow {
+  member: TeamMember;
+  session: HostedSession | null;
+}
+
+export type TeamSectionKey = 'waits' | 'blocked' | 'others';
+
+export interface TeamSection {
+  key: TeamSectionKey;
+  label: string;
+  rows: TeamRow[];
+}
+
+/** Where a member stands: what waits on the owner comes before what it says itself. */
+function sectionOf({ member, session }: TeamRow): TeamSectionKey {
+  if (session && stateOf(session) === 'needs') return 'waits';
+  return member.word === 'blocked' ? 'blocked' : 'others';
+}
+
+/** Who is in it, what wants a look first; sections with nobody in them are left out. */
+export function teamSections(
+  members: readonly TeamMember[],
+  sessions: readonly HostedSession[],
+): TeamSection[] {
+  const byId = new Map(sessions.map((s) => [s.id, s]));
+  const rows = members.map((member) => ({ member, session: byId.get(member.hostedId) ?? null }));
+  const of = (key: TeamSectionKey) => rows.filter((r) => sectionOf(r) === key);
+  const others = of('others');
+  const all: TeamSection[] = [
+    { key: 'waits', label: TEAM_PAGE.waits, rows: of('waits') },
+    { key: 'blocked', label: TEAM_PAGE.blocked, rows: of('blocked') },
+    {
+      key: 'others',
+      label: others.length === rows.length ? TEAM_PAGE.members : TEAM_PAGE.others,
+      rows: others,
+    },
+  ];
+  return all.filter((s) => s.rows.length > 0);
+}
+
+/** One line under a member's card: what it is, and its words. */
+export interface MemberFact {
+  key: 'task' | 'says' | 'wrote';
+  label: string;
+  text: string;
+}
+
+/**
+ * What stands under a member's card: its task, its own word on it unless the card's second line
+ * (`second`) says that already, and the start of what Claude last wrote in it.
+ */
+export function memberFacts(m: TeamMember, second: string | null): MemberFact[] {
+  const says = m.word ? TEAM.said(TEAM.word[m.word], m.said) : null;
+  const shown = second !== null && second === blockedWords({ team: m });
+  const facts: (MemberFact | null)[] = [
+    m.task ? { key: 'task', label: TEAM_PAGE.task, text: m.task } : null,
+    says && !shown ? { key: 'says', label: TEAM_PAGE.says, text: says } : null,
+    m.lastWords ? { key: 'wrote', label: TEAM_PAGE.lastWords, text: m.lastWords } : null,
+  ];
+  return facts.filter((f): f is MemberFact => f !== null);
+}
+
+/** Why one is no longer in it, and since when: "Taken out by you, 2 h ago". */
+export function leftWords(m: Pick<TeamMember, 'leftWhy' | 'leftAt'>, now: number): string {
+  const why = m.leftWhy ? TEAM_PAGE.left[m.leftWhy] : TEAM_PAGE.leftPlain;
+  return m.leftAt ? `${why}, ${ago(m.leftAt, now)}` : why;
+}
+
+/** Who made it. */
+export function madeWords(team: Pick<TeamResponse['team'], 'madeBy' | 'madeByTitle'>): string {
+  if (team.madeBy === 'owner') return TEAM_PAGE.madeByOwner;
+  if (team.madeBy === 'master') return TEAM_PAGE.madeByMaster;
+  return TEAM_PAGE.madeBySession(team.madeByTitle);
+}
+
+/**
+ * The sessions Add sessions… lists: those not in this team and not archived that have every word
+ * typed, those in no team first, the last active first.
+ */
+export function addable(
+  sessions: readonly HostedSession[],
+  team: string,
+  typed: string,
+): HostedSession[] {
+  const found = sortSessions(
+    filterSessions(sessions, { ...NO_FILTERS, query: typed }).filter(
+      (s) => !isArchived(s) && s.team?.id !== team,
+    ),
+    'active',
+  );
+  return [...found.filter((s) => !s.team), ...found.filter((s) => s.team)];
+}
+
+/** How many more it takes. */
+export const roomIn = (data: Pick<TeamResponse, 'members' | 'most'>): number =>
+  Math.max(0, data.most - data.members.length);
+
+// ----------------------------------------------------------------- the menus
+
+/** Actions of the row's menu on the Sessions list, under the same names (lib/session-menu.ts). */
+export type MemberAction = 'open' | 'sessionPage' | 'makeLead' | 'leaveTeam';
+
+/** A member's menu on the team's page: where it opens, and its place in the team. */
+export function memberMenu({ member, session }: TeamRow): MenuEntry<MemberAction>[] {
+  if (!session) return [];
+  const entries: (MenuEntry<MemberAction> | null)[] = [
+    { id: 'open', label: ROW_MENU.open, group: 'open' },
+    session.claudeSessionId
+      ? { id: 'sessionPage', label: TERMINAL.openSessionPage, group: 'open' }
+      : null,
+    member.role !== 'lead' && !isArchived(session)
+      ? { id: 'makeLead', label: TEAM.makeLead, group: 'organise' }
+      : null,
+    { id: 'leaveTeam', label: TEAM.takeOut, group: 'organise' },
+  ];
+  return entries.filter((e): e is MenuEntry<MemberAction> => e !== null);
+}
+
+/** Actions of the team's heading on the Sessions list, under the same names. */
+export type TeamPageAction = 'renameTeam' | 'changeIcon' | 'endTeam';
+
+/** The page's own menu, which the palette lists too. */
+export const TEAM_PAGE_MENU: readonly MenuEntry<TeamPageAction>[] = [
+  { id: 'renameTeam', label: TEAM.rename, group: 'organise' },
+  { id: 'changeIcon', label: ROW_MENU.changeIcon, group: 'organise' },
+  { id: 'endTeam', label: TEAM.end, group: 'danger', note: TEAM.endNote },
+];

@@ -10,8 +10,9 @@
 // the cards from the last one chosen, for Done on several at once. In the owner's own order (By
 // hand) a card drags to a new place within its group (Space on the handle, then the arrows, from the
 // keyboard). The sessions branched from one come under its card (lib/threads.ts), folded behind a
-// line of their own that counts them; the cards themselves are the same. On a touch screen every
-// control is 44px tall.
+// line of their own that counts them; the cards themselves are the same. The owner's teams
+// (docs/teams.md) stand first, each under a heading of its own; a row dragged onto one goes in, once
+// they say so. On a touch screen every control is 44px tall.
 import {
   closestCenter,
   DndContext,
@@ -38,6 +39,7 @@ import type {
   HostedSession,
   RewoundSession,
   SessionGroup,
+  TeamBrief,
   ThreadSession,
 } from '@shared/types';
 import { Link } from '@tanstack/react-router';
@@ -64,16 +66,19 @@ import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import type { PaneView } from '@/features/chat/pane-switch';
 import { openIconPicker } from '@/features/icons/picker-host';
+import { useMode } from '@/hooks/use-mode';
 import { useNow } from '@/hooks/use-now';
 import type { ComputerGroup as ComputerRowsGroup } from '@/lib/computer-rows';
 import { CONTEXT_INK, contextFigure, contextMeaning } from '@/lib/context';
 import { stamp } from '@/lib/format';
 import { CONTEXT } from '@/lib/glossary-context';
+import { TEAM } from '@/lib/glossary-team';
 import { GROUPS, LIFECYCLE, TERMINAL, THREADS } from '@/lib/glossary-terminal';
 import { heavyLabel, heavyTimes, heavyTone } from '@/lib/heavy-mark';
 import { automaticTitle, hostedLook, hostedTitle, rowTitle } from '@/lib/hosted';
 import { projectMark } from '@/lib/icons';
 import type { LifecycleLimits } from '@/lib/lifecycle';
+import { partShows } from '@/lib/modes';
 import type { NewSessionSeed } from '@/lib/new-session';
 import { moveId } from '@/lib/reorder';
 import type { CopyFormat } from '@/lib/reply-pieces';
@@ -90,6 +95,16 @@ import { factTone, type RowWarning, rowFailed } from '@/lib/session-row';
 import { sessionMark } from '@/lib/session-tint';
 import type { SlotRole } from '@/lib/slot';
 import { springs } from '@/lib/spring-open';
+import {
+  dropTeam,
+  hasTeamHeadings,
+  isLead,
+  type TeamHead,
+  teamChoices,
+  teamKey,
+  teamMark,
+  teamOfTarget,
+} from '@/lib/team';
 import {
   activeAtOf,
   NEEDS_KEY,
@@ -201,6 +216,19 @@ export interface SessionListActions {
    * edited in place.
    */
   newGroup(sessions: readonly HostedSession[], projectKey?: string): void;
+  /** Into a team (docs/teams.md); `ask` first after a drop. One from another team leaves it. */
+  addToTeam(sessions: readonly HostedSession[], team: string, ask?: boolean): void;
+  /** A new team with them in it: its dialog asks for a name. */
+  newTeam(sessions: readonly HostedSession[]): void;
+  /** The same of a whole group, under the group's name. */
+  teamOfGroup(group: SessionFolder): void;
+  leaveTeam(sessions: readonly HostedSession[]): void;
+  makeLead(session: HostedSession): void;
+  /** The team's page. */
+  openTeam(id: string): void;
+  renameTeam(id: string, name: string): void;
+  /** Its sessions stay; the toast has Undo. */
+  endTeam(id: string): void;
 }
 
 export interface SessionListProps {
@@ -252,7 +280,9 @@ export interface SessionListProps {
    */
   sessionGroups?: readonly SessionGroup[];
   groupActions?: GroupActions;
-  /** The group whose name is being edited in place. */
+  /** The teams there are, for the menus; absent while teams are off (or from an older server). */
+  teams?: readonly TeamBrief[];
+  /** The group or the team (its heading's key) whose name is being edited in place. */
   renamingGroup?: string | null;
   onRenamingGroup?: (id: string | null) => void;
   /** Opens a project's page (its heading's menu), by project id. */
@@ -280,12 +310,13 @@ const LIST_KEYS = oneTabStop({
   keepTab: '[data-session-row], [data-group-row]',
 });
 
-/** A heading's menu is a project's or a group's. */
+/** A heading's menu is a project's, a team's or a group's. */
 type HeadingTarget =
   | { kind: 'project'; group: TerminalGroup }
+  | { kind: 'team'; group: TerminalGroup; team: TeamHead }
   | { kind: 'group'; folder: SessionFolder; project: string; ids: readonly string[] };
 
-const headingKey = (h: HeadingTarget) => (h.kind === 'project' ? h.group.key : h.folder.key);
+const headingKey = (h: HeadingTarget) => (h.kind === 'group' ? h.folder.key : h.group.key);
 
 /** A dragged row moves up and down only. */
 const upDown: Modifier = ({ transform }) => ({ ...transform, x: 0 });
@@ -303,7 +334,7 @@ export function SessionList({ groups, ...props }: SessionListProps) {
   const menu = useRowMenu<HostedSession>((a, b) => a.id === b.id);
   const headings = useRowMenu<HeadingTarget>((a, b) => headingKey(a) === headingKey(b));
   useSkipTarget(props.pageList !== false);
-  const { actions, byProject, sessionGroups, groupActions } = props;
+  const { actions, byProject, sessionGroups, groupActions, teams } = props;
   const shown = groups.flatMap((g) => g.sessions);
   const sessionsOf = (ids: readonly string[]) => shown.filter((s) => ids.includes(s.id));
   // What a row's menu (or the bar's, or the palette) offers to move rows between groups.
@@ -311,6 +342,10 @@ export function SessionList({ groups, ...props }: SessionListProps) {
     ? (rows: readonly HostedSession[]) =>
         groupChoices(rows, rows.map(projectKey), sessionGroups, byProject)
     : undefined;
+  const teamsFor = (rows: readonly HostedSession[]) => teamChoices(rows, teams);
+  // Under a team's heading or not, any row can be dragged onto one, where teams are arranged.
+  const arranges = partShows('teamArrange', useMode().ctx);
+  const intoTeams = arranges && hasTeamHeadings(groups);
 
   // One drag for the whole list, so a row can go into another group of its project. Several
   // rows chosen move together when one of them is dragged.
@@ -326,6 +361,11 @@ export function SessionList({ groups, ...props }: SessionListProps) {
     if (!over) return;
     const id = String(active.id);
     const target = String(over.id);
+    const joins = intoTeams ? dropTeam(groups, dragged(id), target) : null;
+    if (joins) {
+      actions.addToTeam(sessionsOf(joins.sessions), joins.team, true);
+      return;
+    }
     const move = dropMove(groups, dragged(id), target);
     if (move) {
       actions.moveToGroup(sessionsOf(move.sessions), move.group);
@@ -344,6 +384,12 @@ export function SessionList({ groups, ...props }: SessionListProps) {
   const dropOf = (place: DropPlace): DropShow => {
     if (!from || from.project !== place.project || from.group === place.group) return null;
     return overAt?.project === place.project && overAt.group === place.group ? 'over' : 'can';
+  };
+  const dropOfTeam = (group: TerminalGroup): DropShow => {
+    if (!drag || !intoTeams) return null;
+    if (!dropTeam(groups, dragged(drag.active), `loose:${group.key}`)) return null;
+    const over = drag.over ? teamOfTarget(groups, drag.over) : null;
+    return over !== null && teamKey(over) === group.key ? 'over' : 'can';
   };
 
   const rows = { ...props, menu };
@@ -364,12 +410,22 @@ export function SessionList({ groups, ...props }: SessionListProps) {
       }
       return;
     }
+    if (h.kind === 'team') {
+      const { id: team } = h.team.brief;
+      if (id === 'fold') props.onToggleGroup(h.group.key);
+      else if (id === 'openTeam') actions.openTeam(team);
+      else if (id === 'newInTeam') actions.newSession({ team });
+      else if (id === 'renameTeam') props.onRenamingGroup?.(h.group.key);
+      else if (id === 'endTeam') actions.endTeam(team);
+      return;
+    }
     const { folder, project, ids } = h;
     if (id === 'fold') props.onToggleGroup(folder.key);
     else if (id === 'rename') props.onRenamingGroup?.(folder.id);
     else if (id === 'moveUp') groupActions?.move(folder, project, ids, -1);
     else if (id === 'moveDown') groupActions?.move(folder, project, ids, 1);
     else if (id === 'remove') groupActions?.remove(folder);
+    else if (id === 'teamOfGroup') actions.teamOfGroup(folder);
   };
   return (
     <DndContext
@@ -400,6 +456,7 @@ export function SessionList({ groups, ...props }: SessionListProps) {
           actions={actions}
           startRename={(s) => props.onRenaming(s.id)}
           groupsFor={groupsFor}
+          teamsFor={teamsFor}
           viewOf={(s) => ({
             slot: props.slotRoleOf?.(s) ?? null,
             doing: props.doingOf?.(s) ?? null,
@@ -411,13 +468,15 @@ export function SessionList({ groups, ...props }: SessionListProps) {
         />
         <HeadingRowMenu
           menu={headings}
-          label={(h) =>
-            h.kind === 'project'
+          label={(h) => {
+            if (h.kind === 'team') return TEAM.menuFor(h.team.brief.name);
+            return h.kind === 'project'
               ? GROUPS.projectMenuFor(h.group.label)
-              : GROUPS.menuFor(h.folder.name)
-          }
-          of={(h) =>
-            h.kind === 'project'
+              : GROUPS.menuFor(h.folder.name);
+          }}
+          of={(h) => {
+            if (h.kind === 'team') return { kind: 'team', collapsed: h.group.collapsed };
+            return h.kind === 'project'
               ? {
                   kind: 'project',
                   label: h.group.label,
@@ -430,20 +489,79 @@ export function SessionList({ groups, ...props }: SessionListProps) {
                   collapsed: h.folder.collapsed,
                   first: h.ids[0] === h.folder.id,
                   last: h.ids.at(-1) === h.folder.id,
-                }
-          }
+                  team: teams !== undefined && h.folder.sessions.length > 0,
+                };
+          }}
           run={runHeading}
         />
         {groups.map((group) => {
           if (group.key === 'all') {
-            return (
+            const list = (
               <Rows
                 key={group.key}
                 sessions={group.sessions}
-                label={TERMINAL.list}
-                movable={false}
+                label={group.label || TERMINAL.list}
+                movable={intoTeams}
                 {...rows}
               />
+            );
+            // Under the teams' headings the rows in none have one too: else they read as the last
+            // team's. It folds nothing, as the list without groups never does.
+            return group.label ? (
+              <section key={group.key} aria-label={group.label} className="mt-3">
+                <h2 className={cn(HEADING, 'font-semibold')}>{group.label}</h2>
+                {list}
+              </section>
+            ) : (
+              list
+            );
+          }
+          if (group.team) {
+            const target: HeadingTarget = { kind: 'team', group, team: group.team };
+            const { brief, shown: members } = group.team;
+            return (
+              <section
+                key={group.key}
+                aria-label={TEAM.menuFor(brief.name)}
+                data-group={group.key}
+                className="mt-3 first:mt-0"
+              >
+                <TeamHeading
+                  group={group}
+                  team={group.team}
+                  target={target}
+                  menu={headings}
+                  renaming={props.renamingGroup === group.key}
+                  onRenamed={(name) => {
+                    props.onRenamingGroup?.(null);
+                    const next = name?.trim();
+                    if (next && next !== brief.name) actions.renameTeam(brief.id, next);
+                  }}
+                  holdsSelected={group.sessions.some((s) => s.id === props.selected)}
+                  onToggle={() => props.onToggleGroup(group.key)}
+                  onNew={(from) => actions.newSession({ team: brief.id }, from)}
+                  drop={dropOfTeam(group)}
+                  droppable={intoTeams}
+                />
+                {!group.collapsed &&
+                  (group.sessions.length > 0 ? (
+                    <Rows
+                      sessions={group.sessions}
+                      label={brief.name}
+                      movable={intoTeams}
+                      {...rows}
+                      byProject={false}
+                    />
+                  ) : (
+                    <p className="py-1 pr-2 pl-(--list-indent) text-muted-foreground text-xs">
+                      {members > 0
+                        ? TEAM.allAbove
+                        : arranges
+                          ? `${TEAM.empty}. ${TEAM.emptyHow}`
+                          : TEAM.empty}
+                    </p>
+                  ))}
+              </section>
             );
           }
           // What needs the owner: the longest wait first, so nothing drags, and each row's details
@@ -470,7 +588,7 @@ export function SessionList({ groups, ...props }: SessionListProps) {
                   <Rows
                     sessions={group.sessions}
                     label={group.label}
-                    movable={false}
+                    movable={intoTeams}
                     {...rows}
                     byProject={false}
                     dragOff={TERMINAL.needsOrder}
@@ -503,7 +621,13 @@ export function SessionList({ groups, ...props }: SessionListProps) {
               {!group.collapsed &&
                 (group.folders ? (
                   <>
-                    <Rows sessions={group.loose ?? []} label={group.label} movable {...rows} />
+                    <Rows
+                      sessions={group.loose ?? []}
+                      label={group.label}
+                      movable
+                      handle={GROUPS.drag}
+                      {...rows}
+                    />
                     {group.folders.map((folder) => (
                       <GroupSection
                         key={folder.id}
@@ -519,12 +643,23 @@ export function SessionList({ groups, ...props }: SessionListProps) {
                         onToggle={() => props.onToggleGroup(folder.key)}
                         drop={dropOf({ project: group.key, group: folder.id })}
                       >
-                        <Rows sessions={folder.sessions} label={folder.name} movable {...rows} />
+                        <Rows
+                          sessions={folder.sessions}
+                          label={folder.name}
+                          movable
+                          handle={GROUPS.drag}
+                          {...rows}
+                        />
                       </GroupSection>
                     ))}
                   </>
                 ) : (
-                  <Rows sessions={group.sessions} label={group.label} movable={false} {...rows} />
+                  <Rows
+                    sessions={group.sessions}
+                    label={group.label}
+                    movable={intoTeams}
+                    {...rows}
+                  />
                 ))}
             </section>
           );
@@ -576,7 +711,7 @@ function DragGhost({ session, more }: { session: HostedSession | undefined; more
   );
 }
 
-/** The ids of the rows sharing a session's place (its group, or its project's rows in none). */
+/** The ids of the rows sharing a session's place (its team, group, or its project's rows in none). */
 function runOf(groups: readonly TerminalGroup[], id: string): string[] {
   for (const g of groups) {
     if (!g.sessions.some((s) => s.id === id)) continue;
@@ -711,6 +846,128 @@ function GroupHeading({
 }
 
 /**
+ * A team's heading (docs/teams.md): its mark and its name, how many of its sessions run and, in a
+ * word, how many say they are blocked; it folds as a project's does. Its + starts a session in the
+ * team, its menu opens its page, renames it and ends it. A row dropped on it goes in.
+ */
+function TeamHeading({
+  group,
+  team,
+  target,
+  menu,
+  renaming,
+  onRenamed,
+  holdsSelected,
+  onToggle,
+  onNew,
+  drop,
+  droppable,
+}: {
+  group: TerminalGroup;
+  team: TeamHead;
+  target: HeadingTarget;
+  menu: RowMenuControl<HeadingTarget>;
+  renaming: boolean;
+  onRenamed: (name: string | null) => void;
+  holdsSelected: boolean;
+  onToggle: () => void;
+  onNew: (from: HTMLElement) => void;
+  drop: DropShow;
+  droppable: boolean;
+}) {
+  const place = useDroppable({ id: `loose:${group.key}`, disabled: !droppable });
+  const { brief, shown, running, blocked } = team;
+  const button =
+    'size-6 shrink-0 text-muted-foreground opacity-0 hover:text-foreground focus-visible:opacity-100 group-hover/heading:opacity-100 data-[state=open]:opacity-100 max-md:opacity-100 pointer-coarse:size-11 pointer-coarse:opacity-100';
+  return (
+    <h2
+      ref={place.setNodeRef}
+      data-group-row=""
+      data-team={brief.id}
+      data-drop={drop ?? undefined}
+      {...(renaming ? {} : menu.triggers(target))}
+      className={cn(
+        'group/heading sticky top-0 z-[2] flex items-center rounded-(--list-radius) bg-sidebar',
+        drop && DROP[drop],
+      )}
+    >
+      {renaming ? (
+        <RenameField
+          className="flex-1 py-0.5 pr-1 pl-3"
+          title={brief.name}
+          placeholder={brief.name}
+          label={TEAM.rename}
+          onDone={(name) => onRenamed(name)}
+        />
+      ) : (
+        <>
+          <button
+            type="button"
+            aria-expanded={!group.collapsed}
+            title={brief.goal ? `${brief.name}\n${brief.goal}` : brief.name}
+            data-group-heading={group.key}
+            onClick={onToggle}
+            className={HEADING}
+          >
+            <IconMark {...teamMark(brief)} size="line" />
+            <span className="min-w-0 truncate font-semibold">{brief.name}</span>
+            <span
+              className="shrink-0 tabular-nums"
+              title={shown > 0 ? TEAM.runningOf(running, shown) : undefined}
+            >
+              <span className="sr-only">, </span>
+              {TEAM.running(running, shown)}
+            </span>
+            <ChevronRight
+              aria-hidden="true"
+              className={cn('size-3 shrink-0', !group.collapsed && 'rotate-90')}
+            />
+            {holdsSelected && group.collapsed && (
+              <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-link" />
+            )}
+            {drop === 'over' && <span className="sr-only">, {TEAM.dropInto(brief.name)}</span>}
+            {(blocked > 0 || group.needs > 0) && (
+              <span className="ml-auto flex shrink-0 items-center gap-1.5">
+                {blocked > 0 && (
+                  <span data-team-blocked="" className="font-medium text-foreground">
+                    <span className="sr-only">, </span>
+                    {TEAM.blocked(blocked)}
+                  </span>
+                )}
+                {group.needs > 0 && (
+                  <span className="text-waiting-ink">
+                    <span className="sr-only">, </span>
+                    {TERMINAL.needCount(group.needs)}
+                  </span>
+                )}
+              </span>
+            )}
+          </button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={TERMINAL.newIn(brief.name)}
+            title={TERMINAL.newIn(brief.name)}
+            data-group-new={group.key}
+            onClick={(event) => onNew(event.currentTarget)}
+            className={button}
+          >
+            <Plus aria-hidden="true" />
+          </Button>
+          <MoreButton
+            name={TEAM.menuFor(brief.name)}
+            expanded={menu.isOpenFor(target)}
+            onOpen={(at) => menu.openAt(target, at, 'button')}
+            className={button}
+          />
+        </>
+      )}
+    </h2>
+  );
+}
+
+/**
  * A group the owner made inside a project: its heading, quieter than the project's (no weight, the
  * muted ink, a folder's mark), folds it and says how many it holds; folded, also how many need the
  * owner and how many work. Its menu (a right-click, its "more" button) renames, moves and removes
@@ -824,6 +1081,7 @@ function Rows({
   sessions,
   label,
   movable,
+  handle = TEAM.drag,
   selected,
   actions,
   renaming,
@@ -849,6 +1107,7 @@ function Rows({
   | 'daemon'
   | 'sessionGroups'
   | 'groupActions'
+  | 'teams'
   | 'renamingGroup'
   | 'onRenamingGroup'
   | 'openProject'
@@ -856,6 +1115,8 @@ function Rows({
   sessions: readonly HostedSession[];
   label: string;
   movable: boolean;
+  /** What dragging a row does outside the owner's own order, where it is `movable`. */
+  handle?: string;
   menu: RowMenuControl<HostedSession>;
 }) {
   if (sessions.length === 0) return null;
@@ -870,6 +1131,7 @@ function Rows({
       actions={actions}
       dragOff={off}
       movable={movable}
+      handle={handle}
       byProject={byProject}
       byCache={threads.order === 'cache'}
       now={now}
@@ -1115,6 +1377,7 @@ function Row({
   actions,
   dragOff,
   movable,
+  handle,
   byProject,
   byCache,
   now,
@@ -1133,8 +1396,9 @@ function Row({
   setRenaming: (on: boolean) => void;
   actions: SessionListActions;
   dragOff: string | null;
-  /** It may be dragged into another group of its project, whatever the order. */
+  /** It may be dragged into another group of its project, or a team, whatever the order. */
   movable: boolean;
+  handle: string;
   byProject: boolean;
   /** The list is ordered by cache: each row shows its own. */
   byCache: boolean;
@@ -1150,7 +1414,8 @@ function Row({
   /** Under the row: its branches, or what it was branched from. */
   children?: ReactNode;
 }) {
-  // It drags in the owner's own order (a new place) or, in a project with groups, into a group.
+  // It drags in the owner's own order (a new place), in a project with groups into a group, and
+  // where there are teams into one.
   const drags = dragOff === null || movable;
   const sortable = useSortable({ id: session.id, disabled: !drags });
   // Saved or put back from the keyboard: the keys come back to this row once it shows again.
@@ -1169,6 +1434,9 @@ function Row({
   const title = hostedTitle(session);
   const { ticket, name } = rowTitle(session);
   const mark = sessionMark(session, name);
+  const lead = isLead(session);
+  // Something stands after the title, which then gives way to it.
+  const marked = lead || (session.long ?? null) !== null;
   const activeAt = activeAtOf(session);
   const style = {
     transform: CSS.Translate.toString(sortable.transform),
@@ -1220,8 +1488,8 @@ function Row({
             data-reorder-handle=""
             {...sortable.attributes}
             {...sortable.listeners}
-            aria-label={`${dragOff === null ? TERMINAL.reorder : GROUPS.drag}: ${title}`}
-            title={dragOff === null ? TERMINAL.reorder : GROUPS.drag}
+            aria-label={`${dragOff === null ? TERMINAL.reorder : handle}: ${title}`}
+            title={dragOff === null ? TERMINAL.reorder : handle}
             className="absolute top-1/2 left-0 grid h-6 w-2.5 -translate-y-1/2 cursor-grab place-items-center rounded text-muted-foreground opacity-0 outline-none focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/50 group-hover/row:opacity-100 active:cursor-grabbing max-md:hidden"
           >
             <GripVertical aria-hidden="true" className="size-3" />
@@ -1325,9 +1593,9 @@ function Row({
                 data-row-title=""
                 title={tooltip}
                 // The mark keeps its place after a title that is cut off.
-                className={cn(session.long && 'flex min-w-0 items-center gap-1')}
+                className={cn(marked && 'flex min-w-0 items-center gap-1')}
               >
-                <span className={cn(session.long && 'min-w-0 truncate')}>
+                <span className={cn(marked && 'min-w-0 truncate')}>
                   {/* A real space after the key, so the row reads "PRJ-123 Coupon rounding" to a
                       screen reader. */}
                   {ticket && (
@@ -1338,6 +1606,16 @@ function Row({
                   {name}
                 </span>
                 <LongMark long={session.long} />
+                {lead && (
+                  <span
+                    data-team-lead=""
+                    title={TEAM.leadAbout}
+                    className="shrink-0 font-normal text-muted-foreground text-xs"
+                  >
+                    <span className="sr-only">, </span>
+                    {TEAM.lead}
+                  </span>
+                )}
                 {chosen && <span className="sr-only">, {LIFECYCLE.chosen}</span>}
                 {unseen && <span className="sr-only">, {TERMINAL.unseen}</span>}
               </span>

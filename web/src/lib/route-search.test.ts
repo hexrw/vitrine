@@ -66,6 +66,16 @@ describe('the Sessions page search', () => {
     expect(parseTerminalsSearch(read('?project=p-1&ticket=PRJ-1'))).toEqual({});
   });
 
+  test('?new&team= opens it on a team; what is no id is dropped', () => {
+    expect(parseTerminalsSearch(read('?new&team=t-1&project=p-1'))).toEqual({
+      new: true,
+      team: 't-1',
+      project: 'p-1',
+    });
+    expect(parseTerminalsSearch(read('?new&team=a%20b'))).toEqual({ new: true });
+    expect(parseTerminalsSearch(read('?team=t-1'))).toEqual({});
+  });
+
   test('?new&from=github opens it on a repository to clone; another source is dropped', () => {
     expect(parseTerminalsSearch(read('?new&from=github'))).toEqual({ new: true, from: 'github' });
     expect(parseTerminalsSearch(read('?new&from=gitlab'))).toEqual({ new: true });

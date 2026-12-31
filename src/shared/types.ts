@@ -6105,6 +6105,12 @@ export interface HostedSessionCreate {
   /** With a long-living session: what it is for, the first line of its charter. */
   purpose?: string | null;
   /**
+   * The team it starts in (docs/teams.md): one that exists by its id, or a new one by its name, which
+   * the session then leads. Refused (409) while teams are off and when the team is full or has ended.
+   * An older server ignores it.
+   */
+  team?: { id: string } | { name: string } | null;
+  /**
    * The start options for this session (src/shared/start-options.ts), the whole record: absent,
    * the defaults (the settings startPermissionMode, startEffort, startAddDirs). Refused (409) when
    * any is other than Claude Code's own default and the session daemon runs a build without the

@@ -1,10 +1,11 @@
 // The Sessions page's list: which sessions show (the filters), in what order, under which group
 // heading, which are new since the owner last looked, where the keys go next, and how the view is
 // remembered. Plain data in, plain data out; loaded with the Sessions page only.
-import type { HostedSession, WorkItemRef } from '@shared/types';
+import type { HostedSession, TeamBrief, WorkItemRef } from '@shared/types';
 import { cacheAlive, compareCache } from './cache';
 import { formatDate } from './format';
 import { NEEDS_YOU } from './glossary';
+import { TEAM } from './glossary-team';
 import { TERMINAL } from './glossary-terminal';
 import { folderName, hostedLook, hostedTitle, waitingWords } from './hosted';
 import {
@@ -19,6 +20,7 @@ import {
 import type { SessionFolder } from './session-groups';
 import { throughSdk } from './session-kind';
 import { spanWords } from './slot';
+import { inOrder, leadFirst, type TeamHead, teamHead, teamKey } from './team';
 import { whereShort } from './where-running';
 
 /**
@@ -85,7 +87,12 @@ export interface TerminalFilters {
    * every computer's. The page applies it, over the sessions of all of them.
    */
   computer?: string;
+  /** One team's sessions, by its id, or NO_TEAM: those in none; absent: every session. */
+  team?: string;
 }
+
+/** The team filter's word for the sessions in no team (a team's id is never it). */
+export const NO_TEAM = 'none';
 
 export interface TerminalView {
   group: Grouping;
@@ -93,8 +100,14 @@ export interface TerminalView {
   filters: TerminalFilters;
   /** Group keys (groupKey) the owner folded, whatever the grouping. */
   collapsed: string[];
+  /**
+   * Off: the sessions of teams stand under their projects. Absent: each team has a heading of its
+   * own, before them.
+   */
+  teamsFirst?: false;
 }
 
+/** Every filter off. The team's is named, so laid over others (Clear filters) it goes too. */
 export const NO_FILTERS: TerminalFilters = {
   projects: [],
   states: [],
@@ -102,6 +115,7 @@ export const NO_FILTERS: TerminalFilters = {
   quick: 'all',
   cache: false,
   noTerminal: false,
+  team: undefined,
 };
 export const DEFAULT_VIEW: TerminalView = {
   group: 'project',
@@ -144,6 +158,22 @@ export function projectChoices(sessions: readonly HostedSession[]): Choice[] {
   );
 }
 
+/**
+ * What the filter by team offers: in no team, then each team in the owner's order, with how many
+ * sessions each has. Archived ones are not counted.
+ */
+export function teamChoicesOf(
+  sessions: readonly HostedSession[],
+  teams: readonly TeamBrief[],
+): { key: string; label: string; count: number }[] {
+  const live = sessions.filter((s) => !isArchived(s));
+  const count = (key: string) => live.filter((s) => (s.team?.id ?? NO_TEAM) === key).length;
+  return [
+    { key: NO_TEAM, label: TEAM.inNone, count: count(NO_TEAM) },
+    ...inOrder(teams).map((t) => ({ key: t.id, label: t.name, count: count(t.id) })),
+  ];
+}
+
 /** Each state with its count, in STATE_KEYS order (empty ones too); archived ones are not counted. */
 export function stateChoices(
   sessions: readonly HostedSession[],
@@ -168,7 +198,8 @@ export const hasFilters = (f: TerminalFilters): boolean =>
   f.quick !== 'all' ||
   f.cache === true ||
   f.noTerminal === true ||
-  f.computer !== undefined;
+  f.computer !== undefined ||
+  f.team !== undefined;
 
 /** How many sessions' caches are alive at `now`. */
 export const aliveCount = (sessions: readonly HostedSession[], now = Date.now()): number =>
@@ -230,6 +261,7 @@ export function filterSessions(
       (states.size === 0 || states.has(stateOf(s))) &&
       (!filters.cache || cacheAlive(s.cache, now)) &&
       (!filters.noTerminal || throughSdk(s)) &&
+      (filters.team === undefined || (s.team?.id ?? NO_TEAM) === filters.team) &&
       (words.length === 0 || words.every((w) => rowText(s).includes(w))),
   );
 }
@@ -272,8 +304,8 @@ export function sortSessions(
 
 export interface TerminalGroup {
   /**
-   * p:<project id>, f:<folder name>, s:<state>, t:<ticket key> (`t:` for none), "all", or
-   * NEEDS_KEY.
+   * team:<id>, p:<project id>, f:<folder name>, s:<state>, t:<ticket key> (`t:` for none), "all",
+   * or NEEDS_KEY.
    */
   key: string;
   label: string;
@@ -287,6 +319,14 @@ export interface TerminalGroup {
    */
   loose?: HostedSession[];
   folders?: SessionFolder[];
+  /** A team's heading: the team and what its heading counts. */
+  team?: TeamHead;
+}
+
+/** The teams the list has headings for, and whether a filter or a search narrows it. */
+export interface ListTeams {
+  teams: readonly TeamBrief[];
+  filtering: boolean;
 }
 
 /** A session's ticket, as the board knows it: its Claude session's own first; null for none. */
@@ -333,12 +373,38 @@ export const NEEDS_KEY = 'needs';
 const waitsSince = (s: HostedSession): number => s.statusAt ?? activeAtOf(s);
 
 /**
+ * A heading per team, in the owner's order, its lead's row first. What needs the owner stands above
+ * them and not again here, though the heading counts it. A team none of whose sessions the list
+ * lets through has no heading, but one just made does: it waits for sessions.
+ */
+function teamGroups(
+  sorted: readonly HostedSession[],
+  { teams, filtering }: ListTeams,
+  folded: ReadonlySet<string>,
+): TerminalGroup[] {
+  return inOrder(teams).flatMap((team): TerminalGroup[] => {
+    const mine = sorted.filter((s) => s.team?.id === team.id);
+    if (mine.length === 0 && (team.members > 0 || filtering)) return [];
+    const key = teamKey(team.id);
+    return [
+      {
+        key,
+        label: team.name,
+        sessions: leadFirst(mine.filter((s) => stateOf(s) !== 'needs')),
+        needs: 0,
+        collapsed: folded.has(key),
+        team: teamHead(team, mine),
+      },
+    ];
+  });
+}
+
+/**
  * The sorted sessions under their headings: what needs the owner first, the longest wait on top, and
- * not again below; then the rest. By project or ticket, a group comes where its first
- * session does (by name, groups go by name), and by ticket No ticket comes last; by state, most
- * urgent first. Not grouped: one group, "all", which
- * never folds. `titles`: the tickets' titles
- * (ticketTitles), for the Ticket headings.
+ * not again below; then each team's, when `teams` are given; then the rest. By project or ticket, a
+ * group comes where its first session does (by name, groups go by name), and by ticket No ticket
+ * comes last; by state, most urgent first. Not grouped: one group, "all", which never folds.
+ * `titles`: the tickets' titles (ticketTitles), for the Ticket headings.
  */
 export function groupSessions(
   sorted: readonly HostedSession[],
@@ -347,6 +413,7 @@ export function groupSessions(
   collapsed: readonly string[],
   stateLabel: Record<StateKey, string>,
   titles: ReadonlyMap<string, string> = new Map(),
+  teams?: ListTeams,
 ): TerminalGroup[] {
   const folded = new Set(collapsed);
   const make = (key: string, label: string, list: HostedSession[]): TerminalGroup => ({
@@ -371,8 +438,16 @@ export function groupSessions(
             collapsed: folded.has(NEEDS_KEY),
           },
         ];
-  const rest = sorted.filter((s) => stateOf(s) !== 'needs');
-  if (grouping === 'none') return rest.length > 0 ? [...needs, make('all', '', rest)] : needs;
+  const inTeams = teams ? teamGroups(sorted, teams, folded) : [];
+  const theirs = new Set(inTeams.flatMap((g) => g.sessions));
+  const rest = sorted.filter((s) => stateOf(s) !== 'needs' && !theirs.has(s));
+  const first = [...needs, ...inTeams];
+  // Under teams the rows in none have a heading's words, or they would read as the last team's.
+  if (grouping === 'none') {
+    return rest.length > 0
+      ? [...first, make('all', inTeams.length > 0 ? TEAM.rest : '', rest)]
+      : first;
+  }
   const groups = new Map<string, { label: string; list: HostedSession[] }>();
   for (const s of rest) {
     const key = groupKeyOf(s, grouping);
@@ -401,7 +476,7 @@ export function groupSessions(
     keys = [...keys.filter((k) => k !== NO_TICKET), NO_TICKET];
   }
   return [
-    ...needs,
+    ...first,
     ...keys.flatMap((key) => {
       const group = groups.get(key);
       return group ? [make(key, group.label, group.list)] : [];
@@ -630,8 +705,10 @@ export function parseView(raw: string | null, defaults: ListDefaults = DEFAULT_V
       cache: filters.cache === true,
       noTerminal: filters.noTerminal === true,
       ...(typeof filters.computer === 'string' ? { computer: filters.computer } : {}),
+      ...(typeof filters.team === 'string' ? { team: filters.team } : {}),
     },
     collapsed: strings(data.collapsed),
+    ...(data.teamsFirst === false ? { teamsFirst: false as const } : {}),
   };
 }
 

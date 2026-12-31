@@ -34,6 +34,7 @@ import { openLineMenu, openPageFilters } from '@/features/shortcuts/line-menu';
 import { useShortcuts } from '@/features/shortcuts/registry';
 import { ShortcutsHost } from '@/features/shortcuts/shortcuts-host';
 import { useSwitcherKey } from '@/features/switcher/switcher-store';
+import { TeamHost } from '@/features/team/team-host';
 import { NotifyHost } from '@/features/terminal/notify-host';
 import { useAppearance } from '@/hooks/use-appearance';
 import { useWindowTitle } from '@/hooks/use-document-title';
@@ -207,6 +208,7 @@ export function RootLayout(): ReactNode {
           <RemindHost />
           <BranchHost />
           <LongHost />
+          <TeamHost />
           <AskHost />
           <NotifyHost />
           <InboxHost />

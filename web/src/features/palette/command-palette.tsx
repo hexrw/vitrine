@@ -59,6 +59,7 @@ import {
   TimerReset,
   Trash2,
   Upload,
+  Users,
   Vault,
 } from 'lucide-react';
 import { type CSSProperties, useEffect, useRef, useState } from 'react';
@@ -132,6 +133,7 @@ import {
 } from '@/lib/glossary-reminders';
 import { REMOTE_PALETTE } from '@/lib/glossary-remote';
 import { ROUTINES } from '@/lib/glossary-routines';
+import { TEAM } from '@/lib/glossary-team';
 import { AFTER_SLEEP, LONG, LONG_PALETTE_WORDS, TERMINAL, WAKE_UP } from '@/lib/glossary-terminal';
 import {
   ADD_MAILBOX,
@@ -159,6 +161,7 @@ import type { BoardSearch } from '@/lib/search';
 import { rowFailed } from '@/lib/session-row';
 import { sessionMark } from '@/lib/session-tint';
 import { findShortcuts } from '@/lib/shortcuts';
+import { inOrder, teamMark } from '@/lib/team';
 import { activeAtOf, nextNeedingYou, shortAgo, sortSessions, stateOf } from '@/lib/terminal-list';
 import { cn } from '@/lib/utils';
 import { nextWakeUp } from '@/lib/wake-ups';
@@ -173,6 +176,7 @@ import { Keys, onMac } from '../shortcuts/keys-view';
 import { PICK_GROUND } from '../switcher/pick-ground';
 import { PICK_CARDS, PICK_ROW, PickIcon, PickTitle, pickCard } from '../switcher/picks';
 import { setSwitcherOpen } from '../switcher/switcher-store';
+import { askTeam } from '../team/team-store';
 import { CardFace, cardTint } from '../terminal/session-card';
 import { StateMark } from '../terminal/state-mark';
 import { usePageActions } from './page-actions';
@@ -192,14 +196,14 @@ interface Action {
   label: string;
   /** Extra words it is found by. */
   words?: string;
-  /** Its icon; a project's entry shows the project's mark. */
+  /** Its icon; a project's or a team's entry shows its mark. */
   icon: LucideIcon | MarkOf;
   /** The key, as the key map has it; null when it has none. */
   hint?: string | null;
   run: () => void;
 }
 
-/** An action's icon, or a project's mark for a project's entry. */
+/** An action's icon, or the mark of the project or the team an entry names. */
 function ActionIcon({ icon: Icon }: { icon: Action['icon'] }) {
   return 'seed' in Icon ? <IconMark {...Icon} size="xs" /> : <Icon aria-hidden="true" />;
 }
@@ -287,7 +291,8 @@ export default function CommandPalette({
   const masterOn = appSettings?.master !== false;
   // Sessions may be off on this server: the palette then simply has none.
   const pauseAll = usePauseAll();
-  const hostedList = useQuery({ ...hostedSessionsQuery, retry: false }).data?.sessions ?? [];
+  const hosted = useQuery({ ...hostedSessionsQuery, retry: false }).data;
+  const hostedList = hosted?.sessions ?? [];
   // herdr's import, only where herdr is on the machine (its row in Settings opens it).
   const herdr = useQuery({ ...herdrStatusQuery, retry: false }).data?.installed === true;
 
@@ -1052,6 +1057,25 @@ export default function CommandPalette({
         icon: Plus,
         run: toNewSession({ new: true, project: p.id }),
       })),
+    // The teams, while they are on (docs/teams.md).
+    ...(hosted?.teams
+      ? [
+          {
+            id: 'new-team',
+            label: TEAM.newTeam,
+            words: TEAM.newWords,
+            icon: Users,
+            run: then(() => askTeam({ kind: 'new', sessions: [] })),
+          },
+          ...inOrder(hosted.teams).map((t) => ({
+            id: `team:${t.id}`,
+            label: TEAM.palette(t.name),
+            words: `${TEAM.paletteWords} ${t.goal ?? ''}`,
+            icon: teamMark(t),
+            run: then(() => void navigate({ to: '/team/$id', params: { id: t.id } })),
+          })),
+        ]
+      : []),
     // Carry on after the Mac slept: each session with a held carry-on (docs/scheduling.md).
     ...hostedList.flatMap((h) => {
       const held = h.carryOn?.state === 'held' ? h.carryOn.id : null;

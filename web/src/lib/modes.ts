@@ -68,6 +68,9 @@ export const PAGES = {
   // A ticket's and a work item's page: reached from a session, a search hit or To do.
   '/t/$ticket': 'both',
   '/w/$id': 'both',
+  // A team's page: reached from its heading on the Sessions list and a session's bar. A session can
+  // make a team by itself, so whoever meets one can look into it.
+  '/team/$id': 'both',
   '/sessions/{-$id}': 'both',
   // The old address of Sessions, which sends on to it.
   '/terminals/{-$id}': 'both',
@@ -218,6 +221,9 @@ export const PALETTE = {
   // A project's page, and a new session in a project's folder.
   'project:': 'advanced',
   'new-in:': 'both',
+  // A team's page; making one is arranging the list, as a group is.
+  'team:': 'both',
+  'new-team': 'advanced',
   // Carry on after the Mac slept, one entry per session with a held carry-on.
   'carry-on:': 'both',
 } as const satisfies Table<string>;
@@ -321,6 +327,13 @@ export const MENUS: {
     moveToGroup: 'advanced',
     newGroup: 'advanced',
     leaveGroup: 'advanced',
+    // Teams: making and arranging them is Advanced mode's; what a session made can be opened, and a
+    // session taken out of it, in both.
+    addToTeam: 'advanced',
+    newTeam: 'advanced',
+    makeLead: 'advanced',
+    leaveTeam: 'both',
+    openTeam: 'both',
     choose: 'both',
     markRead: 'both',
     done: 'both',
@@ -346,6 +359,9 @@ export const MENUS: {
     moveToGroup: 'advanced',
     newGroup: 'advanced',
     leaveGroup: 'advanced',
+    addToTeam: 'advanced',
+    newTeam: 'advanced',
+    leaveTeam: 'both',
     leaveOut: 'both',
     clear: 'both',
     removeForGoodAll: 'both',
@@ -362,6 +378,12 @@ export const MENUS: {
     moveUp: 'advanced',
     moveDown: 'advanced',
     remove: 'both',
+    // A team's heading, whoever made the team.
+    openTeam: 'both',
+    newInTeam: 'both',
+    renameTeam: 'both',
+    endTeam: 'both',
+    teamOfGroup: 'advanced',
   },
   // A session's own page.
   page: {
@@ -409,6 +431,9 @@ export const MENUS: {
     wake: 'both',
     carryOn: 'both',
     allow: 'both',
+    // A team a session made: opened, or ended again.
+    endTeam: 'both',
+    openTeam: 'both',
     open: 'both',
     go: 'both',
     read: 'both',
@@ -589,7 +614,9 @@ export function settingShows(group: string, key: string, ctx: ModeContext): bool
 }
 
 /** Parts of pages the simple mode shows that it leaves out (each reads this, not the mode). */
-export const PARTS: Table<'activity' | 'slot' | 'load' | 'listView' | 'herdr'> = {
+export const PARTS: Table<
+  'activity' | 'slot' | 'load' | 'listView' | 'herdr' | 'teamsFirst' | 'teamArrange'
+> = {
   // The Activity panel beside a session.
   activity: 'advanced',
   // The heavy slot's mark over the Sessions list and its panel.
@@ -600,6 +627,10 @@ export const PARTS: Table<'activity' | 'slot' | 'load' | 'listView' | 'herdr'> =
   listView: 'advanced',
   // Bringing sessions over from herdr (Settings' Sessions group).
   herdr: 'advanced',
+  // Teams first, in the View menu: how the list is grouped.
+  teamsFirst: 'advanced',
+  // On a team's page and in New session: putting sessions into a team, and who leads it.
+  teamArrange: 'advanced',
 };
 
 /** Whether something that belongs where it does shows; one with no answer shows in Advanced mode only. */

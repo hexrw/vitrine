@@ -4,12 +4,13 @@
 // through. View is the one menu for what the list shows: all, what runs, what asks or the archive
 // (what Done put away, with its count, there before anything is archived), the filters (states,
 // sessions whose cache is alive, those without a terminal, projects, several of each at once, with
-// their counts), the groups, the order and the density. Under the bar, only while something is
-// filtered, a chip for each filter on, each removable, all of them cleared in one go. One notice and
-// one Clear filters at a time: beside the chips, or with the notice that the open session is hidden,
-// or (nothing matching) in the list itself. What is chosen is remembered (the page keeps it in this
-// browser, as the board keeps its own). On a touch screen every control is 44 px tall.
-import type { HostedSession } from '@shared/types';
+// their counts, and one team), the groups, the teams before them, the order and the density. Under
+// the bar, only while something is filtered, a chip for each filter on, each removable, all of them
+// cleared in one go. One notice and one Clear filters at a time: beside the chips, or with the notice
+// that the open session is hidden, or (nothing matching) in the list itself. What is chosen is
+// remembered (the page keeps it in this browser, as the board keeps its own). On a touch screen every
+// control is 44 px tall.
+import type { HostedSession, TeamBrief } from '@shared/types';
 import { Plus, Search, SlidersHorizontal, X } from 'lucide-react';
 import type { ReactNode, RefObject } from 'react';
 import { Button } from '@/components/ui/button';
@@ -33,6 +34,7 @@ import { useMode } from '@/hooks/use-mode';
 import { useSaveSetting } from '@/hooks/use-save-setting';
 import type { FilterGroup } from '@/lib/filter-menu';
 import { SESSIONS_PAGE } from '@/lib/glossary';
+import { TEAM } from '@/lib/glossary-team';
 import { LONG, TERMINAL } from '@/lib/glossary-terminal';
 import { partShows } from '@/lib/modes';
 import {
@@ -40,6 +42,7 @@ import {
   GROUPINGS,
   hasFilters,
   NO_FILTERS,
+  NO_TEAM,
   noTerminalChoice,
   ORDERINGS,
   projectChoices,
@@ -49,6 +52,7 @@ import {
   stateChoices,
   type TerminalFilters,
   type TerminalView,
+  teamChoicesOf,
 } from '@/lib/terminal-list';
 import { cn } from '@/lib/utils';
 import { TOUCH_ITEM } from './touch';
@@ -73,6 +77,7 @@ export function ListControls({
   sessions,
   total = sessions.length,
   computers = null,
+  teams,
   sdkOn,
   groupKeys,
   inputRef,
@@ -101,6 +106,8 @@ export function ListControls({
   total?: number;
   /** The filter by computer (lib/filter-menu.ts computerGroup); null while none is linked. */
   computers?: FilterGroup | null;
+  /** The teams there are (docs/teams.md); absent while they are off. */
+  teams?: readonly TeamBrief[];
   /** The setting sdkSessions: sessions without a terminal can be made. */
   sdkOn: boolean;
   /** The groups shown, for folding them all. */
@@ -117,7 +124,8 @@ export function ListControls({
   /** Esc in an empty text filter, or ↓: back to the list. */
   onLeave: () => void;
 }) {
-  const viewShown = partShows('listView', useMode().ctx);
+  const { ctx } = useMode();
+  const viewShown = partShows('listView', ctx);
   const saveSetting = useSaveSetting();
   const filters = view.filters;
   const setFilters = (patch: Partial<TerminalFilters>) =>
@@ -125,8 +133,10 @@ export function ListControls({
   const projects = projectChoices(sessions);
   const states = stateChoices(sessions, TERMINAL.state);
   const oneComputer = computers && computers.value !== computers.none ? computers : null;
+  const inTeams = teams && teams.length > 0 ? teamChoicesOf(sessions, teams) : null;
   const on =
     (oneComputer ? 1 : 0) +
+    (filters.team === undefined ? 0 : 1) +
     filters.projects.length +
     filters.states.length +
     (filters.cache ? 1 : 0) +
@@ -164,6 +174,19 @@ export function ListControls({
           },
         ]
       : []),
+    ...(filters.team === undefined
+      ? []
+      : [
+          {
+            key: 'team',
+            // One that ended since is still taken off here.
+            label:
+              filters.team === NO_TEAM
+                ? TEAM.inNone
+                : (teams?.find((t) => t.id === filters.team)?.name ?? TEAM.endedFilter),
+            remove: () => setFilters({ team: undefined }),
+          },
+        ]),
     ...states
       .filter((c) => filters.states.includes(c.key))
       .map((c) => ({
@@ -374,6 +397,38 @@ export function ListControls({
                         <DropdownMenuSeparator />
                       </>
                     )}
+                    {inTeams && (
+                      <>
+                        <DropdownMenuLabel className={LABEL}>{TEAM.team}</DropdownMenuLabel>
+                        <DropdownMenuRadioGroup
+                          aria-label={TEAM.team}
+                          data-team-filter=""
+                          value={filters.team ?? ''}
+                          onValueChange={(team) => setFilters({ team: team || undefined })}
+                          className="max-h-[min(14rem,30dvh)] overflow-y-auto overscroll-contain"
+                        >
+                          <DropdownMenuRadioItem
+                            value=""
+                            className={TOUCH_ITEM}
+                            onSelect={keepOpen}
+                          >
+                            {TEAM.anyTeam}
+                          </DropdownMenuRadioItem>
+                          {inTeams.map((t) => (
+                            <DropdownMenuRadioItem
+                              key={t.key}
+                              value={t.key}
+                              className={TOUCH_ITEM}
+                              onSelect={keepOpen}
+                            >
+                              <span className="min-w-0 flex-1 truncate">{t.label}</span>
+                              <Count n={t.count} needs={false} />
+                            </DropdownMenuRadioItem>
+                          ))}
+                        </DropdownMenuRadioGroup>
+                        <DropdownMenuSeparator />
+                      </>
+                    )}
                     <DropdownMenuLabel className={LABEL}>{TERMINAL.states}</DropdownMenuLabel>
                     {states.map((c) => (
                       <DropdownMenuCheckboxItem
@@ -467,6 +522,19 @@ export function ListControls({
                         </DropdownMenuRadioItem>
                       ))}
                     </DropdownMenuRadioGroup>
+                    {inTeams && partShows('teamsFirst', ctx) && (
+                      <DropdownMenuCheckboxItem
+                        className={TOUCH_ITEM}
+                        title={TEAM.firstNote}
+                        checked={view.teamsFirst !== false}
+                        onSelect={keepOpen}
+                        onCheckedChange={(first) =>
+                          onView({ ...view, teamsFirst: first === true ? undefined : false })
+                        }
+                      >
+                        {TEAM.first}
+                      </DropdownMenuCheckboxItem>
+                    )}
                     <DropdownMenuSeparator />
                     <DropdownMenuLabel className={LABEL}>{TERMINAL.orderBy}</DropdownMenuLabel>
                     <DropdownMenuRadioGroup
@@ -492,7 +560,7 @@ export function ListControls({
                         {TERMINAL.dragHint}
                       </p>
                     )}
-                    {view.group !== 'none' && groupKeys.length > 0 && (
+                    {groupKeys.length > 0 && (
                       <>
                         <DropdownMenuSeparator />
                         <DropdownMenuItem

@@ -35,6 +35,8 @@ export interface NewSessionSeed {
   /** The ticket's page at its tracker, when the page that opens the dialog knows it. */
   ticketUrl?: string | null;
   title?: string | null;
+  /** The team it starts in, by id (docs/teams.md). */
+  team?: string | null;
   /** A Claude session to resume, by id: the dialog opens on Resume. */
   resume?: string | null;
   /** github: the dialog opens on a repository to clone from GitHub. */

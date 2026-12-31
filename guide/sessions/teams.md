@@ -25,13 +25,13 @@ There are more ways:
 
 ## See how it goes
 
-Press the team's name to open its page. Those that are blocked and those that wait on you stand first. Each line shows what the session was asked to do, what it says of its own work ("on it", "blocked", "done") and the last thing it wrote.
+Open the team's page with **Open the team** in its heading's menu, or press the team's name in the bar of one of its sessions. A press on the heading itself folds it. On the page, those that are blocked and those that wait on you stand first. Each line shows what the session was asked to do, what it says of its own work ("on it", "blocked", "done") and the last thing it wrote.
 
-In an open session the team's name in its bar lists the teammates; press one to go there.
+In an open session the team's name in its bar also lists the teammates; press one to go there.
 
 ## Change it
 
-- **Add sessions…**, **Make lead** and **Take out** are on the team's page and in a row's menu.
+- **Add sessions…**, **Make lead** and **Take out of team** are on the team's page and in a row's menu.
 - **End team** ends the team and nothing else: its sessions go on, back under their projects. **Bring it back** on its page undoes that.
 - A session you archive stays in its team. When all of them are archived, the heading is gone from the list.
 - To see your sessions under their projects again, turn off **Teams first** in **View**.

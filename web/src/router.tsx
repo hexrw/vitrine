@@ -385,6 +385,19 @@ const projectRoute = createRoute({
   ),
 });
 
+/**
+ * A team, who is in it and what each works on: `/team/<id>`. It asks for the team itself, as the
+ * Sessions page does for its list: what asks the bridge is no part of the first load.
+ */
+const teamRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/team/$id',
+  component: lazyRouteComponent(
+    chunk(() => import('@/routes/team-route')),
+    'TeamRoute',
+  ),
+});
+
 /** One work item (a ticket or an issue) by its id: `/w/<id>`; `/t/<ticket>` finds it by key. */
 const workItemRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -514,6 +527,7 @@ const routeTree = rootRoute.addChildren([
   masterMemoryRoute,
   projectsRoute,
   projectRoute,
+  teamRoute,
   workItemRoute,
   dataRoute,
   storageRoute,

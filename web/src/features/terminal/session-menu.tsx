@@ -24,6 +24,7 @@ import {
   Coffee,
   Copy,
   Cpu,
+  Crown,
   Ellipsis,
   Eye,
   FileCode,
@@ -66,6 +67,9 @@ import {
   TimerReset,
   Trash2,
   Undo2,
+  UserMinus,
+  UserPlus,
+  Users,
 } from 'lucide-react';
 import { answersQuery } from '@/api/answers';
 import { settingsQuery } from '@/api/queries';
@@ -97,6 +101,7 @@ import {
   sessionMenu,
   withMore,
 } from '@/lib/session-menu';
+import type { TeamChoices } from '@/lib/team';
 import { openAsk } from '../ask/ask-store';
 import { openBranch } from '../branch/branch-store';
 import { openIconPicker } from '../icons/picker-host';
@@ -168,6 +173,11 @@ export const SESSION_ICONS: Partial<Record<DrawnAction, LucideIcon>> = {
   moveToGroup: FolderInput,
   newGroup: FolderPlus,
   leaveGroup: FolderOutput,
+  addToTeam: UserPlus,
+  newTeam: Users,
+  makeLead: Crown,
+  leaveTeam: UserMinus,
+  openTeam: Users,
   choose: SquareCheck,
   markRead: Eye,
   done: Archive,
@@ -193,6 +203,9 @@ const CHOICE_ICONS: Partial<Record<ChoiceAction, LucideIcon>> = {
   moveToGroup: FolderInput,
   newGroup: FolderPlus,
   leaveGroup: FolderOutput,
+  addToTeam: UserPlus,
+  newTeam: Users,
+  leaveTeam: UserMinus,
   leaveOut: SquareCheck,
 };
 
@@ -206,6 +219,11 @@ const HEADING_ICONS: Partial<Record<HeadingAction, LucideIcon>> = {
   moveUp: ArrowUp,
   moveDown: ArrowDown,
   remove: Trash2,
+  teamOfGroup: Users,
+  openTeam: Users,
+  newInTeam: Plus,
+  renameTeam: Pencil,
+  endTeam: CircleStop,
 };
 
 /**
@@ -379,6 +397,21 @@ export function useSessionRunner(
       case 'newGroup':
         actions.newGroup([s]);
         return;
+      case 'addToTeam':
+        if (arg) actions.addToTeam([s], arg);
+        return;
+      case 'newTeam':
+        actions.newTeam([s]);
+        return;
+      case 'makeLead':
+        actions.makeLead(s);
+        return;
+      case 'leaveTeam':
+        actions.leaveTeam([s]);
+        return;
+      case 'openTeam':
+        if (s.team) actions.openTeam(s.team.id);
+        return;
       case 'choose':
         actions.choose(s, 'toggle');
         return;
@@ -532,6 +565,8 @@ export interface SessionMenuProps {
   startRename: (s: HostedSession) => void;
   /** The groups the rows can move to (lib/session-groups.ts); absent: none offered. */
   groupsFor?: (sessions: readonly HostedSession[]) => GroupChoices | undefined;
+  /** The teams they can go into (lib/team.ts); absent, or without an answer: none offered. */
+  teamsFor?: (sessions: readonly HostedSession[]) => TeamChoices | undefined;
   /** How the list shows a row, for what the row knows about its session. */
   viewOf: (s: HostedSession) => RowView;
 }
@@ -552,6 +587,7 @@ export function SessionRowMenu({
   actions,
   startRename,
   groupsFor,
+  teamsFor,
   viewOf,
 }: SessionMenuProps) {
   const modes = useMode();
@@ -574,7 +610,12 @@ export function SessionRowMenu({
             <MenuEntries<ChoiceAction>
               heading={LIFECYCLE.selected(many.length)}
               entries={menuIn(
-                choiceMenu(many, { daemon, groups: groupsFor?.(many), away: isPairedDevice() }),
+                choiceMenu(many, {
+                  daemon,
+                  groups: groupsFor?.(many),
+                  teams: teamsFor?.(many),
+                  away: isPairedDevice(),
+                }),
                 'choice',
                 modes.ctx,
               )}
@@ -599,6 +640,7 @@ export function SessionRowMenu({
               list: openView?.list ?? null,
               view: paneView,
               groups: groupsFor?.([s]),
+              teams: teamsFor?.([s]),
             }}
           />
         );
@@ -624,6 +666,15 @@ function runChoice(
       return;
     case 'newGroup':
       actions.newGroup(many);
+      return;
+    case 'addToTeam':
+      if (arg) actions.addToTeam(live, arg);
+      return;
+    case 'newTeam':
+      actions.newTeam(live);
+      return;
+    case 'leaveTeam':
+      actions.leaveTeam(many);
       return;
     case 'wakeAll':
       for (const s of live) if (s.state !== 'running' && !s.liveElsewhere) actions.wake(s);
@@ -730,7 +781,7 @@ export function OfferSessionActions({
 
 /**
  * The menu of the list's headings (a right-click on one, the menu key, its "more" button): a
- * project's or a group's (lib/session-menu.ts, headingMenu). `run` is the list's own function for
+ * project's, a team's or a group's (lib/session-menu.ts, headingMenu). `run` is the list's own function for
  * each entry, the one its button or key runs.
  */
 export function HeadingRowMenu<T>({

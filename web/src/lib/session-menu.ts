@@ -10,6 +10,7 @@ import { ONLY_ON_MAC, REMOVE_FOR_GOOD } from './glossary';
 import { PANEL } from './glossary-activity';
 import { BOX, CHAT } from './glossary-chat';
 import { ROW_MENU } from './glossary-menus';
+import { TEAM } from './glossary-team';
 import {
   AFTER_SLEEP,
   ASK,
@@ -34,6 +35,7 @@ import { type ChosenControls, sdkControls } from './sdk-controls';
 import { continueEntry, type SessionCan, sessionCan } from './session-can';
 import type { GroupChoices } from './session-groups';
 import { noTerminal, paneOf, removeWords } from './session-kind';
+import type { TeamChoices } from './team';
 import { nextWakeUp, wakeUpActs } from './wake-ups';
 
 /** Long-living or a normal session again (docs/long-living.md). */
@@ -83,6 +85,8 @@ export type SessionAction =
   | 'moveToGroup'
   | 'newGroup'
   | 'leaveGroup'
+  | TeamAction
+  | 'openTeam'
   | 'choose'
   | 'markRead'
   | 'done'
@@ -126,6 +130,8 @@ export interface SessionMenuContext {
   sendNow?: true | string | null;
   /** The groups of its project it can move to (lib/session-groups.ts); absent: none offered. */
   groups?: GroupChoices;
+  /** The teams it can go into, and what its own offers (lib/team.ts); absent: teams are off. */
+  teams?: TeamChoices;
   /** The page's clock, for the wake-up's time in its entry. */
   now?: number;
   /**
@@ -329,6 +335,7 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
       disabled: s.claudeSessionId ? null : ROW_MENU.noClaudeSession,
     },
     ...groupEntries(ctx.groups),
+    ...teamEntries(ctx.teams, archived),
     ctx.unseen ? { id: 'markRead', label: ROW_MENU.markRead, group: 'organise' } : null,
     {
       id: 'choose',
@@ -430,6 +437,44 @@ export function groupEntries(groups: GroupChoices | undefined): MenuEntry<GroupA
   ];
 }
 
+type TeamAction = 'addToTeam' | 'newTeam' | 'makeLead' | 'leaveTeam';
+
+/**
+ * Teams, for one row or several (docs/teams.md): Add to team, a submenu of the teams they may go to
+ * and New team…; for one in a team, Make lead unless it leads, and Take out of team. Both of these
+ * on their own: the simple mode, which makes no teams, still gets a session out of one. What is
+ * archived does no work, so it goes into none and leads none.
+ */
+export function teamEntries(
+  teams: TeamChoices | undefined,
+  archived = false,
+): MenuEntry<TeamAction>[] {
+  if (!teams) return [];
+  const entries: (MenuEntry<TeamAction> | null)[] = [
+    archived
+      ? null
+      : {
+          id: 'addToTeam',
+          label: TEAM.addTo,
+          group: 'organise',
+          sub: [
+            ...teams.to.map(
+              (t): MenuEntry<TeamAction> => ({
+                id: 'addToTeam',
+                arg: t.id,
+                label: t.name,
+                group: 'organise',
+              }),
+            ),
+            { id: 'newTeam', label: TEAM.newTeam, group: 'organise' },
+          ],
+        },
+    teams.canLead && !archived ? { id: 'makeLead', label: TEAM.makeLead, group: 'organise' } : null,
+    teams.inTeam ? { id: 'leaveTeam', label: TEAM.takeOut, group: 'organise' } : null,
+  ];
+  return entries.filter((e): e is MenuEntry<TeamAction> => e !== null);
+}
+
 /**
  * The entries as the palette lists them: a submenu's entries each on their own, its name before
  * theirs ("Copy: Last reply", "Move to group: Release"), with the argument they run with.
@@ -448,8 +493,8 @@ export function flatEntries<Id extends string>(entries: readonly MenuEntry<Id>[]
 
 /**
  * The places a session opens in other than here, in one submenu (the menu is near the window's
- * height): a new tab, its session page (once its Claude session is known), its project's page, in
- * the desktop app its folder in the person's own programs (lib/open-with.ts) and, for one in a
+ * height): a new tab, its session page (once its Claude session is known), its project's page, its
+ * team's, in the desktop app its folder in the person's own programs (lib/open-with.ts) and, for one in a
  * terminal, the same Claude session without it (lib/kind-switch.ts).
  */
 function openElsewhere(s: HostedSession, ctx: SessionMenuContext): MenuEntry<SessionAction> {
@@ -467,6 +512,9 @@ function openElsewhere(s: HostedSession, ctx: SessionMenuContext): MenuEntry<Ses
       : null,
     s.project
       ? { id: 'project', label: ROW_MENU.openIn.project, name: ROW_MENU.openProject, group: 'open' }
+      : null,
+    ctx.teams?.in
+      ? { id: 'openTeam', label: TEAM.openInMenu, name: TEAM.open, group: 'open' }
       : null,
     ...openEntries(ctx.openWith),
     isArchived(s) || noTerminal(s) || ctx.away ? null : switchEntry(s, ctx),
@@ -773,6 +821,7 @@ export type ChoiceAction =
   | 'doneAll'
   | 'bringBackAll'
   | GroupAction
+  | Exclude<TeamAction, 'makeLead'>
   | 'leaveOut'
   | 'clear'
   | 'removeForGoodAll';
@@ -783,7 +832,7 @@ export type ChoiceAction =
  */
 export function choiceMenu(
   sessions: readonly HostedSession[],
-  ctx: { daemon: boolean; groups?: GroupChoices; away?: boolean },
+  ctx: { daemon: boolean; groups?: GroupChoices; teams?: TeamChoices; away?: boolean },
 ): MenuEntry<ChoiceAction>[] {
   const live = sessions.filter((s) => !isArchived(s));
   const archived = sessions.length - live.length;
@@ -819,6 +868,10 @@ export function choiceMenu(
       ? { id: 'bringBackAll', label: ROW_MENU.bringBackMany(archived), group: 'organise' }
       : null,
     ...groupEntries(ctx.groups),
+    // A lead is one session: Make lead is a single row's.
+    ...teamEntries(ctx.teams, live.length === 0).filter(
+      (e): e is MenuEntry<Exclude<TeamAction, 'makeLead'>> => e.id !== 'makeLead',
+    ),
     {
       id: 'leaveOut',
       label: LIFECYCLE.unchooseRow,
@@ -849,9 +902,14 @@ export type HeadingAction =
   | 'rename'
   | 'moveUp'
   | 'moveDown'
-  | 'remove';
+  | 'remove'
+  | 'teamOfGroup'
+  | 'openTeam'
+  | 'newInTeam'
+  | 'renameTeam'
+  | 'endTeam';
 
-/** What a heading's menu needs to know: a project's (or a folder's), or one of its groups. */
+/** What a heading's menu needs to know: a project's (or a folder's), one of its groups, or a team's. */
 export type HeadingMenuTarget =
   | {
       kind: 'project';
@@ -862,13 +920,22 @@ export type HeadingMenuTarget =
       /** Groups can be made: the list is grouped by project and the server keeps them. */
       groups: boolean;
     }
-  | { kind: 'group'; collapsed: boolean; first: boolean; last: boolean };
+  | {
+      kind: 'group';
+      collapsed: boolean;
+      first: boolean;
+      last: boolean;
+      /** Teams are on, and it holds sessions to make one of. */
+      team?: boolean;
+    }
+  | { kind: 'team'; collapsed: boolean };
 
 /**
  * A heading's menu (its right-click, the menu key, its "more" button). A project's: fold it, a new
  * session in it, a new group in it, its page, and a known project's icon (a folder keeps none). A
- * group's: fold it, rename it, move it among its project's groups, and Remove last (its sessions
- * go back to the project).
+ * group's: fold it, rename it, move it among its project's groups, a team of its sessions, and Remove
+ * last (its sessions go back to the project). A team's: fold it, its page, a new session in it, its
+ * name, and End team last (its sessions stay; the toast has Undo).
  */
 export function headingMenu(h: HeadingMenuTarget): MenuEntry<HeadingAction>[] {
   const fold: MenuEntry<HeadingAction> = {
@@ -888,6 +955,18 @@ export function headingMenu(h: HeadingMenuTarget): MenuEntry<HeadingAction>[] {
     ];
     return entries.filter((e): e is MenuEntry<HeadingAction> => e !== null);
   }
+  if (h.kind === 'team') {
+    return [
+      fold,
+      { id: 'openTeam', label: TEAM.open, group: 'open' },
+      { id: 'newInTeam', label: TEAM.newIn, group: 'organise' },
+      { id: 'renameTeam', label: TEAM.rename, group: 'organise' },
+      { id: 'endTeam', label: TEAM.end, group: 'danger', note: TEAM.endNote },
+    ];
+  }
+  const ofGroup: MenuEntry<HeadingAction>[] = h.team
+    ? [{ id: 'teamOfGroup', label: TEAM.ofGroup, group: 'organise' }]
+    : [];
   return [
     fold,
     { id: 'rename', label: GROUPS.rename, group: 'organise' },
@@ -903,6 +982,7 @@ export function headingMenu(h: HeadingMenuTarget): MenuEntry<HeadingAction>[] {
       group: 'organise',
       disabled: h.last ? GROUPS.last : null,
     },
+    ...ofGroup,
     { id: 'remove', label: GROUPS.remove, group: 'danger', note: GROUPS.removeNote },
   ];
 }

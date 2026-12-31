@@ -1,0 +1,267 @@
+// Teams (docs/teams.md): one made of a row from its menu, its heading first in the Sessions list
+// with its lead's row on top; a second session added by its menu, a third by a drag, which asks; its
+// page, opened from the heading: the goal changed in place, one taken out, who then stands among
+// those no longer in it, and put back from Add sessions; a new session started in it, whose bar
+// names the team; ended, and brought back by Undo with who was in it. The same page on a phone:
+// nothing sideways, controls a finger can hit, a session taken out from its sheet.
+import { expect, type Locator, type Page, test } from '@playwright/test';
+import type {
+  HostedSessionResponse,
+  HostedSessionsResponse,
+  ProjectsResponse,
+  TeamResponse,
+} from '../../src/shared/types.ts';
+import { hostedHeaders } from './hosted.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
+
+const TITLES = ['Team alpha: the cart', 'Team bravo: the payment', 'Team charlie: the receipt'];
+const [ALPHA, BRAVO, CHARLIE] = TITLES as [string, string, string];
+const TEAM = 'Checkout';
+
+const list = (page: Page) => page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
+const section = (page: Page) => list(page).getByRole('region', { name: `Team ${TEAM}` });
+const row = (within: Locator, title: string) =>
+  within.locator('[data-session-row]', {
+    has: within.page().locator('[data-row-title]', { hasText: title }),
+  });
+const member = (page: Page, title: string) =>
+  page.locator('#main [data-member]').filter({ hasText: title });
+const toast = (page: Page, words: string) =>
+  page.locator('[data-sonner-toast]', { hasText: words });
+
+/** A menu grows in from its corner: an entry hovered while it does slides out from under the pointer. */
+const grown = (page: Page) =>
+  page
+    .getByRole('menu')
+    .first()
+    .evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)).then(() => {}));
+
+/** Three sessions in the shop project, and a way to put everything back. */
+async function setup(page: Page) {
+  const headers = await hostedHeaders(page);
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  if (!shop) throw new Error('no folder for shop');
+  const ids: string[] = [];
+  for (const title of TITLES) {
+    const res = await page.request.post('/api/hosted-sessions', {
+      headers,
+      data: { cwd: shop, title, cols: 100, rows: 30 },
+    });
+    expect(res.status()).toBe(201);
+    ids.push(((await res.json()) as HostedSessionResponse).session.id);
+  }
+  const hosted = async () =>
+    (await (
+      await page.request.get('/api/hosted-sessions', { headers })
+    ).json()) as HostedSessionsResponse;
+  return {
+    ids: ids as [string, string, string],
+    headers,
+    hosted,
+    cleanup: async () => {
+      const { sessions, teams } = await hosted();
+      for (const t of teams ?? []) await page.request.delete(`/api/teams/${t.id}`, { headers });
+      for (const s of sessions) {
+        await page.request.delete(`/api/hosted-sessions/${s.id}`, { headers });
+      }
+    },
+  };
+}
+
+test('a team: made from a row, filled by menu and drag, its page, a session started in it, ended and back', async ({
+  page,
+}) => {
+  const problems: string[] = [];
+  page.on('console', (m) => {
+    if (m.type() === 'error') problems.push(`console error: ${m.text()}`);
+  });
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const s = await setup(page);
+  try {
+    await page.goto('/sessions');
+    await expect(row(list(page), CHARLIE)).toBeVisible({ timeout: 30_000 });
+    // No team made: no heading of one, the rows sit under their project as before.
+    await expect(list(page).locator('[data-team]')).toHaveCount(0);
+
+    await test.step('made of a row from its menu, first in the list, the row its lead', async () => {
+      await row(list(page), ALPHA).click({ button: 'right' });
+      await grown(page);
+      await page.getByRole('menuitem', { name: 'Add to team' }).hover();
+      await page.getByRole('menuitem', { name: 'New team…' }).click();
+      const dialog = page.getByRole('dialog', { name: 'New team' });
+      await dialog.getByRole('textbox', { name: 'Name' }).fill(TEAM);
+      await dialog.getByRole('textbox', { name: 'Goal' }).fill('One page from cart to paid');
+      await dialog.getByRole('button', { name: 'Make team' }).click();
+      await expect(dialog).toHaveCount(0);
+      await expect(row(section(page), ALPHA)).toBeVisible();
+      await expect(row(section(page), ALPHA).locator('[data-team-lead]')).toBeVisible();
+      await expect(list(page).locator('section[data-group]').first()).toHaveAccessibleName(
+        `Team ${TEAM}`,
+      );
+      // It stands there once, not under its project too.
+      await expect(row(list(page), ALPHA)).toHaveCount(1);
+    });
+
+    await test.step('a second one added by its menu, a third by a drag, which asks', async () => {
+      await row(list(page), BRAVO).click({ button: 'right' });
+      await grown(page);
+      await page.getByRole('menuitem', { name: 'Add to team' }).hover();
+      await page.getByRole('menuitem', { name: TEAM, exact: true }).click();
+      await expect(row(section(page), BRAVO)).toBeVisible();
+
+      const dragged = row(list(page), CHARLIE);
+      await dragged.hover();
+      const from = await dragged.locator('[data-reorder-handle]').boundingBox();
+      const to = await section(page).locator('[data-group-heading]').boundingBox();
+      if (!from || !to) throw new Error('no handle or heading');
+      await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2 - 8, { steps: 4 });
+      await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 });
+      await expect(section(page).locator('[data-drop="over"]')).toBeVisible();
+      await page.mouse.up();
+      const ask = page.getByRole('alertdialog');
+      await expect(ask).toContainText(`to ${TEAM}?`);
+      await ask.getByRole('button', { name: 'Add', exact: true }).click();
+      await expect(ask).toHaveCount(0);
+      await expect(section(page).locator('[data-session-row]')).toHaveCount(3);
+    });
+
+    await test.step('its page, from its heading’s menu: who is in it, the lead first', async () => {
+      await section(page).locator('[data-group-heading]').click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'Open the team' }).click();
+      await expect(page).toHaveURL(/\/team\/[A-Za-z0-9_-]+$/);
+      await expect(page.getByRole('heading', { level: 1, name: TEAM })).toBeVisible();
+      await expect(page.locator('#main [data-member]')).toHaveCount(3);
+      await expect(page.locator('#main [data-member]').first()).toContainText(ALPHA);
+      await expect(member(page, ALPHA).locator('[data-team-lead]')).toBeVisible();
+      await expect(page.locator('[data-team-facts]')).toContainText('Made by you');
+    });
+
+    await test.step('the goal, changed where it stands', async () => {
+      await expect(page.locator('[data-team-goal]')).toHaveText('One page from cart to paid');
+      await page.getByRole('button', { name: 'Change the goal' }).click();
+      const goal = page.getByRole('textbox', { name: 'Goal' });
+      await expect(goal).toBeFocused();
+      await goal.fill('Pay without leaving the cart');
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(page.locator('[data-team-goal]')).toHaveText('Pay without leaving the cart');
+      await page.reload();
+      await expect(page.locator('[data-team-goal]')).toHaveText('Pay without leaving the cart');
+    });
+
+    await test.step('one taken out stands among those no longer in it, and is added again', async () => {
+      await member(page, CHARLIE).click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'Take out of team' }).click();
+      await expect(toast(page, `Took 1 session out of ${TEAM}`)).toBeVisible();
+      await expect(page.locator('#main [data-member]')).toHaveCount(2);
+      await page.getByRole('button', { name: /^No longer in it/ }).click();
+      await expect(page.locator('[data-past-member]')).toContainText('Taken out by you');
+
+      await page.getByRole('button', { name: 'Add sessions…' }).click();
+      const dialog = page.getByRole('dialog', { name: `Add sessions to ${TEAM}` });
+      await dialog.getByRole('searchbox', { name: 'Find a session' }).fill('receipt');
+      await expect(dialog.locator('[data-addable]')).toHaveCount(1);
+      await dialog.getByRole('checkbox', { name: CHARLIE }).click();
+      await dialog.getByRole('button', { name: 'Add 1' }).click();
+      await expect(dialog).toHaveCount(0);
+      await expect(page.locator('#main [data-member]')).toHaveCount(3);
+    });
+
+    await test.step('a new session in it: the dialog has the team, the session’s bar names it', async () => {
+      await page.getByRole('link', { name: 'New session in it' }).click();
+      const dialog = page.getByRole('dialog', { name: 'New session' });
+      await expect(dialog.getByRole('combobox', { name: 'Team' })).toContainText(TEAM);
+      await expect(dialog.getByRole('combobox', { name: 'Project' })).toContainText('shop');
+      await dialog.getByRole('button', { name: 'Start session' }).click();
+      await expect(dialog).toHaveCount(0);
+      await expect(section(page).locator('[data-session-row]')).toHaveCount(4);
+      const chip = page.locator('[data-team-mark]');
+      await expect(chip).toHaveAccessibleName(`Team ${TEAM}`);
+      await chip.click();
+      await expect(page.locator('[data-teammate]')).toHaveCount(4);
+      await page.getByRole('menuitem', { name: 'Open the team' }).click();
+      await expect(page.locator('#main [data-member]')).toHaveCount(4);
+    });
+
+    await test.step('ended, its sessions stay; Undo brings it back with who was in it', async () => {
+      await page.getByRole('button', { name: `${TEAM}: more`, exact: true }).click();
+      await page.getByRole('menuitem', { name: /^End team/ }).click();
+      await expect(page.locator('[data-team-ended]')).toContainText('This team has ended');
+      await expect(page.locator('#main [data-member]')).toHaveCount(0);
+      expect((await s.hosted()).sessions).toHaveLength(4);
+      await toast(page, `Ended the team ${TEAM}`).getByRole('button', { name: 'Undo' }).click();
+      await expect(page.locator('[data-team-ended]')).toHaveCount(0);
+      await expect(page.locator('#main [data-member]')).toHaveCount(4);
+      await expect(member(page, ALPHA).locator('[data-team-lead]')).toBeVisible();
+    });
+    expect(problems).toEqual([]);
+  } finally {
+    await s.cleanup();
+  }
+});
+
+test('a team that is not there says so', async ({ page }) => {
+  await page.goto('/team/no-such-team');
+  await expect(
+    page.getByRole('heading', { name: 'There is no team at this address' }),
+  ).toBeVisible();
+  await expect(page.locator('#main').getByRole('link', { name: 'All sessions' })).toBeVisible();
+});
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true });
+
+  test('the page: nothing sideways, 44 px under a finger, a session taken out from its sheet', async ({
+    page,
+  }) => {
+    const s = await setup(page);
+    try {
+      const made = await page.request.post('/api/teams', {
+        headers: s.headers,
+        data: {
+          name: TEAM,
+          goal: 'One page from cart to paid, for every basket the shop takes, coupons and gifts too',
+          members: s.ids,
+          lead: s.ids[0],
+        },
+      });
+      expect(made.ok()).toBe(true);
+      const { team } = (await made.json()) as TeamResponse;
+      await page.goto(`/team/${team.id}`);
+      await expect(page.locator('#main [data-member]')).toHaveCount(3, { timeout: 30_000 });
+      const sideways = await page.evaluate(() => {
+        const box = document.querySelector('[data-page-scroll]') ?? document.documentElement;
+        return box.scrollWidth - box.clientWidth;
+      });
+      expect(sideways).toBe(0);
+
+      const controls = [
+        page.getByRole('button', { name: 'Change the goal' }),
+        page.getByRole('link', { name: 'New session in it' }),
+        page.getByRole('button', { name: `${TEAM}: more`, exact: true }),
+        member(page, BRAVO).getByRole('button', { name: `${BRAVO}: more` }),
+      ];
+      for (const control of controls) {
+        const box = await control.boundingBox();
+        expect(Math.round(box?.height ?? 0)).toBeGreaterThanOrEqual(44);
+      }
+      // Teams are arranged at a desk: a phone, always simple, takes one out and makes no lead.
+      await expect(page.getByRole('button', { name: 'Add sessions…' })).toHaveCount(0);
+      await member(page, BRAVO)
+        .getByRole('button', { name: `${BRAVO}: more` })
+        .tap();
+      const sheet = page.locator('[data-sheet-menu]');
+      await expect(sheet).toBeVisible();
+      await expect(sheet.locator('[data-sheet-entry="makeLead"]')).toHaveCount(0);
+      await sheet.locator('[data-sheet-entry="leaveTeam"]').tap();
+      await expect(page.locator('#main [data-member]')).toHaveCount(2);
+    } finally {
+      await s.cleanup();
+    }
+  });
+});

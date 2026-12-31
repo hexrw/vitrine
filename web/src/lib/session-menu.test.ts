@@ -13,6 +13,7 @@ import {
   sessionMenu,
   withMore,
 } from './session-menu';
+import type { TeamChoices } from './team';
 
 const hosted = (over: Partial<HostedSession> = {}): HostedSession => ({
   id: 'h1',
@@ -813,6 +814,84 @@ describe('moving rows between their project’s groups', () => {
       'leaveOut',
       'clear',
     ]);
+  });
+});
+
+describe('teams', () => {
+  const teams = (over: Partial<TeamChoices> = {}): TeamChoices => ({
+    to: [{ id: 't1', name: 'Checkout' }],
+    in: null,
+    inTeam: false,
+    canLead: false,
+    ...over,
+  });
+  const about = (entries: readonly MenuEntry[]) =>
+    ids(entries).filter((id) => ['addToTeam', 'makeLead', 'leaveTeam'].includes(id));
+
+  test('Add to team: the teams it may go to, then New team…', () => {
+    const add = entry(sessionMenu(hosted(), ctx({ teams: teams() })), 'addToTeam');
+    expect(add?.label).toBe('Add to team');
+    expect(add?.sub?.map((e) => [e.id, e.arg ?? null, e.label])).toEqual([
+      ['addToTeam', 't1', 'Checkout'],
+      ['newTeam', null, 'New team…'],
+    ]);
+  });
+
+  test('in a team: Make lead unless it leads, Take out of team, and its team in Open elsewhere', () => {
+    const mine = { in: 't2', inTeam: true };
+    const menu = sessionMenu(hosted(), ctx({ teams: teams({ ...mine, canLead: true }) }));
+    expect(about(menu)).toEqual(['addToTeam', 'makeLead', 'leaveTeam']);
+    expect(entry(menu, 'makeLead')?.label).toBe('Make lead');
+    expect(entry(menu, 'leaveTeam')?.label).toBe('Take out of team');
+    expect(entry(menu, 'openElsewhere')?.sub?.map((e) => e.id)).toContain('openTeam');
+    const lead = sessionMenu(hosted(), ctx({ teams: teams(mine) }));
+    expect(about(lead)).toEqual(['addToTeam', 'leaveTeam']);
+    // Archived, it goes into none and leads none; out of one it can still be taken.
+    const archived = hosted({ state: 'sleeping', archivedAt: 1 });
+    expect(about(sessionMenu(archived, ctx({ teams: teams({ ...mine, canLead: true }) })))).toEqual(
+      ['leaveTeam'],
+    );
+  });
+
+  test('with teams off nothing is offered: the menu is as it was', () => {
+    expect(about(sessionMenu(hosted(), ctx()))).toEqual([]);
+    expect(entry(sessionMenu(hosted(), ctx()), 'openTeam')).toBeUndefined();
+    expect(about(choiceMenu([hosted()], { daemon: true }))).toEqual([]);
+  });
+
+  test('several rows: into a team or out of theirs; a lead is one session', () => {
+    const menu = choiceMenu([hosted(), hosted({ id: 'h2' })], {
+      daemon: true,
+      teams: teams({ inTeam: true }),
+    });
+    expect(ids(menu)).toEqual([
+      'stopAll',
+      'keepAwakeAll',
+      'doneAll',
+      'addToTeam',
+      'leaveTeam',
+      'leaveOut',
+      'clear',
+    ]);
+  });
+
+  test('a team’s heading: fold, its page, a new session in it, its name, End team last', () => {
+    const menu = headingMenu({ kind: 'team', collapsed: false });
+    expect(menu.map((e) => [e.id, e.label, e.group])).toEqual([
+      ['fold', 'Collapse', 'open'],
+      ['openTeam', 'Open the team', 'open'],
+      ['newInTeam', 'New session in it', 'organise'],
+      ['renameTeam', 'Rename team', 'organise'],
+      ['endTeam', 'End team', 'danger'],
+    ]);
+  });
+
+  test('a group’s heading makes a team of its sessions, where teams are on', () => {
+    const group = { kind: 'group', collapsed: false, first: true, last: true } as const;
+    expect(ids(headingMenu(group))).not.toContain('teamOfGroup');
+    expect(entry(headingMenu({ ...group, team: true }), 'teamOfGroup')?.label).toBe(
+      'Make a team of this group',
+    );
   });
 });
 

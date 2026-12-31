@@ -160,7 +160,7 @@ test('new sessions: a new worktree for a ticket from a project heading, then one
         return { x, y, width, height };
       }),
     );
-    expect(rows).toHaveLength(5);
+    expect(rows).toHaveLength(6);
     for (const [i, row] of rows.entries()) {
       expect(Math.abs(row.height - 40)).toBeLessThanOrEqual(1);
       expect(Math.abs(row.width - ((place?.width ?? 0) - 2))).toBeLessThanOrEqual(1);

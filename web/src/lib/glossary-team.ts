@@ -1,0 +1,170 @@
+// The words of teams (docs/teams.md): sessions that work on one goal, with one lead at most. "Team"
+// is the one word for them; "group" stays the owner's folder inside a project (GROUPS). Loads with
+// the Sessions list and the team's page.
+import type { TeamMember, TeamWord } from '@shared/types';
+
+const sessions = (n: number): string => (n === 1 ? '1 session' : `${n} sessions`);
+
+export const TEAM = {
+  /** The New session field, the Filters menu's part. */
+  team: 'Team',
+  /** After a lead's title, on its row and in the bar's chip. */
+  lead: 'lead',
+  leadAbout: 'Leads the team',
+
+  // ------------------------------------------------ the list
+  menuFor: (name: string) => `Team ${name}`,
+  /** On a team's heading: how many of its sessions run, and how many say they are blocked. */
+  running: (n: number, of: number) => {
+    if (of === 0) return 'no sessions';
+    return n === 0 ? 'none running' : `${n} running`;
+  },
+  /** The same whole, on hover. */
+  runningOf: (n: number, of: number) => `${n} of ${sessions(of)} running`,
+  blocked: (n: number) => `${n} blocked`,
+  /** The rows in none, under the teams when the list is not grouped otherwise. */
+  rest: 'In no team',
+  /** Under a team's heading with no row of its own. */
+  empty: 'No sessions yet',
+  /** After it, where teams are arranged (Advanced mode). */
+  emptyHow: 'Drag one here, or choose Add to team in its menu.',
+  allAbove: 'Its sessions are under Needs you.',
+  /** The View menu's switch. */
+  first: 'Teams first',
+  firstNote: 'Each team’s sessions stand under its name, before the projects.',
+  /** The Filters menu and its chip: a team by its name, or none. */
+  inNone: 'In no team',
+  anyTeam: 'All sessions',
+  endedFilter: 'A team that ended',
+  /** A member's own word on its work, on its row and on the team's page. */
+  word: { on: 'On it', blocked: 'Blocked', done: 'Done' } satisfies Record<TeamWord, string>,
+  said: (word: string, words: string | null) => (words ? `${word}: ${words}` : word),
+
+  // ----------------------------------------------- the menus
+  addTo: 'Add to team',
+  newTeam: 'New team…',
+  takeOut: 'Take out of team',
+  makeLead: 'Make lead',
+  ofGroup: 'Make a team of this group',
+  open: 'Open the team',
+  /** The same in a row's Open elsewhere. */
+  openInMenu: 'Its team',
+  newIn: 'New session in it',
+  rename: 'Rename team',
+  end: 'End team',
+  endNote: 'Its sessions stay and go on as they are',
+  bringBack: 'Bring it back',
+  /** A row's handle where it can go into a team. */
+  drag: 'Drag into a team',
+  dropInto: (name: string) => `Add to ${name}`,
+
+  // ----------------------------------------------- the palette
+  palette: (name: string) => `Open team ${name}`,
+  paletteWords: 'team teammates lead members group sessions',
+  newWords: 'make create team group sessions together lead',
+
+  // ------------------------------------------------ what happened
+  added: (n: number, team: string) => `Added ${sessions(n)} to ${team}`,
+  takenOut: (n: number, team: string) => `Took ${sessions(n)} out of ${team}`,
+  takenOutMany: (n: number) => `Took ${sessions(n)} out of their teams`,
+  nowLeads: (title: string, team: string) => `${title} leads ${team}`,
+  made: (name: string) => `Made the team ${name}`,
+  ended: (name: string) => `Ended the team ${name}`,
+  back: (name: string) => `${name} is back`,
+  undo: 'Undo',
+  /** Undo on the Inbox's notice that a session made one. */
+  undone: 'The team has ended. Its sessions go on',
+  failed: 'The team could not be changed',
+  notMade: 'The team could not be made',
+
+  // ------------------------------------------------ the dialogs
+  askAdd: (n: number, title: string, team: string) =>
+    n === 1 ? `Add “${title}” to ${team}?` : `Add ${n} sessions to ${team}?`,
+  askAddBody: 'Its row stands under the team’s name. Nothing else about it changes.',
+  /** `n` of the `of` sessions are in another team now. */
+  askMoves: (n: number, of: number) => {
+    if (of === 1) return 'A session is in one team at a time: it leaves the team it is in.';
+    const who =
+      n === of
+        ? 'they leave the teams they are'
+        : n === 1
+          ? 'one of them leaves the team it is'
+          : `${n} of them leave the teams they are`;
+    return `A session is in one team at a time: ${who} in.`;
+  },
+  add: 'Add',
+  cancel: 'Cancel',
+  newTitle: 'New team',
+  newAbout: 'Sessions that work on one goal. Their rows stand together, first in the list.',
+  /** Who it starts with: one session leads it, of several the owner says which. */
+  newOf: (n: number, title: string) =>
+    n === 1
+      ? `With “${title}” in it, as its lead.`
+      : `With ${sessions(n)} in it. Make lead in a session’s menu says which leads.`,
+  name: 'Name',
+  goal: 'Goal',
+  goalHint: 'What the team should get done. Optional.',
+  make: 'Make team',
+  /** New session's field. */
+  none: 'None',
+  newName: 'Name of the new team',
+  newLeads: 'The session starts it and leads it.',
+  teamAbout: 'The team the session starts in',
+} as const;
+
+/** The team's own page, /team/<id>. */
+export const TEAM_PAGE = {
+  crumb: 'Team',
+  editGoal: 'Change the goal',
+  addGoal: 'Add a goal',
+  editName: 'Rename team',
+  save: 'Save',
+  cancel: 'Cancel',
+  /** Under the name. */
+  madeByOwner: 'Made by you',
+  madeByMaster: 'Made by the master',
+  madeBySession: (title: string | null) => (title ? `Made by ${title}` : 'Made by a session'),
+  /** The sections, what wants a look first. */
+  waits: 'Waits on you',
+  blocked: 'Blocked',
+  others: 'The others',
+  members: 'Sessions',
+  past: 'No longer in it',
+  empty: 'No sessions in it yet. Add some that already run, or start a new one in it.',
+  /** Where teams are not arranged (the simple mode). */
+  emptyNew: 'No sessions in it yet. Start a new one in it.',
+  add: 'Add sessions…',
+  addTitle: (name: string) => `Add sessions to ${name}`,
+  addAbout: 'A session is in one team at a time: one from another team leaves it.',
+  addFind: 'Find a session',
+  addNone: 'No other session here',
+  addNoMatch: 'No session matches',
+  addChosen: (n: number) => (n === 0 ? 'Add' : `Add ${n}`),
+  addFull: (most: number) => `A team has ${most} sessions at most (Settings, Sessions: Teams).`,
+  inTeam: (name: string) => `in ${name}`,
+  menuOf: (title: string) => `What to do with ${title} in the team`,
+  /** A member's lines. */
+  task: 'Task',
+  /** Its own word on it: On it, Blocked, Done, with what it added. */
+  says: 'Says',
+  lastWords: 'Last wrote',
+  gone: 'Its session is no longer in the list',
+  /** Why one left. */
+  left: {
+    owner: 'Taken out by you',
+    self: 'Left by itself',
+    moved: 'Moved to another computer',
+    dissolved: 'The team ended',
+    'other-team': 'Went to another team',
+  } satisfies Record<NonNullable<TeamMember['leftWhy']>, string>,
+  leftPlain: 'Left',
+  /** An ended team. */
+  endedTitle: 'This team has ended',
+  endedOn: (when: string) => `It ended ${when}. Its sessions went on by themselves.`,
+  atTheEnd: 'Who was in it',
+  /** With teams switched off. */
+  offTitle: 'Teams are off',
+  offBody: 'Sessions stand under their projects. Switch teams on in Settings, Sessions.',
+  offSettings: 'Open Settings',
+  sessionsLink: 'All sessions',
+} as const;

@@ -14,6 +14,8 @@
 //            or a new worktree made as `claude --worktree <name>` makes one, from a base the server
 //            checks as it is typed. Its button opens and closes these choices; they are open by
 //            themselves while they ask for something (WhereFact);
+//   Team     none, one of the teams, or a new one named under the row, which it leads
+//            (team-field.tsx, docs/teams.md);
 //   Ticket   the project's own (open ones first where states are known, else most recently active)
 //            and what its ticket sources (GitHub, Jira) find as it is typed (ticket-field.tsx; an
 //            unknown key typed is taken; cleared with its button, Backspace or No ticket), which
@@ -201,6 +203,7 @@ import {
 } from './dialog-parts';
 import { type Cloned, GitHubSource, useGitHubSource } from './github-source';
 import { StartFacts, StartOptionsPart, useFolderWhy, useStartOptions } from './start-options-part';
+import { TeamFact, useTeamChoice } from './team-field';
 import { type Ticket, TicketField } from './ticket-field';
 
 /** The setting that holds a ticket's first prompt, by its name on the Settings page. */
@@ -852,6 +855,7 @@ function NewTab({
   const createWorktree = useCreateWorktree();
   const create = useCreateHosted();
   const startOptions = useStartOptions();
+  const team = useTeamChoice(useQuery(hostedSessionsQuery).data?.teams, seed.team);
   const busy = createWorktree.isPending || create.isPending;
   const error = createWorktree.error ?? create.error;
   // Refused for what it runs in: said under that row, while the row shows.
@@ -894,7 +898,7 @@ function NewTab({
   }, [opening]);
 
   const submit = async () => {
-    if (!ready || !cwd) return;
+    if (!ready || !cwd || team.asks()) return;
     let folder = cwd;
     if (where?.kind === 'new' && where.folder) {
       if (made === cwd) folder = made;
@@ -923,6 +927,7 @@ function NewTab({
         ...promptRequest(following, ticket),
         trust,
         ...startOptions.request(prompt),
+        ...team.request(),
         ...(size ? { cols: size.cols, rows: size.rows } : {}),
       },
       {
@@ -1162,6 +1167,7 @@ function NewTab({
             />
           </div>
         )}
+        {mode !== 'github' && !opening && <TeamFact choice={team} />}
         {mode !== 'github' && !opening && <StartFacts state={startOptions} />}
         {mode !== 'github' && (
           <TicketField

@@ -6,6 +6,7 @@
 import type { InboxAct, InboxNotification } from '@shared/types';
 import { DECLINED } from './glossary-inbox';
 import { ROUTINE_ACTIONS, ROUTINES } from './glossary-routines';
+import { TEAM } from './glossary-team';
 import { AFTER_SLEEP, WAKE_UP } from './glossary-terminal';
 
 export type ActName = InboxAct['act'];
@@ -51,6 +52,13 @@ export const ACTS: Record<ActName, ActWords> = {
     done: () => DECLINED.allowed,
     failed: DECLINED.failed,
   },
+  // Undo of a team a session made (docs/teams.md).
+  endTeam: {
+    label: TEAM.undo,
+    note: `${TEAM.end}. ${TEAM.endNote}`,
+    done: () => TEAM.undone,
+    failed: TEAM.failed,
+  },
 };
 
 type Acting = Pick<InboxNotification, 'acts' | 'dismissedAt'>;
@@ -65,11 +73,11 @@ export const actsOf = (n: Acting): InboxAct[] =>
 /** It asked for something once and no longer does. */
 export const settled = (n: Acting): boolean => n.acts?.length === 0;
 
-const READ_FIRST: ReadonlySet<ActName> = new Set(['accept', 'decline', 'allow']);
+const READ_FIRST: ReadonlySet<ActName> = new Set(['accept', 'decline', 'allow', 'endTeam']);
 
 /**
  * What the key runs: the main act, never one of a proposal or of a declined command, which is read
- * before it is accepted.
+ * before it is accepted, nor the end of a team, which a key meant for the next line could cause.
  */
 export function keyAct(n: Acting): InboxAct | null {
   const main = actsOf(n)[0];
@@ -79,3 +87,7 @@ export function keyAct(n: Acting): InboxAct | null {
 /** The proposed routine whose prompt, folder and times stand over its Accept; null for the rest. */
 export const proposalOf = (n: Acting): string | null =>
   actsOf(n).find((a) => a.act === 'accept')?.id ?? null;
+
+/** The team a notice says was made, to open it; null once it has ended, and for every other. */
+export const teamOfNotice = (n: Acting): string | null =>
+  actsOf(n).find((a) => a.act === 'endTeam')?.id ?? null;

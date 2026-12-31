@@ -219,6 +219,8 @@ export interface TerminalsSearch {
   ticket?: string;
   title?: string;
   resume?: string;
+  /** The team it starts in, by id. */
+  team?: string;
   /** github: open on a repository to clone from GitHub. */
   from?: 'github';
   /** Show the open session's terminal (or chat): a link from a chat that cannot draw its screen. */
@@ -232,8 +234,8 @@ const text = (value: unknown, valid: RegExp, max: number): string | undefined =>
  * The Sessions page's search: whether to open the new session dialog. `?new` alone counts (the
  * router reads a key without a value as an empty string), as do `?new=1` and `?new=true`. With
  * it, what the dialog opens with: a project id, a folder (an absolute path), a ticket key, a
- * title, a Claude session id to resume, or from=github (a repository to clone first); anything
- * else is dropped. `pane=terminal` (or chat) shows that view of the open session.
+ * title, a Claude session id to resume, a team, or from=github (a repository to clone first);
+ * anything else is dropped. `pane=terminal` (or chat) shows that view of the open session.
  */
 export function parseTerminalsSearch(raw: Record<string, unknown>): TerminalsSearch {
   const pane: Pick<TerminalsSearch, 'pane'> =
@@ -247,11 +249,13 @@ export function parseTerminalsSearch(raw: Record<string, unknown>): TerminalsSea
   const ticket = text(raw.ticket, /^[A-Za-z][A-Za-z0-9]{0,15}-\d{1,9}$/, 32);
   const title = text(raw.title, /\S/, 500);
   const resume = text(raw.resume, /^[A-Za-z0-9-]{6,80}$/, 80);
+  const team = text(raw.team, /^[A-Za-z0-9_-]+$/, 64);
   if (project) seed.project = project;
   if (folder) seed.folder = folder;
   if (ticket) seed.ticket = ticket;
   if (title) seed.title = title;
   if (resume) seed.resume = resume;
+  if (team) seed.team = team;
   if (raw.from === 'github') seed.from = 'github';
   return seed;
 }
