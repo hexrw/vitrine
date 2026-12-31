@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import {
   type AnySQLiteColumn,
   index,
@@ -2618,4 +2619,65 @@ export const longEvents = sqliteTable(
     data: text('data').notNull().default('{}'),
   },
   (table) => [index('long_events_memory').on(table.memoryId, table.kind, table.at)],
+);
+
+/**
+ * A team (src/core/teams.ts; docs/teams.md): hosted sessions that work on one goal, with one lead at
+ * most. Dissolved it stays, with who was in it. The limits and the pause are there for later.
+ */
+export const teams = sqliteTable('teams', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull().default(''),
+  goal: text('goal'),
+  /** JSON IconChoice (src/core/icon-store.ts); null: the default mark. */
+  icon: text('icon'),
+  /** owner, master or session. */
+  madeBy: text('made_by').notNull().default('owner'),
+  /** The hosted record of the session that made it. */
+  madeByHostedId: text('made_by_hosted_id'),
+  maxRunning: integer('max_running'),
+  budgetUsd: real('budget_usd'),
+  pausedAt: integer('paused_at'),
+  pausedBy: text('paused_by'),
+  pausedWhy: text('paused_why'),
+  dissolvedAt: integer('dissolved_at'),
+  /** owner or session. */
+  dissolvedBy: text('dissolved_by'),
+  position: integer('position').notNull().default(0),
+  createdAt: integer('created_at').notNull().default(0),
+  updatedAt: integer('updated_at').notNull().default(0),
+});
+
+/**
+ * Who is in a team (`leftAt` null), and who was. A session is in one at a time, and a team has one
+ * lead: two unique indexes hold both. No reference to hosted_sessions, which the daemon reads.
+ */
+export const teamMembers = sqliteTable(
+  'team_members',
+  {
+    id: text('id').primaryKey(),
+    teamId: text('team_id')
+      .notNull()
+      .references(() => teams.id, { onDelete: 'cascade' }),
+    hostedId: text('hosted_id').notNull(),
+    /** lead or member. */
+    role: text('role').notNull().default('member'),
+    /** owner, master, session, or start: it was started by a session of the team. */
+    addedBy: text('added_by').notNull().default('owner'),
+    task: text('task'),
+    taskAt: integer('task_at'),
+    /** Its own word on its work: on, blocked or done; null when it said none. */
+    word: text('word'),
+    wordText: text('word_text'),
+    wordAt: integer('word_at'),
+    joinedAt: integer('joined_at').notNull().default(0),
+    leftAt: integer('left_at'),
+    /** owner, self, moved, dissolved or other-team. */
+    leftWhy: text('left_why'),
+  },
+  (table) => [
+    uniqueIndex('team_members_one').on(table.hostedId).where(sql`left_at IS NULL`),
+    uniqueIndex('team_members_lead').on(table.teamId).where(sql`role = 'lead' AND left_at IS NULL`),
+    index('team_members_team').on(table.teamId, table.joinedAt),
+  ],
 );

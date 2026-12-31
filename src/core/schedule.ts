@@ -134,6 +134,8 @@ export interface HeldStart {
   resume: string | null;
   model: string | null;
   backing: 'terminal' | 'chat';
+  /** Whether it joins its starter's team (src/core/teams.ts, JoinAsk); absent: as the setting says. */
+  team?: 'own' | 'none' | null;
 }
 
 /** A wake-up's id: w- and eight hex digits. */

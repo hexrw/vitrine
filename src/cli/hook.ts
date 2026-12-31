@@ -92,6 +92,7 @@ import { getSettings } from '../core/settings.ts';
 import { readConfig } from '../core/slot-config.ts';
 import { getSession } from '../core/store.ts';
 import { taskTypeDef } from '../core/task-types.ts';
+import { teamLine, teamMark, teamRules } from '../core/teams.ts';
 import {
   DAY_MS,
   expiresAt,
@@ -599,6 +600,25 @@ function iconNews(sid: string, moment: { prompt: string } | 'tool' | 'goal'): st
   return claim(sid, 'told-icon') ? ICON_NOTE : null;
 }
 
+/**
+ * The team this session is in (docs/teams.md): said at every start, which lost what was said before,
+ * and with a prompt when its team, its part or its lead changed since.
+ */
+function teamNews(db: Db, sid: string, starts: boolean): string | null {
+  const hosted = process.env[TERMINAL_ENV];
+  if (!hosted || teamRules(getSettings(db)).teams === 'off') return null;
+  const mark = teamMark(db, hosted);
+  const told = readState(sid, 'told-team');
+  if (mark === null) {
+    if (!told) return null;
+    writeState(sid, 'told-team', '');
+    return 'Vitrine: this session is in no team any more.';
+  }
+  if (!starts && told === mark) return null;
+  writeState(sid, 'told-team', mark);
+  return teamLine(db, hosted);
+}
+
 async function sessionStart(data: Data): Promise<string | null> {
   const sid = str(data.session_id);
   if (!usableId(sid)) return null;
@@ -626,7 +646,14 @@ async function sessionStart(data: Data): Promise<string | null> {
     built && built.hints.length > 0 && claim(sid, 'told-start') ? hintNote(built) : null;
   const now = Date.now();
   const sections = projectSections(db, sid, data);
-  const said = joined(card, hints, staleNote(staleOf(db, sid, now), now), sections?.text ?? null);
+  const team = (await nested()) ? null : teamNews(db, sid, true);
+  const said = joined(
+    card,
+    hints,
+    staleNote(staleOf(db, sid, now), now),
+    sections?.text ?? null,
+    team,
+  );
   if (!said || (await nested())) return null;
   if (sections) noteTold(db, sid, str(data.cwd), sections.ids);
   return said;
@@ -785,6 +812,7 @@ async function prompt(data: Data): Promise<string | null> {
     iconNews(sid, { prompt: str(data.prompt) ?? '' }),
     wakeNews(sid, str(data.prompt) ?? ''),
     selfDropped(sid, str(data.prompt) ?? ''),
+    teamNews(open(), sid, false),
     await limitsNews(sid),
     await correctionNews(sid, str(data.prompt) ?? '', said),
     await settleNews(sid, str(data.prompt) ?? '', said),

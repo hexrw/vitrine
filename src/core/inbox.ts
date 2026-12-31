@@ -839,6 +839,15 @@ export function actsOf(
       const [of = '', call = ''] = id.split(':');
       return only('allow', declinedCall(db, of, call)?.id);
     }
+    case 'team-made': {
+      // Undo: the team ends, its sessions stay (docs/teams.md).
+      const team = db
+        .select({ ended: t.teams.dissolvedAt })
+        .from(t.teams)
+        .where(eq(t.teams.id, id))
+        .get();
+      return only('endTeam', team && team.ended === null ? id : null);
+    }
     default:
       return undefined;
   }

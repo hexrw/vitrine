@@ -31,6 +31,7 @@ import { withThreads } from './session-links.ts';
 import { readLive } from './sessions.ts';
 import { getSettings } from './settings.ts';
 import { heavyMarks } from './spend.ts';
+import { teamPlaces, teamRules } from './teams.ts';
 import { part } from './timed.ts';
 import { type LiveProcess, whereSoon } from './where-running.ts';
 import { overlapsWith } from './worktree-overlaps.ts';
@@ -216,6 +217,14 @@ export function withBoardFacts(
     db,
     sessions.map((s) => s.id),
   );
+  // The team each is in, and its own word there (docs/teams.md); none while teams are off.
+  const teamOf =
+    teamRules(getSettings(db)).teams === 'off'
+      ? null
+      : teamPlaces(
+          db,
+          sessions.map((s) => s.id),
+        );
   const accepting = part('auto accept', () => hostedAutoAccept(db, sessions));
   const { declineUnanswered: declines, declineExcept: leftWaiting = [] } = getSettings(db);
   // Each Claude session's own transcript, for how full its context is (read again when it changed).
@@ -362,6 +371,7 @@ export function withBoardFacts(
       context,
       answersWaiting: s.claudeSessionId ? (waiting.get(s.claudeSessionId) ?? 0) : 0,
       groupId: groupOf.get(s.id) ?? null,
+      ...(teamOf ? { team: teamOf.get(s.id) ?? null } : {}),
       autoAccept: accepting.get(s.id) ?? null,
       declinedWhenAway: declines ? !leftWaiting.includes(s.id) : null,
       ...iconField(row?.icon),

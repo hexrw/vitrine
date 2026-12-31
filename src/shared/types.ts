@@ -2092,6 +2092,14 @@ export interface AppSettings {
   /** The most running that one of them started. Default 3. */
   startedSessionsEach?: number;
   /**
+   * Teams (docs/teams.md): on, owner (only you make them, no session does), or off. Default 'on'.
+   */
+  teams?: 'on' | 'owner' | 'off';
+  /** A session that a session of a team starts joins that team. Default true. */
+  teamJoinStarted?: boolean;
+  /** The most sessions in one team. Default 12. */
+  teamMembersMax?: number;
+  /**
    * Percent of the 5-hour window used on every account from which work that starts by itself waits
    * for the reset (src/core/plan-share.ts); 0: never. Default 85.
    */
@@ -5221,6 +5229,11 @@ export interface HostedSession {
    * web server; absent from older ones.
    */
   groupId?: string | null;
+  /**
+   * The team it is in (TeamBrief), its part there and its own word on its work; null in none. Added
+   * by the web server; absent from older ones, and while teams are off.
+   */
+  team?: HostedTeam | null;
   /** Its Claude session's icon (Session.icon). Added by the web server; absent from older ones. */
   icon?: IconChoice | null;
   /**
@@ -5645,6 +5658,99 @@ export interface SessionGroupRemoved {
   sessions: string[];
 }
 
+// ------------------------------------------------------------------------ teams
+// A team is hosted sessions that work on one goal, with one lead at most (src/core/teams.ts,
+// docs/teams.md). On the bridge, with its checks; every write is the owner's, a session has
+// `vitrine team`.
+//
+//   GET    /api/teams/:id                         -> TeamResponse
+//   POST   /api/teams          TeamCreate         -> TeamResponse (201)
+//   PATCH  /api/teams/:id      TeamPatch          -> TeamResponse
+//   PUT    /api/teams/:id/members TeamMembersPut  -> TeamResponse
+//   DELETE /api/teams/:id                         -> TeamResponse (dissolved; its sessions stay)
+
+export type TeamRole = 'lead' | 'member';
+/** A member's own word on its work. */
+export type TeamWord = 'on' | 'blocked' | 'done';
+export type TeamMadeBy = 'owner' | 'master' | 'session';
+
+/** A hosted session's place in its team, on its row. */
+export interface HostedTeam {
+  id: string;
+  role: TeamRole;
+  word: TeamWord | null;
+  /** What it said with its word. */
+  said: string | null;
+}
+
+export interface TeamBrief {
+  id: string;
+  name: string;
+  goal: string | null;
+  /** Null: the default mark. */
+  icon: IconChoice | null;
+  madeBy: TeamMadeBy;
+  /** Its lead's hosted session; null for a team without one. */
+  leadId: string | null;
+  /** How many sessions are in it now, archived ones too. */
+  members: number;
+  position: number;
+  createdAt: number;
+}
+
+export interface TeamMember extends HostedTeam {
+  /** Its hosted session; the state and the rest of it are on that row. */
+  hostedId: string;
+  /** Its Claude session, whose page can be opened; null before it has one. */
+  sessionId: string | null;
+  title: string;
+  /** Who put it in: `start` when a session of the team started it. */
+  addedBy: TeamMadeBy | 'start';
+  task: string | null;
+  taskAt: number | null;
+  wordAt: number | null;
+  joinedAt: number;
+  leftAt: number | null;
+  /** Why it left: taken out, by itself, moved to another computer, the team ended, or another team. */
+  leftWhy: 'owner' | 'self' | 'moved' | 'dissolved' | 'other-team' | null;
+  /** The start of what Claude last wrote in it; null when nothing is known. */
+  lastWords: string | null;
+}
+
+export interface TeamResponse {
+  team: TeamBrief & { dissolvedAt: number | null; madeByTitle: string | null };
+  /** Who is in it: the lead first, then as they joined. */
+  members: TeamMember[];
+  /** Who was, the last to leave first. */
+  past: TeamMember[];
+  /** The most sessions one team may have (the setting teamMembersMax). */
+  most: number;
+}
+
+/** A new team with these sessions in it, each taken out of the team it was in. */
+export interface TeamCreate {
+  name: string;
+  goal?: string | null;
+  icon?: IconChoiceBody | null;
+  members?: string[];
+  lead?: string | null;
+}
+
+/** What changes; `dissolved: false` brings a dissolved team back with who was in it at the end. */
+export interface TeamPatch {
+  name?: string;
+  goal?: string | null;
+  icon?: IconChoiceBody | null;
+  dissolved?: false;
+}
+
+/** Hosted sessions put in or taken out, and the lead (null: none). */
+export interface TeamMembersPut {
+  add?: string[];
+  remove?: string[];
+  lead?: string | null;
+}
+
 /**
  * Why a hosted session was put to sleep, when a rule or the owner did it: idle, the idle rule
  * (sessionSleepAfterHours); archived, archiving stopped it; wake-up, it sleeps until a wake-up it
@@ -5904,6 +6010,8 @@ export interface HostedSessionsResponse {
   daemon: boolean;
   /** The groups the owner made on the Sessions list (SessionGroup). Absent from older servers. */
   groups?: SessionGroup[];
+  /** The teams there are, in their order. Absent from older servers, and while teams are off. */
+  teams?: TeamBrief[];
   /** Up to when the owner read each session, on any device. Absent from older servers. */
   readMarks?: ReadMarks;
   /**
@@ -8493,10 +8601,11 @@ export interface InboxMember {
 /**
  * What the owner may do about a notification without leaving the Inbox. run, resume, accept and
  * decline: a routine, by its id; wake and carryOn: a held entry (`schedules`), by its id; allow: a
- * permission prompt declined while the person was away, by the decline's id.
+ * permission prompt declined while the person was away, by the decline's id; endTeam: a team a session
+ * made, by its id (DELETE /api/teams/:id).
  */
 export interface InboxAct {
-  act: 'run' | 'resume' | 'accept' | 'decline' | 'wake' | 'carryOn' | 'allow';
+  act: 'run' | 'resume' | 'accept' | 'decline' | 'wake' | 'carryOn' | 'allow' | 'endTeam';
   id: string;
 }
 

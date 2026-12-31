@@ -405,7 +405,11 @@ export function carrySends(db: Db, from: CopiedConversation): number {
 const short = (title: string) => (title.length > 45 ? `${title.slice(0, 44).trimEnd()}…` : title);
 
 /** Whether the sender started the target (`session new`): a session's own children are its own. */
-function startedIt(db: Db, target: Target, sender: Sender): boolean {
+export function startedIt(
+  db: Db,
+  target: Pick<Target, 'id'>,
+  sender: Pick<Sender, 'hostedId' | 'sessionId'>,
+): boolean {
   const from = [
     ...(sender.hostedId ? [eq(t.sessionSends.fromHostedId, sender.hostedId)] : []),
     ...(sender.sessionId ? [eq(t.sessionSends.fromSessionId, sender.sessionId)] : []),

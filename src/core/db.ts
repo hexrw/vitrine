@@ -942,6 +942,28 @@ export const MIGRATIONS: readonly Migration[] = [
      id TEXT PRIMARY KEY, memory_id TEXT NOT NULL, kind TEXT NOT NULL DEFAULT '',
      at INTEGER NOT NULL DEFAULT 0, item TEXT, why TEXT, data TEXT NOT NULL DEFAULT '{}');
    CREATE INDEX IF NOT EXISTS long_events_memory ON long_events (memory_id, kind, at);`,
+  // Teams (src/core/teams.ts; docs/teams.md): a named group of hosted sessions with one lead, and
+  // who is or was in it. The index on hosted_id where left_at is null holds "one team at a time" for
+  // two processes too, the one on team_id "one lead". `max_running`, `budget_usd` and the `paused_`
+  // columns are there for what is still to be built and nothing writes them yet. Tables of their own;
+  // nothing the daemon reads changes.
+  `CREATE TABLE IF NOT EXISTS teams (
+     id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', goal TEXT, icon TEXT,
+     made_by TEXT NOT NULL DEFAULT 'owner', made_by_hosted_id TEXT, max_running INTEGER,
+     budget_usd REAL, paused_at INTEGER, paused_by TEXT, paused_why TEXT, dissolved_at INTEGER,
+     dissolved_by TEXT, position INTEGER NOT NULL DEFAULT 0,
+     created_at INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL DEFAULT 0);
+   CREATE TABLE IF NOT EXISTS team_members (
+     id TEXT PRIMARY KEY, team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+     hosted_id TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'member',
+     added_by TEXT NOT NULL DEFAULT 'owner', task TEXT, task_at INTEGER, word TEXT,
+     word_text TEXT, word_at INTEGER, joined_at INTEGER NOT NULL DEFAULT 0, left_at INTEGER,
+     left_why TEXT);
+   CREATE UNIQUE INDEX IF NOT EXISTS team_members_one ON team_members (hosted_id)
+     WHERE left_at IS NULL;
+   CREATE UNIQUE INDEX IF NOT EXISTS team_members_lead ON team_members (team_id)
+     WHERE role = 'lead' AND left_at IS NULL;
+   CREATE INDEX IF NOT EXISTS team_members_team ON team_members (team_id, joined_at);`,
 ];
 
 /** routines' column of its run options, added when missing. */

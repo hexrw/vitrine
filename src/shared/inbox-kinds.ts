@@ -384,6 +384,16 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     ownerMarks: true,
   },
   {
+    kind: 'team-made',
+    label: 'Team made',
+    description:
+      'A session made a team of itself and of sessions it started; Undo ends the team, its sessions stay.',
+    severity: 'notice',
+    on: true,
+    from: 'vitrine',
+    ownerMarks: true,
+  },
+  {
     kind: 'improve-applied',
     label: 'Improvements applied',
     description:

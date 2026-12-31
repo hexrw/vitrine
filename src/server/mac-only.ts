@@ -177,6 +177,10 @@ export const DEVICE_MAY: readonly RouteRule[] = [
   ['all', '/api/improve/*'],
   ['all', '/api/routines'],
   ['all', '/api/routines/*'],
+  // Teams: their page, making one, who is in it. Nothing of it does anything to a session.
+  ['GET', '/api/teams/:id'],
+  ['writes', '/api/teams'],
+  ['writes', '/api/teams/*'],
   // The Inbox, To do, records, items, trash, reminders, suggestions.
   ['all', '/api/inbox'],
   ['all', '/api/inbox/*'],
@@ -335,6 +339,10 @@ export const MAC_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof A
   'sessionsAtOnce',
   'startedSessionsAtOnce',
   'startedSessionsEach',
+  // Whether sessions make teams by themselves, what joins one, and how large it gets.
+  'teams',
+  'teamJoinStarted',
+  'teamMembersMax',
   // Calls of the owner's connected apps: nothing else holds them.
   'composioCallsPerHour',
   'composioCallsPerDay',

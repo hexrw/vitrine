@@ -9,7 +9,7 @@
 import { mkdir, open, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { atomic, type Db } from '../../core/db.ts';
-import { withSdkStatus } from '../../core/hosted.ts';
+import { hostedIdsOf, withSdkStatus } from '../../core/hosted.ts';
 import { raiseQuietly } from '../../core/inbox.ts';
 import { markSlept } from '../../core/lifecycle.ts';
 import { packConversation } from '../../core/move/conversation.ts';
@@ -64,6 +64,7 @@ import { pauseRoutine } from '../../core/routines.ts';
 import { sayHere } from '../../core/say.ts';
 import { pidAlive, readLive } from '../../core/sessions.ts';
 import { getSession } from '../../core/store.ts';
+import { takeOut } from '../../core/teams.ts';
 import { call, DaemonUnavailable, hello } from '../../daemon/client.ts';
 import { MOVES_FEATURE } from '../../daemon/protocol.ts';
 import type { HostedSession, SessionMovePlan } from '../../shared/types.ts';
@@ -674,7 +675,11 @@ export class MoveOut {
     const next = otherSaid(now, word, Date.now());
     const why = word === 'refused' && !undoing ? (said.why ?? 'It did not start there') : next.why;
     saveMove(this.#db, { ...next, why });
-    if (next.there === 'arrived') saveMove(this.#db, stepDone({ ...next, why: null }, Date.now()));
+    if (next.there === 'arrived') {
+      saveMove(this.#db, stepDone({ ...next, why: null }, Date.now()));
+      // A team is of this computer's sessions (docs/teams.md): its page says where this one went.
+      takeOut(this.#db, hostedIdsOf(this.#db, row.sessionId), 'moved');
+    }
   }
 
   /** The signpost, and what was read of the session here gone, in one transaction. */

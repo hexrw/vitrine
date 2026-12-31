@@ -90,6 +90,7 @@ import { readSessionSpend } from '../core/spend.ts';
 import { mayStartByItself, type PlanAsk } from '../core/start-gate.ts';
 import { tellHeld } from '../core/start-held.ts';
 import { ensureSession, getSession } from '../core/store.ts';
+import { joinStarter, teamRules } from '../core/teams.ts';
 import { timed } from '../core/timed.ts';
 import { copiedSpendUsd, freshSpend } from '../core/usage-tail.ts';
 import { openWait, resultWords, waitWords, wakeWords } from '../core/wake-when.ts';
@@ -1092,6 +1093,8 @@ export class Scheduler {
         ? { via: 'new' as const, text: start.prompt }
         : { via: 'start' as const };
       recordSend(this.#db, target, sender, sending, this.#now());
+      const rules = teamRules(getSettings(this.#db));
+      joinStarter(this.#db, sender, made.id, start.team ?? null, start.prompt, rules, this.#now());
     }
     return made;
   }
