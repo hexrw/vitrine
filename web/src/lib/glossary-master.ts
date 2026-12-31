@@ -167,6 +167,7 @@ export const CARD_TITLE: Record<MasterCardKind, (title: string) => string> = {
   answer_permission: (title) => `Answer ${title}’s permission prompt`,
   answer_plan: (title) => `Answer ${title}’s plan`,
   remember: () => MEMORY_TEXT.ruleTitle,
+  team: (title) => `Make the team ${title}`,
 };
 
 export const CARD = {
@@ -186,6 +187,7 @@ export const CARD = {
     answer_permission: 'Answer',
     answer_plan: 'Answer',
     remember: MEMORY_TEXT.keep,
+    team: 'Make it',
   } as Record<MasterCardKind, string>,
   sendTo: (n: number) => `Send to ${n}`,
   sendSeveral: (n: number) => `Send to ${n} sessions`,
@@ -249,6 +251,7 @@ export const CARD = {
     answer_permission: 'Answered',
     answer_plan: 'Answered',
     remember: 'Kept',
+    team: 'Made the team',
   } as Record<MasterCardKind, string>,
   rightAwayBringBack: 'Brought back',
   rightAwayLetSleep: 'Lets sleep when idle',
@@ -271,6 +274,12 @@ export const CARD = {
   /** What the session runs in, when it was asked for: New session's words. */
   runsIn: TERMINAL.startRunsIn,
   focus: 'Focus',
+  /** A team: its goal, who is in it (the lead named so), and the way to its page once made. */
+  goal: 'Goal',
+  members: 'Sessions',
+  lead: (title: string) => `${title} (lead)`,
+  noMembers: 'none yet',
+  openTeam: 'Open the team',
   from: 'Now',
   to: 'New title',
   cold: (tokens: string | null) =>
@@ -353,6 +362,7 @@ export const MASTER_STEP = {
       answer_question: 'Answer',
       answer_permission: 'Answer a permission prompt of',
       answer_plan: 'Answer the plan of',
+      team: 'Team',
     };
     return `${verb[kind] ?? kind}: ${subject ? `“${subject}”` : 'a session'}`;
   },

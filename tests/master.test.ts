@@ -29,6 +29,7 @@ import * as t from '../src/core/schema.ts';
 import { isVitrineFolder, MASTER_FOLDER, syncLive } from '../src/core/sessions.ts';
 import { getSettings, resetSettings, setSettings } from '../src/core/settings.ts';
 import { ensureSession, setSession } from '../src/core/store.ts';
+import { createTeam, getTeam, memberNow, membersOf } from '../src/core/teams.ts';
 import { terminalToken } from '../src/daemon/paths.ts';
 import { ChatLive } from '../src/server/chat-live.ts';
 import { GUIDE_RULE, GUIDE_TOOL_NAMES } from '../src/server/guide-tools.ts';
@@ -2447,6 +2448,7 @@ describe('acting right away', () => {
             'archive',
             'keep_awake',
             'rename_session',
+            'make_team',
             'send_message',
             'answer_question',
             'answer_permission',
@@ -2468,12 +2470,114 @@ describe('acting right away', () => {
         'wake',
         'send_message',
         'rename_session',
+        'make_team',
         'change_settings',
         'mark_inbox',
       ]) {
         expect(names).not.toContain(act);
       }
     }
+  });
+});
+
+// ------------------------------------------------------------------ a team
+
+describe('make a team', () => {
+  /** Two sessions Vitrine runs, in the store and in the fake daemon's list. */
+  function pair() {
+    const row = (title: string) =>
+      createHosted(db, { title, cwd: SHOP, state: 'running', origin: 'new' }).id;
+    const cart = row('Cart rewrite');
+    const totals = row('Totals');
+    HOSTED = [
+      ...fleet(),
+      hosted({ id: cart, title: 'Cart rewrite', status: 'idle' }),
+      hosted({ id: totals, title: 'Totals', status: 'idle' }),
+    ];
+    return { cart, totals };
+  }
+  afterEach(() => {
+    db.delete(t.teams).run();
+    db.delete(t.hostedSessions).run();
+    resetSettings(db, null);
+  });
+
+  test('always a card, also under Act right away; the press makes it and Undo ends it', async () => {
+    const { cart, totals } = pair();
+    let told = 0;
+    const master = masterWith({ notify: () => told++ });
+    const call: [string, unknown] = [
+      'make_team',
+      { name: ' Checkout ', goal: 'The new checkout is live', sessions: [totals], lead: cart },
+    ];
+    setSettings(db, { masterConfirm: 'auto' });
+    script = calling([call], 'proposed');
+    const state = await ask(master, 'make a team of these two', [cart, totals]);
+    const card = cardsOf(state).at(-1);
+    expect([card?.kind, card?.state, card?.decidedBy]).toEqual(['team', 'open', null]);
+    expect(card?.team).toEqual({
+      id: null,
+      name: 'Checkout',
+      goal: 'The new checkout is live',
+      members: [
+        { hosted: cart, title: 'Cart rewrite', project: card?.team?.members[0]?.project ?? null },
+        { hosted: totals, title: 'Totals', project: card?.team?.members[1]?.project ?? null },
+      ],
+      lead: cart,
+    });
+    expect(db.select().from(t.teams).all()).toEqual([]);
+
+    told = 0;
+    const after = cardsOf(await master.press(card?.id ?? '')).at(-1);
+    const id = after?.team?.id ?? '';
+    expect(after?.outcome).toBe('Made the team “Checkout”.');
+    expect(getTeam(db, id)).toMatchObject({ madeBy: 'master', goal: 'The new checkout is live' });
+    expect(membersOf(db, id).map((m) => [m.hostedId, m.role, m.addedBy])).toEqual([
+      [cart, 'lead', 'master'],
+      [totals, 'member', 'master'],
+    ]);
+    expect(told).toBeGreaterThan(0);
+
+    const undone = cardsOf(await master.undo(after?.action?.id ?? '')).at(-1);
+    expect(undone?.action?.undone).toBe(true);
+    expect(getTeam(db, id).dissolvedAt).not.toBeNull();
+    expect(memberNow(db, cart)).toBeNull();
+    // Neither the proposal, the press nor the Undo touched a session.
+    expect(done).toEqual([]);
+  });
+
+  test('a session of another team is refused, at the proposal and at the press', async () => {
+    const { cart, totals } = pair();
+    const master = masterWith();
+    script = calling([['make_team', { name: 'Checkout', sessions: [cart, totals] }]], 'ok');
+    const card = cardsOf(await ask(master, 'a team')).at(-1);
+    const other = createTeam(
+      db,
+      { name: 'Release', members: [totals] },
+      { by: 'owner', move: true, most: 12 },
+    );
+    await expect(master.press(card?.id ?? '')).rejects.toThrow(
+      '“Totals” is in the team “Release” already',
+    );
+    // All of it or none: no team is left with the first one in it.
+    expect(memberNow(db, cart)).toBeNull();
+    expect(memberNow(db, totals)?.teamId).toBe(other);
+    script = calling([['make_team', { name: 'Checkout', sessions: [totals] }]], 'ok');
+    await ask(master, 'again');
+    expect(answers.at(-1)?.error).toBe(true);
+    expect(answers.at(-1)?.text).toContain('is in the team "Release" already');
+  });
+
+  test('refused with teams off, before a card and at the press', async () => {
+    const { cart } = pair();
+    const master = masterWith();
+    script = calling([['make_team', { name: 'Checkout', sessions: [cart] }]], 'ok');
+    const card = cardsOf(await ask(master, 'a team')).at(-1);
+    setSettings(db, { teams: 'off' });
+    await expect(master.press(card?.id ?? '')).rejects.toThrow('teams are off');
+    await ask(master, 'again');
+    expect(answers.at(-1)?.text).toContain('Teams are off');
+    expect(db.select().from(t.teams).all()).toEqual([]);
   });
 });
 

@@ -126,6 +126,7 @@ export function stepLabel(step: HelperStep): string {
     case 'answer_question':
     case 'answer_permission':
     case 'answer_plan':
+    case 'team':
       line = MASTER_STEP.act(step.tool, subject);
       break;
     default:
@@ -219,7 +220,7 @@ export function cardTitle(card: MasterCard): string {
   if (card.kind === 'archive' && card.on === false) return CARD.bringBack(card.target?.title ?? '');
   if (card.kind === 'keep_awake' && card.on === false)
     return CARD.letSleep(card.target?.title ?? '');
-  const title = card.target?.title ?? card.start?.title ?? '';
+  const title = card.target?.title ?? card.start?.title ?? card.team?.name ?? '';
   return CARD_TITLE[card.kind](title);
 }
 
@@ -304,6 +305,15 @@ export function cardLines(card: MasterCard): [string, string][] {
     lines.push([CARD.to, card.rename.to]);
   }
   if (card.kind === 'compact') lines.push([CARD.focus, card.focus]);
+  if (card.team) {
+    const { goal, members, lead } = card.team;
+    lines.push([CARD.goal, goal]);
+    lines.push([
+      CARD.members,
+      members.map((m) => (m.hosted === lead ? CARD.lead(m.title) : m.title)).join(', ') ||
+        CARD.noMembers,
+    ]);
+  }
   const a = card.answer;
   if (a) {
     lines.push([CARD.asks, a.asks]);

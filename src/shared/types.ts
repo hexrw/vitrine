@@ -8115,7 +8115,9 @@ export type MasterCardKind =
   /** An answer to a held plan: approve into a mode, or keep planning. */
   | 'answer_plan'
   /** A memory kept at once (done, with Undo), or a rule kept only when the owner presses Keep. */
-  | 'remember';
+  | 'remember'
+  /** A team made of sessions (docs/teams.md): always a card, with Undo once pressed. */
+  | 'team';
 
 /** open: waits for a press; done; refused: dismissed; stale: the target changed; failed. */
 export type MasterCardState = 'open' | 'done' | 'refused' | 'stale' | 'failed';
@@ -8186,11 +8188,23 @@ export interface MasterCard {
   answer?: MasterAnswer | null;
   /** remember: what is kept; id null while a rule waits for Keep; gone once forgotten. */
   memory?: MasterCardMemory | null;
+  /** team: what a press makes; `id` once it is made. Absent from older servers. */
+  team?: MasterCardTeam | null;
   /**
    * send: a message waiting for the session's turn to end ("send when idle"), sent then by the
    * server with no model call, until `until`; Cancel dismisses it. Absent from older servers.
    */
   pending?: { until: number } | null;
+}
+
+/** The team a card proposes: its sessions, and which of them leads. */
+export interface MasterCardTeam {
+  id: string | null;
+  name: string;
+  goal: string | null;
+  members: MasterTarget[];
+  /** The hosted id of its lead; null: none. */
+  lead: string | null;
 }
 
 /** The memory a remember card shows. */

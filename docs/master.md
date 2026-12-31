@@ -47,6 +47,7 @@ One long-lived chat, on its own page (**Master**: the sidebar's foot, the palett
 | Archive, bring back | `archive` | asked now | it is not working | yes, with Undo |
 | Keep awake on or off | `keep_awake` | asked now | yes | yes, with Undo |
 | Rename | `rename_session` | asked now | yes | yes, with Undo |
+| Make a team of sessions ([teams.md](teams.md)) | `make_team` | never: always a card | never: always a card | yes, with Undo (it ends the team; its sessions stay) |
 | Type a message | `send_message` | asked now, to one session, idle and warm (the cold-send rule asks nothing), within the caps | each session idle and warm, within the caps, decided one by one; a forward never | yes, with the text, why and who decided |
 | Type a message once its turn ends | `send_when_idle` | asked now, to one working session, within the caps: it waits, pending | it waits, pending, within the caps | yes, when typed |
 | Answer a recorded question or a question dialog | `answer_question` | never: always a card | never: always a card | yes |

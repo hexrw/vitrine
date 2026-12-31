@@ -487,6 +487,7 @@ describe('an unasked run', () => {
       'archive',
       'keep_awake',
       'rename_session',
+      'make_team',
       'send_when_idle',
       'change_settings',
       'reset_settings',

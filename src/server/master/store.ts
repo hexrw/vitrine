@@ -343,6 +343,8 @@ export interface CardPayload {
   answer?: MasterCard['answer'];
   /** remember: the memory kept, or the rule a press keeps. */
   memory?: CardMemory | null;
+  /** team: the team a press makes. */
+  team?: MasterCard['team'];
   /**
    * send: waits for the session's turn to end (send_when_idle). `by`: who let it go at once when
    * asked; `last`/`lastAt`: the session's status and its time at the last tick, so a new turn
@@ -550,6 +552,7 @@ export function toCard(
     ...(p.cold ? { cold: p.cold } : {}),
     ...(p.send ? { send: { text: p.send.text, targets: p.send.targets } } : {}),
     ...(p.answer ? { answer: p.answer } : {}),
+    ...(p.team ? { team: p.team } : {}),
     ...(m
       ? {
           memory: {
@@ -613,6 +616,8 @@ export type Undo =
       startedAt?: number | null;
       stale?: string | null;
     }
+  /** A team made by a card's press: Undo ends it, and its sessions stay as they are. */
+  | { kind: 'team'; team: string }
   /** One of the master's own rules it kept, changed or retired: the version before comes back. */
   | {
       kind: 'rule';

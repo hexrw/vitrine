@@ -13,6 +13,8 @@ import { changeAnswer } from '../../core/changed-answers.ts';
 import { type Db, newId } from '../../core/db.ts';
 import { forgetSend, recordSend } from '../../core/master-sends.ts';
 import { readLive } from '../../core/sessions.ts';
+import { getSettings } from '../../core/settings.ts';
+import { createTeam, teamRules } from '../../core/teams.ts';
 import { worktreeNameOf } from '../../shared/start-where.ts';
 import type {
   ChatAnswer,
@@ -71,7 +73,8 @@ const archivedAlready = (facts: TargetFacts, on: boolean): string | null =>
 /** Why a card no longer means what it said, or null: the target now against when it was made. */
 export function staleWhy(card: StoredCard, now: HostedSession | null): string | null {
   const p = card.payload;
-  if (card.kind === 'start') return null;
+  // A team's sessions are checked as it is made (src/core/teams.ts).
+  if (card.kind === 'start' || card.kind === 'team') return null;
   if (card.kind === 'resume') {
     const id = p.start?.resume;
     return id && readLive().has(id) ? 'that session runs now' : null;
@@ -393,6 +396,7 @@ export async function runCard(
   let text: string | null = null;
   let outcome = '';
   let started: HostedSession | null = null;
+  let made: string | null = null;
   const id = target?.hosted ?? '';
   try {
     switch (card.kind) {
@@ -477,6 +481,28 @@ export async function runCard(
             : 'Resumed it.';
         break;
       }
+      case 'team': {
+        const plan = p.team;
+        if (!plan) throw new Error('the card holds no team');
+        const rules = teamRules(getSettings(db));
+        if (rules.teams === 'off') throw new Error('teams are off (Settings, Sessions: Teams)');
+        made = createTeam(
+          db,
+          {
+            name: plan.name,
+            goal: plan.goal,
+            members: plan.members.map((m) => m.hosted),
+            lead: plan.lead,
+          },
+          // One that is in another team by now stays there, and the card says so.
+          { by: 'master', move: false, most: rules.most },
+          deps.now(),
+        );
+        undo = { kind: 'team', team: made };
+        text = plan.name;
+        outcome = `Made the team ${quote(plan.name)}.`;
+        break;
+      }
       default:
         throw new Error(`no such act: ${card.kind}`);
     }
@@ -520,5 +546,11 @@ export async function runCard(
       card.messageId,
     );
   }
-  return finish({ state: 'done', outcome }, started ? { started: started.id } : {});
+  return finish(
+    { state: 'done', outcome },
+    {
+      ...(started ? { started: started.id } : {}),
+      ...(made && p.team ? { team: { ...p.team, id: made } } : {}),
+    },
+  );
 }

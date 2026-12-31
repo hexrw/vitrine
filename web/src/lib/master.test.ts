@@ -199,6 +199,25 @@ describe('cards', () => {
       ['Now', 'Billing'],
       ['New title', 'Billing v2'],
     ]);
+    const team = card({
+      kind: 'team',
+      target: null,
+      team: {
+        id: null,
+        name: 'Checkout',
+        goal: 'The new checkout is live',
+        members: [
+          { hosted: 'h1', title: 'Cart rewrite', project: 'shop' },
+          { hosted: 'h2', title: 'Totals', project: 'shop' },
+        ],
+        lead: 'h1',
+      },
+    });
+    expect([cardTitle(team), cardPress(team)]).toEqual(['Make the team Checkout', 'Make it']);
+    expect(cardLines(team)).toEqual([
+      ['Goal', 'The new checkout is live'],
+      ['Sessions', 'Cart rewrite (lead), Totals'],
+    ]);
     const start = card({
       kind: 'start',
       target: null,
