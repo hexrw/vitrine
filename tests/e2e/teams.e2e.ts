@@ -2,8 +2,13 @@
 // with its lead's row on top; a second session added by its menu, a third by a drag, which asks; its
 // page, opened from the heading: the goal changed in place, one taken out, who then stands among
 // those no longer in it, and put back from Add sessions; a new session started in it, whose bar
-// names the team; ended, and brought back by Undo with who was in it. The same page on a phone:
-// nothing sideways, controls a finger can hit, a session taken out from its sheet.
+// names the team; ended, and brought back by Undo with who was in it. Then what it works on: a task
+// given to a member on the page, its own “done” that reaches the lead, and the whole team paused and
+// let go on. The same page on a phone: nothing sideways, controls a finger can hit, a session taken
+// out from its sheet.
+import { execFile } from 'node:child_process';
+import { dirname, join } from 'node:path';
+import { promisify } from 'node:util';
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import type {
   HostedSessionResponse,
@@ -61,6 +66,7 @@ async function setup(page: Page) {
     ids: ids as [string, string, string],
     headers,
     hosted,
+    shop,
     cleanup: async () => {
       const { sessions, teams } = await hosted();
       for (const t of teams ?? []) await page.request.delete(`/api/teams/${t.id}`, { headers });
@@ -205,6 +211,114 @@ test('a team: made from a row, filled by menu and drag, its page, a session star
   }
 });
 
+/** `vitrine <args>` as a session of the team runs it in its own terminal, on the e2e store. */
+async function runAs(s: Awaited<ReturnType<typeof setup>>, hostedId: string, args: string[]) {
+  const session = (await s.hosted()).sessions.find((x) => x.id === hostedId)?.claudeSessionId;
+  if (!session) throw new Error('the session has not started');
+  const root = dirname(dirname(s.shop));
+  await promisify(execFile)(
+    join(process.cwd(), 'scripts', 'pinned-bun'),
+    [join(process.cwd(), 'src', 'cli', 'main.ts'), ...args],
+    {
+      cwd: s.shop,
+      env: {
+        PATH: process.env.PATH ?? '',
+        ...(process.env.TMPDIR ? { TMPDIR: process.env.TMPDIR } : {}),
+        HOME: root,
+        VITRINE_HOME: join(root, 'vitrine'),
+        CLAUDE_CONFIG_DIR: join(root, 'claude'),
+        CLAUDE_CODE_SESSION_ID: session,
+        VITRINE_TERMINAL: hostedId,
+        VITRINE_PROVIDER_SYNC: 'off',
+        VITRINE_CLASSIFIER_MODEL: 'off',
+      },
+    },
+  );
+}
+
+test('a task given on the page, its report to the lead, the team paused and let go on', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const s = await setup(page);
+  try {
+    const [alpha, bravo] = s.ids;
+    const made = await page.request.post('/api/teams', {
+      headers: s.headers,
+      data: { name: TEAM, members: s.ids, lead: alpha },
+    });
+    expect(made.ok()).toBe(true);
+    const { team } = (await made.json()) as TeamResponse;
+    const messages = page.getByRole('region', { name: 'Messages' });
+
+    await test.step('a task for one member, from its menu, said beforehand and sent by keys', async () => {
+      await page.goto(`/team/${team.id}`);
+      await expect(page.locator('#main [data-member]')).toHaveCount(3, { timeout: 30_000 });
+      await expect(messages).toContainText('Nothing written yet');
+      await expect(member(page, BRAVO)).toContainText('Idle', { timeout: 30_000 });
+      await member(page, BRAVO).click({ button: 'right' });
+      await grown(page);
+      await page.getByRole('menuitem', { name: 'Give a task…' }).click();
+      const dialog = page.getByRole('dialog', { name: `Give a task in ${TEAM}` });
+      await expect(dialog.getByRole('combobox', { name: 'To' })).toContainText(BRAVO);
+      await expect(dialog.getByRole('switch', { name: 'Give it as a task' })).toBeChecked();
+      await expect(dialog.getByRole('region', { name: 'What happens' })).toContainText('Typed now');
+      const text = dialog.getByRole('textbox', { name: 'Task' });
+      await expect(text).toBeFocused();
+      await text.fill('Take coupons in the payment');
+      await text.press('ControlOrMeta+Enter');
+      await expect(dialog).toHaveCount(0);
+      const given = messages.locator('[data-team-message="task"]');
+      await expect(given).toContainText(`You gave ${BRAVO} a task`);
+      await expect(given.locator('[data-team-outcome]')).toHaveText('Typed', { timeout: 30_000 });
+      await expect(
+        page
+          .locator('#main [data-member]', { hasText: BRAVO })
+          .locator('[data-member-fact="task"]'),
+      ).toContainText('Take coupons in the payment');
+    });
+
+    await test.step('it says done from its own session: on its card, and typed to the lead', async () => {
+      await expect(member(page, BRAVO)).toContainText('Idle', { timeout: 30_000 });
+      await runAs(s, bravo, ['team', 'done', 'Coupons are taken, the tests pass']);
+      await expect(member(page, BRAVO).locator('[data-member-fact="says"]')).toContainText(
+        'Coupons are taken, the tests pass',
+        { timeout: 30_000 },
+      );
+      const report = messages.locator('[data-team-message="report"]');
+      await expect(report).toContainText(`${BRAVO} reported to ${ALPHA}`);
+      await expect(report.locator('[data-team-outcome]')).toHaveText('Typed', { timeout: 30_000 });
+      // The newest stands first.
+      await expect(messages.locator('[data-team-message]').first()).toContainText('reported to');
+    });
+
+    await test.step('paused: on the page, on its heading in the list, until Go on', async () => {
+      const notice = page.locator('[data-team-paused-notice="owner"]');
+      const pause = page.locator('#main').getByRole('button', { name: 'Pause', exact: true });
+      await pause.click();
+      await expect(notice).toContainText('Paused by you');
+      await expect(pause).toHaveCount(0);
+      await expect(notice.getByRole('button', { name: 'Go on' })).toBeFocused();
+
+      await page.goto('/sessions');
+      const word = section(page).locator('[data-team-paused]');
+      await expect(word).toContainText('paused', { timeout: 30_000 });
+      await section(page).locator('[data-group-heading]').click({ button: 'right' });
+      await grown(page);
+      await page.getByRole('menuitem', { name: 'Open the team' }).click();
+
+      await notice.getByRole('button', { name: 'Go on' }).click();
+      await expect(notice).toHaveCount(0);
+      await expect(pause).toBeFocused();
+      await page.goto('/sessions');
+      await expect(section(page).locator('[data-session-row]')).toHaveCount(3);
+      await expect(word).toHaveCount(0);
+    });
+  } finally {
+    await s.cleanup();
+  }
+});
+
 test('a team that is not there says so', async ({ page }) => {
   await page.goto('/team/no-such-team');
   await expect(
@@ -242,6 +356,8 @@ test.describe('on a phone', () => {
 
       const controls = [
         page.getByRole('button', { name: 'Change the goal' }),
+        page.locator('#main').getByRole('button', { name: 'Message…' }),
+        page.locator('#main').getByRole('button', { name: 'Pause', exact: true }),
         page.getByRole('button', { name: `${TEAM}: more`, exact: true }),
         member(page, BRAVO).getByRole('button', { name: `${BRAVO}: more` }),
       ];
