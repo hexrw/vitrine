@@ -5749,6 +5749,11 @@ export interface TeamMembersPut {
   add?: string[];
   remove?: string[];
   lead?: string | null;
+  /**
+   * Undo of taking `add` out: each one's stay goes on as it was, with who had added it, in place of
+   * a new one. An older server ignores it.
+   */
+  undo?: boolean;
 }
 
 /**

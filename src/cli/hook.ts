@@ -604,17 +604,23 @@ function iconNews(sid: string, moment: { prompt: string } | 'tool' | 'goal'): st
  * The team this session is in (docs/teams.md): said at every start, which lost what was said before,
  * and with a prompt when its team, its part or its lead changed since.
  */
-function teamNews(db: Db, sid: string, starts: boolean): string | null {
+async function teamNews(
+  db: Db,
+  sid: string,
+  starts: boolean,
+  nested: () => Promise<boolean>,
+): Promise<string | null> {
   const hosted = process.env[TERMINAL_ENV];
   if (!hosted || teamRules(getSettings(db)).teams === 'off') return null;
   const mark = teamMark(db, hosted);
   const told = readState(sid, 'told-team');
+  if (mark === null ? !told : !starts && told === mark) return null;
+  // A claude started inside a member has its environment, and is in no team.
+  if (await nested()) return null;
   if (mark === null) {
-    if (!told) return null;
     writeState(sid, 'told-team', '');
     return 'Vitrine: this session is in no team any more.';
   }
-  if (!starts && told === mark) return null;
   writeState(sid, 'told-team', mark);
   return teamLine(db, hosted);
 }
@@ -646,7 +652,7 @@ async function sessionStart(data: Data): Promise<string | null> {
     built && built.hints.length > 0 && claim(sid, 'told-start') ? hintNote(built) : null;
   const now = Date.now();
   const sections = projectSections(db, sid, data);
-  const team = (await nested()) ? null : teamNews(db, sid, true);
+  const team = await teamNews(db, sid, true, nested);
   const said = joined(
     card,
     hints,
@@ -802,6 +808,7 @@ async function prompt(data: Data): Promise<string | null> {
   if (await hookOfAnother(sid)) {
     return masterNews(matchSend(open(), str(data.prompt) ?? '', Date.now(), false));
   }
+  const nested = nestedCheck(sid);
   const said = matchSend(open(), str(data.prompt) ?? '', Date.now());
   await quietly('long', () => noteWritten(sid, str(data.prompt) ?? '', said));
   const first = joined(
@@ -812,7 +819,7 @@ async function prompt(data: Data): Promise<string | null> {
     iconNews(sid, { prompt: str(data.prompt) ?? '' }),
     wakeNews(sid, str(data.prompt) ?? ''),
     selfDropped(sid, str(data.prompt) ?? ''),
-    teamNews(open(), sid, false),
+    await teamNews(open(), sid, false, nested),
     await limitsNews(sid),
     await correctionNews(sid, str(data.prompt) ?? '', said),
     await settleNews(sid, str(data.prompt) ?? '', said),
@@ -831,7 +838,7 @@ async function prompt(data: Data): Promise<string | null> {
     return told;
   }
   // A claude -p that a session or a subagent started is not the owner's session: no classifier.
-  if (await nestedCheck(sid)()) return null;
+  if (await nested()) return null;
   const attempt = started + 1;
   if (!claim(sid, attemptFile(attempt), JSON.stringify({ at: Date.now(), attempt }))) return told;
   writeState(sid, 'prompt.txt', text.slice(0, 4000));

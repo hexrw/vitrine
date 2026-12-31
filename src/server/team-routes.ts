@@ -104,7 +104,12 @@ export function teamRoutes(
       changeMembers(
         db,
         id,
-        { add: list(body, 'add'), remove: list(body, 'remove'), lead: lead(body) },
+        {
+          add: list(body, 'add'),
+          remove: list(body, 'remove'),
+          lead: lead(body),
+          undo: body.undo === true,
+        },
         { by: 'owner', move: true, most },
       );
       return id;

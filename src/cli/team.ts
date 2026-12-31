@@ -299,13 +299,24 @@ async function byOwner(db: Db, act: Act, given: string[], input: Input, rules: T
     case 'leave': {
       if (given.length === 0) die(`team ${act}: which session? (its id: vitrine session list)`);
       const who = given.map((ref) => target(db, ref));
-      const place = act === 'leave' && who[0] ? memberNow(db, who[0]) : null;
-      if (act === 'leave' && !place) die('team leave: that session is in no team', 1);
-      const id = place?.teamId ?? named().id;
-      refusing(() => changeMembers(db, id, act === 'add' ? { add: who } : { remove: who }, how));
-      return console.log(
-        `${act === 'add' ? 'Added to' : 'Taken out of'} “${getTeam(db, id).name}”.`,
-      );
+      if (act === 'add') {
+        const { id } = named();
+        refusing(() => changeMembers(db, id, { add: who }, how));
+        return console.log(`Added to “${getTeam(db, id).name}”.`);
+      }
+      // Each leaves the team it is in; one in none is said before any leaves.
+      const from = new Map<string, string[]>();
+      for (const one of who) {
+        const place =
+          memberNow(db, one) ??
+          die(`team leave: “${getHosted(db, one)?.title ?? one}” is in no team`, 1);
+        from.set(place.teamId, [...(from.get(place.teamId) ?? []), one]);
+      }
+      for (const [id, remove] of from) {
+        refusing(() => changeMembers(db, id, { remove }, how));
+        console.log(`Taken out of “${getTeam(db, id).name}”: ${remove.length}.`);
+      }
+      return;
     }
     case 'lead': {
       const who = target(db, given[0] ?? die('team lead: which session?'));

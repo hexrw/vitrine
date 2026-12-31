@@ -2,7 +2,7 @@
 // owner does at a shell, against a daemon process and a fake claude: a lead starts a member, both
 // read the team and say their word, and what a session may not do is refused with exit 2.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { open } from '../src/core/db.ts';
 import { getHosted } from '../src/core/hosted.ts';
@@ -152,6 +152,29 @@ describe('a session', () => {
     expect((await owner('team', 'lead', lead.id)).code).toBe(0);
   });
 
+  test('a claude started inside a member is not told that it is in the team', async () => {
+    // This process plays the inner claude, the one above it the claude that started it.
+    const inner = '00000000-0000-4000-8000-00000000abcd';
+    const live = (pid: number, sessionId: string) => {
+      const file = join(box.claudeDir, 'sessions', `${pid}.json`);
+      mkdirSync(join(box.claudeDir, 'sessions'), { recursive: true });
+      writeFileSync(file, JSON.stringify({ pid, sessionId, cwd: box.work }));
+      return file;
+    };
+    const files = [
+      live(process.pid, inner),
+      live(process.ppid, '00000000-0000-4000-8000-00000000abce'),
+    ];
+    try {
+      const who = { id: member.id, claudeSessionId: inner };
+      const first = await said(who, 'UserPromptSubmit', 'prompt', { prompt: 'Find the paths' });
+      expect(first.code).toBe(0);
+      expect(first.out).not.toContain('in the team');
+    } finally {
+      for (const file of files) rmSync(file, { force: true });
+    }
+  });
+
   test('stays in it through /clear, under its new conversation', async () => {
     const before = member.claudeSessionId;
     expect((await owner('session', 'prompt', member.id, '/clear')).code).toBe(0);
@@ -172,7 +195,20 @@ describe('the owner at a shell', () => {
     expect((await owner('team', 'add', stranger.id, '--team', 'Checkout')).code).toBe(0);
     expect(memberNow(db, stranger.id)?.role).toBe('member');
     expect((await owner('team', 'goal', 'Live by May', '--team', 'Checkout')).code).toBe(0);
-    expect((await owner('team', 'leave', stranger.id)).out).toContain('Taken out of “Checkout”');
+    // Several leave at once, each the team it is in; one in none is said and nothing happens.
+    const inside = teamView(db, teamOf(lead), 12).members.find((m) => m.title === 'totals');
+    const member = { id: inside?.hostedId ?? '', claudeSessionId: null };
+    const search = /team\/(\S+)/.exec((await owner('team', 'new', 'Search')).out)?.[1] ?? '';
+    expect((await owner('team', 'add', stranger.id, '--team', 'Search')).code).toBe(0);
+    const both = await owner('team', 'leave', stranger.id, member.id);
+    expect(both.out).toContain('Taken out of “Search”: 1.');
+    expect(both.out).toContain('Taken out of “Checkout”: 1.');
+    expect([memberNow(db, stranger.id), memberNow(db, member.id)]).toEqual([null, null]);
+    expect((await owner('team', 'add', member.id, '--team', 'Checkout')).code).toBe(0);
+    const none = await owner('team', 'leave', member.id, stranger.id);
+    expect([none.code, none.err]).toEqual([1, expect.stringContaining('“docs” is in no team')]);
+    expect(memberNow(db, member.id)?.teamId).toBe(teamOf(lead));
+    expect((await owner('team', 'dissolve', '--team', search)).code).toBe(0);
     const word = await owner('team', 'on', 'it');
     expect([word.code, word.err]).toEqual([2, expect.stringContaining('inside its own session')]);
     expect((await owner('team', '--team', 'nope')).code).toBe(1);

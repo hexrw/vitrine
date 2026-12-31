@@ -95,6 +95,7 @@ export function wakePayload(row: Pick<ScheduleRow, 'payload'>): WakePayload {
             resume: str(start.resume),
             model: str(start.model),
             backing: start.backing === 'chat' ? ('chat' as const) : ('terminal' as const),
+            team: start.team === 'own' || start.team === 'none' ? start.team : null,
           },
         }
       : {}),

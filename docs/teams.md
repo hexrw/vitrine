@@ -19,7 +19,7 @@ Not to be mixed up with the groups of the Sessions list ([sessions.md](sessions.
 ## The store
 
 - `teams`: name, goal, icon, who made it (`made_by`: `owner`, `master`, `session`; `made_by_hosted_id`), its place in the list, when and by whom it was ended (`dissolved_at`, `dissolved_by`). `max_running`, `budget_usd` and `paused_*` are there for limits and a pause and nothing sets them yet.
-- `team_members`: a row per stay, so that who was in it stays readable: the hosted session, `role` (`lead`, `member`), who added it, its `task` (the first prompt of a session started into the team), its own `word` (`on`, `blocked`, `done`) with its words, when it joined, when and why it left (`left_why`: `owner`, `self`, `other-team`, `dissolved`, `moved`, `removed`).
+- `team_members`: a row per stay, so that who was in it stays readable: the hosted session, `role` (`lead`, `member`), who added it, its `task` (the first prompt of a session started into the team), its own `word` (`on`, `blocked`, `done`) with its words, when it joined, when and why it left (`left_why`: `owner`, `self`, `other-team`, `dissolved`, `moved`). Put back into a team, a session has the task and the word of its last stay there; Undo of taking it out lets that stay go on.
 - Two partial unique indexes hold the rules whatever the code does: one row per session with no `left_at`, and one lead per team among them.
 - Both are the hosted record's, not the conversation's: a compaction, a `/clear`, a rewind, a sleep and an archive keep the membership. A branch is a session of its own and starts in no team. Removing a session for good takes its rows ([sessions.md](sessions.md), "Removing for good"); moving it to a linked computer ends its stay here (`moved`).
 - A team whose sessions are all archived shows no heading. That is worked out, never written.
@@ -29,9 +29,10 @@ Not to be mixed up with the groups of the Sessions list ([sessions.md](sessions.
 | | The owner (page, command outside a session, paired device, a linked computer that may Work) | A session (`vitrine team`) | The Master |
 |---|---|---|---|
 | Make one | yes | of itself as lead and of sessions it started, unless it is in one already | proposes a card; the press makes it |
-| Add a session | any; one of another team moves | one it started, in no team, that the owner did not take out of this one; the lead alone | no |
+| Add a session | any; one of another team moves | one it started, in no team, that the owner took out of no team of its own nor out of the last it was in; any member, as what a member starts joins too | no |
 | Take out, bring back an ended team | yes | no | no |
-| Leave, hand over the lead, change the goal, end it | yes | only a team that a session made, that the owner neither paused nor put sessions in | Undo of its own card ends it |
+| Leave | yes | a member of a team that a session made, unless the owner put it in or paused the team; not its lead | no |
+| Hand over the lead, change the goal, end it | yes | the session that made the team and leads it, while the owner has not paused it; ending it also not once the owner put sessions in | Undo of its own card ends it |
 | Say `on`, `blocked`, `done` | no: a member says it | of itself | no |
 | Read it | yes | yes, its own; `list` names them all | through its cards |
 
@@ -40,7 +41,7 @@ Not to be mixed up with the groups of the Sessions list ([sessions.md](sessions.
 - A session making one raises the Inbox kind `team-made`, whose act `endTeam` ends it.
 - `src/server/owner-table.ts` refuses every write under `/api/teams` to a session, with a sentence that names the command. A paired device may use the routes (`DEVICE_MAY`); a linked computer needs the level Work.
 - The allow rules cover the read and the session's own word (`vitrine team`, `team list`, `team on`, `team blocked`, `team done`). `new`, `add`, `leave`, `lead`, `goal` and `dissolve` have none.
-- What a member wrote reaches other sessions as information: `vitrine team` prints that sentence over it, and secrets are taken out as it is stored.
+- What a member wrote reaches other sessions as information: `vitrine team` prints that sentence over it, and secrets are taken out as it is stored. A title or a team's name inside a sentence of Vitrine's own cannot close its quotes and is cut at 60 characters (`inQuotes` in `src/core/teams.ts`).
 
 ## Joining at a start
 
@@ -61,8 +62,8 @@ One line at its start, and with its next prompt when its team, its part or the l
 | `GET /api/hosted-sessions` | Sends `teams` (those that stand, in their order) and each record its `team` (id, part, word), both absent while teams are off |
 | `GET /api/teams/:id` | One team with who is in it and who was |
 | `POST /api/teams` | Makes one: `name`, `goal`, `icon`, `members`, `lead` |
-| `PATCH /api/teams/:id` | Its name, goal, icon; `dissolved: false` brings an ended one back with those who are in no other team since |
-| `PUT /api/teams/:id/members` | `add`, `remove`, `lead` (null: none), all of it or nothing |
+| `PATCH /api/teams/:id` | Its name, goal, icon; `dissolved: false` brings an ended one back with those who were in it at its end, but for those in another team or moved to another computer since |
+| `PUT /api/teams/:id/members` | `add`, `remove`, `lead` (null: none), all of it or nothing; `undo` with `add`: their last stay goes on |
 | `DELETE /api/teams/:id` | Ends it; its sessions stay as they are |
 
 They write the store alone and tell the pages through the live stream. The shapes are in `src/shared/types.ts`.
