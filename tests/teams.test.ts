@@ -40,8 +40,13 @@ import {
   teamRules,
   teamView,
 } from '../src/core/teams.ts';
+import { computerMay, relayMay } from '../src/server/computer-may.ts';
+import { MAC_ONLY_SETTINGS, macOnlyRoute } from '../src/server/mac-only.ts';
+import { ownerOnlyRoutes } from '../src/server/owner-only.ts';
+import { NO_SESSION_TEAMS } from '../src/server/owner-table.ts';
 import { teamRoutes } from '../src/server/team-routes.ts';
-import type { TeamResponse } from '../src/shared/types.ts';
+import type { ComputerLevel, TeamResponse } from '../src/shared/types.ts';
+import { LOOPBACK } from './device-request.ts';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'vitrine-teams-')));
 process.env.VITRINE_HOME = join(root, 'data');
@@ -407,6 +412,67 @@ describe('the routes', () => {
     const before = told;
     expect((await ask('GET', path)).status).toBe(200);
     expect(told).toBe(before);
+  });
+
+  test('a session is refused every write, with the command it has, and nothing changes', async () => {
+    const id = createTeam(db, { name: 'Checkout', members: [cart.id] }, OWNER);
+    const asSession = new Hono();
+    ownerOnlyRoutes(asSession, async () => ({
+      sessionId: cart.claudeSessionId ?? '',
+      cwd: null,
+      pid: 1,
+    }));
+    teamRoutes(
+      asSession,
+      db,
+      async (req) => (await req.json()) as Record<string, unknown>,
+      () => told++,
+    );
+    const from = async (method: string, path: string, body?: unknown) => {
+      const init = { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) };
+      const res = await asSession.fetch(new Request(`http://localhost${path}`, init), LOOPBACK);
+      return [res.status, ((await res.json()) as { error?: string }).error];
+    };
+    const before = teamView(db, id, 12);
+    const path = `/api/teams/${id}`;
+    for (const [method, to, body] of [
+      ['POST', '/api/teams', { name: 'Mine', members: [docs.id] }],
+      ['PATCH', path, { goal: 'Something else' }],
+      ['PUT', `${path}/members`, { add: [docs.id], lead: docs.id }],
+      ['DELETE', path, undefined],
+    ] as [string, string, unknown][]) {
+      expect([method, ...(await from(method, to, body))]).toEqual([method, 403, NO_SESSION_TEAMS]);
+    }
+    expect(NO_SESSION_TEAMS).toContain('vitrine team');
+    expect(teamView(db, id, 12)).toEqual(before);
+    expect(listTeams(db)).toHaveLength(1);
+    // Reading one is no power over anybody: `vitrine team` prints the same.
+    expect((await from('GET', path))[0]).toBe(200);
+  });
+
+  test('a phone may use them; a linked computer only where it may Work', () => {
+    for (const [method, path] of [
+      ['GET', '/api/teams/x-1'],
+      ['POST', '/api/teams'],
+      ['PATCH', '/api/teams/x-1'],
+      ['PUT', '/api/teams/x-1/members'],
+      ['DELETE', '/api/teams/x-1'],
+    ] as [string, string][]) {
+      expect([method, macOnlyRoute(method, path)]).toEqual([method, false]);
+      const levels: ComputerLevel[] = ['look', 'work', 'host'];
+      expect([method, ...levels.map((level) => relayMay(level, method, path))]).toEqual([
+        method,
+        false,
+        true,
+        true,
+      ]);
+      // Through the relay alone: its key opens none of the pages' own routes.
+      expect(levels.some((level) => computerMay(level, method, path))).toBe(false);
+    }
+    // Who may make one, what joins and how many are set on the computer itself.
+    for (const key of ['teams', 'teamJoinStarted', 'teamMembersMax'] as const) {
+      expect(MAC_ONLY_SETTINGS.has(key)).toBe(true);
+    }
   });
 
   test('a refusal says why', async () => {
