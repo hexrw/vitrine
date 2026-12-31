@@ -290,6 +290,7 @@ export const MAC_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof A
   'longAllDayUsd',
   'longWeekAhead',
   'longQuiet',
+  'longDigestAt',
   'longNudgesPerDay',
   'longWakesPerDay',
   // What every session is told of this machine: whether a person sits at it (docs/machine.md).

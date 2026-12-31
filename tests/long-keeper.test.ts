@@ -830,3 +830,27 @@ describe('what the score is counted from', () => {
     ).toEqual([{ day: '2026-03-02' }]);
   });
 });
+
+describe('the daily digest', () => {
+  test('comes once at its hour, also for a session that is paused; none on a day without a turn', async () => {
+    const s = session();
+    setPaused(db, s.memory.id, true, clock.now);
+    clock.now = T0 + 5 * HOUR - 2 * MINUTE;
+    await pass(MINUTE);
+    expect(notices('long-digest')).toEqual([]);
+    await pass(30 * MINUTE);
+    expect(notices('long-digest')).toMatchObject([{ readAt: null }]);
+    expect(notices('long-digest')[0]?.title).toStartWith('Shop ');
+    clock.now += 24 * HOUR;
+    await pass(10 * MINUTE);
+    expect(notices('long-digest')).toHaveLength(1);
+  });
+
+  test('none when its hour is empty', async () => {
+    settings({ longDigestAt: '' });
+    session();
+    clock.now = T0 + 6 * HOUR;
+    await pass(10 * MINUTE);
+    expect(notices('long-digest')).toEqual([]);
+  });
+});

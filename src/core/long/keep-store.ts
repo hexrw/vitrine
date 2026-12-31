@@ -84,6 +84,7 @@ export interface LongLimits {
   quiet: string;
   nudgesPerDay: number;
   wakesPerDay: number;
+  digestAt: string;
   pausedAll: boolean;
 }
 
@@ -95,6 +96,7 @@ export const longLimits = (s: Partial<AppSettings>): LongLimits => ({
   quiet: s.longQuiet ?? '',
   nudgesPerDay: s.longNudgesPerDay ?? 40,
   wakesPerDay: s.longWakesPerDay ?? 40,
+  digestAt: s.longDigestAt ?? '08:00',
   pausedAll: s.longPaused === true,
 });
 

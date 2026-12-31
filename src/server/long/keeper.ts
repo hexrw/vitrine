@@ -35,6 +35,7 @@ import { withBoardFacts } from '../../core/hosted-rows.ts';
 import { raiseNotification } from '../../core/inbox.ts';
 import { locateTranscript } from '../../core/indexer.ts';
 import { markSlept } from '../../core/lifecycle.ts';
+import { digestDue, digestOf, noteDigest } from '../../core/long/digest.ts';
 import { addFact, countMoments, gatherFacts, raiseCovered } from '../../core/long/facts.ts';
 import {
   checkInText,
@@ -340,6 +341,9 @@ export class LongKeeper {
     for (const memory of memories) {
       if (this.#inflight.has(memory.id)) continue;
       try {
+        this.#keepDays(memory, now);
+        changed =
+          this.#digest(memory, rows.get(memory.id) ?? null, limits.digestAt, now) || changed;
         const seen = await this.#look(
           memory,
           rows.get(memory.id) ?? null,
@@ -767,7 +771,6 @@ export class LongKeeper {
     this.#ownerCame(seen, now);
     const verdict = decideKeep(f);
     this.#countIdle(memory, idles(f, verdict), now);
-    this.#keepDays(memory, now);
     const word = wordAfter(f, verdict);
     // Nothing is typed on the way of a session that starts another: one prompt a tick for all.
     const types = ['nudge', 'check-in', 'compact', 'look'].includes(verdict.do);
@@ -846,6 +849,36 @@ export class LongKeeper {
     if (this.#kept.get(memory.id) === hour) return;
     this.#kept.set(memory.id, hour);
     keepDays(this.#db, memory, now);
+  }
+
+  /** Once a day, also for one that is paused or asleep now: what it did since the last one. */
+  #digest(memory: MemoryRow, row: HostedRow | null, hour: string, now: number): boolean {
+    const db = this.#db;
+    const from = digestDue(db, memory, hour, now);
+    if (from === null) return false;
+    const sessionId = memory.sessionId ?? '';
+    const ids = hostedIdsOf(db, sessionId);
+    const total = hasOpenRun(db, ids) ? this.#total(sessionId) : null;
+    const digest = digestOf(db, memory, {
+      title: row?.title ?? getSession(db, sessionId)?.name ?? 'A session',
+      from,
+      spentUsd: ownSpend(db, ids, from, total),
+      now,
+    });
+    noteDigest(db, memory.id, { from, digest, now });
+    if (!digest) return false;
+    raiseNotification(
+      db,
+      {
+        kind: 'long-digest',
+        title: digest.title,
+        body: digest.body,
+        key: `long-digest:${memory.id}:${now}`,
+        about: getSession(db, sessionId) ? { type: 'session', id: sessionId } : null,
+      },
+      { now },
+    );
+    return true;
   }
 
   #title({ row, sessionId }: Seen): string {

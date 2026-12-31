@@ -33,7 +33,7 @@ import {
   noteFailure,
   optionsOf,
 } from './keep-store.ts';
-import { againLesson, proofOf } from './lessons.ts';
+import { againLesson, dropLesson, proofOf } from './lessons.ts';
 import { isLong, type MemoryRow, memoryOf } from './memory.ts';
 
 const HOUR = 3_600_000;
@@ -217,6 +217,27 @@ export function needlessAsk(db: Db, sessionId: string, text: string, now = Date.
     at: now,
     text: `you asked the owner for what Vitrine has: ${said(text, 110)}`,
     about: text,
+  });
+}
+
+/**
+ * The owner drops a lesson: Undo, for one the session wrote. That they rejected it is an event of its
+ * own, which the next look back shows; the lesson does not come back from the session.
+ */
+export function ownerDrops(
+  db: Db,
+  lesson: typeof t.longLessons.$inferSelect,
+  why: string | null,
+  now = Date.now(),
+): void {
+  if (lesson.state === 'dropped') return;
+  dropLesson(db, lesson, 'owner', why, now);
+  if (lesson.by === 'owner') return;
+  addFact(db, lesson.memoryId, 'lesson-undone', {
+    key: `${lesson.id}:${now}`,
+    at: now,
+    text: `the owner took your lesson l${lesson.n} back${why ? ` (${said(why, 60)})` : ''}: ${lesson.rule}`,
+    about: lesson.rule,
   });
 }
 

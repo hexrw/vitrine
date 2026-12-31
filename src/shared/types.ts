@@ -1841,6 +1841,8 @@ export interface AppSettings {
   longQuiet?: string;
   longNudgesPerDay?: number;
   longWakesPerDay?: number;
+  /** When each long-living session's daily digest is made, 08:00; '' for none. Default 08:00. */
+  longDigestAt?: string;
   /**
    * Days an open action item or open question is kept after its last change, 1 to 3650; then it
    * expires (state 'expired', out of the To do list) and goes for good after the trash's
@@ -12571,6 +12573,8 @@ export interface LongLesson {
   why: string | null;
   /** How often what it is about came before it was written and since. Older servers do not send it. */
   helped?: LongHelped;
+  /** Its owner filed it among the improvements, for every session. */
+  suggested?: boolean;
   /** When what it is about was last seen. */
   seenAt: number;
   createdAt: number;
@@ -12593,7 +12597,16 @@ export interface LongHelped {
 /** One change of a lesson. */
 export interface LongLessonVersion {
   n: number;
-  change: 'added' | 'edited' | 'again' | 'pinned' | 'unpinned' | 'dropped' | 'kept' | 'merged';
+  change:
+    | 'added'
+    | 'edited'
+    | 'again'
+    | 'pinned'
+    | 'unpinned'
+    | 'dropped'
+    | 'kept'
+    | 'merged'
+    | 'suggested';
   rule: string;
   happened: string;
   when: string | null;
@@ -12633,6 +12646,20 @@ export interface LongMemory {
   states: LongState[];
   /** How it goes on by itself. Optional: older servers do not send it. */
   keeping?: LongKeeping;
+  /** When it was last asked to look back; null: never. Older servers do not send it. */
+  lookedAt?: number | null;
+  /** Its last daily digests, newest first. Older servers do not send them. */
+  digests?: LongDigest[];
+}
+
+/** One daily digest of a long-living session: what it covers, and the lessons it named, by id. */
+export interface LongDigest {
+  /** When it was made, as its notice in the Inbox says. */
+  at: number;
+  from: number;
+  learned: string[];
+  /** Seen three times or more: offered for every session. */
+  suggest: string[];
 }
 
 /** GET /api/sessions/:id/long. `memory`: null for a session that never was long-living. */
@@ -12751,6 +12778,9 @@ export interface LongLessonRequest {
 export type LongLessonChange =
   | ({ act: 'edit' } & LongLessonRequest)
   | { act: 'pin' | 'unpin' | 'keep' }
+  /** Files it among the improvements, for every session; 409 when it was, or they are off. */
+  | { act: 'suggest' }
+  /** Of one the session wrote it is Undo: what the owner took back is recorded, and stays out. */
   | { act: 'drop'; why?: string };
 
 /** GET /api/sessions/:id/long/lessons/:lesson: its versions, newest first. */

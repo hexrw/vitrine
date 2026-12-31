@@ -919,6 +919,21 @@ const DEFINITIONS: {
     unit: 'times',
     helper: 'never',
   },
+  longDigestAt: {
+    group: 'sessions',
+    of: 'computer',
+    section: 'Long-living sessions',
+    type: 'text',
+    label: 'Daily digest at',
+    description:
+      'When the Inbox gets one line for each long-living session that worked: what it did, what it learned, where it is stuck, what it spent. Empty: none.',
+    default: '08:00',
+    maxLength: 5,
+    hint: 'a time of the day, such as 08:00',
+    empty: 'none',
+    pattern: '^([01]?\\d|2[0-3]):[0-5]\\d$',
+    helper: 'never',
+  },
   longWakesPerDay: {
     group: 'sessions',
     of: 'computer',

@@ -108,6 +108,24 @@ export function playbookOf(
           .all()
           .map((r) => [r.id, Number(r.n)]),
   );
+  const suggested = new Set(
+    rows.length === 0
+      ? []
+      : db
+          .select({ id: v.lessonId })
+          .from(v)
+          .where(
+            and(
+              eq(v.change, 'suggested'),
+              inArray(
+                v.lessonId,
+                rows.map((r) => r.id),
+              ),
+            ),
+          )
+          .all()
+          .map((r) => r.id),
+  );
   const lines: string[] = [];
   let chars = 0;
   const shown = (row: Row): LongLesson => {
@@ -127,6 +145,7 @@ export function playbookOf(
       loaded: false,
       faded: row.state === 'kept' && faded(facts, now),
       why: row.state === 'merged' ? row.mergedInto : row.why,
+      suggested: suggested.has(row.id),
       seenAt: facts.seenAt,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
@@ -499,4 +518,10 @@ export function keepLesson(db: Db, row: Row, now = Date.now()): Row {
     checkRoom(db, row.memoryId);
     return change(db, row, { state: 'kept', why: null }, { change: 'kept', by: 'owner' }, now);
   });
+}
+
+/** The owner's: it was filed among the improvements, for every session (digest.ts). */
+export function noteSuggested(db: Db, lessonId: string, now = Date.now()): void {
+  const row = db.select().from(t.longLessons).where(eq(t.longLessons.id, lessonId)).get();
+  if (row) noteVersion(db, row, 'suggested', 'owner', null, now);
 }

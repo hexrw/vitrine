@@ -14,7 +14,7 @@ import {
   memoryMarkdown,
   viewOf,
 } from '../core/long/export.ts';
-import { factsOf, findFact } from '../core/long/facts.ts';
+import { factsOf, findFact, ownerDrops } from '../core/long/facts.ts';
 import { setPaused, wordOf } from '../core/long/keep-store.ts';
 import {
   addLesson,
@@ -280,7 +280,10 @@ async function lessonCommand(input: Input): Promise<void> {
       const why = input.str('why')?.trim() || null;
       if (session && !why) die('lesson drop: say why (--why)');
       refusing(() =>
-        ownChange(db, sid, memory, () => dropLesson(db, row, session ? 'session' : 'owner', why)),
+        ownChange(db, sid, memory, () => {
+          if (session) dropLesson(db, row, 'session', why);
+          else ownerDrops(db, row, why);
+        }),
       );
       console.log(`Dropped l${row.n}.`);
       return;

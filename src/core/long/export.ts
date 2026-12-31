@@ -3,6 +3,8 @@
 import { CHARTER_MAX, dayOf, LESSONS_MAX, lessonLine, PLAYBOOK_MAX } from '../../shared/long.ts';
 import type { LongLesson, LongMemory, LongMode } from '../../shared/types.ts';
 import type { Db } from '../db.ts';
+import { digestsOf } from './digest.ts';
+import { helpedLessons } from './facts.ts';
 import { type LessonInput, playbookOf } from './lessons.ts';
 import {
   type Charter,
@@ -17,14 +19,20 @@ import {
 export function viewOf(db: Db, row: MemoryRow, now = Date.now()): LongMemory {
   const charter = charterOf(db, row.id);
   const book = playbookOf(db, row.id, { now });
+  const helped = helpedLessons(db, row.id, now);
   return {
     id: row.id,
     mode: row.mode as LongMode,
     modeAt: row.modeAt,
     charter: { ...charter, chars: charterText(charter).length, max: CHARTER_MAX },
-    lessons: book.lessons,
+    lessons: book.lessons.map((l) => {
+      const found = helped.get(l.id);
+      return found ? { ...l, helped: found } : l;
+    }),
     playbook: { chars: book.chars, max: PLAYBOOK_MAX, kept: book.kept, keptMax: LESSONS_MAX },
     states: statesOf(db, row.id, STATES_SHOWN).map(({ id, text, at }) => ({ id, text, at })),
+    lookedAt: row.lookedAt,
+    digests: digestsOf(db, row.id),
   };
 }
 
