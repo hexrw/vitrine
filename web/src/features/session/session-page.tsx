@@ -32,6 +32,7 @@ import { continueEntry } from '@/lib/session-can';
 import { comingWait, isComing } from '@/lib/session-coming';
 import { noTerminal } from '@/lib/session-kind';
 import { todoPaletteEntries } from '@/lib/todo-menu';
+import { cn } from '@/lib/utils';
 import { PageSkeleton } from '@/routes/root';
 import { rememberVisit } from '../board/last-search';
 import { openFresh } from '../fresh/fresh-store';
@@ -54,6 +55,9 @@ import { runOpen, useOpenWith } from './use-open-with';
 const LongBlock = lazy(() => loadLongBlock().then((m) => ({ default: m.LongBlock })));
 
 const isNotFound = (error: unknown): boolean => error instanceof ApiError && error.notFound;
+
+/** A line over the page, as wide as the column under it (session-rows.tsx). */
+const STRIP = 'mx-auto mb-3 w-full max-w-[51.25rem]';
 
 /**
  * One session's Overview, the first of its three views (Overview, Chat, Terminal): the answer
@@ -253,9 +257,11 @@ export function SessionPage({ id }: { id: string }) {
       }
     >
       <IconPickerHost />
-      <NoticeStrip sessionId={session.id} className="mb-3" />
-      <HeavyNotice sessionId={session.id} heavy={session.heavy} className="mb-3" />
-      {hosted && <StoppedEarlyStrip session={hosted} className="card card-pad-compact mb-3" />}
+      <NoticeStrip sessionId={session.id} className={STRIP} />
+      <HeavyNotice sessionId={session.id} heavy={session.heavy} className={STRIP} />
+      {hosted && (
+        <StoppedEarlyStrip session={hosted} className={cn('card card-pad-compact', STRIP)} />
+      )}
       <SessionRows
         sessionId={session.id}
         cwd={session.cwd}

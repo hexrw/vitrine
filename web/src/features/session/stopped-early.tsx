@@ -72,33 +72,36 @@ export function StoppedEarlyStrip({
               .filter(Boolean)
               .join(' ')}
       </p>
-      <Button
-        variant="outline"
-        size="xs"
-        className="pointer-coarse:h-11"
-        data-keep-going=""
-        disabled={go.pending}
-        title={STOPPED_EARLY.note}
-        onClick={() => (cold.ask && !asks ? setAskedFor(session.id) : go.run(session))}
-      >
-        {go.pending ? (
-          <Spinner aria-hidden="true" className="size-3.5" />
-        ) : (
-          <FastForward aria-hidden="true" />
-        )}
-        {asks ? COLD.sendAnyway : STOPPED_EARLY.keepGoing}
-      </Button>
-      <Button
-        variant="ghost"
-        size="xs"
-        className="pointer-coarse:h-11"
-        onClick={() => {
-          dismissed.set(session.id, at);
-          setShown((n) => n + 1);
-        }}
-      >
-        {STOPPED_EARLY.dismiss}
-      </Button>
+      {/* Side by side, under the words where these leave them no room. */}
+      <div className="ml-auto flex shrink-0 items-center gap-1">
+        <Button
+          variant="outline"
+          size="sm"
+          className="pointer-coarse:h-11"
+          data-keep-going=""
+          disabled={go.pending}
+          title={STOPPED_EARLY.note}
+          onClick={() => (cold.ask && !asks ? setAskedFor(session.id) : go.run(session))}
+        >
+          {go.pending ? (
+            <Spinner aria-hidden="true" className="size-3.5" />
+          ) : (
+            <FastForward aria-hidden="true" />
+          )}
+          {asks ? COLD.sendAnyway : STOPPED_EARLY.keepGoing}
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="pointer-coarse:h-11"
+          onClick={() => {
+            dismissed.set(session.id, at);
+            setShown((n) => n + 1);
+          }}
+        >
+          {STOPPED_EARLY.dismiss}
+        </Button>
+      </div>
     </section>
   );
 }
