@@ -12203,7 +12203,8 @@ export interface LongKeeping {
 export type LongCharterPart = 'purpose' | 'words' | 'bounds' | 'idle';
 
 /** Who wrote a text or a lesson. */
-export type LongAuthor = 'owner' | 'session';
+/** vitrine: counted again by itself, since what a lesson speaks of was recorded again. */
+export type LongAuthor = 'owner' | 'session' | 'vitrine';
 
 /** A text of the charter. */
 export interface LongText {
@@ -12244,11 +12245,25 @@ export interface LongLesson {
   faded: boolean;
   /** Why it was dropped, or the lesson that took its place. */
   why: string | null;
+  /** How often what it is about came before it was written and since. Older servers do not send it. */
+  helped?: LongHelped;
   /** When what it is about was last seen. */
   seenAt: number;
   createdAt: number;
   updatedAt: number;
   versions: number;
+}
+
+/**
+ * Whether a lesson helped (src/core/long/facts.ts): how often what it is about was recorded in the 14
+ * days before it was written, and in the last `days` since. early: too young, or its moment has not
+ * come, so nothing is known yet.
+ */
+export interface LongHelped {
+  before: number;
+  since: number;
+  days: number;
+  verdict: 'helped' | 'not-yet' | 'early';
 }
 
 /** One change of a lesson. */

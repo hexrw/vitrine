@@ -240,6 +240,10 @@ function resultText(content: unknown): { text: string; images: number } {
 const STOPPED =
   /^(?:The user doesn't want to proceed|Permission to use|\[Request interrupted|\[Tool call interrupted)/;
 
+/** Of those, the ones a person turned down or cut off, or that ended with the session. */
+const BY_PERSON =
+  /^(?:The user doesn't want to proceed|\[Request interrupted|\[Tool call interrupted)/;
+
 function onAssistant(state: SessionCalls, cursor: FileCursor, rec: Obj): void {
   const content = obj(rec.message)?.content;
   if (!Array.isArray(content)) return;
@@ -883,7 +887,14 @@ export function sessionNow(
 /** What a session did and what still runs for it, for the clock that has it go on by itself. */
 export interface SessionDoings {
   /** Its own calls, oldest first, as far back as the reader keeps them. */
-  calls: { name: string; target: string | null; at: number | null; failed: boolean }[];
+  calls: {
+    name: string;
+    target: string | null;
+    at: number | null;
+    failed: boolean;
+    /** A hook or a rule refused it; not the person at a prompt. */
+    refused?: boolean;
+  }[];
   background: SessionState['background'];
   /** Claude Code's own goal is active. */
   goal: boolean;
@@ -905,12 +916,16 @@ export function sessionDoings(
   return {
     calls: [...state.calls.values()]
       .filter((c) => c.agent === null)
-      .map((c) => ({
-        name: c.name,
-        target: c.target,
-        at: c.at,
-        failed: endOf(state, c, live.running).state === 'failed',
-      }))
+      .map((c) => {
+        const end = endOf(state, c, live.running);
+        return {
+          name: c.name,
+          target: c.target,
+          at: c.at,
+          failed: end.state === 'failed',
+          refused: end.state === 'stopped' && !BY_PERSON.test(c.output?.trimStart() ?? ''),
+        };
+      })
       .sort((a, b) => (a.at ?? 0) - (b.at ?? 0)),
     background: view.background,
     goal: marks.goal !== null,

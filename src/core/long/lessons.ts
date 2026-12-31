@@ -376,7 +376,13 @@ export function addLesson(
 }
 
 /** It was seen once more. One the session dropped itself comes back so; one the owner dropped does not. */
-export function againLesson(db: Db, row: Row, proof: readonly string[], now = Date.now()): Row {
+export function againLesson(
+  db: Db,
+  row: Row,
+  proof: readonly string[],
+  now = Date.now(),
+  by: LongAuthor = 'session',
+): Row {
   if (row.state === 'merged')
     throw new LongError(`l${row.n} was merged into ${row.mergedInto}: use that one.`, 409);
   if (row.state === 'candidate') throw new LongError(`l${row.n} waits for the owner.`, 409);
@@ -397,7 +403,7 @@ export function againLesson(db: Db, row: Row, proof: readonly string[], now = Da
         seenAt: now,
         came: 0,
       },
-      { change: 'again', by: 'session' },
+      { change: 'again', by },
       now,
     );
   });
