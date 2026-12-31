@@ -615,6 +615,26 @@ const DEFINITIONS: {
       { value: 'comfortable', label: 'Comfortable' },
     ],
   },
+  sessionLastWords: {
+    group: 'sessions',
+    of: 'person',
+    section: 'The list',
+    type: 'boolean',
+    label: 'Say what a resting session said last',
+    description:
+      'A session that rests shows the first sentence of its last message under its title, unless its row has something more pressing to say. Off: a resting row shows its title alone.',
+    default: true,
+  },
+  sessionStoppedEarly: {
+    group: 'sessions',
+    of: 'person',
+    section: 'The list',
+    type: 'boolean',
+    label: 'Say when a session may have stopped before the end',
+    description:
+      'A turn that ends on a promise (“I’ll now run the tests.”) with nothing after it is marked on the session’s row and page, with a Keep going button. Vitrine never presses it by itself.',
+    default: true,
+  },
   sessionDefaultView: {
     group: 'sessions',
     of: 'person',

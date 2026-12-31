@@ -10,6 +10,7 @@ import * as browse from '../core/browse.ts';
 import { sessionCaches } from '../core/cache.ts';
 import { dayOf, daysBetween } from '../core/calendar.ts';
 import { sessionContext } from '../core/compact.ts';
+import { compactionsOf } from '../core/compactions.ts';
 import { lastCheck } from '../core/connections.ts';
 import {
   checkStatement,
@@ -27,6 +28,7 @@ import { atomic, type Db, storeVersion } from '../core/db.ts';
 import { needsYou, sessionDecisions } from '../core/decisions.ts';
 import { waitingDialogs } from '../core/dialogs.ts';
 import { sessionDiff, sessionFileDiff } from '../core/diff.ts';
+import { freshFacts } from '../core/fresh.ts';
 import { getHosted } from '../core/hosted.ts';
 import { IconSource } from '../core/icon-source.ts';
 import { inboxSummary, TOAST_WINDOW_MS } from '../core/inbox.ts';
@@ -719,6 +721,7 @@ export function createApp({
     const asked = openSelfOf(db, id);
     const context =
       wakes.length > 0 ? sessionContext(id, locateTranscript(id, session.cwd), session.cwd) : null;
+    const compactions = compactionsOf(db, id);
     return c.json({
       session: {
         ...session,
@@ -739,6 +742,8 @@ export function createApp({
       carryOns: carryOnViews(db, id, Date.now()),
       long: longModeOf(db, id),
       ...threadFacts(db, id),
+      ...freshFacts(db, id),
+      ...(compactions ? { compactions } : {}),
     } satisfies SessionResponse);
   });
 

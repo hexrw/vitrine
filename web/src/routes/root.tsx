@@ -23,6 +23,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { AskHost } from '@/features/ask/ask-host';
 import { BranchHost } from '@/features/branch/branch-host';
 import { ErrorHosts } from '@/features/errors/error-host';
+import { FreshHost } from '@/features/fresh/fresh-host';
 import { HelperHost } from '@/features/helper/helper-host';
 import { InboxHost } from '@/features/inbox/inbox-host';
 import { LongHost } from '@/features/long/long-host';
@@ -206,6 +207,7 @@ export function RootLayout(): ReactNode {
           <HelperHost />
           <RemindHost />
           <BranchHost />
+          <FreshHost />
           <LongHost />
           <AskHost />
           <NotifyHost />

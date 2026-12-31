@@ -104,6 +104,22 @@ A session through the Agent SDK has `$VITRINE_TERMINAL` too, so `vitrine compact
 
 The owner compacts a session Vitrine runs from its row's menu, the terminal bar's or the palette: Compact asks for an optional one-line focus, then `POST /api/hosted-sessions/:id/compact` types `/compact <focus>` (or `/compact` alone) through the daemon's `prompt` call at once, as the command's run does once the turn has ended. So it is offered only while Claude is idle: while it works or waits on a question the line would be taken as typed input, and while it does not run it would wake it. The menu says why it is disabled, and the endpoint answers 409 with the same reason; both read `compactBlock` in `src/shared/compact-now.ts`. A compaction already scheduled by `vitrine compact` refuses it too. No request is recorded: the transcript's compaction shows as typed with `/compact`. Tests: `tests/lifecycle.test.ts`, `web/src/lib/session-menu.test.ts`, `tests/e2e/menus.e2e.ts`.
 
+## Start fresh from the handoff
+
+`POST /api/hosted-sessions/:id/fresh` (`src/server/fresh.ts`) starts a new session that reads another's handoff in place of its conversation. The owner presses it in the session's menus, the palette or its page's Context block, and a dialog says first what the new session will and will not know (`features/fresh/`). It is offered where the session wrote a handoff with `vitrine compact` (`handoffAt` of its record, from the store).
+
+- **Which handoff:** the newest of the last request's file and the handoffs folder (`newestHandoff` in `src/core/fresh.ts`), whatever its age. With none, 409 in words.
+- **How it starts:** in the same folder, as the same kind, with the same start options and model, by the rules of Branch (`startsAs` and `modelOf` in `src/server/branch.ts`): a device's never looser than the defaults.
+- **Its first prompt** (`freshPrompt`) names the session it goes on from, the handoff's path to read first, its card, the goal and the criteria not met yet, and says that the handoff approves nothing in the owner's name. A wake-up asked for with `--as fresh` begins with the same lines (`freshLines`; [scheduling.md](scheduling.md)).
+- **The link** is a `session_sends` row of the kind `fresh`, by the new one's hosted record, since that has no Claude session yet. `continuedIn` and `continuedFrom` of `GET /api/sessions/:id` give each page its line, and `continuedIn` of the record the row's, until something is typed into the old one again. A fresh wake-up records none.
+- **Who may:** the owner here or on a paired device, and a linked computer that may start sessions. A session is refused; it has `vitrine wake --as fresh`.
+
+The old session is only read: nothing is typed into it, and it is neither stopped nor archived. Tests: `tests/fresh.test.ts`, `tests/fresh-route.test.ts`, `tests/e2e/tool-calls.e2e.ts`.
+
+## How often
+
+`compactions` of `GET /api/sessions/:id` counts a session's compactions, with the time of the last: the times the indexer keeps from the whole transcript, Claude Code's own among them, joined with those of `vitrine compact`'s requests (`compactionsOf` in `src/core/compactions.ts`). The newest 50 are kept, so from there the page says "at least".
+
 ## Handoffs
 
 The folder: `$VITRINE_HANDOFF_DIR` (a project's Claude Code settings can set it in their `env`), else the `compactHandoffDir` setting, else `.claude/handoffs`; a relative path counts from the project's main checkout, so a worktree's handoffs outlive it, and `~` is the home folder. The default folder gets a `.gitignore` of `*`. The name is `<YYYY-MM-DD>-<HHMM>-<first 8 of the session id>.md` in local time. The default stays in `.claude/handoffs` although Claude Code guards `.claude` folders and asks before its file tools write outside the working folder (a worktree's handoffs go to the main checkout): `vitrine compact` writes the file itself, so neither applies. A file named like a handoff anywhere else, such as a skill's folder, is never read: only this folder and the path a request names are.

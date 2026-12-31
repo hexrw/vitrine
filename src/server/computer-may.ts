@@ -113,6 +113,7 @@ export const RELAY_MAY: readonly RelayRow[] = [
       ['GET', `${HOSTED}/leftovers`],
       ['GET', `${HOSTED}/slot`],
       ['GET', `${ONE}/replies`],
+      ['GET', `${ONE}/context`],
       ['GET', `${ONE}/chat/screen`],
       ['GET', `${ONE}/chat/draft`],
       ['GET', `${ONE}/asks`],
@@ -229,6 +230,7 @@ export const RELAY_MAY: readonly RelayRow[] = [
     rules: [
       ['POST', HOSTED],
       ['POST', `${ONE}/branch`],
+      ['POST', `${ONE}/fresh`],
       ['GET', `${HOSTED}/start-options`],
       ['GET', `${HOSTED}/start/:project`],
       ['GET', `${HOSTED}/start/:project/tickets`],

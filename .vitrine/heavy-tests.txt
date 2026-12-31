@@ -37,6 +37,7 @@ tests/desktop-routes.test.ts
 tests/diff.test.ts
 tests/e2e/restorable.test.ts
 tests/e2e/seed.test.ts
+tests/fresh-route.test.ts
 tests/gate-switch.test.ts
 tests/gate.test.ts
 tests/git-safe.test.ts

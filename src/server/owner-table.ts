@@ -35,6 +35,10 @@ export const NO_SESSION_BRANCHES = refusal(
   'branches a session',
   'ask them to, with Branch in its menu, or with vitrine session branch in their own terminal',
 );
+export const NO_SESSION_STARTS_FRESH = refusal(
+  'starts a session fresh from another’s handoff',
+  'ask them to, on the session’s page, or run vitrine wake --as fresh for this session',
+);
 export const NO_SESSION_REWINDS = refusal(
   'takes a session back or opens its Restore files',
   'ask them to, on the session’s page',
@@ -247,6 +251,7 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     ['GET', `${ONE}/asks`],
   ),
   ...owner(NO_SESSION_BRANCHES, ['POST', `${ONE}/branch`]),
+  ...owner(NO_SESSION_STARTS_FRESH, ['POST', `${ONE}/fresh`]),
   ...owner(NO_SESSION_REWINDS, ['POST', `${ONE}/rewind`], ['POST', `${ONE}/restore-files`]),
   ...owner(NO_SESSION_CONTROLS, ['POST', `${ONE}/sdk/control`]),
   ...owner(NO_SESSION_DRAFTS, ['GET', `${ONE}/chat/kept-draft`], ['PUT', `${ONE}/chat/kept-draft`]),

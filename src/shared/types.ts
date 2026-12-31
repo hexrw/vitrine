@@ -1615,6 +1615,12 @@ export interface SessionResponse {
   rewoundFrom?: RewoundSession[];
   /** The session that went on in its place after a rewind; absent when none did. */
   rewoundTo?: RewoundSession;
+  /** The newest session started fresh from its handoff; absent when none was. */
+  continuedIn?: ContinuedSession;
+  /** The session whose handoff it was started fresh from; absent for any other. */
+  continuedFrom?: ContinuedSession;
+  /** Its compactions; absent when it had none, and from older servers. */
+  compactions?: SessionCompactions;
 }
 
 /**
@@ -1916,6 +1922,16 @@ export interface AppSettings {
   sessionsOrder?: SessionsOrderSetting;
   /** The Sessions list's size (its rows, headings and text) wherever it shows. Default 'compact'. */
   sessionsDensity?: Density;
+  /**
+   * A card of the Sessions list says, on its second line, the first sentence of the last thing its
+   * session said, while it rests and has nothing else to say there. Default true.
+   */
+  sessionLastWords?: boolean;
+  /**
+   * A session whose last message only promised work ("I'll now run the tests.") says that it may
+   * have stopped before the end, on its card and its page, with Keep going. Default true.
+   */
+  sessionStoppedEarly?: boolean;
   /** The view a session opens on in a browser that has not chosen one. Default 'chat'. */
   sessionDefaultView?: SessionDefaultView;
   /**
@@ -4956,6 +4972,8 @@ export interface BackupManifest {
 //            it cannot be now, or how a switch that failed left it; on this machine only)
 //   POST   /api/hosted-sessions/:id/compact HostedCompactRequest -> HostedSessionResponse
 //            (`/compact <focus>` typed now; 409 unless it runs and Claude is idle)
+//   POST   /api/hosted-sessions/:id/fresh                        -> HostedFreshResponse (201)
+//            (a new session that reads its newest handoff; 409 without one)
 //   DELETE /api/hosted-sessions/:id                              -> { ok: true }
 //   GET    /api/hosted-sessions/herdr                            -> HerdrImportResponse
 //   POST   /api/hosted-sessions/herdr        HerdrImportRequest  -> HerdrImportResponse
@@ -5069,6 +5087,25 @@ export interface RewoundSession extends ThreadSession {
   at: number;
 }
 
+/** The other session of a fresh start (docs/compaction.md, "Start fresh from the handoff"). */
+export interface ContinuedSession {
+  /** Its Claude session (`/s/<id>`); null before it has one, or when Vitrine does not have it. */
+  id: string | null;
+  /** Its hosted record; null when Vitrine did not run it. */
+  hostedId: string | null;
+  title: string | null;
+  /** When the fresh one was started. */
+  at: number;
+}
+
+/** GET /api/sessions/:id: how often its conversation was compacted, by whomever. */
+export interface SessionCompactions {
+  count: number;
+  /** Older ones may have been forgotten: at least that many. */
+  atLeast?: boolean;
+  lastAt: number;
+}
+
 export interface HostedSession {
   id: string;
   title: string | null;
@@ -5179,6 +5216,19 @@ export interface HostedSession {
    * Added by the web server; absent from older builds.
    */
   context?: { tokens: number; window: number | null; at: number | null } | null;
+  /**
+   * The first sentence of the last thing it said, plain text of about 90 characters, while it rests
+   * (idle, waiting or asleep) and the setting `sessionLastWords` is on; null otherwise. Added by
+   * the web server; absent from older builds.
+   */
+  lastWords?: string | null;
+  /**
+   * It may have stopped before the end: its last turn, less than a day old, ended on a message that
+   * only promises work, with nothing asked, left running or scheduled (src/core/last-turn.ts). `at`:
+   * when it said so. Null otherwise, and while the setting `sessionStoppedEarly` is off. Added by
+   * the web server; absent from older builds.
+   */
+  stoppedEarly?: { at: number | null } | null;
   // Its life cycle (docs/sessions.md, "Life cycle"). Read from the record by the daemon and,
   // for an older daemon's answers, added by the web server; absent from older builds.
   /** The owner's Keep awake switch: never put to sleep for being idle. */
@@ -5263,6 +5313,10 @@ export interface HostedSession {
   branchedAt?: number | null;
   /** The sessions it went on from by Rewind to before this, kept as they were, the newest first. */
   rewoundFrom?: RewoundSession[];
+  /** When it last wrote a handoff with `vitrine compact`: Start fresh reads it. Absent from older servers. */
+  handoffAt?: number | null;
+  /** The newest session started fresh from its handoff; absent when none was. */
+  continuedIn?: ContinuedSession;
   /**
    * The start options it was made with (src/shared/start-options.ts), applied at each start of
    * its terminal: only those other than Claude Code's own default; null or absent when none (and
@@ -5409,10 +5463,63 @@ export interface SdkControlArgs {
   /** A background task's id. */
   stopTask: [taskId: string];
   supportedCommands: [];
-  getContextUsage: [];
+  /** summary: from the last reply's usage and Claude Code's own estimates, with nothing asked of the API. */
+  getContextUsage: [] | [{ detail: 'summary' | 'full' }];
 }
 
 export type SdkControlMethod = keyof SdkControlArgs;
+
+/**
+ * What fills a session's context, part by part, in the order the page draws them. system: Claude
+ * Code's own prompt; tools: its built-in tools; mcp: the tools and instructions of MCP servers;
+ * agents: the subagents it may start; skills; memory: memory and instruction files (CLAUDE.md);
+ * messages: what was said and the calls made; results: what the tools answered; other: what fits
+ * none of them; reserve: room Claude Code keeps for compacting; free: what is left.
+ */
+export type ContextPartKey =
+  | 'system'
+  | 'tools'
+  | 'mcp'
+  | 'agents'
+  | 'skills'
+  | 'memory'
+  | 'messages'
+  | 'results'
+  | 'other'
+  | 'reserve'
+  | 'free';
+
+export interface ContextPart {
+  key: ContextPartKey;
+  tokens: number;
+}
+
+/**
+ * GET /api/hosted-sessions/:id/context: what fills its context, as Claude Code itself counts it.
+ * Only a running session through the Agent SDK can be asked; any other answers `known: false` with
+ * why, and nothing is estimated. Asking changes nothing and costs nothing.
+ */
+export type SessionContextParts =
+  | {
+      known: true;
+      /** Each part once, none empty. */
+      parts: ContextPart[];
+      /** All but `reserve` and `free`. */
+      total: number;
+      window: number;
+      /** False when Claude Code did not say how much of the messages are tool results. */
+      split: boolean;
+      at: number;
+    }
+  | {
+      known: false;
+      /**
+       * terminal: Claude Code tells it only in the session's own terminal (/context); asleep: it
+       * does not run; failed: it was asked and did not say, `error` in words.
+       */
+      why: 'terminal' | 'asleep' | 'failed';
+      error?: string;
+    };
 
 /** One sdkControl call: a method with its own arguments. */
 export type SdkControlCall = {
@@ -5715,6 +5822,19 @@ export interface HostedBranchRequest {
   name?: string | null;
   /** The first prompt; absent: the copy waits for one. */
   prompt?: string | null;
+}
+
+/**
+ * POST /api/hosted-sessions/:id/fresh: starts a new session in the same folder, as the same kind,
+ * with the same model and start options, whose first prompt names this one's newest handoff and what
+ * is open on its card. No body. Refused in words (409): no handoff, and what Branch is refused for.
+ */
+export interface HostedFreshResponse {
+  session: HostedSession;
+  /** The Claude session it goes on from, which stays as it was. */
+  from: string;
+  /** When the handoff it reads was written. */
+  handoffAt: number;
 }
 
 export interface HostedBranchResponse {
@@ -8700,7 +8820,9 @@ export type SessionSendVia =
   | 'archive'
   | 'rename'
   | 'wake'
-  | 'unarchive';
+  | 'unarchive'
+  // The owner's Start fresh: `from` is the session it goes on from.
+  | 'fresh';
 
 /**
  * A prompt or keys a session sent to a hosted session by command, or that it stopped, archived,

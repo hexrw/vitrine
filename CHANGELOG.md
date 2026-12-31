@@ -79,6 +79,10 @@ What changed in Vitrine, for the person who installs or updates it. How to updat
 - **Worktrees.** A project's page lists its git worktrees with one word each: **Safe to remove**, **Has work**, **In use** or **Unknown**, and why. **Storage and backup** has those of every project with their sizes. Press one to remove it: what you would lose is listed and ticked piece by piece, its branch is kept, and **Undo** makes it again for an hour. `vitrine worktrees` prints the list.
 - When two sessions change the same file in worktrees of their own, their rows and pages say so, and each session is told once a file. `vitrine worktrees --conflicts` lists every such file.
 - A project can have a **Setup command** for its new worktrees, such as `npm ci`. New session shows it with a button to copy it; Vitrine does not run it.
+- **See what fills a session's context.** Its page has a **Context** block: how full it is, how often it was compacted and when last, and, for a running session without a terminal, a bar of what fills it: tools, MCP tools, skills, memory files, messages, tool results. For a session in a terminal it says where Claude Code shows that.
+- **Start fresh from the handoff.** When a conversation has grown too long, a new session can take over from the handoff it wrote, in the same folder and with the same model and start options. It is in the session's menu beside **Compact** and on its page. The old session stays as it is, and the two link to each other.
+- **A resting session's row shows what it said last**, the first sentence of it. Settings, **Sessions**, turns it off.
+- **"May have stopped before the end"** marks a session whose last message says what it does next and then nothing came. **Keep going** tells it to go on. Vitrine never presses it by itself; Settings, **Sessions**, turns the mark off.
 
 ## 0.3.1
 

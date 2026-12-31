@@ -26,7 +26,9 @@ import {
   Cpu,
   Ellipsis,
   Eye,
+  FastForward,
   FileCode,
+  FilePlus,
   FolderInput,
   FolderKanban,
   FolderOpen,
@@ -99,6 +101,7 @@ import {
 } from '@/lib/session-menu';
 import { openAsk } from '../ask/ask-store';
 import { openBranch } from '../branch/branch-store';
+import { openFresh } from '../fresh/fresh-store';
 import { openIconPicker } from '../icons/picker-host';
 import { useSessionInbox } from '../inbox/inbox-mark';
 import { openLong } from '../long/long-store';
@@ -107,6 +110,7 @@ import { useLongPause } from '../long/use-pause';
 import { useOfferActions } from '../palette/page-actions';
 import { openRemind } from '../reminders/remind-store';
 import { isPairedDevice } from '../remote/caller';
+import { useKeepGoing } from '../session/stopped-early';
 import { useCarryOnAction } from '../session/use-carry-on';
 import { runOpen, useOpenWith } from '../session/use-open-with';
 import { onMac } from '../shortcuts/keys-view';
@@ -141,7 +145,9 @@ export const SESSION_ICONS: Partial<Record<DrawnAction, LucideIcon>> = {
   stop: Square,
   interrupt: CircleStop,
   continue: Play,
+  keepGoing: FastForward,
   compact: FoldVertical,
+  startFresh: FilePlus,
   wakeUpNow: AlarmClockCheck,
   cancelWakeUp: AlarmClockOff,
   cancelSelf: Undo2,
@@ -219,6 +225,7 @@ export function useSessionRunner(
 ) {
   const navigate = useNavigate();
   const carryOn = useCarryOnAction();
+  const keepGoing = useKeepGoing();
   const control = useSdkControl();
   const backToNormal = useBackToNormal();
   const pauseLong = useLongPause();
@@ -290,8 +297,14 @@ export function useSessionRunner(
       case 'continue':
         actions.continueSession(s);
         return;
+      case 'keepGoing':
+        keepGoing.run(s);
+        return;
       case 'compact':
         actions.compact(s);
+        return;
+      case 'startFresh':
+        openFresh({ ref: s.id, title: hostedTitle(s), session: s });
         return;
       case 'wakeUpNow':
         actions.wakeUp(s, 'now');

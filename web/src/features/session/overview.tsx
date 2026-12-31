@@ -1,6 +1,7 @@
 import { waitsOnOwner } from '@shared/late-answer';
 import type {
   ActivityResponse,
+  ContinuedSession,
   Item,
   LinkedPullRequest,
   LinkedWorkItem,
@@ -466,6 +467,8 @@ export function Overview({
   branches = [],
   rewoundFrom = [],
   rewoundTo = null,
+  continuedIn,
+  continuedFrom,
 }: {
   session: Session;
   /** Its thread: what it was branched from, and its branches (SessionResponse). */
@@ -474,6 +477,9 @@ export function Overview({
   /** What a rewind left of it, and the session that went on in its place. */
   rewoundFrom?: readonly RewoundSession[];
   rewoundTo?: RewoundSession | null;
+  /** The other session of a fresh start from a handoff. */
+  continuedIn?: ContinuedSession | undefined;
+  continuedFrom?: ContinuedSession | undefined;
   /**
    * What it asks of the owner as To do has it (useSessionTodo): its rows answered and acted on
    * here. Null shows the request alone.
@@ -595,6 +601,8 @@ export function Overview({
           branches={branches}
           rewoundFrom={rewoundFrom}
           rewoundTo={rewoundTo}
+          continuedIn={continuedIn}
+          continuedFrom={continuedFrom}
         />
         {archived && (
           <p

@@ -10,11 +10,14 @@ import { waitingCounts } from './answers.ts';
 import { withArchivedFrom } from './archived-from.ts';
 import { hostedAutoAccept } from './auto-accept.ts';
 import { FRESH_WINDOW_MS, sessionCaches } from './cache.ts';
+import { sessionAhead } from './calls.ts';
 import { hookPointFile, sessionContext } from './compact.ts';
 import type { Db } from './db.ts';
 import { deriveTicket } from './derive.ts';
+import { continuedIn, handoffTimes } from './fresh.ts';
 import { getHosted, withSdkStatus } from './hosted.ts';
 import { iconField } from './icon-store.ts';
+import { type LastTurn, lastTurn } from './last-turn.ts';
 import { carriesOn } from './limit-stop.ts';
 import { limitSwitches } from './limit-wake.ts';
 import { longMarks } from './long/keep-view.ts';
@@ -127,6 +130,34 @@ export function boardFactsFiles(db: Db, sessions: readonly HostedSession[]): str
     ...transcripts,
     ...ids.map(hookPointFile).filter((path): path is string => path !== null),
   ];
+}
+
+/** A promise older than this is history: nobody is waiting for the rest of it. */
+const STOPPED_EARLY_MS = 24 * 3_600_000;
+
+/** At rest: its turn has ended, or nothing runs it, here or elsewhere. */
+const rests = (s: HostedSession, liveElsewhere: boolean): boolean =>
+  s.state === 'running' ? s.status === 'idle' || s.status === 'waiting' : !liveElsewhere;
+
+/**
+ * Whether a session whose last message only promised work may have stopped before the end: at rest
+ * with nothing it waits for, not archived, and the message less than a day old. A wake-up, answers
+ * on their way, a carry-on or a compaction still to come, a restart that cut it off, an error, and
+ * work in the background each say why it rests.
+ */
+function stoppedEarly(
+  s: HostedSession,
+  turn: LastTurn | null,
+  now: number,
+  ahead: () => number,
+): { at: number | null } | null {
+  if (!turn?.promises || (turn.at !== null && now - turn.at > STOPPED_EARLY_MS)) return null;
+  if (s.state === 'running' ? s.status !== 'idle' : s.exitReason === 'crashed') return null;
+  if (s.archivedAt || s.cutBusy || s.answersWaiting || s.wakeUps?.length) return null;
+  if (s.selfControl || s.carryOn || s.moving) return null;
+  // Its work goes on in the session started fresh from its handoff.
+  if (s.continuedIn && (turn.at ?? 0) <= s.continuedIn.at) return null;
+  return s.state === 'running' && ahead() > 0 ? null : { at: turn.at };
 }
 
 /** The start of a prompt, on one line: enough for a name. Null when there is none. */
@@ -289,7 +320,8 @@ export function withBoardFacts(
 
   // Which are carried on by themselves after a plan limit: their own switch, else the setting.
   const switches = limitSwitches(db);
-  const carriedOn = getSettings(db).limitCarryOn === true;
+  const settings = getSettings(db);
+  const carriedOn = settings.limitCarryOn === true;
 
   // The routine whose run started or prompted each, for its mark (docs/scheduling.md).
   const routines = routineMarks(
@@ -298,8 +330,16 @@ export function withBoardFacts(
   );
 
   const long = longMarks(db, now);
+  // What a resting session said last: its transcript's end, read once per turn (last-turn.ts).
+  const sayWords = settings.sessionLastWords !== false;
+  const sayStopped = settings.sessionStoppedEarly !== false;
+
+  // Start fresh (docs/compaction.md): which have a handoff, and the session each went on in.
+  const handoffs = handoffTimes(db, claudeIds);
+  const continued = continuedIn(db, claudeIds);
 
   return sessions.map((s): HostedSession => {
+    const wentOn = s.claudeSessionId ? continued.get(s.claudeSessionId) : undefined;
     const row = s.claudeSessionId ? boardRow.get(s.claudeSessionId) : undefined;
     const ref = s.claudeSessionId ? refs.get(s.claudeSessionId) : undefined;
     const project = (row?.projectId ? projects.get(row.projectId) : undefined) ?? holding(s.cwd);
@@ -333,7 +373,10 @@ export function withBoardFacts(
         ended ?? 0,
         s.promptedAt ?? 0,
       ) || s.createdAt;
-    return {
+    const path = s.claudeSessionId ? (transcriptOf.get(s.claudeSessionId) ?? null) : null;
+    const turn =
+      (sayWords || sayStopped) && !s.archivedAt && rests(s, liveElsewhere) ? lastTurn(path) : null;
+    const record: HostedSession = {
       ...s,
       project,
       claudeTitle: row?.name?.trim() || null,
@@ -372,8 +415,17 @@ export function withBoardFacts(
       selfControl: selfs.get(s.id) ?? null,
       routine: routines.get(s.id) ?? null,
       carryOn: held.get(s.id) ?? null,
+      lastWords: sayWords ? (turn?.words ?? null) : null,
       limitCarryOn: carriesOn(switches[s.id] ?? null, carriedOn),
       long: long.get(s.id) ?? null,
+      handoffAt: s.claudeSessionId ? (handoffs.get(s.claudeSessionId) ?? null) : null,
+      ...(wentOn ? { continuedIn: wentOn } : {}),
     };
+    record.stoppedEarly = sayStopped
+      ? stoppedEarly(record, turn, now, () =>
+          s.claudeSessionId ? sessionAhead(s.claudeSessionId, () => path, { cwd: s.cwd }) : 0,
+        )
+      : null;
+    return record;
   });
 }

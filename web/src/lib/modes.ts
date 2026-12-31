@@ -284,8 +284,10 @@ export const MENUS: {
     stop: 'both',
     interrupt: 'both',
     continue: 'both',
+    keepGoing: 'both',
     // Self-compaction and accepting prompts by themselves: their settings are Advanced mode's.
     compact: 'advanced',
+    startFresh: 'advanced',
     wakeUpNow: 'both',
     cancelWakeUp: 'both',
     // A sleep or an archive the session asked for itself, taken back.

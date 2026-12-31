@@ -171,6 +171,7 @@ const VIAS: readonly SessionSendVia[] = [
   'rename',
   'wake',
   'unarchive',
+  'fresh',
 ];
 /** Those that are no prompt, so never looked for in a transcript. */
 const NO_PROMPT: SessionSendVia[] = ['keys', 'stop', 'archive', 'rename', 'wake', 'unarchive'];
