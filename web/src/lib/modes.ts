@@ -408,6 +408,7 @@ export const MENUS: {
     decline: 'both',
     wake: 'both',
     carryOn: 'both',
+    allow: 'both',
     open: 'both',
     go: 'both',
     read: 'both',
