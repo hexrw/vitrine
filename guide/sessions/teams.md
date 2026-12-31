@@ -31,7 +31,7 @@ In an open session, press the team's name in its bar: it lists the teammates, to
 
 ## Change it
 
-- **Add sessions…** and **New session** are on the team's page. On a phone the page's menu has **New session in it**, and you add a session from its own menu in the Sessions list. **Make lead** and **Take out of team** are in the menu of each session: on that page, and under **Team** in the Sessions list.
+- **Add sessions…** and **New session** are on the team's page. A phone, always in the simple mode, has only **New session in it**, in the page's menu: add sessions that already run on the computer. **Make lead** and **Take out of team** are in the menu of each session: on that page, and under **Team** in the Sessions list.
 - **End team** ends the team and nothing else: its sessions go on, back under their projects. **Bring it back** on its page undoes that.
 - A session you archive stays in its team. When all of them are archived, the heading is gone from the list.
 - To see your sessions under their projects again, turn off **Teams first** in **View**.
