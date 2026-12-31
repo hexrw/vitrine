@@ -11,6 +11,7 @@ import type {
   LongNextRequest,
   LongPauseRequest,
   LongResponse,
+  LongScoreResponse,
 } from '@shared/types';
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, jsonBody } from './client';
@@ -31,6 +32,12 @@ export const lessonVersionsQuery = (id: string, lesson: string) =>
       api<LongLessonVersionsResponse>(path(id, `/lessons/${encodeURIComponent(lesson)}`), {
         signal,
       }),
+  });
+
+export const longScoreQuery = (id: string) =>
+  queryOptions({
+    queryKey: ['session', id, 'long', 'score'],
+    queryFn: ({ signal }) => api<LongScoreResponse>(path(id, '/score'), { signal }),
   });
 
 export const longExportUrl = (id: string): string => path(id, '/export');

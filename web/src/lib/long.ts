@@ -1,16 +1,17 @@
 // A long-living session's memory on its page, as plain data (docs/long-living.md): what a lesson's
 // second line says and which acts it offers.
 import { lessonMoment } from '@shared/long';
-import type { LongItem, LongKeeping, LongLesson } from '@shared/types';
+import type { LongItem, LongKeeping, LongLesson, LongMemory } from '@shared/types';
 import { ago, stamp } from './format';
 import { LONG_MEMORY, LONG_NEXT, longLine } from './glossary-long';
+import { helpedWords } from './long-score';
 import type { MenuEntry } from './row-menu';
 
-export type LessonAction = 'edit' | 'pin' | 'unpin' | 'keep' | 'drop' | 'versions';
+export type LessonAction = 'edit' | 'pin' | 'unpin' | 'keep' | 'drop' | 'suggest' | 'versions';
 
 /** A lesson's menu, in its state. */
 export function lessonMenu(
-  lesson: Pick<LongLesson, 'state' | 'pinned'>,
+  lesson: Pick<LongLesson, 'state' | 'pinned' | 'suggested'>,
 ): MenuEntry<LessonAction>[] {
   const words = LONG_MEMORY.menu;
   const entry = (id: LessonAction, group: MenuEntry['group'] = 'organise') => ({
@@ -24,6 +25,8 @@ export function lessonMenu(
     // Edit keeps it too: the words are the owner's then.
     ...(lesson.state === 'merged' ? [] : [entry('edit')]),
     ...(kept ? [entry(lesson.pinned ? 'unpin' : 'pin')] : []),
+    // Not known to an older server, which would refuse it.
+    ...(kept && lesson.suggested === false ? [entry('suggest')] : []),
     entry('versions'),
     ...(kept || lesson.state === 'candidate' ? [entry('drop', 'danger')] : []),
   ];
@@ -52,10 +55,31 @@ export function lessonFacts(lesson: LongLesson, now: number): string {
     lesson.pinned ? LONG_MEMORY.pinned : lesson.hard ? LONG_MEMORY.hard : null,
     lesson.by === 'owner' ? LONG_MEMORY.yours : null,
     LONG_MEMORY.lastSeen(ago(lesson.seenAt, now)),
+    lesson.state === 'kept' ? helpedWords(lesson.helped) : null,
+    lesson.suggested ? LONG_MEMORY.suggested : null,
     notLoaded(lesson),
   ]
     .filter(Boolean)
     .join(' · ');
+}
+
+/** A notice and its digest are written together; the clocks of two writes may differ by this. */
+const TOGETHER_MS = 60_000;
+
+/** The lessons a daily digest named, as they are now: which it learned, which it offers for all. */
+export function digestLessons(
+  { digests, lessons }: Pick<LongMemory, 'digests' | 'lessons'>,
+  at: number,
+): { lesson: LongLesson; learned: boolean; suggest: boolean }[] {
+  const digest = digests?.find((d) => Math.abs(d.at - at) < TOGETHER_MS);
+  if (!digest) return [];
+  return lessons
+    .map((lesson) => ({
+      lesson,
+      learned: digest.learned.includes(lesson.id),
+      suggest: digest.suggest.includes(lesson.id),
+    }))
+    .filter((x) => x.learned || x.suggest);
 }
 
 // ------------------------------------------------------------------ what is left to do

@@ -1,7 +1,15 @@
 // What a long-living session's page and New session say of its memory (lib/long.ts, lib/long-start.ts).
 import { describe, expect, test } from 'bun:test';
 import type { LongItem, LongKeeping, LongLesson } from '@shared/types';
-import { keepingLine, lessonFacts, lessonMenu, stepFacts, stepMenu, todayLine } from './long';
+import {
+  digestLessons,
+  keepingLine,
+  lessonFacts,
+  lessonMenu,
+  stepFacts,
+  stepMenu,
+  todayLine,
+} from './long';
 import { longRequest, PURPOSE_FROM_PROMPT, purposeOf } from './long-start';
 
 const NOW = Date.UTC(2026, 11, 29, 12);
@@ -35,6 +43,10 @@ describe('a lesson’s menu', () => {
     expect(ids(lesson({ state: 'candidate' }))).toEqual(['keep', 'edit', 'versions', 'drop']);
     expect(ids(lesson({ state: 'dropped' }))).toEqual(['keep', 'edit', 'versions']);
     expect(ids(lesson({ state: 'merged' }))).toEqual(['versions']);
+    // For every session once, and only where the server knows how.
+    const suggested = lesson({ suggested: false });
+    expect(ids(suggested)).toEqual(['edit', 'pin', 'suggest', 'versions', 'drop']);
+    expect(ids(lesson({ suggested: true }))).not.toContain('suggest');
   });
 });
 
@@ -52,6 +64,31 @@ describe('a lesson’s second line', () => {
     expect(lessonFacts(lesson({ state: 'merged', why: 'l9' }), NOW)).toEndWith('merged into l9');
     // A pinned one is the owner's choice, which says more than how often it was seen.
     expect(lessonFacts(lesson({ pinned: true, hard: true }), NOW)).not.toContain('hard rule');
+  });
+});
+
+describe('a daily digest', () => {
+  test('names its lessons as they are now; one of another day, or another server, none', () => {
+    const [a, b, c] = ['a', 'b', 'c'].map((id) => lesson({ id })) as [
+      LongLesson,
+      LongLesson,
+      LongLesson,
+    ];
+    const digests = [{ at: NOW, from: NOW - 1, learned: ['a'], suggest: ['c', 'gone'] }];
+    const memory = { digests, lessons: [a, b, c] };
+    expect(digestLessons(memory, NOW + 5).map((x) => [x.lesson.id, x.learned, x.suggest])).toEqual([
+      ['a', true, false],
+      ['c', false, true],
+    ]);
+    expect(digestLessons(memory, NOW - 86_400_000)).toEqual([]);
+    expect(digestLessons({ lessons: [a] }, NOW)).toEqual([]);
+  });
+
+  test('a lesson says whether it helped', () => {
+    const helped = { before: 5, since: 0, days: 10, verdict: 'helped' } as const;
+    expect(lessonFacts(lesson({ helped, suggested: true }), NOW)).toEndWith(
+      'helped: 5 before, 0 since · suggested for every session',
+    );
   });
 });
 

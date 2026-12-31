@@ -34,6 +34,7 @@ import { ROW_MENU } from '@/lib/glossary-menus';
 import { type LessonAction, lessonFacts, lessonMenu } from '@/lib/long';
 import { cn } from '@/lib/utils';
 import { LongNext } from './long-next';
+import { LongScoreBlock } from './long-score';
 
 /** A row of a group: words, and what can be done with them under or beside them. */
 const ITEM = 'grid min-w-0 gap-1 px-3 py-2.5';
@@ -121,6 +122,7 @@ export function LongBlock({ sessionId }: { sessionId: string }) {
           <Skeleton role="status" aria-label={WORDS.reading} className="h-28 rounded-lg" />
         )}
       </section>
+      {memory && <LongScoreBlock sessionId={sessionId} />}
     </>
   );
 }
