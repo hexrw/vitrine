@@ -562,6 +562,18 @@ export function goOnTeam(db: Db, id: string, now = Date.now()): void {
   });
 }
 
+/** The owner lets it go on; not over a budget that is used, which would pause it again at once. */
+export function ownerGoesOn(db: Db, id: string, now = Date.now()): void {
+  const team = standing(db, id);
+  if (team.pausedBy === 'vitrine') {
+    throw new TeamError(
+      `“${team.name}” used its budget for today: raise it or take it away, and it goes on`,
+      409,
+    );
+  }
+  goOnTeam(db, id, now);
+}
+
 /** The most a team's budget may be for a day, whatever is typed. */
 const BUDGET_MAX = 1000;
 

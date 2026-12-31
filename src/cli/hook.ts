@@ -26,7 +26,9 @@
 //                  and first, on a prompt Vitrine's master agent typed (a master_sends row
 //                  matches its hash within ten minutes, once), that it is the master's and not
 //                  the owner's, and on one carrying the master's first line with no such row,
-//                  that Vitrine has no record of it (src/core/master-sends.ts)
+//                  that Vitrine has no record of it (src/core/master-sends.ts);
+//                  the same of a prompt that a session of its team wrote, and with any prompt what
+//                  waited for it from its team (src/core/team-messages.ts);
 //                  and, when the session has open questions or action items, which they are and how
 //                  to close one the owner settled (src/hooks/settle.ts): only when the open list
 //                  changed, after a compaction or /clear, or 20 of the owner's prompts after;
@@ -92,6 +94,13 @@ import { getSettings } from '../core/settings.ts';
 import { readConfig } from '../core/slot-config.ts';
 import { getSession } from '../core/store.ts';
 import { taskTypeDef } from '../core/task-types.ts';
+import {
+  giveWithPrompt,
+  matchTeamSend,
+  TEAM_CLAIMED_NOTE,
+  TEAM_NOTE,
+  waitingFor,
+} from '../core/team-messages.ts';
 import { teamLine, teamMark, teamRules } from '../core/teams.ts';
 import {
   DAY_MS,
@@ -450,6 +459,10 @@ function masterNews(said: 'master' | 'claimed' | null): string | null {
   return said === 'master' ? MASTER_NOTE : said === 'claimed' ? MASTER_CLAIMED_NOTE : null;
 }
 
+/** The same of a prompt a session of its team wrote (src/server/team-post.ts typed it). */
+const teamSendNews = (said: 'team' | 'claimed'): string =>
+  said === 'team' ? TEAM_NOTE : TEAM_CLAIMED_NOTE;
+
 /**
  * The owner corrected the session (src/hooks/improve.ts): the improvements' word, twice at most,
  * an hour apart. Never for a prompt the master typed, nor in a claude started inside another
@@ -598,6 +611,31 @@ function iconNews(sid: string, moment: { prompt: string } | 'tool' | 'goal'): st
     .get();
   if (chosenIcon(row?.icon)) return null;
   return claim(sid, 'told-icon') ? ICON_NOTE : null;
+}
+
+/** A command of Claude Code's own that ends the conversation it is typed into: nothing goes with it. */
+const ENDS_TALK = /^\s*\/(clear|compact|exit|quit|resume)\b/;
+
+/**
+ * What sessions of its team wrote while this one slept or worked (docs/teams.md): given with a prompt
+ * it gets anyway, so that nothing is woken for it. Never fails the prompt.
+ */
+async function teamWaits(
+  db: Db,
+  text: string,
+  nested: () => Promise<boolean>,
+): Promise<string | null> {
+  const hosted = process.env[TERMINAL_ENV];
+  if (!hosted || ENDS_TALK.test(text)) return null;
+  try {
+    if (waitingFor(db, hosted).length === 0 || teamRules(getSettings(db)).teams === 'off') {
+      return null;
+    }
+    return (await nested()) ? null : giveWithPrompt(db, hosted);
+  } catch (error) {
+    logError('team', error);
+    return null;
+  }
 }
 
 /**
@@ -803,16 +841,23 @@ function announcement(sid: string, classified: string): string | null {
 async function prompt(data: Data): Promise<string | null> {
   const sid = str(data.session_id);
   if (!usableId(sid) || str(data.agent_id)) return null;
+  const hosted = process.env[TERMINAL_ENV] ?? '';
   // Named by a command run in another session: what waits for this one, the owner's answers first,
   // stays for its own next prompt. Only who wrote the prompt is said, in case it is its own.
   if (await hookOfAnother(sid)) {
-    return masterNews(matchSend(open(), str(data.prompt) ?? '', Date.now(), false));
+    const text = str(data.prompt) ?? '';
+    const byTeam = matchTeamSend(open(), hosted, text, Date.now(), false);
+    return byTeam ? teamSendNews(byTeam) : masterNews(matchSend(open(), text, Date.now(), false));
   }
   const nested = nestedCheck(sid);
-  const said = matchSend(open(), str(data.prompt) ?? '', Date.now());
+  const byTeam = matchTeamSend(open(), hosted, str(data.prompt) ?? '', Date.now());
+  // Typed by Vitrine for another session: no more the owner's words than the master's are.
+  const said =
+    matchSend(open(), str(data.prompt) ?? '', Date.now()) ??
+    (byTeam === 'team' ? 'master' : byTeam);
   await quietly('long', () => noteWritten(sid, str(data.prompt) ?? '', said));
   const first = joined(
-    masterNews(said),
+    byTeam ? teamSendNews(byTeam) : masterNews(said),
     answersNews(sid, str(data.prompt) ?? ''),
     pendingAnnouncement(sid),
     todoNews(sid),
@@ -820,6 +865,7 @@ async function prompt(data: Data): Promise<string | null> {
     wakeNews(sid, str(data.prompt) ?? ''),
     selfDropped(sid, str(data.prompt) ?? ''),
     await teamNews(open(), sid, false, nested),
+    await teamWaits(open(), str(data.prompt) ?? '', nested),
     await limitsNews(sid),
     await correctionNews(sid, str(data.prompt) ?? '', said),
     await settleNews(sid, str(data.prompt) ?? '', said),

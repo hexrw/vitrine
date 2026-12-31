@@ -22,7 +22,14 @@ import { CloneError } from '../core/clone.ts';
 import { type Db, storeVersion } from '../core/db.ts';
 import { recordDeviceAction, recordDeviceOpening } from '../core/devices.ts';
 import { LOOPBACK_NAMES } from '../core/host-names.ts';
-import { findHosted, HostedError, hasTerminal, listHosted, toHosted } from '../core/hosted.ts';
+import {
+  findHosted,
+  HostedError,
+  hasTerminal,
+  listHosted,
+  toHosted,
+  withSdkStatus,
+} from '../core/hosted.ts';
 import { boardFactsFiles, withBoardFacts } from '../core/hosted-rows.ts';
 import { forgetDraft } from '../core/kept-drafts.ts';
 import { dropForRemoved } from '../core/lifecycle.ts';
@@ -195,6 +202,7 @@ import type { SelfControl } from './self-control.ts';
 import { selfControlRoutes } from './self-control-routes.ts';
 import { type ServerSlot, slotRoutes } from './slot-routes.ts';
 import { folderRefusal, sdkRefusal, startKind, switchRefusal } from './start-kind.ts';
+import type { TeamPost } from './team-post.ts';
 import { TEAMS_PREFIX, teamRoutes } from './team-routes.ts';
 import { vaultAgentRoutes } from './vault-agent-routes.ts';
 import { VAULT_PREFIX, vaultRoutes } from './vault-routes.ts';
@@ -268,6 +276,8 @@ export interface TerminalBridgeOptions {
   pairing?: Pairing;
   /** The scheduler (src/server/scheduler.ts); the wake-up routes are left out when not given. */
   scheduler?: Scheduler;
+  /** Types the messages of teams: told when the owner wrote one (src/server/team-routes.ts). */
+  teamPost?: Pick<TeamPost, 'press'>;
   /** Carrying on after the Mac slept (src/server/after-sleep.ts); its Carry on route is left out when not given. */
   afterSleep?: Pick<AfterSleep, 'carryOn'>;
   /** Prompts declined while the person was away: the owner's Allow (src/server/away-decline.ts). */
@@ -1151,7 +1161,15 @@ export class TerminalBridge {
     });
 
     // Teams: a team's page, making one, who is in it (src/server/team-routes.ts).
-    teamRoutes(app, db, jsonBody, () => this.#options.hub?.notify());
+    teamRoutes(app, db, jsonBody, {
+      notify: () => this.#options.hub?.notify(),
+      press: () => void this.#options.teamPost?.press().catch((error) => console.error(error)),
+      interrupt: async (ids) => {
+        const works = (await call('list', {}, opts)).map(withSdkStatus);
+        const now = works.filter((s) => ids.includes(s.id) && s.status === 'busy');
+        await Promise.allSettled(now.map((s) => call('send', { id: s.id, data: '\x1b' }, opts)));
+      },
+    });
 
     // Groups inside a project on the Sessions list (src/core/session-groups.ts): made, renamed,
     // ordered, given sessions and removed in the store alone; the daemon knows nothing of them.

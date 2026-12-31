@@ -214,13 +214,23 @@ describe('the prompt it is typed as', () => {
   test('the hook knows it once, by its words, and names one that only claims to be one', () => {
     sessionTells(db, as(tax), 'lead', 'July is missing', DAY, T0);
     const text = typed(lead, T0 + MIN);
-    expect(matchTeamSend(db, text, T0 + 2 * MIN, false)).toBe('team');
-    expect(matchTeamSend(db, text, T0 + 2 * MIN)).toBe('team');
-    expect(matchTeamSend(db, text, T0 + 3 * MIN)).toBe('claimed');
-    expect(matchTeamSend(db, 'July is missing', T0 + 3 * MIN)).toBeNull();
+    expect(matchTeamSend(db, lead.id, text, T0 + 2 * MIN, false)).toBe('team');
+    expect(matchTeamSend(db, lead.id, text, T0 + 2 * MIN)).toBe('team');
+    expect(matchTeamSend(db, lead.id, text, T0 + 3 * MIN)).toBe('claimed');
+    expect(matchTeamSend(db, lead.id, 'July is missing', T0 + 3 * MIN)).toBeNull();
     sessionTells(db, as(docs), 'lead', 'Late', DAY, T0);
     const late = typed(lead, T0 + MIN);
-    expect(matchTeamSend(db, late, T0 + 12 * MIN)).toBe('claimed');
+    expect(matchTeamSend(db, lead.id, late, T0 + 12 * MIN)).toBe('claimed');
+  });
+
+  test('one to all is known in each session that got it, though its words are the same', () => {
+    sessionTells(db, as(lead), 'all', 'The API is frozen', DAY, T0);
+    const [one, two] = [typed(tax, T0 + MIN), typed(docs, T0 + MIN)];
+    expect(one).toBe(two);
+    expect(matchTeamSend(db, tax.id, one, T0 + 2 * MIN)).toBe('team');
+    expect(matchTeamSend(db, docs.id, two, T0 + 2 * MIN)).toBe('team');
+    // Copied by hand into a session it was not written to: no record of that.
+    expect(matchTeamSend(db, lead.id, one, T0 + 2 * MIN)).toBe('claimed');
   });
 });
 

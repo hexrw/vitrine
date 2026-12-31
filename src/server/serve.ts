@@ -734,6 +734,7 @@ export function serve({
     host,
     hub,
     scheduler,
+    teamPost,
     afterSleep,
     awayDecline,
     selfControl,

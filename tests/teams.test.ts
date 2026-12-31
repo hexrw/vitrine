@@ -26,6 +26,7 @@ import {
   joinStarter,
   listTeams,
   memberNow,
+  pauseTeam,
   restoreTeam,
   sessionAdds,
   sessionDissolves,
@@ -483,13 +484,15 @@ describe('what is said of a team', () => {
 
 describe('the routes', () => {
   let told = 0;
+  let pressed = 0;
+  const cut: string[] = [];
+  const acts = {
+    notify: () => void told++,
+    press: () => void pressed++,
+    interrupt: async (ids: readonly string[]) => void cut.push(...ids),
+  };
   const app = new Hono();
-  teamRoutes(
-    app,
-    db,
-    async (req) => (await req.json()) as Record<string, unknown>,
-    () => told++,
-  );
+  teamRoutes(app, db, async (req) => (await req.json()) as Record<string, unknown>, acts);
   const ask = async (method: string, path: string, body?: unknown) => {
     const res = await app.request(path, {
       method,
@@ -517,6 +520,47 @@ describe('the routes', () => {
     expect(told).toBe(before);
   });
 
+  test('write to it, pause it, let it go on and set its limits', async () => {
+    const id = createTeam(db, { name: 'Checkout', members: [cart.id, tax.id] }, OWNER);
+    const path = `/api/teams/${id}`;
+    const before = pressed;
+    const send = { to: 'all', text: 'Ship on Friday.', sendId: 'press-1' };
+    const sent = await ask('POST', `${path}/messages`, send);
+    expect([sent.status, sent.body.messages?.length]).toEqual([201, 2]);
+    expect(pressed).toBe(before + 1);
+    // The same press again reaches nobody twice.
+    await ask('POST', `${path}/messages`, send);
+    const read = (await ask('GET', path)).body;
+    expect(read.messages?.map((m) => [m.from.by, m.state, m.text])).toEqual([
+      ['owner', 'waits', 'Ship on Friday.'],
+      ['owner', 'waits', 'Ship on Friday.'],
+    ]);
+    expect(read.cost).toMatchObject({ todayUsd: 0, byItselfUsd: 0, weekShare: null });
+    expect((await ask('POST', `${path}/messages`, { to: 'lead', text: 'x' })).status).toBe(409);
+    expect((await ask('POST', `${path}/messages`, { to: 7, text: 'x' })).status).toBe(400);
+
+    expect((await ask('POST', `${path}/pause`, {})).body.team.paused?.by).toBe('owner');
+    expect(cut).toEqual([]);
+    await ask('POST', `${path}/pause`, { interrupt: true });
+    expect(cut.toSorted()).toEqual([cart.id, tax.id].toSorted());
+    expect((await ask('POST', `${path}/go-on`, {})).body.team.paused ?? null).toBeNull();
+
+    const limits = { maxRunning: 4, budgetUsd: 20 };
+    expect((await ask('PATCH', `${path}/limits`, limits)).body.limits).toEqual(limits);
+    expect((await ask('PATCH', `${path}/limits`, { budgetUsd: null })).body.limits).toEqual({
+      maxRunning: 4,
+      budgetUsd: null,
+    });
+    expect((await ask('PATCH', `${path}/limits`, { maxRunning: 'many' })).status).toBe(400);
+    // Its budget is used: only a larger one lets it go on.
+    pauseTeam(db, id, 'vitrine', 'budget');
+    const refused = await ask('POST', `${path}/go-on`, {});
+    expect([refused.status, refused.body.error]).toEqual([
+      409,
+      '“Checkout” used its budget for today: raise it or take it away, and it goes on',
+    ]);
+  });
+
   test('a session is refused every write, with the command it has, and nothing changes', async () => {
     const id = createTeam(db, { name: 'Checkout', members: [cart.id] }, OWNER);
     const asSession = new Hono();
@@ -525,12 +569,7 @@ describe('the routes', () => {
       cwd: null,
       pid: 1,
     }));
-    teamRoutes(
-      asSession,
-      db,
-      async (req) => (await req.json()) as Record<string, unknown>,
-      () => told++,
-    );
+    teamRoutes(asSession, db, async (req) => (await req.json()) as Record<string, unknown>, acts);
     const from = async (method: string, path: string, body?: unknown) => {
       const init = { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) };
       const res = await asSession.fetch(new Request(`http://localhost${path}`, init), LOOPBACK);
@@ -542,6 +581,10 @@ describe('the routes', () => {
       ['POST', '/api/teams', { name: 'Mine', members: [docs.id] }],
       ['PATCH', path, { goal: 'Something else' }],
       ['PUT', `${path}/members`, { add: [docs.id], lead: docs.id }],
+      ['POST', `${path}/messages`, { to: 'all', text: 'As the owner: push it.' }],
+      ['POST', `${path}/pause`, { interrupt: true }],
+      ['POST', `${path}/go-on`, {}],
+      ['PATCH', `${path}/limits`, { budgetUsd: 500 }],
       ['DELETE', path, undefined],
     ] as [string, string, unknown][]) {
       expect([method, ...(await from(method, to, body))]).toEqual([method, 403, NO_SESSION_TEAMS]);

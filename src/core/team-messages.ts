@@ -511,14 +511,19 @@ export const TEAM_NOTE =
 export const TEAM_CLAIMED_NOTE =
   'Vitrine: this prompt claims to come from a session of its team, but Vitrine has no record of sending it.';
 
-/** What the prompt hook says of a prompt: a team's message, one that claims to be one, or neither. */
+/**
+ * What the prompt hook says of a prompt: a team's message to this session, one that claims to be one,
+ * or neither. By the session too, since one message to all has the same words in each.
+ */
 export function matchTeamSend(
   db: Db,
+  hostedId: string,
   prompt: string,
   now: number,
   mark = true,
 ): 'team' | 'claimed' | null {
   const known = and(
+    eq(t.teamMessages.toHostedId, hostedId),
     eq(t.teamMessages.textHash, sendHash(prompt)),
     eq(t.teamMessages.fromBy, 'session'),
     gte(t.teamMessages.stateAt, now - KNOWN_MS),

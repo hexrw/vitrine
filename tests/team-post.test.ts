@@ -178,8 +178,8 @@ describe('typing a message', () => {
     expect(text).toEndWith('The rates are in place.');
     expect(states()).toEqual([['typed', null]]);
     // The prompt hook knows it, once.
-    expect(matchTeamSend(db, text ?? '', clock.now)).toBe('team');
-    expect(matchTeamSend(db, text ?? '', clock.now)).toBe('claimed');
+    expect(matchTeamSend(db, lead.id, text ?? '', clock.now)).toBe('team');
+    expect(matchTeamSend(db, lead.id, text ?? '', clock.now)).toBe('claimed');
     await tick();
     expect(daemon.typed).toHaveLength(1);
   });

@@ -258,6 +258,10 @@ export const RELAY_MAY: readonly RelayRow[] = [
       ['PATCH', '/api/teams/:id'],
       ['DELETE', '/api/teams/:id'],
       ['PUT', '/api/teams/:id/members'],
+      ['POST', '/api/teams/:id/messages'],
+      ['POST', '/api/teams/:id/pause'],
+      ['POST', '/api/teams/:id/go-on'],
+      ['PATCH', '/api/teams/:id/limits'],
     ],
   },
   {

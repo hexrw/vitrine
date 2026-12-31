@@ -1,7 +1,8 @@
 // `vitrine team` (docs/teams.md): a session's team in one read, its own word on its work, and what it
 // may change: a team of itself and of sessions it started, no more (src/core/teams.ts holds the
 // rules). The owner, at a shell outside any session, makes and changes any team here as on its page.
-// It writes the store alone; the daemon is only asked what runs. It types into no session.
+// It writes the store alone; the daemon is only asked what runs. It types into no session: what it
+// tells a teammate waits in the store until the server types it (src/server/team-post.ts).
 import { type Db, open } from '../core/db.ts';
 import {
   findHosted,
@@ -15,20 +16,34 @@ import { localUrl } from '../core/paths.ts';
 import { type Sender, senderOf } from '../core/session-sends.ts';
 import { getSettings } from '../core/settings.ts';
 import {
+  ownerTells,
+  reportToLead,
+  sessionTells,
+  type TeamTo,
+  type Told,
+  teamMessagesDay,
+} from '../core/team-messages.ts';
+import {
   changeMembers,
   createTeam,
   dissolveTeam,
   editTeam,
   getTeam,
+  limitsOf,
   listTeams,
   memberNow,
+  ownerGoesOn,
+  pauseTeam,
   sessionAdds,
   sessionDissolves,
+  sessionGoesOn,
   sessionHandsOver,
   sessionLeaves,
   sessionMakes,
+  sessionPauses,
   sessionSays,
   sessionSetsGoal,
+  setLimits,
   TeamError,
   type TeamRules,
   teamRules,
@@ -46,7 +61,9 @@ import { type CommandSpec, die, type Input } from './args.ts';
 import { insideSession } from './common.ts';
 
 const WORDS = ['on', 'blocked', 'done'] as const;
-const ACTS = ['show', 'list', 'new', 'add', 'leave', 'lead', 'goal', 'dissolve', ...WORDS] as const;
+const MAKING = ['show', 'list', 'new', 'add', 'leave', 'lead', 'goal', 'dissolve'] as const;
+const WRITING = ['tell', 'assign', 'pause', 'go-on', 'limits'] as const;
+const ACTS = [...MAKING, ...WRITING, ...WORDS] as const;
 type Act = (typeof ACTS)[number];
 
 /** What one read of a team prints at most. */
@@ -186,6 +203,16 @@ function printList(teams: readonly TeamBrief[], json: boolean): void {
 
 const target = (db: Db, ref: string) => refusing(() => findHosted(db, ref)).id;
 
+/** To whom: the lead, all, or one session by its id. */
+const toWhom = (db: Db, ref: string | undefined, act: string): TeamTo => {
+  if (!ref) die(`team ${act}: to whom? ${act === 'tell' ? 'lead, all, or ' : ''}a session’s id`);
+  return ref === 'lead' || ref === 'all' ? ref : { hostedId: target(db, ref) };
+};
+
+const toldLine = ({ messages }: Told, what: string): string =>
+  `${what} ${messages.map((m) => `“${m.to.title}”`).join(', ')}: Vitrine types it there once that ` +
+  'session is idle, and gives it with its next prompt when it sleeps.';
+
 /** By a Claude Code session: its own team, within what a session may (src/core/teams.ts). */
 async function bySession(
   db: Db,
@@ -196,6 +223,8 @@ async function bySession(
   me: Sender,
 ) {
   const about = given.join(' ').trim();
+  const words = given.slice(1).join(' ').trim();
+  const day = teamMessagesDay(getSettings(db));
   if (input.str('team') !== undefined) {
     die(
       'team: --team names another team, which is the owner’s to change; a session’s commands are about its own',
@@ -216,10 +245,30 @@ async function bySession(
     case 'blocked':
     case 'done': {
       const team = refusing(() => sessionSays(db, me, act, about || null));
+      const place = me.hostedId ? memberNow(db, me.hostedId) : null;
+      // Its lead hears of a blocked and of a done, in the words that stand on the page.
+      const told = place && reportToLead(db, place, place.wordText, day);
       return say(
-        `Said in “${team.name}”: ${WORD_SAYS[act].toLowerCase()}${about ? `: ${about}` : ''}`,
+        `Said in “${team.name}”: ${WORD_SAYS[act].toLowerCase()}${about ? `: ${about}` : ''}${told ? '. Its lead is told.' : ''}`,
       );
     }
+    case 'tell':
+    case 'assign': {
+      if (input.flag('wake')) die(`team ${act}: --wake is the owner’s; what you write waits`, 2);
+      const how = { day, task: act === 'assign', add: input.flag('add') };
+      const told = refusing(() => sessionTells(db, me, toWhom(db, given[0], act), words, how));
+      return say(toldLine(told, act === 'assign' ? 'The task goes to' : 'It goes to'));
+    }
+    case 'pause': {
+      const team = refusing(() => sessionPauses(db, me, about || null));
+      return say(
+        `Paused “${team.name}”: nothing starts by itself in its sessions; what works goes on to its end. vitrine team go-on lifts it.`,
+      );
+    }
+    case 'go-on':
+      return say(`“${refusing(() => sessionGoesOn(db, me)).name}” goes on.`);
+    case 'limits':
+      return die('team limits: how many run and what they spend is the owner’s to say', 2);
     case 'new': {
       const members = input.strs('with').map((ref) => target(db, ref));
       const id = refusing(() =>
@@ -272,6 +321,10 @@ async function bySession(
       );
   }
 }
+
+/** An option's number; null for `none`, undefined when it is not given. */
+const numberOf = (text: string | undefined): number | null | undefined =>
+  text === undefined ? undefined : text === 'none' ? null : Number(text);
 
 /** By the owner at a shell: any team, as on its page. */
 async function byOwner(db: Db, act: Act, given: string[], input: Input, rules: TeamRules) {
@@ -334,6 +387,36 @@ async function byOwner(db: Db, act: Act, given: string[], input: Input, rules: T
         about ? `The goal of “${team.name}” is set.` : `“${team.name}” has no goal now.`,
       );
     }
+    case 'tell':
+    case 'assign': {
+      const team = named();
+      const words = given.slice(1).join(' ').trim();
+      const how = { task: act === 'assign', wake: input.flag('wake') };
+      const told = refusing(() => ownerTells(db, team.id, toWhom(db, given[0], act), words, how));
+      return console.log(toldLine(told, act === 'assign' ? 'The task goes to' : 'It goes to'));
+    }
+    case 'pause': {
+      const team = named();
+      refusing(() => pauseTeam(db, team.id, 'owner', about || null));
+      return console.log(
+        `Paused “${team.name}”: nothing starts by itself in its sessions; what works goes on to its end.`,
+      );
+    }
+    case 'go-on': {
+      const team = named();
+      refusing(() => ownerGoesOn(db, team.id));
+      return console.log(`“${team.name}” goes on.`);
+    }
+    case 'limits': {
+      const team = named();
+      const maxRunning = numberOf(input.str('running'));
+      const budgetUsd = numberOf(input.str('budget'));
+      refusing(() => setLimits(db, team.id, { maxRunning, budgetUsd }));
+      const now = limitsOf(getTeam(db, team.id));
+      const run = now.maxRunning === null ? 'as the setting says' : `${now.maxRunning} at once`;
+      const spend = now.budgetUsd === null ? 'none' : `${now.budgetUsd} dollars a day`;
+      return console.log(`“${team.name}”: started sessions ${run}, budget ${spend}.`);
+    }
     case 'dissolve': {
       const team = named();
       refusing(() => dissolveTeam(db, team.id, 'owner'));
@@ -371,6 +454,13 @@ export const TEAM: CommandSpec[] = [
         'prints everyone in it: what they do now, their task, their own word and the start of what Claude last wrote ' +
         'there. It wakes nobody. Outside a session it lists the teams, and --team shows one.',
       'on, blocked and done say how this session’s own work goes, in one line; it stands on the team’s page at once.',
+      'tell writes to the team’s lead (lead), to everyone in it (all) or, from its lead, to one session; assign gives ' +
+        'one of them its task. Vitrine types it there as a message of this session, never as the owner’s word, once ' +
+        'that session is idle; one that sleeps is not woken and gets it with its next prompt. A blocked and a done ' +
+        'reach the lead by themselves. How much sessions write in an hour and in a day is limited, and the owner is ' +
+        'told when that is reached.',
+      'pause holds whatever would start by itself in the team’s sessions, and go-on lifts that: by the owner, and by ' +
+        'the lead of a team that a session made, which never lifts the owner’s own pause.',
       'A session may make a team (new) of itself, as its lead, and of sessions it started (--with, add); the owner is ' +
         'told and can undo it. It leaves, hands over (lead), changes the goal of or ends (dissolve) only a team that a ' +
         'session made. Being in a team lets no session do anything to another: vitrine session prompt is recorded and ' +
@@ -382,7 +472,7 @@ export const TEAM: CommandSpec[] = [
       {
         name: 'rest',
         count: '*',
-        help: 'the words (on, blocked, done), the name (new), the goal, or session ids (add, lead)',
+        help: 'the words (on, blocked, done, pause), the name (new), the goal, session ids (add, lead), or to whom and then the words (tell, assign)',
       },
     ],
     options: [
@@ -405,6 +495,28 @@ export const TEAM: CommandSpec[] = [
         metavar: 'TEAM',
         help: 'which team, by its id or name (outside a session)',
       },
+      {
+        name: 'add',
+        type: 'boolean',
+        help: 'with assign: behind a task still open there, given once that one is done',
+      },
+      {
+        name: 'wake',
+        type: 'boolean',
+        help: 'with tell and assign, outside a session: wake those that sleep',
+      },
+      {
+        name: 'running',
+        type: 'string',
+        metavar: 'N',
+        help: 'with limits: how many sessions that its sessions started run at once, or none',
+      },
+      {
+        name: 'budget',
+        type: 'string',
+        metavar: 'USD',
+        help: 'with limits: what its sessions spend a day in turns the owner did not start, or none',
+      },
       { name: 'json', type: 'boolean', help: 'with show and list: as JSON' },
     ],
     examples: [
@@ -413,6 +525,8 @@ export const TEAM: CommandSpec[] = [
       'vitrine team on "Moving the totals into one function"',
       'vitrine team blocked "Needs the tax rates for July (q3)"',
       'vitrine team done "Totals are in one function; its test passes"',
+      'vitrine team tell lead "The July rates changed: the totals test needs new numbers"',
+      'vitrine team assign 1a2b3c4d "Write the guide page for coupons"',
     ],
     run: team,
   },

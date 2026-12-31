@@ -7,7 +7,15 @@ import { join } from 'node:path';
 import { open } from '../src/core/db.ts';
 import { getHosted } from '../src/core/hosted.ts';
 import { listInbox } from '../src/core/inbox.ts';
+import { sendHash } from '../src/core/master-sends.ts';
 import { resetSettings, setSettings } from '../src/core/settings.ts';
+import {
+  composeTeam,
+  moveMessage,
+  TEAM_CLAIMED_NOTE,
+  TEAM_NOTE,
+  waitingFor,
+} from '../src/core/team-messages.ts';
 import { listTeams, memberNow, teamView } from '../src/core/teams.ts';
 import type { HostedSession } from '../src/shared/types.ts';
 import { type Daemon, sandbox, startDaemon, until, vitrine } from './sessions-env.ts';
@@ -123,6 +131,61 @@ describe('a session', () => {
     ]);
   });
 
+  const prompted = async (who: Who, prompt: string) =>
+    (await said(who, 'UserPromptSubmit', 'prompt', { prompt })).out;
+
+  test('a blocked reaches its lead with the lead’s next prompt, once, and not one that ends the talk', async () => {
+    const waited = 'this waited for this session from its team';
+    expect(await prompted(lead, '/clear')).not.toContain(waited);
+    const next = await prompted(lead, 'go on');
+    expect(next).toContain(waited);
+    expect(next).toContain('Needs the tax rates for July');
+    expect(await prompted(lead, 'go on')).not.toContain(waited);
+  });
+
+  test('a member writes to its lead, the lead gives a task, and nobody wakes a session', async () => {
+    const told = await as(member, 'team', 'tell', 'lead', 'The July rates are in');
+    expect([told.code, told.out]).toEqual([0, expect.stringContaining('It goes to “cart”')]);
+    const refused = [
+      await as(member, 'team', 'assign', lead.id, 'Do my part'),
+      await as(member, 'team', 'tell', stranger.id, 'Hello'),
+      await as(stranger, 'team', 'tell', 'all', 'Hello'),
+      await as(lead, 'team', 'tell', 'all', 'Now', '--wake'),
+      await as(lead, 'team', 'limits', '--budget', '50'),
+    ];
+    expect(refused.map((r) => r.code)).toEqual(refused.map(() => 2));
+    expect(waitingFor(db).map((m) => [m.toHostedId, m.text])).toEqual([
+      [lead.id, 'The July rates are in'],
+    ]);
+    const task = await as(lead, 'team', 'assign', member.id, 'Write the guide page');
+    expect(task.out).toContain('The task goes to “totals”');
+    expect(await prompted(member, 'go on')).toContain('Write the guide page');
+    expect((await as(lead, 'team')).out).toContain('Write the guide page');
+  });
+
+  test('a prompt a teammate wrote is said to be one, once, and one that only claims it too', async () => {
+    const rows = waitingFor(db, lead.id);
+    const text = composeTeam(db, rows);
+    const now = Date.now();
+    for (const m of rows) {
+      moveMessage(db, m.id, 'waits', 'typed', { typedAt: now, textHash: sendHash(text) }, now);
+    }
+    expect(await prompted(lead, text)).toContain(JSON.stringify(TEAM_NOTE).slice(1, -1));
+    expect(await prompted(lead, text)).toContain(TEAM_CLAIMED_NOTE);
+  });
+
+  test('its lead pauses it and lets it go on, never against the owner; what waits is held', async () => {
+    expect((await as(member, 'team', 'pause')).code).toBe(2);
+    expect((await as(lead, 'team', 'pause', 'Until the rates are right')).code).toBe(0);
+    expect((await as(member, 'team', 'tell', 'lead', 'They are right')).code).toBe(0);
+    expect(await prompted(lead, 'go on')).not.toContain('They are right');
+    expect((await as(lead, 'team', 'go-on')).code).toBe(0);
+    expect(await prompted(lead, 'go on')).toContain('They are right');
+    expect((await owner('team', 'pause', '--team', 'Checkout')).code).toBe(0);
+    expect((await as(lead, 'team', 'go-on')).code).toBe(2);
+    expect((await owner('team', 'go-on', '--team', 'Checkout')).out).toContain('goes on');
+  });
+
   test('may not add what it did not start, name another team, or start into one it names', async () => {
     const refused = [
       await as(lead, 'team', 'add', stranger.id),
@@ -209,6 +272,14 @@ describe('the owner at a shell', () => {
     expect([none.code, none.err]).toEqual([1, expect.stringContaining('“docs” is in no team')]);
     expect(memberNow(db, member.id)?.teamId).toBe(teamOf(lead));
     expect((await owner('team', 'dissolve', '--team', search)).code).toBe(0);
+    const limits = (...given: string[]) => owner('team', 'limits', '--team', 'Checkout', ...given);
+    expect((await limits('--running', '3', '--budget', '20')).out).toContain(
+      'started sessions 3 at once, budget 20 dollars a day',
+    );
+    expect((await limits('--budget', 'none')).out).toContain('3 at once, budget none');
+    expect((await limits('--running', 'many')).err).toContain('a whole number from 1 to 40');
+    const all = await owner('team', 'tell', 'all', 'Ship on Friday', '--team', 'Checkout');
+    expect(all.out).toContain('“cart”, “totals”');
     const word = await owner('team', 'on', 'it');
     expect([word.code, word.err]).toEqual([2, expect.stringContaining('inside its own session')]);
     expect((await owner('team', '--team', 'nope')).code).toBe(1);
