@@ -90,7 +90,8 @@ import { readSessionSpend } from '../core/spend.ts';
 import { mayStartByItself, type PlanAsk } from '../core/start-gate.ts';
 import { tellHeld } from '../core/start-held.ts';
 import { ensureSession, getSession } from '../core/store.ts';
-import { joinStarter, teamRules } from '../core/teams.ts';
+import { startedByTeam } from '../core/team-money.ts';
+import { joinStarter, teamHolds, teamRules } from '../core/teams.ts';
 import { timed } from '../core/timed.ts';
 import { copiedSpendUsd, freshSpend } from '../core/usage-tail.ts';
 import { openWait, resultWords, waitWords, wakeWords } from '../core/wake-when.ts';
@@ -115,6 +116,7 @@ import { storedPlan } from './plan-gate.ts';
 import { RoutineRunner, type RoutineRunnerOptions } from './routine-runner.ts';
 import type { SelfControl } from './self-control.ts';
 import { startKind } from './start-kind.ts';
+import type { TeamPost } from './team-post.ts';
 import { WakeWaits, type WakeWaitsOptions } from './wake-waits.ts';
 
 /** What the scheduler asks of the session daemon: calls every daemon has. */
@@ -180,6 +182,8 @@ export interface SchedulerOptions {
   plan?: PlanAsk;
   /** Long-living sessions going on by themselves (src/server/long/keeper.ts). */
   longKeeper?: Pick<LongKeeper, 'tick'>;
+  /** The messages of teams, and what their sessions spend by themselves (src/server/team-post.ts). */
+  teamPost?: Pick<TeamPost, 'tick'>;
   /** Sessions that asked to sleep or be archived once their turn ends (src/server/self-control.ts). */
   selfControl?: Pick<SelfControl, 'tick'>;
   /**
@@ -275,6 +279,7 @@ export class Scheduler {
   readonly #afterSleep: SchedulerOptions['afterSleep'];
   readonly #longKeeper: SchedulerOptions['longKeeper'];
   readonly #selfControl: SchedulerOptions['selfControl'];
+  readonly #teamPost: SchedulerOptions['teamPost'];
   readonly #limitCarryOn: SchedulerOptions['limitCarryOn'];
   readonly #plan: PlanAsk;
   readonly #everyTick: () => void;
@@ -284,6 +289,7 @@ export class Scheduler {
     this.#afterSleep = options.afterSleep;
     this.#longKeeper = options.longKeeper;
     this.#selfControl = options.selfControl;
+    this.#teamPost = options.teamPost;
     this.#limitCarryOn = options.limitCarryOn;
     this.#plan = options.plan ?? storedPlan(options.db);
     this.#everyTick = options.everyTick ?? (() => {});
@@ -447,6 +453,12 @@ export class Scheduler {
         return false;
       });
       if (kept) this.#notify();
+      // Messages between the sessions of a team: one that was just given its next prompt is busy.
+      const posted = await this.#teamPost?.tick(now, settled).catch((error: unknown) => {
+        console.error(error);
+        return false;
+      });
+      if (posted) this.#notify();
       // The master's check-ins (src/server/master/service.ts): a failure never stops the clock.
       if (this.#checkIns) {
         try {
@@ -697,6 +709,7 @@ export class Scheduler {
     const moving = underWay(this.#db);
     // A long-living session that is paused, or reached a bound, is not woken until that is over.
     const resting = heldWakes(this.#db, now);
+    const pausedTeams = teamHolds(this.#db);
     const settings = getSettings(this.#db);
     const limits = wakeLimits(settings);
     let changed = false;
@@ -719,7 +732,10 @@ export class Scheduler {
     for (const entry of due) {
       if (this.#inflight.has(entry.id)) continue;
       if (entry.sessionId && moving.has(entry.sessionId)) continue;
-      const rests = resting.get(entry.targetId ?? '');
+      const ofTeam = pausedTeams.get(entry.targetId ?? '');
+      const rests =
+        resting.get(entry.targetId ?? '') ??
+        (ofTeam && mayStartByItself('wake', now, this.#plan, ofTeam)?.why);
       if (rests) {
         if (entry.why !== rests) {
           noteWhy(this.#db, entry.id, rests, now);
@@ -1094,7 +1110,9 @@ export class Scheduler {
         : { via: 'start' as const };
       recordSend(this.#db, target, sender, sending, this.#now());
       const rules = teamRules(getSettings(this.#db));
-      joinStarter(this.#db, sender, made.id, start.team ?? null, start.prompt, rules, this.#now());
+      const { team: ask = null, prompt } = start;
+      const team = joinStarter(this.#db, sender, made.id, ask, prompt, rules, this.#now());
+      if (team) startedByTeam(this.#db, team.id, made.id, this.#now());
     }
     return made;
   }

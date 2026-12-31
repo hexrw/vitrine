@@ -40,6 +40,7 @@ export const KEEP_WORDS: Readonly<Record<KeepWhy, string>> = {
   time: 'every step left waits for a time',
   load: 'this machine is under load',
   'plan-share': 'what is left of your plan’s limits is kept for you',
+  'team-paused': 'its team is paused',
   'nothing-left': 'nothing is left to do',
 };
 

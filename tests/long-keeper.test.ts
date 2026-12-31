@@ -35,6 +35,7 @@ import { createWake, getSchedule } from '../src/core/schedule-store.ts';
 import { hostedSessions } from '../src/core/schema.ts';
 import { setSettings } from '../src/core/settings.ts';
 import { ensureSession } from '../src/core/store.ts';
+import { createTeam, goOnTeam, pauseTeam } from '../src/core/teams.ts';
 import { guardFile } from '../src/hooks/long-guard.ts';
 import { AfterSleep } from '../src/server/after-sleep.ts';
 import { LongKeeper } from '../src/server/long/keeper.ts';
@@ -457,6 +458,23 @@ describe('what it waits for', () => {
     settleInbox(db);
     expect(notices('plan-held')[0]?.readAt).not.toBeNull();
     expect(inbox()).toEqual([]);
+  });
+
+  test('its team is paused: it waits without a word to the owner, who paused it', async () => {
+    const s = session();
+    const team = createTeam(
+      db,
+      { name: 'Shop', lead: s.row.id, members: [s.row.id] },
+      { by: 'owner', move: true, most: 12 },
+      T0,
+    );
+    pauseTeam(db, team, 'owner', null, T0);
+    await pass(30 * MINUTE);
+    expect([texts(s), stands(s)]).toEqual([[], ['waiting', 'team-paused']]);
+    expect(inbox()).toEqual([]);
+    goOnTeam(db, team, clock.now);
+    await pass(2 * MINUTE);
+    expect(texts(s)).toHaveLength(1);
   });
 
   test('this machine’s load: told once for all that waits, and no stop', async () => {

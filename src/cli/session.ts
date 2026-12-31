@@ -41,6 +41,7 @@ import {
   type Starter,
   sessionCaps,
   starterOf,
+  teamCap,
 } from '../core/session-cap.ts';
 import { withThreads } from '../core/session-links.ts';
 import { runsInside, senderOf, titleNow } from '../core/session-sends.ts';
@@ -49,6 +50,7 @@ import { getSettings } from '../core/settings.ts';
 import { mayStartByItself, type PlanAsk } from '../core/start-gate.ts';
 import { tellHeld } from '../core/start-held.ts';
 import { ensureSession } from '../core/store.ts';
+import { startedByTeam } from '../core/team-money.ts';
 import {
   addStarted,
   forgetTeammate,
@@ -58,6 +60,7 @@ import {
   TeamError,
   type TeamForNew,
   teamForNew,
+  teamHolds,
   teamRules,
 } from '../core/teams.ts';
 import { newSessionPrompt } from '../core/ticket-start.ts';
@@ -412,9 +415,14 @@ async function mayStart(caps: Caps, wait: boolean, start: HeldStart): Promise<St
   const db = open();
   const starter = starterOf(senderOf(db, { id: '', claudeSessionId: null, title: null }));
   const plan: PlanAsk = starter === 'owner' ? () => null : await readPlan(db);
-  const asked = () => mayStartByItself('session', Date.now(), plan);
+  // A session of a paused team starts nothing either.
+  const caller = starter.startsWith('session:') ? starter.slice('session:'.length) : '';
+  const asked = () => mayStartByItself('session', Date.now(), plan, teamHolds(db).get(caller));
   const what = `a new session a session asked for (${start.title ?? start.cwd})`;
   let hold = asked();
+  if (hold?.why === 'team-paused') {
+    die(`${hold.words}: nothing was started, and nothing is queued. Do the work here.`, 2);
+  }
   if (hold && starter === 'owner') console.error(`${hold.words}: started all the same`);
   else if (hold?.why === 'load') {
     tellHeld(db, hold, what);
@@ -434,7 +442,7 @@ async function mayStart(caps: Caps, wait: boolean, start: HeldStart): Promise<St
   if (hold?.why === 'plan-share') keepStart(db, start, hold.plan);
   if (starter === 'owner' && caps.all === 0) return starter;
   const running = runningNow(db, await daemon(() => call('list', {})));
-  const over = capRefusal(caps, running, starter);
+  const over = capRefusal(caps, running, starter, teamCap(db, running, starter));
   if (over) die(over, 2);
   return starter;
 }
@@ -519,7 +527,7 @@ async function newCommand(input: Input): Promise<void> {
   console.log(`started ${session.id}${pid} in ${session.cwd}`);
   if (starter !== 'owner') {
     const running = runningNow(open(), await daemon(() => call('list', {})));
-    console.log(capLine(caps, running, starter));
+    console.log(capLine(caps, running, starter, teamCap(open(), running, starter)));
   }
   if (joined) console.log(joined);
   if (prompt && prompt !== typed) console.log(`starts on the ticket: ${prompt}`);
@@ -580,6 +588,7 @@ function joinTeam(
   }
   const caller = senderOf(db, { id, claudeSessionId: null, title: null });
   const team = joinStarter(db, caller, id, asked.join, prompt, teamRules(settings));
+  if (team) startedByTeam(db, team.id, id);
   return team && `in the team “${team.name}” with this session: vitrine team`;
 }
 

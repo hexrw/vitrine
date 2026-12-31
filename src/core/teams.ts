@@ -600,6 +600,19 @@ export function setLimits(db: Db, id: string, patch: TeamLimits, now = Date.now(
   });
 }
 
+/** The number given to the team of this session for those its sessions start; null: none is. */
+export function teamCapOf(
+  db: Db,
+  hostedId: string,
+): { name: string; most: number; members: string[] } | null {
+  const place = memberNow(db, hostedId);
+  if (!place) return null;
+  const team = db.select().from(t.teams).where(eq(t.teams.id, place.teamId)).get();
+  if (!team || team.maxRunning === null) return null;
+  const members = membersOf(db, team.id).map((m) => m.hostedId);
+  return { name: team.name, most: team.maxRunning, members };
+}
+
 /** The hosted sessions of paused teams, each with its team's name: nothing starts by itself there. */
 export function teamHolds(db: Db): Map<string, { teamId: string; name: string }> {
   const rows = db

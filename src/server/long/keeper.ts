@@ -82,9 +82,15 @@ import * as t from '../../core/schema.ts';
 import { selfCommand } from '../../core/self-command.ts';
 import { pidAlive, readLive } from '../../core/sessions.ts';
 import { getSettings } from '../../core/settings.ts';
-import { mayStartByItself, type PlanAsk, type StartHold } from '../../core/start-gate.ts';
+import {
+  mayStartByItself,
+  type PausedTeam,
+  type PlanAsk,
+  type StartHold,
+} from '../../core/start-gate.ts';
 import { tellHeld } from '../../core/start-held.ts';
 import { getSession } from '../../core/store.ts';
+import { teamHolds } from '../../core/teams.ts';
 import { endOfTurn, type TurnEnd, transcriptEnd } from '../../core/turn-end.ts';
 import { withLifecycle } from '../../daemon/archive.ts';
 import { DaemonUnavailable } from '../../daemon/client.ts';
@@ -118,10 +124,14 @@ export interface NudgeHeld {
  * null. First the session's own reasons, then the one gate of whatever starts with nobody there; a
  * reason that is not this session's alone belongs in that one.
  */
-export function mayNudge(facts: KeepFacts, plan: PlanAsk): NudgeHeld | null {
+export function mayNudge(
+  facts: KeepFacts,
+  plan: PlanAsk,
+  team: PausedTeam = null,
+): NudgeHeld | null {
   const why = heldBack(facts);
   if (why) return { why, hold: null };
-  const hold = mayStartByItself('nudge', facts.now, plan);
+  const hold = mayStartByItself('nudge', facts.now, plan, team);
   return hold && { why: hold.why, hold };
 }
 
@@ -682,7 +692,7 @@ export class LongKeeper {
     // Nothing is typed on the way of a session that starts another: one prompt a tick for all.
     const types = verdict.do === 'nudge' || verdict.do === 'check-in' || verdict.do === 'compact';
     if (types && typed) return { changed: false, typed: false };
-    const held = types ? mayNudge(f, this.#plan) : null;
+    const held = types ? mayNudge(f, this.#plan, teamHolds(db).get(seen.row.id)) : null;
     if (held) {
       const changed = setWord(db, memory, 'waiting', held.why, now);
       if (held.hold) this.#tellHeld(seen, held.hold, changed, now);
@@ -735,7 +745,7 @@ export class LongKeeper {
       tellHeld(db, hold, `the long-living session ${title}`);
       return;
     }
-    if (!changed) return;
+    if (!changed || hold.why === 'team-paused') return;
     const { until } = hold;
     try {
       raiseNotification(
@@ -955,7 +965,7 @@ export class LongKeeper {
       model: null,
     });
     if (!f.session.running || end.error !== null || !warm || state >= (f.endedAt ?? 0)) return;
-    if (mayNudge(f, this.#plan) === null)
+    if (mayNudge(f, this.#plan, teamHolds(db).get(row.id)) === null)
       this.#type(seen, 'last-word', lastWordText(words), now, { item: null });
   }
 

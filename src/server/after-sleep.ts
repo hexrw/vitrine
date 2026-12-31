@@ -57,6 +57,7 @@ import { getSettings } from '../core/settings.ts';
 import { mayStartByItself, type PlanAsk } from '../core/start-gate.ts';
 import { tellHeld } from '../core/start-held.ts';
 import { getSession } from '../core/store.ts';
+import { teamHolds } from '../core/teams.ts';
 import { withLifecycle } from '../daemon/archive.ts';
 import { DaemonUnavailable } from '../daemon/client.ts';
 import { clockText } from '../shared/time-format.ts';
@@ -213,9 +214,13 @@ export class AfterSleep {
     const gate = mayStartByItself('carry-on', now, this.#plan);
     // The plan's kept share waits as a limit that is hit does.
     const kept = gate?.why === 'plan-share';
+    const paused = teamHolds(this.#db);
     for (const { row, stop } of found) {
       const view = facts.get(row.id) ?? byId.get(row.id);
       if (view?.state !== 'running') continue;
+      // Its team is paused: it is looked at again once that is over.
+      if (paused.has(row.id) && mayStartByItself('carry-on', now, this.#plan, paused.get(row.id)))
+        continue;
       const status = view.status && view.status !== 'ended' ? view.status : null;
       let draft: boolean | null = null;
       if (status === 'idle') {

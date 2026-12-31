@@ -10,7 +10,12 @@ import type { AppSettings, PlanHeld, PlanLimitWindow } from '../shared/types.ts'
 import type { StartKind } from './start-gate.ts';
 
 /** What asks nothing of the plan. The reviewer has a hold of its own after a limit warning. */
-const PLAN_FREE: ReadonlySet<StartKind> = new Set<StartKind>(['script', 'review', 'slot']);
+const PLAN_FREE: ReadonlySet<StartKind> = new Set<StartKind>([
+  'script',
+  'review',
+  'slot',
+  'team-owner',
+]);
 
 /** The default of planKeepFrom. */
 export const KEEP_FROM = 85;

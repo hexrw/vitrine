@@ -473,11 +473,67 @@ export function updateRun(db: Db, id: string, patch: Partial<Omit<RunRow, 'id'>>
 /** A long-living session's nudges: they count in its own budget (src/core/long/keep-store.ts). */
 export const LONG_KIND = 'long';
 
-/** The runs of scheduled work, a long-living session's nudges left out. */
+/** A teammate's message: it counts in its team's budget (src/server/team-post.ts). */
+export const TEAM_KIND = 'team';
+
+/**
+ * Writes the entry of something Vitrine types by itself, whose run is counted in a budget of its own;
+ * null when this one was written before.
+ */
+export function createTyped(
+  db: Db,
+  e: {
+    id: string;
+    kind: typeof LONG_KIND | typeof TEAM_KIND;
+    payload: Record<string, unknown>;
+    hostedId: string;
+    sessionId: string | null;
+    note: string;
+  },
+  now: number,
+): ScheduleRow | null {
+  const row = {
+    id: e.id,
+    kind: e.kind,
+    action: 'wake',
+    payload: JSON.stringify(e.payload),
+    targetKind: 'hosted',
+    targetId: e.hostedId,
+    sessionId: e.sessionId,
+    ruleKind: 'once',
+    rule: String(now),
+    tz: null,
+    followMacTz: 0,
+    nextAt: null,
+    lastAt: null,
+    state: 'active',
+    why: null,
+    missed: 'skip',
+    lateMs: 0,
+    note: e.note.slice(0, 300),
+    chain: 0,
+    condition: null,
+    machine: '',
+    createdBy: 'vitrine',
+    createdByRef: null,
+    createdVia: 'api',
+    createdAt: now,
+    updatedAt: now,
+    cancelledAt: null,
+    cancelledBy: null,
+  } satisfies ScheduleRow;
+  const done = db.insert(t.schedules).values(row).onConflictDoNothing().run();
+  return done.changes > 0 ? row : null;
+}
+
+/** The runs of scheduled work, a long-living session's nudges and a team's messages left out. */
 const scheduled = (db: Db) =>
   notInArray(
     t.scheduleRuns.scheduleId,
-    db.select({ id: t.schedules.id }).from(t.schedules).where(eq(t.schedules.kind, LONG_KIND)),
+    db
+      .select({ id: t.schedules.id })
+      .from(t.schedules)
+      .where(inArray(t.schedules.kind, [LONG_KIND, TEAM_KIND])),
   );
 
 /** Delivered runs the owner has not touched since: their spend still counts. */

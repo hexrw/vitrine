@@ -107,6 +107,7 @@ import { folderProblem } from '../core/start.ts';
 import { mayStartByItself, type PlanAsk } from '../core/start-gate.ts';
 import { tellHeld } from '../core/start-held.ts';
 import { getSession } from '../core/store.ts';
+import { teamHolds } from '../core/teams.ts';
 import { withLifecycle } from '../daemon/archive.ts';
 import { DaemonUnavailable } from '../daemon/client.ts';
 import { defaultsRefusal, startOptionsRefusal } from '../daemon/protocol.ts';
@@ -406,9 +407,10 @@ export class RoutineRunner {
       }
       const behind = p.trigger === 'schedule' && now - dueAt > entry.lateMs;
       // A run that was held did not miss its time: it runs once it may, whatever `missed` says. One
-      // this machine's load held did when the clock stopped meanwhile.
+      // this machine's load, or its session's paused team, held did when the clock stopped meanwhile.
       const kept = p.kept === true;
-      const waited = kept || (entry.why === 'load' && !gapSince(this.#db, dueAt));
+      const held = entry.why === 'load' || entry.why === 'team-paused';
+      const waited = kept || (held && !gapSince(this.#db, dueAt));
       const late = behind && !waited;
       const gap = late ? gapAround(this.#db, dueAt) : null;
       const lateWhy = late
@@ -471,14 +473,22 @@ export class RoutineRunner {
       const gate =
         p.trigger === 'now'
           ? null
-          : mayStartByItself(r.action === 'run' ? 'script' : 'routine', now, this.#plan);
+          : mayStartByItself(
+              r.action === 'run' ? 'script' : 'routine',
+              now,
+              this.#plan,
+              // One that types into a session of a paused team waits with it.
+              r.sessionMode === 'continued' && r.continueHostedId
+                ? teamHolds(this.#db).get(r.continueHostedId)
+                : null,
+            );
       if (gate) {
         if (entry.why !== gate.why) {
           noteWhy(this.#db, entry.id, gate.why, now);
           changed = true;
         }
         if (gate.why === 'load') tellHeld(this.#db, gate, `the routine ${r.name}`);
-        else if (!kept) this.#keepBack(entry, r, gate.plan, now);
+        else if (gate.why === 'plan-share' && !kept) this.#keepBack(entry, r, gate.plan, now);
         continue;
       }
       const refused =

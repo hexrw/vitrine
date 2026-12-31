@@ -126,6 +126,7 @@ import { SdkSessions } from './sdk-sessions.ts';
 import { SelfControl } from './self-control.ts';
 import { ServerSlot } from './slot-routes.ts';
 import { ownNames } from './system-routes.ts';
+import { TeamPost } from './team-post.ts';
 import { type BridgeSocket, TerminalBridge } from './terminals.ts';
 import { Unanswered } from './unanswered.ts';
 import { WORKTREES_PATH } from './worktree-routes.ts';
@@ -567,6 +568,14 @@ export function serve({
     power: () => power.read(),
     guarded: guardInstalled,
   });
+  // What the sessions of a team and their owner write to one another, on the same tick, and at once
+  // after the owner's press (docs/teams.md).
+  const teamPost = new TeamPost({
+    db,
+    notify: (ids) => hub.notify(ids),
+    index: (sid, cwd) => void indexer.request(sid, cwd),
+    plan,
+  });
   const scheduler: Scheduler = new Scheduler({
     db,
     notify: (ids) => hub.notify(ids),
@@ -574,6 +583,7 @@ export function serve({
     afterSleep,
     longKeeper,
     selfControl,
+    teamPost,
     plan,
     limitCarryOn: new LimitCarryOn({
       db,
@@ -1100,6 +1110,7 @@ export function serve({
       await scheduler.stop();
       await afterSleep.settle();
       await longKeeper.settle();
+      await teamPost.settle();
       inbox.stop();
       unanswered.stop();
       awayDecline.stop();

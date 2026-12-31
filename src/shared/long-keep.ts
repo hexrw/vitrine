@@ -36,6 +36,7 @@ export type KeepWhy =
   // the shared gate (src/core/start-gate.ts)
   | 'load'
   | 'plan-share'
+  | 'team-paused'
   // nothing to go on with
   | 'nothing-left';
 
