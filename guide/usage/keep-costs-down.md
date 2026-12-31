@@ -12,7 +12,7 @@ Claude reads the whole conversation again at every turn. While the session's pro
 
 1. Start a new session for a new task. A short conversation is a cheap one.
 2. Answer while the cache is warm. The ring on a session's row turns orange in the last ten minutes. In Advanced mode, order the list by **Cache: soonest to expire**.
-3. Compact a long session you mean to go on with, while its cache is still alive: **Compact** in its menu (Advanced mode). Sessions do it by themselves too ([Compaction and handoffs](../sessions/compaction-and-handoffs.md)).
+3. Compact a long session you mean to go on with, while its cache is still alive: **Compact** in its menu (Advanced mode). Sessions do it by themselves too ([Compaction and handoffs](../sessions/compaction-and-handoffs.md)). Or let a new session [start fresh from its handoff](../sessions/compaction-and-handoffs.md#start-fresh-from-the-handoff).
 4. Think before a costly send. When Vitrine asks **Send with the cache expired?**, the choice is **Compact first**, **Send anyway** or **Back**. An answer that can wait goes free of that with **Send with the next prompt**.
 5. Ask instead of prompting. A question with **Ask** makes the conversation no longer ([Ask a session](../sessions/ask-a-session.md)).
 6. Choose a smaller model for simple work: **Model** in **New session**. **New sessions: effort** in **Settings**, **Sessions** sets how much Claude thinks.

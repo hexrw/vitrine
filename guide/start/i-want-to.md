@@ -35,6 +35,8 @@ keywords: [i want to, how do i, how to, index, contents, table of contents, ever
 - take back a prompt: [Go back](../sessions/rewind-a-session.md)
 - ask something without disturbing it: [Ask a session](../sessions/ask-a-session.md)
 - shorten a long one: [Compaction and handoffs](../sessions/compaction-and-handoffs.md)
+- let a new session take over a long one: [Start fresh](../sessions/compaction-and-handoffs.md#start-fresh-from-the-handoff)
+- see what fills its context: [What fills it](../sessions/compaction-and-handoffs.md#see-what-fills-the-context)
 - stop one, or wake it: [Sleep and wake](../sessions/sleep-and-wake.md)
 - rename it, change its icon: [Rename a session](../sessions/name-and-icon.md)
 - put a finished one away: [Archive and bring back](../sessions/archive-and-bring-back.md)
