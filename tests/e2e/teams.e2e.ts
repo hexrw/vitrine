@@ -240,6 +240,8 @@ async function runAs(s: Awaited<ReturnType<typeof setup>>, hostedId: string, arg
 test('a task given on the page, its report to the lead, the team paused and let go on', async ({
   page,
 }) => {
+  // What became of a message shows with the page's next read, up to ten seconds later.
+  test.setTimeout(120_000);
   await page.setViewportSize({ width: 1440, height: 900 });
   const s = await setup(page);
   try {
