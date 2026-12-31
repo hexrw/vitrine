@@ -437,42 +437,31 @@ export function groupEntries(groups: GroupChoices | undefined): MenuEntry<GroupA
   ];
 }
 
-type TeamAction = 'addToTeam' | 'newTeam' | 'makeLead' | 'leaveTeam';
+type TeamAction = 'team' | 'addToTeam' | 'newTeam' | 'makeLead' | 'leaveTeam';
 
 /**
- * Teams, for one row or several (docs/teams.md): Add to team, a submenu of the teams they may go to
- * and New team…; for one in a team, Make lead unless it leads, and Take out of team. Both of these
- * on their own: the simple mode, which makes no teams, still gets a session out of one. What is
- * archived does no work, so it goes into none and leads none.
+ * Teams, for one row or several (docs/teams.md), in one submenu as the groups are, since the menu is
+ * near the window's height: the teams they may go to and New team…; for one in a team, Make lead
+ * unless it leads, and Take out of team. The simple mode, which makes no teams, has the last alone.
+ * What is archived does no work, so it goes into none and leads none.
  */
 export function teamEntries(
   teams: TeamChoices | undefined,
   archived = false,
 ): MenuEntry<TeamAction>[] {
   if (!teams) return [];
-  const entries: (MenuEntry<TeamAction> | null)[] = [
-    archived
-      ? null
-      : {
-          id: 'addToTeam',
-          label: TEAM.addTo,
-          group: 'organise',
-          sub: [
-            ...teams.to.map(
-              (t): MenuEntry<TeamAction> => ({
-                id: 'addToTeam',
-                arg: t.id,
-                label: t.name,
-                group: 'organise',
-              }),
-            ),
-            { id: 'newTeam', label: TEAM.newTeam, group: 'organise' },
-          ],
-        },
-    teams.canLead && !archived ? { id: 'makeLead', label: TEAM.makeLead, group: 'organise' } : null,
-    teams.inTeam ? { id: 'leaveTeam', label: TEAM.takeOut, group: 'organise' } : null,
-  ];
-  return entries.filter((e): e is MenuEntry<TeamAction> => e !== null);
+  const sub: MenuEntry<TeamAction>[] = [];
+  if (!archived) {
+    for (const t of teams.to) {
+      sub.push({ id: 'addToTeam', arg: t.id, label: t.name, group: 'organise' });
+    }
+    sub.push({ id: 'newTeam', label: TEAM.newTeam, group: 'organise' });
+    if (teams.canLead) sub.push({ id: 'makeLead', label: TEAM.makeLead, group: 'organise' });
+  }
+  if (teams.inTeam) sub.push({ id: 'leaveTeam', label: TEAM.takeOut, group: 'organise' });
+  if (sub.length === 0) return [];
+  const label = teams.inTeam ? TEAM.team : TEAM.addTo;
+  return [{ id: 'team', label, group: 'organise', sub }];
 }
 
 /**
@@ -869,9 +858,9 @@ export function choiceMenu(
       : null,
     ...groupEntries(ctx.groups),
     // A lead is one session: Make lead is a single row's.
-    ...teamEntries(ctx.teams, live.length === 0).filter(
-      (e): e is MenuEntry<Exclude<TeamAction, 'makeLead'>> => e.id !== 'makeLead',
-    ),
+    ...(teamEntries(ctx.teams && { ...ctx.teams, canLead: false }, live.length === 0) as MenuEntry<
+      Exclude<TeamAction, 'makeLead'>
+    >[]),
     {
       id: 'leaveOut',
       label: LIFECYCLE.unchooseRow,

@@ -36,12 +36,13 @@ export function lineClass({
 }
 
 /** What a second line says: what waits on the owner, what failed, or a plain fact. */
-export type LineTone = 'plain' | 'waiting' | 'failed';
+export type LineTone = 'plain' | 'waiting' | 'failed' | 'blocked';
 
 const TONE: Record<LineTone, string> = {
   plain: 'text-muted-foreground',
   waiting: 'text-waiting-ink',
   failed: 'text-destructive',
+  blocked: 'text-foreground',
 };
 
 const SECOND = 'col-start-2 col-end-4 truncate';

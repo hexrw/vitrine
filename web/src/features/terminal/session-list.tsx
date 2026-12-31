@@ -102,7 +102,6 @@ import {
   type TeamHead,
   teamChoices,
   teamKey,
-  teamMark,
   teamOfTarget,
 } from '@/lib/team';
 import {
@@ -126,6 +125,7 @@ import {
 } from '@/lib/threads';
 import { cn } from '@/lib/utils';
 import { pullRequestSentence } from '@/lib/work-status';
+import { TeamIcon } from '../team/team-icon';
 import { ComputerGroup } from './computer-group';
 import { useRemindAt } from './context-meter';
 import { RenameField } from './rename-field';
@@ -854,7 +854,7 @@ function GroupHeading({
 }
 
 /**
- * A team's heading (docs/teams.md): its mark and its name, how many of its sessions run and, in a
+ * A team's heading (docs/teams.md): its mark and its name, how many of its sessions work and, in a
  * word, how many say they are blocked; it folds as a project's does. Its + starts a session in the
  * team, its menu opens its page, renames it and ends it. A row dropped on it goes in.
  */
@@ -884,7 +884,7 @@ function TeamHeading({
   droppable: boolean;
 }) {
   const place = useDroppable({ id: `loose:${group.key}`, disabled: !droppable });
-  const { brief, shown, running, blocked } = team;
+  const { brief, shown, working, blocked } = team;
   const heading = useRef<HTMLButtonElement>(null);
   const button =
     'size-6 shrink-0 text-muted-foreground opacity-0 hover:text-foreground focus-visible:opacity-100 group-hover/heading:opacity-100 data-[state=open]:opacity-100 max-md:opacity-100 pointer-coarse:size-11 pointer-coarse:opacity-100';
@@ -922,14 +922,11 @@ function TeamHeading({
             onClick={onToggle}
             className={HEADING}
           >
-            <IconMark {...teamMark(brief)} size="line" />
+            <TeamIcon team={brief} />
             <span className="min-w-0 truncate font-semibold">{brief.name}</span>
-            <span
-              className="shrink-0 tabular-nums"
-              title={shown > 0 ? TEAM.runningOf(running, shown) : undefined}
-            >
+            <span className="shrink-0 tabular-nums">
               <span className="sr-only">, </span>
-              {TEAM.running(running, shown)}
+              {TEAM.working(working, shown)}
             </span>
             <ChevronRight
               aria-hidden="true"

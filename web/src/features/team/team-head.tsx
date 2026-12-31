@@ -96,11 +96,7 @@ export function TeamHead({
           data-team-facts=""
           className="flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground text-xs"
         >
-          {head && (
-            <span title={TEAM.runningOf(head.running, head.shown)}>
-              {TEAM.running(head.running, head.shown)}
-            </span>
-          )}
+          {head && <span>{TEAM.working(head.working, head.shown)}</span>}
           {head && head.blocked > 0 && <span>{TEAM.blocked(head.blocked)}</span>}
           <span>{madeWords(team)}</span>
         </p>
@@ -197,7 +193,7 @@ function Goal({ goal, onSave }: { goal: string | null; onSave: (goal: string | n
           }
         }}
       />
-      <div className="flex gap-2">
+      <div className="mb-2 flex gap-2">
         <Button type="submit" size="sm" className="pointer-coarse:h-11">
           {TEAM_PAGE.save}
         </Button>

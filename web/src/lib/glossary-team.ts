@@ -14,13 +14,11 @@ export const TEAM = {
 
   // ------------------------------------------------ the list
   menuFor: (name: string) => `Team ${name}`,
-  /** On a team's heading: how many of its sessions run, and how many say they are blocked. */
-  running: (n: number, of: number) => {
+  /** On a team's heading: how many of its sessions work now, and how many say they are blocked. */
+  working: (n: number, of: number) => {
     if (of === 0) return 'no sessions';
-    return n === 0 ? 'none running' : `${n} running`;
+    return n === 0 ? sessions(of) : `${n} of ${of} working`;
   },
-  /** The same whole, on hover. */
-  runningOf: (n: number, of: number) => `${n} of ${sessions(of)} running`,
   blocked: (n: number) => `${n} blocked`,
   /** The rows in none, under the teams when the list is not grouped otherwise. */
   rest: 'In no team',
@@ -100,8 +98,8 @@ export const TEAM = {
   /** Who it starts with: one session leads it, of several the owner says which. */
   newOf: (n: number, title: string) =>
     n === 1
-      ? `With “${title}” in it, as its lead.`
-      : `With ${sessions(n)} in it. Make lead in a session’s menu says which leads.`,
+      ? `“${title}” starts in it, as its lead.`
+      : `${sessions(n)} start in it. Make lead in a session’s menu says which leads.`,
   name: 'Name',
   goal: 'Goal',
   goalHint: 'What the team should get done. Optional.',
@@ -126,7 +124,7 @@ export const TEAM_PAGE = {
   madeByMaster: 'Made by the master',
   madeBySession: (title: string | null) => (title ? `Made by ${title}` : 'Made by a session'),
   /** The sections, what wants a look first. */
-  waits: 'Waits on you',
+  waits: 'Needs you',
   blocked: 'Blocked',
   others: 'The others',
   members: 'Sessions',
@@ -135,6 +133,7 @@ export const TEAM_PAGE = {
   /** Where teams are not arranged (the simple mode). */
   emptyNew: 'No sessions in it yet. Start a new one in it.',
   add: 'Add sessions…',
+  newSession: 'New session',
   addTitle: (name: string) => `Add sessions to ${name}`,
   addAbout: 'A session is in one team at a time: one from another team leaves it.',
   addFind: 'Find a session',
@@ -143,10 +142,10 @@ export const TEAM_PAGE = {
   addChosen: (n: number) => (n === 0 ? 'Add' : `Add ${n}`),
   addFull: (most: number) => `A team has ${most} sessions at most (Settings, Sessions: Teams).`,
   inTeam: (name: string) => `in ${name}`,
-  menuOf: (title: string) => `What to do with ${title} in the team`,
+  menuOf: (title: string) => `Actions for ${title}`,
   /** A member's lines. */
   task: 'Task',
-  /** Its own word on it: On it, Blocked, Done, with what it added. */
+  /** Before its own word on it, when it added nothing: On it, Done. */
   says: 'Says',
   lastWords: 'Last wrote',
   gone: 'Its session is no longer in the list',

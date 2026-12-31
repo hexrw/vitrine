@@ -69,9 +69,9 @@ export const BAR_ENTRIES: readonly BarEntry[] = [
   { place: 'more', path: null, count: null },
 ];
 
-/** The entry the page in view belongs to: a session's pages are under Sessions, the rest More. */
+/** The entry the page in view belongs to: a session's and a team's are under Sessions, the rest More. */
 export function barPlace(pathname: string): BarPlace {
-  if (pathname === '/' || /^\/(sessions|terminals|s)(\/|$)/.test(pathname)) return 'sessions';
+  if (pathname === '/' || /^\/(sessions|terminals|s|team)(\/|$)/.test(pathname)) return 'sessions';
   if (/^\/todo(\/|$)/.test(pathname)) return 'todo';
   if (/^\/inbox(\/|$)/.test(pathname)) return 'inbox';
   return 'more';

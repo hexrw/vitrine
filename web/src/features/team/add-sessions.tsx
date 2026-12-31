@@ -15,6 +15,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { cardTint } from '@/features/terminal/session-card';
 import { useReturnFocus } from '@/hooks/use-return-focus';
 import { TEAM_PAGE } from '@/lib/glossary-team';
 import { hostedTitle } from '@/lib/hosted';
@@ -101,7 +102,17 @@ export function AddSessions({
                       htmlFor={`${id}-${s.id}`}
                       className="flex min-w-0 flex-1 items-center gap-2 self-stretch text-sm"
                     >
-                      <IconMark {...sessionMark(s, hostedTitle(s))} size="line" />
+                      <span
+                        data-session-icon=""
+                        style={cardTint(sessionMark(s, hostedTitle(s)))}
+                        className="grid shrink-0 place-items-center text-(--session-tint)"
+                      >
+                        <IconMark
+                          {...sessionMark(s, hostedTitle(s))}
+                          size="line"
+                          className="size-(--session-icon)"
+                        />
+                      </span>
                       <span className="min-w-0 flex-1 truncate">{hostedTitle(s)}</span>
                       <span className="max-w-[40%] shrink-0 truncate text-muted-foreground text-xs">
                         {placeOf(s)}

@@ -4,7 +4,6 @@
 import type { HostedSession, TeamBrief } from '@shared/types';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { Users } from 'lucide-react';
-import { IconMark } from '@/components/icon-mark';
 import { SheetEntries } from '@/components/sheet-menu';
 import { Button } from '@/components/ui/button';
 import {
@@ -18,8 +17,9 @@ import {
 import { TEAM } from '@/lib/glossary-team';
 import { hostedLook, hostedTitle } from '@/lib/hosted';
 import type { MenuEntry } from '@/lib/row-menu';
-import { blockedWords, chipWords, isLead, teamHead, teamMark, teammates } from '@/lib/team';
+import { blockedWords, chipWords, isLead, teamHead, teammates } from '@/lib/team';
 import { stateOf } from '@/lib/terminal-list';
+import { TeamIcon } from '../team/team-icon';
 import { StateMark } from './state-mark';
 import { TOUCH_ITEM } from './touch';
 
@@ -31,10 +31,10 @@ interface TeamProps {
   teams: readonly TeamBrief[] | undefined;
 }
 
-/** "3 running, 1 blocked", over the teammates. */
+/** "3 of 4 working, 1 blocked", over the teammates. */
 function countWords(brief: TeamBrief, members: readonly HostedSession[]): string {
-  const { running, shown, blocked } = teamHead(brief, members);
-  return [TEAM.running(running, shown), blocked > 0 ? TEAM.blocked(blocked) : null]
+  const { working, shown, blocked } = teamHead(brief, members);
+  return [TEAM.working(working, shown), blocked > 0 ? TEAM.blocked(blocked) : null]
     .filter((w) => w !== null)
     .join(', ');
 }
@@ -55,7 +55,7 @@ export function TeamMark({ session, sessions, teams }: TeamProps) {
           title={brief.goal ? `${words}\n${brief.goal}` : words}
           className="min-w-0 shrink-0 px-2 text-muted-foreground pointer-coarse:h-11 max-sm:hidden"
         >
-          <IconMark {...teamMark(brief)} size="line" />
+          <TeamIcon team={brief} />
           <span className="max-w-40 truncate @max-3xl/pane:hidden">{words}</span>
         </Button>
       </DropdownMenuTrigger>
@@ -74,7 +74,7 @@ export function TeamMark({ session, sessions, teams }: TeamProps) {
               data-teammate={s.id}
               aria-current={s.id === session.id ? 'page' : undefined}
               title={blockedWords(s) ?? undefined}
-              className="aria-[current]:bg-fill"
+              className="text-foreground no-underline aria-[current]:bg-fill"
             >
               <StateMark state={stateOf(s)} label={hostedLook(s).label} />
               <span className="min-w-0 flex-1 truncate">{hostedTitle(s)}</span>
@@ -90,7 +90,7 @@ export function TeamMark({ session, sessions, teams }: TeamProps) {
         ))}
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild className={TOUCH_ITEM}>
-          <Link to="/team/$id" params={{ id: brief.id }}>
+          <Link to="/team/$id" params={{ id: brief.id }} className="text-foreground no-underline">
             <Users aria-hidden="true" />
             {TEAM.open}
           </Link>

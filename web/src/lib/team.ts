@@ -13,7 +13,7 @@ import { TEAM } from './glossary-team';
 import type { MarkOf } from './icons';
 import { isArchived } from './lifecycle';
 import type { NewSessionSeed } from './new-session';
-import type { TerminalGroup } from './terminal-list';
+import { stateOf, type TerminalGroup } from './terminal-list';
 
 const PREFIX = 'team:';
 
@@ -37,8 +37,8 @@ export interface TeamHead {
   brief: TeamBrief;
   /** Its sessions the list lets through, wherever they stand. */
   shown: number;
-  /** Of them, those that run here, and those that say they are blocked. */
-  running: number;
+  /** Of them, those at work now, and those that say they are blocked. */
+  working: number;
   blocked: number;
 }
 
@@ -62,7 +62,7 @@ export const leadFirst = (sessions: readonly HostedSession[]): HostedSession[] =
 export const teamHead = (brief: TeamBrief, shown: readonly HostedSession[]): TeamHead => ({
   brief,
   shown: shown.length,
-  running: shown.filter((s) => s.state === 'running').length,
+  working: shown.filter((s) => stateOf(s) === 'working').length,
   blocked: shown.filter(isBlocked).length,
 });
 

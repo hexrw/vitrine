@@ -151,7 +151,7 @@ describe('secondLine: only a session with something to say has one', () => {
 
   test('a member of a team that is blocked says so whatever it does, but what it asks comes first', () => {
     const team = { id: 't', role: 'member', word: 'blocked', said: 'no sandbox key' } as const;
-    const said = { text: 'Blocked: no sandbox key', tone: 'plain' } as const;
+    const said = { text: 'Blocked: no sandbox key', tone: 'blocked' } as const;
     const at = (over: Partial<HostedSession>) => {
       const s = hosted({ team, ...over });
       return secondLine(s, rowLine(s, null, true, NOW), NOW);

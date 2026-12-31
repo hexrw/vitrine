@@ -38,6 +38,7 @@ import { useNow } from '@/hooks/use-now';
 import { SESSIONS_PAGE } from '@/lib/glossary';
 import { ERRORS } from '@/lib/glossary-errors';
 import { TEAM, TEAM_PAGE } from '@/lib/glossary-team';
+import { TERMINAL } from '@/lib/glossary-terminal';
 import { hostedTitle } from '@/lib/hosted';
 import { isArchived } from '@/lib/lifecycle';
 import { menuIn, partShows } from '@/lib/modes';
@@ -216,21 +217,20 @@ function TeamView({ data }: { data: TeamResponse }) {
   );
 
   const newIn = (
-    <Button asChild variant="outline" size="sm" className="pointer-coarse:h-11">
-      <Link {...fresh} data-team-new-session="" className="no-underline">
+    <Button asChild variant="outline" size="sm">
+      <Link
+        {...fresh}
+        data-team-new-session=""
+        aria-label={TERMINAL.newIn(team.name)}
+        className="no-underline"
+      >
         <Plus aria-hidden="true" />
-        <span className="max-sm:sr-only">{TEAM.newIn}</span>
+        <span className="max-sm:sr-only">{TEAM_PAGE.newSession}</span>
       </Link>
     </Button>
   );
   const add = arranges && (
-    <Button
-      variant="outline"
-      size="sm"
-      data-team-add-open=""
-      onClick={() => setAdding(true)}
-      className="pointer-coarse:h-11"
-    >
+    <Button variant="outline" size="sm" data-team-add-open="" onClick={() => setAdding(true)}>
       <UserPlus aria-hidden="true" />
       <span className="max-sm:sr-only">{TEAM_PAGE.add}</span>
     </Button>

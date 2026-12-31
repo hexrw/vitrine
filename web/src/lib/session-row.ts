@@ -102,7 +102,7 @@ export function asksNow(dialog: TodoDialog | null | undefined): string | null {
  * waiting for nothing to happen (docs/scheduling.md). A working one always has it, so its row keeps
  * its height between two things it does. In the waiting ink where it waits on the owner, else muted:
  * the mark says what failed. A member of a team that says it is blocked says so, with its words,
- * whatever else it does: somebody has to see it. `line`: rowLine's words; `asks`: what it asks, when
+ * whatever else it does, in the full ink: somebody has to see it. `line`: rowLine's words; `asks`: what it asks, when
  * its dialog is known (asksNow).
  */
 export function secondLine(
@@ -110,12 +110,12 @@ export function secondLine(
   line: RowDetail,
   now: number,
   asks: string | null = null,
-): { text: string; tone: 'plain' | 'waiting' } | null {
+): { text: string; tone: 'plain' | 'waiting' | 'blocked' } | null {
   if (rowFailed(s, now)) return { text: endedLabel(s), tone: 'plain' };
   const state = stateOf(s);
   if (state === 'needs') return { text: asks ?? line.text, tone: 'waiting' };
   const blocked = isArchived(s) ? null : blockedWords(s);
-  if (blocked) return { text: blocked, tone: 'plain' };
+  if (blocked) return { text: blocked, tone: 'blocked' };
   const shared = overlapSentence(s.overlaps);
   if (state === 'working' || state === 'elsewhere' || wakeWords(s)) {
     return { text: [line.text, shared].filter(Boolean).join(' · '), tone: 'plain' };

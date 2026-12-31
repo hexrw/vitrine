@@ -329,6 +329,8 @@ export const MENUS: {
     leaveGroup: 'advanced',
     // Teams: making and arranging them is Advanced mode's; what a session made can be opened, and a
     // session taken out of it, in both.
+    // The submenu, which goes with its entries.
+    team: 'both',
     addToTeam: 'advanced',
     newTeam: 'advanced',
     makeLead: 'advanced',
@@ -359,6 +361,8 @@ export const MENUS: {
     moveToGroup: 'advanced',
     newGroup: 'advanced',
     leaveGroup: 'advanced',
+    // The submenu, which goes with its entries.
+    team: 'both',
     addToTeam: 'advanced',
     newTeam: 'advanced',
     leaveTeam: 'both',

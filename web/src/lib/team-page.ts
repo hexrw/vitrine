@@ -41,8 +41,13 @@ export function teamSections(
   members: readonly TeamMember[],
   sessions: readonly HostedSession[],
 ): TeamSection[] {
-  const byId = new Map(sessions.map((s) => [s.id, s]));
-  const rows = members.map((member) => ({ member, session: byId.get(member.hostedId) ?? null }));
+  // As the open session's bar lists them: the lead first, then as the sessions stand.
+  const at = new Map(sessions.map((s, i) => [s.id, i]));
+  const place = (m: TeamMember) =>
+    m.role === 'lead' ? -1 : (at.get(m.hostedId) ?? sessions.length);
+  const rows = [...members]
+    .sort((a, b) => place(a) - place(b))
+    .map((member) => ({ member, session: sessions[at.get(member.hostedId) ?? -1] ?? null }));
   const of = (key: TeamSectionKey) => rows.filter((r) => sectionOf(r) === key);
   const others = of('others');
   const all: TeamSection[] = [
@@ -65,19 +70,30 @@ export interface MemberFact {
 }
 
 /**
- * What stands under a member's card: its task, its own word on it unless the card's second line
- * (`second`) says that already, and the start of what Claude last wrote in it.
+ * What stands under a member's card: its task, its own word on it, whose words it is named by, and
+ * the start of what Claude last wrote in it. The card's second line leaves the word to these, which
+ * have room for all of it (`cardSecond`).
  */
-export function memberFacts(m: TeamMember, second: string | null): MemberFact[] {
-  const says = m.word ? TEAM.said(TEAM.word[m.word], m.said) : null;
-  const shown = second !== null && second === blockedWords({ team: m });
+export function memberFacts(m: TeamMember): MemberFact[] {
   const facts: (MemberFact | null)[] = [
     m.task ? { key: 'task', label: TEAM_PAGE.task, text: m.task } : null,
-    says && !shown ? { key: 'says', label: TEAM_PAGE.says, text: says } : null,
+    m.word
+      ? {
+          key: 'says',
+          label: m.said ? TEAM.word[m.word] : TEAM_PAGE.says,
+          text: m.said ?? TEAM.word[m.word],
+        }
+      : null,
     m.lastWords ? { key: 'wrote', label: TEAM_PAGE.lastWords, text: m.lastWords } : null,
   ];
   return facts.filter((f): f is MemberFact => f !== null);
 }
+
+/** The second line of a member's card: none where it would say what its own word says below. */
+export const cardSecond = <Line extends { text: string }>(
+  m: TeamMember,
+  second: Line | null,
+): Line | null => (second !== null && second.text === blockedWords({ team: m }) ? null : second);
 
 /** Why one is no longer in it, and since when: "Taken out by you, 2 h ago". */
 export function leftWords(m: Pick<TeamMember, 'leftWhy' | 'leftAt'>, now: number): string {

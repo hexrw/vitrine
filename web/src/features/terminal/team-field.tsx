@@ -3,7 +3,6 @@
 // page). The simple mode makes no teams: there it shows for such a session only.
 import type { HostedSessionCreate, TeamBrief } from '@shared/types';
 import { type RefObject, useId, useRef, useState } from 'react';
-import { IconMark } from '@/components/icon-mark';
 import { Input } from '@/components/ui/input';
 import {
   Select,
@@ -15,7 +14,8 @@ import {
 import { useMode } from '@/hooks/use-mode';
 import { TEAM } from '@/lib/glossary-team';
 import { partShows } from '@/lib/modes';
-import { inOrder, NAME_MAX, teamMark } from '@/lib/team';
+import { inOrder, NAME_MAX } from '@/lib/team';
+import { TeamIcon } from '../team/team-icon';
 import { ROW_VALUE, RowName, TEXT_FIELD } from './dialog-parts';
 import { Arrow, ROW_LIST, ROW_SELECT, TOUCH } from './start-options-part';
 
@@ -96,9 +96,9 @@ export function TeamFact({ choice }: { choice: TeamChoice }) {
         >
           <RowName>{TEAM.team}</RowName>
           <span className={ROW_VALUE}>
-            {team && <IconMark {...teamMark(team)} size="line" />}
+            {team && <TeamIcon team={team} />}
             <span className="min-w-0 truncate">
-              <SelectValue>{team?.name ?? (value === NEW ? TEAM.newTeam : TEAM.none)}</SelectValue>
+              <SelectValue>{team?.name ?? (value === NEW ? TEAM.newTitle : TEAM.none)}</SelectValue>
             </span>
           </span>
           <Arrow />

@@ -511,7 +511,7 @@ export function AppSidebar({
     routines: path === '/routines',
     improvements: path === '/improvements',
     vault: path === '/vault',
-    sessions: path.startsWith('/sessions'),
+    sessions: path.startsWith('/sessions') || path.startsWith('/team/'),
     skills: path.startsWith('/skills'),
     days: path === '/days',
     projects: path === '/projects' || path.startsWith('/p/'),

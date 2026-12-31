@@ -825,11 +825,14 @@ describe('teams', () => {
     canLead: false,
     ...over,
   });
-  const about = (entries: readonly MenuEntry[]) =>
-    ids(entries).filter((id) => ['addToTeam', 'makeLead', 'leaveTeam'].includes(id));
+  /** What the row's one entry on teams holds, with its label. */
+  const about = (entries: readonly MenuEntry[]) => {
+    const own = entries.find((e) => e.id === 'team');
+    return own ? [own.label, ...(own.sub ?? []).map((e) => e.arg ?? e.id)] : [];
+  };
 
-  test('Add to team: the teams it may go to, then New team…', () => {
-    const add = entry(sessionMenu(hosted(), ctx({ teams: teams() })), 'addToTeam');
+  test('Add to team: the teams it may go to, then New team…, in one submenu', () => {
+    const add = sessionMenu(hosted(), ctx({ teams: teams() })).find((e) => e.id === 'team');
     expect(add?.label).toBe('Add to team');
     expect(add?.sub?.map((e) => [e.id, e.arg ?? null, e.label])).toEqual([
       ['addToTeam', 't1', 'Checkout'],
@@ -840,17 +843,16 @@ describe('teams', () => {
   test('in a team: Make lead unless it leads, Take out of team, and its team in Open elsewhere', () => {
     const mine = { in: 't2', inTeam: true };
     const menu = sessionMenu(hosted(), ctx({ teams: teams({ ...mine, canLead: true }) }));
-    expect(about(menu)).toEqual(['addToTeam', 'makeLead', 'leaveTeam']);
-    expect(entry(menu, 'makeLead')?.label).toBe('Make lead');
-    expect(entry(menu, 'leaveTeam')?.label).toBe('Take out of team');
+    expect(about(menu)).toEqual(['Team', 't1', 'newTeam', 'makeLead', 'leaveTeam']);
     expect(entry(menu, 'openElsewhere')?.sub?.map((e) => e.id)).toContain('openTeam');
     const lead = sessionMenu(hosted(), ctx({ teams: teams(mine) }));
-    expect(about(lead)).toEqual(['addToTeam', 'leaveTeam']);
+    expect(about(lead)).toEqual(['Team', 't1', 'newTeam', 'leaveTeam']);
     // Archived, it goes into none and leads none; out of one it can still be taken.
     const archived = hosted({ state: 'sleeping', archivedAt: 1 });
     expect(about(sessionMenu(archived, ctx({ teams: teams({ ...mine, canLead: true }) })))).toEqual(
-      ['leaveTeam'],
+      ['Team', 'leaveTeam'],
     );
+    expect(about(sessionMenu(archived, ctx({ teams: teams() })))).toEqual([]);
   });
 
   test('with teams off nothing is offered: the menu is as it was', () => {
@@ -864,15 +866,7 @@ describe('teams', () => {
       daemon: true,
       teams: teams({ inTeam: true }),
     });
-    expect(ids(menu)).toEqual([
-      'stopAll',
-      'keepAwakeAll',
-      'doneAll',
-      'addToTeam',
-      'leaveTeam',
-      'leaveOut',
-      'clear',
-    ]);
+    expect(ids(menu)).toEqual(['stopAll', 'keepAwakeAll', 'doneAll', 'team', 'leaveOut', 'clear']);
   });
 
   test('a team’s heading: fold, its page, a new session in it, its name, End team last', () => {

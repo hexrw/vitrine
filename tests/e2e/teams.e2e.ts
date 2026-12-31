@@ -173,7 +173,7 @@ test('a team: made from a row, filled by menu and drag, its page, a session star
     });
 
     await test.step('a new session in it: the dialog has the team, the session’s bar names it', async () => {
-      await page.getByRole('link', { name: 'New session in it' }).click();
+      await page.getByRole('link', { name: `New session in ${TEAM}` }).click();
       const dialog = page.getByRole('dialog', { name: 'New session' });
       await expect(dialog.getByRole('combobox', { name: 'Team' })).toContainText(TEAM);
       await expect(dialog.getByRole('combobox', { name: 'Project' })).toContainText('shop');
@@ -242,13 +242,19 @@ test.describe('on a phone', () => {
 
       const controls = [
         page.getByRole('button', { name: 'Change the goal' }),
-        page.getByRole('link', { name: 'New session in it' }),
+        page.getByRole('link', { name: `New session in ${TEAM}` }),
         page.getByRole('button', { name: `${TEAM}: more`, exact: true }),
         member(page, BRAVO).getByRole('button', { name: `${BRAVO}: more` }),
       ];
       for (const control of controls) {
-        const box = await control.boundingBox();
-        expect(Math.round(box?.height ?? 0)).toBeGreaterThanOrEqual(44);
+        // Its own height, or the area the phone's rule draws round it (app.css, "Targets on a phone").
+        const height = await control.evaluate((el) =>
+          Math.max(
+            el.getBoundingClientRect().height,
+            Number.parseFloat(getComputedStyle(el, '::after').height) || 0,
+          ),
+        );
+        expect(Math.round(height)).toBeGreaterThanOrEqual(44);
       }
       // Teams are arranged at a desk: a phone, always simple, takes one out and makes no lead.
       await expect(page.getByRole('button', { name: 'Add sessions…' })).toHaveCount(0);

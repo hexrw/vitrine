@@ -3,6 +3,7 @@ import type { HostedSession, HostedTeam, TeamMember, TeamResponse } from '@share
 import { menuIn } from './modes';
 import {
   addable,
+  cardSecond,
   leftWords,
   madeWords,
   memberFacts,
@@ -87,7 +88,7 @@ describe('who is in it', () => {
       hosted('form', waiting),
     ];
     expect(shape(teamSections(members, sessions))).toEqual([
-      ['waits', 'Waits on you', ['cart', 'form']],
+      ['waits', 'Needs you', ['cart', 'form']],
       ['blocked', 'Blocked', ['pay']],
       ['others', 'The others', ['lead']],
     ]);
@@ -122,22 +123,23 @@ describe('what stands under a card', () => {
     lastWords: 'The sandbox refuses the call.',
   });
 
-  test('its task, its word and what it last wrote', () => {
-    expect(memberFacts(m, null)).toEqual([
+  test('its task, its word with what it added, and what it last wrote', () => {
+    expect(memberFacts(m)).toEqual([
       { key: 'task', label: 'Task', text: 'The payment step' },
-      { key: 'says', label: 'Says', text: 'Blocked: no key' },
+      { key: 'says', label: 'Blocked', text: 'no key' },
       { key: 'wrote', label: 'Last wrote', text: 'The sandbox refuses the call.' },
     ]);
-    expect(memberFacts(member('cart'), 'Editing cart.ts')).toEqual([]);
+    expect(memberFacts(member('cart', { word: 'done' }))).toEqual([
+      { key: 'says', label: 'Says', text: 'Done' },
+    ]);
+    expect(memberFacts(member('cart'))).toEqual([]);
   });
 
-  test('not its word twice: the card’s second line says it', () => {
-    expect(memberFacts(m, 'Blocked: no key').map((f) => f.key)).toEqual(['task', 'wrote']);
-    // A question in its place leaves the word to be said here.
-    expect(memberFacts(m, 'Run docker compose up?').map((f) => f.key)).toContain('says');
-    expect(memberFacts(member('cart', { word: 'done' }), 'Done').map((f) => f.key)).toEqual([
-      'says',
-    ]);
+  test('not its word twice: the card’s second line gives way to it, a question does not', () => {
+    const line = (text: string) => ({ text, tone: 'plain' });
+    expect(cardSecond(m, line('Blocked: no key'))).toBeNull();
+    expect(cardSecond(m, line('Run docker compose up?'))?.text).toBe('Run docker compose up?');
+    expect(cardSecond(m, null)).toBeNull();
   });
 });
 

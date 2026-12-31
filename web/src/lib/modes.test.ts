@@ -582,10 +582,8 @@ describe('what the simple mode shows', () => {
     expect(paletteShows('new-team', SIMPLE)).toBe(false);
     const shown = (entries: readonly MenuEntry[], menu: MenuName) =>
       menuIn(entries, menu, SIMPLE).map((e) => e.id);
-    const row = shown(sessionMenu(hosted(), ctx({ teams: TEAMS })), 'session');
-    expect(row).toContain('leaveTeam');
-    expect(row).not.toContain('addToTeam');
-    expect(row).not.toContain('makeLead');
+    const row = menuIn(sessionMenu(hosted(), ctx({ teams: TEAMS })), 'session', SIMPLE);
+    expect(row.find((e) => e.id === 'team')?.sub?.map((e) => e.id)).toEqual(['leaveTeam']);
     expect(shown(headingMenu({ kind: 'team', collapsed: false }), 'heading')).toEqual([
       'fold',
       'openTeam',

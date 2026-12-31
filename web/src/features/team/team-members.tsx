@@ -19,7 +19,13 @@ import { TERMINAL } from '@/lib/glossary-terminal';
 import { hostedLook, hostedTitle, rowTitle } from '@/lib/hosted';
 import { rowFailed } from '@/lib/session-row';
 import { sessionMark } from '@/lib/session-tint';
-import { leftWords, memberFacts, type TeamRow, type TeamSection } from '@/lib/team-page';
+import {
+  cardSecond,
+  leftWords,
+  memberFacts,
+  type TeamRow,
+  type TeamSection,
+} from '@/lib/team-page';
 import { activeAtOf, shortAgo, stateOf } from '@/lib/terminal-list';
 import { cn } from '@/lib/utils';
 
@@ -87,13 +93,18 @@ function MemberCard({
 }) {
   const nowData = useNowData();
   const doing = s.state === 'running' ? doingFrom(nowData, s.claudeSessionId) : null;
-  const { second, quiet, details } = useRowFacts(s, {
+  const {
+    second: line,
+    quiet,
+    details,
+  } = useRowFacts(s, {
     slot: null,
     doing,
     byProject: false,
     byCache: false,
     now,
   });
+  const second = cardSecond(row.member, line);
   const look = hostedLook(s);
   const { ticket, name } = rowTitle(s);
   const mark = sessionMark(s, name);
@@ -160,7 +171,7 @@ function MemberCard({
           className="absolute top-1.5 right-1.5 size-6 opacity-0 focus-visible:opacity-100 group-focus-within/row:opacity-100 group-hover/row:opacity-100 data-[state=open]:opacity-100 pointer-coarse:top-1/2 pointer-coarse:right-0 pointer-coarse:size-11 pointer-coarse:-translate-y-1/2 pointer-coarse:opacity-100"
         />
       </div>
-      <Facts member={row.member} second={second?.text ?? null} />
+      <Facts member={row.member} under={second !== null} />
     </div>
   );
 }
@@ -178,15 +189,28 @@ function LeadWord() {
   );
 }
 
-/** Its task, its word and what it last wrote, under its title. */
-function Facts({ member, second }: { member: TeamMember; second: string | null }) {
-  const facts = memberFacts(member, second);
+/** Its task, its word and what it last wrote, under its title, or `under` a second line. */
+function Facts({ member, under }: { member: TeamMember; under: boolean }) {
+  const facts = memberFacts(member);
   if (facts.length === 0) return null;
   return (
-    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 pr-3 pb-2.5 pl-(--list-indent) text-xs phone:text-sm">
+    <dl
+      className={cn(
+        'grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 pr-3 pb-2.5 pl-(--list-indent) text-xs phone:text-sm',
+        !under && '-mt-1.5',
+      )}
+    >
       {facts.map((f) => (
         <div key={f.key} data-member-fact={f.key} className="contents">
-          <dt className="text-muted-foreground">{f.label}</dt>
+          <dt
+            className={
+              f.key === 'says' && member.word === 'blocked'
+                ? 'font-medium'
+                : 'text-muted-foreground'
+            }
+          >
+            {f.label}
+          </dt>
           <dd title={f.text} className="line-clamp-2 break-words">
             {f.text}
           </dd>
@@ -212,7 +236,7 @@ function MissingCard({ member, listed }: { member: TeamMember; listed: boolean }
           )}
         </CardFace>
       </div>
-      <Facts member={member} second={null} />
+      <Facts member={member} under={listed} />
     </div>
   );
 }

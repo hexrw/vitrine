@@ -213,7 +213,7 @@ describe('the list with teams', () => {
     expect(groups[2]?.team).toEqual({
       brief: TEAMS[0] as TeamBrief,
       shown: 3,
-      running: 2,
+      working: 1,
       blocked: 1,
     });
     // Every session once.
