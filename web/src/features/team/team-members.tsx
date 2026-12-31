@@ -308,6 +308,9 @@ export function PastMembers({
   );
 }
 
+/** Its mark and its words stand under the cards' own: the group's inset is part of their padding. */
+const PAST_ROW = cn(PAGE_ROW, 'gap-2 px-[calc(var(--session-pad)-var(--group-inset))]');
+
 /** It opens where the session is now: hosted here, else its page, else nowhere. */
 function PastRow({
   member: m,
@@ -324,7 +327,7 @@ function PastRow({
       <span
         data-session-icon=""
         style={cardTint(mark)}
-        className="mr-2 grid shrink-0 place-items-center text-(--session-tint)"
+        className="grid shrink-0 place-items-center text-(--session-tint)"
       >
         <IconMark {...mark} size="line" className="size-(--session-icon)" />
       </span>
@@ -336,17 +339,17 @@ function PastRow({
   );
   if (session) {
     return (
-      <Link to="/sessions/{-$id}" params={{ id: m.hostedId }} className={PAGE_ROW}>
+      <Link to="/sessions/{-$id}" params={{ id: m.hostedId }} className={PAST_ROW}>
         {words}
       </Link>
     );
   }
   if (m.sessionId) {
     return (
-      <Link to="/s/$id" params={{ id: m.sessionId }} className={PAGE_ROW}>
+      <Link to="/s/$id" params={{ id: m.sessionId }} className={PAST_ROW}>
         {words}
       </Link>
     );
   }
-  return <div className="flex min-h-(--group-row-h) items-center px-2 text-sm">{words}</div>;
+  return <div className={cn(PAST_ROW, 'hover:bg-transparent')}>{words}</div>;
 }

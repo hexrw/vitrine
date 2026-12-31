@@ -917,7 +917,13 @@ function TeamHeading({
             ref={heading}
             type="button"
             aria-expanded={!group.collapsed}
-            title={brief.goal ? `${brief.name}\n${brief.goal}` : brief.name}
+            title={[
+              brief.name,
+              [TEAM.working(working, shown), ...(blocked > 0 ? [TEAM.blocked(blocked)] : [])].join(
+                ', ',
+              ),
+              ...(brief.goal ? [brief.goal] : []),
+            ].join('\n')}
             data-group-heading={group.key}
             onClick={onToggle}
             className={HEADING}
