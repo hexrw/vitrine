@@ -16,6 +16,7 @@ export const ROUTINE_OUTCOMES = {
   skipped: 'Skipped',
   refused: 'Refused',
   missed: 'Missed',
+  nothing: 'Nothing to do',
 } satisfies Record<RoutineOutcome, string>;
 
 /** The mark on a board card and a Sessions row of a session a routine started. */

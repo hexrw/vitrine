@@ -17,7 +17,6 @@ import {
   cacheNow,
   carryOnPrompt,
   decideCarryOn,
-  endEntries,
   heldWords,
   type SleepStop,
   STOP_FRESH_MS,
@@ -34,7 +33,7 @@ import {
   heldCarryOns,
 } from '../core/after-sleep-store.ts';
 import { transcriptCache } from '../core/cache.ts';
-import { readContext, tail } from '../core/compact.ts';
+import { readContext } from '../core/compact.ts';
 import type { Db } from '../core/db.ts';
 import { getHosted, type HostedRow, hasTerminal, listHosted } from '../core/hosted.ts';
 import { withBoardFacts } from '../core/hosted-rows.ts';
@@ -64,6 +63,7 @@ import type { CarryOnView, HostedSession } from '../shared/types.ts';
 import { levelOf, loadKept } from './limits.ts';
 import { storedPlan } from './plan-gate.ts';
 import { daemonCalls, type SchedulerDaemon, sessionSpendUsd, testClock } from './scheduler.ts';
+import { transcriptEnd } from './transcript-end.ts';
 
 export interface AfterSleepOptions {
   db: Db;
@@ -99,27 +99,10 @@ interface Look {
   stop: SleepStop | null;
 }
 
-/** The end read first, and at most, for the last turn of the main chain. */
-const FIRST_READ = 64 << 10;
-const LAST_READ = 1 << 20;
 /** A transcript not found yet is looked for again after this. */
 const SEEK_AGAIN_MS = MINUTE;
 /** A plan limit read with no reset time holds for this long after it was read. */
 const LIMIT_HOLDS_MS = 5 * 60 * MINUTE;
-
-/**
- * A transcript's end as entries, from the last turn of its main chain on (endEntries): the last
- * 64 KB, and up to 1 MB when that holds no turn. Empty when it cannot be read.
- */
-export function transcriptEnd(path: string): unknown[] {
-  let read = tail(path, FIRST_READ);
-  let entries = read ? endEntries(read.text.toString('utf8'), read.whole) : [];
-  if (entries.length === 0 && read && !read.whole) {
-    read = tail(path, LAST_READ);
-    entries = read ? endEntries(read.text.toString('utf8'), read.whole) : [];
-  }
-  return entries;
-}
 
 /** A plan limit is hit now, by the last reading of the active account (src/server/limits.ts). */
 export function planLimitHit(db: Db, now: number): boolean {

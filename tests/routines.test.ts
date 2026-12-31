@@ -33,6 +33,7 @@ import { forgetDraft, keepDraft } from '../src/core/kept-drafts.ts';
 import { unarchive } from '../src/core/lifecycle.ts';
 import { writeLoad } from '../src/core/load-file.ts';
 import { resultLine } from '../src/core/replies.ts';
+import { scriptEnv } from '../src/core/routine-script.ts';
 import {
   acceptProposal,
   addRoutineRun,
@@ -49,6 +50,7 @@ import {
   nextTimes,
   outputTail,
   pauseRoutine,
+  RESULT_RULE,
   replyKept,
   replyNotice,
   restoreRoutine,
@@ -63,7 +65,6 @@ import {
   runView,
   saidResult,
   scheduleRetry,
-  scriptEnv,
   skipNext,
   toldWhenDone,
   unskip,
@@ -616,7 +617,7 @@ describe('a session routine', () => {
     expect(daemon.created[0]?.cwd).toBe(FOLDER);
     expect(daemon.created[0]?.title).toBe('Daily review · Wed 16 Dec 09:00');
     expect(daemon.created[0]?.prompt).toBe(
-      `Review what changed on 2026-12-16. Last time: none yet\n\nVitrine's rule for this run: ${ACCESS_RULE}`,
+      `Review what changed on 2026-12-16. Last time: none yet\n\nVitrine's rule for this run: ${ACCESS_RULE}\n\n${RESULT_RULE}`,
     );
     const [run] = runsOf(db, r.id);
     expect(run).toMatchObject({ outcome: 'running', trigger: 'schedule' });

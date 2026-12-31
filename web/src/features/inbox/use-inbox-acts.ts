@@ -6,7 +6,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { useRestoreRoutine } from '@/api/inbox';
 import { useAllowDeclined, useCarryOn, useWakeUpAction } from '@/api/lifecycle';
-import { useRoutineCall } from '@/api/routines';
+import { routineQuery, useRoutineCall } from '@/api/routines';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { ACTS } from '@/lib/inbox-acts';
 
@@ -30,8 +30,12 @@ export function useInboxActs({
     switch (act) {
       case 'run':
       case 'resume':
-      case 'accept':
         return routine.mutateAsync({ id, call: act });
+      case 'accept': {
+        // The proposal as the notice shows it (proposal.tsx): its check is accepted word for word.
+        const check = client.getQueryData(routineQuery(id).queryKey)?.routine.check?.command;
+        return routine.mutateAsync({ id, call: act, ...(check === undefined ? {} : { check }) });
+      }
       case 'decline':
         return routine.mutateAsync({ id, call: 'dismiss' });
       case 'wake':

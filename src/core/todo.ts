@@ -3,6 +3,7 @@
 // changed them for the owner's `todoExpiryDays`, and purged once closed for the trash's
 // retention. The hooks read what changed for a session from here too.
 import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, or } from 'drizzle-orm';
+import { pausedItself } from '../shared/routine-check.ts';
 import { clockText } from '../shared/time-format.ts';
 import type {
   ActionRecord,
@@ -318,7 +319,7 @@ function routineWaiting(
       ...(r.createdBy === 'session' && r.createdByRef ? { sessionId: r.createdByRef } : {}),
     };
   }
-  if (r.state === 'paused' && r.pausedWhy === 'failures') {
+  if (r.state === 'paused' && pausedItself(r.pausedWhy)) {
     const last = runsOf(db, r.id, 10).find((x) => x.outcome === 'failed' || x.outcome === 'limit');
     return {
       ...of,

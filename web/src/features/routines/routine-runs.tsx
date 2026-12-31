@@ -1,7 +1,7 @@
 // A routine's runs in its detail (docs/scheduling.md, "Routines"), newest first, a line each: how it
 // ended in the gutter, when, what came of it, how long it took and what it cost. One is open, the
 // newest until another is chosen: how it started and why it ended so, its session as a link, what
-// that said last, and a command's exit code and the last lines of its output.
+// that said last, a command's exit code and the last lines of its output, and its check's, folded.
 import type { RoutineResponse } from '@shared/types';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -124,6 +124,34 @@ function BringBack({ hostedId }: { hostedId: string }) {
   );
 }
 
+/** What its check did: folded, but for a run that ended with it. */
+function Check({
+  label,
+  output,
+  open,
+}: NonNullable<RunLine['check']> & {
+  open: boolean;
+}) {
+  return (
+    <details data-run-check="" open={open} className="min-w-0 text-muted-foreground text-xs">
+      <summary className="cursor-pointer pointer-coarse:py-3">{label}</summary>
+      <div className="pt-1.5">
+        {output ? (
+          <CodeBlock
+            code={output}
+            language={null}
+            label={label}
+            copies={H.copiesCheck}
+            scrollClassName="max-h-60"
+          />
+        ) : (
+          H.checkQuiet
+        )}
+      </div>
+    </details>
+  );
+}
+
 /** The open run, under its line, from where the line's words start. */
 function RunBody({ line }: { line: RunLine }) {
   return (
@@ -163,6 +191,7 @@ function RunBody({ line }: { line: RunLine }) {
           scrollClassName="max-h-80"
         />
       )}
+      {line.check && <Check {...line.check} open={line.outcomeId === 'nothing'} />}
     </div>
   );
 }

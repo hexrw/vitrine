@@ -7,50 +7,76 @@
 //   prompt makes it wait on the owner, which stops its time and, after an hour, tells the Inbox;
 //   past its time or spend it is interrupted, told to write down where it is and stop, and put to
 //   sleep once that turn ends. Its last reply is kept on the run, and is what the Inbox is told.
-//   One that could not start is tried again after 5 and 30 minutes.
+//   What it said of itself (`vitrine routine result`) is how the run ends; a turn an API error
+//   ended is a failure.
+// - Its check, when it has one, runs first (src/core/routine-check.ts), with no model: exit 0 starts
+//   the session, with what the check printed as data; under 100 there is nothing to do and nothing
+//   starts; 100 and more, a deadline or a start that failed is a failed run.
 // - A script routine (action run) runs its command line in its folder through runCommand: /bin/sh
 //   with no profile, a clean environment, a deadline that stops it and its process group; its exit
 //   code and its output's last lines (redacted) stay on the run. No agent, no spend.
 // - Every start meets the caps first (startRefusal): the switch (scheduled times only), its own runs
 //   a day, all routines' runs a day, the day's scheduled spend shared with wake-ups, and the
-//   scheduled sessions running at once (a time waits its turn; Run now is refused). Three failed or
-//   limited runs in a row pause the routine and tell the Inbox.
+//   scheduled sessions running at once (a time waits its turn; Run now is refused).
+// - What follows a failure is src/core/routine-failure.ts: one that passes by itself is tried once
+//   more and not counted, one that cannot pass pauses the routine at once, and three others (or
+//   limited runs) in a row pause it. Each pause tells the Inbox.
+// - A routine past its end date or its last run is finished, and told once.
 //
 // The clock, the daemon, the spend and the command runner are injected: the tests move the clock
 // and use a fake daemon, never waiting.
 
 import { and, asc, eq, lte } from 'drizzle-orm';
+import { AFTER_GAP_MS } from '../core/after-sleep.ts';
+import { asleepSince } from '../core/after-sleep-store.ts';
 import type { Db } from '../core/db.ts';
 import { getHosted, hasTerminal, liveRecordOf } from '../core/hosted.ts';
 import { type AboutRef, raiseNotification } from '../core/inbox.ts';
+import { locateTranscript } from '../core/indexer.ts';
 import { markSlept } from '../core/lifecycle.ts';
+import { carriesOn } from '../core/limit-stop.ts';
+import { limitSwitches } from '../core/limit-wake.ts';
 import { heldWhy } from '../core/plan-share.ts';
 import { timePrefs } from '../core/reminders.ts';
 import { hostedReplies } from '../core/replies.ts';
+import { checkKept, runCheck } from '../core/routine-check.ts';
+import {
+  afterFailure,
+  causeOf,
+  type FailureFacts,
+  failedTurn,
+  failureKind,
+} from '../core/routine-failure.ts';
+import { checkOf, checkUnread, endOf } from '../core/routine-options.ts';
+import { scriptArgv, scriptEnv } from '../core/routine-script.ts';
 import {
   addRoutineRun,
   dayStart,
   entryPayload,
   FAILURES_TO_PAUSE,
   fillPrompt,
+  finishRoutines,
   getRoutine,
   getRoutineRun,
   LIMIT_TEXT,
   limitsOf,
   markKept,
+  nextTime,
   nextTimes,
+  noteRunData,
   notifyOf,
   openRoutineRuns,
   outputTail,
   ownStart,
+  passedOver,
   pauseRoutine,
-  RETRY_AFTER_MS,
   type RoutineRow,
   type RoutineRunRow,
   replyKept,
   replyNotice,
   routineLimits,
   routineSessionPrompt,
+  runData,
   runSpend,
   runsOf,
   runsStartedSince,
@@ -58,8 +84,6 @@ import {
   type StartRefusal,
   scheduleNext,
   scheduleRetry,
-  scriptArgv,
-  scriptEnv,
   startRefusal,
   toldWhenDone,
   updateRoutineRun,
@@ -79,6 +103,7 @@ import * as t from '../core/schema.ts';
 import { capRefusal, runningNow, sessionCaps } from '../core/session-cap.ts';
 import { readLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
+import { folderProblem } from '../core/start.ts';
 import { mayStartByItself, type PlanAsk } from '../core/start-gate.ts';
 import { tellHeld } from '../core/start-held.ts';
 import { getSession } from '../core/store.ts';
@@ -86,13 +111,20 @@ import { withLifecycle } from '../daemon/archive.ts';
 import { DaemonUnavailable } from '../daemon/client.ts';
 import { defaultsRefusal, startOptionsRefusal } from '../daemon/protocol.ts';
 import { isDefaultStart, startDefaults } from '../shared/start-options.ts';
-import { clockText } from '../shared/time-format.ts';
-import type { AppSettings, HostedSession, PlanHeld } from '../shared/types.ts';
+import { clockText, whenText } from '../shared/time-format.ts';
+import type {
+  AppSettings,
+  HostedSession,
+  PlanHeld,
+  RoutineCheck,
+  RoutineCheckTried,
+} from '../shared/types.ts';
 import { resetClock } from './limits.ts';
 import { storedPlan } from './plan-gate.ts';
 import { tidyRuns } from './routine-tidy.ts';
 import type { SchedulerDaemon } from './scheduler.ts';
 import { startKind } from './start-kind.ts';
+import { transcriptEnd } from './transcript-end.ts';
 
 /** A run that never started working within this is ended as failed. */
 const NO_TURN_MS = 10 * MINUTE;
@@ -110,11 +142,13 @@ export interface RoutineRunnerOptions {
   live?: typeof readLive;
   /** What the plan's limits say to the gate (src/server/plan-gate.ts). */
   plan?: PlanAsk;
+  /** Where a Claude session's transcript is; default the indexer's lookup. */
+  transcript?: typeof locateTranscript;
   /** Runs a command (runCommand; tests may wrap it). */
   run?: typeof runCommand;
   /** The environment a command run's clean one is taken from (the server's). */
   env?: Record<string, string | undefined>;
-  /** How long a minute of a script's deadline is (tests shorten it). */
+  /** How long a minute of a script's deadline, and of a check's, is (tests shorten it). */
   minuteMs?: number;
   /** After the deadline's SIGTERM, how long before SIGKILL. */
   graceMs?: number;
@@ -141,6 +175,19 @@ const LATE_WORDS = {
   asleep: sayHere('the Mac was asleep'),
   down: 'Vitrine was not running',
 } as const;
+/** What follows a run's end: it counts, the routine pauses, or neither: told, left, or not yet told. */
+type Next = 'count' | 'pause' | 'told' | 'left' | 'quiet';
+const NEXT = { leave: 'left', pause: 'pause', count: 'count' } as const satisfies Record<
+  string,
+  Next
+>;
+
+/** Whether the newest run that failed did so at its check. */
+const lastFailedAtCheck = (runs: readonly RoutineRunRow[]): boolean => {
+  const failed = runs.find((run) => run.outcome === 'failed' || run.outcome === 'limit');
+  return failed !== undefined && runData(failed).failure?.step === 'check';
+};
+
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const money = (usd: number) => `$${usd.toFixed(2)}`;
 
@@ -151,6 +198,7 @@ export class RoutineRunner {
   readonly #spend: (sessionId: string) => number;
   readonly #live: typeof readLive;
   readonly #plan: PlanAsk;
+  readonly #transcript: typeof locateTranscript;
   readonly #run: typeof runCommand;
   readonly #env: Record<string, string | undefined>;
   readonly #minuteMs: number;
@@ -159,6 +207,8 @@ export class RoutineRunner {
   readonly #inflight = new Map<string, Promise<void>>();
   /** Routines a run of ended since the last look at their older ones (tidyRuns). */
   readonly #ended = new Set<string>();
+  /** The form's Try it now is running a check: one at a time. */
+  #trying = false;
 
   constructor(o: RoutineRunnerOptions) {
     this.#db = o.db;
@@ -167,6 +217,7 @@ export class RoutineRunner {
     this.#spend = o.spend;
     this.#live = o.live ?? readLive;
     this.#plan = o.plan ?? storedPlan(o.db);
+    this.#transcript = o.transcript ?? locateTranscript;
     this.#run = o.run ?? runCommand;
     this.#env = o.env ?? process.env;
     this.#minuteMs = o.minuteMs ?? MINUTE;
@@ -264,15 +315,16 @@ export class RoutineRunner {
   }
 
   /**
-   * One tick: the runs under way, then the times that came due, then the old runs of the routines
-   * one of which ended. Returns whether anything changed.
+   * One tick: the routines that reached their end, the runs under way, the times that came due,
+   * then the old runs of the routines one of which ended. Returns whether anything changed.
    */
   async tick(now: number, settled: boolean): Promise<boolean> {
+    let changed = this.#finish(now);
     const due = this.#dueEntries(now);
     // A start or a command under way is followed by its own promise. It may end while the list is
     // awaited, which knows nothing of its session yet: that run is the next tick's.
     const open = openRoutineRuns(this.#db).filter((run) => !this.#inflight.has(run.id));
-    if (due.length === 0 && open.length === 0 && this.#ended.size === 0) return false;
+    if (due.length === 0 && open.length === 0 && this.#ended.size === 0) return changed;
     let views: HostedSession[] | null = null;
     try {
       views = withLifecycle(this.#db, await this.#daemon.list());
@@ -280,12 +332,30 @@ export class RoutineRunner {
       if (!(error instanceof DaemonUnavailable)) throw error;
     }
     const byId = new Map((views ?? []).map((v) => [v.id, v]));
-    let changed = false;
     for (const run of open)
       changed = (await this.#watch(run, byId, views !== null, settled, now)) || changed;
     changed = (await this.#due(due, byId, views !== null, settled, now)) || changed;
     if (views !== null) changed = (await this.#tidy(byId, now)) || changed;
     return changed;
+  }
+
+  /** The routines whose end date or last run has gone by: finished, and told once. */
+  #finish(now: number): boolean {
+    const over = finishRoutines(this.#db, now);
+    for (const { routine: r, why } of over) {
+      if (notifyOf(r) === 'never') continue;
+      const { until, maxRuns } = endOf(r);
+      this.#raise(
+        'routine-finished',
+        `${r.name} is finished`,
+        why === 'runs'
+          ? `It had its ${maxRuns} ${maxRuns === 1 ? 'run' : 'runs'}. Nothing more runs unless you give it more, with Edit on its page.`
+          : `Its end, ${whenText(until ?? now, timePrefs(getSettings(this.#db)))}, has passed. Nothing more runs unless you give it a later one, with Edit on its page.`,
+        `routine-over:${r.id}:${now}`,
+        { routineId: r.id },
+      );
+    }
+    return over.length > 0;
   }
 
   /** Archives the sessions of runs past what a routine keeps, once a run of it ended. */
@@ -442,7 +512,6 @@ export class RoutineRunner {
         continue;
       }
       if (!close(null)) continue;
-      next();
       const run = addRoutineRun(this.#db, {
         routineId: r.id,
         scheduleId: entry.id,
@@ -455,6 +524,8 @@ export class RoutineRunner {
         late: behind && !kept ? 1 : 0,
         why: kept ? 'waited for the plan’s limits' : (lateWhy ?? (behind ? LATE_BY_LOAD : null)),
       });
+      // After its own run is there, so that a routine with a last run gives no time past it.
+      next();
       changed = true;
       void this.#begin(r, run, byId);
     }
@@ -480,8 +551,96 @@ export class RoutineRunner {
   #begin(r: RoutineRow, run: RoutineRunRow, byId: Map<string, HostedSession>): Promise<void> {
     return this.#track(
       run.id,
-      r.action === 'run' ? this.#script(r, run) : this.#session(r, run, byId),
+      r.action === 'run' ? this.#script(r, run) : this.#start(r, run, byId),
     );
+  }
+
+  // ---------------------------------------------------------------- the check before a session
+
+  /** A session run: its check, when it has one, then its session unless there is nothing to do. */
+  async #start(r: RoutineRow, run: RoutineRunRow, byId: Map<string, HostedSession>): Promise<void> {
+    const check = checkOf(r);
+    // Never without the check it was given: what this build cannot read may have said no.
+    if (checkUnread(r)) {
+      this.#fail(r, run, {
+        step: 'check',
+        code: 'unread',
+        words: 'its check cannot be read by this version of Vitrine',
+      });
+      return;
+    }
+    const goesOn = r.sessionMode === 'continued' && r.continueHostedId !== null;
+    const folder = check || !goesOn ? folderProblem(r.cwd) : null;
+    if (folder) {
+      this.#fail(r, run, { step: 'start', code: 'folder', words: `could not start: ${folder}` });
+      return;
+    }
+    if (!check) return this.#session(r, run, byId, null);
+    const did = await this.#check(check, r.cwd, r.id, run.id);
+    noteRunData(this.#db, run.id, { check: checkKept(did) });
+    const fresh = getRoutineRun(this.#db, run.id) ?? run;
+    if (did.verdict === 'failed') {
+      this.#fail(r, fresh, {
+        step: 'check',
+        words: did.why ?? 'its check failed',
+        exit: did.exit,
+        printed: did.output,
+      });
+      return;
+    }
+    if (did.verdict === 'nothing') {
+      // No session, no spend, and no run against the day's caps or its own last one.
+      this.#end(r, fresh, 'nothing', run.why, { startedAt: null });
+      return;
+    }
+    // Minutes may have gone by: the owner may have paused it, and its one session may work.
+    if (getRoutine(this.#db, r.id)?.state !== r.state) {
+      this.#end(r, fresh, 'skipped', 'it was paused or changed while its check ran', {
+        startedAt: null,
+      });
+      return;
+    }
+    const views = goesOn ? await this.#daemon.list().catch(() => null) : null;
+    const now = views
+      ? new Map(withLifecycle(this.#db, views).map((v): [string, HostedSession] => [v.id, v]))
+      : byId;
+    return this.#session(r, fresh, now, did.output);
+  }
+
+  #check(
+    check: RoutineCheck & { seconds: number },
+    cwd: string,
+    routineId: string,
+    runId: string,
+    signal?: AbortSignal,
+  ): Promise<RoutineCheckTried> {
+    return runCheck(check, {
+      run: this.#run,
+      cwd,
+      env: scriptEnv(this.#env, routineId, runId),
+      now: this.#now,
+      secondMs: this.#minuteMs / 60,
+      graceMs: this.#graceMs,
+      ...(signal ? { signal } : {}),
+    });
+  }
+
+  /**
+   * The form's Try it now: the check alone, in a folder, kept nowhere. One at a time; null while
+   * another runs. `signal`: the page that asked is gone.
+   */
+  async tryCheck(
+    check: RoutineCheck & { seconds: number },
+    cwd: string,
+    signal?: AbortSignal,
+  ): Promise<RoutineCheckTried | null> {
+    if (this.#trying) return null;
+    this.#trying = true;
+    try {
+      return await this.#check(check, cwd, 'try', 'try', signal);
+    } finally {
+      this.#trying = false;
+    }
   }
 
   // ---------------------------------------------------------------- starting a session run
@@ -490,6 +649,8 @@ export class RoutineRunner {
     r: RoutineRow,
     run: RoutineRunRow,
     byId: Map<string, HostedSession>,
+    /** What its check printed. */
+    printed: string | null,
   ): Promise<void> {
     const prefs = timePrefs(getSettings(this.#db));
     const last =
@@ -497,6 +658,7 @@ export class RoutineRunner {
     const text = routineSessionPrompt(
       fillPrompt(r.prompt ?? '', this.#now(), last, prefs),
       notifyOf(r),
+      printed,
     );
     try {
       if (r.sessionMode === 'continued' && r.continueHostedId) {
@@ -557,23 +719,11 @@ export class RoutineRunner {
           .run();
       }
     } catch (error) {
-      const fresh = getRoutineRun(this.#db, run.id) ?? run;
-      const attempt = fresh.attempt;
-      const wait = RETRY_AFTER_MS[attempt - 1];
-      if (wait !== undefined && fresh.trigger !== 'now') {
-        const at = this.#now() + wait;
-        scheduleRetry(this.#db, r, at, attempt + 1, this.#now());
-        this.#end(
-          r,
-          fresh,
-          'failed',
-          `could not start: ${message(error).slice(0, 200)}; tried again at ${this.#clock(at)}`,
-          {},
-          false,
-        );
-      } else {
-        this.#end(r, fresh, 'failed', `could not start: ${message(error).slice(0, 200)}`);
-      }
+      this.#fail(r, getRoutineRun(this.#db, run.id) ?? run, {
+        step: 'start',
+        code: error instanceof DaemonUnavailable ? 'daemon' : null,
+        words: `could not start: ${message(error).slice(0, 200)}`,
+      });
     }
   }
 
@@ -581,6 +731,11 @@ export class RoutineRunner {
 
   async #script(r: RoutineRow, run: RoutineRunRow): Promise<void> {
     const own = limitsOf(r, routineLimits(getSettings(this.#db)));
+    const folder = folderProblem(r.cwd);
+    if (folder) {
+      this.#fail(r, run, { step: 'command', code: 'folder', words: `could not start: ${folder}` });
+      return;
+    }
     const started = this.#now();
     const ran = await this.#run(scriptArgv(r.command ?? ''), {
       cwd: r.cwd,
@@ -592,7 +747,13 @@ export class RoutineRunner {
     const output = outputTail(`${ran.out}${ran.err}`) || null;
     const done = { exitCode: ran.code, output, workMs: Math.max(0, this.#now() - started) };
     const fresh = getRoutineRun(this.#db, run.id) ?? run;
-    if (ran.failed) this.#end(r, fresh, 'failed', `could not start: ${ran.failed}`, done);
+    if (ran.failed)
+      this.#fail(
+        r,
+        fresh,
+        { step: 'command', words: `could not start: ${ran.failed}`, printed: ran.failed },
+        done,
+      );
     else if (ran.timedOut)
       this.#end(
         r,
@@ -603,11 +764,16 @@ export class RoutineRunner {
       );
     else if (ran.code === 0) this.#end(r, fresh, 'done', null, done);
     else
-      this.#end(
+      this.#fail(
         r,
         fresh,
-        'failed',
-        ran.code !== null ? `exited with ${ran.code}` : `ended by ${ran.signal ?? 'a signal'}`,
+        {
+          step: 'command',
+          words:
+            ran.code !== null ? `exited with ${ran.code}` : `ended by ${ran.signal ?? 'a signal'}`,
+          exit: ran.code,
+          printed: output,
+        },
         done,
       );
   }
@@ -654,7 +820,7 @@ export class RoutineRunner {
           `its session ended (${view.exitReason ?? 'exited'}${view.exitCode !== null ? `, code ${view.exitCode}` : ''})`,
           patch,
         );
-      else if (run.busyAt !== null) this.#end(r, run, 'done', null, patch);
+      else if (run.busyAt !== null) this.#turnEnded(r, run, sid, view.cwd, patch);
       else this.#end(r, run, 'failed', 'its session was put to sleep before its turn ended', patch);
       return true;
     }
@@ -730,7 +896,7 @@ export class RoutineRunner {
         }
         this.#end(r, run, 'limit', run.why, patch);
       } else {
-        this.#end(r, run, 'done', run.why, patch);
+        this.#turnEnded(r, run, sid, view.cwd, patch);
       }
       return true;
     }
@@ -751,6 +917,96 @@ export class RoutineRunner {
   // ---------------------------------------------------------------- a run's end
 
   /**
+   * Its session's turn ended: as the session said it did (`vitrine routine result`), failed when an
+   * API error ended it, else done.
+   */
+  #turnEnded(
+    r: RoutineRow,
+    run: RoutineRunRow,
+    sid: string | null,
+    cwd: string,
+    patch: Partial<RoutineRunRow>,
+  ): void {
+    const { said } = runData(getRoutineRun(this.#db, run.id) ?? run);
+    if (said?.result === 'failed') {
+      const words = `its session said it failed${said.why ? `: ${said.why}` : ''}`;
+      this.#fail(r, run, { step: 'said', words }, patch);
+      return;
+    }
+    if (said?.result === 'nothing') {
+      this.#end(r, run, 'nothing', said.why ?? run.why, patch);
+      return;
+    }
+    const failed = said ? null : this.#failedTurn(run, sid, cwd);
+    if (failed) this.#fail(r, run, failed, patch);
+    else this.#end(r, run, 'done', said?.why ?? run.why, patch);
+  }
+
+  #failedTurn(run: RoutineRunRow, sid: string | null, cwd: string): FailureFacts | null {
+    try {
+      const path = sid ? this.#transcript(sid, cwd) : null;
+      if (!path) return null;
+      const since = run.startedAt ?? 0;
+      const row = run.hostedId ? getHosted(this.#db, run.hostedId) : null;
+      const gaps = asleepSince(this.#db, since - AFTER_GAP_MS);
+      return failedTurn(transcriptEnd(path), since, gaps, row !== null && !hasTerminal(row));
+    } catch (error) {
+      console.error(error);
+      return null;
+    }
+  }
+
+  /**
+   * A run that failed, and what follows (src/core/routine-failure.ts): once more after a wait, a
+   * pause at once, a count toward the three, or nothing more.
+   */
+  #fail(
+    r: RoutineRow,
+    run: RoutineRunRow,
+    failure: FailureFacts,
+    patch: Partial<RoutineRunRow> = {},
+  ): void {
+    const now = this.#now();
+    const { until } = endOf(r);
+    const next = nextTime(r, now);
+    noteRunData(this.#db, run.id, {
+      failure: { step: failure.step, cause: causeOf(failure), kind: failureKind(failure) },
+    });
+    const then = afterFailure({
+      failure,
+      trigger: run.trigger === 'now' || run.trigger === 'retry' ? run.trigger : 'schedule',
+      attempt: run.attempt,
+      passedOver: passedOver(this.#db, run),
+      now,
+      before: next ?? (until === null ? null : until + 1),
+      goesOn: this.#goesOn(run, failure),
+    });
+    if (then.do === 'retry') {
+      scheduleRetry(this.#db, r, then.at, run.attempt + 1, now);
+      this.#end(
+        r,
+        run,
+        'failed',
+        `${failure.words}; tried again at ${this.#clock(then.at)}`,
+        patch,
+        then.tell ? 'told' : 'quiet',
+      );
+    } else this.#end(r, run, 'failed', failure.words, patch, NEXT[then.do]);
+  }
+
+  /**
+   * Whether its session itself goes on after the plan limit that stopped it (limit-carry-on.ts): a
+   * second run would do the same work beside it.
+   */
+  #goesOn(run: RoutineRunRow, failure: FailureFacts): boolean {
+    if (failure.step !== 'session' || !run.hostedId || causeOf(failure) !== 'limit') return false;
+    return carriesOn(
+      limitSwitches(this.#db)[run.hostedId] ?? null,
+      getSettings(this.#db).limitCarryOn === true,
+    );
+  }
+
+  /**
    * What a run's session said last, as it is kept; null when it said nothing since the run began
    * (a continued session's older reply is not this run's) or its transcript cannot be read.
    */
@@ -766,24 +1022,27 @@ export class RoutineRunner {
   }
 
   /**
-   * Ends a run: its outcome, why, spend, and what its session said; a done one clears the
-   * routine's failures, a failed or limited one counts (unless `count` is false: a retry follows),
-   * and three in a row pause it.
+   * Ends a run: its outcome, why, spend, and what its session said. A done one clears the routine's
+   * failures; a failed or limited one counts, and three in a row pause it, unless `next` says that
+   * something else follows.
    */
   #end(
     r: RoutineRow,
     run: RoutineRunRow,
-    outcome: 'done' | 'failed' | 'limit' | 'skipped',
+    outcome: 'done' | 'failed' | 'limit' | 'skipped' | 'nothing',
     why: string | null,
     patch: Partial<RoutineRunRow> = {},
-    count = true,
+    next: Next = 'count',
   ): void {
     const now = this.#now();
     const sid = patch.sessionId ?? run.sessionId;
     const base = patch.spendBase ?? run.spendBase;
     const spendEnd = sid && base !== null ? this.#spendSafe(sid) : null;
+    const kept = getRoutineRun(this.#db, run.id) ?? run;
     const said =
-      r.action === 'start' && (outcome === 'done' || outcome === 'limit') ? this.#said(run) : null;
+      r.action === 'start' && (outcome !== 'failed' || runData(kept).said)
+        ? this.#said(kept)
+        : null;
     updateRoutineRun(this.#db, run.id, {
       ...patch,
       ...(said !== null ? { output: said } : {}),
@@ -793,7 +1052,17 @@ export class RoutineRunner {
       spendEnd,
     });
     const ended = getRoutineRun(this.#db, run.id) ?? run;
+    // A run that counted for nothing gives back the time a routine with a last run held back.
+    if (ended.startedAt === null) {
+      const still = getRoutine(this.#db, r.id);
+      if (still) scheduleNext(this.#db, still, now, now);
+    }
     if (outcome === 'skipped') return;
+    if (outcome === 'nothing' && !ended.hostedId) {
+      // The check works again: failures that were its own are over, a session's are not.
+      if (lastFailedAtCheck(runsOf(this.#db, r.id, 20))) this.#clearFailures(r.id);
+      return;
+    }
     this.#ended.add(r.id);
     const minutes = Math.max(
       1,
@@ -801,8 +1070,20 @@ export class RoutineRunner {
     );
     const spend = runSpend(ended, null);
     const cost = spend !== null && r.action === 'start' ? `, ${money(spend)}` : '';
+    if (outcome === 'nothing') {
+      this.#clearFailures(r.id);
+      if (notifyOf(r) === 'always')
+        this.#raise(
+          'routine-finished',
+          `${r.name} had nothing to do, ${minutes} min${cost}`,
+          why ?? `Its run of ${this.#clock(ended.dueAt)} ended.`,
+          `routine-finished:${run.id}`,
+          { sessionId: sid, routineId: r.id },
+        );
+      return;
+    }
     if (outcome === 'done') {
-      this.#db.update(t.routines).set({ failures: 0 }).where(eq(t.routines.id, r.id)).run();
+      this.#clearFailures(r.id);
       if (toldWhenDone(r, ended)) {
         const tail = ended.output ? `\n\n${ended.output.split('\n').slice(-5).join('\n')}` : '';
         this.#raise(
@@ -817,11 +1098,15 @@ export class RoutineRunner {
       }
       return;
     }
-    if (!count) {
-      if (notifyOf(r) !== 'never')
+    if (next === 'pause') {
+      this.#pause(r, 'blocked', `${why ?? 'It failed'}. That does not pass by itself, so`, now);
+      return;
+    }
+    if (next !== 'count') {
+      if (next !== 'quiet' && notifyOf(r) !== 'never')
         this.#raise(
           'routine-failed',
-          `${r.name} could not start`,
+          `${r.name} ${next === 'told' ? 'could not start' : 'failed'}`,
           why ?? '',
           `routine-failed:${run.id}`,
           { sessionId: sid, routineId: r.id },
@@ -840,18 +1125,30 @@ export class RoutineRunner {
         { sessionId: sid, routineId: r.id },
       );
     }
-    if (failures >= FAILURES_TO_PAUSE) {
-      const paused = pauseRoutine(this.#db, r.id, 'failures', now);
-      if ('routine' in paused) {
-        this.#raise(
-          'routine-paused',
-          `${r.name} paused itself`,
-          `Its last ${failures} runs failed or reached a limit, the last one: ${why ?? outcome}. Nothing runs until you resume it on its page.`,
-          `routine-paused:${r.id}:${now}`,
-          { routineId: r.id },
-        );
-      }
-    }
+    if (failures >= FAILURES_TO_PAUSE)
+      this.#pause(
+        r,
+        'failures',
+        `Its last ${failures} runs failed or reached a limit, the last one: ${why ?? outcome}.`,
+        now,
+      );
+  }
+
+  #clearFailures(id: string): void {
+    this.#db.update(t.routines).set({ failures: 0 }).where(eq(t.routines.id, id)).run();
+  }
+
+  /** The routine pauses itself, and says so; one the owner paused or changed meanwhile is left. */
+  #pause(r: RoutineRow, why: 'failures' | 'blocked', because: string, now: number): void {
+    const paused = pauseRoutine(this.#db, r.id, why, now);
+    if ('error' in paused) return;
+    this.#raise(
+      'routine-paused',
+      `${r.name} paused itself`,
+      `${because.charAt(0).toUpperCase()}${because.slice(1)} ${why === 'blocked' ? 'nothing' : 'Nothing'} runs until you resume it on its page.`,
+      `routine-paused:${r.id}:${now}`,
+      { routineId: r.id },
+    );
   }
 
   // ---------------------------------------------------------------- the owner's Run now
@@ -891,7 +1188,8 @@ export class RoutineRunner {
       outcome: 'running',
     });
     const work = this.#begin(r, run, byId);
-    if (r.action === 'start') await work;
+    // A check may take its minutes: the page follows the run from its list.
+    if (r.action === 'start' && !checkOf(r)) await work;
     return { run: getRoutineRun(this.#db, run.id) ?? run };
   }
 

@@ -142,7 +142,8 @@ export const RETIRED_RULES: readonly string[] = ['Bash(vitrine vault *)'];
  * `vitrine session archive --why` end the session that runs them once its turn has ended (never
  * another one: neither form takes one), `vitrine remind` sets a reminder for the owner,
  * `vitrine routine` proposes a routine (it runs nothing until the owner accepts it on the Routines
- * page; inside a session the command only lists, shows and proposes), `vitrine suggest` files
+ * page; inside a session the command only lists, shows and proposes, and says what came of the
+ * session's own run), `vitrine suggest` files
  * an improvement, `vitrine vault` finds, reads or stores a login the owner keeps in the vault
  * (each use recorded; not `vault run`: VAULT_RULES), `vitrine mail` reads a code, a link or a mail
  * from a mailbox the owner added (read-only, each read recorded), `vitrine access` looks for

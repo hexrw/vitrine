@@ -31,7 +31,7 @@ import { MINUTE, wakeHeldWords } from '../core/schedule.ts';
 import { cancelEntry, getSchedule, moveEntry, wakePayload } from '../core/schedule-store.ts';
 import { getSettings } from '../core/settings.ts';
 import { getSession } from '../core/store.ts';
-import { transcriptEnd } from './after-sleep.ts';
+import { transcriptEnd } from './transcript-end.ts';
 
 export interface LimitCarryOnOptions {
   db: Db;

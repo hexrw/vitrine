@@ -47,7 +47,7 @@ Stored in `notifications` (migration 19):
 |---|---|---|
 | `routine-missed` | `run` | That routine's newest run is still the missed one |
 | `routine-failed` | `run` | The routine is active |
-| `routine-paused` | `resume` | It is paused by the failures this one tells of |
+| `routine-paused` | `resume` | It is still the pause this one tells of |
 | `routine-proposed` | `accept`, `decline` | It is still proposed |
 | `wake-held` | `wake` | The wake-up is held, and Vitrine runs its session |
 | `plan-held` | `wake` | Its wake-up is still open (a routine's has none here: Run now is on its page) |

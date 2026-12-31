@@ -41,6 +41,7 @@ import {
   SENT_KINDS,
   togetherTitle,
 } from '../shared/inbox-kinds.ts';
+import { pausedItself } from '../shared/routine-check.ts';
 import { sessionTitle } from '../shared/session-title.ts';
 import { settingOf } from '../shared/settings-registry.ts';
 import type {
@@ -797,8 +798,7 @@ export function actsOf(
       // `<routine>:<when>`: one that was resumed and paused itself again has a newer notice.
       const [of = '', at] = id.split(':');
       const r = routineRow(db, of);
-      const still =
-        r?.state === 'paused' && r.pausedWhy === 'failures' && r.pausedAt === Number(at);
+      const still = r?.state === 'paused' && pausedItself(r.pausedWhy) && r.pausedAt === Number(at);
       return only('resume', still ? of : null);
     }
     case 'routine-proposed':
