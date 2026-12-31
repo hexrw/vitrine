@@ -230,7 +230,10 @@ describe('cards', () => {
         act: 'stop',
       },
     });
-    expect([cardTitle(stop), cardPress(stop)]).toEqual(['Stop the team Checkout', 'Stop all']);
+    expect([cardTitle(stop), cardPress(stop)]).toEqual([
+      'Interrupt the team Checkout',
+      'Interrupt all',
+    ]);
     expect(cardLines(stop)).toEqual([
       ['What it does', 'Ends the turns that run now. The sessions stay open.'],
       ['Sessions', 'Totals'],

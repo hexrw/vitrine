@@ -296,8 +296,9 @@ export const CARD = {
       means: 'What waited may start again.',
     },
     stop: {
-      title: (name: string) => `Stop the team ${name}`,
-      press: 'Stop all',
+      // The page's word for it: its Stop all puts them to sleep.
+      title: (name: string) => `Interrupt the team ${name}`,
+      press: 'Interrupt all',
       means: 'Ends the turns that run now. The sessions stay open.',
     },
     archive: {
