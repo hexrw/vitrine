@@ -17,7 +17,7 @@ import {
 import { TEAM } from '@/lib/glossary-team';
 import { hostedLook, hostedTitle } from '@/lib/hosted';
 import type { MenuEntry } from '@/lib/row-menu';
-import { blockedWords, chipWords, isLead, teamHead, teammates } from '@/lib/team';
+import { blockedWords, chipWords, headWords, isLead, teamHead, teammates } from '@/lib/team';
 import { stateOf } from '@/lib/terminal-list';
 import { TeamIcon } from '../team/team-icon';
 import { StateMark } from './state-mark';
@@ -29,14 +29,6 @@ interface TeamProps {
   sessions: readonly HostedSession[];
   /** Absent while teams are off. */
   teams: readonly TeamBrief[] | undefined;
-}
-
-/** "3 of 4 working, 1 blocked", over the teammates. */
-function countWords(brief: TeamBrief, members: readonly HostedSession[]): string {
-  const { working, shown, blocked } = teamHead(brief, members);
-  return [TEAM.working(working, shown), blocked > 0 ? TEAM.blocked(blocked) : null]
-    .filter((w) => w !== null)
-    .join(', ');
 }
 
 export function TeamMark({ session, sessions, teams }: TeamProps) {
@@ -63,7 +55,7 @@ export function TeamMark({ session, sessions, teams }: TeamProps) {
         <DropdownMenuLabel className="grid">
           <span className="truncate">{brief.name}</span>
           <span className="font-normal text-muted-foreground text-xs">
-            {countWords(brief, members)}
+            {headWords(teamHead(brief, members))}
           </span>
         </DropdownMenuLabel>
         {members.map((s) => (
@@ -117,7 +109,12 @@ export function TeamSheet({ session, sessions, teams }: TeamProps) {
         .filter((w) => w !== null)
         .join(', '),
     })),
-    { id: 'openTeam', label: TEAM.open, group: 'open' },
+    {
+      id: 'openTeam',
+      label: TEAM.open,
+      group: 'open',
+      note: team.brief.paused ? headWords(teamHead(team.brief, team.members)) : null,
+    },
   ];
   return (
     <SheetEntries

@@ -98,11 +98,13 @@ import { springs } from '@/lib/spring-open';
 import {
   dropTeam,
   hasTeamHeadings,
+  headWords,
   isLead,
   type TeamHead,
   teamChoices,
   teamKey,
   teamOfTarget,
+  workingWords,
 } from '@/lib/team';
 import {
   activeAtOf,
@@ -230,6 +232,10 @@ export interface SessionListActions {
   renameTeam(id: string, name: string): void;
   /** Its sessions stay; the toast has Undo. */
   endTeam(id: string): void;
+  /** Writes to it: the dialog, begun with everyone in it. */
+  messageTeam(id: string): void;
+  pauseTeam(id: string): void;
+  goOnTeam(id: string): void;
 }
 
 export interface SessionListProps {
@@ -426,6 +432,9 @@ export function SessionList({ groups, ...props }: SessionListProps) {
       else if (id === 'newInTeam') actions.newSession({ team });
       else if (id === 'renameTeam') props.onRenamingGroup?.(h.group.key);
       else if (id === 'endTeam') actions.endTeam(team);
+      else if (id === 'messageTeam') actions.messageTeam(team);
+      else if (id === 'pauseTeam') actions.pauseTeam(team);
+      else if (id === 'goOnTeam') actions.goOnTeam(team);
       return;
     }
     const { folder, project, ids } = h;
@@ -484,7 +493,10 @@ export function SessionList({ groups, ...props }: SessionListProps) {
               : GROUPS.menuFor(h.folder.name);
           }}
           of={(h) => {
-            if (h.kind === 'team') return { kind: 'team', collapsed: h.group.collapsed };
+            if (h.kind === 'team') {
+              const { paused } = h.team.brief;
+              return { kind: 'team', collapsed: h.group.collapsed, paused };
+            }
             return h.kind === 'project'
               ? {
                   kind: 'project',
@@ -854,9 +866,10 @@ function GroupHeading({
 }
 
 /**
- * A team's heading (docs/teams.md): its mark and its name, how many of its sessions work and, in a
- * word, how many say they are blocked; it folds as a project's does. Its + starts a session in the
- * team, its menu opens its page, renames it and ends it. A row dropped on it goes in.
+ * A team's heading (docs/teams.md): its mark and its name, whether it is paused, how many of its
+ * sessions work and, in a word, how many say they are blocked; it folds as a project's does. Its +
+ * starts a session in the team, its menu opens its page, writes to it, pauses, renames and ends it. A
+ * row dropped on it goes in.
  */
 function TeamHeading({
   group,
@@ -884,7 +897,8 @@ function TeamHeading({
   droppable: boolean;
 }) {
   const place = useDroppable({ id: `loose:${group.key}`, disabled: !droppable });
-  const { brief, shown, working, blocked } = team;
+  const { brief, blocked } = team;
+  const counts = workingWords(team);
   const heading = useRef<HTMLButtonElement>(null);
   const button =
     'size-6 shrink-0 text-muted-foreground opacity-0 hover:text-foreground focus-visible:opacity-100 group-hover/heading:opacity-100 data-[state=open]:opacity-100 max-md:opacity-100 pointer-coarse:size-11 pointer-coarse:opacity-100';
@@ -917,25 +931,25 @@ function TeamHeading({
             ref={heading}
             type="button"
             aria-expanded={!group.collapsed}
-            title={[
-              brief.name,
-              [TEAM.working(working, shown), ...(blocked > 0 ? [TEAM.blocked(blocked)] : [])].join(
-                ', ',
-              ),
-              ...(brief.goal ? [brief.goal] : []),
-            ].join('\n')}
+            title={[brief.name, headWords(team), ...(brief.goal ? [brief.goal] : [])].join('\n')}
             data-group-heading={group.key}
             onClick={onToggle}
             className={HEADING}
           >
             <TeamIcon team={brief} />
             <span className="min-w-0 truncate font-semibold">{brief.name}</span>
-            <span className="shrink-0 tabular-nums">
-              <span className="sr-only">, </span>
-              {blocked > 0 && working > 0
-                ? TEAM.workingShort(working)
-                : TEAM.working(working, shown)}
-            </span>
+            {brief.paused && (
+              <span data-team-paused="" className="shrink-0 font-medium text-foreground">
+                <span className="sr-only">, </span>
+                {TEAM.paused}
+              </span>
+            )}
+            {counts && (
+              <span className="shrink-0 tabular-nums">
+                <span className="sr-only">, </span>
+                {counts}
+              </span>
+            )}
             <ChevronRight
               aria-hidden="true"
               className={cn('size-3 shrink-0', !group.collapsed && 'rotate-90')}

@@ -2,7 +2,7 @@
 // open (docs/sessions.md, "Life cycle", D). The warnings never block: its pull request not merged,
 // uncommitted changes in its folder, its open questions and action items, a prompt cache still
 // alive, and that it is working now. Archiving puts what runs to sleep and takes it out of the
-// list, the board and the counts; nothing is deleted. Part of the Sessions page's own chunk.
+// list, the board and the counts; nothing is deleted. Shared by the Sessions list and a team's page.
 import type { HostedSession, SessionLeftovers } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { CircleAlert } from 'lucide-react';
@@ -28,9 +28,16 @@ export interface DoneDialogProps {
   onOpenChange: (open: boolean) => void;
   /** Archive them: the page does it, with its toast and Undo. */
   onArchive: (sessions: readonly HostedSession[]) => void;
+  /** Where the focus goes once it closes, for a page whose menu asked. */
+  onCloseAutoFocus?: (event: Event) => void;
 }
 
-export function DoneDialog({ sessions, onOpenChange, onArchive }: DoneDialogProps) {
+export function DoneDialog({
+  sessions,
+  onOpenChange,
+  onArchive,
+  onCloseAutoFocus,
+}: DoneDialogProps) {
   const open = sessions !== null && sessions.length > 0;
   const ids = (sessions ?? []).map((s) => s.id);
   const left = useQuery({ ...leftoversQuery(ids), enabled: open });
@@ -48,7 +55,7 @@ export function DoneDialog({ sessions, onOpenChange, onArchive }: DoneDialogProp
 
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent data-done-dialog="">
+      <AlertDialogContent data-done-dialog="" onCloseAutoFocus={onCloseAutoFocus}>
         <AlertDialogHeader>
           <AlertDialogTitle>
             {many

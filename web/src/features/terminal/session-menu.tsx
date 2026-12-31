@@ -225,6 +225,9 @@ const HEADING_ICONS: Partial<Record<HeadingAction, LucideIcon>> = {
   openTeam: Users,
   newInTeam: Plus,
   renameTeam: Pencil,
+  messageTeam: MessageSquare,
+  pauseTeam: Pause,
+  goOnTeam: Play,
   endTeam: CircleStop,
 };
 

@@ -54,7 +54,6 @@ import {
   useReorderHosted,
 } from '@/api/hosted';
 import {
-  useArchiveHosted,
   useCancelSelfControl,
   useCompactHosted,
   useContinueHosted,
@@ -153,10 +152,7 @@ import {
   hostedTitle,
   sawSession,
   sawSessions,
-  shortName,
   shortPath,
-  stoppable,
-  UNDO_TOAST_MS,
   waitingWords,
 } from '@/lib/hosted';
 import { switchRefusal } from '@/lib/kind-switch';
@@ -243,6 +239,7 @@ import { TerminalView, type TerminalViewHandle } from './terminal-view';
 import { ThreadEntries, ThreadMark } from './thread-mark';
 import { useArrivalFocus } from './use-arrival-focus';
 import { useSeen } from './use-seen';
+import { useSessionEnds } from './use-session-ends';
 import { useWakeOnOpen } from './use-wake-on-open';
 import { WakeUpMark } from './wake-up-mark';
 
@@ -677,7 +674,6 @@ export function TerminalsPage({
   const keepAwake = useKeepAwake();
   const limitCarryOn = useLimitCarryOn();
   const continueHosted = useContinueHosted();
-  const archiveHosted = useArchiveHosted();
   const sendAnswer = useSendAnswer();
   const compactHosted = useCompactHosted();
   const wakeUpAction = useWakeUpAction();
@@ -748,72 +744,16 @@ export function TerminalsPage({
       (row ?? document.querySelector<HTMLElement>('[data-new-session]'))?.focus();
     });
   };
-  const archive = (targets: readonly HostedSession[], archived: boolean, undo = true) => {
-    const ids = targets.map((s) => s.id);
-    const one = targets.length === 1 ? targets[0] : undefined;
-    archiveHosted.mutate(
-      { ids, archived },
-      {
-        onSuccess: () => {
-          setChosen((was) => was.filter((c) => !ids.includes(c)));
-          if (archived && id && ids.includes(id)) go(null, false);
-          // Done leaves the list, Bring back the Archived view; Undo brings them back.
-          if (undo) focusNext(ids);
-          const words = archived
-            ? one
-              ? LIFECYCLE.archivedToast(shortName(hostedTitle(one)))
-              : LIFECYCLE.archivedToastMany(ids.length)
-            : one
-              ? LIFECYCLE.backToast(shortName(hostedTitle(one)))
-              : LIFECYCLE.backToastMany(ids.length);
-          toast.success(words, {
-            // Long enough to reach Undo; the one after Undo itself goes as any other.
-            duration: undo ? UNDO_TOAST_MS : undefined,
-            action: undo
-              ? { label: LIFECYCLE.undo, onClick: () => archive(targets, !archived, false) }
-              : undefined,
-            // Where they went: the Archived view, beside Undo.
-            cancel:
-              undo && archived
-                ? { label: LIFECYCLE.showArchived, onClick: () => showArchived.current() }
-                : undefined,
-          });
-        },
-        onError: fail(archived ? LIFECYCLE.archiveFailed : LIFECYCLE.bringBackFailed),
-      },
-    );
-  };
-  /**
-   * Stop: puts the ones that run to sleep, as the list has them now (one that fell asleep since its
-   * menu opened has nothing to stop). The toast names it, or how many, and Wake takes it back.
-   */
-  const putToSleep = (targets: readonly HostedSession[]) => {
-    const run = (list: readonly HostedSession[], what: 'stop' | 'wake') =>
-      Promise.all(
-        list.map((s) =>
-          action.mutateAsync({ id: s.id, action: what }).then(
-            () => [s],
-            (error: Error) => {
-              fail(`${TERMINAL[what]}: ${hostedTitle(s)}`)(error);
-              return [];
-            },
-          ),
-        ),
-      ).then((done) => done.flat());
-    void run(stoppable(targets, sessions), 'stop').then((slept) => {
-      const one = slept[0];
-      if (!one) return;
-      toast.success(
-        slept.length === 1
-          ? LIFECYCLE.sleptToast(shortName(hostedTitle(one)))
-          : LIFECYCLE.sleptToastMany(slept.length),
-        {
-          duration: UNDO_TOAST_MS,
-          action: { label: TERMINAL.wake, onClick: () => void run(slept, 'wake') },
-        },
-      );
-    });
-  };
+  const { archive, stop: putToSleep } = useSessionEnds({
+    sessions,
+    onMoved: (ids, { archived, undone }) => {
+      setChosen((was) => was.filter((c) => !ids.includes(c)));
+      if (archived && id && ids.includes(id)) go(null, false);
+      // Done leaves the list, Bring back the Archived view; Undo brings them back.
+      if (!undone) focusNext(ids);
+    },
+    showArchived: () => showArchived.current(),
+  });
   /** Done on the rows chosen, else on the open session. */
   const doneWith = (fallback: HostedSession | undefined) => {
     const picked = sessions.filter((s) => chosen.includes(s.id) && !isArchived(s));
@@ -1028,6 +968,9 @@ export function TerminalsPage({
       const team = teamById(id);
       if (team) teamActions.end(team);
     },
+    messageTeam: (id) => teamActions.message(id, 'all'),
+    pauseTeam: teamActions.pause,
+    goOnTeam: teamActions.goOn,
   };
 
   /** What a group's heading menu does: rename it, move it among its project's, remove it. */
