@@ -149,11 +149,14 @@ export interface GuideParts {
 }
 
 /** "On this page": the headings, for a page that has two or more. */
-export function contents(parts: GuideParts['parts']): string {
+export function contents(parts: GuideParts['parts'], folded = false): string {
   if (parts.length < 2) return '';
-  return `<nav class="contents" aria-label="On this page"><p>On this page</p><ul>${parts
+  const list = `<ul>${parts
     .map((p) => `<li class="l${p.level}"><a href="#${p.id}">${e(p.text.replace(/[*`]/g, ''))}</a></li>`)
-    .join('')}</ul></nav>`;
+    .join('')}</ul>`;
+  return folded
+    ? `<nav class="contents inline" aria-label="On this page"><details><summary>On this page</summary>${list}</details></nav>`
+    : `<nav class="contents" aria-label="On this page"><p>On this page</p>${list}</nav>`;
 }
 
 export function guideMain(page: GuideParts): string {
@@ -163,11 +166,11 @@ export function guideMain(page: GuideParts): string {
 <nav class="side" id="side" aria-label="Guide"><a class="all" href="/guide/">All pages</a>
 ${tree(page.side)}</nav>
 <main id="main" tabindex="-1">
-<p class="where"><a href="/guide/" data-menu aria-controls="side">${MENU}Guide</a><span>${e(page.section)}</span></p>
+<p class="where"><a href="/guide/" data-menu aria-controls="side">${MENU}Guide</a>${page.section === page.title ? '' : `<span>${e(page.section)}</span>`}</p>
 <article>
 <h1>${e(page.title)}</h1>
 <p class="lead">${e(page.summary)}</p>
-${contents(page.parts).replace('class="contents"', 'class="contents inline"')}
+${contents(page.parts, true)}
 ${page.html}
 </article>
 <p class="edit"><a href="${editUrl(page.id)}" rel="noopener">Edit this page</a></p>

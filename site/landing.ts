@@ -12,8 +12,7 @@ interface Given {
   problems: string[];
 }
 
-export const HEADLINE = 'Your Claude Code sessions, on view';
-const INSTALL = 'git clone https://github.com/hexrw/vitrine && cd vitrine\n./install.sh';
+const INSTALL = 'git clone https://github.com/hexrw/vitrine\ncd vitrine\n./install.sh';
 
 /** A session of the stack: its colour, what it asks, and the card that answers it. */
 interface Case {
@@ -93,12 +92,15 @@ export function landing({ index, pictures, version, problems }: Given): string {
     if (!src) problems.push(`the first page shows ${name}, which is not in site/pictures`);
     return src ?? '';
   };
-  /** A screenshot in both themes; the styles show the one that fits, and only that one is fetched. */
-  const shot = (name: string, alt: string, width: number, height: number) =>
+  /**
+   * A screenshot in both themes, and as the app looks on a phone for a phone; the styles show the
+   * theme that fits, and only what is shown is fetched.
+   */
+  const shot = (name: string, alt: string) =>
     (['light', 'dark'] as const)
       .map(
         (theme) =>
-          `<img class="on-${theme}" src="${picture(`${name}-${theme}.webp`)}" width="${width}" height="${height}" alt="${e(alt)}" loading="lazy" decoding="async">`,
+          `<picture class="on-${theme}"><source media="(max-width: 40rem)" srcset="${picture(`${name}-hand-${theme}.webp`)}" width="390" height="600"><img src="${picture(`${name}-${theme}.webp`)}" width="1440" height="900" alt="${e(alt)}" loading="lazy" decoding="async"></picture>`,
       )
       .join('');
   /** A picture in its case: the tab says what it shows. */
@@ -166,7 +168,7 @@ ${stack}
 
 <section class="gist">
 <h2 class="hidden">What Vitrine does</h2>
-<p>Close the browser and a session goes on <span class="chip busy" data-ui>Working</span>. What it made <span class="slot"><img src="${picture('evidence.webp')}" width="480" height="300" alt="" loading="lazy" decoding="async"></span> stands on its own page, with how it was checked. What it asks <span class="chip waits-on" data-ui>Waits on you</span> in one list, at your desk or on your phone <span class="slot phone-slot">${shot('phone', '', 390, 844)}</span>.</p>
+<p>Close the browser and a session goes on <span class="chip busy" data-ui>Working</span>. What it made stands on its own page, with how it was checked <span class="chip ran" data-ui>Ran</span>. What it asks <span class="chip waits-on" data-ui>Waits on you</span> in one list, at your desk or on your phone.</p>
 </section>
 
 <section class="pages">
@@ -181,7 +183,7 @@ ${pages
 ${pages
   .map(
     (one) => `<div class="view" data-view="${one.shot}">
-<figure>${shot(one.shot, one.alt, 1440, 900)}</figure>
+<figure>${shot(one.shot, one.alt)}</figure>
 <div class="about"><h3>${e(one.title)}</h3><p>${e(one.say)}</p><p class="links">${one.links}</p></div>
 </div>`,
   )
@@ -199,7 +201,7 @@ ${pages
 <div><dt>Not checked</dt><dd>It says so, and says why.</dd></div>
 </dl>
 <div class="proof">
-${framed('A session’s Overview', shot('overview', 'The Overview of a session: its goal, what was verified and how, its pull request, and the video it recorded', 1440, 900))}
+${framed('A session’s Overview', shot('overview', 'The Overview of a session: its goal, what was verified and how, its pull request, and the video it recorded'))}
 <div><p>You read the result, with the screenshots, videos, diagrams and changed files that prove it, in place of a long report in a terminal.</p>
 <p class="links">${guide('sessions/a-sessions-views')}${guide('search-and-data/day-by-day')}${guide('search-and-data/search')}</p></div>
 </div>
@@ -237,10 +239,10 @@ ${framed('A session’s Overview', shot('overview', 'The Overview of a session: 
 <section class="stands">
 <figure><img src="${picture('vitrine.webp')}" width="1574" height="888" alt="A room of glass display cases on wooden tables, with posters on the wall, in an old black and white photograph" loading="lazy" decoding="async"><figcaption>A vitrine is a glass case that things are shown in.</figcaption></figure>
 <div><h2>Where it stands</h2>
-<p>Vitrine is early: version ${e(version)}, and it changes often. It was built for one person’s Mac first, and macOS still gets most of the use.</p>
+<div class="facts"><p>Vitrine is early: version ${e(version)}, and it changes often. It was built for one person’s Mac first, and macOS still gets most of the use.</p>
 <p>Linux works, also as a server without a screen; its desktop parts are the least tested. Windows is not supported.</p>
 <p>It is for one person. There are no accounts and no teams, and what it keeps stays in a folder on your computer.</p>
-<p class="links"><a href="${SOURCE}" rel="noopener">The source on GitHub</a><a href="/changelog/">What changed in each version</a></p></div>
+<p class="links"><a href="${SOURCE}" rel="noopener">The source on GitHub</a><a href="/changelog/">What changed in each version</a></p></div></div>
 </section>
 
 <section class="install" id="install">

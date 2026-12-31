@@ -80,20 +80,22 @@ const drawn = {};
   }
   await shop.close();
 }
-writeFileSync(join(out, 'evidence.jpg'), drawn.after);
-execFileSync('cwebp', ['-quiet', '-q', '80', '-resize', '480', '0', join(out, 'evidence.jpg'), '-o', join(import.meta.dirname, 'evidence.webp')]);
-await context.route(new RegExp(`/files/${SHOWN}/.*(thumb|poster)\\.jpg`), (route) => {
-  const url = route.request().url();
-  const body = drawn[/poster/.test(url) ? 'poster' : /before/.test(url) ? 'before' : 'after'];
-  return route.fulfill({ body, contentType: 'image/jpeg' });
-});
-await context.route(new RegExp(`/api/sessions/${SHOWN}(/activity)?$`), async (route) => {
-  const res = await route.fetch();
-  const text = (await res.text())
-    .replace(/42\.00|35\.70/g, (n) => (n === '42.00' ? '35.70' : '42.00'))
-    .replaceAll('total drops', 'total rises');
-  return route.fulfill({ response: res, body: text });
-});
+/** The two answers of the server that are changed on the way to the page. */
+const dress = async (to) => {
+  await to.route(new RegExp(`/files/${SHOWN}/.*(thumb|poster)\\.jpg`), (route) => {
+    const url = route.request().url();
+    const body = drawn[/poster/.test(url) ? 'poster' : /before/.test(url) ? 'before' : 'after'];
+    return route.fulfill({ body, contentType: 'image/jpeg' });
+  });
+  await to.route(new RegExp(`/api/sessions/${SHOWN}(/activity)?$`), async (route) => {
+    const res = await route.fetch();
+    const text = (await res.text())
+      .replace(/42\.00|35\.70/g, (n) => (n === '42.00' ? '35.70' : '42.00'))
+      .replaceAll('total drops', 'total rises');
+    return route.fulfill({ response: res, body: text });
+  });
+};
+await dress(context);
 const api = context.request;
 const json = async (res) => (await res).json();
 const { token } = await json(api.get('/api/hosted-sessions/token'));
@@ -367,7 +369,23 @@ for (const theme of wanted('phone') ? ['light', 'dark'] : []) {
       json: { icons: Object.fromEntries(names.map((n) => [n, icons[n] ?? null])), pending: [] },
     });
   });
+  await dress(hand);
   const p = await hand.newPage();
+  // The same pages as the desk's pictures, as the app shows them on a phone.
+  await p.setViewportSize({ width: 390, height: 600 });
+  for (const [name, at] of [['sessions', '/sessions'], ['start', '/sessions'], ['todo', '/todo'], ['usage', '/usage'], ['overview', `/s/${SHOWN}`]]) {
+    await p.goto(at);
+    await wait(1200);
+    if (name === 'start') {
+      await p.getByRole('button', { name: 'New session' }).first().tap();
+      await p.getByRole('dialog').getByRole('textbox').first().fill('Show the price without tax beside the total in the cart.');
+      await wait(700);
+    }
+    const png = join(out, `${name}-hand-${theme}.png`);
+    await p.screenshot({ path: png });
+    execFileSync('cwebp', ['-quiet', '-q', '80', '-m', '6', png, '-o', join(import.meta.dirname, `${name}-hand-${theme}.webp`)]);
+  }
+  await p.setViewportSize({ width: 390, height: 844 });
   await p.goto('/sessions');
   const row = p.getByText('Cart total with a coupon').first();
   await row.waitFor();
@@ -405,7 +423,7 @@ for (const theme of wanted('phone') ? ['light', 'dark'] : []) {
   );
   execFileSync('ffmpeg', [
     ...['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', list, '-an'],
-    ...['-vf', 'fps=30,scale=780:-2,format=yuv420p', '-c:v', 'libx264', '-preset', 'veryslow', '-crf', '26'],
+    ...['-vf', 'fps=30,scale=780:-2:in_range=full:out_range=tv,format=yuv420p', '-color_range', 'tv', '-c:v', 'libx264', '-preset', 'veryslow', '-crf', '26'],
     ...['-movflags', '+faststart', join(import.meta.dirname, `phone-${theme}.mp4`)],
   ]);
   console.log(`phone-${theme}: ${frames.length} frames`);
