@@ -12692,11 +12692,14 @@ export interface LongItem {
   text: string;
   state: LongItemState;
   by: LongAuthor;
-  /** The question or action item it waits for (q3, a2), and the time it waits for. */
+  /**
+   * What it waits for: a question or action item (q3, a2), or a teammate's task (`team:` and the start
+   * of its id); and the time it waits for.
+   */
   waits: string | null;
   until: number | null;
-  /** What holds it back now: the owner, a time, or nothing. */
-  held: 'owner' | 'time' | null;
+  /** What holds it back now: the owner, a teammate's task, a time, or nothing. */
+  held: 'owner' | 'team' | 'time' | null;
   proof: string | null;
   why: string | null;
   createdAt: number;

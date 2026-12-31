@@ -82,7 +82,7 @@ function nextPart(db: Db, memory: MemoryRow, now: number): string {
   const lines: string[] = [];
   let used = head.length;
   for (const item of items.slice(0, STEPS_SHOWN)) {
-    const line = `- ${item.ref} ${item.text}${item.held === 'owner' ? ` (waits for ${item.waits})` : ''}`;
+    const line = `- ${item.ref} ${item.text}${item.held === 'owner' || item.held === 'team' ? ` (waits for ${item.waits})` : ''}`;
     if (used + line.length + 1 > NEXT_MAX - 40) break;
     used += line.length + 1;
     lines.push(line);

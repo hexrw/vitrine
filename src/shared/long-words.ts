@@ -38,6 +38,7 @@ export const KEEP_WORDS: Readonly<Record<KeepWhy, string>> = {
   spacing: 'it was asked to go on less than 10 minutes ago',
   'day-nudges': 'it went on by itself as often as it may in a day',
   time: 'every step left waits for a time',
+  teammate: 'every step left waits for a teammate’s task',
   load: 'this machine is under load',
   'plan-share': 'what is left of your plan’s limits is kept for you',
   'team-paused': 'its team is paused',

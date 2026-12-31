@@ -49,6 +49,8 @@ import {
   setSince,
 } from '../src/core/schedule-store.ts';
 import { ensureSession } from '../src/core/store.ts';
+import { sessionTells, takeTask, waitingFor } from '../src/core/team-messages.ts';
+import { changeMembers, createTeam, sessionSays } from '../src/core/teams.ts';
 import { hostedWorking } from '../src/server/awake/keeper.ts';
 import { QUEUE_MAX, STEP_MAX } from '../src/shared/long-keep.ts';
 
@@ -131,6 +133,52 @@ describe('the steps', () => {
     expect(openItems(db, memory, T0)[0]?.held).toBeNull();
     expect(refusal(() => add('Another', { waits: `q${q?.position}` }))).toContain('not open');
     expect(refusal(() => add('Another', { waits: 'v1' }))).toContain('question or an action item');
+  });
+
+  test('one that waits for a teammate’s task is held until its done, also when the next one follows', () => {
+    const other = (title: string) =>
+      createHosted(db, { cwd: root, state: 'running', origin: 'new', title }).id;
+    const [mate, stranger] = [other('Tax rates'), other('Docs')];
+    const owner = { by: 'owner' } as const;
+    const team = createTeam(db, { name: 'Shop', lead: hosted, members: [hosted, mate] }, owner);
+    const me = { hostedId: hosted, sessionId: sid, title: 'Shop work' };
+    const its = { hostedId: mate, sessionId: null, title: 'Tax rates' };
+    const ref = `team:${mate.slice(0, 8)}`;
+    const give = (text: string, at: number, more = false) =>
+      sessionTells(db, me, { hostedId: mate }, text, { day: 60, task: true, add: more }, at);
+    const taken = (at: number) => {
+      const rows = waitingFor(db, mate);
+      db.sqlite.run("UPDATE team_messages SET state = 'typed' WHERE id = ?", [rows[0]?.id ?? '']);
+      takeTask(db, rows.slice(0, 1), at);
+    };
+    const held = () => openItems(db, memory, T0).map((i) => i.held);
+
+    expect(refusal(() => add('Ship it', { waits: ref }))).toContain('has no open task');
+    expect(refusal(() => add('Ship it', { waits: `team:${stranger.slice(0, 8)}` }))).toContain(
+      'no one teammate',
+    );
+    // From the moment it is given, though it was not typed yet.
+    give('Write the rates', T0);
+    expect(add('Ship it', { waits: `team:${mate}` })).toMatchObject({ waits: ref, held: 'team' });
+    taken(T0 + 1);
+    expect(held()).toEqual(['team']);
+    sessionSays(db, its, 'blocked', 'July is missing', T0 + 2);
+    expect(held()).toEqual(['team']);
+    // Another task stands behind it: the first done is not the last.
+    give('Check the rates', T0 + 3, true);
+    sessionSays(db, its, 'done', 'Written', T0 + 4);
+    expect(held()).toEqual(['team']);
+    taken(T0 + 5);
+    sessionSays(db, its, 'done', 'Checked', T0 + 6);
+    expect(held()).toEqual([null]);
+    give('Something else', T0 + 7);
+    taken(T0 + 8);
+    expect(held()).toEqual([null]);
+    // It left the team: nobody is left to say done.
+    holdItem(db, memory, row('n1'), { waits: ref, until: null }, T0 + 9);
+    expect(held()).toEqual(['team']);
+    changeMembers(db, team, { remove: [mate] }, owner);
+    expect(held()).toEqual([null]);
   });
 
   test('one that waits for a time is held until then', () => {

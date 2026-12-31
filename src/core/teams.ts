@@ -900,6 +900,34 @@ export function sessionSetsGoal(db: Db, caller: Caller, goal: unknown, now = Dat
   });
 }
 
+/** What a step of a long-living session's list keeps for a teammate it waits for (long/queue.ts). */
+export const waitRef = (hostedId: string): string => `team:${hostedId.slice(0, 8)}`;
+
+/**
+ * A teammate's done ends what waits for its task, for good: the task it gets next is another one.
+ * While one is still to be given to it, the wait goes on.
+ */
+function endWaits(db: Db, hostedId: string, now: number): void {
+  const coming = db
+    .select({ id: t.teamMessages.id })
+    .from(t.teamMessages)
+    .where(
+      and(
+        eq(t.teamMessages.toHostedId, hostedId),
+        eq(t.teamMessages.kind, 'task'),
+        inArray(t.teamMessages.state, ['waits', 'typing']),
+      ),
+    )
+    .get();
+  if (coming) return;
+  db.update(t.longQueue)
+    .set({ waits: null, updatedAt: now })
+    .where(
+      and(eq(t.longQueue.waits, waitRef(hostedId)), inArray(t.longQueue.state, ['open', 'doing'])),
+    )
+    .run();
+}
+
 /** A session's own word on its work, on its team's page at once. */
 export function sessionSays(
   db: Db,
@@ -916,6 +944,7 @@ export function sessionSays(
       .set({ word, wordText: text, wordAt: now })
       .where(eq(t.teamMembers.id, me.id))
       .run();
+    if (word === 'done') endWaits(db, me.hostedId, now);
     touch(db, team.id, now);
     return team;
   });

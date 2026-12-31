@@ -36,6 +36,7 @@ import {
   TeamError,
   type TeamRow,
   taskOf,
+  waitRef,
 } from './teams.ts';
 
 export const TEAM_TEXT_MAX = 4_000;
@@ -282,6 +283,38 @@ export function openTask(db: Db, m: MemberRow): string | null {
 /** A task counts as open until its member said `done` after it was given. */
 export const taskIsOpen = (m: Pick<MemberRow, 'task' | 'taskAt' | 'word' | 'wordAt'>): boolean =>
   m.task !== null && !(m.word === 'done' && (m.wordAt ?? 0) >= (m.taskAt ?? 0));
+
+/** `team:1a2b3c4d`, the start of a teammate's id: whose task a step waits for; null for another ref. */
+export const teammateRef = (ref: string): string | null =>
+  /^team:([0-9a-f-]{4,36})$/i.exec(ref.trim())?.[1]?.toLowerCase() ?? null;
+
+/**
+ * The task of a teammate, for a step of `hostedId`'s own list that waits for it: open while the
+ * teammate has not said done, or while another one waits to be given to it. `none`: no one session of
+ * its team has such an id. `ref` is the short name a step keeps (sessionSays ends such a wait).
+ */
+export function teammateTask(
+  db: Db,
+  hostedId: string | null,
+  start: string,
+): { state: 'open' | 'free' | 'none'; ref: string; title: string } {
+  const none = { state: 'none', ref: '', title: '' } as const;
+  const place = hostedId ? memberNow(db, hostedId) : null;
+  if (!place) return none;
+  const found = membersOf(db, place.teamId).filter(
+    (m) => m.hostedId !== hostedId && m.hostedId.startsWith(start) && !archived(db, m.hostedId),
+  );
+  const [mate] = found;
+  if (!mate || found.length > 1) return none;
+  const coming = waitingFor(db, mate.hostedId).some(
+    (row) => row.kind === 'task' && row.teamId === place.teamId,
+  );
+  return {
+    state: coming || taskIsOpen(mate) ? 'open' : 'free',
+    ref: waitRef(mate.hostedId),
+    title: nameOf(db, mate.hostedId).title,
+  };
+}
 
 export interface Told {
   team: TeamRow;

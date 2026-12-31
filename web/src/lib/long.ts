@@ -85,6 +85,7 @@ export function stepFacts(item: LongItem, now: number): string {
     item.by === 'owner' ? LONG_NEXT.yours : null,
     item.state === 'doing' ? LONG_NEXT.started : null,
     item.held === 'owner' && item.waits ? LONG_NEXT.waitsFor(item.waits) : null,
+    item.held === 'team' ? LONG_NEXT.waitsForTeammate : null,
     item.held === 'time' && item.until !== null
       ? LONG_NEXT.notBefore(stamp(item.until, now))
       : null,

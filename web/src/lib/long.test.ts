@@ -115,6 +115,9 @@ describe('what is left to do', () => {
     expect(stepFacts(step(), NOW)).toBe('n4');
     expect(stepFacts(step({ by: 'owner', state: 'doing' }), NOW)).toBe('n4 · yours · started');
     expect(stepFacts(step({ waits: 'q3', held: 'owner' }), NOW)).toBe('n4 · waits for q3');
+    expect(stepFacts(step({ waits: 'team:1a2b3c4d', held: 'team' }), NOW)).toBe(
+      'n4 · waits for a teammate’s task',
+    );
     expect(stepFacts(step({ waits: 'q3', held: null }), NOW)).toBe('n4');
     expect(stepFacts(step({ state: 'done', proof: 'v7' }), NOW)).toBe('n4 · done · v7');
     expect(stepFacts(step({ state: 'dropped', why: 'not needed' }), NOW)).toBe(

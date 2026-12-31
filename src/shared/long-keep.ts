@@ -33,6 +33,7 @@ export type KeepWhy =
   | 'spacing'
   | 'day-nudges'
   | 'time'
+  | 'teammate'
   // the shared gate (src/core/start-gate.ts)
   | 'load'
   | 'plan-share'
