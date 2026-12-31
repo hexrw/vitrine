@@ -20,6 +20,7 @@ import {
   Database,
   FileText,
   FolderKanban,
+  GitBranch,
   HardDrive,
   Inbox,
   Keyboard,
@@ -44,6 +45,7 @@ import {
   MoonStar,
   MousePointerClick,
   PanelLeft,
+  Pause,
   Play,
   Plus,
   Repeat,
@@ -54,6 +56,7 @@ import {
   Sun,
   Tags,
   Ticket,
+  TimerReset,
   Trash2,
   Upload,
   Vault,
@@ -61,6 +64,7 @@ import {
 import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { herdrStatusQuery, hostedSessionsQuery } from '@/api/hosted';
+import { useWakeUpAction } from '@/api/lifecycle';
 import { searchQuery } from '@/api/page-queries';
 import { boardQuery, projectsQuery, settingsQuery } from '@/api/queries';
 import { lockVault } from '@/api/vault';
@@ -84,6 +88,7 @@ import {
 import { useSidebar } from '@/components/ui/sidebar';
 import { useBoxActions } from '@/features/conversation/box-actions';
 import { toastFailure } from '@/features/errors/toast-failure';
+import { usePauseAll } from '@/features/long/use-pause';
 import { isPairedDevice } from '@/features/remote/caller';
 import { useSpeak } from '@/features/voice/voice-boxes';
 import { useMarks } from '@/hooks/use-marks';
@@ -127,7 +132,7 @@ import {
 } from '@/lib/glossary-reminders';
 import { REMOTE_PALETTE } from '@/lib/glossary-remote';
 import { ROUTINES } from '@/lib/glossary-routines';
-import { AFTER_SLEEP, TERMINAL } from '@/lib/glossary-terminal';
+import { AFTER_SLEEP, LONG, LONG_PALETTE_WORDS, TERMINAL, WAKE_UP } from '@/lib/glossary-terminal';
 import {
   ADD_MAILBOX,
   EXPORT_VAULT,
@@ -140,6 +145,7 @@ import {
   VAULT_PALETTE_WORDS,
 } from '@/lib/glossary-vault';
 import { VOICE } from '@/lib/glossary-voice';
+import { WORKTREES } from '@/lib/glossary-worktrees';
 import { hitTarget, KIND_TITLE } from '@/lib/hits';
 import { hostedLook, hostedTitle, rowTitle, shortPath } from '@/lib/hosted';
 import { hitMark, type MarkOf, projectMark } from '@/lib/icons';
@@ -155,6 +161,7 @@ import { sessionMark } from '@/lib/session-tint';
 import { findShortcuts } from '@/lib/shortcuts';
 import { activeAtOf, nextNeedingYou, shortAgo, sortSessions, stateOf } from '@/lib/terminal-list';
 import { cn } from '@/lib/utils';
+import { nextWakeUp } from '@/lib/wake-ups';
 import { entryTitle } from '../board/entry-title';
 import { lastBoardSearch } from '../board/last-search';
 import { setHelperOpen } from '../helper/helper-store';
@@ -279,6 +286,7 @@ export default function CommandPalette({
   const helperOn = appSettings?.helper !== false;
   const masterOn = appSettings?.master !== false;
   // Sessions may be off on this server: the palette then simply has none.
+  const pauseAll = usePauseAll();
   const hostedList = useQuery({ ...hostedSessionsQuery, retry: false }).data?.sessions ?? [];
   // herdr's import, only where herdr is on the machine (its row in Settings opens it).
   const herdr = useQuery({ ...herdrStatusQuery, retry: false }).data?.installed === true;
@@ -362,6 +370,7 @@ export default function CommandPalette({
     run();
   };
   const carryOn = useCarryOnAction();
+  const wakeUp = useWakeUpAction();
   // What had the focus before the palette opened: the New session dialog gives it back there.
   const before = useRef<Element | null>(null);
   const toNewSession = (search: { new: true; project?: string; from?: 'github' }) =>
@@ -545,10 +554,18 @@ export default function CommandPalette({
     {
       id: 'storage',
       label: 'Storage and backup',
-      words: 'disk space size cleanup retention download archive restore',
+      words:
+        'disk space size cleanup retention download archive restore machine load strained critical cpu memory busy slow',
       icon: HardDrive,
       hint: hintOf('goStorage'),
       run: then(() => void navigate({ to: '/storage' })),
+    },
+    {
+      id: 'worktrees',
+      label: WORKTREES.palette,
+      words: 'branches folders remove clean up merged disk space',
+      icon: GitBranch,
+      run: then(() => void navigate({ to: '/storage', hash: 'worktrees' })),
     },
     {
       id: 'guide',
@@ -801,6 +818,17 @@ export default function CommandPalette({
       hint: hintOf('goVault'),
       run: then(() => void navigate({ to: '/vault' })),
     },
+    ...(hostedList.some((s) => s.long)
+      ? [
+          {
+            id: 'long-pause-all',
+            label: pauseAll.paused ? LONG.goOnAll : LONG.pauseAll,
+            words: LONG_PALETTE_WORDS,
+            icon: pauseAll.paused ? Play : Pause,
+            run: then(() => pauseAll.set(!pauseAll.paused)),
+          },
+        ]
+      : []),
     ...(appSettings?.vault === true
       ? [
           {
@@ -1035,6 +1063,28 @@ export default function CommandPalette({
           words: `${AFTER_SLEEP.paletteWords} ${h.cwd}`,
           icon: MoonStar,
           run: then(() => carryOn.run(held)),
+        },
+      ];
+    }),
+    // After a plan limit: each session Vitrine is to carry on, now rather than at the reset.
+    ...hostedList.flatMap((h) => {
+      const next = nextWakeUp(h);
+      if (!next?.limit) return [];
+      return [
+        {
+          id: `carry-on:limit:${h.id}`,
+          label: WAKE_UP.limit.palette(hostedTitle(h)),
+          words: `${WAKE_UP.limit.paletteWords} ${h.cwd}`,
+          icon: TimerReset,
+          run: then(() =>
+            wakeUp.mutate(
+              { id: next.id, action: 'now' },
+              {
+                onSuccess: () => toast.success(WAKE_UP.limit.carriedOn),
+                onError: (e) => toast.error(WAKE_UP.failed, { description: e.message }),
+              },
+            ),
+          ),
         },
       ];
     }),

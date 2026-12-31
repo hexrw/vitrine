@@ -25,6 +25,7 @@ import { resetSettings, setSettings } from '../src/core/settings.ts';
 import { ChangeHub, createApp } from '../src/server/app.ts';
 import {
   KEPT_KEY,
+  LONG_EVERY_MS,
   loadKept,
   type PlanLimitsOptions,
   PlanLimitsService,
@@ -622,6 +623,28 @@ describe('the service', () => {
     pages = 0;
     hear(0);
     service.stop();
+  });
+
+  test('while a long-living session goes on: every 30 minutes, page or not, and not with limits off', async () => {
+    let reads = 0;
+    const { service, clock } = serviceWith({
+      clients: () => 0,
+      readAlone: async () => {
+        reads++;
+        return limitsRead(20, clock.now);
+      },
+    });
+    expect(service.active()).toBeNull();
+    expect(await service.whileGoing()).toBe(true);
+    expect(service.active()?.windows.length).toBeGreaterThan(0);
+    clock.now += LONG_EVERY_MS - 1;
+    expect(await service.whileGoing()).toBe(false);
+    clock.now += 1;
+    expect(await service.whileGoing()).toBe(true);
+    setSettings(db, { planLimits: false });
+    clock.now += LONG_EVERY_MS;
+    expect(await service.whileGoing()).toBe(false);
+    expect(reads).toBe(2);
   });
 
   test('the owner’s Refresh: at most once per 5 minutes, and only with a read of its own', async () => {
@@ -1233,5 +1256,51 @@ describe('the accounts file', () => {
     clock.now += MINUTE;
     await service.poll();
     expect(service.response().accountsFileProblem).toContain('cannot be read');
+  });
+});
+
+describe('the forecast and the kept share', () => {
+  const at = (used: number, readAt: number): PlanLimitsRead => limitsRead(used, readAt);
+
+  test('a few readings are kept across a restart and give each window its rate', async () => {
+    const { service, clock } = serviceWith({ readOpen: async () => at(20, clock.now) });
+    const read = async (used: number) => {
+      service.o.readOpen = async () => at(used, clock.now);
+      service.turnOpened({}, { apiKey: false });
+      await service.settled();
+    };
+    await read(20);
+    clock.now += 30 * MINUTE;
+    await read(50);
+    // 30 points in half an hour: the other 50 take 50 minutes.
+    const five = (s: PlanLimitsService) =>
+      s.response().accounts?.[0]?.windows.find((w) => w.kind === 'five-hour');
+    expect(five(service)?.forecast).toMatchObject({
+      says: 'runs-out',
+      emptyAt: clock.now + 50 * MINUTE,
+    });
+    const again = serviceWith({ at: clock }).service;
+    expect(five(again)?.forecast?.emptyAt).toBe(clock.now + 50 * MINUTE);
+  });
+
+  test('a session a limit stopped tells the reading, unless it was another account’s window', async () => {
+    const { service, clock } = serviceWith();
+    service.turnOpened({}, { apiKey: false });
+    service.limit({
+      status: 'allowed',
+      resetsAt: FIVE_RESET,
+      rateLimitType: 'five_hour',
+      usedPercent: 40,
+    });
+    const used = () => service.response().limits?.windows[0]?.usedPercent;
+    service.stopped({ window: 'five_hour', resetsAt: FIVE_RESET + 2 * HOUR });
+    expect(used()).toBe(40);
+    expect(service.held('routine')).toBeNull();
+    service.stopped({ window: 'five_hour', resetsAt: FIVE_RESET });
+    expect(used()).toBe(100);
+    expect(service.held('routine')).toMatchObject({ about: 'five-hour', until: FIVE_RESET });
+    expect(service.response().held).toMatchObject({ left: 0 });
+    clock.now = FIVE_RESET;
+    expect(service.held('routine')).toBeNull();
   });
 });

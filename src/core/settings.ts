@@ -17,6 +17,7 @@ import type {
   SettingsPatch,
 } from '../shared/types.ts';
 import { atomic, type Db } from './db.ts';
+import { writeNeverRun } from './never-run-file.ts';
 import { COMPUTER_WORD } from './say.ts';
 import * as t from './schema.ts';
 
@@ -251,6 +252,9 @@ export function letDaemonNotify(db: Db, may: boolean): void {
   if (getSettings(db).sessionNotifications !== may) put(db, DAEMON_NOTIFIES.key, may);
 }
 
+/** The never-run list where the hook before every shell command reads it, as the setting has it. */
+export const followNeverRun = (db: Db): void => writeNeverRun(getSettings(db).neverRun ?? []);
+
 /** Stores the given settings (already checked) and returns all of them. */
 export function setSettings(db: Db, patch: SettingsPatch): AppSettings {
   atomic(db, () => {
@@ -264,6 +268,7 @@ export function setSettings(db: Db, patch: SettingsPatch): AppSettings {
     // whether the desktop app notifies in its place (src/server/desktop-lease.ts).
     if (patch.systemNotifications !== undefined) letDaemonNotify(db, patch.systemNotifications);
   });
+  if (patch.neverRun !== undefined) followNeverRun(db);
   return getSettings(db);
 }
 
@@ -276,5 +281,6 @@ export function resetSettings(db: Db, keys: readonly string[] | null): AppSettin
       letDaemonNotify(db, DEFAULT_SETTINGS.systemNotifications !== false);
     }
   });
+  if (chosen.includes('neverRun')) followNeverRun(db);
   return getSettings(db);
 }

@@ -34,6 +34,13 @@ describe('needs you', () => {
     expect(cards.map((c) => c.kind)).toEqual(['dialog', 'item', 'item']);
   });
 
+  test('a question its session went on without is not among them', () => {
+    const wentOn = { text: 'Took blue', at: NOW };
+    const quiet = { record: { id: 'q9', kind: 'question', state: 'open', wentOn } };
+    const cards = needsCards({ items: [quiet as unknown as TodoItem, item('a1')], dialogs: [] });
+    expect(cards.map((c) => c.key)).toEqual(['a1']);
+  });
+
   test('the home pane, not the intro, whenever something needs the owner, whoever runs it', () => {
     // An open question of a session Vitrine does not run, and no session run by Vitrine.
     const elsewhere = needsCards({ items: [item('q-terminal')], dialogs: [] });

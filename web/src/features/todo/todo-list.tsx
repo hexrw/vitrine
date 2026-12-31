@@ -28,8 +28,15 @@ import { formatDateTime } from '@/lib/format';
 import { whenLabel } from '@/lib/format-when';
 import { TODO_PAGE } from '@/lib/glossary';
 import { TODO_PAGE_WORDS } from '@/lib/glossary-todo';
+import { springs } from '@/lib/spring-open';
 import { shortAgo } from '@/lib/terminal-list';
-import { lineLook, lineMark, type TodoLine, type TodoSection } from '@/lib/todo-lines';
+import {
+  lineLook,
+  lineMark,
+  lineSessionId,
+  type TodoLine,
+  type TodoSection,
+} from '@/lib/todo-lines';
 import { type TodoAction, todoMain } from '@/lib/todo-menu';
 import { cn } from '@/lib/utils';
 import { hasMenu } from './todo-menu-box';
@@ -134,6 +141,7 @@ function LineRow({
   );
   // A line without a menu keeps the browser's own.
   const more = hasMenu(line);
+  const leadsTo = lineSessionId(line);
   return (
     <li
       data-todo-line={line.key}
@@ -145,6 +153,7 @@ function LineRow({
       <div
         data-active={current}
         data-chosen={chosen}
+        {...(leadsTo ? springs('row', leadsTo) : {})}
         style={rowTint(mark)}
         // Without a menu nothing takes the time's place on hover, so it stays.
         className={cn('tinted-row', more && 'group/row')}

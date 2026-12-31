@@ -39,6 +39,11 @@ export class DesktopLease {
     return this.now() < this.#until;
   }
 
+  /** Whether a linked computer tells the person what waits here now. */
+  toldElsewhere(): boolean {
+    return this.now() < this.#elsewhere;
+  }
+
   /** Whether the app runs now, notifying or not. */
   open(): boolean {
     return this.now() < this.#open;

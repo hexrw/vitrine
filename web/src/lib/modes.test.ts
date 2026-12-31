@@ -12,8 +12,10 @@ import { COMPOSIO_CONNECT_PALETTE, composioAppMenu } from './composio-apps';
 import { CONNECTIONS_PALETTE } from './connections';
 import { COMPUTERS_PALETTE } from './glossary-computers';
 import { REMOTE_PALETTE } from './glossary-remote';
-import { inboxMenu, inboxPageMenu } from './inbox-menu';
+import { ACTS } from './inbox-acts';
+import { type InboxAction, inboxMenu, inboxPageMenu } from './inbox-menu';
 import { KEYMAP, SCOPES } from './keymap';
+import { lessonMenu, stepMenu } from './long';
 import {
   COLUMN,
   columnShows,
@@ -107,6 +109,8 @@ const BUILT: Record<string, MenuName | keyof typeof PAGE_MENUS> = {
   preparedMenu: 'prepared',
   messageMenu: 'message',
   savedMenu: 'saved',
+  lessonMenu: 'lesson',
+  stepMenu: 'longStep',
   improvementMenu: 'improvement',
   changeMenu: 'change',
   memoryMenu: 'memory',
@@ -156,6 +160,8 @@ const MENU_ENTRIES: Record<MenuName, string[]> = {
     ...sessionMenu(hosted(), ctx({ open: true, list: 'shown' })),
     ...sessionMenu(hosted({ status: 'busy' }), ctx({ open: true, view: 'terminal' })),
     ...sessionMenu(hosted({ backing: 'chat' }), ctx({ open: true, view: 'chat' })),
+    ...sessionMenu(hosted({ long: null }), ctx()),
+    ...sessionMenu(hosted({ long: { mode: 'long' } }), ctx()),
     ...sessionMenu(hosted({ state: 'sleeping', status: null }), ctx()),
     ...sessionMenu(hosted({ state: 'sleeping', archivedAt: 1 }), ctx()),
     // A carry-on held after the Mac slept: Carry on.
@@ -302,6 +308,13 @@ const MENU_ENTRIES: Record<MenuName, string[]> = {
     ...preparedMenu({ index: 0, count: 2 }, { sendRefusal: null, saved: true }),
     ...preparedMenu({ index: 1, count: 2 }, { sendRefusal: 'Not now.', saved: false }),
   ]),
+  longStep: withSubs([...stepMenu(1, 2), ...stepMenu(2, 2)]),
+  lesson: withSubs(
+    (['kept', 'candidate', 'dropped', 'merged'] as const).flatMap((state) => [
+      ...lessonMenu({ state, pinned: false }),
+      ...lessonMenu({ state, pinned: true }),
+    ]),
+  ),
   saved: withSubs([
     ...savedMenu({ scope: 'global' }, { project: 'p1' }),
     ...savedMenu({ scope: 'p1' }, { project: null }),
@@ -451,6 +464,10 @@ describe('what the simple mode shows', () => {
     expect(keyAnswers('terminals.activity', SIMPLE)).toBe(false);
   });
 
+  test('every act of a notice is in its menu in the simple mode, where the button is', () => {
+    for (const act of Object.keys(ACTS))
+      expect(`${act}: ${MENUS.inbox[act as InboxAction]}`).toBe(`${act}: both`);
+  });
   test('menus: the Activity panel, the project, grouping, compaction and accepting by itself go; a submenu left empty goes too', () => {
     const entries = sessionMenu(
       hosted(),
@@ -539,6 +556,8 @@ describe('what the simple mode shows', () => {
       expect(partShows(part, SIMPLE)).toBe(false);
       expect(partShows(part, ADVANCED)).toBe(true);
     }
+    // The machine's load shows only while something is wrong: to everyone.
+    expect(partShows('load', SIMPLE)).toBe(true);
   });
 
   test('an unanswered thing shows in Advanced mode only', () => {

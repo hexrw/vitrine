@@ -1153,6 +1153,40 @@ export interface PlanLimitWindow {
   severity?: PlanLimitSeverity | null;
   /** When this window's figure was read, ms; a rate-limit event can be newer than the rest. */
   readAt?: number | null;
+  /** What it comes to at this rate; absent from an older server, null where nothing can be said. */
+  forecast?: PlanForecast | null;
+}
+
+/**
+ * What a forecast says: spent (nothing is left), runs-out (before the reset, at `emptyAt`), lasts
+ * (to the reset), early (too little of the window gone, or the last reading too old, to say).
+ */
+export type PlanForecastSays = 'spent' | 'runs-out' | 'lasts' | 'early';
+
+/** A window at the rate it is used (src/shared/plan-forecast.ts; docs/usage.md, "The forecast"). */
+export interface PlanForecast {
+  /** The share of the window's time gone at its reading, 0 to 100: where an even use would stand. */
+  even: number;
+  /** The share used less that, in points: above 0 is ahead of an even pace. */
+  ahead: number;
+  says: PlanForecastSays;
+  /** When it is spent at this rate, ms, for runs-out; null otherwise. */
+  emptyAt: number | null;
+}
+
+/** Several accounts' windows of one kind taken together, one used after the other. */
+export interface PlanTogether {
+  kind: 'five-hour' | 'weekly';
+  accounts: number;
+  /** The mean of the shares used, 0 to 100, a window reset since counting as 0. */
+  used: number;
+  /** The mean of the points ahead of an even pace; null unless every account's is known. */
+  ahead: number | null;
+  says: PlanForecastSays;
+  /** When all of them are spent at this rate, ms, for runs-out; null otherwise. */
+  emptyAt: number | null;
+  /** The first reset that gives any of it back, ms; null when none is known. */
+  resetsAt: number | null;
 }
 
 export interface PlanLimits {
@@ -1221,6 +1255,26 @@ export interface PlanLimitsResponse {
   accounts?: PlanLimitsAccount[];
   /** Why the account switcher's file (planLimitsAccountsFile) gave nothing; null when it is off or fine. */
   accountsFileProblem?: string | null;
+  /** With several accounts: their 5-hour windows and their weeks taken together; else empty. */
+  together?: PlanTogether[];
+  /** What holds back work that starts by itself now (src/core/plan-share.ts); null when nothing does. */
+  held?: PlanHeld | null;
+}
+
+/**
+ * Why work that starts by itself waits for the plan's limits (docs/scheduling.md, "The plan's share
+ * kept for you"): `left` percent of the 5-hour window is the person's (`five-hour`), the week is
+ * spent (`week-spent`), or the week is `ahead` points ahead of an even pace (`week-ahead`).
+ */
+export interface PlanHeld {
+  why: 'plan-share';
+  about: 'five-hour' | 'week-spent' | 'week-ahead';
+  /** When it starts: the reset, or when an even pace has caught up; null when not known. */
+  until: number | null;
+  /** The share left of the window it is about, 0 to 100. */
+  left: number;
+  /** Points ahead of an even pace, for `week-ahead`; null otherwise. */
+  ahead: number | null;
 }
 
 // ---------------------------------------------------------------- diffs
@@ -1529,6 +1583,8 @@ export interface SessionResponse {
   work?: SessionWork;
   /** While its Claude session runs on this machine: where, when read (see LiveWhere). */
   liveWhere?: LiveWhere | null;
+  /** Other sessions whose worktree changes the same files (docs/worktrees.md); null when none. */
+  overlaps?: WorktreeOverlap[] | null;
   /**
    * Its project's sections that apply to it (it was told about them, or put something in them),
    * in the project's order, with what it filled; removed and turned-off ones only with content.
@@ -1546,6 +1602,11 @@ export interface SessionResponse {
    * and those of the last week, newest first, for the Scheduled block; absent from older servers.
    */
   carryOns?: CarryOnView[];
+  /**
+   * Its lasting memory (docs/long-living.md) is there to read, and whether it is in use; null for a
+   * session that never was long-living. Absent from older servers.
+   */
+  long?: { mode: LongMode; state?: LongWord | null } | null;
   /** What it was branched from; null for a session that is no branch. Absent from older servers. */
   branchOf?: ThreadSession | null;
   /** The sessions branched from it that Vitrine has, in the order they were made. */
@@ -1764,6 +1825,22 @@ export interface AppSettings {
   sdkSessions?: boolean;
   /** What a new session runs in unless chosen otherwise. Default 'terminal'. */
   startBacking?: HostedBacking;
+  /** The sessions the owner starts are long-living unless chosen otherwise. Default false. */
+  longDefault?: boolean;
+  /**
+   * Long-living sessions going on by themselves (docs/long-living.md): all of them paused (false);
+   * what one, and all together, may spend a day in turns the owner did not start, at list price (40,
+   * 80); how many points the week's use may run ahead of the week, 0 for any (10); hours
+   * without any of it, 23:00-07:00 (''); nudges, and wake-ups it sets itself, a day (40, 40). What is
+   * left of the 5-hour window is planKeepFrom's.
+   */
+  longPaused?: boolean;
+  longDayUsd?: number;
+  longAllDayUsd?: number;
+  longWeekAhead?: number;
+  longQuiet?: string;
+  longNudgesPerDay?: number;
+  longWakesPerDay?: number;
   /**
    * Days an open action item or open question is kept after its last change, 1 to 3650; then it
    * expires (state 'expired', out of the To do list) and goes for good after the trash's
@@ -1776,6 +1853,16 @@ export interface AppSettings {
    * optional only so older fixtures compile.
    */
   todoRemindAfterDays?: number;
+  /**
+   * Minutes after a question was asked from when its answer counts as late, 1 to 1440: the session
+   * gets it with the question, its own notes and what it did since. Default 30.
+   */
+  answerLateAfterMinutes?: number;
+  /**
+   * Hours a question may be open before its session is told, once, to note what it will need for a
+   * late answer or to say that it went on, 0 to 168; 0 never. Default 2.
+   */
+  questionNoteAfterHours?: number;
   /**
    * Days a deleted skill stays in Vitrine's skills trash, 1 to 3650; then the hourly sweep removes
    * it for good. Default 30. Always sent; optional only so older fixtures compile.
@@ -1962,6 +2049,8 @@ export interface AppSettings {
   planLimitsRefresh?: boolean;
   /** The percent from which a window is near its limit; 0: only Claude Code's own warning. Default 90. */
   planLimitsWarnAt?: number;
+  /** Sessions are told once per period when use runs ahead (src/hooks/limits.ts). Default true. */
+  planLimitsTell?: boolean;
   /** An account switcher's cache file with every account's limits; empty (the default): off. */
   planLimitsAccountsFile?: string;
   /** Which permission prompts are accepted by themselves (docs/chat.md). Default 'nothing'. */
@@ -1972,6 +2061,14 @@ export interface AppSettings {
   autoAcceptSessions?: AutoAcceptScope;
   /** The owner's own patterns: a prompt whose command or file holds one is never accepted. Default []. */
   autoAcceptNever?: string[];
+  /** A permission prompt nobody answers is declined while the person is away (docs/chat.md). Default false. */
+  declineUnanswered?: boolean;
+  /** Minutes it waits first, 1 to 240. Default 15. */
+  declineAfterMinutes?: number;
+  /** The hosted sessions whose prompts wait however long. Default []. */
+  declineExcept?: string[];
+  /** Commands no session runs, whatever its permission mode (src/shared/never-run.ts). */
+  neverRun?: string[];
   // Scheduling (docs/scheduling.md): sessions' wake-ups and their caps.
   /** Vitrine wakes sessions by itself at the times they asked for. Default true. */
   schedulerRuns?: boolean;
@@ -1992,6 +2089,30 @@ export interface AppSettings {
   /** Woken sessions working at once, and wake-ups delivered per 10 minutes. Defaults 3 and 6. */
   scheduledAtOnce?: number;
   scheduledStartsPer10Min?: number;
+  /** The load per performance core from which this machine counts as strained. Default 2. */
+  loadStrainedPerCore?: number;
+  /** The same for critical. Default 4. */
+  loadCriticalPerCore?: number;
+  /** Nothing starts by itself while this machine is critical. Default true. */
+  loadHoldsStarts?: boolean;
+  /** The most sessions running at once, whoever starts them; 0: no cap, the default. */
+  sessionsAtOnce?: number;
+  /** The most running that sessions, routines and the master started. Default 6. */
+  startedSessionsAtOnce?: number;
+  /** The most running that one of them started. Default 3. */
+  startedSessionsEach?: number;
+  /**
+   * Percent of the 5-hour window used on every account from which work that starts by itself waits
+   * for the reset (src/core/plan-share.ts); 0: never. Default 85.
+   */
+  planKeepFrom?: number;
+  /** It waits too while the week is this many points ahead of an even pace; 0: never. Default 0. */
+  planKeepWeekAhead?: number;
+  /**
+   * A session a plan limit stopped is told once to go on, a minute after the reset
+   * (src/server/limit-carry-on.ts); a session's own switch wins. Default false.
+   */
+  limitCarryOn?: boolean;
   /**
    * A hosted session Claude Code stopped because the Mac slept mid-response: never carried on,
    * only while its cache is still alive (the default), or always (docs/scheduling.md).
@@ -2033,6 +2154,10 @@ export interface AppSettings {
   questionToolOnly?: boolean;
   /** Seconds ask_owner waits for the answer, 10 to 100. Default 75. */
   questionWaitSeconds?: number;
+  /** Minutes until an open question or permission prompt is told again; 0: never. Default 15. */
+  remindAfterMinutes?: number;
+  /** Hours until it is told a last time; 0: no last time. Default 4. */
+  remindLastHours?: number;
   // Improvements (docs/improvements.md).
   /** Sessions are nudged to suggest improvements, and suggestions are filed. Default true. */
   improvements?: boolean;
@@ -2220,6 +2345,56 @@ export interface MachineState {
 export interface MachineResponse {
   machine: MachineState;
 }
+/** How loaded this machine is (docs/machine.md, "Its load"). */
+export type LoadLevel = 'fine' | 'strained' | 'critical';
+export type MemoryPressure = 'ok' | 'warn' | 'critical';
+/** What makes it so: work waiting for the processor, memory, or a swap that grows fast. */
+export type LoadReason = 'cpu' | 'memory' | 'swap';
+export interface MachineLoad {
+  /** null: nothing could be read, or the last reading is old. */
+  level: LoadLevel | null;
+  /** Since when it is at this level. */
+  since: number | null;
+  reasons: LoadReason[];
+  /** The load averages over 1 and 5 minutes; null where the system has none. */
+  load1: number | null;
+  load5: number | null;
+  /** The performance cores the load is held against, and the loads that count as each level. */
+  cores: number;
+  strainedAt: number;
+  criticalAt: number;
+  memory: MemoryPressure | null;
+  swapUsedMb: number | null;
+  /** How much the swap grew in the last 5 minutes. */
+  swapGrewMb: number | null;
+  /** Since when nothing starts by itself; null while things do. */
+  heldSince: number | null;
+  /** When it was last read, in milliseconds since the epoch. */
+  at: number | null;
+}
+/** One reading of the last hour. */
+export interface LoadPoint {
+  at: number;
+  load1: number | null;
+  level: LoadLevel | null;
+}
+/** A process a session on this machine started: its program's name alone, never its arguments. */
+export interface LoadProcess {
+  command: string;
+  /** Percent of one core. */
+  cpu: number;
+  /** The Claude session, the name Vitrine shows for it, and its hosted record when it has one. */
+  session: string;
+  name: string;
+  hosted: string | null;
+}
+/** GET /api/machine/load; `history` (oldest first) and `top` only with ?detail=1. */
+export interface MachineLoadResponse {
+  load: MachineLoad;
+  history?: LoadPoint[];
+  /** The three that use the most processor time; null: the processes could not be read. */
+  top?: LoadProcess[] | null;
+}
 /** auto, "16 Dec 2026", "Dec 16, 2026", "2026-12-16". */
 export type DateFormat = 'auto' | 'd MMM yyyy' | 'MMM d, yyyy' | 'yyyy-MM-dd';
 export type WeekStart = 'auto' | 'monday' | 'sunday';
@@ -2314,6 +2489,7 @@ export type SettingGroupId =
   | 'compaction'
   | 'usage'
   | 'permissions'
+  | 'load'
   | 'scheduling'
   | 'improvements'
   | 'vault'
@@ -3165,6 +3341,20 @@ export interface QuestionRecord extends RecordBase {
   change?: { at: number; why: string | null } | null;
   /** Where the owner gave `answer`; absent when nothing says (closed otherwise, an older one). */
   answerFrom?: AnswerFrom | null;
+  // For an answer that comes late (docs/questions.md, "A late answer"). Absent when there is
+  // nothing to say, and from older servers.
+  /** What the session noted for its later self (`--remember`): shown to the owner, sent back to it alone. */
+  remember?: SessionNote | null;
+  /** The session went on without the answer: what it did, and why. The question stays open. */
+  wentOn?: SessionNote | null;
+  /** How many times the session's conversation was compacted since it asked. */
+  compactions?: number;
+}
+
+/** What a session wrote about its own question, and when. */
+export interface SessionNote {
+  text: string;
+  at: number;
 }
 
 /**
@@ -3507,7 +3697,8 @@ export interface TodoSession {
   archived?: boolean;
   /**
    * Answers can no longer reach it (set on the open view's `waitingGone`): archived, or the folder
-   * it ran in is gone. Absent elsewhere and from older servers.
+   * it ran in is gone; the latter on the open view's questions too. Absent elsewhere and from older
+   * servers.
    */
   gone?: AnswerGone | null;
 }
@@ -3538,9 +3729,15 @@ export interface TodoItem {
  * Something Vitrine does by itself that waits for the owner. proposed: a routine a session
  * proposed; paused: a routine that paused itself; missed: a routine's time that passed while
  * nothing ran; wake-held and carry-on: a session's wake-up, or its carrying on after a sleep of
- * the machine, that was held back.
+ * the machine, that was held back; charter: a change a long-living session proposed for its charter.
  */
-export type TodoAutomationKind = 'proposed' | 'paused' | 'missed' | 'wake-held' | 'carry-on';
+export type TodoAutomationKind =
+  | 'proposed'
+  | 'paused'
+  | 'missed'
+  | 'wake-held'
+  | 'carry-on'
+  | 'charter';
 
 export interface TodoAutomation {
   /** Its own in the list, the same from one answer to the next. */
@@ -3557,6 +3754,8 @@ export interface TodoAutomation {
   scheduleId?: string;
   hostedId?: string;
   sessionId?: string;
+  /** charter: the proposed text's id (LongText). */
+  textId?: string;
 }
 
 /**
@@ -4909,6 +5108,12 @@ export interface HostedSession {
   /** Claude's own status from its live session file; null when not running or not known yet. */
   status: SessionStatus | null;
   waitingFor: string | null;
+  /**
+   * After a plan limit it is told once to go on, a minute after the reset: its own switch
+   * (POST /api/hosted-sessions/:id/carry-on-after-limit), else the setting limitCarryOn. Absent
+   * from an older server.
+   */
+  limitCarryOn?: boolean;
   /** Viewers attached now; 0 when the daemon is not running. */
   viewers: number;
   /**
@@ -5009,6 +5214,8 @@ export interface HostedSession {
   archivedWhy?: ArchivedWhy | null;
   /** The session whose command archived it (`owner` in archivedWhy); absent when none did. */
   archivedFrom?: SessionSender | null;
+  /** Other sessions whose worktree changes the same files (docs/worktrees.md); null when none. */
+  overlaps?: WorktreeOverlap[] | null;
   /** When the daemon resumed it by itself after a forced restart (rule C); null otherwise. */
   restartResumedAt?: number | null;
   /** That restart cut it off in the middle of a turn: "Interrupted while working". */
@@ -5028,6 +5235,11 @@ export interface HostedSession {
    */
   autoAccept?: HostedAutoAccept | null;
   /**
+   * Its permission prompts are declined while the person is away (docs/chat.md): true, or false for
+   * one left waiting (`declineExcept`). Null while the setting is off; absent from older servers.
+   */
+  declinedWhenAway?: boolean | null;
+  /**
    * The group the owner put it in on the Sessions list (SessionGroup); null in none. Added by the
    * web server; absent from older ones.
    */
@@ -5044,6 +5256,11 @@ export interface HostedSession {
    * web server; absent from older ones, null when it asked for nothing.
    */
   selfControl?: SelfControlView | null;
+  /**
+   * Set while it is long-living (docs/long-living.md); null for a normal one. Added by the web
+   * server; absent from older ones.
+   */
+  long?: LongMark | null;
   /**
    * Its carry-on held after the Mac slept (docs/scheduling.md, "After the Mac slept"), the newest
    * when there are several: its Carry on is offered in the row's menu and the palette. Added by
@@ -5337,8 +5554,9 @@ export interface WakeUpView {
   note: string;
   /**
    * How the session will be woken: same (as it is), compacted (compacted before it sleeps), fresh
-   * (a new session in the same folder), branch (a branch of it, itself left as it is). A later build
-   * may send another word: show it as same.
+   * (a new session in the same folder), branch (a branch of it, itself left as it is), start (a
+   * session it wanted to start, held back until the plan has room). A later build may send another
+   * word: show it as same.
    */
   as: string;
   /** Who chose how: the session with --as, or the context rule. */
@@ -5359,6 +5577,35 @@ export interface WakeUpView {
   sleeps: boolean;
   /** What the wake will read again, as things stand now; null when nothing says. */
   forecast?: WakeForecast | null;
+  /**
+   * Vitrine made it because a plan limit stopped the session (docs/scheduling.md, "After a plan
+   * limit"): when it stopped, and the window as Claude Code names it.
+   */
+  limit?: { stoppedAt: number; window: string | null };
+  /** Until when the plan's kept share holds it (`why`: plan-share); null when not known. */
+  heldUntil?: number | null;
+  /** What it waits for in place of a time; `at` is its last moment until it has happened. */
+  waits?: WakeWaitView;
+}
+
+/** What a wake-up waits for, and what the last look at it saw. */
+export interface WakeWaitView {
+  /** In words, after "waits for": the checks of pull request 12, “make smoke” to succeed. */
+  for: string;
+  /** command, file, session, pull, run; a later build may send another word. */
+  kind: string;
+  /** Its last moment (ms): the session is woken then anyway, and told it did not happen. */
+  until: number;
+  looks: number;
+  lookedAt: number | null;
+  /** What the last look saw, a command's last lines on lines of their own; null before one. */
+  said: string | null;
+  /** The last look could not be made: `said` is why. */
+  trouble: boolean;
+  /** How the wait ended: happened, never (it cannot any more), time (its last moment came); null while it goes on. */
+  result: 'happened' | 'never' | 'time' | null;
+  /** The whole check command, for kind command. */
+  command?: string;
 }
 
 export interface WakeForecast {
@@ -5816,6 +6063,15 @@ export interface HostedSessionCreate {
   ticket?: string | { key: string; title?: string | null; url?: string | null } | null;
   /** false: no first prompt is made for the ticket, the session opens and waits. Default true. */
   startWork?: boolean;
+  /** Its own switch Carry on after a limit, from the start; absent: it follows limitCarryOn. */
+  limitCarryOn?: boolean;
+  /**
+   * Long-living or not (docs/long-living.md); absent, the setting longDefault says. From a paired
+   * device `true` is refused (403) unless that setting says the same. An older server ignores it.
+   */
+  long?: boolean;
+  /** With a long-living session: what it is for, the first line of its charter. */
+  purpose?: string | null;
   /**
    * The start options for this session (src/shared/start-options.ts), the whole record: absent,
    * the defaults (the settings startPermissionMode, startEffort, startAddDirs). Refused (409) when
@@ -5937,6 +6193,8 @@ export interface HostedStartResponse {
   where: HostedStartWhere;
   /** The first prompts of its latest sessions, newest first, each once. */
   recentPrompts: string[];
+  /** Its command for a new worktree, which the owner runs in it (docs/worktrees.md); null when none is set. */
+  setup?: string | null;
 }
 
 /** A new worktree, made as `claude --worktree <name>` makes one. */
@@ -7043,6 +7301,11 @@ export interface SessionCallsResponse {
   autoAccepts?: AutoAcceptRecord[];
   /** Who switched its "Accept prompts by itself" on or off, newest first. Absent from older servers. */
   autoAcceptSwitches?: AutoAcceptSwitchRecord[];
+  /**
+   * What Vitrine refused it by itself, newest first (docs/chat.md): commands on the never-run list,
+   * and prompts declined while the person was away. Absent from older servers.
+   */
+  refusals?: RefusalRecord[];
   /** What the master agent did to it, newest first (docs/master.md). Absent from older servers. */
   masterActions?: MasterActionRecord[];
   /**
@@ -8305,10 +8568,11 @@ export interface InboxMember {
 
 /**
  * What the owner may do about a notification without leaving the Inbox. run, resume, accept and
- * decline: a routine, by its id; wake and carryOn: a held entry (`schedules`), by its id.
+ * decline: a routine, by its id; wake and carryOn: a held entry (`schedules`), by its id; allow: a
+ * permission prompt declined while the person was away, by the decline's id.
  */
 export interface InboxAct {
-  act: 'run' | 'resume' | 'accept' | 'decline' | 'wake' | 'carryOn';
+  act: 'run' | 'resume' | 'accept' | 'decline' | 'wake' | 'carryOn' | 'allow';
   id: string;
 }
 
@@ -9134,6 +9398,34 @@ export interface AutoAcceptRecord {
   rule: AutoAcceptRule;
 }
 
+/** A call of a session's that Vitrine refused by itself. */
+export interface RefusalRecord {
+  at: number;
+  /** never-run: on the owner's never-run list; away: a prompt nobody answered. */
+  by: 'never-run' | 'away';
+  tool: string;
+  /** The command, the file, the address; clipped. */
+  target: string | null;
+  /** The line of the list it is on; null for a prompt nobody answered. */
+  line: string | null;
+}
+
+/**
+ * POST /api/hosted-sessions/declined/:id/allow: the owner allows a prompt declined while they were
+ * away; the session is told. 404 when it is allowed already, 409 when the session cannot be told.
+ */
+export interface DeclinedAllowResponse {
+  allowed: true;
+}
+
+/** GET /api/never-run: what the page needs beside the list itself (the setting `neverRun`). */
+export interface NeverRunResponse {
+  /** Claude Code's settings hold the hook that looks at the list before each command. */
+  hooked: boolean;
+  /** This computer's home folder, for trying a command. */
+  home: string;
+}
+
 /** Where in the page a session's switch was asked for: its row's menu, the bar's, the palette, a key. */
 export type AutoAcceptVia = 'row' | 'bar' | 'palette' | 'key';
 
@@ -9290,7 +9582,8 @@ export interface ReminderSaved {
 
 /** What a routine does at its times (docs/scheduling.md, "Routines"). */
 export type RoutineAction = 'start' | 'run';
-export type RoutineState = 'proposed' | 'active' | 'paused' | 'dismissed' | 'deleted';
+/** `finished`: past its end date or its last run (`until`, `maxRuns`); a later end takes it up again. */
+export type RoutineState = 'proposed' | 'active' | 'paused' | 'finished' | 'dismissed' | 'deleted';
 export type RoutineMissed = 'late-once' | 'skip' | 'ask';
 /** When a run's end is told in the Inbox. news: when it has something to say, and on failure. */
 export type RoutineNotify = 'always' | 'news' | 'failure' | 'never';
@@ -9303,7 +9596,8 @@ export type RoutinePermissionMode = 'default' | Exclude<StartPermissionMode, 'by
  * A run's outcome: running (started, working or idle before its turn ends), waiting (on the
  * owner: a question, a permission prompt), done, failed, limit (stopped at its time, spend or
  * deadline), skipped (its previous run still worked, or a missed time it skips), refused (a cap
- * or the switch), missed (a time missed while the clock had stopped, left to the owner).
+ * or the switch), missed (a time missed while the clock had stopped, left to the owner), nothing
+ * (its check, or its session, found nothing to do).
  */
 export type RoutineOutcome =
   | 'running'
@@ -9313,7 +9607,45 @@ export type RoutineOutcome =
   | 'limit'
   | 'skipped'
   | 'refused'
-  | 'missed';
+  | 'missed'
+  | 'nothing';
+
+/**
+ * A command that decides whether a session routine's session starts at all, with no model
+ * (src/shared/routine-check.ts): exit 0 starts it, under 100 there is nothing to do, 100 or more
+ * the check itself failed.
+ */
+export interface RoutineCheck {
+  command: string;
+  /** How long it may take, 1 to 300; null or absent: 30. */
+  seconds?: number | null;
+  /** The one exit that means nothing to do, 1 to 99; null or absent: every one of them. */
+  nothingExit?: number | null;
+}
+
+/** What a run's check did. */
+export interface RoutineRunCheck {
+  /** null: stopped at its time limit, ended by a signal, or never started. */
+  exit: number | null;
+  ms: number;
+  /** The last of what it printed (clipped, redacted); null for nothing. */
+  output: string | null;
+}
+
+/** POST /api/routines/try-check: the check alone, now; nothing starts and nothing is kept. */
+export interface RoutineCheckTry {
+  check: RoutineCheck;
+  cwd: string;
+}
+
+export interface RoutineCheckTried extends RoutineRunCheck {
+  verdict: 'start' | 'nothing' | 'failed';
+  /** For failed: how, in words. */
+  why: string | null;
+}
+
+/** What a run's own session said came of it (`vitrine routine result`). */
+export type RoutineSaid = 'done' | 'failed' | 'nothing';
 
 /** When a routine runs: on demand only, once, or by a repeat at the first time's wall clock. */
 export type RoutineWhen =
@@ -9358,7 +9690,7 @@ export interface RoutineView {
   /** Failed or limited runs in a row (three pause it). */
   failures: number;
   pausedAt: number | null;
-  /** owner, or failures (it paused itself). */
+  /** owner; failures or blocked: it paused itself, after three runs or one that could never work. */
   pausedWhy: string | null;
   createdBy: 'owner' | 'session' | 'helper';
   /** The Claude session that made or proposed it. */
@@ -9369,6 +9701,8 @@ export interface RoutineView {
   acceptedAt: number | null;
   /** When it next runs; null on demand, paused, proposed or done. */
   nextAt: number | null;
+  /** That time has come and waits while the plan's share is kept; absent when it does not. */
+  held?: PlanHeld;
   /** Its latest run, if any. */
   lastRun: RoutineRunView | null;
   /** Its runs today, against its own cap. */
@@ -9381,6 +9715,15 @@ export interface RoutineView {
   nextTimes?: number[];
   /** The time ahead the owner skipped, while it can be put back; null when none is. */
   skippedAt?: number | null;
+  /** What decides whether its session starts; null when nothing does. Absent from older servers. */
+  check?: RoutineCheck | null;
+  /** Its end: nothing runs by itself after `until`, nor after `maxRuns` runs, of which it had `ran`. */
+  until?: number | null;
+  maxRuns?: number | null;
+  ran?: number;
+  /** When it reached that end, and by which of the two; null while it has not. */
+  finishedAt?: number | null;
+  finishedWhy?: 'until' | 'runs' | null;
 }
 
 export interface RoutineRunView {
@@ -9412,6 +9755,10 @@ export interface RoutineRunView {
   result?: string | null;
   /** Its session is archived (GET /api/routines/:id only). */
   archived?: boolean;
+  /** What the routine's check did before it; null without one. Absent from older servers. */
+  check?: RoutineRunCheck | null;
+  /** What its session said came of it, `why` its words; null when it said nothing. */
+  said?: RoutineSaid | null;
 }
 
 /** Today's use of the routines' caps, for the head of the Routines page. */
@@ -9457,6 +9804,11 @@ export interface RoutineCreate {
   /** For start; null or absent on create: Claude Code's own default. */
   permissionMode?: RoutinePermissionMode | null;
   effort?: StartEffort | null;
+  /** For start: decides whether the session starts; null for none. */
+  check?: RoutineCheck | null;
+  /** Its end, epoch ms and a number of runs; null for none. */
+  until?: number | null;
+  maxRuns?: number | null;
 }
 
 /** PATCH /api/routines/:id (the page only): any of the fields. */
@@ -9470,6 +9822,14 @@ export interface RoutineSaved {
 /** POST /api/routines/:id/run: the run started (409 with `error` naming the limit when refused). */
 export interface RoutineRunStarted {
   run: RoutineRunView;
+}
+
+/**
+ * POST /api/routines/:id/accept: a proposal with a check names the check's command line the owner was
+ * shown, word for word; without it the answer is 409.
+ */
+export interface RoutineAccept {
+  check?: string;
 }
 
 /** A routine's run on the Calendar: past runs with their outcome, later ones from its rule. */
@@ -11583,7 +11943,13 @@ export interface MineCounts {
 export type MineTodo = Required<
   Pick<TodoResponse, 'items' | 'waiting' | 'waitingGone' | 'dialogs' | 'reminders'>
 > &
-  Pick<TodoResponse, 'expiryDays' | 'retentionDays'>;
+  Pick<TodoResponse, 'expiryDays' | 'retentionDays'> & {
+    /**
+     * How often what still waits was told there, by `q:<record>` or `d:<session>`, for what was told
+     * more than once (docs/inbox.md, "Told again"). Absent from an older computer.
+     */
+    told?: Record<string, number>;
+  };
 
 /** What waits for the person on the computer that is asked. */
 export interface LinkMine {
@@ -12142,4 +12508,437 @@ export interface DesktopOutcomeRequest {
   say?: string;
   /** What a saved action answered. */
   output?: string;
+}
+
+// ------------------------------------------------------------------ long-living sessions
+// docs/long-living.md. The routes take a Claude session's id or a hosted record's, under
+// /api/sessions/:id/long, and are the owner's: a session has `vitrine charter` and `vitrine lesson`.
+
+/** Whether a session is long-living. `normal` keeps its memory and gives none of it back. */
+export type LongMode = 'long' | 'normal';
+
+/**
+ * How a long-living session goes on by itself. going: it works, or is about to go on; waiting: it
+ * goes on once something is over (a limit, quiet hours) or nothing is left; paused: its owner paused
+ * it; stopped: Vitrine stopped it and said why in the Inbox.
+ */
+export type LongWord = 'going' | 'waiting' | 'paused' | 'stopped';
+
+/** What a long-living session's card and menu say of it. */
+export interface LongMark {
+  mode: 'long';
+  // Optional: older servers do not send them, nor is there one before the clock first looked.
+  state?: LongWord | null;
+  /** Why it waits or stopped (KeepWhy and StopWhy in src/shared/long-keep.ts). */
+  why?: string | null;
+  /** The step that comes next, in the session's words. */
+  next?: string | null;
+}
+
+/**
+ * What a long-living session may do with nobody there, each off until the owner ticks it: merge a
+ * pull request; deploy or publish a release; force-push; delete a branch, or files outside its
+ * folder; write to people.
+ */
+export type LongMay = 'merge' | 'deploy' | 'force-push' | 'delete' | 'people';
+
+/** open: still to do; doing: started; done and dropped: closed. */
+export type LongItemState = 'open' | 'doing' | 'done' | 'dropped';
+
+/** One step a long-living session has left. */
+export interface LongItem {
+  id: string;
+  /** Its short name in the session: n4. */
+  ref: string;
+  text: string;
+  state: LongItemState;
+  by: LongAuthor;
+  /** The question or action item it waits for (q3, a2), and the time it waits for. */
+  waits: string | null;
+  until: number | null;
+  /** What holds it back now: the owner, a time, or nothing. */
+  held: 'owner' | 'time' | null;
+  proof: string | null;
+  why: string | null;
+  createdAt: number;
+  closedAt: number | null;
+}
+
+/** How a long-living session goes on by itself, as its page shows it. */
+export interface LongKeeping {
+  state: LongWord | null;
+  why: string | null;
+  since: number | null;
+  /** All long-living sessions are paused (the setting longPaused). */
+  pausedAll: boolean;
+  /** What is left, in order; then the last ones closed, newest first. */
+  next: LongItem[];
+  closed: LongItem[];
+  today: {
+    nudges: number;
+    nudgesMax: number;
+    /** List price of the turns its owner did not start. */
+    spentUsd: number;
+    dayUsd: number;
+  };
+  bounds: {
+    /** Its own budget a day; null: the setting longDayUsd. */
+    dayUsd: number | null;
+    may: LongMay[];
+    /** The project's own commands that deploy, as they begin: `make deploy`. */
+    deploy: string[];
+    /** May go on with nobody watching though its permissions ask for nothing. */
+    unwatched: boolean;
+  };
+  /** Its permission mode asks for nothing (Bypass permissions, Don't ask) and `unwatched` is not ticked. */
+  needsTick: boolean;
+  /** Claude Code calls the guard that holds the ticks; false: `vitrine hooks install` adds it. */
+  guarded: boolean;
+}
+
+/**
+ * A part of the charter: what the session is for, the owner's words (one text a sentence), its
+ * bounds, and what to do when nothing is left.
+ */
+export type LongCharterPart = 'purpose' | 'words' | 'bounds' | 'idle';
+
+/** Who wrote a text or a lesson. */
+export type LongAuthor = 'owner' | 'session';
+
+/** A text of the charter. */
+export interface LongText {
+  id: string;
+  part: LongCharterPart;
+  text: string;
+  by: LongAuthor;
+  /** proposed: the session's, waiting for the owner's Keep or Drop. */
+  state: 'kept' | 'proposed';
+  /** When the owner said it, for their words. */
+  saidAt: number | null;
+  at: number;
+}
+
+/** candidate: waits for the owner. merged: another lesson says it now. */
+export type LongLessonState = 'kept' | 'candidate' | 'dropped' | 'merged';
+
+export interface LongLesson {
+  id: string;
+  /** Its short name in the session: l4. */
+  ref: string;
+  state: LongLessonState;
+  rule: string;
+  happened: string;
+  /** When it applies (lessonMoment in src/shared/long.ts); null: always. */
+  when: string | null;
+  /** What shows that it happened: a record (v3), a commit or a pull request. */
+  proof: string[];
+  /** How often it was seen. */
+  count: number;
+  pinned: boolean;
+  /** Seen twice or more: loaded before the others. */
+  hard: boolean;
+  by: LongAuthor;
+  /** It comes back to the session; false: listed only (no room, or its moment stopped coming). */
+  loaded: boolean;
+  /** Its moment stopped coming, so it is no longer loaded. */
+  faded: boolean;
+  /** Why it was dropped, or the lesson that took its place. */
+  why: string | null;
+  /** When what it is about was last seen. */
+  seenAt: number;
+  createdAt: number;
+  updatedAt: number;
+  versions: number;
+}
+
+/** One change of a lesson. */
+export interface LongLessonVersion {
+  n: number;
+  change: 'added' | 'edited' | 'again' | 'pinned' | 'unpinned' | 'dropped' | 'kept' | 'merged';
+  rule: string;
+  happened: string;
+  when: string | null;
+  count: number;
+  by: LongAuthor;
+  why: string | null;
+  at: number;
+}
+
+/** A handoff the session wrote. */
+export interface LongState {
+  id: string;
+  text: string;
+  at: number;
+}
+
+/** A session's lasting memory, as its page shows it. */
+export interface LongMemory {
+  id: string;
+  mode: LongMode;
+  modeAt: number;
+  charter: {
+    purpose: LongText | null;
+    words: LongText[];
+    bounds: LongText | null;
+    idle: LongText | null;
+    /** What the session proposed, oldest first. */
+    proposed: LongText[];
+    /** How long it is as the session gets it, and the most it may be. */
+    chars: number;
+    max: number;
+  };
+  /** Kept and candidate ones in the order they are loaded, then the dropped and merged ones. */
+  lessons: LongLesson[];
+  playbook: { chars: number; max: number; kept: number; keptMax: number };
+  /** Newest first. */
+  states: LongState[];
+  /** How it goes on by itself. Optional: older servers do not send it. */
+  keeping?: LongKeeping;
+}
+
+/** GET /api/sessions/:id/long. `memory`: null for a session that never was long-living. */
+export interface LongResponse {
+  memory: LongMemory | null;
+}
+
+/** POST /api/sessions/:id/long/mode. A paired device may set `normal` only. Answers LongResponse. */
+export interface LongModeRequest {
+  mode: LongMode;
+  /** With `long`: what it is for, when its charter has no purpose yet. */
+  purpose?: string;
+  /** With `long`: it may go on with nobody watching though its permissions ask for nothing. */
+  unwatched?: boolean;
+}
+
+/** POST /api/sessions/:id/long/next: a step the owner adds. Answers LongResponse. */
+export interface LongNextRequest {
+  text: string;
+  /** Before all others. */
+  top?: boolean;
+}
+
+/** POST /api/sessions/:id/long/next/:item, by its id or n4. Answers LongResponse. */
+export type LongNextChange =
+  | { act: 'done' }
+  | { act: 'drop'; why?: string }
+  /** To this place among the open ones, from 1. */
+  | { act: 'move'; place: number }
+  | { act: 'edit'; text: string };
+
+/** POST /api/sessions/:id/long/pause: this session alone. Answers LongResponse. */
+export interface LongPauseRequest {
+  paused: boolean;
+}
+
+/**
+ * POST /api/sessions/:id/long/bounds: what is left out stays; `dayUsd` null: the setting again. Only
+ * at the computer that runs the session. Answers LongResponse.
+ */
+export interface LongBoundsRequest {
+  dayUsd?: number | null;
+  may?: LongMay[];
+  deploy?: string[];
+  unwatched?: boolean;
+}
+
+/**
+ * POST /api/sessions/:id/long/charter. set: a new text of a part in place of the one before (for
+ * `words`, one more sentence); an empty one takes the part away. keep and drop: a text by its id,
+ * a proposal or one of the owner's own words. Answers LongResponse.
+ */
+export type LongCharterRequest =
+  | { act: 'set'; part: LongCharterPart; text: string }
+  | { act: 'keep' | 'drop'; id: string };
+
+/** POST /api/sessions/:id/long/lessons: a lesson the owner writes. Answers LongResponse. */
+export interface LongLessonRequest {
+  rule: string;
+  happened?: string;
+  when?: string | null;
+}
+
+/** POST /api/sessions/:id/long/lessons/:lesson, by its id. Answers LongResponse. */
+export type LongLessonChange =
+  | ({ act: 'edit' } & LongLessonRequest)
+  | { act: 'pin' | 'unpin' | 'keep' }
+  | { act: 'drop'; why?: string };
+
+/** GET /api/sessions/:id/long/lessons/:lesson: its versions, newest first. */
+export interface LongLessonVersionsResponse {
+  versions: LongLessonVersion[];
+}
+
+// ---------------------------------------------------------------------------------- worktrees
+
+/**
+ * The one word on a worktree (docs/worktrees.md). safe: nothing is lost with it; work: commits or
+ * files that are nowhere else; in-use: a session, a dev server or a lock holds it; unknown: it could
+ * not be read, or nobody could say whether its commits were merged.
+ */
+export type WorktreeVerdict = 'safe' | 'work' | 'in-use' | 'unknown';
+
+/** What goes with a worktree when it is removed, each ticked by itself. */
+export const WORKTREE_LOSSES = ['commits', 'files', 'ignored'] as const;
+export type WorktreeLoss = (typeof WORKTREE_LOSSES)[number];
+
+/** A session that works or worked in a worktree. */
+export interface WorktreeSession {
+  id: string;
+  title: string | null;
+  /** resting: asleep, and wakes in this folder. ended: stopped, or not known to run. */
+  state: 'running' | 'resting' | 'ended' | 'archived';
+  lastAt: number | null;
+}
+
+/** A changed or untracked file: git's two letters for it, and its path in the worktree. */
+export interface WorktreeFile {
+  status: string;
+  path: string;
+}
+
+export interface WorktreeCommit {
+  sha: string;
+  subject: string;
+}
+
+export interface Worktree {
+  path: string;
+  name: string;
+  /** The project's own checkout, which is never removed. */
+  main: boolean;
+  /** Null when no branch is checked out. */
+  branch: string | null;
+  head: string | null;
+  /** How many files changed or are untracked; null when git did not say. */
+  changed: number | null;
+  /** The first of them. */
+  files: WorktreeFile[];
+  /** Files git ignores that are neither rebuilt by a tool nor the same in the main checkout. */
+  ignored: string[];
+  /** Commits on neither the project's main branch here nor origin's; null when git did not say. */
+  ahead: number | null;
+  /** Commits of the main branch it does not have. */
+  behind: number | null;
+  /** The first of those ahead, newest first. */
+  commits: WorktreeCommit[];
+  merged: 'yes' | 'no' | 'unknown';
+  /** The pull request that merged it, when the forge said so. */
+  pull: { number: number; url: string } | null;
+  /** Newest work first, those that hold it before the rest; at most a few. */
+  sessions: WorktreeSession[];
+  sessionCount: number;
+  /** When a session last worked in it; null when none is known. */
+  usedAt: number | null;
+  /** Stashes made on its branch: they stay in the repository. */
+  stashes: number;
+  /** The one word; null for the main checkout. */
+  verdict: WorktreeVerdict | null;
+  /** The word's reason, one line. */
+  why: string;
+  /** Why it cannot be removed from here whatever is ticked; null when it can. */
+  held: string | null;
+  /** What must be ticked before it is removed; empty for a safe one. */
+  losses: WorktreeLoss[];
+  /** Stands for what was read: a removal of a worktree that changed since is refused. */
+  mark: string;
+}
+
+/** A project's checkout with its worktrees. */
+export interface WorktreeCheckout {
+  project: { id: string; name: string };
+  path: string;
+  /** What they are compared with (origin/main); null when the project has no main branch known. */
+  base: string | null;
+  /** The main checkout first, then the others by name. */
+  trees: Worktree[];
+  /** There are more than are listed. */
+  more: number;
+  /** Why the list could not be read. */
+  problem: string | null;
+}
+
+/** A worktree removed in the last hour, which can be made again. */
+export interface WorktreeRemoved {
+  id: string;
+  projectId: string;
+  path: string;
+  name: string;
+  /** Null: it was on no branch, and comes back on its commit. */
+  branch: string | null;
+  at: number;
+  /** Until when it is offered. */
+  until: number;
+}
+
+/**
+ * GET /api/worktrees (?project=ID; ?merged=ask asks the forge which pull requests are merged): the
+ * worktrees of each project that has any beside its main checkout.
+ */
+export interface WorktreesResponse {
+  checkouts: WorktreeCheckout[];
+  removed: WorktreeRemoved[];
+  /** With a project: its command for a new worktree, null when none is set. */
+  setup?: string | null;
+  now: number;
+}
+
+/** GET /api/worktrees/size?project=ID&path=PATH: what a worktree takes, counted when asked. */
+export interface WorktreeSize {
+  /** Null when it could not be counted in time. */
+  bytes: number | null;
+  /** The part in folders a tool makes again (node_modules, dist), and their names. */
+  builtBytes: number;
+  built: string[];
+  at: number;
+}
+
+/** POST /api/worktrees/remove (the owner's, on this computer). */
+export interface WorktreeRemoveRequest {
+  project: string;
+  path: string;
+  /** The `mark` of what was shown. */
+  mark: string;
+  /** What the owner ticked. */
+  giveUp?: WorktreeLoss[];
+  /** Its branch too; only when it is merged. */
+  deleteBranch?: boolean;
+}
+export interface WorktreeRemoveResponse {
+  /** What was freed; null when it was not counted. */
+  freed: number | null;
+  branchDeleted: boolean;
+  /** What brings it back; null when its branch went too. */
+  undo: WorktreeRemoved | null;
+}
+
+/** POST /api/worktrees/undo (the owner's, on this computer): makes a removed worktree again. */
+export interface WorktreeUndoRequest {
+  id: string;
+}
+export interface WorktreeUndoResponse {
+  path: string;
+}
+
+/** PUT /api/worktrees/setup (the owner's, on this computer): the command for a new worktree. */
+export interface WorktreeSetupRequest {
+  project: string;
+  command: string | null;
+}
+export interface WorktreeSetupResponse {
+  setup: string | null;
+}
+
+/** Another session whose worktree changes the same files. */
+export interface WorktreeOverlap {
+  session: { id: string; title: string | null };
+  /** The first of the files, by name. */
+  files: string[];
+  count: number;
+}
+
+/** GET /api/worktrees/overlaps: by session, who else is changing its files (names, never content). */
+export interface WorktreeOverlapsResponse {
+  sessions: Record<string, WorktreeOverlap[]>;
+  /** When git was last read; null when it never was. */
+  at: number | null;
 }

@@ -1,11 +1,11 @@
 // A proposed routine in the Inbox's detail: everything it would do, read before it is accepted: its
-// whole prompt or command, its folder, its times, and what it may do without asking.
+// check, its whole prompt or command, its folder, its times, and what it may do without asking.
 import { PERMISSION_MODES } from '@shared/start-options';
 import type { RoutineView } from '@shared/types';
 import { CodeBlock } from '@/components/code-block';
 import { formatDateTime } from '@/lib/format';
 import { INBOX } from '@/lib/glossary-inbox';
-import { ROUTINE_DIALOG, ROUTINES } from '@/lib/glossary-routines';
+import { ROUTINE_DETAIL, ROUTINE_DIALOG, ROUTINES } from '@/lib/glossary-routines';
 import { cn } from '@/lib/utils';
 
 export function Proposal({ routine }: { routine: RoutineView }) {
@@ -23,6 +23,14 @@ export function Proposal({ routine }: { routine: RoutineView }) {
   if (mode) facts.push({ name: INBOX.permissions, value: mode.label });
   return (
     <div data-inbox-proposal={routine.id} className="grid grid-cols-[minmax(0,1fr)] gap-3">
+      {routine.check && (
+        <CodeBlock
+          code={routine.check.command}
+          language={null}
+          label={ROUTINE_DETAIL.check}
+          copies={ROUTINE_DETAIL.copiesCheck}
+        />
+      )}
       <CodeBlock
         code={(command ? routine.command : routine.prompt) ?? ''}
         language={null}

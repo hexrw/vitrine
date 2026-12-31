@@ -1219,14 +1219,28 @@ test('a swipe to the left: the main action on To do, Dismiss in the Inbox, each 
   try {
     await page.goto('/todo');
     const item = page.locator(`li[data-todo="${id}"]`);
+    // Which of the finger's moves the page kept from the browser.
+    await page.evaluate(() => {
+      const kept: boolean[] = [];
+      window.addEventListener('touchmove', (e) => kept.push(e.defaultPrevented), { passive: true });
+      Object.assign(window, { kept });
+    });
+    const kept = () =>
+      page.evaluate(() => (window as unknown as { kept: boolean[] }).kept.splice(0));
     await expect(item).toHaveAttribute('data-swipe', 'rest');
     await drag(page, item, -70);
     await expect(item).toHaveAttribute('data-swipe', 'rest');
+    await kept();
     await drag(page, item, 0, -120);
     await expect(item).toHaveAttribute('data-swipe', 'rest');
     await expect(item).toBeVisible();
+    expect(await kept(), 'a scroll is the browser’s').not.toContain(true);
     await drag(page, item, -240);
     await expect(item).toHaveCount(0);
+    // Else the browser runs on with a fling nobody sees, and takes the tap on Undo to stop it.
+    const swiped = await kept();
+    expect(swiped.length).toBeGreaterThan(0);
+    expect(swiped, 'a swipe is the row’s').not.toContain(false);
     await undo(page, text);
     await expect(item).toBeVisible();
 
@@ -2166,10 +2180,13 @@ test.describe('the chat’s prompt row at a desk', () => {
       await expect(input).toBeVisible({ timeout: 15_000 });
       await expect(page.locator('html')).not.toHaveAttribute('data-phone', '');
       await expect(page.locator('[data-phone-row], [data-phone-plus]')).toHaveCount(0);
-      const row = input.locator('xpath=..');
-      // One line of 40 px that holds all of it; with its margins, 60 px under the conversation.
-      expect(Math.round((await row.boundingBox())?.height ?? 0)).toBe(40);
-      const foot = await row.evaluate((el) => {
+      const field = page.locator('[data-desk-row]');
+      const row = field.locator('[data-box-row]');
+      // One field: the text over its whole width (38 px), its buttons in a row under it (34 px),
+      // 12 px off the window's foot.
+      expect(Math.round((await field.boundingBox())?.height ?? 0)).toBe(73);
+      expect((await input.boundingBox())?.width).toBe((await field.boundingBox())?.width);
+      const foot = await field.evaluate((el) => {
         const pane = el.closest('[data-chat-view]') as Element;
         return pane.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom;
       });

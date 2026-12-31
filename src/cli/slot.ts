@@ -3,6 +3,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { open } from '../core/db.ts';
+import { lastLoad } from '../core/load-file.ts';
 import { claudeDir, dbPath } from '../core/paths.ts';
 import { getSettings } from '../core/settings.ts';
 import {
@@ -19,9 +20,11 @@ import {
 import { MAX_COUNT, parseCount, readConfig, writeConfig } from '../core/slot-config.ts';
 import { countReason, RULE } from '../core/slot-count.ts';
 import { slotNames, slotView, viewSessions } from '../core/slot-view.ts';
+import { tellHeld } from '../core/start-held.ts';
 import { followSlot } from '../hooks/follow-settings.ts';
-import { installedHooks } from '../hooks/settings.ts';
-import type { SlotHolder, SlotResponse } from '../shared/types.ts';
+import { slotHooked } from '../hooks/settings.ts';
+import { LEVEL_WORD, loadNumbers } from '../shared/load-words.ts';
+import type { MachineLoad, SlotHolder, SlotResponse } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 import { refuseInSession } from './common.ts';
 
@@ -105,14 +108,22 @@ function statusLines(v: SlotResponse): string[] {
   return lines;
 }
 
+/** "the machine is critical: load 31 over 1 min ..."; nothing while no server says. */
+export function machineLines(load: MachineLoad | null): string[] {
+  if (!load?.level) return [];
+  const held = load.heldSince === null ? '' : '; no new hold is given and nothing starts by itself';
+  return [`  the machine is ${LEVEL_WORD[load.level]}: ${loadNumbers(load)}${held}`];
+}
+
 async function status(input: Input): Promise<void> {
   const slot = new Slot();
   try {
     await slot.measure({ fresh: true });
     await slot.reap({ force: true });
     const v = view(slot, slot.state());
-    if (input.flag('json')) console.log(JSON.stringify(v, null, 2));
-    else console.log(statusLines(v).join('\n'));
+    const load = lastLoad();
+    if (input.flag('json')) console.log(JSON.stringify(load ? { ...v, load } : v, null, 2));
+    else console.log([...statusLines(v), ...machineLines(load)].join('\n'));
   } finally {
     slot.close();
   }
@@ -164,6 +175,8 @@ async function acquire(input: Input): Promise<void> {
     for (;;) {
       if (slot.reapDue()) await slot.reap();
       const tried = slot.take(ticket, who);
+      if (tried.gate?.why === 'load')
+        tellHeld(open(), tried.gate, `the heavy slot, for ${who.label}`);
       if (tried.take !== 'waiting') {
         ticket = null;
         say(tried.text);
@@ -319,7 +332,7 @@ function toggle(on: boolean): void {
   const file = join(claudeDir(), 'settings.json');
   let hooked = false;
   try {
-    hooked = installedHooks(readFileSync(file, 'utf8')).includes('PreToolUse');
+    hooked = slotHooked(readFileSync(file, 'utf8'));
   } catch {
     hooked = false;
   }
@@ -352,7 +365,8 @@ export const SLOT: CommandSpec[] = [
         '(the patterns are in Settings, or <data>/slot/config.json). While "Coordinate heavy ' +
         'commands" is on, a hook before every shell command of every Claude Code session grants ' +
         'a slot while one is free and refuses a heavy command once every slot is held by other ' +
-        'sessions. A pass of the reaper runs first.',
+        'sessions. A pass of the reaper runs first. The last line says how loaded this machine is: ' +
+        'while it is critical no session is given a slot it does not hold yet.',
     ],
     options: [{ name: 'json', type: 'boolean', help: 'the state as JSON' }],
     examples: ['vitrine slot status', 'vitrine slot status --json'],

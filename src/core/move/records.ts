@@ -30,6 +30,7 @@ import { cancelEntry, OPEN_STATES } from '../schedule-store.ts';
 import * as t from '../schema.ts';
 import { createGroup, listGroups, setMembers } from '../session-groups.ts';
 import { getSettings } from '../settings.ts';
+import { waitMoved } from '../wake-when.ts';
 import {
   linkSessionPullRequest,
   linkSessionWorkItem,
@@ -93,6 +94,9 @@ export const MOVE_COLUMNS: Readonly<Record<string, MoveWord>> = {
   'session_sends.hosted_id': 'goes',
   'read_marks.hosted_id': 'goes',
   'chat_drafts.hosted_id': 'goes',
+  // A long-living session's memory, its texts and lessons with it (OWN_MEMORY).
+  'long_memories.session_id': 'goes',
+  'long_memories.hosted_id': 'goes',
   // Its wake-ups that are still to come; one that was, and any other entry, stays.
   'schedules.session_id': 'goes',
   // A version it wrote on another session's record stays with that record; its own records' go.
@@ -197,6 +201,9 @@ const CLEARED: Readonly<Record<string, readonly string[]>> = {
   sessions: ['pid', 'process_started_at', 'waiting_for', 'host', 'project_id'],
   hosted_sessions: ['pid', 'exit_code', 'last_attached_at', 'restart_resumed_at', 'cut_busy'],
   session_asks: ['runner_pid'],
+  // A routine's and a project's ids mean nothing there.
+  long_memories: ['routine_id'],
+  long_lessons: ['project_id'],
 };
 
 const marks = (values: readonly unknown[]) => values.map(() => '?').join(', ');
@@ -236,6 +243,29 @@ function rowsThatGo(table: string, columns: readonly string[], ids: Ids, open: b
 const OWN_OBJECTS = `instr(key, '/') > 0 AND substr(key, 1, instr(key, '/') - 1) = ?`;
 const OWN_RECORDS = 'record_id IN (SELECT id FROM work_records WHERE session_id = ?)';
 
+/** What hangs on a long-living session's memory by its id, children of children last. */
+const MEMORY_TABLES = [
+  'long_texts',
+  'long_queue',
+  'long_events',
+  'long_lessons',
+  'long_lesson_versions',
+] as const;
+type MemoryTable = (typeof MEMORY_TABLES)[number];
+
+/** Which rows of such a table are the session's. */
+function ofMemory(table: MemoryTable, ids: Ids): { text: string; params: SQLQueryBindings[] } {
+  const { text, params } = holds(['session_id', 'hosted_id'], ids);
+  const own = `memory_id IN (SELECT id FROM long_memories WHERE ${text})`;
+  return {
+    text:
+      table === 'long_lesson_versions'
+        ? `lesson_id IN (SELECT id FROM long_lessons WHERE ${own})`
+        : own,
+    params,
+  };
+}
+
 const read = (db: Db, table: string, where: string, params: SQLQueryBindings[]): Row[] =>
   db.sqlite.query(`SELECT * FROM ${table} WHERE ${where} ORDER BY rowid`).all(...params) as Row[];
 
@@ -268,6 +298,15 @@ export function exportRecords(
   for (const [table, columns] of tablesOf('goes')) {
     const { text, params } = rowsThatGo(table, columns, ids, !exact);
     rows[table] = read(db, table, text, params);
+  }
+  // Named only when there is one: a computer that does not know long-living sessions yet still takes
+  // every other session.
+  if (rows.long_memories?.length === 0) delete rows.long_memories;
+  else {
+    for (const table of MEMORY_TABLES) {
+      const { text, params } = ofMemory(table, ids);
+      rows[table] = read(db, table, text, params);
+    }
   }
   const named = (table: string, column: string): Row[] => {
     const wanted = [...new Set((rows[table] ?? []).map((r) => r[column] ?? null))];
@@ -374,8 +413,13 @@ export function checkDocument(document: RecordsDocument, pack: RecordsPack): Rec
     ['objects', []],
     ['work_record_versions', []],
     ['work_record_evidence', []],
+    ...MEMORY_TABLES.map((table) => [table, []]),
   ] as [string, string[]][]);
-  const own = new Set<Value | undefined>((document.rows.work_records ?? []).map((r) => r.id));
+  const idsOf = (table: string) =>
+    new Set<Value | undefined>((document.rows[table] ?? []).map((r) => r.id));
+  const own = idsOf('work_records');
+  const memories = idsOf('long_memories');
+  const lessons = idsOf('long_lessons');
   for (const [table, rows] of Object.entries(document.rows)) {
     const columns = allowed.get(table);
     if (!columns) throw bad(`rows of ${table}`);
@@ -384,6 +428,8 @@ export function checkDocument(document: RecordsDocument, pack: RecordsPack): Rec
       const ours = named.every((v) => v === session || hosted.includes(String(v)));
       if (!ours) throw bad(`a row of ${table} is another session’s`);
       if ('record_id' in row && !own.has(row.record_id)) throw bad(`a row of ${table}`);
+      if ('memory_id' in row && !memories.has(row.memory_id)) throw bad(`a row of ${table}`);
+      if ('lesson_id' in row && !lessons.has(row.lesson_id)) throw bad(`a row of ${table}`);
       const keys = ['key', 'object_key', 'poster_key', 'thumb_key'];
       for (const key of table === 'objects' || table === 'items' ? keys : []) {
         const value = row[key] ?? null;
@@ -538,6 +584,10 @@ function clearGone(db: Db, ids: Ids): void {
   run(`DELETE FROM work_record_evidence WHERE ${OWN_RECORDS}`, ids.session);
   run(`DELETE FROM work_record_versions WHERE ${OWN_RECORDS}`, ids.session);
   run(`DELETE FROM objects WHERE ${OWN_OBJECTS}`, ids.session);
+  for (const table of [...MEMORY_TABLES].reverse()) {
+    const { text, params } = ofMemory(table, ids);
+    run(`DELETE FROM ${table} WHERE ${text}`, ...params);
+  }
   for (const [table, columns] of tablesOf('goes')) {
     if (OVER.has(table)) continue;
     const { text, params } = holds(columns, ids);
@@ -679,7 +729,17 @@ function importRows(
   put(
     db,
     'schedules',
-    of('schedules').map((row) => ({ ...row, state: 'held', why: 'elsewhere', updated_at: now })),
+    of('schedules').map((row) => {
+      const { condition } = row;
+      const over = waitMoved({ condition: typeof condition === 'string' ? condition : null }, now);
+      return {
+        ...row,
+        state: 'held',
+        why: 'elsewhere',
+        updated_at: now,
+        ...(over && { condition: over.condition, next_at: over.at, rule: String(over.at) }),
+      };
+    }),
     true,
   );
   for (const table of [
@@ -688,6 +748,8 @@ function importRows(
     'session_sends',
     'read_marks',
     'chat_drafts',
+    'long_memories',
+    ...MEMORY_TABLES,
   ]) {
     put(db, table, of(table));
   }
@@ -872,6 +934,7 @@ export async function undoRecords(db: Db, arrival: RecordsArrival): Promise<void
         put(db, table, old.rows[table] ?? [], OVER.has(table));
       }
       put(db, 'work_record_evidence', evidence);
+      for (const table of MEMORY_TABLES) put(db, table, old.rows[table] ?? []);
       if (session) put(db, 'sessions', [session], true);
       dropGroups();
       return;

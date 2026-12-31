@@ -1,5 +1,9 @@
 # Self-compaction
 
+A long session shortens its own conversation at a good moment and writes down where it is. How to, step by step, and what to do when it does not work: [Compaction and handoffs](../guide/sessions/compaction-and-handoffs.md), [Settings: Compaction](../guide/settings/compaction.md).
+
+## How it works
+
 Claude compacts its own long session at a good moment instead of waiting for Claude Code to do it: past a threshold, Vitrine's hooks remind Claude how full the context is; once the task at hand is finished (or Claude is about to wait on the person), Claude runs one command, `vitrine compact "<focus>"` with the handoff as a here-document; Vitrine saves the handoff, types `/compact <focus>` into the session after the turn ends, and the session-start hook gives the compacted session its handoff back. Claude Code's own automatic compaction stays as the last backstop.
 
 | Part | Code | Owns |
@@ -7,6 +11,7 @@ Claude compacts its own long session at a good moment instead of waiting for Cla
 | Where Claude Code compacts, how full the context is, the reminder rule, handoff paths | `src/core/compact.ts` | Reads of files and settings, and the handoff's write (`saveHandoff`); used by the hooks, the command and the server |
 | Records | `src/core/compact-store.ts`, tables `compact_reminders`, `compact_requests` (migration 20) | The reminders sent, the compactions asked for and how far each got; who started each compaction (`whoCompacted`) |
 | Hooks | `src/hooks/compact.ts`, called once from `src/cli/hook.ts` | The reminder (prompt, post-tool), the end-of-turn nudge (stop), the handoff given back (session-start after a compaction) |
+| A long-living session | `src/core/long/memory.ts` ([long-living.md](long-living.md)) | Its handoffs in the store as well, given back from there, however old, also after `/clear` |
 | Command | `src/cli/compact.ts` | `vitrine compact path`, `vitrine compact FOCUS [--continue]` with the handoff on standard input, `--save-only`, `--cancel`, `--status`, and the detached run (`--run ID`) |
 | Skill | `skills/vitrine-compact/SKILL.md`, one line in `instructions.md` | When to compact, the one command with its here-document, the handoff's sections |
 | Permission | `ALLOW_RULES` in `src/hooks/settings.ts` | `Bash(vitrine compact *)` in `permissions.allow`, written with the hooks (beside `Bash(vitrine wake *)`, [scheduling.md](scheduling.md)) |
@@ -72,7 +77,9 @@ END_HANDOFF
 
 `vitrine compact --save-only` with a handoff saves it the same way and schedules nothing: the checkpoint the near reminder asks for, given back after any compaction, Claude Code's own included.
 
-The run is a process of its own rather than part of the server or the daemon: it outlives the turn and the `vitrine` that started it, needs neither the web server nor a newer session daemon, and works the same with herdr. It claims its request with an update only one process can win. In a Vitrine terminal it waits until Claude has been idle for 3 s (the turn ended), types `/compact <focus>` through the daemon's `prompt` call, waits for the compaction in the transcript, and with `--continue` (and `compactContinue` on) waits for idle again and prompts "Continue from the handoff.". It gives up, recording why, when the session is not idle within an hour, when nothing takes the `/compact` up within 90 s, when no compaction follows within 15 minutes, or when the session stopped while it waited: one the owner stopped or archived, the idle rule put to sleep, or whose Claude ended is left alone; one asleep only because the daemon stopped is woken by the same `prompt` call, which goes through the daemon's wake queue as an answer sent now does. The daemon's `prompt` refuses while Claude waits on a question. `VITRINE_COMPACT_IDLE_MS`, `_SETTLE_MS`, `_WAIT_MS` and `_TAKEN_UP_MS` shorten these for tests.
+The run is a process of its own rather than part of the server or the daemon: it outlives the turn and the `vitrine` that started it, needs neither the web server nor a newer session daemon, and works the same with herdr. It claims its request with an update only one process can win. In a Vitrine terminal it waits until the turn has been over for 3 s, types `/compact <focus>` through the daemon's `prompt` call, waits for the compaction in the transcript, and with `--continue` (and `compactContinue` on) waits for idle again and prompts "Continue from the handoff.". It gives up, recording why, when the session is not idle within an hour, when nothing takes the `/compact` up within 90 s, when no compaction follows within 15 minutes, or when the session stopped while it waited: one the owner stopped or archived, the idle rule put to sleep, or whose Claude ended is left alone; one asleep only because the daemon stopped is woken by the same `prompt` call, which goes through the daemon's wake queue as an answer sent now does. The daemon's `prompt` refuses while Claude waits on a question.
+
+The turn is over when Claude's live file says `idle`, or when it says `shell` (a command of the session runs in the background: a server, a watcher) and the transcript ends with a finished reply (`src/core/turn-end.ts`). Everywhere else `shell` reads as working, so a session that keeps a server up would otherwise never be compacted. `VITRINE_COMPACT_IDLE_MS`, `_SETTLE_MS`, `_WAIT_MS` and `_TAKEN_UP_MS` shorten these for tests.
 
 ## Permissions
 

@@ -31,7 +31,9 @@ import { withBoardFacts } from '../src/core/hosted-rows.ts';
 import { listInbox } from '../src/core/inbox.ts';
 import { forgetDraft, keepDraft } from '../src/core/kept-drafts.ts';
 import { unarchive } from '../src/core/lifecycle.ts';
+import { writeLoad } from '../src/core/load-file.ts';
 import { resultLine } from '../src/core/replies.ts';
+import { scriptEnv } from '../src/core/routine-script.ts';
 import {
   acceptProposal,
   addRoutineRun,
@@ -48,6 +50,7 @@ import {
   nextTimes,
   outputTail,
   pauseRoutine,
+  RESULT_RULE,
   replyKept,
   replyNotice,
   restoreRoutine,
@@ -62,7 +65,6 @@ import {
   runView,
   saidResult,
   scheduleRetry,
-  scriptEnv,
   skipNext,
   toldWhenDone,
   unskip,
@@ -615,7 +617,7 @@ describe('a session routine', () => {
     expect(daemon.created[0]?.cwd).toBe(FOLDER);
     expect(daemon.created[0]?.title).toBe('Daily review · Wed 16 Dec 09:00');
     expect(daemon.created[0]?.prompt).toBe(
-      `Review what changed on 2026-12-16. Last time: none yet\n\nVitrine's rule for this run: ${ACCESS_RULE}`,
+      `Review what changed on 2026-12-16. Last time: none yet\n\nVitrine's rule for this run: ${ACCESS_RULE}\n\n${RESULT_RULE}`,
     );
     const [run] = runsOf(db, r.id);
     expect(run).toMatchObject({ outcome: 'running', trigger: 'schedule' });
@@ -1211,6 +1213,77 @@ describe('limits', () => {
     await jump(s, NINE);
     expect(runsOf(db, third.id)).toEqual([]);
     expect(routineEntries(db, third.id, ['active'])[0]?.why).toBe('at-once');
+  });
+
+  /** The load as the server last said it, a moment ago; null: nothing said. */
+  const machine = (heldSince: number | null) => {
+    writeLoad({
+      level: heldSince === null ? 'fine' : 'critical',
+      since: heldSince,
+      reasons: heldSince === null ? [] : ['cpu'],
+      load1: 31,
+      load5: 20,
+      cores: 4,
+      strainedAt: 8,
+      criticalAt: 16,
+      memory: 'ok',
+      swapUsedMb: 0,
+      swapGrewMb: 0,
+      heldSince,
+      at: Date.now(),
+    });
+  };
+
+  test('under load a due run waits, is told once, and runs when it is over: held is not missed', async () => {
+    const r = createRoutine(db, daily({ missed: 'skip' }), T0);
+    const s = scheduler();
+    try {
+      machine(Date.now() - 1000);
+      await jump(s, NINE);
+      await tick(s);
+      expect(daemon.created).toEqual([]);
+      expect(runsOf(db, r.id)).toEqual([]);
+      expect(routineEntries(db, r.id, ['active'])[0]?.why).toBe('load');
+      expect(
+        db.sqlite.query("SELECT title, count FROM notifications WHERE kind = 'start-held'").all(),
+      ).toEqual([{ title: 'Held: this machine is under load (load 31)', count: 1 }]);
+      // The owner's own Run now is never held.
+      const own = createRoutine(db, daily({ name: 'Own', when: { kind: 'demand' } }), T0);
+      expect(await s.routines.runNow(own.id)).toHaveProperty('run');
+      // An hour on, past what counts as late, on a clock that never stopped.
+      for (let i = 0; i < 40; i++) {
+        clock.now += 100_000;
+        await tick(s);
+      }
+      machine(null);
+      clock.now += 15_000;
+      await tick(s);
+      expect(runsOf(db, r.id)[0]).toMatchObject({
+        outcome: 'running',
+        late: 1,
+        why: 'late: this machine was under load',
+      });
+    } finally {
+      rmSync(join(HOME, 'machine-load.json'), { force: true });
+    }
+  });
+
+  test('a run over the cap on started sessions is refused with why; your Run now is not', async () => {
+    setSettings(db, { startedSessionsEach: 1 });
+    const r = createRoutine(db, daily(), T0);
+    const s = scheduler();
+    await jump(s, NINE);
+    const first = runsOf(db, r.id)[0];
+    expect(first?.outcome).toBe('running');
+    // Its session still works; another routine's run is another starter's.
+    setSettings(db, { startedSessionsAtOnce: 1 });
+    const other = createRoutine(db, daily({ name: 'Other' }), clock.now);
+    await jump(s, NINE + 24 * HOUR);
+    expect(runsOf(db, other.id)[0]).toMatchObject({
+      outcome: 'refused',
+      why: expect.stringContaining('1 of 1'),
+    });
+    expect(await s.routines.runNow(other.id)).toHaveProperty('run');
   });
 
   test('after downtime: ask records a missed run and asks; late-once runs late; skip skips', async () => {

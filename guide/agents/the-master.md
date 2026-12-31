@@ -3,7 +3,7 @@ title: The master
 summary: One chat that knows every session and manages them for you: starts, wakes, stops, compacts, archives and renames, by cards you press or right away.
 section: The master and the helper
 order: 610
-keywords: [master, master agent, manage sessions, orchestrator, act right away, cards, @ mention, pick a session, send as mine, events, check-ins, stop the master, sessions ask the master, message from a session]
+keywords: [all my sessions, talk to every session, manage all sessions, master, master agent, manage sessions, orchestrator, act right away, cards, @ mention, pick a session, send as mine, events, check-ins, stop the master, sessions ask the master, message from a session]
 ---
 
 The master is one long-lived chat on its own page: **Master** at the foot of the sidebar, G then M, or the palette. It is part of Advanced mode, so a phone does not list it, and a paired computer does once you turn on **Advanced mode** there. It knows every session and manages the ones Vitrine runs.

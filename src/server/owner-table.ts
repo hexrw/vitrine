@@ -67,7 +67,7 @@ export const NO_SESSION_SWITCHES = refusal(
 );
 export const NO_SESSION_MOVES = refusal(
   'moves a session to another computer',
-  'ask them to, with Move to in its menu, or with vitrine session move in their own terminal',
+  'ask them to, with vitrine session move in their own terminal',
 );
 /** These a session does with the command, which records who did it and tells the owner. */
 export const NO_SESSION_SENDS = refusal(
@@ -149,6 +149,14 @@ export const NO_SESSION_QUERIES = refusal(
   'use vitrine sql, which reads the same store but for their own conversations',
 );
 /** The rest, and a route no row names. */
+export const NO_SESSION_LONG = refusal(
+  'makes a session long-living, changes its charter, its playbook and its bounds, and pauses it here',
+  'propose a change with vitrine charter propose, and keep your own notes with vitrine lesson and your own steps with vitrine next',
+);
+export const NO_SESSION_WORKTREES = refusal(
+  'removes a worktree, makes one again or sets a project’s setup command',
+  'ask them to, on the project’s page; vitrine worktrees shows which can go',
+);
 export const NO_SESSION_ACTS = refusal(
   'does this here, on the page',
   'ask them to, or use the vitrine command where it has one for it (vitrine --help), which records it as yours',
@@ -249,6 +257,8 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     NO_SESSION_ANSWERS,
     ['POST', `${HOSTED}/chat/requests/:request`],
     ['POST', `${HOSTED}/chat/requests/:request/keep`],
+    // What was declined while the owner was away: only they allow it.
+    ['POST', `${HOSTED}/declined/:id/allow`],
     ['POST', `${HOSTED}/answers`],
     ['writes', `${HOSTED}/answers/*`],
     ['POST', `${HOSTED}/dialogs/:session`],
@@ -266,6 +276,21 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     ['POST', '/api/sessions/:id/move/keep'],
   ),
   ...owner(NO_SESSION_SWITCHES, ['POST', `${ONE}/backing`]),
+  // What the owner told it, its notes and handoffs: a session reads its own with the command.
+  ...owner(
+    NO_SESSION_LONG,
+    ['GET', '/api/sessions/:id/long'],
+    ['GET', '/api/sessions/:id/long/export'],
+    ['GET', '/api/sessions/:id/long/lessons/:lesson'],
+    ['POST', '/api/sessions/:id/long/mode'],
+    ['POST', '/api/sessions/:id/long/charter'],
+    ['POST', '/api/sessions/:id/long/lessons'],
+    ['POST', '/api/sessions/:id/long/lessons/:lesson'],
+    ['POST', '/api/sessions/:id/long/next'],
+    ['POST', '/api/sessions/:id/long/next/:item'],
+    ['POST', '/api/sessions/:id/long/pause'],
+    ['POST', '/api/sessions/:id/long/bounds'],
+  ),
   ...owner(
     NO_SESSION_SENDS,
     ['POST', HOSTED],
@@ -286,6 +311,7 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     ['POST', `${ONE}/wake`],
     ['POST', `${ONE}/open`],
     ['POST', `${ONE}/keep-awake`],
+    ['POST', `${ONE}/carry-on-after-limit`],
     ['POST', `${ONE}/continue`],
     ['POST', `${ONE}/compact`],
     ['POST', `${HOSTED}/after-sleep/:id/carry-on`],
@@ -344,6 +370,7 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     ['POST', '/api/providers/sync'],
     ['POST', '/api/usage/limits/forget'],
   ),
+  ...owner(NO_SESSION_WORKTREES, ['writes', '/api/worktrees/*']),
   ...owner(
     NO_SESSION_REMOVES,
     ['DELETE', '/api/trash'],

@@ -25,13 +25,30 @@ import {
 } from '../core/hosted.ts';
 import { forgetDraft } from '../core/kept-drafts.ts';
 import { dropForRemoved } from '../core/lifecycle.ts';
+import { setLimitSwitch } from '../core/limit-wake.ts';
 import { localUrl } from '../core/paths.ts';
+import { heldWhy } from '../core/plan-share.ts';
 import { forgetReadMark } from '../core/read-marks.ts';
+import { timePrefs } from '../core/reminders.ts';
+import { type HeldStart, newWakeId, wakeLimits } from '../core/schedule.ts';
+import { createWake, pendingInFamily } from '../core/schedule-store.ts';
 import { withSelfReasons } from '../core/self-control.ts';
+import {
+  type Caps,
+  capLine,
+  capRefusal,
+  runningNow,
+  type Starter,
+  sessionCaps,
+  starterOf,
+} from '../core/session-cap.ts';
 import { withThreads } from '../core/session-links.ts';
-import { runsInside, titleNow } from '../core/session-sends.ts';
+import { runsInside, senderOf, titleNow } from '../core/session-sends.ts';
 import { readLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
+import { mayStartByItself, type PlanAsk } from '../core/start-gate.ts';
+import { tellHeld } from '../core/start-held.ts';
+import { ensureSession } from '../core/store.ts';
 import { newSessionPrompt } from '../core/ticket-start.ts';
 import { whereLine, whereNow, whereOf, wherePhrase } from '../core/where-running.ts';
 import { archiveSessions, withLifecycle } from '../daemon/archive.ts';
@@ -50,6 +67,8 @@ import { daemonSdk } from '../daemon/sdk-load.ts';
 import { type TrustOutcome, watchTrust } from '../daemon/trust.ts';
 import { startAsk, stopAsks } from '../server/ask.ts';
 import { branchSession } from '../server/branch.ts';
+import { resetClock } from '../server/limits.ts';
+import { readPlan } from '../server/plan-gate.ts';
 import { startKind, switchRefusal } from '../server/start-kind.ts';
 import { CLAUDE_MISSING, COMMAND_NOT_FOUND } from '../shared/claude-missing.ts';
 import { keyName } from '../shared/session-sends.ts';
@@ -71,12 +90,14 @@ import type {
   HostedBranchResponse,
   HostedSession,
   HostedStartOptions,
+  PlanHeld,
   SessionAsk,
   SessionStatus,
 } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 import { tellOfAct } from './common.ts';
 import { lastSaid, sdkSeen } from './hosted-status.ts';
+import { longWanted, startLong } from './long.ts';
 import { askForSelf, cancelSelf, isOwn, SELF_FLAGS, statusSelf } from './self-control.ts';
 import { archiveAs, doneAs, sendAs, sentFirst } from './sent-by.ts';
 
@@ -367,12 +388,58 @@ function sleepCommand(input: Input): void {
 
 // --------------------------------------------------------------------- new
 
+/** How often `--wait` asks again; tests make it short. */
+const waitMs = () => Number(process.env.VITRINE_START_POLL_MS) || 5000;
+
+/**
+ * Whether a session may be started now: the caps on running sessions, and for one started from
+ * inside a Claude Code session the gate of all that starts by itself (src/core/start-gate.ts). This
+ * machine's load is waited out with `wait`; what the plan's kept share holds is kept for later
+ * (keepStart). The owner at a shell is only told of the load.
+ */
+async function mayStart(caps: Caps, wait: boolean, start: HeldStart): Promise<Starter> {
+  const db = open();
+  const starter = starterOf(senderOf(db, { id: '', claudeSessionId: null, title: null }));
+  const plan: PlanAsk = starter === 'owner' ? () => null : await readPlan(db);
+  const asked = () => mayStartByItself('session', Date.now(), plan);
+  const what = `a new session a session asked for (${start.title ?? start.cwd})`;
+  let hold = asked();
+  if (hold && starter === 'owner') console.error(`${hold.words}: started all the same`);
+  else if (hold?.why === 'load') {
+    tellHeld(db, hold, what);
+    if (!wait) {
+      die(
+        `held: ${hold.words}. Nothing was started and nothing is queued. Do the work here, or run this again with --wait and run_in_background: true: it starts the session once the machine has room.`,
+        2,
+      );
+    }
+    console.log(`held: ${hold.words}; starts once the machine has room`);
+    while (hold?.why === 'load') {
+      await Bun.sleep(waitMs());
+      hold = asked();
+      if (hold?.why === 'load') tellHeld(db, hold, what);
+    }
+  }
+  if (hold?.why === 'plan-share') keepStart(db, start, hold.plan);
+  if (starter === 'owner' && caps.all === 0) return starter;
+  const running = runningNow(db, await daemon(() => call('list', {})));
+  const over = capRefusal(caps, running, starter);
+  if (over) die(over, 2);
+  return starter;
+}
+
 async function newCommand(input: Input): Promise<void> {
   const folder = resolve(input.str('folder') ?? '.');
   try {
     if (!statSync(folder).isDirectory()) die(`not a folder: ${folder}`, 1);
   } catch {
     die(`no such folder: ${folder}`, 1);
+  }
+  if (input.flag('carry-on') && insideSession()) {
+    die(
+      'whether a session carries on by itself after a plan limit is the owner’s to say: in its menu, Carry on after a limit',
+      1,
+    );
   }
   const size = sizeOfTerminal();
   const model = input.str('model')?.trim() || null;
@@ -406,6 +473,16 @@ async function newCommand(input: Input): Promise<void> {
     ticket: input.str('ticket')?.trim() || null,
     start: !input.flag('no-start'),
   });
+  const long = longWanted(input, settings.longDefault === true);
+  const caps = sessionCaps(settings);
+  const starter = await mayStart(caps, input.flag('wait'), {
+    cwd: folder,
+    title: input.str('title') ?? null,
+    prompt,
+    resume,
+    model,
+    backing,
+  });
   const askedAt = Date.now();
   const session = await daemon(() =>
     call('create', {
@@ -421,9 +498,15 @@ async function newCommand(input: Input): Promise<void> {
     }),
   );
   const started = getHosted(open(), session.id);
+  if (input.flag('carry-on')) setLimitSwitch(open(), session.id, true);
   if (started) sentFirst(open(), started, prompt, askedAt);
+  if (long) startLong(open(), session.id, resume, input.str('purpose') ?? null);
   const pid = session.pid === null ? '' : ` (pid ${session.pid})`;
   console.log(`started ${session.id}${pid} in ${session.cwd}`);
+  if (starter !== 'owner') {
+    const running = runningNow(open(), await daemon(() => call('list', {})));
+    console.log(capLine(caps, running, starter));
+  }
   if (prompt && prompt !== typed) console.log(`starts on the ticket: ${prompt}`);
   if (backing === 'chat') {
     // No terminal to attach to, and none that asks about the folder: it was checked before.
@@ -432,6 +515,53 @@ async function newCommand(input: Input): Promise<void> {
   }
   console.log(`attach: vitrine session attach ${short(session.id)}`);
   await trustCheck(session.id, input.flag('trust'));
+}
+
+/** Held for the plan's limits: not started now. Not a failure (1) nor a refusal (2). */
+const EXIT_HELD = 3;
+
+/**
+ * A start from inside a session that the plan's kept share holds (docs/scheduling.md): it is kept
+ * as a wake-up of the session that asks, which starts it once there is room, and the command ends
+ * with when. One Vitrine does not run, or with its wake-ups all taken, is told to come back.
+ */
+function keepStart(db: ReturnType<typeof open>, start: HeldStart, held: PlanHeld): never {
+  const now = Date.now();
+  const settings = getSettings(db);
+  const prefs = timePrefs(settings);
+  const why = heldWhy(held, 'the owner');
+  const until = held.until === null ? null : resetClock(held.until, now, prefs);
+  const terminal = process.env[TERMINAL_ENV];
+  const row = terminal ? getHosted(db, terminal) : null;
+  const sid = process.env.CLAUDE_CODE_SESSION_ID || row?.claudeSessionId || null;
+  const limits = wakeLimits(settings);
+  const pending = row && sid ? pendingInFamily(db, { hostedId: row.id, sessionId: sid }) : 0;
+  if (!row || !sid || !limits.on || pending >= limits.pendingPerSession) {
+    die(
+      `not started: ${why}. ${until ? `Ask again after ${until}` : 'Ask again later'}, or do the work in this session if it cannot wait.`,
+      EXIT_HELD,
+    );
+  }
+  ensureSession(db, sid, { cwd: process.cwd() });
+  const id = newWakeId();
+  createWake(
+    db,
+    {
+      id,
+      action: 'wake',
+      hostedId: row.id,
+      sessionId: sid,
+      at: now,
+      note: `Start ${start.title ?? start.cwd}${start.prompt ? `: ${start.prompt.slice(0, 200)}` : ''}`,
+      chain: 0,
+      payload: { as: 'start', by: 'session', sleeps: false, start },
+    },
+    now,
+  );
+  die(
+    `held, not started yet: ${why}. It starts by itself ${until ? `at ${until}` : 'once the plan has room'} (${id}); the owner is told. Do not start it again: vitrine wake --list shows it, vitrine wake --cancel ${id} drops it.`,
+    EXIT_HELD,
+  );
 }
 
 /**
@@ -1201,10 +1331,19 @@ export const SESSION: CommandSpec[] = [
         '--terminal starts a terminal whatever the setting startBacking says. With neither, that ' +
         'setting decides, and a terminal starts where the Agent SDK cannot run. Only the owner ' +
         'chooses them, as the flags above.',
+      'Run from inside a session while the plan’s share is kept for the owner (the setting ' +
+        'planKeepFrom), the start is held: it is kept as a wake-up of that session, begins by ' +
+        'itself once the 5-hour window has reset, and the command says when and exits 3.',
       '--ticket names the ticket the session is for. With no --prompt (and no --resume, no ' +
         '--no-start) and the setting ticketStartsWork on, the session starts on it at once with ' +
         'the setting ticketStartPrompt, its key, title and link filled in from what Vitrine knows ' +
         'of it; a --prompt always comes first.',
+      'From inside a Claude Code session the start is held while this machine is critical (load ' +
+        'or memory; `vitrine presence` says): it exits 2 and nothing is queued, or with --wait ' +
+        '(run it in the background) it waits and then starts. It is also refused, with exit 2 ' +
+        'and the count, over the caps on running sessions: 3 that one session started and 6 that ' +
+        'sessions, routines and the Master started together, unless Settings, This machine’s ' +
+        'load, says otherwise. The answer to a start says how many run of how many.',
     ],
     args: [{ name: 'folder', help: 'the folder claude works in' }],
     options: [
@@ -1218,9 +1357,19 @@ export const SESSION: CommandSpec[] = [
         help: 'the ticket it is for: with no --prompt it starts on it at once (ticketStartPrompt)',
       },
       {
+        name: 'wait',
+        type: 'boolean',
+        help: 'from inside a session: while this machine is under load, wait for it to have room',
+      },
+      {
         name: 'no-start',
         type: 'boolean',
         help: 'with --ticket: make no first prompt, the session waits',
+      },
+      {
+        name: 'carry-on',
+        type: 'boolean',
+        help: 'after a plan limit stops it, tell it once to go on, a minute after the reset',
       },
       {
         name: 'model',
@@ -1259,6 +1408,18 @@ export const SESSION: CommandSpec[] = [
         help: 'run it in a terminal, whatever the setting startBacking says',
       },
       {
+        name: 'long',
+        type: 'boolean',
+        help: 'make it long-living: its memory comes back after every compaction (default: the setting longDefault)',
+      },
+      { name: 'no-long', type: 'boolean', help: 'a normal session, whatever longDefault says' },
+      {
+        name: 'purpose',
+        type: 'string',
+        metavar: 'TEXT',
+        help: 'with --long: what it is for, the first line of its charter',
+      },
+      {
         name: 'trust',
         type: 'boolean',
         help: "answer Claude Code's folder trust dialog with Yes when it shows (nothing else)",
@@ -1271,6 +1432,7 @@ export const SESSION: CommandSpec[] = [
       'vitrine session new ~/Work/shop -m sonnet -p "Try the checkout on the cheaper model"',
       'vitrine session new ~/Work/sandbox --permission-mode plan --effort high',
       'vitrine session new ~/Work/shop --sdk -p "Fix the coupon total"',
+      'vitrine session new ~/Work/shop --long --purpose "Keep the shop’s tests green"',
       'vitrine session new ~/Work/shop --resume 2bbb1491-7803-4411-9eb1-f6966f81b562',
     ],
     run: newCommand,

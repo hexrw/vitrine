@@ -1,5 +1,9 @@
 # Linked computers
 
+See what the sessions of your other computer do, and move one there. How to, step by step, and what to do when it does not work: [A server and this computer](../guide/remote/link-two-computers.md), [Move a session to another computer](../guide/remote/move-a-session.md).
+
+## How it works
+
 Vitrine on two computers, a laptop and a server say, each whole by itself: its own store, its own session daemon, its own terminals. Linked, each shows the other's sessions beside its own, live. A session has one home, the computer it runs on, and is changed there. How far one computer may go on the other is a level the other one keeps: look, work or host. A row opens the session on its own computer, in a new tab, where this browser is paired as any device is ([remote.md](remote.md)); the server can also use it from here ("Acting from here"), which the pages do not yet. What waits for the person on the other computer is read over the link, the person's arrangements are the same on both where each may work on the other, and one system notification comes where the person is; the pages show none of it yet.
 
 Nothing here runs while no computer is linked: no timer, no request, no file (`tests/link-client.test.ts`, `tests/computer-routes.test.ts`).
@@ -78,7 +82,7 @@ The gate finds the key before it asks anything else about who calls, whatever wa
 | Conversations, cards, files, usage; the settings, to read | no | yes | yes |
 | Answer, prompt, ask, a terminal, stop, wake, archive, a card's name and records, To do, reminders, the Inbox, drafts | no | yes | yes |
 | Start a session, or a branch, with this computer's default start options or tighter, with what New session asks; routines | no | no | yes |
-| The vault, mailboxes, logins and tokens, the plan's limits, Composio, the backup, Data and SQL, remote access, pairing, linking and levels, hooks, skills and plugins, the accept switch, deleting for good, the slot's configuration, the computer's settings, what sessions ask the desktop app to do with its allow list, the saved actions, the Mac-only list | never | never | never |
+| The vault, mailboxes, logins and tokens, the plan's limits, Composio, the backup, Data and SQL, the projects' worktrees, remote access, pairing, linking and levels, hooks, skills and plugins, the accept switch, deleting for good, the slot's configuration, the computer's settings, what sessions ask the desktop app to do with its allow list, the saved actions, the Mac-only list | never | never | never |
 | Going on to a third computer | never | never | never |
 
 Work is close to a shell: a prompt makes Claude run things, as `docs/remote.md` says it of a phone. A route no row names is refused at every level. `tests/gate.test.ts` asks for every route the server registers at each level and fails for one without an answer by the path it is registered under (`relayAnswer`): a row for `:id` answers for no fixed path beside it; `tests/computer-may.test.ts` has a test for each row. The routes that hold a caller beyond this machine tighter hold a linked computer so too: a permission mode that asks less is this computer's own to choose.
@@ -192,7 +196,7 @@ Copied both ways: the settings that are the person's (`of: 'person'` in `src/sha
 
 A session that stops to ask is told by its own computer, as ever (`src/daemon/notify.ts`, the setting System notifications). When something begins to wait on a linked computer, this one asks how near the person is there and tells it itself if they are nearer to this one (`notifiesOn`): `here` before `near`, not known, `away` and `nobody`; equally near, the person's own computer before a server; else the one it waits on. When the two do not reach each other, each tells its own.
 
-What was waiting before is no news: a list is compared with the last one heard, which is on disk, so a question is told once, also after a night's sleep. Action items and Inbox notifications send none, as on one computer. At Look only that something waits is told, without a name. On a server without a desktop there is none.
+What was waiting before is no news: a list is compared with the last one heard, which is on disk, so a question is told once, also after a night's sleep. One that nobody answered is told again as on its own computer ([inbox.md](inbox.md), "Told again"): what is sent says how often each was told (`told`), and more often than before is news. Action items and Inbox notifications send none, as on one computer. At Look only that something waits is told, without a name. On a server without a desktop there is none.
 
 **The computer it waits on stays silent meanwhile.** Its session daemon sends its notifications and knows nothing of links, so its server holds them back as for the desktop app, by the row the daemon reads at each notice (`DesktopLease.elsewhere`, [desktop.md](desktop.md)). It does so on the other computer's word, by a rule under which the person may be told twice, and never not at all:
 

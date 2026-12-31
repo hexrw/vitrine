@@ -421,3 +421,72 @@ test('the usage cannot be loaded: said once, in words that do not contradict, wi
   await expect(said).toHaveCount(0);
   await expect(main.locator('#usage-chart')).toBeVisible();
 });
+
+test('a limit at this rate: the mark of an even use, when it runs out, all accounts together, what waits', async ({
+  page,
+}) => {
+  const now = Date.now();
+  const resetsAt = now + 2 * 3_600_000;
+  const emptyAt = now + 80 * 60_000;
+  const forecast = { even: 60, ahead: 28, says: 'runs-out', emptyAt };
+  const account = (key: string, label: string, active: boolean) => ({
+    key,
+    label,
+    active,
+    readAt: now,
+    plan: 'max',
+    source: 'sdk',
+    windows: [
+      { key: 'five_hour', kind: 'five-hour', label: '5-hour', usedPercent: 88, resetsAt, forecast },
+    ],
+  });
+  const accounts = [
+    account('ana@example.com', 'an…@example.com', true),
+    account('ben@example.com', 'be…@example.com', false),
+  ];
+  await page.route(
+    (url) => url.pathname === '/api/usage/limits',
+    (route) =>
+      route.fulfill({
+        json: {
+          limits: { readAt: now, plan: 'max', windows: accounts[0]?.windows },
+          reason: null,
+          checkedAt: now,
+          nextReadAt: null,
+          warnAt: 95,
+          now,
+          accounts,
+          together: [
+            {
+              kind: 'five-hour',
+              accounts: 2,
+              used: 88,
+              ahead: 28,
+              says: 'runs-out',
+              emptyAt,
+              resetsAt,
+            },
+          ],
+          held: { why: 'plan-share', about: 'five-hour', until: resetsAt, left: 12, ahead: null },
+        },
+      }),
+  );
+  await page.goto('/usage');
+  const row = page.locator(
+    '[data-limit-account="ana@example.com"] [data-limit-window="five_hour"]',
+  );
+  await expect(row.getByRole('img', { name: 'an even use would stand at 60%' })).toBeVisible();
+  await expect(row).toContainText(/At this rate spent at .+, 40 min before it resets/);
+  await expect(page.locator('[data-plan-limits-together]')).toContainText('Across 2 accounts');
+  await expect(page.locator('[data-plan-held]')).toContainText('Routines, wake-ups and sessions');
+  // The rail's mark says it before the limit is near.
+  await expect(page.locator('[data-plan-limit]').first()).toHaveAccessibleName(
+    /88%\. At this rate/,
+  );
+  // Nothing is wider than a phone.
+  await page.setViewportSize({ width: 393, height: 852 });
+  // The page takes the phone's layout a moment after the size changes.
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth))
+    .toBeLessThanOrEqual(0);
+});

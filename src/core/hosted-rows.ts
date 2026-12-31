@@ -14,9 +14,12 @@ import { sessionAhead } from './calls.ts';
 import { hookPointFile, sessionContext } from './compact.ts';
 import type { Db } from './db.ts';
 import { deriveTicket } from './derive.ts';
-import { withSdkStatus } from './hosted.ts';
+import { getHosted, withSdkStatus } from './hosted.ts';
 import { iconField } from './icon-store.ts';
 import { type LastTurn, lastTurn } from './last-turn.ts';
+import { carriesOn } from './limit-stop.ts';
+import { limitSwitches } from './limit-wake.ts';
+import { longMarks } from './long/keep-view.ts';
 import { withMoves } from './moves.ts';
 import { HOST } from './paths.ts';
 import { type Location, locate, throwawayFolder } from './projects.ts';
@@ -32,6 +35,7 @@ import { getSettings } from './settings.ts';
 import { heavyMarks } from './spend.ts';
 import { part } from './timed.ts';
 import { type LiveProcess, whereSoon } from './where-running.ts';
+import { overlapsWith } from './worktree-overlaps.ts';
 
 /** The Claude sessions whose process runs now, from Claude Code's live session files. */
 export type LiveSessions = () => ReadonlyMap<string, unknown>;
@@ -241,6 +245,7 @@ export function withBoardFacts(
     sessions.map((s) => s.id),
   );
   const accepting = part('auto accept', () => hostedAutoAccept(db, sessions));
+  const { declineUnanswered: declines, declineExcept: leftWaiting = [] } = getSettings(db);
   // Each Claude session's own transcript, for how full its context is (read again when it changed).
   const transcriptOf = new Map(
     (claudeIds.length === 0
@@ -310,14 +315,19 @@ export function withBoardFacts(
   const held = new Map<string, CarryOnView>();
   for (const c of heldCarryOns(db)) if (c.targetId) held.set(c.targetId, carryOnView(c, null));
 
+  // Which are carried on by themselves after a plan limit: their own switch, else the setting.
+  const switches = limitSwitches(db);
+  const settings = getSettings(db);
+  const carriedOn = settings.limitCarryOn === true;
+
   // The routine whose run started or prompted each, for its mark (docs/scheduling.md).
   const routines = routineMarks(
     db,
     sessions.map((s) => s.id),
   );
 
+  const long = longMarks(db, now);
   // What a resting session said last: its transcript's end, read once per turn (last-turn.ts).
-  const settings = getSettings(db);
   const sayWords = settings.sessionLastWords !== false;
   const sayStopped = settings.sessionStoppedEarly !== false;
 
@@ -383,19 +393,23 @@ export function withBoardFacts(
           : null,
       cache,
       heavy: s.claudeSessionId ? (heavy.get(s.claudeSessionId) ?? null) : null,
+      overlaps: overlapsWith(s.claudeSessionId ?? s.id),
       context,
       answersWaiting: s.claudeSessionId ? (waiting.get(s.claudeSessionId) ?? 0) : 0,
       groupId: groupOf.get(s.id) ?? null,
       autoAccept: accepting.get(s.id) ?? null,
+      declinedWhenAway: declines ? !leftWaiting.includes(s.id) : null,
       ...iconField(row?.icon),
       wakeUps: (wakes.get(s.id) ?? []).map((w) => ({
-        ...wakeView(w),
+        ...wakeView(w, (id) => getHosted(db, id)?.title ?? null),
         forecast: wakeForecast(w, { state: s.state, cache, context }),
       })),
       selfControl: selfs.get(s.id) ?? null,
       routine: routines.get(s.id) ?? null,
       carryOn: held.get(s.id) ?? null,
       lastWords: sayWords ? (turn?.words ?? null) : null,
+      limitCarryOn: carriesOn(switches[s.id] ?? null, carriedOn),
+      long: long.get(s.id) ?? null,
     };
     record.stoppedEarly = sayStopped
       ? stoppedEarly(record, turn, now, () =>

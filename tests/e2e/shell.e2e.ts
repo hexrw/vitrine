@@ -393,6 +393,35 @@ test('⌘B and L fold the list and bring it back; the rail stays and the pane ta
 
 // Six connections are all a browser opens to one address over HTTP/1.1, and a stream keeps one
 // (lib/stream-plan.ts): the tabs share theirs (docs/web.md, "Many tabs, few connections").
+test('at half a screen the list starts folded; unfolded by hand it stays so through a reload; wider it starts open', async ({
+  page,
+}) => {
+  const column = page.locator('[data-slot="sidebar"][data-state]');
+  const state = async (width: number, open: boolean) => {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(column).toHaveAttribute('data-state', open ? 'expanded' : 'collapsed');
+  };
+  await page.setViewportSize({ width: 800, height: 900 });
+  await page.goto('/todo');
+  await state(800, false);
+  // Its dropdown stands in the bar in its place.
+  await expect(page.locator('header [data-session-switcher]')).toBeVisible();
+  // Nothing chosen: the window's width alone says, also as it changes.
+  await state(1024, true);
+  await state(800, false);
+  // Unfolded by hand: kept through a reload and at every width.
+  await page.keyboard.press('ControlOrMeta+b');
+  await state(800, true);
+  await page.reload();
+  await state(800, true);
+  // Folded by hand in a wide window: kept too.
+  await state(1024, true);
+  await page.keyboard.press('ControlOrMeta+b');
+  await state(1024, false);
+  await page.reload();
+  await state(1024, false);
+});
+
 test('two tabs hold one stream of changes: both hear a change, and so does the one left', async ({
   page,
   context,

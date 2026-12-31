@@ -16,6 +16,7 @@ import type { MessageAction } from './branch';
 import type { ComposioAppAction } from './composio-apps';
 import type { InboxAction, InboxPageAction } from './inbox-menu';
 import type { ShortcutId, ShortcutScope } from './keymap';
+import type { LessonAction, StepAction } from './long';
 import type { PreparedAction } from './prepared-prompts';
 import type { SavedAction } from './saved-prompts';
 import type { BarAction, ChoiceAction, HeadingAction, PageAction } from './session-menu';
@@ -153,6 +154,7 @@ export const PALETTE = {
   usage: 'both',
   data: 'mac',
   storage: 'advanced',
+  worktrees: 'advanced',
   guide: 'both',
   settings: 'both',
   // Settings' Remote access, and Pair a device there: in both modes, as the group is.
@@ -185,6 +187,8 @@ export const PALETTE = {
   'improve-apply-all': 'mac',
   'improve-prune-now': 'mac',
   vault: 'vault',
+  // Offered while a session is long-living.
+  'long-pause-all': 'both',
   'vault-lock': 'vault',
   'vault-new-entry': 'vault',
   'vault-new-mailbox': 'vault',
@@ -237,7 +241,20 @@ export const MENUS: {
   prepared: Table<PreparedAction>;
   message: Table<MessageAction>;
   saved: Table<SavedAction>;
+  lesson: Table<LessonAction>;
+  longStep: Table<StepAction>;
 } = {
+  // A lesson of a long-living session, on its page (lib/long.ts).
+  lesson: {
+    edit: 'both',
+    pin: 'both',
+    unpin: 'both',
+    keep: 'both',
+    drop: 'both',
+    versions: 'both',
+  },
+  // A step a long-living session has left, on its page: in both modes, as its memory is.
+  longStep: { first: 'both', later: 'both', edit: 'both', done: 'both', drop: 'both' },
   // The Sessions list's rows and the open session's bar.
   session: {
     open: 'both',
@@ -280,7 +297,14 @@ export const MENUS: {
     // Its page, Routines, is Advanced mode's.
     makeRoutine: 'advanced',
     keepAwake: 'both',
+    limitCarryOn: 'both',
     autoAccept: 'advanced',
+    declineAway: 'advanced',
+    // A session of days or weeks; a phone, always simple, makes one normal again.
+    makeLong: 'both',
+    backToNormal: 'both',
+    pauseLong: 'both',
+    goOnLong: 'both',
     // What an Agent SDK session runs with, which its header shows in both modes.
     setMode: 'both',
     setModel: 'both',
@@ -354,6 +378,10 @@ export const MENUS: {
     // Its page, Routines, is Advanced mode's.
     makeRoutine: 'advanced',
     carryOn: 'both',
+    makeLong: 'both',
+    backToNormal: 'both',
+    pauseLong: 'both',
+    goOnLong: 'both',
     continueHere: 'both',
     archive: 'both',
     bringBack: 'both',
@@ -381,6 +409,7 @@ export const MENUS: {
     decline: 'both',
     wake: 'both',
     carryOn: 'both',
+    allow: 'both',
     open: 'both',
     go: 'both',
     read: 'both',
@@ -534,6 +563,8 @@ export const SETTINGS_GROUPS: Table<SettingGroupId | SettingsSection> = {
   composio: 'advanced',
   improvements: 'advanced',
   slot: 'advanced',
+  // When this machine is loaded, what waits, and how many sessions run.
+  load: 'advanced',
   providers: 'advanced',
   // Whoever added the app looks here for its keys.
   desktop: 'both',
@@ -559,11 +590,13 @@ export function settingShows(group: string, key: string, ctx: ModeContext): bool
 }
 
 /** Parts of pages the simple mode shows that it leaves out (each reads this, not the mode). */
-export const PARTS: Table<'activity' | 'slot' | 'listView' | 'herdr'> = {
+export const PARTS: Table<'activity' | 'slot' | 'load' | 'listView' | 'herdr'> = {
   // The Activity panel beside a session.
   activity: 'advanced',
   // The heavy slot's mark over the Sessions list and its panel.
   slot: 'advanced',
+  // The machine's load on the rail: there only while something is wrong, which a newcomer must see.
+  load: 'both',
   // The Sessions list's grouping and ordering (its view options).
   listView: 'advanced',
   // Bringing sessions over from herdr (Settings' Sessions group).

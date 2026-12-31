@@ -31,13 +31,16 @@ import { Switch } from '@/components/ui/switch';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { onlyOnMac } from '@/features/remote/caller';
 import { OnMac } from '@/features/remote/on-mac';
+import { WorktreeGroup } from '@/features/worktrees/worktree-group';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { ago, bytes } from '@/lib/format';
 import { REMOVE_FOR_GOOD } from '@/lib/glossary';
+import { LOAD } from '@/lib/glossary-load';
 import { groupOf, isItemKind, KIND_LABEL } from '@/lib/kinds';
 import { RESTORE_COMMAND, share, topGroups } from '@/lib/storage';
 import { cn } from '@/lib/utils';
+import { MachineLoadView } from './machine-load';
 
 const plural = (n: number, one: string, many: string) =>
   `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
@@ -113,13 +116,13 @@ function Largest({ items, now }: { items: readonly StorageItem[]; now: number })
     return <p className="card px-3 py-2.5 text-muted-foreground">Nothing stored yet.</p>;
   return (
     <div className="card overflow-x-auto">
-      <table className="page-table w-full min-w-[40rem] table-fixed text-sm">
+      <table className="page-table w-full min-w-[36rem] table-fixed text-sm">
         <caption className="sr-only">The largest items, largest first</caption>
         <colgroup>
-          <col className="w-[46%]" />
-          <col className="w-[32%]" />
-          <col className="w-[11%]" />
-          <col className="w-[11%]" />
+          <col className="w-[42%]" />
+          <col className="w-[31%]" />
+          <col className="w-[13%]" />
+          <col className="w-[14%]" />
         </colgroup>
         <thead>
           <tr className="h-7 border-b text-muted-foreground text-xs">
@@ -338,6 +341,12 @@ export function StoragePage() {
       ) : (
         <StorageBody data={data} settings={settings} now={now} />
       )}
+      <section aria-labelledby="machine-load" className="mt-5">
+        <h2 id="machine-load" className={GROUP_HEADING}>
+          {LOAD.title}
+        </h2>
+        <MachineLoadView />
+      </section>
     </PageFrame>
   );
 }
@@ -386,30 +395,33 @@ function StorageBody({
         </p>
       )}
 
-      <div className="mt-4 grid grid-cols-1 items-start gap-x-5 gap-y-5 lg:grid-cols-3">
-        <section aria-labelledby="storage-kind" className="min-w-0">
-          <h2 id="storage-kind" className={GROUP_HEADING}>
-            By kind
-          </h2>
-          <BarList groups={data.byKind.filter((g) => g.bytes > 0)} by="kind" whole={stored} />
-        </section>
-        <section aria-labelledby="storage-project" className="min-w-0">
-          <h2 id="storage-project" className={GROUP_HEADING}>
-            By project
-          </h2>
-          <BarList groups={topGroups(data.byProject, 6)} by="project" whole={stored} />
-        </section>
-        <section aria-labelledby="storage-session" className="min-w-0">
-          <h2 id="storage-session" className={GROUP_HEADING}>
-            By session
-          </h2>
-          <BarList groups={data.bySession.slice(0, 8)} by="session" whole={stored} />
-          {data.bySession.length > 8 && (
-            <p className={cn(GROUP_NOTE, 'mt-1.5')}>
-              The 8 largest of {data.bySession.length} sessions with files.
-            </p>
-          )}
-        </section>
+      {/* By the page's own width, not the window's: the sessions list may stand beside it. */}
+      <div className="@container mt-4">
+        <div className="grid grid-cols-1 items-start gap-x-5 gap-y-5 @2xl:grid-cols-2 @5xl:grid-cols-3">
+          <section aria-labelledby="storage-kind" className="min-w-0">
+            <h2 id="storage-kind" className={GROUP_HEADING}>
+              By kind
+            </h2>
+            <BarList groups={data.byKind.filter((g) => g.bytes > 0)} by="kind" whole={stored} />
+          </section>
+          <section aria-labelledby="storage-project" className="min-w-0">
+            <h2 id="storage-project" className={GROUP_HEADING}>
+              By project
+            </h2>
+            <BarList groups={topGroups(data.byProject, 6)} by="project" whole={stored} />
+          </section>
+          <section aria-labelledby="storage-session" className="min-w-0">
+            <h2 id="storage-session" className={GROUP_HEADING}>
+              By session
+            </h2>
+            <BarList groups={data.bySession.slice(0, 8)} by="session" whole={stored} />
+            {data.bySession.length > 8 && (
+              <p className={cn(GROUP_NOTE, 'mt-1.5')}>
+                The 8 largest of {data.bySession.length} sessions with files.
+              </p>
+            )}
+          </section>
+        </div>
       </div>
 
       <section aria-labelledby="storage-largest" className="mt-5">
@@ -418,6 +430,9 @@ function StorageBody({
         </h2>
         <Largest items={data.largest} now={now} />
       </section>
+
+      {/* Not in Vitrine's own folder, but where a person looks for what takes space. */}
+      <WorktreeGroup sizes now={now} className="mt-5" />
 
       <div className="mt-5 grid grid-cols-1 items-start gap-5 xl:grid-cols-2">
         <section aria-labelledby="storage-cleanup">

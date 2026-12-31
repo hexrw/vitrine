@@ -13,6 +13,7 @@ import type { Db } from '../../core/db.ts';
 import { localUrl } from '../../core/paths.ts';
 import { getSettings } from '../../core/settings.ts';
 import type { Notice, Notifier } from '../../daemon/notify.ts';
+import { waitsOnOwner } from '../../shared/late-answer.ts';
 import { sessionTitle } from '../../shared/session-title.ts';
 import type { LinkMine, MachineKind, PresenceWord, TodoSession } from '../../shared/types.ts';
 import type { LinkClient } from './client.ts';
@@ -69,8 +70,13 @@ const oneLine = (text: string): string => {
 /** The dialogs and open questions there; a computer told only the numbers knows none by name. */
 export function asksOf({ todo }: Pick<LinkMine, 'todo'>): Ask[] {
   if (todo === null) return [];
+  // Told again there, it is news again here.
+  const again = (key: string): string => {
+    const told = todo.told?.[key] ?? 1;
+    return told > 1 ? `~${told}` : '';
+  };
   const dialogs = todo.dialogs.map(({ session, kind, asking, tool, action, waitingFor }) => ({
-    key: `d:${session.id}:${asking?.callId ?? `${kind} ${tool} ${action} ${waitingFor}`}`,
+    key: `d:${session.id}:${asking?.callId ?? `${kind} ${tool} ${action} ${waitingFor}`}${again(`d:${session.id}`)}`,
     session: session.id,
     title: titleOf(session),
     body: oneLine(
@@ -78,10 +84,10 @@ export function asksOf({ todo }: Pick<LinkMine, 'todo'>): Ask[] {
     ),
   }));
   const questions = todo.items.flatMap(({ record, session }) =>
-    record.kind === 'question'
+    record.kind === 'question' && waitsOnOwner(record)
       ? [
           {
-            key: `q:${record.id}`,
+            key: `q:${record.id}${again(`q:${record.id}`)}`,
             session: session.id,
             title: titleOf(session),
             body: oneLine(record.text),

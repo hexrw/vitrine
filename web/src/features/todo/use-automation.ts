@@ -5,13 +5,15 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { useCarryOn, useWakeUpAction } from '@/api/lifecycle';
+import { useLongWrite } from '@/api/long';
 import { useRoutineCall } from '@/api/routines';
 import { useLeaveTodo } from '@/api/todo';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { AUTOMATION } from '@/lib/glossary-todo';
 
 export function useAutomationActs(): {
-  act: (entry: TodoAutomation, which: 'main' | 'leave') => void;
+  /** `check`: the proposal's, as the detail shows it. */
+  act: (entry: TodoAutomation, which: 'main' | 'leave', check?: string) => void;
   busy: boolean;
 } {
   const client = useQueryClient();
@@ -19,12 +21,17 @@ export function useAutomationActs(): {
   const wake = useWakeUpAction();
   const carryOn = useCarryOn();
   const leave = useLeaveTodo();
+  const charter = useLongWrite();
   const [busy, setBusy] = useState(false);
-  const call = (a: TodoAutomation, main: boolean): Promise<unknown> | null => {
+  const call = (a: TodoAutomation, main: boolean, check?: string): Promise<unknown> | null => {
     switch (a.kind) {
       case 'proposed':
         return a.routineId
-          ? routine.mutateAsync({ id: a.routineId, call: main ? 'accept' : 'dismiss' })
+          ? routine.mutateAsync(
+              main
+                ? { id: a.routineId, call: 'accept', ...(check === undefined ? {} : { check }) }
+                : { id: a.routineId, call: 'dismiss' },
+            )
           : null;
       case 'paused':
         return a.routineId && main
@@ -40,13 +47,20 @@ export function useAutomationActs(): {
       case 'carry-on':
         if (!main) return leave.mutateAsync(a.key);
         return a.scheduleId ? carryOn.mutateAsync(a.scheduleId) : null;
+      case 'charter':
+        return a.sessionId && a.textId
+          ? charter.mutateAsync({
+              id: a.sessionId,
+              write: { to: 'charter', body: { act: main ? 'keep' : 'drop', id: a.textId } },
+            })
+          : null;
     }
   };
   return {
     busy,
-    act: (a, which) => {
+    act: (a, which, check) => {
       const words = AUTOMATION.kinds[a.kind];
-      const sent = call(a, which === 'main');
+      const sent = call(a, which === 'main', check);
       if (!sent) return;
       setBusy(true);
       sent

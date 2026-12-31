@@ -34,6 +34,7 @@ import {
   FolderOutput,
   FolderPlus,
   FoldVertical,
+  Infinity as InfinityIcon,
   Keyboard,
   LayoutGrid,
   type LucideIcon,
@@ -44,6 +45,7 @@ import {
   MessageSquareReply,
   MoonStar,
   PanelLeftClose,
+  Pause,
   Pencil,
   Play,
   Plus,
@@ -54,6 +56,7 @@ import {
   Shapes,
   ShieldCheck,
   ShieldQuestion,
+  ShieldX,
   Smartphone,
   Split,
   Square,
@@ -61,6 +64,7 @@ import {
   SquareCheck,
   SquareTerminal,
   TextQuote,
+  TimerReset,
   Trash2,
   Undo2,
 } from 'lucide-react';
@@ -98,6 +102,9 @@ import { openAsk } from '../ask/ask-store';
 import { openBranch } from '../branch/branch-store';
 import { openIconPicker } from '../icons/picker-host';
 import { useSessionInbox } from '../inbox/inbox-mark';
+import { openLong } from '../long/long-store';
+import { useBackToNormal } from '../long/use-long-mode';
+import { useLongPause } from '../long/use-pause';
 import { useOfferActions } from '../palette/page-actions';
 import { openRemind } from '../reminders/remind-store';
 import { isPairedDevice } from '../remote/caller';
@@ -143,7 +150,13 @@ export const SESSION_ICONS: Partial<Record<DrawnAction, LucideIcon>> = {
   cancelSelf: Undo2,
   carryOn: MoonStar,
   keepAwake: Coffee,
+  limitCarryOn: TimerReset,
   autoAccept: ShieldCheck,
+  declineAway: ShieldX,
+  makeLong: InfinityIcon,
+  backToNormal: Undo2,
+  pauseLong: Pause,
+  goOnLong: Play,
   setMode: ShieldQuestion,
   setModel: Cpu,
   withoutTerminal: MessageSquareCode,
@@ -211,6 +224,8 @@ export function useSessionRunner(
   const carryOn = useCarryOnAction();
   const keepGoing = useKeepGoing();
   const control = useSdkControl();
+  const backToNormal = useBackToNormal();
+  const pauseLong = useLongPause();
   return (s: HostedSession, id: SessionAction | BarAction, arg?: string): void => {
     switch (id) {
       case 'open':
@@ -300,11 +315,17 @@ export function useSessionRunner(
       case 'keepAwake':
         actions.keepAwake(s, s.keepAwake !== true);
         return;
+      case 'limitCarryOn':
+        actions.limitCarryOn(s, s.limitCarryOn !== true);
+        return;
       case 'autoAccept':
         // While the setting accepts nothing, the way to it: a switch would do nothing.
         if (s.autoAccept?.kinds === 'nothing') {
           void navigate({ to: '/settings', search: { q: settingOf('autoAccept')?.label ?? '' } });
         } else actions.autoAccept(s, s.autoAccept?.switch !== true, via);
+        return;
+      case 'declineAway':
+        actions.declineAway(s, s.declinedWhenAway !== true);
         return;
       case 'setMode':
         if (arg) control(s, 'mode', arg);
@@ -335,6 +356,16 @@ export function useSessionRunner(
         return;
       case 'branch':
         openBranch({ ref: s.id, title: hostedTitle(s), session: s, point: null });
+        return;
+      case 'makeLong':
+        openLong({ ref: s.id, title: hostedTitle(s) });
+        return;
+      case 'backToNormal':
+        backToNormal(s.id, hostedTitle(s));
+        return;
+      case 'pauseLong':
+      case 'goOnLong':
+        pauseLong(s.id, hostedTitle(s), id === 'pauseLong');
         return;
       case 'ask':
         openAsk({ ref: s.id, title: hostedTitle(s), session: s });

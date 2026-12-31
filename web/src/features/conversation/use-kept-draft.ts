@@ -35,16 +35,28 @@ function pageId(): string {
   return page;
 }
 
+/**
+ * This page as it writes into the draft of a session whose box it does not draw (a file let go on a
+ * card): a page of its own, so a box drawn meanwhile reads what it saved.
+ */
+export const cardPage = (): string => `${pageId()}-card`;
+
 const path = (hostedId: string) => `/${encodeURIComponent(hostedId)}/chat/kept-draft`;
 /** The most bytes a draft saved as its page is left may carry (browsers allow 64 kB in all). */
 const KEEPALIVE_MAX = 60_000;
 
-async function save(
+/** The server's draft of a session; null while nothing is written. */
+export const readKeptDraft = async (hostedId: string): Promise<KeptDraft | null> =>
+  (await hostedApi<KeptDraftResponse>(path(hostedId))).draft;
+
+/** Saves it, as `page`; what stands there then, or `refused` when the server will not keep it. */
+export async function saveKeptDraft(
   hostedId: string,
   input: Omit<KeptDraftInput, 'page'>,
   leaving: boolean,
+  page = pageId(),
 ): Promise<KeptDraft | null | 'refused'> {
-  const body = jsonBody({ page: pageId(), ...input } satisfies KeptDraftInput);
+  const body = jsonBody({ page, ...input } satisfies KeptDraftInput);
   try {
     const { draft } = await hostedApi<KeptDraftResponse>(path(hostedId), {
       method: 'PUT',
@@ -96,8 +108,8 @@ export function useKeptDraft(
       copy: now.current.drawn.copy,
       now: () => Date.now(),
       after,
-      read: async () => (await hostedApi<KeptDraftResponse>(path(hostedId))).draft,
-      save: (input, leaving) => save(hostedId, input, leaving),
+      read: () => readKeptDraft(hostedId),
+      save: (input, leaving) => saveKeptDraft(hostedId, input, leaving),
       cursor: () => now.current.into.cursor(),
       take: (draft) => now.current.into.take(draft),
       prepare: (prepared) => now.current.into.prepare(prepared),

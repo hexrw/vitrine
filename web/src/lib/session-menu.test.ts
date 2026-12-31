@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import type { HostedAutoAccept, HostedSession, Session } from '@shared/types';
+import type { HostedAutoAccept, HostedSession, LongWord, Session, WakeUpView } from '@shared/types';
 import { ROW_MENU } from './glossary-menus';
 import { STOPPED_EARLY } from './glossary-terminal';
 import { grouped, keyHint, MENU_GROUPS, type MenuEntry } from './row-menu';
@@ -255,6 +255,16 @@ describe('a row’s menu, by state', () => {
     expect(entry(menu, 'cancelWakeUp')?.name).toBe('Cancel the wake-up');
     const busy = sessionMenu(hosted({ status: 'busy', wakeUps: [wakeUp] }), ctx());
     expect(entry(busy, 'wakeUpNow')?.disabled).toBe('it is working');
+    // One that waits for something has no time to name.
+    const waits = { for: 'run 77 to end', result: null } as WakeUpView['waits'];
+    const waiting = sessionMenu(
+      hosted({ wakeUps: [{ ...wakeUp, waits }] as WakeUpView[] }),
+      ctx({ now: at - 3_600_000 }),
+    );
+    expect(entry(waiting, 'cancelWakeUp')).toMatchObject({
+      label: 'Cancel what it waits for',
+      name: 'Cancel the wake-up',
+    });
     // One in a branch interrupts nothing.
     const branch = { ...wakeUp, as: 'branch' };
     const both = sessionMenu(hosted({ status: 'busy', wakeUps: [branch] }), ctx());
@@ -303,6 +313,25 @@ describe('a row’s menu, by state', () => {
     expect(ids(sessionMenu(hosted({ ...stopped, archivedAt: 1 }), ctx()))).not.toContain(
       'keepGoing',
     );
+  });
+
+  test('long-living: made at the computer alone, back to normal from a phone too', () => {
+    const of = (over: Partial<HostedSession>, away = false) =>
+      sessionMenu(hosted(over), ctx({ away })).filter((e) =>
+        ['makeLong', 'backToNormal'].includes(e.id),
+      );
+    expect(of({ long: null })).toMatchObject([
+      { id: 'makeLong', label: 'Make long-living…', group: 'state', disabled: null },
+    ]);
+    expect(of({ long: null }, true)).toMatchObject([
+      { id: 'makeLong', disabled: 'Only on the Mac.' },
+    ]);
+    const long = of({ long: { mode: 'long' } }, true);
+    expect(long).toMatchObject([{ id: 'backToNormal', label: 'Back to normal' }]);
+    expect(long[0]?.disabled ?? null).toBeNull();
+    // A server that does not know them, and an archived session: neither.
+    expect(of({})).toEqual([]);
+    expect(of({ long: null, archivedAt: 1 })).toEqual([]);
   });
 
   test('a held carry-on: Carry on, after the wake-ups, refused where the route refuses', () => {
@@ -563,6 +592,15 @@ describe('the chat view’s entries', () => {
     expect(entry(sessionMenu(hosted(), ctx()), 'autoAccept')).toBeUndefined();
     const archived = hosted({ state: 'sleeping', status: null, archivedAt: 5, autoAccept: auto() });
     expect(entry(sessionMenu(archived, ctx()), 'autoAccept')).toBeUndefined();
+  });
+
+  test('declining its prompts while the owner is away: a switch, there while the setting is on', () => {
+    const of = (declinedWhenAway: boolean | null | undefined, away = false) =>
+      entry(sessionMenu(hosted({ declinedWhenAway }), ctx({ away })), 'declineAway');
+    expect([of(undefined), of(null)]).toEqual([undefined, undefined]);
+    expect(of(true)).toMatchObject({ checked: true, disabled: null, group: 'state' });
+    expect(of(false)?.checked).toBe(false);
+    expect(of(true, true)?.disabled).toBeTruthy();
   });
 
   test('the bar’s menu has them too', () => {
@@ -911,6 +949,39 @@ describe('the session page’s menu (/s/$id)', () => {
       label: 'Carry on',
       note: 'Types one prompt so it carries on from where it stopped, whatever the cache',
     });
+  });
+
+  test('Pause, or Go on once it is paused or stopped; neither before the clock looked at it', () => {
+    const words = ['pauseLong', 'goOnLong'];
+    const row = (state?: LongWord | null) =>
+      sessionMenu(hosted({ long: { mode: 'long', state } }), ctx({ away: true }))
+        .map((e) => e.id)
+        .filter((id) => words.includes(id));
+    const own = (longState?: LongWord | null) =>
+      pageMenu(
+        { ...page, archived: false },
+        { rename: false, resume: false, long: true, longState },
+      )
+        .map((e) => e.id)
+        .filter((id) => words.includes(id));
+    for (const of of [row, own]) {
+      expect(of('going')).toEqual(['pauseLong']);
+      expect(of('waiting')).toEqual(['pauseLong']);
+      expect(of('paused')).toEqual(['goOnLong']);
+      expect(of('stopped')).toEqual(['goOnLong']);
+      expect(of(null)).toEqual([]);
+      expect(of(undefined)).toEqual([]);
+    }
+  });
+
+  test('Make long-living… or Back to normal, once the server says which it is', () => {
+    const long = (value: boolean, archived = false) =>
+      pageMenu({ ...page, archived }, { rename: false, resume: false, long: value })
+        .map((e) => e.id)
+        .filter((id) => id === 'makeLong' || id === 'backToNormal');
+    expect(long(false)).toEqual(['makeLong']);
+    expect(long(true)).toEqual(['backToNormal']);
+    expect(long(true, true)).toEqual([]);
   });
 
   test('Rename with its key where the page renames in place, the resume command where asked', () => {

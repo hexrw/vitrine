@@ -5,7 +5,7 @@
 // what holds right now, with the reason. features/terminal/session-menu.tsx runs them.
 import { coldSend } from '@shared/cold-send';
 import { compactBlock } from '@shared/compact-now';
-import type { HostedSession, Session, SessionDefaultView } from '@shared/types';
+import type { HostedSession, LongWord, Session, SessionDefaultView } from '@shared/types';
 import { coldWords } from './context';
 import { isHttpUrl } from './files';
 import { ONLY_ON_MAC, REMOVE_FOR_GOOD } from './glossary';
@@ -21,6 +21,7 @@ import {
   COPY,
   GROUPS,
   LIFECYCLE,
+  LONG,
   PHONE_FIT,
   SELF_CONTROL,
   STOPPED_EARLY,
@@ -36,7 +37,10 @@ import { type ChosenControls, sdkControls } from './sdk-controls';
 import { continueEntry, type SessionCan, sessionCan } from './session-can';
 import type { GroupChoices } from './session-groups';
 import { noTerminal, paneOf, removeWords } from './session-kind';
-import { nextWakeUp, whenWords } from './wake-ups';
+import { nextWakeUp, wakeUpActs } from './wake-ups';
+
+/** Long-living or a normal session again (docs/long-living.md). */
+export type LongAction = 'makeLong' | 'backToNormal' | 'pauseLong' | 'goOnLong';
 
 export type SessionAction =
   | 'open'
@@ -68,7 +72,10 @@ export type SessionAction =
   | 'remind'
   | 'makeRoutine'
   | 'keepAwake'
+  | 'limitCarryOn'
   | 'autoAccept'
+  | 'declineAway'
+  | LongAction
   | 'setMode'
   | 'setModel'
   | SwitchAction
@@ -270,7 +277,21 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
           group: 'state',
           checked: s.keepAwake === true,
         },
+    // An older server has no such switch.
+    archived || s.limitCarryOn === undefined
+      ? null
+      : {
+          id: 'limitCarryOn',
+          label: WAKE_UP.carryOnSwitch,
+          group: 'state',
+          note: WAKE_UP.carryOnSwitchAbout,
+          checked: s.limitCarryOn,
+        },
     archived ? null : autoAcceptEntry(s, ctx.away === true),
+    archived ? null : declineAwayEntry(s, ctx.away === true),
+    // Undefined from a server that does not know them.
+    archived || s.long === undefined ? null : longEntry(s.long !== null, ctx.away === true),
+    archived ? null : longPauseEntry(s.long?.state),
     // Through the Agent SDK: its permission mode and its model, as its header's menus.
     ...(archived
       ? []
@@ -514,6 +535,38 @@ function autoAcceptEntry(s: HostedSession, away: boolean): MenuEntry<SessionActi
   };
 }
 
+/** Make long-living…, which a paired device cannot, or Back to normal, which it can. */
+const longEntry = (long: boolean, away: boolean): MenuEntry<LongAction> =>
+  long
+    ? { id: 'backToNormal', label: LONG.normal, group: 'state', note: LONG.normalNote }
+    : { id: 'makeLong', label: LONG.make, group: 'state', disabled: away ? ONLY_ON_MAC : null };
+
+/**
+ * "Decline prompts while I am away" for this session: a switch while the setting is on, and nothing
+ * while it is off, since a session cannot be the only one.
+ */
+function declineAwayEntry(s: HostedSession, away: boolean): MenuEntry<SessionAction> | null {
+  if (typeof s.declinedWhenAway !== 'boolean') return null;
+  return {
+    id: 'declineAway',
+    label: AUTO.declineLabel,
+    group: 'state',
+    checked: s.declinedWhenAway,
+    disabled: away ? ONLY_ON_MAC : null,
+  };
+}
+
+/**
+ * Pause, or Go on once it is paused or stopped, from a phone too. None before the server's clock
+ * first looked at the session, nor from a server without one.
+ */
+const longPauseEntry = (state: LongWord | null | undefined): MenuEntry<LongAction> | null =>
+  !state
+    ? null
+    : state === 'paused' || state === 'stopped'
+      ? { id: 'goOnLong', label: LONG.goOn, group: 'state' }
+      : { id: 'pauseLong', label: LONG.pause, group: 'state', note: LONG.pauseNote };
+
 /**
  * Cancel for the sleep or the archive it asked for itself (docs/sessions.md, "A session ends
  * itself"), named for which; none when it asked for neither.
@@ -539,13 +592,15 @@ function wakeUpEntries(s: HostedSession, ctx: SessionMenuContext): MenuEntry<Ses
   const running = s.state === 'running';
   const busy = running && s.status === 'busy';
   const waits = running && s.status === 'waiting';
-  const branch = w.as === 'branch';
+  // Neither touches the session itself, whatever it does now.
+  const branch = w.as === 'branch' || w.as === 'start';
+  const acts = wakeUpActs(w, ctx.now ?? Date.now());
   return [
     {
       id: 'wakeUpNow',
-      label: WAKE_UP.wakeNow,
+      label: acts.now,
       group: 'state',
-      note: branch ? WAKE_UP.wakeBranchNote : WAKE_UP.wakeNowNote,
+      note: acts.note,
       disabled: !ctx.daemon
         ? ROW_MENU.noDaemon
         : branch
@@ -560,7 +615,7 @@ function wakeUpEntries(s: HostedSession, ctx: SessionMenuContext): MenuEntry<Ses
     },
     {
       id: 'cancelWakeUp',
-      label: WAKE_UP.cancel(whenWords(w.at, ctx.now ?? Date.now())),
+      label: acts.cancel,
       name: WAKE_UP.cancelName,
       group: 'state',
     },
@@ -883,6 +938,7 @@ export type PageAction =
   | 'remind'
   | 'makeRoutine'
   | 'carryOn'
+  | LongAction
   | 'continueHere'
   | 'archive'
   | 'bringBack';
@@ -892,7 +948,8 @@ export type PageAction =
  * page renames the title in place (its R), the resume command where no button beside the menu
  * copies it, its link, its pull request, in the desktop app its folder in the person's own programs,
  * Change icon…, the row's Remind me…, Carry on while a
- * carry-on is held after the Mac slept (its Scheduled block's button), Continue in Vitrine for one
+ * carry-on is held after the Mac slept (its Scheduled block's button), Make long-living… or Back to
+ * normal, Continue in Vitrine for one
  * not in Vitrine (disabled, saying why, while it runs elsewhere), then Archive or Bring back.
  * features/session/session-actions.tsx runs them.
  */
@@ -902,6 +959,10 @@ export function pageMenu(
     rename: boolean;
     resume: boolean;
     carryOn?: boolean;
+    /** Whether it is long-living; absent: the server does not say. */
+    long?: boolean;
+    /** How it goes on by itself, when it is long-living and the server says. */
+    longState?: LongWord | null;
     /** What can be done with it (session-can.ts), and what continuing it here costs. */
     can?: SessionCan | null;
     cost?: string | null;
@@ -931,6 +992,8 @@ export function pageMenu(
     offer.carryOn
       ? { id: 'carryOn', label: AFTER_SLEEP.carryOn, group: 'state', note: AFTER_SLEEP.carryOnNote }
       : null,
+    s.archived || offer.long === undefined ? null : longEntry(offer.long, offer.away === true),
+    s.archived || !offer.long ? null : longPauseEntry(offer.longState),
     continueEntry(offer.can, offer.cost),
     // No Remove for good here: an archived session's page offers Bring back (its archived line
     // and this menu); the Sessions page's Archived view and the board's offer Remove for good.

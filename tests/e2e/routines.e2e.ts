@@ -4,7 +4,8 @@
 // runs stand in its detail with their outcome and why; Accept turns a session's proposal into a
 // routine; Delete, Decline and Skip the next one are taken back; New routine is filled in from a
 // starter, a routine and a session; words the When box's reader refuses are read by the small model
-// (the e2e server's stand-in, tests/e2e/helper-sdk.ts) and read back before saving. Nothing here
+// (the e2e server's stand-in, tests/e2e/helper-sdk.ts) and read back before saving; a check is
+// tried from the form, stands in the detail and its run, and an end is read back. Nothing here
 // starts a session
 // (Run now is covered by the lib test and the server's tests/routines.test.ts).
 import { expect, type Page, test } from '@playwright/test';
@@ -342,4 +343,77 @@ test('a starter, a duplicate and a session fill New routine in; nothing is made 
   await dialog.getByLabel('Folder').fill(shop);
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog).toBeHidden();
+});
+
+test('a check: tried from the form, whole in the detail, folded in a run; an end read back', async ({
+  page,
+}) => {
+  const shop = await shopFolder(page);
+  await page.goto('/routines?new=true');
+  const { line, detail, dialog } = parts(page);
+  await dialog.getByLabel('Name').fill('Triage');
+  await dialog.getByLabel('Prompt').fill('Sort the new ones.');
+  await dialog.getByLabel('Folder').fill(shop);
+
+  // Empty, it is one box; once there is a command, what its exits mean and Try it now.
+  const check = dialog.getByLabel('Start only if this command says so');
+  const tried = dialog.locator('[data-routine-tried]');
+  const tryIt = dialog.getByRole('button', { name: 'Try it now' });
+  await expect(tryIt).toHaveCount(0);
+  await check.fill('echo two new ones');
+  await expect(dialog.locator('[data-routine-check]')).toContainText('Exit 1 to 99 means nothing');
+  await tryIt.click();
+  await expect(tried).toContainText(/Exit 0 after [\d.]+ s: the session would start\./);
+  await expect(tried).toContainText('two new ones');
+  // A change of it takes the answer away.
+  await check.fill('echo none; exit 1');
+  await expect(tried).toBeEmpty();
+  await tryIt.click();
+  await expect(tried).toContainText('nothing to do, so no session would start');
+  await check.fill('echo broken; exit 100');
+  await tryIt.click();
+  await expect(tried).toContainText('its check failed with exit 100');
+
+  // What Vitrine never runs by itself is refused when saved, in words.
+  await check.fill('sudo true');
+  await dialog.getByRole('button', { name: 'Make routine' }).click();
+  await expect(page.getByText('which Vitrine never runs by itself')).toBeVisible();
+
+  await check.fill('echo none; exit 1');
+  await dialog.getByLabel('Exit for nothing to do').fill('1');
+  await dialog.getByLabel('Last day').fill('soon');
+  await dialog.getByRole('button', { name: 'Make routine' }).click();
+  await expect(dialog.getByLabel('Last day')).toBeFocused();
+  await expect(dialog.getByRole('alert')).toContainText('not a date');
+  await dialog.getByLabel('Last day').fill('in 30d');
+  await dialog.getByLabel('At most, runs').fill('5');
+  await expect(dialog.locator('[data-routine-end]')).toContainText('Ends ');
+  await dialog.getByRole('button', { name: 'Make routine' }).click();
+  await expect(dialog).toBeHidden();
+
+  await line('Triage').click();
+  await expect(detail).toContainText('echo none; exit 1');
+  await expect(detail.locator('[data-routine-fact="check"]')).toContainText(
+    'At most 30 s; exit 1 is nothing to do',
+  );
+  await expect(detail.locator('[data-routine-fact="ends"]')).toContainText(
+    'after 5 runs (0 so far)',
+  );
+
+  // Run now runs the check: nothing to do, no session, and what it printed under the run.
+  await detail.getByRole('button', { name: 'Run now' }).click();
+  const run = page.locator('[data-routine-runs] [data-run]').first();
+  await expect(run.locator('[data-outcome]')).toHaveText('Nothing to do', { timeout: 20_000 });
+  await expect(run.locator('[data-run-check]')).toHaveAttribute('open', '');
+  await expect(run.locator('[data-run-check]')).toContainText('none');
+
+  // Edit shows it as it was made.
+  await detail.getByRole('button', { name: 'Edit' }).click();
+  await expect(check).toHaveValue('echo none; exit 1');
+  await expect(dialog.getByLabel('Exit for nothing to do')).toHaveValue('1');
+  await page.setViewportSize({ width: 393, height: 852 });
+  const box = await dialog.boundingBox();
+  const inner = await dialog.evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(box?.width).toBeLessThanOrEqual(393);
+  expect(inner).toBeLessThanOrEqual(0);
 });

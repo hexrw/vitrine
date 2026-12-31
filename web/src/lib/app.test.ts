@@ -8,7 +8,8 @@ import {
   faviconSvg,
   gridColumns,
   resolveTheme,
-  sidebarOpenFromCookie,
+  sidebarChoice,
+  sidebarOpen,
 } from './app';
 
 describe('theme', () => {
@@ -46,16 +47,22 @@ describe('the window title and icon', () => {
 });
 
 describe('sidebar state', () => {
-  test('reads the cookie the stock sidebar writes', () => {
-    expect(sidebarOpenFromCookie('a=1; sidebar_state=false')).toBe(false);
-    expect(sidebarOpenFromCookie('sidebar_state=true')).toBe(true);
-    expect(sidebarOpenFromCookie('')).toBe(true);
+  test('reads the choice from the cookie the stock sidebar writes', () => {
+    expect(sidebarChoice('a=1; sidebar_state=false')).toBe(false);
+    expect(sidebarChoice('sidebar_state=true')).toBe(true);
+    expect(sidebarChoice('')).toBeNull();
   });
 
-  test('without a cookie it opens on a wide window and folds on a narrow one', () => {
-    expect(sidebarOpenFromCookie('', 1440)).toBe(true);
-    expect(sidebarOpenFromCookie('', 800)).toBe(false);
-    expect(sidebarOpenFromCookie('sidebar_state=true', 800)).toBe(true);
+  test('without a choice it is folded at half a screen and open in a wider window', () => {
+    for (const width of [768, 800, 864, 895]) expect(sidebarOpen(null, width)).toBe(false);
+    for (const width of [896, 1024, 1440]) expect(sidebarOpen(null, width)).toBe(true);
+  });
+
+  test('a choice holds at every width', () => {
+    for (const width of [800, 1440]) {
+      expect(sidebarOpen(true, width)).toBe(true);
+      expect(sidebarOpen(false, width)).toBe(false);
+    }
   });
 });
 

@@ -4,12 +4,13 @@
 // price; Cancel from the row's menu with the mouse and with the keys; and a due wake-up wakes the
 // session and types its note, marked as its own, the server's clock moved forward through its test
 // clock (clock-skew) rather than waited for. One asked for in a branch starts the branch, and the
-// pages of both say so. And a session that archives itself
+// pages of both say so. One that waits for a file says so on the row and the session's page, is
+// cancelled there, and wakes the session once the file is there. And a session that archives itself
 // (`vitrine session archive`, docs/sessions.md, "A session ends itself"): shown while its turn runs,
 // taken back from the row's menu and on its page, then done once the turn has ended, with one
 // notification in the Inbox.
 import { execFile } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, type Page, test } from '@playwright/test';
@@ -257,6 +258,46 @@ test('a wake-up on the row and the bar, Cancel by mouse and by keys, and a due o
   }
 });
 
+test('one that waits for a file: on the row, on its page with Cancel, and woken once it is there', async ({
+  page,
+}) => {
+  const s = await api(page);
+  const thread = await startThread(page, 'e2e3a4ec', 'Report watch', []);
+  const { hosted, claude } = thread.head;
+  const report = join(s.shop, 'report-e2e.csv');
+  const wait = (note: string) =>
+    wakeIn(s.shop, hosted, claude, ['--when-file', 'report-e2e.csv', '--by', '6h', note]);
+  try {
+    // Without it the clock would put it to sleep once its cache is gone, under the open menu.
+    await s.keepAwake(hosted);
+    expect((await wait('Read the report')).stdout).toContain('waits for report-e2e.csv to appear');
+    await page.goto('/sessions');
+    const nav = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
+    const row = nav.locator(`[data-session-row="${hosted}"]`);
+    await expect(row).toContainText('Waits for report-e2e.csv to appear, until ');
+
+    // Its page: what for, the last look, the note, and Cancel.
+    await page.goto(`/s/${claude}`);
+    const block = page.getByRole('region', { name: 'Scheduled' });
+    await expect(block).toContainText('Waits for report-e2e.csv to appear, until ');
+    await expect(block).toContainText('it is not there yet');
+    await expect(block).toContainText('“Read the report”');
+    await block.getByRole('button', { name: 'Cancel what it waits for' }).click();
+    await expect(block).toHaveCount(0);
+
+    // Again, and the file comes: the session gets its note, told what happened.
+    await wait('Read the report now');
+    writeFileSync(report, 'a,b\n');
+    await expect.poll(async () => (await s.find(hosted))?.wakeUps?.length).toBe(0);
+    await page.goto(`/sessions/${hosted}`);
+    await expect(page.locator('[data-terminal-bar]')).toBeVisible();
+    await expect(row).not.toContainText('Waits for');
+  } finally {
+    rmSync(report, { force: true });
+    await thread.cleanup();
+  }
+});
+
 test('a wake-up in a branch: Wake now starts the branch with the note, and each page says how it came', async ({
   page,
 }) => {
@@ -305,6 +346,68 @@ test('a wake-up in a branch: Wake now starts the branch with the note, and each 
     await expect(line).toContainText(`Woken as a branch of ${HEAD}`);
   } finally {
     await thread.cleanup();
+  }
+});
+
+test('a session a plan limit stopped: its switch, its row says when it carries on, Cancel', async ({
+  page,
+}) => {
+  const s = await api(page);
+  const root = dirname(dirname(s.shop));
+  const claudeId = 'e2ec0e7e-0000-4000-8000-0000000000c1';
+  const folder = join(root, 'claude', 'projects', s.shop.replace(/[^A-Za-z0-9-]/g, '-'));
+  mkdirSync(folder, { recursive: true });
+  const at = (ms: number) => new Date(ms).toISOString();
+  const line = { sessionId: claudeId, cwd: s.shop, isSidechain: false };
+  // As Claude Code ends a turn a limit refused: one error entry with the window and its reset.
+  writeFileSync(
+    join(folder, `${claudeId}.jsonl`),
+    [
+      {
+        ...line,
+        type: 'user',
+        uuid: 'u-1',
+        timestamp: at(Date.now() - 60_000),
+        message: { role: 'user', content: 'Build the coupon form' },
+      },
+      {
+        ...line,
+        type: 'assistant',
+        uuid: 'e-1',
+        timestamp: at(Date.now() - 30_000),
+        error: 'rate_limit',
+        isApiErrorMessage: true,
+        quotaLimits: {
+          status: 'rejected',
+          resetsAt: Math.round(Date.now() / 1000) + 2 * 3600,
+          rateLimitType: 'five_hour',
+        },
+        message: {
+          role: 'assistant',
+          model: '<synthetic>',
+          content: [{ type: 'text', text: 'Limit reached' }],
+        },
+      },
+    ]
+      .map((l) => `${JSON.stringify(l)}\n`)
+      .join(''),
+  );
+  const made = await s.start('Coupon form', claudeId);
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/sessions/${made.id}`);
+    const nav = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
+    const row = nav.locator(`[data-session-link][href$="/${made.id}"]`);
+    await expect.poll(async () => (await s.find(made.id))?.status).toBe('idle');
+    await row.click({ button: 'right' });
+    await page.getByRole('menuitemcheckbox', { name: 'Carry on after a limit' }).click();
+    // The clock makes its wake-up at its next tick.
+    await expect(nav).toContainText(/Stopped by the plan limit; carries on at /);
+    await row.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Do not carry on after the limit' }).click();
+    await expect(nav).not.toContainText('Stopped by the plan limit');
+  } finally {
+    await s.remove(made.id);
   }
 });
 

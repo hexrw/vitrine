@@ -29,4 +29,4 @@ A session that costs far more than your sessions usually do, or a subagent far a
 
 The helper answers "what did I use this week?", "which session used the most?" and "is anything using a lot right now?".
 
-How long usage is kept: **Keep each session’s usage for** and **Keep daily totals for** ([Settings: Usage](../settings/usage.md)). Your plan's own limits: [Plan limits and several accounts](plan-limits.md).
+How long usage is kept: **Keep each session’s usage for** and **Keep daily totals for** ([Settings: Usage](../settings/usage.md)). Your plan's own limits: [Plan limits and several accounts](plan-limits.md). To spend less: [Keep costs down](keep-costs-down.md).

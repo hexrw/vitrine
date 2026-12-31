@@ -10,6 +10,8 @@ keywords: [storage, disk space, trash, deleted items, restore item, empty trash,
 
 **Storage and backup** (at the foot of the sidebar, as an icon or in its **More pages**, or G O; Advanced mode) shows how much Vitrine stores, by session, project and kind, and the largest items first. From there you can empty the trash and download a backup ([Back up and restore](backup-and-restore.md)).
 
+**Worktrees**, on the same page, lists the git worktrees of your projects with what each takes and which can go ([See which worktrees can go](../projects/worktrees.md)).
+
 Videos take the most room. **Move old videos to the trash** (Settings, **Retention**; off by default) moves videos older than that many days to the trash, except those of pinned sessions.
 
 ## The trash

@@ -93,7 +93,13 @@ describe('what fills the context', () => {
   });
 
   test('an answer that says nothing is none', () => {
-    for (const nothing of [null, 'x', {}, { categories: 4 }, { categories: [], maxTokens: 200_000 }])
+    for (const nothing of [
+      null,
+      'x',
+      {},
+      { categories: 4 },
+      { categories: [], maxTokens: 200_000 },
+    ])
       expect(contextParts(nothing)).toBeNull();
     expect(contextParts({ categories: [row('messages', 10)], totalTokens: 10 })).toBeNull();
   });

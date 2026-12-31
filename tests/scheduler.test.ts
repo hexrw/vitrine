@@ -18,6 +18,7 @@ import {
   updateHosted,
 } from '../src/core/hosted.ts';
 import { archive } from '../src/core/lifecycle.ts';
+import { writeLoad } from '../src/core/load-file.ts';
 import { MINUTE, type WakePayload } from '../src/core/schedule.ts';
 import {
   addRun,
@@ -397,6 +398,40 @@ describe('the switch and the caps', () => {
     clock.now = T0 + 15_000;
     await tick(scheduler());
     expect(getSchedule(db, w.id)).toMatchObject({ state: 'active', why: 'at-once' });
+  });
+
+  test('this machine under load: it waits, is told once, and is delivered when that is over', async () => {
+    const load = {
+      level: 'critical' as const,
+      since: 1,
+      reasons: ['cpu' as const],
+      load1: 31,
+      load5: 20,
+      cores: 4,
+      strainedAt: 8,
+      criticalAt: 16,
+      memory: 'ok' as const,
+      swapUsedMb: 0,
+      swapGrewMb: 0,
+      heldSince: Date.now() - 1000,
+      at: Date.now(),
+    };
+    const w = wake(hosted('sleeping'), T0 + 1000);
+    const s = scheduler();
+    try {
+      writeLoad(load);
+      clock.now = T0 + 15_000;
+      expect((await tick(s)).fired).toEqual([]);
+      clock.now = T0 + 30_000;
+      await tick(s);
+      expect(getSchedule(db, w.id)).toMatchObject({ state: 'active', why: 'load' });
+      expect(inbox('start-held')).toHaveLength(1);
+      writeLoad({ ...load, level: 'fine', heldSince: null });
+      clock.now = T0 + 45_000;
+      expect((await tick(s)).fired).toEqual([w.id]);
+    } finally {
+      rmSync(join(HOME, 'machine-load.json'), { force: true });
+    }
   });
 
   test('the day’s spend reached: held', async () => {

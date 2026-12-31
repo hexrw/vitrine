@@ -28,6 +28,7 @@ import { INBOX, kindLabel } from '@/lib/glossary-inbox';
 import { type InboxLine, kindsOf, noticeMark, noticeOwner, noticeSecond } from '@/lib/inbox';
 import { settled } from '@/lib/inbox-acts';
 import { canDismiss } from '@/lib/inbox-menu';
+import { springs } from '@/lib/spring-open';
 import { cn } from '@/lib/utils';
 
 /** What a line can do; the page has the functions (inbox-page.tsx). */
@@ -105,7 +106,12 @@ function NoticeLine({ n, view, marks }: { n: InboxNotification; view: ListView; 
       {...swipe.row}
     >
       {swipe.strip}
-      <div data-active={current} style={rowTint(owner)} className="group/row tinted-row">
+      <div
+        data-active={current}
+        {...(n.sessionId ? springs('row', n.sessionId) : {})}
+        style={rowTint(owner)}
+        className="group/row tinted-row"
+      >
         <button
           type="button"
           data-inbox-row={n.id}

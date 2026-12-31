@@ -175,6 +175,10 @@ export const SESSION_READS: readonly string[] = [
   '/api/usage/history',
   '/api/usage/limits',
   '/api/storage',
+  // What `vitrine worktrees` shows a session as well: names and sizes, never content.
+  '/api/worktrees',
+  '/api/worktrees/size',
+  '/api/worktrees/overlaps',
   '/api/guide',
   '/api/guide/search',
   '/api/guide/page',
@@ -189,7 +193,9 @@ export const SESSION_READS: readonly string[] = [
   '/api/settings/keep-awake',
   '/api/settings/registry',
   '/api/machine',
+  '/api/machine/load',
   '/api/slot/config',
+  '/api/never-run',
   '/api/skills',
   '/api/skills/search',
   '/api/skills/trash',
@@ -276,6 +282,10 @@ export const SESSION_NEVER_READS: readonly string[] = [
   '/api/at/:computer/*',
   // What moving a session would do: it asks the other computer.
   '/api/sessions/:id/move',
+  // What the owner told a long-living session, and its handoffs: `vitrine charter` shows its own.
+  '/api/sessions/:id/long',
+  '/api/sessions/:id/long/export',
+  '/api/sessions/:id/long/lessons/:lesson',
   // The store's rows, those conversations among them; `vitrine sql` reads the rest of them.
   '/api/data/tables/:table/rows',
   '/api/data/tables/:table/row',
@@ -314,6 +324,16 @@ export const DEVICE_WRITES: readonly string[] = [
   'POST /api/sessions/:id/move',
   'POST /api/sessions/:id/move/cancel',
   'POST /api/sessions/:id/move/keep',
+  // A long-living session's memory; the mode only back to normal (the route refuses the other way).
+  'POST /api/sessions/:id/long/mode',
+  'POST /api/sessions/:id/long/charter',
+  'POST /api/sessions/:id/long/lessons',
+  'POST /api/sessions/:id/long/lessons/:lesson',
+  // Its steps and a pause, from wherever the owner is; the bounds only at the computer (the route refuses).
+  'POST /api/sessions/:id/long/next',
+  'POST /api/sessions/:id/long/next/:item',
+  'POST /api/sessions/:id/long/pause',
+  'POST /api/sessions/:id/long/bounds',
   // /api/hosted-sessions: a session's life
   `POST ${HOSTED}`,
   `POST ${HOSTED}/archive`,
@@ -331,6 +351,7 @@ export const DEVICE_WRITES: readonly string[] = [
   `DELETE ${ONE}`,
   `POST ${ONE}/open`,
   `POST ${ONE}/keep-awake`,
+  `POST ${ONE}/carry-on-after-limit`,
   `POST ${ONE}/continue`,
   `POST ${ONE}/compact`,
   `POST ${ONE}/stop`,
@@ -341,6 +362,7 @@ export const DEVICE_WRITES: readonly string[] = [
   `POST ${ONE}/sdk/control`,
   `POST ${ONE}/sdk/send`,
   `POST ${HOSTED}/after-sleep/:id/carry-on`,
+  `POST ${HOSTED}/declined/:id/allow`,
   `POST ${HOSTED}/self-control/:id/cancel`,
   `POST ${HOSTED}/wake-ups/:id/cancel`,
   `POST ${HOSTED}/wake-ups/:id/now`,
@@ -395,6 +417,7 @@ export const DEVICE_WRITES: readonly string[] = [
   'POST /api/improve/batches/:run/approve-rest',
   'POST /api/routines',
   'POST /api/routines/read-when',
+  'POST /api/routines/try-check',
   'PATCH /api/routines/:id',
   'DELETE /api/routines/:id',
   'POST /api/routines/:id/run',

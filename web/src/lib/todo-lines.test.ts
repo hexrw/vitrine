@@ -20,6 +20,7 @@ import {
   groupSections,
   lineLook,
   lineMark,
+  lineSessionId,
   openSections,
   searchLines,
   stepLine,
@@ -149,6 +150,24 @@ describe('the open view’s sections', () => {
     expect(countLines(openSections(OPEN, NOW))).toBe(9);
   });
 
+  test('a question its session went on without stands apart, says with what, and is not counted', () => {
+    const wentOn = { text: 'Kept it under the items.', at: NOW };
+    const quiet = item('w', { kind: 'question', defaultAction: 'wait', wentOn });
+    const groups = groupTodo([quiet, item('a')], 'session');
+    const sections = openSections({ ...OPEN, groups }, NOW);
+    expect(sections.map((s) => [s.key, s.lines.map((l) => l.key)])).toContainEqual([
+      'went-on',
+      ['w'],
+    ]);
+    expect(sections.find((s) => s.key === 'session-s')?.lines.map((l) => l.key)).toEqual(['a']);
+    expect(countLines(sections)).toBe(8);
+    const look = lineLook({ kind: 'item', key: 'w', item: quiet }, NOW, false);
+    expect(look.second).toBe('Went on with: Kept it under the items');
+    // Alone in its group, it leaves no empty heading behind.
+    const alone = openSections({ ...OPEN, groups: groupTodo([quiet], 'session') }, NOW);
+    expect(alone.map((s) => s.key)).not.toContain('session-s');
+  });
+
   test('nothing listed, no section', () => {
     const none = { asks: [], screens: [], system: [], automation: [], reminders: [], groups: [] };
     const rest = { checks: [], improvements: [], waiting: [], waitingGone: [] };
@@ -274,6 +293,12 @@ describe('whose a line is, as the mark at its left', () => {
     expect(of('system')?.seed).toBe('y');
     expect(of('check')?.seed).toBe('c');
     expect(of('answers')?.seed).toBe('w');
+  });
+
+  test('the session a line leads to is the one it is marked with', () => {
+    for (const line of lines) {
+      expect(lineSessionId(line) ?? undefined).toBe(lineMark(line, marks)?.seed);
+    }
   });
 
   test('a session that asks before Claude has started: the mark of its card', () => {

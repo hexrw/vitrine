@@ -41,6 +41,7 @@ import {
 import { awakeDoctorLine } from '../core/keep-awake.ts';
 import { computerChoice, machineDoctorLine, machineState } from '../core/machine.ts';
 import { readLinger, readMachine } from '../core/machine-reads.ts';
+import { neverRunLines } from '../core/never-run-file.ts';
 import {
   claudeDir,
   dbPath,
@@ -85,7 +86,7 @@ import {
   blockSources,
 } from '../hooks/instructions.ts';
 import { questionToolLine, readMcpEntry } from '../hooks/question-tool.ts';
-import { installedHooks, preToolSees } from '../hooks/settings.ts';
+import { installedHooks, slotHooked } from '../hooks/settings.ts';
 import { callersLine, refusalSummary, traceSummary } from '../server/gate.ts';
 import { planLimitsLines } from '../server/limits.ts';
 import { busiestLines, loadSummary, partsLines } from '../server/load-log.ts';
@@ -464,7 +465,14 @@ function hooksLine(ask: boolean, vault: boolean, mail: boolean, composio = false
     const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
     // The chat view's hooks go in only for a server on this machine, as the install decides.
     const chat = hookBase(listenHost(), listenPort()) !== null;
-    const { expected, missing } = installCheck(text, { chat, ask, vault, mail, composio });
+    const { expected, missing } = installCheck(text, {
+      chat,
+      ask,
+      never: neverRunLines().length > 0,
+      vault,
+      mail,
+      composio,
+    });
     if (missing.length === 0) return `installed in ${file}`;
     const what =
       missing.length === expected.length ? 'NOT installed' : `${missing.join(', ')} missing`;
@@ -490,18 +498,18 @@ function slotLines(): string[] {
   } catch {
     // hooksLine says the file cannot be read
   }
-  // PreToolUse may be there for the question tool alone: the slot's part is the Bash matcher.
-  let bash = false;
+  // PreToolUse may be there for the question tool, the never-run list or the guard of long-living
+  // sessions: SessionEnd is the slot's.
+  let hooked = false;
   try {
-    bash = preToolSees(text, 'Bash');
+    hooked = slotHooked(text);
   } catch {
     // as above
   }
-  const hooked = bash && events.includes('SessionEnd');
   return [
     on
       ? `on; its hooks ${hooked ? 'installed' : 'NOT installed (vitrine hooks install)'}`
-      : `off${bash ? '; its hooks still installed (vitrine hooks install takes them out)' : ''}`,
+      : `off${events.includes('SessionEnd') ? '; its hooks still installed (vitrine hooks install takes them out)' : ''}`,
   ];
 }
 

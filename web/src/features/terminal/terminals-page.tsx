@@ -59,9 +59,11 @@ import {
   useCompactHosted,
   useContinueHosted,
   useKeepAwake,
+  useLimitCarryOn,
   useOpenHosted,
   useWakeUpAction,
 } from '@/api/lifecycle';
+import { usePatchSettings } from '@/api/mutations';
 import { doingFrom, useNowData, useRunningPoller } from '@/api/now';
 import { boardQuery, settingsQuery, todoQuery } from '@/api/queries';
 import { switchBacking } from '@/api/sdk';
@@ -209,6 +211,8 @@ import {
 } from '@/lib/threads';
 import { cn } from '@/lib/utils';
 import { nextWakeUp, wokenWords } from '@/lib/wake-ups';
+import { PausedAll } from '../long/paused-all';
+import { usePauseAll } from '../long/use-pause';
 import { RemoveForGoodDialog } from '../session/remove-for-good-dialog';
 import { StoppedEarlyStrip } from '../session/stopped-early';
 import { Keys, onMac } from '../shortcuts/keys-view';
@@ -458,6 +462,7 @@ export function TerminalsPage({
   // A grouping and order this browser has not chosen follow the owner's settings.
   const settingsRead = useQuery(settingsQuery);
   const settings = settingsRead.data?.settings;
+  const pauseAll = usePauseAll();
   // Chat | Terminal: two views of the open session (features/chat/pane-switch.tsx).
   const chatInput = useRef<HTMLTextAreaElement>(null);
   // On a phone a session opens on its chat unless this browser chose the terminal (docs/web.md,
@@ -656,6 +661,7 @@ export function TerminalsPage({
       : undefined;
   const openHosted = useOpenHosted();
   const keepAwake = useKeepAwake();
+  const limitCarryOn = useLimitCarryOn();
   const continueHosted = useContinueHosted();
   const archiveHosted = useArchiveHosted();
   const sendAnswer = useSendAnswer();
@@ -696,6 +702,8 @@ export function TerminalsPage({
     chosen.length > 0,
   );
 
+  // Whose prompts are declined while the owner is away is a setting: the sessions left waiting.
+  const patchSettings = usePatchSettings();
   // Accept prompts by itself: the session whose switch asks to be turned on (null: no question).
   const [accepting, setAccepting] = useState<{ session: HostedSession; via: AutoAcceptVia } | null>(
     null,
@@ -814,6 +822,19 @@ export function TerminalsPage({
     // On lets the session act without being asked: it asks once, naming it. Off does not ask.
     autoAccept: (s, on, via) =>
       on ? setAccepting({ session: s, via }) : switchAccept(s, false, via),
+    declineAway: (s, on) => {
+      const left = (settings?.declineExcept ?? []).filter((of) => of !== s.id);
+      patchSettings.mutate(
+        { declineExcept: on ? left : [...left, s.id] },
+        {
+          onSuccess: () => {
+            void client.invalidateQueries({ queryKey: HOSTED_KEY });
+            toast.success((on ? AUTO.declined : AUTO.leftWaiting)(hostedTitle(s)));
+          },
+          onError: fail(`${AUTO.failed}: ${hostedTitle(s)}`),
+        },
+      );
+    },
     view: (s, view) => {
       showView(s, view);
       if (s.id === id) return;
@@ -827,6 +848,11 @@ export function TerminalsPage({
       keepAwake.mutate(
         { id: s.id, on },
         { onError: fail(`${LIFECYCLE.keepAwake}: ${hostedTitle(s)}`) },
+      ),
+    limitCarryOn: (s, on) =>
+      limitCarryOn.mutate(
+        { id: s.id, on },
+        { onError: fail(`${WAKE_UP.carryOnSwitch}: ${hostedTitle(s)}`) },
       ),
     rename: (s, title) =>
       rename.mutate(
@@ -1368,9 +1394,12 @@ export function TerminalsPage({
             : null
         }
         density={settingsRead.data?.settings.sessionsDensity ?? 'compact'}
+        pauseAll={sessions.some((s) => s.long) ? pauseAll : null}
         notice={
           list.data &&
-          !daemon && (
+          (daemon ? (
+            <PausedAll all={pauseAll} shown={sessions.some((s) => s.long)} />
+          ) : (
             <div
               role="status"
               className="mx-3 my-2 border-mark-waiting border-l-2 pl-2 text-waiting-ink text-xs"
@@ -1380,7 +1409,7 @@ export function TerminalsPage({
                 <Phrase>{TERMINAL.daemonCommand}</Phrase> {TERMINAL.daemonAfter}
               </p>
             </div>
-          )
+          ))
         }
         view={view}
         onView={setView}
@@ -1797,7 +1826,8 @@ export function TerminalsPage({
                     size="icon-sm"
                     data-chat-find-open=""
                     aria-keyshortcuts="s"
-                    className="pointer-coarse:size-11 max-sm:hidden"
+                    // In the menu too, so a narrow pane gives its room to the title.
+                    className="@max-xl/pane:hidden pointer-coarse:size-11 max-sm:hidden"
                     aria-label={CHAT.find.action}
                     onClick={() => actions.show(current, 'find')}
                   >
@@ -1837,7 +1867,7 @@ export function TerminalsPage({
                     data-activity-toggle=""
                     aria-pressed={panelOpen}
                     aria-keyshortcuts="a"
-                    className="pointer-coarse:size-11 max-sm:hidden"
+                    className="@max-md/pane:hidden pointer-coarse:size-11 max-sm:hidden"
                     aria-label={PANEL.title}
                     onClick={() => setPanelOpen(!panelOpen)}
                   >

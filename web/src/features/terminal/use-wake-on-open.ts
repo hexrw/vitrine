@@ -7,6 +7,7 @@
 // does one a new tab was opened on from outside Vitrine (arrival.ts), until the owner asks for it.
 import type { HostedSession } from '@shared/types';
 import { useEffect, useRef } from 'react';
+import { wasSprung } from '@/features/spring/spring-store';
 import { useTabVisible } from '@/hooks/use-tab-visible';
 import { type OpenHow, wakeDelay } from '@/lib/lifecycle';
 import { cameFromOutside } from './arrival';
@@ -33,7 +34,13 @@ export function useWakeOnOpen(
   });
   // How this open came about, once per session opened.
   if (opened.current.id !== id) {
-    const how = next.current === 'load' && cameFromOutside(id) ? 'outside' : next.current;
+    const how =
+      next.current === 'load' && cameFromOutside(id)
+        ? 'outside'
+        : // A file that rested on its card opened it: as a step, it wakes once the choice rests there.
+          wasSprung(id)
+          ? 'step'
+          : next.current;
     opened.current = { id, how, asked: false };
     next.current = 'link';
   }

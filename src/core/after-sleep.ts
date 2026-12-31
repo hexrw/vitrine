@@ -220,6 +220,8 @@ export interface CarryOnInput {
   /** Woken sessions working now, and deliveries in the last ten minutes. */
   runningNow: number;
   startedLast10: number;
+  /** Why nothing may start by itself now (mayStartByItself); absent or null when it may. */
+  gate?: ScheduleWhy | null;
 }
 
 export type CarryOnVerdict =
@@ -252,6 +254,7 @@ export function decideCarryOn(d: CarryOnInput): CarryOnVerdict {
     }
   }
   if (d.daySpent >= d.limits.daySpendUsd) return { do: 'hold', why: 'day-spend' };
+  if (d.gate) return { do: 'wait', why: d.gate };
   if (d.runningNow >= d.limits.atOnce) return { do: 'wait', why: 'at-once' };
   if (d.startedLast10 >= d.limits.startsPer10Min) return { do: 'wait', why: 'starts' };
   return { do: 'type', warm: d.cache.warm };

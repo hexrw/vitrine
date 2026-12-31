@@ -23,6 +23,7 @@ Use the `ask_owner` tool when the session has it, else `vitrine question`. One d
 - `default`: what you do if nobody answers, and keep doing it meanwhile.
 - `detail`: the context in a few lines of Markdown: what is at stake, what you found.
 - `options`: the likely answers, each with a one-line `tip` and, when the difference is not obvious, an `explain`. Set `multiple` when several may be chosen, `options_only` when an answer of their own makes no sense.
+- `remember` (`--remember`): for your later self, not the owner's decision; at most 1,500 characters. See "When the answer comes late".
 - `attachments` (for the question or one option): `item` (an item id of this session's page), `path` (a file in this session's folder: an image, a PDF or text is published to the page; `.mmd` is a diagram, `.csv` a table), `mermaid` (a diagram's source) or `table` (columns and rows).
 
 ```sh
@@ -36,5 +37,19 @@ vitrine question "Where should the cart total go?" --default "keep it under the 
 ## After asking
 
 The tool waits about a minute. If the owner answers, act on the answer. If not, it says the question is recorded: go on with your default, or end your turn when nothing else can be done; the answer arrives later as a prompt naming the question. Do not ask the same thing again.
+
+## When the answer comes late
+
+It may come hours later, after you were compacted, slept or went on. It then brings the whole question, what you recorded since, and your own note. So leave one, with the question or as soon as you see it stays open (`vitrine question q3 remember "..."`, which replaces the one before):
+
+- what you were doing and why this came up;
+- what each option makes you do next: files, commands, the branch; and what you do if no answer comes, and when;
+- where to pick the thread up: the handoff, a file, a commit.
+
+No secrets in it: it is stored with the question, and the owner can read it.
+
+When you go on without the answer, say so: `vitrine question q3 went-on "<what you did and why>"`. The question stays open for the owner and no longer counts as holding you up. Before acting on a late answer, compare it with what you did since; if you went another way, say in a line or two what changing costs, then follow the owner's answer unless it is impossible, and say so.
+
+## Closing it
 
 When the owner answers it anywhere else, the chat included, close it at once with their words: `vitrine human "<their words>" --asked --re q3` (marks q3 answered). When it no longer matters, drop it with why: `vitrine mark q3 dropped --why "..."`. An answer given in Vitrine is already marked answered: record nothing for it.

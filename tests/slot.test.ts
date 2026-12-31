@@ -5,7 +5,6 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { simpleCommands } from '../src/core/shell-line.ts';
 import {
   holdsCommand,
   type Proc,
@@ -30,6 +29,7 @@ import {
   type SlotKindId,
   writeConfig,
 } from '../src/core/slot-config.ts';
+import { simpleCommands } from '../src/shared/shell-line.ts';
 
 const ROOT = mkdtempSync(join(tmpdir(), 'vitrine-slot-'));
 afterAll(() => rmSync(ROOT, { recursive: true, force: true }));

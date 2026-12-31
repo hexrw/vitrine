@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { acceptedEntries, switchEntries } from './auto-accept';
+import { acceptedEntries, refusalEntries, switchEntries } from './auto-accept';
 import { interleave } from './self-compact';
 
 describe('accepted by itself, in the Activity', () => {
@@ -41,4 +41,16 @@ describe('who switched it, in the Activity', () => {
     ]);
     expect(switchEntries(undefined)).toEqual([]);
   });
+});
+
+test('what was refused by itself says by what, and the line of the list it is on', () => {
+  const [never, away] = refusalEntries([
+    { at: 2, by: 'never-run', tool: 'Bash', target: 'rm -rf ~', line: 'rm -r ~' },
+    { at: 1, by: 'away', tool: 'Bash', target: 'npm publish', line: null },
+  ]);
+  expect(never).toMatchObject({ kind: 'refused', title: 'Refused: never run' });
+  expect(never?.detail).toEndWith('rm -rf ~ · on your list as “rm -r ~”');
+  expect(away?.title).toBe('Declined while you were away');
+  expect(away?.detail).toEndWith('npm publish');
+  expect(refusalEntries(undefined)).toEqual([]);
 });

@@ -888,6 +888,60 @@ export const MIGRATIONS: readonly Migration[] = [
      sessions INTEGER NOT NULL DEFAULT 0, while_away INTEGER NOT NULL DEFAULT 0,
      created_at INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL DEFAULT 0,
      ran_at INTEGER, outcome TEXT, say TEXT);`,
+  // Long-living sessions (src/core/long/; docs/long-living.md): a session's lasting memory, the
+  // texts of its charter and its handoffs in versions, and its lessons with theirs. Children hang on
+  // the memory's own id, so /clear re-points one row. `routine_id`, `state`, `stopped_why`,
+  // `stopped_at`, `options`, `looked_at`, `scope`, `project_id`, `came` and `came_at` are there for
+  // what is still to be built and nothing writes them yet. Tables of their own; nothing the daemon
+  // reads changes.
+  `CREATE TABLE IF NOT EXISTS long_memories (
+     id TEXT PRIMARY KEY, session_id TEXT, hosted_id TEXT, routine_id TEXT,
+     mode TEXT NOT NULL DEFAULT 'long', mode_at INTEGER NOT NULL DEFAULT 0,
+     state TEXT, stopped_why TEXT, stopped_at INTEGER, options TEXT NOT NULL DEFAULT '{}',
+     looked_at INTEGER, created_at INTEGER NOT NULL DEFAULT 0,
+     updated_at INTEGER NOT NULL DEFAULT 0);
+   CREATE INDEX IF NOT EXISTS long_memories_session ON long_memories (session_id);
+   CREATE INDEX IF NOT EXISTS long_memories_hosted ON long_memories (hosted_id);
+   CREATE TABLE IF NOT EXISTS long_texts (
+     id TEXT PRIMARY KEY, memory_id TEXT NOT NULL, part TEXT NOT NULL DEFAULT 'purpose',
+     n INTEGER NOT NULL DEFAULT 1, text TEXT NOT NULL DEFAULT '', by TEXT NOT NULL DEFAULT 'owner',
+     state TEXT NOT NULL DEFAULT 'kept', source TEXT, said_at INTEGER,
+     at INTEGER NOT NULL DEFAULT 0, decided_at INTEGER);
+   CREATE INDEX IF NOT EXISTS long_texts_memory ON long_texts (memory_id, part, n);
+   CREATE TABLE IF NOT EXISTS long_lessons (
+     id TEXT PRIMARY KEY, memory_id TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 1,
+     scope TEXT NOT NULL DEFAULT 'session', project_id TEXT, state TEXT NOT NULL DEFAULT 'kept',
+     rule TEXT NOT NULL DEFAULT '', happened TEXT NOT NULL DEFAULT '', moment TEXT,
+     proof TEXT NOT NULL DEFAULT '[]', count INTEGER NOT NULL DEFAULT 1,
+     pinned INTEGER NOT NULL DEFAULT 0, by TEXT NOT NULL DEFAULT 'session', why TEXT,
+     merged_into TEXT, came INTEGER NOT NULL DEFAULT 0, came_at INTEGER, seen_at INTEGER,
+     created_at INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL DEFAULT 0);
+   CREATE INDEX IF NOT EXISTS long_lessons_memory ON long_lessons (memory_id, n);
+   CREATE TABLE IF NOT EXISTS long_lesson_versions (
+     id TEXT PRIMARY KEY, lesson_id TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 1,
+     change TEXT NOT NULL DEFAULT 'added', rule TEXT NOT NULL DEFAULT '',
+     happened TEXT NOT NULL DEFAULT '', moment TEXT, count INTEGER NOT NULL DEFAULT 1,
+     by TEXT NOT NULL DEFAULT 'session', why TEXT, at INTEGER NOT NULL DEFAULT 0);
+   CREATE INDEX IF NOT EXISTS long_lesson_versions_lesson ON long_lesson_versions (lesson_id, n);`,
+  // What a routine's run keeps beside its columns (src/core/routines.ts, RunData; docs/scheduling.md,
+  // "A check first"): what its check did, what its session said came of it, how it failed. One
+  // nullable column on routine_runs, added when missing; nothing the daemon reads changes.
+  (db) => addRunData(db.sqlite),
+  // Long-living sessions going on by themselves (src/core/long/queue.ts, keep-store.ts;
+  // docs/long-living.md): what each has left to do, in its order, and what happened to it (a turn's
+  // end, a nudge, a stop). Both hang on the memory's own id. Tables of their own; nothing the daemon
+  // reads changes.
+  `CREATE TABLE IF NOT EXISTS long_queue (
+     id TEXT PRIMARY KEY, memory_id TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 1,
+     place INTEGER NOT NULL DEFAULT 0, text TEXT NOT NULL DEFAULT '',
+     state TEXT NOT NULL DEFAULT 'open', by TEXT NOT NULL DEFAULT 'session', waits TEXT,
+     until_at INTEGER, proof TEXT, why TEXT, created_at INTEGER NOT NULL DEFAULT 0,
+     updated_at INTEGER NOT NULL DEFAULT 0, started_at INTEGER, closed_at INTEGER);
+   CREATE INDEX IF NOT EXISTS long_queue_memory ON long_queue (memory_id, state, place);
+   CREATE TABLE IF NOT EXISTS long_events (
+     id TEXT PRIMARY KEY, memory_id TEXT NOT NULL, kind TEXT NOT NULL DEFAULT '',
+     at INTEGER NOT NULL DEFAULT 0, item TEXT, why TEXT, data TEXT NOT NULL DEFAULT '{}');
+   CREATE INDEX IF NOT EXISTS long_events_memory ON long_events (memory_id, kind, at);`,
 ];
 
 /** routines' column of its run options, added when missing. */
@@ -902,6 +956,13 @@ function addDraftPicks(sqlite: Database): void {
   const columns = sqlite.query('PRAGMA table_info(chat_drafts)').all() as { name: string }[];
   if (!columns.some((c) => c.name === 'picks'))
     sqlite.exec("ALTER TABLE chat_drafts ADD COLUMN picks TEXT NOT NULL DEFAULT '[]'");
+}
+
+/** routine_runs.data, added when missing. */
+function addRunData(sqlite: Database): void {
+  const columns = sqlite.query('PRAGMA table_info(routine_runs)').all() as { name: string }[];
+  if (!columns.some((c) => c.name === 'data'))
+    sqlite.exec('ALTER TABLE routine_runs ADD COLUMN data TEXT');
 }
 
 /** removed_sessions' columns of step 47, each added when missing. */

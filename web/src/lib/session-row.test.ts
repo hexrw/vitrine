@@ -55,6 +55,24 @@ const hosted = (over: Partial<HostedSession> = {}): HostedSession => ({
   ...over,
 });
 
+test('files another session changes too: after what it does now, alone while idle, never over what it asks', () => {
+  const overlaps = [{ session: { id: 'b', title: 'Pay' }, files: ['src/a.ts'], count: 2 }];
+  const shared = 'Also being changed in the session “Pay”: src/a.ts and 1 more';
+  const said = { text: 'Runs bun test', tone: 'plain' as const };
+  const row = (over: Partial<HostedSession>) =>
+    secondLine(hosted({ state: 'running', overlaps, ...over }), said, NOW);
+  expect(row({ status: 'busy' })?.text).toBe(`Runs bun test · ${shared}`);
+  expect(row({ status: 'idle' })).toEqual({ text: shared, tone: 'plain' });
+  const waits = { for: 'run 77 to end', kind: 'run', until: NOW + HOUR, result: null };
+  const wakeUps = [
+    { id: 'w-1', at: NOW + HOUR, as: 'same', state: 'active', note: 'Go on', waits },
+  ] as unknown as HostedSession['wakeUps'];
+  expect(row({ status: 'idle', wakeUps })?.text).toEndWith(` · ${shared}`);
+  expect(row({ status: 'idle', overlaps: null })).toBeNull();
+  expect(row({ status: 'waiting' })).toEqual({ text: 'Runs bun test', tone: 'waiting' });
+  expect(row({ state: 'sleeping', archivedAt: 5 })).toBeNull();
+});
+
 describe('secondLine: only a session with something to say has one', () => {
   const line = (over: Partial<HostedSession>, doing: string | null = null) => {
     const s = hosted(over);
@@ -173,6 +191,17 @@ describe('secondLine: only a session with something to say has one', () => {
     expect(details).toContain(TERMINAL.saidLast('Done.'));
     expect(details.some((d) => d.startsWith(STOPPED_EARLY.row))).toBe(true);
     expect(rowDetails(hosted(), {}, null, true, NOW).join()).not.toContain('Said last');
+  });
+
+  test('what a session waits for, while it rests or sleeps; not while it works', () => {
+    const waits = { for: 'run 77 to end', kind: 'run', until: NOW + HOUR, result: null };
+    const wakeUps = [
+      { id: 'w-1', at: NOW + HOUR, as: 'same', state: 'active', note: 'Go on', waits },
+    ] as unknown as HostedSession['wakeUps'];
+    const said = { text: expect.stringMatching(/^Waits for run 77 to end, until /), tone: 'plain' };
+    expect(line({ state: 'running', status: 'idle', wakeUps })).toEqual(said as never);
+    expect(line({ sleptWhy: 'wake-up', sleptAt: NOW, wakeUps })).toEqual(said as never);
+    expect(line({ state: 'running', status: 'busy', wakeUps })?.text).not.toContain('Waits for');
   });
 
   test('no second line, and no line of a comfortable list, says Idle or Sleeping', () => {

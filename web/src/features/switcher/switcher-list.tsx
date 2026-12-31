@@ -41,6 +41,7 @@ import {
   switcherView,
 } from '@/lib/session-switcher';
 import { sessionMark } from '@/lib/session-tint';
+import { springs } from '@/lib/spring-open';
 import {
   activeAtOf,
   DEFAULT_VIEW,
@@ -181,6 +182,7 @@ function SwitcherRow({
     <CommandItem
       value={s.id}
       data-switcher-row={s.id}
+      {...springs('session', s.id)}
       data-pick=""
       data-current={current}
       data-active={current}

@@ -223,6 +223,14 @@ async function seeded(c: Computer): Promise<string> {
     tables.set(table, { ...tables.get(table), [column]: isHosted(column) ? row.id : SID });
   }
   for (const [table, values] of tables) plant(db, table, values);
+  // What hangs on its long-living memory, and another session's.
+  const memory = db.sqlite.query('SELECT id FROM long_memories').get() as { id: string };
+  plant(db, 'long_texts', { memory_id: memory.id, part: 'purpose', text: 'Keep the footer down' });
+  plant(db, 'long_lessons', { id: 'l-own', memory_id: memory.id, rule: 'Look at it on a phone' });
+  plant(db, 'long_lesson_versions', { lesson_id: 'l-own' });
+  plant(db, 'long_texts', { memory_id: 'another', text: 'Not of this session' });
+  plant(db, 'long_queue', { memory_id: memory.id, text: 'Fix the footer' });
+  plant(db, 'long_events', { memory_id: memory.id, kind: 'nudge' });
   const sent = { session_id: OTHER, from_session_id: SID, from_hosted_id: row.id };
   plant(db, 'session_sends', { ...sent, text_hash: 'to another session' });
   db.sqlite.exec(`
@@ -308,9 +316,21 @@ describe('a session’s records', () => {
     const words = new Set(
       Object.entries(MOVE_COLUMNS).flatMap(([k, w]) => (w === 'goes' ? [k.split('.')[0]] : [])),
     );
-    for (const own of ['sessions', 'objects', 'work_record_versions', 'work_record_evidence']) {
+    for (const own of [
+      'sessions',
+      'objects',
+      'work_record_versions',
+      'work_record_evidence',
+      'long_texts',
+      'long_queue',
+      'long_events',
+      'long_lessons',
+      'long_lesson_versions',
+    ]) {
       words.add(own);
     }
+    expect(rows.long_texts).toMatchObject([{ text: 'Keep the footer down' }]);
+    expect(rows.long_queue).toMatchObject([{ text: 'Fix the footer' }]);
     expect(Object.keys(rows).sort()).toEqual([...words].sort() as string[]);
     // A row in each: a table that goes and arrives empty would pass every other test here.
     for (const [table, held] of Object.entries(rows)) {
@@ -495,6 +515,8 @@ describe('a session’s records', () => {
     expect(await say(change('sessions', 'id', OTHER))).toBe('damaged');
     expect(await say(change('objects', 'key', `${SID}/../../vitrine.db`))).toBe('damaged');
     expect(await say(change('work_record_versions', 'record_id', 'another'))).toBe('damaged');
+    expect(await say(change('long_texts', 'memory_id', 'another'))).toBe('damaged');
+    expect(await say(change('long_lesson_versions', 'lesson_id', 'another'))).toBe('damaged');
   });
 });
 

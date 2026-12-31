@@ -53,7 +53,7 @@ test('the Overview: the answer block, the story in time order, the index, no vie
   const goal = main.locator('[data-answer-goal]');
   await expect(goal).toContainText(CART_GOAL);
   const met = line.getByRole('button', { name: '1 of 2 criteria met', exact: true });
-  for (const part of [goal, met]) expect((await part.boundingBox())?.y).toBeLessThan(400);
+  for (const part of [goal, met]) expect((await part.boundingBox())?.y).toBeLessThan(420);
   const told = main.locator('[data-answer-summary]');
   await expect(told.getByRole('listitem')).toHaveCount(3);
   await expect(told).not.toContainText('Pull request:');

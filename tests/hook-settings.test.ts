@@ -40,6 +40,7 @@ import {
   uninstallHooks,
   VAULT_RULES,
   vaultRuleEdit,
+  wholeHooks,
 } from '../src/hooks/settings.ts';
 import { makeCli } from './run-cli.ts';
 
@@ -93,8 +94,14 @@ describe('the text edits', () => {
       matcher: 'Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__.*',
       hooks: [{ type: 'command', command: `${BIN} hook post-tool || true`, timeout: 10 }],
     });
+    // Two commands: a long-living session's memory is an answer of its own.
     expect(s.hooks?.SessionStart).toEqual([
-      { hooks: [{ type: 'command', command: `${BIN} hook session-start || true`, timeout: 10 }] },
+      {
+        hooks: [
+          { type: 'command', command: `${BIN} hook session-start || true`, timeout: 10 },
+          { type: 'command', command: `${BIN} hook long-start || true`, timeout: 10 },
+        ],
+      },
     ]);
     expect(s.hooks?.UserPromptSubmit?.[0]?.hooks[0]?.command).toBe(`${BIN} hook prompt || true`);
     // The compaction, wake-up, own sleep and archive, reminder, routine, suggestion and access commands' rules join the user's own, which stay as they were; the vault's only while the vault is on.
@@ -111,11 +118,14 @@ describe('the text edits', () => {
         'Bash(vitrine suggest *)',
         'Bash(vitrine access *)',
         'Bash(vitrine presence *)',
+        'Bash(vitrine lesson *)',
+        'Bash(vitrine next *)',
+        'Bash(vitrine charter propose *)',
         'Bash(vitrine system *)',
       ],
     });
     expect(out).toStartWith(
-      '{\n  "model": "opus",\n  "permissions": { "allow": ["Bash(git status)","Bash(vitrine compact *)","Bash(vitrine wake *)","Bash(vitrine session sleep *)","Bash(vitrine session archive --why *)","Bash(vitrine remind *)","Bash(vitrine routine *)","mcp__vitrine__ask_owner","Bash(vitrine suggest *)","Bash(vitrine access *)","Bash(vitrine presence *)","Bash(vitrine system *)"] },',
+      '{\n  "model": "opus",\n  "permissions": { "allow": ["Bash(git status)","Bash(vitrine compact *)","Bash(vitrine wake *)","Bash(vitrine session sleep *)","Bash(vitrine session archive --why *)","Bash(vitrine remind *)","Bash(vitrine routine *)","mcp__vitrine__ask_owner","Bash(vitrine suggest *)","Bash(vitrine access *)","Bash(vitrine presence *)","Bash(vitrine lesson *)","Bash(vitrine next *)","Bash(vitrine charter propose *)","Bash(vitrine system *)"] },',
     );
     expect(out).toContain(
       '"hooks": [{ "type": "command", "command": "prettier --write \\"$FILE\\"" }]',
@@ -166,6 +176,9 @@ describe('the text edits', () => {
       'Bash(vitrine vault add *)',
       'Bash(vitrine access *)',
       'Bash(vitrine presence *)',
+      'Bash(vitrine lesson *)',
+      'Bash(vitrine next *)',
+      'Bash(vitrine charter propose *)',
       'Bash(vitrine system *)',
       'Bash(vitrine mail *)',
       'mcp__vitrine__app_read_*',
@@ -190,6 +203,9 @@ describe('the text edits', () => {
         ...VAULT_RULES,
         'Bash(vitrine access *)',
         'Bash(vitrine presence *)',
+        'Bash(vitrine lesson *)',
+        'Bash(vitrine next *)',
+        'Bash(vitrine charter propose *)',
         'Bash(vitrine system *)',
       ],
     });
@@ -208,7 +224,7 @@ describe('the text edits', () => {
 `;
     const mixed = installHooks(own, BIN, ON);
     expect(mixed).toContain(
-      '"allow": [\n      "Bash(npm test)",\n      "Bash(vitrine compact *)",\n      "Bash(vitrine wake *)",\n      "Bash(vitrine session sleep *)",\n      "Bash(vitrine session archive --why *)",\n      "Bash(vitrine remind *)",\n      "Bash(vitrine routine *)",\n      "mcp__vitrine__ask_owner",\n      "Bash(vitrine suggest *)",\n      "Bash(vitrine vault code *)",\n      "Bash(vitrine vault find *)",\n      "Bash(vitrine vault list *)",\n      "Bash(vitrine vault get *)",\n      "Bash(vitrine vault add *)",\n      "Bash(vitrine access *)",\n      "Bash(vitrine presence *)",\n      "Bash(vitrine system *)"\n    ],',
+      '"allow": [\n      "Bash(npm test)",\n      "Bash(vitrine compact *)",\n      "Bash(vitrine wake *)",\n      "Bash(vitrine session sleep *)",\n      "Bash(vitrine session archive --why *)",\n      "Bash(vitrine remind *)",\n      "Bash(vitrine routine *)",\n      "mcp__vitrine__ask_owner",\n      "Bash(vitrine suggest *)",\n      "Bash(vitrine vault code *)",\n      "Bash(vitrine vault find *)",\n      "Bash(vitrine vault list *)",\n      "Bash(vitrine vault get *)",\n      "Bash(vitrine vault add *)",\n      "Bash(vitrine access *)",\n      "Bash(vitrine presence *)",\n      "Bash(vitrine lesson *)",\n      "Bash(vitrine next *)",\n      "Bash(vitrine charter propose *)",\n      "Bash(vitrine system *)"\n    ],',
     );
     expect(parsed(mixed).permissions).toEqual({
       allow: [
@@ -224,6 +240,9 @@ describe('the text edits', () => {
         ...VAULT_RULES,
         'Bash(vitrine access *)',
         'Bash(vitrine presence *)',
+        'Bash(vitrine lesson *)',
+        'Bash(vitrine next *)',
+        'Bash(vitrine charter propose *)',
         'Bash(vitrine system *)',
       ],
       deny: ['Bash(vitrine compact --run *)'],
@@ -245,6 +264,9 @@ describe('the text edits', () => {
         ...VAULT_RULES,
         'Bash(vitrine access *)',
         'Bash(vitrine presence *)',
+        'Bash(vitrine lesson *)',
+        'Bash(vitrine next *)',
+        'Bash(vitrine charter propose *)',
         'Bash(vitrine system *)',
       ],
     });
@@ -373,6 +395,20 @@ describe('the text edits', () => {
     expect(parsed(uninstallHooks(shared)).hooks?.PostToolUse).toEqual([
       { matcher: 'Bash', hooks: [{ type: 'command', command: 'audit-log' }] },
     ]);
+  });
+
+  test('an install from before the second SessionStart command gets it, and is not whole until then', () => {
+    const now = installHooks('{\n  "model": "opus"\n}\n', BIN);
+    const before = JSON.parse(now) as Settings;
+    before.hooks?.SessionStart?.[0]?.hooks.pop();
+    const old = `${JSON.stringify(before, null, 2)}\n`;
+    expect(installedHooks(old)).toContain('SessionStart');
+    expect(wholeHooks(old)).not.toContain('SessionStart');
+    const updated = installHooks(old, BIN);
+    expect(wholeHooks(updated)).toContain('SessionStart');
+    expect(parsed(updated).hooks?.SessionStart).toEqual(parsed(now).hooks?.SessionStart);
+    expect(installHooks(updated, BIN)).toBe(updated);
+    expect(parsed(uninstallHooks(updated))).toEqual({ model: 'opus' });
   });
 
   test('an empty file, tabs, CRLF and a one-line file keep their style', () => {

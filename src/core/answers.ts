@@ -8,6 +8,8 @@
 //   next  kept as `waiting` until the owner's next prompt to that session: Vitrine's prompt hook
 //         adds it to that prompt as context, once, and marks it `delivered`.
 // The prompt hook also marks a `sent` answer delivered when it sees the prompt that carries it.
+// One that comes late brings, after the owner's words, what the session needs to remember
+// (late-answers.ts); one in time is sent as it always was.
 // An answer still waiting can be edited, sent now, or withdrawn (the question opens again; a changed
 // answer, src/core/changed-answers.ts, gives way to the one before it). One
 // waiting for a session that is gone (archived, or the folder it ran in removed) waits for no
@@ -25,6 +27,7 @@ import type {
 import { atomic, type Db } from './db.ts';
 import type { HostedRow } from './hosted.ts';
 import { raiseQuietly } from './inbox.ts';
+import { LATE_CONTEXT_MAX, lateOf, lateText } from './late-answers.ts';
 import { unarchive } from './lifecycle.ts';
 import {
   getRecord,
@@ -376,9 +379,13 @@ const GO_BY_NEW =
 /**
  * The prompt typed into the session for an answer sent now: which question (its short name, id
  * and text), the answer, and that it comes from the owner through Vitrine. One line when the
- * answer is one line.
+ * answer is one line. `late`: what follows the answer when it comes late (lateText).
  */
-export function answerPrompt(q: QuestionRecord): string {
+export function answerPrompt(q: QuestionRecord, late: string | null = null): string {
+  return late ? `${promptWords(q)}\n\n${late}` : promptWords(q);
+}
+
+function promptWords(q: QuestionRecord): string {
   if (q.change) {
     const told = `${CHANGED_HEAD} ${refOf(q)} (record ${q.id}), "${clip(q.text, QUOTE_MAX)}". ${GO_BY_NEW} ${changedFrom(q)}`;
     const now = q.answer ?? '';
@@ -419,7 +426,8 @@ export function answersContext(answers: readonly QuestionRecord[]): string | nul
 /**
  * For the prompt hook, in one transaction: the answers sent now that this prompt carries are
  * delivered, and the answers waiting for this session's next prompt (and those cut off while
- * being sent) are delivered with it, as the context to add. Null when none waits.
+ * being sent) are delivered with it, as the context to add. Each that comes late has a note of
+ * its own after the owner's words. Null when none waits.
  */
 export function takeForPrompt(
   db: Db,
@@ -453,7 +461,13 @@ export function takeForPrompt(
         internal: { delivery: delivery('now', 'delivered', now, d.failed) },
       });
     }
-    return answersContext(taken);
+    const late = taken.flatMap((q) => {
+      const why = lateOf(db, q, now);
+      return why ? [{ q, why }] : [];
+    });
+    const each = Math.floor(LATE_CONTEXT_MAX / Math.max(1, late.length));
+    const notes = late.map(({ q, why }) => lateText(db, q, why, each, now));
+    return [answersContext(taken), ...notes].filter(Boolean).join('\n') || null;
   });
 }
 
@@ -508,7 +522,8 @@ export async function deliverNow(
   unarchive(db, [hosted.id]);
   try {
     // A sleeping session is woken through the daemon's wake queue, in its turn.
-    await sender.prompt(hosted.id, answerPrompt(q));
+    const late = lateOf(db, q);
+    await sender.prompt(hosted.id, answerPrompt(q, late && lateText(db, q, late)));
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     return sendFailed(db, id, reason) ?? question(db, id);

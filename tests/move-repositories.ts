@@ -16,9 +16,21 @@ export function moveFolder(): { testRoot: string; testHome: string } {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'vitrine-move-git-')));
   home = join(root, 'home');
   mkdirSync(home);
+  // The code under test reads the machine's settings too (`git` below does not). Where Git LFS is
+  // set up for every user, its filter would call a file the tests commit without it changed.
   writeFileSync(
     join(home, '.gitconfig'),
-    '[user]\n\tname = Test\n\temail = test@example.com\n[init]\n\tdefaultBranch = main\n',
+    `[user]
+\tname = Test
+\temail = test@example.com
+[init]
+\tdefaultBranch = main
+[filter "lfs"]
+\tclean =
+\tsmudge =
+\tprocess =
+\trequired = false
+`,
   );
   ownHome = process.env.HOME;
   process.env.HOME = home;

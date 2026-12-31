@@ -6,6 +6,8 @@
 //                   once per READ_EVERY_MS (the driver's watcher, src/core/agent/driver.ts)
 //   by itself       planLimitsRefresh (off by default) and a page open: a Query of its own
 //                   (readPlanLimitsAlone) every REFRESH_EVERY_MS; nothing while no page listens
+//   long-living     while a session goes on by itself (src/server/long/keeper.ts): a Query of its
+//                   own every LONG_EVERY_MS, since its bounds count what is known of the plan
 //   the owner       the Usage page's Refresh: a Query of its own, at most once per READ_EVERY_MS
 //   an event        every turn's rate_limit_event updates its window at once
 //
@@ -19,6 +21,10 @@
 // second source, off by default, is an account switcher's file (planLimitsAccountsFile,
 // src/core/agent/limits-file.ts): its readings merge in by key, the newer one winning, and never
 // make an account active.
+//
+// Beside the latest reading, a few readings of each window's period are kept (`series`), which
+// the forecast draws its rate from (src/shared/plan-forecast.ts); and the readings are what holds
+// back work that starts by itself (src/server/plan-gate.ts).
 import { mkdirSync } from 'node:fs';
 import { eq } from 'drizzle-orm';
 import { type ClaudeCheck, checkClaude } from '../core/agent/claude.ts';
@@ -39,9 +45,11 @@ import {
 import { AccountsFile, type FileAccount } from '../core/agent/limits-file.ts';
 import type { Db } from '../core/db.ts';
 import { dayKey, raiseNotification } from '../core/inbox.ts';
+import { heldByPlan, heldLine, planShareRules } from '../core/plan-share.ts';
 import { timePrefs } from '../core/reminders.ts';
 import * as t from '../core/schema.ts';
 import { getSettings } from '../core/settings.ts';
+import type { StartKind } from '../core/start-gate.ts';
 import { timed } from '../core/timed.ts';
 import {
   accountKey,
@@ -50,27 +58,39 @@ import {
   UNKNOWN_ACCOUNT,
   usedNow,
 } from '../shared/plan-accounts.ts';
+import {
+  addReading,
+  forecastOf,
+  forecastTogether,
+  type LimitSeries,
+  paceWords,
+  rateWords,
+  SAME_PERIOD_MS,
+  togetherWords,
+} from '../shared/plan-forecast.ts';
 import { clockText, type TimePrefs, weekdayText } from '../shared/time-format.ts';
 import type {
+  PlanHeld,
   PlanLimits,
   PlanLimitsAccount,
   PlanLimitsRead,
   PlanLimitsReason,
   PlanLimitsResponse,
   PlanLimitWindow,
+  PlanTogether,
 } from '../shared/types.ts';
 
 /** The least time between two reads, whoever asks: the usage endpoint is itself rate-limited. */
 export const READ_EVERY_MS = 5 * 60_000;
 /** Between two reads Vitrine makes by itself while a page is open. */
 export const REFRESH_EVERY_MS = 10 * 60_000;
+/** ...and while a long-living session goes on by itself. */
+export const LONG_EVERY_MS = 30 * 60_000;
 /** The default of planLimitsWarnAt. */
 export const WARN_AT = 90;
 /** The row of `settings` that keeps the latest read. */
 export const KEPT_KEY = 'planLimitsSeen';
 const DAY_MS = 86_400_000;
-/** Resets this close together are one period: the endpoint's times can move by seconds. */
-const PERIOD_MS = 15 * 60_000;
 
 /** A reading of an account that is not active raises a notification only this fresh. */
 const FRESH_MS = 15 * 60_000;
@@ -103,7 +123,12 @@ export interface Kept {
   active: string | null;
   /** Accounts forgotten, by key: when, so the file's readings from before stay out. */
   forgotten: Record<string, number>;
+  /** By account and window: the readings of its period the forecast draws a rate from. */
+  series: Series;
 }
+
+/** Account key, then window key. */
+export type Series = Record<string, Record<string, LimitSeries>>;
 
 const empty = (): Kept => ({
   limits: null,
@@ -113,6 +138,7 @@ const empty = (): Kept => ({
   accounts: [],
   active: null,
   forgotten: {},
+  series: {},
 });
 const REASONS: readonly string[] = ['not-a-subscription', 'no-login', 'unavailable', 'unsupported'];
 
@@ -138,6 +164,26 @@ function accountsOf(v: unknown): KeptAccount[] {
     if (!f || typeof f.key !== 'string' || f.key === '' || !isLimits(f.limits)) continue;
     if (out.some((o) => o.key === f.key)) continue;
     out.push({ key: f.key, label: typeof f.label === 'string' ? f.label : null, limits: f.limits });
+  }
+  return out;
+}
+
+/** The kept series, each checked: a row another build wrote, or none, gives no rate. */
+function seriesOf(v: unknown): Series {
+  const out: Series = {};
+  if (!v || typeof v !== 'object') return out;
+  for (const [account, windows] of Object.entries(v)) {
+    if (!windows || typeof windows !== 'object') continue;
+    for (const [key, one] of Object.entries(windows as Record<string, unknown>)) {
+      const s = one && typeof one === 'object' ? (one as Partial<LimitSeries>) : null;
+      if (!s || !Array.isArray(s.points)) continue;
+      const points = s.points.filter(
+        (p) => !!p && typeof p.at === 'number' && typeof p.used === 'number',
+      );
+      if (points.length === 0) continue;
+      const resetsAt = typeof s.resetsAt === 'number' ? s.resetsAt : null;
+      out[account] = { ...out[account], [key]: { resetsAt, points } };
+    }
   }
   return out;
 }
@@ -182,6 +228,7 @@ export function loadKept(db: Db): Kept {
       accounts,
       active: active && accounts.some((a) => a.key === active) ? active : null,
       forgotten,
+      series: seriesOf(v?.series),
     };
   } catch {
     return empty();
@@ -249,7 +296,8 @@ export function planLimitTitle(
 
 /** One notification per account, window and reset period. */
 export function noticeKey(w: PlanLimitWindow, now: number, account = UNKNOWN_ACCOUNT): string {
-  const period = w.resetsAt === null ? dayKey(now) : String(Math.round(w.resetsAt / PERIOD_MS));
+  const period =
+    w.resetsAt === null ? dayKey(now) : String(Math.round(w.resetsAt / SAME_PERIOD_MS));
   return `plan-limit:${account}:${w.key}:${period}`;
 }
 
@@ -401,6 +449,95 @@ export function mergeAccounts(kept: Kept, file: readonly FileAccount[]): Merged[
   );
 }
 
+/** Every reading of the accounts added to its window's series; those of an account gone dropped. */
+export function addSeries(series: Series, accounts: readonly Merged[]): Series {
+  const out: Series = {};
+  for (const a of accounts) {
+    const of: Record<string, LimitSeries> = {};
+    for (const w of a.windows) {
+      const next = addReading(series[a.key]?.[w.key], w, w.readAt ?? a.readAt);
+      if (next) of[w.key] = next;
+    }
+    out[a.key] = of;
+  }
+  return out;
+}
+
+/**
+ * The accounts with what each window comes to at this rate. A window whose reset has passed shows
+ * as reset: 0%, never its old share, and no forecast.
+ */
+export function withForecasts(
+  accounts: readonly Merged[],
+  series: Series,
+  now: number,
+): PlanLimitsAccount[] {
+  return accounts.map(({ limits: _limits, ...a }) => ({
+    ...a,
+    windows: a.windows.map((w) =>
+      hasReset(w, now)
+        ? { ...w, usedPercent: usedNow(w, now), severity: null, forecast: null }
+        : {
+            ...w,
+            forecast: forecastOf(w, w.readAt ?? a.readAt, series[a.key]?.[w.key], now),
+          },
+    ),
+  }));
+}
+
+/** The named accounts' 5-hour windows and their weeks, each taken together; empty with one. */
+export function togetherOf(
+  accounts: readonly Merged[],
+  series: Series,
+  now: number,
+): PlanTogether[] {
+  const named = accounts.filter((a) => a.key !== UNKNOWN_ACCOUNT);
+  return (['five-hour', 'weekly'] as const).flatMap((kind) => {
+    const windows = named.flatMap((a) =>
+      a.windows
+        .filter((w) => w.kind === kind)
+        .map((window) => ({
+          window,
+          readAt: window.readAt ?? a.readAt,
+          series: series[a.key]?.[window.key],
+        })),
+    );
+    return forecastTogether(kind, windows, now) ?? [];
+  });
+}
+
+/** What the accounts say now, for a process of its own: the command, a hook. */
+export interface LimitsNow {
+  /** As merged from both sources, for the rule of the kept share. */
+  merged: Merged[];
+  accounts: PlanLimitsAccount[];
+  together: PlanTogether[];
+  reason: PlanLimitsReason | null;
+  checkedAt: number | null;
+  fileProblem: string | null;
+}
+
+/** The kept readings and the accounts file, read once; writes nothing and asks nobody. */
+export async function readLimitsNow(
+  db: Db,
+  now = Date.now(),
+  accountsFile?: AccountsFile,
+): Promise<LimitsNow> {
+  const file = accountsFile ?? new AccountsFile();
+  await file.poll(getSettings(db).planLimitsAccountsFile ?? '', now);
+  const kept = loadKept(db);
+  const merged = mergeAccounts(kept, file.accounts);
+  const series = addSeries(kept.series, merged);
+  return {
+    merged,
+    accounts: withForecasts(merged, series, now),
+    together: togetherOf(merged, series, now),
+    reason: kept.reason,
+    checkedAt: kept.checkedAt,
+    fileProblem: file.problem,
+  };
+}
+
 export class PlanLimitsService {
   #kept: Kept;
   #reading: Promise<void> | null = null;
@@ -487,6 +624,22 @@ export class PlanLimitsService {
     if (!this.#due(REFRESH_EVERY_MS)) return false;
     await this.#read(readAlone);
     return true;
+  }
+
+  /**
+   * While a long-living session goes on by itself, page or not: its bounds count only what is known
+   * of the plan (docs/long-living.md). Returns whether it read.
+   */
+  async whileGoing(): Promise<boolean> {
+    const readAlone = this.o.readAlone;
+    if (!readAlone || !this.#settings().on || !this.#due(LONG_EVERY_MS)) return false;
+    await this.#read(readAlone);
+    return true;
+  }
+
+  /** The active account's limits as read last. */
+  active(): PlanLimits | null {
+    return activeOf(this.#kept)?.limits ?? this.#kept.limits;
   }
 
   async #read(fn: () => Promise<PlanLimitsRead>): Promise<void> {
@@ -608,6 +761,37 @@ export class PlanLimitsService {
     return mergeAccounts(this.#kept, this.#file.accounts);
   }
 
+  /**
+   * Work that starts by itself is due (the scheduler's clock): the readings it is held by are looked
+   * at also with no page open. The accounts file as a page's look does; a read of its own only with
+   * planLimitsRefresh on, when one is due. Never waited for.
+   */
+  look(): void {
+    void this.poll();
+    const { on, refresh } = this.#settings();
+    const readAlone = this.o.readAlone;
+    if (on && refresh && readAlone && this.#due(REFRESH_EVERY_MS)) void this.#read(readAlone);
+  }
+
+  /**
+   * A session a plan limit stopped says which window is spent and until when
+   * (src/core/limit-stop.ts): as good as a rate-limit event, of the active account. One whose reset
+   * is another than the known one's, still to come, was another account's and is left out.
+   */
+  stopped(stop: { window: string | null; resetsAt: number | null }): void {
+    if (!stop.window || stop.resetsAt === null || stop.resetsAt <= this.#now()) return;
+    const known = activeOf(this.#kept)?.limits.windows.find((w) => w.key === stop.window);
+    const at = known?.resetsAt ?? null;
+    if (at !== null && at > this.#now() && Math.abs(at - stop.resetsAt) > SAME_PERIOD_MS) return;
+    if (known && levelOf(known, 0) === 'reached' && !hasReset(known, this.#now())) return;
+    this.limit({
+      status: 'rejected',
+      resetsAt: stop.resetsAt,
+      rateLimitType: stop.window,
+      usedPercent: null,
+    });
+  }
+
   #changed(tell = true): void {
     const now = this.#now();
     const kept = this.#kept;
@@ -616,6 +800,7 @@ export class PlanLimitsService {
         if (now - at > FORGOTTEN_MS) delete kept.forgotten[key];
       }
       const accounts = this.#merged();
+      kept.series = addSeries(kept.series, accounts);
       const warnAt = this.#settings().warnAt;
       for (const a of accounts) {
         // An account not logged in now raises nothing from a reading from before: only the
@@ -633,14 +818,25 @@ export class PlanLimitsService {
     if (tell) this.o.notify();
   }
 
+  /** What holds back work of this kind that starts by itself now; null when nothing does. */
+  held(kind: StartKind, now = this.#now()): PlanHeld | null {
+    return heldByPlan(kind, {
+      accounts: this.#merged(),
+      rules: planShareRules(getSettings(this.o.db)),
+      now,
+    });
+  }
+
   /** GET /api/usage/limits. */
   response(): PlanLimitsResponse {
     const s = this.#settings();
     const k = this.#kept;
     const now = this.#now();
     const merged = this.#merged();
+    const accounts = withForecasts(merged, k.series, now);
     const active = merged.find((a) => a.active) ?? null;
     return {
+      // As read: the forecasts are in `accounts`.
       limits: active?.limits ?? null,
       reason: !s.on
         ? 'off'
@@ -651,14 +847,10 @@ export class PlanLimitsService {
       nextReadAt: k.checkedAt === null ? null : k.checkedAt + READ_EVERY_MS,
       warnAt: s.warnAt,
       now,
-      // A window whose reset has passed shows as reset: 0%, never its old share.
-      accounts: merged.map(({ limits: _limits, ...a }) => ({
-        ...a,
-        windows: a.windows.map((w) =>
-          hasReset(w, now) ? { ...w, usedPercent: usedNow(w, now), severity: null } : w,
-        ),
-      })),
+      accounts,
       accountsFileProblem: s.on ? this.#file.problem : null,
+      together: s.on ? togetherOf(merged, k.series, now) : [],
+      held: s.on ? this.held('routine', now) : null,
     };
   }
 
@@ -674,12 +866,48 @@ export class PlanLimitsService {
   }
 }
 
+/**
+ * When the spent window of the active account resets, for a stop that does not say (`window` names
+ * it, or null): the latest of those spent, since going on needs all of them back. Null when none is.
+ */
+export function spentReset(db: Db, window: string | null, now: number): number | null {
+  const active = activeOf(loadKept(db));
+  const resets = (active?.limits.windows ?? [])
+    .filter((w) => (window === null || w.key === window) && levelOf(w, 0) === 'reached')
+    .flatMap((w) => (w.resetsAt !== null && w.resetsAt > now ? [w.resetsAt] : []));
+  return resets.length > 0 ? Math.max(...resets) : null;
+}
+
 const WHY: Record<PlanLimitsReason, string> = {
   'not-a-subscription': 'this login is not a Claude subscription (an API key or a cloud)',
   'no-login': 'Claude Code is not logged in',
   unavailable: 'Claude Code could not read them',
   unsupported: 'this version of the Agent SDK does not report them',
 };
+
+/**
+ * A window in one line for the command and for sessions: "the 5-hour window: 62% used, resets at
+ * 15:00; at this rate spent at 14:20, 40 min before it resets". The week says its pace too.
+ */
+export function windowLine(w: PlanLimitWindow, now: number, prefs: TimePrefs = {}): string {
+  const time = (at: number) => resetClock(at, now, prefs);
+  const name = windowPhrase(w);
+  if (hasReset(w, now)) return `${name}: has reset since it was read`;
+  const resets = w.resetsAt === null ? '' : `, resets at ${time(w.resetsAt)}`;
+  const f = w.forecast ?? null;
+  const said = [
+    f ? rateWords(f, w.resetsAt, time) : null,
+    f && w.kind !== 'five-hour' ? paceWords(f.ahead) : null,
+  ].filter(Boolean);
+  return `${name}: ${Math.round(w.usedPercent)}% used${resets}${said.length > 0 ? `; ${said.join('; ')}` : ''}`;
+}
+
+/** The accounts together, a sentence per kind of window that has one. */
+export const togetherLines = (
+  together: readonly PlanTogether[],
+  now: number,
+  prefs: TimePrefs = {},
+): string[] => together.flatMap((t) => togetherWords(t, (at) => resetClock(at, now, prefs)) ?? []);
 
 const agoText = (at: number, now: number): string => {
   const min = Math.max(0, Math.round((now - at) / 60_000));
@@ -738,4 +966,28 @@ export async function planLimitsLines(
       : [planLimitsLine(db, now)];
   if (file.problem) lines.push(`accounts file not used: ${file.problem}`);
   return lines;
+}
+
+/** `vitrine usage`, and what the helper reads, as lines: each account's windows, all of them together, what waits. */
+export function usageLines(
+  d: Pick<LimitsNow, 'accounts' | 'together'>,
+  o: {
+    now: number;
+    held: PlanHeld | null;
+    keepFrom: number;
+    prefs?: TimePrefs;
+    whose?: 'you' | 'the owner';
+  },
+): string[] {
+  const { now, prefs = {} } = o;
+  const accounts = d.accounts.flatMap((a) => [
+    `${a.label ?? 'The account in use'}${a.active && d.accounts.length > 1 ? ' (active)' : ''}, read ${agoText(a.readAt, now)}`,
+    ...a.windows.map((w) => `  ${windowLine(w, now, prefs)}`),
+  ]);
+  const waits = o.held
+    ? `Work that starts by itself: ${heldLine(o.held, (at) => resetClock(at, now, prefs), o.whose).replace('Held', 'held')}`
+    : o.keepFrom > 0
+      ? `Work that starts by itself runs; it waits once ${o.keepFrom}% of the 5-hour window is used (planKeepFrom)`
+      : 'Work that starts by itself runs, whatever is used (planKeepFrom is 0)';
+  return [...accounts, ...togetherLines(d.together, now, prefs), waits];
 }

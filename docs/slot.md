@@ -1,10 +1,15 @@
 # The heavy slot
 
+Only a few heavy commands run at once, so the computer keeps enough memory. How to, step by step, and what to do when it does not work: [The heavy slot](../guide/slot/the-heavy-slot.md).
+
+## How it works
+
 A limited number of heavy processes at a time on this machine, across every Claude Code session: a dev server, an end-to-end run, a test run, a build or an install. Up to the count's number of sessions each hold a slot while they run one (one on a small machine); the others wait their turn in one queue instead of starting theirs alongside. Off by default.
 
 | Path | Owns |
 |---|---|
 | `src/core/slot-config.ts` | What counts as heavy and whether the slot is on: `<data>/slot/config.json`, the default patterns, matching a shell line (read as the shell reads it: `shell-line.ts`; wrapper scripts given by path: `wrapper-script.ts`) |
+| `src/core/heavy-tests.ts` | The test files a repository says are heavy (`.vitrine/heavy-tests.txt`): finding the list, whether a command runs one |
 | `src/core/slot.ts` | The coordinator: the state file and its upgrade, grant and refuse, the queue, release, keep, the reaper, what a hold recorded and stopping it |
 | `src/core/slot-count.ts` | How many at once: the automatic rule, reading what the machine has (sysctl, sysfs), the count's words |
 | `src/core/slot-view.ts` | The state as the page and `vitrine slot status` show it, each session under the name Vitrine knows |
@@ -15,7 +20,7 @@ A limited number of heavy processes at a time on this machine, across every Clau
 
 ## Turning it on
 
-Settings, Heavy commands, "Coordinate heavy commands" (or `vitrine slot on`), then `vitrine hooks install`: with the setting on, it adds two command hooks to Claude Code's `settings.json` beside Vitrine's other hooks, `PreToolUse` on `Bash` (`vitrine hook pre-tool`) and `SessionEnd` (`vitrine hook session-end`). While the question tool is on, the same `PreToolUse` group's matcher is `Bash|AskUserQuestion` ([questions.md](questions.md)). With the setting off, `vitrine hooks install` takes them out; `vitrine hooks remove` takes out every Vitrine hook. `install.sh` runs `vitrine hooks install`, so it follows the setting too. `vitrine doctor` says whether the slot is on and whether its hooks are installed. The hooks do nothing while the setting is off, so turning it off takes effect at once. The installed instructions block has one line about the slot only while it is on; switching it (on the page or with `vitrine slot on|off`) writes a block already in `~/.claude/CLAUDE.md` again at once (`src/hooks/follow-settings.ts`).
+Settings, Heavy commands, "Coordinate heavy commands" (or `vitrine slot on`), then `vitrine hooks install`: with the setting on, it adds two command hooks to Claude Code's `settings.json` beside Vitrine's other hooks, `PreToolUse` on `Bash` (`vitrine hook pre-tool`) and `SessionEnd` (`vitrine hook session-end`). While the question tool is on, the same `PreToolUse` group's matcher is `Bash|AskUserQuestion` ([questions.md](questions.md)). With the setting off, `vitrine hooks install` takes them out, but for `PreToolUse` on `Bash` while the never-run list has a line; `vitrine hooks remove` takes out every Vitrine hook. `install.sh` runs `vitrine hooks install`, so it follows the setting too. `vitrine doctor` says whether the slot is on and whether its hooks are installed. The hooks do nothing while the setting is off, so turning it off takes effect at once. The installed instructions block has one line about the slot only while it is on; switching it (on the page or with `vitrine slot on|off`) writes a block already in `~/.claude/CLAUDE.md` again at once (`src/hooks/follow-settings.ts`).
 
 ## How many at once
 
@@ -52,7 +57,7 @@ Before any of them ran, the system, a browser and a few Claude Code sessions alr
 
 Lowering the count stops nobody: the holds there are run on and end by their own rules, and no hold is granted until fewer sessions hold one than the count. Raising it lets the sessions waiting in `vitrine slot acquire` take the new slots within 2 s.
 
-There is no guard on memory pressure. macOS has a pressure level of its own (`kern.memorystatus_vm_pressure_level`), but it reads "normal" well past the point that matters: in the measurements above it stayed at 1 with 12 of 16 GB in use and the swap almost full. Linux has no level at all: pressure stall information (`/proc/pressure/memory`) is a share of time lost waiting for memory, the threshold would be a guess, and some kernels and containers do not have it. A guard that holds on one system and guesses on the other is left out; the count, from the machine's totals, is the guard.
+The count has no guard on memory pressure (what holds a new slot while the machine is critical is [Under load](#under-load), which goes by the load and takes memory's word only as a further reason). macOS has a pressure level of its own (`kern.memorystatus_vm_pressure_level`), but it reads "normal" well past the point that matters: in the measurements above it stayed at 1 with 12 of 16 GB in use and the swap almost full. Linux has no level at all: pressure stall information (`/proc/pressure/memory`) is a share of time lost waiting for memory, the threshold would be a guess, and some kernels and containers do not have it. A guard that holds on one system and guesses on the other is left out; the count, from the machine's totals, is the guard.
 
 ## What counts as heavy
 
@@ -84,6 +89,21 @@ Six kinds: dev servers, end-to-end runs, test runs, builds, installs, deploys. A
 
 In short: every command of a chain is checked through its leading wrappers, so `cd web && nice -n 10 /opt/locks/one-at-a-time bun run build:web` is a build, and a heavy command only named (`echo bun run build`, `git log --grep "bun test"`) is not.
 
+### A repository's own heavy tests
+
+A test runner's command names a file and not what the file starts, so its text cannot tell a unit test from one that starts servers. A repository can say so itself in `.vitrine/heavy-tests.txt`, at its root: one path from there a line, `#` for a comment. A command that runs a listed file is then a test run (`src/core/heavy-tests.ts`):
+
+- the runners read are the package managers' and runtimes' `test` (`bun test`, `npm test`, `node --test`), `vitest`, `jest`, `mocha` and `pytest`, through the same wrappers and nested shells as any command;
+- it counts when it names a listed file, when a folder, a filter or a glob of it takes one in (`bun test tests`, `bun test gate`, `tests/link-*.test.ts`), or when it names none and a listed file is below the folder it runs in;
+- the list is looked for from the folder the command runs in, followed through the line's own `cd`, `--cwd` and `--prefix`, up to the repository's root. A folder the line does not say (`cd "$X"`) has none;
+- it holds for the kind `tests`: with that kind off, no list is read. It holds paths and no patterns, so a repository can have a command wait for the slot and nothing else. A list over 256 kB is not read.
+
+Only a command that runs tests looks for the list: that costs under 1 ms, any other command nothing.
+
+Vitrine's own list is written from its test files ([testing.md](testing.md#heavy-test-files)).
+
+### One call
+
 `VITRINE_SLOT=light <command>` makes one call light (a false match); `VITRINE_SLOT=heavy <command>` makes one call heavy. A file that is missing or not JSON reads as the defaults with the slot off; a bad field falls back to its default, so a hand edit gone wrong never blocks a command. A pattern that does not compile is skipped. The Settings page refuses it with the reason.
 
 ## The state and concurrency
@@ -111,9 +131,12 @@ A holder or waiter is a Claude Code session, and a session holds at most one slo
 
 ## The hook
 
+Before anything of the slot's, and with the slot off too, the same hook asks the guard of long-living sessions ([long-living.md](long-living.md#the-guard)), for which an install also writes it on Bash.
+
 `vitrine hook pre-tool` reads the event on stdin (Claude Code's PreToolUse input: `session_id`, `cwd`, `tool_name`, `tool_input.command`, `agent_id` for a subagent) and always exits 0:
 
-- not Bash, an empty command, the slot off, or a light command: no output, no state touched (the configuration file and a match, nothing else);
+- first, whether the slot is on or not, a command on the never-run list is refused ([chat.md](chat.md), "The never-run list");
+- not Bash, an empty command, the slot off, or a light command: no output, no state touched (two small files, a match and, for a test run, the repository's list, nothing else);
 - heavy, and this session holds a slot: recorded on its hold, no output, the command runs;
 - heavy, and more slots are free than sessions wait ahead of this one: granted. Output `{"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": "..."}}`, no `permissionDecision`, so Claude Code's own permission rules still apply; the context says to release as soon as the work is done, to start a dev server with `run_in_background: true`, the reaper's limits, keep and unkeep, and that subagents never release;
 - heavy otherwise (every slot held by other sessions, or the free ones go to sessions waiting ahead): `"permissionDecision": "deny"` with a `permissionDecisionReason` that Claude reads: how many slots there are ("this machine's one heavy slot", "one of this machine's 3 heavy slots"), who holds each and for how long, the session's place in the queue ("would be 3rd"), and what to do: run `vitrine slot acquire` with `run_in_background: true`, carry on with light work, rerun the command once that exits, never skip it or start it another way, `VITRINE_SLOT=light` only for a false match. With a count of 1 the words are the one slot's, as before.
@@ -125,6 +148,12 @@ Time, measured on the built binary on a laptop: about 26 ms for the process to s
 ## Acquire and the queue
 
 `vitrine slot acquire` adds a waiter (its own pid), then tries every 2 s: its session holds a slot already (done), more slots free than sessions waiting ahead of it (granted, done), or waiting (a line a minute says on whom). It exits 0 once its session holds a slot; `--no-wait` exits 3 when none is free for it now. A waiter whose process ended is dropped; Ctrl-C or SIGTERM takes it out of the queue. Waiters are served in the order they came, one per freed slot: each try counts the holds in its own transaction, so when one slot comes free exactly one waiter gets it, whichever tries first; the hook does not jump the queue.
+
+## Under load
+
+While this machine is critical ([machine.md](machine.md#its-load)) no session is given a slot it does not hold, though one may be free: the hook refuses with the load as the reason, and `acquire` keeps its place in the queue and gets the slot once the machine has room (`gate` of `SlotDeps`, [scheduling.md](scheduling.md#held-while-the-machine-is-under-load)). A session that holds one goes on. A person's own shell is not held.
+
+While it is strained or critical the hook's answer, granted or refused, ends with the state and what to do: "The machine is strained (load 14): run one test file, wait before starting agents." `vitrine slot status` ends with the state and its numbers. Both read the small file the server writes; with no server running, or a file older than a minute, nothing is said and nothing is held.
 
 ## Release, and what a hold stops
 

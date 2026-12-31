@@ -25,7 +25,7 @@ export const HOLD_WHY: Record<MasterCheckInHold, string> = {
   'acts-off': 'Master acts is off.',
   answering: 'The master was writing an answer.',
   budget: 'The master’s daily limit is used up (Settings, Master, Master daily limit).',
-  limit: 'Your Claude usage limit was near in the last 2 hours.',
+  limit: 'Your Claude plan’s limit is near, or was in the last 2 hours.',
   recent: 'A check-in went out less than 30 minutes before.',
 };
 

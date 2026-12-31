@@ -41,6 +41,7 @@ import {
   SENT_KINDS,
   togetherTitle,
 } from '../shared/inbox-kinds.ts';
+import { pausedItself } from '../shared/routine-check.ts';
 import { sessionTitle } from '../shared/session-title.ts';
 import { settingOf } from '../shared/settings-registry.ts';
 import type {
@@ -59,8 +60,10 @@ import type {
 import { atomic, type Db, newId } from './db.ts';
 import { givenTitleOf } from './given-titles.ts';
 import { findRecord, getRecord } from './records.ts';
+import { declinedCall } from './refusals.ts';
 import * as t from './schema.ts';
 import { getSettings, setSettings } from './settings.ts';
+import { answered } from './unanswered.ts';
 
 export const DAY_MS = 86_400_000;
 /** A title is one line of at most this many characters. */
@@ -795,8 +798,7 @@ export function actsOf(
       // `<routine>:<when>`: one that was resumed and paused itself again has a newer notice.
       const [of = '', at] = id.split(':');
       const r = routineRow(db, of);
-      const still =
-        r?.state === 'paused' && r.pausedWhy === 'failures' && r.pausedAt === Number(at);
+      const still = r?.state === 'paused' && pausedItself(r.pausedWhy) && r.pausedAt === Number(at);
       return only('resume', still ? of : null);
     }
     case 'routine-proposed':
@@ -809,6 +811,12 @@ export function actsOf(
     case 'wake-held': {
       const e = entryRow(db, id);
       return only('wake', e?.state === 'held' && e.action === 'wake' && e.targetId ? id : null);
+    }
+    case 'plan-held': {
+      // A routine's has its Run now on its page.
+      const e = entryRow(db, id);
+      const open = e?.state === 'active' || e?.state === 'queued' || e?.state === 'held';
+      return only('wake', open && e.action === 'wake' && e.targetId ? id : null);
     }
     case 'after-sleep': {
       const held = db
@@ -825,6 +833,11 @@ export function actsOf(
         .limit(1)
         .get();
       return only('carryOn', held?.id);
+    }
+    case 'auto-declined': {
+      // `<session>:<call>`: the newest decline of that call, until the owner allows it.
+      const [of = '', call = ''] = id.split(':');
+      return only('allow', declinedCall(db, of, call)?.id);
     }
     default:
       return undefined;
@@ -1192,7 +1205,9 @@ const SETTLES: readonly string[] = [
   'routine-waiting',
   'wake-held',
   'after-sleep',
+  'plan-held',
   'plugin-update',
+  'unanswered',
   // About a session, over once that was looked at.
   'done',
   'note',
@@ -1228,6 +1243,20 @@ function isSettled(db: Db, row: Row, behind: () => ReadonlySet<string>, now: num
     case 'reminder-due':
     case 'wake-held':
       return entryRow(db, id)?.state !== 'held';
+    case 'plan-held': {
+      // Of a long-living session (src/server/long/keeper.ts): it waits for something else, or goes on.
+      if (id.startsWith('long:')) {
+        const memory = db
+          .select({ state: t.longMemories.state, why: t.longMemories.stoppedWhy })
+          .from(t.longMemories)
+          .where(eq(t.longMemories.id, id.split(':')[1] ?? ''))
+          .get();
+        return memory?.state !== 'waiting' || memory.why !== 'plan-share';
+      }
+      // It ran, or was cancelled: it waits no longer.
+      const state = entryRow(db, id)?.state;
+      return state !== 'active' && state !== 'queued' && state !== 'held';
+    }
     case 'routine-proposed':
     case 'routine-paused':
     case 'routine-missed':
@@ -1235,6 +1264,8 @@ function isSettled(db: Db, row: Row, behind: () => ReadonlySet<string>, now: num
       return actsOf(db, row, now)?.length === 0;
     case 'routine-waiting':
       return runRow(db, id)?.outcome !== 'waiting';
+    case 'unanswered':
+      return answered(db, id);
     case 'plugin-update':
       return row.aboutId !== null && !behind().has(row.aboutId);
     default:
@@ -1276,6 +1307,21 @@ export function settleInbox(
 
 // --------------------------------------------------------------------- sweep
 
+/** Nor do they stay among those whose prompts wait however long (`declineExcept`, hosted ids). */
+function forgetLeftWaiting(db: Db): void {
+  const left = getSettings(db).declineExcept ?? [];
+  if (left.length === 0) return;
+  const there = db
+    .select({ id: t.hostedSessions.id })
+    .from(t.hostedSessions)
+    .where(inArray(t.hostedSessions.id, left))
+    .all()
+    .map((r) => r.id);
+  if (there.length < left.length) {
+    setSettings(db, { declineExcept: left.filter((id) => there.includes(id)) });
+  }
+}
+
 /** Sessions the store no longer has leave the muted ones: nothing can be raised about them. */
 function forgetMutedSessions(db: Db): void {
   const muted = getSettings(db).inboxMutedSessions ?? [];
@@ -1301,6 +1347,7 @@ export function sweepInbox(db: Db, now = Date.now()): number {
   const days = getSettings(db).inboxKeepDays ?? 30;
   return atomic(db, () => {
     forgetMutedSessions(db);
+    forgetLeftWaiting(db);
     db.delete(t.notificationRaises)
       .where(lt(t.notificationRaises.at, now - RATE_WINDOW_MS))
       .run();

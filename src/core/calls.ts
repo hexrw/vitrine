@@ -892,6 +892,45 @@ export function sessionNow(
   };
 }
 
+/** What a session did and what still runs for it, for the clock that has it go on by itself. */
+export interface SessionDoings {
+  /** Its own calls, oldest first, as far back as the reader keeps them. */
+  calls: { name: string; target: string | null; at: number | null; failed: boolean }[];
+  background: SessionState['background'];
+  /** Claude Code's own goal is active. */
+  goal: boolean;
+  /** The permission mode it is in, as the transcript last said. */
+  mode: string | null;
+  /** When a prompt it scheduled in Claude Code comes next. */
+  nextAt: number | null;
+}
+
+export function sessionDoings(
+  sessionId: string,
+  locate: () => string | null,
+  live: { running: boolean; waitingFor?: string | null; cwd?: string | null },
+): SessionDoings | null {
+  const state = stateOf(sessionId, locate, 700);
+  if (!state) return null;
+  const view = stateView(state, live.running, live.waitingFor ?? null, live.cwd ?? null);
+  const marks = marksOf(view);
+  return {
+    calls: [...state.calls.values()]
+      .filter((c) => c.agent === null)
+      .map((c) => ({
+        name: c.name,
+        target: c.target,
+        at: c.at,
+        failed: endOf(state, c, live.running).state === 'failed',
+      }))
+      .sort((a, b) => (a.at ?? 0) - (b.at ?? 0)),
+    background: view.background,
+    goal: marks.goal !== null,
+    mode: view.modes.permission,
+    nextAt: marks.nextAt,
+  };
+}
+
 export class CallImageError extends Error {}
 
 /**

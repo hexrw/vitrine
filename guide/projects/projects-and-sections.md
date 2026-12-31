@@ -27,4 +27,4 @@ Each section has **Edit**, **Move up**, **Move down**, **Turn off** (sessions ar
 
 The instructions steer the project's sessions, so they change only on the project's page, or through a card the helper proposes and you apply. They are kept in Vitrine's data folder, never in the repository.
 
-Related: [Tickets and connections](tickets-and-connections.md).
+Related: [See which worktrees can go](worktrees.md), [Tickets and connections](tickets-and-connections.md).

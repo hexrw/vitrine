@@ -16,6 +16,7 @@ import {
   FoldVertical,
   MessagesSquare,
   ShieldCheck,
+  ShieldX,
 } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { imageUrl, useSessionCalls } from '@/api/calls';
@@ -36,7 +37,7 @@ import {
   shortUrl,
   took,
 } from '@/lib/activity';
-import { acceptedEntries, switchEntries } from '@/lib/auto-accept';
+import { acceptedEntries, refusalEntries, switchEntries } from '@/lib/auto-accept';
 import { isHttpUrl } from '@/lib/files';
 import { formatClock } from '@/lib/format';
 import { CALL_STATE, COMPACT, PANEL, SENT } from '@/lib/glossary-activity';
@@ -249,6 +250,8 @@ function CompactRow({ entry }: { entry: CompactEntry }) {
             <MessagesSquare className="size-3.5 text-muted-foreground" />
           ) : entry.kind === 'system' ? (
             <AppWindow className="size-3.5 text-muted-foreground" />
+          ) : entry.kind === 'refused' ? (
+            <ShieldX className="size-3.5 text-muted-foreground" />
           ) : entry.kind === 'accepted' || entry.kind === 'switch' ? (
             <ShieldCheck
               className={cn(
@@ -517,6 +520,7 @@ export default function ActivityPanel({
             ...compactEntries(sessionId, held?.selfCompact),
             ...acceptedEntries(held?.autoAccepts),
             ...switchEntries(held?.autoAcceptSwitches),
+            ...refusalEntries(held?.refusals),
             ...masterEntries(held?.masterActions),
             ...sentEntries(held?.sends),
             ...systemEntries(asked),

@@ -34,6 +34,7 @@ export const LIVE_KEYS = [
   'inbox',
   'chat-requests',
   'slot',
+  'machine-load',
   'suggestions',
   'computers',
   'system',
@@ -48,7 +49,10 @@ export const LIVE_KEYS = [
  * computer, and has a signal of its own (`only: ['computers']`).
  */
 const unnamedOnly = ([kind, id]: readonly unknown[]): boolean =>
-  kind === 'slot' || kind === 'computers' || (kind === 'settings' && id === undefined);
+  kind === 'slot' ||
+  kind === 'machine-load' ||
+  kind === 'computers' ||
+  (kind === 'settings' && id === undefined);
 
 /**
  * The small answers a person waits for: the hosted sessions' list, whose statuses (busy, waiting,

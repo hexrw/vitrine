@@ -1,0 +1,75 @@
+// The test files a repository itself says are heavy: `.vitrine/heavy-tests.txt`, one path from the
+// repository's root a line, `#` starting a comment. A test runner's command names a file, not what
+// the file starts, so the heavy slot's hook cannot tell `bun test tests/server.test.ts` from a unit
+// test by its text (docs/slot.md, "A repository's own heavy tests").
+//
+// Read by the hook, only for a command that runs tests: the list is looked for from the command's
+// folder up to the repository's root, and read once. The list holds paths and never patterns, so a
+// repository cannot make the hook slow or have it do anything.
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join, relative, resolve } from 'node:path';
+
+export const HEAVY_TESTS = '.vitrine/heavy-tests.txt';
+const MAX_BYTES = 256 * 1024;
+
+/** A command that runs tests, as `normalisations` leaves it (slot-config.ts). */
+const RUNNER =
+  /^(?:(?:npm|pnpm|yarn|bun|deno|node) (?:run )?(?:--)?test(?::\S+)?|vitest(?: run)?|jest|mocha|pytest|python3? -m pytest)(?= |$)/;
+
+/** Runners' options whose value is the next word, which is no file. */
+const VALUED = new Set(
+  (
+    '-t --test-name-pattern --testNamePattern --timeout --testTimeout --rerun-each --retry --seed ' +
+    '--reporter --reporter-outfile --coverage-reporter --coverage-dir --max-concurrency ' +
+    '--maxWorkers --preload -r --require --env-file --config -c --project -k -m -g --grep'
+  ).split(' '),
+);
+
+/** The list that holds for `dir`: absolute paths; null when its repository has none. */
+function listFor(dir: string): string[] | null {
+  for (let at = dir; ; at = dirname(at)) {
+    const path = join(at, HEAVY_TESTS);
+    if (existsSync(path)) {
+      if (statSync(path).size > MAX_BYTES) return null;
+      const lines = readFileSync(path, 'utf8').split('\n');
+      return lines
+        .map((line) => line.trim())
+        .filter((line) => line && !line.startsWith('#'))
+        .map((line) => resolve(at, line));
+    }
+    if (existsSync(join(at, '.git')) || dirname(at) === at) return null;
+  }
+}
+
+/**
+ * Whether a simple command, run in `dir`, runs a test file its repository lists as heavy: one it
+ * names, one its filter or folder takes in (`bun test gate`, `bun test tests`, `tests/link-*`), or
+ * any below `dir` when it names none.
+ */
+export function runsHeavyTest(command: string, dir: string): boolean {
+  const runner = RUNNER.exec(command)?.[0];
+  if (runner === undefined) return false;
+  const heavy = listFor(dir);
+  if (!heavy?.length) return false;
+  const named: string[] = [];
+  const words = command.slice(runner.length).split(' ').filter(Boolean);
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i] ?? '';
+    if (VALUED.has(word)) i++;
+    else if (!word.startsWith('-')) named.push(word.replace(/[*?[{].*$/, '').replace(/^\.\//, ''));
+  }
+  return heavy.some((path) => {
+    const from = relative(dir, path);
+    if (named.length === 0) return !from.startsWith('..');
+    return named.some((name) => from.includes(name) || path.startsWith(resolve(dir, name)));
+  });
+}
+
+/** The folder a `cd` leads to from `dir`; null when the line does not say (`cd "$X"`, `cd -`). */
+export function folderAfter(dir: string | null, target: string | undefined): string | null {
+  if (target === undefined) return homedir();
+  if (target === '-' || /[$`]/.test(target)) return null;
+  const path = target.replace(/^~(?=\/|$)/, homedir());
+  return path.startsWith('/') ? resolve(path) : dir && resolve(dir, path);
+}

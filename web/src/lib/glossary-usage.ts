@@ -164,6 +164,10 @@ export const USAGE = {
       none: 'Claude Code reports no limits for this plan.',
       off: 'Reading plan limits is turned off in Settings, Usage.',
     },
+    /** The mark on a window's bar. */
+    even: (pct: number) => `an even use would stand at ${pct}%`,
+    held: (until: string | null) =>
+      `Routines, wake-ups and sessions that other sessions start wait ${until ? `until ${until}` : 'until the plan has room'}, so that the rest stays yours. How much is in Settings, Scheduling.`,
     summary: (label: string, pct: number) => `Your plan: ${label} at ${pct}%`,
     accounts: {
       active: 'active',
