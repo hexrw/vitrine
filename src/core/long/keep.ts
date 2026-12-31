@@ -19,6 +19,7 @@ import {
 import { usedNow } from '../../shared/plan-accounts.ts';
 import type { LongItem, LongWord, PlanLimits } from '../../shared/types.ts';
 import { likeness, wordsOf } from '../likeness.ts';
+import { type LookFacts, type LookWhy, lookDue } from './look-due.ts';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -186,6 +187,8 @@ export interface KeepFacts {
   failing: boolean;
   repeating: boolean;
   left: Left;
+  /** What was recorded since it last looked back (look.ts). */
+  look: LookFacts;
   /** When its steps last changed. */
   queueAt: number;
 }
@@ -198,6 +201,7 @@ export type KeepVerdict =
   | { do: 'go' }
   | { do: 'compact' }
   | { do: 'check-in' }
+  | { do: 'look'; why: LookWhy }
   | { do: 'nudge' };
 
 /** The week's pace counts as back this far under the line, so that it does not stop and go. */
@@ -263,6 +267,25 @@ export function heldBack(f: KeepFacts): KeepWhy | null {
   return null;
 }
 
+/** A wake-up this near comes first: two prompts would meet. */
+const WAKE_NEAR_MS = 10 * 60_000;
+/** Stopped for one of these, it still looks back once: that is what it has to learn from. */
+const LEARNS_FROM: readonly string[] = ['no-progress', 'failure', 'compaction'] satisfies StopWhy[];
+
+/**
+ * Why it looks back now, or null: one is due and the moment is good. Its turn is over, nothing runs in
+ * the background, and its conversation is still in the prompt cache; else it waits for the end of a
+ * turn that runs anyway.
+ */
+function looksBack(f: KeepFacts): LookWhy | null {
+  const { session: s, look } = f;
+  if (!s.running || s.status !== 'idle' || !look.warm || f.error || f.background > 0) return null;
+  if (s.wakeAt !== null && s.wakeAt - f.now < WAKE_NEAR_MS) return null;
+  if (f.now - Math.max(f.endedAt ?? f.now, f.promptedAt) < NUDGE_AFTER_MS) return null;
+  if (heldBack(f) || overBudget(f) || overPace(f)) return null;
+  return lookDue(look, f.now, f.left.kind === 'none');
+}
+
 /** What a tick does for one long-living session: the first of these that holds. */
 export function decideKeep(f: KeepFacts): KeepVerdict {
   const nothing = (why: KeepWhy): KeepVerdict => ({ do: 'nothing', why });
@@ -273,7 +296,11 @@ export function decideKeep(f: KeepFacts): KeepVerdict {
   if (s.elsewhere) return nothing('elsewhere');
   if (f.pausedAll) return nothing('paused-all');
   if (f.was.word === 'paused') return nothing('paused');
-  if (f.was.word === 'stopped') return stopOver(f) ? { do: 'go' } : nothing('stopped');
+  if (f.was.word === 'stopped') {
+    if (stopOver(f)) return { do: 'go' };
+    const why = LEARNS_FROM.includes(f.was.why ?? '') ? looksBack(f) : null;
+    return why ? { do: 'look', why } : nothing('stopped');
+  }
   if (s.running && s.status === 'busy') return nothing('working');
   if (s.running && s.status === 'waiting') return nothing('dialog');
   if (s.running && s.status === null) return nothing('starting');
@@ -293,6 +320,8 @@ export function decideKeep(f: KeepFacts): KeepVerdict {
   if (f.compaction === 'failed') return { do: 'stop', why: 'compaction' };
   if (f.compaction === 'under-way') return wait('compacting');
   if (f.compaction === 'again') return { do: 'compact' };
+  const look = looksBack(f);
+  if (look) return { do: 'look', why: look };
 
   // Looked at three times in a row without anything done, it holds nothing back any more.
   if (f.background > 0 && nudges.checkIns < CHECK_INS_IN_ROW) {
@@ -324,6 +353,8 @@ export function wordAfter(
   v: KeepVerdict,
 ): { word: LongWord; why: string | null } | null {
   if (v.do === 'stop') return { word: 'stopped', why: v.why };
+  // It changes nothing of how the session stands: one that is stopped stays so.
+  if (v.do === 'look') return null;
   if (v.do !== 'nothing' && v.do !== 'wait') return { word: 'going', why: null };
   if (f.was.word === 'paused' || f.was.word === 'stopped') return null;
   // The owner is about to leave it, and there is work: it goes on after they did.

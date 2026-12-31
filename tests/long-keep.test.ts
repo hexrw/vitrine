@@ -19,6 +19,7 @@ import {
   wordAfter,
   workLeft,
 } from '../src/core/long/keep.ts';
+import { lookDue, NO_LOOK } from '../src/core/long/look-due.ts';
 import { CONTINUE_PROMPT } from '../src/daemon/restart.ts';
 import { ownerTyped } from '../src/hooks/improve.ts';
 import { isQuiet, quietHours } from '../src/shared/long-keep.ts';
@@ -44,14 +45,15 @@ const step = (n: number, more: Partial<LongItem> = {}): LongItem => ({
   ...more,
 });
 
-type Change = Omit<Partial<KeepFacts>, 'session' | 'nudges' | 'spend'> & {
+type Change = Omit<Partial<KeepFacts>, 'session' | 'nudges' | 'spend' | 'look'> & {
+  look?: Partial<KeepFacts['look']>;
   session?: Partial<KeepFacts['session']>;
   nudges?: Partial<KeepFacts['nudges']>;
   spend?: Partial<KeepFacts['spend']>;
 };
 
 /** A session whose turn ended five minutes ago with a step left and nothing in the way. */
-function facts({ session, nudges, spend, ...more }: Change = {}): KeepFacts {
+function facts({ session, nudges, spend, look, ...more }: Change = {}): KeepFacts {
   return {
     now: NOW,
     settled: true,
@@ -97,6 +99,7 @@ function facts({ session, nudges, spend, ...more }: Change = {}): KeepFacts {
     failing: false,
     repeating: false,
     left: { kind: 'next', item: step(1), more: 0 },
+    look: { ...NO_LOOK, ...look },
     queueAt: NOW - HOUR,
     ...more,
   };
@@ -485,5 +488,74 @@ describe('what it says', () => {
       );
       expect(ownerTyped(text, null)).toBe(false);
     }
+  });
+});
+
+describe('looking back', () => {
+  // The day's last one was at 23:00, an hour after its end.
+  const DUE = { news: ['correction'], warm: true, lastAt: NOW - 4 * HOUR } as const;
+  rows([
+    ['the owner corrected it, before the next step', { look: DUE }, 'look: event'],
+    [
+      'with nothing left, over what is worth none of its own',
+      { left: NONE, look: { ...DUE, news: ['idle-nudge'] } },
+      'look: nothing-left',
+    ],
+    ['the same with a step left: the step', { look: { ...DUE, news: ['idle-nudge'] } }, 'nudge'],
+    ['before it stops for its owner', { left: OWNER, look: DUE }, 'look: event'],
+    ['nothing was recorded', { left: NONE, look: { warm: true } }, 'wait: nothing-left'],
+    // The moment is not good: what else there is to do goes on.
+    ['its conversation left the cache', { look: { ...DUE, warm: false } }, 'nudge'],
+    ['asleep', { session: { running: false, status: null }, look: DUE }, 'nudge'],
+    ['work of its own runs', { background: 1, look: DUE }, 'wait: background'],
+    ['cut off by the computer’s sleep', { error: 'cut', look: DUE }, 'nudge'],
+    ['the owner is there', { ownerAt: NOW - MIN, look: DUE }, 'wait: owner-here'],
+    ['quiet hours', { quiet: true, look: DUE }, 'wait: quiet'],
+    ['its budget is used', { spend: { usd: 40 }, look: DUE }, 'stop: budget'],
+    [
+      'its budget is used and nothing is left',
+      { left: NONE, spend: { usd: 40 }, look: DUE },
+      'wait: nothing-left',
+    ],
+    ['right after its turn', { endedAt: NOW - MIN, look: DUE }, 'wait: just-ended'],
+    ['a wake-up is about to come', { session: { wakeAt: NOW + MIN }, look: DUE }, 'wait: wake-up'],
+    ['a wake-up comes in an hour', { session: { wakeAt: NOW + HOUR }, look: DUE }, 'look: event'],
+    ['less than three hours after the last', { look: { ...DUE, lastAt: NOW - 2 * HOUR } }, 'nudge'],
+    ['the fifth in a day', { look: { ...DUE, today: 4 } }, 'nudge'],
+    [
+      'stopped because nothing came of its turns',
+      { was: { word: 'stopped', why: 'no-progress', at: NOW - 10 * MIN }, look: DUE },
+      'look: event',
+    ],
+    [
+      'stopped for its budget',
+      {
+        was: { word: 'stopped', why: 'budget', at: NOW - 10 * MIN },
+        spend: { usd: 40 },
+        look: DUE,
+      },
+      'nothing: stopped',
+    ],
+    ['paused', { was: { word: 'paused', why: 'paused', at: NOW }, look: DUE }, 'nothing: paused'],
+  ]);
+
+  test('it changes nothing of how the session stands', () => {
+    expect(wordAfter(facts({ look: DUE }), { do: 'look', why: 'event' })).toBeNull();
+  });
+
+  const at = (hour: number, minute = 0) => new Date(2026, 2, 2, hour, minute).getTime();
+  const due = (hour: number, look: Partial<KeepFacts['look']>) =>
+    lookDue({ ...NO_LOOK, news: ['idle-nudge'], warm: true, ...look }, at(hour), false);
+
+  test('the day’s last one is due from 22:00, or the next morning, once and over something', () => {
+    expect(due(21, {})).toBeNull();
+    expect(due(22, {})).toBe('day');
+    expect(due(9, {})).toBe('day');
+    expect(due(11, {})).toBeNull();
+    expect(due(23, { lastAt: at(18) })).toBe('day');
+    expect(due(9, { lastAt: at(0) })).toBeNull();
+    expect(due(22, { news: [] })).toBeNull();
+    // An hour before the day ended is too near.
+    expect(due(22, { lastAt: at(21) })).toBeNull();
   });
 });

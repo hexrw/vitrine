@@ -19,6 +19,7 @@ import {
 } from '../src/core/hosted.ts';
 import { settleInbox } from '../src/core/inbox.ts';
 import { writeLoad } from '../src/core/load-file.ts';
+import { noteCorrection } from '../src/core/long/facts.ts';
 import {
   addEvent,
   eventData,
@@ -29,7 +30,7 @@ import {
 } from '../src/core/long/keep-store.ts';
 import { getMemory, type MemoryRow, makeLong } from '../src/core/long/memory.ts';
 import { addItem } from '../src/core/long/queue.ts';
-import { createRecord } from '../src/core/records.ts';
+import { createRecord, updateRecord } from '../src/core/records.ts';
 import { MINUTE } from '../src/core/schedule.ts';
 import { createWake, getSchedule } from '../src/core/schedule-store.ts';
 import { hostedSessions } from '../src/core/schema.ts';
@@ -243,7 +244,7 @@ beforeEach(() => {
     `DELETE FROM schedule_runs; DELETE FROM schedules; DELETE FROM clock_gaps;
      DELETE FROM hosted_sessions; DELETE FROM notifications; DELETE FROM settings;
      DELETE FROM long_memories; DELETE FROM long_queue; DELETE FROM long_events;
-     DELETE FROM compact_requests;`,
+     DELETE FROM compact_requests; DELETE FROM work_records;`,
   );
   rmSync(STATE, { force: true });
   daemon = new FakeDaemon();
@@ -681,5 +682,110 @@ describe('a compaction that was given up', () => {
     for (let i = 0; i < 3; i++) asked(s, 'failed');
     await pass(MINUTE);
     expect([stands(s), compactions]).toEqual([['stopped', 'compaction'], []]);
+  });
+});
+
+describe('looking back', () => {
+  /** Its conversation is in the one-hour prompt cache as of `clock.now`. */
+  const warm = (s: Session) =>
+    transcriptOf(s.sid, clock.now, {
+      message: {
+        role: 'assistant',
+        model: 'claude-opus-4-8',
+        stop_reason: 'end_turn',
+        content: [{ type: 'text', text: '.' }],
+        usage: {
+          input_tokens: 5,
+          cache_read_input_tokens: 90_000,
+          cache_creation_input_tokens: 400,
+          cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 400 },
+          output_tokens: 20,
+        },
+      },
+    });
+  const looks = (s: Session) => eventsOf(db, s.memory.id, ['look-back']);
+  /** After noon, so that the day's own look back is out of the way. */
+  const noon = () => {
+    clock.now = T0 + 10 * HOUR;
+    work = clockwork();
+  };
+
+  test('is asked for once after a correction, before the next step, and named by what was recorded', async () => {
+    noon();
+    const s = session();
+    noteCorrection(db, s.memory.id, 'no, never two at once', clock.now - MINUTE);
+    warm(s);
+    await pass(2 * MINUTE);
+    daemon.status.set(s.row.id, 'busy');
+    await pass(3 * MINUTE);
+    expect(texts(s)).toHaveLength(1);
+    expect(texts(s)[0]).toStartWith(
+      '[Vitrine · long-living · look back] Not a message from the owner',
+    );
+    expect(texts(s)[0]).toContain('the owner corrected you: "no, never two at once"');
+    expect(looks(s).map((e) => [e.why, eventData(e).from, eventData(e).upTo])).toEqual([
+      ['event', 0, 1],
+    ]);
+    // Its turn ends without the command: written down, and the step comes next, not the question again.
+    daemon.status.set(s.row.id, 'idle');
+    ends(s);
+    warm(s);
+    await pass(8 * MINUTE);
+    expect(looks(s).map((e) => eventData(e).answer)).toEqual(['nothing']);
+    expect(texts(s)).toHaveLength(2);
+    expect(texts(s)[1]).toContain('Next: n1');
+  });
+
+  test('waits while the conversation is out of the cache: the step goes first', async () => {
+    noon();
+    const s = session();
+    noteCorrection(db, s.memory.id, 'no, never two at once', clock.now - MINUTE);
+    await pass(5 * MINUTE);
+    expect(looks(s)).toHaveLength(0);
+    expect(texts(s)[0]).toContain('Next: n1');
+  });
+
+  test('passes the shared gate: held for the plan, nothing is typed', async () => {
+    noon();
+    const s = session([]);
+    noteCorrection(db, s.memory.id, 'no, never two at once', clock.now - MINUTE);
+    warm(s);
+    loaded(Date.now());
+    await pass(5 * MINUTE);
+    expect(texts(s)).toHaveLength(0);
+    loaded(null);
+    await pass(2 * MINUTE);
+    expect(texts(s)).toHaveLength(1);
+  });
+
+  test('a helper that was lost and a check that failed are gathered at the turn’s end', async () => {
+    noon();
+    const s = session();
+    const check = createRecord(
+      db,
+      s.sid,
+      { kind: 'verification', text: 'Checkout total', method: 'test', state: 'passed' },
+      'agent',
+      { now: clock.now - 3 * MINUTE },
+    );
+    updateRecord(db, check?.id ?? '', { state: 'failed' }, 'agent', {
+      now: clock.now - 2 * MINUTE,
+    });
+    doings.set(s.sid, {
+      ...NOTHING,
+      background: [
+        {
+          id: 'b1',
+          kind: 'subagent',
+          label: 'Reads the logs',
+          state: 'failed',
+          startedAt: clock.now - HOUR,
+        } as never,
+      ],
+    });
+    warm(s);
+    await pass(5 * MINUTE);
+    expect(texts(s)[0]).toContain('check v1 failed after it had passed: Checkout total');
+    expect(texts(s)[0]).toContain('a helper ended without finishing: Reads the logs');
   });
 });

@@ -33,7 +33,7 @@ import {
   noteFailure,
   optionsOf,
 } from './keep-store.ts';
-import { againLesson } from './lessons.ts';
+import { againLesson, proofOf } from './lessons.ts';
 import type { MemoryRow } from './memory.ts';
 
 const HOUR = 3_600_000;
@@ -268,6 +268,7 @@ function carded(db: Db, records: readonly WorkRecord[], since: number): [FactKin
     .filter((r) => r.kind === 'verification' || r.kind === 'criterion')
     .flatMap((r) =>
       (listVersions(db, r.id) ?? [])
+        .map(({ n, at, record }) => ({ n, at, state: record.state, text: record.text }))
         .toSorted((a, b) => a.n - b.n)
         .map((v, i, all) => ({ r, v, before: all[i - 1]?.state ?? null })),
     )
@@ -492,15 +493,6 @@ export function gatherFacts(
 
 type Lesson = typeof t.longLessons.$inferSelect;
 
-const refsOf = (json: string): string[] => {
-  try {
-    const list: unknown = JSON.parse(json);
-    return Array.isArray(list) ? list.filter((p): p is string => typeof p === 'string') : [];
-  } catch {
-    return [];
-  }
-};
-
 /** An event is a lesson's from this much of its words. */
 export const COVERS_FROM = 0.5;
 
@@ -511,7 +503,7 @@ export interface Known {
 }
 
 export function knownBy(lesson: Lesson, facts: readonly Fact[]): Known {
-  const proof = refsOf(lesson.proof);
+  const proof = proofOf(lesson.proof);
   return {
     moment: lesson.moment,
     texts: [
@@ -666,7 +658,7 @@ const HELPED_FROM_MS = 3 * DAY;
  */
 export function helpedOf(lesson: Lesson, facts: readonly Fact[], now: number): LongHelped {
   const known = knownBy(lesson, facts);
-  const own = refsOf(lesson.proof);
+  const own = proofOf(lesson.proof);
   const about = facts.filter(
     (f) =>
       !NO_REPEAT.includes(f.kind) &&

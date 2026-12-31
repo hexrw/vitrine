@@ -58,7 +58,8 @@ const factsOf = (row: Row): LessonFacts => ({
   cameAt: row.cameAt,
 });
 
-function proofOf(json: string): string[] {
+/** The refs that show a lesson, as they are kept. */
+export function proofOf(json: string): string[] {
   try {
     const list: unknown = JSON.parse(json);
     return Array.isArray(list) ? list.filter((p): p is string => typeof p === 'string') : [];

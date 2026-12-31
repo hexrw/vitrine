@@ -35,6 +35,7 @@ import { withBoardFacts } from '../../core/hosted-rows.ts';
 import { raiseNotification } from '../../core/inbox.ts';
 import { locateTranscript } from '../../core/indexer.ts';
 import { markSlept } from '../../core/lifecycle.ts';
+import { addFact, countMoments, gatherFacts, raiseCovered } from '../../core/long/facts.ts';
 import {
   checkInText,
   decideKeep,
@@ -70,6 +71,8 @@ import {
   setWord,
   wordOf,
 } from '../../core/long/keep-store.ts';
+import { closeLook, looksOf, lookText, newsOf, startLook } from '../../core/long/look.ts';
+import { type LookWhy, NO_LOOK } from '../../core/long/look-due.ts';
 import { getMemory, type MemoryRow, statesOf } from '../../core/long/memory.ts';
 import { openItems, provenSince, queueChangedAt } from '../../core/long/queue.ts';
 import { asksNothing, stopTitle, stopWords } from '../../core/long/stop-words.ts';
@@ -98,6 +101,7 @@ import {
   SAME_REPLIES,
   type StopWhy,
 } from '../../shared/long-keep.ts';
+import { STOP_WORDS } from '../../shared/long-words.ts';
 import { clockText } from '../../shared/time-format.ts';
 import type { HostedSession, PlanLimits, PowerSource } from '../../shared/types.ts';
 import { resetClock } from '../limits.ts';
@@ -118,10 +122,14 @@ export interface NudgeHeld {
  * null. First the session's own reasons, then the one gate of whatever starts with nobody there; a
  * reason that is not this session's alone belongs in that one.
  */
-export function mayNudge(facts: KeepFacts, plan: PlanAsk): NudgeHeld | null {
+export function mayNudge(
+  facts: KeepFacts,
+  plan: PlanAsk,
+  kind: 'nudge' | 'look-back' = 'nudge',
+): NudgeHeld | null {
   const why = heldBack(facts);
   if (why) return { why, hold: null };
-  const hold = mayStartByItself('nudge', facts.now, plan);
+  const hold = mayStartByItself(kind, facts.now, plan);
   return hold && { why: hold.why, hold };
 }
 
@@ -192,6 +200,8 @@ function runCompaction(request: CompactRequest, cwd: string): void {
   child.unref();
 }
 
+/** What its owner says on the card between two turns is read this often. */
+const GATHER_EVERY_MS = 10 * MINUTE;
 /** A failed compaction is asked for again while its handoff is younger than this. */
 const HANDOFF_FRESH_MS = 12 * HOUR;
 /** A request whose process is gone, or never came, is over after this. */
@@ -238,6 +248,8 @@ export class LongKeeper {
   readonly #ends = new Map<string, { stamp: string; end: TurnEnd }>();
   /** Whether the guard is in place, as of this tick. */
   #holds = false;
+  /** For which turn's end each session's events were gathered last. */
+  readonly #gathered = new Map<string, string>();
   /** Prompts being typed now, by memory. */
   readonly #inflight = new Map<string, Promise<void>>();
 
@@ -484,6 +496,7 @@ export class LongKeeper {
       failing: false,
       repeating: false,
       left: this.#left(memory, now),
+      look: NO_LOOK,
       queueAt: queueChangedAt(db, memory.id),
     };
     const seen: Seen = { memory, row, view, sessionId, hostedIds, end, facts };
@@ -542,6 +555,13 @@ export class LongKeeper {
     const today = startOfDay(now);
     const typed = eventsOf(db, memory.id, ['nudge', 'check-in'], { since: Math.min(from, today) });
     this.#judge(memory, typed, doings, f);
+    try {
+      this.#gather(seen, doings);
+      f.look = this.#lookFacts(seen);
+    } catch (error) {
+      // It costs the look back, never the going on.
+      console.error(`vitrine: the look back of ${sessionId}:`, error);
+    }
     const own = typed.filter((e) => e.at >= from);
     const trailing = (is: (e: EventRow) => boolean) => {
       let n = 0;
@@ -567,6 +587,49 @@ export class LongKeeper {
       ),
       SAME_REPLIES,
     );
+  }
+
+  /**
+   * Writes down what the last turn left to learn from (facts.ts), once a turn, and every ten minutes
+   * for what its owner says on the card meanwhile; then counts the lessons it speaks of.
+   */
+  #gather({ memory, facts: f, sessionId, row }: Seen, doings: SessionDoings | null): void {
+    if (f.endedAt === null || f.session.status === 'busy') return;
+    const stamp = `${sessionId}:${f.endedAt}:${Math.floor(f.now / GATHER_EVERY_MS)}`;
+    if (this.#gathered.get(memory.id) === stamp) return;
+    this.#gathered.set(memory.id, stamp);
+    closeLook(this.#db, memory.id, f.endedAt);
+    const lost = this.#ended(doings, row);
+    gatherFacts(this.#db, memory, { doings, lost, now: f.now });
+    raiseCovered(this.#db, memory);
+    countMoments(this.#db, memory, doings);
+  }
+
+  #lookFacts(seen: Seen): KeepFacts['look'] {
+    const { memory, facts: f } = seen;
+    const news = newsOf(this.#db, memory.id).map((fact) => fact.kind);
+    if (news.length === 0) return NO_LOOK;
+    const today = startOfDay(f.now);
+    // One that could not be typed is tried again later, not on the next tick.
+    const [last] = eventsOf(this.#db, memory.id, ['look-back'], { last: 1 });
+    return {
+      news,
+      lastAt: last?.at ?? null,
+      today: looksOf(this.#db, memory.id, today).length,
+      warm: this.#warm(seen),
+    };
+  }
+
+  /** Whether its conversation is still in the prompt cache. */
+  #warm({ sessionId, row, facts: f }: Seen): boolean {
+    const cache = transcriptCache(this.#transcript(sessionId, row.cwd));
+    return cacheNow({
+      now: f.now,
+      refreshedAt: cache?.refreshedAt ?? null,
+      lifetimeMs: cache?.lifetimeMs ?? null,
+      tokens: null,
+      model: null,
+    }).warm;
   }
 
   /** Notes with each prompt whose turn has ended whether work followed it. */
@@ -680,9 +743,15 @@ export class LongKeeper {
     const verdict = decideKeep(f);
     const word = wordAfter(f, verdict);
     // Nothing is typed on the way of a session that starts another: one prompt a tick for all.
-    const types = verdict.do === 'nudge' || verdict.do === 'check-in' || verdict.do === 'compact';
+    const types = ['nudge', 'check-in', 'compact', 'look'].includes(verdict.do);
     if (types && typed) return { changed: false, typed: false };
-    const held = types ? mayNudge(f, this.#plan) : null;
+    const look = verdict.do === 'look';
+    const held = types ? mayNudge(f, this.#plan, look ? 'look-back' : 'nudge') : null;
+    if (held && look) {
+      // It waits; what else there is to do for the session is decided without it.
+      f.look = NO_LOOK;
+      return this.#act(seen, now, typed);
+    }
     if (held) {
       const changed = setWord(db, memory, 'waiting', held.why, now);
       if (held.hold) this.#tellHeld(seen, held.hold, changed, now);
@@ -703,6 +772,10 @@ export class LongKeeper {
     if (verdict.do === 'compact') {
       changed = this.#compactAgain(seen, now) || changed;
       return { changed, typed: true };
+    }
+    if (verdict.do === 'look') {
+      const did = this.#lookBack(seen, verdict.why, now);
+      return { changed: did || changed, typed: did };
     }
     if (verdict.do === 'nudge' || verdict.do === 'check-in') {
       const lost = this.#lost(seen);
@@ -765,7 +838,40 @@ export class LongKeeper {
     endRuns(this.#db, run.hostedId ?? row.id, now, 'owner', this.#total(sessionId));
   }
 
-  /** Those of its helpers that ended without finishing, once each. */
+  /** Asks for a look back on all that was recorded since the last one. */
+  #lookBack(seen: Seen, why: LookWhy, now: number): boolean {
+    const db = this.#db;
+    const { memory } = seen;
+    const facts = newsOf(db, memory.id);
+    if (facts.length === 0) return false;
+    const since = looksOf(db, memory.id, 0, 5).at(-1)?.row.at ?? memory.modeAt;
+    const text = lookText(db, memory.id, facts, { since, now });
+    return this.#type(
+      seen,
+      'look-back',
+      text,
+      now,
+      { item: null },
+      (run) => startLook(db, memory.id, why, facts, now, { run }).row,
+    );
+  }
+
+  /** Its helpers that ended without finishing. */
+  #ended(doings: SessionDoings | null, row: HostedRow): { id: string; label: string }[] {
+    // What ran in the process before this one ended with it.
+    const since = liveRecordOf(row, this.#live())?.startedAt ?? row.startedAt ?? 0;
+    return (doings?.background ?? [])
+      .filter((b) => b.kind === 'subagent' || b.kind === 'teammate' || b.kind === 'workflow')
+      .filter(
+        (b) =>
+          b.state === 'failed' ||
+          b.state === 'stopped' ||
+          (b.state === 'running' && b.startedAt !== null && b.startedAt < since),
+      )
+      .map((b) => ({ id: b.id, label: b.label.slice(0, 80) }));
+  }
+
+  /** Those it was not told of yet. */
   #lost({ sessionId, row, facts, memory }: Seen): { id: string; label: string }[] {
     const doings = this.#doings(sessionId, row.cwd, {
       running: facts.session.running,
@@ -777,18 +883,9 @@ export class LongKeeper {
         return Array.isArray(lost) ? lost : [];
       }),
     );
-    const since = liveRecordOf(row, this.#live())?.startedAt ?? row.startedAt ?? 0;
-    return (doings?.background ?? [])
-      .filter((b) => b.kind === 'subagent' || b.kind === 'teammate' || b.kind === 'workflow')
-      .filter(
-        (b) =>
-          b.state === 'failed' ||
-          b.state === 'stopped' ||
-          (b.state === 'running' && b.startedAt !== null && b.startedAt < since),
-      )
+    return this.#ended(doings, row)
       .filter((b) => !told.has(b.id))
-      .slice(0, 5)
-      .map((b) => ({ id: b.id, label: b.label.slice(0, 80) }));
+      .slice(0, 5);
   }
 
   async #notes(seen: Seen, now: number, lost: readonly { label: string }[]): Promise<NudgeNotes> {
@@ -835,10 +932,12 @@ export class LongKeeper {
   /** Types one of its prompts once its entry is claimed. False when it was typed before. */
   #type(
     seen: Seen,
-    kind: 'nudge' | 'check-in' | 'last-word',
+    kind: 'nudge' | 'check-in' | 'last-word' | 'look-back',
     text: string,
     now: number,
     about: { item: string | null; left?: string; lost?: string[] },
+    /** Writes its event in place of the usual one. */
+    note?: (run: string) => EventRow,
   ): boolean {
     const { memory, row, sessionId, facts: f } = seen;
     const db = this.#db;
@@ -874,11 +973,13 @@ export class LongKeeper {
     });
     if (!run) return false;
     const { item, left, lost = [] } = about;
-    const event = addEvent(db, memory.id, kind, {
-      at: now,
-      item,
-      data: { run: run.id, ...(left ? { left } : {}), ...(lost.length > 0 ? { lost } : {}) },
-    });
+    const event =
+      note?.(run.id) ??
+      addEvent(db, memory.id, kind, {
+        at: now,
+        item,
+        data: { run: run.id, ...(left ? { left } : {}), ...(lost.length > 0 ? { lost } : {}) },
+      });
     const typing = (async () => {
       try {
         await this.#daemon.prompt(row.id, text);
@@ -920,10 +1021,18 @@ export class LongKeeper {
 
   /** Told once in the Inbox. With its cache warm and work since its last handoff, it writes that first. */
   async #stop(seen: Seen, why: StopWhy, now: number): Promise<void> {
-    const { memory, row, sessionId, facts: f, end } = seen;
+    const { memory, sessionId, facts: f, end } = seen;
     const db = this.#db;
     const item = f.left.kind === 'owner' ? (f.left.items[0] ?? null) : null;
     addEvent(db, memory.id, 'stopped', { at: now, why, item: item?.ref ?? null });
+    // Of its own making: what it has to learn from.
+    if (why === 'no-progress' || why === 'failure' || why === 'compaction') {
+      addFact(db, memory.id, 'held-up', {
+        key: String(now),
+        at: now,
+        text: `Vitrine stopped you: ${STOP_WORDS[why]}`,
+      });
+    }
     const failed = eventsOf(db, memory.id, ['nudge', 'check-in'], { last: 1 })
       .map((e) => eventData(e).failed)
       .find((x): x is string => typeof x === 'string');
@@ -946,15 +1055,8 @@ export class LongKeeper {
     }
     if (!['owner', 'week', 'no-progress', 'failure'].includes(why)) return;
     const state = statesOf(db, memory.id, 1)[0]?.at ?? 0;
-    const cache = transcriptCache(this.#transcript(sessionId, row.cwd));
-    const { warm } = cacheNow({
-      now,
-      refreshedAt: cache?.refreshedAt ?? null,
-      lifetimeMs: cache?.lifetimeMs ?? null,
-      tokens: null,
-      model: null,
-    });
-    if (!f.session.running || end.error !== null || !warm || state >= (f.endedAt ?? 0)) return;
+    if (!f.session.running || end.error !== null || state >= (f.endedAt ?? 0)) return;
+    if (!this.#warm(seen)) return;
     if (mayNudge(f, this.#plan) === null)
       this.#type(seen, 'last-word', lastWordText(words), now, { item: null });
   }
