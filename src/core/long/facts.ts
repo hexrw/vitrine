@@ -34,7 +34,7 @@ import {
   optionsOf,
 } from './keep-store.ts';
 import { againLesson, proofOf } from './lessons.ts';
-import type { MemoryRow } from './memory.ts';
+import { isLong, type MemoryRow, memoryOf } from './memory.ts';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -59,6 +59,11 @@ export interface NewFact {
   at: number;
   /** In one line, as a look back shows it. */
   text: string;
+  /**
+   * What it is about, without Vitrine's own words around it, which every event of its kind shares;
+   * '' when it says nothing of that. Lessons are held against this.
+   */
+  about: string;
   /** The moment it belongs to, as a lesson names one (lessonMoment); null for none. */
   moment?: string | null;
   data?: Record<string, unknown>;
@@ -90,6 +95,7 @@ export function addFact(
       why: null,
       data: JSON.stringify({
         text: said(fact.text),
+        about: said(fact.about),
         ...(fact.moment ? { moment: fact.moment } : {}),
         ...fact.data,
       }),
@@ -112,6 +118,7 @@ export interface Fact {
   kind: EventKind;
   at: number;
   text: string;
+  about: string;
   moment: string | null;
   /** The lesson it was counted for; null: none covers it; undefined: not looked at yet. */
   raised: string | null | undefined;
@@ -125,6 +132,7 @@ export function toFact(row: EventRow): Fact {
     kind: row.kind as EventKind,
     at: row.at,
     text: typeof data.text === 'string' ? data.text : '',
+    about: typeof data.about === 'string' ? data.about : '',
     moment: typeof data.moment === 'string' ? data.moment : null,
     raised: data.raised === null || typeof data.raised === 'string' ? data.raised : undefined,
   };
@@ -169,6 +177,7 @@ export const noteCorrection = (db: Db, memoryId: string, prompt: string, now = D
     key: String(now),
     at: now,
     text: `the owner corrected you: ${quoted(said(prompt, 120))}`,
+    about: prompt,
   });
 
 /** What a command runs, without what only surrounds it: `cd x && bun test` is `bun`. */
@@ -194,18 +203,22 @@ export function failedCommand(db: Db, memoryId: string, command: string, now = D
     key: `${commandKey(command)}:${now}`,
     at: now,
     text: `one command failed ${FAILS} times: ${said(command, 110)}`,
+    about: command,
     moment: commandMoment(command),
   });
 }
 
-/** An ask was turned back because Vitrine has what it asks for (src/cli/ask-check.ts). */
-export const noteNeedless = (db: Db, memoryId: string, text: string, now = Date.now()) =>
-  addFact(db, memoryId, 'needless-question', {
+/** A session's ask was turned back because Vitrine has what it asks for (src/cli/ask-check.ts). */
+export function needlessAsk(db: Db, sessionId: string, text: string, now = Date.now()): void {
+  const memory = memoryOf(db, sessionId);
+  if (!memory || !isLong(memory)) return;
+  addFact(db, memory.id, 'needless-question', {
     key: `ask:${now}`,
     at: now,
     text: `you asked the owner for what Vitrine has: ${said(text, 110)}`,
-    moment: 'waiting',
+    about: text,
   });
+}
 
 // ------------------------------------------------------------------ from the store's rows
 
@@ -228,7 +241,10 @@ function decided(db: Db, sessionId: string, since: number): [FactKind, NewFact][
     .map((row): [FactKind, NewFact] => {
       const at = row.at ?? row.askedAt ?? since;
       if (row.outcome === 'interrupted') {
-        return ['interrupted', { key: row.key, at, text: 'the owner stopped your response' }];
+        return [
+          'interrupted',
+          { key: row.key, at, text: 'the owner stopped your response', about: '' },
+        ];
       }
       let feedback = '';
       try {
@@ -247,6 +263,7 @@ function decided(db: Db, sessionId: string, since: number): [FactKind, NewFact][
           key: row.key,
           at,
           text: `the owner refused ${what}${feedback ? `: ${quoted(said(feedback, 80))}` : ''}`,
+          about: `${row.text ?? ''} ${feedback}`,
           moment: row.tool === 'Bash' && row.text ? commandMoment(row.text) : null,
         },
       ];
@@ -295,9 +312,13 @@ function carded(db: Db, records: readonly WorkRecord[], since: number): [FactKin
                   key,
                   at: v.at,
                   text: `check ${ref} failed after ${earlier.ref === ref ? 'it' : earlier.ref} had passed: ${v.text}`,
+                  about: v.text,
                 },
               ]
-            : ['check-failed', { key, at: v.at, text: `check ${ref} failed: ${v.text}` }],
+            : [
+                'check-failed',
+                { key, at: v.at, text: `check ${ref} failed: ${v.text}`, about: v.text },
+              ],
         );
       }
     } else if (
@@ -308,7 +329,12 @@ function carded(db: Db, records: readonly WorkRecord[], since: number): [FactKin
     ) {
       found.push([
         'passed-wrong',
-        { key, at: v.at, text: `criterion ${ref} was met and is ${v.state} again: ${v.text}` },
+        {
+          key,
+          at: v.at,
+          text: `criterion ${ref} was met and is ${v.state} again: ${v.text}`,
+          about: v.text,
+        },
       ]);
     }
   }
@@ -325,6 +351,7 @@ function carded(db: Db, records: readonly WorkRecord[], since: number): [FactKin
         key: r.id,
         at,
         text: `the owner said it is not right: ${r.text}`,
+        about: r.text,
         // Of something that had passed: counted among what passed and was wrong too.
         data: { passed: passed.some((p) => p.at < at) },
       },
@@ -344,7 +371,7 @@ const withdrawn = (records: readonly WorkRecord[], since: number): [FactKind, Ne
         key: r.id,
         at: r.closedAt ?? since,
         text: `you took your question q${r.position} back: ${r.text}`,
-        moment: 'waiting',
+        about: r.text,
       },
     ]);
 
@@ -361,6 +388,7 @@ function compactions(db: Db, sessionId: string, since: number): [FactKind, NewFa
         key: r.id,
         at: r.at,
         text: `your compaction did not happen: ${r.reason ?? 'no reason kept'}`,
+        about: r.reason ?? '',
       },
     ]);
 }
@@ -381,7 +409,7 @@ function merges(db: Db, sessionId: string, since: number, now: number): NewFact[
       ),
     )
     .all()
-    .map((r) => ({ key: r.id, at: now, text: r.url }));
+    .map((r) => ({ key: r.id, at: now, text: r.url, about: '' }));
 }
 
 const HELPER = /^(?:Agent|Task)$/;
@@ -446,6 +474,7 @@ export function gatherFacts(
         key: e.id,
         at: e.at,
         text: `nothing came of a turn that was to go on${e.item ? ` with ${e.item}` : ''}`,
+        about: '',
         moment: 'waiting',
       },
     ]);
@@ -460,6 +489,7 @@ export function gatherFacts(
         key: `${dayKey(c.at)}:${commandKey(`${c.name} ${c.target}`)}`,
         at: c.at,
         text: `a rule or a hook refused ${bash ? '' : `${c.name} `}${said(c.target, 110)}`,
+        about: c.target,
         moment: bash ? commandMoment(c.target) : null,
       },
     ]);
@@ -478,6 +508,7 @@ export function gatherFacts(
         key: gone.map((b) => b.id).join(','),
         at: now,
         text: `${gone.length === 1 ? 'a helper' : `${gone.length} helpers`} ended without finishing: ${gone.map((b) => said(b.label, 40)).join('; ')}`,
+        about: gone.map((b) => b.label).join('; '),
         moment: 'helpers',
         data: { ids: gone.map((b) => b.id), count: gone.length },
       },
@@ -509,7 +540,7 @@ export function knownBy(lesson: Lesson, facts: readonly Fact[]): Known {
     texts: [
       lesson.rule,
       lesson.happened,
-      ...facts.filter((f) => proof.includes(f.ref)).map((f) => f.text),
+      ...facts.filter((f) => proof.includes(f.ref)).map((f) => f.about),
     ].map(wordsOf),
   };
 }
@@ -519,9 +550,9 @@ export function knownBy(lesson: Lesson, facts: readonly Fact[]): Known {
  * starting helpers, waiting), or it shares its words with the rule, with what happened, or with an
  * event the lesson was made from.
  */
-export function covers(lesson: Known, fact: Pick<Fact, 'moment' | 'text'>): number {
+export function covers(lesson: Known, fact: Pick<Fact, 'moment' | 'about'>): number {
   if (lesson.moment !== null && lesson.moment === fact.moment) return 1;
-  const words = wordsOf(fact.text);
+  const words = wordsOf(fact.about);
   return Math.max(0, ...lesson.texts.map((text) => likeness(text, words)));
 }
 

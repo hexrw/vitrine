@@ -14,6 +14,7 @@ import {
   memoryMarkdown,
   viewOf,
 } from '../core/long/export.ts';
+import { factsOf, findFact } from '../core/long/facts.ts';
 import { setPaused, wordOf } from '../core/long/keep-store.ts';
 import {
   addLesson,
@@ -28,6 +29,15 @@ import {
   sameLesson,
   versionsOf,
 } from '../core/long/lessons.ts';
+import {
+  lookBody,
+  lookedOver,
+  newsOf,
+  openLook,
+  parseAnswer,
+  startLook,
+  takeAnswer,
+} from '../core/long/look.ts';
 import {
   charterOf,
   charterText,
@@ -55,6 +65,7 @@ import { lessonLoosens } from '../shared/rule-words.ts';
 import type { LongCharterPart, LongLesson } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 import { fileWithin, insideSession, refuseInSession, sessionId } from './common.ts';
+import { readStdin } from './compact.ts';
 
 const PLACE = 'the Memory block of its page';
 
@@ -192,9 +203,15 @@ function propose(db: Db, sid: string, input: Input): void {
 const ownTexts = (db: Db, memory: MemoryRow): string[] =>
   playbookOf(db, memory.id).lessons.flatMap((l) => [l.rule, l.happened]);
 
-async function proofs(db: Db, sid: string, input: Input): Promise<string[]> {
+async function proofs(db: Db, sid: string, memory: MemoryRow, input: Input): Promise<string[]> {
   const found: string[] = [];
   for (const given of input.strs('proof')) {
+    // What Vitrine recorded of its work, by the name a look back gives it: e5.
+    const fact = findFact(db, memory.id, given);
+    if (fact) {
+      found.push(fact.ref);
+      continue;
+    }
     const checked = await provenBy(db, sid, given, process.cwd());
     if ('wrong' in checked) die(`--proof: ${checked.wrong}`);
     found.push(checked.proof);
@@ -228,7 +245,7 @@ async function lessonCommand(input: Input): Promise<void> {
         happened: input.str('happened') ?? '',
         when: momentOf(input),
       };
-      const proof = await proofs(db, sid, input);
+      const proof = await proofs(db, sid, memory, input);
       const wrong = session
         ? lessonRefusal(db, memory.id, lesson, { proof, copied: copiedCheck(db, sid, memory) })
         : formRefusal(lesson);
@@ -246,7 +263,7 @@ async function lessonCommand(input: Input): Promise<void> {
       const row = refusing(() =>
         findLesson(db, memory.id, need(first, 'lesson again: which one? (l4)')),
       );
-      const proof = await proofs(db, sid, input);
+      const proof = await proofs(db, sid, memory, input);
       if (session && proof.length === 0)
         die('lesson again: name what shows it happened again (--proof)');
       const next = refusing(() => ownChange(db, sid, memory, () => againLesson(db, row, proof)));
@@ -295,6 +312,9 @@ async function lessonCommand(input: Input): Promise<void> {
       console.log(`l${a.n} and l${b.n} are l${row.n} now, seen ${row.count} times.`);
       return;
     }
+    case 'look':
+      await lookBack(db, sid, mine(db, sid, { on: true }));
+      return;
     case 'import':
       importLessons(
         db,
@@ -304,8 +324,47 @@ async function lessonCommand(input: Input): Promise<void> {
       );
       return;
     default:
-      die(`lesson: ${act}? It takes add, again, drop, merge, list, show or import`);
+      die(`lesson: ${act}? It takes add, again, drop, merge, look, list, show or import`);
   }
+}
+
+/**
+ * Looks back on what was recorded since the last time: without an answer on standard input it shows
+ * that and says how to answer; with one it carries it out.
+ */
+async function lookBack(db: Db, sid: string, memory: MemoryRow): Promise<void> {
+  const session = insideSession();
+  const given = new TextDecoder().decode((await readStdin()) ?? new Uint8Array()).trim();
+  if (!given) {
+    const open = openLook(db, memory.id);
+    const facts = open ? lookedOver(open, factsOf(db, memory.id)) : newsOf(db, memory.id);
+    if (facts.length === 0) {
+      console.log('Nothing was recorded since the last look back, so there is nothing to answer.');
+      return;
+    }
+    // The owner only reads it: the answer is the session's own.
+    if (session && !open) startLook(db, memory.id, 'asked', facts);
+    console.log(lookBody(db, memory.id, facts));
+    return;
+  }
+  if (!session)
+    die(
+      'lesson look: a session answers its own look back; you add a lesson with vitrine lesson add',
+    );
+  const look = openLook(db, memory.id);
+  if (!look) {
+    die(
+      'lesson look: no look back waits for an answer. vitrine lesson look (nothing on standard input) shows ' +
+        'what was recorded since the last one',
+    );
+  }
+  const answer = parseAnswer(given);
+  // It still waits: the same command with the JSON put right is taken.
+  if (typeof answer === 'string') die(`lesson look: ${answer}`);
+  const { lines } = ownChange(db, sid, memory, () =>
+    takeAnswer(db, memory, look, answer, { copied: copiedCheck(db, sid, memory) }),
+  );
+  console.log(lines.length > 0 ? lines.join('\n') : 'Nothing to keep, which is fine.');
 }
 
 const copiedCheck = (db: Db, sid: string, memory: MemoryRow) => {
@@ -686,6 +745,9 @@ export const LONG: CommandSpec[] = [
       'again counts a lesson seen once more; twice makes it a hard rule. merge makes one of two. list shows ' +
         'the kept ones, --all the dropped too. import takes the list items of a Markdown file: inside a session ' +
         'they wait for the owner, who keeps them on the page.',
+      'look looks back: it shows what Vitrine recorded of the work since the last time (corrections, checks that ' +
+        'failed, helpers lost), each with a name such as e3, and takes the answer as JSON on standard input: at most ' +
+        'three lessons, each naming one of these. Vitrine asks for it by itself; {} says nothing was to be learned.',
       'Exit status: 0 done, 2 refused, 1 anything else.',
     ],
     session: true,
@@ -693,7 +755,7 @@ export const LONG: CommandSpec[] = [
       {
         name: 'act',
         count: '?',
-        help: 'list (without one), add, again, drop, merge, show or import',
+        help: 'list (without one), add, again, drop, merge, look, show or import',
       },
       { name: 'a', count: '?', help: 'the rule (add), a lesson such as l4, or a file (import)' },
       { name: 'b', count: '?', help: 'with merge: the second lesson' },
@@ -706,7 +768,7 @@ export const LONG: CommandSpec[] = [
         type: 'string',
         metavar: 'REF',
         multiple: true,
-        help: 'what shows it: v3, a commit or a pull request',
+        help: 'what shows it: v3, e3 of a look back, a commit or a pull request',
       },
       { name: 'when', type: 'string', metavar: 'MOMENT', help: 'the moment it is for' },
       { name: 'why', type: 'string', metavar: TEXT, help: 'with drop: why' },
@@ -719,6 +781,7 @@ export const LONG: CommandSpec[] = [
       'vitrine lesson again l4 --proof 1a2b3c4d',
       'vitrine lesson merge l2 l7 "Run one test file at a time, on a fresh build"',
       'vitrine lesson drop l3 --why "the check does it now"',
+      'vitrine lesson look',
     ],
     run: lessonCommand,
   },

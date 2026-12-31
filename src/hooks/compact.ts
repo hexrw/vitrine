@@ -46,7 +46,7 @@ import { open } from '../core/db.ts';
 import { nestedSession } from '../core/hosted.ts';
 import { isLong, type StateRow, statesOf } from '../core/long/memory.ts';
 import { getSettings } from '../core/settings.ts';
-import { memoryAtStart } from './long.ts';
+import { lookFirst, memoryAtStart } from './long.ts';
 import { claim, readState, writeState } from './state.ts';
 
 type Data = Record<string, unknown>;
@@ -160,10 +160,12 @@ async function reminder(data: Data): Promise<string | null> {
   save(Date.now());
   // A session Vitrine cannot type /compact into hears how full it is and that its person compacts.
   const place = compactPlace(db, sid);
-  if (place.host === 'none') {
-    return selfReminderText(now.tokens, point, remind === 'late', place.why ?? '');
-  }
-  return reminderText(now.tokens, point, remind === 'late');
+  const text =
+    place.host === 'none'
+      ? selfReminderText(now.tokens, point, remind === 'late', place.why ?? '')
+      : reminderText(now.tokens, point, remind === 'late');
+  const look = lookFirst(db, sid);
+  return look ? `${text}\n${look}` : text;
 }
 
 /**

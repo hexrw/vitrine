@@ -9,15 +9,17 @@
 import { rmSync } from 'node:fs';
 import { type Db, open } from '../core/db.ts';
 import { hostedIdsOf, nestedSession, TERMINAL_ENV } from '../core/hosted.ts';
+import { failedCommand, noteCorrection } from '../core/long/facts.ts';
 import {
   addEvent,
+  eventsOf,
   longLimits,
-  noteFailure,
   noteFixed,
   openNudge,
   optionsOf,
   turnEnd,
 } from '../core/long/keep-store.ts';
+import { newsOf } from '../core/long/look.ts';
 import {
   charterOf,
   followMemory,
@@ -36,7 +38,7 @@ import {
 } from '../core/long/words.ts';
 import { sentByCommand } from '../core/session-sends.ts';
 import { getSettings } from '../core/settings.ts';
-import { ownerTyped } from './improve.ts';
+import { CORRECTION, ownerTyped } from './improve.ts';
 import { noteOwner } from './long-guard.ts';
 import { claim, readState, stateFile, writeState } from './state.ts';
 
@@ -134,6 +136,10 @@ export async function noteWritten(
     if (sentByCommand(db, sid, prompt)) return;
     noteOwner(sid);
     addEvent(db, memoryId, 'owner');
+    // Its first prompt corrects nothing: there is no work yet.
+    if (CORRECTION.test(prompt) && eventsOf(db, memoryId, ['turn-end'], { last: 1 }).length > 0) {
+      noteCorrection(db, memoryId, prompt);
+    }
   });
 }
 
@@ -153,8 +159,18 @@ export async function noteTurnEnd(data: Data): Promise<void> {
 /** A Bash command failed, or went through after it had. */
 export async function noteCommand(sid: string, command: string, failed: boolean): Promise<void> {
   await noting(sid, (db, memoryId) =>
-    failed ? noteFailure(db, memoryId, command) : noteFixed(db, memoryId, command),
+    failed ? failedCommand(db, memoryId, command) : noteFixed(db, memoryId, command),
   );
+}
+
+/**
+ * With the reminder to compact: what was recorded and not looked back on yet, since after the
+ * compaction only its summary is left to learn from.
+ */
+export function lookFirst(db: Db, sid: string): string | null {
+  const memory = memoryOf(db, sid);
+  if (!memory || !isLong(memory) || newsOf(db, memory.id).length === 0) return null;
+  return 'This is a long-living session: before you compact, look back once with vitrine lesson look, which shows what was recorded of your work and how to answer.';
 }
 
 /** Once at 80 % of today's budget and once at all of it, in a turn its owner did not start. */

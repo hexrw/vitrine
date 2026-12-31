@@ -1031,6 +1031,7 @@ export class LongKeeper {
         key: String(now),
         at: now,
         text: `Vitrine stopped you: ${STOP_WORDS[why]}`,
+        about: '',
       });
     }
     const failed = eventsOf(db, memory.id, ['nudge', 'check-in'], { last: 1 })
