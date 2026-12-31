@@ -184,6 +184,8 @@ The body is an `InboxSend` (`title`, `body`, `kind`, `severity`, `key`, `about`,
 | `routine-missed` | Routine missed its time | notice | yes | The same: a time missed while the clock had stopped, of a routine set to ask (`routine-missed:<entry>`), about the routine |
 | `routine-proposed` | Routine proposed | notice | yes | `vitrine routine propose` (`src/cli/routine.ts`), once per proposal (`routine-proposed:<routine>`), about the routine and on its session |
 | `team-made` | Team made | notice | yes | `sessionMakes` in `src/core/teams.ts`: a session made a team of itself and of sessions it started, once per team; Undo ends the team ([teams.md](teams.md)) |
+| `team-limit` | Team writes a lot | notice | yes | `src/core/team-messages.ts`: a team's sessions wrote as often as they may, once per team and hour |
+| `team-paused` | Team paused | notice | yes | `src/core/team-money.ts`: its budget for the day is used, once per team and day |
 | `master-limit` | Master limit | notice | yes | The master: the day's `masterDailyBudgetUsd` used up, once a day |
 | `auto-accepted` | Accepted by itself | info | yes | `tellAccepted` in `src/core/auto-accept.ts`: a permission prompt was accepted by itself; one a day per session, counting them |
 | `auto-declined` | Declined while away | notice | yes | `tellDeclined` in `src/core/refusal-notices.ts`: a permission prompt nobody answered was declined while the person was away; one per session and call (`auto-declined:<session>:<call>`) |

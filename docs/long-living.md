@@ -83,9 +83,9 @@ The server's clock (`src/server/long/keeper.ts`, on the scheduler's tick, every 
 
 `vitrine next` is the session's own list of steps (`long_queue`). `workLeft` is the one rule for "work is left":
 
-- a step is open and nothing it waits for is: neither the question or action item it names (`--waits q3`) nor its time (`--until`). The started one comes first, then the order;
+- a step is open and nothing it waits for is: neither the question or action item it names (`--waits q3`), nor the teammate's task (`--waits team:1a2b3c4d`, [teams.md](teams.md)), nor its time (`--until`). The started one comes first, then the order;
 - without any step, an open criterion of the card stands for one: the session is asked once for the next step or for the check;
-- all steps wait for the owner: it stops. All wait, one of them for a time: it waits;
+- all steps wait for the owner: it stops. All wait, one of them for a time or for a teammate: it waits;
 - nothing at all: it waits. The first five steps come back with the memory.
 
 ### What the clock does
