@@ -32,7 +32,7 @@ When a conversation has grown so long that you would rather not carry it on, let
 2. Read what the new session will know: the handoff, and the goal and open criteria on this session's card. It does not know the conversation, nor what happened after the handoff was written.
 3. Press **Start fresh**.
 
-The new session starts in the same folder, with the same model and start options. The old one stays as it is, and its row says **Continued in** with the new one's name; each page links to the other. A long-living session goes on by itself beside the new one: pause it if the new one takes its place.
+The new session starts in the same folder, with the same model and start options. The old one stays as it is, and its row says “Continued in” with the new one's name; each page links to the other. A long-living session goes on by itself beside the new one: pause it if the new one takes its place.
 
 A handoff from days ago leaves out what was done since. When the session is still awake, ask it to write a new one first: "run vitrine compact".
 

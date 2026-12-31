@@ -58,7 +58,7 @@ A lesson whose problem comes again is counted again by Vitrine itself. One whose
 
 **Getting better?**, under the Memory block, holds eight numbers against the week before: your corrections, checks that passed and were wrong, time idle with work left, the same mistake again, the cost of a finished thing, wasted calls, helpers lost and needless questions. Vitrine counts them from what it recorded; the session does not grade itself. Fewer is better in all of them.
 
-Press **5 more numbers** for the rest, and a number's name for what it is made from. With less than five hours of work in one of the two weeks it says that it is too little to tell.
+Press **more numbers** for the other five, and a number's name for what it is made from. With less than five hours of work in one of the two weeks it says that it is too little to tell.
 
 ## The daily digest
 
