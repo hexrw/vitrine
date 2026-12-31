@@ -27,11 +27,14 @@ export function SheetMenu({
   open,
   onOpenChange,
   label,
+  ofRow = false,
   children,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   label: string;
+  /** A row's menu (row-menu.tsx): a dialog an entry opens gives the focus back to that row. */
+  ofRow?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -40,6 +43,7 @@ export function SheetMenu({
         side="bottom"
         showCloseButton={false}
         data-sheet-menu=""
+        data-row-menu={ofRow ? '' : undefined}
         aria-describedby={undefined}
         className="grouped-float [--group-words:2.75rem] max-h-[85dvh] gap-0 rounded-t-2xl bg-(--group-ground) pb-[max(0.75rem,env(safe-area-inset-bottom))]"
         onCloseAutoFocus={(event) => {

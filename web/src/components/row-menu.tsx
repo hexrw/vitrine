@@ -192,7 +192,7 @@ export function RowMenu<T>({
   };
   if (phone) {
     return (
-      <SheetMenu key={state.seq} open onOpenChange={close} label={label(state.target)}>
+      <SheetMenu key={state.seq} open onOpenChange={close} label={label(state.target)} ofRow>
         {children(state.target)}
       </SheetMenu>
     );
