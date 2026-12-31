@@ -5,7 +5,7 @@
 // names the team; ended, and brought back by Undo with who was in it. Then what it works on: a task
 // given to a member on the page, its own “done” that reaches the lead, and the whole team paused and
 // let go on. The same page on a phone: nothing sideways, controls a finger can hit, a session taken
-// out from its sheet.
+// out from its sheet, and on a paired one its limits only read.
 import { execFile } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -16,6 +16,7 @@ import type {
   ProjectsResponse,
   TeamResponse,
 } from '../../src/shared/types.ts';
+import { asDevice, DEVICE_ORIGIN } from './device.ts';
 import { hostedHeaders } from './hosted.ts';
 import { resetState } from './reset.ts';
 
@@ -381,6 +382,35 @@ test.describe('on a phone', () => {
       await expect(sheet.locator('[data-sheet-entry="makeLead"]')).toHaveCount(0);
       await sheet.locator('[data-sheet-entry="leaveTeam"]').tap();
       await expect(page.locator('#main [data-member]')).toHaveCount(2);
+    } finally {
+      await s.cleanup();
+    }
+  });
+
+  test('a paired phone reads a team’s limits and changes none', async ({ page, baseURL }) => {
+    const s = await setup(page);
+    try {
+      const made = await page.request.post('/api/teams', {
+        headers: s.headers,
+        data: { name: TEAM, members: s.ids, lead: s.ids[0] },
+      });
+      const { team } = (await made.json()) as TeamResponse;
+      const limits = page.locator('[data-team-section="cost"]');
+      await page.goto(`/team/${team.id}`);
+      await expect(limits.getByRole('switch')).toHaveCount(2, { timeout: 30_000 });
+      await expect(limits.locator('[data-only-on-mac]')).toHaveCount(0);
+
+      await asDevice(page, baseURL);
+      await page.goto(`${DEVICE_ORIGIN}/team/${team.id}`);
+      await expect(limits.locator('[data-only-on-mac]')).toHaveText(
+        [/^No budget · only on the Mac$/, /^As in Settings · only on the Mac$/],
+        { timeout: 30_000 },
+      );
+      await expect(limits.getByRole('switch')).toHaveCount(0);
+      // Pausing it and writing to it are the owner's from there too.
+      await expect(
+        page.locator('#main').getByRole('button', { name: 'Pause', exact: true }),
+      ).toBeVisible();
     } finally {
       await s.cleanup();
     }
