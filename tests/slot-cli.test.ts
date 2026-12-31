@@ -345,7 +345,7 @@ describe('what a release stops', () => {
 });
 
 describe('installing the hooks', () => {
-  test('on: hooks install adds PreToolUse and SessionEnd; off: it takes them out', async () => {
+  test('on: hooks install adds PreToolUse and SessionEnd; off: SessionEnd goes, and PreToolUse stays for the never-run list', async () => {
     const cli = fresh();
     const settings = join(cli.claude, 'settings.json');
     const hooks = (action: string) =>
@@ -375,7 +375,9 @@ describe('installing the hooks', () => {
       'Stop',
       'UserPromptSubmit',
     ]);
-    expect((off.hooks.PreToolUse as { matcher: string }[])[0]?.matcher).toBe('AskUserQuestion');
+    expect((off.hooks.PreToolUse as { matcher: string }[])[0]?.matcher).toBe(
+      'Bash|AskUserQuestion',
+    );
     await slot(cli, ['on'], '');
     await hooks('install');
     await hooks('remove');
