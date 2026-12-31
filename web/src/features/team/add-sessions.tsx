@@ -15,6 +15,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { useReturnFocus } from '@/hooks/use-return-focus';
 import { TEAM_PAGE } from '@/lib/glossary-team';
 import { hostedTitle } from '@/lib/hosted';
 import { sessionMark } from '@/lib/session-tint';
@@ -35,6 +36,7 @@ export function AddSessions({
   onClose: () => void;
 }) {
   const id = useId();
+  const focusBack = useReturnFocus();
   const [typed, setTyped] = useState('');
   const [ticked, setTicked] = useState<readonly string[]>([]);
   const all = addable(sessions, data.team.id, '');
@@ -49,7 +51,7 @@ export function AddSessions({
   };
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent data-team-add-sessions="" className="sm:max-w-lg">
+      <DialogContent data-team-add-sessions="" className="sm:max-w-lg" onCloseAutoFocus={focusBack}>
         <DialogHeader>
           <DialogTitle className="break-words">{TEAM_PAGE.addTitle(data.team.name)}</DialogTitle>
           <DialogDescription>{TEAM_PAGE.addAbout}</DialogDescription>

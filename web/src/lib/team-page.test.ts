@@ -93,6 +93,13 @@ describe('who is in it', () => {
     ]);
   });
 
+  test('an archived one is blocked no more', () => {
+    const sessions = [hosted('lead'), hosted('pay', { archivedAt: 5 }), hosted('cart')];
+    expect(shape(teamSections(members.slice(0, 3), sessions))).toEqual([
+      ['others', 'Sessions', ['lead', 'pay', 'cart']],
+    ]);
+  });
+
   test('with nothing pressing, one plain list', () => {
     const calm = [member('lead', { role: 'lead' }), member('cart', { word: 'done' })];
     expect(shape(teamSections(calm, [hosted('lead'), hosted('cart')]))).toEqual([

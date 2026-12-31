@@ -56,6 +56,7 @@ export const TEAM = {
   bringBack: 'Bring it back',
   /** A row's handle where it can go into a team. */
   drag: 'Drag into a team',
+  leadOnTop: 'A lead stands first in its team',
   dropInto: (name: string) => `Add to ${name}`,
 
   // ----------------------------------------------- the palette

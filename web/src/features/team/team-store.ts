@@ -19,7 +19,7 @@ interface State {
   /** Counts the openings, so each starts afresh. */
   seq: number;
   ask: TeamAsk | null;
-  /** The row or heading whose menu asked: the focus goes back there. */
+  /** What asked: the row or heading of the menu, or what had the focus. It goes back there. */
   from: HTMLElement | null;
 }
 
@@ -33,9 +33,11 @@ function set(next: State): void {
   for (const listener of listeners) listener();
 }
 
-export function askTeam(ask: TeamAsk): void {
+/** `had`: what had the focus before the palette it is asked from; else what has it now. */
+export function askTeam(ask: TeamAsk, had: Element | null = document.activeElement): void {
   void loadTeamDialogs();
-  set({ open: true, seq: state.seq + 1, ask, from: rowOfMenu() });
+  const from = rowOfMenu() ?? (had instanceof HTMLElement && had !== document.body ? had : null);
+  set({ open: true, seq: state.seq + 1, ask, from });
 }
 
 export function closeTeamAsk(): void {

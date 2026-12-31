@@ -180,7 +180,7 @@ import { kindOffer, noTerminal, paneOf, removeWords } from '@/lib/session-kind';
 import { LIST_VIEW_KEY, listShown } from '@/lib/session-switcher';
 import { type SessionView, viewEntries } from '@/lib/session-views';
 import { slotRole } from '@/lib/slot';
-import { hasTeamHeadings, teamChoices, teamOfKey, teamSeed } from '@/lib/team';
+import { hasTeamHeadings, teamChoices, teamFilter, teamOfKey, teamSeed } from '@/lib/team';
 import {
   barState,
   DEFAULT_VIEW,
@@ -557,7 +557,11 @@ export function TerminalsPage({
   const hereToo = passesComputer(computer, null);
   const view: ListView = {
     ...stored,
-    filters: { ...stored.filters, computer: computer === 'all' ? undefined : computer },
+    filters: {
+      ...stored.filters,
+      computer: computer === 'all' ? undefined : computer,
+      team: teamFilter(stored.filters.team, list.data),
+    },
   };
   const setView = (next: ListView) => setStoredView(viewWord(next, listDefaults));
   // The Archived view, from a toast that outlives this render.

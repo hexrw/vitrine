@@ -20,6 +20,13 @@ const withUndo = (onClick: () => void) => ({
   action: { label: TEAM.undo, onClick },
 });
 
+/** Does it for each, whatever became of the others; then throws the first refusal, if any. */
+async function eachOf<T>(all: readonly T[], write: (one: T) => Promise<unknown>): Promise<void> {
+  const refused: unknown[] = [];
+  for (const one of all) await write(one).catch((error) => refused.push(error));
+  if (refused.length > 0) throw refused[0];
+}
+
 export function useTeamActions() {
   const navigate = useNavigate();
   const teams = useQuery(hostedSessionsQuery).data?.teams ?? [];
@@ -32,12 +39,17 @@ export function useTeamActions() {
   const open = (id: string) => void navigate({ to: '/team/$id', params: { id } });
 
   /** Puts sessions back where they were: into their team, led as before, or out of `from`. */
-  const putBack = async (was: readonly WasIn[], from: string | null) => {
-    for (const { team, sessions, lead } of was) {
-      if (team) await members.mutateAsync({ id: team, add: sessions, ...(lead ? { lead } : {}) });
-      else if (from) await members.mutateAsync({ id: from, remove: sessions });
-    }
-  };
+  const putBack = (was: readonly WasIn[], from: string | null) =>
+    eachOf(was, async ({ team, sessions, lead }) => {
+      if (team) {
+        await members.mutateAsync({
+          id: team,
+          add: sessions,
+          undo: true,
+          ...(lead ? { lead } : {}),
+        });
+      } else if (from) await members.mutateAsync({ id: from, remove: sessions });
+    });
 
   const bringBack = (team: Named) =>
     then(edit.mutateAsync({ id: team.id, dissolved: false }), () =>
@@ -60,20 +72,25 @@ export function useTeamActions() {
     },
     /** Takes each out of the team it is in. */
     takeOut: (sessions: readonly HostedSession[]) => {
-      const mine = sessions.filter((s) => s.team);
-      const was = wereIn(mine);
-      if (mine.length === 0) return;
-      const one = was.length === 1 ? teams.find((t) => t.id === was[0]?.team) : undefined;
-      const out = async () => {
-        for (const { team, sessions: ids } of was) {
-          if (team) await members.mutateAsync({ id: team, remove: ids });
-        }
-      };
-      then(out(), () =>
-        toast.success(
-          one ? TEAM.takenOut(mine.length, one.name) : TEAM.takenOutMany(mine.length),
-          withUndo(() => then(putBack(was, null))),
-        ),
+      const was = wereIn(sessions.filter((s) => s.team));
+      if (was.length === 0) return;
+      const done: WasIn[] = [];
+      const out = eachOf(was, async (from) => {
+        if (!from.team) return;
+        await members.mutateAsync({ id: from.team, remove: from.sessions });
+        done.push(from);
+      });
+      // Those that went are said, with their Undo, also when another team refused.
+      then(
+        out.finally(() => {
+          const n = done.reduce((sum, from) => sum + from.sessions.length, 0);
+          if (n === 0) return;
+          const one = done.length === 1 ? teams.find((t) => t.id === done[0]?.team) : undefined;
+          toast.success(
+            one ? TEAM.takenOut(n, one.name) : TEAM.takenOutMany(n),
+            withUndo(() => then(putBack(done, null))),
+          );
+        }),
       );
     },
     makeLead: (session: HostedSession) => {

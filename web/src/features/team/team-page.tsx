@@ -39,6 +39,7 @@ import { SESSIONS_PAGE } from '@/lib/glossary';
 import { ERRORS } from '@/lib/glossary-errors';
 import { TEAM, TEAM_PAGE } from '@/lib/glossary-team';
 import { hostedTitle } from '@/lib/hosted';
+import { isArchived } from '@/lib/lifecycle';
 import { menuIn, partShows } from '@/lib/modes';
 import { teamSeed } from '@/lib/team';
 import {
@@ -262,7 +263,7 @@ function TeamView({ data }: { data: TeamResponse }) {
         <TeamHead
           team={team}
           icon={icon}
-          members={list ? sessions.filter((s) => inIt.has(s.id)) : null}
+          members={list ? sessions.filter((s) => inIt.has(s.id) && !isArchived(s)) : null}
           now={now}
           renaming={renaming}
           onRenamed={(name, how) => {

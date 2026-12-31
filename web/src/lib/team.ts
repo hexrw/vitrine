@@ -11,6 +11,7 @@ import type {
 } from '@shared/types';
 import { TEAM } from './glossary-team';
 import type { MarkOf } from './icons';
+import { isArchived } from './lifecycle';
 import type { NewSessionSeed } from './new-session';
 import type { TerminalGroup } from './terminal-list';
 
@@ -103,7 +104,10 @@ export function teamOfTarget(headings: readonly TerminalGroup[], target: string)
   return key === undefined ? null : teamOfKey(key);
 }
 
-/** What dropping `dragged` on `target` puts into a team; null when it puts nothing in one. */
+/**
+ * What dropping `dragged` on `target` puts into a team; null when it puts nothing in one. An
+ * archived one goes into none, as no menu offers it.
+ */
 export function dropTeam(
   headings: readonly TerminalGroup[],
   dragged: readonly string[],
@@ -114,10 +118,16 @@ export function dropTeam(
   const all = headings.flatMap((h) => h.sessions);
   const sessions = dragged.filter((id) => {
     const s = all.find((x) => x.id === id);
-    return s !== undefined && s.team?.id !== team;
+    return s !== undefined && s.team?.id !== team && !isArchived(s);
   });
   return sessions.length > 0 ? { team, sessions } : null;
 }
+
+/** The stored filter by team, which counts for nothing once the list came without teams. */
+export const teamFilter = (
+  stored: string | undefined,
+  list: Pick<HostedSessionsResponse, 'teams'> | undefined,
+): string | undefined => (list && !list.teams ? undefined : stored);
 
 // ----------------------------------------------------------------- the menus
 

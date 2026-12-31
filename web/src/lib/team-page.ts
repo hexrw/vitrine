@@ -26,8 +26,12 @@ export interface TeamSection {
   rows: TeamRow[];
 }
 
-/** Where a member stands: what waits on the owner comes before what it says itself. */
+/**
+ * Where a member stands: what waits on the owner comes before what it says itself. An archived one is
+ * blocked no more, as its team's heading has it.
+ */
 function sectionOf({ member, session }: TeamRow): TeamSectionKey {
+  if (session && isArchived(session)) return 'others';
   if (session && stateOf(session) === 'needs') return 'waits';
   return member.word === 'blocked' ? 'blocked' : 'others';
 }

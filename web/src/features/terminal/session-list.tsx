@@ -112,6 +112,7 @@ import {
   reorderRun,
   shortAgo,
   stateOf,
+  staysPut,
   type TerminalGroup,
 } from '@/lib/terminal-list';
 import {
@@ -373,11 +374,19 @@ export function SessionList({ groups, ...props }: SessionListProps) {
     }
     // Within its own place, in the owner's own order: a new place among its neighbours.
     if (props.dragOff !== null || id === target) return;
+    if (staysPut(groups, id)) return;
     // A branch keeps its place under its session; a row dropped on one goes by that session.
     const at = headAround(groups, target, props.threads);
     if (headAround(groups, id, props.threads) !== id || at === id) return;
     const run = runOf(groups, id);
     if (run.includes(at)) actions.reorder(reorderRun(props.allIds, moveId(run, id, at)));
+  };
+  // Into a team go the rows dragged; into a group their branches with them.
+  const going = (active: string, over: string | null) => {
+    const ids = dragged(active);
+    const joins = over && intoTeams ? dropTeam(groups, ids, over) : null;
+    if (joins) return joins.sessions.length;
+    return withBranches(groups, sessionsOf(ids), props.threads).length;
   };
   const from = drag ? placeOf(groups, drag.active) : null;
   const overAt = drag?.over ? placeOfTarget(groups, drag.over) : null;
@@ -549,6 +558,7 @@ export function SessionList({ groups, ...props }: SessionListProps) {
                       sessions={group.sessions}
                       label={brief.name}
                       movable={intoTeams}
+                      leadOnTop
                       {...rows}
                       byProject={false}
                     />
@@ -679,9 +689,7 @@ export function SessionList({ groups, ...props }: SessionListProps) {
           {drag ? (
             <DragGhost
               session={shown.find((x) => x.id === drag.active)}
-              more={
-                withBranches(groups, sessionsOf(dragged(drag.active)), props.threads).length - 1
-              }
+              more={going(drag.active, drag.over) - 1}
             />
           ) : null}
         </DragOverlay>,
@@ -877,6 +885,7 @@ function TeamHeading({
 }) {
   const place = useDroppable({ id: `loose:${group.key}`, disabled: !droppable });
   const { brief, shown, running, blocked } = team;
+  const heading = useRef<HTMLButtonElement>(null);
   const button =
     'size-6 shrink-0 text-muted-foreground opacity-0 hover:text-foreground focus-visible:opacity-100 group-hover/heading:opacity-100 data-[state=open]:opacity-100 max-md:opacity-100 pointer-coarse:size-11 pointer-coarse:opacity-100';
   return (
@@ -897,11 +906,15 @@ function TeamHeading({
           title={brief.name}
           placeholder={brief.name}
           label={TEAM.rename}
-          onDone={(name) => onRenamed(name)}
+          onDone={(name, how) => {
+            onRenamed(name);
+            if (how !== 'blur') requestAnimationFrame(() => heading.current?.focus());
+          }}
         />
       ) : (
         <>
           <button
+            ref={heading}
             type="button"
             aria-expanded={!group.collapsed}
             title={brief.goal ? `${brief.name}\n${brief.goal}` : brief.name}
@@ -1082,6 +1095,7 @@ function Rows({
   label,
   movable,
   handle = TEAM.drag,
+  leadOnTop = false,
   selected,
   actions,
   renaming,
@@ -1117,6 +1131,8 @@ function Rows({
   movable: boolean;
   /** What dragging a row does outside the owner's own order, where it is `movable`. */
   handle?: string;
+  /** Under a team's heading, where its lead has no other place to drag to. */
+  leadOnTop?: boolean;
   menu: RowMenuControl<HostedSession>;
 }) {
   if (sessions.length === 0) return null;
@@ -1156,7 +1172,7 @@ function Rows({
         {shown.map((r) =>
           row(
             r.session,
-            dragOff,
+            dragOff ?? (leadOnTop && isLead(r.session) ? TEAM.leadOnTop : null),
             <>
               {r.strayOf && <BranchLine of={r.strayOf} />}
               {(r.branches.length > 0 || r.before.length > 0) && (

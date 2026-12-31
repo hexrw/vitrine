@@ -42,6 +42,7 @@ import {
 } from '@/lib/session-switcher';
 import { sessionMark } from '@/lib/session-tint';
 import { springs } from '@/lib/spring-open';
+import { teamFilter, teamOfKey } from '@/lib/team';
 import {
   activeAtOf,
   DEFAULT_VIEW,
@@ -70,7 +71,10 @@ export default function SwitcherList({ onDone }: { onDone: () => void }): ReactN
   const [typed, setTyped] = useState('');
   const { groups } = listShown({
     sessions: list.data?.sessions ?? [],
-    view: switcherView(view, typed),
+    view: switcherView(
+      { ...view, filters: { ...view.filters, team: teamFilter(view.filters.team, list.data) } },
+      typed,
+    ),
     sessionGroups: list.data?.groups,
     stateLabel: TERMINAL.state,
     titles: ticketTitles(cards ?? []),
@@ -119,7 +123,11 @@ export default function SwitcherList({ onDone }: { onDone: () => void }): ReactN
                 session={s}
                 current={isCurrent(s)}
                 unseen={isUnseen(s)}
-                byProject={view.group === 'project' && section.key !== NEEDS_KEY}
+                byProject={
+                  view.group === 'project' &&
+                  section.key !== NEEDS_KEY &&
+                  teamOfKey(section.key) === null
+                }
                 now={now}
                 onOpen={() => open(s)}
               />

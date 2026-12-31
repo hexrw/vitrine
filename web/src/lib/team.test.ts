@@ -16,6 +16,7 @@ import {
   leaving,
   teamChoices,
   teamFacts,
+  teamFilter,
   teamKey,
   teamMark,
   teammates,
@@ -36,6 +37,7 @@ import {
   parseView,
   type StateKey,
   sortSessions,
+  staysPut,
   type TerminalView,
   teamChoicesOf,
   viewWord,
@@ -340,6 +342,40 @@ describe('dragging a row into a team', () => {
     // Under Needs you a row stands for no team, though it is in one.
     expect(dropTeam(groups, ['menu'], 'notes')).toBeNull();
   });
+
+  test('an archived one goes into none', () => {
+    const old = show([...TEAMED, hosted('old', { project: SHOP, archivedAt: 5 })], TEAMS).groups;
+    const all = [
+      ...old,
+      { ...(old.at(-1) as (typeof old)[number]), sessions: [hosted('old', { archivedAt: 5 })] },
+    ];
+    expect(dropTeam(all, ['old'], 'loose:team:checkout')).toBeNull();
+    expect(dropTeam(all, ['old', 'menu'], 'loose:team:checkout')?.sessions).toEqual(['menu']);
+  });
+});
+
+describe('a row’s own place', () => {
+  test('what needs the owner and a team’s lead have none to drag to; the others have', () => {
+    const { groups } = show(TEAMED, TEAMS);
+    expect(['notes', 'cart', 'search'].map((id) => staysPut(groups, id))).toEqual([
+      true,
+      true,
+      true,
+    ]);
+    expect(['coupon', 'menu', 'gone'].map((id) => staysPut(groups, id))).toEqual([
+      false,
+      false,
+      false,
+    ]);
+    // Teams not first: the lead is a row of its project like any other.
+    expect(staysPut(show(TEAMED, undefined).groups, 'cart')).toBe(false);
+  });
+});
+
+test('a stored filter by team counts for nothing once the list came without teams', () => {
+  expect(teamFilter('checkout', { teams: [] })).toBe('checkout');
+  expect(teamFilter('checkout', {})).toBeUndefined();
+  expect(teamFilter('checkout', undefined)).toBe('checkout');
 });
 
 describe('what the menus offer', () => {

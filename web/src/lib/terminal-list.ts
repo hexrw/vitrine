@@ -20,7 +20,7 @@ import {
 import type { SessionFolder } from './session-groups';
 import { throughSdk } from './session-kind';
 import { spanWords } from './slot';
-import { inOrder, leadFirst, type TeamHead, teamHead, teamKey } from './team';
+import { inOrder, isLead, leadFirst, type TeamHead, teamHead, teamKey } from './team';
 import { whereShort } from './where-running';
 
 /**
@@ -368,6 +368,16 @@ function ticketLabel(key: string, titles: ReadonlyMap<string, string>): string {
 
 /** The group of the sessions that ask the owner something now: first, whatever the grouping. */
 export const NEEDS_KEY = 'needs';
+
+/**
+ * Whether a row has no place of its own to drag to, in the owner's order too: what needs the owner
+ * stands by its wait, and a lead on top of its team.
+ */
+export function staysPut(headings: readonly TerminalGroup[], id: string): boolean {
+  const heading = headings.find((h) => h.sessions.some((s) => s.id === id));
+  if (heading?.key === NEEDS_KEY) return true;
+  return heading?.team !== undefined && heading.sessions.some((s) => s.id === id && isLead(s));
+}
 
 /** Since when a session has waited on the owner, as far as is known. */
 const waitsSince = (s: HostedSession): number => s.statusAt ?? activeAtOf(s);

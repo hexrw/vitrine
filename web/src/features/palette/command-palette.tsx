@@ -1065,7 +1065,7 @@ export default function CommandPalette({
             label: TEAM.newTeam,
             words: TEAM.newWords,
             icon: Users,
-            run: then(() => askTeam({ kind: 'new', sessions: [] })),
+            run: then(() => askTeam({ kind: 'new', sessions: [] }, before.current)),
           },
           ...inOrder(hosted.teams).map((t) => ({
             id: `team:${t.id}`,
