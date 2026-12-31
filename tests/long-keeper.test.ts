@@ -112,6 +112,15 @@ let plan: PlanLimits | null;
 /** What the shared gate is told of the plan. */
 let kept: PlanHeld | null;
 let compactions: CompactRequest[];
+/** The plan's share holds the look backs alone. */
+let lookHeld = false;
+const HELD: PlanHeld = {
+  why: 'plan-share',
+  about: 'five-hour',
+  until: null,
+  left: 12,
+  ahead: null,
+};
 let guarded = true;
 let n = 0;
 
@@ -139,7 +148,7 @@ function clockwork() {
     transcript,
     doings: (sid) => doings.get(sid) ?? NOTHING,
     limits: () => plan,
-    plan: (kind) => (kind === 'nudge' ? kept : null),
+    plan: (kind) => (kind === 'nudge' ? kept : kind === 'look-back' && lookHeld ? HELD : null),
     compact: (request) => void compactions.push(request),
     guarded: () => guarded,
   });
@@ -252,6 +261,7 @@ beforeEach(() => {
   doings = new Map();
   plan = null;
   kept = null;
+  lookHeld = false;
   loaded(null);
   compactions = [];
   guarded = true;
@@ -685,25 +695,26 @@ describe('a compaction that was given up', () => {
   });
 });
 
-describe('looking back', () => {
-  /** Its conversation is in the one-hour prompt cache as of `clock.now`. */
-  const warm = (s: Session) =>
-    transcriptOf(s.sid, clock.now, {
-      message: {
-        role: 'assistant',
-        model: 'claude-opus-4-8',
-        stop_reason: 'end_turn',
-        content: [{ type: 'text', text: '.' }],
-        usage: {
-          input_tokens: 5,
-          cache_read_input_tokens: 90_000,
-          cache_creation_input_tokens: 400,
-          cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 400 },
-          output_tokens: 20,
-        },
+/** Its conversation is in the one-hour prompt cache as of `clock.now`. */
+const warm = (s: Session) =>
+  transcriptOf(s.sid, clock.now, {
+    message: {
+      role: 'assistant',
+      model: 'claude-opus-4-8',
+      stop_reason: 'end_turn',
+      content: [{ type: 'text', text: '.' }],
+      usage: {
+        input_tokens: 5,
+        cache_read_input_tokens: 90_000,
+        cache_creation_input_tokens: 400,
+        cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 400 },
+        output_tokens: 20,
       },
-    });
-  const looks = (s: Session) => eventsOf(db, s.memory.id, ['look-back']);
+    },
+  });
+const looks = (s: Session) => eventsOf(db, s.memory.id, ['look-back']);
+
+describe('looking back', () => {
   /** After noon, so that the day's own look back is out of the way. */
   const noon = () => {
     clock.now = T0 + 10 * HOUR;
@@ -806,6 +817,23 @@ describe('what the score is counted from', () => {
     ends(s);
     await pass(30 * MINUTE);
     expect(idled(s) - after).toBeLessThanOrEqual(2 * MINUTE);
+  });
+
+  test('a look back the gate holds back does not cut it into a row a tick', async () => {
+    const s = session();
+    await pass(3 * MINUTE);
+    ends(s);
+    // Asked for within the ten minutes between two prompts, and held for the plan.
+    lookHeld = true;
+    noteCorrection(db, s.memory.id, 'no, never two at once', clock.now);
+    warm(s);
+    const before = idled(s);
+    await pass(8 * MINUTE);
+    daemon.status.set(s.row.id, 'busy');
+    await pass(MINUTE);
+    expect(looks(s)).toHaveLength(0);
+    expect(idled(s) - before).toBeGreaterThan(4 * MINUTE);
+    expect(eventsOf(db, s.memory.id, ['idle']).length).toBeLessThanOrEqual(3);
   });
 
   test('stopped since nothing came of its turns: that time is its own', async () => {

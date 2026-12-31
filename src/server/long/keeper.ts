@@ -74,7 +74,7 @@ import {
   wordOf,
 } from '../../core/long/keep-store.ts';
 import { closeLook, looksOf, lookText, newsOf, startLook } from '../../core/long/look.ts';
-import { type LookWhy, NO_LOOK } from '../../core/long/look-due.ts';
+import { type LookWhy, lookDue, NO_LOOK } from '../../core/long/look-due.ts';
 import { getMemory, type MemoryRow, statesOf } from '../../core/long/memory.ts';
 import { openItems, provenSince, queueChangedAt } from '../../core/long/queue.ts';
 import { keepDays, scoreOf } from '../../core/long/score.ts';
@@ -641,12 +641,15 @@ export class LongKeeper {
     const today = startOfDay(f.now);
     // One that could not be typed is tried again later, not on the next tick.
     const [last] = eventsOf(this.#db, memory.id, ['look-back'], { last: 1 });
-    return {
+    const look = {
       news,
       lastAt: last?.at ?? null,
       today: looksOf(this.#db, memory.id, today).length,
-      warm: this.#warm(seen),
+      warm: true,
     };
+    // The end of its transcript is read only when nothing else speaks against one.
+    const due = lookDue(look, f.now, f.left.kind === 'none') !== null;
+    return { ...look, warm: due && this.#warm(seen) };
   }
 
   /** Whether its conversation is still in the prompt cache. */
@@ -770,7 +773,6 @@ export class LongKeeper {
     const db = this.#db;
     this.#ownerCame(seen, now);
     const verdict = decideKeep(f);
-    this.#countIdle(memory, idles(f, verdict), now);
     const word = wordAfter(f, verdict);
     // Nothing is typed on the way of a session that starts another: one prompt a tick for all.
     const types = ['nudge', 'check-in', 'compact', 'look'].includes(verdict.do);
@@ -782,6 +784,7 @@ export class LongKeeper {
       f.look = NO_LOOK;
       return this.#act(seen, now, typed);
     }
+    this.#countIdle(memory, idles(f, verdict), now);
     if (held) {
       const changed = setWord(db, memory, 'waiting', held.why, now);
       if (held.hold) this.#tellHeld(seen, held.hold, changed, now);

@@ -449,6 +449,7 @@ function PlaybookTab({
       </div>
       <p className={GROUP_NOTE}>
         {WORDS.playbookNote} {WORDS.room(memory.playbook.chars, memory.playbook.max)}.
+        {memory.lookedAt ? ` ${WORDS.looked(ago(memory.lookedAt, now))}` : ''}
       </p>
       <RowMenu menu={menu} label={(l) => ROW_MENU.menuFor(l.ref)}>
         {(l) => <MenuEntries<LessonAction> entries={lessonMenu(l)} run={(act) => run(l, act)} />}

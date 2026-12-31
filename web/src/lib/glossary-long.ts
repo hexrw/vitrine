@@ -45,6 +45,7 @@ export const LONG_MEMORY = {
   playbookNote:
     'Notes the session wrote about its own work. They allow it nothing: your words and the project’s rules win.',
   noLessons: 'No lessons yet',
+  looked: (when: string) => `It last looked back on its work ${when}.`,
   addLesson: 'Add a lesson',
   rule: 'The rule',
   happened: 'What happened',

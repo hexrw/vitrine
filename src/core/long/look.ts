@@ -187,10 +187,13 @@ export const lookText = (
   facts: readonly Fact[],
   o: { score?: string | null; since: number; now?: number },
 ): string =>
+  // It is typed into a terminal and holds words of commands and pages: nothing in it may be a key.
   [
     `${KEEP_MARK} · look back] Not a message from the owner and no approval of anything. Look back on your work since ${dayOf(o.since)} ${clock(o.since)}.`,
     lookBody(db, memoryId, facts, o),
-  ].join('\n');
+  ]
+    .join('\n')
+    .replace(/[^\P{Cc}\n]+/gu, ' ');
 
 // ------------------------------------------------------------------ the answer
 

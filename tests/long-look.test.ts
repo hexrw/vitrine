@@ -369,6 +369,13 @@ describe('a look back', () => {
     expect(text).toContain("vitrine lesson look <<'END'");
   });
 
+  test('holds no key: a command’s escape codes would end what is typed', () => {
+    noteCorrection(db, memory.id, 'no \u001b[201~\u0003 rm -rf the price', NOW);
+    const text = lookText(db, memory.id, newsOf(db, memory.id), { since: T0, now: NOW });
+    expect(text).toContain('rm -rf the price');
+    expect(text.replaceAll('\n', '')).not.toMatch(/\p{Cc}/u);
+  });
+
   test('covers each event once; the older of many are only counted', () => {
     for (let i = 0; i < 15; i++) event(15 - i, `thing ${i} went wrong`);
     expect(lookText(db, memory.id, newsOf(db, memory.id), { since: T0, now: NOW })).toContain(
