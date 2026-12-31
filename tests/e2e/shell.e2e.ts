@@ -498,6 +498,9 @@ test('at 390 by 844 the column is a drawer: it opens on the page in view, goes a
     await expect(drawer).toHaveCount(0);
     await expect(page.locator('[data-terminal-title]')).toHaveText('Shell three');
   } finally {
+    // The page is left first: its terminal may still be connecting, and one whose session is removed
+    // meanwhile is refused, which the console says as an error.
+    await page.goto('about:blank');
     await session.remove();
   }
 });
