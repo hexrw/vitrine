@@ -54,6 +54,8 @@ test('a session is made long-living, its proposals kept, its lesson edited, and 
       await page.goto('/sessions');
       const row = page.locator(`[data-session-row="${head.hosted}"]`);
       await expect(row.getByRole('img', { name: 'Long-living' })).toHaveCount(0);
+      // While it starts the row has a second line that says so.
+      await expect(row).toContainText('Idle');
       const before = await row.boundingBox();
       await row.click({ button: 'right' });
       await page.getByRole('menuitem', { name: 'Make long-living…' }).click();
