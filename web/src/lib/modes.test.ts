@@ -311,7 +311,7 @@ const MENU_ENTRIES: Record<MenuName, string[]> = {
   longStep: withSubs([...stepMenu(1, 2), ...stepMenu(2, 2)]),
   lesson: withSubs(
     (['kept', 'candidate', 'dropped', 'merged'] as const).flatMap((state) => [
-      ...lessonMenu({ state, pinned: false }),
+      ...lessonMenu({ state, pinned: false, suggested: false }),
       ...lessonMenu({ state, pinned: true }),
     ]),
   ),
