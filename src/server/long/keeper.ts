@@ -42,6 +42,7 @@ import {
   heldBack,
   KEEP_MARK,
   type KeepFacts,
+  type KeepVerdict,
   type Left,
   lastWordText,
   limitUntil,
@@ -75,6 +76,7 @@ import { closeLook, looksOf, lookText, newsOf, startLook } from '../../core/long
 import { type LookWhy, NO_LOOK } from '../../core/long/look-due.ts';
 import { getMemory, type MemoryRow, statesOf } from '../../core/long/memory.ts';
 import { openItems, provenSince, queueChangedAt } from '../../core/long/queue.ts';
+import { keepDays, scoreOf } from '../../core/long/score.ts';
 import { asksNothing, stopTitle, stopWords } from '../../core/long/stop-words.ts';
 import { underWay } from '../../core/moves.ts';
 import { heldWhy } from '../../core/plan-share.ts';
@@ -101,6 +103,7 @@ import {
   SAME_REPLIES,
   type StopWhy,
 } from '../../shared/long-keep.ts';
+import { scoreLine } from '../../shared/long-score.ts';
 import { STOP_WORDS } from '../../shared/long-words.ts';
 import { clockText } from '../../shared/time-format.ts';
 import type { HostedSession, PlanLimits, PowerSource } from '../../shared/types.ts';
@@ -200,6 +203,24 @@ function runCompaction(request: CompactRequest, cwd: string): void {
   child.unref();
 }
 
+/** Ticks further apart than this are no idling; a spell is written down this often. */
+const IDLE_GAP_MS = 2 * MINUTE;
+const IDLE_ROW_MS = 30 * MINUTE;
+/** What a look back says of the score, at most. */
+const SCORE_MAX = 500;
+
+/**
+ * Idle though a step is left: its turn ended and only Vitrine's own spacing holds the next one, or it
+ * stopped because nothing came of its turns. Waiting for its owner, a limit, quiet hours, the budget
+ * or its own background work is not that.
+ */
+function idles(f: KeepFacts, verdict: KeepVerdict): boolean {
+  if (f.left.kind !== 'next') return false;
+  if (f.was.word === 'stopped')
+    return verdict.do === 'nothing' && (f.was.why === 'no-progress' || f.was.why === 'failure');
+  return verdict.do === 'wait' && ['just-ended', 'spacing', 'day-nudges'].includes(verdict.why);
+}
+
 /** What its owner says on the card between two turns is read this often. */
 const GATHER_EVERY_MS = 10 * MINUTE;
 /** A failed compaction is asked for again while its handoff is younger than this. */
@@ -250,6 +271,10 @@ export class LongKeeper {
   #holds = false;
   /** For which turn's end each session's events were gathered last. */
   readonly #gathered = new Map<string, string>();
+  /** Since when each session is idle with a step left, as its ticks saw it. */
+  readonly #idling = new Map<string, { from: number; upTo: number }>();
+  /** The hour in which each session's finished days were kept last. */
+  readonly #kept = new Map<string, number>();
   /** Prompts being typed now, by memory. */
   readonly #inflight = new Map<string, Promise<void>>();
 
@@ -741,6 +766,8 @@ export class LongKeeper {
     const db = this.#db;
     this.#ownerCame(seen, now);
     const verdict = decideKeep(f);
+    this.#countIdle(memory, idles(f, verdict), now);
+    this.#keepDays(memory, now);
     const word = wordAfter(f, verdict);
     // Nothing is typed on the way of a session that starts another: one prompt a tick for all.
     const types = ['nudge', 'check-in', 'compact', 'look'].includes(verdict.do);
@@ -795,6 +822,32 @@ export class LongKeeper {
     return { changed, typed: false };
   }
 
+  /** Writes down how long it was idle with a step left, in one row a spell, for the score. */
+  #countIdle(memory: MemoryRow, idle: boolean, now: number): void {
+    const spell = this.#idling.get(memory.id);
+    // A gap in the ticks (a sleep, a restart) was no idling of the session's.
+    if (spell && now - spell.upTo <= IDLE_GAP_MS) {
+      spell.upTo = now;
+      if (idle && now - spell.from < IDLE_ROW_MS) return;
+    }
+    if (spell && spell.upTo > spell.from) {
+      addEvent(this.#db, memory.id, 'idle', {
+        at: spell.upTo,
+        data: { ms: spell.upTo - spell.from },
+      });
+    }
+    if (idle) this.#idling.set(memory.id, { from: now, upTo: now });
+    else this.#idling.delete(memory.id);
+  }
+
+  /** Once an hour: the finished days of its score are kept, whatever becomes of their rows. */
+  #keepDays(memory: MemoryRow, now: number): void {
+    const hour = Math.floor(now / HOUR);
+    if (this.#kept.get(memory.id) === hour) return;
+    this.#kept.set(memory.id, hour);
+    keepDays(this.#db, memory, now);
+  }
+
   #title({ row, sessionId }: Seen): string {
     return row.title ?? getSession(this.#db, sessionId)?.name ?? 'a session';
   }
@@ -845,7 +898,9 @@ export class LongKeeper {
     const facts = newsOf(db, memory.id);
     if (facts.length === 0) return false;
     const since = looksOf(db, memory.id, 0, 5).at(-1)?.row.at ?? memory.modeAt;
-    const text = lookText(db, memory.id, facts, { since, now });
+    // The day's last one shows the session how its weeks compare.
+    const score = why === 'day' ? scoreLine(scoreOf(db, memory, now)).slice(0, SCORE_MAX) : null;
+    const text = lookText(db, memory.id, facts, { since, now, score });
     return this.#type(
       seen,
       'look-back',

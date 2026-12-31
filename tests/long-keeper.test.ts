@@ -789,3 +789,44 @@ describe('looking back', () => {
     expect(texts(s)[0]).toContain('a helper ended without finishing: Reads the logs');
   });
 });
+
+describe('what the score is counted from', () => {
+  const idled = (s: Session) =>
+    eventsOf(db, s.memory.id, ['idle']).reduce((sum, e) => sum + Number(eventData(e).ms), 0);
+
+  test('idle with a step left: from the turn’s end to the prompt, not while the owner is waited for', async () => {
+    const s = session();
+    await pass(4 * MINUTE);
+    // The first tick is a minute after the end; the prompt comes with the second.
+    expect(texts(s)).toHaveLength(1);
+    const after = idled(s);
+    expect(after).toBeGreaterThan(0);
+    expect(after).toBeLessThanOrEqual(2 * MINUTE);
+    daemon.drafts.set(s.row.id, 'wait, I am');
+    ends(s);
+    await pass(30 * MINUTE);
+    expect(idled(s) - after).toBeLessThanOrEqual(2 * MINUTE);
+  });
+
+  test('stopped since nothing came of its turns: that time is its own', async () => {
+    const s = session();
+    for (let i = 0; i < 2; i++) {
+      await pass(12 * MINUTE);
+      ends(s);
+    }
+    await pass(5 * MINUTE);
+    expect(stands(s)).toEqual(['stopped', 'no-progress']);
+    const before = idled(s);
+    await pass(2 * HOUR);
+    expect(idled(s) - before).toBeGreaterThan(HOUR);
+  });
+
+  test('a finished day is kept', async () => {
+    const s = session([]);
+    clock.now = T0 + 24 * HOUR;
+    await pass(5 * MINUTE);
+    expect(
+      db.sqlite.query('SELECT day FROM long_days WHERE memory_id = ?').all(s.memory.id),
+    ).toEqual([{ day: '2026-03-02' }]);
+  });
+});

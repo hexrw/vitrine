@@ -152,6 +152,7 @@ export async function noteTurnEnd(data: Data): Promise<void> {
     turnEnd(db, memoryId, {
       background: Array.isArray(tasks) ? tasks.length : 0,
       said: str(data.last_assistant_message),
+      session: sid,
     }),
   );
 }

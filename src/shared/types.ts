@@ -12640,6 +12640,57 @@ export interface LongResponse {
   memory: LongMemory | null;
 }
 
+/** One number of a long-living session's score; what each is made from: src/shared/long-score.ts. */
+export type LongNumber =
+  | 'corrections'
+  | 'passed-wrong'
+  | 'idle'
+  | 'again'
+  | 'cost'
+  | 'wasted'
+  | 'helpers'
+  | 'questions';
+
+/** Which way a number went against the week before. */
+export type LongDirection = 'better' | 'worse' | 'same';
+
+export interface LongScoreNumber {
+  key: LongNumber;
+  /** per-10h: how often in ten hours of work; share: 0 to 1; usd: at list price. */
+  unit: 'per-10h' | 'share' | 'usd';
+  /** This week's and the week's before; null: nothing to count it from. */
+  now: number | null;
+  before: number | null;
+  /** null: too little to tell. */
+  direction: LongDirection | null;
+  /** Of each day, a count as it is; null: a day without work, or nothing to count it from. */
+  days: (number | null)[];
+}
+
+/** GET /api/sessions/:id/long/score: `score` is null for a session that never was long-living. */
+export interface LongScore {
+  /** Up to 14, oldest first, today last. */
+  days: { day: string; workMs: number }[];
+  /** Both weeks hold enough work to compare them. */
+  enough: boolean;
+  /** What the cost is counted by. */
+  finished: 'merged' | 'steps';
+  numbers: LongScoreNumber[];
+  /** This week, beside the score. */
+  week: {
+    workMs: number;
+    usd: number;
+    nudges: number;
+    wakes: number;
+    compactions: number;
+    checks: number;
+  };
+}
+
+export interface LongScoreResponse {
+  score: LongScore | null;
+}
+
 /** POST /api/sessions/:id/long/mode. A paired device may set `normal` only. Answers LongResponse. */
 export interface LongModeRequest {
   mode: LongMode;
