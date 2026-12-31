@@ -156,8 +156,8 @@ export const RETIRED_RULES: readonly string[] = ['Bash(vitrine vault *)'];
  * from a mailbox the owner added (read-only, each read recorded), `vitrine access` looks for
  * what a session lacks before it says so, `vitrine presence` says whether the person is at the
  * computer (it reads, and takes nothing but --word and --json), `vitrine lesson` keeps a long-living
- * session's notes, `vitrine next` its list of steps, and `vitrine charter propose` asks its owner for a
- * change of its charter: things a session must be able to do by itself (Claude Code asks before any unlisted command in Manual and accept-edits mode). The
+ * session's notes, `vitrine next` its list of steps, `vitrine charter propose` asks its owner for a
+ * change of its charter, and `vitrine team` reads who is in its team and says how its own work goes: things a session must be able to do by itself (Claude Code asks before any unlisted command in Manual and accept-edits mode). The
  * question tool's rule is here for the same reason:
  * a session's question for the owner must not wait behind a permission prompt first. A rule
  * matches any arguments, so before one goes in here: can they make the command run another one,
@@ -187,6 +187,14 @@ export const ALLOW_RULES: readonly string[] = [
   // What it has left to do: its own list, which allows it nothing (src/cli/next.ts).
   'Bash(vitrine next *)',
   'Bash(vitrine charter propose *)',
+  // Its team in one read, and this session's own word on its own work (src/cli/team.ts): neither
+  // touches another session. None for `vitrine team *`: new, add, lead, goal and dissolve change
+  // whom the owner sees together, so Claude Code asks as for any command.
+  'Bash(vitrine team)',
+  'Bash(vitrine team list *)',
+  'Bash(vitrine team on *)',
+  'Bash(vitrine team blocked *)',
+  'Bash(vitrine team done *)',
   // It asks the person, who decides on a page (docs/desktop.md): the command itself opens nothing.
   'Bash(vitrine system *)',
   'Bash(vitrine mail *)',
