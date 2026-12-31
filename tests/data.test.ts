@@ -339,6 +339,8 @@ describe('the owner’s conversations with the helper and the master', () => {
       'SELECT s.id, (SELECT json FROM main.master_digests d WHERE d.session_id = s.id) FROM sessions s',
       // What the owner told each long-living session.
       'SELECT text FROM long_texts',
+      // Its corrections, in the owner's words.
+      "SELECT data FROM long_events WHERE kind = 'correction'",
     ]) {
       expect(checkStatement(sql, undefined, true)).toMatchObject({
         error: expect.stringContaining('is not read inside a Claude Code session'),

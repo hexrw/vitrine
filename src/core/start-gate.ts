@@ -1,7 +1,7 @@
 // The one gate in front of whatever Vitrine starts with nobody asking for it just then
 // (docs/scheduling.md, "Held while the machine is under load"): a routine's run, a wake-up, a
 // session carried on after the Mac slept, the master's check-in, a session a session or the master
-// starts, a long-living session's going on, and the heavy slot given to a session that does not hold
+// starts, a long-living session's going on or looking back, and the heavy slot given to a session that does not hold
 // it. Each asks
 // `mayStartByItself(kind)` right before it starts: null, go ahead; else why it is held, and it is
 // tried again later. What the owner starts by hand never asks.
@@ -27,6 +27,7 @@ export type StartKind =
   | 'carry-on'
   | 'check-in'
   | 'nudge'
+  | 'look-back'
   | 'session';
 
 /** Held by this machine's load. */

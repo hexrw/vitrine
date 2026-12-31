@@ -29,6 +29,7 @@ import type { ShortcutId } from '@/lib/keymap';
 import { keyHint } from '@/lib/row-menu';
 import { cn } from '@/lib/utils';
 import { Finished } from './finished';
+import { LongDigestDetail } from './long-digest';
 import { Proposal } from './proposal';
 
 /** What the detail's buttons do; the menu's entries and the keys run the same functions. */
@@ -139,6 +140,9 @@ function Body({ n, actions }: { n: InboxNotification; actions: DetailActions }) 
   const lines = namedLines(n);
   if (n.kind === 'work-finished' && n.sessionId) {
     return <Finished n={n} sessionId={n.sessionId} goTo={(path) => actions.goTo(n, path)} />;
+  }
+  if (n.kind === 'long-digest' && n.sessionId) {
+    return <LongDigestDetail n={n} sessionId={n.sessionId} />;
   }
   if (!lines) return n.body && <p className={TEXT}>{n.body}</p>;
   return (

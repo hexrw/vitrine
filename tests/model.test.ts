@@ -2633,3 +2633,38 @@ describe('upgrading to long-living sessions that go on by themselves', () => {
     again.sqlite.close();
   });
 });
+
+describe('upgrading to long-living sessions that look back', () => {
+  // The days their score is made from and the number of an event (src/core/long/score.ts, facts.ts).
+  const STEP = MIGRATIONS.findIndex((m) => typeof m !== 'string' && `${m}`.includes('addLongDays'));
+
+  test('the step is schema 66', () => {
+    expect(STEP).toBe(65);
+  });
+
+  test('a store from before it gains the table and the column, and a second run keeps what they hold', () => {
+    const path = join(HOME, 'before-long-days.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `DROP TABLE long_days; ALTER TABLE long_events DROP COLUMN n;
+       INSERT INTO long_events (id, memory_id, kind) VALUES ('e-kept', 'm-kept', 'nudge');
+       PRAGMA user_version = ${STEP};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(describeDb(up.sqlite, 'long_days')).toEqual(describeSchema(schema.longDays));
+    expect(describeDb(up.sqlite, 'long_events')).toEqual(describeSchema(schema.longEvents));
+    up.sqlite.exec(`INSERT INTO long_days (memory_id, day, corrections) VALUES ('m-kept', '2026-03-02', 2);
+       UPDATE long_events SET n = 5 WHERE id = 'e-kept';
+       PRAGMA user_version = ${STEP};`);
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query('SELECT day, corrections, work_ms FROM long_days').all()).toEqual([
+      { day: '2026-03-02', corrections: 2, work_ms: 0 },
+    ]);
+    expect(again.sqlite.query('SELECT id, n FROM long_events').all()).toEqual([
+      { id: 'e-kept', n: 5 },
+    ]);
+    again.sqlite.close();
+  });
+});

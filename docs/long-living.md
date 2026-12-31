@@ -2,7 +2,7 @@
 
 A session for work of days or weeks. It keeps a memory of its own beside its conversation, in the store, and that memory comes back to it after every compaction and after `/clear`. What people read about it is [the guide's page](../guide/sessions/long-living-sessions.md), which the helper and the Master read too.
 
-**Built:** the mode, the memory, and going on by itself with its bounds and its guard. **Not built yet:** a look back at its own work, a score, a daily digest, lessons shared between sessions, and routines that share a memory. Columns in the tables below that nothing writes are there for these.
+**Built:** the mode, the memory, going on by itself with its bounds and its guard, looking back on its own work, the score and the daily digest. **Not built yet:** lessons shared between the sessions of a project, routines that share a memory, a hook of Claude Code's own compaction, and a compaction Vitrine starts when the reminder was ignored. Columns in the tables below that nothing writes are there for these.
 
 | Part | Code | Owns |
 |---|---|---|
@@ -15,11 +15,15 @@ A session for work of days or weeks. It keeps a memory of its own beside its con
 | What is left | `src/core/long/queue.ts` | `long_queue` |
 | When it goes on, waits, stops | `src/core/long/keep.ts` (the rule), `keep-store.ts`, `stop-words.ts`, `keep-view.ts`, `src/shared/long-keep.ts`, `long-words.ts` | `long_events`, `state` and `options` of `long_memories`, entries of kind `long` in `schedules` |
 | The clock | `src/server/long/keeper.ts` | What it types, the Inbox notice, the guard's file |
+| What was recorded of its work | `src/core/long/facts.ts`, `src/shared/long-facts.ts` | The numbered rows of `long_events`; raising a lesson, its moments, whether it helped |
+| Looking back | `src/core/long/look-due.ts` (when), `look.ts` (what it is shown, what its answer changes) | Rows `look-back` of `long_events` |
+| The score | `src/core/long/score.ts`, `src/shared/long-score.ts` (names, what is better, the line) | `long_days` |
+| The digest | `src/core/long/digest.ts` | Rows `digest` of `long_events`, the Inbox's `long-digest` |
 | The guard | `src/hooks/long-guard.ts`, `guard-install.ts` | What is refused with nobody there |
 | Hooks | `src/hooks/long.ts`, `restore` in `src/hooks/compact.ts` | `vitrine hook long-start`, the prompt's news, the handoff |
 | Commands | `src/cli/long.ts`, `src/cli/next.ts` | `vitrine charter`, `lesson`, `next`, `session mode`, `session memory`, `session new --long` |
 | Routes | `src/server/long-routes.ts` | `/api/sessions/:id/long` and those under it |
-| Page | `web/src/features/session/long-block.tsx`, `long-next.tsx`, `web/src/features/long/`, `web/src/lib/long.ts`, `long-start.ts` | Next, the Memory block, Pause, the dialog, New session's switch |
+| Page | `web/src/features/session/long-block.tsx`, `long-next.tsx`, `long-score.tsx`, `web/src/features/inbox/long-digest.tsx`, `web/src/features/long/`, `web/src/lib/long.ts`, `long-score.ts`, `long-start.ts` | Next, the Memory block, Getting better?, the digest's Undo, Pause, the dialog, New session's switch |
 
 ## The three parts
 
@@ -43,7 +47,7 @@ The children hang on the memory's id, so only `long_memories` names a session. T
 - **The mode** is turned on by the owner at the computer that runs the session: `longDefault` (off), New session, the session's menus, `vitrine session mode long`. A session and a paired device may turn it off. Off keeps everything and gives nothing back.
 - **The charter** is the owner's. `setText`, `keepText` and `dropText` are reached from the owner's routes and from the command outside a session. `vitrine charter propose` writes a row with the state `proposed`, which is no part of the charter; the owner keeps or drops it on the page or in To do. One they dropped is not proposed again.
 - **Words proposed as the owner's** have to stand, exactly and as whole sentences, in a prompt they typed in this session: not one another session or the session itself sent by command, not the Master's, a wake-up or a helper's. A piece cut out of a sentence is refused, since "never merge it" would read "merge it".
-- **The routes** are the owner's, the reads too: a session reads its own memory with the command. A linked computer reaches none of them. `vitrine sql` refuses a session a statement that names `long_texts`.
+- **The routes** are the owner's, the reads too: a session reads its own memory with the command. A linked computer reaches none of them. `vitrine sql` refuses a session a statement that names `long_texts` or `long_events`, which holds the owner's corrections in their words.
 
 ## A lesson is data
 
@@ -51,7 +55,7 @@ No code reads a lesson to decide what a session may do. Permission prompts, the 
 
 - a rule or an event over 240 characters or on two lines, or what looks like a secret;
 - one that takes a check, a question or a permission away, changes a setting, a hook or an instruction file, or says that somebody allowed something;
-- one with nothing that shows it: a record of this session, a commit of its folder's repository or a pull request Vitrine knows;
+- one with nothing that shows it: a record of this session, an event Vitrine recorded of its work (`e3`), a commit of its folder's repository or a pull request Vitrine knows;
 - 60 characters in a row copied from a tool's answer: a page or a file must not write a session's lessons;
 - nearly the words of another lesson: `lesson again` counts that one. One the owner dropped does not come back.
 
@@ -59,7 +63,7 @@ Word lists miss things, in both directions. Add a case to `tests/long-memory.tes
 
 `lesson import` inside a session takes a file of its working folder only, and its lessons wait for the owner. The owner's own lessons are pinned.
 
-**Order:** pinned, then hard rules (seen twice), then the most often seen, then the newest, until 5,000 characters are used. **Fading:** a lesson whose moment did not come for 21 days, or came 20 times over 30 days without the problem, is listed and no longer loaded. Nothing counts moments yet, so none fades.
+**Order:** pinned, then hard rules (seen twice), then the most often seen, then the newest, until 5,000 characters are used. **Fading:** a lesson whose moment did not come for 21 days, or came 20 times over 30 days without the problem, is listed and no longer loaded, and never deleted by itself. `countMoments` counts them once a turn from the session's calls, its steps and what was recorded. A lesson without a moment always holds and is not counted.
 
 ## How it comes back
 
@@ -99,13 +103,14 @@ The first that holds:
 | A usage limit | Waits for the reset and 3 minutes more, so that Claude Code's own going on comes first. Another account that became the active one counts |
 | A bound is reached | Stops |
 | Its compaction was given up | Asks for it again from the same handoff, while that is under 12 hours old |
+| A look back is due and the moment is good | Asks for it ([below](#looking-back)) |
 | Its own work runs in the background | Waits; asks it to look after 50 minutes, three times in a row at most. After that it holds nothing back |
 | A wake-up it asked for is to come | Waits |
 | A step is left | Prompts, 2 minutes after the turn ended, at most once in 10 minutes and `longNudgesPerDay` times a day |
 
 A prompt is an entry of kind `long` in `schedules` with its run in `schedule_runs`, written before it is typed: a restart types nothing twice, and one tick starts one session. It begins with `[Vitrine · long-living` and says that it is no message and no approval of the owner's; `ownerTyped` leaves such words out wherever the owner's are read.
 
-**The one gate:** everything the clock types asks `mayNudge` right before: the session's own reasons, then `mayStartByItself('nudge', now, plan)`, the gate every start nobody pressed passes ([scheduling.md](scheduling.md#held-while-the-machine-is-under-load)). While this machine is under load, or the rest of the plan's 5-hour window is kept for the owner (`planKeepFrom`), the session waits and goes on by itself after; it does not stop for either. The page says which (`load`, `plan-share` in `KEEP_WORDS`); the Inbox tells a load once for all that waits (`start-held`), and the plan's share once for each session and window (`plan-held`). A reason to hold back that is not this session's alone belongs in that gate.
+**The one gate:** everything the clock types asks `mayNudge` right before: the session's own reasons, then `mayStartByItself('nudge', now, plan)` (`'look-back'` for a look back), the gate every start nobody pressed passes ([scheduling.md](scheduling.md#held-while-the-machine-is-under-load)). While this machine is under load, or the rest of the plan's 5-hour window is kept for the owner (`planKeepFrom`), the session waits and goes on by itself after; it does not stop for either. The page says which (`load`, `plan-share` in `KEEP_WORDS`); the Inbox tells a load once for all that waits (`start-held`), and the plan's share once for each session and window (`plan-held`). A reason to hold back that is not this session's alone belongs in that gate.
 
 ### When it stops
 
@@ -138,6 +143,66 @@ Claude Code calls the hook on Bash only while the heavy slot is on or a session 
 
 The ticks, the budget and the bounds are the owner's, at the computer that runs the session. Steps and a pause are the owner's from a phone too. A session is refused all of these routes, and `--pause` and `--go-on` in the command.
 
+## Looking back
+
+A session is asked to look back on its work when something was recorded that it can learn from. Nothing recorded means no look back and no cost.
+
+### What is recorded
+
+`gatherFacts` writes it once a turn, from rows the store holds already and from the session's calls, and the hooks write what they see as it happens. No model is asked, and the session's own word is not taken. Each event is a row of `long_events` with a short number, `e5`, which is the same however often it is read.
+
+| Event | From |
+|---|---|
+| `correction`, `refused`, `interrupted`, `not-right` | The prompt hook (`CORRECTION` in `src/hooks/improve.ts`), `activity_decisions`, the card |
+| `check-failed`, `passed-wrong` | The versions of the card's checks and criteria; a check that says what an earlier one said counts as the same |
+| `failing`, `blocked` | One command that failed three times since it last went through; a call a hook or a rule refused, once a day each |
+| `helpers-lost`, `compact-failed`, `held-up` | Helpers that ended without finishing; `compact_requests`; a stop because nothing came of its turns, a command kept failing or its compaction did |
+| `idle-nudge`, `needless-question`, `lesson-undone` | A prompt no work followed; an ask turned back by `src/cli/ask-check.ts`, or a question it took back; a lesson the owner took back. These alone wait for the day's end, or until nothing is left to do |
+
+### When, and what it is asked
+
+`lookDue` is the rule: something new was recorded, three hours since the last one, at most four a day; the day's last one from 22:00 on. The moment is good (`looksBack` in `keep.ts`) when the turn ended two minutes ago, nothing runs in the background, no wake-up is near, the budget has room and **the conversation is still in the prompt cache**: cold, it would cost forty times as much, so it waits for the end of a turn that runs anyway. It comes before the next step, and before a stop that waits for the owner. After a stop for no progress, a failing command or a failed compaction it still comes once.
+
+The prompt lists the events, the lessons they touch and how to answer; the day's last one adds the score's line. The session answers with one command, `vitrine lesson look` and JSON on standard input, and nothing is read out of what it says. `takeAnswer` checks each entry by itself and says what became of it:
+
+- at most three lessons written or counted again, together;
+- each names an event of this look back, so no event is asked about twice;
+- one that says what a lesson says already counts that lesson;
+- what a lesson may not say is refused here as everywhere.
+
+`{}` is an answer. A turn that ends without the command is written down as that and not asked again. With the reminder to compact, the session is told to run `vitrine lesson look` first: it shows the same there, since only the summary is left afterwards.
+
+### Raised without a word, and faded
+
+An event a lesson speaks of (`covers`: the same moment, or half of the words of what it is about) counts that lesson once more, whether the session says so or not (`raiseCovered`). A count cannot be kept low by silence. What goes wrong in one hour counts once.
+
+**Helped** is read from the same events: how often what a lesson is about was recorded in the 14 days before it was written, against the days since (14 at most). At least a fifth less a day is "helped". Nothing is said of a lesson under three days old, of one whose moment has not come, or of one that had nothing before it.
+
+## The score
+
+Eight numbers from recorded rows (`countDay`), this week against the one before. The session never grades itself, and there is no total: it would hide the part that got worse. Fewer is better in all.
+
+| Number | From |
+|---|---|
+| Corrections, per 10 hours of work | The four events of the owner's |
+| Passed, then wrong, per 10 hours | `passed-wrong`, and "Not right" after a pass |
+| Idle with work left, a share | Ticks of the clock with a step left that only its own spacing held, and the time after a stop because nothing came of its turns. Not waiting for the owner, a limit, quiet hours or the budget |
+| Same mistake again, per 10 hours | Lessons counted again, and `failing` events that raised none |
+| Cost per finished thing | `usage_history` at list price, by pull requests seen merged; without one in 14 days, by steps closed with a proof |
+| Wasted calls, a share | Calls that failed or were refused |
+| Helpers lost, a share | `helpers-lost`, of the helpers started |
+| Needless questions, per 10 hours | `needless-question` |
+
+A change under a fifth is "about the same", and with less than five hours of work in either week nothing is compared. A number with nothing to divide by is a dash. The correction rule matches words and errs both ways: read its trend.
+
+Each finished day is one row of `long_days`, written by the clock once an hour until noon of the next day and never changed after, so the score outlives the events (60 days) and the transcripts it was counted from. `GET /api/sessions/:id/long/score` is the owner's.
+
+## The digest
+
+Once a day, at `longDigestAt` (08:00; empty for none), each long-living session that had a turn since the last one gets one Inbox line, `long-digest`: what it did, what it learned, where it is stuck, what it spent in turns it started by itself, and the score's line. It is built by rules. A computer that was off then makes it once it is on.
+
+Under it stand the lessons it names. **Undo** drops one the session wrote (`ownerDrops`): it does not come back from the session, and that the owner took it back is an event of the next look back. A lesson seen three times has **Suggest for every session**, also in its menu on the page: it files a suggestion among the [improvements](improvements.md), from the owner, which is reviewed and decided there as any other. Nothing of this feature writes an instruction file.
+
 ## Tests
 
-`tests/long-memory.test.ts` (whose it is, charter, refusals, order, quotes), `long-hook.test.ts` (each start, sizes, the prompt's news), `long-routes.test.ts` (the routes, who may, To do), `long-cli.test.ts` (heavy: runs the command), `web/src/lib/long.test.ts`, `tests/e2e/long.e2e.ts`. Going on by itself: `long-keep.test.ts` (every row of the tables), `long-keeper.test.ts` (the clock against a fake daemon), `long-queue.test.ts`, `long-guard.test.ts`, `turn-end.test.ts`, `next-cli.test.ts` (heavy).
+`tests/long-memory.test.ts` (whose it is, charter, refusals, order, quotes), `long-hook.test.ts` (each start, sizes, the prompt's news), `long-routes.test.ts` (the routes, who may, To do), `long-cli.test.ts` (heavy: runs the command), `web/src/lib/long.test.ts`, `tests/e2e/long.e2e.ts`. Going on by itself: `long-keep.test.ts` (every row of the tables), `long-keeper.test.ts` (the clock against a fake daemon), `long-queue.test.ts`, `long-guard.test.ts`, `turn-end.test.ts`, `next-cli.test.ts` (heavy). Looking back: `long-look.test.ts` (events, raising, fading, helped, the answer), `long-score.test.ts` (each number from seeded rows, days that outlive them), `long-digest.test.ts`, `web/src/lib/long-score.test.ts`.

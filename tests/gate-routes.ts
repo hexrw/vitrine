@@ -284,6 +284,7 @@ export const SESSION_NEVER_READS: readonly string[] = [
   // What the owner told a long-living session, and its handoffs: `vitrine charter` shows its own.
   '/api/sessions/:id/long',
   '/api/sessions/:id/long/export',
+  '/api/sessions/:id/long/score',
   '/api/sessions/:id/long/lessons/:lesson',
   // The store's rows, those conversations among them; `vitrine sql` reads the rest of them.
   '/api/data/tables/:table/rows',

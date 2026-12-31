@@ -1,15 +1,15 @@
 ---
 title: Long-living sessions
-summary: Give a session work for days or weeks. It keeps what it is for and what it learned, and goes on by itself while something is left to do.
+summary: Give a session work for days or weeks. It keeps what it is for and what it learned, goes on by itself while something is left to do, and looks back on its work.
 section: Sessions
 order: 285
-keywords: [long-living, long living, memory, charter, playbook, lessons, state, days, weeks, long session, remembers, forgets, compaction, purpose, bounds, back to normal, next, steps, queue, goes on by itself, keep going, overnight, unattended, nudge, budget, pause, stopped, guard, quiet hours]
+keywords: [long-living, long living, memory, charter, playbook, lessons, state, days, weeks, long session, remembers, forgets, compaction, purpose, bounds, back to normal, next, steps, queue, goes on by itself, keep going, overnight, unattended, nudge, budget, pause, stopped, guard, quiet hours, look back, improve, getting better, score, digest, daily summary, undo a lesson, helped]
 since: 2026-12
 ---
 
 A long-living session keeps a memory of its own beside its conversation. When its context is compacted, or you type `/clear`, that memory comes back to it, so it does not forget what you told it or what it learned.
 
-While it has something left to do, it also goes on by itself when you are not there, within a budget. A look back at its own work, a score of how it does and a daily summary are not built yet.
+While it has something left to do, it also goes on by itself when you are not there, within a budget. It looks back on its work when something went wrong, and Vitrine counts whether it gets better.
 
 ## Make a session long-living
 
@@ -47,6 +47,27 @@ It stops, and the Inbox tells you once, when:
 - Claude Code is not logged in, or something else is wrong that only you can put right.
 
 It goes on once that is settled. After a stop you can always write to it, or press **Go on**.
+
+## How it learns
+
+Vitrine writes down what a session can learn from: that you corrected it or refused a command, a check that failed or had passed before, a command that kept failing, helpers that were lost. When there is something, the session is asked to look back, at most four times a day and only while that is cheap. It may write or count again three lessons, and each has to name one of these events. New lessons are in use at once.
+
+A lesson whose problem comes again is counted again by Vitrine itself. One whose moment stops coming is no longer given to the session; it stays in the list, marked as faded. Once enough is known, a lesson says whether it helped: "helped: 5 before, 0 since".
+
+## See whether it gets better
+
+**Getting better?**, under the Memory block, holds eight numbers against the week before: your corrections, checks that passed and were wrong, time idle with work left, the same mistake again, the cost of a finished thing, wasted calls, helpers lost and needless questions. Vitrine counts them from what it recorded; the session does not grade itself. Fewer is better in all of them.
+
+Press **5 more numbers** for the rest, and a number's name for what it is made from. With less than five hours of work in one of the two weeks it says that it is too little to tell.
+
+## The daily digest
+
+Every morning at 08:00 the Inbox has one line for each long-living session that worked since the last one: what it did, what it learned, where it is stuck, what it spent, and which way its numbers go. Open it to read all of it.
+
+- **Undo** beside a lesson takes it back. The session cannot write it again, and hears at its next look back that you did not want it. **Keep it after all** brings it back.
+- **Suggest for every session** stands beside a lesson that was seen three times. It goes to [Improvements](../improvements/improvements.md), where you accept or reject it. It is also in a lesson's menu.
+
+Settings, **Sessions**, **Daily digest at** has the hour; empty, there is none.
 
 ## Pause it
 

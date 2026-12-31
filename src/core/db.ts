@@ -942,7 +942,30 @@ export const MIGRATIONS: readonly Migration[] = [
      id TEXT PRIMARY KEY, memory_id TEXT NOT NULL, kind TEXT NOT NULL DEFAULT '',
      at INTEGER NOT NULL DEFAULT 0, item TEXT, why TEXT, data TEXT NOT NULL DEFAULT '{}');
    CREATE INDEX IF NOT EXISTS long_events_memory ON long_events (memory_id, kind, at);`,
+  // Long-living sessions looking back (src/core/long/facts.ts, score.ts; docs/long-living.md): the short
+  // number of what was recorded (e5), and one row for each finished day, so that the score outlives the
+  // transcripts. Nothing the daemon reads changes.
+  ({ sqlite }) => addLongDays(sqlite),
 ];
+
+/** The days of a long-living session, and the number of its events, added when missing. */
+function addLongDays(sqlite: Database): void {
+  const columns = sqlite.query('PRAGMA table_info(long_events)').all() as { name: string }[];
+  if (!columns.some((c) => c.name === 'n'))
+    sqlite.exec('ALTER TABLE long_events ADD COLUMN n INTEGER');
+  sqlite.exec(`CREATE TABLE IF NOT EXISTS long_days (
+     memory_id TEXT NOT NULL, day TEXT NOT NULL,
+     work_ms INTEGER NOT NULL DEFAULT 0, usd REAL NOT NULL DEFAULT 0,
+     corrections INTEGER NOT NULL DEFAULT 0, passed_wrong INTEGER NOT NULL DEFAULT 0,
+     idle_ms INTEGER NOT NULL DEFAULT 0, again INTEGER NOT NULL DEFAULT 0,
+     merged INTEGER NOT NULL DEFAULT 0, steps INTEGER NOT NULL DEFAULT 0,
+     calls INTEGER NOT NULL DEFAULT 0, wasted INTEGER NOT NULL DEFAULT 0,
+     helpers INTEGER NOT NULL DEFAULT 0, helpers_lost INTEGER NOT NULL DEFAULT 0,
+     questions INTEGER NOT NULL DEFAULT 0, checks INTEGER NOT NULL DEFAULT 0,
+     nudges INTEGER NOT NULL DEFAULT 0, wakes INTEGER NOT NULL DEFAULT 0,
+     compactions INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL DEFAULT 0,
+     PRIMARY KEY (memory_id, day))`);
+}
 
 /** routines' column of its run options, added when missing. */
 function addRoutineOptions(sqlite: Database): void {

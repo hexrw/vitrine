@@ -265,7 +265,9 @@ describe('what the clock is told', () => {
     const turn = { session_id: sid, background_tasks: [{}, {}], last_assistant_message: 'Done.' };
     await noteTurnEnd(turn);
     await noteTurnEnd({ ...turn, agent_id: 'helper' });
-    expect(events('turn-end').map(eventData)).toEqual([{ background: 2, said: 'Done.' }]);
+    expect(events('turn-end').map(eventData)).toEqual([
+      { background: 2, said: 'Done.', session: sid },
+    ]);
     await noteCommand(sid, 'make check', true);
     await noteCommand(sid, 'make check', false);
     await noteCommand(sid, 'make check', false);

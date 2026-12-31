@@ -1,5 +1,6 @@
 // The words of a long-living session's memory on its page (docs/long-living.md), loaded with it. What
 // the menus, New session and the card's mark say is LONG in glossary-terminal.ts.
+import { DIRECTION_WORDS } from '@shared/long-score';
 import type { LongCharterPart } from '@shared/types';
 
 export { LONG_WORDS, longLine, MAY_WORDS } from '@shared/long-words';
@@ -44,6 +45,7 @@ export const LONG_MEMORY = {
   playbookNote:
     'Notes the session wrote about its own work. They allow it nothing: your words and the project’s rules win.',
   noLessons: 'No lessons yet',
+  looked: (when: string) => `It last looked back on its work ${when}.`,
   addLesson: 'Add a lesson',
   rule: 'The rule',
   happened: 'What happened',
@@ -57,6 +59,7 @@ export const LONG_MEMORY = {
   noRoom: 'not loaded: no room',
   waits: 'waits for your Keep',
   yours: 'yours',
+  suggested: 'suggested for every session',
   droppedWhy: (why: string | null) => (why ? `dropped: ${why}` : 'dropped'),
   mergedInto: (ref: string | null) => `merged into ${ref ?? 'another'}`,
   showDropped: (count: number) => `Show ${count} dropped`,
@@ -67,6 +70,7 @@ export const LONG_MEMORY = {
     unpin: 'Unpin',
     keep: 'Keep',
     drop: 'Drop',
+    suggest: 'Suggest for every session',
     versions: 'Versions',
   },
   versionsOf: (ref: string) => `Versions of ${ref}`,
@@ -79,12 +83,52 @@ export const LONG_MEMORY = {
     dropped: 'Dropped',
     kept: 'Kept',
     merged: 'Merged',
+    suggested: 'Suggested for every session',
   },
-  by: { owner: 'by you', session: 'by the session' },
+  by: { owner: 'by you', session: 'by the session', vitrine: 'by Vitrine' },
 
   noState: 'No handoff yet. It writes one when it compacts.',
   written: (when: string) => `Written ${when}`,
   earlier: 'Earlier handoffs',
+} as const;
+
+/** Whether it gets better: its score under its memory (lib/long-score.ts). */
+export const LONG_SCORE = {
+  title: 'Getting better?',
+  about:
+    'Counted by Vitrine from what it recorded of the work, never graded by the session. Fewer is better in all of them.',
+  number: 'Number',
+  days: (count: number) => (count === 1 ? 'Today' : `Last ${count} days`),
+  week: 'This week',
+  before: 'Before',
+  directions: DIRECTION_WORDS,
+  more: (count: number) => `${count} more numbers`,
+  fewer: 'Fewer numbers',
+  per10h: 'The two weeks are per 10 hours of work, the days as they were counted.',
+  thisWeek: 'This week:',
+  worked: (h: string) => `${h} h worked`,
+  checks: (n: number) => `${n} ${n === 1 ? 'check' : 'checks'}`,
+  nudges: (n: number) => `went on by itself ${n} ${n === 1 ? 'time' : 'times'}`,
+  wakes: (n: number) => `${n} ${n === 1 ? 'wake-up' : 'wake-ups'}`,
+  compactions: (n: number) => `${n} ${n === 1 ? 'compaction' : 'compactions'}`,
+  dayOf: (day: string, value: string, h: string) => `${day}: ${value}, in ${h} h of work`,
+  noWork: (day: string) => `${day}: nothing to count`,
+  helped: (yes: boolean, before: number, since: number) =>
+    `${yes ? 'helped' : 'has not helped yet'}: ${before} before, ${since} since`,
+  notRead: 'Its score could not be read',
+  reading: 'Reading its score',
+} as const;
+
+/** The daily digest in the Inbox: what can be done about the lessons it names. */
+export const LONG_DIGEST = {
+  lessons: 'Its lessons',
+  undo: 'Undo',
+  undoAbout: 'The lesson is taken back, and the session cannot write it again',
+  keep: 'Keep it after all',
+  suggest: 'Suggest for every session',
+  suggestAbout: 'Goes to Improvements, where you accept or reject it',
+  suggested: 'Suggested',
+  failed: 'Could not change the lesson',
 } as const;
 
 /** What is left to do, and how the session goes on by itself: over its memory. */

@@ -6,12 +6,13 @@
 import type { Context, Hono } from 'hono';
 import type { Db } from '../core/db.ts';
 import { getHosted, hostedIdsOf } from '../core/hosted.ts';
+import { suggestLesson } from '../core/long/digest.ts';
 import { memoryMarkdown, viewOf } from '../core/long/export.ts';
+import { ownerDrops } from '../core/long/facts.ts';
 import { type LongOptions, setOptions, setPaused, wordOf } from '../core/long/keep-store.ts';
 import { keepingOf } from '../core/long/keep-view.ts';
 import {
   addLesson,
-  dropLesson,
   editLesson,
   findLesson,
   formRefusal,
@@ -32,6 +33,7 @@ import {
   setText,
 } from '../core/long/memory.ts';
 import { addItem, closeItem, editItem, findItem, moveItem } from '../core/long/queue.ts';
+import { scoreOf } from '../core/long/score.ts';
 import { getSession } from '../core/store.ts';
 import { guardInstalled, installGuard } from '../hooks/guard-install.ts';
 import { CHARTER_PARTS } from '../shared/long.ts';
@@ -41,6 +43,7 @@ import type {
   LongLessonVersionsResponse,
   LongMode,
   LongResponse,
+  LongScoreResponse,
   LongWord,
 } from '../shared/types.ts';
 import { callerOf } from './gate.ts';
@@ -296,7 +299,8 @@ export function longRoutes(
     saying(async (c) => {
       const body = await bodyOf(c);
       const who = whose(id(c));
-      const row = findLesson(db, known(who).id, c.req.param('lesson') ?? '');
+      const memory = known(who);
+      const row = findLesson(db, memory.id, c.req.param('lesson') ?? '');
       switch (body.act) {
         case 'edit':
           editLesson(db, row, lessonOf(body));
@@ -309,12 +313,24 @@ export function longRoutes(
           keepLesson(db, row);
           break;
         case 'drop':
-          dropLesson(db, row, 'owner', str(body.why).trim().slice(0, 240) || null);
+          ownerDrops(db, row, str(body.why).trim().slice(0, 240) || null);
+          break;
+        case 'suggest':
+          suggestLesson(db, memory, row.id);
           break;
         default:
-          throw new LongError('act: edit, pin, unpin, keep or drop');
+          throw new LongError('act: edit, pin, unpin, keep, suggest or drop');
       }
       return changed(c, who);
+    }),
+  );
+
+  app.get(
+    `${AT}/score`,
+    saying((c) => {
+      const memory = memoryFor(whose(id(c)));
+      const score = memory ? scoreOf(db, memory) : null;
+      return c.json({ score } satisfies LongScoreResponse);
     }),
   );
 

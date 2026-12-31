@@ -8,6 +8,7 @@ import { Hono } from 'hono';
 import { open } from '../src/core/db.ts';
 import { createHosted, listHosted, toHosted } from '../src/core/hosted.ts';
 import { withBoardFacts } from '../src/core/hosted-rows.ts';
+import { factsOf } from '../src/core/long/facts.ts';
 import { setPaused } from '../src/core/long/keep-store.ts';
 import { addLesson } from '../src/core/long/lessons.ts';
 import { charterOf, getMemory, makeLong, proposeText } from '../src/core/long/memory.ts';
@@ -19,7 +20,11 @@ import { asOutside } from '../src/server/gate.ts';
 import { BOUNDS_AT_COMPUTER, LONG_AT_COMPUTER, longRoutes } from '../src/server/long-routes.ts';
 import { ownerOnlyRoutes } from '../src/server/owner-only.ts';
 import { NO_SESSION_LONG } from '../src/server/owner-table.ts';
-import type { LongLessonVersionsResponse, LongResponse } from '../src/shared/types.ts';
+import type {
+  LongLessonVersionsResponse,
+  LongResponse,
+  LongScoreResponse,
+} from '../src/shared/types.ts';
 import { LOOPBACK } from './device-request.ts';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'vitrine-long-routes-')));
@@ -130,6 +135,23 @@ describe('the memory of a session', () => {
     );
     expect((await send(at, { act: 'explode' })).status).toBe(400);
     expect((await send(`${sid}/long/lessons/l9`, { act: 'pin' })).status).toBe(404);
+  });
+
+  test('Undo of a lesson the session wrote, one for every session, and the score', async () => {
+    expect(await send(`${sid}/long/score`)).toEqual({ status: 200, body: { score: null } });
+    const memory = makeLong(db, { sessionId: sid, hostedId: null }, null);
+    const input = { rule: 'Read the log first', happened: 'It hid the fault', when: null };
+    const row = addLesson(db, memory.id, input, { by: 'session' });
+    const at = `${sid}/long/lessons/${row.id}`;
+    const filed = await send(at, { act: 'suggest' });
+    expect(filed.body.memory?.lessons[0]).toMatchObject({ suggested: true, state: 'kept' });
+    expect((await send(at, { act: 'suggest' })).status).toBe(409);
+    const undone = await send(at, { act: 'drop' });
+    expect(undone.body.memory?.lessons[0]).toMatchObject({ state: 'dropped' });
+    expect(factsOf(db, memory.id).map((f) => f.kind)).toEqual(['lesson-undone']);
+    const { body } = await send<LongScoreResponse>(`${sid}/long/score`);
+    expect(body.score).toMatchObject({ enough: false, finished: 'steps' });
+    expect(body.score?.numbers).toHaveLength(8);
   });
 
   test('another session’s lesson and text are not reached through this one', async () => {
@@ -258,12 +280,14 @@ describe('who may', () => {
     for (const [path, body] of [
       ['long'],
       ['long/export'],
+      ['long/score'],
       ['long/lessons/l1'],
       ['long/mode', { mode: 'normal' }],
       ['long/charter', { act: 'keep', id: waiting.id }],
       ['long/charter', { act: 'set', part: 'purpose', text: 'Anything I like' }],
       ['long/lessons', { rule: 'Mine' }],
       ['long/lessons/l1', { act: 'pin' }],
+      ['long/lessons/l1', { act: 'suggest' }],
     ] as [string, unknown?][]) {
       const { status, body: said } = await send(`${sid}/${path}`, body, { to: asSession });
       expect([path, status, said.error]).toEqual([path, 403, NO_SESSION_LONG]);

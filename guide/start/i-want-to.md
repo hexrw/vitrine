@@ -48,6 +48,7 @@ keywords: [i want to, how do i, how to, index, contents, table of contents, ever
 - forbid a command in every session: [Commands never run](../chat/commands-never-run.md)
 - have unanswered prompts declined while I am away: [When nobody answers](../chat/when-nobody-answers.md)
 - keep one session going for days: [Long-living sessions](../sessions/long-living-sessions.md)
+- see whether that session gets better: [Its score](../sessions/long-living-sessions.md#see-whether-it-gets-better)
 - run something every day: [Routines](../scheduling/routines.md)
 - let a session wait and go on at a time: [Wake-ups](../scheduling/wake-ups.md)
 - let one wait for something to happen: [Waiting](../scheduling/wake-ups.md#waiting-for-something-to-happen)

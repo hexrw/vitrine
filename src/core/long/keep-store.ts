@@ -84,6 +84,7 @@ export interface LongLimits {
   quiet: string;
   nudgesPerDay: number;
   wakesPerDay: number;
+  digestAt: string;
   pausedAll: boolean;
 }
 
@@ -95,6 +96,7 @@ export const longLimits = (s: Partial<AppSettings>): LongLimits => ({
   quiet: s.longQuiet ?? '',
   nudgesPerDay: s.longNudgesPerDay ?? 40,
   wakesPerDay: s.longWakesPerDay ?? 40,
+  digestAt: s.longDigestAt ?? '08:00',
   pausedAll: s.longPaused === true,
 });
 
@@ -206,7 +208,31 @@ export type EventKind =
   | 'fixed'
   | 'paused'
   | 'stopped'
-  | 'went-on';
+  | 'went-on'
+  | 'look-back'
+  | 'digest'
+  /** Counted for the score: calls read since the last such row, idle time with a step left, a merge. */
+  | 'calls'
+  | 'idle'
+  | 'merged'
+  | FactKind;
+
+/** What a look back shows, each with a short name of its own (facts.ts). */
+export type FactKind =
+  | 'correction'
+  | 'refused'
+  | 'interrupted'
+  | 'not-right'
+  | 'check-failed'
+  | 'passed-wrong'
+  | 'failing'
+  | 'blocked'
+  | 'helpers-lost'
+  | 'compact-failed'
+  | 'held-up'
+  | 'idle-nudge'
+  | 'needless-question'
+  | 'lesson-undone';
 
 /** How long they are kept: the look back and the score of a session count weeks. */
 export const EVENTS_KEPT_MS = 60 * DAY;
@@ -231,6 +257,7 @@ export function addEvent(
     item: e.item ?? null,
     why: e.why ?? null,
     data: JSON.stringify(e.data ?? {}),
+    n: null,
   };
   const x = t.longEvents;
   atomic(db, () => {
@@ -273,18 +300,24 @@ export function noteEvent(db: Db, row: EventRow, more: Record<string, unknown>):
 /** The start of a last reply that is kept, to tell when three say the same. */
 const SAID_MAX = 600;
 
-/** A turn ended, as Claude Code's Stop hook says it: what still runs, and the last reply. */
+/**
+ * A turn ended, as Claude Code's Stop hook says it: what still runs, the last reply, and in which
+ * Claude session, since a memory outlives one (`/clear`).
+ */
 export function turnEnd(
   db: Db,
   memoryId: string,
-  { background, said }: { background: number; said: string | null },
+  { background, said, session }: { background: number; said: string | null; session?: string },
   now = Date.now(),
 ): void {
   const text = said ? redact(said.replace(/\s+/g, ' ').trim()).slice(0, SAID_MAX) : '';
-  addEvent(db, memoryId, 'turn-end', { at: now, data: { background, said: text } });
+  addEvent(db, memoryId, 'turn-end', {
+    at: now,
+    data: { background, said: text, ...(session ? { session } : {}) },
+  });
 }
 
-const commandKey = (command: string) =>
+export const commandKey = (command: string) =>
   createHash('sha256').update(command.replace(/\s+/g, ' ').trim()).digest('hex').slice(0, 16);
 
 /** A command failed, or went through after it had failed: counted by its text. */
@@ -301,6 +334,26 @@ export function noteFixed(db: Db, memoryId: string, command: string, now = Date.
     .orderBy(desc(x.at), desc(x.id))
     .get();
   if (last?.kind === 'failure') addEvent(db, memoryId, 'fixed', { at: now, why: key });
+}
+
+/** How often a command failed since it last went through. */
+export function failuresOf(db: Db, memoryId: string, command: string): number {
+  const x = t.longEvents;
+  const rows = db
+    .select({ kind: x.kind })
+    .from(x)
+    .where(
+      and(
+        eq(x.memoryId, memoryId),
+        inArray(x.kind, ['failure', 'fixed']),
+        eq(x.why, commandKey(command)),
+      ),
+    )
+    .orderBy(desc(x.at), desc(x.id))
+    .limit(50)
+    .all();
+  const fixed = rows.findIndex((r) => r.kind === 'fixed');
+  return fixed < 0 ? rows.length : fixed;
 }
 
 /** One command failed in this many turns since `since` and has not gone through after it. */

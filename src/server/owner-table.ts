@@ -281,6 +281,7 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     NO_SESSION_LONG,
     ['GET', '/api/sessions/:id/long'],
     ['GET', '/api/sessions/:id/long/export'],
+    ['GET', '/api/sessions/:id/long/score'],
     ['GET', '/api/sessions/:id/long/lessons/:lesson'],
     ['POST', '/api/sessions/:id/long/mode'],
     ['POST', '/api/sessions/:id/long/charter'],

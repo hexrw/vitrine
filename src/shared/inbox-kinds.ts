@@ -229,6 +229,15 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     from: 'vitrine',
   },
   {
+    kind: 'long-digest',
+    label: 'Daily digest',
+    description:
+      'What a long-living session did since the last one: steps done, lessons learned, each with Undo, where it is stuck, what it spent and which way its score goes. One per session and day, at the hour set in Settings, Sessions; none for a day it did not work.',
+    severity: 'info',
+    on: true,
+    from: 'vitrine',
+  },
+  {
     kind: 'wake-limit',
     label: 'Wake-up limit',
     description:

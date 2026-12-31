@@ -1841,6 +1841,8 @@ export interface AppSettings {
   longQuiet?: string;
   longNudgesPerDay?: number;
   longWakesPerDay?: number;
+  /** When each long-living session's daily digest is made, 08:00; '' for none. Default 08:00. */
+  longDigestAt?: string;
   /**
    * Days an open action item or open question is kept after its last change, 1 to 3650; then it
    * expires (state 'expired', out of the To do list) and goes for good after the trash's
@@ -12527,7 +12529,8 @@ export interface LongKeeping {
 export type LongCharterPart = 'purpose' | 'words' | 'bounds' | 'idle';
 
 /** Who wrote a text or a lesson. */
-export type LongAuthor = 'owner' | 'session';
+/** vitrine: counted again by itself, since what a lesson speaks of was recorded again. */
+export type LongAuthor = 'owner' | 'session' | 'vitrine';
 
 /** A text of the charter. */
 export interface LongText {
@@ -12568,6 +12571,10 @@ export interface LongLesson {
   faded: boolean;
   /** Why it was dropped, or the lesson that took its place. */
   why: string | null;
+  /** How often what it is about came before it was written and since. Older servers do not send it. */
+  helped?: LongHelped;
+  /** Its owner filed it among the improvements, for every session. */
+  suggested?: boolean;
   /** When what it is about was last seen. */
   seenAt: number;
   createdAt: number;
@@ -12575,10 +12582,31 @@ export interface LongLesson {
   versions: number;
 }
 
+/**
+ * Whether a lesson helped (src/core/long/facts.ts): how often what it is about was recorded in the 14
+ * days before it was written, and in the last `days` since. early: too young, or its moment has not
+ * come, so nothing is known yet.
+ */
+export interface LongHelped {
+  before: number;
+  since: number;
+  days: number;
+  verdict: 'helped' | 'not-yet' | 'early';
+}
+
 /** One change of a lesson. */
 export interface LongLessonVersion {
   n: number;
-  change: 'added' | 'edited' | 'again' | 'pinned' | 'unpinned' | 'dropped' | 'kept' | 'merged';
+  change:
+    | 'added'
+    | 'edited'
+    | 'again'
+    | 'pinned'
+    | 'unpinned'
+    | 'dropped'
+    | 'kept'
+    | 'merged'
+    | 'suggested';
   rule: string;
   happened: string;
   when: string | null;
@@ -12618,11 +12646,76 @@ export interface LongMemory {
   states: LongState[];
   /** How it goes on by itself. Optional: older servers do not send it. */
   keeping?: LongKeeping;
+  /** When it was last asked to look back; null: never. Older servers do not send it. */
+  lookedAt?: number | null;
+  /** Its last daily digests, newest first. Older servers do not send them. */
+  digests?: LongDigest[];
+}
+
+/** One daily digest of a long-living session: what it covers, and the lessons it named, by id. */
+export interface LongDigest {
+  /** When it was made, as its notice in the Inbox says. */
+  at: number;
+  from: number;
+  learned: string[];
+  /** Seen three times or more: offered for every session. */
+  suggest: string[];
 }
 
 /** GET /api/sessions/:id/long. `memory`: null for a session that never was long-living. */
 export interface LongResponse {
   memory: LongMemory | null;
+}
+
+/** One number of a long-living session's score; what each is made from: src/shared/long-score.ts. */
+export type LongNumber =
+  | 'corrections'
+  | 'passed-wrong'
+  | 'idle'
+  | 'again'
+  | 'cost'
+  | 'wasted'
+  | 'helpers'
+  | 'questions';
+
+/** Which way a number went against the week before. */
+export type LongDirection = 'better' | 'worse' | 'same';
+
+export interface LongScoreNumber {
+  key: LongNumber;
+  /** per-10h: how often in ten hours of work; share: 0 to 1; usd: at list price. */
+  unit: 'per-10h' | 'share' | 'usd';
+  /** This week's and the week's before; null: nothing to count it from. */
+  now: number | null;
+  before: number | null;
+  /** null: too little to tell. */
+  direction: LongDirection | null;
+  /** Of each day, a count as it is; null: a day without work, or nothing to count it from. */
+  days: (number | null)[];
+}
+
+/** GET /api/sessions/:id/long/score: `score` is null for a session that never was long-living. */
+export interface LongScore {
+  /** Up to 14, oldest first, today last. */
+  days: { day: string; workMs: number }[];
+  /** Both weeks hold enough work to compare them. */
+  enough: boolean;
+  /** What the cost is counted by. */
+  finished: 'merged' | 'steps';
+  numbers: LongScoreNumber[];
+  /** This week, beside the score. */
+  week: {
+    workMs: number;
+    usd: number;
+    nudges: number;
+    wakes: number;
+    compactions: number;
+    checks: number;
+  };
+}
+
+export interface LongScoreResponse {
+  score: LongScore | null;
 }
 
 /** POST /api/sessions/:id/long/mode. A paired device may set `normal` only. Answers LongResponse. */
@@ -12685,6 +12778,9 @@ export interface LongLessonRequest {
 export type LongLessonChange =
   | ({ act: 'edit' } & LongLessonRequest)
   | { act: 'pin' | 'unpin' | 'keep' }
+  /** Files it among the improvements, for every session; 409 when it was, or they are off. */
+  | { act: 'suggest' }
+  /** Of one the session wrote it is Undo: what the owner took back is recorded, and stays out. */
   | { act: 'drop'; why?: string };
 
 /** GET /api/sessions/:id/long/lessons/:lesson: its versions, newest first. */
