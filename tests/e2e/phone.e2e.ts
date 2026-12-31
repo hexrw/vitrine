@@ -521,13 +521,16 @@ test('Branch from here: a message’s button opens its menu as a sheet, a long p
     // line, which has the whole width.
     const more = reply.getByRole('button', { name: 'Laid out.: more' });
     await expect(more).toHaveCSS('opacity', '1');
+    // Measured again, with the button: as the chat opens, a row above holds a guessed height for a
+    // moment, and the text moves up when it is drawn.
+    const line = await text.boundingBox();
     const button = await more.boundingBox();
     const row = await reply.boundingBox();
-    if (!button || !row) throw new Error('no button');
+    if (!line || !button || !row) throw new Error('no button');
     expect(Math.round(button.height)).toBeGreaterThanOrEqual(44);
     expect(Math.round(button.width)).toBeGreaterThanOrEqual(44);
     expect(button.x + button.width).toBeLessThanOrEqual(row.x + row.width + 1);
-    expect(button.y + button.height / 2).toBeGreaterThanOrEqual(at.y + at.height);
+    expect(button.y + button.height / 2).toBeGreaterThanOrEqual(line.y + line.height);
     expect(button.y + button.height).toBeLessThanOrEqual(row.y + row.height + 1);
     await more.tap();
     await sheet.locator('[data-sheet-entry="branchHere"]').tap();
