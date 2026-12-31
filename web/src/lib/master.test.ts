@@ -218,6 +218,23 @@ describe('cards', () => {
       ['Goal', 'The new checkout is live'],
       ['Sessions', 'Cart rewrite (lead), Totals'],
     ]);
+    const stop = card({
+      kind: 'team_act',
+      target: null,
+      team: {
+        id: 't1',
+        name: 'Checkout',
+        goal: null,
+        members: [{ hosted: 'h2', title: 'Totals', project: null }],
+        lead: null,
+        act: 'stop',
+      },
+    });
+    expect([cardTitle(stop), cardPress(stop)]).toEqual(['Stop the team Checkout', 'Stop all']);
+    expect(cardLines(stop)).toEqual([
+      ['What it does', 'Ends the turns that run now. The sessions stay open.'],
+      ['Sessions', 'Totals'],
+    ]);
     const start = card({
       kind: 'start',
       target: null,

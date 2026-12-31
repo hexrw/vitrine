@@ -1416,7 +1416,7 @@ export class Master {
     }
     const run = await runCard(this.#deps(), taken, 'press', choice);
     // A team is in the store alone: no daemon tells the pages that the sessions' list changed.
-    if (taken.kind === 'team') this.#o.notify();
+    if (taken.kind === 'team' || taken.kind === 'team_act') this.#o.notify();
     this.#emitState();
     if (run.state === 'stale') {
       throw new MasterError(`This card is stale: ${run.outcome}. Nothing was done.`, 409);

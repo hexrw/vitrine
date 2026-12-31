@@ -8209,7 +8209,9 @@ export type MasterCardKind =
   /** A memory kept at once (done, with Undo), or a rule kept only when the owner presses Keep. */
   | 'remember'
   /** A team made of sessions (docs/teams.md): always a card, with Undo once pressed. */
-  | 'team';
+  | 'team'
+  /** A team paused, let go on, stopped or archived (`team.act`): always a card. */
+  | 'team_act';
 
 /** open: waits for a press; done; refused: dismissed; stale: the target changed; failed. */
 export type MasterCardState = 'open' | 'done' | 'refused' | 'stale' | 'failed';
@@ -8280,7 +8282,7 @@ export interface MasterCard {
   answer?: MasterAnswer | null;
   /** remember: what is kept; id null while a rule waits for Keep; gone once forgotten. */
   memory?: MasterCardMemory | null;
-  /** team: what a press makes; `id` once it is made. Absent from older servers. */
+  /** team: what a press makes; `id` once it is made. team_act: whose, and what. Absent from older servers. */
   team?: MasterCardTeam | null;
   /**
    * send: a message waiting for the session's turn to end ("send when idle"), sent then by the
@@ -8288,6 +8290,9 @@ export interface MasterCard {
    */
   pending?: { until: number } | null;
 }
+
+/** What a team_act card does to a team: stop ends the turns that run, archive puts its sessions away. */
+export type MasterTeamAct = 'pause' | 'go_on' | 'stop' | 'archive';
 
 /** The team a card proposes: its sessions, and which of them leads. */
 export interface MasterCardTeam {
@@ -8297,6 +8302,8 @@ export interface MasterCardTeam {
   members: MasterTarget[];
   /** The hosted id of its lead; null: none. */
   lead: string | null;
+  /** team_act alone: what a press does to these sessions of it. */
+  act?: MasterTeamAct;
 }
 
 /** The memory a remember card shows. */

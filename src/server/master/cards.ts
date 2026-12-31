@@ -14,11 +14,19 @@ import { type Db, newId } from '../../core/db.ts';
 import { forgetSend, recordSend } from '../../core/master-sends.ts';
 import { readLive } from '../../core/sessions.ts';
 import { getSettings } from '../../core/settings.ts';
-import { createTeam, teamRules } from '../../core/teams.ts';
+import {
+  createTeam,
+  membersOf,
+  ownerGoesOn,
+  pauseTeam,
+  standing,
+  teamRules,
+} from '../../core/teams.ts';
 import { worktreeNameOf } from '../../shared/start-where.ts';
 import type {
   ChatAnswer,
   HostedSession,
+  MasterCardTeam,
   MasterPress,
   MasterSendTarget,
   MasterTarget,
@@ -73,8 +81,8 @@ const archivedAlready = (facts: TargetFacts, on: boolean): string | null =>
 /** Why a card no longer means what it said, or null: the target now against when it was made. */
 export function staleWhy(card: StoredCard, now: HostedSession | null): string | null {
   const p = card.payload;
-  // A team's sessions are checked as it is made (src/core/teams.ts).
-  if (card.kind === 'start' || card.kind === 'team') return null;
+  // A team's sessions are checked as it is made, or as the act runs (src/core/teams.ts).
+  if (card.kind === 'start' || card.kind === 'team' || card.kind === 'team_act') return null;
   if (card.kind === 'resume') {
     const id = p.start?.resume;
     return id && readLive().has(id) ? 'that session runs now' : null;
@@ -347,6 +355,54 @@ async function newWorktree(
 }
 
 /**
+ * What a press does to a team, by the owner's own word. Stop and archive reach the sessions the card
+ * named that are still in the team, one by one; one that fails does not keep the others.
+ */
+async function runTeamAct(deps: CardDeps, plan: MasterCardTeam): Promise<string> {
+  const { db, acts } = deps;
+  if (teamRules(getSettings(db)).teams === 'off') {
+    throw new Error('teams are off (Settings, Sessions: Teams)');
+  }
+  const team = standing(db, plan.id ?? '');
+  if (plan.act === 'pause') {
+    pauseTeam(db, team.id, 'owner', null, deps.now());
+    return `Paused the team ${quote(team.name)}. What works goes on to its end.`;
+  }
+  if (plan.act === 'go_on') {
+    ownerGoesOn(db, team.id, deps.now());
+    return `The team ${quote(team.name)} goes on.`;
+  }
+  const inside = new Set(membersOf(db, team.id).map((m) => m.hostedId));
+  const hosted = new Map((await deps.hosted()).map((h) => [h.id, h]));
+  const reach = plan.members.filter((m) => {
+    const h = hosted.get(m.hosted);
+    if (!h || !inside.has(m.hosted)) return false;
+    return plan.act === 'stop'
+      ? h.state === 'running' && h.status === 'busy'
+      : h.archivedAt == null;
+  });
+  if (reach.length === 0) {
+    throw new Error(
+      plan.act === 'stop' ? 'none of them works any more' : 'none is left to archive',
+    );
+  }
+  const failed: string[] = [];
+  const reached: string[] = [];
+  for (const m of reach) {
+    try {
+      await (plan.act === 'stop' ? acts.stop(m.hosted) : acts.archive(m.hosted, true));
+      reached.push(quote(m.title));
+    } catch (error) {
+      failed.push(`${quote(m.title)} (${errorText(error)})`);
+    }
+  }
+  if (reached.length === 0) throw new Error(failed.join(', '));
+  const did = reached.join(', ');
+  const said = plan.act === 'stop' ? `Stopped the turn of ${did}.` : `Archived ${did}.`;
+  return failed.length > 0 ? `${said} Not ${failed.join(', ')}.` : said;
+}
+
+/**
  * Runs a card's act. `by` says who decided: the owner's press (the card is checked against the
  * session first), the asked-now rule or "Act right away" (the tool read the session just now). The card's row and
  * its record are written here; a failure leaves the card failed with the words why.
@@ -501,6 +557,12 @@ export async function runCard(
         undo = { kind: 'team', team: made };
         text = plan.name;
         outcome = `Made the team ${quote(plan.name)}.`;
+        break;
+      }
+      case 'team_act': {
+        if (!p.team?.act) throw new Error('the card holds no team');
+        outcome = await runTeamAct(deps, p.team);
+        text = p.team.name;
         break;
       }
       default:

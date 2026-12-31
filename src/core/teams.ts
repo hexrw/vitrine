@@ -205,6 +205,22 @@ export function listTeams(db: Db): TeamBrief[] {
   );
 }
 
+/** A team that stands, by its id, its name or the start of its id; TeamError when none or several are. */
+export function findTeam(db: Db, ref: string): TeamBrief {
+  const teams = listTeams(db);
+  const word = ref.trim();
+  const found =
+    [
+      teams.filter((team) => team.id === word),
+      teams.filter((team) => team.name.toLowerCase() === word.toLowerCase()),
+      teams.filter((team) => word !== '' && team.id.startsWith(word)),
+    ].find((hits) => hits.length > 0) ?? [];
+  const [team] = found;
+  if (!team) throw new TeamError(`no team “${ref}”`, 404);
+  if (found.length > 1) throw new TeamError(`${found.length} teams are “${ref}”: name its id`);
+  return team;
+}
+
 /** What a list of sessions says of teams: nothing while they are off. */
 export const teamsShown = (db: Db, s: Partial<AppSettings>): { teams?: TeamBrief[] } =>
   teamRules(s).teams === 'off' ? {} : { teams: listTeams(db) };

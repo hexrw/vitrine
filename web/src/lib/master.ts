@@ -109,6 +109,9 @@ export function stepLabel(step: HelperStep): string {
     case 'list_answers':
       line = MASTER_STEP.list_answers(subject, count);
       break;
+    case 'list_teams':
+      line = MASTER_STEP.list_teams(count);
+      break;
     case 'waiting_on_me':
       line = MASTER_STEP.waiting_on_me(count);
       break;
@@ -127,6 +130,7 @@ export function stepLabel(step: HelperStep): string {
     case 'answer_permission':
     case 'answer_plan':
     case 'team':
+    case 'team_act':
       line = MASTER_STEP.act(step.tool, subject);
       break;
     default:
@@ -220,6 +224,7 @@ export function cardTitle(card: MasterCard): string {
   if (card.kind === 'archive' && card.on === false) return CARD.bringBack(card.target?.title ?? '');
   if (card.kind === 'keep_awake' && card.on === false)
     return CARD.letSleep(card.target?.title ?? '');
+  if (card.team?.act) return CARD.teamAct[card.team.act].title(card.team.name);
   const title = card.target?.title ?? card.start?.title ?? card.team?.name ?? '';
   return CARD_TITLE[card.kind](title);
 }
@@ -280,6 +285,7 @@ export function cardPress(card: MasterCard, ticked = 1): string {
   }
   if (card.kind === 'archive' && card.on === false) return CARD.unarchive;
   if (card.kind === 'keep_awake' && card.on === false) return CARD.keepAwakeOff;
+  if (card.team?.act) return CARD.teamAct[card.team.act].press;
   return CARD.press[card.kind];
 }
 
@@ -306,8 +312,9 @@ export function cardLines(card: MasterCard): [string, string][] {
   }
   if (card.kind === 'compact') lines.push([CARD.focus, card.focus]);
   if (card.team) {
-    const { goal, members, lead } = card.team;
+    const { goal, members, lead, act } = card.team;
     lines.push([CARD.goal, goal]);
+    if (act) lines.push([CARD.means, CARD.teamAct[act].means]);
     lines.push([
       CARD.members,
       members.map((m) => (m.hosted === lead ? CARD.lead(m.title) : m.title)).join(', ') ||

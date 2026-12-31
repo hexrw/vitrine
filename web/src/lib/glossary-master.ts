@@ -1,6 +1,12 @@
 // The Master page: its words, loaded with the page. Its name, for the sidebar and the palette, is
 // in glossary.ts (MASTER). The settings' own words come from the settings registry.
-import type { MasterCardKind, MasterCardState, MasterMemoryKind, MasterNote } from '@shared/types';
+import type {
+  MasterCardKind,
+  MasterCardState,
+  MasterMemoryKind,
+  MasterNote,
+  MasterTeamAct,
+} from '@shared/types';
 import { CHECK_IN_NOW } from './glossary';
 import { TERMINAL } from './glossary-terminal';
 
@@ -168,6 +174,7 @@ export const CARD_TITLE: Record<MasterCardKind, (title: string) => string> = {
   answer_plan: (title) => `Answer ${title}’s plan`,
   remember: () => MEMORY_TEXT.ruleTitle,
   team: (title) => `Make the team ${title}`,
+  team_act: (title) => `Pause the team ${title}`,
 };
 
 export const CARD = {
@@ -188,6 +195,7 @@ export const CARD = {
     answer_plan: 'Answer',
     remember: MEMORY_TEXT.keep,
     team: 'Make it',
+    team_act: 'Pause it',
   } as Record<MasterCardKind, string>,
   sendTo: (n: number) => `Send to ${n}`,
   sendSeveral: (n: number) => `Send to ${n} sessions`,
@@ -252,6 +260,7 @@ export const CARD = {
     answer_plan: 'Answered',
     remember: 'Kept',
     team: 'Made the team',
+    team_act: 'Changed the team',
   } as Record<MasterCardKind, string>,
   rightAwayBringBack: 'Brought back',
   rightAwayLetSleep: 'Lets sleep when idle',
@@ -274,6 +283,33 @@ export const CARD = {
   /** What the session runs in, when it was asked for: New session's words. */
   runsIn: TERMINAL.startRunsIn,
   focus: 'Focus',
+  /** What a card does to a whole team: its title, its button, and what the press means. */
+  teamAct: {
+    pause: {
+      title: (name: string) => `Pause the team ${name}`,
+      press: 'Pause it',
+      means: 'Nothing starts by itself in its sessions; what works goes on to its end.',
+    },
+    go_on: {
+      title: (name: string) => `Let the team ${name} go on`,
+      press: 'Go on',
+      means: 'What waited may start again.',
+    },
+    stop: {
+      title: (name: string) => `Stop the team ${name}`,
+      press: 'Stop all',
+      means: 'Ends the turns that run now. The sessions stay open.',
+    },
+    archive: {
+      title: (name: string) => `Archive the sessions of ${name}`,
+      press: 'Archive all',
+      means: 'Puts each session to sleep and out of the list. Nothing is deleted.',
+    },
+  } satisfies Record<
+    MasterTeamAct,
+    { title: (name: string) => string; press: string; means: string }
+  >,
+  means: 'What it does',
   /** A team: its goal, who is in it (the lead named so), and the way to its page once made. */
   goal: 'Goal',
   members: 'Sessions',
@@ -341,6 +377,7 @@ export const MASTER_STEP = {
     `Read what ${subject ? `“${subject}”` : 'a session'} changed: ${count ?? 0} ${count === 1 ? 'file' : 'files'}`,
   list_answers: (subject: string | null, count: number | null) =>
     `Read what you answered ${subject ? `“${subject}”` : 'a session'}: ${count ?? 0} ${count === 1 ? 'answer' : 'answers'}`,
+  list_teams: (count: number | null) => `Read your teams: ${count ?? 0}`,
   waiting_on_me: (count: number | null) =>
     `Read what waits on you: ${count ?? 0} ${count === 1 ? 'thing' : 'things'}`,
   search_conversation: (subject: string | null, count: number | null) =>
@@ -363,6 +400,7 @@ export const MASTER_STEP = {
       answer_permission: 'Answer a permission prompt of',
       answer_plan: 'Answer the plan of',
       team: 'Team',
+      team_act: 'Team',
     };
     return `${verb[kind] ?? kind}: ${subject ? `“${subject}”` : 'a session'}`;
   },

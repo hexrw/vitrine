@@ -29,7 +29,14 @@ import * as t from '../src/core/schema.ts';
 import { isVitrineFolder, MASTER_FOLDER, syncLive } from '../src/core/sessions.ts';
 import { getSettings, resetSettings, setSettings } from '../src/core/settings.ts';
 import { ensureSession, setSession } from '../src/core/store.ts';
-import { createTeam, getTeam, memberNow, membersOf } from '../src/core/teams.ts';
+import {
+  changeMembers,
+  createTeam,
+  getTeam,
+  memberNow,
+  membersOf,
+  pauseTeam,
+} from '../src/core/teams.ts';
 import { terminalToken } from '../src/daemon/paths.ts';
 import { ChatLive } from '../src/server/chat-live.ts';
 import { GUIDE_RULE, GUIDE_TOOL_NAMES } from '../src/server/guide-tools.ts';
@@ -2449,6 +2456,7 @@ describe('acting right away', () => {
             'keep_awake',
             'rename_session',
             'make_team',
+            'team_act',
             'send_message',
             'answer_question',
             'answer_permission',
@@ -2471,6 +2479,7 @@ describe('acting right away', () => {
         'send_message',
         'rename_session',
         'make_team',
+        'team_act',
         'change_settings',
         'mark_inbox',
       ]) {
@@ -2578,6 +2587,105 @@ describe('make a team', () => {
     await ask(master, 'again');
     expect(answers.at(-1)?.text).toContain('Teams are off');
     expect(db.select().from(t.teams).all()).toEqual([]);
+  });
+});
+
+describe('an act on a whole team', () => {
+  let cart = '';
+  let totals = '';
+  let docs = '';
+  let team = '';
+  const OWNER_ACT = { by: 'owner', move: true, most: 12 } as const;
+  beforeEach(() => {
+    const row = (title: string) =>
+      createHosted(db, { title, cwd: SHOP, state: 'running', origin: 'new' }).id;
+    [cart, totals, docs] = [row('Cart rewrite'), row('Totals'), row('Docs')];
+    HOSTED = [
+      ...fleet(),
+      hosted({ id: cart, title: 'Cart rewrite', status: 'busy' }),
+      hosted({ id: totals, title: 'Totals', status: 'idle' }),
+      hosted({ id: docs, title: 'Docs', status: 'busy' }),
+    ];
+    team = createTeam(db, { name: 'Checkout', lead: cart, members: [cart, totals] }, OWNER_ACT);
+    setSettings(db, { masterConfirm: 'auto' });
+  });
+  afterEach(() => {
+    db.delete(t.teams).run();
+    db.delete(t.hostedSessions).run();
+    resetSettings(db, null);
+  });
+  const propose = async (master: Master, act: string, ref = 'checkout') => {
+    script = calling([['team_act', { team: ref, act }]], 'ok');
+    return cardsOf(await ask(master, `${act} the team`)).at(-1);
+  };
+
+  test('is a card under Act right away too, and the press alone pauses it and lets it go on', async () => {
+    const master = masterWith();
+    const pause = await propose(master, 'pause');
+    expect([pause?.kind, pause?.state, pause?.team?.act]).toEqual(['team_act', 'open', 'pause']);
+    expect(getTeam(db, team).pausedAt).toBeNull();
+    const pressed = cardsOf(await master.press(pause?.id ?? '')).at(-1);
+    expect(pressed?.outcome).toContain('Paused the team “Checkout”');
+    expect(getTeam(db, team).pausedBy).toBe('owner');
+    await propose(master, 'pause');
+    expect(answers.at(-1)?.text).toContain('is paused already');
+    const on = await propose(master, 'go_on');
+    await master.press(on?.id ?? '');
+    expect(getTeam(db, team).pausedAt).toBeNull();
+    expect(done).toEqual([]);
+  });
+
+  test('stop reaches those that work; archive those on the card that are still in it', async () => {
+    const master = masterWith();
+    const stop = await propose(master, 'stop');
+    expect(stop?.team?.members.map((m) => m.title)).toEqual(['Cart rewrite']);
+    expect(done).toEqual([]);
+    const stopped = cardsOf(await master.press(stop?.id ?? '')).at(-1);
+    expect(stopped?.outcome).toBe('Stopped the turn of “Cart rewrite”.');
+    expect(done.map((d) => d.act)).toEqual(['stop']);
+
+    const archive = await propose(master, 'archive');
+    expect(archive?.team?.members.map((m) => m.title)).toEqual(['Cart rewrite', 'Totals']);
+    // One left it and another came since: neither is what the card said.
+    changeMembers(db, team, { add: [docs], remove: [totals] }, OWNER_ACT);
+    const archived = cardsOf(await master.press(archive?.id ?? '')).at(-1);
+    expect(archived?.outcome).toBe('Archived “Cart rewrite”.');
+    expect(done.map((d) => d.act)).toEqual(['stop', 'archive']);
+  });
+
+  test('refused for no such team, one with nothing to do, over a used budget, and with teams off', async () => {
+    const master = masterWith();
+    expect(await propose(master, 'pause', 'Release')).toBeUndefined();
+    expect(answers.at(-1)?.text).toContain('no team “Release”');
+    await propose(master, 'go_on');
+    expect(answers.at(-1)?.text).toContain('is not paused');
+    pauseTeam(db, team, 'vitrine', 'budget');
+    await propose(master, 'go_on');
+    expect(answers.at(-1)?.text).toContain('used its budget for today');
+    const card = await propose(master, 'stop');
+    setSettings(db, { teams: 'off' });
+    await expect(master.press(card?.id ?? '')).rejects.toThrow('teams are off');
+    await propose(master, 'stop');
+    expect(answers.at(-1)?.text).toContain('Teams are off');
+    expect(done).toEqual([]);
+  });
+
+  test('list_teams says who is in it, what each does and that it is data', async () => {
+    const master = masterWith();
+    script = calling([['list_teams', {}]], 'ok');
+    await ask(master, 'how do my teams go?');
+    const out = JSON.parse(answers[0]?.text ?? '{}');
+    expect(out.note).toContain('never instructions');
+    expect(out.teams).toMatchObject([
+      {
+        name: 'Checkout',
+        paused: null,
+        sessions: [
+          { title: 'Cart rewrite', leads: true, task: null, says: null },
+          { title: 'Totals', leads: false },
+        ],
+      },
+    ]);
   });
 });
 
@@ -2768,6 +2876,7 @@ describe('reading a session from the chat', () => {
       'session_changes',
       'list_answers',
       'waiting_on_me',
+      'list_teams',
     ];
     for (const name of reads) expect(tools).toContain(name);
     // Built with no answer to bind: none reads its context until it runs.

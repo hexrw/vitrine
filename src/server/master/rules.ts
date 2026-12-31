@@ -69,6 +69,7 @@ const VERBS: Record<MasterCardKind, RegExp | null> = {
   remember: null,
   // Nor is a team: always a card.
   team: null,
+  team_act: null,
 };
 
 export interface Verdict {

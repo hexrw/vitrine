@@ -28,6 +28,7 @@ import {
   createTeam,
   dissolveTeam,
   editTeam,
+  findTeam,
   getTeam,
   limitsOf,
   listTeams,
@@ -155,22 +156,15 @@ async function statesNow(db: Db): Promise<Map<string, HostedSession>> {
   return new Map(given.map((s) => [s.id, withSdkStatus(s)]));
 }
 
-/** A team by its id, its first characters, or its name; by the owner. */
+/** The team the owner names. */
 function teamNamed(db: Db, ref: string | undefined): TeamBrief {
   if (!ref) die('team: which one? --team <id or name> (vitrine team list)');
-  const teams = listTeams(db);
-  const word = ref.toLowerCase();
-  const found =
-    teams.filter((team) => team.id === ref)[0] ??
-    [
-      teams.filter((team) => team.name.toLowerCase() === word),
-      teams.filter((team) => team.id.startsWith(ref)),
-    ]
-      .find((hits) => hits.length > 0)
-      ?.reduce((_, hit, __, hits) =>
-        hits.length > 1 ? die(`team: ${hits.length} teams are “${ref}”: name its id`) : hit,
-      );
-  return found ?? die(`team: no team “${ref}” (vitrine team list)`, 1);
+  try {
+    return findTeam(db, ref);
+  } catch (error) {
+    if (error instanceof TeamError) die(`team: ${error.message} (vitrine team list)`, 1);
+    throw error;
+  }
 }
 
 async function print(db: Db, id: string, rules: TeamRules, input: Input, me: string | null) {
