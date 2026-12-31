@@ -28,6 +28,13 @@ const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** The count beside To do in the sidebar. */
 const badge = (page: Page) => page.locator('[data-sidebar="menu-badge"]', { hasText: 'Needs you' });
 
+/** Undo by its key, which holds while a notice offers it: the line goes a moment before that. */
+async function undoByKey(page: Page): Promise<void> {
+  const offered = page.locator('[data-sonner-toast]').getByRole('button', { name: 'Undo' });
+  await expect(offered.first()).toBeVisible();
+  await page.keyboard.press('z');
+}
+
 test('the list starts in the first 80 px, a line is 56 px, the first one is current beside its detail', async ({
   page,
 }) => {
@@ -395,7 +402,7 @@ test('by keys alone: found, an option chosen, three items closed, a permission a
       if (left > 0) await expect(page.locator('[data-todo-open]:focus')).toHaveCount(1);
     }
     // z takes back what the toast offers to, and the item is current again.
-    await page.keyboard.press('z');
+    await undoByKey(page);
     await expect(lines).toHaveCount(1);
     await expect(lines.locator('[data-todo-open]')).toBeFocused();
     await page.keyboard.press('e');
@@ -515,7 +522,7 @@ test('Later: put off by its key, counted no more, in a view of its own, back by 
     await expect(badge(page)).toHaveText(`Needs you: ${before - 1}`);
 
     // Undo, by its key: on the list again, and current.
-    await page.keyboard.press('z');
+    await undoByKey(page);
     await expect(line).toBeVisible();
     await expect(line.locator('[data-todo-open]')).toHaveAttribute('aria-current', 'true');
 
@@ -569,7 +576,7 @@ test('Go with its default: one by its key, taken back; two selected after their 
     await expect(lines).toHaveCount(2);
     expect(sent).toEqual(['Yes, go with your default: keep it for one release']);
     // The session is not one Vitrine runs, so the answer waits for its prompt: z takes it back.
-    await page.keyboard.press('z');
+    await undoByKey(page);
     await expect(lines).toHaveCount(3);
 
     // Three selected, two with a default: they are listed first, and one press agrees.
