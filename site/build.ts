@@ -84,16 +84,13 @@ const block = (tokens: Map<string, string>) =>
     .join(';');
 
 const font = async (name: string, path: string) =>
-  asset(name, await Bun.file(inRoot('web/node_modules', path)).arrayBuffer());
-const sans = await font(
-  'plex-sans.woff2',
-  '@fontsource-variable/ibm-plex-sans/files/ibm-plex-sans-latin-wght-normal.woff2',
-);
+  asset(name, await Bun.file(inRoot(path)).arrayBuffer());
+const sans = await font('schibsted-grotesk.woff2', 'site/fonts/schibsted-grotesk-latin.woff2');
 const mono = await font(
   'plex-mono.woff2',
-  '@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2',
+  'web/node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2',
 );
-const css = `@font-face{font-family:"IBM Plex Sans";font-weight:100 700;font-display:swap;src:url(${sans}) format("woff2")}
+const css = `@font-face{font-family:"Schibsted Grotesk";font-weight:400 900;font-display:swap;src:url(${sans}) format("woff2")}
 @font-face{font-family:"IBM Plex Mono";font-weight:400;font-display:swap;src:url(${mono}) format("woff2")}
 :root{color-scheme:light;${block(light)}}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;${block(darkTokens)}}}
@@ -129,11 +126,15 @@ const bundle = await Bun.build({
 const script = await bundle.outputs[0]?.text();
 if (!script) throw new Error('the script did not build');
 
-const assets: Assets = { css: await asset('site.css', css), js: await asset('site.js', script) };
+const assets: Assets = {
+  css: await asset('site.css', css),
+  js: await asset('site.js', script),
+  font: sans,
+};
 
 const pictures = new Map<string, string>();
 for (const name of (await readdir(inRoot('site/pictures')).catch(() => [])).sort()) {
-  if (!/\.(?:webp|avif)$/.test(name)) continue;
+  if (!/\.(?:webp|avif|mp4)$/.test(name)) continue;
   const data = await Bun.file(inRoot('site/pictures', name)).arrayBuffer();
   pictures.set(name, await asset(name, data));
 }
@@ -156,9 +157,9 @@ const version = /^## (\d+\.\d+\.\d+)/m.exec(changelog)?.[1] ?? '';
 await page({
   kind: 'home',
   path: '/',
-  title: 'Vitrine: see what your Claude Code sessions did',
+  title: 'Vitrine: your Claude Code sessions, on view',
   description:
-    'Vitrine is an app on your own Mac or Linux machine that runs your Claude Code sessions, shows what each one did, and brings you their questions.',
+    'Vitrine is a page on your own computer that runs your Claude Code sessions, shows what each one did, and brings you their questions.',
   main: landing({ index, pictures, version, problems }),
 });
 
@@ -254,7 +255,7 @@ await Bun.write(`${out}/robots.txt`, `User-agent: *\nAllow: /\n\nSitemap: ${ORIG
 await Bun.write(
   `${out}/_headers`,
   `/*
-  Content-Security-Policy: default-src 'none'; script-src 'self' 'sha256-${sha(THEME_SCRIPT, 'base64')}'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'sha256-${sha(THEME_SCRIPT, 'base64')}'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   Referrer-Policy: strict-origin-when-cross-origin
@@ -279,7 +280,7 @@ const idsOf = async (path: string) => {
 };
 for (const at of addresses) {
   const html = await Bun.file(`${out}${at}index.html`).text();
-  for (const m of html.matchAll(/ (?:href|src)="([^"]*)"/g)) {
+  for (const m of html.matchAll(/ (?:href|src|poster|data-clip)="([^"]*)"/g)) {
     const address = m[1] ?? '';
     if (/^(?:https?:|mailto:|data:)/.test(address)) continue;
     const [path = '', part] = address.split('#', 2);

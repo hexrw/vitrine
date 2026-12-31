@@ -16,6 +16,8 @@ export const THEME_SCRIPT =
 export interface Assets {
   css: string;
   js: string;
+  /** The typeface, asked for before the styles name it. */
+  font: string;
 }
 
 /** The app's mark, as web/public/favicon.svg draws it. */
@@ -45,6 +47,10 @@ const licence = () =>
     ? `<p>Source available under the <a href="${LICENSE_URL}" rel="noopener">${e(LICENSE_NAME)}</a>: free for non-commercial use.</p>`
     : '';
 
+/** The one picture of the site that is not Vitrine's own. */
+const CREDIT =
+  '<p>Photograph of the glass cases: Hendrik Jonker, Museum De Lakenhal in Leiden, 1939, public domain, via <a href="https://commons.wikimedia.org/?curid=98640410" rel="noopener">Wikimedia Commons</a>.</p>';
+
 export function layout({ title, description, path, main, assets, kind }: PageParts): string {
   const full = kind === 'home' ? title : `${title} - Vitrine`;
   const here = (name: PageParts['kind']) => (kind === name ? ' aria-current="page"' : '');
@@ -67,7 +73,7 @@ ${
 <meta property="og:image" content="${ORIGIN}/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Vitrine: see what your Claude Code sessions did">
+<meta property="og:image:alt" content="Vitrine: your Claude Code sessions, on view">
 <meta name="twitter:card" content="summary_large_image">`
 }
 <meta name="color-scheme" content="light dark">
@@ -76,6 +82,7 @@ ${
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <script>${THEME_SCRIPT}</script>
+<link rel="preload" href="${assets.font}" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="${assets.css}">
 <script type="module" src="${assets.js}"></script>
 </head>
@@ -90,13 +97,15 @@ ${
 </nav>
 <button type="button" class="find" data-search aria-haspopup="dialog" hidden>${SEARCH}<span>Search</span><kbd>/</kbd></button>
 <button type="button" class="theme" data-theme-switch aria-label="Switch between light and dark" title="Switch between light and dark" hidden>${SUN}</button>
+<a class="button" href="/#install">Install</a>
 </header>
 ${main}
 <footer class="foot">
-<a class="brand" href="/">${MARK}<span>Vitrine</span></a>
-<nav aria-label="Foot"><a href="/guide/start/install-update-remove/">Install</a><a href="/guide/">Guide</a><a href="/changelog/">Changelog</a><a href="${SOURCE}" rel="noopener">Source on GitHub</a></nav>
-${licence()}
+<div><nav aria-label="Foot"><a href="/#install">Install</a><a href="/guide/start/start-here/">Start here</a><a href="/guide/">Guide</a><a href="/changelog/">Changelog</a><a href="${SOURCE}" rel="noopener">Source on GitHub</a></nav>
+<div>${licence()}
 <p>Not affiliated with Anthropic. Claude and Claude Code are Anthropic’s products.</p>
+${kind === 'home' ? `${CREDIT}\n` : ''}</div></div>
+<span class="name" aria-hidden="true">Vitrine</span>
 </footer>
 <dialog class="search" aria-label="Search the guide">
 <form method="dialog" role="search"><label>${SEARCH}<span class="hidden">Search the guide</span><input type="search" name="q" autocomplete="off" spellcheck="false" placeholder="Search the guide" role="combobox" aria-expanded="false" aria-controls="hits" aria-autocomplete="list"></label><button type="submit" value="close">Close</button></form>

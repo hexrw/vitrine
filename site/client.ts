@@ -1,10 +1,10 @@
 // The docs site's one script: the theme's switch, Copy on code, the menu on a phone, the search, and
-// the question on the first page that can be answered. Every page reads without it.
+// what the first page lets a reader do. Every page reads without it.
 //
 // The search is the app's own (searchGuide in src/core/guide.ts) over an index fetched when the
 // search is first opened, so a word finds the same page here and in Vitrine's Guide.
 import { type GuideIndex, type GuidePage, headingsOf, searchGuide } from '../src/core/guide.ts';
-import { anchorsOf, pageUrl } from './lib.ts';
+import { anchorsOf, pageUrl, waitingWords } from './lib.ts';
 
 const root = document.documentElement;
 const all = <T extends HTMLElement>(selector: string) => [
@@ -220,30 +220,118 @@ if (dialog && input && list && none) {
   });
 }
 
-// ------------------------------------------------------------------ the question on the first page
+// ------------------------------------------------------------------ the first page: the stack
 
-const session = one('[data-session]');
-if (session) {
-  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const answer = session.querySelector<HTMLElement>('[data-said]');
-  let timers: ReturnType<typeof setTimeout>[] = [];
-  const state = (to: string) => {
-    session.dataset.session = to;
-  };
-  const later = (ms: number, to: string) => timers.push(setTimeout(() => state(to), still ? 0 : ms));
-  for (const button of session.querySelectorAll<HTMLElement>('[data-answer]')) {
-    button.addEventListener('click', () => {
-      session.dataset.choice = button.dataset.answer;
-      if (answer) answer.textContent = button.dataset.words ?? '';
-      state('works');
-      later(1100, 'edits');
-      later(2300, 'done');
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+const stack = one('[data-stack]');
+const waits = one('[data-waits]');
+if (stack && waits) {
+  const start = [...stack.querySelectorAll<HTMLElement>('[data-case]')];
+  let cases = [...start];
+  let busy = false;
+  const place = () => {
+    cases.forEach((c, at) => {
+      c.style.setProperty('--at', String(at));
+      c.inert = at > 0;
     });
-  }
-  session.querySelector('[data-again]')?.addEventListener('click', () => {
-    for (const t of timers) clearTimeout(t);
-    timers = [];
-    state('asks');
-    session.querySelector<HTMLElement>('[data-answer]')?.focus();
+    waits.textContent = waitingWords(cases.filter((c) => c.querySelector('[data-answer]') && !c.dataset.done).length);
+  };
+  const front = () => cases[0]?.querySelector<HTMLElement>('.tab')?.focus({ preventScroll: true });
+  /** The front case was answered: its session works again, behind the others. */
+  const answered = () => {
+    const gone = cases[0];
+    if (!gone || busy) return;
+    busy = true;
+    gone.dataset.done = '';
+    gone.dataset.leaves = '';
+    if (cases[1]) cases[1].inert = false;
+    const land = () => {
+      const state = gone.querySelector('[data-state]');
+      if (state) state.textContent = 'Working';
+      delete gone.dataset.leaves;
+      cases = [...cases.slice(1), gone];
+      gone.dataset.back = '';
+      place();
+      front();
+      gone.getBoundingClientRect();
+      delete gone.dataset.back;
+      busy = false;
+    };
+    if (still.matches) land();
+    else setTimeout(land, 340);
+  };
+  for (const button of stack.querySelectorAll('[data-answer]')) button.addEventListener('click', answered);
+  stack.querySelector('[data-again]')?.addEventListener('click', () => {
+    cases = [...start];
+    for (const c of cases) {
+      delete c.dataset.done;
+      const state = c.querySelector<HTMLElement>('[data-state]');
+      if (state) state.textContent = state.dataset.asks ?? '';
+    }
+    place();
+    front();
   });
+}
+
+// ------------------------------------------------------------------ the first page: what moves
+
+// The clip plays while it is on the screen, and never for a reader who asked for less motion.
+const clips = all<HTMLVideoElement>('[data-clip]');
+const play = one('[data-play]');
+if (clips.length > 0 && play) {
+  let stopped = still.matches;
+  let seen = false;
+  const say = () => {
+    play.textContent = stopped ? 'Play the clip' : 'Pause the clip';
+  };
+  const turn = () => {
+    for (const clip of clips) {
+      if (!seen || stopped || clip.offsetParent === null) {
+        clip.pause();
+        continue;
+      }
+      if (!clip.src) clip.src = clip.dataset.clip ?? '';
+      clip.play().catch(() => {});
+    }
+  };
+  play.hidden = false;
+  say();
+  play.addEventListener('click', () => {
+    stopped = !stopped;
+    say();
+    turn();
+  });
+  const figure = play.parentElement;
+  if (figure) {
+    new IntersectionObserver(([entry]) => {
+      seen = entry?.isIntersecting ?? false;
+      turn();
+    }).observe(figure);
+  }
+  // The other theme has a clip of its own.
+  new MutationObserver(turn).observe(root, { attributeFilter: ['data-theme'] });
+  dark.addEventListener('change', turn);
+}
+
+// The parts of a section rise as it is reached. Only what is still below the screen is hidden, and
+// only here, so a page without this script shows everything.
+if (document.body.classList.contains('home') && !still.matches) {
+  const parts = all('.gist p, .pages > h2, .views label, .head > *, .checks dt, .checks dd, .proof > *, .held, .rows > div, .lead-in, .phone, .notes > div, .stands > *, .first, .know, .asked h2, details[name]');
+  const reached = new IntersectionObserver(
+    (entries) => {
+      for (const { isIntersecting, target } of entries) {
+        if (!isIntersecting) continue;
+        (target as HTMLElement).dataset.rise = 'in';
+        reached.unobserve(target);
+      }
+    },
+    { rootMargin: '0px 0px -8% 0px' },
+  );
+  for (const part of parts) {
+    if (part.getBoundingClientRect().top < innerHeight) continue;
+    const beside = parts.filter((p) => p.parentElement === part.parentElement);
+    part.style.setProperty('--n', String(Math.min(beside.indexOf(part), 3)));
+    part.dataset.rise = 'below';
+    reached.observe(part);
+  }
 }

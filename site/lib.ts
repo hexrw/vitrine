@@ -164,3 +164,10 @@ export const plainWords = (markdown: string): string =>
     .replace(/[*`]/g, '')
     .replace(/\s+/g, ' ')
     .trim();
+
+/** The line over the first page's stack of sessions, for how many still wait. */
+export function waitingWords(n: number): string {
+  if (n <= 0) return 'Nothing waits on you. All five are at work.';
+  const many = ['', 'One', 'Two', 'Three'][n] ?? String(n);
+  return `${many} of these ${n === 1 ? 'waits' : 'wait'} on you. Answer the one in front.`;
+}
