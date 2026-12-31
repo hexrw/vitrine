@@ -1312,6 +1312,7 @@ export const WAKE_UP = {
     'no-reset': 'when the plan limit resets is not known',
     paused: 'its long-living session is paused, or it is quiet hours',
     bound: 'its long-living session reached its budget or your plan’s pace',
+    'team-paused': 'its team is paused',
   } as Record<string, string>,
   /** Due, and held so that some of the 5-hour window stays the person's. */
   dueHeld: (until: string | null) =>
