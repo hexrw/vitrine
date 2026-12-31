@@ -3,7 +3,9 @@
 // compactions a session asked for with `vitrine compact` keep their own (compact-store.ts). Both
 // come back when a transcript is read anew, after a move to another computer too.
 import { and, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
+import type { SessionCompactions } from '../shared/types.ts';
 import type { Db } from './db.ts';
+import { COMPACTIONS_KEPT } from './extract.ts';
 import * as t from './schema.ts';
 
 /** A request's time and the transcript's within this are one compaction. */
@@ -43,4 +45,16 @@ export function compactionTimes(db: Db, sessionIds: readonly string[]): Map<stri
   }
   for (const times of out.values()) times.sort((a, b) => a - b);
   return out;
+}
+
+/**
+ * How often a session was compacted and when last, Claude Code's own compactions among them; null
+ * when it never was. The indexer keeps the times of the newest COMPACTIONS_KEPT.
+ */
+export function compactionsOf(db: Db, sessionId: string): SessionCompactions | null {
+  const times = compactionTimes(db, [sessionId]).get(sessionId) ?? [];
+  const lastAt = times.at(-1);
+  if (lastAt === undefined) return null;
+  const atLeast = times.length >= COMPACTIONS_KEPT;
+  return { count: times.length, ...(atLeast ? { atLeast } : {}), lastAt };
 }

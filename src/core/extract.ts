@@ -335,7 +335,7 @@ interface Pending {
 export type OpenCall = [string, string, number, string | null];
 
 /** How many of the newest compactions a transcript's state keeps the time of. */
-const COMPACTIONS_KEPT = 50;
+export const COMPACTIONS_KEPT = 50;
 
 export interface CarryState {
   cwd: string | null;

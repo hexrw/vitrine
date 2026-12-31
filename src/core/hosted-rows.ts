@@ -14,6 +14,7 @@ import { sessionAhead } from './calls.ts';
 import { hookPointFile, sessionContext } from './compact.ts';
 import type { Db } from './db.ts';
 import { deriveTicket } from './derive.ts';
+import { continuedIn, handoffTimes } from './fresh.ts';
 import { getHosted, withSdkStatus } from './hosted.ts';
 import { iconField } from './icon-store.ts';
 import { type LastTurn, lastTurn } from './last-turn.ts';
@@ -154,6 +155,8 @@ function stoppedEarly(
   if (s.state === 'running' ? s.status !== 'idle' : s.exitReason === 'crashed') return null;
   if (s.archivedAt || s.cutBusy || s.answersWaiting || s.wakeUps?.length) return null;
   if (s.selfControl || s.carryOn || s.moving) return null;
+  // Its work goes on in the session started fresh from its handoff.
+  if (s.continuedIn && (turn.at ?? 0) <= s.continuedIn.at) return null;
   return s.state === 'running' && ahead() > 0 ? null : { at: turn.at };
 }
 
@@ -331,7 +334,12 @@ export function withBoardFacts(
   const sayWords = settings.sessionLastWords !== false;
   const sayStopped = settings.sessionStoppedEarly !== false;
 
+  // Start fresh (docs/compaction.md): which have a handoff, and the session each went on in.
+  const handoffs = handoffTimes(db, claudeIds);
+  const continued = continuedIn(db, claudeIds);
+
   return sessions.map((s): HostedSession => {
+    const wentOn = s.claudeSessionId ? continued.get(s.claudeSessionId) : undefined;
     const row = s.claudeSessionId ? boardRow.get(s.claudeSessionId) : undefined;
     const ref = s.claudeSessionId ? refs.get(s.claudeSessionId) : undefined;
     const project = (row?.projectId ? projects.get(row.projectId) : undefined) ?? holding(s.cwd);
@@ -410,6 +418,8 @@ export function withBoardFacts(
       lastWords: sayWords ? (turn?.words ?? null) : null,
       limitCarryOn: carriesOn(switches[s.id] ?? null, carriedOn),
       long: long.get(s.id) ?? null,
+      handoffAt: s.claudeSessionId ? (handoffs.get(s.claudeSessionId) ?? null) : null,
+      ...(wentOn ? { continuedIn: wentOn } : {}),
     };
     record.stoppedEarly = sayStopped
       ? stoppedEarly(record, turn, now, () =>

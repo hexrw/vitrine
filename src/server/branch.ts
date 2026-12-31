@@ -31,7 +31,7 @@ import { readLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
 import { getSession } from '../core/store.ts';
 import { call, DaemonError } from '../daemon/client.ts';
-import { MODEL_NAME, modelRefusal, startOptionsRefusal } from '../daemon/protocol.ts';
+import { type Hello, MODEL_NAME, modelRefusal, startOptionsRefusal } from '../daemon/protocol.ts';
 import { branchTitle } from '../shared/branch-title.ts';
 import { sessionTitle, titleGiven } from '../shared/session-title.ts';
 import { isDefaultStart, remoteStartRefusal, startDefaults } from '../shared/start-options.ts';
@@ -161,8 +161,38 @@ export async function parentOf(db: Db, ref: string, socket: string | undefined):
   };
 }
 
+/**
+ * How a session made from another one starts: the start options and the kind that one has, else the
+ * defaults. Throws in words when it could not start so.
+ */
+export async function startsAs(
+  { db, remote = false, own }: Pick<BranchDeps, 'db' | 'remote' | 'own'>,
+  parent: Parent,
+  said: Hello,
+): Promise<{ options: HostedStartOptions; backing: HostedBacking }> {
+  const settings = getSettings(db);
+  const defaults = startDefaults(settings);
+  const kept = parent.options ?? (parent.backing ? {} : defaults);
+  // Away from the Mac it starts no looser than a new session would from there.
+  const options = remote && remoteStartRefusal(kept, defaults) ? defaults : kept;
+  if (!isDefaultStart(options)) {
+    const refused = startOptionsRefusal(options, said);
+    if (refused) throw new HostedError(refused, 409);
+  }
+  const { backing, refused } = await startKind({
+    asked: parent.backing,
+    cwd: parent.cwd,
+    options,
+    settings,
+    hello: async () => said,
+    own,
+  });
+  if (refused) throw new HostedError(refused, 409);
+  return { options, backing };
+}
+
 /** The model the parent's newest reply came from, with the long window when its context needs it. */
-function modelOf(path: string): string | null {
+export function modelOf(path: string): string | null {
   const now = readContext(path);
   if (!now?.model || !MODEL_NAME.test(now.model)) return null;
   const long = now.tokens > modelWindow(now.model) && !/\[1m\]$/i.test(now.model);
@@ -201,7 +231,7 @@ export async function branchSession(
   deps: BranchDeps,
   asked: BranchAsked,
 ): Promise<HostedBranchResponse> {
-  const { db, socket, remote = false, own, fork = loadFork } = deps;
+  const { db, socket, fork = loadFork } = deps;
   const wanted = asked.at?.trim() || null;
   if (wanted !== null && !MESSAGE_ID.test(wanted)) {
     throw new HostedError(`not a message’s id: ${wanted}`, 400);
@@ -213,24 +243,7 @@ export async function branchSession(
   const path = locateTranscript(parent.claudeId, parent.cwd);
   if (!path) throw new HostedError(TRANSCRIPT_GONE, 409);
 
-  const settings = getSettings(db);
-  const defaults = startDefaults(settings);
-  const kept = parent.options ?? (parent.backing ? {} : defaults);
-  // Away from the Mac a copy starts no looser than a new session would from there.
-  const options = remote && remoteStartRefusal(kept, defaults) ? defaults : kept;
-  if (!isDefaultStart(options)) {
-    const refused = startOptionsRefusal(options, said);
-    if (refused) throw new HostedError(refused, 409);
-  }
-  const { backing, refused } = await startKind({
-    asked: parent.backing,
-    cwd: parent.cwd,
-    options,
-    settings,
-    hello: async () => said,
-    own,
-  });
-  if (refused) throw new HostedError(refused, 409);
+  const { options, backing } = await startsAs(deps, parent, said);
   const model = parent.model ?? modelOf(path);
   const { at, cut } = endOf(path, wanted, parent.working);
   const name = (asked.name?.replace(/\s+/g, ' ').trim() || branchTitle(parent.title)).slice(

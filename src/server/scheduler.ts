@@ -30,6 +30,7 @@ import { DEFAULT_LIFETIME, transcriptCache } from '../core/cache.ts';
 import { readContext } from '../core/compact.ts';
 import { getRequest } from '../core/compact-store.ts';
 import type { Db } from '../core/db.ts';
+import { freshLines } from '../core/fresh.ts';
 import {
   getHosted,
   type HostedRow,
@@ -1028,10 +1029,13 @@ export class Scheduler {
         });
         const lines = [
           `${marker} ${words}`,
-          `You start fresh in place of session "${row.title ?? row.cwd}"${sid ? ` (${sid})` : ''}, which asked for this wake-up and stays as it was.`,
-          p.handoff ? `Its handoff: ${p.handoff}: read it first.` : null,
-          sid ? `Its card: vitrine card --session ${sid}` : null,
-        ].filter((l): l is string => l !== null);
+          ...freshLines({
+            title: row.title ?? row.cwd,
+            sessionId: sid,
+            handoff: p.handoff ?? null,
+            which: 'asked for this wake-up and ',
+          }),
+        ];
         const made = await this.#daemon.create({
           cwd: row.cwd,
           title: `${row.title ?? 'Session'} (woken fresh)`,

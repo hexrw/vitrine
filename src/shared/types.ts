@@ -1615,6 +1615,12 @@ export interface SessionResponse {
   rewoundFrom?: RewoundSession[];
   /** The session that went on in its place after a rewind; absent when none did. */
   rewoundTo?: RewoundSession;
+  /** The newest session started fresh from its handoff; absent when none was. */
+  continuedIn?: ContinuedSession;
+  /** The session whose handoff it was started fresh from; absent for any other. */
+  continuedFrom?: ContinuedSession;
+  /** Its compactions; absent when it had none, and from older servers. */
+  compactions?: SessionCompactions;
 }
 
 /**
@@ -4964,6 +4970,8 @@ export interface BackupManifest {
 //            it cannot be now, or how a switch that failed left it; on this machine only)
 //   POST   /api/hosted-sessions/:id/compact HostedCompactRequest -> HostedSessionResponse
 //            (`/compact <focus>` typed now; 409 unless it runs and Claude is idle)
+//   POST   /api/hosted-sessions/:id/fresh                        -> HostedFreshResponse (201)
+//            (a new session that reads its newest handoff; 409 without one)
 //   DELETE /api/hosted-sessions/:id                              -> { ok: true }
 //   GET    /api/hosted-sessions/herdr                            -> HerdrImportResponse
 //   POST   /api/hosted-sessions/herdr        HerdrImportRequest  -> HerdrImportResponse
@@ -5075,6 +5083,25 @@ export interface ThreadSession {
 /** A session of a rewind (docs/sessions.md, "Rewind to before this"), and when it was. */
 export interface RewoundSession extends ThreadSession {
   at: number;
+}
+
+/** The other session of a fresh start (docs/compaction.md, "Start fresh from the handoff"). */
+export interface ContinuedSession {
+  /** Its Claude session (`/s/<id>`); null before it has one, or when Vitrine does not have it. */
+  id: string | null;
+  /** Its hosted record; null when Vitrine did not run it. */
+  hostedId: string | null;
+  title: string | null;
+  /** When the fresh one was started. */
+  at: number;
+}
+
+/** GET /api/sessions/:id: how often its conversation was compacted, by whomever. */
+export interface SessionCompactions {
+  count: number;
+  /** Older ones may have been forgotten: at least that many. */
+  atLeast?: boolean;
+  lastAt: number;
 }
 
 export interface HostedSession {
@@ -5284,6 +5311,10 @@ export interface HostedSession {
   branchedAt?: number | null;
   /** The sessions it went on from by Rewind to before this, kept as they were, the newest first. */
   rewoundFrom?: RewoundSession[];
+  /** When it last wrote a handoff with `vitrine compact`: Start fresh reads it. Absent from older servers. */
+  handoffAt?: number | null;
+  /** The newest session started fresh from its handoff; absent when none was. */
+  continuedIn?: ContinuedSession;
   /**
    * The start options it was made with (src/shared/start-options.ts), applied at each start of
    * its terminal: only those other than Claude Code's own default; null or absent when none (and
@@ -5789,6 +5820,19 @@ export interface HostedBranchRequest {
   name?: string | null;
   /** The first prompt; absent: the copy waits for one. */
   prompt?: string | null;
+}
+
+/**
+ * POST /api/hosted-sessions/:id/fresh: starts a new session in the same folder, as the same kind,
+ * with the same model and start options, whose first prompt names this one's newest handoff and what
+ * is open on its card. No body. Refused in words (409): no handoff, and what Branch is refused for.
+ */
+export interface HostedFreshResponse {
+  session: HostedSession;
+  /** The Claude session it goes on from, which stays as it was. */
+  from: string;
+  /** When the handoff it reads was written. */
+  handoffAt: number;
 }
 
 export interface HostedBranchResponse {
@@ -8774,7 +8818,9 @@ export type SessionSendVia =
   | 'archive'
   | 'rename'
   | 'wake'
-  | 'unarchive';
+  | 'unarchive'
+  // The owner's Start fresh: `from` is the session it goes on from.
+  | 'fresh';
 
 /**
  * A prompt or keys a session sent to a hosted session by command, or that it stopped, archived,

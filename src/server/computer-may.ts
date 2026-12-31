@@ -230,6 +230,7 @@ export const RELAY_MAY: readonly RelayRow[] = [
     rules: [
       ['POST', HOSTED],
       ['POST', `${ONE}/branch`],
+      ['POST', `${ONE}/fresh`],
       ['GET', `${HOSTED}/start-options`],
       ['GET', `${HOSTED}/start/:project`],
       ['GET', `${HOSTED}/start/:project/tickets`],

@@ -100,6 +100,7 @@ import type {
   HostedBaseResponse,
   HostedBranchResponse,
   HostedFoldersResponse,
+  HostedFreshResponse,
   HostedPlaceResponse,
   HostedRecentFoldersResponse,
   HostedRepliesResponse,
@@ -141,6 +142,7 @@ import {
   connectionRoutes,
 } from './connection-routes.ts';
 import { internalError } from './errors.ts';
+import { startFresh } from './fresh.ts';
 import {
   boardTokenHeld,
   type Caller,
@@ -1280,6 +1282,16 @@ export class TerminalBridge {
       // The original's page and row say it has a branch now.
       this.#options.hub?.notify([done.parentId]);
       return c.json({ ...done, session: facts(done.session) } satisfies HostedBranchResponse, 201);
+    });
+
+    // A new session that reads this one's handoff (fresh.ts; docs/compaction.md, "Start fresh").
+    app.post(`${HOSTED_PREFIX}/:id/fresh`, async (c) => {
+      const remote = callerOf(c).kind !== 'local';
+      const own = this.#options.ownFeatures;
+      const done = await startFresh({ db, socket, remote, own }, c.req.param('id'));
+      // The page and the row of the one it goes on from name it now.
+      this.#options.hub?.notify([done.from]);
+      return c.json({ ...done, session: facts(done.session) } satisfies HostedFreshResponse, 201);
     });
 
     // A question answered by a copy of the session that is never saved (ask.ts; docs/sessions.md,

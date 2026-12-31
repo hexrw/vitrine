@@ -357,6 +357,7 @@ export const DEVICE_WRITES: readonly string[] = [
   `POST ${ONE}/stop`,
   `POST ${ONE}/wake`,
   `POST ${ONE}/branch`,
+  `POST ${ONE}/fresh`,
   `POST ${ONE}/rewind`,
   `POST ${ONE}/restore-files`,
   `POST ${ONE}/sdk/control`,
