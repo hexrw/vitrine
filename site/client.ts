@@ -317,7 +317,7 @@ if (clips.length > 0 && play) {
 // The parts of a section rise as it is reached. Only what is still below the screen is hidden, and
 // only here, so a page without this script shows everything.
 if (document.body.classList.contains('home') && !still.matches) {
-  const parts = all('.gist p, .pages > h2, .views label, .head > *, .checks dt, .checks dd, .proof > *, .held, .rows > div, .lead-in, .phone, .notes > div, .stands figure, .stands h2, .facts, .first, .know, .asked h2, details[name]');
+  const parts = all('.gist p, .pages > h2, .views label, .head > *, .checks dt, .checks dd, .proof > *, .held, .row, .lead-in, .phone, .notes > div, .stands figure, .stands h2, .facts, .first, .know, .asked h2, details[name]');
   const reached = new IntersectionObserver(
     (entries) => {
       for (const { isIntersecting, target } of entries) {

@@ -85,7 +85,7 @@ export function landing({ index, pictures, version, problems }: Given): string {
   const guide = (id: string, words?: string, kind = '') => {
     const page = index.byId.get(id);
     if (!page) problems.push(`the first page links to ${id}, which the guide does not have`);
-    return `<a${kind && ` class="${kind}"`} href="${pageUrl(id)}">${e(words ?? page?.title ?? id)}</a>`;
+    return `<a${kind && ` class="${kind}"`} href="${pageUrl(id)}">${e((words ?? page?.title ?? id).replaceAll("'", '’'))}</a>`;
   };
   const picture = (name: string) => {
     const src = pictures.get(name);
@@ -93,14 +93,15 @@ export function landing({ index, pictures, version, problems }: Given): string {
     return src ?? '';
   };
   /**
-   * A screenshot in both themes, and as the app looks on a phone for a phone; the styles show the
-   * theme that fits, and only what is shown is fetched.
+   * A screenshot in both themes, and as the app looks in a narrower window, whose words stay readable
+   * beside the text, and on a phone. The styles show the theme that fits, and only what is shown is
+   * fetched.
    */
   const shot = (name: string, alt: string) =>
     (['light', 'dark'] as const)
       .map(
         (theme) =>
-          `<picture class="on-${theme}"><source media="(max-width: 40rem)" srcset="${picture(`${name}-hand-${theme}.webp`)}" width="390" height="600"><img src="${picture(`${name}-${theme}.webp`)}" width="1440" height="900" alt="${e(alt)}" loading="lazy" decoding="async"></picture>`,
+          `<picture class="on-${theme}"><source media="(max-width: 40rem)" srcset="${picture(`${name}-hand-${theme}.webp`)}" width="390" height="600"><source media="(max-width: 110rem)" srcset="${picture(`${name}-mid-${theme}.webp`)}" width="1024" height="720"><img src="${picture(`${name}-${theme}.webp`)}" width="1440" height="900" alt="${e(alt)}" loading="lazy" decoding="async"></picture>`,
       )
       .join('');
   /** A picture in its case: the tab says what it shows. */
@@ -211,11 +212,11 @@ ${framed('A session’s Overview', shot('overview', 'The Overview of a session: 
 <div class="held"><h2>Left alone, within limits</h2>
 <p>Sessions can work while you do something else. How far they go is yours to set, and a session cannot change it.</p></div>
 <div class="rows">
-<div><h3>Permission stays with you</h3><p>Every prompt asks you, until you choose which kinds Vitrine may allow after a short wait. Force pushes, recursive deletes and anything that touches credentials always wait for you.</p>${guide('chat/accept-prompts-by-itself')}</div>
-<div><h3>A session can wake itself</h3><p>It asks to be woken at a time, with a note to itself, and goes on in the same conversation. You set how often, how far ahead and what a day of it may spend.</p>${guide('scheduling/wake-ups')}</div>
-<div><h3>Routines start on their own</h3><p>A morning brief, the open pull requests, a dependency check: a saved prompt or a command, at its times.</p>${guide('scheduling/routines')}</div>
-<div><h3>Heavy commands take turns</h3><p>Dev servers, test runs, builds and installs run a few at a time across all sessions, so the computer does not run out of memory.</p>${guide('slot/the-heavy-slot')}</div>
-<div><h3>Long talks end with a handoff</h3><p>When its context fills up, a session finishes the task, writes down what it was doing and what is next, and compacts itself.</p>${guide('sessions/compaction-and-handoffs')}</div>
+<div class="row" style="--at:0"><h3 class="tab">Permission stays with you</h3><div><p>Every prompt asks you, until you choose which kinds Vitrine may allow after a short wait. Force pushes, recursive deletes and anything that touches credentials always wait for you.</p>${guide('chat/accept-prompts-by-itself')}</div></div>
+<div class="row" style="--at:1"><h3 class="tab">A session can wake itself</h3><div><p>It asks to be woken at a time, with a note to itself, and goes on in the same conversation. You set how often, how far ahead and what a day of it may spend.</p>${guide('scheduling/wake-ups')}</div></div>
+<div class="row" style="--at:2"><h3 class="tab">Routines start on their own</h3><div><p>A morning brief, the open pull requests, a dependency check: a saved prompt or a command, at its times.</p>${guide('scheduling/routines')}</div></div>
+<div class="row" style="--at:3"><h3 class="tab">Heavy commands take turns</h3><div><p>Dev servers, test runs, builds and installs run a few at a time across all sessions, so the computer does not run out of memory.</p>${guide('slot/the-heavy-slot')}</div></div>
+<div class="row" style="--at:4"><h3 class="tab">Long talks end with a handoff</h3><div><p>When its context fills up, a session finishes the task, writes down what it was doing and what is next, and compacts itself.</p>${guide('sessions/compaction-and-handoffs')}</div></div>
 </div>
 </section>
 
@@ -246,7 +247,7 @@ ${framed('A session’s Overview', shot('overview', 'The Overview of a session: 
 </section>
 
 <section class="install" id="install">
-<div class="first"><h2>Install it in one step</h2>
+<div class="first"><h2>Install it with three lines</h2>
 <p>You need a Mac or a Linux machine that you alone use, git, Bun 1.3 or newer, and Claude Code 2.1.326 or newer, logged in.</p>
 <div class="code"><pre tabindex="0"><code>${e(INSTALL)}</code></pre><button type="button" class="copy" data-copy>Copy</button></div>
 <p>It builds in its own folder, shows you everything it will write outside it, and asks before it does. Then <code>vitrine open</code> opens the page.</p>
@@ -262,12 +263,16 @@ ${framed('A session’s Overview', shot('overview', 'The Overview of a session: 
 <section class="asked">
 <h2>Questions</h2>
 <div>
+<div>
 <details name="asked" open><summary>Does it replace Claude Code?</summary><p>No. It runs the Claude Code you already have, in a terminal you can open and type in. A session you start elsewhere shows its page here too, and you can continue it in Vitrine once it has ended.</p></details>
 <details name="asked"><summary>Where does my data go?</summary><p>Into a folder on your computer. There is no account to make and no server of Vitrine’s own. It asks GitHub, GitLab or Jira for the pull requests and tickets your sessions name, with your own login, and fetches icon sets from a public host, which you can turn off.</p></details>
 <details name="asked"><summary>What does it cost?</summary><p>Vitrine is free for non-commercial use. Your sessions use your own Claude plan or API key, as they do without it.</p></details>
+</div>
+<div>
 <details name="asked"><summary>Can it answer prompts without me?</summary><p>Only the kinds you choose, and only after you switch that on. Questions and plans always wait for you, and so do the prompts that could do real damage.</p></details>
 <details name="asked"><summary>Can I run it on a server?</summary><p>Yes, on Linux, without a screen. Reach it from your laptop or phone over your Tailscale network, or link it with the Vitrine on your laptop.</p></details>
 <details name="asked"><summary>How do I take it off again?</summary><p><code>vitrine uninstall</code> lists what goes and what stays, and asks. Your data and Vitrine’s folder stay until you delete them.</p></details>
+</div>
 </div>
 </section>
 </main>`;

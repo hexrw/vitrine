@@ -252,8 +252,6 @@ for (const one of routines.filter((r) => r.name === 'Weekly dependency check')) 
   await api.delete(`/api/routines/${one.id}`, { headers: { ...headers, origin: base } });
 }
 await api.post('/api/hosted-sessions/chat/hooks/install', { headers: { ...headers, origin: base } });
-ask(gift.sid, 'Bash', { command: 'bun run migrate --name gift-message', description: 'Add the column for the gift message' });
-await wait(300);
 const askCart = () => ask(cart.sid, 'AskUserQuestion', {
   questions: [
     {
@@ -268,19 +266,27 @@ const askCart = () => ask(cart.sid, 'AskUserQuestion', {
   ],
 });
 askCart();
+await wait(300);
+ask(gift.sid, 'Bash', { command: 'bun run migrate --name gift-message', description: 'Add the column for the gift message' });
 await wait(1500);
 
 const look = process.argv[5]?.split(',');
 const wanted = (name) => !look || look.includes(name);
+/** A page at a desk's size, and in a window as narrow as a tablet, whose words stay readable there. */
+const SIZES = { '': { width: 1440, height: 900 }, '-mid': { width: 1024, height: 720 } };
 async function both(name, prepare) {
   if (!wanted(name)) return;
-  for (const theme of ['light', 'dark']) {
-    await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
-    await prepare();
-    await wait(1200);
-    const png = join(out, `${name}-${theme}.png`);
-    await page.screenshot({ path: png });
-    execFileSync('cwebp', ['-quiet', '-q', '80', '-m', '6', png, '-o', join(import.meta.dirname, `${name}-${theme}.webp`)]);
+  for (const [size, viewport] of Object.entries(SIZES)) {
+    for (const theme of ['light', 'dark']) {
+      await page.setViewportSize(viewport);
+      await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
+      await prepare();
+      await wait(1200);
+      const file = `${name}${size}-${theme}`;
+      const png = join(out, `${file}.png`);
+      await page.screenshot({ path: png });
+      execFileSync('cwebp', ['-quiet', '-q', '80', '-m', '6', png, '-o', join(import.meta.dirname, `${file}.webp`)]);
+    }
   }
 }
 /** Whether the list of sessions stands beside the page. */
@@ -289,26 +295,21 @@ async function foldList(folded = true) {
   const listed = await page.getByText('Shorter addresses for products').first().isVisible();
   if (listed === folded) await page.keyboard.press('Meta+b');
 }
-const desk = { width: 1440, height: 900 };
 await both('sessions', async () => {
-  await page.setViewportSize(desk);
   await page.goto(`/sessions/${cart.id}`);
   const chat = page.getByRole('radiogroup', { name: 'Chat or terminal' }).getByRole('radio', { name: 'Chat' });
   await chat.click({ timeout: 5000 }).catch(() => {});
   await foldList(false);
 });
 await both('todo', async () => {
-  await page.setViewportSize(desk);
   await page.goto('/todo');
   await foldList();
 });
 await both('usage', async () => {
-  await page.setViewportSize(desk);
   await page.goto('/usage');
   await foldList();
 });
 await both('start', async () => {
-  await page.setViewportSize(desk);
   await page.goto(`/sessions/${speed.id}`);
   await foldList(false);
   await page.getByRole('button', { name: 'New session' }).first().click();
@@ -316,7 +317,6 @@ await both('start', async () => {
   await dialog.getByRole('textbox').first().fill('Show the price without tax beside the total in the cart.');
 });
 await both('overview', async () => {
-  await page.setViewportSize(desk);
   await page.goto(`/s/${SHOWN}`);
   await foldList();
 });
@@ -348,6 +348,15 @@ const goOn = () => {
     writeFileSync(live, was[0]);
     writeFileSync(talk, was[1]);
   };
+};
+/**
+ * The frames that show the page at rest: one unlike both its neighbours was caught while the page was
+ * being drawn.
+ */
+const settled = (frames) => {
+  const bytes = frames.map((f) => readFileSync(f.file));
+  const same = (a, b) => bytes[a] !== undefined && bytes[b] !== undefined && bytes[a].equals(bytes[b]);
+  return frames.filter((_, i) => same(i, i - 1) || same(i, i + 1));
 };
 const touch = await chromium.launch({ headless: true, args: ['--disable-webgl', '--disable-webgl2'] });
 for (const theme of wanted('phone') ? ['light', 'dark'] : []) {
@@ -406,7 +415,7 @@ for (const theme of wanted('phone') ? ['light', 'dark'] : []) {
   await choice.waitFor({ timeout: 15_000 });
   await wait(1800);
   const still = join(out, `phone-${theme}.png`);
-  const stood = frames.length;
+  const stood = Date.now();
   await choice.tap();
   await wait(900);
   await p.getByRole('button', { name: 'Send answers' }).first().tap();
@@ -414,19 +423,20 @@ for (const theme of wanted('phone') ? ['light', 'dark'] : []) {
   await wait(4200);
   on = false;
   await film;
-  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', frames[stood - 1].file, still]);
+  const shown = settled(frames);
+  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', shown.findLast((f) => f.at < stood).file, still]);
   execFileSync('cwebp', ['-quiet', '-q', '80', '-m', '6', still, '-o', join(import.meta.dirname, `phone-${theme}.webp`)]);
   const list = join(out, `phone-${theme}.txt`);
   writeFileSync(
     list,
-    frames.map((f, i) => `file '${f.file}'\nduration ${(((frames[i + 1]?.at ?? f.at + 900) - f.at) / 1000).toFixed(3)}\n`).join(''),
+    shown.map((f, i) => `file '${f.file}'\nduration ${(((shown[i + 1]?.at ?? f.at + 900) - f.at) / 1000).toFixed(3)}\n`).join(''),
   );
   execFileSync('ffmpeg', [
     ...['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', list, '-an'],
     ...['-vf', 'fps=30,scale=780:-2:in_range=full:out_range=tv,format=yuv420p', '-color_range', 'tv', '-c:v', 'libx264', '-preset', 'veryslow', '-crf', '26'],
     ...['-movflags', '+faststart', join(import.meta.dirname, `phone-${theme}.mp4`)],
   ]);
-  console.log(`phone-${theme}: ${frames.length} frames`);
+  console.log(`phone-${theme}: ${shown.length} of ${frames.length} frames`);
   await hand.close();
   waiting();
   // The question was answered: Claude Code asks it again for the next theme.

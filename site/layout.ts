@@ -166,7 +166,7 @@ export function guideMain(page: GuideParts): string {
 <nav class="side" id="side" aria-label="Guide"><a class="all" href="/guide/">All pages</a>
 ${tree(page.side)}</nav>
 <main id="main" tabindex="-1">
-<p class="where"><a href="/guide/" data-menu aria-controls="side">${MENU}Guide</a>${page.section === page.title ? '' : `<span>${e(page.section)}</span>`}</p>
+<p class="where"><a href="/guide/" data-menu aria-controls="side">${MENU}All pages</a>${page.section === page.title ? '' : `<span>${e(page.section)}</span>`}</p>
 <article>
 <h1>${e(page.title)}</h1>
 <p class="lead">${e(page.summary)}</p>
