@@ -81,10 +81,13 @@ export const TEAM_SEND = {
   asTaskAbout: 'It stands on the session’s card until the session says it is done.',
   asTaskOne: 'A task is for one session: choose it above.',
   wake: (n: number) => (n === 1 ? 'Wake it too' : 'Wake them too'),
-  wakeAbout: (n: number) =>
-    n === 1
-      ? 'It sleeps, and gets it once it runs again.'
-      : `${n} sleep, and get it once they run again.`,
+  /** `n` of the `of` it goes to sleep. */
+  wakeAbout: (n: number, of: number) => {
+    if (of === 1) return 'It sleeps. Not woken, it gets this once it runs again.';
+    return n === 1
+      ? 'One of them sleeps. Not woken, it gets this once it runs again.'
+      : `${n} of them sleep. Not woken, they get this once they run again.`;
+  },
   /** What will happen, a line for each. */
   plan: 'What happens',
   will: {

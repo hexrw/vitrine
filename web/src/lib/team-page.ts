@@ -280,8 +280,8 @@ export type TeamPageAction =
 
 /**
  * The page's own menu, which the palette lists too: writing to it, Pause or Go on, a new session, its
- * name and icon, and what ends: all its sessions stopped or archived, each asking first, then the
- * team itself, whose sessions stay.
+ * name and icon, all its sessions stopped or archived, each asking first, and the end of the team
+ * itself, whose sessions stay.
  */
 export function teamPageMenu(
   { paused }: Pick<TeamResponse['team'], 'paused'>,
@@ -297,7 +297,7 @@ export function teamPageMenu(
     { id: 'renameTeam', label: TEAM.rename, group: 'organise' },
     { id: 'changeIcon', label: ROW_MENU.changeIcon, group: 'organise' },
     live.length > 0
-      ? { id: 'archiveTeam', label: TEAM.archiveAll(live.length), group: 'danger' }
+      ? { id: 'archiveTeam', label: TEAM.archiveAll(live.length), group: 'organise' }
       : null,
     { id: 'endTeam', label: TEAM.end, group: 'danger', note: TEAM.endNote },
   ];

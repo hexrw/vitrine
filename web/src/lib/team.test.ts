@@ -543,6 +543,7 @@ describe('a paused team', () => {
     expect(workingWords(head({ working: 3 }))).toBe('3 of 4 working');
     expect(workingWords(head({ working: 3, blocked: 1 }))).toBe('3 working');
     expect(workingWords(head({ working: 3 }, paused('owner')))).toBe('3 working');
+    expect(workingWords(head({ working: 3, blocked: 1 }, paused('owner')))).toBeNull();
     expect(workingWords(head({}, paused('owner')))).toBeNull();
   });
 

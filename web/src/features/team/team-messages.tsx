@@ -90,8 +90,9 @@ function Message({ row, now }: { row: MessageRow; now: number }) {
           <button
             type="button"
             aria-expanded={whole}
+            data-touch=""
             onClick={() => setWhole(!whole)}
-            className="rounded-sm text-link text-xs outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring phone:text-sm pointer-coarse:min-h-11"
+            className="rounded-sm text-link text-xs outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring phone:text-sm"
           >
             {whole ? TEAM_MESSAGE.less : TEAM_MESSAGE.more}
           </button>

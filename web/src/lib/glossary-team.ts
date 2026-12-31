@@ -231,9 +231,10 @@ export const TEAM_COST = {
   budgetNone: 'No budget',
   budgetValue: (usd: string) => `${usd} a day`,
   running: 'Sessions they start, at once',
-  runningAbout: 'How many sessions that its sessions started run at the same time',
+  runningAbout: (each: number) =>
+    `How many sessions that its sessions started run at the same time. Settings allows ${each} for each session.`,
   runningUnit: 'sessions',
-  runningNone: (each: number) => `As in Settings: ${each} for each session`,
+  runningNone: 'As in Settings',
   runningValue: (n: number) => (n === 1 ? '1 at once' : `${n} at once`),
   saved: 'Limits saved',
   failed: 'The limits could not be changed',

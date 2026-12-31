@@ -40,9 +40,9 @@ const field = (of: Pick<NumberSettingDefinition, 'min' | 'max' | 'step' | 'unit'
 
 const BUDGET = field({
   label: TEAM_COST.budget,
-  min: 0.5,
+  min: 1,
   max: BUDGET_MAX,
-  step: 0.5,
+  step: 1,
   unit: TEAM_COST.budgetUnit,
 });
 const RUNNING = field({
@@ -131,12 +131,12 @@ export function TeamCostGroup({
             />
             <Limit
               title={TEAM_COST.running}
-              about={TEAM_COST.runningAbout}
+              about={TEAM_COST.runningAbout(each)}
               def={RUNNING}
               value={limits.maxRunning}
               words={
                 limits.maxRunning === null
-                  ? TEAM_COST.runningNone(each)
+                  ? TEAM_COST.runningNone
                   : TEAM_COST.runningValue(limits.maxRunning)
               }
               start={Math.min(each, RUNNING_MAX)}
@@ -182,7 +182,7 @@ function Limit({
   }
   return (
     <Row title={title} description={about} htmlFor={id}>
-      <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-sm">
+      <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-sm pointer-coarse:[&_input]:h-11">
         {value === null ? (
           <span className="text-muted-foreground">{words}</span>
         ) : (

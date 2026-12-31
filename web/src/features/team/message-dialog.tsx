@@ -267,7 +267,7 @@ function MessageForm({
               <Choice
                 id={`${id}-wake`}
                 label={TEAM_SEND.wake(asleep)}
-                about={TEAM_SEND.wakeAbout(asleep)}
+                about={TEAM_SEND.wakeAbout(asleep, recipients.length)}
                 checked={wake}
                 onChange={setWakeOn}
               />

@@ -70,10 +70,11 @@ export const teamHead = (brief: TeamBrief, shown: readonly HostedSession[]): Tea
 
 /**
  * How many of its sessions work, as its heading says it: in full, or short beside the words that are
- * shown with it (what is blocked, Paused); null where those say enough.
+ * shown with it (what is blocked, Paused); null where those say enough. Paused and blocked both leave
+ * it no room beside the name.
  */
 export function workingWords({ brief, shown, working, blocked }: TeamHead): string | null {
-  if (brief.paused) return working > 0 ? TEAM.workingShort(working) : null;
+  if (brief.paused) return working > 0 && blocked === 0 ? TEAM.workingShort(working) : null;
   return blocked > 0 && working > 0 ? TEAM.workingShort(working) : TEAM.working(working, shown);
 }
 

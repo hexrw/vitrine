@@ -248,6 +248,8 @@ describe('the menus', () => {
       ['archiveTeam', 'Archive all (3)…'],
       ['endTeam', 'End team'],
     ]);
+    // Archiving deletes nothing: it stands with the rest, as Done does in a session's menu.
+    expect(menu.find((e) => e.id === 'archiveTeam')?.group).toBe('organise');
   });
 
   test('paused: Go on in place of Pause, and neither while its budget is used', () => {
