@@ -138,7 +138,10 @@ describe('the memory of a session', () => {
   });
 
   test('Undo of a lesson the session wrote, one for every session, and the score', async () => {
-    expect(await send(`${sid}/long/score`)).toEqual({ status: 200, body: { score: null } });
+    expect(await send<LongScoreResponse>(`${sid}/long/score`)).toEqual({
+      status: 200,
+      body: { score: null },
+    });
     const memory = makeLong(db, { sessionId: sid, hostedId: null }, null);
     const input = { rule: 'Read the log first', happened: 'It hid the fault', when: null };
     const row = addLesson(db, memory.id, input, { by: 'session' });
