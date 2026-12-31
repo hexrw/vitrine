@@ -23,6 +23,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { OnMac } from '@/features/remote/on-mac';
+import { undoToastAt } from '@/hooks/use-phone';
 import { ago } from '@/lib/format';
 import { SKILLS, SOURCE_KIND } from '@/lib/glossary-skills';
 
@@ -102,6 +103,7 @@ function TrashRow({
       .then((back) => {
         void refreshSkills(client);
         toast.success(SKILLS.restored(entry.name), {
+          ...undoToastAt(),
           description: back.path,
           action: { label: SKILLS.open, onClick: () => onOpen(back.id) },
         });
@@ -116,7 +118,7 @@ function TrashRow({
     emptySkillEntry(entry.id)
       .then(() => {
         void refreshSkills(client);
-        toast.success(SKILLS.emptied(entry.name));
+        toast.success(SKILLS.emptied(entry.name), undoToastAt());
       })
       .catch((error: Error) => {
         setBusy(false);

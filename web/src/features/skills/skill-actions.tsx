@@ -53,6 +53,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { onlyOnMac } from '@/features/remote/caller';
+import { undoToastAt } from '@/hooks/use-phone';
 import { REFUSAL, SKILLS } from '@/lib/glossary-skills';
 import { destinationChoices, returnTrip } from '@/lib/skills-manage';
 import { cn } from '@/lib/utils';
@@ -83,6 +84,7 @@ export function useSkillSwitch(data: SkillsResponse | undefined) {
       .then((answer) => {
         void refreshSkills(client);
         toast.success(said, {
+          ...undoToastAt(),
           duration: UNDO_MS,
           description: answer.switch ? SKILLS.writtenTo(answer.switch.file) : undefined,
           action: {
@@ -291,6 +293,7 @@ export function SkillMoveDialog({
         toast.success(
           action === 'copy' ? SKILLS.copied(skill.name, where) : SKILLS.moved(skill.name, where),
           {
+            ...undoToastAt(),
             duration: UNDO_MS,
             description: action === 'copy' ? SKILLS.undoCopyNote : answer.to,
             action: undo
@@ -474,6 +477,7 @@ export function SkillDeleteDialog({
         onClose();
         void refreshSkills(client, () => onOpen(null), [skill.id]);
         toast.success(SKILLS.deleted(skill.name), {
+          ...undoToastAt(),
           duration: UNDO_MS,
           action: {
             label: SKILLS.undo,

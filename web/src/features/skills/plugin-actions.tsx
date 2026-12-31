@@ -39,6 +39,7 @@ import {
 } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toastFailure } from '@/features/errors/toast-failure';
+import { undoToastAt } from '@/hooks/use-phone';
 import { PLUGINS, SKILLS, scopeText } from '@/lib/glossary-skills';
 import {
   type InstallScope,
@@ -154,7 +155,11 @@ export function PluginActionDialog({
             : dialog.action === 'update'
               ? PLUGINS.updated(name)
               : PLUGINS.uninstalled(name);
-        toast.success(said, { duration: 10_000, description: `${answer.message} ${PLUGINS.when}` });
+        toast.success(said, {
+          ...undoToastAt(),
+          duration: 10_000,
+          description: `${answer.message} ${PLUGINS.when}`,
+        });
       })
       .catch((error: Error) => {
         setBusy(false);
