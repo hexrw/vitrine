@@ -166,6 +166,13 @@ function commands(
   return text;
 }
 
+/** The sessions list as a person who unfolded it has it: open at every width, from the next load. */
+async function listKeptOpen(page: Page) {
+  const url = test.info().project.use.baseURL;
+  if (!url) throw new Error('no address of the app');
+  await page.context().addCookies([{ name: 'sidebar_state', value: 'true', url }]);
+}
+
 /** An entry of the menu behind the "+" beside the chat's box, by its label. */
 async function fromPlus(page: Page, label: string) {
   await page.getByRole('button', { name: 'More for this message' }).click();
@@ -1206,7 +1213,8 @@ test('keys: Tab lands on the newest row, the arrows move between rows, a skip li
       inside: false,
     });
     await page.keyboard.press('End');
-    // Tab walks the row's own controls, then leaves for the box: the rows are one stop.
+    // Tab walks the row's own controls, then leaves for the box, whose buttons come after its text:
+    // the rows are one stop.
     // The newest call failed, so the end of its output stands open with its own two buttons.
     const stops: (string | null)[] = [];
     do {
@@ -1222,12 +1230,9 @@ test('keys: Tab lands on the newest row, the arrows move between rows, a skip li
       'Show details: Ran echo emmer-0030 | tr a-z A-Z',
       'Show all 18 lines',
       'Copy the output',
-      'More for this message',
       'Message Claude',
     ]);
-    // Shift+Tab from the box, past the + before it, comes back into the rows at the row read last.
-    await page.keyboard.press('Shift+Tab');
-    expect(await focusAt(page)).toMatchObject({ name: 'More for this message' });
+    // Shift+Tab from the box comes back into the rows at the row read last.
     await page.keyboard.press('Shift+Tab');
     expect(await focusAt(page)).toMatchObject({ of: (at as { of: number }).of });
     // A first stop of the page: Skip to the message box.
@@ -1570,6 +1575,157 @@ test('find in the conversation: past the rows drawn, by the bar and by keys, sho
     await row.locator(':scope > article').focus();
     await page.keyboard.press('ControlOrMeta+f');
     await expect(field).toBeFocused();
+  } finally {
+    await hosted.remove();
+  }
+  expect(problems).toEqual([]);
+});
+
+test('half a screen: the message box gives its width to the text, the model goes short, nothing is cut', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  // A long model name and a mode that is not the usual one: all the box has to say.
+  const hosted = await hostedWith(
+    page,
+    'Triticale',
+    (base) =>
+      line({ type: 'permission-mode', permissionMode: 'acceptEdits', sessionId: base.sessionId }) +
+      line({
+        ...base,
+        type: 'attachment',
+        uuid: 'triticale-model',
+        timestamp: iso(0),
+        attachment: {
+          type: 'model',
+          identity: { modelId: 'claude-haiku-5-5', marketingName: 'Haiku 5.5 (1M context)' },
+        },
+      }) +
+      commands(base, 'triticale', 2),
+  );
+  try {
+    await listKeptOpen(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/sessions/${hosted.session.id}`);
+    const chat = await showChat(page);
+    const model = chat.locator('[data-box-model]');
+    await expect(model).toContainText('Haiku 5.5 (1M context)');
+    await expect(chat.locator('[data-box-mode]')).toContainText('accept edits');
+    const box = chat.locator('[data-chat-input]');
+    await box.fill('Half a thought, long enough to need the room that the box has for it.');
+    const send = chat.getByRole('button', { name: 'Send', exact: true });
+    await expect(send).toBeEnabled();
+    const measured = () =>
+      page.evaluate(() => {
+        const field = document.querySelector('[data-desk-row]');
+        const row = document.querySelector('[data-box-row]');
+        if (!field || !row) throw new Error('no message box');
+        const outer = field.getBoundingClientRect();
+        const share = (part: string) =>
+          (field.querySelector(part)?.getBoundingClientRect().width ?? 0) / outer.width;
+        const buttons = [...row.querySelectorAll('button')]
+          .map((b) => b.getBoundingClientRect())
+          .filter((r) => r.width > 0);
+        const bar = document.querySelector('[data-terminal-bar]');
+        const root = document.documentElement;
+        return {
+          textHasTheWidth: share('textarea') >= 0.7,
+          modelIsSmall: share('[data-box-model]') <= 0.25,
+          buttonsInside: buttons.every((r) => r.left >= outer.left && r.right <= outer.right),
+          buttonsApart: buttons.every((r, i) => i === 0 || r.left >= (buttons[i - 1]?.right ?? 0)),
+          targets: buttons.every((r) => Math.round(Math.min(r.width, r.height)) >= 28),
+          oneRow: row.getBoundingClientRect().height <= 40,
+          barFits: bar !== null && bar.scrollWidth <= bar.clientWidth,
+          pageFits: root.scrollWidth <= root.clientWidth,
+        };
+      });
+    const right = {
+      textHasTheWidth: true,
+      modelIsSmall: true,
+      buttonsInside: true,
+      buttonsApart: true,
+      targets: true,
+      oneRow: true,
+      barFits: true,
+      pageFits: true,
+    };
+    // Half of a 1440 and of a 1512 px screen, where the list is a drawer over the page; the
+    // narrowest window with the list beside the chat, which a person unfolds there themselves;
+    // half of a 1728 px screen; a whole one.
+    for (const width of [720, 756, 768, 864, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect.poll(measured, { message: `${width} px wide` }).toEqual(right);
+      await expect(send).toBeInViewport();
+    }
+    // The short name shows in the narrow box; the whole one stays its name.
+    await page.setViewportSize({ width: 864, height: 900 });
+    await expect(model.getByText('Haiku 5.5', { exact: true })).toBeVisible();
+    await expect(chat.locator('[data-box-facts]')).toHaveAttribute(
+      'title',
+      'Haiku 5.5 (1M context) · accept edits',
+    );
+  } finally {
+    await hosted.remove();
+  }
+  expect(problems).toEqual([]);
+});
+
+test('the message box holds what is in it: an unbroken word, forty lines, a placeholder on one line', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  const hosted = await hostedWith(page, 'Spelt', (base) => commands(base, 'spelt', 2));
+  try {
+    // The narrowest box at a desk: the sessions list stands beside the chat.
+    await listKeptOpen(page);
+    await page.setViewportSize({ width: 768, height: 900 });
+    await page.goto(`/sessions/${hosted.session.id}`);
+    const chat = await showChat(page);
+    const input = chat.locator('[data-chat-input]');
+    const send = chat.getByRole('button', { name: 'Send', exact: true });
+    const held = () =>
+      input.evaluate((el) => {
+        const box = el.closest('[data-desk-row]');
+        const column = box?.parentElement;
+        if (!box || !column) throw new Error('no message box');
+        const field = el.getBoundingClientRect();
+        const outer = box.getBoundingClientRect();
+        const around = column.getBoundingClientRect();
+        return {
+          noSideways: el.scrollWidth <= el.clientWidth,
+          fieldInBox: field.top >= outer.top && field.bottom <= outer.bottom,
+          boxInColumn: outer.left >= around.left && outer.right <= around.right,
+        };
+      });
+    const right = { noSideways: true, fieldInBox: true, boxInColumn: true };
+
+    // Empty, with a placeholder longer than the box: one line high, as with a short one.
+    const tall = () => input.evaluate((el) => el.getBoundingClientRect().height);
+    const says = (words: string) =>
+      input.evaluate((el, w) => el.setAttribute('placeholder', w), words);
+    await says('Short');
+    const oneLine = await tall();
+    await says(
+      'A placeholder with far more to say than one line of the box has room for. '.repeat(3),
+    );
+    expect(await tall()).toBe(oneLine);
+    expect(await held()).toEqual(right);
+
+    for (const text of [
+      'w'.repeat(300),
+      Array.from({ length: 40 }, (_, i) => `line ${i}`).join('\n'),
+    ]) {
+      await input.fill(text);
+      await expect.poll(held).toEqual(right);
+      await expect(send).toBeInViewport({ ratio: 1 });
+    }
+    // Forty lines scroll inside the field.
+    expect(await input.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+    await input.fill('');
   } finally {
     await hosted.remove();
   }
@@ -2433,8 +2589,8 @@ test('a screen of Claude Code’s own: marked in the / menu, the terminal shown 
     expect(((await refused.json()) as { error: string }).error).toContain(
       'Claude Code shows “Settings” in the terminal, so the message was not typed',
     );
-    // The notice's controls are reached by Tab from the box backwards, past the + before it.
-    for (let n = 0; n < 2; n++) await page.keyboard.press('Shift+Tab');
+    // The notice's controls are reached by Tab from the box backwards.
+    await page.keyboard.press('Shift+Tab');
     await expect(notice.getByRole('button', { name: 'Close it (Esc)' })).toBeFocused();
 
     // Close it sends Esc: the screen and the notice go; the text waiting can go now.
@@ -2662,9 +2818,9 @@ test('what the next prompt carries: the answers waiting for it above the box, wi
     await expect(line('Slash the top?')).toHaveCount(0);
     await expect(next).toContainText('Your next prompt carries 2 answers');
 
-    // By keys: from the box back, past the +, to the last answer's Edit; Enter opens it, Enter saves.
+    // By keys: from the box back to the last answer's Edit; Enter opens it, Enter saves.
     await box.focus();
-    for (let n = 0; n < 4; n++) await page.keyboard.press('Shift+Tab');
+    for (let n = 0; n < 3; n++) await page.keyboard.press('Shift+Tab');
     const bake = line('Bake at what temperature?');
     await expect(bake.getByRole('button', { name: 'Edit' })).toBeFocused();
     await page.keyboard.press('Enter');

@@ -627,7 +627,6 @@ export function Overview({
         </section>
       )}
       <SessionWaitingAnswers sessionId={session.id} className="card card-pad-compact" />
-      <SessionAnswered sessionId={session.id} />
 
       {/* One group: the claim, and beside it what stands behind it; then where the work is. */}
       <div data-answer-line="" className="grouped grouped-rows @container min-w-0">
@@ -657,6 +656,8 @@ export function Overview({
         </div>
         <WorkLines items={work?.workItems ?? []} prs={work?.pullRequests ?? []} />
       </div>
+      {/* What was asked and settled comes after what the session is for. */}
+      <SessionAnswered sessionId={session.id} />
       <EvidenceTiles items={items} />
       <FilesChanged sessionId={session.id} activity={activity} />
     </section>

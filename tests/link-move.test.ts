@@ -501,6 +501,13 @@ describe('a session moved to a linked computer', () => {
       () => move('first'),
     );
     await until('it runs there', async () => (await board('second')).includes(sid));
+    // The board has it before its start is noted, and only of one that ran is anything kept.
+    await until('its start is noted there', async () =>
+      rows<{ there: string | null }>(
+        'second',
+        'SELECT there FROM moves ORDER BY started_at DESC LIMIT 1',
+      ).some((r) => r.there === 'arrived'),
+    );
     // It may run there: until the person says otherwise it does not wake here.
     const [row] = (await hosted('first')).filter((s) => s.claudeSessionId === sid);
     const wake = await asked('first', 'POST', `/api/hosted-sessions/${row?.id}/wake`);

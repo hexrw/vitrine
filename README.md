@@ -2,6 +2,16 @@
 
 Vitrine is a page on your own computer for your Claude Code sessions: it runs them, each in its own terminal that keeps going when you close the browser, and it shows what each one did. You look at the result (videos, screenshots, diagrams, files and links) and answer its questions there, in place of reading a report in a terminal.
 
+<!-- A picture of the Sessions page goes here: docs/images/sessions.png, taken from the demo store (bun run demo-seed). -->
+
+**Who it is for:** a person who runs several Claude Code sessions a day on a computer of their own, and wants to see what each one did, what it asks and what it needs next. It is for one person: there are no accounts and no teams.
+
+**The state it is in:** early (0.3), and changing often. It was built on one Mac first, and macOS gets most of the use. Linux works, also as a server without a screen; its desktop parts are the least tested. Windows is not supported. You install it from this repository and build it on your machine; there is no download to run.
+
+**The licence:** source available, free for non-commercial use ([below](#licence)).
+
+**Documentation:** [vitrine.hexrw.com](https://vitrine.hexrw.com). The same user guide is in [`guide/`](guide/) and inside the app, and how the code works is in [`docs/`](docs/). **Help and faults:** [below](#versions-and-reporting-a-problem).
+
 **You need** a Mac or a Linux machine that you alone use, Bun 1.3 or newer, git, and Claude Code 2.1.326 or newer, logged in ([how to check each](#before-you-start)).
 
 Three things to know before you install:
@@ -190,7 +200,7 @@ vitrine --version
 vitrine doctor
 ```
 
-Send the output of both to the person who gave you Vitrine, with what you did and what you saw. Read the output of `vitrine doctor` first and take out what is private: it prints folder paths with your user name, the GitHub, GitLab and Jira hosts and accounts you use, and your projects' names.
+Something is broken, or you cannot get on: [open an issue](https://github.com/hexrw/vitrine/issues/new/choose) with the output of both, what you did and what you saw. An issue is public. Read the output of `vitrine doctor` first and take out what is private: it prints folder paths with your user name, the GitHub, GitLab and Jira hosts and accounts you use, and your projects' names. A way to get past one of Vitrine's protections is reported in private instead: [SECURITY.md](SECURITY.md).
 
 When an update changes the database's schema, the install first keeps a copy of the database in `data/backups/` (the last three). An older Vitrine still runs on a database that a newer one changed: it leaves out what it does not know, and `vitrine doctor` warns about it. To keep the stored files too, run `vitrine backup ~/vitrine-backup.tar` before the update ([Back up and restore](guide/search-and-data/backup-and-restore.md)).
 
@@ -205,7 +215,7 @@ vitrine uninstall                 # from any folder, in your own terminal
 
 ### For the repository's own deploy
 
-`./deploy` and the Ansible role install Vitrine with the provider tokens from an encrypted vault, on this machine or others over SSH. They need the maintainer's vault password and are not for a normal install. The role runs `./install.sh --yes` for the shared steps, so both ways install the same thing.
+`./deploy` and the Ansible role install Vitrine with the provider tokens from an encrypted vault, on this machine or others over SSH. They need a vault of your own and its password, and are not for a normal install. The role runs `./install.sh --yes` for the shared steps, so both ways install the same thing.
 
 ```bash
 git clone https://github.com/hexrw/vitrine && cd vitrine
@@ -375,7 +385,7 @@ The variables below are for the install, for servers and for scripts. A person r
 
 ## Development
 
-Working on Vitrine itself: start with [`CLAUDE.md`](CLAUDE.md) and [`docs/`](docs/). The parts and where each one lives: [docs/architecture.md](docs/architecture.md#parts).
+Working on Vitrine itself: how to propose a change is in [`CONTRIBUTING.md`](CONTRIBUTING.md); for the code, start with [`CLAUDE.md`](CLAUDE.md) and [`docs/`](docs/). The parts and where each one lives: [docs/architecture.md](docs/architecture.md#parts).
 
 ```bash
 bun install && (cd web && bun install)
@@ -395,3 +405,9 @@ CI runs Biome, the typecheck, every test, the UI build and the end-to-end specs 
 `package.json` pins the Bun that builds and tests Vitrine: `devDependencies.bun`, an exact version that `bun install` fetches into `node_modules`. CI, `install.sh`, `./deploy` and the package scripts read it there; `scripts/build-bin` builds `dist/vitrine` with it and fails rather than use the machine's Bun, and `vitrine --version` names the Bun a binary was built with. It is not 1.3.8: that release sometimes hangs at startup, a transpiler thread spinning in mimalloc's v3 allocator ([microsoft/mimalloc#1206](https://github.com/microsoft/mimalloc/issues/1206), shipped by [oven-sh/bun#26519](https://github.com/oven-sh/bun/pull/26519), reverted in 1.3.9 by [#26783](https://github.com/oven-sh/bun/pull/26783)). To move it: `bun add -d -E bun@<version>`, then `scripts/pinned-bun test tests/bun-pin.test.ts`. Volta runs a project's own `bun` inside it, so before the first install there it refuses; start that install elsewhere: `(cd / && bun install --cwd "$OLDPWD")`.
 
 The end-to-end specs (`tests/e2e/*.e2e.ts`) open the app in Chromium and walk its journeys; each fails on a console error or a failed request. Playwright starts the server (`tests/e2e/server.ts`) on a free port over a store that `tests/e2e/seed.ts` builds in a temporary folder. Nothing reaches the network or the real `~/.claude`.
+
+## Licence
+
+Vitrine is source available, free for non-commercial use: [PolyForm Noncommercial 1.0.0](LICENSE). You may use it, change it and pass it on for any non-commercial purpose, which includes personal use and use by schools, charities and public institutions. The licence gives no right to use it commercially. Its text decides, not this summary.
+
+What comes from others keeps its own licence: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Vitrine is not made by Anthropic. It runs the Claude Code you installed, under your own agreement with Anthropic.

@@ -297,10 +297,11 @@ export function MasterPage(): ReactNode {
         </div>
       }
     >
-      {/* As tall as the window under the bar and the page's gaps (12 px over it, 48 under; 20 on a
-          phone), so the box stands at the window's foot from the first message on, as in a session's
-          chat; less the line under the bar where the simple mode hides the page (hidden-page-line.tsx). */}
-      <ConversationColumn className="flex min-h-[calc(100dvh-var(--bar-h)-3.75rem-var(--hidden-line,0px))] flex-col gap-4 phone:min-h-[calc(100dvh-var(--phone-bar)-env(safe-area-inset-top)-var(--bar-h)-2rem-var(--hidden-line,0px))]!">
+      {/* As tall as the window under the bar and the 12 px over it, the page's gap at its foot taken
+          back (48 px, 20 on a phone): the box stands at the window's foot from the first message on,
+          where a session's chat has it; less the line under the bar where the simple mode hides the
+          page (hidden-page-line.tsx). */}
+      <ConversationColumn className="-mb-12 flex min-h-[calc(100dvh-var(--bar-h)-0.75rem-var(--hidden-line,0px))] flex-col gap-4 phone:-mb-5! phone:min-h-[calc(100dvh-var(--phone-bar)-env(safe-area-inset-top)-var(--bar-h)-0.75rem-var(--hidden-line,0px))]!">
         <PageTitle>{MASTER_TEXT.title}</PageTitle>
         {messages.length === 0 && state && (
           <>

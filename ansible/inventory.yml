@@ -10,8 +10,8 @@ all:
       vitrine_dir: "{{ playbook_dir | dirname }}"
 
     # Another machine over SSH: the role clones the repo into ~/vitrine at vitrine_version.
-    # The repo is private, so that machine needs read access to it (gh auth setup-git, a deploy
-    # key, or vitrine_repo: git@github.com:hexrw/vitrine.git with ssh -A).
+    # From a private fork (vitrine_repo), that machine needs read access to it: gh auth setup-git, a
+    # deploy key, or the fork's git@github.com address with ssh -A.
     # server:
     #   ansible_host: server.example.ts.net
     #   ansible_user: me

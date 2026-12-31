@@ -23,10 +23,10 @@ const ActivityPanel = lazy(loadActivityPanel);
 /** The panel's width beside the terminal, in px. */
 export const DOCK_WIDTH = 320;
 /**
- * The narrowest the terminal gets beside the panel (about 58 columns at its 13 px type); a
- * narrower box shows the panel in a sheet.
+ * The narrowest the chat or the terminal gets beside the panel (about 66 columns at the terminal's
+ * 13 px type); a narrower box shows the panel in a sheet.
  */
-export const TERMINAL_MIN = 460;
+export const TERMINAL_MIN = 520;
 export const ACTIVITY_KEY = 'vitrine.sessions.activity';
 
 /** An element's width as it changes. */

@@ -4,7 +4,9 @@ What changed in Vitrine, for the person who installs or updates it. How to updat
 
 ## Unreleased
 
+- Vitrine has a licence: source available, free for non-commercial use ([PolyForm Noncommercial 1.0.0](LICENSE)). Faults and ideas go to the repository's issues on GitHub.
 - **The guide has a page for each thing you can do**, and "I want to …" lists them, each line leading to the steps. New are: Vitrine away from home, moving a session to another computer, leaving a session to work alone, keeping costs down, getting going again when something is stuck, every keyboard shortcut, and what the commands do that you see sessions run. The README is shorter and leads there.
+- **The guide is on the web**, at https://vitrine.hexrw.com, with a search, beside this changelog. It is the same guide the app shows.
 - **A new look for the whole app.** State is a mark on every line: an orange diamond waits on you, green works, red failed; "Idle" is no longer written. Pages have one 40 px bar, the pages' icons stand in a rail that never folds, and Cmd+B folds the sessions list only. Type is the system's own on Apple devices and IBM Plex elsewhere, bundled with the app.
 - **The Sessions list is made of cards**, one a session, set apart, each with its icon and a very light background in the icon's colour. The state's mark stands at the right with the age, and what asks you something wears an orange edge. On a phone the cards are larger, and the list opens with its name.
 - **Everything, Projects, Usage, Search, Skills and the other list pages** stand on the same grey as the Sessions list: sessions and projects are cards in their icon's colour, the rest is rows in rounded groups. On a phone each opens with its name, large.
@@ -26,6 +28,7 @@ What changed in Vitrine, for the person who installs or updates it. How to updat
 - New session: Enter in the prompt starts the session, Shift+Enter adds a line. Under the prompt stand the project, where, the model, the permissions and the ticket, a row for each with what is set at its right; what a choice needs opens under its row.
 - Settings shows one group at a time, with a search over its index and a list of what you changed. Its settings stand in cards on a grey page, as in the system's own settings.
 - The message box is one rounded field with its buttons inside it, and the chat is read at a larger size.
+- In a window half a screen wide the message box gives its whole width to what you write: its buttons stand in a row under the text, and the model's name shortens there. The Activity panel opens over the chat where the two would not fit side by side. The sessions list starts folded there until you unfold it yourself; its dropdown leads to every session.
 - On a phone, Back names the page it leads to, the Sessions list stays where you left it, and a menu's sheet has its actions in cards with **Cancel** under them. **More** leads to the open session's menu too.
 - Cmd+Enter no longer allows a long command in the instant its end comes into view.
 - **Linked computers.** Two computers that each run Vitrine, a laptop and a server say, can see each other's sessions. Settings, **Computers**, makes a code on one of them; you type it there on the other. Each session of a linked computer is then a line in the Sessions list, under that computer's name, and opens on its own computer in a new tab; the list's Filters can show one computer's alone. When a computer cannot be reached, its sessions stay listed with the time they were last seen.

@@ -103,3 +103,20 @@ Then check the change itself on the install, view-only (`vitrine-live-check` ski
 - Code: revert the pull request on `main` and deploy. For an immediate rollback, check out the previous commit in the install's checkout and deploy, then go back to `main` once the revert is merged.
 - Schema: migrations only go forward. A previous build runs on a newer store, because new columns are nullable or have defaults and it ignores what it does not know, so rolling back code needs no database change. `vitrine doctor` warns while it does. The copy `install.sh` kept before the update ("Backups") is only for putting the data itself back.
 - Data: putting a backup back replaces everything written since. The server and the daemon both hold the store open, so both must stop first, which ends every hosted session; that is the install owner's decision. Stop them with `launchctl bootout gui/$(id -u)/com.vitrine.server` and `launchctl bootout gui/$(id -u)/com.vitrine.sessions` on macOS, or `systemctl --user stop vitrine.service vitrine-sessions.service` on Linux. With both stopped: remove `data/vitrine.db-wal` and `data/vitrine.db-shm`, copy the backup to `data/vitrine.db`, then run `./install.sh` (or `./deploy`), which starts the services that are not running. An archive from `vitrine backup` goes back with `vitrine restore <file> --force`, which keeps the current store in `data/before-restore-<time>/`. An archive holding a vault puts its file back locked (the current `data/vault/` joins the kept store); one without leaves `data/vault/` as it is.
+
+## The docs site
+
+https://vitrine.hexrw.com is `guide/`, `CHANGELOG.md` and a first page as plain files, on Cloudflare Pages (the project `vitrine-docs`). `site/build.ts` writes them to `site/dist/` in about a second and fails on a link that leads nowhere:
+
+```sh
+scripts/pinned-bun site/build.ts
+bunx wrangler pages deploy site/dist --project-name vitrine-docs --branch preview   # a preview address
+bunx wrangler pages deploy site/dist --project-name vitrine-docs --branch main      # the site itself
+```
+
+Wrangler reads `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Nothing deploys the site by itself: build and deploy it after a release, or after a change to the guide that readers need.
+
+- **A new guide page needs no change here.** Pages, their order and sections come from `src/core/guide.ts`, a link's target from `web/src/lib/guide.ts`, the colours from `web/src/styles/app.css`, and the search runs `searchGuide`, so the site and the app's Guide agree. `site/lib.ts` holds the site's own rules (`tests/site.test.ts`): a link to a page of the app becomes words, one to a file of the repository leads to GitHub.
+- **The first page** is `site/landing.ts`. The licence's name is one constant, `LICENSE_NAME` in `site/lib.ts`.
+- **Its pictures** show invented sessions, from the end-to-end tests' server. `site/pictures/take.mjs` takes them again and says how at its top; look at each before it is published. It needs a fresh `web/dist` and `cwebp`. `og.png` is the picture a shared link shows.
+- The site asks nothing of any other host: no tracking, no cookies, no font or script from elsewhere. `_headers` sets the policy that keeps it so.

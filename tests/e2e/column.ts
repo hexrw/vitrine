@@ -59,8 +59,8 @@ export async function showInList(
   await expect(page.getByRole('menu')).toHaveCount(0);
 }
 
-/** The filters of the View menu, opened: states, the cache, the kind, projects. */
+/** The filters of the View menu, opened: states, the cache, the kind, projects. Not Clear filters. */
 export async function openListFilters(page: Page): Promise<void> {
-  await (await openListView(page)).getByRole('menuitem', { name: 'Filters' }).click();
+  await (await openListView(page)).getByRole('menuitem', { name: /^Filters/ }).click();
   await expect(page.getByRole('menuitemcheckbox').first()).toBeVisible();
 }

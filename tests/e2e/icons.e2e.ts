@@ -273,9 +273,10 @@ test('a project’s icon: chosen on its page, shown and changed on its heading i
     );
     expect(await projectIcon()).toEqual({ name: 'lucide:bug', color: 'teal', by: 'owner' });
 
-    // By keys: the heading focused, Shift+F10, down to Change icon…, Enter, type, ↓, Enter, then
-    // ⌘ or Ctrl+Enter saves; the focus comes back to the heading.
-    await heading.focus();
+    // By keys: the closed dialog gives the heading the focus, which would close a menu opened before
+    // it does; Shift+F10, down to Change icon…, Enter, type, ↓, Enter, then ⌘ or Ctrl+Enter saves;
+    // the focus comes back to the heading.
+    await expect(heading).toBeFocused();
     await page.keyboard.press('Shift+F10');
     const change = menu.getByRole('menuitem', { name: 'Change icon…' });
     await downTo(page, change);

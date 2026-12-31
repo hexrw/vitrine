@@ -455,6 +455,14 @@ export const MODE_WORDS: Record<string, string> = {
   dontAsk: 'only what is allowed',
   bypassPermissions: 'bypass permissions',
 };
+/** The same in one word, where a narrow message box has no room for all of them. */
+export const MODE_SHORT: Record<string, string> = {
+  acceptEdits: 'edits',
+  auto: 'auto',
+  plan: 'plan',
+  dontAsk: 'allowed',
+  bypassPermissions: 'bypass',
+};
 
 /** What a tool asks to do, as the card's first line. */
 const ASKS: Record<string, string> = {

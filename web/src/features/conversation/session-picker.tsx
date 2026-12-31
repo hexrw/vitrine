@@ -107,13 +107,13 @@ export function PickedChips({ sessions }: { sessions: SessionPick }) {
   );
 }
 
-/** Beside the box: puts an @ at the caret, which opens the list. */
+/** Under the text: puts an @ at the caret, which opens the list. */
 export function PickButton({ label, onPress }: { label: string; onPress: () => void }) {
   return (
     <Button
       variant="ghost"
       size="icon"
-      className="my-[5px] size-8 shrink-0"
+      className="size-8 shrink-0"
       aria-label={label}
       onClick={onPress}
     >

@@ -1,6 +1,6 @@
 # The user guide
 
-`guide/` at the repository's root is the documentation for the people who use Vitrine: one task per Markdown page, in the words the pages show. `docs/` stays the developers'. Documentation pages will be built from `guide/` later; nothing builds it now. The helper and the master search and read it through two tools, and their prompts carry a map of it, so they answer how-to questions from it instead of from memory.
+`guide/` at the repository's root is the documentation for the people who use Vitrine: one task per Markdown page, in the words the pages show. `docs/` stays the developers'. The docs site, https://vitrine.hexrw.com, is built from it ([releasing.md](releasing.md#the-docs-site)). The helper and the master search and read it through two tools, and their prompts carry a map of it, so they answer how-to questions from it instead of from memory.
 
 ## The folder
 

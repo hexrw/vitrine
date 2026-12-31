@@ -160,6 +160,17 @@ test('two computers are linked by a code; a change there is here; a row opens th
         heard.push(String((event as MessageEvent).data));
       });
     });
+    // Told in one burst with something else, it is said as anything: the news of the session deleted
+    // above goes first.
+    const heardNow = () =>
+      page.evaluate(() => (window as unknown as { heard: string[] }).heard.length);
+    await expect
+      .poll(async () => {
+        const before = await heardNow();
+        await page.waitForTimeout(700);
+        return (await heardNow()) - before;
+      })
+      .toBe(0);
     child?.stdin?.write(`${JSON.stringify({ title: 'Changed on the second' })}\n`);
     await expect
       .poll(async () => (await other(page))?.sessions.map((s) => s.title), { timeout: 5000 })
