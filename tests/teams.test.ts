@@ -123,6 +123,23 @@ describe('by the owner', () => {
     ]);
   });
 
+  test('taken out and put back, a session has its task and its word again; in another team it has neither', () => {
+    const id = createTeam(db, { name: 'Checkout', members: [cart.id] }, OWNER);
+    addStarted(db, { id }, tax.id, 'Find the July rates', {});
+    sessionSays(db, as(tax), 'blocked', 'No rates for July yet');
+    const own = (team: string) => {
+      const m = teamView(db, team, 12).members.find((x) => x.hostedId === tax.id);
+      return [m?.task, m?.word, m?.said];
+    };
+    const before = own(id);
+    expect(before).toEqual(['Find the July rates', 'blocked', 'No rates for July yet']);
+    changeMembers(db, id, { remove: [tax.id] }, OWNER);
+    changeMembers(db, id, { add: [tax.id] }, OWNER);
+    expect(own(id)).toEqual(before);
+    const other = createTeam(db, { name: 'Search', members: [tax.id] }, OWNER);
+    expect(own(other)).toEqual([null, null, null]);
+  });
+
   test('the store itself holds one team at a time, for a second process as well', () => {
     createTeam(db, { name: 'Checkout', members: [cart.id] }, OWNER);
     const other = open();

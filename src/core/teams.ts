@@ -317,6 +317,13 @@ function putIn(db: Db, team: TeamRow, hostedIds: readonly string[], how: Adding,
       );
     }
     if (other) takeOut(db, [hostedId], 'other-team', now);
+    // Back in a team it was in (Undo of taking it out, too): what it was asked and said stands again.
+    const was = db
+      .select()
+      .from(t.teamMembers)
+      .where(and(eq(t.teamMembers.teamId, team.id), eq(t.teamMembers.hostedId, hostedId)))
+      .orderBy(desc(t.teamMembers.leftAt))
+      .get();
     db.insert(t.teamMembers)
       .values({
         id: newId(),
@@ -324,8 +331,11 @@ function putIn(db: Db, team: TeamRow, hostedIds: readonly string[], how: Adding,
         hostedId,
         role: 'member',
         addedBy: how.by,
-        task: how.task ?? null,
-        taskAt: how.task ? now : null,
+        task: how.task ?? was?.task ?? null,
+        taskAt: how.task ? now : (was?.taskAt ?? null),
+        word: was?.word ?? null,
+        wordText: was?.wordText ?? null,
+        wordAt: was?.wordAt ?? null,
         joinedAt: now,
       })
       .run();
