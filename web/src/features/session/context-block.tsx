@@ -5,7 +5,7 @@
 import type { ContextPartKey, HostedSession, SessionCompactions } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { contextPartsQuery } from '@/api/hosted';
-import { GROUP_HEADING } from '@/components/page-group';
+import { GROUP, GROUP_HEADING } from '@/components/page-group';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { openFresh } from '@/features/fresh/fresh-store';
@@ -55,28 +55,30 @@ export function ContextBlock({
       <h2 id="session-context" className={GROUP_HEADING}>
         {WORDS.title}
       </h2>
-      <div className="card grid gap-3 px-3 py-2.5 text-sm">
-        {figure && <p className="tabular-nums">{figure.long}</p>}
-        {hosted && <Parts session={hosted} />}
-        {compacted && <p data-compacted="">{compacted}</p>}
-        {hosted?.handoffAt ? (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <Button
-              size="sm"
-              variant="outline"
-              data-start-fresh=""
-              className="pointer-coarse:min-h-11"
-              onClick={() =>
-                openFresh({ ref: hosted.id, title: hostedTitle(hosted), session: hosted })
-              }
-            >
-              {FRESH.action}
-            </Button>
-            <span className="text-muted-foreground text-xs">
-              {FRESH.note(ago(hosted.handoffAt, now))}
-            </span>
-          </div>
-        ) : null}
+      <div className={GROUP}>
+        <div className="grid gap-3 px-3 py-2.5 text-sm">
+          {figure && <p className="tabular-nums">{figure.long}</p>}
+          {hosted && <Parts session={hosted} />}
+          {compacted && <p data-compacted="">{compacted}</p>}
+          {hosted?.handoffAt ? (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <Button
+                size="sm"
+                variant="outline"
+                data-start-fresh=""
+                className="pointer-coarse:min-h-11"
+                onClick={() =>
+                  openFresh({ ref: hosted.id, title: hostedTitle(hosted), session: hosted })
+                }
+              >
+                {FRESH.action}
+              </Button>
+              <span className="text-muted-foreground text-xs">
+                {FRESH.note(ago(hosted.handoffAt, now))}
+              </span>
+            </div>
+          ) : null}
+        </div>
       </div>
     </section>
   );
