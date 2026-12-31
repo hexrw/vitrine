@@ -1814,7 +1814,7 @@ const DEFINITIONS: {
     type: 'list',
     label: 'Never run',
     description:
-      'Commands no session on this Mac runs, one with Bypass permissions neither: it is told to ask you. A line is a command as you would type it, * is any text.',
+      'Commands no session on this Mac runs, one with Bypass permissions neither: it is told to ask you.',
     default: [...NEVER_RUN],
     ordered: false,
     pattern: `^[^\\u0000-\\u001f]{1,${NEVER_RUN_CHARS}}$`,

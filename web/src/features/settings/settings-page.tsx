@@ -1374,6 +1374,9 @@ function Groups({
         ctx={ctx}
         id="sessions"
         rows={{
+          longQuiet: (
+            <Setting ctx={ctx} setting="longQuiet" placeholder={SETTINGS.quietHoursPlaceholder} />
+          ),
           voiceInput: (
             <Setting
               ctx={ctx}
@@ -1589,6 +1592,19 @@ function Groups({
         ctx={ctx}
         id="permissions"
         rows={{
+          // Said where it is chosen, over the list it speaks of.
+          autoAccept: (
+            <>
+              <Setting ctx={ctx} setting="autoAccept" />
+              <p
+                role="note"
+                data-auto-accept-warning=""
+                className="px-3 py-2 text-waiting-ink text-xs"
+              >
+                {SETTINGS.autoAcceptWarning}
+              </p>
+            </>
+          ),
           declineExcept: (
             <Setting ctx={ctx} setting="declineExcept">
               {() => (
@@ -1652,11 +1668,7 @@ function Groups({
             </>
           ),
         }}
-      >
-        <p role="note" data-auto-accept-warning="" className="px-3 py-1 text-waiting-ink text-xs">
-          {SETTINGS.autoAcceptWarning}
-        </p>
-      </RegistryGroup>
+      />
     ),
     desktop: (
       <RegistryGroup

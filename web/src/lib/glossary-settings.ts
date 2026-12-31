@@ -63,6 +63,7 @@ export const SETTINGS = {
     off: 'Now: no button. This device’s dictation still works in every box.',
   },
   languagePlaceholder: 'Such as en-US',
+  quietHoursPlaceholder: 'Such as 23:00-07:00',
   languageRefused: (word: string) => `“${word}” is not a language tag: write it as en or en-US.`,
   wordAdded: (word: string) => `“${word}” added`,
   wordRemoved: (word: string) => `“${word}” removed`,

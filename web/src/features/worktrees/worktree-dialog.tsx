@@ -135,7 +135,7 @@ export function WorktreeDialog({
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
-        <DialogHeader>
+        <DialogHeader className="text-left">
           <DialogTitle className="break-words">{tree.name}</DialogTitle>
           <DialogDescription className="break-words" data-worktree-word={tree.verdict ?? ''}>
             {treeWords(tree)}

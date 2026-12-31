@@ -407,7 +407,7 @@ export const AUTOMATION = {
   permissions: 'Permissions',
   reading: 'Reading the whole of it',
   /** Over a proposed routine's check. */
-  check: 'Runs first, with your rights; it decides whether the session starts',
+  check: 'Its check: runs first, with your rights',
   notRead: 'The whole of it could not be read, so it cannot be accepted here.',
   failed: (act: string) => `${act} did not work`,
 } as const;

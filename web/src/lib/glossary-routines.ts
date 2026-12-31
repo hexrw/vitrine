@@ -296,7 +296,7 @@ export const ROUTINE_DETAIL = {
   command: 'Command',
   copiesCommand: 'the command',
   /** Over the command that decides whether the session starts. */
-  check: 'Runs first, with your rights; it decides whether the session starts',
+  check: 'Its check: runs first, with your rights',
   copiesCheck: 'the check',
   times: 'Next times',
   timesOnce: {

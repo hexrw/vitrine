@@ -173,7 +173,10 @@ function FoldTrigger({ open, children }: { open: boolean; children: ReactNode })
   );
 }
 
-/** The windows, a line each: name, bar, the share used, when it resets (its end cut by width). */
+/**
+ * The windows, a line each: name, bar, the share used, when it resets (its end cut by width). With a
+ * forecast the reset begins the line under them, so that every window reads the same way.
+ */
 function LimitList({ rows }: { rows: LimitRow[] }) {
   const words = USAGE.limits;
   return (
@@ -210,13 +213,14 @@ function LimitList({ rows }: { rows: LimitRow[] }) {
             {r.percent}%
             {r.tone !== 'normal' && <span className="sr-only">, {words.tones[r.tone]}</span>}
           </span>
-          {r.reset && (
+          {r.reset && !r.forecast && (
             <span className="min-w-0 truncate text-muted-foreground text-xs" title={r.reset}>
               {r.reset}
             </span>
           )}
           {r.forecast && (
             <p data-limit-forecast="" className="basis-full pb-1.5 text-muted-foreground text-xs">
+              {r.reset && `${r.reset.charAt(0).toUpperCase()}${r.reset.slice(1)}. `}
               {r.forecast}
             </p>
           )}
