@@ -28,6 +28,7 @@ import {
   Eye,
   FastForward,
   FileCode,
+  FilePlus,
   FolderInput,
   FolderKanban,
   FolderOpen,
@@ -100,6 +101,7 @@ import {
 } from '@/lib/session-menu';
 import { openAsk } from '../ask/ask-store';
 import { openBranch } from '../branch/branch-store';
+import { openFresh } from '../fresh/fresh-store';
 import { openIconPicker } from '../icons/picker-host';
 import { useSessionInbox } from '../inbox/inbox-mark';
 import { openLong } from '../long/long-store';
@@ -145,6 +147,7 @@ export const SESSION_ICONS: Partial<Record<DrawnAction, LucideIcon>> = {
   continue: Play,
   keepGoing: FastForward,
   compact: FoldVertical,
+  startFresh: FilePlus,
   wakeUpNow: AlarmClockCheck,
   cancelWakeUp: AlarmClockOff,
   cancelSelf: Undo2,
@@ -299,6 +302,9 @@ export function useSessionRunner(
         return;
       case 'compact':
         actions.compact(s);
+        return;
+      case 'startFresh':
+        openFresh({ ref: s.id, title: hostedTitle(s), session: s });
         return;
       case 'wakeUpNow':
         actions.wakeUp(s, 'now');

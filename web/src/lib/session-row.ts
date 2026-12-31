@@ -16,7 +16,7 @@ import { cacheState, cacheWords } from './cache';
 import { contextFigure, contextMeaning } from './context';
 import { stamp } from './format';
 import { inboxMarkLabel, USING_BROWSER } from './glossary';
-import { ASKS, AUTO, DOES, SLOT, STOPPED_EARLY, TERMINAL } from './glossary-terminal';
+import { ASKS, AUTO, DOES, FRESH, SLOT, STOPPED_EARLY, TERMINAL } from './glossary-terminal';
 import { ANSWER } from './glossary-todo';
 import { heavyLabel } from './heavy-mark';
 import { endedLabel, hostedLook } from './hosted';
@@ -96,6 +96,19 @@ export function asksNow(dialog: TodoDialog | null | undefined): string | null {
   return `${verb} ${named(dialog.tool, dialog.action)}?`;
 }
 
+/** Whether a long-living session is about to go on by itself, as its keeper last said (LongMark). */
+export const goesOnItself = (s: Pick<HostedSession, 'long'>): boolean => s.long?.state === 'going';
+
+/** That it may have stopped too early, and for a long-living one that it goes on by itself. */
+const stoppedRow = (s: HostedSession): string | null =>
+  s.stoppedEarly
+    ? [STOPPED_EARLY.row, goesOnItself(s) ? STOPPED_EARLY.rowLong : null].filter(Boolean).join(', ')
+    : null;
+
+/** The session started fresh from its handoff, until something is typed into this one again. */
+const wentOn = (s: HostedSession): string | null =>
+  s.continuedIn && (s.promptedAt ?? 0) <= s.continuedIn.at ? FRESH.row(s.continuedIn.title) : null;
+
 /**
  * The row's second line, or null for a session with nothing to say: archived, or at rest, waiting for
  * nothing to happen (docs/scheduling.md) and with nothing it said last known (or the setting
@@ -122,10 +135,11 @@ export function secondLine(
   const restart = restartWords(s);
   if (restart?.interrupted) return { text: restart.words, tone: 'plain' };
   if (isArchived(s)) return null;
-  // What it waits for to go on by itself, resting or asleep, that it may have stopped too early, and
-  // the files another one changes too. With none of them, what it said last.
-  const stopped = s.stoppedEarly ? STOPPED_EARLY.row : null;
-  const quiet = [waitsLine(s, now), stopped, shared].filter(Boolean).join(' · ') || s.lastWords;
+  // What it waits for to go on by itself, resting or asleep, that it may have stopped too early, the
+  // session it was continued in and the files another one changes too. With none, what it said last.
+  const quiet =
+    [waitsLine(s, now), stoppedRow(s), wentOn(s), shared].filter(Boolean).join(' · ') ||
+    s.lastWords;
   return quiet ? { text: quiet, tone: 'plain' } : null;
 }
 
@@ -352,7 +366,8 @@ export function rowDetails(
     state,
     doing?.browser && line.text !== USING_BROWSER ? USING_BROWSER : null,
     restart && !restart.interrupted ? restart.words : null,
-    s.stoppedEarly ? `${STOPPED_EARLY.row}. ${STOPPED_EARLY.why}` : null,
+    s.stoppedEarly ? `${stoppedRow(s)}. ${STOPPED_EARLY.why}` : null,
+    s.continuedIn ? FRESH.row(s.continuedIn.title) : null,
     s.lastWords ? TERMINAL.saidLast(s.lastWords) : null,
     overlapSentence(s.overlaps),
     rowPlace(s, byProject),

@@ -8,6 +8,7 @@ import { compactBlock } from '@shared/compact-now';
 import type { HostedSession, LongWord, Session, SessionDefaultView } from '@shared/types';
 import { coldWords } from './context';
 import { isHttpUrl } from './files';
+import { ago } from './format';
 import { ONLY_ON_MAC, REMOVE_FOR_GOOD } from './glossary';
 import { PANEL } from './glossary-activity';
 import { BOX, CHAT } from './glossary-chat';
@@ -19,6 +20,7 @@ import {
   BRANCH,
   COMPACT_NOW,
   COPY,
+  FRESH,
   GROUPS,
   LIFECYCLE,
   LONG,
@@ -65,6 +67,7 @@ export type SessionAction =
   | 'continue'
   | 'keepGoing'
   | 'compact'
+  | 'startFresh'
   | 'wakeUpNow'
   | 'cancelWakeUp'
   | 'cancelSelf'
@@ -266,6 +269,7 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
       : null,
     archived ? null : keepGoingEntry(s, ctx),
     archived || noScreen ? null : compactEntry(s),
+    freshEntry(s, ctx),
     cancelSelfEntry(s),
     ...wakeUpEntries(s, ctx),
     carryOnEntry(s, ctx),
@@ -622,11 +626,6 @@ function wakeUpEntries(s: HostedSession, ctx: SessionMenuContext): MenuEntry<Ses
   ];
 }
 
-/**
- * Its carry-on held after the Mac slept (docs/scheduling.md, "After the Mac slept"): Carry on types
- * the prompt once, whatever the cache and the caps, as the session page's button does; disabled
- * when the press would be refused. None when it has none held.
- */
 /** Keep going, for one that may have stopped before the end, with what the prompt costs when cold. */
 function keepGoingEntry(
   s: HostedSession,
@@ -643,6 +642,11 @@ function keepGoingEntry(
   };
 }
 
+/**
+ * Its carry-on held after the Mac slept (docs/scheduling.md, "After the Mac slept"): Carry on types
+ * the prompt once, whatever the cache and the caps, as the session page's button does; disabled
+ * when the press would be refused. None when it has none held.
+ */
 function carryOnEntry(s: HostedSession, ctx: SessionMenuContext): MenuEntry<SessionAction> | null {
   if (s.carryOn?.state !== 'held') return null;
   return { id: 'carryOn', label: AFTER_SLEEP.carryOn, group: 'state', ...carryOnState(s, ctx) };
@@ -665,6 +669,21 @@ function carryOnState(
           : running && s.status === 'waiting'
             ? (WAKE_UP.why['waits-on-you'] ?? null)
             : null,
+  };
+}
+
+/**
+ * Start fresh from the handoff (docs/compaction.md): for a session that wrote one, an archived one
+ * too, since it is only read. None from a server that does not say.
+ */
+function freshEntry(s: HostedSession, ctx: SessionMenuContext): MenuEntry<SessionAction> | null {
+  if (!s.handoffAt) return null;
+  return {
+    id: 'startFresh',
+    label: FRESH.action,
+    group: 'state',
+    note: FRESH.note(ago(s.handoffAt, ctx.now ?? Date.now())),
+    disabled: ctx.daemon ? null : ROW_MENU.noDaemon,
   };
 }
 

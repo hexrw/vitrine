@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Db, open } from '../src/core/db.ts';
+import { recordFresh } from '../src/core/fresh.ts';
 import { createHosted, toHosted } from '../src/core/hosted.ts';
 import { withBoardFacts } from '../src/core/hosted-rows.ts';
 import * as t from '../src/core/schema.ts';
@@ -104,6 +105,17 @@ describe('stopped before the end', () => {
     ] satisfies Partial<HostedSession>[]) {
       expect([over, row(PROMISE, over)?.stoppedEarly]).toEqual([over, null]);
     }
+  });
+
+  test('is not said once its work went on in a session started fresh from its handoff', () => {
+    const fresh = createHosted(db, { cwd: WORK, state: 'running', origin: 'new', title: 'Fresh' });
+    // The session the next row is of.
+    const from = { sessionId: `claude-${n}`, hostedId: null, title: 'Cart' };
+    recordFresh(db, fresh.id, from, 'You start fresh');
+    const before = row(PROMISE, IDLE);
+    expect(before?.continuedIn).toMatchObject({ hostedId: fresh.id, title: 'Fresh' });
+    expect(before?.stoppedEarly).toBeNull();
+    expect(before?.lastWords).toBe('Found it: rounded twice.');
   });
 
   test('is not said while what an earlier turn left in the background still runs', () => {

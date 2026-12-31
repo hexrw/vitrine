@@ -23,7 +23,8 @@ import { loadLongBlock } from '@/lazy';
 import { CHAT } from '@/lib/glossary-chat';
 import { ERRORS } from '@/lib/glossary-errors';
 import { ROW_MENU } from '@/lib/glossary-menus';
-import { TERMINAL } from '@/lib/glossary-terminal';
+import { FRESH, TERMINAL } from '@/lib/glossary-terminal';
+import { hostedTitle } from '@/lib/hosted';
 import { displayTitle, titleText } from '@/lib/names';
 import { openEntries } from '@/lib/open-with';
 import { keyHint } from '@/lib/row-menu';
@@ -33,9 +34,11 @@ import { noTerminal } from '@/lib/session-kind';
 import { todoPaletteEntries } from '@/lib/todo-menu';
 import { PageSkeleton } from '@/routes/root';
 import { rememberVisit } from '../board/last-search';
+import { openFresh } from '../fresh/fresh-store';
 import { IconPickerHost } from '../icons/picker-host';
 import { onMac } from '../shortcuts/keys-view';
 import { SessionTerminal } from '../terminal/session-terminal';
+import { ContextBlock } from './context-block';
 import { useInsights } from './insights/use-insights';
 import { Overview } from './overview';
 import { ScheduledBlock } from './scheduled-block';
@@ -116,6 +119,19 @@ export function SessionPage({ id }: { id: string }) {
               disabled: null,
               run: () => setRenaming(true),
             },
+            // A new session from its handoff, as its Context block's button.
+            ...(hosted?.handoffAt
+              ? [
+                  {
+                    id: 'startFresh',
+                    label: FRESH.action,
+                    hint: null,
+                    disabled: null,
+                    run: () =>
+                      openFresh({ ref: hosted.id, title: hostedTitle(hosted), session: hosted }),
+                  },
+                ]
+              : []),
             // The other two views, while Vitrine hosts it: the one T opens names the key.
             ...(hosted
               ? (['chat', 'terminal'] as const).map((view) => ({
@@ -269,6 +285,8 @@ export function SessionPage({ id }: { id: string }) {
               branches={data.branches}
               rewoundFrom={data.rewoundFrom}
               rewoundTo={data.rewoundTo}
+              continuedIn={data.continuedIn}
+              continuedFrom={data.continuedFrom}
             />
             {/* How Vitrine started it (its start options), under its folder. */}
             {hosted && <KindLine session={hosted} className="mt-3 px-1" />}
@@ -287,6 +305,7 @@ export function SessionPage({ id }: { id: string }) {
               wakeUps={data.wakeUps}
               carryOns={data.carryOns}
             />
+            <ContextBlock hosted={hosted} compactions={data.compactions} />
           </>
         }
         conversation={<ConversationSection session={session} liveWhere={data.liveWhere} />}

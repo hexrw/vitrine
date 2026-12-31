@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { COLD } from '@/lib/glossary-context';
 import { STOPPED_EARLY } from '@/lib/glossary-terminal';
+import { goesOnItself } from '@/lib/session-row';
 import { cn } from '@/lib/utils';
 import { useColdSend } from '../chat/cold-confirm';
 
@@ -65,7 +66,11 @@ export function StoppedEarlyStrip({
     >
       <StateShape shape="idle" />
       <p role="status" title={STOPPED_EARLY.why} className="min-w-0 flex-1 basis-48">
-        {asks ? cold.words : STOPPED_EARLY.line}
+        {asks
+          ? cold.words
+          : [STOPPED_EARLY.line, goesOnItself(session) ? STOPPED_EARLY.lineLong : null]
+              .filter(Boolean)
+              .join(' ')}
       </p>
       <Button
         variant="outline"

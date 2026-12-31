@@ -8,6 +8,7 @@ import type {
   HostedBranchRequest,
   HostedBranchResponse,
   HostedFoldersResponse,
+  HostedFreshResponse,
   HostedPlaceResponse,
   HostedRecentFoldersResponse,
   HostedRepliesResponse,
@@ -26,10 +27,17 @@ import type {
   HostedWorktreeResponse,
   SessionAskResponse,
   SessionAsksResponse,
+  SessionContextParts,
   StartOptionsResponse,
   TicketSourceName,
 } from '@shared/types';
-import { type QueryClient, queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  type QueryClient,
+  queryOptions,
+  useMutation,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { laterView } from '@/lib/later-view';
 import { ApiError, api, type Fetch, jsonBody } from './client';
 
@@ -297,6 +305,34 @@ export function useBranchHosted() {
     onSettled: () => client.invalidateQueries({ queryKey: HOSTED_KEY }),
   });
 }
+
+/** Starts a new session that reads this one's newest handoff (docs/compaction.md, "Start fresh"). */
+export function useStartFresh() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (ref: string) =>
+      hostedApi<HostedFreshResponse>(`/${encodeURIComponent(ref)}/fresh`, post({})),
+    onSuccess: (made) => patchList(client, made.session),
+    onSettled: (made) => {
+      void client.invalidateQueries({ queryKey: HOSTED_KEY });
+      // The page of the one before names it now.
+      if (made) void client.invalidateQueries({ queryKey: ['session', made.from] });
+    },
+  });
+}
+
+/**
+ * What fills a session's context, as Claude Code counts it; for a session that cannot be asked, why.
+ * Asked again as its turn starts or ends (`status`): asking costs nothing.
+ */
+export const contextPartsQuery = (session: Pick<HostedSession, 'id' | 'state' | 'status'>) =>
+  queryOptions({
+    queryKey: ['hosted-context', session.id, session.state, session.status],
+    queryFn: ({ signal }) =>
+      hostedApi<SessionContextParts>(`/${encodeURIComponent(session.id)}/context`, { signal }),
+    placeholderData: keepPreviousData,
+    staleTime: 60_000,
+  });
 
 const asksKey = (ref: string) => ['session-asks', ref];
 

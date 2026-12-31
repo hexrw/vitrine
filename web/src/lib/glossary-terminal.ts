@@ -1034,6 +1034,38 @@ export const COMPACT_NOW = {
   },
 } as const;
 
+/**
+ * Start fresh from the handoff (docs/compaction.md): the entry beside Compact, its dialog, and what
+ * the two sessions say of each other.
+ */
+export const FRESH = {
+  action: 'Start fresh from the handoff…',
+  /** Under the entry and beside the page's button. */
+  note: (written: string) => `A new session reads the handoff written ${written}`,
+  title: (name: string) => `Start fresh from the handoff of “${name}”?`,
+  body: 'A new session starts in the same folder, with the same model and start options. This one stays as it is.',
+  knows: 'The new session knows',
+  handoff: (written: string) => `The handoff, written ${written}`,
+  goals: 'The goal and what is still open on this session’s card',
+  knowsNot: 'It does not know',
+  conversation: 'The conversation itself',
+  since: 'What happened here after the handoff was written',
+  /** For a long-living session: two would go on with one piece of work. */
+  long: 'This session is long-living and goes on by itself. Pause it when the new one takes its place.',
+  start: 'Start fresh',
+  cancel: 'Cancel',
+  failed: 'Could not start it',
+  started: (name: string) => `Started fresh from “${name}”`,
+  openBefore: 'Open the one before',
+  /** On the row of the one before, at rest, and in its details. */
+  row: (title: string | null) => `Continued in ${title ? `“${title}”` : 'a new session'}`,
+  /** On its page and on the new one's, before the other's title. */
+  continuedIn: (when: string) => `Continued at ${when} in`,
+  continuedFrom: 'Started fresh from the handoff of',
+  unnamed: 'a new session',
+  gone: 'a session Vitrine does not have',
+} as const;
+
 /** A session's permission prompts accepted by themselves (Settings, Permission prompts). */
 export const AUTO = {
   /** The session's own switch, in its row's menu and its bar's. */
@@ -1456,6 +1488,9 @@ export const STOPPED_EARLY = {
   /** The strip over the session and on its page; `why` on hover and in the row's tooltip. */
   line: 'This session may have stopped before the end.',
   why: 'Its last message says what it does next, and nothing came after it.',
+  /** For a long-living session about to go on by itself: the row's end, and the strip's second sentence. */
+  rowLong: 'goes on by itself',
+  lineLong: 'It is long-living and goes on by itself, so you need not press anything.',
   /** The strip, for screen readers. */
   stripName: 'Stopped before the end',
   keepGoing: 'Keep going',

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import type { HostedSession, SessionsNowResponse, TodoDialog } from '@shared/types';
+import type { HostedSession, LongWord, SessionsNowResponse, TodoDialog } from '@shared/types';
 import { CONTEXT } from './glossary-context';
 import { LIFECYCLE, STOPPED_EARLY, TERMINAL } from './glossary-terminal';
 import {
@@ -191,6 +191,26 @@ describe('secondLine: only a session with something to say has one', () => {
     expect(details).toContain(TERMINAL.saidLast('Done.'));
     expect(details.some((d) => d.startsWith(STOPPED_EARLY.row))).toBe(true);
     expect(rowDetails(hosted(), {}, null, true, NOW).join()).not.toContain('Said last');
+  });
+
+  test('a long-living one about to go on says so; one its keeper holds back does not', () => {
+    const rest = { state: 'running', status: 'idle', stoppedEarly: { at: NOW } } as const;
+    const long = (state: LongWord) => line({ ...rest, long: { mode: 'long', state } })?.text;
+    expect(long('going')).toBe('May have stopped before the end, goes on by itself');
+    for (const held of ['waiting', 'paused', 'stopped'] as const)
+      expect(long(held)).toBe(STOPPED_EARLY.row);
+  });
+
+  test('continued in the one started fresh from its handoff, until it is written to again', () => {
+    const continuedIn = { id: 'c9', hostedId: 'h9', title: 'Cart (fresh)', at: NOW };
+    const rest = { state: 'sleeping', lastWords: 'Done.', continuedIn } as const;
+    expect(line({ ...rest, promptedAt: NOW - HOUR })?.text).toBe('Continued in “Cart (fresh)”');
+    expect(line({ ...rest, promptedAt: NOW + 1 })?.text).toBe('Done.');
+    const untitled = { ...continuedIn, title: null };
+    expect(line({ ...rest, continuedIn: untitled })?.text).toBe('Continued in a new session');
+    expect(rowDetails(hosted({ ...rest, promptedAt: NOW + 1 }), {}, null, true, NOW)).toContain(
+      'Continued in “Cart (fresh)”',
+    );
   });
 
   test('what a session waits for, while it rests or sleeps; not while it works', () => {

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { HostedAutoAccept, HostedSession, LongWord, Session, WakeUpView } from '@shared/types';
 import { ROW_MENU } from './glossary-menus';
-import { STOPPED_EARLY } from './glossary-terminal';
+import { FRESH, STOPPED_EARLY } from './glossary-terminal';
 import { grouped, keyHint, MENU_GROUPS, type MenuEntry } from './row-menu';
 import type { GroupChoices } from './session-groups';
 import {
@@ -313,6 +313,24 @@ describe('a row’s menu, by state', () => {
     expect(ids(sessionMenu(hosted({ ...stopped, archivedAt: 1 }), ctx()))).not.toContain(
       'keepGoing',
     );
+  });
+
+  test('Start fresh from the handoff, for one that wrote one, archived too', () => {
+    const now = 3 * 3_600_000;
+    const wrote = { handoffAt: now - 2 * 3_600_000 };
+    expect(entry(sessionMenu(hosted(wrote), ctx({ now })), 'startFresh')).toMatchObject({
+      label: FRESH.action,
+      group: 'state',
+      note: 'A new session reads the handoff written 2 h ago',
+      disabled: null,
+    });
+    expect(ids(sessionMenu(hosted({ ...wrote, archivedAt: 1 }), ctx()))).toContain('startFresh');
+    expect(entry(sessionMenu(hosted(wrote), ctx({ daemon: false })), 'startFresh')?.disabled).toBe(
+      ROW_MENU.noDaemon,
+    );
+    // None written, and an older server that does not say.
+    expect(ids(sessionMenu(hosted({ handoffAt: null }), ctx()))).not.toContain('startFresh');
+    expect(ids(sessionMenu(hosted(), ctx()))).not.toContain('startFresh');
   });
 
   test('long-living: made at the computer alone, back to normal from a phone too', () => {

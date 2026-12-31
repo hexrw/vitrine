@@ -8,7 +8,8 @@
 // with a subagent's browser steps under its Agent call. Self-compaction: the Settings page's
 // Compaction group; a hosted session whose Claude runs `vitrine compact` compacts once its turn
 // has ended and continues, and its compaction shows among the calls, by Claude, with a link to
-// the handoff on the session's page, in the Context group, and at 390 px.
+// the handoff on the session's page, in the Context group, and at 390 px; the page's Context block
+// and a new session started fresh from that handoff.
 //
 // Runs after todo.e2e.ts and before terminal.e2e.ts, whose group (launchOptions) runs last
 // (docs/testing.md): the hosted session it starts leaves an ended session on the board.
@@ -361,6 +362,7 @@ test('self-compaction: its settings; Claude compacts its session, the panel and 
   });
   expect(res.status()).toBe(201);
   const { session } = (await res.json()) as HostedSessionResponse;
+  let freshId = '';
   try {
     let claudeId = '';
     await expect
@@ -449,8 +451,32 @@ test('self-compaction: its settings; Claude compacts its session, the panel and 
     const open = handoffs.getByRole('button', { name: /^Handoffs/ });
     if ((await open.getAttribute('aria-expanded')) === 'false') await open.click();
     await expect(handoffs.getByText('Handoff before compaction').first()).toBeVisible();
+
+    // The page's Context block, still at a phone's width: how often it was compacted, and for a
+    // session in a terminal why nobody can say what fills it.
+    const block = page.getByRole('main').getByRole('region', { name: 'Context', exact: true });
+    await expect(block).toContainText('Compacted once');
+    await expect(block).toContainText('type /context in its terminal');
+    // Start fresh from its handoff: what the new one will know and not know, then its own view.
+    await block.getByRole('button', { name: 'Start fresh from the handoff…' }).click();
+    const dialog = page.getByRole('dialog', { name: /^Start fresh from the handoff of/ });
+    await expect(dialog).toContainText('The conversation itself');
+    await dialog.getByRole('button', { name: 'Start fresh' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page).toHaveURL(/\/sessions\/[\w-]+/);
+    const { sessions } = (await (
+      await page.request.get('/api/hosted-sessions', { headers })
+    ).json()) as HostedSessionsResponse;
+    const made = sessions.find((s) => s.title === 'Coupon work that grew long (fresh)');
+    freshId = made?.id ?? '';
+    expect(freshId).not.toBe('');
+    expect(page.url()).toContain(freshId);
+    // The one before stays, and names the one it was continued in.
+    await page.goto(`/s/${claudeId}`);
+    await expect(page.locator('[data-continued-in]')).toContainText('(fresh)');
     expect(problems).toEqual([]);
   } finally {
+    if (freshId) await page.request.delete(`/api/hosted-sessions/${freshId}`, { headers });
     await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
   }
 });
