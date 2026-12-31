@@ -11,11 +11,10 @@ import { realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join, sep } from 'node:path';
 import type { HostedSession } from '../shared/types.ts';
 import { toolEnv } from './forge-cli.ts';
-import { type HostedRow, liveRecordOf } from './hosted.ts';
+import { type HostedRow, type LiveRecord, liveRecordOf } from './hosted.ts';
 import { KEPT_ENV, scriptArgv } from './routine-script.ts';
 import { outputTail } from './routines.ts';
 import { type Ran, runCommand } from './run.ts';
-import type { LiveRecord } from './sessions.ts';
 import { FORGE_TOOLS, type ForgeAsk, forgeArgs, readForge } from './wake-forge.ts';
 import { type FileMark, LOOK_LIMIT_MS, type Look, type WakeOn } from './wake-when.ts';
 

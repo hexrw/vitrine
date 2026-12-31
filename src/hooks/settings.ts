@@ -502,7 +502,12 @@ export function installHooks(
 }
 
 /** Vitrine's group of an event put in place of the one before it. */
-function placeGroup(text: string, event: string, want: Group, format: FormattingOptions): string {
+function placeGroup(
+  text: string,
+  event: string,
+  want: Group,
+  format: FormattingOptions | undefined,
+): string {
   const out = removeEvent(text, event);
   const root = read(out);
   if (root.hooks === undefined) return insertAt(out, [], 'hooks', { [event]: [want] }, format);

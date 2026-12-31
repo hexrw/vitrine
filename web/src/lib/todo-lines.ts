@@ -324,9 +324,9 @@ export function lineSessionId(line: TodoLine): string | null {
     case 'system':
       return systemDialog(line.ask).session.id;
     case 'automation':
-      return line.entry.sessionId;
+      return line.entry.sessionId ?? null;
     case 'reminder':
-      return line.entry.links.sessionId;
+      return line.entry.links.sessionId ?? null;
     case 'item':
       return line.item.session.id;
     case 'check':

@@ -7,6 +7,7 @@ import type {
   BrowserStep,
   CallAgent,
   MasterActionRecord,
+  RefusalRecord,
   SessionCallsResponse,
   SessionSelfCompact,
   SessionSendRecord,
@@ -37,6 +38,7 @@ export interface HeldCalls {
   autoAccepts?: AutoAcceptRecord[];
   /** Who switched its "Accept prompts by itself" on or off, newest first; absent from an older server. */
   autoAcceptSwitches?: AutoAcceptSwitchRecord[];
+  /** What Vitrine refused it by itself, newest first; absent from an older server. */
   refusals?: RefusalRecord[];
   /** What the master agent did to it, newest first; absent from an older server. */
   masterActions?: MasterActionRecord[];

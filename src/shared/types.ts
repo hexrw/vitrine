@@ -2479,6 +2479,7 @@ export type SettingGroupId =
   | 'compaction'
   | 'usage'
   | 'permissions'
+  | 'load'
   | 'scheduling'
   | 'improvements'
   | 'vault'
