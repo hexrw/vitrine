@@ -492,7 +492,8 @@ function SingleEntries({
   const sendNow = useSendNow(session);
   const modes = useMode();
   const full = { ...ctx, ...useKindContext(session), sendNow };
-  // The simple mode leaves some out (lib/modes.ts MENUS); the rare ones go under More.
+  // The simple mode leaves some out (lib/modes.ts MENUS); the rare ones go under More,
+  // how it goes on with nobody there under On its own.
   const entries = withMore(
     menuIn<MenuEntry<BarAction>>(
       bar ? barMenu(session, { ...full, ...bar }) : sessionMenu(session, full),
@@ -504,7 +505,7 @@ function SingleEntries({
     <MenuEntries<DrawnAction>
       entries={entries}
       run={(id, arg) => {
-        if (id !== 'more') run(session, id, arg);
+        if (id !== 'more' && id !== 'byItself') run(session, id, arg);
       }}
       icons={SESSION_ICONS}
       about={about}

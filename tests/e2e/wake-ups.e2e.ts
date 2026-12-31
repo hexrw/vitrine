@@ -270,11 +270,27 @@ test('one that waits for a file: on the row, on its page with Cancel, and woken 
   try {
     // Without it the clock would put it to sleep once its cache is gone, under the open menu.
     await s.keepAwake(hosted);
-    expect((await wait('Read the report')).stdout).toContain('waits for report-e2e.csv to appear');
     await page.goto('/sessions');
     const nav = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
     const row = nav.locator(`[data-session-row="${hosted}"]`);
+    // Its menu is open on a submenu as it asks: the entries the wait brings come above that one,
+    // which stays under the pointer, open. Closed and opened again the menu has them.
+    await expect(row).toContainText('Laid out.');
+    await row.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'More', exact: true }).click();
+    const inMore = page.getByRole('menuitem', { name: 'Remind me…' });
+    await expect(inMore).toBeVisible();
+    expect((await wait('Read the report')).stdout).toContain('waits for report-e2e.csv to appear');
     await expect(row).toContainText('Waits for report-e2e.csv to appear, until ');
+    await page.waitForTimeout(500);
+    await expect(inMore).toBeVisible();
+    const cancel = page.getByRole('menuitem', { name: /^Cancel/ });
+    await expect(cancel).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu')).toHaveCount(0);
+    await row.click({ button: 'right' });
+    await expect(cancel).toBeVisible();
+    await page.keyboard.press('Escape');
 
     // Its page: what for, the last look, the note, and Cancel.
     await page.goto(`/s/${claude}`);

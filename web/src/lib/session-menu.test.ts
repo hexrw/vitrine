@@ -1058,7 +1058,7 @@ describe('More, what is rarely needed', () => {
   test('how it goes on by itself is one submenu, where the first of it stood', () => {
     const s = hosted({
       limitCarryOn: false,
-      autoAccept: { kinds: 'reads', scope: 'switched', switch: true, on: true, count: 0 },
+      autoAccept: { kinds: 'edits', scope: 'switched', switch: true, on: true, count: 0 },
       declinedWhenAway: true,
       long: null,
     });
@@ -1070,7 +1070,7 @@ describe('More, what is rarely needed', () => {
     expect(own?.sub?.map((e) => e.checked)).toEqual([false, true, true, undefined]);
     expect(ids(drawn)[ids(drawn).indexOf('byItself') - 1]).toBe('keepAwake');
     // What stops a long-living one now is a press away.
-    const long = withMore(sessionMenu(hosted({ ...s, long: { state: 'going' } }), ctx()));
+    const long = withMore(sessionMenu(hosted({ ...s, long: { mode: 'long', state: 'going' } }), ctx()));
     expect(ids(long)).toContain('pauseLong');
     expect(ids(long.find((e) => e.id === 'byItself')?.sub ?? [])).toContain('backToNormal');
     // One alone needs no submenu.

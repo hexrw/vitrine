@@ -341,6 +341,14 @@ export function MenuEntries<Id extends string>({
 }) {
   const mac = onMac();
   const kit = useContext(Kit);
+  // The menu follows its row, so an entry may come or go above the pointer. The one whose submenu is
+  // open would move from under it, and the menu closes a submenu whose entry the pointer has left:
+  // while one is open the entries stay as they were when it opened.
+  const [held, setHeld] = useState<{
+    id: string;
+    entries: readonly MenuEntry<Id>[];
+    about?: readonly string[] | undefined;
+  } | null>(null);
   // In a sheet (a phone's menus): the same entries as the sheet's buttons.
   const inSheet = useInSheet();
   if (inSheet) {
@@ -348,21 +356,24 @@ export function MenuEntries<Id extends string>({
       <SheetEntries entries={entries} run={run} heading={heading} about={about} icons={icons} />
     );
   }
-  const groups = grouped(entries);
+  const groups = grouped(held?.entries ?? entries);
+  const known = held ? held.about : about;
+  const onSub = (id: string, open: boolean) =>
+    setHeld((now) => (open ? { entries, about, ...now, id } : now?.id === id ? null : now));
   return (
     <>
       {heading && <kit.Label className="text-muted-foreground text-xs">{heading}</kit.Label>}
-      {about && about.length > 0 && (
+      {known && known.length > 0 && (
         <kit.Label
           data-row-about=""
           className="max-w-80 whitespace-pre-line font-normal text-muted-foreground text-xs"
         >
-          {about.join('\n')}
+          {known.join('\n')}
         </kit.Label>
       )}
       {groups.map((group, i) => (
         <Fragment key={group[0]?.group ?? i}>
-          {(i > 0 || heading || about) && <kit.Separator />}
+          {(i > 0 || heading || known) && <kit.Separator />}
           <kit.Group>
             {group.map((entry) => (
               <Entry
@@ -373,6 +384,7 @@ export function MenuEntries<Id extends string>({
                 icons={icons}
                 mac={mac}
                 kit={kit}
+                onSub={onSub}
               />
             ))}
           </kit.Group>
@@ -389,6 +401,7 @@ function Entry<Id extends string>({
   icons,
   mac,
   kit,
+  onSub,
 }: {
   entry: MenuEntry<Id>;
   run: (id: Id, arg?: string) => void;
@@ -397,6 +410,8 @@ function Entry<Id extends string>({
   icons?: Partial<Record<Id, LucideIcon>>;
   mac: boolean;
   kit: MenuKit;
+  /** Its submenu opened or closed, by the entry's id. */
+  onSub?: (id: string, open: boolean) => void;
 }) {
   const hint = keyHint(entry, mac);
   const off = Boolean(entry.disabled);
@@ -433,7 +448,7 @@ function Entry<Id extends string>({
   // A submenu, unless the entry cannot run now: then it is an entry saying why, like any other.
   if (entry.sub && !off) {
     return (
-      <kit.Sub>
+      <kit.Sub onOpenChange={(open) => onSub?.(entry.id, open)}>
         {/* gap-2 as every other entry has it (the stock context menu's trigger lacks one). */}
         <kit.SubTrigger className={cn(ITEM, 'gap-2')}>
           {Icon ? <Icon aria-hidden="true" /> : <span className="w-4" />}
