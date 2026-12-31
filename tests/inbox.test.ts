@@ -55,6 +55,7 @@ import {
   setSettings,
 } from '../src/core/settings.ts';
 import * as store from '../src/core/store.ts';
+import { createTeam, dissolveTeam } from '../src/core/teams.ts';
 import { ChangeHub, createApp } from '../src/server/app.ts';
 import {
   CacheWatch,
@@ -67,13 +68,14 @@ import {
   noteResumed,
   noteSchema,
 } from '../src/server/inbox-events.ts';
-import { ACT_ROUTES, forDevice } from '../src/server/inbox-routes.ts';
+import { ACT_ROUTES, actMethod, forDevice } from '../src/server/inbox-routes.ts';
 import { routeAnswer } from '../src/server/mac-only.ts';
 import { NO_SESSION_MARKS, NO_SESSION_SETS, toPage } from '../src/server/owner-table.ts';
 import type {
   BoardResponse,
   ChatRequest,
   HostedSession,
+  InboxAct,
   InboxChangeResponse,
   InboxResponse,
   InboxSendResponse,
@@ -479,6 +481,19 @@ describe('what can be done about one', () => {
     db.delete(t.schedules).run();
   });
 
+  test('team-made: ends the team, on a paired device too, until it is ended', async () => {
+    clear();
+    const id = createTeam(db, { name: 'Checkout' }, { by: 'session', move: false, most: 12 });
+    const made = keyed('team-made', `team-made:${id}`);
+    expect(acts(made)).toEqual([{ act: 'endTeam', id }]);
+    const res = await app.fetch(deviceRequest('/api/inbox'), LOOPBACK);
+    const [n] = ((await res.json()) as InboxResponse).notifications;
+    expect(n?.acts).toEqual([{ act: 'endTeam', id }]);
+    dissolveTeam(db, id, 'owner');
+    expect(acts(made)).toEqual([]);
+    db.delete(t.teams).run();
+  });
+
   test('a paired device gets the acts whose routes it may use', async () => {
     clear();
     const r = routine('Phone', 'docs');
@@ -487,8 +502,8 @@ describe('what can be done about one', () => {
     const [n] = ((await res.json()) as InboxResponse).notifications;
     expect(n).toMatchObject({ id, acts: [{ act: 'accept' }, { act: 'decline' }] });
     // Every act calls a route that has an answer for a device.
-    for (const path of Object.values(ACT_ROUTES)) {
-      expect(routeAnswer('POST', path('x-1'))).not.toBeNull();
+    for (const act of Object.keys(ACT_ROUTES) as InboxAct['act'][]) {
+      expect([act, routeAnswer(actMethod(act), ACT_ROUTES[act]('x-1'))]).not.toEqual([act, null]);
     }
     if (!n) throw new Error('no notification');
     const noAccept = forDevice(n, (_method, path) => path.endsWith('/accept'));
