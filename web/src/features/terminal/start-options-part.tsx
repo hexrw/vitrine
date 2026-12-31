@@ -30,7 +30,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { isPairedDevice } from '@/features/remote/caller';
 import { WordsEditor } from '@/features/settings/words-editor';
@@ -261,22 +260,23 @@ function LongPart({
   // Made at the computer that runs it; there the setting may be on for every new session.
   const away = isPairedDevice() && !state.longByDefault;
   return (
-    <div className="grid min-w-0 gap-2 sm:col-span-2" data-testid="start-long">
+    <div className="grid min-w-0 gap-1 sm:col-span-2" data-testid="start-long">
       <div className="flex items-center gap-3">
-        <Switch
+        <Checkbox
           id={id}
           checked={state.long}
           disabled={away}
           aria-describedby={`${id}-about`}
-          onCheckedChange={state.setLong}
+          onCheckedChange={(next) => state.setLong(next === true)}
+          className="relative pointer-coarse:after:absolute pointer-coarse:after:-inset-3.5"
         />
         <Label htmlFor={id}>{LONG.name}</Label>
       </div>
-      <p id={`${id}-about`} className="text-muted-foreground text-xs">
+      <p id={`${id}-about`} className="pl-7 text-muted-foreground text-xs">
         {away ? ONLY_ON_MAC : LONG.startAbout}
       </p>
       {state.long && (
-        <div className="grid gap-1.5">
+        <div className="grid gap-1.5 pt-1 pl-7">
           <Label htmlFor={`${id}-purpose`}>{LONG.purpose}</Label>
           <Textarea
             id={`${id}-purpose`}

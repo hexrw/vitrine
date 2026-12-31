@@ -225,19 +225,19 @@ const FooterSlot = createContext<HTMLElement | null>(null);
 /** The actions of a tab's form, at the dialog's foot (in place until the foot is there). */
 function Footer({ children }: { children: ReactNode }) {
   const slot = useContext(FooterSlot);
-  const load = useQuery({ ...machineLoadQuery, retry: false }).data?.load;
-  const footer = (
-    <DialogFooter className={FOOTER}>
-      {children}
-      {/* What a person starts is never held: they are told, on a line under the buttons. */}
-      {load && load.heldSince !== null && (
-        <p data-load-warning="" className="w-full text-muted-foreground text-xs sm:text-right">
-          {LOAD.startAnyway(loadWords(load))}
-        </p>
-      )}
-    </DialogFooter>
-  );
+  const footer = <DialogFooter className={FOOTER}>{children}</DialogFooter>;
   return slot ? createPortal(footer, slot) : footer;
+}
+
+/** What a person starts is never held: they are told, on a line of its own under the foot's row. */
+function UnderLoad() {
+  const load = useQuery({ ...machineLoadQuery, retry: false }).data?.load;
+  if (!load || load.heldSince === null) return null;
+  return (
+    <p data-load-warning="" className="w-full text-muted-foreground text-xs sm:text-right">
+      {LOAD.startAnyway(loadWords(load))}
+    </p>
+  );
 }
 
 /** What the page knows when the dialog opens without a project: the open session, the filter. */
@@ -326,7 +326,7 @@ export function NewSessionDialog({
             </FooterSlot.Provider>
           )}
         </div>
-        <div className="flex shrink-0 flex-col gap-3 border-t px-5 py-3 sm:flex-row sm:items-center max-sm:px-4">
+        <div className="flex shrink-0 flex-col gap-3 border-t px-5 py-3 sm:flex-row sm:flex-wrap sm:items-center max-sm:px-4">
           <DialogDescription className="min-w-0 flex-1 text-xs phone:sr-only">
             <span className="sr-only">{TERMINAL.newDescription}</span>
             {/* A phone's keyboard starts nothing: its button does. */}
@@ -336,6 +336,7 @@ export function NewSessionDialog({
             </span>
           </DialogDescription>
           <div ref={setFoot} className="shrink-0 empty:hidden" />
+          <UnderLoad />
         </div>
       </DialogContent>
     </Dialog>
