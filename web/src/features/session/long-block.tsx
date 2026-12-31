@@ -167,20 +167,22 @@ function CharterTab({ memory, write }: { memory: LongMemory; write: Write }) {
                   {WORDS.parts[text.part]}
                   {text.saidAt !== null && ` · ${WORDS.said(stamp(text.saidAt, now))}`}
                 </p>
-                <p className={TEXT}>{shown(text)}</p>
-                <div className={ACTS}>
-                  {(['keep', 'drop'] as const).map((act) => (
-                    <Button
-                      key={act}
-                      size="sm"
-                      variant={act === 'keep' ? 'default' : 'outline'}
-                      disabled={write.busy}
-                      className={TOUCH}
-                      onClick={() => write.run({ to: 'charter', body: { act, id: text.id } })}
-                    >
-                      {WORDS[act]}
-                    </Button>
-                  ))}
+                <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
+                  <p className={cn(TEXT, 'min-w-0 flex-1 basis-60')}>{shown(text)}</p>
+                  <div className="flex shrink-0 items-center gap-2">
+                    {(['keep', 'drop'] as const).map((act) => (
+                      <Button
+                        key={act}
+                        size="sm"
+                        variant={act === 'keep' ? 'default' : 'outline'}
+                        disabled={write.busy}
+                        className={TOUCH}
+                        onClick={() => write.run({ to: 'charter', body: { act, id: text.id } })}
+                      >
+                        {WORDS[act]}
+                      </Button>
+                    ))}
+                  </div>
                 </div>
               </li>
             ))}
@@ -190,32 +192,34 @@ function CharterTab({ memory, write }: { memory: LongMemory; write: Write }) {
       <ul className={GROUP}>
         <PartRow part="purpose" text={charter.purpose} write={write} />
         <li className={ITEM}>
-          <p className={NAME}>{WORDS.parts.words}</p>
-          {charter.words.length > 0 && (
-            <ul className="grid min-w-0 gap-1">
-              {charter.words.map((text) => (
-                <li key={text.id} className="flex min-w-0 items-start gap-2">
-                  <p className={cn(TEXT, 'min-w-0 flex-1')}>
-                    {shown(text)}{' '}
-                    <span className="text-muted-foreground text-xs">
-                      {stamp(text.saidAt ?? text.at, now)}
-                    </span>
-                  </p>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    aria-label={`${WORDS.takeOut}: ${text.text}`}
-                    disabled={write.busy}
-                    className={cn('h-6 shrink-0', TOUCH)}
-                    onClick={() => write.run({ to: 'charter', body: { act: 'drop', id: text.id } })}
-                  >
-                    {WORDS.takeOut}
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          )}
-          <Editor part="words" label={WORDS.addWords} text="" write={write} />
+          <Editor part="words" label={WORDS.addWords} text="" write={write}>
+            {charter.words.length > 0 && (
+              <ul className="grid min-w-0 gap-1">
+                {charter.words.map((text) => (
+                  <li key={text.id} className="flex min-w-0 items-start gap-2">
+                    <p className={cn(TEXT, 'min-w-0 flex-1')}>
+                      {shown(text)}{' '}
+                      <span className="text-muted-foreground text-xs">
+                        {stamp(text.saidAt ?? text.at, now)}
+                      </span>
+                    </p>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`${WORDS.takeOut}: ${text.text}`}
+                      disabled={write.busy}
+                      className={cn('-my-1 -mr-2.5 shrink-0 text-muted-foreground', TOUCH)}
+                      onClick={() =>
+                        write.run({ to: 'charter', body: { act: 'drop', id: text.id } })
+                      }
+                    >
+                      {WORDS.takeOut}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Editor>
         </li>
         <PartRow part="bounds" text={charter.bounds} write={write} />
         <PartRow part="idle" text={charter.idle} write={write} />
@@ -240,7 +244,6 @@ function PartRow({
 }) {
   return (
     <li data-long-part={part} className={ITEM}>
-      <p className={NAME}>{WORDS.parts[part]}</p>
       <Editor part={part} label={WORDS.edit} text={text?.text ?? ''} write={write}>
         <p className={cn(TEXT, !text && 'text-muted-foreground')}>{text?.text ?? WORDS.empty}</p>
       </Editor>
@@ -248,7 +251,10 @@ function PartRow({
   );
 }
 
-/** A part of the charter in place: its text with a button, or the field it is written in. */
+/**
+ * A part of the charter in place: its name with a button at the end of its line, its text under
+ * them; or, once pressed, the field it is written in.
+ */
 function Editor({
   part,
   label,
@@ -264,21 +270,27 @@ function Editor({
 }) {
   const [typed, setTyped] = useState<string | null>(null);
   const name = WORDS.parts[part];
+  const heading = (
+    <div className="flex min-w-0 items-center justify-between gap-2">
+      <p className={NAME}>{name}</p>
+      {typed === null && (
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-label={`${label}: ${name}`}
+          className={cn('-my-1.5 -mr-2.5 shrink-0 text-muted-foreground', TOUCH)}
+          onClick={() => setTyped(text)}
+        >
+          {label}
+        </Button>
+      )}
+    </div>
+  );
   if (typed === null) {
     return (
       <>
+        {heading}
         {children}
-        <div>
-          <Button
-            size="sm"
-            variant="ghost"
-            aria-label={`${label}: ${name}`}
-            className={cn('-ml-2 h-6 px-2 text-muted-foreground', TOUCH)}
-            onClick={() => setTyped(text)}
-          >
-            {label}
-          </Button>
-        </div>
       </>
     );
   }
@@ -294,6 +306,9 @@ function Editor({
         save();
       }}
     >
+      {heading}
+      {/* The sentences there are stay in sight while one is added. */}
+      {part === 'words' && children}
       <Textarea
         autoFocus
         aria-label={name}
@@ -374,7 +389,8 @@ function PlaybookTab({
                 className="min-w-7 text-right text-muted-foreground text-xs tabular-nums leading-5"
                 title={WORDS.seen(lesson.count)}
               >
-                <span aria-hidden="true">×{lesson.count}</span>
+                {/* Once is what every lesson starts with: only more says something. */}
+                {lesson.count > 1 && <span aria-hidden="true">×{lesson.count}</span>}
                 <span className="sr-only">{WORDS.seen(lesson.count)}</span>
               </span>
               <div className="min-w-0 flex-1">

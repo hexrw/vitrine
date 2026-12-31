@@ -171,7 +171,7 @@ test('a session is made long-living, its proposals kept, its lesson edited, and 
       await mine.getByRole('button', { name: /n2/ }).click();
       await page.getByRole('menuitem', { name: 'Done' }).click();
       await expect(mine).toHaveCount(0);
-      await next.getByRole('button', { name: 'Show the last 1 closed' }).click();
+      await next.getByRole('button', { name: 'Show the last one closed' }).click();
       await expect(next.locator('[data-long-closed="n2"]')).toContainText('done');
     });
 

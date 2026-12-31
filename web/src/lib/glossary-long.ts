@@ -101,7 +101,8 @@ export const LONG_SCORE = {
   days: (count: number) => (count === 1 ? 'Today' : `Last ${count} days`),
   week: 'This week',
   before: 'Before',
-  directions: DIRECTION_WORDS,
+  /** Under a number's name, in a narrow column. */
+  directions: { ...DIRECTION_WORDS, same: 'the same' },
   more: (count: number) => `${count} more numbers`,
   fewer: 'Fewer numbers',
   per10h: 'The two weeks are per 10 hours of work, the days as they were counted.',
@@ -112,6 +113,8 @@ export const LONG_SCORE = {
   wakes: (n: number) => `${n} ${n === 1 ? 'wake-up' : 'wake-ups'}`,
   compactions: (n: number) => `${n} ${n === 1 ? 'compaction' : 'compactions'}`,
   dayOf: (day: string, value: string, h: string) => `${day}: ${value}, in ${h} h of work`,
+  /** The days under an opened name; a day with nothing to count has a dash. */
+  byDay: 'Day by day',
   noWork: (day: string) => `${day}: nothing to count`,
   helped: (yes: boolean, before: number, since: number) =>
     `${yes ? 'helped' : 'has not helped yet'}: ${before} before, ${since} since`,
@@ -151,7 +154,8 @@ export const LONG_NEXT = {
   yours: 'yours',
   done: 'done',
   dropped: 'dropped',
-  showClosed: (count: number) => `Show the last ${count} closed`,
+  showClosed: (count: number) =>
+    count === 1 ? 'Show the last one closed' : `Show the last ${count} closed`,
   hideClosed: 'Hide the closed',
   menu: { first: 'Do this first', later: 'Move down', edit: 'Edit', done: 'Done', drop: 'Drop' },
   stepsOf: 'Steps left',

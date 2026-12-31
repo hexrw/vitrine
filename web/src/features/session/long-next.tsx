@@ -61,7 +61,8 @@ export function LongNext({ keeping, write }: { keeping: LongKeeping; write: Long
           <p className={cn(NOTE, 'tabular-nums')}>{todayLine(keeping)}</p>
         </div>
         {keeping.needsTick && <Unwatched write={write} />}
-        {!keeping.guarded && (
+        {/* Not where the line above says the same already. */}
+        {!keeping.guarded && keeping.why !== 'unguarded' && (
           <p className={cn(ITEM, 'text-sm')}>
             <span>
               {WORDS.unguarded} <code className="break-words">{WORDS.install}</code>
@@ -83,7 +84,7 @@ export function LongNext({ keeping, write }: { keeping: LongKeeping; write: Long
             size="sm"
             variant="ghost"
             aria-expanded={closed}
-            className={cn('h-6 px-2 text-muted-foreground', TOUCH)}
+            className={cn('px-2 text-muted-foreground', TOUCH)}
             onClick={() => setClosed(!closed)}
           >
             {closed ? WORDS.hideClosed : WORDS.showClosed(keeping.closed.length)}
@@ -156,7 +157,7 @@ function Steps({ keeping, write }: { keeping: LongKeeping; write: LongBlockWrite
         {next.length === 0 && (
           <li className={cn(ITEM, 'text-muted-foreground text-sm')}>{WORDS.empty}</li>
         )}
-        <li className={ITEM}>
+        <li className={cn(ITEM, open !== 'add' && 'py-1.5')}>
           {open === 'add' ? (
             <StepForm
               label={WORDS.step}
@@ -170,7 +171,7 @@ function Steps({ keeping, write }: { keeping: LongKeeping; write: LongBlockWrite
               <Button
                 size="sm"
                 variant="ghost"
-                className={cn('-ml-2 h-6 px-2 text-muted-foreground', TOUCH)}
+                className={cn('-ml-2 px-2 text-muted-foreground', TOUCH)}
                 onClick={() => setOpen('add')}
               >
                 {WORDS.add}

@@ -14,6 +14,9 @@ export interface ScoreColumn {
   today: boolean;
   /** "18 Jun: 2, in 6.0 h of work". */
   title: string;
+  /** The same in two short parts, for the list under an opened name: "18 Jun", "2" or a dash. */
+  name: string;
+  figure: string;
 }
 
 /** Midday of a day written 2026-06-18, so that no time zone moves it. */
@@ -36,6 +39,8 @@ export function scoreColumns(
       day,
       height: value === null ? null : highest > 0 ? value / highest : 0,
       today: i === score.days.length - 1,
+      name,
+      figure: value === null ? '–' : dayText(value, number.unit),
       title:
         value === null
           ? LONG_SCORE.noWork(name)

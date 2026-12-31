@@ -8,9 +8,10 @@
 // the last week. Nothing when it has none. The wake-ups' actions are in the session's menus and the
 // palette on the Sessions page too.
 import type { CarryOnView, SelfControlView, WakeUpView } from '@shared/types';
-import { AlarmClock, Archive, Moon, MoonStar } from 'lucide-react';
+import { Archive, Moon, MoonStar } from 'lucide-react';
 import { toast } from 'sonner';
 import { useCancelSelfControl, useWakeUpAction } from '@/api/lifecycle';
+import { GROUP, GROUP_HEADING } from '@/components/page-group';
 import { Button } from '@/components/ui/button';
 import { useNow } from '@/hooks/use-now';
 import { carryOnLine } from '@/lib/after-sleep';
@@ -30,6 +31,11 @@ import {
   wokenWords,
 } from '@/lib/wake-ups';
 import { useCarryOnAction } from './use-carry-on';
+
+/** One of them: its words, and what can be done with it under them. */
+const ITEM = 'grid min-w-0 gap-1 px-3 py-2.5';
+/** 44 px to a finger. */
+const TOUCH = 'pointer-coarse:min-h-11';
 
 export function ScheduledBlock({
   selfControl,
@@ -62,14 +68,13 @@ export function ScheduledBlock({
       },
     );
   return (
-    <section aria-labelledby="session-scheduled" className="card mt-4 card-pad-compact">
-      <h2 id="session-scheduled" className="flex items-center gap-2 type-section">
-        <AlarmClock aria-hidden="true" className="size-5 text-muted-foreground" />
+    <section aria-labelledby="session-scheduled" className="mt-4 min-w-0">
+      <h2 id="session-scheduled" className={GROUP_HEADING}>
         {WAKE_UP.scheduled}
       </h2>
-      <ul className="mt-3 grid gap-3">
+      <ul className={GROUP}>
         {selfControl && (
-          <li data-self-control={selfControl.action} className="grid gap-1">
+          <li data-self-control={selfControl.action} className={ITEM}>
             <p className="flex items-start gap-2 text-sm">
               {selfControl.action === 'archive' ? (
                 <Archive aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
@@ -85,6 +90,7 @@ export function ScheduledBlock({
               <Button
                 size="sm"
                 variant="outline"
+                className={TOUCH}
                 disabled={undo.isPending}
                 onClick={() => cancelSelf(selfControl)}
               >
@@ -101,7 +107,7 @@ export function ScheduledBlock({
             const waits = waitWords(w, now);
             const seen = lastLook(w, now);
             return (
-              <li key={w.id} data-wake-up={w.id} className="grid gap-1">
+              <li key={w.id} data-wake-up={w.id} className={ITEM}>
                 <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
                   <span className="wrap-anywhere font-semibold tabular-nums">
                     {waits ?? (w.limit ? limitWords(w, now) : WAKE_UP.wakes(whenWords(w.at, now)))}
@@ -147,10 +153,20 @@ export function ScheduledBlock({
                     .join(' · ')}
                 </p>
                 <div className="mt-1 flex gap-2">
-                  <Button size="sm" variant="outline" onClick={() => run(w, 'now')}>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className={TOUCH}
+                    onClick={() => run(w, 'now')}
+                  >
                     {acts.now}
                   </Button>
-                  <Button size="sm" variant="ghost" onClick={() => run(w, 'cancel')}>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className={TOUCH}
+                    onClick={() => run(w, 'cancel')}
+                  >
                     {waits || w.limit || w.as === 'start' ? acts.cancel : WAKE_UP.cancelName}
                   </Button>
                 </div>
@@ -158,7 +174,7 @@ export function ScheduledBlock({
             );
           })}
         {carried.map((c) => (
-          <li key={c.id} data-carry-on={c.id} data-state={c.state} className="grid gap-1">
+          <li key={c.id} data-carry-on={c.id} data-state={c.state} className={ITEM}>
             <p
               className={cn(
                 'flex items-start gap-2 text-sm',
@@ -173,6 +189,7 @@ export function ScheduledBlock({
                 <Button
                   size="sm"
                   variant="outline"
+                  className={TOUCH}
                   title={AFTER_SLEEP.carryOnNote}
                   disabled={carry.pending}
                   onClick={() => carryOn(c)}

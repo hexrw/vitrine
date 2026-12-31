@@ -4,8 +4,8 @@
 // from its handoff. Where nobody can say what fills it, it says why; nothing is estimated.
 import type { ContextPartKey, HostedSession, SessionCompactions } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
-import { Gauge } from 'lucide-react';
 import { contextPartsQuery } from '@/api/hosted';
+import { GROUP_HEADING } from '@/components/page-group';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { openFresh } from '@/features/fresh/fresh-store';
@@ -51,16 +51,11 @@ export function ContextBlock({
   if (!hosted && !compacted) return null;
   const figure = hosted ? contextFigure(hosted.context) : null;
   return (
-    <section
-      aria-labelledby="session-context"
-      data-context-block=""
-      className="card mt-4 card-pad-compact"
-    >
-      <h2 id="session-context" className="flex items-center gap-2 type-section">
-        <Gauge aria-hidden="true" className="size-5 text-muted-foreground" />
+    <section aria-labelledby="session-context" data-context-block="" className="mt-4 min-w-0">
+      <h2 id="session-context" className={GROUP_HEADING}>
         {WORDS.title}
       </h2>
-      <div className="mt-3 grid gap-3 text-sm">
+      <div className="card grid gap-3 px-3 py-2.5 text-sm">
         {figure && <p className="tabular-nums">{figure.long}</p>}
         {hosted && <Parts session={hosted} />}
         {compacted && <p data-compacted="">{compacted}</p>}

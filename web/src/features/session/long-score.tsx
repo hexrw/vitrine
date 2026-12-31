@@ -168,7 +168,17 @@ function NumberRow({ score, number }: { score: LongScore; number: LongScoreNumbe
               {words.from}
               {number.unit === 'per-10h' && ` ${WORDS.per10h}`}
             </p>
-            <p className="pt-1">{columns.map((c) => c.title).join('; ')}</p>
+            <ul
+              aria-label={WORDS.byDay}
+              className="grid grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))] gap-x-5 pt-2 tabular-nums"
+            >
+              {columns.map((c) => (
+                <li key={c.day} title={c.title} className="flex justify-between gap-2">
+                  <span>{c.name}</span>
+                  <span className="text-foreground">{c.figure}</span>
+                </li>
+              ))}
+            </ul>
           </td>
         </tr>
       )}
