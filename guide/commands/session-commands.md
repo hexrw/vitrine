@@ -28,9 +28,9 @@ keywords: [vitrine session, session commands, attach, prompt from terminal, scri
 | `vitrine session sleep`, `vitrine session archive --why "<text>"` | Run by a session on itself, when you tell it to: asleep or archived once its turn has ended (`--cancel`, `--status`) |
 | `vitrine session sleep --status <id>`, `--cancel <id>` | Run by you, outside a session: what that session scheduled for itself, sleep or archive, and taking it back |
 | `vitrine team` | Your [teams](../sessions/teams.md), or one of them: `--team "<name>"`. `team new "<name>" --goal "<text>" --with <id>` makes one, `team add <id> --team "<name>"`, `team leave <id>` and `team lead <id>` change it, `team dissolve --team "<name>"` ends it |
-| `vitrine team tell all "<text>" --team "<name>"` | Writes to its sessions, to its `lead`, or to one by its id; `team assign <id> "<task>"` gives one a task. One that sleeps gets it once it runs again, `--wake` wakes it |
+| `vitrine team tell all "<text>" --team "<name>"` | Writes to all its sessions; `team tell lead` to its lead, `team tell <id>` to one; `team assign <id> "<task>"` gives one a task. One that sleeps gets it once it runs again, `--wake` wakes it |
 | `vitrine team pause --team "<name>"` | Nothing starts by itself in its sessions; `team go-on` lifts it |
-| `vitrine team limits --team "<name>" --budget 20 --running 3` | What its sessions spend a day in turns you did not start, and how many that they started run at once; `none` takes one away |
+| `vitrine team limits --team "<name>" --budget 20 --running 3` | What its sessions spend a day in turns you did not start, and how many that they started run at once; `--budget none` takes one away |
 | `vitrine session new <folder> --in-team <id>` | Starts one in that team; inside a session of a team a new one joins it, `--no-team` keeps it out |
 | `vitrine session mode`, `mode long <id>`, `mode normal <id>` | Whether it is [long-living](../sessions/long-living-sessions.md), and changing it (`--purpose` says what it is for); a session may only go back to normal |
 | `vitrine session memory export <id>` | A long-living session's charter, playbook and last handoff as Markdown (`--out FILE`, `--part charter`) |

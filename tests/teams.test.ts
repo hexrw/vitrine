@@ -622,8 +622,14 @@ describe('the routes', () => {
     const limits = ['PATCH', '/api/teams/x-1/limits'] as const;
     expect(macOnlyRoute(...limits)).toBe(true);
     expect(relayMay('host', ...limits)).toBe(false);
-    // So are who may make one, what joins and how many.
-    for (const key of ['teams', 'teamJoinStarted', 'teamMembersMax'] as const) {
+    // So are who may make one, what joins, how many, and what their messages may start.
+    for (const key of [
+      'teams',
+      'teamJoinStarted',
+      'teamMembersMax',
+      'teamMessagesDay',
+      'teamWakes',
+    ] as const) {
       expect(MAC_ONLY_SETTINGS.has(key)).toBe(true);
     }
   });

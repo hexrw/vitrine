@@ -341,10 +341,13 @@ export const MAC_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof A
   'sessionsAtOnce',
   'startedSessionsAtOnce',
   'startedSessionsEach',
-  // Whether sessions make teams by themselves, what joins one, and how large it gets.
+  // Whether sessions make teams by themselves, what joins one, how large it gets, how much its
+  // sessions write to one another, and whether that wakes one that sleeps: each message is a turn.
   'teams',
   'teamJoinStarted',
   'teamMembersMax',
+  'teamMessagesDay',
+  'teamWakes',
   // Calls of the owner's connected apps: nothing else holds them.
   'composioCallsPerHour',
   'composioCallsPerDay',
