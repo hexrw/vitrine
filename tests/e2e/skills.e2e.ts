@@ -166,6 +166,8 @@ test('skills: turned off and on, moved and back, copied, deleted and restored fr
   await offToast.getByRole('button', { name: 'Undo' }).click();
   await expect(toggle).toBeChecked();
   await expect(row(page, csv.name)).not.toContainText('Off');
+  // The notice that held the focus gives it back to the switch as it goes.
+  await expect(offToast).toHaveCount(0);
 
   // Off from its row's own button, by keyboard, and on again.
   await row(page, notes.name).focus();
@@ -182,6 +184,10 @@ test('skills: turned off and on, moved and back, copied, deleted and restored fr
   await page.keyboard.press('Escape');
   await expect(row(page, notes.name)).toBeVisible();
   await expect(row(page, csv.name)).toHaveCount(0);
+  // The notice, which names the whole path written to, stands over the list's filters here, and
+  // stays while the pointer is on it.
+  await page.mouse.move(0, 0);
+  await expect(toastOf(page, `${notes.name} turned off`)).toHaveCount(0, { timeout: 15_000 });
   await list(page).getByRole('button', { name: 'Clear filters' }).first().click();
   await page.getByRole('button', { name: `Turn ${notes.name} on` }).click();
   await expect(row(page, notes.name)).not.toContainText('Off');

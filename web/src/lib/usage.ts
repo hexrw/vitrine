@@ -17,6 +17,29 @@ export function modelName(model: string): string {
   return version.length > 0 ? `${name} ${version.join('.')}` : name;
 }
 
+const FAMILY = new RegExp(`(?<![a-z])(?:${FAMILIES.join('|')})(?![a-z])`, 'i');
+/** A version's one or two short numbers, "5.6" or "5-6", never the start of a date. */
+const VERSION = String.raw`(\d{1,2})(?:[.-](\d{1,2}))?(?!\d)`;
+const AFTER = new RegExp(`^[\\s-]*${VERSION}`);
+const BEFORE = new RegExp(`(?<!\\d)${VERSION}[\\s-]*$`);
+
+/**
+ * A model as a person says it, family and version, from the name Claude Code gives it or from its
+ * id: "Opus 5.6 (1M context)", "Claude Opus 5.6" and "us.anthropic.claude-opus-5-6-v1:0" are all
+ * "Opus 5.6". One of no family known here keeps its name, without what stands in brackets.
+ */
+export function shortModelName(name: string): string {
+  const plain = name.replace(/\s*[([].*$/, '').trim() || name.trim();
+  const found = FAMILY.exec(plain);
+  const version =
+    found &&
+    (AFTER.exec(plain.slice(found.index + found[0].length)) ??
+      BEFORE.exec(plain.slice(0, found.index)));
+  if (!found || !version) return modelName(plain).replace(/^claude\s+(?=\S)/i, '');
+  const family = found[0].charAt(0).toUpperCase() + found[0].slice(1).toLowerCase();
+  return `${family} ${[version[1], version[2]].filter(Boolean).join('.')}`;
+}
+
 export { tokens } from './format';
 
 /** Every token sent to the model: fresh input, read from the cache and written to it. */

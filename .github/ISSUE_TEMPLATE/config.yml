@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: A security problem
+    url: https://github.com/hexrw/vitrine/security/advisories/new
+    about: Report it in private, not in an issue
+  - name: How to use Vitrine
+    url: https://vitrine.hexrw.com
+    about: The user guide

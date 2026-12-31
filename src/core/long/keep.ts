@@ -70,8 +70,6 @@ export function workLeft(
 export interface Pace {
   /** How many points the week's use runs ahead of the week itself; null when it is not known. */
   ahead: number | null;
-  /** Share of the 5-hour window used, 0 to 100. */
-  fiveHour: number | null;
 }
 
 /** A reading older than this says nothing about now. */
@@ -81,13 +79,12 @@ export const PACE_FRESH_MS = 2 * HOUR;
 export function paceOf(limits: PlanLimits | null, now: number): Pace | null {
   if (!limits || now - limits.readAt > PACE_FRESH_MS) return null;
   const week = limits.windows.find((w) => w.key === 'seven_day');
-  const five = limits.windows.find((w) => w.key === 'five_hour');
   let ahead: number | null = null;
   if (week?.resetsAt && week.resetsAt > now) {
     const elapsed = 100 * Math.min(1, Math.max(0, 1 - (week.resetsAt - now) / (7 * DAY)));
     ahead = usedNow(week, now) - elapsed;
   }
-  return { ahead, fiveHour: five ? usedNow(five, now) : null };
+  return { ahead };
 }
 
 /**
@@ -169,7 +166,7 @@ export interface KeepFacts {
   limitUntil: number | null;
   spend: { usd: number; dayUsd: number; allUsd: number; allDayUsd: number };
   pace: Pace | null;
-  bounds: { weekAhead: number; fiveHourMax: number };
+  bounds: { weekAhead: number };
   /** again: the one it asked for did not happen, and its handoff is still fresh. */
   compaction: 'none' | 'under-way' | 'again' | 'failed' | 'done';
   /** Work of its own that runs in the background. */
@@ -206,13 +203,13 @@ export type KeepVerdict =
 /** The week's pace counts as back this far under the line, so that it does not stop and go. */
 const PACE_BACK = 3;
 
-const overPace = (f: KeepFacts, slack = 0): 'week' | 'five-hour' | null => {
-  const { ahead, fiveHour } = f.pace ?? { ahead: null, fiveHour: null };
-  if (f.bounds.weekAhead > 0 && ahead !== null && ahead >= f.bounds.weekAhead - slack)
-    return 'week';
-  if (f.bounds.fiveHourMax < 100 && fiveHour !== null && fiveHour >= f.bounds.fiveHourMax - slack)
-    return 'five-hour';
-  return null;
+// The 5-hour window is no bound of its own: what is kept of it for the owner, the shared gate says
+// (mayNudge in src/server/long/keeper.ts).
+const overPace = (f: KeepFacts, slack = 0): 'week' | null => {
+  const ahead = f.pace?.ahead ?? null;
+  return f.bounds.weekAhead > 0 && ahead !== null && ahead >= f.bounds.weekAhead - slack
+    ? 'week'
+    : null;
 };
 
 const overBudget = ({ spend }: KeepFacts): 'budget' | 'budget-all' | null => {
@@ -230,7 +227,6 @@ function stopOver(f: KeepFacts): boolean {
     case 'budget-all':
       return overBudget(f) === null;
     case 'week':
-    case 'five-hour':
       return overPace(f, PACE_BACK) === null;
     case 'no-progress':
     case 'failure':

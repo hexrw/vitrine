@@ -897,7 +897,7 @@ export default function ChatView({
         }}
         data-code-root=""
         // Room for a scrollbar at both sides: the column stays in the middle, over the box's own.
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 [overflow-anchor:none] sm:px-6 sm:[scrollbar-gutter:stable_both-edges]"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 [overflow-anchor:none] sm:px-6 sm:[scrollbar-gutter:stable_both-edges] sm:@max-xl/pane:px-3"
       >
         <ConversationColumn
           className={cn(
@@ -1009,7 +1009,7 @@ export default function ChatView({
                     'group/message relative min-w-0 scroll-mt-2 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
                     // The gap is this alone, not the last paragraph's margin over it too.
                     gapHolds(row) &&
-                      'pointer-coarse:pb-[1.375rem] pointer-coarse:[&_.chat-prose>:last-child]:mb-0!',
+                      'pointer-coarse:pb-6 pointer-coarse:[&_.chat-prose>:last-child]:mb-0!',
                   )}
                 >
                   {row.kind === 'item' && sessionId ? (
@@ -1096,7 +1096,10 @@ export default function ChatView({
           {phone && <div aria-hidden="true" className="h-[var(--card-room,0px)]" />}
         </ConversationColumn>
       </div>
-      <div data-chat-foot="" className="relative bg-card px-3 pt-2 pb-3 sm:px-6">
+      <div
+        data-chat-foot=""
+        className="relative bg-card px-3 pt-2 pb-3 sm:px-6 sm:@max-xl/pane:px-3"
+      >
         {/* The way back to the end floats above what stands at the box, out of its row: at a desk
             over the middle of the box, clear of the calls' durations, on a phone at the right. */}
         {showJump &&

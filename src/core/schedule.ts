@@ -32,8 +32,12 @@ export type ScheduleState = 'active' | 'queued' | 'held' | 'done' | 'cancelled';
  *   fresh      a new session in the same folder, given the note, the handoff and the card
  *   branch     a branch of the session, copied at the time and given the note; the session itself is
  *              neither woken nor changed. Only ever asked for, never the context rule's choice.
+ *   start      a session it wanted to start, held back by the plan's kept share: started at the
+ *              time (payload `start`), the one that asked neither woken nor changed. Made by
+ *              `vitrine session new` alone, never by --as.
  */
-export type WakeAs = 'same' | 'compacted' | 'fresh' | 'branch';
+export type WakeAs = 'same' | 'compacted' | 'fresh' | 'branch' | 'start';
+/** What `--as` takes. */
 export const WAKE_AS: readonly WakeAs[] = ['same', 'compacted', 'fresh', 'branch'];
 export const isWakeAs = (value: unknown): value is WakeAs =>
   typeof value === 'string' && (WAKE_AS as readonly string[]).includes(value);
@@ -50,6 +54,8 @@ export type ScheduleWhy =
   | 'draft'
   | 'at-once'
   | 'starts'
+  // this machine is under load (src/core/start-gate.ts)
+  | 'load'
   // riding on the next prompt
   | 'waits-on-you'
   // held for the owner
@@ -80,6 +86,12 @@ export type ScheduleWhy =
   // a carry-on after the Mac slept (src/core/after-sleep.ts): waiting while a plan limit is hit;
   // held when its cache expired or after three carry-ons in a day
   | 'usage-limit'
+  // the plan's share kept for the owner (src/core/plan-share.ts): waits for the reset
+  | 'plan-share'
+  // after a plan limit (src/core/limit-stop.ts): it stopped the session again within the hour;
+  // when it resets is not known
+  | 'limit-again'
+  | 'no-reset'
   | 'cache-gone'
   | 'carry-ons'
   // what a session asked for itself (src/core/self-control.ts): a prompt came first; something
@@ -106,6 +118,22 @@ export interface WakePayload {
   tokens?: number | null;
   lifetimeMs?: number | null;
   model?: string | null;
+  /** Vitrine made it: the plan limit that stopped the session (its entry, when, the window). */
+  limit?: { key: string; at: number; window: string | null };
+  /** The session to start, for start. */
+  start?: HeldStart;
+  /** Until when the plan's kept share holds it, while it waits for that; null when not known. */
+  heldUntil?: number | null;
+}
+
+/** A session another one asked for while the plan's share was kept: what `create` is given then. */
+export interface HeldStart {
+  cwd: string;
+  title: string | null;
+  prompt: string | null;
+  resume: string | null;
+  model: string | null;
+  backing: 'terminal' | 'chat';
 }
 
 /** A wake-up's id: w- and eight hex digits. */
@@ -358,6 +386,8 @@ export interface DueInput {
   startedLast10: number;
   /** What the wake will read again cold, at list price; null when warm or unknown. */
   coldUsd: number | null;
+  /** Why nothing may start by itself now (mayStartByItself); absent or null when it may. */
+  gate?: ScheduleWhy | null;
 }
 
 export type Verdict =
@@ -392,6 +422,7 @@ export function decide(d: DueInput): Verdict {
   }
   if (d.daySpent >= d.limits.daySpendUsd) return { do: 'hold', why: 'day-spend' };
   if (d.coldUsd !== null && d.coldUsd > d.limits.spendUsd) return { do: 'hold', why: 'wake-spend' };
+  if (d.gate) return { do: 'wait', why: d.gate };
   if (d.runningNow >= d.limits.atOnce) return { do: 'wait', why: 'at-once' };
   if (d.startedLast10 >= d.limits.startsPer10Min) return { do: 'wait', why: 'starts' };
   return { do: 'fire', late: late === 'late' };
@@ -407,6 +438,9 @@ const HELD: Partial<Record<ScheduleWhy, string>> = {
   'wake-spend':
     'Reading the session’s context again would cost more than a wake-up may spend (Settings, Scheduling).',
   failed: 'The session daemon could not type the note.',
+  'limit-again':
+    'A plan limit stopped it again within an hour of carrying on, so Vitrine does not try a second time.',
+  'no-reset': 'A plan limit stopped it, and Claude Code did not say when that resets.',
 };
 
 /**
@@ -424,8 +458,10 @@ export const WHY_SETTING: Partial<Record<ScheduleWhy, keyof AppSettings>> = {
   'day-spend': 'scheduledSpendDayUsd',
   'wake-spend': 'wakeSpendUsd',
   'cache-gone': 'afterSleep',
+  'plan-share': 'planKeepFrom',
   'at-once': 'scheduledAtOnce',
   starts: 'scheduledStartsPer10Min',
+  load: 'loadHoldsStarts',
 };
 
 // ------------------------------------------------------------------ the clock
@@ -445,7 +481,8 @@ export function clockGap(lastTickAt: number | null, now: number, startedAt: numb
 
 // ------------------------------------------------------------------ the marker
 
-const clock = (ms: number) => {
+/** 14:02, as a wake-up's prompt says every time. */
+export const clock = (ms: number): string => {
   const d = new Date(ms);
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 };
@@ -455,9 +492,13 @@ const clock = (ms: number) => {
  * the session's own: `[Vitrine wake-up w-3f2a9c1d · asked by this session at 12:02 · due 14:00]`.
  */
 export function wakeMarker(
-  entry: { id: string; createdAt: number; dueAt: number },
+  entry: { id: string; createdAt: number; dueAt: number; limitAt?: number },
   as: WakeAs = 'same',
 ): string {
+  if (entry.limitAt !== undefined) {
+    // Vitrine's own: the session asked for nothing, and the owner said nothing.
+    return `[Vitrine wake-up ${entry.id} · made by Vitrine, a plan limit stopped this session at ${clock(entry.limitAt)} · due ${clock(entry.dueAt)}]`;
+  }
   const who =
     as === 'fresh'
       ? 'asked by the session this one continues'

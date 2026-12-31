@@ -2562,6 +2562,36 @@ describe('upgrading to long-living sessions', () => {
   });
 });
 
+describe('upgrading to what a routine’s run keeps beside its columns', () => {
+  // One nullable column on routine_runs (src/core/routines.ts, RunData).
+  const STEP = MIGRATIONS.findIndex((m) => String(m).includes('addRunData'));
+
+  test('a store from before it gains the column, null, and a second run keeps what it holds', () => {
+    expect(STEP).toBe(63);
+    const path = join(HOME, 'before-run-data.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `ALTER TABLE routine_runs DROP COLUMN data;
+       INSERT INTO routines (id, name, action, cwd, rule_kind, missed, state, created_by, created_via, created_at, updated_at)
+         VALUES ('r-1', 'Daily review', 'start', '/tmp', 'demand', 'skip', 'active', 'owner', 'page', 1, 1);
+       INSERT INTO routine_runs (id, routine_id, trigger, due_at, outcome)
+         VALUES ('run-1', 'r-1', 'now', 1, 'done');
+       PRAGMA user_version = ${STEP};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(describeDb(up.sqlite, 'routine_runs')).toEqual(describeSchema(schema.routineRuns));
+    const held = 'SELECT id, outcome, data FROM routine_runs';
+    expect(up.sqlite.query(held).all()).toEqual([{ id: 'run-1', outcome: 'done', data: null }]);
+    const data = '{"later":1}';
+    up.sqlite.exec(`UPDATE routine_runs SET data = '${data}'; PRAGMA user_version = ${STEP};`);
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query(held).all()).toEqual([{ id: 'run-1', outcome: 'done', data }]);
+    again.sqlite.close();
+  });
+});
+
 describe('upgrading to long-living sessions that go on by themselves', () => {
   // What each has left to do, and what happened to it (src/core/long/), one step of new tables alone.
   const STEP = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('long_queue'));
@@ -2570,8 +2600,8 @@ describe('upgrading to long-living sessions that go on by themselves', () => {
     ['long_events', schema.longEvents],
   ] as const;
 
-  test('the step is schema 64 and makes only its two tables', () => {
-    expect(STEP).toBe(63);
+  test('the step is schema 65 and makes only its two tables', () => {
+    expect(STEP).toBe(64);
     const step = String(MIGRATIONS[STEP]);
     for (const [name] of TABLES) expect(step).toContain(`CREATE TABLE IF NOT EXISTS ${name}`);
     expect(step.match(/CREATE TABLE/g)).toHaveLength(2);
@@ -2608,8 +2638,8 @@ describe('upgrading to long-living sessions that look back', () => {
   // The days their score is made from and the number of an event (src/core/long/score.ts, facts.ts).
   const STEP = MIGRATIONS.findIndex((m) => typeof m !== 'string' && `${m}`.includes('addLongDays'));
 
-  test('the step is schema 65', () => {
-    expect(STEP).toBe(64);
+  test('the step is schema 66', () => {
+    expect(STEP).toBe(65);
   });
 
   test('a store from before it gains the table and the column, and a second run keeps what they hold', () => {

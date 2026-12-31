@@ -17,6 +17,8 @@ import {
   toHosted,
   updateHosted,
 } from '../src/core/hosted.ts';
+import { settleInbox } from '../src/core/inbox.ts';
+import { writeLoad } from '../src/core/load-file.ts';
 import {
   addEvent,
   eventData,
@@ -37,7 +39,7 @@ import { guardFile } from '../src/hooks/long-guard.ts';
 import { AfterSleep } from '../src/server/after-sleep.ts';
 import { LongKeeper } from '../src/server/long/keeper.ts';
 import { Scheduler, type SchedulerDaemon } from '../src/server/scheduler.ts';
-import type { AppSettings, HostedSession, PlanLimits } from '../src/shared/types.ts';
+import type { AppSettings, HostedSession, PlanHeld, PlanLimits } from '../src/shared/types.ts';
 
 // Each test runs dozens of ticks against a store on disk.
 setDefaultTimeout(30_000);
@@ -106,6 +108,8 @@ let daemon: FakeDaemon;
 let spent: Map<string, number>;
 let doings: Map<string, SessionDoings>;
 let plan: PlanLimits | null;
+/** What the shared gate is told of the plan. */
+let kept: PlanHeld | null;
 let compactions: CompactRequest[];
 let guarded = true;
 let n = 0;
@@ -134,6 +138,7 @@ function clockwork() {
     transcript,
     doings: (sid) => doings.get(sid) ?? NOTHING,
     limits: () => plan,
+    plan: (kind) => (kind === 'nudge' ? kept : null),
     compact: (request) => void compactions.push(request),
     guarded: () => guarded,
   });
@@ -208,6 +213,28 @@ const inbox = () =>
   db.sqlite
     .query("SELECT title, body, count FROM notifications WHERE kind = 'long-stopped'")
     .all() as { title: string; body: string; count: number }[];
+/** Those of one kind, with whether they are read. */
+const notices = (kind: string) =>
+  db.sqlite
+    .query('SELECT title, body, count, read_at AS readAt FROM notifications WHERE kind = ?')
+    .all(kind) as { title: string; body: string; count: number; readAt: number | null }[];
+/** This machine under load since then, as its watch writes it; null: it has room. */
+const loaded = (heldSince: number | null) =>
+  writeLoad({
+    level: heldSince === null ? 'fine' : 'critical',
+    since: heldSince,
+    reasons: [],
+    load1: 31,
+    load5: 20,
+    cores: 4,
+    strainedAt: 8,
+    criticalAt: 16,
+    memory: 'ok',
+    swapUsedMb: 0,
+    swapGrewMb: 0,
+    heldSince,
+    at: Date.now(),
+  });
 const texts = (s: Session) => daemon.typed.filter((p) => p.id === s.row.id).map((p) => p.text);
 const settings = (s: Partial<AppSettings>) => setSettings(db, s);
 
@@ -223,6 +250,8 @@ beforeEach(() => {
   spent = new Map();
   doings = new Map();
   plan = null;
+  kept = null;
+  loaded(null);
   compactions = [];
   guarded = true;
   clock.now = T0;
@@ -400,13 +429,49 @@ describe('what it waits for', () => {
     plan = {
       readAt: T0 + 1,
       windows: [
-        { key: 'five_hour', kind: 'session', label: '5 h', usedPercent: 100, resetsAt: reset },
-      ] as PlanLimits['windows'],
+        { key: 'five_hour', kind: 'five-hour', label: '5 h', usedPercent: 100, resetsAt: reset },
+      ],
     };
     await pass(HOUR + 2 * MINUTE);
     expect([texts(s), stands(s)]).toEqual([[], ['waiting', 'limit']]);
     await pass(2 * MINUTE);
     expect(texts(s)).toHaveLength(1);
+  });
+
+  test('the plan’s share kept for the owner: told once, and it goes on by itself after', async () => {
+    const s = session();
+    const until = T0 + HOUR;
+    kept = { why: 'plan-share', about: 'five-hour', until, left: 12, ahead: null };
+    await pass(30 * MINUTE);
+    expect([texts(s), stands(s)]).toEqual([[], ['waiting', 'plan-share']]);
+    const [told, ...more] = notices('plan-held');
+    expect(more).toEqual([]);
+    expect(told).toMatchObject({ title: `Waits for your plan’s limits: ${s.row.title}`, count: 1 });
+    expect(told?.body).toContain('12% of the 5-hour window is left, kept for you');
+    // Unread while it waits; its matter is over once it went on.
+    settleInbox(db);
+    expect(notices('plan-held')[0]?.readAt).toBeNull();
+    kept = null;
+    await pass(2 * MINUTE);
+    expect(texts(s)).toHaveLength(1);
+    settleInbox(db);
+    expect(notices('plan-held')[0]?.readAt).not.toBeNull();
+    expect(inbox()).toEqual([]);
+  });
+
+  test('this machine’s load: told once for all that waits, and no stop', async () => {
+    const [a, b] = [session(), session()];
+    loaded(Date.now() - 1000);
+    await pass(5 * MINUTE);
+    expect(daemon.typed).toEqual([]);
+    expect([stands(a), stands(b)]).toEqual([
+      ['waiting', 'load'],
+      ['waiting', 'load'],
+    ]);
+    expect(notices('start-held')).toHaveLength(1);
+    loaded(null);
+    await pass(3 * MINUTE);
+    expect([texts(a).length, texts(b).length]).toEqual([1, 1]);
   });
 
   test('permissions that ask for nothing, until the owner allows that with nobody watching', async () => {

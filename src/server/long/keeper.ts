@@ -5,7 +5,8 @@
 // Everything it needs to know is in the store or the transcript, so a restart of the server loses
 // nothing: a prompt is an entry of kind `long` in `schedules`, written before it is typed.
 //
-// Whatever it types, it asks mayNudge right before. The clock, the daemon, the transcripts, the spend
+// Whatever it types, it asks mayNudge right before, which asks the gate that every start nobody pressed
+// passes (src/core/start-gate.ts). The clock, the daemon, the transcripts, the spend
 // and the plan's limits are injected, so tests drive it with a fake daemon.
 import { spawn } from 'node:child_process';
 import { existsSync, statSync } from 'node:fs';
@@ -73,6 +74,7 @@ import { getMemory, type MemoryRow, statesOf } from '../../core/long/memory.ts';
 import { openItems, provenSince, queueChangedAt } from '../../core/long/queue.ts';
 import { asksNothing, stopTitle, stopWords } from '../../core/long/stop-words.ts';
 import { underWay } from '../../core/moves.ts';
+import { heldWhy } from '../../core/plan-share.ts';
 import { openQuestionCounts, recordsOfKinds } from '../../core/records.ts';
 import { timePrefs } from '../../core/reminders.ts';
 import { deliver, endRuns, openWakes, updateRun } from '../../core/schedule-store.ts';
@@ -80,6 +82,8 @@ import * as t from '../../core/schema.ts';
 import { selfCommand } from '../../core/self-command.ts';
 import { pidAlive, readLive } from '../../core/sessions.ts';
 import { getSettings } from '../../core/settings.ts';
+import { mayStartByItself, type PlanAsk, type StartHold } from '../../core/start-gate.ts';
+import { tellHeld } from '../../core/start-held.ts';
 import { getSession } from '../../core/store.ts';
 import { endOfTurn, type TurnEnd, transcriptEnd } from '../../core/turn-end.ts';
 import { withLifecycle } from '../../daemon/archive.ts';
@@ -88,6 +92,7 @@ import { type GuardFile, guardFile, writeGuard } from '../../hooks/long-guard.ts
 import {
   FAILED_COMPACTIONS,
   isQuiet,
+  type KeepWhy,
   NUDGE_AFTER_MS,
   SAME_FAILURES,
   SAME_REPLIES,
@@ -95,17 +100,29 @@ import {
 } from '../../shared/long-keep.ts';
 import { clockText } from '../../shared/time-format.ts';
 import type { HostedSession, PlanLimits, PowerSource } from '../../shared/types.ts';
+import { resetClock } from '../limits.ts';
+import { storedPlan } from '../plan-gate.ts';
 import { daemonCalls, type SchedulerDaemon, sessionSpendUsd, testClock } from '../scheduler.ts';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
+/** Why nothing is typed now; `hold`: what the shared gate answered, told in the Inbox. */
+export interface NudgeHeld {
+  why: KeepWhy;
+  hold: StartHold | null;
+}
+
 /**
- * The one gate of what the keeper starts: why nothing may be typed into this session by itself now, or
- * null. Every other reason to hold back what starts with nobody there belongs in here.
+ * Asked before all the keeper starts: why nothing may be typed into this session by itself now, or
+ * null. First the session's own reasons, then the one gate of whatever starts with nobody there; a
+ * reason that is not this session's alone belongs in that one.
  */
-export function mayNudge(facts: KeepFacts): string | null {
-  return heldBack(facts);
+export function mayNudge(facts: KeepFacts, plan: PlanAsk): NudgeHeld | null {
+  const why = heldBack(facts);
+  if (why) return { why, hold: null };
+  const hold = mayStartByItself('nudge', facts.now, plan);
+  return hold && { why: hold.why, hold };
 }
 
 /**
@@ -148,6 +165,8 @@ export interface KeeperOptions {
   ) => SessionDoings | null;
   /** The active account's plan limits as read last. */
   limits?: () => PlanLimits | null;
+  /** What the plan's limits say to the gate; default from those the store keeps. */
+  plan?: PlanAsk;
   /** Has the plan's limits read again when their last reading is old: called while one goes on. */
   readLimits?: () => Promise<unknown>;
   power?: () => Promise<PowerSource>;
@@ -208,6 +227,7 @@ export class LongKeeper {
   readonly #transcript: NonNullable<KeeperOptions['transcript']>;
   readonly #doings: NonNullable<KeeperOptions['doings']>;
   readonly #limits: () => PlanLimits | null;
+  readonly #plan: PlanAsk;
   readonly #readLimits: () => Promise<unknown>;
   readonly #power: () => Promise<PowerSource>;
   readonly #compact: NonNullable<KeeperOptions['compact']>;
@@ -233,6 +253,7 @@ export class LongKeeper {
       options.doings ??
       ((sid, cwd, live) => sessionDoings(sid, () => this.#transcript(sid, cwd), { ...live, cwd }));
     this.#limits = options.limits ?? (() => null);
+    this.#plan = options.plan ?? storedPlan(options.db);
     this.#readLimits = options.readLimits ?? (async () => false);
     this.#power = options.power ?? (async () => 'unknown');
     this.#compact = options.compact ?? runCompaction;
@@ -448,7 +469,7 @@ export class LongKeeper {
         allDayUsd: limits.allDayUsd,
       },
       pace: paceOf(plan, now),
-      bounds: { weekAhead: limits.weekAhead, fiveHourMax: limits.fiveHourMax },
+      bounds: { weekAhead: limits.weekAhead },
       compaction: 'none',
       background: 0,
       nudges: {
@@ -661,9 +682,11 @@ export class LongKeeper {
     // Nothing is typed on the way of a session that starts another: one prompt a tick for all.
     const types = verdict.do === 'nudge' || verdict.do === 'check-in' || verdict.do === 'compact';
     if (types && typed) return { changed: false, typed: false };
-    const held = types ? mayNudge(f) : null;
+    const held = types ? mayNudge(f, this.#plan) : null;
     if (held) {
-      return { changed: setWord(db, memory, 'waiting', held, now), typed: false };
+      const changed = setWord(db, memory, 'waiting', held.why, now);
+      if (held.hold) this.#tellHeld(seen, held.hold, changed, now);
+      return { changed, typed: false };
     }
     let changed = word ? setWord(db, memory, word.word, word.why, now) : false;
     if (verdict.do === 'stop') {
@@ -697,6 +720,42 @@ export class LongKeeper {
       return { changed: did || changed, typed: did };
     }
     return { changed, typed: false };
+  }
+
+  #title({ row, sessionId }: Seen): string {
+    return row.title ?? getSession(this.#db, sessionId)?.name ?? 'a session';
+  }
+
+  /** What the gate holds is told once: a load for all that waits, the plan's share for each session. */
+  #tellHeld(seen: Seen, hold: StartHold, changed: boolean, now: number): void {
+    const { memory, sessionId } = seen;
+    const db = this.#db;
+    const title = this.#title(seen);
+    if (hold.why === 'load') {
+      tellHeld(db, hold, `the long-living session ${title}`);
+      return;
+    }
+    if (!changed) return;
+    const { until } = hold;
+    try {
+      raiseNotification(
+        db,
+        {
+          kind: 'plan-held',
+          title: `Waits for your plan’s limits: ${title}`,
+          body: `This long-living session has work left and waits: ${heldWhy(hold.plan)}. ${
+            until === null
+              ? 'It goes on by itself once the plan has room again.'
+              : `It goes on by itself at ${resetClock(until, now, timePrefs(getSettings(db)))}.`
+          }\n\nA prompt of yours does not wait. How much is kept is in Settings, Scheduling (planKeepFrom).`,
+          key: `plan-held:long:${memory.id}:${until === null ? 'open' : Math.round(until / HOUR)}`,
+          about: getSession(db, sessionId) ? { type: 'session', id: sessionId } : null,
+        },
+        { once: true },
+      );
+    } catch (error) {
+      console.error(error);
+    }
   }
 
   /** The owner wrote to it: what it spends from here on is theirs. */
@@ -865,7 +924,6 @@ export class LongKeeper {
     const db = this.#db;
     const item = f.left.kind === 'owner' ? (f.left.items[0] ?? null) : null;
     addEvent(db, memory.id, 'stopped', { at: now, why, item: item?.ref ?? null });
-    const title = row.title ?? getSession(db, sessionId)?.name ?? 'a session';
     const failed = eventsOf(db, memory.id, ['nudge', 'check-in'], { last: 1 })
       .map((e) => eventData(e).failed)
       .find((x): x is string => typeof x === 'string');
@@ -878,7 +936,7 @@ export class LongKeeper {
     try {
       raiseNotification(db, {
         kind: 'long-stopped',
-        title: stopTitle(title),
+        title: stopTitle(this.#title(seen)),
         body: words,
         key: `long-stopped:${memory.id}`,
         about: getSession(db, sessionId) ? { type: 'session', id: sessionId } : null,
@@ -886,7 +944,7 @@ export class LongKeeper {
     } catch (error) {
       console.error(error);
     }
-    if (!['owner', 'week', 'five-hour', 'no-progress', 'failure'].includes(why)) return;
+    if (!['owner', 'week', 'no-progress', 'failure'].includes(why)) return;
     const state = statesOf(db, memory.id, 1)[0]?.at ?? 0;
     const cache = transcriptCache(this.#transcript(sessionId, row.cwd));
     const { warm } = cacheNow({
@@ -897,7 +955,7 @@ export class LongKeeper {
       model: null,
     });
     if (!f.session.running || end.error !== null || !warm || state >= (f.endedAt ?? 0)) return;
-    if (mayNudge(f) === null)
+    if (mayNudge(f, this.#plan) === null)
       this.#type(seen, 'last-word', lastWordText(words), now, { item: null });
   }
 

@@ -3,7 +3,7 @@ title: Send a message
 summary: Write to a session from its chat, attach files, interrupt it, and what happens when its cache has expired.
 section: The chat view
 order: 310
-keywords: [send, message, prompt, write, chat box, type, attach, attachment, image, photo, heic, file, paste, interrupt, esc, stop turn, queue, cache expired, costly send, slash command, @ file, hook notes, notes under prompt, notes for the session, speak, voice, dictate, dictation, microphone]
+keywords: [send, message, prompt, write, chat box, type, attach, attachment, drag, drop, drag a file to another session, image, photo, heic, file, paste, interrupt, esc, stop turn, queue, cache expired, costly send, slash command, @ file, hook notes, notes under prompt, notes for the session, speak, voice, dictate, dictation, microphone]
 ---
 
 The chat shows the session's conversation and a box that types into the session, as if you typed in its terminal.
@@ -45,6 +45,12 @@ Where the audio goes: Vitrine keeps no audio and sends none. With **Voice input*
 ## Attach a file
 
 Press the + beside the box and choose **Attach a file**, or paste or drop it on the box: images, PDFs and text files up to 10 MB each. They go with the next message. While a file is on its way, it shows how much of it was sent. A file that did not get through, because the connection dropped, keeps its place above the box with **Try again**. To stop one that is still on its way, remove it. An iPhone's photo (HEIC) is turned into a JPEG for Claude when Vitrine runs on a Mac.
+
+To take a file to another session, drag it over that session in the list and rest there for a moment: the session opens, and you drop the file on its box. The box says whose message it goes into. This also works in the list's dropdown when the list is folded, on the **Chat** tab, and on a line of To do or the Inbox that has a session.
+
+Or drop the file right on the session in the list. It is attached to that session's next message without opening it, and the notice has **Undo**.
+
+Without a mouse, open the other session and use **Attach a file** there.
 
 ## The terminal's own box
 

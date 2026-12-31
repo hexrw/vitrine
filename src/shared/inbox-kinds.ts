@@ -174,6 +174,15 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     from: 'vitrine',
   },
   {
+    kind: 'plan-held',
+    label: 'Waits for the plan’s limits',
+    description:
+      'Work that starts by itself (a routine, a wake-up, a session another session starts, a long-living session’s going on) is held back so that some of the 5-hour window stays yours: when it runs by itself is in it, said once. Also when a plan limit stopped a session again right after it was carried on, or did not say when it resets.',
+    severity: 'info',
+    on: true,
+    from: 'vitrine',
+  },
+  {
     kind: 'import',
     label: 'Sessions to import',
     description:
@@ -188,6 +197,15 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     label: 'Wake-up held',
     description:
       'A wake-up a session asked for was not delivered: a cap, scheduling turned off, missed while the Mac slept for over a week, or the session runs elsewhere. Its note is in it.',
+    severity: 'notice',
+    on: true,
+    from: 'vitrine',
+  },
+  {
+    kind: 'start-held',
+    label: 'Starts held',
+    description:
+      'This machine is under load, so a routine, a wake-up, a session started by a session or the heavy slot waits. Said once while it lasts, and once more after half an hour.',
     severity: 'notice',
     on: true,
     from: 'vitrine',
@@ -215,6 +233,15 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     label: 'Wake-up limit',
     description:
       'A woken session reached its spend limit for the wake-up: it was asked to stop and put to sleep.',
+    severity: 'notice',
+    on: true,
+    from: 'vitrine',
+  },
+  {
+    kind: 'wake-nothing',
+    label: 'Waited for nothing',
+    description:
+      'A session waited for something (a pull request’s checks, a file, another session, a check command) and its last moment came first. It is woken all the same, and told so.',
     severity: 'notice',
     on: true,
     from: 'vitrine',
@@ -258,7 +285,7 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     kind: 'routine-finished',
     label: 'Routine finished',
     description:
-      'A routine’s run ended: how long it worked and what it spent, or a script’s exit code and last lines. Only for routines set to tell you always.',
+      'A routine’s run ended: how long it worked and what it spent, or a script’s exit code and last lines, for routines set to tell you always. Once too when a routine reached its last day or its last run.',
     severity: 'info',
     on: true,
     from: 'vitrine',
@@ -284,7 +311,7 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     kind: 'routine-paused',
     label: 'Routine paused itself',
     description:
-      'Three runs of a routine in a row failed or reached a limit, so it paused itself; nothing runs until you resume it.',
+      'Three runs of a routine in a row failed or reached a limit, or one failed in a way that cannot pass (its folder, its command or a login is gone), so it paused itself; nothing runs until you resume it.',
     severity: 'notice',
     on: true,
     from: 'vitrine',
@@ -316,6 +343,35 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     on: true,
     from: 'vitrine',
     ownerMarks: true,
+  },
+  {
+    kind: 'auto-declined',
+    label: 'Declined while away',
+    description:
+      'A permission prompt nobody answered was declined while you were away (Settings, Permission prompts). Allow it now lets the session run that one command and tells it so.',
+    severity: 'notice',
+    on: true,
+    from: 'vitrine',
+    ownerMarks: true,
+  },
+  {
+    kind: 'never-run',
+    label: 'Never run',
+    description:
+      'A session tried a command on your never-run list and was refused; once per session and line of the list.',
+    severity: 'warning',
+    on: true,
+    from: 'vitrine',
+    ownerMarks: true,
+  },
+  {
+    kind: 'unanswered',
+    label: 'Still waiting for you',
+    description:
+      'A question or a permission prompt nobody answered, told again after a while and a last time some hours later (Settings, Sessions).',
+    severity: 'notice',
+    on: true,
+    from: 'vitrine',
   },
   {
     kind: 'session-sent',

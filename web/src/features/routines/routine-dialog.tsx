@@ -1,8 +1,9 @@
 // New routine (empty, or filled in from a starter, a routine to copy or a session) and Edit
 // (docs/scheduling.md, "Routines"): the two kinds (a session started with a
 // prompt, or a command), the folder or a project's, the schedule in words read back before saving,
-// what its session may do unasked, its model and effort, what happens when a time is missed,
-// notifications and the limits a routine may set.
+// the command that decides whether its session starts (check-field.tsx), what that session may do
+// unasked, its model and effort, what happens when a time is missed, notifications, its end and the
+// limits a routine may set.
 import { localZone } from '@shared/repeat';
 import { EFFORT_OPTION } from '@shared/start-options';
 import type { RoutineView } from '@shared/types';
@@ -60,12 +61,15 @@ import {
   routineEdit,
   sessionForm,
   starterForm,
+  untilWords,
   usd,
   whenWords,
   withRead,
 } from '@/lib/routines';
 import { cn } from '@/lib/utils';
 import { readFor, WhenAsker, type WhenRead } from '@/lib/when-reader';
+import { CheckField } from './check-field';
+import { LimitField } from './limit-field';
 
 /** The dialog: open for a new routine (`editing` null) or for one routine's edit. */
 export function RoutineDialog({
@@ -195,7 +199,9 @@ function RoutineDialogBody({
   useEffect(() => () => asker.stop(), [asker]);
   const askModel = settings?.routineWhenReads !== 0;
   const now = Date.now();
-  const problem = formProblem(f, now, { keptWhen, read });
+  const keptUntil = editing ? formOf(editing).until : undefined;
+  const problem = formProblem(f, now, { keptWhen, keptUntil, read });
+  const ends = untilWords(f, now, fmt);
   const reading = f.when === keptWhen ? null : readWhen(f.when, now);
   const modelRead = reading && 'error' in reading ? readFor(f.when, read) : null;
   const modelPhrase = modelRead?.state === 'understood' ? modelRead.phrase : null;
@@ -440,6 +446,19 @@ function RoutineDialogBody({
           {hint('when')}
         </div>
         {f.action === 'start' && (
+          <CheckField
+            f={f}
+            set={set}
+            id={id}
+            invalid={invalid}
+            hint={hint}
+            onProblem={(field) => {
+              setShown(field);
+              document.getElementById(id(field))?.focus();
+            }}
+          />
+        )}
+        {f.action === 'start' && (
           <div className="grid items-start gap-3 sm:grid-cols-2" data-routine-start="">
             <ChoiceField
               id={id('permissions')}
@@ -544,6 +563,33 @@ function RoutineDialogBody({
             {hint('keepRuns')}
           </div>
         )}
+        <div className="grid gap-1.5" data-routine-end="">
+          <div className="grid grid-cols-2 gap-3">
+            <LimitField
+              id={id('until')}
+              label={D.until}
+              value={f.until}
+              onChange={(value) => set({ until: value })}
+              invalid={invalid('until')}
+              placeholder={D.untilPlaceholder}
+              inputMode="text"
+            />
+            <LimitField
+              id={id('maxRuns')}
+              label={D.maxRuns}
+              value={f.maxRuns}
+              onChange={(maxRuns) => set({ maxRuns })}
+              invalid={invalid('maxRuns')}
+              placeholder={D.maxRunsPlaceholder}
+            />
+          </div>
+          <p className="text-muted-foreground text-xs" aria-live="polite">
+            {ends && <>{ends}. </>}
+            {D.endAbout}
+          </p>
+          {hint('until')}
+          {hint('maxRuns')}
+        </div>
         <fieldset className="grid gap-2">
           <legend className="font-medium text-sm">{D.limits}</legend>
           <p className="text-muted-foreground text-xs">
@@ -643,36 +689,6 @@ function ChoiceField({
         {chosen?.description}
         {children}
       </p>
-    </div>
-  );
-}
-
-function LimitField({
-  id,
-  label,
-  value,
-  onChange,
-  invalid,
-}: {
-  id: string;
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  invalid: { 'aria-invalid'?: true; 'aria-describedby'?: string };
-}) {
-  return (
-    <div className="grid gap-1.5">
-      <Label htmlFor={id} className="text-xs">
-        {label}
-      </Label>
-      <Input
-        id={id}
-        inputMode="decimal"
-        autoComplete="off"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        {...invalid}
-      />
     </div>
   );
 }

@@ -33,6 +33,7 @@
 // chosen yet it goes to that choice instead. A combobox opens with the arrow keys or by typing, on
 // the entry chosen. Closed without starting, it gives the focus back to what opened it.
 
+import { loadWords } from '@shared/load-words';
 import { settingOf } from '@shared/settings-registry';
 import { fitSnippet } from '@shared/snippet';
 import type {
@@ -84,7 +85,9 @@ import {
   useCreateHosted,
   useCreateWorktree,
 } from '@/api/hosted';
+import { machineLoadQuery } from '@/api/machine-load';
 import { boardQuery, projectsQuery, settingsQuery } from '@/api/queries';
+import { CopyButton } from '@/components/copy-button';
 import { IconMark } from '@/components/icon-mark';
 import { LINE_GRID, Line } from '@/components/line';
 import { StateShape } from '@/components/state-shape';
@@ -124,7 +127,9 @@ import { useStayInView } from '@/hooks/use-stay-in-view';
 import { modEnter } from '@/lib/composing';
 import { chooseFolder, desktopBridge } from '@/lib/desktop-app';
 import { ago } from '@/lib/format';
+import { LOAD } from '@/lib/glossary-load';
 import { TERMINAL } from '@/lib/glossary-terminal';
+import { WORKTREES } from '@/lib/glossary-worktrees';
 import { folderName, hostedTitle, shortPath } from '@/lib/hosted';
 import {
   defaultProject,
@@ -220,7 +225,18 @@ const FooterSlot = createContext<HTMLElement | null>(null);
 /** The actions of a tab's form, at the dialog's foot (in place until the foot is there). */
 function Footer({ children }: { children: ReactNode }) {
   const slot = useContext(FooterSlot);
-  const footer = <DialogFooter className={FOOTER}>{children}</DialogFooter>;
+  const load = useQuery({ ...machineLoadQuery, retry: false }).data?.load;
+  const footer = (
+    <DialogFooter className={FOOTER}>
+      {children}
+      {/* What a person starts is never held: they are told, on a line under the buttons. */}
+      {load && load.heldSince !== null && (
+        <p data-load-warning="" className="w-full text-muted-foreground text-xs sm:text-right">
+          {LOAD.startAnyway(loadWords(load))}
+        </p>
+      )}
+    </DialogFooter>
+  );
   return slot ? createPortal(footer, slot) : footer;
 }
 
@@ -1128,6 +1144,23 @@ function NewTab({
               />
             )}
           </fieldset>
+        )}
+        {/* What the project's new worktrees need first: shown, and never run by Vitrine. */}
+        {mode === 'project' && where?.kind === 'new' && info.data?.setup && (
+          <div data-worktree-setup="" className="flex min-w-0 items-center gap-2 px-3 py-2 text-sm">
+            <div className="min-w-0 flex-1">
+              <p className="text-muted-foreground text-xs">{WORKTREES.setupHint}</p>
+              <code className="block truncate font-mono text-xs" title={info.data.setup}>
+                {info.data.setup}
+              </code>
+            </div>
+            <CopyButton
+              text={info.data.setup}
+              what="the setup command"
+              label={WORKTREES.setupCopy}
+              className="pointer-coarse:size-11"
+            />
+          </div>
         )}
         {mode !== 'github' && !opening && <StartFacts state={startOptions} />}
         {mode !== 'github' && (

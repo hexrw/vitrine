@@ -12,7 +12,8 @@ import { COMPOSIO_CONNECT_PALETTE, composioAppMenu } from './composio-apps';
 import { CONNECTIONS_PALETTE } from './connections';
 import { COMPUTERS_PALETTE } from './glossary-computers';
 import { REMOTE_PALETTE } from './glossary-remote';
-import { inboxMenu, inboxPageMenu } from './inbox-menu';
+import { ACTS } from './inbox-acts';
+import { type InboxAction, inboxMenu, inboxPageMenu } from './inbox-menu';
 import { KEYMAP, SCOPES } from './keymap';
 import { lessonMenu, stepMenu } from './long';
 import {
@@ -463,6 +464,10 @@ describe('what the simple mode shows', () => {
     expect(keyAnswers('terminals.activity', SIMPLE)).toBe(false);
   });
 
+  test('every act of a notice is in its menu in the simple mode, where the button is', () => {
+    for (const act of Object.keys(ACTS))
+      expect(`${act}: ${MENUS.inbox[act as InboxAction]}`).toBe(`${act}: both`);
+  });
   test('menus: the Activity panel, the project, grouping, compaction and accepting by itself go; a submenu left empty goes too', () => {
     const entries = sessionMenu(
       hosted(),
@@ -551,6 +556,8 @@ describe('what the simple mode shows', () => {
       expect(partShows(part, SIMPLE)).toBe(false);
       expect(partShows(part, ADVANCED)).toBe(true);
     }
+    // The machine's load shows only while something is wrong: to everyone.
+    expect(partShows('load', SIMPLE)).toBe(true);
   });
 
   test('an unanswered thing shows in Advanced mode only', () => {

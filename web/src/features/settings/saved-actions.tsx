@@ -201,16 +201,16 @@ export function SavedActions({ query = '' }: { query?: string }) {
   const [picked, setRunning] = useState<SavedAction | null>(null);
   // The one the address names, until its dialog is closed: the desktop app's menu leads here.
   const { run } = useSearch({ from: '/settings' });
-  const navigate = useNavigate();
+  const navigate = useNavigate({ from: '/settings' });
   if (!data) return null;
   const running = picked ?? data.actions.find((action) => action.id === run) ?? null;
   const onRan = () => {
     setRunning(null);
     if (run) {
       void navigate({
-        to: '/settings',
-        search: ({ run: _, ...rest }) => rest,
+        search: (prev) => ({ ...prev, run: undefined }),
         replace: true,
+        resetScroll: false,
       });
     }
   };

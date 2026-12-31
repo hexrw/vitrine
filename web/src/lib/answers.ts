@@ -34,6 +34,11 @@ export interface AnswerPlan {
 /** The answer box's buttons and its line, for a session as To do items carry it. */
 export function answerPlan(target: AnswerTarget, now: number): AnswerPlan {
   const choice = answerChoice(target, now);
+  // Nobody to tell: the button and the line say where the answer stays.
+  if (choice.only === 'gone') {
+    const keep = { action: 'next', via: 'next', label: ANSWER.keep, primary: true } as const;
+    return { buttons: [{ ...keep, hint: ANSWER.lost }], note: ANSWER.lost };
+  }
   const buttons = choice.actions.map((action, n): AnswerButton => {
     const primary = n === 0;
     if (action === 'answer') {

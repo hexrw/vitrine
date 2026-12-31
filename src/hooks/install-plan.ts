@@ -28,10 +28,10 @@ function hooksOf(text: string): Record<string, unknown> {
 /** Every event Vitrine may write, worded for a person: the command hooks with what they run. */
 function hookWords(
   bin: string,
-  { slot, ask, guard }: { slot: boolean; ask: boolean; guard: boolean },
+  { slot, ask, never, guard }: { slot: boolean; ask: boolean; never: boolean; guard: boolean },
 ): Map<string, string> {
   const words = new Map<string, string>();
-  for (const spec of [...hookSpecs({ slot, ask, guard }), ...SLOT_HOOKS]) {
+  for (const spec of [...hookSpecs({ slot, ask, never, guard }), ...SLOT_HOOKS]) {
     if (words.has(spec.event)) continue;
     const on = spec.matcher ? ` on ${spec.matcher}` : '';
     words.set(
@@ -57,15 +57,16 @@ export function settingsPlan(
     bin,
     slot = false,
     ask = false,
+    never = false,
     guard = false,
-  }: { bin: string; slot?: boolean; ask?: boolean; guard?: boolean },
+  }: { bin: string; slot?: boolean; ask?: boolean; never?: boolean; guard?: boolean },
 ): string[] {
   const lines: string[] = [];
   const was = hooksOf(before);
   const now = hooksOf(after);
   const oursBefore = new Set([...installedHooks(before), ...installedChatHooks(before)]);
   const oursAfter = new Set([...installedHooks(after), ...installedChatHooks(after)]);
-  const words = hookWords(bin, { slot, ask, guard });
+  const words = hookWords(bin, { slot, ask, never, guard });
   for (const event of new Set([...words.keys(), ...oursBefore, ...oursAfter])) {
     if (JSON.stringify(was[event]) === JSON.stringify(now[event])) continue;
     if (!oursAfter.has(event)) lines.push(`remove hook ${event}`);

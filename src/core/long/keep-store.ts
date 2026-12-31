@@ -81,7 +81,6 @@ export interface LongLimits {
   dayUsd: number;
   allDayUsd: number;
   weekAhead: number;
-  fiveHourMax: number;
   quiet: string;
   nudgesPerDay: number;
   wakesPerDay: number;
@@ -93,7 +92,6 @@ export const longLimits = (s: Partial<AppSettings>): LongLimits => ({
   dayUsd: s.longDayUsd ?? 40,
   allDayUsd: s.longAllDayUsd ?? 80,
   weekAhead: s.longWeekAhead ?? 10,
-  fiveHourMax: s.longFiveHourMax ?? 80,
   quiet: s.longQuiet ?? '',
   nudgesPerDay: s.longNudgesPerDay ?? 40,
   wakesPerDay: s.longWakesPerDay ?? 40,
@@ -192,7 +190,7 @@ export function heldWakes(db: Db, now: number): Map<string, 'paused' | 'bound'> 
   }
   return held;
 }
-const SPENT: readonly string[] = ['budget', 'budget-all', 'week', 'five-hour'];
+const SPENT: readonly string[] = ['budget', 'budget-all', 'week'];
 
 // ------------------------------------------------------------------ what happened
 

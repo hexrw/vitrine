@@ -78,10 +78,22 @@ test('in the chat: Change answer under the answered card', async ({ page }) => {
     .getByRole('tablist', { name: 'On this page' })
     .getByRole('tab', { name: /^Conversation/ })
     .click();
-  const card = page.locator('[data-chat-call][data-tool="question"]').first();
+  // A session Vitrine does not run: its conversation is read once it is asked for.
+  const chat = page.getByRole('region', { name: 'Conversation' });
+  await chat.getByRole('button', { name: 'Show' }).click();
+  const card = chat.locator('[data-chat-call][data-tool="question"]').first();
   const button = card.getByRole('button', { name: `Change answer: ${ASKED}` });
-  // The card stands folded on one line until it is opened.
-  if (!(await button.isVisible())) await card.getByRole('button').first().click();
+  // The chat follows its end until it has heard that it was scrolled, and a scroll by script is
+  // heard a frame late: Jump to the end is the sign that the card stays where it is.
+  await expect(async () => {
+    await button.scrollIntoViewIfNeeded();
+    await expect(chat.getByRole('button', { name: 'Jump to the end' })).toBeVisible({
+      timeout: 500,
+    });
+    await expect(button).toBeInViewport({ timeout: 500 });
+  }).toPass();
+  // What says that it opens stays in place in a chat that follows its end.
+  await expect(button).toHaveAttribute('aria-expanded', 'false');
   await button.click();
   const form = card.locator('[data-change-answer]');
   await form.getByRole('button', { name: 'Drop it now' }).click();
@@ -105,6 +117,9 @@ test('on To do’s Closed view: the detail has it, and the line’s menu', async
   await expect(detail).toContainText('Before: 8080');
   await expect(detail).toContainText('The session has not heard this answer yet');
   await page.request.delete(`/api/hosted-sessions/answers/${record.id}`, { headers });
+  // Withdrawn elsewhere: an open page asks for the list again at most every 10 s.
+  await page.reload();
+  await openTodo(page, 'Which port should the cart use?');
   await expect(detail.getByRole('button', { name: /^Change answer/ })).toBeVisible();
   await page
     .locator('li[data-todo]')

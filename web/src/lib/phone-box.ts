@@ -3,7 +3,7 @@
 // desk's box, the text box taking the rest of the width, and one button at the right, Send or
 // Interrupt. What is written goes past one line: the text takes the whole width and the three stand
 // under it. One state line above the row; placeholders short enough for one line. The desk's row
-// has the same three with Speak beside the box, its "+" a menu. Plain data.
+// keeps them, and Speak, in a row of their own under the text, its "+" a menu. Plain data.
 import type { ChatStrip } from './chat-strips';
 import type { BoxState } from './conversation';
 import { BOX, CHAT, PREPARED, SAVED } from './glossary-chat';

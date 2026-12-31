@@ -538,6 +538,7 @@ mod tests {
             capture: None,
             login: None,
             work: 0,
+            saved: None,
         }
     }
 

@@ -33,6 +33,9 @@ export type KeepWhy =
   | 'spacing'
   | 'day-nudges'
   | 'time'
+  // the shared gate (src/core/start-gate.ts)
+  | 'load'
+  | 'plan-share'
   // nothing to go on with
   | 'nothing-left';
 
@@ -42,7 +45,6 @@ export type StopWhy =
   | 'budget'
   | 'budget-all'
   | 'week'
-  | 'five-hour'
   | 'no-progress'
   | 'failure'
   | 'login'

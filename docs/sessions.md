@@ -1,6 +1,10 @@
 # Hosted sessions
 
-A hosted session is a Claude Code session that Vitrine runs itself, in a terminal owned by the session daemon. The terminal outlives the browser and the web server. The README's "Sessions in terminals" describes them for users, with the commands, limits and notifications.
+Start sessions that keep going when you close the browser, and come back to them any time. How to, step by step, and what to do when it does not work: [Start a session](../guide/sessions/start-a-session.md), [The Sessions page](../guide/sessions/the-sessions-page.md), [A session's three views](../guide/sessions/a-sessions-views.md), [Sleep and wake](../guide/sessions/sleep-and-wake.md), [Branch a session](../guide/sessions/branch-a-session.md), [Session commands](../guide/commands/session-commands.md), [A session will not start](../guide/troubleshooting/a-session-will-not-start.md).
+
+## How it works
+
+A hosted session is a Claude Code session that Vitrine runs itself, in a terminal owned by the session daemon. The terminal outlives the browser and the web server. What holds for every one of them, and the commands with their waits: [In short](#in-short) and [The command](#the-command).
 
 | Part | Code | Owns |
 |---|---|---|
@@ -13,6 +17,64 @@ A hosted session is a Claude Code session that Vitrine runs itself, in a termina
 | Bridge | `src/server/terminals.ts` | REST under `/api/hosted-sessions` and one WebSocket per open terminal, relayed to the socket |
 | Board facts | `src/core/hosted-rows.ts` | What the server adds to each record as it answers: project, Claude's title, tickets, pull request, `activeAt`, `liveElsewhere` and `liveWhere` (where it runs, from `src/core/where-running.ts`), how full the context is (`context`, from `sessionContext` in `src/core/compact.ts`). Read-only |
 | Pages | `web/src/features/terminal/`, logic in `web/src/lib/` | The Sessions page, the terminal view, the New session and herdr dialogs, browser notifications |
+
+## In short
+
+| Piece | Does |
+|---|---|
+| A terminal | `claude` (or `claude --resume <id>`) in the session's folder, with the environment your login shell's startup files set up, as in a terminal window: PATH and the variables they export. The daemon reads that environment by running your login shell as a login and interactive shell without a terminal, so nothing your startup files ask (an update prompt, a passphrase) shows in the session; it is kept 10 minutes per folder and read again when a startup file changes. When it cannot be read (the startup files fail or take over 10 s, or leave no `claude` on PATH), or `claude` is a zsh function, the terminal starts your login shell on it as before, which replaces itself with `claude`; if that shell then waits for an answer, the session shows as waiting in the shell, with its last line. `SSH_AUTH_SOCK` is `<data>/terminals/agent.sock`, a link to a working agent socket that the daemon keeps pointing at the current one, unless your startup files choose another. `$VITRINE_TERMINAL` names the record |
+| When claude exits | The terminal ends with it and its last screen stays; `wake` resumes the same Claude session in the same terminal view. No shell is left behind: a record is one Claude session, and a reboot never restarts sessions you ended |
+| Claude session id | Vitrine's SessionStart hook reports it for the terminal named by `$VITRINE_TERMINAL`, again after `/clear`, a resume or a fork changes it; only the terminal's own claude counts (the record's process must be the hook's parent or grandparent, and Claude's live session file of that process, once written, must name the same session), so a claude started inside the session (a `claude -p` a tool call runs) never takes the record over. The daemon also reads it from Claude's live session file of the terminal's process |
+| Duplicates | A session whose Claude session id still runs anywhere else (another terminal, herdr) is never started: two processes on one session would corrupt it |
+| Limits | Output reaches viewers only after the emulator parsed it, so a snapshot is always exactly what a viewer was sent. An emulator more than 2 MB behind skips output until it catches up and writes how much it skipped; a viewer more than 2 MB behind (1 MB for a browser) gets nothing until it drains, then a fresh snapshot. The PTY is read in small chunks, each terminal parses in its own time slices, so a flooding program slows only itself |
+| Size | One size per terminal: the size of the viewer that most recently attached, resized or typed. Read-only viewers never count. Every viewer is told each change |
+| Notifications | When a running session starts waiting on you, or finishes a turn after working 45 s or more: `terminal-notifier` on macOS when installed (a click opens the session's page), else `osascript`; `notify-send` on Linux. At most one per session per 30 s and six a minute, none while you typed into that session in the last 10 s. While the desktop app runs and the system lets it notify, it sends them instead, with a click and **Allow**, **Deny** and **Open** ([docs/desktop.md](desktop.md)). The `systemNotifications` setting turns them off |
+| Keys | In the terminal each key goes to Claude Code as a terminal sends it. Shift+Enter (or Option+Enter, Ctrl+J) starts a new line, Ctrl+Enter or Ctrl+X Ctrl+S sends queued messages now, and on a Mac ⌘← ⌘→ ⌘⌫ go to the line's start or end and delete back to its start. Ctrl+\ leaves the terminal. When Claude Code takes the mouse (its fullscreen view), a plain drag selects inside Claude Code; hold Shift (or ⌥ on a Mac) while dragging to select in the terminal. Ctrl+Z is not sent: no shell there could bring a suspended Claude back. Option types characters (π, ∫) rather than acting as Alt, and the browser and macOS keep some keys; `docs/web.md` lists them with the other ways to do the same |
+| Updates | `./install.sh` and `./deploy` restart the daemon only when its unit changed (on Linux, more than its `PATH`), it is not running, its protocol changed, or with `--restart-sessions` (`vitrine_restart_sessions` in Ansible); a restart ends every terminal and the sessions come back sleeping. A new build alone, or a server change, never restarts it: it keeps running the code it started with |
+
+## The command
+
+```bash
+vitrine session new ~/Work/shop -t "Coupon fix" -p "Fix the coupon total"
+vitrine session new ~/Work/new-repo --trust -p "Set it up"   # answers the folder trust dialog
+vitrine session new ~/Work/shop -m sonnet                     # this session only; the default model stays
+vitrine session new ~/Work/sandbox --permission-mode plan      # start options, kept with the session
+vitrine session new ~/Work/shop --sdk                         # through the Agent SDK, without a terminal (setting sdkSessions)
+vitrine session new ~/Work/shop --ticket PRJ-123              # starts on the ticket at once; --no-start waits
+vitrine session list                      # --json for scripts
+vitrine session attach 3f2a               # this terminal; Ctrl-\ detaches (--detach-key ^])
+vitrine session prompt 3f2a "/compact keep the test plan" --wait --timeout 3600
+vitrine session keys 3f2a esc             # enter, tab, up, ctrl-c, y...
+vitrine session wait 3f2a --until idle --until waiting --timeout 600
+vitrine session wait 3f2a --until idle --next   # the next idle, not the current one
+vitrine session read 3f2a --lines 40      # --conversation: without the input box and status lines
+vitrine session stop 3f2a                 # wake resumes it; rm forgets it
+vitrine session switch 3f2a --to sdk      # goes on without a terminal; --to terminal brings it back
+vitrine session branch 3f2a               # a copy of the conversation as a session of its own; --at ends it earlier
+vitrine session move 3f2a --to office-server  # to a linked computer, whole; --plan says what would go and moves nothing
+vitrine session ask 3f2a "What is left?"  # answered by a copy that is never saved; the session is not touched
+vitrine session archive 3f2a 9c1d         # out of the list and the board, asleep; unarchive brings back
+vitrine session archive --why "Shipped"   # run by a session on itself: archived once its turn has ended
+vitrine session sleep                     # the same, asleep; --cancel takes either back
+vitrine session list --archived           # list hides archived sessions; --all shows both
+vitrine session list --sdk                # only those without a terminal; --terminal the others
+vitrine session daemon --stop             # stop the daemon on purpose: nothing resumes by itself
+vitrine session import-herdr --dry-run    # see below
+```
+
+When a session runs `prompt` or `keys` on another one, that one's chat and Activity say which session sent it, and the Inbox has one notice for the pair, unless it started that session itself.
+
+A session id is the record's id or a prefix of it, or its Claude session id or a prefix of that; inside a hosted terminal `$VITRINE_TERMINAL` is the session's own id. `wait` and `prompt --wait` follow Claude Code's own status from its live session file, never the screen: `busy`, `waiting` (on you), `idle`, and `exited`.
+
+| Command | Does |
+|---|---|
+| `prompt` | Wakes a sleeping session and waits until Claude is ready; refused while Claude waits on a question unless `--force`. Types the text, presses Enter, and returns only once Claude has taken the prompt up (it went busy or waiting, or its status or session changed, as `/clear` does); exits 1 when it did not within `--accept-timeout` seconds (default 10) |
+| `wait` | Prints the state reached. Within a minute of a prompt, a status Claude set before that prompt does not count, so `wait --until idle` right after `prompt` waits for the turn the prompt started. `--next` asks the same of any wait: the state must be reached after the wait began |
+| `new` | Watches the screen until Claude is up. When Claude Code shows its folder trust dialog it says so in one line (and `list` shows the session as asking); with `--trust` it moves the dialog's choice to Yes with the arrow keys and presses Enter only once the screen shows Yes chosen (Claude Code 2.1 chooses "No, exit" first). Only that dialog, recognised by its own words and options, is ever answered. When your login shell waits for an answer before Claude is up, it says so; with `--trust` it keeps watching until Claude is up |
+| `read --conversation` | The screen without Claude Code's input box, the status lines under it and a working spinner above it: the conversation, ending with the last reply |
+| `stop` | Prints `stopped` once the session has ended (Claude Code ends with code 129 when hung up; asked for, that is a stop). A session that ended on its own keeps its code: `list` shows `exited (code 3)` |
+
+`vitrine doctor` reports the daemon, and says when it is not what is installed: another protocol than the installed binary's (`./install.sh` restarts it), or the same protocol but started before the binary was built, so it still runs the code it started with (`./install.sh --restart-sessions` moves it on).
 
 ## States
 
@@ -79,7 +141,7 @@ The rows say why and since when ("Slept after 6 h idle · 3h ago", "Sleeping, st
 
 A session whose login shell finds no `claude` ends at once with code 127, though the wake itself succeeded. The commands that start one in a terminal (`vitrine session new`, `wake`, `prompt` of a sleeping one, `branch`, `switch --to terminal`, `attach`) watch it come up and say so with how to get Claude Code (`src/shared/claude-missing.ts`), and the bar under the terminal and the line above the chat's box say the same, each with Wake (`startProblem`, `web/src/lib/hosted.ts`). `unarchive` starts nothing.
 
-Opening a session that does not run wakes it: a click or Enter on its row, a link to it, or the page loaded on it, in a tab that is visible (`features/terminal/use-wake-on-open.ts`, `wakeDelay`). A new tab opened on its address from outside Vitrine wakes nothing, since a session can run `open <address>`: it shows asleep, says "Opened from outside Vitrine, so it was left asleep." and wakes by Wake, its row or a prompt. From outside is a new address (`navigate`; a reload, back or forward and a restored tab wake as before) with no link of Vitrine's own behind it (`document.referrer`) in a tab that has not shown Vitrine (a mark in `sessionStorage`), until the first move inside the app (`web/src/lib/arrival.ts`); the old address `/terminals/<id>` meets the same rule. No setting turns waking on open off. `j`, `k` and `w` move the choice and show the last screen only; the session the choice rests on for 1.5 s wakes (`STEP_DWELL_MS`), so passing over rows wakes none, and while rows are chosen for Done no step wakes anything. A background tab wakes nothing until it shows. Each open asks once: a session that ran when it was opened and is stopped while open stays asleep. One the owner stopped wakes on open too; Wake in the bar and the menus stays as the explicit way. An archived session wakes on none of these (`wakeDelay` is null for it): opened in the Sessions page (a click on its row in the Archived view, a link to `/sessions/<id>`, the page loaded on it, the choice resting on it), it shows its last screen and the bar says why and since when it was archived, with Bring back in place of Wake; nothing starts until Bring back, then Wake, or a prompt.
+Opening a session that does not run wakes it: a click or Enter on its row, a link to it, or the page loaded on it, in a tab that is visible (`features/terminal/use-wake-on-open.ts`, `wakeDelay`). A new tab opened on its address from outside Vitrine wakes nothing, since a session can run `open <address>`: it shows asleep, says "Opened from outside Vitrine, so it was left asleep." and wakes by Wake, its row or a prompt. From outside is a new address (`navigate`; a reload, back or forward and a restored tab wake as before) with no link of Vitrine's own behind it (`document.referrer`) in a tab that has not shown Vitrine (a mark in `sessionStorage`), until the first move inside the app (`web/src/lib/arrival.ts`); the old address `/terminals/<id>` meets the same rule. No setting turns waking on open off. `j`, `k` and `w` move the choice and show the last screen only; the session the choice rests on for 1.5 s wakes (`STEP_DWELL_MS`), so passing over rows wakes none, and while rows are chosen for Done no step wakes anything. A session that a dragged file opened by resting on it ([chat.md](chat.md), "A file carried to another session") wakes by the same rule. A background tab wakes nothing until it shows. Each open asks once: a session that ran when it was opened and is stopped while open stays asleep. One the owner stopped wakes on open too; Wake in the bar and the menus stays as the explicit way. An archived session wakes on none of these (`wakeDelay` is null for it): opened in the Sessions page (a click on its row in the Archived view, a link to `/sessions/<id>`, the page loaded on it, the choice resting on it), it shows its last screen and the bar says why and since when it was archived, with Bring back in place of Wake; nothing starts until Bring back, then Wake, or a prompt.
 
 `POST /api/hosted-sessions/:id/open` starts the session's terminal: it brings an archived one back (the page never asks it for one) and calls `queueWake`, which answers at once. Every start, whoever asks (`wake`, `queueWake`, `prompt`, an attach with `wake`, rule C), goes through one queue in the daemon (`src/daemon/wake-queue.ts`): one at a time, the next 2 s after the last one ended (`VITRINE_SESSIONS_WAKE_GAP_MS`), and a wake for a session already waiting or starting joins it. A view says `wakeAhead` (how many go first, 0 while it starts) and `wakeError` when a queued wake failed; viewers hear each move, so the page shows "Waking, 2 ahead". Ten tabs a browser restores start ten sessions one after another, and only the visible tab's at all. An older daemon answers `unknown method queueWake`, and the server wakes with `wake`, at once.
 
@@ -252,6 +314,7 @@ What that means for some of them:
 - **Starting, sending, stopping, archiving, records, notifications.** The page's routes do them as the owner, with no word of who asked. A session is told the command, which records it as that session's: `vitrine session new`, `prompt`, `stop` and `archive`, `vitrine card`'s commands, `vitrine notify`.
 - **A terminal.** Its WebSocket (`/api/hosted-sessions/:id/terminal`) is the server's only one and a GET by its method, but what is typed there runs as the owner and `?wake=1` wakes a session, so its row is `owner`. No route answers it: `TerminalBridge.fetch` asks the guard before it looks for the session (`TERMINAL_PATH`), and a session is told of `vitrine session prompt` and `keys`. A refused socket carries no words, so the page then asks the same address without one and shows what that says (`probeTerminal` in `web/src/lib/terminal-connection.ts`).
 - **Routines and improvements.** A session proposes a routine (`vitrine routine propose`) and suggests an improvement (`vitrine suggest`), and accepts neither.
+- **Worktrees.** A session sees them (`vitrine worktrees`), and removes none, makes none again and sets no project's setup command by a request ([worktrees.md](worktrees.md)). It has a shell, so `git worktree remove` is its own to run.
 - **A browser a session drives is that session's:** it can read every page but the owner's conversations and do none of the page's actions. A page is checked there by looking; to click through a change, a session serves a demo store (`bun run demo-seed`, [testing.md](testing.md)), whose server reads a Claude Code folder of its own and so finds no session above the browser. The same holds for a page served by a dev server a session started, on a Mac and on Linux: what reaches Vitrine comes from the dev server, so the owner's own clicks there are refused as that session's; an answer to a page ends with what to do then (`toPage` in `src/server/owner-table.ts`), which a command's does not carry. Start it from a terminal of your own.
 - **What it stops:** an agent that fetches the terminal token and calls a route, led there by something it read: a command it runs, a script, a browser it started. The owner's own browser too, until it quits, when a session was what started it: on Linux by `xdg-open`, on a Mac by the program's path (`open` starts it outside the session). The page then refuses the owner in a session's words: quit that browser and start it from outside.
 - **A caller that is gone is refused** (`CALLER_GONE` in `src/server/peers.ts`, 409): one that closed its connection, or whose process ended, before it was looked at. Its write would be done though nobody waits for the answer. The machine's table must say the connection is over and the server must have seen it close; nothing is kept for its port. For the owner this strikes a click whose tab closes within the trace's few hundredths of a second, on a connection not looked at in the last 10 s. No page is left to show it, and nothing sends it again. What the owner wrote outlives its page (`keepalive`), so it waits for its answer: a draft saved as its page is left (up to 60 kB), a prompt and a message to the master or the helper (`web/src/lib/words-body.ts`, up to 30 kB).
@@ -305,6 +368,18 @@ A session has a shell and the `vitrine` command, so it can type into another ses
 What it does not prevent, and does not see: the caller is what its environment says. A session talked into typing into another one shows; a process that wants to hide does not have to. It can clear or change those variables, after which `vitrine session attach` opens too and records nothing, or speak to the daemon's socket itself.
 
 Tests: `tests/session-sends.test.ts`, the sender's case in `tests/session-cli.test.ts`, `web/src/lib/session-sends.test.ts`, and a case each in `tests/e2e/chat.e2e.ts`, `tool-calls.e2e.ts` and `inbox.e2e.ts`.
+
+## How many may run
+
+`src/core/session-cap.ts`. A start over a cap is refused with the count and the setting; nothing is queued.
+
+| Cap | Setting | Default | Asked at |
+|---|---|---|---|
+| Running that sessions, routines and the master started, together | `startedSessionsAtOnce` | 6 | `vitrine session new` in a session, a routine's run at its time, the master's start with no card |
+| Of these, started by one | `startedSessionsEach` | 3 | the same |
+| Running, whoever started them | `sessionsAtOnce` | 0: none | the same, New session and `vitrine session new` in a shell |
+
+Running is the daemon's word: a session that sleeps or ended does not count, and waking one is not refused. Who started one is read from what each start leaves: a send with `via` `new` or `start` from a session ([Sent by command](#sent-by-command)), a routine's run while it is open (once it ended, its session waiting to be read must not hold up the next run), an act of the master's marked `right-away`. A card the owner pressed and Run now are the owner's own starts. Wake-ups have caps of their own ([scheduling.md](scheduling.md)). After a start `vitrine session new` tells a session how many run of how many.
 
 ## The browser bridge
 
@@ -605,7 +680,7 @@ The Ticket field (`web/src/features/terminal/ticket-field.tsx`, its list's logic
 - **Searching.** Typing waits 250 ms (`SEARCH_MS`) and sends the last text only; a key typed by hand (`PRJ-12`, `#12`) and an empty search go at once; closing the list cancels what waits, and a search typed further cancels the request under way (its `AbortSignal`, passed down to the provider's request). Each issue shows once: a source's issue that is one of the project's tickets fills in what the ticket lacks. While a new search runs, the last answer stays, narrowed to the issues the words still match. The highlight follows the list's first entry as answers arrive until the person moves it (`first` on `Combo` in `dialog-parts.tsx`), so Enter takes the first entry shown.
 - **Sources.** Under the list, outside it: each source the project searches, searching, how many found, or why it failed in the source's own words; each source left on Automatic that cannot be searched, with why (no GitHub remote, no Jira site connected, no project key); and a link to the project page's Ticket sources. A failing source never stops the other's results, and a key typed is always offered as it is ("Use PRJ-12").
 - **Clearing.** A ticket chosen is cleared by the field's clear button (between its text and the chevron, named "Clear the ticket"), Backspace or Delete on the field or in the list's empty search, and No ticket, last in the list (End reaches it). The dialog then behaves as before the ticket: its title, worktree name and Where come back, the place a ticket's worktree took over included (`whereAfterTicket`).
-- **The search layer** is `src/core/ticket-search.ts`: a provider per source behind one interface (`search(text)`, `get(key)`), each answer with its label or the reason it could not search; the providers are `src/core/providers/github-search.ts` (GraphQL `search(type: ISSUE)` in the repository, the most recently updated first, and `issueOrPullRequest` for a number, with the provider sync's GitHub login) and `src/core/providers/jira-search.ts` (`GET /rest/api/3/search/jql` with the project key or the JQL filter, and `GET /rest/api/3/issue/{key}`, with a connected site's login). Every request has an 8 s deadline. Which sources a project has is `src/core/ticket-sources.ts` ([data-and-sync.md](data-and-sync.md#ticket-sources-and-jira-connections)).
+- **The search layer** is `src/core/ticket-search.ts`: a provider per source behind one interface (`search(text)`, `get(key)`), each answer with its label or the reason it could not search; the providers are `src/core/providers/github-search.ts` (GraphQL `search(type: ISSUE)` in the repository, the most recently updated first, and `issueOrPullRequest` for a number, with the provider sync's GitHub login) and `src/core/providers/jira-search.ts` (`GET /rest/api/3/search/jql` with the project key or the JQL filter, and `GET /rest/api/3/issue/{key}`, with a connected site's login). Every request has an 8 s deadline. Which sources a project has is `src/core/ticket-sources.ts` ([data-and-sync.md](data-and-sync.md#ticket-sources-and-connections)).
 
 Only the New session dialog chooses a ticket. Resume and Search find sessions by the ticket key they already carry, and a session's page shows the ticket it is linked to; none of them picks an issue from a tracker, so they keep their own lists. Tests: `tests/ticket-search.test.ts`, `web/src/lib/ticket-search.test.ts`, the ticket field's test in `tests/e2e/new-session.e2e.ts`.
 
@@ -716,7 +791,7 @@ A new worktree is made the way Claude Code 2.1's `claude --worktree <name>` make
 git worktree add --no-track -b worktree-<name> <checkout>/.claude/worktrees/<name> <base>
 ```
 
-The base is the default branch on `origin` (fetched first when the last fetch is older than a day, for at most 5 s), else the checkout's HEAD. Unlike Claude Code, an existing name is refused (the dialog offers that worktree instead), and so is a name with a slash. Worktrees are made only in the main checkout of a git repository on this machine; bare repositories, submodules, repositories in temporary folders and the home folder's own repository are refused, and git is never asked to look above the home folder. git always runs with argument lists, never through a shell.
+The base is the default branch on `origin` (fetched first when the last fetch is older than a day, for at most 5 s), else the checkout's HEAD. Unlike Claude Code, an existing name is refused (the dialog offers that worktree instead), and so is a name with a slash. Worktrees are made only in the main checkout of a git repository on this machine; bare repositories, submodules, repositories in temporary folders and the home folder's own repository are refused, and git is never asked to look above the home folder. git always runs with argument lists, never through a shell. Which of them can go, and removing one: [worktrees.md](worktrees.md).
 
 ## Cloning from GitHub
 
@@ -727,3 +802,18 @@ The base is the default branch on `origin` (fetched first when the last fetch is
 `src/daemon/herdr.ts` reads herdr's panes through `herdr pane list`, read-only, and adds a sleeping record for each Claude pane not hosted yet. It never asks herdr to change anything.
 
 Where it is offered: only where herdr is on the machine (`herdrInstalled`: `VITRINE_HERDR_BIN` or `herdr` on `PATH`, found without running it; `GET /api/hosted-sessions/herdr/installed`). Then Settings, Sessions, has its row ("Sessions in herdr", found by searching "herdr"), the palette has Import from herdr (it opens that row's dialog through `/settings?open=herdr`), and an empty Sessions list offers it beside New session. The Sessions page's header does not. The first time the server finds herdr running Claude sessions the import would bring over, it raises one Inbox notification (kind `import`, `noteHerdr` in `src/server/inbox-events.ts`, at start and hourly) naming them, with a link to the Settings row; "first" is a `settings` row (`inboxHerdrOffered`) written when it is raised, or when a hosted session with origin `herdr` is already there, so it is never raised again, dismissed or not, and nothing is asked of herdr once it is written. A machine without herdr shows none of it. A pane whose Claude session still runs wakes in Vitrine only once it is closed there (the duplicate guard above); the plan and the dialog say where it runs, which may no longer be herdr (see "Running elsewhere"). Tests point `VITRINE_HERDR_BIN` at a fake that answers `pane list` and records anything else it is asked (`tests/session-cli.test.ts`), or at a missing file, as the e2e server does.
+
+### Moving over
+
+1. `vitrine session import-herdr --dry-run` lists herdr's Claude panes (through `herdr pane list`, read-only) with their folder (from the session's transcript), title and Claude session id; without `--dry-run` it adds each one not hosted yet as a sleeping session. It never asks herdr to change anything.
+2. Close a pane in herdr, then open its session here (`vitrine session attach <id>`, or `wake`). Waking is refused while that Claude session still runs, in herdr or anywhere else; the Sessions page and the plan say where it runs now.
+3. Scripts: `herdr agent send-keys` becomes `vitrine session keys`; `herdr agent read` becomes `vitrine session read` (`--conversation` for the conversation without the input box). Inside a hosted terminal, `$VITRINE_TERMINAL` is the session's own id, as `$HERDR_PANE_ID` is the pane's in herdr, so "the session I am running in" is `"$VITRINE_TERMINAL"`. herdr's timeouts are milliseconds, Vitrine's seconds. The compaction script (`~/.claude/hooks/schedule-compact.sh`) and the handoff-compact skill need three calls:
+
+| herdr | Vitrine |
+|---|---|
+| `pane="${HERDR_PANE_ID:?not running in a herdr pane}"` | `pane="${VITRINE_TERMINAL:?not running in a Vitrine session}"` |
+| `herdr agent wait "$pane" --until idle --until done --timeout 3600000` | `vitrine session wait "$pane" --until idle --timeout 3600` |
+| `herdr agent prompt "$pane" "/compact $focus" --wait --timeout 900000` | `vitrine session prompt "$pane" "/compact $focus" --wait --timeout 900` |
+| `herdr agent prompt "$pane" "Continue from the handoff."` | `vitrine session prompt "$pane" "Continue from the handoff."` |
+
+The skill's test for "in a herdr pane" (`$HERDR_PANE_ID` is set) becomes "in a Vitrine session" (`$VITRINE_TERMINAL` is set). `wait --until idle` covers herdr's `done`: the wait starts while the turn that ran the script is still going, and returns when Claude is idle again. `prompt` returns once Claude has taken the prompt up, so the `sleep 3` before it is no longer needed (it does no harm).

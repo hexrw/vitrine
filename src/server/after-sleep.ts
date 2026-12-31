@@ -17,7 +17,6 @@ import {
   cacheNow,
   carryOnPrompt,
   decideCarryOn,
-  endEntries,
   heldWords,
   type SleepStop,
   STOP_FRESH_MS,
@@ -34,7 +33,7 @@ import {
   heldCarryOns,
 } from '../core/after-sleep-store.ts';
 import { transcriptCache } from '../core/cache.ts';
-import { readContext, tail } from '../core/compact.ts';
+import { readContext } from '../core/compact.ts';
 import type { Db } from '../core/db.ts';
 import { getHosted, type HostedRow, hasTerminal, listHosted } from '../core/hosted.ts';
 import { withBoardFacts } from '../core/hosted-rows.ts';
@@ -55,13 +54,17 @@ import {
 } from '../core/schedule-store.ts';
 import { readLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
+import { mayStartByItself, type PlanAsk } from '../core/start-gate.ts';
+import { tellHeld } from '../core/start-held.ts';
 import { getSession } from '../core/store.ts';
 import { withLifecycle } from '../daemon/archive.ts';
 import { DaemonUnavailable } from '../daemon/client.ts';
 import { clockText } from '../shared/time-format.ts';
 import type { CarryOnView, HostedSession } from '../shared/types.ts';
 import { levelOf, loadKept } from './limits.ts';
+import { storedPlan } from './plan-gate.ts';
 import { daemonCalls, type SchedulerDaemon, sessionSpendUsd, testClock } from './scheduler.ts';
+import { transcriptEnd } from './transcript-end.ts';
 
 export interface AfterSleepOptions {
   db: Db;
@@ -82,6 +85,8 @@ export interface AfterSleepOptions {
   others?: { daySpent(now: number): number; routinesRunning(): number };
   /** A plan limit is hit for the account now; default from the plan limits Vitrine read last. */
   limitHit?: (now: number) => boolean;
+  /** What the plan's limits say to the gate; default from those the store keeps. */
+  plan?: PlanAsk;
 }
 
 /** What one look at a transcript's end found, kept until the file changes. */
@@ -95,9 +100,6 @@ interface Look {
   stop: SleepStop | null;
 }
 
-/** The end read first, and at most, for the last turn of the main chain. */
-const FIRST_READ = 64 << 10;
-const LAST_READ = 1 << 20;
 /** A transcript not found yet is looked for again after this. */
 const SEEK_AGAIN_MS = MINUTE;
 /** A plan limit read with no reset time holds for this long after it was read. */
@@ -126,6 +128,7 @@ export class AfterSleep {
   readonly #settleMs: number;
   readonly #others: NonNullable<AfterSleepOptions['others']>;
   readonly #limitHit: (now: number) => boolean;
+  readonly #plan: PlanAsk;
   /** The last look at each hosted session's transcript, by its record id. */
   readonly #looks = new Map<string, Look>();
   /** Prompts being typed now, by hosted session. */
@@ -142,6 +145,7 @@ export class AfterSleep {
     this.#settleMs = options.settleMs ?? 1000;
     this.#others = options.others ?? { daySpent: () => 0, routinesRunning: () => 0 };
     this.#limitHit = options.limitHit ?? ((now) => planLimitHit(options.db, now));
+    this.#plan = options.plan ?? storedPlan(options.db);
   }
 
   /** How many sessions' transcript ends are kept in memory (tests). */
@@ -206,6 +210,9 @@ export class AfterSleep {
       (r) => r.hostedId && byId.get(r.hostedId)?.status === 'busy',
     ).length;
     let started = 0;
+    const gate = mayStartByItself('carry-on', now, this.#plan);
+    // The plan's kept share waits as a limit that is hit does.
+    const kept = gate?.why === 'plan-share';
     for (const { row, stop } of found) {
       const view = facts.get(row.id) ?? byId.get(row.id);
       if (view?.state !== 'running') continue;
@@ -227,11 +234,15 @@ export class AfterSleep {
         limits,
         session: { elsewhere: view.liveElsewhere === true, status, draft },
         lastDay: automaticSince(this.#db, row.id, now - DAY),
-        limitHit: ready ? this.#limitHitSafe(now) : false,
+        limitHit: ready ? kept || this.#limitHitSafe(now) : false,
         daySpent: ready ? this.#others.daySpent(now) : 0,
         runningNow: working + this.#others.routinesRunning(),
         startedLast10: recent + started,
+        gate: kept ? null : (gate?.why ?? null),
       });
+      if (gate?.why === 'load' && verdict.do === 'wait' && verdict.why === gate.why) {
+        tellHeld(this.#db, gate, `carrying on “${row.title || 'a session'}”`);
+      }
       if (verdict.do === 'none' || verdict.do === 'wait') continue;
       const payload = {
         stopKey: stop.key,
@@ -298,13 +309,7 @@ export class AfterSleep {
     look.size = size;
     look.mtime = mtime;
     look.stop = null;
-    let read = tail(look.path, FIRST_READ);
-    let entries = read ? endEntries(read.text.toString('utf8'), read.whole) : [];
-    if (entries.length === 0 && read && !read.whole) {
-      read = tail(look.path, LAST_READ);
-      entries = read ? endEntries(read.text.toString('utf8'), read.whole) : [];
-    }
-    look.stop = sleepStop(entries, gaps(), !hasTerminal(row));
+    look.stop = sleepStop(transcriptEnd(look.path), gaps(), !hasTerminal(row));
     return look.stop;
   }
 

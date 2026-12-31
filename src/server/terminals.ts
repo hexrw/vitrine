@@ -26,6 +26,7 @@ import { findHosted, HostedError, hasTerminal, listHosted, toHosted } from '../c
 import { boardFactsFiles, withBoardFacts } from '../core/hosted-rows.ts';
 import { forgetDraft } from '../core/kept-drafts.ts';
 import { dropForRemoved } from '../core/lifecycle.ts';
+import { setLimitSwitch } from '../core/limit-wake.ts';
 import { checkedPurpose, LongError, makeLong } from '../core/long/memory.ts';
 import type { ImapOptions } from '../core/mail/imap.ts';
 import { forgetReadMark, listReadMarks } from '../core/read-marks.ts';
@@ -34,6 +35,7 @@ import { GitHubAccess } from '../core/repositories.ts';
 import { resumableList } from '../core/resumable.ts';
 import { searchResumable } from '../core/resume-search.ts';
 import { secret } from '../core/secrets.ts';
+import { capRefusal, runningNow, sessionCaps } from '../core/session-cap.ts';
 import {
   createGroup,
   forgetMember,
@@ -125,6 +127,7 @@ import type { AfterSleep } from './after-sleep.ts';
 import { afterSleepRoutes } from './after-sleep-routes.ts';
 import { answerRoutes } from './answer-routes.ts';
 import { listAsks, startAsk, stopAsk, stopAsks } from './ask.ts';
+import { type AwayDecline, awayDeclineRoutes } from './away-decline.ts';
 import { branchSession } from './branch.ts';
 import type { ChatLive } from './chat-live.ts';
 import { chatBridgeRoutes } from './chat-routes.ts';
@@ -174,7 +177,7 @@ import { isOpenRemotePath, REMOTE_PREFIX, remoteRoutes } from './remote/routes.t
 import type { RemoteAccess } from './remote/switch.ts';
 import { openRestore, rewindSession } from './rewind.ts';
 import { type RegisteredRoute, routesOf } from './route-names.ts';
-import { ROUTINES_PREFIX, routineRoutes } from './routine-routes.ts';
+import { ROUTINES_PREFIX, routineRoutes, TRY_CHECK_PATH } from './routine-routes.ts';
 import type { WhenReader } from './routine-when.ts';
 import { scheduleRoutes } from './schedule-routes.ts';
 import type { Scheduler } from './scheduler.ts';
@@ -258,6 +261,8 @@ export interface TerminalBridgeOptions {
   scheduler?: Scheduler;
   /** Carrying on after the Mac slept (src/server/after-sleep.ts); its Carry on route is left out when not given. */
   afterSleep?: Pick<AfterSleep, 'carryOn'>;
+  /** Prompts declined while the person was away: the owner's Allow (src/server/away-decline.ts). */
+  awayDecline?: Pick<AwayDecline, 'allow'>;
   /** What sessions asked for themselves: the owner's Cancel (src/server/self-control.ts). */
   selfControl?: Pick<SelfControl, 'cancel'>;
   /** The When box's small-model reader (src/server/routine-when.ts); unavailable when not given. */
@@ -512,6 +517,8 @@ export class TerminalBridge {
     if (refused) return Response.json({ error: refused }, { status: 403, headers: NO_STORE });
     // A clone's stream is quiet while git works out a large repository: its own timeouts stop it.
     if (req.method === 'POST' && url.pathname === CLONES_PATH) server.timeout(req, 0);
+    // A check tried from the routine's form has a deadline of its own.
+    if (url.pathname === TRY_CHECK_PATH) server.timeout(req, 0);
     // The helper's stream is quiet between answers, and an answer's tools may take a while.
     if (url.pathname === HELPER_STREAM || url.pathname === MASTER_STREAM) server.timeout(req, 0);
     const terminal = /^\/api\/hosted-sessions\/([^/]+)\/terminal$/.exec(url.pathname);
@@ -813,6 +820,12 @@ export class TerminalBridge {
         own: this.#options.ownFeatures,
       });
       if (notSdk) return c.json({ error: notSdk }, 409);
+      // The owner's own cap, off until they set one: they started it, so nothing else holds it.
+      const caps = sessionCaps(settings);
+      if (caps.all > 0) {
+        const over = capRefusal(caps, runningNow(db, await call('list', {}, opts)), 'owner');
+        if (over) return c.json({ error: over }, 409);
+      }
       // A ticket named and no prompt: the ticket's first prompt is made here (ticket-start.ts),
       // passed as `prompt`, which every daemon's `create` takes.
       const resume = text('resume');
@@ -837,6 +850,9 @@ export class TerminalBridge {
         },
         opts,
       );
+      if (typeof body.limitCarryOn === 'boolean') {
+        setLimitSwitch(db, session.id, body.limitCarryOn);
+      }
       // Its memory, before Claude is up and asks for it (src/hooks/long.ts).
       if (long) {
         makeLong(db, { sessionId: resume, hostedId: session.id }, purpose);
@@ -1083,6 +1099,8 @@ export class TerminalBridge {
     if (this.#options.scheduler) scheduleRoutes(app, db, this.#options.scheduler, facts);
     // A held carry-on after the Mac slept: the owner's Carry on (src/server/after-sleep-routes.ts).
     if (this.#options.afterSleep) afterSleepRoutes(app, this.#options.afterSleep, facts);
+    // What was declined while the owner was away: their Allow.
+    if (this.#options.awayDecline) awayDeclineRoutes(app, this.#options.awayDecline);
     // A session's sleep or archive of its own, still to come: the owner's Cancel.
     if (this.#options.selfControl) selfControlRoutes(app, this.#options.selfControl);
     // Routines: the page's list, one with its runs, making, Run now, pause and the rest

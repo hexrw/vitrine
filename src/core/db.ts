@@ -923,6 +923,10 @@ export const MIGRATIONS: readonly Migration[] = [
      happened TEXT NOT NULL DEFAULT '', moment TEXT, count INTEGER NOT NULL DEFAULT 1,
      by TEXT NOT NULL DEFAULT 'session', why TEXT, at INTEGER NOT NULL DEFAULT 0);
    CREATE INDEX IF NOT EXISTS long_lesson_versions_lesson ON long_lesson_versions (lesson_id, n);`,
+  // What a routine's run keeps beside its columns (src/core/routines.ts, RunData; docs/scheduling.md,
+  // "A check first"): what its check did, what its session said came of it, how it failed. One
+  // nullable column on routine_runs, added when missing; nothing the daemon reads changes.
+  (db) => addRunData(db.sqlite),
   // Long-living sessions going on by themselves (src/core/long/queue.ts, keep-store.ts;
   // docs/long-living.md): what each has left to do, in its order, and what happened to it (a turn's
   // end, a nudge, a stop). Both hang on the memory's own id. Tables of their own; nothing the daemon
@@ -975,6 +979,13 @@ function addDraftPicks(sqlite: Database): void {
   const columns = sqlite.query('PRAGMA table_info(chat_drafts)').all() as { name: string }[];
   if (!columns.some((c) => c.name === 'picks'))
     sqlite.exec("ALTER TABLE chat_drafts ADD COLUMN picks TEXT NOT NULL DEFAULT '[]'");
+}
+
+/** routine_runs.data, added when missing. */
+function addRunData(sqlite: Database): void {
+  const columns = sqlite.query('PRAGMA table_info(routine_runs)').all() as { name: string }[];
+  if (!columns.some((c) => c.name === 'data'))
+    sqlite.exec('ALTER TABLE routine_runs ADD COLUMN data TEXT');
 }
 
 /** removed_sessions' columns of step 47, each added when missing. */

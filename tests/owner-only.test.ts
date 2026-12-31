@@ -80,6 +80,7 @@ const OWNER_DOES: Refused = [
   ['GET', `${HOSTED}/chat/kept-draft`, NO_SESSION_DRAFTS],
   ['PUT', `${HOSTED}/chat/kept-draft`, NO_SESSION_DRAFTS],
   ['POST', '/api/hosted-sessions/chat/requests/:request', NO_SESSION_ANSWERS],
+  ['POST', '/api/hosted-sessions/declined/:id/allow', NO_SESSION_ANSWERS],
   ['POST', '/api/desktop/answer', NO_SESSION_ANSWERS],
   ['POST', '/api/desktop/lease', NO_SESSION_LEASES],
   ['POST', '/api/hosted-sessions/answers', NO_SESSION_ANSWERS],
@@ -142,6 +143,7 @@ const makeBridge = () =>
     chat,
     ownFeatures: [SDK_FEATURE],
     vaultFindSession: async () => above,
+    awayDecline: { allow: async () => null },
   });
 let bridge = makeBridge();
 

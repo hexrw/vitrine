@@ -1,0 +1,4 @@
+# `bun test` from the repository's root: a test file that starts processes runs only with the heavy
+# slot (docs/testing.md, "Heavy test files"). web/ has none of these, and its runs do not read this.
+[test]
+preload = ["./tests/heavy-preload.ts"]

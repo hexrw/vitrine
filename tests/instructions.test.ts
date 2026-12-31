@@ -153,9 +153,9 @@ describe("the block's forms", () => {
     const sum = (flags: BlockFlags) =>
       new Bun.CryptoHasher('sha256').update(inForm('full', flags)).digest('hex');
     expect(sum({ ...ALL_OFF, improvements: true, questionTool: true, masterTalk: true })).toBe(
-      'ee9e4b844469635527ab7bdc9fbb78cc8a213d26a77382b083eea3b8e6df2c48',
+      '7a91edc4d30594ae706a5c85c9a98ffabdfd0c7a582c54205b2d017d572ddcf0',
     );
-    expect(sum(ALL_ON)).toBe('f9d365105c0de1853d8fc16c8a9010a7fe004c6e619b82dc0ee03c831d89aa6b');
+    expect(sum(ALL_ON)).toBe('e994a1f3d5e9bb1f3f20b1630f28e87e837312b8759764a09a027aa6680bf8ac');
   });
 
   test('both forms say, in the same line, to ask whether I am here before a window opens', () => {

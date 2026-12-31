@@ -1,5 +1,9 @@
 # Icons
 
+Each session has an icon and a colour, so you find it at once. How to, step by step, and what to do when it does not work: [Rename a session and change its icon](../guide/sessions/name-and-icon.md).
+
+## How it works
+
 Every session and every project has a mark: a chosen icon on a tile of its colour, or, until one is chosen, a default (its first letter in a thin ring, quieter, so a chosen one stands out). A session picks its own early; the owner can change a session's or a project's from any page, and the owner's choice is never overwritten.
 
 ## What an icon is

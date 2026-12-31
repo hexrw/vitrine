@@ -905,6 +905,8 @@ export const SLOT = {
   patterns: 'Patterns',
   patternsHint:
     'One regular expression a line, matched against each command of a shell line, with wrappers such as npx, nohup and FOO=1 left out.',
+  repositoryTests:
+    'A repository can also list its own heavy test files in .vitrine/heavy-tests.txt, one path a line.',
   savePatterns: 'Save',
   resetPatterns: 'Back to the defaults',
   editPatterns: 'Edit',
@@ -1051,6 +1053,10 @@ export const AUTO = {
     `It will answer: ${what.charAt(0).toLowerCase()}${what.slice(1)}, after ${seconds === 0 ? 'no wait' : `${seconds} s`}. Questions, plans and what the never list holds still wait for you.`,
   confirm: 'Switch on',
   cancel: 'Cancel',
+  /** The other switch, there while the setting "Decline what nobody answers" is on. */
+  declineLabel: 'Decline prompts while I am away',
+  declined: (title: string) => `${title}: prompts are declined while you are away`,
+  leftWaiting: (title: string) => `${title}: prompts wait for you`,
 } as const;
 
 /**
@@ -1266,6 +1272,19 @@ export const WAKE_UP = {
   /** The row's and the bar's mark, short: the time it wakes. */
   wakes: (when: string) => `Wakes ${when}`,
   due: 'Wake-up due',
+  /** One that waits for something to happen: its row's second line, the page's, and the mark. */
+  waitsFor: (what: string, until: string) => `Waits for ${what}, until ${until}`,
+  waitShort: (until: string) => `until ${until}`,
+  waitDetail: (o: { what: string; when: string; note: string; how: string; cost: string | null }) =>
+    `Waits for ${o.what}, until ${o.when} at the latest, then wakes ${o.how}, with its own note: “${o.note}”.${o.cost ? ` ${o.cost}` : ''}`,
+  /** What the last look at it saw, or why it could not be made. */
+  lastLook: (when: string, said: string) => `Last look ${when}: ${said}`,
+  lookFailed: (when: string, said: string) => `The last look, ${when}, failed: ${said}`,
+  waitCheck: 'Runs by itself, with no model:',
+  waitNote: 'Vitrine looks by itself, no model runs. At the last moment it wakes anyway.',
+  /** On the calendar, at its last moment. */
+  waitEnds: (what: string, note: string) => `Waits for ${what} until now at the latest: ${note}`,
+  cancelWait: 'Cancel what it waits for',
   /** Its state when due and not delivered. */
   dueWaiting: 'Wake-up due, waiting for you',
   dueWorking: 'Wake-up due, waiting for it to finish',
@@ -1280,6 +1299,7 @@ export const WAKE_UP = {
     draft: 'your unsent text in its box',
     'at-once': 'three woken sessions work already',
     starts: 'enough wake-ups went out in the last ten minutes',
+    load: 'this machine is under load',
     'waits-on-you': 'it waits on you',
     off: 'scheduling is off',
     missed: 'missed while this Mac slept for over a week',
@@ -1287,9 +1307,15 @@ export const WAKE_UP = {
     'day-spend': 'today’s spend for scheduled work is reached',
     'wake-spend': 're-reading it would cost more than a wake-up may',
     failed: 'the note could not be typed',
+    'plan-share': 'your plan’s limits',
+    'limit-again': 'the plan limit stopped it again right after it carried on',
+    'no-reset': 'when the plan limit resets is not known',
     paused: 'its long-living session is paused, or it is quiet hours',
     bound: 'its long-living session reached its budget or your plan’s pace',
   } as Record<string, string>,
+  /** Due, and held so that some of the 5-hour window stays the person's. */
+  dueHeld: (until: string | null) =>
+    until ? `Waits for your plan’s limits until ${until}` : 'Waits for your plan’s limits',
   /** The same for one in a branch. */
   branchFailed: 'the branch could not be made',
   /** How it wakes. */
@@ -1298,6 +1324,7 @@ export const WAKE_UP = {
     compacted: 'compacted first',
     fresh: 'as a fresh session',
     branch: 'as a branch',
+    start: 'starts a session',
   } as Record<string, string>,
   /** What the wake will read again. */
   rereads: (tokens: string) => `re-reads ${tokens}`,
@@ -1320,6 +1347,31 @@ export const WAKE_UP = {
   setBy: (who: string, when: string) =>
     `Set by ${who === 'session' ? 'this session' : who} ${when}`,
   chain: (n: number) => `wake-up ${n} in a row`,
+  /** One Vitrine made: a plan limit stopped the session (docs/scheduling.md). */
+  limit: {
+    stopped: 'Stopped by the plan limit',
+    carriesOn: (when: string) => `Stopped by the plan limit; carries on at ${when}`,
+    detail: (o: { stopped: string; when: string; in: string; cost: string | null }) =>
+      `A plan limit stopped it at ${o.stopped}. Vitrine tells it to go on at ${o.when} (${o.in}), a minute after the reset.${o.cost ? ` ${o.cost}` : ''}`,
+    setBy: (when: string) => `Set by Vitrine ${when}`,
+    now: 'Carry on now',
+    nowNote: 'Types the prompt to go on now, whatever the caps and the limit',
+    cancel: 'Do not carry on after the limit',
+    carriedOn: 'Told to carry on',
+    /** The palette's entry for each session that waits for a limit's reset. */
+    palette: (title: string) => `Carry on now, before the plan limit resets: ${title}`,
+    paletteWords: 'continue resume held stopped usage limit reset wake',
+  },
+  /** The switch in a session's menu, and New session's start option. */
+  carryOnSwitch: 'Carry on after a limit',
+  carryOnSwitchAbout:
+    'When a plan limit stops it, Vitrine tells it once to go on, a minute after the reset.',
+  /** One that starts a session another one asked for. */
+  startCost: 'A new session starts; this one is not woken.',
+  startNow: 'Start it now',
+  startNowNote: 'Starts the session it asked for now, whatever the plan has left',
+  startCancel: 'Do not start the session it asked for',
+  started: 'Started the session it asked for',
   /** The menus' entries. */
   wakeNow: 'Wake now with its note',
   wakeNowNote: 'Types its note into the session now, whatever the caps',

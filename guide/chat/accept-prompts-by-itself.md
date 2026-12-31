@@ -26,4 +26,4 @@ The card counts down ("Accepted by itself in 19 s"), with **Accept now** and **D
 
 Questions, plans, and prompts that delete folders recursively, force-push or rewrite a remote's branches, run as another user, pipe a download into a shell, write outside your home folder, touch credentials, change your shell's startup files, or ask to run a command outside Claude Code's sandbox (its card says **Runs outside the sandbox**).
 
-The helper and the master cannot change these settings.
+The helper and the master cannot change these settings. Before you leave a session for long: [Leave a session to work alone](../sessions/leave-a-session-to-work-alone.md).

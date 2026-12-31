@@ -3,10 +3,12 @@
 // changed them for the owner's `todoExpiryDays`, and purged once closed for the trash's
 // retention. The hooks read what changed for a session from here too.
 import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, or } from 'drizzle-orm';
+import { pausedItself } from '../shared/routine-check.ts';
 import { clockText } from '../shared/time-format.ts';
 import type {
   ActionRecord,
   AnswerFixed,
+  AnswerGone,
   HostedState,
   LongCharterPart,
   QuestionRecord,
@@ -39,6 +41,7 @@ import {
   updateRecord,
   versionCounts,
   type WriteOptions,
+  wentOnAt,
 } from './records.ts';
 import { clip } from './redact.ts';
 import { createReminder, dueReminders, timePrefs } from './reminders.ts';
@@ -246,6 +249,17 @@ export function listTodo(db: Db, view: TodoView, now = Date.now()): TodoResponse
     now,
   ).map((item) => ({ ...item, session: { ...item.session, gone: gone.get(item.session.id) } }));
   const all = todoItems(db, records, times, now);
+  // An open question whose session's folder is gone: its answer reaches nobody, which its card says.
+  const lost =
+    view === 'open'
+      ? goneSessions(
+          db,
+          records.filter((r) => r.kind === 'question').map((r) => r.sessionId),
+        )
+      : new Map<string, AnswerGone>();
+  for (const { session, record } of all) {
+    if (record.kind === 'question' && lost.get(session.id) === 'folder') session.gone = 'folder';
+  }
   // An answered question says whether its answer can still be changed.
   const fixedOf = new Map<string, AnswerFixed | null>();
   const listed =
@@ -305,7 +319,7 @@ function routineWaiting(
       ...(r.createdBy === 'session' && r.createdByRef ? { sessionId: r.createdByRef } : {}),
     };
   }
-  if (r.state === 'paused' && r.pausedWhy === 'failures') {
+  if (r.state === 'paused' && pausedItself(r.pausedWhy)) {
     const last = runsOf(db, r.id, 10).find((x) => x.outcome === 'failed' || x.outcome === 'limit');
     return {
       ...of,
@@ -435,14 +449,34 @@ export function leaveAutomation(db: Db, key: string, now = Date.now()): boolean 
 export function todoCounts(db: Db, now = Date.now()): TodoCounts {
   // Those of a session that has moved to another computer are not among the open ones either.
   const elsewhere = notShown(db);
+  // Taken from the open ones that hold a session up, so one it went on without is not among them.
+  const quiet = wentOnIds(db);
   return {
     reminders: dueReminders(db).length,
     automation: automationWaiting(db, now).length,
     improvements: todoImprovements(db).length,
-    later: [...putOffs(db).values()].filter(
-      (off) => off.until !== null && !elsewhere.has(off.sessionId),
+    later: [...putOffs(db)].filter(
+      ([id, off]) => off.until !== null && !elsewhere.has(off.sessionId) && !quiet.has(id),
     ).length,
   };
+}
+
+/** The open questions their sessions went on without. */
+function wentOnIds(db: Db): Set<string> {
+  return new Set(
+    db
+      .select({ id: t.workRecords.id })
+      .from(t.workRecords)
+      .where(
+        and(
+          eq(t.workRecords.kind, 'question'),
+          isNull(t.workRecords.closedAt),
+          isNotNull(wentOnAt),
+        ),
+      )
+      .all()
+      .map((r) => r.id),
+  );
 }
 
 /** Records as To do items, with their sessions; records of sessions the board lacks are left out. */

@@ -89,6 +89,7 @@ import type { HeadingAction } from '@/lib/session-menu';
 import { factTone, type RowWarning, rowFailed } from '@/lib/session-row';
 import { sessionMark } from '@/lib/session-tint';
 import type { SlotRole } from '@/lib/slot';
+import { springs } from '@/lib/spring-open';
 import {
   activeAtOf,
   NEEDS_KEY,
@@ -131,11 +132,15 @@ export interface SessionListActions {
   /** Out of the archive, still asleep. */
   bringBack(session: HostedSession): void;
   keepAwake(session: HostedSession, on: boolean): void;
+  /** Told once to go on when a plan limit that stopped it has reset. */
+  limitCarryOn(session: HostedSession, on: boolean): void;
   /**
    * The session's own switch: its permission prompts accepted by themselves. On asks first;
    * `via` says where it was asked for (the record of who switched it).
    */
   autoAccept(session: HostedSession, on: boolean, via: AutoAcceptVia): void;
+  /** Its prompts declined while the owner is away, or left waiting for them. */
+  declineAway(session: HostedSession, on: boolean): void;
   /** Opens the session on its chat or its terminal (the bar's Chat | Terminal). */
   view(session: HostedSession, view: PaneView): void;
   /** Esc, as the prompt box's Interrupt: stops what Claude is doing. */
@@ -1200,6 +1205,7 @@ function Row({
         data-needs={look.needsYou}
         data-chosen={chosen}
         data-session-row={session.id}
+        {...springs('session', session.id)}
         {...(renaming ? {} : menu.triggers(session))}
         style={cardTint(mark)}
         className={cn(

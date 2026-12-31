@@ -1,7 +1,7 @@
 # Add a command
 
 1. **The command**, `src/cli/<name>.ts`: a `CommandSpec[]` (`src/cli/args.ts`) with `name`, `group`, a one-line `summary`, `details`, `examples`, `options` and `run`. The help is made from it. A command of two words is named so (`'session move'`).
-2. **The table**, `src/cli/commands.ts`: import it, spread it into `COMMANDS`, and put its name into `ORDER` where it belongs in the help. A name missing from `ORDER` sorts to the top.
+2. **The table**, `src/cli/commands.ts`: import it, spread it into `COMMANDS`, and put its name into `ORDER` where it belongs in the help. A name missing from `ORDER` sorts to the top (`tests/command-order.test.ts` names it).
    - A new group of two-word commands also needs its name in `grouped`, in the same file.
    - A command whose whole output is Vitrine's own words goes into `OWN_WORDS`, which says "computer" for "Mac" on Linux.
 3. **What it prints:** plain text for a person, `--json` for a program. A failure goes through `die(message, code)` (`src/cli/args.ts`): 2, the default, for a wrong command line or a refusal, 1 for what failed.
@@ -14,7 +14,7 @@
 | For | File |
 |---|---|
 | People | `guide/commands/commands-for-you.md` or `session-commands.md`, and the feature's own guide page |
-| Everyone | the README's section of the feature |
+| Everyone who reads the README | only a new area: its row in the README's table of the guide |
 | Sessions | the skill it belongs to in `skills/`; `instructions.md` only when every session must know it |
 | Developers | the feature's page in `docs/` |
 

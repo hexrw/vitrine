@@ -62,6 +62,7 @@ const ROWS: readonly (readonly [what: string, levels: string, requests: readonly
       'POST /api/routines/x/skip-next',
     ],
   ],
+  ['trying a routine’s check', '', ['POST /api/routines/try-check']],
   ['the vault', '', ['GET /api/vault', 'POST /api/vault/unlock', 'POST /api/vault/agent/get']],
   [
     'logins and tokens',

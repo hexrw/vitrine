@@ -1,6 +1,7 @@
 // The Sessions page's home pane (features/terminal/home-pane.tsx), as plain logic: what needs the
 // owner in To do's order, a line each, the since-mark (the server's, lib/read-marks.ts) and the row
 // of pictures and videos made after it (docs/web.md, "The home pane").
+import { waitsOnOwner } from '@shared/late-answer';
 import type {
   Day,
   HostedSession,
@@ -54,7 +55,7 @@ export type NeedsCard =
 /**
  * What needs the owner, in To do's order: Claude Code's own dialogs (a question, a held
  * permission), what sessions ask the desktop app to do (`system`), then the open action items and
- * questions as To do lists them (`filterTodo`).
+ * questions as To do lists them (`filterTodo`), without those their sessions went on without.
  */
 export function needsCards(
   todo: Pick<TodoResponse, 'items' | 'dialogs'> | undefined,
@@ -73,9 +74,9 @@ export function needsCards(
         ask,
       }),
     ),
-    ...filterTodo(todo.items, 'all').map(
-      (item): NeedsCard => ({ kind: 'item', key: item.record.id, item }),
-    ),
+    ...filterTodo(todo.items, 'all')
+      .filter((item) => waitsOnOwner(item.record))
+      .map((item): NeedsCard => ({ kind: 'item', key: item.record.id, item })),
   ];
 }
 

@@ -113,7 +113,10 @@ describe('vitrine question', () => {
       [['Which?', '--attach', join(cli.home, 'outside.png')], /outside the session's folder/],
       [['Which?', '--attach', '#999999'], /no item #999999/],
       [['Which?', '--wait', '101'], /--wait takes 1 to 100 seconds/],
-      [['Which?', '--detail', '-', '--diagram', '-'], /only one of --detail and --diagram/],
+      [
+        ['Which?', '--detail', '-', '--diagram', '-'],
+        /only one of --detail, --diagram and --remember/,
+      ],
     ];
     for (const [args, message] of cases) {
       const ran = await run(args);
@@ -148,5 +151,60 @@ describe('vitrine question', () => {
         'default or end your turn; the answer will arrive as a prompt.',
     );
     expect(q?.waitingUntil).toBeNull();
+  });
+
+  test('notes for a late answer, and going on without one, on its own question alone', async () => {
+    const asked = await run(
+      ['Which icon?', '--default', 'the leaf', '--remember', '-'],
+      'Icon.tsx',
+    );
+    expect(asked.code).toBe(0);
+    const own = () => questions().find((r) => r.text === 'Which icon?');
+    const ref = `q${own()?.position}`;
+    expect(own()?.remember?.text).toBe('Icon.tsx');
+    expect((await run([ref, 'remember', 'Icon.tsx, branch icons'])).out).toContain(
+      `noted for ${ref} question`,
+    );
+    expect(own()?.remember?.text).toBe('Icon.tsx, branch icons');
+    expect((await run([ref, 'went-on', 'Took the leaf'])).out).toContain(
+      'still open for the owner',
+    );
+    expect(own()).toMatchObject({ state: 'open', wentOn: { text: 'Took the leaf' } });
+    // Read back in full by its short name.
+    const shown = (await cli.run(['action', ref], { cwd: FOLDER })).out;
+    expect(shown).toContain('your note for a late answer:\nIcon.tsx, branch icons');
+    expect(shown).toContain('went on with:\nTook the leaf');
+
+    const before = questions().length;
+    const refused: [string[], string][] = [
+      [[ref, 'remember', 'x'.repeat(1501)], 'remember: at most 1500 characters (this is 1501)'],
+      [[ref, 'remember'], `say what: vitrine question ${ref} remember`],
+      [[ref, 'later', 'x'], `${ref} takes remember "..." or went-on "...", not later`],
+      [[ref], `${ref} is the name of a question`],
+      [['Which', 'icon', 'now?'], 'give the question as one quoted argument'],
+      [['q99', 'remember', 'x'], 'no record q99 in this session'],
+    ];
+    for (const [args, said] of refused) {
+      const ran = await run(args);
+      expect([args[1], ran.code]).toEqual([args[1], 2]);
+      expect(ran.err).toContain(said);
+    }
+    expect(questions().length).toBe(before);
+    expect(own()?.remember?.text).toBe('Icon.tsx, branch icons');
+  });
+
+  test('another session’s question takes no note, by its record id or its session’s', async () => {
+    const id = questions()[0]?.id ?? '';
+    const other = { env: { CLAUDE_CODE_SESSION_ID: 'question-cli-other' }, cwd: FOLDER };
+    for (const act of ['remember', 'went-on']) {
+      const byId = await cli.run(['question', id, act, 'x'], other);
+      expect([act, byId.code]).toEqual([act, 2]);
+      expect(byId.err).toContain('in this session');
+      const named = await cli.run(['question', 'q1', act, 'x', '--session', SID], other);
+      expect([act, named.code]).toEqual([act, 2]);
+      expect(named.err).toContain('is about that session alone');
+    }
+    expect(questions()[0]).not.toHaveProperty('remember');
+    expect(questions()[0]).not.toHaveProperty('wentOn');
   });
 });

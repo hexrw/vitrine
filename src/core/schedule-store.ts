@@ -3,7 +3,19 @@
 // command writes its row itself, as `vitrine notify` does), by the server's clock
 // (src/server/scheduler.ts) and by the prompt hook; every change of state goes through one
 // conditional update, so a tick and a hook never both deliver a note.
-import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, notInArray } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  notInArray,
+} from 'drizzle-orm';
 import type { WakeForecast, WakeUpView } from '../shared/types.ts';
 import { DEFAULT_LIFETIME } from './cache.ts';
 import { atomic, type Db, newId } from './db.ts';
@@ -21,6 +33,7 @@ import {
   warmCost,
 } from './schedule.ts';
 import * as t from './schema.ts';
+import { readWait, type WakeWait, waitView } from './wake-when.ts';
 
 export type ScheduleRow = typeof t.schedules.$inferSelect;
 export type RunRow = typeof t.scheduleRuns.$inferSelect;
@@ -54,8 +67,13 @@ export function wakePayload(row: Pick<ScheduleRow, 'payload'>): WakePayload {
   const p = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
   const str = (v: unknown) => (typeof v === 'string' ? v : null);
+  const limit =
+    p.limit && typeof p.limit === 'object' ? (p.limit as Record<string, unknown>) : null;
+  const start =
+    p.start && typeof p.start === 'object' ? (p.start as Record<string, unknown>) : null;
+  const cwd = str(start?.cwd);
   return {
-    as: isWakeAs(p.as) ? p.as : 'same',
+    as: isWakeAs(p.as) ? p.as : start && cwd ? 'start' : 'same',
     by: p.by === 'session' ? 'session' : 'rule',
     sleeps: p.sleeps === true,
     slept: num(p.slept),
@@ -65,6 +83,22 @@ export function wakePayload(row: Pick<ScheduleRow, 'payload'>): WakePayload {
     tokens: num(p.tokens),
     lifetimeMs: num(p.lifetimeMs),
     model: str(p.model),
+    ...(limit && str(limit.key) !== null
+      ? { limit: { key: str(limit.key) ?? '', at: num(limit.at) ?? 0, window: str(limit.window) } }
+      : {}),
+    ...(start && cwd
+      ? {
+          start: {
+            cwd,
+            title: str(start.title),
+            prompt: str(start.prompt),
+            resume: str(start.resume),
+            model: str(start.model),
+            backing: start.backing === 'chat' ? ('chat' as const) : ('terminal' as const),
+          },
+        }
+      : {}),
+    ...(p.heldUntil === undefined ? {} : { heldUntil: num(p.heldUntil) }),
   };
 }
 
@@ -78,6 +112,8 @@ export interface NewWake {
   note: string;
   chain: number;
   payload: WakePayload | null;
+  /** What it waits for in place of a time; `at` is then its last moment. */
+  wait?: WakeWait | null;
   createdVia?: 'command' | 'page' | 'api';
 }
 
@@ -102,7 +138,7 @@ export function createWake(db: Db, w: NewWake, now = Date.now()): ScheduleRow {
     lateMs: WAKE_LATE_MS,
     note: cleanNote(w.note),
     chain: w.chain,
-    condition: null,
+    condition: w.wait ? JSON.stringify(w.wait) : null,
     machine: '',
     createdBy: 'session',
     createdByRef: w.sessionId,
@@ -126,6 +162,25 @@ export function setPayload(db: Db, id: string, payload: WakePayload, now = Date.
     .set({ payload: JSON.stringify(payload), updatedAt: now })
     .where(eq(t.schedules.id, id))
     .run();
+}
+
+/**
+ * Keeps what a wait has seen, while its wake-up is still pending: false once it was cancelled or
+ * delivered. One that happened (or never can) is due now; one whose last moment passed stays due then.
+ */
+export function saveWait(db: Db, id: string, wait: WakeWait, now = Date.now()): boolean {
+  const { result } = wait;
+  const due = result && result.how !== 'time' ? result.at : null;
+  const saved = db
+    .update(t.schedules)
+    .set({
+      condition: JSON.stringify(wait),
+      updatedAt: now,
+      ...(due === null ? {} : { nextAt: due, rule: String(due) }),
+    })
+    .where(and(eq(t.schedules.id, id), eq(t.schedules.state, 'active')))
+    .run();
+  return saved.changes > 0;
 }
 
 /** A hosted session's wake-ups that are pending, due or held, soonest first. */
@@ -507,11 +562,23 @@ export function gapAround(db: Db, at: number): Gap | null {
     : null;
 }
 
+/** Whether the clock stopped at any time after `at`. */
+export const gapSince = (db: Db, at: number): boolean =>
+  !!db.select({ id: t.clockGaps.id }).from(t.clockGaps).where(gt(t.clockGaps.toAt, at)).get();
+
 // ------------------------------------------------------------------ views
 
-/** An open entry as the pages show it (the forecast is the server's). */
-export function wakeView(row: ScheduleRow): WakeUpView {
+/**
+ * An open entry as the pages show it (the forecast is the server's). `title`: names the session one
+ * waits for, where the owner reads it; the session that waits is told no title.
+ */
+export function wakeView(
+  row: ScheduleRow,
+  title: (hostedId: string) => string | null = () => null,
+): WakeUpView {
   const p = wakePayload(row);
+  const wait = readWait(row);
+  const other = wait?.on.kind === 'session' ? title(wait.on.id) : null;
   return {
     id: row.id,
     at: row.nextAt ?? Number(row.rule),
@@ -524,6 +591,9 @@ export function wakeView(row: ScheduleRow): WakeUpView {
     setAt: row.createdAt,
     setBy: row.createdBy,
     sleeps: p.sleeps,
+    ...(p.limit ? { limit: { stoppedAt: p.limit.at, window: p.limit.window } } : {}),
+    ...(row.why === 'plan-share' ? { heldUntil: p.heldUntil ?? null } : {}),
+    ...(wait ? { waits: waitView(wait, other) } : {}),
   };
 }
 
@@ -553,7 +623,7 @@ export function wakeForecast(
   },
 ): WakeForecast | null {
   const p = wakePayload(row);
-  if (p.as === 'fresh') return { tokens: 0, warm: false, usd: 0 };
+  if (p.as === 'fresh' || p.as === 'start') return { tokens: 0, warm: false, usd: 0 };
   const at = row.nextAt ?? Number(row.rule);
   const tokens = s.context?.tokens ?? null;
   // A branch reads the session's living cache whether the session itself sleeps or not.

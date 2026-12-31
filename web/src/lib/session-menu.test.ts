@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import type { HostedAutoAccept, HostedSession, LongWord, Session } from '@shared/types';
+import type { HostedAutoAccept, HostedSession, LongWord, Session, WakeUpView } from '@shared/types';
 import { grouped, keyHint, MENU_GROUPS, type MenuEntry } from './row-menu';
 import type { GroupChoices } from './session-groups';
 import {
@@ -253,6 +253,16 @@ describe('a row’s menu, by state', () => {
     expect(entry(menu, 'cancelWakeUp')?.name).toBe('Cancel the wake-up');
     const busy = sessionMenu(hosted({ status: 'busy', wakeUps: [wakeUp] }), ctx());
     expect(entry(busy, 'wakeUpNow')?.disabled).toBe('it is working');
+    // One that waits for something has no time to name.
+    const waits = { for: 'run 77 to end', result: null } as WakeUpView['waits'];
+    const waiting = sessionMenu(
+      hosted({ wakeUps: [{ ...wakeUp, waits }] as WakeUpView[] }),
+      ctx({ now: at - 3_600_000 }),
+    );
+    expect(entry(waiting, 'cancelWakeUp')).toMatchObject({
+      label: 'Cancel what it waits for',
+      name: 'Cancel the wake-up',
+    });
     // One in a branch interrupts nothing.
     const branch = { ...wakeUp, as: 'branch' };
     const both = sessionMenu(hosted({ status: 'busy', wakeUps: [branch] }), ctx());
@@ -557,6 +567,15 @@ describe('the chat view’s entries', () => {
     expect(entry(sessionMenu(hosted(), ctx()), 'autoAccept')).toBeUndefined();
     const archived = hosted({ state: 'sleeping', status: null, archivedAt: 5, autoAccept: auto() });
     expect(entry(sessionMenu(archived, ctx()), 'autoAccept')).toBeUndefined();
+  });
+
+  test('declining its prompts while the owner is away: a switch, there while the setting is on', () => {
+    const of = (declinedWhenAway: boolean | null | undefined, away = false) =>
+      entry(sessionMenu(hosted({ declinedWhenAway }), ctx({ away })), 'declineAway');
+    expect([of(undefined), of(null)]).toEqual([undefined, undefined]);
+    expect(of(true)).toMatchObject({ checked: true, disabled: null, group: 'state' });
+    expect(of(false)?.checked).toBe(false);
+    expect(of(true, true)?.disabled).toBeTruthy();
   });
 
   test('the bar’s menu has them too', () => {

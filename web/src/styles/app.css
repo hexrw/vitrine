@@ -679,6 +679,30 @@
 }
 
 /*
+ * What a dragged file rests on, about to open (features/spring/spring-host.tsx sets the attribute and
+ * the time): the colour of an open card fills it from the left. With motion reduced it is there at
+ * once, and the wait is as long.
+ */
+[data-spring-wait] {
+  --spring-fill: color-mix(
+    in srgb,
+    var(--session-tint, var(--ring)) var(--session-tint-open),
+    transparent
+  );
+  background-image: linear-gradient(var(--spring-fill), var(--spring-fill));
+  background-repeat: no-repeat;
+  animation: spring-fill var(--spring-ms) linear both;
+}
+@keyframes spring-fill {
+  from {
+    background-size: 0 100%;
+  }
+  to {
+    background-size: 100% 100%;
+  }
+}
+
+/*
  * The page's column (components/page-frame.tsx): its gutter is the header's, so the header's edge,
  * the Sessions and Skills panes' edges and a page's content start on one line; 16 px on a phone.
  */
@@ -1145,8 +1169,8 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
     --icon-ink: var(--muted-foreground);
     box-shadow: inset 0 0 0 1px var(--input);
   }
-  /* On a session's card the letter has the card's colour, which is its own. */
-  [data-session-icon] [data-icon-mark="default"] {
+  /* On a session's card and over its own page the letter has its colour, the same in both. */
+  :is([data-session-icon], [data-change-icon]) [data-icon-mark="default"] {
     --icon-ink: currentColor;
     box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 40%, transparent);
   }
@@ -1464,6 +1488,10 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
 .prose-report .code-block {
   margin-block: 0.7em;
 }
+/* The block has the gap; its code, a `pre` of the prose too, has none of its own. */
+.prose-report .code-block pre {
+  margin-block: 0;
+}
 .code-head {
   display: flex;
   min-height: 1.75rem;
@@ -1749,6 +1777,12 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
   display: none;
 }
 
+/* On a phone the chat's gutter is as narrow as its mark; on the Overview the mark stands off the
+   card's edge. */
+html[data-phone] [data-overview] [data-card-tone="waiting"] {
+  --chat-gutter: 1.75rem;
+}
+
 /* A row the chat's find went to: ringed for a moment in the accent's tint. */
 [data-chat-rows] article[data-flash] {
   box-shadow:
@@ -1961,7 +1995,8 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
 /* A row of a grouped list that belongs to a session or a project (components/group-list.tsx) holds
    what a session's card holds, in the same places. At rest it has no colour but its mark's; hovered,
    and open beside its detail, it takes the colour of what it belongs to by the shares of a session's
-   card, else the grey of one. */
+   card, else the grey of one. The open one is filled and has no ring, as a sidebar's chosen row: it
+   lies in a group that has an edge already. With more contrast asked for it has one. */
 @utility tinted-row {
   --session-share: 0%;
   --radius: 0.5rem;
@@ -1980,8 +2015,9 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
   /* On a phone the detail is a page of its own, so no row of the list is the open one. */
   :where(:root:not([data-phone])) &[data-active="true"] {
     --session-share: var(--session-tint-open);
-    box-shadow: inset 0 0 0 1px
-      color-mix(in srgb, var(--session-tint, var(--icon-slate)) 45%, transparent);
+    @media (prefers-contrast: more) {
+      box-shadow: inset 0 0 0 1px var(--session-edge);
+    }
   }
   &[data-chosen="true"] {
     background-color: color-mix(in srgb, var(--ring) var(--session-tint-open), var(--session-card));

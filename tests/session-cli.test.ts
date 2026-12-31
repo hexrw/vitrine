@@ -22,9 +22,11 @@ import {
   updateHosted,
 } from '../src/core/hosted.ts';
 import { listInbox } from '../src/core/inbox.ts';
+import { limitSwitches } from '../src/core/limit-wake.ts';
 import { recordLink } from '../src/core/session-links.ts';
 import { sendsOf } from '../src/core/session-sends.ts';
 import { readLive } from '../src/core/sessions.ts';
+import { resetSettings, setSettings } from '../src/core/settings.ts';
 import { PROTOCOL, SDK_NO_TERMINAL } from '../src/daemon/protocol.ts';
 import { ticketStartPrompt } from '../src/shared/ticket-start.ts';
 import type { HostedSession, SdkState } from '../src/shared/types.ts';
@@ -207,6 +209,66 @@ describe('vitrine session', () => {
     expect(bad.err).toContain("unknown key 'nosuchkey'");
   });
 
+  test('started by a session while the plan’s share is kept: held, said when, and not from a shell', async () => {
+    const from = await started('planner');
+    const env = {
+      VITRINE_TERMINAL: from.id,
+      CLAUDE_CODE_SESSION_ID: from.claudeSessionId ?? '',
+    };
+    const resetsAt = Date.now() + 3_600_000;
+    const five = {
+      key: 'five_hour',
+      kind: 'five-hour',
+      label: '5-hour',
+      usedPercent: 95,
+      resetsAt,
+    };
+    const limits = { readAt: Date.now(), windows: [five] };
+    const kept = {
+      accounts: [{ key: 'ada@example.com', label: null, limits }],
+      active: 'ada@example.com',
+    };
+    const row = db.sqlite.query(
+      'INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES (?, ?, ?)',
+    );
+    row.run('planLimitsSeen', JSON.stringify(kept), Date.now());
+    try {
+      const before = listHosted(db).length;
+      const held = await vitrine(
+        box,
+        ['session', 'new', folder('coupon'), '-t', 'Coupon', '-p', 'Build it'],
+        { env },
+      );
+      expect(held.code).toBe(3);
+      expect(held.err).toContain(
+        'held, not started yet: 5% of the 5-hour window is left, kept for the owner',
+      );
+      expect(listHosted(db)).toHaveLength(before);
+      const entry = db.sqlite
+        .query("SELECT payload FROM schedules WHERE target_id = ? AND state = 'active'")
+        .get(from.id) as { payload: string };
+      expect(JSON.parse(entry.payload)).toMatchObject({
+        as: 'start',
+        start: { title: 'Coupon', prompt: 'Build it' },
+      });
+      // The owner's own start never waits.
+      await started('by hand');
+    } finally {
+      db.sqlite.query("DELETE FROM settings WHERE key = 'planLimitsSeen'").run();
+      db.sqlite.query('DELETE FROM schedules WHERE target_id = ?').run(from.id);
+    }
+  });
+
+  test('--carry-on is the owner’s: refused inside a session, kept from a shell', async () => {
+    const inside = await vitrine(box, ['session', 'new', folder('inside'), '--carry-on'], {
+      env: { CLAUDE_CODE_SESSION_ID: 'x' },
+    });
+    expect(inside.code).toBe(1);
+    expect(inside.err).toContain('is the owner’s to say');
+    const s = await started('marked', '--carry-on');
+    expect(limitSwitches(db)[s.id]).toBe(true);
+  });
+
   test('sent from inside another session: recorded with the sender, the owner told once; from a shell, not', async () => {
     const from = await started('sender');
     const to = await started('target');
@@ -335,6 +397,15 @@ describe('vitrine session', () => {
     };
     const made = await vitrine(box, ['session', 'new', folder('child'), '-t', 'child'], { env });
     expect(made.code).toBe(0);
+    expect(made.out).toContain('running now: 1 of 3 this session may start');
+    // One more than one starter may have: refused with the count, and nothing is started.
+    setSettings(db, { startedSessionsEach: 1 });
+    const more = await vitrine(box, ['session', 'new', folder('child2')], { env });
+    resetSettings(db, ['startedSessionsEach']);
+    expect([more.code, more.err]).toEqual([
+      2,
+      expect.stringContaining('1 of 1 sessions that this session started run now'),
+    ]);
     const id = /started (\S+)/.exec(made.out)?.[1] ?? '';
     const child = await until(
       async () =>

@@ -8,13 +8,14 @@
 // back. Until then a cancel, or anything that fails, ends the move here for good: what was started
 // is stopped, what was unpacked goes, and nothing that was here before has changed.
 import { existsSync } from 'node:fs';
-import { appendFile, mkdir, rm, stat, statfs, truncate, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, rename, rm, stat, statfs, truncate, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Db } from '../../core/db.ts';
 import { getHosted, liveRecordOf, updateHosted, withSdkStatus } from '../../core/hosted.ts';
 import { unarchive } from '../../core/lifecycle.ts';
 import { claudeWorktree, KEPT } from '../../core/move/conversation.ts';
 import {
+  keptIn,
   PACK_LIST,
   partsOf,
   placeSession,
@@ -556,20 +557,15 @@ export class MoveIn {
       const records = new Set([...own, ...recordsOf(db, row.sessionId).map((r) => r.id)]);
       if (arrival) {
         for (const record of records) await this.#end(record, row.sessionId);
-        if (row.there === 'arrived') {
-          // It ran here for a while: what its page gained is kept beside its conversation.
-          const said = exportRecords(db, row.sessionId, { exact: true });
-          const file = join(moveDir(id), 'before', `${KEPT}records.json`);
-          await mkdir(join(moveDir(id), 'before'), { recursive: true, mode: 0o700 });
-          await writeFile(file, JSON.stringify(said), { mode: 0o600 });
-          kept.push(file);
-        }
+        if (row.there === 'arrived') await this.#keepRecords(id, row.sessionId);
         // The daemon lets go of what it holds of it, its screen and its terminal; a record that was
         // here before stays its own.
         for (const record of arrival.records.before === null ? records : []) {
           await this.#call('remove', { id: record }).catch(() => {});
         }
-        kept.push(...(await this.#takeOut(id)));
+        const taken = await this.#takeOut(id);
+        // With what an undo before this one had kept when it was cut off.
+        kept.push(...new Set([...(await keptIn(moveDir(id))), ...taken]));
       }
       // The parts go; what is nowhere else stays, by its name (isKept).
       await tidySession(moveDir(id), arrival);
@@ -584,6 +580,21 @@ export class MoveIn {
     }
     this.#notes.delete(id);
     this.#tell(id);
+  }
+
+  /**
+   * It ran here for a while: what its page gained is kept beside its conversation. Written once and
+   * whole: after an undo that was cut off, the store has it no more, or has what was here before.
+   */
+  async #keepRecords(id: string, sessionId: string): Promise<void> {
+    const aside = join(moveDir(id), 'before');
+    const file = join(aside, `${KEPT}records.json`);
+    if (existsSync(file)) return;
+    const said = exportRecords(this.#db, sessionId, { exact: true });
+    await mkdir(aside, { recursive: true, mode: 0o700 });
+    const part = join(aside, 'records-kept.part');
+    await writeFile(part, JSON.stringify(said), { mode: 0o600 });
+    await rename(part, file);
   }
 
   /** Stops a session that was started here, and waits until its process has gone. */

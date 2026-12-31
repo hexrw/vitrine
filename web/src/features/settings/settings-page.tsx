@@ -54,7 +54,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { InboxKindsEditor } from '@/features/inbox/inbox-kinds-editor';
-import { MutedSessions } from '@/features/inbox/muted-sessions';
+import { LeftWaiting, MutedSessions } from '@/features/inbox/muted-sessions';
 import { useRightAwaySwitch } from '@/features/master/right-away-switch';
 import { useOfferActions } from '@/features/palette/page-actions';
 import { isPairedDevice, macOnlyHere, onlyOnMac } from '@/features/remote/caller';
@@ -119,6 +119,7 @@ import { type Choice, ChoiceSelect, NumberField, Segmented, TextField } from './
 import { DesktopNoticesLine } from './desktop-notices';
 import { focusGroup, GroupIndex, GroupList, jumpToGroup, showMatch } from './group-index';
 import { HERDR_WORDS, HerdrImportRow, useHerdrInstalled } from './herdr-row';
+import { NeverRunEditor } from './never-run-editor';
 import { BROWSER_NOTIFICATIONS_WORDS, BrowserNotificationsRow } from './notifications-section';
 import { AppearancePreview, TerminalPreview } from './previews';
 import { PROVIDERS_TITLE, PROVIDERS_WORDS, ProvidersSection } from './providers-section';
@@ -1588,6 +1589,29 @@ function Groups({
         ctx={ctx}
         id="permissions"
         rows={{
+          declineExcept: (
+            <Setting ctx={ctx} setting="declineExcept">
+              {() => (
+                <LeftWaiting
+                  ids={settings.declineExcept ?? []}
+                  onChange={(next, title) =>
+                    ctx.save({ declineExcept: next }, SETTINGS.wordRemoved(title))
+                  }
+                />
+              )}
+            </Setting>
+          ),
+          neverRun: (
+            <Setting ctx={ctx} setting="neverRun">
+              {(id) => (
+                <NeverRunEditor
+                  id={id}
+                  lines={settings.neverRun ?? []}
+                  onSave={(next) => ctx.save({ neverRun: next }, SETTINGS.neverRun.saved)}
+                />
+              )}
+            </Setting>
+          ),
           autoAcceptNever: (
             <>
               <Row

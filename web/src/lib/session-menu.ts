@@ -34,7 +34,7 @@ import { type ChosenControls, sdkControls } from './sdk-controls';
 import { continueEntry, type SessionCan, sessionCan } from './session-can';
 import type { GroupChoices } from './session-groups';
 import { noTerminal, paneOf, removeWords } from './session-kind';
-import { nextWakeUp, whenWords } from './wake-ups';
+import { nextWakeUp, wakeUpActs } from './wake-ups';
 
 /** Long-living or a normal session again (docs/long-living.md). */
 export type LongAction = 'makeLong' | 'backToNormal' | 'pauseLong' | 'goOnLong';
@@ -68,7 +68,9 @@ export type SessionAction =
   | 'remind'
   | 'makeRoutine'
   | 'keepAwake'
+  | 'limitCarryOn'
   | 'autoAccept'
+  | 'declineAway'
   | LongAction
   | 'setMode'
   | 'setModel'
@@ -270,7 +272,18 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
           group: 'state',
           checked: s.keepAwake === true,
         },
+    // An older server has no such switch.
+    archived || s.limitCarryOn === undefined
+      ? null
+      : {
+          id: 'limitCarryOn',
+          label: WAKE_UP.carryOnSwitch,
+          group: 'state',
+          note: WAKE_UP.carryOnSwitchAbout,
+          checked: s.limitCarryOn,
+        },
     archived ? null : autoAcceptEntry(s, ctx.away === true),
+    archived ? null : declineAwayEntry(s, ctx.away === true),
     // Undefined from a server that does not know them.
     archived || s.long === undefined ? null : longEntry(s.long !== null, ctx.away === true),
     archived ? null : longPauseEntry(s.long?.state),
@@ -524,6 +537,21 @@ const longEntry = (long: boolean, away: boolean): MenuEntry<LongAction> =>
     : { id: 'makeLong', label: LONG.make, group: 'state', disabled: away ? ONLY_ON_MAC : null };
 
 /**
+ * "Decline prompts while I am away" for this session: a switch while the setting is on, and nothing
+ * while it is off, since a session cannot be the only one.
+ */
+function declineAwayEntry(s: HostedSession, away: boolean): MenuEntry<SessionAction> | null {
+  if (typeof s.declinedWhenAway !== 'boolean') return null;
+  return {
+    id: 'declineAway',
+    label: AUTO.declineLabel,
+    group: 'state',
+    checked: s.declinedWhenAway,
+    disabled: away ? ONLY_ON_MAC : null,
+  };
+}
+
+/**
  * Pause, or Go on once it is paused or stopped, from a phone too. None before the server's clock
  * first looked at the session, nor from a server without one.
  */
@@ -559,13 +587,15 @@ function wakeUpEntries(s: HostedSession, ctx: SessionMenuContext): MenuEntry<Ses
   const running = s.state === 'running';
   const busy = running && s.status === 'busy';
   const waits = running && s.status === 'waiting';
-  const branch = w.as === 'branch';
+  // Neither touches the session itself, whatever it does now.
+  const branch = w.as === 'branch' || w.as === 'start';
+  const acts = wakeUpActs(w, ctx.now ?? Date.now());
   return [
     {
       id: 'wakeUpNow',
-      label: WAKE_UP.wakeNow,
+      label: acts.now,
       group: 'state',
-      note: branch ? WAKE_UP.wakeBranchNote : WAKE_UP.wakeNowNote,
+      note: acts.note,
       disabled: !ctx.daemon
         ? ROW_MENU.noDaemon
         : branch
@@ -580,7 +610,7 @@ function wakeUpEntries(s: HostedSession, ctx: SessionMenuContext): MenuEntry<Ses
     },
     {
       id: 'cancelWakeUp',
-      label: WAKE_UP.cancel(whenWords(w.at, ctx.now ?? Date.now())),
+      label: acts.cancel,
       name: WAKE_UP.cancelName,
       group: 'state',
     },

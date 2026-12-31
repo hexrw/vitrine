@@ -73,7 +73,7 @@ describe('how a run ended', () => {
       action('Notify', 'dbus'),
       ...['1', '2', '3', '4', '5'].map((n) => action(`Say ${n}`)),
     ];
-    const names = (query: string) => listed({ actions, kinds: MAC }, query).map((a) => a.name);
+    const names = (query: string) => listed({ actions, kinds: [...MAC] }, query).map((a) => a.name);
     expect(names(' ')).toEqual(['Show a folder', 'Say 1', 'Say 2', 'Say 3', 'Say 4']);
     expect(names('finder SHOW')).toEqual(['Show a folder']);
     expect(names('say')).toHaveLength(5);

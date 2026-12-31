@@ -69,6 +69,8 @@ export const CHAT = {
   you: 'You',
   /** A prompt Vitrine typed for the session's own wake-up (docs/scheduling.md), not the owner's. */
   wakeUp: (asked: string, due: string) => `Its own wake-up, asked for at ${asked}, due ${due}`,
+  /** One Vitrine made after a plan limit stopped the session, neither its own nor the owner's. */
+  limitCarryOn: (at: string) => `Vitrine, after the plan limit that stopped it at ${at} reset`,
   /** A prompt Vitrine typed after the Mac slept mid-response (docs/scheduling.md), not the owner's. */
   carryOn: (at: string) => `Vitrine, after the Mac slept mid-response at ${at}`,
   /** A prompt a session sent by command (docs/sessions.md), not the owner's; its title follows. */
@@ -302,6 +304,16 @@ export const BOX = {
     againFor: (name: string) => `Try again: ${name}`,
     tooBig: 'Larger than 10 MB',
     drop: 'Drop to attach',
+    /** At the box while a file is dragged over the window: whose message it goes into. */
+    dropTo: (title: string) => `Drop to attach to ${title}`,
+    /** A file let go on a session's card, which stays closed. */
+    attachingTo: (title: string) => `Attaching to ${title}…`,
+    attachedTo: (title: string) => `Attached to ${title}`,
+    notAttachedTo: (title: string) => `Not attached to ${title}`,
+    notUndone: (title: string) => `Still attached to ${title}`,
+    /** Undo, once the message went or was changed. */
+    goneFrom: (title: string) => `No longer in the message to ${title}`,
+    refused: 'The server did not keep it',
     /** What the desktop app made of files dropped on the box, and the button that changes it. */
     droppedPath: (n: number) => (n === 1 ? 'Added as its path' : `Added as ${n} paths`),
     droppedCopy: (n: number) => (n === 1 ? 'Attached as a copy' : `Attached as ${n} copies`),
@@ -452,6 +464,14 @@ export const MODE_WORDS: Record<string, string> = {
   plan: 'plan mode',
   dontAsk: 'only what is allowed',
   bypassPermissions: 'bypass permissions',
+};
+/** The same in one word, where a narrow message box has no room for all of them. */
+export const MODE_SHORT: Record<string, string> = {
+  acceptEdits: 'edits',
+  auto: 'auto',
+  plan: 'plan',
+  dontAsk: 'allowed',
+  bypassPermissions: 'bypass',
 };
 
 /** What a tool asks to do, as the card's first line. */

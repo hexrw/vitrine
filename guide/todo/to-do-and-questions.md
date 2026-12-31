@@ -3,7 +3,7 @@ title: To do and questions
 summary: Everything sessions wait on you for, in one list: questions to answer, action items to do, dialogs and reminders.
 section: To do and the Inbox
 order: 510
-keywords: [to do, todo, keyboard, shortcuts, questions, answer question, action items, tasks for me, waiting on me, what needs me, needs you, drafts, reminder due, open items]
+keywords: [late answer, answer later, went on, to do, todo, keyboard, shortcuts, questions, answer question, action items, tasks for me, waiting on me, what needs me, needs you, drafts, reminder due, open items]
 ---
 
 The **To do** page (G I, the count beside it in the sidebar) lists everything that waits on you, so a count of nothing means nothing waits: a line each at the left, and the whole of the current one at the right, with its answer box and its buttons. In a narrow window it opens under its line; on a phone a press opens it as a page of its own, with Back at the top.
@@ -18,6 +18,7 @@ At the top of the page: **Find in this list** (/), **Filters** (F), which keeps 
 - **Asks to open something here**: a page, its folder or a file a session wants on your screen, with **Allow once**, **Allow in this session**, **Allow in this project** and **Don’t allow** ([Let a session open something for you](../start/the-desktop-app.md)). Answer it at the computer.
 - **Routines and wake-ups**: a routine a session proposed (**Accept** or **Decline**, with its whole prompt, folder and times shown first), one that paused itself after failures (**Resume**), a run that was missed (**Run now** or **Leave it**), and a session's wake-up that was held back (**Wake now** or **Cancel**).
 - **Questions** a session asked you, with its suggested answers.
+- **Answer when you can: the session went on**: questions a session did not wait for, with what it went on with. They stay open and can be answered, and are not in the count.
 - **Action items**: things to do outside the conversation, such as **Post a comment**, **Send a message**, **Review or approve**, **Provide something** or something **By hand**. Each shows the exact text to use with a copy button, where it goes as a link, its session and its age.
 - Reminders that came due ([Reminders](../scheduling/reminders.md)).
 - Sessions reported done that you have not checked: **Waiting for your check**, under the items, with **Look at the checks**.
@@ -33,6 +34,14 @@ At the top of the page: **Find in this list** (/), **Filters** (F), which keeps 
 When the question says what the session does meanwhile, **Go with its default** beside those words agrees to it in one press. It goes at once while the session's cache is warm, else with your next prompt; it never wakes a session. With several questions selected, **Go with their defaults** lists each question and its default before you agree.
 
 An answer kept for the next prompt shows on To do under the items, on the session's page and in its bar, with **Send now**, **Edit** and **Withdraw**; the session's row counts them. An answer you have begun is kept while you look at another line.
+
+## Answer after a long time
+
+Answer whenever you like. A session that asked hours ago may have been compacted, may have slept or may have gone on with its default, so an answer that comes late brings it what it needs to remember: the whole question with its options, what the session noted for itself, and what it did since. It compares your answer with that, says what changing now costs, and then follows your answer.
+
+Before you answer, a line under the question says how it stands: "Asked 6 h ago; the session went on with: …; it was compacted since and gets your answer with its own notes". **What the session noted for itself** opens its note. When the folder of a session is gone, the box says that your answer is kept on its card and nobody is told.
+
+An answer counts as late after **An answer is late after** (`answerLateAfterMinutes`, 30 minutes), and always after a compaction, a sleep, or once the session went on.
 
 ## Change an answer you gave
 
@@ -54,7 +63,7 @@ Open items expire after **Expire open items after** (`todoExpiryDays`, 30 days) 
 
 ## Check finished work
 
-A session's page opens with its **Verified** block: what was checked and how. Press **Looks right**, or **Not right** with a note; the session hears it at its next prompt. When you told a session in the chat that you checked its work, the block says "The session says you checked it: looks right" with its words, and the card "Reported as checked by you". It counts as your check, and the session stops waiting for one, once you press **Confirm** there. **That is not what I said** takes the report back and tells the session.
+On a session's **Overview**, open **Verified** in the index: what was checked and how. Press **Looks right**, or **Not right** with a note; the session hears it at its next prompt. When you told a session in the chat that you checked its work, the block says "The session says you checked it: looks right" with its words, and the card "Reported as checked by you". It counts as your check, and the session stops waiting for one, once you press **Confirm** there. **That is not what I said** takes the report back and tells the session.
 
 ## Put something off
 

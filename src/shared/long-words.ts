@@ -38,6 +38,8 @@ export const KEEP_WORDS: Readonly<Record<KeepWhy, string>> = {
   spacing: 'it was asked to go on less than 10 minutes ago',
   'day-nudges': 'it went on by itself as often as it may in a day',
   time: 'every step left waits for a time',
+  load: 'this machine is under load',
+  'plan-share': 'what is left of your plan’s limits is kept for you',
   'nothing-left': 'nothing is left to do',
 };
 
@@ -46,7 +48,6 @@ export const STOP_WORDS: Readonly<Record<StopWhy, string>> = {
   budget: 'today’s budget is used',
   'budget-all': 'today’s budget of all long-living sessions is used',
   week: 'your plan’s week runs ahead of its pace',
-  'five-hour': 'the rest of the 5-hour window is left to you',
   'no-progress': 'nothing came of its last turns',
   failure: 'the same command keeps failing',
   login: 'Claude Code is not logged in',

@@ -305,6 +305,12 @@ export const ACCEPTED = {
   } as Record<string, string>,
 } as const;
 
+/** What Vitrine refused it by itself (docs/chat.md). */
+export const REFUSED = {
+  title: { 'never-run': 'Refused: never run', away: 'Declined while you were away' },
+  line: (line: string) => `on your list as “${line}”`,
+} as const;
+
 /** What a session sent to this one by command (docs/sessions.md, "Sent by command"). */
 export const SENT = {
   self: 'This session itself',

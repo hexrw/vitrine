@@ -186,6 +186,9 @@ async function runSessionCard(ctx: MasterContext, args: { id: string }) {
       question: r.id,
       text: line(r.text, ITEM_CHARS),
       since: r.createdAt,
+      ...(r.kind === 'question' && r.wentOn
+        ? { sessionWentOnWith: line(r.wentOn.text, ITEM_CHARS) }
+        : {}),
     })),
     openActionItems: shown(actions, (r) => ({
       text: line(r.text, ITEM_CHARS),
@@ -312,6 +315,8 @@ async function runWaitingOnMe(ctx: MasterContext) {
       question: i.record.id,
       card: 'answer_question',
       asks: clip(redact(i.record.text.trim()), ASKS_CHARS),
+      // It holds nothing up: the session went on without the answer.
+      ...(i.record.wentOn ? { sessionWentOnWith: line(i.record.wentOn.text, ITEM_CHARS) } : {}),
       since: i.record.createdAt,
     });
   }

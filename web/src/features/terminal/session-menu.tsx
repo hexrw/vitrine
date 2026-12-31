@@ -55,6 +55,7 @@ import {
   Shapes,
   ShieldCheck,
   ShieldQuestion,
+  ShieldX,
   Smartphone,
   Split,
   Square,
@@ -62,6 +63,7 @@ import {
   SquareCheck,
   SquareTerminal,
   TextQuote,
+  TimerReset,
   Trash2,
   Undo2,
 } from 'lucide-react';
@@ -145,7 +147,9 @@ export const SESSION_ICONS: Partial<Record<DrawnAction, LucideIcon>> = {
   cancelSelf: Undo2,
   carryOn: MoonStar,
   keepAwake: Coffee,
+  limitCarryOn: TimerReset,
   autoAccept: ShieldCheck,
+  declineAway: ShieldX,
   makeLong: InfinityIcon,
   backToNormal: Undo2,
   pauseLong: Pause,
@@ -304,11 +308,17 @@ export function useSessionRunner(
       case 'keepAwake':
         actions.keepAwake(s, s.keepAwake !== true);
         return;
+      case 'limitCarryOn':
+        actions.limitCarryOn(s, s.limitCarryOn !== true);
+        return;
       case 'autoAccept':
         // While the setting accepts nothing, the way to it: a switch would do nothing.
         if (s.autoAccept?.kinds === 'nothing') {
           void navigate({ to: '/settings', search: { q: settingOf('autoAccept')?.label ?? '' } });
         } else actions.autoAccept(s, s.autoAccept?.switch !== true, via);
+        return;
+      case 'declineAway':
+        actions.declineAway(s, s.declinedWhenAway !== true);
         return;
       case 'setMode':
         if (arg) control(s, 'mode', arg);

@@ -116,6 +116,8 @@ export const RECORD_FIELD = {
   answer: 'Answer',
   options: 'Suggested answers',
   delivery: 'Delivery',
+  remember: 'Noted for itself',
+  wentOn: 'Went on with',
   closedWhy: 'Why it was closed',
 } as const;
 /** Opens a session's checks, from the To do page's "Waiting for your check". */
@@ -188,6 +190,9 @@ export const ANSWER = {
     'This session is archived. Sending now brings it back; an answer for the next prompt waits until you bring it back and prompt it.',
   archivedNext: 'This session is archived: the answer waits until you bring it back and prompt it.',
   archivedSend: 'This session is archived: sending now brings it back.',
+  /** Its folder is gone: the answer goes nowhere, and says so. */
+  keep: 'Keep it on the card',
+  lost: 'The folder the session ran in is gone: your answer is kept on its card, and nobody is told.',
   waiting: (n: number) =>
     `${n} ${n === 1 ? 'answer' : 'answers'} waiting to be sent with the next prompt`,
   waitingShort: (n: number) => `${n} ${n === 1 ? 'answer' : 'answers'} waiting`,
@@ -401,6 +406,8 @@ export const AUTOMATION = {
   effort: 'Effort',
   permissions: 'Permissions',
   reading: 'Reading the whole of it',
+  /** Over a proposed routine's check. */
+  check: 'Runs first, with your rights; it decides whether the session starts',
   notRead: 'The whole of it could not be read, so it cannot be accepted here.',
   failed: (act: string) => `${act} did not work`,
 } as const;
@@ -429,6 +436,28 @@ export const QUESTION_CARD = {
       : 'An attachment is no longer on the session’s page',
   waiting: 'The session is waiting for your answer now',
   left: (clock: string) => `${clock} left`,
+} as const;
+
+/**
+ * A question that has waited (docs/questions.md, "A late answer"): how it stands, in parts that make
+ * one sentence, what its session noted for itself, and To do's place for those a session went on
+ * without.
+ */
+export const LATE = {
+  asked: (when: string) => `Asked ${when}`,
+  session: 'the session',
+  it: 'it',
+  wentOn: (what: string) => `the session went on with: ${what}`,
+  /** `times`: "once", "twice", "3 times". */
+  compacted: (times: string) => `was compacted ${times} since`,
+  and: ' and ',
+  withNotes: 'gets your answer with its own notes',
+  withQuestion: 'gets your answer with the whole question and what it did since',
+  noted: 'What the session noted for itself',
+  notedAbout: 'Only this session gets it back, with an answer that comes late.',
+  /** A line of To do, before what the session went on with. */
+  row: 'Went on with',
+  section: 'Answer when you can: the session went on',
 } as const;
 
 /** To do's entry per reviewer batch with changes waiting for the owner (docs/improvements.md). */

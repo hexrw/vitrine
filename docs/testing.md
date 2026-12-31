@@ -2,7 +2,7 @@
 
 ## The CI jobs
 
-`.github/workflows/ci.yml` runs three jobs on every pull request and every push to `main`, on the self-hosted pool's label `build-pool` (Ubuntu 24.04, Linux arm64). Each job first reads `devDependencies.bun` from `package.json` and sets up that Bun with `oven-sh/setup-bun`, so plain `bun` in CI is the pinned one. In the `server` and `web` jobs each check runs even when an earlier one failed, so one run reports every failure; the `e2e` job stops at its first failing step.
+`.github/workflows/ci.yml` runs three jobs on every pull request and every push to `main`, on GitHub's own machines (`ubuntu-latest`) and on nothing else: a pull request from a fork runs its own code there, so the workflow's token only reads, no job uses a secret, and an action from outside GitHub is named by its commit. Each job first reads `devDependencies.bun` from `package.json` and sets up that Bun with `oven-sh/setup-bun`, so plain `bun` in CI is the pinned one. In the `server` and `web` jobs each check runs even when an earlier one failed, so one run reports every failure; the `e2e` job stops at its first failing step.
 
 | Job | Runs |
 |---|---|
@@ -12,19 +12,11 @@
 
 In CI a failed e2e test runs once more (`retries` in `playwright.config.ts`; none locally). One that passes on its second try is reported as flaky, counted and named at the end of the list reporter's output, and does not fail the job; one that fails twice does. A flaky test in a CI report is a bug to fix like a failure: find its cause and add it, with the fix, to "Known causes of flaky tests" below.
 
-On the pool, the job's image brings ffmpeg and Chromium's system libraries, and Playwright's Chromium shell comes from a cache kept between jobs. On GitHub's machines (`runner.environment == 'github-hosted'`), `playwright install` adds `--with-deps`, and ffmpeg is installed in `server` and `e2e` only (`web` needs none), from apt through a cache of the packages keyed on the runner's system release (`awalsh128/cache-apt-pkgs-action`), so the mirror is asked only when that cache misses. The install has 6 minutes; a try that stalls is cut off and made once more straight from apt, with apt's own retries and a 30 s network timeout. Bump the `-1` in the cache's version to refill it.
+`playwright install` adds Chromium's system libraries (`--with-deps`), and ffmpeg is installed in `server` and `e2e` only (`web` needs none), from apt through a cache of the packages keyed on the runner's system release (`awalsh128/cache-apt-pkgs-action`), so the mirror is asked only when that cache misses. The install has 6 minutes; a try that stalls is cut off and made once more straight from apt, with apt's own retries and a 30 s network timeout. Bump the `-1` in the cache's version to refill it.
 
-CI is the only place the full typecheck and the full suites run. Every job has `runs-on: ${{ vars.CI_RUNNER || 'build-pool' }}`: the repository variable `CI_RUNNER=ubuntu-latest` moves them to GitHub's machines, which bill by the minute, without a commit, and deleting it moves them back. `gh workflow run CI --ref <branch>` also starts a run by hand. `smoke.yml` is the pool's first check, started by hand only. Linux arm64 does not run the macOS paths: `install.sh`, launchd, osascript, macOS `lsof` and `ps`, the Keychain, the macOS binary and the macOS side of tests that branch on `process.platform`. Those stay a check by hand on a Mac before a release. Locally, run the files that cover the change. One check in `tests/bun-pin.test.ts` runs only in CI: the Bun running the tests and `scripts/pinned-bun --version` both report the pin.
+CI is the only place the full typecheck and the full suites run. `gh workflow run CI --ref <branch>` also starts a run by hand. Linux does not run the macOS paths: `install.sh`, launchd, osascript, macOS `lsof` and `ps`, the Keychain, the macOS binary and the macOS side of tests that branch on `process.platform`. Those stay a check by hand on a Mac before a release. Locally, run the files that cover the change. One check in `tests/bun-pin.test.ts` runs only in CI: the Bun running the tests and `scripts/pinned-bun --version` both report the pin.
 
 ## Running one file
-
-A test file that starts a server, a daemon or the command is a heavy run: one at a time, with the heavy slot where it is on ([slot.md](slot.md)). This prints the name of a file that is one, and nothing for a light one:
-
-```sh
-grep -lE "run-cli|sessions-env|serve\(" tests/<name>.test.ts
-```
-
-The slot's hook knows a test run by the word `integration` in its command, so it does not see these: take the slot yourself (`vitrine slot acquire`).
 
 | Kind | Command | Notes |
 |---|---|---|
@@ -37,6 +29,19 @@ The slot's hook knows a test run by the word `integration` in its command, so it
 The tests expect the words of a Mac ("this Mac"), which Vitrine says as "computer" elsewhere ([web.md](web.md#the-word-for-this-computer)); CI sets `VITRINE_COMPUTER_WORD=Mac` for all its jobs. Running them on Linux, set the same variable, for `bun run build:web` before an end-to-end spec too.
 
 The e2e specs end in `.e2e.ts`, not `.spec.ts`, because `bun test tests` would pick up a `.spec.ts` as a Bun test.
+
+### Heavy test files
+
+A test file is heavy when its code, or a helper under `tests/` it takes something from, starts a process or opens a port (`tests/heavy.ts`): half of `tests/`, none of `web/src/lib/`. Such a run needs the heavy slot where that is on ([slot.md](slot.md)), one at a time. Two guards keep it so:
+
+- **`bun test` refuses the file.** `bunfig.toml` loads `tests/heavy-preload.ts` before the first test file. It reads the file and its helpers, and ends the run with what to do when the file is heavy and this session does not hold the slot. A new test file is guarded as soon as it is written. It costs about 20 ms a run. It never refuses in CI (`CI=true`), where Vitrine is not installed, where its slot is off or does not count test runs, or with `VITRINE_SLOT=light`, which is the machine's owner's to set.
+- **The slot's hook takes it for a test run**, so a Claude Code session is given the slot when one is free and its place in the queue when none is, and the reaper knows the hold is in use. The hook reads `.vitrine/heavy-tests.txt` ([slot.md](slot.md#a-repositorys-own-heavy-tests)). After a test file became heavy or light, was added or renamed, write the list again; `tests/heavy-tests.test.ts` fails until it is true:
+
+```sh
+scripts/pinned-bun tests/heavy.ts --write
+```
+
+A hold belongs to a session, so its subagents share it: two of them can still run a heavy file each at the same time. `bunfig.toml` is read from the folder `bun test` runs in, so run it from the repository's root.
 
 ## Where a change gets its test
 
@@ -133,6 +138,7 @@ Who starts a server or a browser counts. A dev server (Vite's proxy in `web/vite
 | `chat.e2e.ts`: the / menu's 300 entries come close to their limit of 250 ms on one run and not on the next, the menu unchanged | The limit timed the machine: the best of five was 91 ms in one CI run and 218 ms in the next | The same page also draws the menu's own markup, with none of the app's code; the limit is 250 ms, or five times that |
 | `wake-ups.e2e.ts`: on a slow machine the session that archives itself can be archived before the test takes it back | Five commands and four clicks had to fit in one turn of 25 s, and each command starts a process | It asks in turns the test ends itself with Interrupt (the fake's `work`); only the last ends by itself |
 | A spec clicks, sees the page change, leaves it (`goto`, `reload`, `close`) or opens another, and what it did is not there | The server looks at who asks before it takes a write ([sessions.md](sessions.md), "What a session is refused"): a page left meanwhile takes the write back. The page draws some changes before the answer, and while a menu or a dialog closes everything behind it has no role, so `toHaveCount(0)` passes at once | Wait for the write's answer (`page.waitForResponse`) before leaving. Seen in app, connections, project-sections, reminders, settings and terminal |
+| A tap soon after a quick swipe or flick clicks nothing: no `mousedown`, no `click` | Chromium starts a fling from any quick swipe, even where `touch-action` lets nothing scroll, and on Linux, Windows and Android the next tap while it runs (about 0.6 s) only stops it. A Mac's Chromium clicks, so it never fails there | A row prevents its `touchmove`s while it follows the finger (`components/row-swipe.tsx`), and `phone.e2e.ts` checks that it does, on any system |
 
 A new cause goes into this table with its fix. Whether the fix belongs in the page or in the spec: [dev/browser-spec.md](dev/browser-spec.md#when-it-fails-now-and-then).
 

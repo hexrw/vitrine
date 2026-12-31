@@ -12,12 +12,20 @@
 // A kind's `patterns` is null while the owner has not edited it: the defaults below apply, and
 // a newer release's defaults reach it. Each pattern is a regular expression matched against one
 // simple command of the shell line, as `normalisations` leaves it (wrappers and `VAR=value`
-// dropped, the program's folder dropped, past wrapper scripts given by path). Nothing here
-// starts a process or opens a database.
+// dropped, the program's folder dropped, past wrapper scripts given by path). A repository can
+// name test files of its own that are heavy (heavy-tests.ts). Nothing here starts a process or
+// opens a database.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import {
+  dropLeading,
+  SHELL,
+  type SimpleCommand,
+  shellRun,
+  simpleCommands,
+} from '../shared/shell-line.ts';
+import { folderAfter, runsHeavyTest } from './heavy-tests.ts';
 import { homeDir } from './paths.ts';
-import { type SimpleCommand, simpleCommands } from './shell-line.ts';
 import { isWrapperScript, runtimeOf } from './wrapper-script.ts';
 
 export const KIND_IDS = ['server', 'e2e', 'tests', 'build', 'install', 'deploy'] as const;
@@ -317,73 +325,8 @@ export const patternsOf = (kind: SlotKind): readonly string[] =>
 
 // ------------------------------------------------------------------- matching
 
-/** Words that run the command after them: `nohup npm run dev` is `npm run dev`. */
-const WRAPPERS = new Set([
-  'nohup',
-  'time',
-  'exec',
-  'env',
-  'command',
-  'sudo',
-  'npx',
-  'bunx',
-  'pnpx',
-  'caffeinate',
-  'nice',
-  'timeout',
-  'gtimeout',
-  'xargs',
-  '--',
-]);
-
 /** The override for one call: `VITRINE_SLOT=light <command>` or `VITRINE_SLOT=heavy <command>`. */
 export const OVERRIDE = 'VITRINE_SLOT';
-
-/** Reserved words the shell reads before a command: `if ./x; then ./y; fi`, `{ ./x; }`, `! ./x`. */
-const RESERVED = new Set(['if', 'then', 'else', 'elif', 'do', 'while', 'until', '!', '{']);
-
-const TIMEOUT_VALUED = ['-s', '--signal', '-k', '--kill-after'];
-
-/** Wrappers' options whose value is the next word: `env -u NAME`, `timeout -s KILL 600`. */
-const VALUED = new Map<string, readonly string[]>([
-  ['env', ['-u', '--unset', '-C', '--chdir', '-P']],
-  ['timeout', TIMEOUT_VALUED],
-  ['gtimeout', TIMEOUT_VALUED],
-  ['nice', ['-n', '--adjustment']],
-  ['time', ['-o', '--output', '-f', '--format']],
-  ['exec', ['-a']],
-  ['caffeinate', ['-t', '-w']],
-  ['xargs', ['-I', '-J', '-L', '-n', '-P', '-R', '-S', '-s', '-E', '-d', '-a']],
-  ['npx', ['-p', '--package', '-w', '--workspace']],
-  ['bunx', ['-p', '--package']],
-  ['pnpx', ['-p', '--package']],
-  [
-    'sudo',
-    ['-u', '--user', '-g', '--group', '-C', '-D', '--chdir', '-p', '--prompt', '-r', '-t', '-U'],
-  ],
-]);
-
-/**
- * Leading `VAR=value` words, reserved words, wrappers (by name or by path: `/usr/bin/env`), their
- * options and those options' values, `timeout 600`'s duration.
- */
-function dropLeading(words: readonly string[]): string[] {
-  let wrapper = '';
-  let i = 0;
-  while (i < words.length) {
-    const first = words[i] ?? '';
-    const name = first.replace(/^.*\//, '');
-    if (/^\w+=/.test(first) || RESERVED.has(first)) i++;
-    else if (WRAPPERS.has(name)) {
-      wrapper = name;
-      i++;
-    } else if (first.startsWith('-')) i += VALUED.get(wrapper)?.includes(first) ? 2 : 1;
-    else if (/^\d+(\.\d+)?[smhd]?$/.test(first) && i + 1 < words.length)
-      i++; // timeout 600 ...
-    else break;
-  }
-  return words.slice(i);
-}
 
 /**
  * Where the command after a wrapper script may start when one of the script's own options takes
@@ -421,53 +364,6 @@ function shape(words: readonly string[]): string {
 
 /** A word the shell expands from a variable the line does not set: its program is unknown. */
 const UNRESOLVED = /\$(\w|\{)/;
-
-const SHELL = /^(?:ba|da|k|z)?sh$/;
-
-interface ShellRun {
-  /** `-n`: the shell reads the commands for their syntax and runs none. */
-  syntaxOnly: boolean;
-  /** Where `-c`'s command text is in the words, or null. */
-  text: number | null;
-  /** Where the script file it runs is (`bash ./setup.sh --yes`), or null. */
-  script: number | null;
-  /** It runs what comes on its input: no script and no `-c`, or `-s`. */
-  input: boolean;
-}
-
-/** How a shell (`sh`, `bash`, `zsh`, `dash`, `ksh`) as `words[0]` runs; null for another program. */
-function shellRun(words: readonly string[]): ShellRun | null {
-  if (!SHELL.test((words[0] ?? '').replace(/^.*\//, ''))) return null;
-  let text = false;
-  let syntaxOnly = false;
-  let input = false;
-  let i = 1;
-  for (; i < words.length; i++) {
-    const word = words[i] ?? '';
-    if (word === '--' || word === '-') {
-      i++;
-      break;
-    }
-    if (word.startsWith('--')) {
-      if (word === '--rcfile' || word === '--init-file') i++; // its file follows
-      continue;
-    }
-    if (!/^[-+]\w/.test(word)) break; // the first operand
-    if (word.startsWith('-')) {
-      text ||= word.includes('c');
-      syntaxOnly ||= word.includes('n');
-      input ||= word.includes('s');
-    }
-    if (/[oO]/.test(word)) i++; // `-o pipefail`: the option's name follows
-  }
-  const operand = i < words.length ? i : null;
-  return {
-    syntaxOnly,
-    text: text ? operand : null,
-    script: text || input ? null : operand,
-    input: !text && (input || operand === null),
-  };
-}
 
 /**
  * The forms one simple command takes for the patterns: the command as it stands, then, while
@@ -543,6 +439,17 @@ function expandVariables(segment: string, vars: Map<string, string>): string | n
   return words.map(put).join(' ');
 }
 
+/** The options that have a program run in another folder. */
+const IN_FOLDER = /^(?:--prefix|-C|--cwd|--dir)(?:=(.*))?$/;
+
+/** The folder a simple command runs in, when an option of its own names one (`--cwd web`). */
+function folderOf(segment: string, dir: string): string | null {
+  const words = segment.split(' ');
+  const at = words.findIndex((word) => IN_FOLDER.test(word));
+  if (at < 0) return dir;
+  return folderAfter(dir, IN_FOLDER.exec(words[at] ?? '')?.[1] ?? words[at + 1] ?? '.');
+}
+
 /** One simple command as the patterns see it first (see `normalisations`). */
 export const normalise = (segment: string): string => normalisations(segment)[0] ?? '';
 
@@ -607,27 +514,36 @@ function nestedLines({ words, input }: SimpleCommand): string[] {
 
 /**
  * Whether a shell command line starts heavy work, and what kind. Reads the line as the shell
- * does (`shell-line.ts`): only a word in a command's place is a program, so a script named as
+ * does (`src/shared/shell-line.ts`): only a word in a command's place is a program, so a script named as
  * another program's argument (`grep -n x install.sh`, `sed -n 1,40p setup.sh`) never counts, and
  * single quotes and quoted here-documents are data. Looks into what a shell is given to run
  * (`nestedLines`), puts in the variables the line sets itself, and checks each simple command.
- * `VITRINE_SLOT=light` anywhere makes the line light, `VITRINE_SLOT=heavy` heavy.
+ * `VITRINE_SLOT=light` anywhere makes the line light, `VITRINE_SLOT=heavy` heavy. `cwd` is the
+ * folder the line starts in: a test file that repository lists as heavy is a test run.
  */
-export function classify(command: string, kinds: readonly Compiled[]): Heavy | null {
+export function classify(
+  command: string,
+  kinds: readonly Compiled[],
+  cwd: string | null = null,
+): Heavy | null {
   if (new RegExp(`(^|\\s)${OVERRIDE}=(light|off|0)(\\s|$)`).test(command)) return null;
   if (new RegExp(`(^|\\s)${OVERRIDE}=(heavy|on|1)(\\s|$)`).test(command)) {
     return { kind: null, phrase: 'a command marked heavy' };
   }
-  return classifyLine(command, kinds, new Map(), 0);
+  return classifyLine(command, kinds, new Map(), cwd, 0);
 }
 
 function classifyLine(
   line: string,
   kinds: readonly Compiled[],
   vars: Map<string, string>,
+  cwd: string | null,
   depth: number,
 ): Heavy | null {
-  for (const form of formsOf(line, vars, depth)) {
+  for (const { form, folder } of formsOf(line, vars, cwd, depth)) {
+    if (folder && kinds.some((kind) => kind.id === 'tests') && runsHeavyTest(form, folder)) {
+      return { kind: 'tests', phrase: KIND_NAMES.tests.phrase };
+    }
     for (const kind of kinds) {
       if (kind.rules.some((rule) => rule.test(form))) {
         return { kind: kind.id, phrase: KIND_NAMES[kind.id].phrase };
@@ -637,19 +553,37 @@ function classifyLine(
   return null;
 }
 
-function* formsOf(line: string, vars: Map<string, string>, depth: number): Generator<string> {
+/** A simple command as the patterns see it, and the folder it runs in, where that is known. */
+interface Form {
+  form: string;
+  folder: string | null;
+}
+
+function* formsOf(
+  line: string,
+  vars: Map<string, string>,
+  cwd: string | null,
+  depth: number,
+): Generator<Form> {
+  let dir = cwd;
   for (const command of simpleCommands(line)) {
     if (depth < 4) {
-      for (const inner of nestedLines(command)) yield* formsOf(inner, vars, depth + 1);
+      for (const inner of nestedLines(command)) yield* formsOf(inner, vars, dir, depth + 1);
     }
     const segment = expandVariables(command.words.map(asWord).join(' '), vars);
     if (segment === null) continue;
+    if (/^cd( |$)/.test(segment)) {
+      const target = segment.split(' ').filter((word) => word !== '--')[1];
+      dir = folderAfter(dir, target === 'Q' ? command.words.at(-1) : target);
+    }
+    const folder = dir && folderOf(segment, dir);
     for (const form of normalisations(segment)) {
       if (HELP.test(form)) break;
-      yield form;
+      yield { form, folder };
     }
   }
 }
 
 /** Each simple command a shell command line runs, as the patterns see it (`classify`). */
-export const commandForms = (line: string): string[] => [...formsOf(line, new Map(), 0)];
+export const commandForms = (line: string): string[] =>
+  [...formsOf(line, new Map(), null, 0)].map(({ form }) => form);

@@ -1,6 +1,6 @@
 // One routine beside the list, or under its line, or as a page of its own on a phone: its name and
 // when it runs next, its actions (the rest in its menu), what it runs, by which rules, and its runs.
-// A proposal shows what it would run with, Edit before Accept.
+// A proposal shows what it would run with, its check whole, Edit before Accept.
 import type { RoutineView } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -133,6 +133,15 @@ export function RoutineDetail({
             />
           </div>
         </header>
+        {r.check && (
+          <CodeBlock
+            code={r.check.command}
+            language={null}
+            label={D.check}
+            copies={D.copiesCheck}
+            className={WRAPS}
+          />
+        )}
         {code && (
           <CodeBlock
             code={code}
@@ -149,7 +158,7 @@ export function RoutineDetail({
             {D.facts}
           </h3>
           <dl className="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
-            {routineFacts(r).map((f) => (
+            {routineFacts(r, fmt).map((f) => (
               <div key={f.key} data-routine-fact={f.key} className="contents">
                 <dt className="text-muted-foreground">{f.label}</dt>
                 <dd

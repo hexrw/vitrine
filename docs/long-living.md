@@ -105,7 +105,7 @@ The first that holds:
 
 A prompt is an entry of kind `long` in `schedules` with its run in `schedule_runs`, written before it is typed: a restart types nothing twice, and one tick starts one session. It begins with `[Vitrine · long-living` and says that it is no message and no approval of the owner's; `ownerTyped` leaves such words out wherever the owner's are read.
 
-**The one gate:** everything the clock types asks `mayNudge` right before. A new reason to hold back what starts with nobody there belongs in it.
+**The one gate:** everything the clock types asks `mayNudge` right before: the session's own reasons, then `mayStartByItself('nudge', now, plan)`, the gate every start nobody pressed passes ([scheduling.md](scheduling.md#held-while-the-machine-is-under-load)). While this machine is under load, or the rest of the plan's 5-hour window is kept for the owner (`planKeepFrom`), the session waits and goes on by itself after; it does not stop for either. The page says which (`load`, `plan-share` in `KEEP_WORDS`); the Inbox tells a load once for all that waits (`start-held`), and the plan's share once for each session and window (`plan-held`). A reason to hold back that is not this session's alone belongs in that gate.
 
 ### When it stops
 
@@ -115,7 +115,7 @@ Each stop is told once in the Inbox (`long-stopped`) with what to do.
 |---|---|
 | Every step waits for the owner | One is settled |
 | The day's budget is used, its own or that of all | The next day, or the budget is raised |
-| The week's use runs `longWeekAhead` points ahead of the week, or `longFiveHourMax` of the 5-hour window is used | The pace is back, or the window reset |
+| The week's use runs `longWeekAhead` points ahead of the week | The pace is back |
 | Two prompts that no work followed, or three last replies that say the same | The owner writes, or the steps change |
 | One command failed in three turns and has not gone through since | The same |
 | Login, billing or model | The owner writes, or types in it (`/login`) |

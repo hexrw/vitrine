@@ -34,15 +34,18 @@ import { SUGGEST } from './suggest.ts';
 import { SYSTEM, systemHelp } from './system.ts';
 import { UNINSTALL } from './uninstall.ts';
 import { UPDATE } from './update.ts';
+import { USAGE } from './usage.ts';
 import { VAULT } from './vault.ts';
 import { WAKE } from './wake.ts';
+import { WORKTREES } from './worktrees.ts';
 
+/** The order the help lists the commands in; each has its place (tests/command-order.test.ts). */
 // biome-ignore format: a list
-const ORDER = [
+export const ORDER = [
   'add', 'shot', 'record', 'batch', 'diagram', 'link', 'note', 'summary', 'set',
   'goal', 'criterion', 'decision', 'verify', 'untracked', 'question', 'action', 'action list',
   'action sweep', 'answer', 'answers', 'notify', 'human', 'mark', 'type', 'icon', 'verified', 'section', 'card',
-  'ls', 'edit', 'rm', 'url', 'open', 'sql', 'issue-keys', 'guide', 'presence',
+  'ls', 'edit', 'rm', 'url', 'open', 'sql', 'issue-keys', 'guide', 'presence', 'usage', 'worktrees',
   'serve', 'sync', 'import-history', 'reindex', 'backup', 'restore', 'setup-browser', 'doctor',
   'update', 'uninstall',
   'settings', 'settings get', 'settings set', 'settings reset',
@@ -50,10 +53,10 @@ const ORDER = [
   'hooks', 'hook', 'mcp',
   'slot status', 'slot queue', 'slot acquire', 'slot release', 'slot keep', 'slot unkeep',
   'slot count', 'slot on', 'slot off',
-  'classify', 'compact', 'compact path', 'wake', 'remind', 'routine', 'suggest',
+  'classify', 'compact', 'compact path', 'wake', 'wake-check', 'remind', 'routine', 'suggest',
   'access', 'vault run', 'vault code', 'vault find', 'vault list', 'vault get', 'vault add',
   'mail boxes', 'mail folders', 'mail list', 'mail search', 'mail read', 'mail code', 'mail link',
-  'system open-url', 'system open-folder', 'system show-file', 'system run', 'system list', 'system log', 'system cancel',
+  'system open-url', 'system open-folder', 'system show-file', 'system run', 'system propose', 'system list', 'system log', 'system cancel',
   'master status', 'master on', 'master off', 'master tell', 'master ask', 'master answer',
   'session list', 'session new', 'session attach', 'session prompt', 'session keys',
   'session wait', 'session read', 'session stop', 'session sleep', 'session archive', 'session unarchive', 'session switch', 'session branch', 'session move', 'session ask', 'session wake', 'session rename', 'session rm',
@@ -64,7 +67,7 @@ const ORDER = [
 export const COMMANDS: CommandSpec[] = [
   ...PUBLISH, ...CAPTURE, ...BATCH, ...RECORDS, ...ACTIONS, ...NOTIFY, ...ADMIN, ...HOOK, ...SLOT,
   ...SESSION, sessionMoveCommand, ...LONG, ...NEXT, ...SETTINGS_COMMANDS, ...CONNECTIONS_COMMANDS, ...COMPACT, ...SECTION_COMMANDS, ...ICON, ...WAKE, ...REMIND, ...ROUTINE, ...MCP, ...SUGGEST, ...MASTER, ...MASTER_TALK, ...VAULT, ...MAIL, ...UPDATE, ...UNINSTALL,
-  ...GUIDE, ...PRESENCE, ...SYSTEM,
+  ...GUIDE, ...PRESENCE, ...USAGE, ...SYSTEM, ...WORKTREES,
   ...accessCommands(() => COMMANDS),
 ].sort(
   (a, b) => ORDER.indexOf(a.name) - ORDER.indexOf(b.name),

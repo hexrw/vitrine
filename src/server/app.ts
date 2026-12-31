@@ -83,6 +83,7 @@ import {
 import { sessionUsage, USAGE_ROWS_MAX, usageRollup } from '../core/usage.ts';
 import { type FindSession, traceOverAt } from '../core/vault/caller.ts';
 import { whereSoon } from '../core/where-running.ts';
+import { overlapsWith } from '../core/worktree-overlaps.ts';
 import { archiveSessions } from '../daemon/archive.ts';
 import { DaemonError } from '../daemon/client.ts';
 import { renameSession } from '../daemon/rename.ts';
@@ -157,8 +158,10 @@ import { inboxRoutes } from './inbox-routes.ts';
 import { KeptAnswer } from './kept-answer.ts';
 import type { PlanLimitsService } from './limits.ts';
 import type { LoadLog } from './load-log.ts';
+import { LoadWatch, loadRoutes } from './load-watch.ts';
 import { longModeOf, longRoutes } from './long-routes.ts';
 import { machineRoutes } from './machine-routes.ts';
+import { neverRunRoutes } from './never-run-routes.ts';
 import { ownerOnlyRoutes } from './owner-only.ts';
 import { reminderRoutes } from './reminder-routes.ts';
 import { savedRoutes } from './saved-routes.ts';
@@ -169,6 +172,7 @@ import { skillRoutes } from './skill-routes.ts';
 import { suggestionRoutes } from './suggestion-routes.ts';
 import { appInstalled, type SystemRouteOptions, systemRoutes } from './system-routes.ts';
 import { usageRoutes } from './usage-routes.ts';
+import { type WorktreeRouteOptions, worktreeRoutes } from './worktree-routes.ts';
 
 /**
  * `sessions`: the sessions that changed, or null when it may be anything. `only`: the kinds of
@@ -345,6 +349,10 @@ export interface AppOptions {
   lease?: DesktopLease;
   /** What reads this computer for GET /api/machine; the system's when not given (tests). */
   machine?: MachineReader;
+  /** This machine's load (load-watch.ts); one that never reads when not given. */
+  load?: LoadWatch;
+  /** The worktrees' routes: what the heavy slot's holders run, and git's stand-ins (tests). */
+  worktrees?: Partial<Pick<WorktreeRouteOptions, 'heavy' | 'git'>>;
   /** Whether the desktop app is on this computer; its settings' folder tells when not given. */
   desktopInstalled?: () => boolean;
   /** Where this Vitrine answers itself, remote access's name too (system-routes.ts). */
@@ -611,6 +619,7 @@ export function createApp({
   sync = new ProviderSync(db, { onChange: (ids) => hub.notify(ids) }),
   skillPlaces,
   skillToken,
+  worktrees,
   chat = new ChatLive(),
   boardToken = () => secret('boardToken'),
   gateLog = new GateLog(),
@@ -621,6 +630,7 @@ export function createApp({
   planLimits,
   awake,
   machine = new MachineReader(),
+  load,
   lease = new DesktopLease(db),
   desktopInstalled = appInstalled,
   own,
@@ -718,10 +728,11 @@ export function createApp({
       items,
       now: Date.now(),
       work: browse.sessionWork(db, id),
+      overlaps: overlapsWith(id),
       liveWhere: session.status === 'ended' ? null : whereSoon(readLive().get(id)),
       sections: sessionSections(db, id, items),
       wakeUps: wakes.map((w) => ({
-        ...wakeView(w),
+        ...wakeView(w, (other) => getHosted(db, other)?.title ?? null),
         forecast: wakeForecast(w, { state: hosted?.state ?? 'sleeping', cache, context }),
       })),
       selfControl: asked ? selfView(asked) : null,
@@ -945,6 +956,7 @@ export function createApp({
   inboxRoutes(app, db, { notify: (sessions) => hub.notify(sessions) });
   reminderRoutes(app, db, { notify: () => hub.notify() });
   suggestionRoutes(app, db, { notify: (sessions) => hub.notify(sessions) });
+  neverRunRoutes(app); // whether the never-run list's hook is in place (never-run-routes.ts)
   longRoutes(app, db, { notify: (sessions) => hub.notify(sessions) }); // a long-living session's memory
   usageRoutes(app, db, { indexer, ...(planLimits ? { limits: planLimits } : {}) });
   iconRoutes(app, db, icons, { notify: (sessions) => hub.notify(sessions) });
@@ -1520,6 +1532,7 @@ export function createApp({
   callRoutes(app, db);
   guideRoutes(app); // the Guide page
   machineRoutes(app, db, { reader: machine, awake });
+  loadRoutes(app, load ?? new LoadWatch({ db }));
   // What a session asks the desktop app to do, and the owner's answer.
   const runs = new SavedRuns();
   const desktop = { open: () => lease.open(), installed: desktopInstalled };
@@ -1555,6 +1568,8 @@ export function createApp({
   // ------------------------------------------------------- project sections
 
   sectionRoutes(app, db, { token: skillToken, notify: () => hub.notify() });
+  // A project's worktrees: what may go, how large, who else changes the same files.
+  worktreeRoutes(app, db, { token: skillToken, notify: () => hub.notify(), ...worktrees });
 
   app.all('/api/*', (c) => c.json({ error: 'not found' }, 404));
 

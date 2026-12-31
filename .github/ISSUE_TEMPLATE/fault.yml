@@ -1,0 +1,44 @@
+name: A fault
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This page is public. Take out what is private before you paste: `vitrine doctor` prints your user name, hosts, accounts and projects' names, and a screenshot can show a session's content.
+        A way past one of Vitrine's protections is reported in private: https://github.com/hexrw/vitrine/security/advisories/new
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to see it again
+      placeholder: |
+        1. Open ...
+        2. Press ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The line `vitrine --version` prints
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      description: macOS or Linux and its version, the browser or the desktop app, and `claude --version`
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: What vitrine doctor says
+      description: The lines that matter, without what is private
+      render: text

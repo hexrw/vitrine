@@ -125,6 +125,7 @@ export const RELAY_MAY: readonly RelayRow[] = [
       ['GET', '/api/chat/requests'],
       ['POST', `${HOSTED}/chat/requests/:request`],
       ['POST', `${HOSTED}/chat/requests/:request/keep`],
+      ['POST', `${HOSTED}/declined/:id/allow`],
       ['GET', `${HOSTED}/answers`],
       ['POST', `${HOSTED}/answers`],
       ['PATCH', `${HOSTED}/answers/:question`],
@@ -166,6 +167,7 @@ export const RELAY_MAY: readonly RelayRow[] = [
       ['POST', `${ONE}/continue`],
       ['POST', `${ONE}/compact`],
       ['POST', `${ONE}/keep-awake`],
+      ['POST', `${ONE}/carry-on-after-limit`],
       ['POST', `${HOSTED}/archive`],
       ['POST', `${HOSTED}/after-sleep/:id/carry-on`],
       ['POST', `${HOSTED}/self-control/:id/cancel`],
@@ -269,6 +271,8 @@ export const RELAY_MAY: readonly RelayRow[] = [
     ],
   },
   // -------------------------------------------------------------------------------------- never
+  // It runs a command line as it was typed, at once, and keeps no trace of it.
+  { may: 'never', what: 'trying a routine’s check', rules: [['POST', '/api/routines/try-check']] },
   // The Mac-only list (mac-only.ts) is never a computer's either: relayReach asks it first.
   {
     may: 'never',
@@ -290,11 +294,13 @@ export const RELAY_MAY: readonly RelayRow[] = [
   },
   {
     may: 'never',
-    what: 'the store: its backup, the Data page and SQL, what it takes on the disk',
+    what: 'the store: its backup, the Data page and SQL, what it takes on the disk; the worktrees',
     rules: [
       ['all', '/api/backup'],
       ['all', '/api/data/*'],
       ['all', '/api/storage'],
+      ['all', '/api/worktrees'],
+      ['all', '/api/worktrees/*'],
     ],
   },
   {
@@ -365,7 +371,9 @@ export const RELAY_MAY: readonly RelayRow[] = [
     rules: [
       ['writes', '/api/settings'],
       ['all', '/api/settings/*'],
+      ['GET', '/api/never-run'],
       ['all', '/api/machine'],
+      ['all', '/api/machine/*'],
       ['all', '/api/desktop/*'],
       ['all', '/api/gate'],
     ],

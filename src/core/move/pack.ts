@@ -339,6 +339,12 @@ export const signpostFor = (
   left: leftOf(pack),
 });
 
+/** What undos of this move kept in its folder, also one that was cut off: the files' paths. */
+export async function keptIn(dir: string): Promise<string[]> {
+  const names = await readdir(join(dir, ASIDE)).catch(() => []);
+  return names.filter(isKept).map((name) => join(dir, ASIDE, name));
+}
+
 /**
  * Step 9, and an undo's end: the parts go, and what only they needed. What an undo kept in the
  * move's folder stays there.
@@ -349,7 +355,6 @@ export async function tidySession(
 ): Promise<void> {
   if (arrival?.work?.kind === 'folder') await tidyFolder(arrival.work);
   if (arrival?.work?.kind === 'git') await dropMoveRefs(arrival.work.repo, arrival.moveId);
-  const kept = (await readdir(join(dir, ASIDE)).catch(() => [])).some(isKept);
-  if (!kept) return rm(dir, { recursive: true, force: true });
+  if ((await keptIn(dir)).length === 0) return rm(dir, { recursive: true, force: true });
   for (const name of await readdir(dir)) if (name !== ASIDE) await rm(join(dir, name));
 }

@@ -1,5 +1,9 @@
 # The Inbox
 
+Read what happened, and choose what you are told of. How to, step by step, and what to do when it does not work: [The Inbox and notifications](../guide/todo/the-inbox.md), [Settings: Inbox](../guide/settings/inbox.md).
+
+## How it works
+
 What happened and is worth knowing, as notifications the owner reads, dismisses and forgets. Nothing in it waits on anybody.
 
 | Path | Owns |
@@ -43,12 +47,14 @@ Stored in `notifications` (migration 19):
 |---|---|---|
 | `routine-missed` | `run` | That routine's newest run is still the missed one |
 | `routine-failed` | `run` | The routine is active |
-| `routine-paused` | `resume` | It is paused by the failures this one tells of |
+| `routine-paused` | `resume` | It is still the pause this one tells of |
 | `routine-proposed` | `accept`, `decline` | It is still proposed |
 | `wake-held` | `wake` | The wake-up is held, and Vitrine runs its session |
+| `plan-held` | `wake` | Its wake-up is still open (a routine's has none here: Run now is on its page) |
 | `after-sleep` | `carryOn` | A stop of that session is held; the newest one's id |
+| `auto-declined` | `allow` | The owner has not allowed that call yet; the newest decline's id |
 
-Each is a route of its own with its own checks (`ACT_ROUTES` in `src/server/inbox-routes.ts`), which refuses what is settled meanwhile. A paired device gets only the acts whose route it may use; with none left there is no `acts`, since an empty list would say settled. One that stands for several has none: each of those has its own. No permission, plan or question is answered from the Inbox.
+Each is a route of its own with its own checks (`ACT_ROUTES` in `src/server/inbox-routes.ts`), which refuses what is settled meanwhile. A paired device gets only the acts whose route it may use; with none left there is no `acts`, since an empty list would say settled. One that stands for several has none: each of those has its own. No permission, plan or question that waits is answered from the Inbox; `allow` is for one that was declined ([chat.md](chat.md), "Declining while you are away").
 
 **Folding.** A raise with a key that is stored already updates that row: the count grows, `latest_at` moves on, the title, body, severity and what it is about become the new raise's, and it is unread and not dismissed again. So a repeated event is one row however often it happens. `once: true` instead leaves a row with the key as it is (an event that stays true, such as a plugin behind its marketplace, is raised once per version, not every hour). A session's keys are stored as `s:<session>:<key>` and those sent from outside as `o:<key>`, so a sender folds only into its own notifications and never into Vitrine's.
 
@@ -75,16 +81,18 @@ Each is a route of its own with its own checks (`ACT_ROUTES` in `src/server/inbo
 
 **Kinds only the owner clears** (`ownerOnly`: `remote-access`, a warning raised when remote access is turned on, goes off by itself, or a device is paired or a computer linked) cannot be muted. Marking one read, dismissing it or restoring its marks takes a request from the Inbox page on this Mac (`src/server/remote/own-page.ts`), and a Claude Code session marks nothing in the Inbox at all (`src/server/owner-table.ts`); any other gets 403, `{ read: true }` leaves them, and the helper refuses them. A paired device may mark one read, never dismiss it. They expire with `inboxKeepDays` like the rest.
 
-**What sessions did by themselves** (`ownerMarks`: `session-sent`, `auto-accepted`) is the owner's to mark, dismiss and mute, on this Mac or a paired device: a request made below a Claude Code session gets 403, as does any change of `inboxMuted` by `PATCH /api/settings`, its `{ read: true }` leaves them, and the helper and the master refuse them. As with remote access's, this closes Vitrine's own doors to an agent led astray; a program of the same user can still write the store's file.
+**What sessions did by themselves** (`ownerMarks`: `session-sent`, `auto-accepted`, `auto-declined`, `never-run`) is the owner's to mark, dismiss and mute, on this Mac or a paired device: a request made below a Claude Code session gets 403, as does any change of `inboxMuted` by `PATCH /api/settings`, its `{ read: true }` leaves them, and the helper and the master refuse them. As with remote access's, this closes Vitrine's own doors to an agent led astray; a program of the same user can still write the store's file.
 
 **Settled is read.** What was settled elsewhere needs no tidying up (`settleInbox`, every five seconds in `src/server/inbox-events.ts`, only when the store changed since, so what a command did counts too). An unread notice is marked read once its matter is over, never dismissed:
 
 | Kind | Over when |
 |---|---|
 | `reminder-due`, `wake-held`, `after-sleep` | Its entry is no longer held |
+| `plan-held` | Its entry ran or was cancelled |
 | `routine-proposed`, `routine-paused` | The routine is no longer proposed; no longer paused by those failures |
 | `routine-missed` | The routine has a newer run |
 | `routine-waiting` | The run waits no more |
+| `unanswered` | The question is closed; the session waits on something else, or on nothing |
 | `plugin-update` | The plugin has no update any more (its files are read at most once a minute, and only for an unread one) |
 | `done`, `note`, `resumed`, `work-finished` about a session | The session was looked at since, on its page or where Vitrine runs it (`lookedAt`) |
 
@@ -162,8 +170,10 @@ The body is an `InboxSend` (`title`, `body`, `kind`, `severity`, `key`, `about`,
 | `import` | Sessions to import | info | yes | `noteHerdr`: herdr runs Claude sessions the import would bring over; once, the first time (`inboxHerdrOffered` in `settings`), never where a session came from herdr already; points at the import's row in Settings (`page:herdr-import`); at start and hourly, only where herdr is on the machine |
 | `wake-held` | Wake-up held | notice | yes | The scheduler (`src/server/scheduler.ts`): a due wake-up not delivered (a cap, scheduling off, missed over a week, running elsewhere, the daemon refused), with its note, once per wake-up (`wake-held:<id>`) ([scheduling.md](scheduling.md)) |
 | `after-sleep` | Carry on held | notice | yes | The scheduler's carry-on (`src/server/after-sleep.ts`): a hosted session stopped when the Mac slept mid-response and was not carried on by itself (its cache expired, over the wake-up's spend, the third carry-on in a day, scheduling off); folded per session (`after-sleep:<hosted id>`), the newest replacing the older ([scheduling.md](scheduling.md), "After the Mac slept") |
+| `start-held` | Starts held | notice | yes | `tellHeld` in `src/core/start-held.ts`: something that starts by itself waits because this machine is under load, once while it lasts whatever is held (`start-held:load:<since>`) and once more after 30 minutes; points at Storage and backup ([scheduling.md](scheduling.md#held-while-the-machine-is-under-load)) |
 | `long-stopped` | Long-living session stopped | warning | yes | The clock of long-living sessions (`src/server/long/keeper.ts`): one does not go on by itself any more, with why and what to do. One per session (`long-stopped:<memory>`), the newest replacing the older |
 | `wake-limit` | Wake-up limit | notice | yes | The scheduler: a woken session reached `wakeSpendUsd`, once per run (`wake-limit:<run>`) |
+| `wake-nothing` | Waited for nothing | notice | yes | The scheduler: what a session's wake-up waited for did not happen by its last moment; it is woken all the same (`wake-nothing:<id>`) |
 | `wake-owner` | Wake-up for you | notice | yes | The scheduler: a session Vitrine does not run asked with `vitrine wake --remind-owner`; its note at the time (`wake-owner:<id>`) |
 | `reminder-due` | Reminder | notice | yes | The scheduler (`fireReminders` in `src/core/reminders.ts`): a reminder came due; it waits in To do; once per occurrence (`reminder-due:<entry>`), pointing at To do ([scheduling.md](scheduling.md), "Reminders and events") |
 | `event-start` | Event | notice | yes | The scheduler: an event starts, or its notice ahead came; once per occurrence (`event-start:<entry>`), pointing at its session or the agenda |
@@ -174,6 +184,9 @@ The body is an `InboxSend` (`title`, `body`, `kind`, `severity`, `key`, `about`,
 | `routine-proposed` | Routine proposed | notice | yes | `vitrine routine propose` (`src/cli/routine.ts`), once per proposal (`routine-proposed:<routine>`), about the routine and on its session |
 | `master-limit` | Master limit | notice | yes | The master: the day's `masterDailyBudgetUsd` used up, once a day |
 | `auto-accepted` | Accepted by itself | info | yes | `tellAccepted` in `src/core/auto-accept.ts`: a permission prompt was accepted by itself; one a day per session, counting them |
+| `auto-declined` | Declined while away | notice | yes | `tellDeclined` in `src/core/refusal-notices.ts`: a permission prompt nobody answered was declined while the person was away; one per session and call (`auto-declined:<session>:<call>`) |
+| `never-run` | Never run | warning | yes | `tellNeverRun`, the same file, from the hook: a command on the never-run list was refused; once per session and line (`never-run:<session>:<line's digest>`) |
+| `unanswered` | Still waiting for you | notice | yes | `src/server/unanswered.ts`: a question or a prompt still open ("Told again" below); one row each (`unanswered:q:<record>`, `unanswered:d:<session>:<since>`) |
 | `improve-applied` | Improvements applied | notice | yes | `src/server/improve/apply.ts`: approved improvements were written to their files; once per batch |
 | `improve-prune` | Prune batch waiting | notice | yes | The reviewer (`src/server/improve/service.ts`): a prune batch waits to be decided; once per run |
 | `vault` | Vault | notice | yes | `src/server/vault-agent-routes.ts`: a session asked while the vault was locked (one, folded), or added a login |
@@ -181,6 +194,16 @@ The body is an `InboxSend` (`title`, `body`, `kind`, `severity`, `key`, `about`,
 | `remote-device` | Paired devices | notice | yes | `tell` in `src/server/remote/routes.ts`: a device was revoked, from Settings, by another device or by itself; a link with a computer ended (`src/server/link/pair.ts`) |
 | `heavy-use` | Heavy use | notice at the first step, warning above | yes | `checkHeavy` in `src/core/heavy.ts`: a session working now, or one of its subagents, reached a step of its usual cost ([usage.md](usage.md)); one per session and day (`heavy-use:<session>:<day>`), raised again on each sweep that passes a step and rewritten from every flag of the session, its own first; only while a page is open, every minute. Its test is in `tests/heavy.test.ts` |
 | `plan-limit` | Plan limit | warning | yes | `src/server/limits.ts`: a window of the plan's limits reached `planLimitsWarnAt`, or Claude Code warned or refused on a run Vitrine made ([usage.md](usage.md), "Plan limits"); once per account, window and reset (`plan-limit:<account>:<window>:<reset>`); a refusal after the warning folds into it. Its test is in `tests/limits.test.ts` |
+| `plan-held` | Waits for the plan’s limits | info | yes | The scheduler (`src/server/scheduler.ts`, `routine-runner.ts`): a wake-up, a routine's run or a session another one starts waits so that some of the 5-hour window stays the owner's, once per piece of work, with the time it runs; and `limit-carry-on.ts`: a plan limit stopped a session again within an hour of carrying on, or did not say when it resets ([scheduling.md](scheduling.md#the-plans-share-kept-for-you)) |
+
+### Told again
+
+What nobody answered is told once more after `remindAfterMinutes` (15) and a last time after `remindLastHours` (4), then never (`src/core/unanswered.ts` has the rules, `src/server/unanswered.ts` looks every half minute).
+
+- **What.** An open question on record, and the dialog a session Vitrine runs waits on (a permission prompt, a question, a plan). Not a question the owner put off, not one of a session that moved to another computer. One whose session went on without the answer (`wentOn` on its record, where a build keeps it) is told again once at most.
+- **By which way.** The Inbox (`unanswered`, one row per question, "Asked 4 h ago, told three times."), and one notification for all that is due at one look, the way the first came: the desktop app while it notifies (`asking[].request.id` gets a `~2`, so an app of any build takes the prompt for a new one and withdraws the older notification; an answer names the request without it), a linked computer while the person is told there (`told` in what it is sent), else this server as the session daemon would. `systemNotifications` off: the Inbox alone.
+- **Not** while the presence says `here` and the session is on the screen (its chat open on a page, or looked at in the last 2 minutes): the step then passes in silence.
+- **Kept.** One row of `settings` that is no setting (`unansweredTold`): when each began to wait, its steps, how often it was told. A restart goes on from it. After a sleep of the computer, or a start, two minutes pass first, and steps missed are one. The first look ever tells nothing of what was open before.
 
 ### Finished work
 

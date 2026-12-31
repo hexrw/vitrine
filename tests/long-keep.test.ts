@@ -8,6 +8,7 @@ import {
   heldBack,
   type KeepFacts,
   type KeepVerdict,
+  type Left,
   lastWordText,
   limitUntil,
   type NudgeNotes,
@@ -79,8 +80,8 @@ function facts({ session, nudges, spend, ...more }: Change = {}): KeepFacts {
     error: null,
     limitUntil: null,
     spend: { usd: 1, dayUsd: 40, allUsd: 1, allDayUsd: 80, ...spend },
-    pace: { ahead: 0, fiveHour: 10 },
-    bounds: { weekAhead: 10, fiveHourMax: 80 },
+    pace: { ahead: 0 },
+    bounds: { weekAhead: 10 },
     compaction: 'none',
     background: 0,
     nudges: {
@@ -102,7 +103,7 @@ function facts({ session, nudges, spend, ...more }: Change = {}): KeepFacts {
 }
 
 const NONE = { kind: 'none' } as const;
-const OWNER = { kind: 'owner', items: [step(1, { waits: 'q3', held: 'owner' })] } as const;
+const OWNER: Left = { kind: 'owner', items: [step(1, { waits: 'q3', held: 'owner' })] };
 const said = (v: KeepVerdict): string => ('why' in v ? `${v.do}: ${v.why}` : v.do);
 
 const rows = (table: readonly (readonly [name: string, change: Change, verdict: string])[]) => {
@@ -200,19 +201,9 @@ describe('when it stops', () => {
     ['every step waits for the owner', { left: OWNER }, 'stop: owner'],
     ['its budget is used', { spend: { usd: 40 } }, 'stop: budget'],
     ['the budget of all is used', { spend: { allUsd: 80 } }, 'stop: budget-all'],
-    ['the week 10 points ahead', { pace: { ahead: 10, fiveHour: 10 } }, 'stop: week'],
-    ['the week 9 points ahead', { pace: { ahead: 9, fiveHour: 10 } }, 'nudge'],
-    [
-      'the week’s pace turned off',
-      { pace: { ahead: 60, fiveHour: 10 }, bounds: { weekAhead: 0, fiveHourMax: 80 } },
-      'nudge',
-    ],
-    ['the 5-hour window at 80 %', { pace: { ahead: 0, fiveHour: 80 } }, 'stop: five-hour'],
-    [
-      'the 5-hour window turned off',
-      { pace: { ahead: 0, fiveHour: 100 }, bounds: { weekAhead: 10, fiveHourMax: 100 } },
-      'nudge',
-    ],
+    ['the week 10 points ahead', { pace: { ahead: 10 } }, 'stop: week'],
+    ['the week 9 points ahead', { pace: { ahead: 9 } }, 'nudge'],
+    ['the week’s pace turned off', { pace: { ahead: 60 }, bounds: { weekAhead: 0 } }, 'nudge'],
     ['no reading of the limits', { pace: null }, 'nudge'],
     ['two nudges without work', { nudges: { idle: 2 } }, 'stop: no-progress'],
     ['one nudge without work', { nudges: { idle: 1 } }, 'nudge'],
@@ -250,11 +241,10 @@ describe('when it stops', () => {
     ['the budget of all is back', stopped('budget-all'), 'go'],
     [
       'the week 8 points ahead: not back yet',
-      stopped('week', { pace: { ahead: 8, fiveHour: 0 } }),
+      stopped('week', { pace: { ahead: 8 } }),
       'nothing: stopped',
     ],
-    ['the pace is back', stopped('week', { pace: { ahead: 6, fiveHour: 0 } }), 'go'],
-    ['the 5-hour window reset', stopped('five-hour', { pace: { ahead: 0, fiveHour: 0 } }), 'go'],
+    ['the pace is back', stopped('week', { pace: { ahead: 6 } }), 'go'],
     ['no progress, nothing new', stopped('no-progress'), 'nothing: stopped'],
     ['no progress, the owner wrote', stopped('no-progress', { ownerAt: NOW }), 'go'],
     ['no progress, the steps changed', stopped('no-progress', { queueAt: NOW }), 'go'],
@@ -354,19 +344,19 @@ describe('the bounds', () => {
     windows: [
       {
         key: 'seven_day',
-        kind: 'week',
+        kind: 'weekly',
         label: 'Week',
         usedPercent: week,
         resetsAt: NOW + resetsIn,
       },
-      { key: 'five_hour', kind: 'session', label: '5 h', usedPercent: 55, resetsAt: NOW + HOUR },
-    ] as PlanLimits['windows'],
+      { key: 'five_hour', kind: 'five-hour', label: '5 h', usedPercent: 55, resetsAt: NOW + HOUR },
+    ],
   });
 
   test('the week’s pace is its use less the part of it that is over', () => {
     // Half of the week is over.
     const half = 3.5 * 24 * HOUR;
-    expect(paceOf(limits(62, half), NOW)).toEqual({ ahead: 12, fiveHour: 55 });
+    expect(paceOf(limits(62, half), NOW)).toEqual({ ahead: 12 });
     expect(paceOf(limits(40, half), NOW)?.ahead).toBe(-10);
     // A reading older than two hours says nothing, nor does none.
     expect(paceOf(limits(62, half, NOW - 2 * HOUR - 1), NOW)).toBeNull();
@@ -376,9 +366,7 @@ describe('the bounds', () => {
   test('a usage limit holds until its reset and three minutes more, on the account that is active', () => {
     const full = (resetsAt: number | null, readAt: number): PlanLimits => ({
       readAt,
-      windows: [
-        { key: 'five_hour', kind: 'session', label: '5 h', usedPercent: 100, resetsAt },
-      ] as PlanLimits['windows'],
+      windows: [{ key: 'five_hour', kind: 'five-hour', label: '5 h', usedPercent: 100, resetsAt }],
     });
     const hit = NOW - HOUR;
     expect(limitUntil(full(NOW + HOUR, NOW), hit, NOW)).toBe(NOW + HOUR + 3 * MIN);
@@ -465,7 +453,6 @@ describe('what it says', () => {
         lost: ['the tests of the cart'],
         battery: true,
         nearBudget: true,
-        compacting: true,
       },
     );
     expect(text).toContain('The computer slept 02:10 to 06:40.');

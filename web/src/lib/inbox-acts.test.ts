@@ -43,3 +43,10 @@ describe('acting on a notice', () => {
     expect(ACTS.resume.failed).toBe('Resume did not work');
   });
 });
+
+test('a prompt declined while away is allowed by its button, never by the key', () => {
+  const notice = { acts: [{ act: 'allow' as const, id: 'd1' }], dismissedAt: null };
+  expect(actsOf(notice)).toHaveLength(1);
+  expect(ACTS.allow.label).toBe('Allow it now and tell the session');
+  expect(keyAct(notice)).toBeNull();
+});

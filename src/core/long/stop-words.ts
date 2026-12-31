@@ -41,8 +41,6 @@ export function stopWords(
       return `All long-living sessions together used today’s budget: ${usd(f.spend.allUsd)} of ${usd(f.spend.allDayUsd)}.${next} It goes on tomorrow, or once you raise the budget in Settings, Sessions.`;
     case 'week':
       return `Your plan’s weekly use runs ${Math.round(f.pace?.ahead ?? 0)} points ahead of the week.${next} It goes on once the week has caught up.`;
-    case 'five-hour':
-      return `${Math.round(f.pace?.fiveHour ?? 0)} % of your plan’s 5-hour window is used, and the rest is left to you.${next} It goes on after the reset.`;
     case 'no-progress':
       return `It was asked to go on ${IDLE_NUDGES} times and nothing came of it.${next} ${write}`;
     case 'failure':

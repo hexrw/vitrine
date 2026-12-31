@@ -1,5 +1,9 @@
 # Skills
 
+See which skills and plugins your sessions load, and turn one off. How to, step by step, and what to do when it does not work: [Skills](../guide/skills/skills.md), [Plugins](../guide/skills/plugins.md).
+
+## How it works
+
 The Skills page (`/skills`, `/skills/<id>`) lists every Claude Code skill this machine's sessions can load, with what each says, where it lives, what may be worth a look, and how often the sessions Vitrine has read used it. The owner turns a skill off and on (a Claude Code setting), copies or moves one between Personal and a project, and deletes one into Vitrine's skills trash (`/skills/trash`), from which it is restored. Vitrine never edits a skill's text and never creates one. Its Plugins tab (`/skills/plugins`) browses the plugin marketplaces Claude Code knows and installs, updates and removes plugins through Claude Code's own command ([Plugins and marketplaces](#plugins-and-marketplaces)).
 
 | Part | Code |

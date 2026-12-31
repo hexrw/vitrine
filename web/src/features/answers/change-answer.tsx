@@ -24,6 +24,7 @@ import { cn } from '@/lib/utils';
 import { AnswerComposer, explainChoice } from './answer-box';
 import { dropDraft } from './answer-drafts';
 import { changeTaken, useWantedChange } from './change-wanted';
+import { OwnNotes, Standing } from './session-notes';
 
 /** The answers before the one that stands, newest first, and why the owner changed it. */
 function Before({ question }: { question: QuestionRecord }) {
@@ -106,6 +107,7 @@ function ChangeForm({
           {CHANGE.cancel}
         </Button>
       </div>
+      <Standing question={question} target={target} />
       <AnswerComposer
         question={question.text}
         options={question.options}
@@ -174,6 +176,7 @@ export function ChangeAnswer({
   return (
     <div ref={box} className={cn('grid min-w-0 gap-1.5 empty:hidden', className)}>
       <Before question={question} />
+      <OwnNotes question={question} />
       {fixed === null &&
         (open ? (
           <ChangeForm question={question} target={target} onClose={close} />
@@ -185,6 +188,8 @@ export function ChangeAnswer({
             variant="outline"
             data-act="change"
             aria-label={`${CHANGE.name}: ${question.text}`}
+            // Says it opens something: a chat that follows its end then keeps this row in place.
+            aria-expanded={false}
             onClick={() => setOpen(true)}
             className="justify-self-start phone:h-11"
           >

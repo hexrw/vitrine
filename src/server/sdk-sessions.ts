@@ -38,7 +38,13 @@ import type {
   SdkRelayed,
   SdkState,
 } from '../shared/types.ts';
-import { ChatAnswerError, type ChatLive, ENDED_MS, type SdkSource } from './chat-live.ts';
+import {
+  ChatAnswerError,
+  type ChatLive,
+  ENDED_MS,
+  type HeldCall,
+  type SdkSource,
+} from './chat-live.ts';
 import {
   acceptSdkRequest,
   answerSdkElicitation,
@@ -675,6 +681,12 @@ class Subscription implements SdkSource {
     this.#c.kept.add(requestId);
     this.#take(keepSdkRequest(this.#live, requestId, this.#c.now()));
     return true;
+  }
+
+  callOf(requestId: string): HeldCall | null {
+    const held = this.#live.held.find((h) => h.request.id === requestId);
+    if (!held || held.request.kind === 'elicitation') return null;
+    return { tool: held.request.tool, input: held.input, cwd: this.#cwd };
   }
 
   /** A countdown for each held request the setting accepts, from when it reached the daemon. */

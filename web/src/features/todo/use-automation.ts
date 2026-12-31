@@ -12,7 +12,8 @@ import { toastFailure } from '@/features/errors/toast-failure';
 import { AUTOMATION } from '@/lib/glossary-todo';
 
 export function useAutomationActs(): {
-  act: (entry: TodoAutomation, which: 'main' | 'leave') => void;
+  /** `check`: the proposal's, as the detail shows it. */
+  act: (entry: TodoAutomation, which: 'main' | 'leave', check?: string) => void;
   busy: boolean;
 } {
   const client = useQueryClient();
@@ -22,11 +23,15 @@ export function useAutomationActs(): {
   const leave = useLeaveTodo();
   const charter = useLongWrite();
   const [busy, setBusy] = useState(false);
-  const call = (a: TodoAutomation, main: boolean): Promise<unknown> | null => {
+  const call = (a: TodoAutomation, main: boolean, check?: string): Promise<unknown> | null => {
     switch (a.kind) {
       case 'proposed':
         return a.routineId
-          ? routine.mutateAsync({ id: a.routineId, call: main ? 'accept' : 'dismiss' })
+          ? routine.mutateAsync(
+              main
+                ? { id: a.routineId, call: 'accept', ...(check === undefined ? {} : { check }) }
+                : { id: a.routineId, call: 'dismiss' },
+            )
           : null;
       case 'paused':
         return a.routineId && main
@@ -53,9 +58,9 @@ export function useAutomationActs(): {
   };
   return {
     busy,
-    act: (a, which) => {
+    act: (a, which, check) => {
       const words = AUTOMATION.kinds[a.kind];
-      const sent = call(a, which === 'main');
+      const sent = call(a, which === 'main', check);
       if (!sent) return;
       setBusy(true);
       sent

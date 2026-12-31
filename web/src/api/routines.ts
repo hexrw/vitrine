@@ -3,6 +3,8 @@
 // (bridgeApi); the changes also need the page's own Sec-Fetch-Site, which fetch sends.
 import type {
   RoutineCalendarResponse,
+  RoutineCheckTried,
+  RoutineCheckTry,
   RoutineCreate,
   RoutineEdit,
   RoutineResponse,
@@ -93,16 +95,22 @@ export function useRoutineCall() {
       id,
       call,
       dueAt,
+      check,
     }: {
       id: string;
       call: RoutineCall;
       dueAt?: number;
+      /** For accept: the proposal's check, as the owner was shown it. */
+      check?: string;
     }): Promise<{ ok: true } | RoutineSaved | RoutineRunStarted> =>
       call === 'delete'
         ? bridgeApi<{ ok: true }>(path(id), { method: 'DELETE' })
         : bridgeApi<RoutineSaved | RoutineRunStarted>(path(id, call), {
             method: 'POST',
-            body: jsonBody(dueAt === undefined ? {} : { dueAt }),
+            body: jsonBody({
+              ...(dueAt === undefined ? {} : { dueAt }),
+              ...(check === undefined ? {} : { check }),
+            }),
           }),
     onSuccess: refresh,
   });
@@ -116,4 +124,11 @@ export const readWhenByModel = (text: string, tz: string): Promise<RoutineWhenRe
   bridgeApi<RoutineWhenRead>('/api/routines/read-when', {
     method: 'POST',
     body: jsonBody({ text, tz }),
+  });
+
+/** The form's Try it now: the check alone, in its folder; no session starts and nothing is kept. */
+export const tryCheck = (asked: RoutineCheckTry): Promise<RoutineCheckTried> =>
+  bridgeApi<RoutineCheckTried>('/api/routines/try-check', {
+    method: 'POST',
+    body: jsonBody(asked),
   });

@@ -16,7 +16,7 @@ The first line is the verdict: "Vitrine works." with the things to look at, or "
 
 ## What it checks
 
-- The version, with the commit it was built from: the line to send when you report a problem.
+- The version, with the commit it was built from: the line to send when you [report a problem](https://github.com/hexrw/vitrine/issues). An issue there is public, so take out of the rest what is private: your folders, accounts and projects' names.
 - The folders and the store, the server, the built web app.
 - Claude Code: whether it is found, its version, and whether that is new enough.
 - Bun, Node, ffmpeg and Playwright (for recordings and screenshots). On Linux also which tools the server itself finds: it does not see everything your shell does.
@@ -46,4 +46,4 @@ A line with `NOT` in it is something to fix.
 | callers: NOT told | Install lsof: without it Vitrine cannot tell a session's request, or another account's, from yours. Linux seldom needs it: Vitrine reads `/proc` there |
 | callers: told with lsof, which did not say who asked | Once, while the computer was busy: nothing. If it says so again and again, run `lsof -nP -iTCP` in a terminal and see whether it hangs: until it answers, Vitrine cannot tell a session's request from yours |
 
-More: [A session will not start](a-session-will-not-start.md), [A phone cannot connect](a-phone-cannot-connect.md).
+More: [Get going again when something is stuck](get-going-again.md), [A session will not start](a-session-will-not-start.md), [A phone cannot connect](a-phone-cannot-connect.md).

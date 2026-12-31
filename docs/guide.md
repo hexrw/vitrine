@@ -1,6 +1,6 @@
 # The user guide
 
-`guide/` at the repository's root is the documentation for the people who use Vitrine: one task per Markdown page, in the words the pages show. `docs/` stays the developers'. Documentation pages will be built from `guide/` later; nothing builds it now. The helper and the master search and read it through two tools, and their prompts carry a map of it, so they answer how-to questions from it instead of from memory.
+`guide/` at the repository's root is the documentation for the people who use Vitrine: one task per Markdown page, in the words the pages show. `docs/` stays the developers'. The docs site, https://vitrine.hexrw.com, is built from it ([releasing.md](releasing.md#the-docs-site)). The helper and the master search and read it through two tools, and their prompts carry a map of it, so they answer how-to questions from it instead of from memory.
 
 ## The folder
 
@@ -77,4 +77,4 @@ With no page in that folder both tools refuse with `GUIDE_MISSING`, "The guide i
 
 ## Adding or changing a page
 
-A change a person can see updates its page in the same pull request. The `settings/` pages hold each setting's label, key, description and default as the registry has them; a new setting adds its line there.
+A change a person can see updates its page in the same pull request. The `settings/` pages hold each setting's label, key, description and default as the registry has them; a new setting adds its line there. A new page gets a line in `guide/start/i-want-to.md`, the list of what people want to do, and the page of `docs/` about the feature links to it in its first lines.

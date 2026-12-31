@@ -263,8 +263,14 @@ export function RoutinesPage() {
     if (action === 'duplicate') return openNew(duplicateForm(r, Date.now(), settings));
     const route = CALLS[action];
     if (!route) return;
+    const check = action === 'accept' ? r.check?.command : undefined;
+    // A check runs with the owner's rights: it is accepted only where all of it stands.
+    if (check !== undefined && !document.querySelector(`[data-routine-detail="${r.id}"]`)) {
+      showDetail(r.id);
+      return void toast(ROUTINES.toast.readCheck(r.name));
+    }
     call.mutate(
-      { id: r.id, call: route },
+      { id: r.id, call: route, ...(check === undefined ? {} : { check }) },
       {
         onSuccess: () => {
           const words = TOASTS[action]?.(r.name) ?? r.name;

@@ -44,6 +44,8 @@ export interface RunOptions {
   maxBytes?: number;
   /** Stops it before its deadline, as the deadline would. */
   signal?: AbortSignal;
+  /** Told the process id once it has started (its process group's too, with `group`). */
+  onStart?: (pid: number) => void;
 }
 
 const GRACE_MS = 2000;
@@ -97,6 +99,7 @@ export async function runCommand(argv: string[], options: RunOptions): Promise<R
     graceMs = GRACE_MS,
     maxBytes = MAX_BYTES,
     signal,
+    onStart,
   } = options;
   let proc: Bun.Subprocess;
   try {
@@ -120,6 +123,7 @@ export async function runCommand(argv: string[], options: RunOptions): Promise<R
       failed,
     };
   }
+  onStart?.(proc.pid);
   const kill = (signal: 'SIGTERM' | 'SIGKILL') => {
     if (group) {
       try {

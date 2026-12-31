@@ -94,12 +94,13 @@ const norm = (s: string) =>
     .trim()
     .toLowerCase();
 
-/** Every label the web app, the settings registry and the iPhone app show. */
+/** Every label the web app, the command, the settings registry and the iPhone app show. */
 const LABELS = (() => {
   const lib = join(ROOT, 'web/src/lib');
   const files = readdirSync(lib)
     .filter((f) => /^glossary.*\.ts$/.test(f) && !f.endsWith('.test.ts'))
     .map((f) => join(lib, f));
+  files.push(join(ROOT, 'src/shared/worktree-words.ts')); // the page's and the command's
   files.push(join(ROOT, 'ios/VitrineKit/Sources/VitrineKit/Words.swift'));
   const words = files.flatMap((f) => literals(readFileSync(f, 'utf8')));
   for (const def of SETTINGS) {

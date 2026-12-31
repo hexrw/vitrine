@@ -15,6 +15,7 @@ import type { HostedSession, ReminderEntry, RoutineCalendarItem, TodoItem } from
 import { comesAt } from './agenda';
 import { isoDay } from './days';
 import { ROUTINE_OUTCOMES } from './glossary-routine-mark';
+import { WAKE_UP } from './glossary-terminal';
 import { FAILED_OUTCOMES } from './routine-mark';
 
 export type CalendarView = 'agenda' | 'month' | 'week' | 'day';
@@ -249,7 +250,7 @@ export function wakeUpItems(
           overdue: false,
           projected: false,
           ref: { kind: 'session', hostedId: s.id },
-          note: w.note,
+          note: w.waits && !w.waits.result ? WAKE_UP.waitEnds(w.waits.for, w.note) : w.note,
         }),
       ),
     )

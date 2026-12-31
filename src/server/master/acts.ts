@@ -8,6 +8,7 @@
 import { deliverNow } from '../../core/answers.ts';
 import type { Db } from '../../core/db.ts';
 import { setKeepAwake } from '../../core/lifecycle.ts';
+import { capRefusal, runningNow, sessionCaps } from '../../core/session-cap.ts';
 import { readLive } from '../../core/sessions.ts';
 import { getSettings } from '../../core/settings.ts';
 import { createWorktree } from '../../core/start.ts';
@@ -45,6 +46,8 @@ export interface StartInput {
   ticket?: string | null;
   /** What it runs in, asked for by name; absent: the setting startBacking. */
   backing?: HostedBacking;
+  /** Started at once by the master, with no card the owner pressed: capped as such. */
+  byItself?: boolean;
 }
 
 export interface MasterActs {
@@ -131,6 +134,13 @@ export function daemonActs(
         hello: () => hello(socket),
       });
       if (notSdk) throw new Error(notSdk);
+      if (input.byItself) {
+        // Not pressed by the owner: counted. Whether it may start by itself now was asked before it
+        // was one (startRightAway in tools.ts): held, it is a card.
+        const running = runningNow(db, await call('list', {}, opts));
+        const over = capRefusal(sessionCaps(settings), running, 'master');
+        if (over) throw new Error(over);
+      }
       const session = await call(
         'create',
         {
