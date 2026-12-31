@@ -14,7 +14,7 @@ Not to be mixed up with the groups of the Sessions list ([sessions.md](sessions.
 | `src/server/team-routes.ts` | The routes, on the terminals bridge's app |
 | `src/cli/hook.ts` (`teamNews`) | The line at a session's start and when its place changes |
 | `src/server/master/tools.ts`, `cards.ts` | The Master's `make_team` and its card |
-| `web/src/lib/team.ts`, `glossary-team.ts`, `api/teams.ts`, `features/team/` | The page; the list's headings are in `lib/terminal-list.ts` |
+| `web/src/lib/team.ts`, `team-page.ts`, `glossary-team.ts`, `web/src/api/teams.ts`, `web/src/features/team/` | The list’s part of teams, the page, their words, their writes; the headings are shaped in `lib/terminal-list.ts` |
 
 ## The store
 
