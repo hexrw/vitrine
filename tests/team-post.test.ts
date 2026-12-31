@@ -6,6 +6,8 @@ import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { eq } from 'drizzle-orm';
+import { dayOf } from '../src/core/calendar.ts';
 import { open } from '../src/core/db.ts';
 import {
   createHosted,
@@ -16,7 +18,7 @@ import {
 } from '../src/core/hosted.ts';
 import { listInbox } from '../src/core/inbox.ts';
 import { loadFile, writeLoad } from '../src/core/load-file.ts';
-import { hostedSessions } from '../src/core/schema.ts';
+import { hostedSessions, teamMembers, usageHistory } from '../src/core/schema.ts';
 import { capRefusal, runningNow, sessionCaps, teamCap } from '../src/core/session-cap.ts';
 import { recordSend, type Sender } from '../src/core/session-sends.ts';
 import { setSettings } from '../src/core/settings.ts';
@@ -28,7 +30,7 @@ import {
   reportToLead,
   sessionTells,
 } from '../src/core/team-messages.ts';
-import { startedByTeam, teamSpentToday } from '../src/core/team-money.ts';
+import { startedByTeam, teamCost, teamSpentToday } from '../src/core/team-money.ts';
 import {
   createTeam,
   getTeam,
@@ -435,5 +437,52 @@ describe('the team’s own number of started sessions', () => {
     expect(capRefusal(caps, running, starter, teamCap(db, running, starter))).toContain(
       '2 of 2 sessions that the team “Checkout” started',
     );
+  });
+});
+
+describe('what a team costs, on its page', () => {
+  const DAY = 24 * HOUR;
+  /** Opus 5.5 output at $20 a million. */
+  const spent = (row: HostedRow, at: number, usd: number) =>
+    db
+      .insert(usageHistory)
+      .values({
+        sessionId: row.claudeSessionId ?? '',
+        day: dayOf(at),
+        model: 'claude-opus-5-5',
+        replies: 1,
+        output: usd * 50_000,
+      })
+      .run();
+  const joined = (row: HostedRow, at: number, left: number | null = null) =>
+    db
+      .update(teamMembers)
+      .set({ joinedAt: at, leftAt: left })
+      .where(eq(teamMembers.hostedId, row.id))
+      .run();
+
+  test('each session from the day it joined to the day it left, and its part of the week', () => {
+    db.delete(usageHistory).run();
+    joined(lead, T0 - 9 * DAY);
+    joined(tax, T0 - DAY);
+    joined(docs, T0 - 3 * DAY, T0 - 2 * DAY);
+    // Before the last seven days, but in the team; then today.
+    spent(lead, T0 - 8 * DAY, 4);
+    spent(lead, T0, 2);
+    // Before it joined, then after.
+    spent(tax, T0 - 2 * DAY, 10);
+    spent(tax, T0 - DAY, 1);
+    // While it was in, then after it left.
+    spent(docs, T0 - 3 * DAY, 3);
+    spent(docs, T0, 4);
+    const cost = teamCost(db, team, T0);
+    expect(cost.todayUsd).toBeCloseTo(2);
+    expect(cost.sinceUsd).toBeCloseTo(10);
+    expect(cost.members[tax.id]?.sinceUsd).toBeCloseTo(1);
+    expect(cost.members[docs.id]).toEqual({ todayUsd: 0, sinceUsd: 3 });
+    // 6 of the 20 dollars that every session here cost in the week.
+    expect(cost.weekShare).toBeCloseTo(6 / 20);
+    db.delete(usageHistory).run();
+    expect(teamCost(db, team, T0).weekShare).toBeNull();
   });
 });
