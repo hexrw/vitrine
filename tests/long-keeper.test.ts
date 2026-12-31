@@ -429,8 +429,8 @@ describe('what it waits for', () => {
     plan = {
       readAt: T0 + 1,
       windows: [
-        { key: 'five_hour', kind: 'session', label: '5 h', usedPercent: 100, resetsAt: reset },
-      ] as PlanLimits['windows'],
+        { key: 'five_hour', kind: 'five-hour', label: '5 h', usedPercent: 100, resetsAt: reset },
+      ],
     };
     await pass(HOUR + 2 * MINUTE);
     expect([texts(s), stands(s)]).toEqual([[], ['waiting', 'limit']]);

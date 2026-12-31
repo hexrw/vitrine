@@ -8,6 +8,7 @@ import {
   heldBack,
   type KeepFacts,
   type KeepVerdict,
+  type Left,
   lastWordText,
   limitUntil,
   type NudgeNotes,
@@ -102,7 +103,7 @@ function facts({ session, nudges, spend, ...more }: Change = {}): KeepFacts {
 }
 
 const NONE = { kind: 'none' } as const;
-const OWNER = { kind: 'owner', items: [step(1, { waits: 'q3', held: 'owner' })] } as const;
+const OWNER: Left = { kind: 'owner', items: [step(1, { waits: 'q3', held: 'owner' })] };
 const said = (v: KeepVerdict): string => ('why' in v ? `${v.do}: ${v.why}` : v.do);
 
 const rows = (table: readonly (readonly [name: string, change: Change, verdict: string])[]) => {
@@ -343,13 +344,13 @@ describe('the bounds', () => {
     windows: [
       {
         key: 'seven_day',
-        kind: 'week',
+        kind: 'weekly',
         label: 'Week',
         usedPercent: week,
         resetsAt: NOW + resetsIn,
       },
-      { key: 'five_hour', kind: 'session', label: '5 h', usedPercent: 55, resetsAt: NOW + HOUR },
-    ] as PlanLimits['windows'],
+      { key: 'five_hour', kind: 'five-hour', label: '5 h', usedPercent: 55, resetsAt: NOW + HOUR },
+    ],
   });
 
   test('the week’s pace is its use less the part of it that is over', () => {
@@ -365,9 +366,7 @@ describe('the bounds', () => {
   test('a usage limit holds until its reset and three minutes more, on the account that is active', () => {
     const full = (resetsAt: number | null, readAt: number): PlanLimits => ({
       readAt,
-      windows: [
-        { key: 'five_hour', kind: 'session', label: '5 h', usedPercent: 100, resetsAt },
-      ] as PlanLimits['windows'],
+      windows: [{ key: 'five_hour', kind: 'five-hour', label: '5 h', usedPercent: 100, resetsAt }],
     });
     const hit = NOW - HOUR;
     expect(limitUntil(full(NOW + HOUR, NOW), hit, NOW)).toBe(NOW + HOUR + 3 * MIN);
@@ -454,7 +453,6 @@ describe('what it says', () => {
         lost: ['the tests of the cart'],
         battery: true,
         nearBudget: true,
-        compacting: true,
       },
     );
     expect(text).toContain('The computer slept 02:10 to 06:40.');

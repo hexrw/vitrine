@@ -46,7 +46,7 @@ async function setUp() {
   const person: { word: PresenceWord; asked: number } = { word: 'away', asked: 0 };
   const sent: [string, string][] = [];
   const daemon = { down: false };
-  db.insert(schema.sessions).values({ id: 'cart', createdAt: START, updatedAt: START }).run();
+  db.insert(schema.sessions).values({ id: 'cart', startedAt: START, updatedAt: START }).run();
   db.insert(schema.hostedSessions)
     .values({
       id: 'h1',

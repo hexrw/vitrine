@@ -52,7 +52,7 @@ async function setUp() {
         id,
         name: `Fix the ${id}`,
         cwd: '/Users/me/shop',
-        createdAt: START,
+        startedAt: START,
         updatedAt: START,
         ...over,
       })
@@ -268,7 +268,7 @@ test('what was open before the first look ever is not told', async () => {
   const db = open(join(HOME, 'old.db'));
   const said: Said[] = [];
   let now = START;
-  db.insert(schema.sessions).values({ id: 'old', createdAt: 0, updatedAt: 0 }).run();
+  db.insert(schema.sessions).values({ id: 'old', startedAt: 0, updatedAt: 0 }).run();
   createRecord(db, 'old', { kind: 'question', text: 'Still?' }, 'agent', { now: START - HOUR });
   const watch = new Unanswered({
     db,

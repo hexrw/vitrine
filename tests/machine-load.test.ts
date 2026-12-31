@@ -28,7 +28,7 @@ import {
   swapUsed,
   topProcesses,
 } from '../src/core/machine-load-reads.ts';
-import { setSettings } from '../src/core/settings.ts';
+import { resetSettings, setSettings } from '../src/core/settings.ts';
 import { mayStartByItself } from '../src/core/start-gate.ts';
 import { heldNotice, tellHeld } from '../src/core/start-held.ts';
 import { LoadWatch, loadRoutes } from '../src/server/load-watch.ts';
@@ -233,23 +233,26 @@ const said = (more: Partial<MachineLoad> = {}): MachineLoad => ({
   ...more,
 });
 
+/** Whether a kind of start that uses no plan may begin: the load alone decides. */
+const mayStart = () => mayStartByItself('script');
+
 describe('the gate', () => {
   test('no file, an old one and one that holds nothing let everything start', () => {
     rmSync(join(home, 'machine-load.json'), { force: true });
-    expect(mayStartByItself('routine')).toBeNull();
+    expect(mayStart()).toBeNull();
     writeLoad(said({ at: Date.now() - 61_000 }));
-    expect(mayStartByItself('routine')).toBeNull();
+    expect(mayStart()).toBeNull();
     writeLoad(said({ level: 'strained', heldSince: null }));
-    expect(mayStartByItself('routine')).toBeNull();
+    expect(mayStart()).toBeNull();
     writeFileSync(join(home, 'machine-load.json'), '{"at":');
-    expect(mayStartByItself('routine')).toBeNull();
+    expect(mayStart()).toBeNull();
   });
 
   test('held while the server says so, with the numbers', () => {
     const load = said();
     writeLoad(load);
     expect(lastLoad()).toEqual(load);
-    expect(mayStartByItself('wake')).toEqual({
+    expect(mayStart()).toEqual({
       why: 'load',
       words: 'this machine is under load (load 31, memory critical)',
       since: load.heldSince ?? 0,
@@ -363,7 +366,7 @@ describe('the watch', () => {
       await sample(w, 4);
       expect(w.view()).toMatchObject({ level: 'critical', heldSince: null });
     } finally {
-      setSettings(db, { loadHoldsStarts: null });
+      resetSettings(db, ['loadHoldsStarts']);
     }
   });
 

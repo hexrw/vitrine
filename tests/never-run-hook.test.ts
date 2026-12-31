@@ -37,7 +37,7 @@ const call = (command: string, over: Record<string, unknown> = {}) => ({
 describe('a command on the list', () => {
   test('is refused in bypass mode with the slot off, and kept once per try', async () => {
     const db = open();
-    db.insert(schema.sessions).values({ id: 'cart', createdAt: 1, updatedAt: 1 }).run();
+    db.insert(schema.sessions).values({ id: 'cart', startedAt: 1, updatedAt: 1 }).run();
     expect(await preTool(call('rm -rf ./build'))).toBeNull();
     expect(listInbox(db).notifications).toEqual([]);
     const out = JSON.parse((await preTool(call('rm -rf "$HOME"'))) ?? '{}').hookSpecificOutput;
