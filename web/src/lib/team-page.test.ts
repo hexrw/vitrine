@@ -4,12 +4,16 @@ import { menuIn } from './modes';
 import {
   addable,
   cardSecond,
+  costRows,
+  firstBudget,
   leftWords,
   madeWords,
+  memberCosts,
   memberFacts,
   memberMenu,
+  pauseWords,
   roomIn,
-  TEAM_PAGE_MENU,
+  teamPageMenu,
   teamSections,
 } from './team-page';
 
@@ -206,20 +210,136 @@ describe('the menus', () => {
     expect(ids({ ...row, session: null })).toEqual([]);
   });
 
-  test('the simple mode takes one out, and makes no lead', () => {
+  test('a message or a task for one, where the server takes them and it is not put away', () => {
     const row = { member: member('cart'), session: hosted('cart') };
-    expect(menuIn(memberMenu(row), 'session', simple).map((e) => e.id)).toEqual([
+    const actions = memberMenu(row, true).map((e) => e.id);
+    expect(actions).toEqual(['open', 'giveTask', 'messageMember', 'makeLead', 'leaveTeam']);
+    const archived = { ...row, session: hosted('cart', { archivedAt: 1 }) };
+    expect(memberMenu(archived, true).map((e) => e.id)).toEqual(['open', 'leaveTeam']);
+  });
+
+  test('the simple mode writes to one and takes one out, and makes no lead', () => {
+    const row = { member: member('cart'), session: hosted('cart') };
+    expect(menuIn(memberMenu(row, true), 'member', simple).map((e) => e.id)).toEqual([
       'open',
+      'giveTask',
+      'messageMember',
       'leaveTeam',
     ]);
   });
 
-  test('the page’s own is whole in both modes, End team last', () => {
-    expect(menuIn(TEAM_PAGE_MENU, 'heading', simple).map((e) => e.id)).toEqual([
+  const running = { state: 'running', status: 'idle' } as const;
+  const sessions = [
+    hosted('cart', running),
+    hosted('pay', running),
+    hosted('form'),
+    hosted('old', { archivedAt: 1 }),
+  ];
+
+  test('the page’s own is whole in both modes: what ends all its sessions says how many', () => {
+    const menu = menuIn(teamPageMenu({ paused: null }, sessions), 'team', simple);
+    expect(menu.map((e) => [e.id, e.label])).toEqual([
+      ['newInTeam', 'New session in it'],
+      ['messageTeam', 'Message team…'],
+      ['pauseTeam', 'Pause team'],
+      ['stopTeam', 'Stop all (2)…'],
+      ['renameTeam', 'Rename team'],
+      ['changeIcon', 'Change icon…'],
+      ['archiveTeam', 'Archive all (3)…'],
+      ['endTeam', 'End team'],
+    ]);
+  });
+
+  test('paused: Go on in place of Pause, and neither while its budget is used', () => {
+    const work = (by: 'owner' | 'session' | 'vitrine') =>
+      teamPageMenu({ paused: { at: 1, by, why: null } }, [])
+        .map((e) => e.id)
+        .filter((id) => id !== 'newInTeam' && id.endsWith('Team'))
+        .slice(0, 2);
+    expect(work('owner')).toEqual(['messageTeam', 'goOnTeam']);
+    expect(work('session')).toEqual(['messageTeam', 'goOnTeam']);
+    expect(work('vitrine')).toEqual(['messageTeam', 'renameTeam']);
+  });
+
+  test('from an older server: no message and no pause; nothing to stop or archive, no entry', () => {
+    expect(teamPageMenu({}, []).map((e) => e.id)).toEqual([
       'newInTeam',
       'renameTeam',
       'changeIcon',
       'endTeam',
     ]);
+  });
+});
+
+describe('a pause', () => {
+  test('by whom, what it means, and whether the owner lifts it', () => {
+    const at = 1;
+    expect(pauseWords({ at, by: 'owner', why: null }, 3)).toMatchObject({
+      title: 'Paused by you',
+      goesOn: true,
+    });
+    expect(pauseWords({ at, by: 'session', why: 'The sheet is missing' }, null)).toMatchObject({
+      title: 'Paused by its lead: The sheet is missing',
+      goesOn: true,
+    });
+    const used = pauseWords({ at, by: 'vitrine', why: 'budget' }, 10.2);
+    expect(used.title).toBe('Paused: its budget for today is used');
+    expect(used.body).toContain('spent $10.20 by themselves today');
+    expect(used.body).toContain('goes on by itself tomorrow');
+    expect(used.goesOn).toBe(false);
+    // The server's own word for why is never shown raw, nor money where cost is not shown.
+    expect(pauseWords({ at, by: 'vitrine', why: 'budget' }, null).body).not.toContain('$');
+  });
+});
+
+describe('what it costs', () => {
+  const cost = {
+    todayUsd: 12.4,
+    sinceUsd: 1234.5,
+    byItselfUsd: 3.1,
+    weekShare: 0.336,
+    members: {
+      cart: { todayUsd: 2, sinceUsd: 20 },
+      pay: { todayUsd: 10.4, sinceUsd: 14 },
+      form: { todayUsd: 0, sinceUsd: 0 },
+      removed: { todayUsd: 1, sinceUsd: 1 },
+    },
+  };
+
+  test('a figure a row, and what it spent by itself against its budget', () => {
+    const values = (limits?: Parameters<typeof costRows>[1]) =>
+      costRows(cost, limits).map((r) => [r.key, r.value]);
+    expect(values()).toEqual([
+      ['today', '$12.40'],
+      ['since', '$1,235'],
+      ['share', '34%'],
+      ['byItself', '$3.10'],
+    ]);
+    expect(values({ budgetUsd: 10 }).at(-1)).toEqual(['byItself', '$3.10 of $10']);
+    expect(values({ budgetUsd: 2.5 }).at(-1)).toEqual(['byItself', '$3.10 of $2.50']);
+  });
+
+  test('its part of the week: none while nothing was used, never 0% of something', () => {
+    const share = (weekShare: number | null) =>
+      costRows({ ...cost, weekShare }, undefined).find((r) => r.key === 'share')?.value;
+    expect(share(null)).toBeUndefined();
+    expect(share(0)).toBe('0%');
+    expect(share(0.002)).toBe('under 1%');
+    expect(share(1)).toBe('100%');
+  });
+
+  test('by session, the dearest today first; none that cost nothing or is not known', () => {
+    const data = {
+      members: [member('cart', { title: 'Cart rewrite' }), member('form')],
+      past: [member('pay', { title: 'Payment' })],
+    };
+    expect(memberCosts(cost, data).map((m) => [m.title, m.words])).toEqual([
+      ['Payment', '$10.40 today, $14.00 in all'],
+      ['Cart rewrite', '$2.00 today, $20.00 in all'],
+    ]);
+  });
+
+  test('a budget switched on begins over what was spent today', () => {
+    expect([0, 9.99, 10, 34, 5000].map(firstBudget)).toEqual([10, 10, 20, 40, 1000]);
   });
 });

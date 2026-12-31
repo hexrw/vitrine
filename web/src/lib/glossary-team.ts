@@ -54,6 +54,21 @@ export const TEAM = {
   end: 'End team',
   endNote: 'Its sessions stay and go on as they are',
   bringBack: 'Bring it back',
+  /** Writing to it (docs/teams.md, "Messages, tasks and reports"). */
+  message: 'Message…',
+  messageTeam: 'Message team…',
+  giveTask: 'Give a task…',
+  /** Nothing starts by itself in it. */
+  pause: 'Pause',
+  pauseTeam: 'Pause team',
+  pauseNote: 'Nothing starts by itself in it; what works goes on to its end',
+  goOn: 'Go on',
+  goOnNote: 'What waited starts as usual',
+  /** The same for all its sessions as for several chosen ones on the list. */
+  stopAll: (n: number) => `Stop all (${n})…`,
+  archiveAll: (n: number) => `Archive all (${n})…`,
+  /** On its heading in the list and in the open session's chip, beside its counts. */
+  paused: 'paused',
   /** A row's handle where it can go into a team. */
   drag: 'Drag into a team',
   leadOnTop: 'A lead stands first in its team',
@@ -63,6 +78,8 @@ export const TEAM = {
   palette: (name: string) => `Open team ${name}`,
   paletteWords: 'team teammates lead members group sessions',
   newWords: 'make create team group sessions together lead',
+  paletteMessage: (name: string) => `Message team ${name}…`,
+  messageWords: 'write tell send task teammates everyone all lead',
 
   // ------------------------------------------------ what happened
   added: (n: number, team: string) => `Added ${sessions(n)} to ${team}`,
@@ -76,6 +93,7 @@ export const TEAM = {
   /** Undo on the Inbox's notice that a session made one. */
   undone: 'The team has ended. Its sessions go on',
   failed: 'The team could not be changed',
+  interrupted: (n: number) => `Interrupted ${sessions(n)}`,
   notMade: 'The team could not be made',
 
   // ------------------------------------------------ the dialogs
@@ -145,6 +163,23 @@ export const TEAM_PAGE = {
   addFull: (most: number) => `A team has ${most} sessions at most (Settings, Sessions: Teams).`,
   inTeam: (name: string) => `in ${name}`,
   menuOf: (title: string) => `Actions for ${title}`,
+  /** While it is paused, first on the page: by whom, and what that means. */
+  pausedByYou: 'Paused by you',
+  pausedByLead: (why: string | null) => (why ? `Paused by its lead: ${why}` : 'Paused by its lead'),
+  pausedByBudget: 'Paused: its budget for today is used',
+  pausedMeans:
+    'Nothing starts by itself in its sessions: messages, wake-ups and routines wait. What works now goes on to its end.',
+  budgetMeans: (spent: string | null) =>
+    `${spent ? `Its sessions spent ${spent} by themselves today. ` : ''}It goes on by itself tomorrow, or once the budget is raised or taken away.`,
+  toLimits: 'Go to its limits',
+  interrupt: 'Interrupt what works now',
+  interruptAbout: 'Sends Esc to each that works; they keep what they have done',
+  /** Before stopping all its sessions. */
+  stopTitle: (n: number, name: string) =>
+    n === 1 ? `Stop 1 session of ${name}?` : `Stop ${n} sessions of ${name}?`,
+  stopBody:
+    'Each that runs is put to sleep, one that works in the middle of its turn. Nothing is deleted: Wake, or a prompt sent to one, has it go on.',
+  stop: (n: number) => `Stop ${n}`,
   /** A member's lines. */
   task: 'Task',
   /** Before its own word on it, when it added nothing: On it, Done. */
@@ -169,4 +204,37 @@ export const TEAM_PAGE = {
   offBody: 'Sessions stand under their projects. Switch teams on in Settings, Sessions.',
   offSettings: 'Open Settings',
   sessionsLink: 'All sessions',
+} as const;
+
+/** What a team costs and its two limits, one group on its page. Costs are always at list price. */
+export const TEAM_COST = {
+  title: 'Cost and limits',
+  /** Where cost is switched off, and on a team that has ended. */
+  limitsOnly: 'Limits',
+  costOnly: 'Cost',
+  listPrice:
+    'At list price, from the day each session joined. On a Claude plan it is a measure of use, not what you pay.',
+  today: 'Today',
+  since: 'Since it began',
+  share: 'Part of all use here in the last 7 days',
+  shareUnder: 'under 1%',
+  byItself: 'By itself today',
+  byItselfAbout: 'In turns you did not start: what the budget counts',
+  ofBudget: (spent: string, budget: string) => `${spent} of ${budget}`,
+  /** Each session's part, folded. */
+  bySession: 'By session',
+  memberCost: (today: string, since: string) => `${today} today, ${since} in all`,
+  budget: 'Budget for a day',
+  budgetAbout:
+    'Once its sessions spent it by themselves, the team pauses until tomorrow. A prompt of yours is never held.',
+  budgetUnit: 'US dollars',
+  budgetNone: 'No budget',
+  budgetValue: (usd: string) => `${usd} a day`,
+  running: 'Sessions they start, at once',
+  runningAbout: 'How many sessions that its sessions started run at the same time',
+  runningUnit: 'sessions',
+  runningNone: (each: number) => `As in Settings: ${each} for each session`,
+  runningValue: (n: number) => (n === 1 ? '1 at once' : `${n} at once`),
+  saved: 'Limits saved',
+  failed: 'The limits could not be changed',
 } as const;

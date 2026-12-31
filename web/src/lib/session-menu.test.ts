@@ -879,6 +879,9 @@ describe('teams', () => {
       ['renameTeam', 'Rename team', 'organise'],
       ['endTeam', 'End team', 'danger'],
     ]);
+    // A server that lets it be written to and paused says whether it is.
+    const work = ids(headingMenu({ kind: 'team', collapsed: false, paused: null }));
+    expect(work.slice(2, 4)).toEqual(['messageTeam', 'pauseTeam']);
   });
 
   test('a group’s heading makes a team of its sessions, where teams are on', () => {

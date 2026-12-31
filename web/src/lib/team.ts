@@ -8,11 +8,13 @@ import type {
   HostedTeam,
   TeamBrief,
   TeamMembersPut,
+  TeamPause,
 } from '@shared/types';
 import { TEAM } from './glossary-team';
 import type { MarkOf } from './icons';
 import { isArchived } from './lifecycle';
 import type { NewSessionSeed } from './new-session';
+import type { MenuEntry } from './row-menu';
 import { stateOf, type TerminalGroup } from './terminal-list';
 
 const PREFIX = 'team:';
@@ -65,6 +67,27 @@ export const teamHead = (brief: TeamBrief, shown: readonly HostedSession[]): Tea
   working: shown.filter((s) => stateOf(s) === 'working').length,
   blocked: shown.filter(isBlocked).length,
 });
+
+/**
+ * How many of its sessions work, as its heading says it: in full, or short beside the words that are
+ * shown with it (what is blocked, Paused); null where those say enough.
+ */
+export function workingWords({ brief, shown, working, blocked }: TeamHead): string | null {
+  if (brief.paused) return working > 0 ? TEAM.workingShort(working) : null;
+  return blocked > 0 && working > 0 ? TEAM.workingShort(working) : TEAM.working(working, shown);
+}
+
+/** The same in one line, for a tooltip and a menu's head: "Paused, 3 of 4 working, 1 blocked". */
+export const headWords = ({ brief, shown, working, blocked }: TeamHead): string => {
+  const words = [
+    brief.paused ? TEAM.paused : null,
+    TEAM.working(working, shown),
+    blocked > 0 ? TEAM.blocked(blocked) : null,
+  ]
+    .filter((w) => w !== null)
+    .join(', ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
 
 /** What a blocked member says, on its row: "Blocked: no key for the payment sandbox". */
 export const blockedWords = (s: Pick<HostedSession, 'team'>): string | null =>
@@ -130,6 +153,28 @@ export const teamFilter = (
 ): string | undefined => (list && !list.teams ? undefined : stored);
 
 // ----------------------------------------------------------------- the menus
+
+/** Whether the server lets teams be written to and paused: an older one says nothing of a pause. */
+export const canWrite = (t: Pick<TeamBrief, 'paused'>): boolean => t.paused !== undefined;
+
+/** Writing to a team and holding it, on its heading's menu and its page's. */
+export type TeamWorkAction = 'messageTeam' | 'pauseTeam' | 'goOnTeam';
+
+/**
+ * Its entries: none from an older server. A pause for a used budget is lifted by the next day or
+ * another budget, so there it offers no Go on.
+ */
+export function teamWork(paused: TeamPause | null | undefined): MenuEntry<TeamWorkAction>[] {
+  if (paused === undefined) return [];
+  const write = { id: 'messageTeam', label: TEAM.messageTeam, group: 'state' } as const;
+  if (paused?.by === 'vitrine') return [write];
+  return [
+    write,
+    paused
+      ? { id: 'goOnTeam', label: TEAM.goOn, group: 'state', note: TEAM.goOnNote }
+      : { id: 'pauseTeam', label: TEAM.pauseTeam, group: 'state', note: TEAM.pauseNote },
+  ];
+}
 
 /** What a row's menu (or the menu for several rows chosen) offers with teams. */
 export interface TeamChoices {

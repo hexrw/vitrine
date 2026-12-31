@@ -10,10 +10,13 @@ import type {
 import { LIST_VIEW_KEY, listShown, switcherSections } from './session-switcher';
 import {
   blockedWords,
+  canWrite,
   chipWords,
   dropTeam,
   hasTeamHeadings,
+  headWords,
   leaving,
+  type TeamHead,
   teamChoices,
   teamFacts,
   teamFilter,
@@ -22,9 +25,11 @@ import {
   teammates,
   teamOfKey,
   teamSeed,
+  teamWork,
   wereIn,
   withMembers,
   withoutTeam,
+  workingWords,
 } from './team';
 import {
   DEFAULT_VIEW,
@@ -518,5 +523,36 @@ describe('the open session’s teammates', () => {
     expect(teammates(TEAMED[4], TEAMED, TEAMS)).toBeNull();
     expect(teammates(TEAMED[0], TEAMED, undefined)).toBeNull();
     expect(teammates(undefined, TEAMED, TEAMS)).toBeNull();
+  });
+});
+
+describe('a paused team', () => {
+  const paused = (by: 'owner' | 'session' | 'vitrine') => ({ at: 1, by, why: null });
+  const head = (over: Partial<TeamHead>, pause: TeamBrief['paused'] = null): TeamHead => ({
+    brief: { ...brief('t1'), paused: pause },
+    shown: 4,
+    working: 0,
+    blocked: 0,
+    ...over,
+  });
+
+  test('its heading says so in a word beside its counts', () => {
+    expect(headWords(head({ working: 3, blocked: 1 }))).toBe('3 of 4 working, 1 blocked');
+    expect(headWords(head({ working: 3 }, paused('owner')))).toBe('Paused, 3 of 4 working');
+    expect(workingWords(head({}))).toBe('4 sessions');
+    expect(workingWords(head({ working: 3 }))).toBe('3 of 4 working');
+    expect(workingWords(head({ working: 3, blocked: 1 }))).toBe('3 working');
+    expect(workingWords(head({ working: 3 }, paused('owner')))).toBe('3 working');
+    expect(workingWords(head({}, paused('owner')))).toBeNull();
+  });
+
+  test('it can be written to and held where the server knows of a pause; a used budget is not lifted', () => {
+    const ids = (pause: TeamBrief['paused']) => teamWork(pause).map((e) => e.id);
+    expect(canWrite(brief('t1'))).toBe(false);
+    expect(canWrite({ paused: null })).toBe(true);
+    expect(ids(undefined)).toEqual([]);
+    expect(ids(null)).toEqual(['messageTeam', 'pauseTeam']);
+    expect(ids(paused('session'))).toEqual(['messageTeam', 'goOnTeam']);
+    expect(ids(paused('vitrine'))).toEqual(['messageTeam']);
   });
 });

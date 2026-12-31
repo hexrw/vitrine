@@ -60,7 +60,7 @@ import {
   sessionMenu,
 } from './session-menu';
 import type { TeamChoices } from './team';
-import { memberMenu, TEAM_PAGE_MENU } from './team-page';
+import { memberMenu, teamPageMenu } from './team-page';
 import { todoMenu } from './todo-menu';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -97,7 +97,8 @@ const BUILT: Record<string, MenuName | keyof typeof PAGE_MENUS> = {
   sessionMenu: 'session',
   barMenu: 'session',
   // A member's card on its team's page.
-  memberMenu: 'session',
+  memberMenu: 'member',
+  teamPageMenu: 'team',
   choiceMenu: 'choice',
   headingMenu: 'heading',
   pageMenu: 'page',
@@ -202,7 +203,6 @@ const MENU_ENTRIES: Record<MenuName, string[]> = {
       }),
     ),
     ...sessionMenu(hosted(), ctx({ teams: TEAMS })),
-    ...memberMenu({ member: { role: 'member' } as TeamMember, session: hosted() }),
     ...barMenu(hosted(), { ...ctx({ open: true }), selection: true, asShown: false }),
     // Fit to this phone: the open session's terminal on a paired device.
     ...sessionMenu(hosted(), ctx({ open: true, view: 'terminal', phoneFit: { fitted: false } })),
@@ -221,9 +221,16 @@ const MENU_ENTRIES: Record<MenuName, string[]> = {
       groups: true,
     }),
     ...headingMenu({ kind: 'group', collapsed: true, first: false, last: false, team: true }),
-    ...headingMenu({ kind: 'team', collapsed: false }),
-    ...TEAM_PAGE_MENU,
+    ...headingMenu({ kind: 'team', collapsed: false, paused: null }),
+    ...headingMenu({ kind: 'team', collapsed: false, paused: { at: 1, by: 'owner', why: null } }),
   ]),
+  team: withSubs([
+    ...teamPageMenu({ paused: null }, [hosted()]),
+    ...teamPageMenu({ paused: { at: 1, by: 'owner', why: null } }, [hosted()]),
+  ]),
+  member: withSubs(
+    memberMenu({ member: { role: 'member' } as TeamMember, session: hosted() }, true),
+  ),
   page: withSubs([
     ...pageMenu(
       { archived: false, prUrl: 'https://github.com/example/shop/pull/1' },
@@ -579,7 +586,11 @@ describe('what the simple mode shows', () => {
   test('teams: one a session made is met in both modes, making and arranging them is Advanced', () => {
     expect(pageShows('/team/$id', SIMPLE)).toBe(true);
     expect(paletteShows('team:t1', SIMPLE)).toBe(true);
+    expect(paletteShows('message-team:t1', SIMPLE)).toBe(true);
     expect(paletteShows('new-team', SIMPLE)).toBe(false);
+    // Holding one, what it may spend and waking what it writes to: whoever meets a team may.
+    for (const part of ['teamLimits', 'teamWake'] as const)
+      expect(partShows(part, SIMPLE)).toBe(true);
     const shown = (entries: readonly MenuEntry[], menu: MenuName) =>
       menuIn(entries, menu, SIMPLE).map((e) => e.id);
     const row = menuIn(sessionMenu(hosted(), ctx({ teams: TEAMS })), 'session', SIMPLE);

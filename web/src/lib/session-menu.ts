@@ -4,7 +4,13 @@
 // Which entries show follows what makes sense for the session's kind; which are disabled follows
 // what holds right now, with the reason. features/terminal/session-menu.tsx runs them.
 import { compactBlock } from '@shared/compact-now';
-import type { HostedSession, LongWord, Session, SessionDefaultView } from '@shared/types';
+import type {
+  HostedSession,
+  LongWord,
+  Session,
+  SessionDefaultView,
+  TeamPause,
+} from '@shared/types';
 import { isHttpUrl } from './files';
 import { ONLY_ON_MAC, REMOVE_FOR_GOOD } from './glossary';
 import { PANEL } from './glossary-activity';
@@ -28,14 +34,14 @@ import {
 } from './glossary-terminal';
 import { hostedLook } from './hosted';
 import { type SwitchAction, switchEntry } from './kind-switch';
-import { isArchived } from './lifecycle';
+import { endsOf, isArchived } from './lifecycle';
 import { type OpenAction, type OpenWith, openEntries } from './open-with';
 import type { MenuEntry } from './row-menu';
 import { type ChosenControls, sdkControls } from './sdk-controls';
 import { continueEntry, type SessionCan, sessionCan } from './session-can';
 import type { GroupChoices } from './session-groups';
 import { noTerminal, paneOf, removeWords } from './session-kind';
-import type { TeamChoices } from './team';
+import { type TeamChoices, type TeamWorkAction, teamWork } from './team';
 import { nextWakeUp, wakeUpActs } from './wake-ups';
 
 /** Long-living or a normal session again (docs/long-living.md). */
@@ -835,10 +841,11 @@ export function choiceMenu(
   sessions: readonly HostedSession[],
   ctx: { daemon: boolean; groups?: GroupChoices; teams?: TeamChoices; away?: boolean },
 ): MenuEntry<ChoiceAction>[] {
-  const live = sessions.filter((s) => !isArchived(s));
+  const ends = endsOf(sessions);
+  const { live } = ends;
   const archived = sessions.length - live.length;
-  const asleep = live.filter((s) => s.state !== 'running').length;
-  const running = live.length - asleep;
+  const running = ends.running.length;
+  const asleep = live.length - running;
   const noDaemon = ctx.daemon ? null : ROW_MENU.noDaemon;
   const entries: (MenuEntry<ChoiceAction> | null)[] = [
     asleep > 0
@@ -908,7 +915,8 @@ export type HeadingAction =
   | 'openTeam'
   | 'newInTeam'
   | 'renameTeam'
-  | 'endTeam';
+  | 'endTeam'
+  | TeamWorkAction;
 
 /** What a heading's menu needs to know: a project's (or a folder's), one of its groups, or a team's. */
 export type HeadingMenuTarget =
@@ -929,14 +937,19 @@ export type HeadingMenuTarget =
       /** Teams are on, and it holds sessions to make one of. */
       team?: boolean;
     }
-  | { kind: 'team'; collapsed: boolean };
+  | {
+      kind: 'team';
+      collapsed: boolean;
+      /** Whether it is paused, and by whom; undefined from a server that pauses and writes to none. */
+      paused?: TeamPause | null;
+    };
 
 /**
  * A heading's menu (its right-click, the menu key, its "more" button). A project's: fold it, a new
  * session in it, a new group in it, its page, and a known project's icon (a folder keeps none). A
  * group's: fold it, rename it, move it among its project's groups, a team of its sessions, and Remove
- * last (its sessions go back to the project). A team's: fold it, its page, a new session in it, its
- * name, and End team last (its sessions stay; the toast has Undo).
+ * last (its sessions go back to the project). A team's: fold it, its page, writing to it, Pause or Go on,
+ * a new session in it, its name, and End team last (its sessions stay; the toast has Undo).
  */
 export function headingMenu(h: HeadingMenuTarget): MenuEntry<HeadingAction>[] {
   const fold: MenuEntry<HeadingAction> = {
@@ -960,6 +973,7 @@ export function headingMenu(h: HeadingMenuTarget): MenuEntry<HeadingAction>[] {
     return [
       fold,
       { id: 'openTeam', label: TEAM.open, group: 'open' },
+      ...teamWork(h.paused),
       { id: 'newInTeam', label: TEAM.newIn, group: 'organise' },
       { id: 'renameTeam', label: TEAM.rename, group: 'organise' },
       { id: 'endTeam', label: TEAM.end, group: 'danger', note: TEAM.endNote },
