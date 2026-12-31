@@ -83,6 +83,8 @@ test('each way of asking acts on the session it names', async ({ page }) => {
     await expect(rowOf(a.id)).toBeVisible();
     await expect(page.locator('[data-terminal-title]')).toHaveText('Bravo open');
     const menu = page.getByRole('menu');
+    // Under On its own, with the other ways a session goes on with nobody there.
+    const own = menu.getByRole('menuitem', { name: 'On its own' });
     const entry = menu.getByRole('menuitemcheckbox', { name: 'Accept prompts by itself' });
     // Turning it on asks once, naming the session and what it will answer.
     const ask = page.getByRole('alertdialog');
@@ -94,6 +96,7 @@ test('each way of asking acts on the session it names', async ({ page }) => {
 
     await test.step('turning it on asks first; Cancel keeps it off', async () => {
       await rowOf(a.id).click({ button: 'right' });
+      await own.click();
       await entry.click();
       await expect(ask).toContainText(
         'It will answer: file edits and new files, after 20 s. Questions, plans and what the never list holds still wait for you.',
@@ -105,6 +108,7 @@ test('each way of asking acts on the session it names', async ({ page }) => {
 
     await test.step('a row’s menu, with another session open', async () => {
       await rowOf(a.id).click({ button: 'right' });
+      await own.click();
       await entry.click();
       await confirmOn('Alpha row');
       await expect.poll(switched).toEqual(['Alpha row']);
@@ -113,6 +117,7 @@ test('each way of asking acts on the session it names', async ({ page }) => {
       const charlie = rowBox(c.id);
       await charlie.hover();
       await charlie.getByRole('button', { name: 'Charlie row: more' }).click();
+      await own.click();
       await entry.click();
       await confirmOn('Charlie row');
       await expect.poll(switched).toEqual(['Alpha row', 'Charlie row']);
@@ -121,6 +126,8 @@ test('each way of asking acts on the session it names', async ({ page }) => {
       // From the keyboard on Alpha's row: off again for Alpha alone, without a question.
       await rowOf(a.id).focus();
       await page.keyboard.press('Shift+F10');
+      await own.focus();
+      await page.keyboard.press('ArrowRight');
       await expect(entry).toBeChecked();
       await entry.focus();
       await page.keyboard.press('Enter');
@@ -134,6 +141,7 @@ test('each way of asking acts on the session it names', async ({ page }) => {
       await rowOf(c.id).click({ modifiers: [mod] });
       await rowOf(a.id).click({ button: 'right' });
       await expect(menu).toHaveAccessibleName('Actions for 2 chosen');
+      await expect(own).toHaveCount(0);
       await expect(entry).toHaveCount(0);
       await menu.getByRole('menuitemcheckbox', { name: 'Keep 2 awake' }).click();
       await expect
@@ -142,6 +150,7 @@ test('each way of asking acts on the session it names', async ({ page }) => {
       // The open row is not among them: its menu is its own.
       await rowOf(b.id).click({ button: 'right' });
       await expect(menu).toHaveAccessibleName('Actions for Bravo open');
+      await own.click();
       await entry.click();
       await confirmOn('Bravo open');
       await expect.poll(switched).toEqual(['Bravo open', 'Charlie row']);
@@ -153,11 +162,13 @@ test('each way of asking acts on the session it names', async ({ page }) => {
       await expect(page.locator('[data-terminal-title]')).toHaveText('Alpha row');
       const more = page.locator('[data-terminal-bar]').getByRole('button', { name: /: more$/ });
       await more.click();
+      await own.click();
       await entry.click();
       await confirmOn('Alpha row');
       await expect.poll(switched).toEqual(['Alpha row', 'Bravo open', 'Charlie row']);
       // Open on Alpha while Bravo opens again (Back): it goes, rather than act on Bravo.
       await more.click();
+      await own.click();
       await expect(entry).toBeVisible();
       await page.evaluate(() => history.back());
       await expect(page.locator('[data-terminal-title]')).toHaveText('Bravo open');
@@ -197,6 +208,7 @@ test('each way of asking acts on the session it names', async ({ page }) => {
       await page.request.patch('/api/settings', { data: { autoAccept: 'nothing' } });
       await page.goto(`/sessions/${b.id}`);
       await rowOf(a.id).click({ button: 'right' });
+      await own.click();
       const way = menu.getByRole('menuitem', { name: /^Accept prompts by itself/ });
       await expect(way).toContainText(
         'Nothing is accepted yet: opens Settings, Permission prompts',

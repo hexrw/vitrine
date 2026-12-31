@@ -14,7 +14,7 @@ While it has something left to do, it also goes on by itself when you are not th
 ## Make a session long-living
 
 - A new one: in **New session** open **Start options** and switch on **Long-living**. **What is it for?** starts with your first prompt; write it as the job it keeps doing.
-- One that runs: open its menu, choose **Make long-living…** and say what it is for. The memory reaches it with your next prompt.
+- One that runs: open its menu, choose **On its own**, **Make long-living…** and say what it is for. The memory reaches it with your next prompt.
 - Every new session: Settings, **Sessions**, **New sessions are long-living**.
 
 A small loop after its title in the Sessions list marks it. This is done on the Mac that runs the session; a phone can only make one normal again.
@@ -95,6 +95,6 @@ Open a lesson's menu to **Edit** it, **Pin** it so that it always comes back fir
 
 ## Back to normal
 
-Choose **Back to normal** in the session's menu. Everything stays on its page and nothing of it comes back to the session, until you make it long-living again.
+Choose **Back to normal** in the session's menu (in the list's, under **On its own**). Everything stays on its page and nothing of it comes back to the session, until you make it long-living again.
 
 A branch of a long-living session is a normal session. A session in your own terminal, which Vitrine does not run, can be long-living too: use `vitrine session mode long <id>` ([Session commands](../commands/session-commands.md)).

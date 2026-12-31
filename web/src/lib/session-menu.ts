@@ -770,8 +770,8 @@ export function barMenu(
   });
 }
 
-/** What a session's menu draws: its actions, and the submenu that runs none itself. */
-export type DrawnAction = BarAction | 'more';
+/** What a session's menu draws: its actions, and the two submenus that run none themselves. */
+export type DrawnAction = BarAction | 'more' | 'byItself';
 
 /**
  * What a person rarely needs from a session's menu, in any state: none of it is about what the
@@ -788,12 +788,39 @@ const RARELY: ReadonlySet<string> = new Set<SessionAction>([
 ]);
 
 /**
- * The menu as it is drawn: the rare entries under More, the last before the destructive ones, each
- * with its key and name. A single one stays where it is. The palette lists them on their own.
+ * How a session goes on with nobody there: set once and then left, and all of one kind, so one
+ * submenu holds them. What acts on it now (Pause, Keep awake, Interrupt) stays beside it.
  */
-export function withMore(entries: readonly MenuEntry<BarAction>[]): MenuEntry<DrawnAction>[] {
-  const rare = entries.filter((e) => RARELY.has(e.id));
-  if (rare.length < 2) return [...entries];
+const BY_ITSELF: ReadonlySet<string> = new Set<SessionAction>([
+  'limitCarryOn',
+  'autoAccept',
+  'declineAway',
+  'makeLong',
+  'backToNormal',
+]);
+
+/** Those entries under On its own, where the first of them stood. A single one stays an entry. */
+function withByItself(entries: readonly MenuEntry<BarAction>[]): MenuEntry<DrawnAction>[] {
+  const sub = entries.filter((e) => BY_ITSELF.has(e.id));
+  if (sub.length < 2) return [...entries];
+  return entries.flatMap((e): MenuEntry<DrawnAction>[] =>
+    e === sub[0]
+      ? [{ id: 'byItself', label: ROW_MENU.byItselfMenu, group: e.group, sub }]
+      : BY_ITSELF.has(e.id)
+        ? []
+        : [e],
+  );
+}
+
+/**
+ * The menu as it is drawn: how the session goes on by itself under On its own, and the rare entries
+ * under More, the last before the destructive ones, each with its key and name. A single one stays
+ * where it is. The palette lists them on their own.
+ */
+export function withMore(all: readonly MenuEntry<BarAction>[]): MenuEntry<DrawnAction>[] {
+  const entries = withByItself(all);
+  const rare = all.filter((e) => RARELY.has(e.id));
+  if (rare.length < 2) return entries;
   const more: MenuEntry<DrawnAction> = {
     id: 'more',
     label: ROW_MENU.moreMenu,

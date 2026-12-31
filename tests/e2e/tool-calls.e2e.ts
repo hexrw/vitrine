@@ -51,7 +51,11 @@ const PNG =
 const devtools = (tool: string) => `mcp__plugin_chrome-devtools-mcp_chrome-devtools__${tool}`;
 const LONG = `bun test tests/cart.test.ts --timeout 20000 ${'--reporter=dots '.repeat(12)}`.trim();
 
-/** Transcript lines as Claude Code 2.1.33x writes them, stamped now. */
+/**
+ * Transcript lines as Claude Code 2.1.33x writes them, stamped now. A reply has its usage: from it
+ * the list learns that an idle session's transcript was written, and asks at once what it does
+ * (lib/now.ts, nowStamp).
+ */
 const use = (id: string, name: string, input: Record<string, unknown>) => ({
   parentUuid: 'x',
   isSidechain: false,
@@ -62,6 +66,7 @@ const use = (id: string, name: string, input: Record<string, unknown>) => ({
     role: 'assistant',
     model: 'claude-opus-4-5',
     content: [{ type: 'tool_use', id, name, input }],
+    usage: { input_tokens: 4, output_tokens: 30, cache_read_input_tokens: 41_000 },
   },
 });
 const result = (id: string, content: unknown, toolUseResult?: unknown) => ({

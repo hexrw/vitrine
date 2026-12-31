@@ -36,6 +36,8 @@ export const ROW_MENU = {
   makeRoutine: 'Make a routine from this…',
   /** A session's submenu of what is rarely needed (lib/session-menu.ts, withMore). */
   moreMenu: 'More',
+  /** Its submenu of how it goes on with nobody there. */
+  byItselfMenu: 'On its own',
   /** The row's Copy submenu, and the short words of its entries there (each named in full too). */
   copyMenu: 'Copy',
   copyIn: { id: 'The id', resume: 'Resume command', path: 'Folder path' },

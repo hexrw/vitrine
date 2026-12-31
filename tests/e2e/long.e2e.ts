@@ -54,10 +54,11 @@ test('a session is made long-living, its proposals kept, its lesson edited, and 
       await page.goto('/sessions');
       const row = page.locator(`[data-session-row="${head.hosted}"]`);
       await expect(row.getByRole('img', { name: 'Long-living' })).toHaveCount(0);
-      // While it starts the row has a second line that says so.
-      await expect(row).toContainText('Idle');
+      // At rest its second line is what it said last, a moment after it started.
+      await expect(row).toContainText('Laid out.');
       const before = await row.boundingBox();
       await row.click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'On its own' }).click();
       await page.getByRole('menuitem', { name: 'Make long-living…' }).click();
       const dialog = page.getByRole('dialog', { name: `Make “${TITLE}” long-living` });
       await dialog.getByLabel('What is it for?').fill(PURPOSE);

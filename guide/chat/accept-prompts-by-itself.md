@@ -16,7 +16,7 @@ Off by default. When on, a permission prompt nobody answers within the wait is a
 4. **For which sessions**: every session Vitrine runs (the default), only those you switch on, or also sessions Vitrine does not run.
 5. **Never accept**: your own words; a prompt whose command or file holds one always waits for you.
 
-With **For which sessions** set to only those switched on, choose **Accept prompts by itself** in a session's menu; it asks once, naming the session and what it will answer.
+With **For which sessions** set to only those switched on, choose **On its own**, **Accept prompts by itself** in a session's menu; it asks once, naming the session and what it will answer.
 
 ## What you see
 

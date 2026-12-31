@@ -400,6 +400,7 @@ test('a session a plan limit stopped: its switch, its row says when it carries o
     const row = nav.locator(`[data-session-link][href$="/${made.id}"]`);
     await expect.poll(async () => (await s.find(made.id))?.status).toBe('idle');
     await row.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'On its own' }).click();
     await page.getByRole('menuitemcheckbox', { name: 'Carry on after a limit' }).click();
     // The clock makes its wake-up at its next tick.
     await expect(nav).toContainText(/Stopped by the plan limit; carries on at /);

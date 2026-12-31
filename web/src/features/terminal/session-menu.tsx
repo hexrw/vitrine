@@ -17,6 +17,7 @@ import {
   ArrowUp,
   Bell,
   BellPlus,
+  Bot,
   ChevronsDownUp,
   CircleStop,
   ClipboardCopy,
@@ -122,6 +123,7 @@ import { useChosenControls, useLastModel, useSdkControl } from './use-sdk-contro
 
 export const SESSION_ICONS: Partial<Record<DrawnAction, LucideIcon>> = {
   more: Ellipsis,
+  byItself: Bot,
   open: SquareTerminal,
   focus: Keyboard,
   showChat: MessageSquare,

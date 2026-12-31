@@ -1055,6 +1055,29 @@ describe('More, what is rarely needed', () => {
     }
   });
 
+  test('how it goes on by itself is one submenu, where the first of it stood', () => {
+    const s = hosted({
+      limitCarryOn: false,
+      autoAccept: { kinds: 'reads', scope: 'switched', switch: true, on: true, count: 0 },
+      declinedWhenAway: true,
+      long: null,
+    });
+    const entries = sessionMenu(s, ctx());
+    const drawn = withMore(entries);
+    const own = drawn.find((e) => e.id === 'byItself');
+    expect(own?.label).toBe('On its own');
+    expect(ids(own?.sub ?? [])).toEqual(['limitCarryOn', 'autoAccept', 'declineAway', 'makeLong']);
+    expect(own?.sub?.map((e) => e.checked)).toEqual([false, true, true, undefined]);
+    expect(ids(drawn)[ids(drawn).indexOf('byItself') - 1]).toBe('keepAwake');
+    // What stops a long-living one now is a press away.
+    const long = withMore(sessionMenu(hosted({ ...s, long: { state: 'going' } }), ctx()));
+    expect(ids(long)).toContain('pauseLong');
+    expect(ids(long.find((e) => e.id === 'byItself')?.sub ?? [])).toContain('backToNormal');
+    // One alone needs no submenu.
+    const one = entries.filter((e) => ['open', 'makeLong'].includes(e.id));
+    expect(withMore(one)).toEqual(one);
+  });
+
   test('a submenu is one level deep, and one entry makes none', () => {
     for (const [, entries] of states) {
       for (const e of entries.filter((x) => rare.includes(x.id))) expect(e.sub).toBeUndefined();
