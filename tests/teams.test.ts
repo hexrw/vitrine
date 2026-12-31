@@ -602,6 +602,9 @@ describe('the routes', () => {
       ['POST', '/api/teams'],
       ['PATCH', '/api/teams/x-1'],
       ['PUT', '/api/teams/x-1/members'],
+      ['POST', '/api/teams/x-1/messages'],
+      ['POST', '/api/teams/x-1/pause'],
+      ['POST', '/api/teams/x-1/go-on'],
       ['DELETE', '/api/teams/x-1'],
     ] as [string, string][]) {
       expect([method, macOnlyRoute(method, path)]).toEqual([method, false]);
@@ -615,7 +618,11 @@ describe('the routes', () => {
       // Through the relay alone: its key opens none of the pages' own routes.
       expect(levels.some((level) => computerMay(level, method, path))).toBe(false);
     }
-    // Who may make one, what joins and how many are set on the computer itself.
+    // What it may spend and how many it runs are set on the computer itself, by nobody from outside.
+    const limits = ['PATCH', '/api/teams/x-1/limits'] as const;
+    expect(macOnlyRoute(...limits)).toBe(true);
+    expect(relayMay('host', ...limits)).toBe(false);
+    // So are who may make one, what joins and how many.
     for (const key of ['teams', 'teamJoinStarted', 'teamMembersMax'] as const) {
       expect(MAC_ONLY_SETTINGS.has(key)).toBe(true);
     }

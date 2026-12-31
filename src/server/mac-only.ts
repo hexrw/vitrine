@@ -124,6 +124,8 @@ export const MAC_ONLY: readonly RouteRule[] = [
   ['DELETE', '/api/work-items/:id'],
   ['DELETE', '/api/trash'],
   ['DELETE', '/api/trash/:id'],
+  // What a team may spend in a day and how many sessions it runs, as the settings beside them are.
+  ['PATCH', '/api/teams/:id/limits'],
   // Check in now spends the owner's usage on a master turn nobody typed (master/routes.ts).
   ['POST', '/api/master/check-in'],
 ];

@@ -261,8 +261,12 @@ export const RELAY_MAY: readonly RelayRow[] = [
       ['POST', '/api/teams/:id/messages'],
       ['POST', '/api/teams/:id/pause'],
       ['POST', '/api/teams/:id/go-on'],
-      ['PATCH', '/api/teams/:id/limits'],
     ],
+  },
+  {
+    may: 'never',
+    what: 'what a team may spend and how many it runs',
+    rules: [['PATCH', '/api/teams/:id/limits']],
   },
   {
     may: 'host',

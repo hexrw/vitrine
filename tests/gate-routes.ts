@@ -423,7 +423,6 @@ export const DEVICE_WRITES: readonly string[] = [
   'POST /api/teams/:id/messages',
   'POST /api/teams/:id/pause',
   'POST /api/teams/:id/go-on',
-  'PATCH /api/teams/:id/limits',
   'POST /api/routines',
   'POST /api/routines/read-when',
   'POST /api/routines/try-check',
