@@ -233,6 +233,7 @@ export const SESSION_READS: readonly string[] = [
   `${HOSTED}/answers/given`,
   `${HOSTED}/dialogs/:session`,
   `${ONE}/replies`,
+  `${ONE}/context`,
   `${ONE}/chat/screen`,
   `${ONE}/chat/draft`,
   // Those with a proof of their own: a linked computer's key, the vault's page and its command,

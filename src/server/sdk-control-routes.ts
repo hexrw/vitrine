@@ -3,12 +3,14 @@
 //
 //   POST /api/hosted-sessions/:id/sdk/control  its permission mode or its model, from now on
 //   POST /api/hosted-sessions/:id/sdk/send     a prompt with images, as the SDK's content blocks
+//   GET  /api/hosted-sessions/:id/context      what fills its context, as Claude Code counts it
 //
 // A session in a terminal is refused in words, and the session daemon's own refusals go through as
 // they are (409). A paired device may use both, but puts a session only in a mode that asks more
 // (remoteModeRefusal, src/shared/sdk-control.ts); nobody puts one in bypassPermissions.
 import type { Hono } from 'hono';
 import { attachmentImage, attachmentSize } from '../core/attachments.ts';
+import { contextParts } from '../core/context-parts.ts';
 import type { Db } from '../core/db.ts';
 import { findHosted, HostedError, hasTerminal } from '../core/hosted.ts';
 import { unarchive } from '../core/lifecycle.ts';
@@ -26,8 +28,10 @@ import { CLAUDE_DEFAULT, SDK_NO_BYPASS } from '../shared/start-options.ts';
 import type {
   ChatPromptResponse,
   SdkContentBlock,
+  SdkControlArgs,
   SdkControlCall,
   SdkControlResponse,
+  SessionContextParts,
 } from '../shared/types.ts';
 import { notElsewhere, PROMPT_MAX } from './chat-routes.ts';
 import { callerOf } from './gate.ts';
@@ -42,6 +46,9 @@ export const IMAGES_NEED_SDK =
   'Images go as they are only to a session through the Agent SDK; in a terminal, a message names them by their path.';
 /** An image the message names is not kept (any more), or is no image. */
 export const NO_SUCH_IMAGE = 'An image of this message is not kept here any more: attach it again.';
+
+/** How long a session may take to say what fills its context. */
+const CONTEXT_MS = 15_000;
 
 export interface SdkControlRoutesOptions {
   /** The session daemon's socket. */
@@ -101,6 +108,27 @@ export function sdkControlRoutes(
   const once = new SendOnce<ChatPromptResponse>();
   const changed = (claudeSessionId: string | null) =>
     notify(claudeSessionId ? [claudeSessionId] : []);
+
+  // Asked only of a session that can say it: the summary is what Claude Code knows already, with no
+  // request to the API. Any other session gets why not, never an estimate.
+  app.get('/api/hosted-sessions/:id/context', async (c) => {
+    const row = findHosted(db, c.req.param('id'));
+    const unknown = (why: 'terminal' | 'asleep' | 'failed', error?: string) =>
+      c.json({ known: false, why, ...(error ? { error } : {}) } satisfies SessionContextParts);
+    if (hasTerminal(row)) return unknown('terminal');
+    if (row.state !== 'running') return unknown('asleep');
+    try {
+      const args: SdkControlArgs['getContextUsage'] = [{ detail: 'summary' }];
+      const asked = { id: row.id, method: 'getContextUsage' as const, args };
+      const done = await sdkCall(call('sdkControl', asked, { ...opts, timeoutMs: CONTEXT_MS }));
+      if (!done.ok) return unknown('failed', done.why);
+      const read = contextParts(done.value);
+      if (!read) return unknown('failed');
+      return c.json({ known: true, ...read, at: Date.now() } satisfies SessionContextParts);
+    } catch (error) {
+      return unknown('failed', error instanceof Error ? error.message : String(error));
+    }
+  });
 
   app.post('/api/hosted-sessions/:id/sdk/control', async (c) => {
     const { method, value } = await body(c.req.raw);

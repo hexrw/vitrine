@@ -5213,10 +5213,63 @@ export interface SdkControlArgs {
   /** A background task's id. */
   stopTask: [taskId: string];
   supportedCommands: [];
-  getContextUsage: [];
+  /** summary: from the last reply's usage and Claude Code's own estimates, with nothing asked of the API. */
+  getContextUsage: [] | [{ detail: 'summary' | 'full' }];
 }
 
 export type SdkControlMethod = keyof SdkControlArgs;
+
+/**
+ * What fills a session's context, part by part, in the order the page draws them. system: Claude
+ * Code's own prompt; tools: its built-in tools; mcp: the tools and instructions of MCP servers;
+ * agents: the subagents it may start; skills; memory: memory and instruction files (CLAUDE.md);
+ * messages: what was said and the calls made; results: what the tools answered; other: what fits
+ * none of them; reserve: room Claude Code keeps for compacting; free: what is left.
+ */
+export type ContextPartKey =
+  | 'system'
+  | 'tools'
+  | 'mcp'
+  | 'agents'
+  | 'skills'
+  | 'memory'
+  | 'messages'
+  | 'results'
+  | 'other'
+  | 'reserve'
+  | 'free';
+
+export interface ContextPart {
+  key: ContextPartKey;
+  tokens: number;
+}
+
+/**
+ * GET /api/hosted-sessions/:id/context: what fills its context, as Claude Code itself counts it.
+ * Only a running session through the Agent SDK can be asked; any other answers `known: false` with
+ * why, and nothing is estimated. Asking changes nothing and costs nothing.
+ */
+export type SessionContextParts =
+  | {
+      known: true;
+      /** Each part once, none empty. */
+      parts: ContextPart[];
+      /** All but `reserve` and `free`. */
+      total: number;
+      window: number;
+      /** False when Claude Code did not say how much of the messages are tool results. */
+      split: boolean;
+      at: number;
+    }
+  | {
+      known: false;
+      /**
+       * terminal: Claude Code tells it only in the session's own terminal (/context); asleep: it
+       * does not run; failed: it was asked and did not say, `error` in words.
+       */
+      why: 'terminal' | 'asleep' | 'failed';
+      error?: string;
+    };
 
 /** One sdkControl call: a method with its own arguments. */
 export type SdkControlCall = {
