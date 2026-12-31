@@ -2591,3 +2591,45 @@ describe('upgrading to what a routine’s run keeps beside its columns', () => {
     again.sqlite.close();
   });
 });
+
+describe('upgrading to long-living sessions that go on by themselves', () => {
+  // What each has left to do, and what happened to it (src/core/long/), one step of new tables alone.
+  const STEP = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('long_queue'));
+  const TABLES = [
+    ['long_queue', schema.longQueue],
+    ['long_events', schema.longEvents],
+  ] as const;
+
+  test('the step is schema 65 and makes only its two tables', () => {
+    expect(STEP).toBe(64);
+    const step = String(MIGRATIONS[STEP]);
+    for (const [name] of TABLES) expect(step).toContain(`CREATE TABLE IF NOT EXISTS ${name}`);
+    expect(step.match(/CREATE TABLE/g)).toHaveLength(2);
+    expect(step).not.toMatch(/ALTER|DROP|RENAME|hosted_sessions/);
+  });
+
+  test('a store from before it gains them, and a second run keeps what they hold', () => {
+    const path = join(HOME, 'before-long-queue.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `${TABLES.map(([name]) => `DROP TABLE ${name};`).join(' ')} PRAGMA user_version = ${STEP};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    for (const [name, table] of TABLES) {
+      expect(describeDb(up.sqlite, name)).toEqual(describeSchema(table));
+    }
+    up.sqlite.exec(`INSERT INTO long_queue (id, memory_id) VALUES ('n-kept', 'm-kept');
+       INSERT INTO long_events (id, memory_id, kind) VALUES ('e-kept', 'm-kept', 'nudge');
+       PRAGMA user_version = ${STEP};`);
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query('SELECT id, state, by FROM long_queue').all()).toEqual([
+      { id: 'n-kept', state: 'open', by: 'session' },
+    ]);
+    expect(again.sqlite.query('SELECT id, kind FROM long_events').all()).toEqual([
+      { id: 'e-kept', kind: 'nudge' },
+    ]);
+    again.sqlite.close();
+  });
+});

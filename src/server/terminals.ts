@@ -86,6 +86,7 @@ import {
 } from '../daemon/protocol.ts';
 import { renameSession } from '../daemon/rename.ts';
 import { watchTrust } from '../daemon/trust.ts';
+import { installGuard } from '../hooks/guard-install.ts';
 import {
   checkStartOptions,
   isDefaultStart,
@@ -853,7 +854,10 @@ export class TerminalBridge {
         setLimitSwitch(db, session.id, body.limitCarryOn);
       }
       // Its memory, before Claude is up and asks for it (src/hooks/long.ts).
-      if (long) makeLong(db, { sessionId: resume, hostedId: session.id }, purpose);
+      if (long) {
+        makeLong(db, { sessionId: resume, hostedId: session.id }, purpose);
+        installGuard();
+      }
       // As `vitrine session new --trust`: answers the folder trust dialog once it shows, also
       // after a login shell kept Claude waiting. It runs on after the answer; a session that never
       // shows the dialog is left alone.

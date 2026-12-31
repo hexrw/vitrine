@@ -2,6 +2,8 @@
 // the menus, New session and the card's mark say is LONG in glossary-terminal.ts.
 import type { LongCharterPart } from '@shared/types';
 
+export { LONG_WORDS, longLine, MAY_WORDS } from '@shared/long-words';
+
 export const LONG_MEMORY = {
   title: 'Memory',
   about:
@@ -83,4 +85,46 @@ export const LONG_MEMORY = {
   noState: 'No handoff yet. It writes one when it compacts.',
   written: (when: string) => `Written ${when}`,
   earlier: 'Earlier handoffs',
+} as const;
+
+/** What is left to do, and how the session goes on by itself: over its memory. */
+export const LONG_NEXT = {
+  title: 'Next',
+  about:
+    'The steps this session has left. While one waits for nothing, Vitrine has the session go on with it once its turn has ended and you are not there.',
+  pause: 'Pause',
+  goOn: 'Go on',
+  pausedAll: 'All long-living sessions are paused.',
+  today: (nudges: number, max: number) => `went on by itself ${nudges} of ${max} times today`,
+  spent: (usd: string, of: string) => `${usd} of ${of} today`,
+  empty: 'No steps yet. The session keeps this list itself, and you may add to it.',
+  add: 'Add a step',
+  step: 'The step',
+  adding: 'Add',
+  waitsFor: (ref: string) => `waits for ${ref}`,
+  notBefore: (when: string) => `not before ${when}`,
+  started: 'started',
+  yours: 'yours',
+  done: 'done',
+  dropped: 'dropped',
+  showClosed: (count: number) => `Show the last ${count} closed`,
+  hideClosed: 'Hide the closed',
+  menu: { first: 'Do this first', later: 'Move down', edit: 'Edit', done: 'Done', drop: 'Drop' },
+  stepsOf: 'Steps left',
+
+  alone: 'What it may do alone',
+  aloneAbout:
+    'With nobody there. While you write to it, and for 30 minutes after, none of this is held back. Vitrine knows these by their usual commands: a script can hide one.',
+  budget: 'Budget a day, USD',
+  budgetAbout: (setting: string) =>
+    `Counts only turns you did not start. Empty: the setting, ${setting}.`,
+  deploy: 'Commands that deploy here',
+  deployAbout: 'One a line, as they begin, such as make ship. Vitrine knows the usual ones.',
+  unwatched: 'Go on with nobody watching',
+  unwatchedAbout:
+    'Its permission mode asks for nothing, so nothing stops a wrong command. It does not go on by itself until you allow that.',
+  atComputer: 'Changed at the computer that runs the session.',
+  unguarded:
+    'Claude Code does not ask Vitrine before a command yet, so it does not go on by itself.',
+  install: 'vitrine hooks install',
 } as const;

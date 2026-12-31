@@ -18,6 +18,7 @@ import { asksMailHelp, MAIL, mailHelp } from './mail.ts';
 import { MASTER } from './master.ts';
 import { MASTER_TALK } from './master-talk.ts';
 import { MCP } from './mcp.ts';
+import { NEXT } from './next.ts';
 import { NOTIFY } from './notify.ts';
 import { PRESENCE } from './presence.ts';
 import { PUBLISH } from './publish.ts';
@@ -59,13 +60,13 @@ export const ORDER = [
   'master status', 'master on', 'master off', 'master tell', 'master ask', 'master answer',
   'session list', 'session new', 'session attach', 'session prompt', 'session keys',
   'session wait', 'session read', 'session stop', 'session sleep', 'session archive', 'session unarchive', 'session switch', 'session branch', 'session move', 'session ask', 'session wake', 'session rename', 'session rm',
-  'session mode', 'session memory', 'charter', 'lesson',
+  'session mode', 'session memory', 'charter', 'lesson', 'next',
   'session import-herdr', 'session daemon',
 ];
 // biome-ignore format: a list
 export const COMMANDS: CommandSpec[] = [
   ...PUBLISH, ...CAPTURE, ...BATCH, ...RECORDS, ...ACTIONS, ...NOTIFY, ...ADMIN, ...HOOK, ...SLOT,
-  ...SESSION, sessionMoveCommand, ...LONG, ...SETTINGS_COMMANDS, ...CONNECTIONS_COMMANDS, ...COMPACT, ...SECTION_COMMANDS, ...ICON, ...WAKE, ...REMIND, ...ROUTINE, ...MCP, ...SUGGEST, ...MASTER, ...MASTER_TALK, ...VAULT, ...MAIL, ...UPDATE, ...UNINSTALL,
+  ...SESSION, sessionMoveCommand, ...LONG, ...NEXT, ...SETTINGS_COMMANDS, ...CONNECTIONS_COMMANDS, ...COMPACT, ...SECTION_COMMANDS, ...ICON, ...WAKE, ...REMIND, ...ROUTINE, ...MCP, ...SUGGEST, ...MASTER, ...MASTER_TALK, ...VAULT, ...MAIL, ...UPDATE, ...UNINSTALL,
   ...GUIDE, ...PRESENCE, ...USAGE, ...SYSTEM, ...WORKTREES,
   ...accessCommands(() => COMMANDS),
 ].sort(

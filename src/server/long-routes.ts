@@ -7,6 +7,8 @@ import type { Context, Hono } from 'hono';
 import type { Db } from '../core/db.ts';
 import { getHosted, hostedIdsOf } from '../core/hosted.ts';
 import { memoryMarkdown, viewOf } from '../core/long/export.ts';
+import { type LongOptions, setOptions, setPaused, wordOf } from '../core/long/keep-store.ts';
+import { keepingOf } from '../core/long/keep-view.ts';
 import {
   addLesson,
   dropLesson,
@@ -29,21 +31,31 @@ import {
   setMode,
   setText,
 } from '../core/long/memory.ts';
+import { addItem, closeItem, editItem, findItem, moveItem } from '../core/long/queue.ts';
 import { getSession } from '../core/store.ts';
+import { guardInstalled, installGuard } from '../hooks/guard-install.ts';
 import { CHARTER_PARTS } from '../shared/long.ts';
+import { isLongMay, LONG_MAY } from '../shared/long-keep.ts';
 import type {
   LongCharterPart,
   LongLessonVersionsResponse,
   LongMode,
   LongResponse,
+  LongWord,
 } from '../shared/types.ts';
 import { callerOf } from './gate.ts';
+import { refreshGuard } from './long/keeper.ts';
+import { sessionSpendUsd } from './scheduler.ts';
 
 const AT = '/api/sessions/:id/long';
 
 /** Why a device away from the computer does not turn it on; it may turn it off. */
 export const LONG_AT_COMPUTER =
   'A session is made long-living at the computer that runs it; from here you may make it a normal one again.';
+
+/** Its budget and what it may do with nobody there: no device away from the computer loosens them. */
+export const BOUNDS_AT_COMPUTER =
+  'Its budget and what it may do alone are changed at the computer that runs it; from here you may pause it.';
 
 type Body = Record<string, unknown>;
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -69,15 +81,21 @@ interface Whose {
 }
 
 /** Whether a session has a lasting memory, and whether it is in use: what its page asks before it reads it. */
-export function longModeOf(db: Db, sessionId: string): { mode: LongMode } | null {
+export function longModeOf(
+  db: Db,
+  sessionId: string,
+): { mode: LongMode; state: LongWord | null } | null {
   const memory = memoryOf(db, sessionId);
-  return memory ? { mode: memory.mode as LongMode } : null;
+  return memory ? { mode: memory.mode as LongMode, state: wordOf(memory) } : null;
 }
 
 export function longRoutes(
   app: Hono,
   db: Db,
-  { notify }: { notify: (sessions?: string[]) => void },
+  {
+    notify,
+    spend = (sessionId) => sessionSpendUsd(db, sessionId),
+  }: { notify: (sessions?: string[]) => void; spend?: (sessionId: string) => number },
 ): void {
   /** A Claude session's id, or a hosted record's before Claude has started in it. */
   const whose = (id: string): Whose => {
@@ -102,7 +120,9 @@ export function longRoutes(
   };
   const answer = (c: Context, who: Whose) => {
     const memory = memoryFor(who);
-    return c.json({ memory: memory ? viewOf(db, memory) : null } satisfies LongResponse);
+    if (!memory) return c.json({ memory: null } satisfies LongResponse);
+    const keeping = keepingOf(db, memory, { spend, guarded: guardInstalled() });
+    return c.json({ memory: { ...viewOf(db, memory), keeping } } satisfies LongResponse);
   };
   /** Runs a route's work, a refusal answered in its words. */
   const saying =
@@ -134,11 +154,101 @@ export function longRoutes(
       if (body.mode === 'normal') {
         const memory = memoryFor(who);
         if (memory) setMode(db, memory, 'normal');
+        refreshGuard(db);
         return changed(c, who);
       }
       if (body.mode !== 'long') throw new LongError('mode: long or normal');
       if (callerOf(c).kind !== 'local') return c.json({ error: LONG_AT_COMPUTER }, 403);
-      makeLong(db, who, str(body.purpose) || null);
+      const made = makeLong(db, who, str(body.purpose) || null);
+      if (typeof body.unwatched === 'boolean') setOptions(db, made, { unwatched: body.unwatched });
+      installGuard();
+      refreshGuard(db);
+      return changed(c, who);
+    }),
+  );
+
+  /** What is left to do: the owner's steps come first when they say so, and all of it is theirs. */
+  app.post(
+    `${AT}/next`,
+    saying(async (c) => {
+      const body = await bodyOf(c);
+      const who = whose(id(c));
+      addItem(db, known(who), { text: str(body.text), top: body.top === true }, 'owner');
+      return changed(c, who);
+    }),
+  );
+
+  app.post(
+    `${AT}/next/:item`,
+    saying(async (c) => {
+      const body = await bodyOf(c);
+      const who = whose(id(c));
+      const row = findItem(db, known(who), c.req.param('item') ?? '');
+      switch (body.act) {
+        case 'done':
+          closeItem(db, row, { state: 'done', proof: null });
+          break;
+        case 'drop':
+          closeItem(db, row, {
+            state: 'dropped',
+            why: str(body.why).trim().slice(0, 240) || 'by the owner',
+          });
+          break;
+        case 'move':
+          moveItem(db, row, Number(body.place));
+          break;
+        case 'edit':
+          editItem(db, row, str(body.text));
+          break;
+        default:
+          throw new LongError('act: done, drop, move or edit');
+      }
+      return changed(c, who);
+    }),
+  );
+
+  // From wherever the owner is: a pause spends nothing, and going on is within the bounds.
+  app.post(
+    `${AT}/pause`,
+    saying(async (c) => {
+      const body = await bodyOf(c);
+      if (typeof body.paused !== 'boolean') throw new LongError('paused: true or false');
+      const who = whose(id(c));
+      const memory = known(who);
+      if (memory.mode !== 'long') throw new LongError('It is a normal session.', 409);
+      setPaused(db, memory.id, body.paused);
+      return changed(c, who);
+    }),
+  );
+
+  app.post(
+    `${AT}/bounds`,
+    saying(async (c) => {
+      if (callerOf(c).kind !== 'local') return c.json({ error: BOUNDS_AT_COMPUTER }, 403);
+      const body = await bodyOf(c);
+      const who = whose(id(c));
+      const given: Partial<LongOptions> = {};
+      if (body.dayUsd !== undefined) {
+        if (body.dayUsd !== null && typeof body.dayUsd !== 'number')
+          throw new LongError('dayUsd: a number of dollars, or null for the setting');
+        given.dayUsd = body.dayUsd;
+      }
+      if (body.may !== undefined) {
+        if (!Array.isArray(body.may) || !body.may.every(isLongMay))
+          throw new LongError(`may: ${LONG_MAY.join(', ')}`);
+        given.may = body.may;
+      }
+      if (body.deploy !== undefined) {
+        if (!Array.isArray(body.deploy) || !body.deploy.every((x) => typeof x === 'string'))
+          throw new LongError('deploy: a list of commands');
+        given.deploy = body.deploy;
+      }
+      if (body.unwatched !== undefined) {
+        if (typeof body.unwatched !== 'boolean') throw new LongError('unwatched: true or false');
+        given.unwatched = body.unwatched;
+      }
+      setOptions(db, known(who), given);
+      refreshGuard(db);
       return changed(c, who);
     }),
   );

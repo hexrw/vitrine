@@ -229,6 +229,8 @@ async function seeded(c: Computer): Promise<string> {
   plant(db, 'long_lessons', { id: 'l-own', memory_id: memory.id, rule: 'Look at it on a phone' });
   plant(db, 'long_lesson_versions', { lesson_id: 'l-own' });
   plant(db, 'long_texts', { memory_id: 'another', text: 'Not of this session' });
+  plant(db, 'long_queue', { memory_id: memory.id, text: 'Fix the footer' });
+  plant(db, 'long_events', { memory_id: memory.id, kind: 'nudge' });
   const sent = { session_id: OTHER, from_session_id: SID, from_hosted_id: row.id };
   plant(db, 'session_sends', { ...sent, text_hash: 'to another session' });
   db.sqlite.exec(`
@@ -320,12 +322,15 @@ describe('a session’s records', () => {
       'work_record_versions',
       'work_record_evidence',
       'long_texts',
+      'long_queue',
+      'long_events',
       'long_lessons',
       'long_lesson_versions',
     ]) {
       words.add(own);
     }
     expect(rows.long_texts).toMatchObject([{ text: 'Keep the footer down' }]);
+    expect(rows.long_queue).toMatchObject([{ text: 'Fix the footer' }]);
     expect(Object.keys(rows).sort()).toEqual([...words].sort() as string[]);
     // A row in each: a table that goes and arrives empty would pass every other test here.
     for (const [table, held] of Object.entries(rows)) {

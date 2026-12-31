@@ -81,6 +81,7 @@ tests/master.test.ts
 tests/mcp.test.ts
 tests/move-git.test.ts
 tests/move.test.ts
+tests/next-cli.test.ts
 tests/open-at-once.test.ts
 tests/own-session.test.ts
 tests/owner-only.test.ts

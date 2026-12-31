@@ -78,6 +78,7 @@ import { type Db, open } from '../core/db.ts';
 import { getHosted, nestedSession, reportHostedSession, TERMINAL_ENV } from '../core/hosted.ts';
 import { chosenIcon } from '../core/icon-store.ts';
 import { raiseQuietly } from '../core/inbox.ts';
+import { longMemories } from '../core/long/keep-store.ts';
 import { MASTER_CLAIMED_NOTE, MASTER_NOTE, matchSend } from '../core/master-sends.ts';
 import { movedOf, noteStarted, signpostOf } from '../core/moves.ts';
 import { neverRunLines } from '../core/never-run-file.ts';
@@ -110,7 +111,14 @@ import { compactNote } from '../hooks/compact.ts';
 import { correctionNote, failureNote } from '../hooks/improve.ts';
 import { settingsPlan } from '../hooks/install-plan.ts';
 import { limitsPromptNote } from '../hooks/limits.ts';
-import { longNews, longStart } from '../hooks/long.ts';
+import {
+  budgetNote,
+  longNews,
+  longStart,
+  noteCommand,
+  noteTurnEnd,
+  noteWritten,
+} from '../hooks/long.ts';
 import { overlapNote } from '../hooks/overlap.ts';
 import { claudeJsonPath, syncMcpEntry } from '../hooks/question-tool.ts';
 import { type Notice, notices, ruleContext } from '../hooks/rules.ts';
@@ -490,12 +498,33 @@ async function settleNews(
  */
 async function stop(data: Data): Promise<string | null> {
   const sid = str(data.session_id);
+  // Whatever else is said: a long-living session goes on from here (src/server/long/keeper.ts).
+  await quietly('long', () => noteTurnEnd(data));
   if (!usableId(sid) || str(data.agent_id) || data.stop_hook_active === true) return null;
   try {
     const note = stopSettleNote(open(), sid);
     return note && !(await nestedCheck(sid)()) ? note : null;
   } catch (error) {
     logError('settle', error);
+    return null;
+  }
+}
+
+/** Notes something for later; a failure is logged and never the hook's. */
+async function quietly(what: string, note: () => Promise<void>): Promise<void> {
+  try {
+    await note();
+  } catch (error) {
+    logError(what, error);
+  }
+}
+
+/** What a long-living session hears of today's budget. */
+function longBudget(sid: string): string | null {
+  try {
+    return budgetNote(open(), sid);
+  } catch (error) {
+    logError('long', error);
     return null;
   }
 }
@@ -747,6 +776,7 @@ async function prompt(data: Data): Promise<string | null> {
     return masterNews(matchSend(open(), str(data.prompt) ?? '', Date.now(), false));
   }
   const said = matchSend(open(), str(data.prompt) ?? '', Date.now());
+  await quietly('long', () => noteWritten(sid, str(data.prompt) ?? '', said));
   const first = joined(
     masterNews(said),
     answersNews(sid, str(data.prompt) ?? ''),
@@ -831,6 +861,10 @@ async function postTool(data: Data): Promise<string | null> {
     str(data.scratchpad_dir),
   );
   const fresh = notices(data, ctx).filter((n) => claimNotice(sid, n));
+  const ran = data.tool_name === 'Bash' ? (data.tool_input as Data | null)?.command : null;
+  if (typeof ran === 'string' && !str(data.agent_id)) {
+    await quietly('long', () => noteCommand(sid, ran, false));
+  }
   // A subagent's context is not the session's: the type is told to the main conversation.
   const told = str(data.agent_id) ? null : pendingAnnouncement(sid);
   const said = [
@@ -842,6 +876,7 @@ async function postTool(data: Data): Promise<string | null> {
     overlapNews(sid, data),
     str(data.agent_id) ? null : iconNews(sid, goalSet(data) ? 'goal' : 'tool'),
     str(data.agent_id) ? null : wakeSpend(sid),
+    str(data.agent_id) ? null : longBudget(sid),
   ]
     .filter(Boolean)
     .join('\n');
@@ -860,6 +895,7 @@ async function postToolFailure(data: Data): Promise<string | null> {
   const input = data.tool_input;
   const command = input && typeof input === 'object' ? (input as Data).command : null;
   if (typeof command !== 'string') return null;
+  await quietly('long', () => noteCommand(sid, command, true));
   let note: string | null;
   try {
     note = failureNote(open(), sid, command);
@@ -998,10 +1034,13 @@ async function hooksCommand(input: Input): Promise<void> {
     // Composio's apps (docs/composio.md): their reading tools' allow rule, and the vitrine MCP
     // entry, which relays them, kept while Composio is on even with the question tool off.
     const composio = stored?.composio === true;
-    // The never-run list: its hook on Bash, while a line is on it (the default list has some).
+    // PreToolUse on Bash also without the slot: for the never-run list while a line is on it (the
+    // default list has some), and for the guard while a session is long-living.
     const never = install && neverRunLines().length > 0;
+    const guard = stored !== null && longMemories(open()).length > 0;
     const edit = install
-      ? (t: string) => chat(installHooks(t, bin, { slot, ask, never, vault, mail, composio }))
+      ? (t: string) =>
+          chat(installHooks(t, bin, { slot, ask, never, guard, vault, mail, composio }))
       : (t: string) => chat(uninstallHooks(t));
     const mcp = await syncMcpEntry(ask || composio, bin, { dryRun });
     const backup = backupPath(file);
@@ -1009,7 +1048,7 @@ async function hooksCommand(input: Input): Promise<void> {
       // What would change, part by part, for install.sh to show before it asks.
       const before = existsSync(file) ? readFileSync(realpathSync(file), 'utf8') : '';
       const after = edit(before);
-      const parts = settingsPlan(before, after, { bin, slot, ask, never });
+      const parts = settingsPlan(before, after, { bin, slot, ask, never, guard });
       if (parts.length > 0 && install && existsSync(file) && !existsSync(backup)) {
         parts.push(`copy ${file} to ${backup} first`);
       }

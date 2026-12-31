@@ -244,7 +244,13 @@ const OWN_OBJECTS = `instr(key, '/') > 0 AND substr(key, 1, instr(key, '/') - 1)
 const OWN_RECORDS = 'record_id IN (SELECT id FROM work_records WHERE session_id = ?)';
 
 /** What hangs on a long-living session's memory by its id, children of children last. */
-const MEMORY_TABLES = ['long_texts', 'long_lessons', 'long_lesson_versions'] as const;
+const MEMORY_TABLES = [
+  'long_texts',
+  'long_queue',
+  'long_events',
+  'long_lessons',
+  'long_lesson_versions',
+] as const;
 type MemoryTable = (typeof MEMORY_TABLES)[number];
 
 /** Which rows of such a table are the session's. */

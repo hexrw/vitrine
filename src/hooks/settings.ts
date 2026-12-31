@@ -86,11 +86,18 @@ export const ASK_TOOL = 'AskUserQuestion';
 
 /**
  * The hooks an install writes: always HOOKS; the heavy slot's while it is on; PreToolUse on Bash
- * too while the never-run list has a line (`never`), and on AskUserQuestion while the question
- * tool is on (`ask`), all in one group.
+ * too while the never-run list has a line (`never`) or a session is long-living (`guard`,
+ * src/hooks/long-guard.ts), and on AskUserQuestion while the question tool is on (`ask`), all in one
+ * group.
  */
-export function hookSpecs({ slot = false, ask = false, never = false } = {}): HookSpec[] {
-  const matcher = [slot || never ? 'Bash' : null, ask ? ASK_TOOL : null].filter(Boolean).join('|');
+export function hookSpecs({
+  slot = false,
+  ask = false,
+  never = false,
+  guard = false,
+} = {}): HookSpec[] {
+  const bash = slot || never || guard;
+  const matcher = [bash ? 'Bash' : null, ask ? ASK_TOOL : null].filter(Boolean).join('|');
   return [
     ...HOOKS,
     ...(matcher ? [{ event: 'PreToolUse', matcher, arg: 'pre-tool' as const }] : []),
@@ -149,8 +156,8 @@ export const RETIRED_RULES: readonly string[] = ['Bash(vitrine vault *)'];
  * from a mailbox the owner added (read-only, each read recorded), `vitrine access` looks for
  * what a session lacks before it says so, `vitrine presence` says whether the person is at the
  * computer (it reads, and takes nothing but --word and --json), `vitrine lesson` keeps a long-living
- * session's notes and `vitrine charter propose` asks its owner for a change of its charter: things a session must be able to do
- * by itself (Claude Code asks before any unlisted command in Manual and accept-edits mode). The
+ * session's notes, `vitrine next` its list of steps, and `vitrine charter propose` asks its owner for a
+ * change of its charter: things a session must be able to do by itself (Claude Code asks before any unlisted command in Manual and accept-edits mode). The
  * question tool's rule is here for the same reason:
  * a session's question for the owner must not wait behind a permission prompt first. A rule
  * matches any arguments, so before one goes in here: can they make the command run another one,
@@ -177,6 +184,8 @@ export const ALLOW_RULES: readonly string[] = [
   // its own folder only. None for the rest of `vitrine charter`, nor for `session memory export`,
   // which writes a file where it is told to.
   'Bash(vitrine lesson *)',
+  // What it has left to do: its own list, which allows it nothing (src/cli/next.ts).
+  'Bash(vitrine next *)',
   'Bash(vitrine charter propose *)',
   // It asks the person, who decides on a page (docs/desktop.md): the command itself opens nothing.
   'Bash(vitrine system *)',
@@ -450,19 +459,27 @@ function removeRules(text: string, rules: readonly string[]): string {
 /**
  * settings.json text with Vitrine's hooks in it; the same text when they already are. `slot`:
  * the heavy slot's hooks too; without it they are taken out. `ask`: PreToolUse sees
- * AskUserQuestion, and with `never` Bash for the never-run list (hookSpecs). Vitrine's allow rules go in too; `vault`: the vault's with them,
+ * AskUserQuestion, and with `never` (the never-run list) or `guard` (long-living sessions) Bash too (hookSpecs). Vitrine's allow rules go in too; `vault`: the vault's with them,
  * without it it is taken out; `mail`: the mailboxes' the same; `composio`: the relayed reading
  * tools' the same (allowRules). The rules an earlier Vitrine wrote go (RETIRED_RULES).
  */
 export function installHooks(
   text: string,
   bin: string,
-  { slot = false, ask = false, never = false, vault = false, mail = false, composio = false } = {},
+  {
+    slot = false,
+    ask = false,
+    never = false,
+    guard = false,
+    vault = false,
+    mail = false,
+    composio = false,
+  } = {},
 ): string {
   let out = text.trim() === '' ? '{}\n' : text;
   read(out);
   const format = formatOf(out);
-  const specs = hookSpecs({ slot, ask, never });
+  const specs = hookSpecs({ slot, ask, never, guard });
   for (const spec of SLOT_HOOKS) {
     if (!specs.some((s) => s.event === spec.event)) out = removeEvent(out, spec.event);
   }
@@ -473,13 +490,7 @@ export function installHooks(
     const [at, more] = [...new Set(found.map(([group]) => group))];
     const only = at !== undefined && more === undefined ? groups[at] : undefined;
     if (only !== undefined && same(only, want)) continue;
-    out = removeEvent(out, spec.event);
-    const root = read(out);
-    if (root.hooks === undefined)
-      out = insertAt(out, [], 'hooks', { [spec.event]: [want] }, format);
-    else if (eventGroups(root, spec.event) === null) {
-      out = insertAt(out, ['hooks'], spec.event, [want], format);
-    } else out = insertAt(out, ['hooks', spec.event], null, want, format);
+    out = placeGroup(out, spec.event, want, format);
   }
   out = addRules(out, format, allowRules({ vault, mail, composio }));
   return removeRules(out, [
@@ -488,6 +499,48 @@ export function installHooks(
     ...(mail ? [] : [MAIL_RULE]),
     ...(composio ? [] : [COMPOSIO_RULE]),
   ]);
+}
+
+/** Vitrine's group of an event put in place of the one before it. */
+function placeGroup(text: string, event: string, want: Group, format: FormattingOptions): string {
+  const out = removeEvent(text, event);
+  const root = read(out);
+  if (root.hooks === undefined) return insertAt(out, [], 'hooks', { [event]: [want] }, format);
+  if (eventGroups(root, event) === null) {
+    return insertAt(out, ['hooks'], event, [want], format);
+  }
+  return insertAt(out, ['hooks', event], null, want, format);
+}
+
+/**
+ * The edit the first long-living session makes in settings.json: PreToolUse sees Bash, so that the
+ * guard is asked (src/hooks/long-guard.ts). It runs the command the other hooks run. Only where
+ * Vitrine's hooks are installed; the same text when it sees it already.
+ */
+export function guardEdit(text: string): string {
+  if (preToolSees(text, 'Bash')) return text;
+  const stop = eventGroups(text.trim() === '' ? {} : read(text), 'Stop') ?? [];
+  const command = ours(stop).map(([g, h]) => {
+    const group = stop[g];
+    const handler = isObject(group) && Array.isArray(group.hooks) ? group.hooks[h] : null;
+    return isObject(handler) ? String(handler.command) : '';
+  })[0];
+  if (!command?.includes(' hook stop ')) return text;
+  const [spec] = hookSpecs({ guard: true, ask: preToolSees(text, ASK_TOOL) }).filter(
+    (s) => s.event === 'PreToolUse',
+  );
+  const matcher = spec?.matcher ?? 'Bash';
+  const want: Group = {
+    matcher,
+    hooks: [
+      {
+        type: 'command',
+        command: command.replace(' hook stop ', ' hook pre-tool '),
+        timeout: TIMEOUT,
+      },
+    ],
+  };
+  return placeGroup(text, 'PreToolUse', want, formatOf(text));
 }
 
 /**

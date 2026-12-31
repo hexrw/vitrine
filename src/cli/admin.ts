@@ -498,7 +498,8 @@ function slotLines(): string[] {
   } catch {
     // hooksLine says the file cannot be read
   }
-  // PreToolUse may be there for the question tool or the never-run list: SessionEnd is the slot's.
+  // PreToolUse may be there for the question tool, the never-run list or the guard of long-living
+  // sessions: SessionEnd is the slot's.
   let hooked = false;
   try {
     hooked = slotHooked(text);

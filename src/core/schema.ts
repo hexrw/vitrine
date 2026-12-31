@@ -2473,11 +2473,14 @@ export const longMemories = sqliteTable(
     /** long or normal (LongMode in src/shared/types.ts); normal keeps everything. */
     mode: text('mode').notNull().default('long'),
     modeAt: integer('mode_at').notNull().default(0),
-    /** How it goes, and why it stopped; nothing writes them yet. */
+    /**
+     * How it goes on by itself (LongWord in src/shared/types.ts), why it waits or stopped, and since
+     * when; null before the server's clock first looked at it.
+     */
     state: text('state'),
     stoppedWhy: text('stopped_why'),
     stoppedAt: integer('stopped_at'),
-    /** JSON: what is set for this session alone; nothing writes it yet. */
+    /** JSON: what the owner set for this session alone (LongOptions in src/core/long/keep-store.ts). */
     options: text('options').notNull().default('{}'),
     lookedAt: integer('looked_at'),
     createdAt: integer('created_at').notNull().default(0),
@@ -2568,4 +2571,51 @@ export const longLessonVersions = sqliteTable(
     at: integer('at').notNull().default(0),
   },
   (table) => [index('long_lesson_versions_lesson').on(table.lessonId, table.n)],
+);
+
+/** What a long-living session has left to do, in its order (src/core/long/queue.ts). */
+export const longQueue = sqliteTable(
+  'long_queue',
+  {
+    id: text('id').primaryKey(),
+    memoryId: text('memory_id').notNull(),
+    /** Its number in this memory: n4. */
+    n: integer('n').notNull().default(1),
+    /** Its place among the open ones; ties by number. */
+    place: integer('place').notNull().default(0),
+    text: text('text').notNull().default(''),
+    /** open, doing, done or dropped (LongItemState in src/shared/types.ts). */
+    state: text('state').notNull().default('open'),
+    by: text('by').notNull().default('session'),
+    /** The question or action item of the session it waits for: q3, a2. */
+    waits: text('waits'),
+    /** Not before this time. */
+    untilAt: integer('until_at'),
+    /** What shows that it is done: a record, a commit or a pull request. */
+    proof: text('proof'),
+    /** Why it was dropped. */
+    why: text('why'),
+    createdAt: integer('created_at').notNull().default(0),
+    updatedAt: integer('updated_at').notNull().default(0),
+    startedAt: integer('started_at'),
+    closedAt: integer('closed_at'),
+  },
+  (table) => [index('long_queue_memory').on(table.memoryId, table.state, table.place)],
+);
+
+/** What happened to a long-living session, in Vitrine's own words for it (src/core/long/keep-store.ts). */
+export const longEvents = sqliteTable(
+  'long_events',
+  {
+    id: text('id').primaryKey(),
+    memoryId: text('memory_id').notNull(),
+    /** turn-end, nudge, check-in, last-word, compact, failure, stopped, went-on; an open set. */
+    kind: text('kind').notNull().default(''),
+    at: integer('at').notNull().default(0),
+    /** The queue's item it is about: n4. */
+    item: text('item'),
+    why: text('why'),
+    data: text('data').notNull().default('{}'),
+  },
+  (table) => [index('long_events_memory').on(table.memoryId, table.kind, table.at)],
 );

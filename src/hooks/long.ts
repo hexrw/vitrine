@@ -8,7 +8,16 @@
 // next prompt takes the memory over.
 import { rmSync } from 'node:fs';
 import { type Db, open } from '../core/db.ts';
-import { nestedSession, TERMINAL_ENV } from '../core/hosted.ts';
+import { hostedIdsOf, nestedSession, TERMINAL_ENV } from '../core/hosted.ts';
+import {
+  addEvent,
+  longLimits,
+  noteFailure,
+  noteFixed,
+  openNudge,
+  optionsOf,
+  turnEnd,
+} from '../core/long/keep-store.ts';
 import {
   charterOf,
   followMemory,
@@ -25,7 +34,11 @@ import {
   toldNow,
   wholeBlock,
 } from '../core/long/words.ts';
-import { readState, stateFile, writeState } from './state.ts';
+import { sentByCommand } from '../core/session-sends.ts';
+import { getSettings } from '../core/settings.ts';
+import { ownerTyped } from './improve.ts';
+import { noteOwner } from './long-guard.ts';
+import { claim, readState, stateFile, writeState } from './state.ts';
 
 type Data = Record<string, unknown>;
 const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : null);
@@ -96,6 +109,70 @@ export async function longStart(data: Data): Promise<string | null> {
   writeTold(sid, toldNow(db, memory));
   return wholeBlock(db, memory);
 }
+
+// ------------------------------------------------------------------ what the clock decides from
+
+/** What only a long-living session's hooks note; nothing for any other, nor for a claude inside it. */
+async function noting(sid: string, note: (db: Db, memoryId: string) => void): Promise<void> {
+  const db = open();
+  const memory = memoryOf(db, sid);
+  if (memory && isLong(memory) && !(await nestedSession(sid))) note(db, memory.id);
+}
+
+/**
+ * The owner wrote to the session: from now on it is theirs, for the guard and for the clock that has
+ * it go on by itself. Not what Vitrine, the master or another session typed (`ownerTyped`,
+ * `sentByCommand`): a stop or a bound is lifted by the owner alone.
+ */
+export async function noteWritten(
+  sid: string,
+  prompt: string,
+  master: 'master' | 'claimed' | null,
+): Promise<void> {
+  if (!ownerTyped(prompt, master)) return;
+  await noting(sid, (db, memoryId) => {
+    if (sentByCommand(db, sid, prompt)) return;
+    noteOwner(sid);
+    addEvent(db, memoryId, 'owner');
+  });
+}
+
+/** A turn ended, with what still runs in the background and how the last reply begins. */
+export async function noteTurnEnd(data: Data): Promise<void> {
+  const sid = str(data.session_id);
+  if (!usableId(sid) || str(data.agent_id)) return;
+  const tasks = data.background_tasks;
+  await noting(sid, (db, memoryId) =>
+    turnEnd(db, memoryId, {
+      background: Array.isArray(tasks) ? tasks.length : 0,
+      said: str(data.last_assistant_message),
+    }),
+  );
+}
+
+/** A Bash command failed, or went through after it had. */
+export async function noteCommand(sid: string, command: string, failed: boolean): Promise<void> {
+  await noting(sid, (db, memoryId) =>
+    failed ? noteFailure(db, memoryId, command) : noteFixed(db, memoryId, command),
+  );
+}
+
+/** Once at 80 % of today's budget and once at all of it, in a turn its owner did not start. */
+export function budgetNote(db: Db, sid: string): string | null {
+  const memory = memoryOf(db, sid);
+  if (!memory || !isLong(memory)) return null;
+  const run = openNudge(db, hostedIdsOf(db, sid));
+  if (!run) return null;
+  const day = optionsOf(memory).dayUsd ?? longLimits(getSettings(db)).dayUsd;
+  if (run.limitedAt !== null) {
+    if (!claim(sid, `long-limit-${run.id}`)) return null;
+    return `Vitrine: today’s budget of $${day} for this long-living session is used. Save where the work stands (vitrine compact --save-only, with the handoff as a here-document) and end your turn now; it goes on tomorrow.`;
+  }
+  if (run.warnedAt === null || !claim(sid, `long-warn-${run.id}`)) return null;
+  return `Vitrine: 80 % of today’s budget of $${day} for this long-living session is used. Bring the step at hand to a good end and start nothing large.`;
+}
+
+// ------------------------------------------------------------------ what is told
 
 /** With a prompt: what changed of its memory since it was told. `said`: how much the hook says already. */
 export async function longNews(db: Db, sid: string, said: number): Promise<string | null> {

@@ -42,6 +42,8 @@ export interface IdleFacts {
   /** Claude's own status; null before it has one (starting, a dialog, a shell). */
   status: SessionStatus | null;
   keepAwake: boolean;
+  /** A long-living session that is about to go on by itself. */
+  goesOn?: boolean;
   archived: boolean;
   /** The owner's last touch: a prompt, a key typed into it, opening it, its start. */
   touchedAt: number;
@@ -59,6 +61,7 @@ export type KeepAwakeWhy =
   | 'not-running'
   | 'archived'
   | 'keep-awake'
+  | 'goes-on'
   | 'working'
   | 'waits'
   | 'touched'
@@ -81,6 +84,7 @@ export function idleRule(f: IdleFacts, now: number, limitMs: number): IdleVerdic
   if (f.state !== 'running') return keep('not-running');
   if (f.archived) return keep('archived');
   if (f.keepAwake) return keep('keep-awake');
+  if (f.goesOn) return keep('goes-on');
   if (f.status === 'busy') return keep('working');
   // Waiting on a question, or no status yet: a dialog or a shell may wait on the owner.
   if (f.status !== 'idle') return keep('waits');

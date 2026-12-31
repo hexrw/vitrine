@@ -1,10 +1,12 @@
 // The heavy slot's hooks (src/core/slot.ts), loaded on their own by main.ts so a shell command
 // waits only for this module, not for the whole command:
 //   pre-tool     PreToolUse on Bash: a command on the never-run list is refused, whether the slot is
-//                on or not and whatever the session's permission mode; a light one goes through
-//                untouched (two small files, a match and, for a test run, the repository's list of
-//                heavy test files, nothing else); a heavy one is recorded when its session holds
-//                a slot, granted when a slot is free, refused with what to do otherwise
+//                on or not and whatever the session's permission mode; then, slot or no slot, what
+//                a long-living session may not do with nobody there (src/hooks/long-guard.ts); a
+//                light one goes through untouched (three small files, a match and, for a test run,
+//                the repository's list of heavy test files, nothing else); a heavy one is recorded
+//                when its session holds a slot, granted when a slot is free, refused with what to
+//                do otherwise
 //   session-end  SessionEnd: frees the slot the ending session held (unless kept), stopping what
 //                was recorded for it, and drops its place in the queue
 // Both fail open: whatever goes wrong goes to <data>/hooks/errors.log and the command runs.
@@ -14,6 +16,7 @@ import { neverRunLines } from '../core/never-run-file.ts';
 import { logSlotError, Slot, whoIs } from '../core/slot.ts';
 import { classify, compile, readConfig } from '../core/slot-config.ts';
 import { ASK_ENV, askGuard } from '../hooks/ask-guard.ts';
+import { longGuard, refusal } from '../hooks/long-guard.ts';
 import { neverRunLine, neverRunRefusal } from '../shared/never-run.ts';
 
 type Data = Record<string, unknown>;
@@ -70,6 +73,9 @@ export async function preTool(data: Data): Promise<string | null> {
   if (typeof command !== 'string' || !command.trim()) return null;
   const never = await neverRun(data, command);
   if (never) return never;
+  // Whether the slot is on or not: what a long-living session may not do with nobody there.
+  const held = longGuard(data);
+  if (held) return refusal(held);
   const config = readConfig();
   if (!config.enabled) return null;
   const cwd = typeof data.cwd === 'string' ? data.cwd : null;
@@ -127,8 +133,8 @@ async function guardAsk(): Promise<void> {
   } catch {
     // Not a call that can be read: refused.
   }
-  const refusal = askGuard(input);
-  if (refusal) process.stdout.write(`${refusal}\n`);
+  const refused = askGuard(input);
+  if (refused) process.stdout.write(`${refused}\n`);
 }
 
 /** `vitrine hook pre-tool|session-end`: reads the event's JSON on stdin; never fails the command. */

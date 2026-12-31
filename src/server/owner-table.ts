@@ -150,8 +150,8 @@ export const NO_SESSION_QUERIES = refusal(
 );
 /** The rest, and a route no row names. */
 export const NO_SESSION_LONG = refusal(
-  'makes a session long-living, changes its charter and edits its playbook here',
-  'propose a change with vitrine charter propose, and keep your own notes with vitrine lesson',
+  'makes a session long-living, changes its charter, its playbook and its bounds, and pauses it here',
+  'propose a change with vitrine charter propose, and keep your own notes with vitrine lesson and your own steps with vitrine next',
 );
 export const NO_SESSION_WORKTREES = refusal(
   'removes a worktree, makes one again or sets a project’s setup command',
@@ -286,6 +286,10 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     ['POST', '/api/sessions/:id/long/charter'],
     ['POST', '/api/sessions/:id/long/lessons'],
     ['POST', '/api/sessions/:id/long/lessons/:lesson'],
+    ['POST', '/api/sessions/:id/long/next'],
+    ['POST', '/api/sessions/:id/long/next/:item'],
+    ['POST', '/api/sessions/:id/long/pause'],
+    ['POST', '/api/sessions/:id/long/bounds'],
   ),
   ...owner(
     NO_SESSION_SENDS,

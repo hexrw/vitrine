@@ -56,11 +56,13 @@ import { withLifecycle } from '../daemon/archive.ts';
 import { call, DaemonUnavailable, hello, promptSender } from '../daemon/client.ts';
 import { herdrInstalled, herdrPanes, importHerdr } from '../daemon/herdr.ts';
 import { Notifier } from '../daemon/notify.ts';
+import { guardInstalled } from '../hooks/guard-install.ts';
 import type { AutoAcceptRule } from '../shared/types.ts';
 import { accountCheck, asksAccount } from './account.ts';
 import { AfterSleep } from './after-sleep.ts';
 import { ChangeHub, createApp } from './app.ts';
 import { MacAwake, type MacAwakeOptions } from './awake/keeper.ts';
+import { PowerReader } from './awake/power.ts';
 import { AwayDecline } from './away-decline.ts';
 import { ChatLive } from './chat-live.ts';
 import { isChatStream, longRequest } from './chat-routes.ts';
@@ -104,6 +106,7 @@ import { Self } from './link/self.ts';
 import { LinkShared } from './link/shared.ts';
 import { LoadLog } from './load-log.ts';
 import { LoadWatch } from './load-watch.ts';
+import { LongKeeper } from './long/keeper.ts';
 import { serverAnswers } from './master/acts.ts';
 import { Master, type MasterOptions, masterFolder } from './master/service.ts';
 import { Far } from './move/far.ts';
@@ -552,11 +555,24 @@ export function serve({
   });
   // Sessions that asked to sleep or be archived once their turn ends, on the same tick.
   const selfControl = new SelfControl({ db, notify: (ids) => hub.notify(ids) });
+  // Long-living sessions going on by themselves (docs/long-living.md), on the same tick.
+  const power = new PowerReader();
+  const longKeeper = new LongKeeper({
+    db,
+    notify: (ids) => hub.notify(ids),
+    index: (sid, cwd) => void indexer.request(sid, cwd),
+    limits: () => planLimits.active(),
+    plan,
+    readLimits: () => planLimits.whileGoing(),
+    power: () => power.read(),
+    guarded: guardInstalled,
+  });
   const scheduler: Scheduler = new Scheduler({
     db,
     notify: (ids) => hub.notify(ids),
     index: (sid, cwd) => void indexer.request(sid, cwd),
     afterSleep,
+    longKeeper,
     selfControl,
     plan,
     limitCarryOn: new LimitCarryOn({
@@ -1083,6 +1099,7 @@ export function serve({
       clearInterval(lifecycling);
       await scheduler.stop();
       await afterSleep.settle();
+      await longKeeper.settle();
       inbox.stop();
       unanswered.stop();
       awayDecline.stop();

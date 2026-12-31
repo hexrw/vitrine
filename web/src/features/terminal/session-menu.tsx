@@ -44,6 +44,7 @@ import {
   MessageSquareReply,
   MoonStar,
   PanelLeftClose,
+  Pause,
   Pencil,
   Play,
   Plus,
@@ -102,6 +103,7 @@ import { openIconPicker } from '../icons/picker-host';
 import { useSessionInbox } from '../inbox/inbox-mark';
 import { openLong } from '../long/long-store';
 import { useBackToNormal } from '../long/use-long-mode';
+import { useLongPause } from '../long/use-pause';
 import { useOfferActions } from '../palette/page-actions';
 import { openRemind } from '../reminders/remind-store';
 import { isPairedDevice } from '../remote/caller';
@@ -150,6 +152,8 @@ export const SESSION_ICONS: Partial<Record<DrawnAction, LucideIcon>> = {
   declineAway: ShieldX,
   makeLong: InfinityIcon,
   backToNormal: Undo2,
+  pauseLong: Pause,
+  goOnLong: Play,
   setMode: ShieldQuestion,
   setModel: Cpu,
   withoutTerminal: MessageSquareCode,
@@ -217,6 +221,7 @@ export function useSessionRunner(
   const carryOn = useCarryOnAction();
   const control = useSdkControl();
   const backToNormal = useBackToNormal();
+  const pauseLong = useLongPause();
   return (s: HostedSession, id: SessionAction | BarAction, arg?: string): void => {
     switch (id) {
       case 'open':
@@ -350,6 +355,10 @@ export function useSessionRunner(
         return;
       case 'backToNormal':
         backToNormal(s.id, hostedTitle(s));
+        return;
+      case 'pauseLong':
+      case 'goOnLong':
+        pauseLong(s.id, hostedTitle(s), id === 'pauseLong');
         return;
       case 'ask':
         openAsk({ ref: s.id, title: hostedTitle(s), session: s });

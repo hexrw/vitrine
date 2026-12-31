@@ -131,6 +131,8 @@ A holder or waiter is a Claude Code session, and a session holds at most one slo
 
 ## The hook
 
+Before anything of the slot's, and with the slot off too, the same hook asks the guard of long-living sessions ([long-living.md](long-living.md#the-guard)), for which an install also writes it on Bash.
+
 `vitrine hook pre-tool` reads the event on stdin (Claude Code's PreToolUse input: `session_id`, `cwd`, `tool_name`, `tool_input.command`, `agent_id` for a subagent) and always exits 0:
 
 - first, whether the slot is on or not, a command on the never-run list is refused ([chat.md](chat.md), "The never-run list");

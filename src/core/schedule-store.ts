@@ -3,11 +3,24 @@
 // command writes its row itself, as `vitrine notify` does), by the server's clock
 // (src/server/scheduler.ts) and by the prompt hook; every change of state goes through one
 // conditional update, so a tick and a hook never both deliver a note.
-import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lte } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  notInArray,
+} from 'drizzle-orm';
 import type { WakeForecast, WakeUpView } from '../shared/types.ts';
 import { DEFAULT_LIFETIME } from './cache.ts';
 import { atomic, type Db, newId } from './db.ts';
 import type { HostedRow } from './hosted.ts';
+import { longHosted } from './long/memory.ts';
 import {
   coldCost,
   type Gap,
@@ -255,6 +268,8 @@ export function setSince(
   mine: { hostedId: string | null; sessionId: string },
 ): { mine: number; all: number; shared: boolean } {
   const family = mine.hostedId ? wakeFamily(db, mine.hostedId) : null;
+  // Those of long-living sessions count for themselves alone.
+  const long = longHosted(db);
   const rows = db
     .select({ targetId: t.schedules.targetId, ref: t.schedules.createdByRef })
     .from(t.schedules)
@@ -264,7 +279,7 @@ export function setSince(
     mine: rows.filter((r) =>
       family ? r.targetId !== null && family.has(r.targetId) : r.ref === mine.sessionId,
     ).length,
-    all: rows.length,
+    all: rows.filter((r) => !long.has(r.targetId ?? '')).length,
     shared: (family?.size ?? 0) > 1,
   };
 }
@@ -454,18 +469,32 @@ export function updateRun(db: Db, id: string, patch: Partial<Omit<RunRow, 'id'>>
   db.update(t.scheduleRuns).set(patch).where(eq(t.scheduleRuns.id, id)).run();
 }
 
+/** A long-living session's nudges: they count in its own budget (src/core/long/keep-store.ts). */
+export const LONG_KIND = 'long';
+
+/** The runs of scheduled work, a long-living session's nudges left out. */
+const scheduled = (db: Db) =>
+  notInArray(
+    t.scheduleRuns.scheduleId,
+    db.select({ id: t.schedules.id }).from(t.schedules).where(eq(t.schedules.kind, LONG_KIND)),
+  );
+
 /** Delivered runs the owner has not touched since: their spend still counts. */
 export function openRuns(db: Db): RunRow[] {
   return db
     .select()
     .from(t.scheduleRuns)
-    .where(and(isNotNull(t.scheduleRuns.startedAt), isNull(t.scheduleRuns.endedAt)))
+    .where(and(isNotNull(t.scheduleRuns.startedAt), isNull(t.scheduleRuns.endedAt), scheduled(db)))
     .all();
 }
 
 /** The runs delivered since `since` (today's, for the day's spend and the starts per 10 minutes). */
 export function runsSince(db: Db, since: number): RunRow[] {
-  return db.select().from(t.scheduleRuns).where(gte(t.scheduleRuns.startedAt, since)).all();
+  return db
+    .select()
+    .from(t.scheduleRuns)
+    .where(and(gte(t.scheduleRuns.startedAt, since), scheduled(db)))
+    .all();
 }
 
 /** Ends the open runs of a hosted session (the owner touched it, the next wake-up came). */

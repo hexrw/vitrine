@@ -1,6 +1,7 @@
 // The Memory block of a long-living session's page (docs/long-living.md): its charter, its playbook
 // and its state, a tab each. The owner writes the charter and decides on what the session proposed;
-// edits, pins and drops its lessons; and reads its handoffs. Loaded when a session has a memory.
+// edits, pins and drops its lessons; and reads its handoffs. Over it stands what is left to do
+// (long-next.tsx). Loaded when a session has a memory.
 
 import { LESSON_LINE_MAX, MOMENT_CHOICES } from '@shared/long';
 import type { LongCharterPart, LongLesson, LongMemory, LongText } from '@shared/types';
@@ -32,6 +33,7 @@ import { LONG_MEMORY as WORDS } from '@/lib/glossary-long';
 import { ROW_MENU } from '@/lib/glossary-menus';
 import { type LessonAction, lessonFacts, lessonMenu } from '@/lib/long';
 import { cn } from '@/lib/utils';
+import { LongNext } from './long-next';
 
 /** A row of a group: words, and what can be done with them under or beside them. */
 const ITEM = 'grid min-w-0 gap-1 px-3 py-2.5';
@@ -42,6 +44,7 @@ const ACTS = 'flex flex-wrap items-center gap-2 pt-1';
 const TOUCH = 'pointer-coarse:min-h-11';
 
 type Write = ReturnType<typeof useWrite>;
+export type LongBlockWrite = Write;
 
 /** The block's writes: a refusal is a toast, and what was typed stays. */
 function useWrite(sessionId: string) {
@@ -74,46 +77,51 @@ export function LongBlock({ sessionId }: { sessionId: string }) {
   }
   if (data && !memory) return null;
   return (
-    <section aria-labelledby={id} data-long-memory={memory?.mode ?? ''} className="mt-4 min-w-0">
-      <div className="flex items-center gap-2">
-        <h2 id={id} className={cn(GROUP_HEADING, 'flex-1')} title={WORDS.about}>
-          {WORDS.title}
-        </h2>
-        {memory && (
-          <Button asChild variant="ghost" size="icon-sm" className="pointer-coarse:size-11">
-            <a
-              href={longExportUrl(sessionId)}
-              download=""
-              aria-label={WORDS.export}
-              title={WORDS.export}
-            >
-              <Download aria-hidden="true" />
-            </a>
-          </Button>
-        )}
-      </div>
-      {memory?.mode === 'normal' && <p className={cn(GROUP_NOTE, 'pb-2')}>{WORDS.off}</p>}
-      {memory ? (
-        <Tabs defaultValue="charter" className="min-w-0 gap-2">
-          <TabsList className="mx-3 h-8 w-auto max-w-sm bg-fill pointer-coarse:h-11!">
-            <Tab value="charter" count={memory.charter.proposed.length} waits />
-            <Tab value="playbook" count={memory.playbook.kept} />
-            <Tab value="state" />
-          </TabsList>
-          <TabsContent value="charter" className="min-w-0">
-            <CharterTab memory={memory} write={write} />
-          </TabsContent>
-          <TabsContent value="playbook" className="min-w-0">
-            <PlaybookTab sessionId={sessionId} memory={memory} write={write} />
-          </TabsContent>
-          <TabsContent value="state" className="min-w-0">
-            <StateTab memory={memory} />
-          </TabsContent>
-        </Tabs>
-      ) : (
-        <Skeleton role="status" aria-label={WORDS.reading} className="h-28 rounded-lg" />
+    <>
+      {memory?.mode === 'long' && memory.keeping && (
+        <LongNext keeping={memory.keeping} write={write} />
       )}
-    </section>
+      <section aria-labelledby={id} data-long-memory={memory?.mode ?? ''} className="mt-4 min-w-0">
+        <div className="flex items-center gap-2">
+          <h2 id={id} className={cn(GROUP_HEADING, 'flex-1')} title={WORDS.about}>
+            {WORDS.title}
+          </h2>
+          {memory && (
+            <Button asChild variant="ghost" size="icon-sm" className="pointer-coarse:size-11">
+              <a
+                href={longExportUrl(sessionId)}
+                download=""
+                aria-label={WORDS.export}
+                title={WORDS.export}
+              >
+                <Download aria-hidden="true" />
+              </a>
+            </Button>
+          )}
+        </div>
+        {memory?.mode === 'normal' && <p className={cn(GROUP_NOTE, 'pb-2')}>{WORDS.off}</p>}
+        {memory ? (
+          <Tabs defaultValue="charter" className="min-w-0 gap-2">
+            <TabsList className="mx-3 h-8 w-auto max-w-sm bg-fill pointer-coarse:h-11!">
+              <Tab value="charter" count={memory.charter.proposed.length} waits />
+              <Tab value="playbook" count={memory.playbook.kept} />
+              <Tab value="state" />
+            </TabsList>
+            <TabsContent value="charter" className="min-w-0">
+              <CharterTab memory={memory} write={write} />
+            </TabsContent>
+            <TabsContent value="playbook" className="min-w-0">
+              <PlaybookTab sessionId={sessionId} memory={memory} write={write} />
+            </TabsContent>
+            <TabsContent value="state" className="min-w-0">
+              <StateTab memory={memory} />
+            </TabsContent>
+          </Tabs>
+        ) : (
+          <Skeleton role="status" aria-label={WORDS.reading} className="h-28 rounded-lg" />
+        )}
+      </section>
+    </>
   );
 }
 

@@ -1244,6 +1244,15 @@ function isSettled(db: Db, row: Row, behind: () => ReadonlySet<string>, now: num
     case 'wake-held':
       return entryRow(db, id)?.state !== 'held';
     case 'plan-held': {
+      // Of a long-living session (src/server/long/keeper.ts): it waits for something else, or goes on.
+      if (id.startsWith('long:')) {
+        const memory = db
+          .select({ state: t.longMemories.state, why: t.longMemories.stoppedWhy })
+          .from(t.longMemories)
+          .where(eq(t.longMemories.id, id.split(':')[1] ?? ''))
+          .get();
+        return memory?.state !== 'waiting' || memory.why !== 'plan-share';
+      }
       // It ran, or was cancelled: it waits no longer.
       const state = entryRow(db, id)?.state;
       return state !== 'active' && state !== 'queued' && state !== 'held';

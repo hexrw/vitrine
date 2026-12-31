@@ -18,7 +18,7 @@ With more than one account, a line on top says the same for all of them together
 
 ## Work that waits so the rest stays yours
 
-Once 85% of the 5-hour window is used on every account Vitrine knows, work that starts by itself waits for the reset and runs then: routines, wake-ups, and sessions that another session starts. The Inbox says so once, with the time. What you start yourself never waits, **Run now** and **Wake now** included.
+Once 85% of the 5-hour window is used on every account Vitrine knows, work that starts by itself waits for the reset and runs then: routines, wake-ups, sessions that another session starts, and long-living sessions. The Inbox says so once, with the time. What you start yourself never waits, **Run now** and **Wake now** included.
 
 Settings, **Scheduling** has the share (**Keep the rest of the 5-hour window for me from**; 0 turns it off) and, off by default, **Hold it too when the week is ahead by**.
 

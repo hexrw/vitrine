@@ -177,7 +177,7 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     kind: 'plan-held',
     label: 'Waits for the plan’s limits',
     description:
-      'Work that starts by itself (a routine, a wake-up, a session another session starts) is held back so that some of the 5-hour window stays yours: when it runs by itself is in it, said once. Also when a plan limit stopped a session again right after it was carried on, or did not say when it resets.',
+      'Work that starts by itself (a routine, a wake-up, a session another session starts, a long-living session’s going on) is held back so that some of the 5-hour window stays yours: when it runs by itself is in it, said once. Also when a plan limit stopped a session again right after it was carried on, or did not say when it resets.',
     severity: 'info',
     on: true,
     from: 'vitrine',
@@ -216,6 +216,15 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     description:
       'A session stopped when this Mac slept mid-response and Vitrine did not carry it on by itself: its cache had expired, it would cost more than a wake-up may spend, or it was carried on three times in a day. One per session, the newest replacing the older.',
     severity: 'notice',
+    on: true,
+    from: 'vitrine',
+  },
+  {
+    kind: 'long-stopped',
+    label: 'Long-living session stopped',
+    description:
+      'A long-living session does not go on by itself any more: it needs your answer, a budget or your plan’s pace was reached, nothing came of its work, or something is wrong that only you can put right. One per session, the newest replacing the older.',
+    severity: 'warning',
     on: true,
     from: 'vitrine',
   },

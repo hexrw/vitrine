@@ -14,6 +14,7 @@ import {
   memoryMarkdown,
   viewOf,
 } from '../core/long/export.ts';
+import { setPaused, wordOf } from '../core/long/keep-store.ts';
 import {
   addLesson,
   againLesson,
@@ -44,9 +45,12 @@ import {
 } from '../core/long/memory.ts';
 import { provenBy } from '../core/long/proof.ts';
 import { copiedFromTools, ownerSaid } from '../core/long/quotes.ts';
+import { getSettings, setSettings } from '../core/settings.ts';
 import { ensureSession, getSession } from '../core/store.ts';
+import { installGuard } from '../hooks/guard-install.ts';
 import { ownChange } from '../hooks/long.ts';
 import { dayOf, lessonLine, MOMENT_FORMS } from '../shared/long.ts';
+import { longLine } from '../shared/long-words.ts';
 import { lessonLoosens } from '../shared/rule-words.ts';
 import type { LongCharterPart, LongLesson } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
@@ -475,7 +479,26 @@ function memoryFor(
   return who.hostedId ? memoryOfHosted(db, who.hostedId) : null;
 }
 
+/** Pauses every long-living session, or has them go on: the setting longPaused, the owner's alone. */
+function pauseAll(paused: boolean): void {
+  refuseInSession(
+    'Pausing all long-living sessions, or having them go on, is something',
+    'the Sessions page or Settings, Sessions',
+    'vitrine session mode --pause-all (or --go-on-all)',
+  );
+  setSettings(open(), { longPaused: paused });
+  console.log(
+    paused
+      ? 'All long-living sessions are paused. A turn that runs ends by itself; --go-on-all has them go on.'
+      : 'Long-living sessions go on by themselves again, those you paused one by one excepted.',
+  );
+}
+
 function modeCommand(input: Input): void {
+  if (input.flag('pause-all') || input.flag('go-on-all')) {
+    pauseAll(input.flag('pause-all'));
+    return;
+  }
   const [given, id] = [input.str('mode'), input.str('id')];
   const mode = given === 'long' || given === 'normal' ? given : null;
   // `vitrine session mode ID` shows that one's.
@@ -483,9 +506,29 @@ function modeCommand(input: Input): void {
   const db = open();
   const who = whose(db, mode ? id : given, 'session mode');
   const known = memoryFor(db, who);
+  const paused = input.flag('pause') ? true : input.flag('go-on') ? false : null;
+  if (paused !== null) {
+    refuseInSession(
+      'Pausing a session, or having it go on, is something',
+      'its menu or on its page',
+      'vitrine session mode --pause ID (or --go-on)',
+    );
+    if (!known || !isLong(known))
+      die('session mode: it is a normal session, which nothing has go on', 1);
+    setPaused(db, known.id, paused);
+    console.log(
+      paused
+        ? 'Paused: nothing is typed into it and no wake-up of its own wakes it until --go-on.'
+        : 'It goes on by itself again.',
+    );
+    return;
+  }
   if (!mode) {
     console.log(isLong(known) ? 'long' : 'normal');
-    if (known && !isLong(known)) console.log('Its charter, playbook and handoffs are kept.');
+    if (known && isLong(known)) {
+      console.log(longLine(wordOf(known), known.stoppedWhy));
+      if (getSettings(db).longPaused === true) console.log('All long-living sessions are paused.');
+    } else if (known) console.log('Its charter, playbook and handoffs are kept.');
     return;
   }
   if (mode === 'normal') {
@@ -505,6 +548,7 @@ function modeCommand(input: Input): void {
   );
   if (who.sessionId && !who.hostedId) ensureSession(db, who.sessionId, {});
   refusing(() => makeLong(db, who, input.str('purpose') ?? null));
+  installGuard();
   console.log(
     'Long-living from now on: its charter, its playbook and its last handoff come back after every compaction, ' +
       'the first time with its next prompt.',
@@ -571,6 +615,7 @@ export function startLong(
   purpose: string | null,
 ): void {
   refusing(() => makeLong(db, { sessionId: resumed, hostedId }, purpose));
+  installGuard();
   console.log(
     'long-living: its memory comes back after every compaction (vitrine session mode normal turns that off)',
   );
@@ -684,6 +729,8 @@ export const LONG: CommandSpec[] = [
     details: [
       'A long-living session keeps a memory of its own beside the conversation: its charter, its playbook and ' +
         'its last handoff come back after every compaction and after /clear. normal stops that and keeps all of it.',
+      'While it has steps left (vitrine next) it also goes on by itself once its turn has ended and nobody is there, ' +
+        'within the bounds in Settings, Sessions. --pause holds one, --pause-all all of them.',
       'Inside a session it shows that session’s mode and may only go back to normal: the owner makes one ' +
         'long-living, in its menu, on its page or with this command outside a session.',
     ],
@@ -698,11 +745,21 @@ export const LONG: CommandSpec[] = [
         metavar: TEXT,
         help: 'with long: what it is for, when its charter has no purpose',
       },
+      { name: 'pause', type: 'boolean', help: 'it no longer goes on by itself' },
+      {
+        name: 'go-on',
+        type: 'boolean',
+        help: 'it goes on by itself again, after a pause or a stop',
+      },
+      { name: 'pause-all', type: 'boolean', help: 'pause every long-living session at once' },
+      { name: 'go-on-all', type: 'boolean', help: 'end that' },
     ],
     examples: [
       'vitrine session mode',
       'vitrine session mode long 3f2a --purpose "Keep the shop’s tests green"',
       'vitrine session mode normal 3f2a',
+      'vitrine session mode --pause 3f2a',
+      'vitrine session mode --pause-all',
     ],
     run: modeCommand,
   },

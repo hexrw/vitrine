@@ -540,13 +540,35 @@ function classifyLine(
   cwd: string | null,
   depth: number,
 ): Heavy | null {
+  for (const { form, folder } of formsOf(line, vars, cwd, depth)) {
+    if (folder && kinds.some((kind) => kind.id === 'tests') && runsHeavyTest(form, folder)) {
+      return { kind: 'tests', phrase: KIND_NAMES.tests.phrase };
+    }
+    for (const kind of kinds) {
+      if (kind.rules.some((rule) => rule.test(form))) {
+        return { kind: kind.id, phrase: KIND_NAMES[kind.id].phrase };
+      }
+    }
+  }
+  return null;
+}
+
+/** A simple command as the patterns see it, and the folder it runs in, where that is known. */
+interface Form {
+  form: string;
+  folder: string | null;
+}
+
+function* formsOf(
+  line: string,
+  vars: Map<string, string>,
+  cwd: string | null,
+  depth: number,
+): Generator<Form> {
   let dir = cwd;
   for (const command of simpleCommands(line)) {
     if (depth < 4) {
-      for (const inner of nestedLines(command)) {
-        const heavy = classifyLine(inner, kinds, vars, dir, depth + 1);
-        if (heavy) return heavy;
-      }
+      for (const inner of nestedLines(command)) yield* formsOf(inner, vars, dir, depth + 1);
     }
     const segment = expandVariables(command.words.map(asWord).join(' '), vars);
     if (segment === null) continue;
@@ -555,17 +577,13 @@ function classifyLine(
       dir = folderAfter(dir, target === 'Q' ? command.words.at(-1) : target);
     }
     const folder = dir && folderOf(segment, dir);
-    for (const seg of normalisations(segment)) {
-      if (HELP.test(seg)) break;
-      if (folder && kinds.some((kind) => kind.id === 'tests') && runsHeavyTest(seg, folder)) {
-        return { kind: 'tests', phrase: KIND_NAMES.tests.phrase };
-      }
-      for (const kind of kinds) {
-        if (kind.rules.some((rule) => rule.test(seg))) {
-          return { kind: kind.id, phrase: KIND_NAMES[kind.id].phrase };
-        }
-      }
+    for (const form of normalisations(segment)) {
+      if (HELP.test(form)) break;
+      yield { form, folder };
     }
   }
-  return null;
 }
+
+/** Each simple command a shell command line runs, as the patterns see it (`classify`). */
+export const commandForms = (line: string): string[] =>
+  [...formsOf(line, new Map(), null, 0)].map(({ form }) => form);

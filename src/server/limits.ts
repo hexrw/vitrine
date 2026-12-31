@@ -6,6 +6,8 @@
 //                   once per READ_EVERY_MS (the driver's watcher, src/core/agent/driver.ts)
 //   by itself       planLimitsRefresh (off by default) and a page open: a Query of its own
 //                   (readPlanLimitsAlone) every REFRESH_EVERY_MS; nothing while no page listens
+//   long-living     while a session goes on by itself (src/server/long/keeper.ts): a Query of its
+//                   own every LONG_EVERY_MS, since its bounds count what is known of the plan
 //   the owner       the Usage page's Refresh: a Query of its own, at most once per READ_EVERY_MS
 //   an event        every turn's rate_limit_event updates its window at once
 //
@@ -82,6 +84,8 @@ import type {
 export const READ_EVERY_MS = 5 * 60_000;
 /** Between two reads Vitrine makes by itself while a page is open. */
 export const REFRESH_EVERY_MS = 10 * 60_000;
+/** ...and while a long-living session goes on by itself. */
+export const LONG_EVERY_MS = 30 * 60_000;
 /** The default of planLimitsWarnAt. */
 export const WARN_AT = 90;
 /** The row of `settings` that keeps the latest read. */
@@ -620,6 +624,22 @@ export class PlanLimitsService {
     if (!this.#due(REFRESH_EVERY_MS)) return false;
     await this.#read(readAlone);
     return true;
+  }
+
+  /**
+   * While a long-living session goes on by itself, page or not: its bounds count only what is known
+   * of the plan (docs/long-living.md). Returns whether it read.
+   */
+  async whileGoing(): Promise<boolean> {
+    const readAlone = this.o.readAlone;
+    if (!readAlone || !this.#settings().on || !this.#due(LONG_EVERY_MS)) return false;
+    await this.#read(readAlone);
+    return true;
+  }
+
+  /** The active account's limits as read last. */
+  active(): PlanLimits | null {
+    return activeOf(this.#kept)?.limits ?? this.#kept.limits;
   }
 
   async #read(fn: () => Promise<PlanLimitsRead>): Promise<void> {

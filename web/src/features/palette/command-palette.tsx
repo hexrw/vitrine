@@ -45,6 +45,7 @@ import {
   MoonStar,
   MousePointerClick,
   PanelLeft,
+  Pause,
   Play,
   Plus,
   Repeat,
@@ -87,6 +88,7 @@ import {
 import { useSidebar } from '@/components/ui/sidebar';
 import { useBoxActions } from '@/features/conversation/box-actions';
 import { toastFailure } from '@/features/errors/toast-failure';
+import { usePauseAll } from '@/features/long/use-pause';
 import { isPairedDevice } from '@/features/remote/caller';
 import { useSpeak } from '@/features/voice/voice-boxes';
 import { useMarks } from '@/hooks/use-marks';
@@ -130,7 +132,7 @@ import {
 } from '@/lib/glossary-reminders';
 import { REMOTE_PALETTE } from '@/lib/glossary-remote';
 import { ROUTINES } from '@/lib/glossary-routines';
-import { AFTER_SLEEP, TERMINAL, WAKE_UP } from '@/lib/glossary-terminal';
+import { AFTER_SLEEP, LONG, LONG_PALETTE_WORDS, TERMINAL, WAKE_UP } from '@/lib/glossary-terminal';
 import {
   ADD_MAILBOX,
   EXPORT_VAULT,
@@ -284,6 +286,7 @@ export default function CommandPalette({
   const helperOn = appSettings?.helper !== false;
   const masterOn = appSettings?.master !== false;
   // Sessions may be off on this server: the palette then simply has none.
+  const pauseAll = usePauseAll();
   const hostedList = useQuery({ ...hostedSessionsQuery, retry: false }).data?.sessions ?? [];
   // herdr's import, only where herdr is on the machine (its row in Settings opens it).
   const herdr = useQuery({ ...herdrStatusQuery, retry: false }).data?.installed === true;
@@ -815,6 +818,17 @@ export default function CommandPalette({
       hint: hintOf('goVault'),
       run: then(() => void navigate({ to: '/vault' })),
     },
+    ...(hostedList.some((s) => s.long)
+      ? [
+          {
+            id: 'long-pause-all',
+            label: pauseAll.paused ? LONG.goOnAll : LONG.pauseAll,
+            words: LONG_PALETTE_WORDS,
+            icon: pauseAll.paused ? Play : Pause,
+            run: then(() => pauseAll.set(!pauseAll.paused)),
+          },
+        ]
+      : []),
     ...(appSettings?.vault === true
       ? [
           {

@@ -7,6 +7,7 @@ import { dayOf } from '../../shared/long.ts';
 import type { Db } from '../db.ts';
 import { type Playbook, playbookOf } from './lessons.ts';
 import { type Charter, charterOf, charterText, type MemoryRow } from './memory.ts';
+import { openItems } from './queue.ts';
 
 /** What one hook answer may take of the 10,000 characters Claude Code passes on whole. */
 export const BLOCK_MAX = 9800;
@@ -67,10 +68,33 @@ const playbookPart = (book: Playbook): string =>
     ...(book.left > 0 ? [`${book.left} more: vitrine lesson list`] : []),
   ].join('\n');
 
+/** Steps that come back with the memory, and the most they take of its room. */
+const STEPS_SHOWN = 5;
+const NEXT_MAX = 1000;
+
+/** What it left itself to do. Not among the parts whose changes are told: the session makes them. */
+function nextPart(db: Db, memory: MemoryRow, now: number): string {
+  const items = openItems(db, memory, now);
+  const head =
+    'NEXT, your own list of what is left (vitrine next). Vitrine has you go on with it when your turn has ended and nobody is there.';
+  if (items.length === 0)
+    return `${head}\nNothing is in it. Add each step that is left: vitrine next add "<step>".`;
+  const lines: string[] = [];
+  let used = head.length;
+  for (const item of items.slice(0, STEPS_SHOWN)) {
+    const line = `- ${item.ref} ${item.text}${item.held === 'owner' ? ` (waits for ${item.waits})` : ''}`;
+    if (used + line.length + 1 > NEXT_MAX - 40) break;
+    used += line.length + 1;
+    lines.push(line);
+  }
+  const more = items.length - lines.length;
+  return [head, ...lines, ...(more > 0 ? [`${more} more: vitrine next`] : [])].join('\n');
+}
+
 /** The parts as they stand now. The playbook has what the frame and the charter leave of BLOCK_MAX. */
 function partsOf(db: Db, memory: MemoryRow, now: number): { charter: string; playbook: string } {
   const charter = charterPart(charterOf(db, memory.id));
-  const left = BLOCK_MAX - FRAME.length - charter.length - 200;
+  const left = BLOCK_MAX - FRAME.length - charter.length - NEXT_MAX - 200;
   const room = Math.min(5000, left);
   return { charter, playbook: playbookPart(playbookOf(db, memory.id, { room, now })) };
 }
@@ -92,7 +116,7 @@ export function toldNow(db: Db, memory: MemoryRow, now = Date.now()): Told {
 /** All of it, as a session gets it at its start, after a compaction and after /clear. */
 export function wholeBlock(db: Db, memory: MemoryRow, now = Date.now()): string {
   const { charter, playbook } = partsOf(db, memory, now);
-  return `${FRAME}\n\n${charter}\n\n${playbook}`;
+  return `${FRAME}\n\n${charter}\n\n${playbook}\n\n${nextPart(db, memory, now)}`;
 }
 
 const NOTES_ARE_DATA =
@@ -124,8 +148,11 @@ export function newsBlock(
     const head = known
       ? `Vitrine: this long-living session’s ${some.join(' and ')} changed. ${some.length > 1 ? 'They read' : 'It reads'} now:${some.includes('playbook') ? NOTES_ARE_DATA : ''}`
       : FRAME;
-    const text = [head, ...some.map((p) => parts[p])].join('\n\n');
-    if (text.length > room) continue;
+    const said = [head, ...some.map((p) => parts[p])].join('\n\n');
+    if (said.length > room) continue;
+    // Turned on while it ran: its list too, when there is room.
+    const steps = known ? '' : `\n\n${nextPart(db, memory, now)}`;
+    const text = said.length + steps.length <= room ? said + steps : said;
     const was = known ?? { memory: memory.id, charter: '', playbook: '' };
     return {
       text,

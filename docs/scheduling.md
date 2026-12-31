@@ -186,6 +186,7 @@ A further reason to hold is one more function in the list; a further thing that 
 | The master's check-in (`check-in`) | `Master.checkInTick` | It waits, up to the 3 hours a late one has | Held with the reason `limit`; the next slot decides anew |
 | A session the master would start with no card (`session`) | `startRightAway` in `src/server/master/tools.ts` | A card that says why; the owner's press starts it now | The same |
 | A session a session starts (`session`) | `mayStart` in `src/cli/session.ts` (`vitrine session new`) | Exit 2 with the reason; with `--wait` it waits and starts | Kept as a wake-up of the session that asks (`as: start`, its payload what `create` is given), which starts it at the reset, records who asked and never wakes the asker. The command says when and exits 3 |
+| A long-living session going on by itself (`nudge`): a prompt, a check-in, its last word, a compaction asked for again | `mayNudge` in `src/server/long/keeper.ts`, after the session's own reasons ([long-living.md](long-living.md#going-on-by-itself)) | It waits with the word `load` and goes on by itself after; it does not stop | The same, with the word `plan-share`; one `plan-held` for each session and window |
 | A batch of the improvements' reviewer (`review`) | the hourly sweep in `serve.ts` | Left for the next hour | Not asked: it has a hold of its own after a limit warning |
 | The heavy slot for a session that does not hold it (`slot`) | `Slot.request` and `take` | Refused, or waiting in the queue ([slot.md](slot.md#under-load)) | Not asked |
 
@@ -237,6 +238,7 @@ Every one `helper: 'never'`; `vitrine settings set` refuses them from inside a C
 | `schedulerRuns` | on | Off: every due wake-up is held with its note in the Inbox; pending ones show as paused |
 | `wakePendingPerSession` | 3 | Pending per session, the branches its wake-ups made with it |
 | `wakePerSessionDay`, `wakePerDay` | 12, 40 | Set per session per day, all sessions per day |
+| `longWakesPerDay` | 40 | Set per day by a [long-living session](long-living.md#going-on-by-itself), in place of the two above and with no end to a row of them; those are not among all sessions' |
 | `wakeMinMinutes`, `wakeMaxDays` | 5, 30 | Shortest delay, furthest ahead |
 | `wakeChainMax` | 5 | Wake-ups in a row without the owner |
 | `wakeSpendUsd` | 5 | Spend per wake-up at list price, until the owner next touches the session |
@@ -245,7 +247,7 @@ Every one `helper: 'never'`; `vitrine settings set` refuses them from inside a C
 | `planKeepFrom` | 85 | Percent of the 5-hour window used on every account from which work that starts by itself waits; 0 never ([The plan's share kept for you](#the-plans-share-kept-for-you)) |
 | `planKeepWeekAhead` | 0 | It waits too while the week is this many points ahead of an even pace; 0 never |
 | `limitCarryOn` | off | Carry on every session a plan limit stopped; a session's own switch wins ([After a plan limit](#after-a-plan-limit)) |
-| `afterSleep` | cache | Carry on a session the Mac's sleep stopped mid-response: `off` never, `cache` only while its cache is still valid, `always` ([After the Mac slept](#after-the-mac-slept)) |
+| `afterSleep` | cache | Carry on a session the Mac's sleep stopped mid-response: `off` never, `cache` only while its cache is still valid, `always` ([After the Mac slept](#after-the-mac-slept)). A long-living session is carried on by its own clock instead |
 | `routineRunsPerDay` | 30 | Runs of all routines a day, Run now included |
 | `routineMaxWorkMinutes`, `routineSpendUsd` | 60, 5 | A session routine's run: minutes of work, spend at list price |
 | `routineScriptMinutes` | 10 (at most 120) | A script routine's deadline |

@@ -1,7 +1,8 @@
 // The one gate in front of whatever Vitrine starts with nobody asking for it just then
 // (docs/scheduling.md, "Held while the machine is under load"): a routine's run, a wake-up, a
 // session carried on after the Mac slept, the master's check-in, a session a session or the master
-// starts, and the heavy slot given to a session that does not hold it. Each asks
+// starts, a long-living session's going on, and the heavy slot given to a session that does not hold
+// it. Each asks
 // `mayStartByItself(kind)` right before it starts: null, go ahead; else why it is held, and it is
 // tried again later. What the owner starts by hand never asks.
 //
@@ -19,7 +20,14 @@ import { heldWhy } from './plan-share.ts';
 export type PlanFree = 'script' | 'review' | 'slot';
 
 /** What is about to start. */
-export type StartKind = PlanFree | 'routine' | 'wake' | 'carry-on' | 'check-in' | 'session';
+export type StartKind =
+  | PlanFree
+  | 'routine'
+  | 'wake'
+  | 'carry-on'
+  | 'check-in'
+  | 'nudge'
+  | 'session';
 
 /** Held by this machine's load. */
 export interface LoadHold {

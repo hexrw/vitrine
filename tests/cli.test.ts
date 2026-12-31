@@ -118,6 +118,7 @@ describe('help', () => {
         'charter',
         'lesson',
         'worktrees',
+        'next',
         'ls',
         'edit',
         'rm',

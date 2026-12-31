@@ -62,7 +62,7 @@ describe('the mode', () => {
         owner('session', 'mode', 'long', SID, '--purpose', 'Keep the shop up'),
       );
       expect(code).toBe(0);
-      expect(await said(inside('session', 'mode'))).toEqual([0, 'long']);
+      expect(await said(inside('session', 'mode'))).toEqual([0, 'long\nNot looked at yet']);
       // Another session's is none of its business, either way.
       expect((await said(inside('session', 'mode', 'normal', 'another-session')))[0]).toBe(2);
       expect((await said(inside('session', 'new', '--long')))[0]).toBe(2);

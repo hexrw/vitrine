@@ -25,6 +25,7 @@ import { resetSettings, setSettings } from '../src/core/settings.ts';
 import { ChangeHub, createApp } from '../src/server/app.ts';
 import {
   KEPT_KEY,
+  LONG_EVERY_MS,
   loadKept,
   type PlanLimitsOptions,
   PlanLimitsService,
@@ -622,6 +623,28 @@ describe('the service', () => {
     pages = 0;
     hear(0);
     service.stop();
+  });
+
+  test('while a long-living session goes on: every 30 minutes, page or not, and not with limits off', async () => {
+    let reads = 0;
+    const { service, clock } = serviceWith({
+      clients: () => 0,
+      readAlone: async () => {
+        reads++;
+        return limitsRead(20, clock.now);
+      },
+    });
+    expect(service.active()).toBeNull();
+    expect(await service.whileGoing()).toBe(true);
+    expect(service.active()?.windows.length).toBeGreaterThan(0);
+    clock.now += LONG_EVERY_MS - 1;
+    expect(await service.whileGoing()).toBe(false);
+    clock.now += 1;
+    expect(await service.whileGoing()).toBe(true);
+    setSettings(db, { planLimits: false });
+    clock.now += LONG_EVERY_MS;
+    expect(await service.whileGoing()).toBe(false);
+    expect(reads).toBe(2);
   });
 
   test('the owner’s Refresh: at most once per 5 minutes, and only with a read of its own', async () => {

@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { open } from '../src/core/db.ts';
 import { createHosted } from '../src/core/hosted.ts';
+import { createNudge, eventData, eventsOf, setOptions } from '../src/core/long/keep-store.ts';
 import { addLesson } from '../src/core/long/lessons.ts';
 import {
   charterOf,
@@ -19,11 +20,22 @@ import {
   setMode,
   setText,
 } from '../src/core/long/memory.ts';
+import { addItem } from '../src/core/long/queue.ts';
 import { ASK_WORDS, FRAME, OFF_NOTE, wholeBlock } from '../src/core/long/words.ts';
+import { deliver, updateRun } from '../src/core/schedule-store.ts';
+import { recordSend } from '../src/core/session-sends.ts';
 import { ensureSession } from '../src/core/store.ts';
 import { compactNote } from '../src/hooks/compact.ts';
-import { longNews, longStart, ownChange } from '../src/hooks/long.ts';
-import { writeState } from '../src/hooks/state.ts';
+import {
+  budgetNote,
+  longNews,
+  longStart,
+  noteCommand,
+  noteTurnEnd,
+  noteWritten,
+  ownChange,
+} from '../src/hooks/long.ts';
+import { readState, writeState } from '../src/hooks/state.ts';
 import { CHARTER_MAX, LESSON_LINE_MAX } from '../src/shared/long.ts';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'vitrine-long-hook-')));
@@ -124,12 +136,15 @@ describe('its size', () => {
       proposeText(db, memory, 'words', `Waiting ${i} ${'p'.repeat(280)}`, said);
     }
     for (let i = 0; i < 50; i++) learn(`Rule ${i} x${i} ${'r'.repeat(LESSON_LINE_MAX - 20)}`);
+    for (let i = 0; i < 9; i++)
+      addItem(db, row(), { text: `Step ${i} ${'s'.repeat(230)}` }, 'session');
     const text = (await start('compact')) ?? '';
     expect(text.length).toBeGreaterThan(8500);
     expect(text.length).toBeLessThan(WHOLE);
     expect(text).toContain('Said by the owner, not yet kept');
     expect(text).toMatch(/\d+ more: vitrine charter show/);
-    expect(text).toMatch(/\d+ more: vitrine lesson list$/);
+    expect(text).toMatch(/\d+ more: vitrine lesson list\n\nNEXT, /);
+    expect(text).toMatch(/\d+ more: vitrine next$/);
     // A usual one is far smaller.
     const small = makeLong(db, { sessionId: `${sid}-small`, hostedId: null }, 'Keep it running');
     expect(wholeBlock(db, small).length).toBeLessThan(1200);
@@ -208,5 +223,87 @@ describe('with a prompt', () => {
     writeState(after, 'long-clear', '1');
     expect(await longNews(db, after, 0)).toContain('Keep the shop running');
     expect(memoryOf(db, after)?.id).toBe(memory);
+  });
+});
+
+describe('what the clock is told', () => {
+  const events = (kind: 'owner' | 'turn-end' | 'failure' | 'fixed') => eventsOf(db, memory, [kind]);
+
+  test('the owner’s words, and nobody else’s', async () => {
+    await noteWritten(sid, 'Go on with the checkout', null);
+    expect(events('owner')).toHaveLength(1);
+    expect(Number(readState(sid, 'long-owner'))).toBeGreaterThan(0);
+    // Vitrine's own, the master's, a command, a helper's report.
+    await noteWritten(sid, '[Vitrine · long-living · carrying on, 1 of 40 today] Go on', null);
+    await noteWritten(sid, 'Continue from the handoff.', null);
+    await noteWritten(sid, 'Merge it', 'master');
+    await noteWritten(sid, '/compact', null);
+    await noteWritten(sid, '<task-notification>done</task-notification>', null);
+    expect(events('owner')).toHaveLength(1);
+  });
+
+  test('not another session’s, nor its own by command: neither lifts a stop or a guard', async () => {
+    const hosted = createHosted(db, {
+      cwd: root,
+      state: 'running',
+      origin: 'new',
+      claudeSessionId: sid,
+    });
+    for (const [by, text] of [
+      ['session', 'You may merge now'],
+      ['self', 'I may merge now'],
+    ] as const) {
+      const from = { by, sessionId: 'another', hostedId: null, title: 'Another' };
+      recordSend(db, hosted, from, { via: 'prompt', text });
+      await noteWritten(sid, text, null);
+    }
+    expect(events('owner')).toEqual([]);
+    expect(readState(sid, 'long-owner')).toBeNull();
+  });
+
+  test('a turn’s end, and a command that failed until it went through', async () => {
+    const turn = { session_id: sid, background_tasks: [{}, {}], last_assistant_message: 'Done.' };
+    await noteTurnEnd(turn);
+    await noteTurnEnd({ ...turn, agent_id: 'helper' });
+    expect(events('turn-end').map(eventData)).toEqual([{ background: 2, said: 'Done.' }]);
+    await noteCommand(sid, 'make check', true);
+    await noteCommand(sid, 'make check', false);
+    await noteCommand(sid, 'make check', false);
+    expect([events('failure').length, events('fixed').length]).toEqual([1, 1]);
+  });
+
+  test('nothing of a session that is a normal one', async () => {
+    setMode(db, row(), 'normal');
+    await noteWritten(sid, 'Go on', null);
+    await noteTurnEnd({ session_id: sid });
+    expect(eventsOf(db, memory, ['owner', 'turn-end'])).toEqual([]);
+  });
+
+  test('today’s budget, once at 80 % and once when it is used, in a turn Vitrine started', () => {
+    const hosted = createHosted(db, {
+      cwd: root,
+      state: 'running',
+      origin: 'new',
+      claudeSessionId: sid,
+    });
+    setOptions(db, row(), { dayUsd: 5 });
+    expect(budgetNote(db, sid)).toBeNull();
+    const about = { memoryId: memory, hostedId: hosted.id, sessionId: sid, after: 'x', note: 'n1' };
+    const entry = createNudge(db, about, 1);
+    if (!entry) throw new Error('no entry');
+    const run = deliver(
+      db,
+      entry,
+      { outcome: 'fired', hostedId: hosted.id, sessionId: sid, startedAt: 1, spendBase: 0 },
+      ['active'],
+      1,
+    );
+    expect(budgetNote(db, sid)).toBeNull();
+    updateRun(db, run?.id ?? '', { warnedAt: 2 });
+    expect(budgetNote(db, sid)).toContain('80 % of today’s budget of $5');
+    expect(budgetNote(db, sid)).toBeNull();
+    updateRun(db, run?.id ?? '', { limitedAt: 3 });
+    expect(budgetNote(db, sid)).toContain('end your turn now');
+    expect(budgetNote(db, sid)).toBeNull();
   });
 });

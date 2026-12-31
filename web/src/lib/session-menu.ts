@@ -4,7 +4,7 @@
 // Which entries show follows what makes sense for the session's kind; which are disabled follows
 // what holds right now, with the reason. features/terminal/session-menu.tsx runs them.
 import { compactBlock } from '@shared/compact-now';
-import type { HostedSession, Session, SessionDefaultView } from '@shared/types';
+import type { HostedSession, LongWord, Session, SessionDefaultView } from '@shared/types';
 import { isHttpUrl } from './files';
 import { ONLY_ON_MAC, REMOVE_FOR_GOOD } from './glossary';
 import { PANEL } from './glossary-activity';
@@ -37,7 +37,7 @@ import { noTerminal, paneOf, removeWords } from './session-kind';
 import { nextWakeUp, wakeUpActs } from './wake-ups';
 
 /** Long-living or a normal session again (docs/long-living.md). */
-export type LongAction = 'makeLong' | 'backToNormal';
+export type LongAction = 'makeLong' | 'backToNormal' | 'pauseLong' | 'goOnLong';
 
 export type SessionAction =
   | 'open'
@@ -286,6 +286,7 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
     archived ? null : declineAwayEntry(s, ctx.away === true),
     // Undefined from a server that does not know them.
     archived || s.long === undefined ? null : longEntry(s.long !== null, ctx.away === true),
+    archived ? null : longPauseEntry(s.long?.state),
     // Through the Agent SDK: its permission mode and its model, as its header's menus.
     ...(archived
       ? []
@@ -549,6 +550,17 @@ function declineAwayEntry(s: HostedSession, away: boolean): MenuEntry<SessionAct
     disabled: away ? ONLY_ON_MAC : null,
   };
 }
+
+/**
+ * Pause, or Go on once it is paused or stopped, from a phone too. None before the server's clock
+ * first looked at the session, nor from a server without one.
+ */
+const longPauseEntry = (state: LongWord | null | undefined): MenuEntry<LongAction> | null =>
+  !state
+    ? null
+    : state === 'paused' || state === 'stopped'
+      ? { id: 'goOnLong', label: LONG.goOn, group: 'state' }
+      : { id: 'pauseLong', label: LONG.pause, group: 'state', note: LONG.pauseNote };
 
 /**
  * Cancel for the sleep or the archive it asked for itself (docs/sessions.md, "A session ends
@@ -928,6 +940,8 @@ export function pageMenu(
     carryOn?: boolean;
     /** Whether it is long-living; absent: the server does not say. */
     long?: boolean;
+    /** How it goes on by itself, when it is long-living and the server says. */
+    longState?: LongWord | null;
     /** What can be done with it (session-can.ts), and what continuing it here costs. */
     can?: SessionCan | null;
     cost?: string | null;
@@ -958,6 +972,7 @@ export function pageMenu(
       ? { id: 'carryOn', label: AFTER_SLEEP.carryOn, group: 'state', note: AFTER_SLEEP.carryOnNote }
       : null,
     s.archived || offer.long === undefined ? null : longEntry(offer.long, offer.away === true),
+    s.archived || !offer.long ? null : longPauseEntry(offer.longState),
     continueEntry(offer.can, offer.cost),
     // No Remove for good here: an archived session's page offers Bring back (its archived line
     // and this menu); the Sessions page's Archived view and the board's offer Remove for good.

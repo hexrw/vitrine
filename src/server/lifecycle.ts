@@ -46,6 +46,7 @@ import {
   unarchive,
 } from '../core/lifecycle.ts';
 import { setLimitSwitch } from '../core/limit-wake.ts';
+import { goingHosted } from '../core/long/keep-store.ts';
 import { previewRemoval, removeSessions } from '../core/removal.ts';
 import { runCommand } from '../core/run.ts';
 import * as t from '../core/schema.ts';
@@ -196,6 +197,7 @@ export async function sleepIdle(
     db,
     sessions.flatMap((s) => (s.claudeSessionId ? [s.claudeSessionId] : [])),
   );
+  const goesOn = goingHosted(db);
   let processes: Promise<ProcessLine[]> | null = null;
   const out: { id: string; verdict: IdleVerdict }[] = [];
   for (const s of sessions) {
@@ -205,6 +207,7 @@ export async function sleepIdle(
       state: s.state,
       status: s.status,
       keepAwake: row.keepAwake === 1,
+      goesOn: goesOn.has(s.id),
       archived: row.archivedAt !== null,
       touchedAt: Math.max(
         row.startedAt ?? 0,
