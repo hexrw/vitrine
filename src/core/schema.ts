@@ -2681,3 +2681,53 @@ export const teamMembers = sqliteTable(
     index('team_members_team').on(table.teamId, table.joinedAt),
   ],
 );
+
+/**
+ * What a team's sessions and its owner write to one another, a row for each session it goes to
+ * (src/core/team-messages.ts). The newest 500 of a team are kept.
+ */
+export const teamMessages = sqliteTable(
+  'team_messages',
+  {
+    id: text('id').primaryKey(),
+    teamId: text('team_id')
+      .notNull()
+      .references(() => teams.id, { onDelete: 'cascade' }),
+    /** One press or one command, which may reach many. */
+    batch: text('batch').notNull().default(''),
+    /** task, message or report (a member's blocked or done, to its lead). */
+    kind: text('kind').notNull().default('message'),
+    /** owner or session. */
+    fromBy: text('from_by').notNull().default('session'),
+    fromHostedId: text('from_hosted_id'),
+    fromTitle: text('from_title'),
+    toHostedId: text('to_hosted_id').notNull().default(''),
+    toTitle: text('to_title'),
+    /** As it is typed, secrets taken out. */
+    text: text('text').notNull().default(''),
+    /** The hash of the whole prompt it was typed as (sendHash), for the prompt hook. */
+    textHash: text('text_hash'),
+    /** The owner asked to wake who sleeps for it. */
+    wake: integer('wake').notNull().default(0),
+    /** Never typed by itself: given with the session's next prompt. */
+    quiet: integer('quiet').notNull().default(0),
+    /** The press's own id, so that one sent again reaches nobody twice. */
+    sendId: text('send_id'),
+    /** waits, typing, typed, with-next, refused or dropped. */
+    state: text('state').notNull().default('waits'),
+    /** Why it waits, was refused or dropped: a word (TeamMessageWhy) or a sentence. */
+    why: text('why'),
+    createdAt: integer('created_at').notNull().default(0),
+    stateAt: integer('state_at').notNull().default(0),
+    typedAt: integer('typed_at'),
+    /** When the prompt hook knew it. */
+    matchedAt: integer('matched_at'),
+  },
+  (table) => [
+    uniqueIndex('team_messages_once')
+      .on(table.sendId, table.toHostedId)
+      .where(sql`send_id IS NOT NULL`),
+    index('team_messages_team').on(table.teamId, table.createdAt),
+    index('team_messages_to').on(table.toHostedId, table.state),
+  ],
+);

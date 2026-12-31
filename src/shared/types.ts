@@ -2099,6 +2099,10 @@ export interface AppSettings {
   teamJoinStarted?: boolean;
   /** The most sessions in one team. Default 12. */
   teamMembersMax?: number;
+  /** The most messages a day between the sessions of one team. Default 60. */
+  teamMessagesDay?: number;
+  /** A teammate's message wakes a session that sleeps, within the caps. Default false. */
+  teamWakes?: boolean;
   /**
    * Percent of the 5-hour window used on every account from which work that starts by itself waits
    * for the reset (src/core/plan-share.ts); 0: never. Default 85.
@@ -5668,6 +5672,10 @@ export interface SessionGroupRemoved {
 //   PATCH  /api/teams/:id      TeamPatch          -> TeamResponse
 //   PUT    /api/teams/:id/members TeamMembersPut  -> TeamResponse
 //   DELETE /api/teams/:id                         -> TeamResponse (dissolved; its sessions stay)
+//   POST   /api/teams/:id/messages  TeamSend      -> TeamSent (201)
+//   POST   /api/teams/:id/pause     TeamPausePost -> TeamResponse
+//   POST   /api/teams/:id/go-on                   -> TeamResponse
+//   PATCH  /api/teams/:id/limits    TeamLimits    -> TeamResponse (on this computer alone)
 
 export type TeamRole = 'lead' | 'member';
 /** A member's own word on its work. */
@@ -5696,6 +5704,75 @@ export interface TeamBrief {
   members: number;
   position: number;
   createdAt: number;
+  /** Nothing starts by itself in its sessions while it is set. Absent from older servers. */
+  paused?: TeamPause | null;
+}
+
+export interface TeamPause {
+  at: number;
+  /** vitrine: the day's budget is used up; it goes on by itself the next day. */
+  by: 'owner' | 'session' | 'vitrine';
+  why: string | null;
+}
+
+export type TeamMessageKind = 'task' | 'message' | 'report';
+/** with-next: given with the session's next prompt; dropped: it reaches nobody any more. */
+export type TeamMessageState = 'waits' | 'typing' | 'typed' | 'with-next' | 'refused' | 'dropped';
+
+/** What one session, or the owner, wrote to one session of the team. */
+export interface TeamMessage {
+  id: string;
+  /** One press or command: what went to many has it in common. */
+  batch: string;
+  kind: TeamMessageKind;
+  from: { by: 'owner' | 'session'; hostedId: string | null; title: string | null };
+  to: { hostedId: string; title: string | null };
+  text: string;
+  state: TeamMessageState;
+  /** Why it waits, was refused or dropped: a word of TeamMessageWhy, or a sentence. */
+  why: string | null;
+  createdAt: number;
+  /** When it got to where it is. */
+  at: number;
+}
+
+/** What a team's sessions cost at list price, from the day each joined. */
+export interface TeamCost {
+  todayUsd: number;
+  sinceUsd: number;
+  /** Today, in turns the owner did not start: what the budget counts. */
+  byItselfUsd: number;
+  /** Its part of what every session here cost in the last 7 days, 0 to 1; null: nothing did. */
+  weekShare: number | null;
+  /** By hosted session: the same per member. */
+  members: Record<string, { todayUsd: number; sinceUsd: number }>;
+}
+
+export interface TeamLimits {
+  /** How many sessions that its sessions started run at once; null: the setting for each alone. */
+  maxRunning?: number | null;
+  /** The most its sessions spend a day in turns the owner did not start; null: no such limit. */
+  budgetUsd?: number | null;
+}
+
+/** A message from the owner's page. `to`: a hosted session of the team, its lead, or all. */
+export interface TeamSend {
+  text: string;
+  to: 'all' | 'lead' | { hostedId: string };
+  /** As a task: recorded as what the session is to do. */
+  task?: boolean;
+  /** Wakes those asleep; without it they get it with their next prompt. */
+  wake?: boolean;
+  sendId?: string;
+}
+
+export interface TeamSent {
+  messages: TeamMessage[];
+}
+
+export interface TeamPausePost {
+  /** Interrupts what works now as well (Esc to each). */
+  interrupt?: boolean;
 }
 
 export interface TeamMember extends HostedTeam {
@@ -5725,6 +5802,10 @@ export interface TeamResponse {
   past: TeamMember[];
   /** The most sessions one team may have (the setting teamMembersMax). */
   most: number;
+  /** The newest first, at most 100. This and the next two: absent from older servers. */
+  messages?: TeamMessage[];
+  cost?: TeamCost;
+  limits?: Required<TeamLimits>;
 }
 
 /** A new team with these sessions in it, each taken out of the team it was in. */

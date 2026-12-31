@@ -874,7 +874,7 @@ const DEFINITIONS: {
     type: 'choice',
     label: 'Teams',
     description:
-      'Sessions that work on one goal, under a heading of their own in the Sessions list and on a page of their own. A session may make a team of itself and of sessions it started; you are told in the Inbox, with Undo. Being in a team lets no session do anything to another.',
+      'Sessions that work on one goal, under a heading of their own in the Sessions list and on a page of their own. A session may make a team of itself and of sessions it started; you are told in the Inbox, with Undo. The sessions of a team write to its lead and to one another through Vitrine; none can stop, answer or change another by being in it.',
     default: 'on',
     options: [
       { value: 'on', label: 'On' },
@@ -906,6 +906,32 @@ const DEFINITIONS: {
     max: 40,
     step: 1,
     unit: 'sessions',
+    helper: 'never',
+  },
+  teamMessagesDay: {
+    group: 'sessions',
+    of: 'computer',
+    section: 'Teams',
+    type: 'number',
+    label: 'Messages in a team a day at most',
+    description:
+      'How often the sessions of one team may write to one another in a day; one message to all counts once. One more is refused, and the Inbox says so once. What you write yourself is never counted.',
+    default: 60,
+    min: 5,
+    max: 500,
+    step: 5,
+    unit: 'messages',
+    helper: 'never',
+  },
+  teamWakes: {
+    group: 'sessions',
+    of: 'computer',
+    section: 'Teams',
+    type: 'boolean',
+    label: 'A teammate’s message wakes a sleeping session',
+    description:
+      'Off, a session that sleeps gets what its team wrote with its next prompt. On, it is woken for it, as far as the numbers of running sessions allow.',
+    default: false,
     helper: 'never',
   },
   longDefault: {

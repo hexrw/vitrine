@@ -13,8 +13,10 @@ import type {
   AppSettings,
   HostedTeam,
   TeamBrief,
+  TeamLimits,
   TeamMadeBy,
   TeamMember,
+  TeamPause,
   TeamResponse,
   TeamRole,
   TeamWord,
@@ -64,8 +66,8 @@ export const teamRules = (s: Partial<AppSettings>): TeamRules => ({
   most: s.teamMembersMax ?? 12,
 });
 
-type TeamRow = typeof t.teams.$inferSelect;
-type MemberRow = typeof t.teamMembers.$inferSelect;
+export type TeamRow = typeof t.teams.$inferSelect;
+export type MemberRow = typeof t.teamMembers.$inferSelect;
 type LeftWhy = NonNullable<TeamMember['leftWhy']>;
 
 const MADE_BY: readonly TeamMadeBy[] = ['owner', 'master', 'session'];
@@ -113,7 +115,8 @@ export function getTeam(db: Db, id: string): TeamRow {
   return row;
 }
 
-function standing(db: Db, id: string): TeamRow {
+/** The same, or why nothing can be done with it any more. */
+export function standing(db: Db, id: string): TeamRow {
   const team = getTeam(db, id);
   if (team.dissolvedAt !== null) throw new TeamError(`the team “${team.name}” was ended`, 409);
   return team;
@@ -160,6 +163,16 @@ export function teamPlaces(db: Db, hostedIds: readonly string[]): Map<string, Ho
   return new Map(rows.map((r) => [r.hostedId, placeOf(r)]));
 }
 
+const PAUSED_BY: readonly TeamPause['by'][] = ['owner', 'session', 'vitrine'];
+export const pauseOf = (team: TeamRow): TeamPause | null =>
+  team.pausedAt === null
+    ? null
+    : {
+        at: team.pausedAt,
+        by: PAUSED_BY.find((by) => by === team.pausedBy) ?? 'owner',
+        why: team.pausedWhy,
+      };
+
 const briefOf = (team: TeamRow, members: readonly Pick<MemberRow, 'hostedId' | 'role'>[]) =>
   ({
     id: team.id,
@@ -171,6 +184,7 @@ const briefOf = (team: TeamRow, members: readonly Pick<MemberRow, 'hostedId' | '
     members: members.length,
     position: team.position,
     createdAt: team.createdAt,
+    paused: pauseOf(team),
   }) satisfies TeamBrief;
 
 /** The teams there are, in their order; not those that were ended. */
@@ -196,7 +210,7 @@ export const teamsShown = (db: Db, s: Partial<AppSettings>): { teams?: TeamBrief
   teamRules(s).teams === 'off' ? {} : { teams: listTeams(db) };
 
 /** A hosted session as a team names it: its title, else its folder. */
-function nameOf(db: Db, hostedId: string): { title: string; sessionId: string | null } {
+export function nameOf(db: Db, hostedId: string): { title: string; sessionId: string | null } {
   const row = getHosted(db, hostedId);
   if (!row) return { title: 'a session that is gone', sessionId: null };
   const known = row.claudeSessionId ? getSession(db, row.claudeSessionId) : null;
@@ -517,6 +531,86 @@ export function restoreTeam(db: Db, id: string, now = Date.now()): void {
   });
 }
 
+// ----------------------------------------------------------------- paused, and its limits
+
+/** Nothing starts by itself in its sessions from now on; what works goes on to its end. */
+export function pauseTeam(
+  db: Db,
+  id: string,
+  by: TeamPause['by'],
+  why: string | null = null,
+  now = Date.now(),
+): void {
+  atomic(db, () => {
+    const team = standing(db, id);
+    // The owner's word stands over any other, and stays from when it was given.
+    if (team.pausedAt !== null && (by !== 'owner' || team.pausedBy === 'owner')) return;
+    db.update(t.teams)
+      .set({ pausedAt: now, pausedBy: by, pausedWhy: why, updatedAt: now })
+      .where(eq(t.teams.id, id))
+      .run();
+  });
+}
+
+export function goOnTeam(db: Db, id: string, now = Date.now()): void {
+  atomic(db, () => {
+    standing(db, id);
+    db.update(t.teams)
+      .set({ pausedAt: null, pausedBy: null, pausedWhy: null, updatedAt: now })
+      .where(eq(t.teams.id, id))
+      .run();
+  });
+}
+
+/** The most a team's budget may be for a day, whatever is typed. */
+const BUDGET_MAX = 1000;
+
+export const limitsOf = (team: TeamRow): Required<TeamLimits> => ({
+  maxRunning: team.maxRunning,
+  budgetUsd: team.budgetUsd,
+});
+
+/** How many started sessions run at once, and the day's budget; what is not named stays. */
+export function setLimits(db: Db, id: string, patch: TeamLimits, now = Date.now()): void {
+  const { maxRunning, budgetUsd } = patch;
+  if (maxRunning !== undefined && maxRunning !== null) {
+    if (!Number.isInteger(maxRunning) || maxRunning < 1 || maxRunning > 40) {
+      throw new TeamError('maxRunning: a whole number from 1 to 40, or null for the setting');
+    }
+  }
+  if (budgetUsd !== undefined && budgetUsd !== null) {
+    if (typeof budgetUsd !== 'number' || !(budgetUsd > 0 && budgetUsd <= BUDGET_MAX)) {
+      throw new TeamError(`budgetUsd: dollars a day, more than 0 and up to ${BUDGET_MAX}, or null`);
+    }
+  }
+  atomic(db, () => {
+    const team = standing(db, id);
+    db.update(t.teams)
+      .set({
+        ...(maxRunning === undefined ? {} : { maxRunning }),
+        ...(budgetUsd === undefined ? {} : { budgetUsd }),
+        // Held by the old budget: the next look says whether the new one holds it too.
+        ...(budgetUsd !== undefined && team.pausedBy === 'vitrine'
+          ? { pausedAt: null, pausedBy: null, pausedWhy: null }
+          : {}),
+        updatedAt: now,
+      })
+      .where(eq(t.teams.id, id))
+      .run();
+  });
+}
+
+/** The hosted sessions of paused teams, each with its team's name: nothing starts by itself there. */
+export function teamHolds(db: Db): Map<string, { teamId: string; name: string }> {
+  const rows = db
+    .select({ hostedId: t.teamMembers.hostedId, teamId: t.teams.id, name: t.teams.name })
+    .from(t.teamMembers)
+    .innerJoin(t.teams, eq(t.teams.id, t.teamMembers.teamId))
+    .where(and(inTeam, isNotNull(t.teams.pausedAt), isNull(t.teams.dissolvedAt)))
+    .all();
+  return new Map(rows.map(({ hostedId, teamId, name }) => [hostedId, { teamId, name }]));
+}
+
 /** A session removed for good: what teams hold of it goes. */
 export function forgetTeammate(db: Db, hostedId: string): void {
   db.delete(t.teamMembers).where(eq(t.teamMembers.hostedId, hostedId)).run();
@@ -539,7 +633,7 @@ function own(caller: Caller): string {
 }
 
 /** Its place in its team, or why there is none. */
-function ownPlace(db: Db, caller: Caller): { me: MemberRow; team: TeamRow } {
+export function ownPlace(db: Db, caller: Caller): { me: MemberRow; team: TeamRow } {
   const me = memberNow(db, own(caller));
   if (!me) throw new TeamError('this session is in no team', 409);
   return { me, team: getTeam(db, me.teamId) };
@@ -549,7 +643,7 @@ function ownPlace(db: Db, caller: Caller): { me: MemberRow; team: TeamRow } {
  * A name in a sentence of Vitrine's own. A session chooses its title, and may choose its team's name:
  * it cannot close the quotes round it, and it is short.
  */
-const inQuotes = (name: string): string =>
+export const inQuotes = (name: string): string =>
   `“${clip(cleanLine(name.replace(/["“”„‟«»]/g, '’'), NAMED_MAX * 2), NAMED_MAX)}”`;
 
 const quoted = (db: Db, hostedId: string) => inQuotes(nameOf(db, hostedId).title);
@@ -677,7 +771,12 @@ function sessionsTeam(team: TeamRow, what: string): void {
     );
   }
   if (team.pausedAt !== null && team.pausedBy !== 'session') {
-    throw new TeamError(`the owner paused the team “${team.name}”: only they ${what} now`, 403);
+    throw new TeamError(
+      team.pausedBy === 'vitrine'
+        ? `the team “${team.name}” used up its budget for today: only the owner can ${what} before tomorrow`
+        : `the owner paused the team “${team.name}”: only they ${what} now`,
+      403,
+    );
   }
 }
 
@@ -739,6 +838,31 @@ export function sessionDissolves(db: Db, caller: Caller, now = Date.now()): stri
     }
     dissolveTeam(db, team.id, 'session', now);
     return team.id;
+  });
+}
+
+/** The same session holds its team: nothing starts by itself there until it, or the owner, says so. */
+export function sessionPauses(
+  db: Db,
+  caller: Caller,
+  why: string | null,
+  now = Date.now(),
+): TeamRow {
+  return atomic(db, () => {
+    const team = madeAndLed(db, caller, 'pause it');
+    const words = why ? cleanLine(redact(why), TEAM_WORDS_MAX) || null : null;
+    pauseTeam(db, team.id, 'session', words, now);
+    return team;
+  });
+}
+
+/** It lifts its own pause, never the owner's nor the budget's. */
+export function sessionGoesOn(db: Db, caller: Caller, now = Date.now()): TeamRow {
+  return atomic(db, () => {
+    const team = madeAndLed(db, caller, 'let it go on');
+    if (team.pausedAt === null) throw new TeamError(`the team “${team.name}” is not paused`, 409);
+    goOnTeam(db, team.id, now);
+    return team;
   });
 }
 

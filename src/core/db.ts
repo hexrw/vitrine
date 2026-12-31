@@ -944,9 +944,8 @@ export const MIGRATIONS: readonly Migration[] = [
    CREATE INDEX IF NOT EXISTS long_events_memory ON long_events (memory_id, kind, at);`,
   // Teams (src/core/teams.ts; docs/teams.md): a named group of hosted sessions with one lead, and
   // who is or was in it. The index on hosted_id where left_at is null holds "one team at a time" for
-  // two processes too, the one on team_id "one lead". `max_running`, `budget_usd` and the `paused_`
-  // columns are there for what is still to be built and nothing writes them yet. Tables of their own;
-  // nothing the daemon reads changes.
+  // two processes too, the one on team_id "one lead". Tables of their own; nothing the daemon reads
+  // changes.
   `CREATE TABLE IF NOT EXISTS teams (
      id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', goal TEXT, icon TEXT,
      made_by TEXT NOT NULL DEFAULT 'owner', made_by_hosted_id TEXT, max_running INTEGER,
@@ -964,6 +963,23 @@ export const MIGRATIONS: readonly Migration[] = [
    CREATE UNIQUE INDEX IF NOT EXISTS team_members_lead ON team_members (team_id)
      WHERE role = 'lead' AND left_at IS NULL;
    CREATE INDEX IF NOT EXISTS team_members_team ON team_members (team_id, joined_at);`,
+  // What a team's sessions and its owner write to one another (src/core/team-messages.ts;
+  // docs/teams.md): one row for each session it goes to. `state` says how far it is, `text_hash` is
+  // of the prompt it was typed as, which the prompt hook knows it by. One press never reaches a
+  // session twice: the index on send_id.
+  `CREATE TABLE IF NOT EXISTS team_messages (
+     id TEXT PRIMARY KEY, team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+     batch TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT 'message',
+     from_by TEXT NOT NULL DEFAULT 'session', from_hosted_id TEXT, from_title TEXT,
+     to_hosted_id TEXT NOT NULL DEFAULT '', to_title TEXT, text TEXT NOT NULL DEFAULT '',
+     text_hash TEXT, wake INTEGER NOT NULL DEFAULT 0, quiet INTEGER NOT NULL DEFAULT 0,
+     send_id TEXT, state TEXT NOT NULL DEFAULT 'waits', why TEXT,
+     created_at INTEGER NOT NULL DEFAULT 0, state_at INTEGER NOT NULL DEFAULT 0,
+     typed_at INTEGER, matched_at INTEGER);
+   CREATE UNIQUE INDEX IF NOT EXISTS team_messages_once ON team_messages (send_id, to_hosted_id)
+     WHERE send_id IS NOT NULL;
+   CREATE INDEX IF NOT EXISTS team_messages_team ON team_messages (team_id, created_at);
+   CREATE INDEX IF NOT EXISTS team_messages_to ON team_messages (to_hosted_id, state);`,
 ];
 
 /** routines' column of its run options, added when missing. */

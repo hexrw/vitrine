@@ -110,6 +110,8 @@ export const MOVE_COLUMNS: Readonly<Record<string, MoveWord>> = {
   // A team is of this computer's sessions: the one that moves leaves it (leaveTeam, on arrival there).
   'team_members.hosted_id': 'stays',
   'teams.made_by_hosted_id': 'stays',
+  'team_messages.to_hosted_id': 'stays',
+  'team_messages.from_hosted_id': 'stays',
   // What was done on this computer.
   'compact_reminders.session_id': 'stays',
   'compact_requests.session_id': 'stays',
