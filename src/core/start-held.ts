@@ -11,23 +11,31 @@ import type { LoadHold } from './start-gate.ts';
 const AGAIN_MS = 30 * 60_000;
 
 /** `what`: what waits, in words ("the routine Nightly import"). */
-export function heldNotice(hold: LoadHold, what: string, now: number) {
+/** `refused`: it was not kept to run later, and the session that asked for it was told so. */
+export function heldNotice(hold: LoadHold, what: string, now: number, refused = false) {
   const again = now - hold.since >= AGAIN_MS;
   return {
     kind: 'start-held',
     title: again ? `Still held after 30 min: ${hold.words}` : `Held: ${hold.words}`,
     body:
-      `Waiting: ${what}. Nothing starts by itself until it is over, a minute after the machine has room again; ` +
-      'then it runs, one after the other. What you start yourself is never held.\n\n' +
+      `${refused ? `Not started: ${what}; the session was told, and may ask again` : `Waiting: ${what}`}. ` +
+      'Nothing starts by itself until the machine has had room for a minute; then what waits runs, ' +
+      'one after the other. What you start yourself is never held.\n\n' +
       'Storage and backup shows what is busy. Settings, This machine’s load, turns this off.',
     key: `start-held:${hold.why}:${hold.since}${again ? ':again' : ''}`,
     about: { type: 'page' as const, id: 'storage' },
   };
 }
 
-export function tellHeld(db: Db, hold: LoadHold, what: string, now = Date.now()): void {
+export function tellHeld(
+  db: Db,
+  hold: LoadHold,
+  what: string,
+  now = Date.now(),
+  refused = false,
+): void {
   try {
-    raiseNotification(db, heldNotice(hold, what, now), { once: true });
+    raiseNotification(db, heldNotice(hold, what, now, refused), { once: true });
   } catch (error) {
     console.error('vitrine: a hold could not be told:', error);
   }

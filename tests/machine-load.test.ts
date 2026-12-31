@@ -303,6 +303,20 @@ describe('what the owner is told', () => {
     expect(body).toContain('the routine Nightly import');
     expect(body).toContain('What you start yourself is never held');
   });
+
+  test('one that is not kept for later is not said to wait', () => {
+    const hold = {
+      why: 'load',
+      words: 'this machine is under load',
+      since: 0,
+      until: null,
+    } as const;
+    const what = 'a new session a session asked for (Pictures)';
+    expect(heldNotice(hold, what, 0).body).toContain(`Waiting: ${what}.`);
+    const { body } = heldNotice(hold, what, 0, true);
+    expect(body).toContain(`Not started: ${what}; the session was told`);
+    expect(body).not.toContain('Waiting');
+  });
 });
 
 describe('the watch', () => {

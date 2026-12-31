@@ -406,7 +406,7 @@ async function mayStart(caps: Caps, wait: boolean, start: HeldStart): Promise<St
   let hold = asked();
   if (hold && starter === 'owner') console.error(`${hold.words}: started all the same`);
   else if (hold?.why === 'load') {
-    tellHeld(db, hold, what);
+    tellHeld(db, hold, what, Date.now(), !wait);
     if (!wait) {
       die(
         `held: ${hold.words}. Nothing was started and nothing is queued. Do the work here, or run this again with --wait and run_in_background: true: it starts the session once the machine has room.`,
