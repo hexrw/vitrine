@@ -17,7 +17,7 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
-import { expect, type Page, type Response, test } from '@playwright/test';
+import { expect, type Locator, type Page, type Response, test } from '@playwright/test';
 import type {
   ChatHooksResponse,
   HostedSession,
@@ -2373,6 +2373,130 @@ test('a draft follows to another device; changed there under the caret here, it 
     await device.close();
     await barley.remove();
   }
+});
+
+/**
+ * The browser's own events of a drag over an element, one after another; `file` null: a text. Resting
+ * there, a drag goes on saying so until the next call, as a browser's does.
+ */
+const drags = (at: Locator, events: readonly string[], file: string | null) =>
+  at.evaluate(
+    (el, { events, file }) => {
+      const data = new DataTransfer();
+      if (file === null) data.setData('text/plain', 'only words');
+      else data.items.add(new File(['# Notes'], file, { type: 'text/markdown' }));
+      const { x, y, width, height } = el.getBoundingClientRect();
+      const say = (type: string) =>
+        el.dispatchEvent(
+          new DragEvent(type, {
+            dataTransfer: data,
+            bubbles: true,
+            cancelable: true,
+            clientX: x + width / 2,
+            clientY: y + height / 2,
+          }),
+        );
+      const held = window as Window & { __rests?: number };
+      window.clearInterval(held.__rests);
+      for (const type of events) say(type);
+      if (events.at(-1) === 'dragover') held.__rests = window.setInterval(say, 100, 'dragover');
+    },
+    { events, file },
+  );
+const OVER = ['dragenter', 'dragover'];
+const DROP = [...OVER, 'drop'];
+
+test('a file dragged over another session opens it after a moment, to be let go on its box; let go on a card, it is attached there with the session left closed', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  const barley = await hostedWith(page, 'Barley', (base) => commands(base, 'barley', 2));
+  const millet = await hostedWith(page, 'Millet', (base) => commands(base, 'millet', 2));
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/sessions/${barley.session.id}`);
+    const chat = await showChat(page);
+    const attached = chat.getByRole('list', { name: 'Attached to this message' });
+    const nav = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
+    const card = (title: string) => nav.locator('[data-session-row]', { hasText: title });
+    const at = (id: string) => expect(page).toHaveURL(new RegExp(`/sessions/${id}`));
+    const target = chat.locator('[data-drop-here]');
+    const waits = page.locator('[data-spring-wait]');
+    const main = page.locator('#main');
+
+    // Its code comes after the first paint: the box says it once it follows a drag.
+    await expect(async () => {
+      await drags(main, OVER, 'notes.md');
+      await expect(target).toHaveText('Drop to attach to Barley', { timeout: 500 });
+    }).toPass();
+
+    // Left before the time, or a text: nothing opens.
+    await drags(card('Millet'), OVER, 'notes.md');
+    await expect(waits).toHaveCount(1);
+    await page.waitForTimeout(300);
+    await drags(main, OVER, 'notes.md');
+    await expect(waits).toHaveCount(0);
+    await drags(main, ['dragleave'], 'notes.md');
+    await expect(target).toHaveCount(0);
+    await drags(card('Millet'), OVER, null);
+    await expect(waits).toHaveCount(0);
+    await page.waitForTimeout(900);
+    await at(barley.session.id);
+
+    // It rests: the session opens with nothing attached, and its box takes the file.
+    await drags(card('Millet'), OVER, 'notes.md');
+    await at(millet.session.id);
+    const box = chat.locator('[data-prompt-box]');
+    await drags(box, OVER, 'notes.md');
+    await expect(target).toHaveText('Drop to attach to Millet');
+    await expect(attached).toHaveCount(0);
+    await drags(box, ['drop'], 'notes.md');
+    await expect(target).toHaveCount(0);
+    await expect(attached.locator('[data-attached="ready"]')).toHaveCount(1);
+    await expect(attached).toContainText('notes.md');
+
+    // On a card: attached there, the session on screen stays; Undo takes it out again.
+    await drags(card('Barley'), DROP, 'barley.md');
+    await expect(page.getByText('Attached to Barley')).toBeVisible();
+    await at(millet.session.id);
+    await drags(card('Barley'), DROP, 'mistake.md');
+    const last = page.locator('[data-sonner-toast]', { hasText: 'Attached to Barley' }).first();
+    const kept = async () => {
+      const path = `/api/hosted-sessions/${barley.session.id}/chat/kept-draft`;
+      const res = await page.request.get(path, { headers: barley.headers });
+      const { draft } = (await res.json()) as KeptDraftResponse;
+      return draft?.files.map((f) => f.original) ?? [];
+    };
+    await expect.poll(kept).toEqual(['barley.md', 'mistake.md']);
+    await last.getByRole('button', { name: 'Undo' }).click();
+    await expect.poll(kept).toEqual(['barley.md']);
+
+    // From Terminal, the Chat tab opens under a file too.
+    const views = page.getByRole('radiogroup', { name: 'Chat or terminal' });
+    await views.getByRole('radio', { name: 'Terminal' }).click();
+    await expect(chat).toHaveCount(0);
+    await drags(views.getByRole('radio', { name: 'Chat' }), OVER, 'notes.md');
+    await expect(chat).toBeVisible();
+
+    // The list folded: its button opens the list, an entry of it the session.
+    await page.getByRole('button', { name: 'Toggle Sidebar' }).first().click();
+    await expect(nav).toBeHidden();
+    const button = page.locator('[data-session-switcher]');
+    await drags(button, OVER, 'notes.md');
+    const entry = page.locator('[data-switcher-row]', { hasText: 'Barley' });
+    await expect(entry).toBeVisible();
+    await drags(entry, OVER, 'notes.md');
+    await at(barley.session.id);
+    await expect(entry).toHaveCount(0);
+    await expect(attached.locator('[data-attached="ready"]')).toHaveCount(1);
+    await expect(attached).toContainText('barley.md');
+  } finally {
+    await barley.remove();
+    await millet.remove();
+  }
+  expect(problems).toEqual([]);
 });
 
 test('a draft stays: its text, caret and files kept per session through Terminal, another session, the sidebar hidden and a reload; gone once sent or cleared', async ({

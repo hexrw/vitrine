@@ -314,6 +314,30 @@ export function lineMark(line: TodoLine, marks: Marks): MarkOf | null {
   }
 }
 
+/** The session a line is about, by its Claude session's id or Vitrine's own; null for none. */
+export function lineSessionId(line: TodoLine): string | null {
+  switch (line.kind) {
+    case 'dialog':
+      return line.ask.session.id;
+    case 'screen':
+      return line.hosted.id;
+    case 'system':
+      return systemDialog(line.ask).session.id;
+    case 'automation':
+      return line.entry.sessionId;
+    case 'reminder':
+      return line.entry.links.sessionId;
+    case 'item':
+      return line.item.session.id;
+    case 'check':
+      return line.card.id;
+    case 'answers':
+      return line.items[0]?.session.id ?? null;
+    case 'improvement':
+      return null;
+  }
+}
+
 const waitsNow = (item: TodoItem, now: number): boolean =>
   item.record.kind === 'question' && (item.record.waitingUntil ?? 0) > now;
 

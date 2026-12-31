@@ -679,6 +679,30 @@
 }
 
 /*
+ * What a dragged file rests on, about to open (features/spring/spring-host.tsx sets the attribute and
+ * the time): the colour of an open card fills it from the left. With motion reduced it is there at
+ * once, and the wait is as long.
+ */
+[data-spring-wait] {
+  --spring-fill: color-mix(
+    in srgb,
+    var(--session-tint, var(--ring)) var(--session-tint-open),
+    transparent
+  );
+  background-image: linear-gradient(var(--spring-fill), var(--spring-fill));
+  background-repeat: no-repeat;
+  animation: spring-fill var(--spring-ms) linear both;
+}
+@keyframes spring-fill {
+  from {
+    background-size: 0 100%;
+  }
+  to {
+    background-size: 100% 100%;
+  }
+}
+
+/*
  * The page's column (components/page-frame.tsx): its gutter is the header's, so the header's edge,
  * the Sessions and Skills panes' edges and a page's content start on one line; 16 px on a phone.
  */

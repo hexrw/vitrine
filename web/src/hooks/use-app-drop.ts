@@ -21,7 +21,9 @@ export function useAppDrop(
       target.current?.contains(event.target) === true &&
       event.dataTransfer?.types.includes('Files') === true;
     const over = (event: DragEvent) => {
-      if (here(event)) event.preventDefault();
+      if (!here(event)) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'copy';
     };
     const drop = (event: DragEvent) => {
       if (!here(event)) return;

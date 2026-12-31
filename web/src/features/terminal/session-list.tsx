@@ -89,6 +89,7 @@ import type { HeadingAction } from '@/lib/session-menu';
 import { factTone, type RowWarning, rowFailed } from '@/lib/session-row';
 import { sessionMark } from '@/lib/session-tint';
 import type { SlotRole } from '@/lib/slot';
+import { springs } from '@/lib/spring-open';
 import {
   activeAtOf,
   NEEDS_KEY,
@@ -1204,6 +1205,7 @@ function Row({
         data-needs={look.needsYou}
         data-chosen={chosen}
         data-session-row={session.id}
+        {...springs('session', session.id)}
         {...(renaming ? {} : menu.triggers(session))}
         style={cardTint(mark)}
         className={cn(
