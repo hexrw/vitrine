@@ -18,7 +18,9 @@ import {
 } from '../src/core/hosted.ts';
 import { listInbox } from '../src/core/inbox.ts';
 import { loadFile, writeLoad } from '../src/core/load-file.ts';
-import { hostedSessions, teamMembers, usageHistory } from '../src/core/schema.ts';
+import { makeLong } from '../src/core/long/memory.ts';
+import { addRun, chainFor, createTyped, endRuns } from '../src/core/schedule-store.ts';
+import { hostedSessions, schedules, teamMembers, usageHistory } from '../src/core/schema.ts';
 import { capRefusal, runningNow, sessionCaps, teamCap } from '../src/core/session-cap.ts';
 import { recordSend, type Sender } from '../src/core/session-sends.ts';
 import { setSettings } from '../src/core/settings.ts';
@@ -41,6 +43,7 @@ import {
   setLimits,
   teamRules,
 } from '../src/core/teams.ts';
+import { DaemonError, DaemonUnavailable } from '../src/daemon/client.ts';
 import type { SchedulerDaemon } from '../src/server/scheduler.ts';
 import { TeamPost, TYPED_A_TICK } from '../src/server/team-post.ts';
 import type { HostedSession, PlanHeld } from '../src/shared/types.ts';
@@ -64,7 +67,7 @@ class FakeDaemon implements SchedulerDaemon {
   typed: { id: string; text: string }[] = [];
   status = new Map<string, Status>();
   drafts = new Map<string, string>();
-  refuses: string | null = null;
+  refuses: string | Error | null = null;
   async list(): Promise<HostedSession[]> {
     return db
       .select()
@@ -77,7 +80,7 @@ class FakeDaemon implements SchedulerDaemon {
     return { ...toHosted(r), status };
   }
   async prompt(id: string, text: string): Promise<HostedSession> {
-    if (this.refuses) throw new Error(this.refuses);
+    if (this.refuses) throw this.refuses instanceof Error ? this.refuses : new Error(this.refuses);
     this.typed.push({ id, text });
     this.status.set(id, 'busy');
     updateHosted(db, id, { state: 'running', promptedAt: clock.now });
@@ -507,5 +510,125 @@ describe('what a team costs, on its page', () => {
     expect(cost.weekShare).toBeCloseTo(6 / 20);
     db.delete(usageHistory).run();
     expect(teamCost(db, team, T0).weekShare).toBeNull();
+  });
+});
+
+describe('what a review of the deliverer found', () => {
+  const today = () => teamSpentToday(db, team, (sid) => spent.get(sid) ?? 0, clock.now);
+
+  test('one refused before a key was pressed waits and is typed once that is over', async () => {
+    for (const refused of [
+      new DaemonError('Claude is waiting on a question in this session', 409),
+      new DaemonUnavailable('/none'),
+    ]) {
+      const before = got(lead).length;
+      daemon.status.set(lead.id, 'idle');
+      tells(tax, 'lead', `Rates done, ${before}.`);
+      daemon.refuses = refused;
+      await tick();
+      expect(states().at(-1)?.[0]).toBe('waits');
+      daemon.refuses = null;
+      await tick();
+      expect(got(lead).length).toBe(before + 1);
+    }
+  });
+
+  test('one refused again and again is given up, and says why', async () => {
+    tells(tax, 'lead', 'Rates done.');
+    daemon.refuses = new DaemonError('the folder /srv/shop is gone', 409);
+    for (let i = 0; i < 6; i++) await tick();
+    expect(states()).toEqual([['refused', 'the folder /srv/shop is gone']]);
+  });
+
+  test('with teams switched off nothing is typed; switched on again it is', async () => {
+    tells(tax, 'lead', 'Rates done.');
+    setSettings(db, { teams: 'off' });
+    await tick();
+    expect(got(lead)).toEqual([]);
+    setSettings(db, { teams: 'on' });
+    await tick();
+    expect(got(lead)).toHaveLength(1);
+  });
+
+  test('a long-living session the owner paused is not begun by a teammate', async () => {
+    makeLong(db, { sessionId: lead.claudeSessionId, hostedId: lead.id }, 'The cart', clock.now);
+    setSettings(db, { longPaused: true });
+    tells(tax, 'lead', 'Rates done.');
+    await tick();
+    expect([got(lead), states()]).toEqual([[], [['waits', 'session-paused']]]);
+    ownerTells(db, team, 'lead', 'Go on with this.', {}, clock.now);
+    await tick();
+    expect(got(lead)).toEqual(['Go on with this.']);
+  });
+
+  test('a message does not start the count of wake-ups over, nor count as one', async () => {
+    expect(chainFor(db, lead.id)).toBe(1);
+    tells(tax, 'lead', 'Rates done.');
+    await tick();
+    expect(chainFor(db, lead.id)).toBe(1);
+    // Its third wake-up in a row, then a message: the next is still the fourth.
+    const wake = createTyped(
+      db,
+      {
+        id: 'w-third',
+        kind: 'long',
+        payload: {},
+        hostedId: lead.id,
+        sessionId: lead.claudeSessionId,
+        note: '',
+      },
+      clock.now,
+    );
+    db.update(schedules).set({ kind: 'wake' }).where(eq(schedules.id, 'w-third')).run();
+    endRuns(db, lead.id, clock.now, 'next wake-up', 0);
+    const base = { spendBase: 0, hostedId: lead.id, sessionId: lead.claudeSessionId };
+    const at = clock.now + 1;
+    const scheduleId = wake?.id ?? '';
+    addRun(db, { ...base, scheduleId, dueAt: at, startedAt: at, outcome: 'fired', chain: 3 });
+    expect(chainFor(db, lead.id)).toBe(4);
+    clock.now += MIN;
+    daemon.status.set(lead.id, 'idle');
+    tells(docs, 'lead', 'The guide is done.');
+    await tick();
+    expect(chainFor(db, lead.id)).toBe(4);
+  });
+
+  test('a session that had no conversation yet when it was started counts after midnight too', async () => {
+    const made = session('Tax tests');
+    const sid = made.claudeSessionId;
+    updateHosted(db, made.id, { claudeSessionId: null });
+    joinStarter(db, as(lead), made.id, 'own', 'Test the rates', teamRules({}), T0);
+    startedByTeam(db, team, made.id, clock.now);
+    updateHosted(db, made.id, { claudeSessionId: sid });
+    spent.set(sid ?? '', 4);
+    await tick();
+    await tick(15 * HOUR);
+    spent.set(sid ?? '', 6);
+    expect(today()).toBeCloseTo(2);
+  });
+
+  test('a prompt another session sent is not the owner’s touch', async () => {
+    cost(lead, 10);
+    tells(tax, 'lead', 'Rates done.');
+    await tick();
+    clock.now += MIN;
+    recordSend(db, lead, as(tax), { via: 'prompt', text: 'And this' }, clock.now);
+    updateHosted(db, lead.id, { promptedAt: clock.now + 200 });
+    await tick();
+    cost(lead, 13);
+    expect(today()).toBeCloseTo(3);
+  });
+
+  test('a budget used up a second time the same day is told again', async () => {
+    setLimits(db, team, { budgetUsd: 2 }, clock.now);
+    tells(tax, 'lead', 'Rates done.');
+    await tick();
+    cost(lead, 2);
+    await tick();
+    setLimits(db, team, { budgetUsd: 5 }, clock.now);
+    await tick();
+    cost(lead, 6);
+    await tick();
+    expect(notices()).toHaveLength(2);
   });
 });

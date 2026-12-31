@@ -14,7 +14,7 @@ import type { Db } from './db.ts';
 import { getHosted } from './hosted.ts';
 import { raiseQuietly } from './inbox.ts';
 import { hasOpenRun, ownSpend, rollRun } from './long/keep-store.ts';
-import { createTyped, deliver, type RunRow, TEAM_KIND } from './schedule-store.ts';
+import { chainFor, createTyped, deliver, type RunRow, TEAM_KIND } from './schedule-store.ts';
 import * as t from './schema.ts';
 import { dayCosts, daysBefore, readSessionSpend } from './spend.ts';
 import { getTeam, goOnTeam, inQuotes, type MemberRow, memberNow, pauseTeam } from './teams.ts';
@@ -54,7 +54,8 @@ export function beginTeamRun(
     {
       firedAt: now,
       outcome: 'fired',
-      chain: 0,
+      // The wake-ups it had since the owner last touched it still count.
+      chain: chainFor(db, hostedId) - 1,
       hostedId,
       sessionId,
       spendBase: r.base,
@@ -161,7 +162,8 @@ export function budgetsNow(db: Db, total: TotalOf, now: number): boolean {
           `Its sessions spent $${spent.toFixed(2)} at list price today in turns you did not start, and its budget is ` +
           `$${budget.toFixed(2)} a day. Nothing starts by itself in them until tomorrow. What works now goes on to its end, and a prompt of yours is never held.\n\n` +
           'To let it go on today, raise the budget on the team’s page, under Limits.',
-        key: `team-paused:${team.id}:${dayOf(now)}`,
+        // A larger budget used up as well, the same day, is news.
+        key: `team-paused:${team.id}:${dayOf(now)}:${budget}`,
         about: { type: 'page', id: 'sessions' },
       },
       { once: true, now },

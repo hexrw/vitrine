@@ -138,6 +138,21 @@ export function forgetSend(db: Db, id: string): void {
   db.delete(t.sessionSends).where(eq(t.sessionSends.id, id)).run();
 }
 
+/** A prompt is typed this soon after its send is written down. */
+const TYPED_WITHIN_MS = 15_000;
+
+/** Whether the last prompt it was sent came from another session: that is no touch of the owner's. */
+export function promptedBySession(db: Db, row: Pick<HostedRow, 'id' | 'promptedAt'>): boolean {
+  if (row.promptedAt === null) return false;
+  const last = db
+    .select({ sender: t.sessionSends.sender, at: t.sessionSends.createdAt })
+    .from(t.sessionSends)
+    .where(and(eq(t.sessionSends.hostedId, row.id), eq(t.sessionSends.via, 'prompt')))
+    .orderBy(desc(t.sessionSends.createdAt))
+    .get();
+  return last?.sender === 'session' && Math.abs(row.promptedAt - last.at) < TYPED_WITHIN_MS;
+}
+
 type Row = typeof t.sessionSends.$inferSelect;
 
 const senderShown = (db: Db, row: Row): SessionSender => {

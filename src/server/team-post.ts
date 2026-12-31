@@ -16,11 +16,12 @@
 import type { Db } from '../core/db.ts';
 import { getHosted, type HostedRow, hasTerminal } from '../core/hosted.ts';
 import { withBoardFacts } from '../core/hosted-rows.ts';
+import { heldWakes } from '../core/long/keep-store.ts';
 import { sendHash } from '../core/master-sends.ts';
 import { underWay } from '../core/moves.ts';
 import { endRuns, ownerTouch, type RunRow, updateRun } from '../core/schedule-store.ts';
 import { capRefusal, runningNow, sessionCaps, starterOf, teamCap } from '../core/session-cap.ts';
-import { forgetSend, recordSend, type Sender, tellOwner } from '../core/session-sends.ts';
+import { forgetSend, promptedBySession, recordSend, type Sender } from '../core/session-sends.ts';
 import { readLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
 import { mayStartByItself, type PlanAsk, type StartHold } from '../core/start-gate.ts';
@@ -33,6 +34,7 @@ import {
   moveMessage,
   noteWaits,
   takeTask,
+  tellOfOthers,
   waitingFor,
 } from '../core/team-messages.ts';
 import {
@@ -43,9 +45,9 @@ import {
   type TotalOf,
   totalOf,
 } from '../core/team-money.ts';
-import { memberNow, teamHolds } from '../core/teams.ts';
+import { teamHolds, teamRules } from '../core/teams.ts';
 import { withLifecycle } from '../daemon/archive.ts';
-import { DaemonUnavailable } from '../daemon/client.ts';
+import { DaemonError, DaemonUnavailable } from '../daemon/client.ts';
 import type { HostedSession } from '../shared/types.ts';
 import { storedPlan } from './plan-gate.ts';
 import { daemonCalls, type SchedulerDaemon, testClock } from './scheduler.ts';
@@ -69,6 +71,12 @@ export interface TeamPostOptions {
   /** How long after a resume the box is looked at again (tests make it short). */
   settleMs?: number;
 }
+
+/** So often a message the daemon could not take is tried again. */
+const TRIES = 4;
+/** Whether nothing was typed: no daemon, or its answer that it cannot now (all before the first key). */
+const untyped = (error: unknown): boolean =>
+  error instanceof DaemonUnavailable || (error instanceof DaemonError && error.status === 409);
 
 export class TeamPost {
   readonly #db: Db;
@@ -133,6 +141,8 @@ export class TeamPost {
     }
     if (listed && this.#touched(runs, listed)) changed = true;
     rollTeamRuns(db, openTeamRuns(db), this.#total, now);
+    // Switched off, nothing is typed and nothing paused; what waits is there when it is on again.
+    if (teamRules(getSettings(db)).teams === 'off') return changed;
     // Before anything is typed: a budget that is used pauses its team, the next day lifts that.
     if (budgetsNow(db, this.#total, now)) changed = true;
     const waiting = waitingFor(db);
@@ -148,6 +158,7 @@ export class TeamPost {
       ).map((v) => [v.id, v]),
     );
     const paused = teamHolds(db);
+    const resting = heldWakes(db, now);
     const moving = underWay(db);
     let typed = 0;
     let woken = 0;
@@ -175,6 +186,11 @@ export class TeamPost {
       const sid = view?.claudeSessionId ?? row.claudeSessionId;
       if (sid && moving.has(sid)) {
         wait(rows, 'moving');
+        continue;
+      }
+      // One the owner paused by itself, or its quiet hours: its own wake-ups are held as well.
+      if (!own && resting.has(id)) {
+        wait(rows, 'session-paused');
         continue;
       }
       const hold = mayStartByItself(own ? 'team-owner' : 'team', now, this.#plan, paused.get(id));
@@ -208,6 +224,9 @@ export class TeamPost {
     return changed;
   }
 
+  /** How often a message was tried and refused before a key was pressed. */
+  readonly #tries = new Map<string, number>();
+
   readonly #total: TotalOf = (sessionId) => {
     try {
       return this.#spend(sessionId);
@@ -229,10 +248,14 @@ export class TeamPost {
       }
       const sid = row.claudeSessionId;
       if (sid) this.#index(sid, row.cwd);
+      // Started before Claude Code gave it a conversation: known from now on.
+      if (sid && !run.sessionId) updateRun(db, run.id, { sessionId: sid });
       const typed = listed.find((v) => v.id === row.id)?.inputAt ?? 0;
-      const at = ownerTouch(db, row, run.startedAt, typed);
+      const theirs = promptedBySession(db, row) ? { ...row, promptedAt: null } : row;
+      const at = ownerTouch(db, theirs, run.startedAt, typed);
       if (at === null) continue;
-      endRuns(db, row.id, at, 'owner', sid ? this.#total(sid) : null);
+      const counted = run.sessionId ?? sid;
+      endRuns(db, row.id, at, 'owner', counted ? this.#total(counted) : null);
       changed = true;
     }
     return changed;
@@ -318,11 +341,20 @@ export class TeamPost {
         if (run) updateRun(db, run.id, { startedAt: at });
         for (const m of rows) moveMessage(db, m.id, 'typing', 'typed', { typedAt: at }, at);
         takeTask(db, rows, at);
-        this.#tellOwner(row, rows, at);
+        tellOfOthers(db, row, rows, at);
+        for (const m of rows) this.#tries.delete(m.id);
       } catch (error) {
         const failed = (error instanceof Error ? error.message : String(error)).slice(0, 300);
         forgetSend(db, send);
         if (run) updateRun(db, run.id, { outcome: 'failed', why: failed, endedAt: this.#now() });
+        // Refused before a key was pressed: it waits, and is tried again a few times.
+        if (untyped(error) && rows.every((m) => (this.#tries.get(m.id) ?? 0) < TRIES)) {
+          for (const m of rows) {
+            this.#tries.set(m.id, (this.#tries.get(m.id) ?? 0) + 1);
+            moveMessage(db, m.id, 'typing', 'waits', { textHash: null }, this.#now());
+          }
+          return;
+        }
         // It never reached the session: nothing was typed, and its page says why.
         for (const m of rows) {
           moveMessage(db, m.id, 'typing', 'refused', { why: failed, textHash: null }, this.#now());
@@ -335,24 +367,6 @@ export class TeamPost {
         this.#notify(row.claudeSessionId ? [row.claudeSessionId] : undefined);
       });
     this.#inflight.set(row.id, typing);
-  }
-
-  /** Between a lead and its members the team's page is the record; any other pair is told, as ever. */
-  #tellOwner(row: HostedRow, rows: readonly MessageRow[], now: number): void {
-    const db = this.#db;
-    if (memberNow(db, row.id)?.role === 'lead') return;
-    for (const m of rows) {
-      if (m.fromBy === 'owner' || m.fromHostedId === null) continue;
-      if (memberNow(db, m.fromHostedId)?.role === 'lead') continue;
-      const from = getHosted(db, m.fromHostedId);
-      const sender: Sender = {
-        by: 'session',
-        sessionId: from?.claudeSessionId ?? null,
-        hostedId: m.fromHostedId,
-        title: m.fromTitle,
-      };
-      tellOwner(db, row, sender, { via: 'prompt', text: m.text }, now);
-    }
   }
 
   /**

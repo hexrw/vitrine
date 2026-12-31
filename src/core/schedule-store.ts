@@ -351,12 +351,19 @@ export function chainFor(db: Db, hostedId: string | null): number {
   if (!hostedId) return 1;
   const branched = branchChain(db, hostedId);
   const last = db
-    .select()
+    .select({
+      chain: t.scheduleRuns.chain,
+      endedAt: t.scheduleRuns.endedAt,
+      kind: t.schedules.kind,
+    })
     .from(t.scheduleRuns)
+    .innerJoin(t.schedules, eq(t.schedules.id, t.scheduleRuns.scheduleId))
     .where(and(eq(t.scheduleRuns.hostedId, hostedId), isNotNull(t.scheduleRuns.startedAt)))
     .orderBy(desc(t.scheduleRuns.startedAt))
     .get();
-  const own = !last || last.endedAt !== null ? 0 : Math.max(1, last.chain);
+  // A teammate's message is no wake-up: it carries the number of the last one on.
+  const least = last?.kind === TEAM_KIND ? 0 : 1;
+  const own = !last || last.endedAt !== null ? 0 : Math.max(least, last.chain);
   return Math.max(own, branched) + 1;
 }
 

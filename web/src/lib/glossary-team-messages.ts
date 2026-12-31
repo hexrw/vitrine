@@ -41,6 +41,7 @@ export const TEAM_MESSAGE = {
     load: 'this Mac is under load',
     'plan-share': 'the rest of the plan is kept for you',
     'team-paused': 'the team is paused',
+    'session-paused': 'the session itself is paused',
   } as Readonly<Record<string, string>>,
   refused: 'Could not be typed',
   /** Vitrine stopped in the middle: said in place of Could not be typed. */

@@ -14,6 +14,7 @@ import { runWord } from '../core/after-sleep-store.ts';
 import { DEFAULT_LIFETIME } from '../core/cache.ts';
 import type { Db } from '../core/db.ts';
 import { getHosted, TERMINAL_ENV } from '../core/hosted.ts';
+import { hasOpenRun } from '../core/long/keep-store.ts';
 import { sayHere } from '../core/say.ts';
 import { coldCost, markerId, wakeLimits } from '../core/schedule.ts';
 import {
@@ -27,6 +28,7 @@ import {
 } from '../core/schedule-store.ts';
 import * as t from '../core/schema.ts';
 import { getSettings } from '../core/settings.ts';
+import { totalOf } from '../core/team-money.ts';
 import { readWait, wakeWords } from '../core/wake-when.ts';
 import { claim } from './state.ts';
 
@@ -117,6 +119,8 @@ function queuedNotes(db: Db, sid: string, now: number): string | null {
       cancelEntry(db, entry.id, 'owner', 'prompted', now);
       continue;
     }
+    // What it cost until now: the turn that ends here counts for whoever had it begun.
+    const cost = hostedId && hasOpenRun(db, [hostedId]) ? totalOf(db, now)(sid) : null;
     // The owner's prompt carries it: their touch, so its run ends at once and the chain starts over.
     const run = deliver(
       db,
@@ -130,6 +134,8 @@ function queuedNotes(db: Db, sid: string, now: number): string | null {
         chain: entry.chain,
         hostedId: entry.targetId,
         sessionId: sid,
+        spendBase: cost,
+        spendEnd: cost,
       },
       ['queued'],
       now,

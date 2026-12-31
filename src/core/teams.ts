@@ -30,6 +30,7 @@ import { clip, excerpt, redact } from './redact.ts';
 import * as t from './schema.ts';
 import { cleanLine } from './session-groups.ts';
 import { type Sender, startedIt, titleNow } from './session-sends.ts';
+import { getSettings } from './settings.ts';
 import { getSession } from './store.ts';
 
 /** What was asked cannot be done; the message says why, and where the owner does it. */
@@ -643,6 +644,8 @@ export function teamCapOf(
 
 /** The hosted sessions of paused teams, each with its team's name: nothing starts by itself there. */
 export function teamHolds(db: Db): Map<string, { teamId: string; name: string }> {
+  // Switched off, no page could lift a pause.
+  if (teamRules(getSettings(db)).teams === 'off') return new Map();
   const rows = db
     .select({ hostedId: t.teamMembers.hostedId, teamId: t.teams.id, name: t.teams.name })
     .from(t.teamMembers)
@@ -821,11 +824,21 @@ function sessionsTeam(team: TeamRow, what: string): void {
   }
 }
 
+/** What the owner allows a team holds for the sessions in it: none of them gets round it. */
+function keepsLimits(team: TeamRow, what: string): void {
+  if (team.budgetUsd === null && team.maxRunning === null) return;
+  throw new TeamError(
+    `the owner gave the team “${team.name}” limits: only they ${what}, ${OWNERS_PAGE}`,
+    403,
+  );
+}
+
 /** A session leaves a team that a session made; its lead hands it over or ends it. */
 export function sessionLeaves(db: Db, caller: Caller, now = Date.now()): string {
   return atomic(db, () => {
     const { me, team } = ownPlace(db, caller);
     sessionsTeam(team, 'take a session out of it');
+    keepsLimits(team, 'take a session out of it');
     if (me.role === 'lead') {
       throw new TeamError(
         'this session leads the team: hand it over with vitrine team lead <session>, or end it with vitrine team dissolve',
@@ -871,6 +884,7 @@ export function sessionHandsOver(db: Db, caller: Caller, to: string, now = Date.
 export function sessionDissolves(db: Db, caller: Caller, now = Date.now()): string {
   return atomic(db, () => {
     const team = madeAndLed(db, caller, 'end it');
+    keepsLimits(team, 'end it');
     if (membersOf(db, team.id).some((m) => m.addedBy === 'owner' || m.addedBy === 'master')) {
       throw new TeamError(
         `the owner put sessions into the team “${team.name}”: only they end it, ${OWNERS_PAGE}`,
