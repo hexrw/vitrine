@@ -26,7 +26,7 @@ describe('a number’s columns', () => {
   test('nothing at all divides by nothing', () => {
     const columns = scoreColumns({ days }, { unit: 'share', days: [0, 0, 0] });
     expect(columns.map((c) => c.height)).toEqual([0, 0, 0]);
-    expect(columns[0]?.title).toContain('0 %');
+    expect(columns[0]?.title).toContain('0%');
     expect(scoreColumns({ days: [] }, { unit: 'usd', days: [] })).toEqual([]);
   });
 

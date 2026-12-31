@@ -126,7 +126,7 @@ describe('the heavy slot under load', () => {
       'load 14 over 1 min, 9.4 over 5 min (strained from 8, critical from 16 on 4 performance cores), memory ok, 4.2 GB of swap in use',
     );
     const p = { command: 'bun', cpu: 115.4, session: 's', name: 'Checkout', hosted: null };
-    expect(processWords([p])).toBe('bun 115 % (Checkout)');
+    expect(processWords([p])).toBe('bun 115% (Checkout)');
   });
 });
 

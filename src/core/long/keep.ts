@@ -410,7 +410,7 @@ export interface NudgeNotes {
   /** Helpers that ended without finishing, by what they were for. */
   lost: readonly string[];
   battery: boolean;
-  /** 80 % of today's budget is used, and more. */
+  /** 80% of today's budget is used, and more. */
   nearBudget: boolean;
 }
 
@@ -425,7 +425,7 @@ const notesText = (n: NudgeNotes): string[] => [
       ]
     : []),
   ...(n.battery ? ['On battery: start nothing that runs longer than 20 minutes.'] : []),
-  ...(n.nearBudget ? ['80 % of today’s budget is used.'] : []),
+  ...(n.nearBudget ? ['80% of today’s budget is used.'] : []),
 ];
 
 /** The nudge: what comes next, and what to do when it cannot be done. */

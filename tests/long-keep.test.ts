@@ -462,7 +462,7 @@ describe('what it says', () => {
     expect(text).toContain('Your last response was cut off');
     expect(text).toContain('These helpers ended without finishing: the tests of the cart.');
     expect(text).toContain('On battery');
-    expect(text).toContain('80 % of today’s budget is used.');
+    expect(text).toContain('80% of today’s budget is used.');
   });
 
   test('nor does what Vitrine types after a compaction or a restart', () => {

@@ -72,10 +72,10 @@ export function directionOf(now: number | null, before: number | null): LongDire
   return change <= -CHANGE_FROM ? 'better' : change >= CHANGE_FROM ? 'worse' : 'same';
 }
 
-/** "0.8", "17 %", "$3.20"; a dash for nothing to count. */
+/** "0.8", "17%", "$3.20"; a dash for nothing to count. */
 export function numberText(value: number | null, unit: LongScoreNumber['unit']): string {
   if (value === null) return '–';
-  if (unit === 'share') return `${Math.round(value * 100)} %`;
+  if (unit === 'share') return `${Math.round(value * 100)}%`;
   if (unit === 'usd') return `$${value.toFixed(value < 10 ? 2 : 0)}`;
   return value.toFixed(1);
 }

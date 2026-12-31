@@ -62,4 +62,4 @@ export function loadNumbers(l: MachineLoad): string {
 
 /** "bun 115 % (Checkout), node 13 % (Search)": the busiest processes sessions started. */
 export const processWords = (top: readonly LoadProcess[]): string =>
-  top.map((p) => `${p.command} ${Math.round(p.cpu)} % (${p.name})`).join(', ');
+  top.map((p) => `${p.command} ${Math.round(p.cpu)}% (${p.name})`).join(', ');

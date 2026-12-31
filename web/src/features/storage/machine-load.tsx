@@ -27,7 +27,7 @@ function Busy({ process }: { process: LoadProcess }) {
   const link = 'truncate text-muted-foreground underline-offset-2 hover:underline';
   return (
     <li className={cn(LINE_GRID, 'min-h-(--row-h) pointer-coarse:min-h-11')}>
-      <Line facts={<span className="tabular-nums">{Math.round(process.cpu)} %</span>}>
+      <Line facts={<span className="tabular-nums">{Math.round(process.cpu)}%</span>}>
         <span className="font-mono text-xs">{process.command}</span>{' '}
         {process.hosted ? (
           <Link to="/sessions/{-$id}" params={{ id: process.hosted }} className={link}>

@@ -248,7 +248,7 @@ describe('in words', () => {
       numberText(3.2, 'usd'),
       numberText(41, 'usd'),
       numberText(null, 'usd'),
-    ]).toEqual(['0.8', '17 %', '$3.20', '$41', '–']);
+    ]).toEqual(['0.8', '17%', '$3.20', '$41', '–']);
     worked(2, 10);
     worked(9, 10);
     happens('correction', 9, 2);

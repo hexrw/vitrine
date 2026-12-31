@@ -174,7 +174,7 @@ export function lookFirst(db: Db, sid: string): string | null {
   return 'This is a long-living session: before you compact, look back once with vitrine lesson look, which shows what was recorded of your work and how to answer.';
 }
 
-/** Once at 80 % of today's budget and once at all of it, in a turn its owner did not start. */
+/** Once at 80% of today's budget and once at all of it, in a turn its owner did not start. */
 export function budgetNote(db: Db, sid: string): string | null {
   const memory = memoryOf(db, sid);
   if (!memory || !isLong(memory)) return null;
@@ -186,7 +186,7 @@ export function budgetNote(db: Db, sid: string): string | null {
     return `Vitrine: today’s budget of $${day} for this long-living session is used. Save where the work stands (vitrine compact --save-only, with the handoff as a here-document) and end your turn now; it goes on tomorrow.`;
   }
   if (run.warnedAt === null || !claim(sid, `long-warn-${run.id}`)) return null;
-  return `Vitrine: 80 % of today’s budget of $${day} for this long-living session is used. Bring the step at hand to a good end and start nothing large.`;
+  return `Vitrine: 80% of today’s budget of $${day} for this long-living session is used. Bring the step at hand to a good end and start nothing large.`;
 }
 
 // ------------------------------------------------------------------ what is told

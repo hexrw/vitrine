@@ -302,7 +302,7 @@ describe('what the clock is told', () => {
     );
     expect(budgetNote(db, sid)).toBeNull();
     updateRun(db, run?.id ?? '', { warnedAt: 2 });
-    expect(budgetNote(db, sid)).toContain('80 % of today’s budget of $5');
+    expect(budgetNote(db, sid)).toContain('80% of today’s budget of $5');
     expect(budgetNote(db, sid)).toBeNull();
     updateRun(db, run?.id ?? '', { limitedAt: 3 });
     expect(budgetNote(db, sid)).toContain('end your turn now');

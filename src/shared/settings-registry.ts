@@ -1005,7 +1005,7 @@ const DEFINITIONS: {
     type: 'number',
     label: 'Ahead of the week',
     description:
-      'How far your plan’s weekly use may run ahead of the week itself before long-living sessions stop: 10 means 40 % used after 30 % of the week. 0: they never stop for it. Counts only while Vitrine knows your plan’s limits.',
+      'How far your plan’s weekly use may run ahead of the week itself before long-living sessions stop: 10 means 40% used after 30% of the week. 0: they never stop for it. Counts only while Vitrine knows your plan’s limits.',
     default: 10,
     min: 0,
     max: 100,
