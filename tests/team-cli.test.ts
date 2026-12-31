@@ -157,8 +157,14 @@ describe('a session', () => {
     expect(waitingFor(db).map((m) => [m.toHostedId, m.text])).toEqual([
       [lead.id, 'The July rates are in'],
     ]);
-    const task = await as(lead, 'team', 'assign', member.id, 'Write the guide page');
-    expect(task.out).toContain('The task goes to “totals”');
+    // Its first task is open: the next one stands behind it, and is given after its done.
+    const next = ['team', 'assign', member.id, 'Write the guide page'];
+    const early = await as(lead, ...next);
+    expect([early.code, early.err]).toEqual([2, expect.stringContaining('a task still open')]);
+    expect((await as(lead, ...next, '--add')).out).toContain('The task goes to “totals”');
+    expect(await prompted(member, 'go on')).not.toContain('Write the guide page');
+    const done = await as(member, 'team', 'done', 'The totals are in one function');
+    expect(done.out).toContain('Its lead is told');
     expect(await prompted(member, 'go on')).toContain('Write the guide page');
     expect((await as(lead, 'team')).out).toContain('Write the guide page');
   });
