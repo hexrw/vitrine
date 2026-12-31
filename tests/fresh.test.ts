@@ -24,6 +24,8 @@ import { removeSessions } from '../src/core/removal.ts';
 import * as t from '../src/core/schema.ts';
 import { sendsOf } from '../src/core/session-sends.ts';
 import { ensureSession } from '../src/core/store.ts';
+import { relayReach } from '../src/server/computer-may.ts';
+import { NO_SESSION_STARTS_FRESH, sessionRefusal } from '../src/server/owner-table.ts';
 import { branchTitle, freshTitle } from '../src/shared/branch-title.ts';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'vitrine-fresh-')));
@@ -240,4 +242,13 @@ describe('how often it was compacted', () => {
     read(Array.from({ length: COMPACTIONS_KEPT }, (_, i) => NOW + i * 3_600_000));
     expect(compactionsOf(db, sid)).toMatchObject({ count: COMPACTIONS_KEPT, atLeast: true });
   });
+});
+
+test('starting fresh is the owner’s: a session is refused, a linked computer needs Host', () => {
+  const path = '/api/hosted-sessions/:id/fresh';
+  expect(sessionRefusal('POST', path)).toContain(NO_SESSION_STARTS_FRESH);
+  expect(relayReach('POST', path)).toBe('host');
+  // What fills the context is read as its replies are.
+  expect(sessionRefusal('GET', '/api/hosted-sessions/h1/context')).toBeNull();
+  expect(relayReach('GET', '/api/hosted-sessions/h1/context')).toBe('work');
 });

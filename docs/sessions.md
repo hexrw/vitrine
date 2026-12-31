@@ -801,7 +801,7 @@ The Context block of a session's page (`features/session/context-block.tsx`, its
 - **Reading it** (`src/core/context-parts.ts`): a row is known by its `id`, from an older Claude Code by its English name; an unknown one goes to Other, a tool not loaded yet (deferred) takes no room and is left out. The rows are estimates and the total is the API's count, so what they are over by comes off the messages, and what they leave out is Other. Tool results are told apart from the messages when `messageBreakdown` has them.
 - **Advice** is one line, only when MCP tools or skills take over 15% of the window (`ADVICE_FROM`).
 
-A paired device and a session may read it, a linked computer from Look on. Tests: `tests/context-parts.test.ts`, `web/src/lib/context-parts.test.ts`.
+A paired device and a session may read it, and a linked computer that may work here, as for a session's replies. Tests: `tests/context-parts.test.ts`, `web/src/lib/context-parts.test.ts`.
 
 ## Worktrees
 
