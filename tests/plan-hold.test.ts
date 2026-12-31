@@ -317,7 +317,8 @@ describe('routines', () => {
     name: 'Daily review',
     action: 'start',
     prompt: 'Review what changed',
-    cwd: '/Users/me/Work/shop',
+    // One that is there: a routine whose folder is gone starts nothing.
+    cwd: HOME,
     when: { kind: 'once', at: T0 + MINUTE },
     missed: 'skip',
     createdBy: 'owner',
