@@ -485,6 +485,8 @@ test('a limit at this rate: the mark of an even use, when it runs out, all accou
   );
   // Nothing is wider than a phone.
   await page.setViewportSize({ width: 393, height: 852 });
-  const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-  expect(over).toBeLessThanOrEqual(0);
+  // The page takes the phone's layout a moment after the size changes.
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth))
+    .toBeLessThanOrEqual(0);
 });
