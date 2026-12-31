@@ -65,6 +65,7 @@ const MEMBER_ICONS: Record<MemberAction, LucideIcon> = {
 };
 
 const PAGE_ICONS: Record<TeamPageAction, LucideIcon> = {
+  newInTeam: Plus,
   renameTeam: Pencil,
   changeIcon: Shapes,
   endTeam: CircleStop,
@@ -181,7 +182,8 @@ function TeamView({ data }: { data: TeamResponse }) {
   } as const;
 
   const run = (action: TeamPageAction, from?: HTMLElement | null) => {
-    if (action === 'renameTeam') setRenaming(true);
+    if (action === 'newInTeam') void navigate(fresh);
+    else if (action === 'renameTeam') setRenaming(true);
     else if (action === 'changeIcon') openIconPicker(icon, from);
     else actions.end(team);
   };
@@ -210,14 +212,14 @@ function TeamView({ data }: { data: TeamResponse }) {
           title: team.name,
           actions: [
             ...(arranges ? [offered('addSessions', TEAM_PAGE.add, () => setAdding(true))] : []),
-            offered('newInTeam', TEAM.newIn, () => void navigate(fresh)),
             ...entries.map((e) => offered(e.id, e.label, () => run(e.id), e.note)),
           ],
         },
   );
 
+  // On a phone the bar has room for the team's name or for this: the menu has it there.
   const newIn = (
-    <Button asChild variant="outline" size="sm">
+    <Button asChild variant="outline" size="sm" className="max-sm:hidden">
       <Link
         {...fresh}
         data-team-new-session=""
@@ -225,7 +227,7 @@ function TeamView({ data }: { data: TeamResponse }) {
         className="no-underline"
       >
         <Plus aria-hidden="true" />
-        <span className="max-sm:sr-only">{TEAM_PAGE.newSession}</span>
+        {TEAM_PAGE.newSession}
       </Link>
     </Button>
   );

@@ -242,7 +242,6 @@ test.describe('on a phone', () => {
 
       const controls = [
         page.getByRole('button', { name: 'Change the goal' }),
-        page.getByRole('link', { name: `New session in ${TEAM}` }),
         page.getByRole('button', { name: `${TEAM}: more`, exact: true }),
         member(page, BRAVO).getByRole('button', { name: `${BRAVO}: more` }),
       ];

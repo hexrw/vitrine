@@ -6,6 +6,7 @@ import { Link } from '@tanstack/react-router';
 import { ChevronRight } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { doingFrom, useNowData } from '@/api/now';
+import { IconMark } from '@/components/icon-mark';
 import { CARDS, GROUP, GROUP_HEADING, PAGE_ROW } from '@/components/page-group';
 import { MoreButton, type RowMenuControl } from '@/components/row-menu';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
@@ -54,7 +55,9 @@ export function MemberSections({
         className={cn(GROUP_HEADING, section.key === 'waits' && 'text-waiting-ink')}
       >
         {section.label}
-        <span className="font-normal tabular-nums">{section.rows.length}</span>
+        <span className="font-normal text-muted-foreground tabular-nums">
+          {section.rows.length}
+        </span>
       </h2>
       <ul className={CARDS}>
         {section.rows.map((row) => (
@@ -197,7 +200,7 @@ function Facts({ member, under }: { member: TeamMember; under: boolean }) {
     <dl
       className={cn(
         'grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 pr-3 pb-2.5 pl-(--list-indent) text-xs phone:text-sm',
-        !under && '-mt-1.5',
+        under ? 'phone:-mt-2.5' : '-mt-1.5 phone:-mt-3.5',
       )}
     >
       {facts.map((f) => (
@@ -211,7 +214,7 @@ function Facts({ member, under }: { member: TeamMember; under: boolean }) {
           >
             {f.label}
           </dt>
-          <dd title={f.text} className="line-clamp-2 break-words">
+          <dd title={f.text} className={cn('break-words', f.key !== 'says' && 'line-clamp-2')}>
             {f.text}
           </dd>
         </div>
@@ -220,9 +223,16 @@ function Facts({ member, under }: { member: TeamMember; under: boolean }) {
   );
 }
 
+/** The mark of one the sessions list has no row for. */
+const plainMark = (m: TeamMember) => ({
+  icon: null,
+  label: m.title,
+  seed: m.sessionId ?? m.hostedId,
+});
+
 /** One the sessions list has no row for: its name, and what it was given and said. */
 function MissingCard({ member, listed }: { member: TeamMember; listed: boolean }) {
-  const mark = { icon: null, label: member.title, seed: member.sessionId ?? member.hostedId };
+  const mark = plainMark(member);
   return (
     <div data-member={member.hostedId} style={cardTint(mark)} className="session-card">
       <div className={cardLink(listed)}>
@@ -258,7 +268,7 @@ export function PastMembers({
     <ul className={GROUP}>
       {past.map((m) => (
         <li key={`${m.hostedId}:${m.joinedAt}`} data-past-member={m.hostedId}>
-          <PastRow member={m} listed={sessions.some((s) => s.id === m.hostedId)} now={now} />
+          <PastRow member={m} session={sessions.find((s) => s.id === m.hostedId)} now={now} />
         </li>
       ))}
     </ul>
@@ -299,14 +309,32 @@ export function PastMembers({
 }
 
 /** It opens where the session is now: hosted here, else its page, else nowhere. */
-function PastRow({ member: m, listed, now }: { member: TeamMember; listed: boolean; now: number }) {
+function PastRow({
+  member: m,
+  session,
+  now,
+}: {
+  member: TeamMember;
+  session: HostedSession | undefined;
+  now: number;
+}) {
+  const mark = session ? sessionMark(session, m.title) : plainMark(m);
   const words = (
-    <span className="grid min-w-0 flex-1 py-1.5">
-      <span className="truncate">{m.title}</span>
-      <span className="truncate text-muted-foreground text-xs">{leftWords(m, now)}</span>
-    </span>
+    <>
+      <span
+        data-session-icon=""
+        style={cardTint(mark)}
+        className="mr-2 grid shrink-0 place-items-center text-(--session-tint)"
+      >
+        <IconMark {...mark} size="line" className="size-(--session-icon)" />
+      </span>
+      <span className="grid min-w-0 flex-1 py-1.5">
+        <span className="truncate">{m.title}</span>
+        <span className="truncate text-muted-foreground text-xs">{leftWords(m, now)}</span>
+      </span>
+    </>
   );
-  if (listed) {
+  if (session) {
     return (
       <Link to="/sessions/{-$id}" params={{ id: m.hostedId }} className={PAGE_ROW}>
         {words}

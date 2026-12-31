@@ -152,10 +152,11 @@ export function memberMenu({ member, session }: TeamRow): MenuEntry<MemberAction
 }
 
 /** Actions of the team's heading on the Sessions list, under the same names. */
-export type TeamPageAction = 'renameTeam' | 'changeIcon' | 'endTeam';
+export type TeamPageAction = 'newInTeam' | 'renameTeam' | 'changeIcon' | 'endTeam';
 
 /** The page's own menu, which the palette lists too. */
 export const TEAM_PAGE_MENU: readonly MenuEntry<TeamPageAction>[] = [
+  { id: 'newInTeam', label: TEAM.newIn, group: 'open' },
   { id: 'renameTeam', label: TEAM.rename, group: 'organise' },
   { id: 'changeIcon', label: ROW_MENU.changeIcon, group: 'organise' },
   { id: 'endTeam', label: TEAM.end, group: 'danger', note: TEAM.endNote },

@@ -216,6 +216,7 @@ describe('the menus', () => {
 
   test('the page’s own is whole in both modes, End team last', () => {
     expect(menuIn(TEAM_PAGE_MENU, 'heading', simple).map((e) => e.id)).toEqual([
+      'newInTeam',
       'renameTeam',
       'changeIcon',
       'endTeam',
