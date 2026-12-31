@@ -196,7 +196,7 @@ function CharterTab({ memory, write }: { memory: LongMemory; write: Write }) {
             {charter.words.length > 0 && (
               <ul className="grid min-w-0 gap-1">
                 {charter.words.map((text) => (
-                  <li key={text.id} className="flex min-w-0 items-start gap-2">
+                  <li key={text.id} className="flex min-w-0 items-center gap-2">
                     <p className={cn(TEXT, 'min-w-0 flex-1')}>
                       {shown(text)}{' '}
                       <span className="text-muted-foreground text-xs">
