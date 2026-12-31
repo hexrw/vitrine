@@ -127,6 +127,34 @@ test('a session is made long-living, its proposals kept, its lesson edited, and 
       await expect(lesson).toContainText('dropped');
     });
 
+    await test.step('a lesson of the session’s own is taken back, which its look back shows', async () => {
+      await run(['verify', 'The cart adds up', '--how', 'test', '--result', 'passed']);
+      await run([
+        ...['lesson', 'add', 'Read the price list before the cart'],
+        ...['--happened', 'the cart was built on old prices', '--proof', 'v1'],
+      ]);
+      const lesson = memory(page).locator('[data-long-lesson="l2"]');
+      await expect(lesson).toContainText('Read the price list');
+      await lesson.getByRole('button', { name: /l2/ }).click();
+      await expect(page.getByRole('menuitem', { name: 'Suggest for every session' })).toBeVisible();
+      await page.getByRole('menuitem', { name: 'Drop' }).click();
+      await expect(lesson).toContainText('dropped');
+      const { stdout } = await run(['lesson', 'look']);
+      expect(stdout).toContain('the owner took your lesson l2 back');
+    });
+
+    await test.step('Getting better? has its eight numbers, and says when it is too little to tell', async () => {
+      const score = page.locator('[data-long-score]');
+      await expect(score.locator('[data-long-direction]')).toContainText('Too little to tell');
+      await expect(score.locator('[data-long-number]')).toHaveCount(3);
+      await score.getByRole('button', { name: '5 more numbers' }).click();
+      await expect(score.locator('[data-long-number]')).toHaveCount(8);
+      const idle = score.getByRole('button', { name: 'Idle with work left' });
+      await idle.click();
+      await expect(idle).toHaveAttribute('aria-expanded', 'true');
+      await expect(score).toContainText('quiet hours or the budget is not counted');
+    });
+
     await test.step('Next: a step of the owner’s stands beside the session’s, and closes', async () => {
       const next = page.locator('[data-long-next]');
       await run(['next', 'add', 'Lay out the receipt']);
@@ -178,6 +206,10 @@ test('a session is made long-living, its proposals kept, its lesson edited, and 
         ).toBeLessThanOrEqual(0);
       }
       expect(await next.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+      const score = page.locator('[data-long-score]');
+      expect(await score.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+      const table = await score.getByRole('table').boundingBox();
+      expect((table?.x ?? 0) + (table?.width ?? 0)).toBeLessThanOrEqual(393);
       await page.emulateMedia({ colorScheme: 'light' });
       await page.setViewportSize({ width: 1280, height: 800 });
     });

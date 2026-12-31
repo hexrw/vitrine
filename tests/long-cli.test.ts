@@ -3,11 +3,16 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { open } from '../src/core/db.ts';
 import { encodeCwd } from '../src/core/indexer.ts';
+import { noteCorrection } from '../src/core/long/facts.ts';
+import { memoryOf } from '../src/core/long/memory.ts';
 import { child, forRuns, makeCli } from './run-cli.ts';
 
 const SID = 'a1b2c3d4-0000-4000-8000-0000000000c1';
 const cli = makeCli('vitrine-long-cli-', SID);
+process.env.VITRINE_HOME = cli.home;
+process.env.CLAUDE_CONFIG_DIR = cli.claude;
 const home = realpathSync(cli.home);
 const work = join(home, 'work');
 let commit = '';
@@ -168,6 +173,43 @@ describe('the playbook', () => {
       );
     },
     forRuns(3),
+  );
+});
+
+describe('looking back', () => {
+  test(
+    'shows what was recorded and how to answer, takes the answer once, and refuses the owner’s hand in it',
+    async () => {
+      const db = open();
+      const memory = memoryOf(db, SID);
+      if (!memory) throw new Error('no memory');
+      noteCorrection(db, memory.id, 'no, the receipt goes under the cart');
+      db.sqlite.close();
+      const look = (stdin?: string) =>
+        cli.run(['lesson', 'look'], { cwd: work, ...(stdin === undefined ? {} : { stdin }) });
+      const [code, shown] = await said(look());
+      expect(code).toBe(0);
+      const ref = /^(e\d+) .*the receipt goes under the cart/m.exec(shown)?.[1];
+      expect(shown).toContain("vitrine lesson look <<'END'");
+      expect(await said(look('no lessons today'))).toEqual([
+        2,
+        expect.stringContaining('this is no JSON'),
+      ]);
+      const answer = {
+        add: [
+          { rule: 'Put the receipt under the cart', happened: 'It stood beside it', proof: ref },
+        ],
+      };
+      const [kept, lines] = await said(look(JSON.stringify(answer)));
+      expect([kept, lines]).toEqual([0, expect.stringMatching(/^Kept as l\d+\.$/)]);
+      // Answered: another answer finds none that waits.
+      expect((await said(look('{}')))[0]).toBe(2);
+      expect((await said(look()))[1]).toContain('Nothing was recorded');
+      expect((await said(owner('lesson', 'look', '--session', SID)))[1]).toContain(
+        'Nothing was recorded',
+      );
+    },
+    forRuns(7),
   );
 });
 
