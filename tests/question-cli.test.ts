@@ -113,7 +113,7 @@ describe('vitrine question', () => {
       [['Which?', '--attach', join(cli.home, 'outside.png')], /outside the session's folder/],
       [['Which?', '--attach', '#999999'], /no item #999999/],
       [['Which?', '--wait', '101'], /--wait takes 1 to 100 seconds/],
-      [['Which?', '--detail', '-', '--diagram', '-'], /only one of --detail and --diagram/],
+      [['Which?', '--detail', '-', '--diagram', '-'], /only one of --detail, --diagram and --remember/],
     ];
     for (const [args, message] of cases) {
       const ran = await run(args);
