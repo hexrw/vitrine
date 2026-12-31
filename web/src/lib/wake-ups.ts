@@ -90,7 +90,7 @@ export function dueWakeUp(s: Pick<HostedSession, 'wakeUps'>, now: number): strin
   if (due?.limit) {
     return [
       due.at > now ? null : WAKE_UP.limit.stopped,
-      stateWords(due, now) ?? limitWords(due, now),
+      stateWords(due, now) ?? WAKE_UP.limit.row(whenWords(due.at, now)),
     ]
       .filter(Boolean)
       .join('. ');
@@ -98,7 +98,7 @@ export function dueWakeUp(s: Pick<HostedSession, 'wakeUps'>, now: number): strin
   return due ? [stateWords(due, now), due.note].filter(Boolean).join(': ') : null;
 }
 
-/** "Stopped by the plan limit; carries on at 15:01". */
+/** "Stopped by the plan limit; carries on at 15:01", where there is room for it. */
 export const limitWords = (w: Pick<WakeUpView, 'at'>, now: number): string =>
   WAKE_UP.limit.carriesOn(whenWords(w.at, now));
 
@@ -131,10 +131,16 @@ export const waitWords = (w: WakeUpView, now: number, locale?: string): string |
     ? WAKE_UP.waitsFor(w.waits.for, whenWords(w.waits.until, now, locale))
     : null;
 
-/** What a session waits for, as its row's second line says it: the first of its waits. */
+/**
+ * What a session waits for, as its row's second line says it: the first of its waits, else when it
+ * wakes. A session it asked to have started is not its own to wait for.
+ */
 export function waitsLine(s: Pick<HostedSession, 'wakeUps'>, now: number): string | null {
-  const waits = wakeUpsOf(s).find((w) => stillWaits(w, now));
-  return waits ? waitWords(waits, now) : null;
+  const all = wakeUpsOf(s);
+  const waits = all.find((w) => stillWaits(w, now));
+  if (waits) return waitWords(waits, now);
+  const next = all.find((w) => w.state === 'active' && w.at > now && w.as !== 'start' && !w.limit);
+  return next ? WAKE_UP.wakes(whenWords(next.at, now)) : null;
 }
 
 /** What the last look saw, with when; a command's last lines stay on lines of their own. */

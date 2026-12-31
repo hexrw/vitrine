@@ -34,6 +34,13 @@ export function overlapsLine(
   return `${overlapWords(first)}${others}`;
 }
 
+/** On a session's row, which has room for one short line: which session, no file. */
+export function overlapRow(overlaps: readonly WorktreeOverlap[] | null | undefined): string | null {
+  const [first, ...rest] = overlaps ?? [];
+  if (!first) return null;
+  return `Same files as “${named(first.session)}”${rest.length > 0 ? ` and ${rest.length} more` : ''}`;
+}
+
 /** The same as a sentence of its own. */
 export function overlapSentence(
   overlaps: readonly WorktreeOverlap[] | null | undefined,

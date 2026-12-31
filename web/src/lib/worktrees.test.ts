@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { Worktree, WorktreeCheckout, WorktreesResponse } from '@shared/types';
-import { overlapSentence } from '@shared/worktree-words';
+import { overlapRow, overlapSentence } from '@shared/worktree-words';
 import {
   branchMayGo,
   freeable,
@@ -132,4 +132,8 @@ test('the line of a card is a sentence', () => {
     'Also being changed in the session “Pay”: src/a.ts and 2 more',
   );
   expect(overlapSentence(null)).toBeNull();
+  // On a row: which session, and how many others, in one short line.
+  expect(overlapRow([overlap])).toBe(`Same files as “${overlap.session.title}”`);
+  expect(overlapRow([overlap, overlap])).toMatch(/ and 1 more$/);
+  expect(overlapRow([])).toBeNull();
 });

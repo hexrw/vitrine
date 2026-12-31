@@ -1385,6 +1385,8 @@ export const WAKE_UP = {
   limit: {
     stopped: 'Stopped by the plan limit',
     carriesOn: (when: string) => `Stopped by the plan limit; carries on at ${when}`,
+    /** On its row, where the time must not be cut. */
+    row: (when: string) => `Plan limit; carries on at ${when}`,
     detail: (o: { stopped: string; when: string; in: string; cost: string | null }) =>
       `A plan limit stopped it at ${o.stopped}. Vitrine tells it to go on at ${o.when} (${o.in}), a minute after the reset.${o.cost ? ` ${o.cost}` : ''}`,
     setBy: (when: string) => `Set by Vitrine ${when}`,

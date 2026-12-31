@@ -16,7 +16,7 @@ When your plan's 5-hour window or weekly limit is used up, Claude Code stops the
 
 ## What you see
 
-The session's row says "Stopped by the plan limit; carries on at 15:01". Its menu, and the **Scheduled** block on its page, have **Carry on now** and **Do not carry on after the limit**. If you write to the session first, Vitrine drops it.
+The session's row says "Plan limit; carries on at 15:01". Its menu, and the **Scheduled** block on its page, have **Carry on now** and **Do not carry on after the limit**. If you write to the session first, Vitrine drops it.
 
 What it types is marked as Vitrine's, never as yours: carry on from where you stopped, and check what was done before repeating a step. It carries no approval of yours, so permission prompts ask as always.
 

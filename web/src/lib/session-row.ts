@@ -11,7 +11,7 @@ import type {
   SessionsNowResponse,
   TodoDialog,
 } from '@shared/types';
-import { overlapSentence } from '@shared/worktree-words';
+import { overlapRow, overlapSentence } from '@shared/worktree-words';
 import { cacheState, cacheWords } from './cache';
 import { contextFigure, contextMeaning } from './context';
 import { stamp } from './format';
@@ -125,7 +125,7 @@ export function secondLine(
   if (rowFailed(s, now)) return { text: endedLabel(s), tone: 'plain' };
   const state = stateOf(s);
   if (state === 'needs') return { text: asks ?? line.text, tone: 'waiting' };
-  const shared = overlapSentence(s.overlaps);
+  const shared = overlapRow(s.overlaps);
   if (state === 'working' || state === 'elsewhere' || wakeWords(s)) {
     return { text: [line.text, shared].filter(Boolean).join(' · '), tone: 'plain' };
   }
@@ -135,7 +135,7 @@ export function secondLine(
   const restart = restartWords(s);
   if (restart?.interrupted) return { text: restart.words, tone: 'plain' };
   if (isArchived(s)) return null;
-  // What it waits for to go on by itself, resting or asleep, that it may have stopped too early, the
+  // What it waits for to go on by itself or when it wakes, resting or asleep, that it may have stopped too early, the
   // session it was continued in and the files another one changes too. With none, what it said last.
   const quiet =
     [waitsLine(s, now), stoppedRow(s), wentOn(s), shared].filter(Boolean).join(' · ') ||

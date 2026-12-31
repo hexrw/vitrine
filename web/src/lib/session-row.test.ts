@@ -57,7 +57,7 @@ const hosted = (over: Partial<HostedSession> = {}): HostedSession => ({
 
 test('files another session changes too: after what it does now, alone while idle, never over what it asks', () => {
   const overlaps = [{ session: { id: 'b', title: 'Pay' }, files: ['src/a.ts'], count: 2 }];
-  const shared = 'Also being changed in the session “Pay”: src/a.ts and 1 more';
+  const shared = 'Same files as “Pay”';
   const said = { text: 'Runs bun test', tone: 'plain' as const };
   const row = (over: Partial<HostedSession>) =>
     secondLine(hosted({ state: 'running', overlaps, ...over }), said, NOW);
@@ -132,7 +132,8 @@ describe('secondLine: only a session with something to say has one', () => {
           { id: 'w-1', at, as: 'same', state: 'active', note: 'Check the deploy' },
         ] as unknown as HostedSession['wakeUps'],
       });
-    expect(due(NOW + HOUR)).toBeNull();
+    // One still to come says when, and nothing of its note.
+    expect(due(NOW + HOUR)?.text).toMatch(/^Wakes \d+:\d\d( [AP]M)?$/);
     expect(due(NOW - HOUR)).toEqual({ text: 'Wake-up due: Check the deploy', tone: 'plain' });
     const cut = { state: 'running', status: 'idle', restartResumedAt: NOW, cutBusy: true } as const;
     expect(line(cut)).toEqual({ text: LIFECYCLE.interrupted, tone: 'plain' });

@@ -419,10 +419,10 @@ test('a session a plan limit stopped: its switch, its row says when it carries o
     await page.getByRole('menuitem', { name: 'On its own' }).click();
     await page.getByRole('menuitemcheckbox', { name: 'Carry on after a limit' }).click();
     // The clock makes its wake-up at its next tick.
-    await expect(nav).toContainText(/Stopped by the plan limit; carries on at /);
+    await expect(nav).toContainText(/Plan limit; carries on at /);
     await row.click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Do not carry on after the limit' }).click();
-    await expect(nav).not.toContainText('Stopped by the plan limit');
+    await expect(nav).not.toContainText('Plan limit;');
   } finally {
     await s.remove(made.id);
   }

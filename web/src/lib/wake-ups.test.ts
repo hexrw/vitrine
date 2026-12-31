@@ -15,6 +15,7 @@ import {
   wakeUpActs,
   wakeUpMark,
   wakeUpPrompt,
+  whenWords,
   wokenWords,
 } from './wake-ups';
 
@@ -149,7 +150,7 @@ describe('one Vitrine made after a plan limit', () => {
   const w = wake({ at: NOW + 2 * HOUR, chain: 0, setBy: 'vitrine', limit });
 
   test('its row says so all the while, and when it is due', () => {
-    expect(dueWakeUp({ wakeUps: [w] }, NOW)).toBe('Stopped by the plan limit; carries on at 14:02');
+    expect(dueWakeUp({ wakeUps: [w] }, NOW)).toBe('Plan limit; carries on at 14:02');
     expect(dueWakeUp({ wakeUps: [wake()] }, NOW)).toBeNull();
     const again = wake({ limit, state: 'held', why: 'limit-again' });
     expect(dueWakeUp({ wakeUps: [{ ...again, at: NOW }] }, NOW)).toBe(
@@ -210,11 +211,20 @@ describe('one that waits for something to happen', () => {
     expect(lastLook(wake(), NOW)).toBeNull();
   });
 
+  test('a row says when its session wakes, once nothing waits for something to happen', () => {
+    const timed = wake();
+    expect(waitsLine({ wakeUps: [timed] }, NOW)).toBe(`Wakes ${whenWords(timed.at, NOW)}`);
+    const waiting = wake({ id: 'w-2', waits });
+    expect(waitsLine({ wakeUps: [timed, waiting] }, NOW)).toMatch(/^Waits for /);
+    // The session it asked to have started is another one, and a due one says so elsewhere.
+    expect(waitsLine({ wakeUps: [wake({ as: 'start' })] }, NOW)).toBeNull();
+    expect(waitsLine({ wakeUps: [wake({ at: NOW })] }, NOW)).toBeNull();
+  });
+
   test('once it has happened, or its last moment came, it is due like any other', () => {
     const happened = wake({ at: NOW, waits: { ...waits, result: 'happened' } });
     expect(stillWaits(happened, NOW)).toBe(false);
     expect(waitWords(happened, NOW)).toBeNull();
     expect(wakeUpMark({ wakeUps: [happened] }, NOW)?.short).toBe('Wake-up due');
-    expect(waitsLine({ wakeUps: [wake()] }, NOW)).toBeNull();
   });
 });

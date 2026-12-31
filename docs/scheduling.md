@@ -220,7 +220,7 @@ The prompt hook (`wakePromptNote`) recognises a prompt that begins with the mark
 ## The owner
 
 - **Row**: its tooltip and its description for a screen reader say when, how, the note, what it will re-read and cost, and its state when due or held (`wakeUpMark`). The cost is the server's forecast (`wakeForecast`): nothing for fresh, unknown while a compaction is to come, the context at a warm read while the session stays up and the cache will still be alive, else the context at a cache write's price.
-- **One that waits for something** says so on the second line of the row and the card, "Waits for the checks of pull request 12, until 03:00", with the mark "until 03:00"; the Scheduled block adds the last look and the check command. Its Cancel is "Cancel what it waits for".
+- **One that waits for something** says so on the second line of the row and the card, "Waits for the checks of pull request 12, until 03:00", with the mark "until 03:00"; the Scheduled block adds the last look and the check command. Its Cancel is "Cancel what it waits for". One with a time says "Wakes 14:00" there, unless the row has something more pressing to say or another wake-up waits for something.
 - **Bar**: the same, with "re-reads 420k ($1.70)".
 - **Session page**: a Scheduled block with each wake-up's note, who set it and when, how it wakes, its chain and cost, and Wake now and Cancel as buttons.
 - **Menus**: "Wake now with its note" (whatever the caps and the switch; disabled while it works or waits on the owner) and "Cancel the wake-up at 14:00" in the row's menu, the bar's and the palette (`web/src/lib/session-menu.ts`).
