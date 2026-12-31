@@ -298,17 +298,18 @@ export function NewSessionDialog({
           const target = returnFocus?.();
           if (target?.isConnected) target.focus();
         }}
-        // Everything but the actions scrolls; the actions stay at the foot, below it.
+        // Everything between the title and the actions scrolls; the actions stay at the foot.
         // Held by its top at a desk, so New and Resume, and what opens in them, do not move it.
         className="grouped-float flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden bg-(--group-ground) p-0 sm:top-[12dvh] sm:max-h-[84dvh] sm:max-w-[40rem] sm:translate-y-0 pointer-coarse:[&>[data-slot=dialog-close]]:top-2 pointer-coarse:[&>[data-slot=dialog-close]]:right-2 pointer-coarse:[&>[data-slot=dialog-close]]:grid pointer-coarse:[&>[data-slot=dialog-close]]:size-11 pointer-coarse:[&>[data-slot=dialog-close]]:place-items-center"
       >
+        {/* Its title stays over what scrolls, so nothing passes under the Close beside it. */}
+        <DialogHeader className="shrink-0 px-5 pt-5 pb-3 max-sm:px-4 max-sm:pt-4">
+          <DialogTitle>{TERMINAL.newSession}</DialogTitle>
+        </DialogHeader>
         <div
           data-dialog-body=""
-          className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-3 overflow-y-auto overscroll-contain p-5 max-sm:p-4"
+          className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-3 overflow-y-auto overscroll-contain px-5 pb-5 max-sm:px-4 max-sm:pb-4"
         >
-          <DialogHeader>
-            <DialogTitle>{TERMINAL.newSession}</DialogTitle>
-          </DialogHeader>
           {/* A new form per opening: nothing typed carries over. */}
           {open && (
             <FooterSlot.Provider value={foot}>
