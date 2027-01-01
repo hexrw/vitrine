@@ -4,7 +4,8 @@
 // those no longer in it, and put back from Add sessions; a new session started in it, whose bar
 // names the team; ended, and brought back by Undo with who was in it. Then what it works on: a task
 // given to a member on the page, its own “done” that reaches the lead, and the whole team paused and
-// let go on. The same page on a phone: nothing sideways, controls a finger can hit, a session taken
+// let go on; its budget, and all its sessions stopped and archived. The same page on a phone:
+// nothing sideways, controls a finger can hit, a session taken
 // out from its sheet, and on a paired one its limits only read.
 import { execFile } from 'node:child_process';
 import { dirname, join } from 'node:path';
@@ -316,6 +317,70 @@ test('a task given on the page, its report to the lead, the team paused and let 
       await page.goto('/sessions');
       await expect(section(page).locator('[data-session-row]')).toHaveCount(3);
       await expect(word).toHaveCount(0);
+    });
+  } finally {
+    await s.cleanup();
+  }
+});
+
+test('a team’s budget is kept; all its sessions are stopped, then archived, each after a question', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const s = await setup(page);
+  try {
+    const made = await page.request.post('/api/teams', {
+      headers: s.headers,
+      data: { name: TEAM, members: s.ids, lead: s.ids[0] },
+    });
+    const { team } = (await made.json()) as TeamResponse;
+    await page.goto(`/team/${team.id}`);
+    const cost = page.locator('[data-team-section="cost"]');
+    const budget = cost.getByRole('switch', { name: 'Budget for a day' });
+    const dollars = cost.getByRole('spinbutton', { name: 'Budget for a day' });
+
+    await test.step('a budget: switched on, changed, there after a reload', async () => {
+      await budget.click();
+      await expect(toast(page, 'Limits saved')).toBeVisible();
+      await expect(dollars).toHaveValue('10');
+      await dollars.fill('25');
+      await dollars.press('Enter');
+      await expect(cost.locator('[data-team-cost="byItself"]')).toContainText('of $25');
+      await page.reload();
+      await expect(dollars).toHaveValue('25');
+    });
+
+    const ask = page.getByRole('alertdialog');
+    const choose = async (entry: RegExp) => {
+      await page.getByRole('button', { name: `${TEAM}: more`, exact: true }).click();
+      await grown(page);
+      await page.getByRole('menuitem', { name: entry }).click();
+    };
+    const states = async () => (await s.hosted()).sessions.map((x) => x.state);
+
+    await test.step('Stop all names how many, and Cancel stops none', async () => {
+      await choose(/^Stop all \(3\)/);
+      await expect(ask).toContainText(`Stop 3 sessions of ${TEAM}?`);
+      await ask.getByRole('button', { name: 'Cancel' }).click();
+      await expect(ask).toHaveCount(0);
+      expect((await states()).filter((x) => x === 'running')).toHaveLength(3);
+      await choose(/^Stop all \(3\)/);
+      await ask.getByRole('button', { name: 'Stop 3' }).click();
+      await expect.poll(async () => (await states()).includes('running')).toBe(false);
+    });
+
+    await test.step('Archive all asks as Done does; the toast brings them back', async () => {
+      await choose(/^Archive all \(3\)/);
+      await ask.locator('[data-done-archive]').click();
+      const archived = async () =>
+        (await s.hosted()).sessions.filter((x) => x.archivedAt != null).length;
+      await expect.poll(archived).toBe(3);
+      await page
+        .locator('[data-sonner-toast]')
+        .getByRole('button', { name: 'Undo' })
+        .first()
+        .click();
+      await expect.poll(archived).toBe(0);
     });
   } finally {
     await s.cleanup();
