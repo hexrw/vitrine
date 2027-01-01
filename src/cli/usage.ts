@@ -16,7 +16,7 @@ async function run(input: Input): Promise<void> {
     const settings = getSettings(db);
     const read = await readLimitsNow(db, now);
     const rules = planShareRules(settings);
-    const held = heldByPlan('routine', { accounts: read.merged, rules, now });
+    const held = heldByPlan('routine', { accounts: read.counted, rules, now });
     if (input.flag('json')) {
       // By its label: an account's key is the login's whole e-mail.
       const accounts = read.accounts.map(({ key: _key, ...a }) => a);
@@ -51,8 +51,8 @@ export const USAGE: CommandSpec[] = [
         'behind an even pace. With several accounts known, each of them and all together. The last ' +
         'line says whether work that starts by itself (routines, wake-ups, sessions a session ' +
         'starts) waits so that some of the 5-hour window stays the owner’s, and until when.',
-      'From the last readings Vitrine has, with their age: it asks Claude Code nothing. Refresh on ' +
-        'the Usage page reads them anew.',
+      'From the last readings Vitrine has, with their age: it asks Claude Code nothing. Read now on the ' +
+        'Plan limits page reads them anew.',
     ],
     examples: ['vitrine usage', 'vitrine usage --json'],
     options: [{ name: 'json', type: 'boolean', help: 'one JSON object' }],

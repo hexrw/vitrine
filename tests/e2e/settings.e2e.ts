@@ -463,6 +463,9 @@ test('Usage: the plan’s limits under a heading, the accounts file short with a
     'How long it is kept',
     'Plan limits',
   ]);
+  await expect(
+    group.getByRole('switch', { name: 'Show every subscription an account switcher knows' }),
+  ).toBeChecked();
   const file = group.locator('[data-setting="planLimitsAccountsFile"]');
   await expect(file.getByRole('textbox', { name: 'Accounts file' })).toHaveAttribute(
     'placeholder',

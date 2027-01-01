@@ -1,9 +1,9 @@
 // The Usage page (docs/usage.md): what sessions and their subagents used in a range, at list price,
 // from the usage history the server keeps. It answers what the range cost and what drove it: the one
 // large figure against the period before, a chart per day or week, one table split by project, model
-// or kind of subagent, the most expensive sessions and subagents, the plan's limits, what the cost
-// went on, and (?session=) one session's part. Below, working time and turns as a table. With cost
-// turned off in Settings, every figure is tokens.
+// or kind of subagent, the most expensive sessions and subagents, what the cost went on, a line to
+// the plan's limits (limits-page.tsx), and (?session=) one session's part. Below, working time and
+// turns as a table. With cost turned off in Settings, every figure is tokens.
 import type { SpendGroup, TopAgent, TopSession, UsageHistoryResponse } from '@shared/types';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
@@ -49,7 +49,7 @@ import {
 } from '@/lib/usage-history';
 import { cn } from '@/lib/utils';
 import { Chips } from '../session/insights/parts';
-import { PlanLimits } from './plan-limits';
+import { LimitsLine } from './limits-line';
 import { SessionPart } from './session-part';
 import { TimeSection } from './time-section';
 
@@ -578,6 +578,9 @@ export function UsagePage() {
         />
       )}
 
+      {/* How much of the plan is left: one line, whether the spend could be read or not. */}
+      <LimitsLine className="mt-4" />
+
       {search.session && (
         <SessionPart
           sessionId={search.session}
@@ -633,15 +636,15 @@ export function UsagePage() {
       )}
 
       {/* What drove it, then the sessions by cost; beside them where the page is wide, else under
-          them, how much of the plan is left, whether the spend could be read or not. */}
-      <div className="@container/usage mt-4">
-        <div
-          className={cn(
-            'grid items-start gap-x-5 gap-y-5',
-            answered && '@min-[64rem]/usage:grid-cols-[minmax(0,1fr)_32rem]',
-          )}
-        >
-          {answered && (
+          them, what the cost went on. */}
+      {answered && (
+        <div className="@container/usage mt-4">
+          <div
+            className={cn(
+              'grid items-start gap-x-5 gap-y-5',
+              cost && '@min-[64rem]/usage:grid-cols-[minmax(0,1fr)_32rem]',
+            )}
+          >
             <div className="grid min-w-0 gap-5">
               <Split
                 data={data}
@@ -656,11 +659,8 @@ export function UsagePage() {
                 <TopAgents rows={data.topAgents} cost={cost} none={noRowsText(data)} />
               </div>
             </div>
-          )}
-          <div className="grid min-w-0 gap-5">
-            <PlanLimits />
-            {answered && cost && (
-              <section aria-labelledby="usage-drivers">
+            {cost && (
+              <section aria-labelledby="usage-drivers" className="min-w-0">
                 <h2 id="usage-drivers" className={GROUP_HEADING}>
                   {USAGE.driversTitle}
                 </h2>
@@ -669,7 +669,7 @@ export function UsagePage() {
             )}
           </div>
         </div>
-      </div>
+      )}
 
       {answered && (
         <div className="mt-3 grid max-w-3xl gap-1 px-3 text-muted-foreground text-xs">

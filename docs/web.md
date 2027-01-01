@@ -18,6 +18,7 @@ Defined in `web/src/router.tsx`; search params are parsed by `validateSearch` fu
 | `/days` | The day view | `features/days/` |
 | `/search` | Search | `features/search/` |
 | `/usage` | What sessions and subagents used: cost at list price, tokens, time, the most expensive, one session's part (`?session=`); working time and turns | `features/usage/` |
+| `/usage/limits` | Plan limits: every Claude subscription's state, shares and resets ([usage.md](usage.md#the-screen)) | `features/usage/limits-page.tsx` |
 | `/settings` | Settings, one group at a time (`?group=`), a search over all of them (`?q=`) | `features/settings/` |
 | `/master` | The master agent's chat: every session known, managed by cards and by @ (see [master.md](master.md)); gone while the `master` setting is off | `routes/master-route.tsx`, `features/master/` |
 | `/inbox` | The Inbox: notifications newest first by day, what it lists in the address (`show`, `q`, `kind`, `severity`, `session`, `group`; `open`, a notice's page on a phone); see [inbox.md](inbox.md) | `routes/inbox-route.tsx`, `features/inbox/` |

@@ -101,6 +101,7 @@ const LABELS = (() => {
     .filter((f) => /^glossary.*\.ts$/.test(f) && !f.endsWith('.test.ts'))
     .map((f) => join(lib, f));
   files.push(join(ROOT, 'src/shared/worktree-words.ts')); // the page's and the command's
+  files.push(join(ROOT, 'src/shared/limit-state.ts')); // the same, of the plan's limits
   files.push(join(ROOT, 'ios/VitrineKit/Sources/VitrineKit/Words.swift'));
   const words = files.flatMap((f) => literals(readFileSync(f, 'utf8')));
   for (const def of SETTINGS) {
@@ -230,6 +231,8 @@ const ASKED: [query: string, page: string][] = [
   ['first steps', 'start/start-here'],
   ['how do I bring in older sessions', 'start/install-update-remove'],
   ['import history', 'start/install-update-remove'],
+  ['which subscription can I use now', 'usage/plan-limits'],
+  ['when do my limits reset', 'usage/plan-limits'],
 ];
 
 describe('search and read', () => {

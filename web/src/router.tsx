@@ -12,6 +12,7 @@ import {
   dataTablesQuery,
   daysQuery,
   inboxQuery,
+  planLimitsQuery,
   projectQuery,
   projectsQuery,
   sessionQuery,
@@ -363,6 +364,17 @@ const usageRoute = createRoute({
   ),
 });
 
+/** Every Claude subscription's limits: `/usage/limits` (docs/usage.md, "The screen"). */
+const limitsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/usage/limits',
+  loader: ({ context }) => context.queryClient.prefetchQuery(planLimitsQuery),
+  component: lazyRouteComponent(
+    chunk(() => import('@/routes/limits-route')),
+    'LimitsRoute',
+  ),
+});
+
 /** Every project: `/projects`. */
 const projectsRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -510,6 +522,7 @@ const routeTree = rootRoute.addChildren([
   daysRoute,
   searchRoute,
   usageRoute,
+  limitsRoute,
   masterRoute,
   masterMemoryRoute,
   projectsRoute,

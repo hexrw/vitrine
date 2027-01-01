@@ -5,7 +5,8 @@
 import type { Db } from '../core/db.ts';
 import { timePrefs } from '../core/reminders.ts';
 import { getSettings } from '../core/settings.ts';
-import { type LimitsNow, readLimitsNow, resetClock, windowPhrase } from '../server/limits.ts';
+import { type LimitsNow, readLimitsNow, resetClock } from '../server/limits.ts';
+import { windowPhrase } from '../shared/limit-state.ts';
 import { AHEAD_FROM, paceWords, rateWords, togetherWords } from '../shared/plan-forecast.ts';
 import type { TimePrefs } from '../shared/time-format.ts';
 import { claim } from './state.ts';
@@ -68,5 +69,5 @@ export async function limitsPromptNote(
   const words = limitWords(await readLimitsNow(db, now), now, timePrefs(settings));
   const fresh = words.filter((w) => claim(sid, w.key));
   if (fresh.length === 0) return null;
-  return `Vitrine, plan limits: ${fresh.map((w) => w.text).join('. ')}. Spend less from here: fewer subagents at once, narrower reads, no repeat checks (vitrine usage says more).`;
+  return `Vitrine, plan limits: ${fresh.map((w) => w.text).join('. ')}. Spend less from here: fewer subagents at once, narrower reads, no repeat checks (vitrine limits says how each subscription stands).`;
 }

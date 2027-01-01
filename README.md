@@ -162,6 +162,7 @@ What Vitrine runs on your Claude plan, through your own `claude` login. Every se
 | Audits once a month what Claude Code is told here: your instructions and skills, and those of the three projects you use most, with Sonnet. It changes nothing | **Prompt audit** (Improvements): on | Yes, once a calendar month, the first time about ten minutes after the server starts | $1.50 a folder, $5 an audit, less what the week's reviews spent |
 | Reviews the improvements that sessions suggest | **Review suggestions** (Improvements): off, with Opus | Only once you turn it on | $1.50 a batch, 4 batches and $5 a week |
 | Reads how much of your plan is used | **Read plan limits** (Usage): on. **Refresh plan limits by themselves**: off | Only along with a run above. The refresh asks every 10 minutes while a page is open | Sends Claude nothing to answer |
+| Reads the limits an account switcher keeps of your other Claude subscriptions | **Show every subscription an account switcher knows** (Usage): on | At most once a minute, when a page asks or its timer runs | Nothing: one file on this machine, read only; names, shares and reset times |
 
 Vitrine itself contacts only these hosts:
 
@@ -376,6 +377,7 @@ The variables below are for the install, for servers and for scripts. A person r
 | `VITRINE_HERDR_BIN` | `herdr` on `PATH` | The herdr `import-herdr` reads |
 | `VITRINE_AWAKE_BIN`, `VITRINE_PMSET_BIN` | `/usr/bin/caffeinate`, `/usr/bin/pmset` | Tests only: the program Keep this Mac awake holds with (given caffeinate's arguments) and the one it reads the power source with |
 | `VITRINE_IOREG_BIN` | `/usr/sbin/ioreg` | Tests only: the program `vitrine presence` reads the last input, the lid and the lock with on a Mac ([docs/machine.md](docs/machine.md)) |
+| `VITRINE_SWITCHER_HOME` | your home folder | Tests only: the home folder an account switcher's file is looked for under ([docs/usage.md](docs/usage.md)), so that no test reads yours |
 | `VITRINE_TEST_LOAD`, `VITRINE_LOAD_SAMPLE_MS` | unset, 15000 | Tests only: a file with a reading that stands for this machine's load, and the time between two readings ([docs/machine.md](docs/machine.md#its-load)) |
 | `VITRINE_COMPUTER_WORD` | `Mac` on macOS, else `computer` | What Vitrine calls the computer it runs on. The pages take it when they are built ([docs/web.md](docs/web.md#the-word-for-this-computer)) |
 | `VITRINE_TAILSCALE_BIN` | `tailscale` on `PATH`, else the Mac app's binary | The program remote access's way in runs ([docs/remote.md](docs/remote.md)) |

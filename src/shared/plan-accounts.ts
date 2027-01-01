@@ -57,3 +57,17 @@ export function usedNow(w: { usedPercent: number; resetsAt: number | null }, now
 /** Whether a window's reset has passed since it was read. */
 export const hasReset = (w: { resetsAt: number | null }, now: number): boolean =>
   w.resetsAt !== null && w.resetsAt <= now;
+
+/**
+ * The accounts with their labels told apart: two e-mails that shorten to the same ("ad…@example.com")
+ * show the last two letters before the @ as well ("ad…e1@example.com").
+ */
+export function toldApart<A extends { key: string; label: string | null }>(all: readonly A[]): A[] {
+  const count = new Map<string, number>();
+  for (const { label } of all) if (label) count.set(label, (count.get(label) ?? 0) + 1);
+  return all.map((a) => {
+    const at = a.key.lastIndexOf('@');
+    if (!a.label || (count.get(a.label) ?? 0) < 2 || at < 5 || !EMAIL.test(a.key)) return a;
+    return { ...a, label: `${a.key.slice(0, 2)}…${a.key.slice(at - 2)}` };
+  });
+}

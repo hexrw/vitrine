@@ -1222,6 +1222,45 @@ export interface PlanLimitsAccount {
   source: PlanLimitsSource;
 }
 
+/** How a subscription stands, in one word (src/shared/limit-state.ts; docs/usage.md, "The state"). */
+export type LimitStateName = 'fine' | 'ahead' | 'nearly' | 'spent' | 'reset' | 'old' | 'never';
+
+export interface LimitState {
+  name: LimitStateName;
+  /** The window that decides it, the worst one; null for `never`. */
+  window: PlanLimitWindow | null;
+  /** For `spent`: when it resets, ms; null otherwise, and when that is not known. */
+  until: number | null;
+}
+
+/** Every subscription in a few figures. */
+export interface LimitsOverview {
+  /** Those with a reading and those known without one. */
+  subscriptions: number;
+  /** How many can be used now, and of how many the last reading does not say. */
+  usable: number;
+  unknown: number;
+  /** The mean of the weekly shares used, 0 to 100, and of how many it is; null with none. */
+  week: number | null;
+  weeks: number;
+  /** The next reset of a window with anything used, ms. */
+  nextReset: number | null;
+}
+
+/** A subscription an account switcher knows and has no reading of. */
+export interface PlanUnread {
+  key: string;
+  label: string | null;
+}
+
+/** The account switcher's file the other subscriptions come from. */
+export interface PlanAccountsFrom {
+  /** As the setting has it, or the known place, from `~`. */
+  path: string;
+  /** Found at a known place (planLimitsFindAccounts), not named by planLimitsAccountsFile. */
+  found: boolean;
+}
+
 /**
  * Why the limits are not known: not-a-subscription (an API key, Bedrock, Vertex, a login without
  * the profile scope), no-login (Claude Code is not signed in), unavailable (the read failed or
@@ -1243,7 +1282,7 @@ export interface PlanLimitsResponse {
   reason: PlanLimitsReason | 'not-read' | 'off' | null;
   /** When the last read was tried, ms; null before the first. */
   checkedAt: number | null;
-  /** The earliest the next read may run (the owner's Refresh included). */
+  /** The earliest the next read may run (the owner's Read now included). */
   nextReadAt: number | null;
   /** planLimitsWarnAt: the percent from which a window counts as near its limit. */
   warnAt: number;
@@ -1253,8 +1292,14 @@ export interface PlanLimitsResponse {
    * from an older server: then `limits` is the only account.
    */
   accounts?: PlanLimitsAccount[];
-  /** Why the account switcher's file (planLimitsAccountsFile) gave nothing; null when it is off or fine. */
+  /** Why the account switcher's file gave nothing; null when it is off, not there to find, or fine. */
   accountsFileProblem?: string | null;
+  /** The file the other accounts are read from; null when none is; absent from an older server. */
+  accountsFrom?: PlanAccountsFrom | null;
+  /** The accounts that file knows and has no reading of. */
+  unread?: PlanUnread[];
+  /** When Claude Code last named the active account, ms: it may be logged in as another since. */
+  activeReadAt?: number | null;
   /** With several accounts: their 5-hour windows and their weeks taken together; else empty. */
   together?: PlanTogether[];
   /** What holds back work that starts by itself now (src/core/plan-share.ts); null when nothing does. */
@@ -2061,6 +2106,8 @@ export interface AppSettings {
   planLimitsTell?: boolean;
   /** An account switcher's cache file with every account's limits; empty (the default): off. */
   planLimitsAccountsFile?: string;
+  /** With no file named: look where the account switchers Vitrine knows keep theirs. Default true. */
+  planLimitsFindAccounts?: boolean;
   /** Which permission prompts are accepted by themselves (docs/chat.md). Default 'nothing'. */
   autoAccept?: AutoAcceptKinds;
   /** Seconds a prompt waits for the owner before it is accepted, 0 to 600. Default 20. */
@@ -8581,6 +8628,7 @@ export type InboxPage =
   | 'projects'
   | 'days'
   | 'usage'
+  | 'limits'
   | 'storage'
   | 'trash'
   | 'settings'

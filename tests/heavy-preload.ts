@@ -2,8 +2,15 @@
 // session holds the machine's heavy slot (tests/heavy.ts says which are heavy and who may run
 // them; docs/testing.md, "Heavy test files"). The whole run ends, before the file has started
 // anything. A light file costs reading it and the helpers it imports; the slot is not looked at.
-import { relative } from 'node:path';
+//
+// It also keeps every test, and what a test starts with this environment, from the account
+// switcher's files of whoever runs them (src/core/agent/limits-file.ts): the home they are looked
+// for under is a folder that is not there.
+import { tmpdir } from 'node:os';
+import { join, relative } from 'node:path';
 import { heavyReason, mayRunHeavy, ROOT, refusal } from './heavy.ts';
+
+process.env.VITRINE_SWITCHER_HOME = join(tmpdir(), 'vitrine-tests-no-switcher');
 
 const TEST_FILE = /\.test\.tsx?$/;
 let allowed = false;

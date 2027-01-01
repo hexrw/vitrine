@@ -1687,6 +1687,17 @@ const DEFINITIONS: {
     default: true,
     helper: 'never',
   },
+  planLimitsFindAccounts: {
+    group: 'usage',
+    of: 'computer',
+    section: 'Plan limits',
+    type: 'boolean',
+    label: 'Show every subscription an account switcher knows',
+    description:
+      'When a tool Vitrine knows switches you between several Claude subscriptions, each one’s limits are read from the file that tool keeps them in, at its usual place; Plan limits, under Usage, says which. Names, shares and reset times only, at most once a minute, and nothing is written. Off: only what Claude Code said while it was logged in as each.',
+    default: true,
+    helper: 'never',
+  },
   planLimitsAccountsFile: {
     group: 'usage',
     of: 'computer',
@@ -1694,7 +1705,7 @@ const DEFINITIONS: {
     type: 'text',
     label: 'Accounts file',
     description:
-      'The file in which a tool that switches between several Claude accounts keeps every account’s limits, so the Usage page shows each. Example: /Users/me/switcher/usage.json. Read-only, at most once a minute. Empty: off.',
+      'The file in which a tool that switches between several Claude accounts keeps every account’s limits, when it is not at its usual place. Example: /Users/me/switcher/usage.json. Read-only, at most once a minute. Work that starts by itself then counts every account’s room too. Empty: the usual place, when the setting above is on.',
     default: '',
     pattern: '^(~|/)[^\\u0000-\\u001f]*$',
     maxLength: 512,

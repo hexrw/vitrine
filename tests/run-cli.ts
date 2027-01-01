@@ -141,6 +141,8 @@ export function makeCli(prefix: string, sid: string): Cli {
         // The heavy slot's automatic count reads this machine, not the one running the tests:
         // 16 GB, 4 performance and 6 efficiency cores, which gives one slot.
         VITRINE_SLOT_MACHINE: '16,4,6',
+        // Nor the files of an account switcher in use on it.
+        VITRINE_SWITCHER_HOME: join(home, 'no-switcher'),
         // Nor the last input at the computer running them (vitrine presence, the doctor).
         VITRINE_IOREG_BIN: join(home, 'no-ioreg'),
         // No test runs the machine's claude (vitrine hooks install registers ask_owner with it).

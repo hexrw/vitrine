@@ -56,7 +56,7 @@ export function usageRoutes(
     return c.json(usageHistory(db, from, to) satisfies UsageHistoryResponse);
   });
 
-  // The plan's limits as last read. refresh=1 is the owner's Refresh: a read of its own, which the
+  // The plan's limits as last read. refresh=1 is the owner's Read now: a read of its own, which the
   // service runs at most once per 5 minutes; without it nothing is read.
   app.get('/api/usage/limits', async (c) => {
     const limits = options.limits;

@@ -1,10 +1,22 @@
 // The plan's limits in words (docs/usage.md, "Plan limits"): each window's name, how loud it is,
 // when it resets, how old the read is and the one-line summary other screens show. Plain data
 // only; the words come from glossary-usage.ts.
+
+import {
+  activeWord,
+  HOW_TO_READ,
+  limitStateOf,
+  limitsOverviewOf,
+  overviewWords,
+  stateWhy,
+  stateWord,
+} from '@shared/limit-state';
 import { hasReset, UNKNOWN_ACCOUNT, usedNow } from '@shared/plan-accounts';
 import { paceWords, rateWords, togetherWords } from '@shared/plan-forecast';
 import { weekdayText } from '@shared/time-format';
 import type {
+  LimitState,
+  LimitStateName,
   PlanLimitSeverity,
   PlanLimitsAccount,
   PlanLimitsResponse,
@@ -12,6 +24,7 @@ import type {
 } from '@shared/types';
 import { ago, clockTime, language, timePrefsNow } from './format';
 import { USAGE } from './glossary-usage';
+import type { Shape } from './state-shape';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -73,12 +86,7 @@ export function resetText(at: number | null, now: number, locale?: string): stri
   return USAGE.limits.resetsIn(timeLeft(at - now), resetTime(at, now, locale));
 }
 
-/** "read 3 min ago". */
-export function readText(readAt: number, now: number): string {
-  return USAGE.limits.read(ago(readAt, now));
-}
-
-/** A window as one row of the block. */
+/** A window as its card shows it. */
 export interface LimitRow {
   key: string;
   label: string;
@@ -125,28 +133,9 @@ export function heldNote(r: PlanLimitsResponse, locale?: string): string | null 
   return USAGE.limits.held(h.until === null ? null : resetTime(h.until, r.now, locale));
 }
 
-export function limitRows(r: PlanLimitsResponse, locale?: string): LimitRow[] {
-  // The forecasts come with the account's own windows; an older server sends none.
-  const known = new Map(
-    (r.accounts?.find((a) => a.active)?.windows ?? []).map((w) => [w.key, w.forecast ?? null]),
-  );
-  return (r.limits?.windows ?? []).map((w) => {
-    const forecast = known.get(w.key) ?? null;
-    return {
-      key: w.key,
-      label: windowLabel(w),
-      percent: Math.round(w.usedPercent),
-      tone: toneOf(w, r.warnAt),
-      reset: resetText(w.resetsAt, r.now, locale),
-      even: forecast && !hasReset(w, r.now) ? Math.round(forecast.even) : null,
-      forecast: forecastLine({ ...w, forecast }, r.now, locale),
-    };
-  });
-}
-
 /**
- * The block's state in words when no rows show: not known yet, not a subscription, this version
- * does not report them, the read failed, off. Null when rows show.
+ * Why no subscription shows, in words: not known yet, not a subscription, this version
+ * does not report them, the read failed, off. Null when the active one has figures.
  */
 export function limitsState(r: PlanLimitsResponse): string | null {
   const words = USAGE.limits.state;
@@ -239,10 +228,6 @@ export function accountsOf(r: PlanLimitsResponse): PlanLimitsAccount[] {
   ];
 }
 
-/** Whether the block shows a group per account: more than one is known. With one, as before. */
-export const severalAccounts = (r: PlanLimitsResponse): boolean =>
-  r.reason !== 'off' && accountsOf(r).length > 1;
-
 /** An account's name on screen: its label, or "Unknown account". */
 export const accountName = (a: Pick<PlanLimitsAccount, 'label'>): string =>
   a.label ?? USAGE.limits.accounts.unknown;
@@ -272,91 +257,138 @@ export function accountRows(
   });
 }
 
-/**
- * The line on top with several accounts: the mean of their all-models weekly share, a window
- * reset since counting as 0 ("Weekly, across 2 accounts: 41% used"). The unknown account is left
- * out; null with fewer than two weekly figures.
- */
-export function combinedWeekly(
-  r: PlanLimitsResponse,
-): { count: number; percent: number; text: string } | null {
-  if (!severalAccounts(r)) return null;
-  const shares = accountsOf(r)
-    .filter((a) => a.key !== UNKNOWN_ACCOUNT)
-    .map((a) => a.windows.find((w) => w.kind === 'weekly'))
-    .filter((w): w is PlanLimitWindow => w !== undefined)
-    .map((w) => usedNow(w, r.now));
-  if (shares.length < 2) return null;
-  const percent = Math.round(shares.reduce((sum, s) => sum + s, 0) / shares.length);
+// ------------------------------------------------------------ the screen
+
+/** One subscription as its card shows it. */
+export interface Subscription {
+  key: string;
+  name: string;
+  /** The plan's name ("Max"), when the reading has it. */
+  plan: string | null;
+  /** "active now", or that it was when it was last read; null for the others. */
+  active: string | null;
+  state: LimitState;
+  /** The state's word, with the time it is spent until. */
+  word: string;
+  /** Which window it is about, and what is the matter with it; null where the word says it all. */
+  why: string | null;
+  shape: Shape;
+  tone: PlanLimitSeverity;
+  rows: LimitRow[];
+  /** Where the figures come from and how old they are; how to get some where there are none. */
+  source: string;
+  /** Whether its reading can be forgotten: not the active account's, nor one without a reading. */
+  forgettable: boolean;
+}
+
+/** A state's mark: empty for reset, filling for ahead of pace, then the two that ask for a look. */
+const SHAPES: Record<LimitStateName, Shape> = {
+  fine: 'done',
+  ahead: 'elsewhere',
+  nearly: 'waiting',
+  spent: 'failed',
+  reset: 'idle',
+  old: 'asleep',
+  never: 'asleep',
+};
+const TONES: Partial<Record<LimitStateName, PlanLimitSeverity>> = {
+  nearly: 'warning',
+  spent: 'critical',
+};
+
+const timeAt = (now: number, locale?: string) => (at: number) => resetTime(at, now, locale);
+
+/** What a state shows as, whoever it is of. */
+function stateShown(state: LimitState, now: number, locale?: string) {
+  const why = stateWhy(state);
   return {
-    count: shares.length,
-    percent,
-    text: USAGE.limits.accounts.combined(shares.length, percent),
+    state,
+    word: stateWord(state, timeAt(now, locale)),
+    why: why ? capital(why) : null,
+    shape: SHAPES[state.name],
+    tone: TONES[state.name] ?? ('normal' as const),
   };
 }
 
-// ------------------------------------------------------------ folded to one line
+/** A plan's name as people write it: "Max" for `max`. */
+const planName = (plan: string | null): string | null =>
+  plan ? capital(plan.replaceAll('_', ' ')) : null;
 
-/** A reading this old folds: the 5-hour window it read has ended since, whatever it said. */
-export const STALE_AFTER = 5 * HOUR;
-
-export const isStale = (readAt: number, now: number): boolean => now - readAt >= STALE_AFTER;
-
-/** An account's weekly share in a few words; null when it has no weekly window. */
-export function weeklyLine(a: Pick<PlanLimitsAccount, 'windows'>, now: number): string | null {
-  const w = a.windows.find((one) => one.kind === 'weekly');
-  return w ? USAGE.limits.line(windowLabel(w), Math.round(usedNow(w, now))) : null;
+/**
+ * Every subscription known here, the active one first, those without a reading last. Empty with
+ * reading turned off and before anything was read; limitsState then says why.
+ */
+export function subscriptionsOf(r: PlanLimitsResponse, locale?: string): Subscription[] {
+  if (r.reason === 'off') return [];
+  const words = USAGE.limits.accounts;
+  const o = { warnAt: r.warnAt, now: r.now };
+  return [
+    ...accountsOf(r).map((a) => ({
+      ...stateShown(limitStateOf(a, o), r.now, locale),
+      key: a.key,
+      name: accountName(a),
+      plan: planName(a.plan),
+      // An older server does not say when; its reading's age is the nearest to it.
+      active: a.active ? activeWord(r.activeReadAt ?? a.readAt, r.now) : null,
+      rows: accountRows(a, r.warnAt, r.now, locale),
+      source:
+        a.source === 'file'
+          ? words.fromFile(ago(a.readAt, r.now))
+          : words.fromClaude(ago(a.readAt, r.now)),
+      forgettable: !a.active,
+    })),
+    ...(r.unread ?? []).map((u) => ({
+      ...stateShown(limitStateOf(null, o), r.now, locale),
+      key: u.key,
+      name: accountName(u),
+      plan: null,
+      active: null,
+      rows: [],
+      source: HOW_TO_READ,
+      forgettable: false,
+    })),
+  ];
 }
 
 /**
- * An account's one line while its windows are folded: the limit that is near, when one is (the
- * highest), else its weekly share. Null when it has neither.
+ * All of them in one line: "2 subscriptions · 1 usable now · week 43% together · next reset 15:00".
+ * Null when none is known.
  */
-export function accountLine(
-  a: Pick<PlanLimitsAccount, 'windows'>,
-  warnAt: number,
-  now: number,
-): { text: string; tone: PlanLimitSeverity } | null {
-  const [near] = accountRows(a, warnAt, now)
-    .filter((row) => row.tone !== 'normal')
-    .sort((x, y) => y.percent - x.percent);
-  if (near) return { text: USAGE.limits.line(near.label, near.percent), tone: near.tone };
-  const text = weeklyLine(a, now);
-  return text === null ? null : { text, tone: 'normal' };
+export function overviewLine(r: PlanLimitsResponse, locale?: string): string | null {
+  if (r.reason === 'off') return null;
+  const overview = limitsOverviewOf(accountsOf(r), r.unread?.length ?? 0, {
+    warnAt: r.warnAt,
+    now: r.now,
+  });
+  return overview.subscriptions > 0 ? overviewWords(overview, timeAt(r.now, locale)) : null;
 }
 
-/** Whether one of the account's limits is at the warning or past it. */
-const limitNear = (a: Pick<PlanLimitsAccount, 'windows'>, warnAt: number, now: number): boolean =>
-  accountRows(a, warnAt, now).some((row) => row.tone !== 'normal');
-
-/** Whether an account starts folded: its reading is stale and none of its limits is near. */
-export const accountFolds = (
-  a: Pick<PlanLimitsAccount, 'readAt' | 'windows'>,
-  warnAt: number,
-  now: number,
-): boolean => isStale(a.readAt, now) && !limitNear(a, warnAt, now);
-
 /**
- * The block's one line and whether the block starts folded to it: every reading is stale and no
- * limit of any account is near. A near one is what the line says, also once the owner folds it.
- * Null without a reading: the block then says why in words.
+ * What stands over the cards when something is missing: the last read failed, or why the account
+ * Claude Code is logged in as has no figures of its own. Null when nothing is.
  */
-export function foldedLimits(
-  r: PlanLimitsResponse,
-): { folded: boolean; readAt: number; text: string | null; tone: PlanLimitSeverity } | null {
-  const accounts = accountsOf(r);
-  const [first] = accounts;
-  if (!first || r.reason === 'off') return null;
-  const readAt = Math.max(...accounts.map((a) => a.readAt));
-  const near = accounts.find((a) => limitNear(a, r.warnAt, r.now));
-  const line = near ? accountLine(near, r.warnAt, r.now) : null;
-  return {
-    folded: isStale(readAt, r.now) && !near,
-    readAt,
-    text:
-      near && line
-        ? [severalAccounts(r) ? accountName(near) : null, line.text].filter(Boolean).join(' · ')
-        : (combinedWeekly(r)?.text ?? weeklyLine(first, r.now)),
-    tone: line?.tone ?? 'normal',
-  };
+export function missingLine(r: PlanLimitsResponse): string | null {
+  if (r.limits && r.reason && r.reason !== 'off') return USAGE.limits.lastFailed;
+  if (r.reason === 'not-read' && accountsOf(r).length > 0) return USAGE.limits.activeUnknown;
+  return limitsState(r);
+}
+
+/** When Claude Code was last asked, and from when it can be again; null before the first time. */
+export function askedLine(r: PlanLimitsResponse): string | null {
+  if (r.reason === 'off' || r.checkedAt === null) return null;
+  const again = r.nextReadAt !== null && r.nextReadAt > r.now ? clockTime(r.nextReadAt) : null;
+  return USAGE.limits.asked(resetTime(r.checkedAt, r.now), again);
+}
+
+/** Where the other subscriptions come from, or how they would; null from an older server. */
+export function fromLine(r: PlanLimitsResponse): string | null {
+  const words = USAGE.limits.from;
+  const from = r.accountsFrom;
+  if (from === undefined || r.reason === 'off') return null;
+  if (from === null) {
+    const known = accountsOf(r).length;
+    return known === 0 ? null : known === 1 ? words.none : words.kept;
+  }
+  if (r.accountsFileProblem) return words.problem(from.path, r.accountsFileProblem);
+  return from.found ? words.found(from.path) : words.named(from.path);
 }

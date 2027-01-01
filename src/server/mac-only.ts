@@ -260,7 +260,8 @@ export const MAC_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof A
   'instructions',
   'questionTool',
   'questionToolOnly',
-  // A file this machine reads: a device must not point the server at one.
+  // A file this machine reads: a device must not point the server at one, nor have it look for one.
+  'planLimitsFindAccounts',
   'planLimitsAccountsFile',
   // Writing approved improvements into Claude Code's instructions and skills on this machine.
   'improveApply',

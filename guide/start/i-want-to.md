@@ -84,7 +84,7 @@ keywords: [i want to, how do i, how to, index, contents, table of contents, ever
 ## Costs, data and trouble
 
 - spend less: [Keep costs down](../usage/keep-costs-down.md)
-- see what is left of my plan: [Plan limits](../usage/plan-limits.md)
+- see what is left of my plan, and which of my subscriptions I can use now: [Plan limits](../usage/plan-limits.md)
 - stop work before my plan runs out: [Kept for you](../usage/plan-limits.md#work-that-waits-so-the-rest-stays-yours)
 - back up or restore: [Backup](../search-and-data/backup-and-restore.md)
 - see what loads my computer: [Under load](../slot/when-the-machine-is-loaded.md)

@@ -515,7 +515,7 @@ export function AppSidebar({
     skills: path.startsWith('/skills'),
     days: path === '/days',
     projects: path === '/projects' || path.startsWith('/p/'),
-    usage: path === '/usage',
+    usage: path === '/usage' || path === '/usage/limits',
     data: path === '/data',
     storage: path === '/storage',
     trash: path === '/trash',

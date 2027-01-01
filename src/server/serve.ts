@@ -401,7 +401,7 @@ export function serve({
   setPartSink((name, ms) => loadLog.part(name, ms));
   const stopLoopWatch = loadLog.watchLoop();
   // The plan's limits (src/server/limits.ts): asked of every turn's open Query through the
-  // driver's watcher; a Query of their own on the owner's Refresh, or every 10 minutes while a
+  // driver's watcher; a Query of their own on the owner's Read now, or every 10 minutes while a
   // page is open when planLimitsRefresh is on.
   const planLimits = new PlanLimitsService({
     db,
