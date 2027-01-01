@@ -551,6 +551,95 @@ describe('a session through the Agent SDK', () => {
     setSettings(db, { sessionEagerResume: 0 });
   }, 60_000);
 
+  test('its last process still ending after a forced stop, it resumes once that has ended', async () => {
+    const cwd = folder('sdk-lingers');
+    writeFileSync(join(cwd, '.sdk-stubborn'), '');
+    const session = await start('sdk-lingers', { prompt: 'one' });
+    const sid = await reportedId(session);
+    const old = getHosted(db, session.id)?.pid ?? 0;
+    expect(old > 0 && isAlive(old)).toBe(true);
+    liveCache(sid, 40 * 60_000);
+    setSettings(db, { sessionEagerResume: 1 });
+    // Claude Code's own file of that process, which is there until it ends.
+    const file = join(box.claudeDir, 'sessions', `${old}.json`);
+    const now = Date.now();
+    writeFileSync(
+      file,
+      JSON.stringify({
+        pid: old,
+        sessionId: sid,
+        cwd,
+        status: 'idle',
+        startedAt: now,
+        updatedAt: now,
+      }),
+    );
+    try {
+      daemon.proc.kill('SIGKILL');
+      await daemon.proc.exited;
+      expect(isAlive(old)).toBe(true);
+      // The next one ends as it is told to.
+      rmSync(join(cwd, '.sdk-stubborn'));
+      daemon = await startDaemon(box);
+      expect(daemon.log()).toContain('(forced); resuming 1');
+      await Bun.sleep(1000);
+      expect(getHosted(db, session.id)?.state).toBe('sleeping');
+      expect(daemon.log()).not.toContain('after the restart refused');
+      process.kill(old, 'SIGKILL');
+      await until(() => getHosted(db, session.id)?.state === 'running', 'the resume', 15_000);
+      expect(getHosted(db, session.id)?.pid).not.toBe(old);
+      expect(JSON.parse(read(join(cwd, 'sdk.options.json'))).resume).toBe(sid);
+    } finally {
+      if (isAlive(old)) process.kill(old, 'SIGKILL');
+      rmSync(file, { force: true });
+      await call('stop', { id: session.id });
+      setSettings(db, { sessionEagerResume: 0 });
+    }
+  }, 60_000);
+
+  test('the model’s refusal is held as Claude Code’s own dialog, and answered with a choice', async () => {
+    const { id } = await start('sdk-refusal', { prompt: 'refuse' });
+    const v = await watch(id, { view: 'sdk', since: 0 });
+    const asked = await until(
+      () => v.messages.flatMap((m) => (m.t === 'sdk-request' ? [m.request] : []))[0],
+      'the dialog',
+    );
+    expect(asked).toMatchObject({ kind: 'dialog', tool: 'refusal_fallback_prompt' });
+    const result = { behavior: 'completed' as const, result: 'retry_fallback' as const };
+    const { requestId } = asked;
+    expect(await call('sdkAnswer', { id, requestId, result })).toEqual({ ok: true });
+    await turnEnds(v);
+    expect((await call('read', { id })).text).toBe('reply: from another model');
+    v.conn.close();
+  });
+
+  test('files go back to how they were at a prompt, after a dry run', async () => {
+    expect((await call('hello', {})).features).toContain('sdk-files');
+    const cwd = folder('sdk-files');
+    writeFileSync(join(cwd, 'cart.txt'), 'two plums\n');
+    const { id } = await start('sdk-files');
+    const v = await watch(id, { view: 'sdk', since: 0 });
+    const content = [{ type: 'text' as const, text: 'write cart.txt' }];
+    const sent = await call('sdkSend', { id, content });
+    await turnEnds(v);
+    const cart = () => read(join(cwd, 'cart.txt'));
+    expect(cart()).toBe('write cart.txt\n');
+    const back = (dryRun: boolean) =>
+      call('sdkControl', {
+        id,
+        method: 'rewindFiles',
+        args: [sent.ok ? sent.uuid : '', { dryRun }],
+      });
+    expect(await back(true)).toMatchObject({
+      ok: true,
+      value: { canRewind: true, filesChanged: [join(cwd, 'cart.txt')] },
+    });
+    expect(cart()).toBe('write cart.txt\n');
+    expect(await back(false)).toMatchObject({ ok: true, value: { canRewind: true } });
+    expect(cart()).toBe('two plums\n');
+    v.conn.close();
+  });
+
   test('one that fails takes neither the daemon nor a terminal with it', async () => {
     const steady = await call('create', { cwd: folder('sdk-steady'), title: 'Steady' });
     await reportedId(steady);
