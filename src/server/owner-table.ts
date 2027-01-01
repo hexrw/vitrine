@@ -310,6 +310,7 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     ['POST', '/api/sessions/:id/long/charter'],
     ['POST', '/api/sessions/:id/long/lessons'],
     ['POST', '/api/sessions/:id/long/lessons/:lesson'],
+    ['POST', '/api/sessions/:id/long/undo'],
     ['POST', '/api/sessions/:id/long/next'],
     ['POST', '/api/sessions/:id/long/next/:item'],
     ['POST', '/api/sessions/:id/long/pause'],

@@ -1,6 +1,6 @@
 // Long-living sessions (docs/long-living.md): the limits, words and order of a session's lasting
 // memory, as one rule for the store (src/core/long/), the hooks, the command and the page.
-import type { LongCharterPart, LongLesson } from './types.ts';
+import type { LongCharterPart, LongLesson, LongSharedLesson } from './types.ts';
 
 /** The charter as the session gets it, in characters. A longer one is refused, never cut. */
 export const CHARTER_MAX = 4000;
@@ -12,6 +12,11 @@ export const LESSONS_MAX = 60;
 export const LESSON_LINE_MAX = 240;
 /** Proposals for the charter waiting at once. */
 export const PROPOSALS_MAX = 10;
+/** Of what the project's other long-living sessions shared, this much comes back at a start. */
+export const SHARED_MAX = 8;
+export const SHARED_CHARS = 1200;
+/** Lessons one session proposes to share at once. */
+export const SHARE_PROPOSALS_MAX = 5;
 /** Seen this often, a lesson is a hard rule: loaded before the others. */
 export const HARD_FROM = 2;
 /** A lesson whose moment did not come for this long is no longer loaded. */
@@ -90,6 +95,10 @@ export function byUse(a: LessonFacts, b: LessonFacts): number {
   );
 }
 
+/** A shared lesson's short name, where `l4` would be one of the reader's own. */
+export const sharedRef = (id: string): string => `p${id.slice(-6)}`;
+export const SHARED_REF = /^p[0-9a-f]{6}$/i;
+
 /** "28 Dec", in the time of the computer that says it. */
 export const dayOf = (at: number): string =>
   new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
@@ -108,4 +117,25 @@ export function lessonLine(
   ]
     .filter(Boolean)
     .join(' ');
+}
+
+/**
+ * Another session's lesson as one that gets it reads it, with what shows it and how it fared:
+ * `- p1a2b3c ×3 [before a deploy] Rule. (28 Dec: what happened) {from “Shop tests”; shown by 1a2b3c4d; confirmed 2×}`.
+ * What a session said against it is the owner's to read: here it is a number.
+ */
+export function sharedLine(
+  lesson: Pick<
+    LongSharedLesson,
+    'ref' | 'rule' | 'happened' | 'when' | 'count' | 'createdAt' | 'proof' | 'from'
+  > &
+    Pick<LongSharedLesson, 'confirmed' | 'contradicted'>,
+): string {
+  const marks = [
+    `from “${lesson.from}”`,
+    lesson.proof[0] ? `shown by ${lesson.proof[0]}` : 'the owner’s own',
+    lesson.confirmed > 0 ? `confirmed ${lesson.confirmed}×` : null,
+    lesson.contradicted > 0 ? `did not hold ${lesson.contradicted}×` : null,
+  ];
+  return `${lessonLine(lesson)} {${marks.filter(Boolean).join('; ')}}`;
 }

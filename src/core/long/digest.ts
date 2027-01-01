@@ -18,6 +18,7 @@ import { noteSuggested, playbookOf } from './lessons.ts';
 import { LongError, type MemoryRow } from './memory.ts';
 import { openItems } from './queue.ts';
 import { scoreOf } from './score.ts';
+import { returnsOf } from './share.ts';
 
 const MINUTE = 60_000;
 /** How many are kept with the memory for its page. */
@@ -112,19 +113,15 @@ export function digestOf(
   ].filter((part) => part !== null);
   const idle = of('idle').reduce((sum, e) => sum + (Number(eventData(e).ms) || 0), 0);
   const left = open.length > 0 ? `${s(open.length, 'step')} left` : 'no step left';
-  const line = (l: LongLesson) => `${l.ref} ${quoted(l.rule)}`;
+  const back = backLine(db, lessons, from);
   return {
     title: `${title}, since ${dayOf(from)} ${clock(from)}`,
     body: [
       `Done: ${did.length > 0 ? did.join(', ') : 'nothing that was recorded'}; ${left}.`,
       ...done.slice(0, 5).map((i) => `- n${i.n} ${i.text}`),
       ...(done.length > 5 ? [`- and ${done.length - 5} more`] : []),
-      learned.length + again.length > 0
-        ? `Learned: ${[
-            ...learned.map(line),
-            ...again.map((l) => `${l.ref} seen again (×${l.count})`),
-          ].join('; ')}.`
-        : 'Learned: nothing new.',
+      learnedLine(learned, again),
+      ...(back ? [back] : []),
       ...(suggest.length > 0
         ? [
             `Seen ${SUGGEST_FROM} times or more: ${suggest.map((l) => l.ref).join(', ')}. You can suggest it for every session, below or on its page.`,
@@ -133,6 +130,67 @@ export function digestOf(
       ...(stuck.length > 0 ? [`Stuck: ${stuck.join('; ')}.`] : []),
       `Spent: $${spentUsd.toFixed(2)} in turns it started by itself${idle >= MINUTE ? `; ${lasted(idle)} idle with a step left` : ''}.`,
       `This week against last: ${scoreLine(scoreOf(db, memory, now))}`,
+    ].join('\n'),
+    learned: learned.map((l) => l.id),
+    suggest: suggest.map((l) => l.id),
+  };
+}
+
+const learnedLine = (learned: readonly LongLesson[], again: readonly LongLesson[]): string =>
+  learned.length + again.length > 0
+    ? `Learned: ${[
+        ...learned.map((l) => `${l.ref} ${quoted(l.rule)}`),
+        ...again.map((l) => `${l.ref} seen again (×${l.count})`),
+      ].join('; ')}.`
+    : 'Learned: nothing new.';
+
+/** What the sessions that got its shared lessons said of them since. */
+function backLine(db: Db, lessons: readonly LongLesson[], from: number): string | null {
+  const back = returnsOf(
+    db,
+    lessons.filter((l) => l.sharing === 'shared').map((l) => l.id),
+    from,
+  );
+  const said = lessons.flatMap((l) =>
+    (back.get(l.id) ?? []).map((r) => {
+      const who = quoted(r.from ?? 'a removed session');
+      return r.change === 'confirmed'
+        ? `${l.ref} showed itself in ${who} too`
+        : `${l.ref} does not hold in ${who}: ${r.why ?? ''}`;
+    }),
+  );
+  return said.length > 0 ? `From the sessions you shared with: ${said.join('; ')}.` : null;
+}
+
+/**
+ * The same for a routine whose runs share a memory. Each run tells its own end, so this one comes only
+ * when a lesson was learned, seen again or answered: what there is to take back.
+ */
+export function routineDigestOf(
+  db: Db,
+  memory: MemoryRow,
+  { title, from, now = Date.now() }: { title: string; from: number; now?: number },
+): Digest | null {
+  const lessons = playbookOf(db, memory.id, { now }).lessons.filter((l) => l.state === 'kept');
+  const learned = lessons.filter((l) => l.by === 'session' && l.createdAt >= from);
+  const again = lessons.filter((l) => l.count > 1 && l.seenAt >= from && !learned.includes(l));
+  const back = backLine(db, lessons, from);
+  if (learned.length + again.length === 0 && !back) return null;
+  const r = t.routineRuns;
+  const runs = db
+    .select({ outcome: r.outcome })
+    .from(r)
+    .where(and(eq(r.routineId, memory.routineId ?? ''), gte(r.startedAt, from)))
+    .all();
+  const failed = runs.filter((run) => run.outcome === 'failed').length;
+  const suggest = lessons.filter((l) => offers(l) && l.seenAt >= from);
+  return {
+    title: `${title}, since ${dayOf(from)} ${clock(from)}`,
+    body: [
+      `The routine ran ${s(runs.length, 'time')}${failed > 0 ? `, ${failed} of them failed` : ''}.`,
+      learnedLine(learned, again),
+      ...(back ? [back] : []),
+      'Every run gets these. Take one back below, or on the routine’s page.',
     ].join('\n'),
     learned: learned.map((l) => l.id),
     suggest: suggest.map((l) => l.id),

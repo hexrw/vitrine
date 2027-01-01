@@ -5,6 +5,8 @@ export const loadMarkdown = () => import('@/features/session/insights/markdown')
 export const loadDiffViewer = () => import('@/features/session/insights/diff-viewer');
 /** A long-living session's Memory block, for a session that has one. */
 export const loadLongBlock = () => import('@/features/session/long-block');
+/** What the runs of a routine share, for one that keeps a memory. */
+export const loadRoutineMemory = () => import('@/features/routines/routine-memory');
 export const loadArrange = () => import('@/features/session/arrange');
 export const loadSpendChart = () => import('@/features/usage/spend-chart');
 export const loadNewSessionDialog = () => import('@/features/terminal/new-session-dialog');

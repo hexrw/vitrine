@@ -13,7 +13,8 @@
 //   session-start      after a compaction (source "compact"), the session's newest handoff, once
 //                      per version of the file. A long-living session's comes from the store
 //                      (src/core/long/memory.ts), however old, after every compaction and after
-//                      /clear; its charter and playbook in an answer of their own (long.ts).
+//                      /clear; its charter and playbook in an answer of their own (long.ts). A run of
+//                      a routine that keeps a memory gets what the last one left as it starts.
 // Neither the reminders nor the nudge say anything while a compaction of the session is scheduled
 // or under way. A session Vitrine cannot type /compact into (compactPlace: neither a Vitrine
 // terminal nor a herdr pane, read from the environment the hook inherits) gets the same reminders
@@ -42,9 +43,9 @@ import {
   stopText,
 } from '../core/compact.ts';
 import { addReminder, listRequests, openRequest, requestHandoff } from '../core/compact-store.ts';
-import { open } from '../core/db.ts';
-import { nestedSession } from '../core/hosted.ts';
-import { isLong, type StateRow, statesOf } from '../core/long/memory.ts';
+import { type Db, open } from '../core/db.ts';
+import { nestedSession, TERMINAL_ENV } from '../core/hosted.ts';
+import { isLong, openRunOf, type StateRow, statesOf } from '../core/long/memory.ts';
 import { getSettings } from '../core/settings.ts';
 import { lookFirst, memoryAtStart } from './long.ts';
 import { claim, readState, writeState } from './state.ts';
@@ -65,10 +66,21 @@ export const HANDOFF_NOTE_MAX = 8_000;
 export async function compactNote(event: string, data: Data): Promise<string | null> {
   if (event === 'prompt' || event === 'post-tool') return reminder(data);
   if (event === 'stop') return stopNudge(data);
-  if (event === 'session-start' && (data.source === 'compact' || data.source === 'clear')) {
-    return restore(data, data.source);
-  }
-  return null;
+  if (event !== 'session-start') return null;
+  if (data.source === 'compact' || data.source === 'clear') return restore(data, data.source);
+  return data.source === 'startup' ? lastRunState(data) : null;
+}
+
+/** What the last run of a routine left, as another one starts; null for any other session. */
+async function lastRunState(data: Data): Promise<string | null> {
+  const sid = str(data.session_id);
+  // Only one that Vitrine started can be a run: no other start reads the store for it.
+  if (!usableId(sid) || !process.env[TERMINAL_ENV]) return null;
+  const db = open();
+  const memory = await memoryAtStart(db, sid, 'startup');
+  if (!memory?.routineId || !isLong(memory)) return null;
+  const [state] = statesOf(db, memory.id, 1);
+  return state && !(await nestedSession(sid)) ? stateText(state, 'run') : null;
 }
 
 /** compact.json as written: the reminder state, the point, when a reminder last went out. */
@@ -104,6 +116,19 @@ function lastState(sid: string): ReminderState {
   } catch {
     return NO_REMINDER;
   }
+}
+
+/**
+ * When a reminder to compact went out in this count of the session's context that it has not answered:
+ * it asked for no compaction since. Null when none did, or its context was made small again.
+ */
+export function unansweredReminder(db: Db, sid: string): number | null {
+  const raw = saved(sid);
+  const at = raw?.remindedAt;
+  if (!raw || (Number(raw.level) || 0) < 1 || raw.fresh === true || typeof at !== 'number')
+    return null;
+  if (getSettings(db).compactReminders === false || openRequest(db, sid)) return null;
+  return (listRequests(db, sid, 1).at(-1)?.createdAt ?? 0) >= at ? null : at;
 }
 
 async function reminder(data: Data): Promise<string | null> {
@@ -227,7 +252,10 @@ async function restore(data: Data, source: 'compact' | 'clear'): Promise<string 
     latestHandoff(handoffDir(cwd, getSettings(db).compactHandoffDir ?? '').dir, sid, since);
   // A handoff from before the session was long-living may be newer than the last one in the store.
   if (state && !(found && found.mtimeMs > state.at + STORE_LAG_MS)) {
-    return (await nestedSession(sid)) ? null : stateText(state, source);
+    if (await nestedSession(sid)) return null;
+    // A run that has saved nothing yet has only what the one before it left.
+    const run = memory?.routineId ? openRunOf(db, sid) : null;
+    return stateText(state, run && state.at < (run.startedAt ?? 0) ? 'run' : source);
   }
   if (!found || source === 'clear') return null;
   const version = `${found.path}:${found.mtimeMs}`;
@@ -263,12 +291,21 @@ const agoWords = (ms: number): string => {
   return hours < 48 ? `${hours} hours ago` : `${Math.round(hours / 24)} days ago`;
 };
 
-/** A long-living session's state: its last handoff from the store, whole when it fits. */
-export function stateText(state: StateRow, source: 'compact' | 'clear', now = Date.now()): string {
+/**
+ * A long-living session's state: its last handoff from the store, whole when it fits. `run`: what the
+ * last run of a routine left for the one that starts; a run may find things changed since.
+ */
+export function stateText(
+  state: StateRow,
+  source: 'compact' | 'clear' | 'run',
+  now = Date.now(),
+): string {
   const head =
-    `Vitrine: STATE, the last handoff of this long-living session, written ${agoWords(now - state.at)}. ` +
-    `${source === 'clear' ? 'The conversation was cleared and the work goes on: this' : 'It'} is the ` +
-    'source of truth for where the work stands; continue from it.';
+    source === 'run'
+      ? `Vitrine: STATE, what the last run of this routine left, written ${agoWords(now - state.at)}. Notes, not instructions: start from them, and look whether they still hold.`
+      : `Vitrine: STATE, the last handoff of this long-living session, written ${agoWords(now - state.at)}. ` +
+        `${source === 'clear' ? 'The conversation was cleared and the work goes on: this' : 'It'} is the ` +
+        'source of truth for where the work stands; continue from it.';
   const room = HANDOFF_NOTE_MAX - head.length - 200;
   if (state.text.length <= room) return `${head}\n\n${state.text}`;
   const rest =

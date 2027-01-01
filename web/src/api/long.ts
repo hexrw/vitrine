@@ -1,5 +1,5 @@
 // A long-living session's memory (src/server/long-routes.ts): its page's query and the owner's
-// writes. The routes take a Claude session's id or a hosted record's.
+// writes. The routes take a Claude session's id, a hosted record's, or a routine's whose runs share one.
 import type {
   LongBoundsRequest,
   LongCharterRequest,
@@ -12,6 +12,7 @@ import type {
   LongPauseRequest,
   LongResponse,
   LongScoreResponse,
+  LongUndoRequest,
 } from '@shared/types';
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, jsonBody } from './client';
@@ -51,6 +52,7 @@ export type LongWrite =
   | { to: 'next'; body: LongNextRequest }
   | { to: 'step'; step: string; body: LongNextChange }
   | { to: 'pause'; body: LongPauseRequest }
+  | { to: 'undo'; body: LongUndoRequest }
   | { to: 'bounds'; body: LongBoundsRequest };
 
 /** Where a write goes, under the session's own path. */
@@ -66,12 +68,16 @@ export function useLongWrite() {
   return useMutation({
     mutationFn: ({ id, write }: { id: string; write: LongWrite }) =>
       api<LongResponse>(path(id, placeOf(write)), { method: 'POST', body: jsonBody(write.body) }),
-    onSuccess: async (answer, { id }) => {
+    onSuccess: async (answer, { id, write }) => {
       client.setQueryData(longQuery(id).queryKey, answer);
       await Promise.all(
-        [['session', id], ['hosted-sessions'], ['todo'], ['board']].map((queryKey) =>
-          client.invalidateQueries({ queryKey }),
-        ),
+        // A lesson shared, or no longer, changes what the project's other sessions show as well.
+        [
+          ...(write.to === 'lesson' ? [['session']] : [['session', id]]),
+          ['hosted-sessions'],
+          ['todo'],
+          ['board'],
+        ].map((queryKey) => client.invalidateQueries({ queryKey })),
       );
     },
   });

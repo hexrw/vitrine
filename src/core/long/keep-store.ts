@@ -210,6 +210,8 @@ export type EventKind =
   | 'nudge'
   | 'check-in'
   | 'last-word'
+  /** It was asked for its handoff, since its context is full. */
+  | 'hand-off'
   | 'compact'
   | 'failure'
   | 'fixed'

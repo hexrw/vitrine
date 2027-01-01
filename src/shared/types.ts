@@ -3919,7 +3919,8 @@ export interface TodoItem {
  * Something Vitrine does by itself that waits for the owner. proposed: a routine a session
  * proposed; paused: a routine that paused itself; missed: a routine's time that passed while
  * nothing ran; wake-held and carry-on: a session's wake-up, or its carrying on after a sleep of
- * the machine, that was held back; charter: a change a long-living session proposed for its charter.
+ * the machine, that was held back; charter: a change a long-living session proposed for its charter;
+ * lesson: one of its lessons that could be shared with the project's other long-living sessions.
  */
 export type TodoAutomationKind =
   | 'proposed'
@@ -3927,7 +3928,8 @@ export type TodoAutomationKind =
   | 'missed'
   | 'wake-held'
   | 'carry-on'
-  | 'charter';
+  | 'charter'
+  | 'lesson';
 
 export interface TodoAutomation {
   /** Its own in the list, the same from one answer to the next. */
@@ -3946,6 +3948,9 @@ export interface TodoAutomation {
   sessionId?: string;
   /** charter: the proposed text's id (LongText). */
   textId?: string;
+  /** lesson: its id, and whose memory it is in: a session's id, or a routine's. */
+  lessonId?: string;
+  memoryOf?: string;
 }
 
 /**
@@ -10248,6 +10253,8 @@ export interface RoutineView {
   until?: number | null;
   maxRuns?: number | null;
   ran?: number;
+  /** Its runs share a memory, read at /api/sessions/<its id>/long. Absent from older servers. */
+  long?: boolean;
   /** When it reached that end, and by which of the two; null while it has not. */
   finishedAt?: number | null;
   finishedWhy?: 'until' | 'runs' | null;
@@ -10336,6 +10343,8 @@ export interface RoutineCreate {
   /** Its end, epoch ms and a number of runs; null for none. */
   until?: number | null;
   maxRuns?: number | null;
+  /** For start: each run gets what the earlier ones learned and left, and adds to it. */
+  long?: boolean;
 }
 
 /** PATCH /api/routines/:id (the page only): any of the fields. */
@@ -13270,11 +13279,55 @@ export interface LongLesson {
   helped?: LongHelped;
   /** Its owner filed it among the improvements, for every session. */
   suggested?: boolean;
+  /**
+   * shared: the project's other long-living sessions get it at their start; proposed: that waits for
+   * the owner. Older servers do not send it.
+   */
+  sharing?: LongSharing;
+  /** Why the session, or Vitrine, would share it; while it is proposed. */
+  shareWhy?: string | null;
+  /** What came back from the sessions that got it, newest first. Older servers do not send it. */
+  back?: LongReturn[];
   /** When what it is about was last seen. */
   seenAt: number;
   createdAt: number;
   updatedAt: number;
   versions: number;
+}
+
+export type LongSharing = 'none' | 'proposed' | 'shared';
+
+/** What a session that got a shared lesson said of it. */
+export interface LongReturn {
+  change: 'confirmed' | 'contradicted';
+  /** The session's title, or the routine's whose run it was; null: it was removed since. */
+  from: string | null;
+  /** What it saw, when it says the lesson does not hold there. Untrusted: a session wrote it. */
+  why: string | null;
+  at: number;
+}
+
+/** A lesson of another memory of the project, as the one that gets it sees it. */
+export interface LongSharedLesson {
+  id: string;
+  /** Its short name in every session but its own: p1a2b3c. */
+  ref: string;
+  rule: string;
+  happened: string;
+  when: string | null;
+  proof: string[];
+  count: number;
+  createdAt: number;
+  /** Whose it is: a session's title, or a routine's name. */
+  from: string;
+  /** The session's or the routine's id, as the lesson's own routes take it. */
+  owner: string | null;
+  confirmed: number;
+  contradicted: number;
+  /** What this one said of it last; one it contradicted no longer comes back to it. */
+  said: LongReturn['change'] | null;
+  /** It comes back at its start. */
+  loaded: boolean;
 }
 
 /**
@@ -13301,7 +13354,14 @@ export interface LongLessonVersion {
     | 'dropped'
     | 'kept'
     | 'merged'
-    | 'suggested';
+    | 'suggested'
+    | 'share-proposed'
+    | 'share-declined'
+    | 'shared'
+    | 'unshared'
+    | 'confirmed'
+    | 'contradicted'
+    | 'undone';
   rule: string;
   happened: string;
   when: string | null;
@@ -13345,6 +13405,20 @@ export interface LongMemory {
   lookedAt?: number | null;
   /** Its last daily digests, newest first. Older servers do not send them. */
   digests?: LongDigest[];
+  /** What the project's other long-living sessions shared, in the order it comes back. Older servers do not send it. */
+  shared?: LongSharedLesson[];
+  /** Whether it belongs to a project a lesson can be shared with. */
+  project?: boolean;
+  /** Its newest change that no owner made, which Undo takes back. Older servers do not send it. */
+  last?: LongLastChange | null;
+}
+
+/** A change a session made of its memory, in words for its owner. */
+export interface LongLastChange {
+  what: 'state' | LongLessonVersion['change'];
+  /** The lesson's name and rule; null for a handoff. */
+  lesson: { ref: string; rule: string } | null;
+  at: number;
 }
 
 /** One daily digest of a long-living session: what it covers, and the lessons it named, by id. */
@@ -13475,8 +13549,16 @@ export type LongLessonChange =
   | { act: 'pin' | 'unpin' | 'keep' }
   /** Files it among the improvements, for every session; 409 when it was, or they are off. */
   | { act: 'suggest' }
+  /** The project's other long-living sessions get it; unshare: no longer, or a proposal turned down. */
+  | { act: 'share' | 'unshare' }
   /** Of one the session wrote it is Undo: what the owner took back is recorded, and stays out. */
   | { act: 'drop'; why?: string };
+
+/** POST /api/sessions/:id/long/undo: takes back its newest change no owner made (LongMemory.last). */
+export interface LongUndoRequest {
+  /** When that change was made, as the page shows it; 409 when another came since. */
+  at: number;
+}
 
 /** GET /api/sessions/:id/long/lessons/:lesson: its versions, newest first. */
 export interface LongLessonVersionsResponse {

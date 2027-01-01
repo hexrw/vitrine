@@ -233,6 +233,9 @@ export const ROUTINE_DIALOG = {
   endAbout: 'After its last day or its last run it is finished, and you are told once.',
   sessionMode: 'Session',
   sessionModes: { fresh: 'A fresh session each run', continued: 'One continued session' },
+  memory: 'Keep a memory between runs',
+  memoryAbout:
+    'Each run starts with what the earlier ones learned and where the last one left off, and adds to it as it ends. You see it on the routine’s page and can undo the last change.',
   keepRuns: 'Keep the last runs’ sessions',
   keepAbout:
     'Older ones are archived, never removed. One you took over, pinned or left a question in stays.',
@@ -317,6 +320,8 @@ export const ROUTINE_DETAIL = {
   missed: 'A missed time',
   notify: 'Notify me',
   limits: 'Limits',
+  memory: 'Memory',
+  memoryOn: 'Kept between its runs',
   /** "60 min, $5, 24 runs a day". */
   startLimits: (minutes: number, spend: string, runs: number) =>
     `${minutes} min, ${spend}, ${runs} runs a day`,

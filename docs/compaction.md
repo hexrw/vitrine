@@ -56,6 +56,8 @@ The Compaction group (`src/shared/settings-registry.ts`), on the Settings page a
 - Only a session Vitrine can type `/compact` into gets that text: one in a Vitrine terminal (`$VITRINE_TERMINAL`, running this session) or a herdr pane (`$HERDR_PANE_ID`, with herdr on PATH). The hook reads where it runs from the environment it inherits from the session, with `compactPlace` (`src/core/compact.ts`), the function `vitrine compact` decides with: one read of the store at most, no network call. Any other session (plain `claude` in a terminal of the person's own) gets, at the same thresholds and levels, a note of the same opening that says why Vitrine cannot type into it and asks it to save its handoff with `vitrine compact --save-only` (the here-document the skill shows) once the task at hand is done (at once when near), then give the person the handoff's path and ask them to run `/compact <focus>` themselves, the path the `vitrine-compact` skill gives for "cannot type into this session". Its end-of-turn nudge is in the same form, and a handoff of the session saved since the reminder answers it as a request would.
 - It never fails or blocks a prompt or a tool call: an error is logged (`<data>/hooks/errors.log`) and the hook's own answer goes out as before.
 
+A long-living session that answers none of them is compacted by Vitrine's clock, and before Claude Code compacts one by itself a PreCompact hook says what the summary must keep: [long-living.md](long-living.md#when-its-context-fills-up).
+
 ## The command
 
 `vitrine compact path` prints the file the session's handoff goes to and makes the folder. `vitrine compact "<one-line focus>" [--continue]`, the form the skill shows:

@@ -29,11 +29,15 @@ import {
   makeLong,
   memoryOf,
   memoryOfHosted,
+  routineMemory,
   setMode,
   setText,
 } from '../core/long/memory.ts';
 import { addItem, closeItem, editItem, findItem, moveItem } from '../core/long/queue.ts';
 import { scoreOf } from '../core/long/score.ts';
+import { shareLesson, unshareLesson } from '../core/long/share.ts';
+import { undoLast } from '../core/long/undo.ts';
+import { getRoutine, ROUTINE_ID } from '../core/routines.ts';
 import { getSession } from '../core/store.ts';
 import { guardInstalled, installGuard } from '../hooks/guard-install.ts';
 import { CHARTER_PARTS } from '../shared/long.ts';
@@ -81,7 +85,12 @@ interface Whose {
   sessionId: string | null;
   hostedId: string | null;
   title: string;
+  /** What the runs of this routine share, in place of a session's. */
+  routineId?: string;
 }
+
+/** What only a session has: a mode of its own, a charter, steps and a budget. */
+const SESSION_ONLY = 'That is a session’s. A routine has its prompt and its times instead.';
 
 /** Whether a session has a lasting memory, and whether it is in use: what its page asks before it reads it. */
 export function longModeOf(
@@ -100,8 +109,16 @@ export function longRoutes(
     spend = (sessionId) => sessionSpendUsd(db, sessionId),
   }: { notify: (sessions?: string[]) => void; spend?: (sessionId: string) => number },
 ): void {
-  /** A Claude session's id, or a hosted record's before Claude has started in it. */
+  /**
+   * A Claude session's id, a hosted record's before Claude has started in it, or a routine's, whose
+   * runs share a memory: its playbook and states are read and changed as a session's are.
+   */
   const whose = (id: string): Whose => {
+    if (ROUTINE_ID.test(id)) {
+      const routine = getRoutine(db, id);
+      if (!routine || routine.state === 'deleted') throw new LongError(`no routine ${id}`, 404);
+      return { sessionId: null, hostedId: null, title: routine.name, routineId: id };
+    }
     const hosted = getHosted(db, id);
     const sessionId = hosted ? hosted.claudeSessionId : id;
     const card = sessionId ? getSession(db, sessionId) : null;
@@ -112,18 +129,32 @@ export function longRoutes(
       title: hosted?.title ?? card?.name ?? 'A session',
     };
   };
-  const memoryFor = ({ sessionId, hostedId }: Whose): MemoryRow | null =>
-    (sessionId ? memoryOf(db, sessionId) : null) ??
-    (hostedId && !sessionId ? memoryOfHosted(db, hostedId) : null);
+  const sessionOf = (id: string): Whose => {
+    const who = whose(id);
+    if (who.routineId) throw new LongError(SESSION_ONLY, 409);
+    return who;
+  };
+  const memoryFor = ({ sessionId, hostedId, routineId }: Whose): MemoryRow | null =>
+    routineId
+      ? routineMemory(db, routineId)
+      : ((sessionId ? memoryOf(db, sessionId) : null) ??
+        (hostedId && !sessionId ? memoryOfHosted(db, hostedId) : null));
   const known = (who: Whose): MemoryRow => {
     const memory = memoryFor(who);
     if (!memory)
-      throw new LongError('This session never was long-living, so it has no memory.', 404);
+      throw new LongError(
+        who.routineId
+          ? 'No run of this routine has kept anything yet.'
+          : 'This session never was long-living, so it has no memory.',
+        404,
+      );
     return memory;
   };
   const answer = (c: Context, who: Whose) => {
     const memory = memoryFor(who);
     if (!memory) return c.json({ memory: null } satisfies LongResponse);
+    // Nothing has a routine go on by itself but its times.
+    if (who.routineId) return c.json({ memory: viewOf(db, memory) } satisfies LongResponse);
     const keeping = keepingOf(db, memory, { spend, guarded: guardInstalled() });
     return c.json({ memory: { ...viewOf(db, memory), keeping } } satisfies LongResponse);
   };
@@ -153,7 +184,7 @@ export function longRoutes(
     `${AT}/mode`,
     saying(async (c) => {
       const body = await bodyOf(c);
-      const who = whose(id(c));
+      const who = sessionOf(id(c));
       if (body.mode === 'normal') {
         const memory = memoryFor(who);
         if (memory) setMode(db, memory, 'normal');
@@ -175,7 +206,7 @@ export function longRoutes(
     `${AT}/next`,
     saying(async (c) => {
       const body = await bodyOf(c);
-      const who = whose(id(c));
+      const who = sessionOf(id(c));
       addItem(db, known(who), { text: str(body.text), top: body.top === true }, 'owner');
       return changed(c, who);
     }),
@@ -185,7 +216,7 @@ export function longRoutes(
     `${AT}/next/:item`,
     saying(async (c) => {
       const body = await bodyOf(c);
-      const who = whose(id(c));
+      const who = sessionOf(id(c));
       const row = findItem(db, known(who), c.req.param('item') ?? '');
       switch (body.act) {
         case 'done':
@@ -216,7 +247,7 @@ export function longRoutes(
     saying(async (c) => {
       const body = await bodyOf(c);
       if (typeof body.paused !== 'boolean') throw new LongError('paused: true or false');
-      const who = whose(id(c));
+      const who = sessionOf(id(c));
       const memory = known(who);
       if (memory.mode !== 'long') throw new LongError('It is a short-living session.', 409);
       setPaused(db, memory.id, body.paused);
@@ -229,7 +260,7 @@ export function longRoutes(
     saying(async (c) => {
       if (callerOf(c).kind !== 'local') return c.json({ error: BOUNDS_AT_COMPUTER }, 403);
       const body = await bodyOf(c);
-      const who = whose(id(c));
+      const who = sessionOf(id(c));
       const given: Partial<LongOptions> = {};
       if (body.dayUsd !== undefined) {
         if (body.dayUsd !== null && typeof body.dayUsd !== 'number')
@@ -260,7 +291,7 @@ export function longRoutes(
     `${AT}/charter`,
     saying(async (c) => {
       const body = await bodyOf(c);
-      const who = whose(id(c));
+      const who = sessionOf(id(c));
       const memory = known(who);
       if (body.act === 'set') {
         const part = CHARTER_PARTS.find((p): p is LongCharterPart => p === body.part);
@@ -318,9 +349,27 @@ export function longRoutes(
         case 'suggest':
           suggestLesson(db, memory, row.id);
           break;
+        case 'share':
+          shareLesson(db, memory, row);
+          break;
+        case 'unshare':
+          unshareLesson(db, row);
+          break;
         default:
-          throw new LongError('act: edit, pin, unpin, keep, suggest or drop');
+          throw new LongError('act: edit, pin, unpin, keep, suggest, share, unshare or drop');
       }
+      return changed(c, who);
+    }),
+  );
+
+  // The newest change no owner made; `at` is the one they saw.
+  app.post(
+    `${AT}/undo`,
+    saying(async (c) => {
+      const body = await bodyOf(c);
+      if (typeof body.at !== 'number') throw new LongError('at: when the change was made');
+      const who = whose(id(c));
+      undoLast(db, known(who).id, body.at);
       return changed(c, who);
     }),
   );
@@ -328,7 +377,7 @@ export function longRoutes(
   app.get(
     `${AT}/score`,
     saying((c) => {
-      const memory = memoryFor(whose(id(c)));
+      const memory = memoryFor(sessionOf(id(c)));
       const score = memory ? scoreOf(db, memory) : null;
       return c.json({ score } satisfies LongScoreResponse);
     }),

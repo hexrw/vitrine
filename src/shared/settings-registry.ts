@@ -1114,7 +1114,7 @@ const DEFINITIONS: {
     type: 'text',
     label: 'Daily digest at',
     description:
-      'When the Inbox gets one line for each long-living session that worked: what it did, what it learned, where it is stuck, what it spent. Empty: none.',
+      'When the Inbox gets one line for each long-living session that worked: what it did, what it learned, where it is stuck, what it spent. Also for each routine whose runs learned something. Empty: none.',
     default: '08:00',
     maxLength: 5,
     hint: 'a time of the day, such as 08:00',

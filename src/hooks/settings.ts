@@ -50,6 +50,7 @@ export type HookArg =
   | 'prompt'
   | 'post-tool'
   | 'post-tool-failure'
+  | 'pre-compact'
   | 'stop'
   | 'pre-tool'
   | 'session-end';
@@ -67,6 +68,9 @@ export const HOOKS: readonly HookSpec[] = [
   },
   // Improvements: the same command failing three times (src/hooks/improve.ts).
   { event: 'PostToolUseFailure', matcher: 'Bash', arg: 'post-tool-failure' },
+  // Before Claude Code compacts a long-living session by itself: what its summary must keep
+  // (beforeCompact in src/hooks/long.ts). Not before a /compact somebody asked for.
+  { event: 'PreCompact', matcher: 'auto', arg: 'pre-compact' },
   // Self-compaction: the end of a turn, after a reminder that went unanswered (docs/compaction.md).
   { event: 'Stop', matcher: null, arg: 'stop' },
 ];
@@ -231,7 +235,7 @@ const TIMEOUT = 10;
 /** True for a command Vitrine installed: `<path>/vitrine hook <event>`. */
 export const isVitrineCommand = (command: unknown): boolean =>
   typeof command === 'string' &&
-  /(^|[/\s'"])vitrine['"]? hook (session-start|long-start|prompt|post-tool-failure|post-tool|stop|pre-tool|session-end)\b/.test(
+  /(^|[/\s'"])vitrine['"]? hook (session-start|long-start|prompt|post-tool-failure|post-tool|pre-compact|stop|pre-tool|session-end)\b/.test(
     command,
   );
 

@@ -11,6 +11,8 @@ import { type Db, open } from '../src/core/db.ts';
 import { createHosted, getHosted, type HostedRow, toHosted } from '../src/core/hosted.ts';
 import { actsOf, listInbox } from '../src/core/inbox.ts';
 import { setLimitSwitch } from '../src/core/limit-wake.ts';
+import { addLesson } from '../src/core/long/lessons.ts';
+import { keepState, routineMemory } from '../src/core/long/memory.ts';
 import { checkData, checkProblem, checkTail } from '../src/core/routine-check.ts';
 import { checkOf, optionsWith } from '../src/core/routine-options.ts';
 import {
@@ -20,6 +22,7 @@ import {
   editRoutine,
   getRoutine,
   listRoutines,
+  MEMORY_RULE,
   type NewRoutine,
   nextTimes,
   noteRunData,
@@ -40,6 +43,7 @@ import * as schema from '../src/core/schema.ts';
 import { setSettings } from '../src/core/settings.ts';
 import { ensureSession } from '../src/core/store.ts';
 import type { CreateParams } from '../src/daemon/protocol.ts';
+import { LongKeeper } from '../src/server/long/keeper.ts';
 import { routineRoutes } from '../src/server/routine-routes.ts';
 import { Scheduler, type SchedulerDaemon } from '../src/server/scheduler.ts';
 import { checkVerdict } from '../src/shared/routine-check.ts';
@@ -732,5 +736,55 @@ describe('who may set a check', () => {
       T0,
     );
     expect(acceptProposal(db, r.id, T0)).toMatchObject({ routine: { state: 'active' } });
+  });
+});
+
+describe('a memory between its runs', () => {
+  const runs = async (over: Partial<NewRoutine>) => {
+    const r = createRoutine(db, daily({ check: null, ...over }), T0);
+    const s = scheduler();
+    await until(s, NINE);
+    return { r, s, sid: newest(r.id)?.sessionId ?? '' };
+  };
+
+  test('made as its first run starts, and the run’s to write until it has ended', async () => {
+    const { r, s, sid } = await runs({ long: true });
+    expect(daemon.created[0]?.prompt).toContain(MEMORY_RULE);
+    expect(routineMemory(db, r.id)).toMatchObject({ mode: 'long', sessionId: null });
+    expect(keepState(db, sid, 'Read up to 41.', null, clock.now)).toBe(true);
+    await ends(s);
+    expect(newest(r.id)?.outcome).toBe('done');
+    expect(keepState(db, sid, 'Something else.', null, clock.now)).toBe(false);
+  });
+
+  test('none of it without the switch', async () => {
+    const { r, sid } = await runs({});
+    expect(daemon.created[0]?.prompt).not.toContain(MEMORY_RULE);
+    expect(routineMemory(db, r.id)).toBeNull();
+    expect(keepState(db, sid, 'Read up to 41.', null)).toBe(false);
+  });
+
+  test('what its runs learned comes as one notice a day about the routine', async () => {
+    const { r, s } = await runs({ long: true });
+    const memory = routineMemory(db, r.id);
+    addLesson(
+      db,
+      memory?.id ?? '',
+      { rule: 'Read the newest first', happened: 'an old one was answered', when: null },
+      { by: 'session', proof: ['v1@abcdef'] },
+      clock.now,
+    );
+    const digests = () => listInbox(db).notifications.filter((x) => x.kind === 'long-digest');
+    await ends(s);
+    expect(digests()).toEqual([]);
+    const keeper = new LongKeeper({ db, notify: () => {}, daemon, now: () => clock.now });
+    await keeper.tick(clock.now, true);
+    expect(digests()).toEqual([]);
+    // Eight the next morning.
+    clock.now = NINE + 23 * 60 * MINUTE;
+    await keeper.tick(clock.now, true);
+    expect(digests()).toMatchObject([{ about: { type: 'routine', id: r.id } }]);
+    await keeper.tick(clock.now + MINUTE, true);
+    expect(digests()).toHaveLength(1);
   });
 });

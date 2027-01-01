@@ -48,7 +48,7 @@ import { sweepSkillsTrash } from '../core/skills-manage.ts';
 import { mayStartByItself, type PlanAsk } from '../core/start-gate.ts';
 import { applyVideoRetention } from '../core/storage.ts';
 import { purgeExpiredTrash } from '../core/store.ts';
-import { fileVitrineSuggestions } from '../core/suggestion-signals.ts';
+import { fileVitrineSuggestions, proposeRepeatedLessons } from '../core/suggestion-signals.ts';
 import { ProviderSync } from '../core/sync.ts';
 import { settle } from '../core/system-requests.ts';
 import { TicketSearch } from '../core/ticket-search.ts';
@@ -1081,6 +1081,13 @@ export function serve({
       'suggestions',
       () => {
         if (fileVitrineSuggestions(db, Date.now()).length > 0) hub.notify();
+      },
+    ],
+    // A long-living session's lesson seen a third time: asked whether the project gets it.
+    [
+      'repeated lessons',
+      () => {
+        if (proposeRepeatedLessons(db, Date.now()) > 0) hub.notify();
       },
     ],
     // The improvements' reviewer: one batch when enough suggestions wait and nothing holds it,

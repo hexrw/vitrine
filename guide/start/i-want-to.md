@@ -57,6 +57,8 @@ keywords: [i want to, how do i, how to, index, contents, table of contents, ever
 - forbid a command in every session: [Never run](../chat/commands-never-run.md)
 - have prompts declined while I am away: [When nobody answers](../chat/when-nobody-answers.md)
 - keep one session going for days, with a gold edge: [Long-living sessions](../sessions/long-living-sessions.md)
+- give what one long-living session learned to the others of the project: [Share a lesson](../sessions/long-living-sessions.md#share-a-lesson-with-the-project)
+- have a routine remember what its last run did: [Let the runs remember](../scheduling/routines.md#let-the-runs-remember)
 - see whether it gets better: [Its score](../sessions/long-living-sessions.md#see-whether-it-gets-better)
 - run something every day: [Routines](../scheduling/routines.md)
 - let a session wait and go on at a time: [Wake-ups](../scheduling/wake-ups.md)

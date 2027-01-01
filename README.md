@@ -146,6 +146,7 @@ Hooks in `settings.json`. The command hooks run `~/.local/bin/vitrine hook <name
 | `UserPromptSubmit` | Your answers waiting for the next prompt, the task-type classifier, compaction reminders |
 | `PostToolUse` | On Bash, file edits and MCP tools: reminders to record changes outside version control and how the work was confirmed, an icon, compaction reminders |
 | `PostToolUseFailure` | On Bash: the same command failing again and again ([docs/improvements.md](docs/improvements.md)) |
+| `PreCompact` | Before Claude Code compacts by itself: what the summary of a long-living session, or of a run of a routine that keeps a memory, must keep ([docs/long-living.md](docs/long-living.md#before-claude-code-compacts-by-itself)); nothing for any other session |
 | `Stop` | A compaction reminder that went unanswered ([Compaction and handoffs](guide/sessions/compaction-and-handoffs.md)) |
 | `MessageDisplay` | `http`: the chat view's lines ([docs/chat.md](docs/chat.md)) |
 | `PermissionRequest` | `http`: permission prompts answered from the board ([docs/chat.md](docs/chat.md)) |

@@ -346,6 +346,7 @@ export const DEVICE_WRITES: readonly string[] = [
   'POST /api/sessions/:id/long/charter',
   'POST /api/sessions/:id/long/lessons',
   'POST /api/sessions/:id/long/lessons/:lesson',
+  'POST /api/sessions/:id/long/undo',
   // Its steps and a pause, from wherever the owner is; the bounds only at the computer (the route refuses).
   'POST /api/sessions/:id/long/next',
   'POST /api/sessions/:id/long/next/:item',

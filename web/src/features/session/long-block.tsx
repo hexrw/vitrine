@@ -4,8 +4,15 @@
 // (long-next.tsx). Loaded when a session has a memory.
 
 import { LESSON_LINE_MAX, MOMENT_CHOICES } from '@shared/long';
-import type { LongCharterPart, LongLesson, LongMemory, LongText } from '@shared/types';
+import type {
+  LongCharterPart,
+  LongLesson,
+  LongMemory,
+  LongSharedLesson,
+  LongText,
+} from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { ChevronRight, Download } from 'lucide-react';
 import { type ReactNode, useId, useState } from 'react';
 import { lessonVersionsQuery, longExportUrl, longQuery, useLongWrite } from '@/api/long';
@@ -29,9 +36,16 @@ import { toastFailure } from '@/features/errors/toast-failure';
 import { useNow } from '@/hooks/use-now';
 import { modEnter } from '@/lib/composing';
 import { ago, stamp } from '@/lib/format';
-import { LONG_MEMORY as WORDS } from '@/lib/glossary-long';
+import { LONG_SHARED, LONG_MEMORY as WORDS } from '@/lib/glossary-long';
 import { ROW_MENU } from '@/lib/glossary-menus';
-import { type LessonAction, lessonFacts, lessonMenu } from '@/lib/long';
+import {
+  isRoutineId,
+  type LessonAction,
+  lessonFacts,
+  lessonMenu,
+  returnLine,
+  sharedFacts,
+} from '@/lib/long';
 import { cn } from '@/lib/utils';
 import { LongNext } from './long-next';
 import { LongScoreBlock } from './long-score';
@@ -47,8 +61,8 @@ const TOUCH = 'pointer-coarse:min-h-11';
 type Write = ReturnType<typeof useWrite>;
 export type LongBlockWrite = Write;
 
-/** The block's writes: a refusal is a toast, and what was typed stays. */
-function useWrite(sessionId: string) {
+/** The block's writes: a refusal is a toast, and what was typed stays. `sessionId`: or a routine's. */
+export function useWrite(sessionId: string) {
   const { mutate, isPending } = useLongWrite();
   return {
     busy: isPending,
@@ -127,7 +141,7 @@ export function LongBlock({ sessionId }: { sessionId: string }) {
   );
 }
 
-function Tab({
+export function Tab({
   value,
   count = 0,
   waits = false,
@@ -349,14 +363,17 @@ function SaveCancel({ disabled, onCancel }: { disabled: boolean; onCancel: () =>
 
 const AWAY = (l: LongLesson) => l.state === 'dropped' || l.state === 'merged';
 
-function PlaybookTab({
+/** `sessionId`: whose it is, a session's or a routine's id. `note`: what stands under the list. */
+export function PlaybookTab({
   sessionId,
   memory,
   write,
+  note = WORDS.playbookNote,
 }: {
   sessionId: string;
   memory: LongMemory;
   write: Write;
+  note?: string;
 }) {
   const now = useNow();
   const menu = useRowMenu<LongLesson>((a, b) => a.id === b.id);
@@ -408,6 +425,37 @@ function PlaybookTab({
                 >
                   {lessonFacts(lesson, now)}
                 </p>
+                {(lesson.back ?? []).map((said) => (
+                  <p
+                    key={`${said.at}:${said.from}`}
+                    data-long-return={said.change}
+                    className="break-words text-muted-foreground text-xs"
+                  >
+                    {returnLine(said, now)}
+                  </p>
+                ))}
+                {lesson.state === 'kept' && lesson.sharing === 'proposed' && (
+                  <div data-long-share="" className="grid gap-1 pt-1">
+                    <p className="break-words text-waiting-ink text-xs">
+                      {lesson.shareWhy || LONG_SHARED.proposed}
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {(['share', 'unshare'] as const).map((act) => (
+                        <Button
+                          key={act}
+                          size="sm"
+                          variant={act === 'share' ? 'default' : 'outline'}
+                          disabled={write.busy}
+                          aria-label={`${act === 'share' ? LONG_SHARED.share : LONG_SHARED.notNow}: ${lesson.ref}`}
+                          className={TOUCH}
+                          onClick={() => run(lesson, act)}
+                        >
+                          {act === 'share' ? LONG_SHARED.share : LONG_SHARED.notNow}
+                        </Button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
               <MoreButton
                 name={lesson.ref}
@@ -464,13 +512,66 @@ function PlaybookTab({
         )}
       </div>
       <p className={GROUP_NOTE}>
-        {WORDS.playbookNote} {WORDS.room(memory.playbook.chars, memory.playbook.max)}.
+        {note} {WORDS.room(memory.playbook.chars, memory.playbook.max)}.
         {memory.lookedAt ? ` ${WORDS.looked(ago(memory.lookedAt, now))}` : ''}
       </p>
+      {memory.shared && memory.shared.length > 0 && <SharedLessons lessons={memory.shared} />}
       <RowMenu menu={menu} label={(l) => ROW_MENU.menuFor(l.ref)}>
-        {(l) => <MenuEntries<LessonAction> entries={lessonMenu(l)} run={(act) => run(l, act)} />}
+        {(l) => (
+          <MenuEntries<LessonAction>
+            entries={lessonMenu(l, memory.project === true)}
+            run={(act) => run(l, act)}
+          />
+        )}
       </RowMenu>
     </div>
+  );
+}
+
+/** What the project's other sessions shared: theirs to change, on the page each name leads to. */
+function SharedLessons({ lessons }: { lessons: readonly LongSharedLesson[] }) {
+  return (
+    <section aria-label={LONG_SHARED.title} data-long-shared="" className="min-w-0">
+      <h3 className={GROUP_HEADING}>{LONG_SHARED.title}</h3>
+      <ul className={GROUP}>
+        {lessons.map((lesson) => (
+          <li key={lesson.id} data-long-lesson={lesson.ref} className={ITEM}>
+            <p className={cn(TEXT, !lesson.loaded && 'text-muted-foreground')}>{lesson.rule}</p>
+            {lesson.happened && (
+              <p className="break-words text-muted-foreground text-xs">{lesson.happened}</p>
+            )}
+            <p className="break-words text-muted-foreground text-xs">
+              {sharedFacts(lesson)}
+              {lesson.owner && (
+                <>
+                  {' · '}
+                  {isRoutineId(lesson.owner) ? (
+                    <Link
+                      to="/routines"
+                      search={{ runs: lesson.owner }}
+                      data-touch=""
+                      className="text-link"
+                    >
+                      {LONG_SHARED.openRoutine}
+                    </Link>
+                  ) : (
+                    <Link
+                      to="/s/$id"
+                      params={{ id: lesson.owner }}
+                      data-touch=""
+                      className="text-link"
+                    >
+                      {LONG_SHARED.openSession}
+                    </Link>
+                  )}
+                </>
+              )}
+            </p>
+          </li>
+        ))}
+      </ul>
+      <p className={GROUP_NOTE}>{LONG_SHARED.about}</p>
+    </section>
   );
 }
 
@@ -570,13 +671,13 @@ function Versions({
 
 // ------------------------------------------------------------------ the state
 
-function StateTab({ memory }: { memory: LongMemory }) {
+export function StateTab({ memory, none = WORDS.noState }: { memory: LongMemory; none?: string }) {
   const now = useNow();
   const [newest, ...earlier] = memory.states;
   if (!newest) {
     return (
       <div className={GROUP}>
-        <p className={cn(ITEM, 'text-muted-foreground text-sm')}>{WORDS.noState}</p>
+        <p className={cn(ITEM, 'text-muted-foreground text-sm')}>{none}</p>
       </div>
     );
   }

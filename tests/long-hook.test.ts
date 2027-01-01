@@ -2,7 +2,7 @@
 // compact.ts), called as `vitrine hook` calls them: at each way a conversation starts, with a prompt
 // after the owner changed something, and never over what Claude Code passes on whole.
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { open } from '../src/core/db.ts';
@@ -27,6 +27,7 @@ import { recordSend } from '../src/core/session-sends.ts';
 import { ensureSession } from '../src/core/store.ts';
 import { compactNote } from '../src/hooks/compact.ts';
 import {
+  beforeCompact,
   budgetNote,
   longNews,
   longStart,
@@ -307,5 +308,46 @@ describe('what the clock is told', () => {
     updateRun(db, run?.id ?? '', { limitedAt: 3 });
     expect(budgetNote(db, sid)).toContain('end your turn now');
     expect(budgetNote(db, sid)).toBeNull();
+  });
+});
+
+describe('before Claude Code compacts by itself', () => {
+  const before = (more: Record<string, unknown> = {}) =>
+    beforeCompact({ session_id: sid, trigger: 'auto', cwd: root, ...more });
+
+  test('what it is for, the owner’s words and the steps left, and where the last handoff is', async () => {
+    setText(db, memory, 'words', 'Never deploy on a Friday.');
+    addItem(db, row(), { text: 'Fix the checkout total' }, 'session');
+    const file = join(root, 'handoff-before.md');
+    writeFileSync(file, 'The total is half done.');
+    keepState(db, sid, 'The total is half done.', file);
+    learn('Run one test file at a time.');
+    const text = (await before()) ?? '';
+    expect(text).toContain('1. What it is for: Keep the shop running');
+    expect(text).toContain('   - "Never deploy on a Friday."');
+    expect(text).toContain('   - n1 Fix the checkout total');
+    expect(text).toContain(`name it in the summary: ${file}`);
+    // Its playbook comes back by itself after it.
+    expect(text).not.toContain('one test file');
+  });
+
+  test('with nothing written yet it names what to look for, and no file', async () => {
+    const text = (await before()) ?? '';
+    expect(text).toContain('2. What the owner asked for and ruled out');
+    expect(text).toContain('3. What is left to do, in order.');
+    expect(text).toContain('It has no handoff');
+  });
+
+  test('a file that is gone is not named: the store has its words', async () => {
+    keepState(db, sid, 'Half done.', join(root, 'gone.md'));
+    expect(await before()).toContain('vitrine session memory export --part state');
+  });
+
+  test('nothing for a short-living session, one nobody knows, a helper, or a /compact asked for', async () => {
+    expect(await before({ trigger: 'manual' })).toBeNull();
+    expect(await before({ agent_id: 'a1' })).toBeNull();
+    expect(await before({ session_id: 'unknown-one' })).toBeNull();
+    setMode(db, row(), 'normal');
+    expect(await before()).toBeNull();
   });
 });

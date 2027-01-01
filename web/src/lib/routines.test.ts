@@ -319,6 +319,16 @@ describe('what is sent', () => {
     });
   });
 
+  test('a memory between its runs: sent when it is switched on, or changed in an edit', () => {
+    expect(routineCreate(form(), NOW)).not.toHaveProperty('long');
+    expect(routineCreate(form({ long: true }), NOW)).toMatchObject({ long: true });
+    const script = form({ action: 'run', command: 'make report', long: true });
+    expect(routineCreate(script, NOW)).not.toHaveProperty('long');
+    const r = routine({ long: true });
+    expect(routineEdit(r, { ...formOf(r), name: 'Other' }, NOW)).not.toHaveProperty('long');
+    expect(routineEdit(r, { ...formOf(r), long: false }, NOW)).toMatchObject({ long: false });
+  });
+
   test('Edit sends the schedule and limits only when their words changed', () => {
     const r = routine();
     const same = routineEdit(r, { ...formOf(r), name: 'Morning review' }, NOW);

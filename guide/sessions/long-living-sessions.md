@@ -3,7 +3,7 @@ title: Long-living sessions
 summary: A session is short-living or long-living. Give a long-living one work for days or weeks. It keeps what it is for and what it learned, goes on by itself while something is left to do, and looks back on its work.
 section: Sessions
 order: 285
-keywords: [long-living, long living, short-living, short living, session type, type of session, gold border, gold edge, memory, charter, playbook, lessons, state, days, weeks, long session, remembers, forgets, compaction, purpose, bounds, make short-living, back to normal, normal session, next, steps, queue, goes on by itself, keep going, overnight, unattended, nudge, budget, pause, stopped, guard, quiet hours, look back, improve, getting better, score, digest, daily summary, undo a lesson, helped]
+keywords: [long-living, long living, short-living, short living, session type, type of session, gold border, gold edge, memory, charter, playbook, lessons, state, days, weeks, long session, remembers, forgets, compaction, purpose, bounds, make short-living, back to normal, normal session, next, steps, queue, goes on by itself, keep going, overnight, unattended, nudge, budget, pause, stopped, guard, quiet hours, look back, improve, getting better, score, digest, daily summary, undo a lesson, helped, share a lesson, shared lessons, lessons for the project, other sessions, does not hold]
 since: 2026-12
 ---
 
@@ -103,6 +103,25 @@ A session can propose words you typed, a purpose or bounds for its charter. The 
 ## Tidy the playbook
 
 Open a lesson's menu to **Edit** it, **Pin** it so that it always comes back first, **Drop** it, or see its **Versions**. A lesson you edit or write yourself is pinned. One you dropped does not come back by itself: the button under the list shows the dropped ones, and **Keep** in the lesson's menu brings one back.
+
+## Share a lesson with the project
+
+What one long-living session learned can spare the next one the same mistake. In a lesson's menu choose **Share with the project**. The project's other long-living sessions get it at their next start or compaction, as another session's note: with whose it is, how often it was seen and what shows it. At most eight come, the most often seen first.
+
+What they make of it comes back to the lesson:
+
+- "Showed itself in “Shop release” too": it happened there as well, so the lesson is counted once more.
+- "Does not hold in “Shop docs”: …": that session says why, and no longer gets it. The lesson stays as it is for you to judge.
+
+**Stop sharing** in the same menu ends it. On the page of a session that got some, **From the project’s other sessions** under its playbook lists them, each with a way to where it is changed.
+
+Only you share. A session may ask to share a lesson it saw twice or more, and Vitrine asks by itself once when one came up a third time: "keep it as a lesson for the whole project?" Both wait on the page and in **To do** with **Share** and **Do not share**. What you turn down is not asked again.
+
+## When its context fills up
+
+A session is reminded to compact itself at the share you set ([Compaction and handoffs](compaction-and-handoffs.md)). When a long-living one has not done it and you are not there, Vitrine asks it once for its handoff in place of the next step, and compacts it a few minutes later. With the reminders off, Vitrine leaves that to Claude Code.
+
+If Claude Code compacts by itself first, Vitrine has the summary keep what the session is for, your words, the steps left and where its last handoff is.
 
 ## Make it short-living again
 

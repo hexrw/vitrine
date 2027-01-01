@@ -387,6 +387,13 @@ export const AUTOMATION = {
       did: (name: string) => `Kept in the charter of ${name}`,
       left: (name: string) => `Dropped what ${name} proposed`,
     },
+    lesson: {
+      what: 'A lesson for the whole project',
+      main: 'Share',
+      leave: 'Do not share',
+      did: (name: string) => `Shared with the project: a lesson of ${name}`,
+      left: (name: string) => `The lesson stays with ${name}`,
+    },
   } satisfies Record<
     TodoAutomationKind,
     {

@@ -60,6 +60,7 @@ export const LONG_MEMORY = {
   waits: 'waits for your Keep',
   yours: 'yours',
   suggested: 'suggested for every session',
+  shared: 'shared with the project',
   droppedWhy: (why: string | null) => (why ? `dropped: ${why}` : 'dropped'),
   mergedInto: (ref: string | null) => `merged into ${ref ?? 'another'}`,
   showDropped: (count: number) => `Show ${count} dropped`,
@@ -71,6 +72,9 @@ export const LONG_MEMORY = {
     keep: 'Keep',
     drop: 'Drop',
     suggest: 'Suggest for every session',
+    share: 'Share with the project',
+    unshare: 'Stop sharing',
+    notNow: 'Do not share',
     versions: 'Versions',
   },
   versionsOf: (ref: string) => `Versions of ${ref}`,
@@ -84,12 +88,60 @@ export const LONG_MEMORY = {
     kept: 'Kept',
     merged: 'Merged',
     suggested: 'Suggested for every session',
+    'share-proposed': 'Proposed for the project',
+    'share-declined': 'Not shared',
+    shared: 'Shared with the project',
+    unshared: 'No longer shared',
+    confirmed: 'Confirmed elsewhere',
+    contradicted: 'Does not hold elsewhere',
+    undone: 'Taken back',
   },
   by: { owner: 'by you', session: 'by the session', vitrine: 'by Vitrine' },
 
   noState: 'No handoff yet. It writes one when it compacts.',
   written: (when: string) => `Written ${when}`,
   earlier: 'Earlier handoffs',
+} as const;
+
+/** Lessons shared within a project: a lesson's own line, and those of the project's other sessions. */
+export const LONG_SHARED = {
+  proposed: 'Share with the project’s other long-living sessions?',
+  share: 'Share',
+  notNow: 'Do not share',
+  title: 'From the project’s other sessions',
+  about:
+    'Lessons you shared from another long-living session. They come with this one’s start, as notes: it counts one that shows itself here too, or says that it does not hold.',
+  removed: 'a removed session',
+  from: (title: string) => `from “${title}”`,
+  shownBy: (proof: string) => `shown by ${proof}`,
+  confirmed: (title: string) => `Showed itself in “${title}” too`,
+  contradicted: (title: string, why: string) => `Does not hold in “${title}”: ${why}`,
+  confirmedTimes: (n: number) => `confirmed ${n} ${n === 1 ? 'time' : 'times'}`,
+  contradictedTimes: (n: number) => `did not hold ${n} ${n === 1 ? 'time' : 'times'}`,
+  openSession: 'Open the session',
+  openRoutine: 'Open the routine',
+  notHere: 'does not hold here, so it no longer comes',
+  notTold: 'not told: it knows this itself, or there was no room',
+} as const;
+
+/** The newest change a session made by itself, taken back. */
+export const LONG_UNDO = {
+  last: 'Last change',
+  undo: 'Undo',
+  about: 'Taken back, a lesson is not written again and the handoff before it counts',
+  state: 'It saved where the work stands',
+  what: (change: string) =>
+    change === 'again' ? 'seen again' : change === 'dropped' ? 'dropped' : 'learned',
+} as const;
+
+/** What the runs of a routine share, on the routine's page. */
+export const ROUTINE_MEMORY = {
+  title: 'Memory',
+  about: 'What its runs learned and where the last one left off. The next run starts with it.',
+  none: 'Nothing yet: the first run writes it as it ends.',
+  playbookNote:
+    'Notes its runs wrote about how the work went. They allow nothing: its prompt and the project’s rules win.',
+  noState: 'No run has saved where it stands yet.',
 } as const;
 
 /** Whether it gets better: its score under its memory (lib/long-score.ts). */
