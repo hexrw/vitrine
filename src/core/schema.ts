@@ -2731,3 +2731,29 @@ export const teamMessages = sqliteTable(
     index('team_messages_to').on(table.toHostedId, table.state),
   ],
 );
+
+/**
+ * Where each session and each region stands on the map (src/core/map/places.ts; docs/map.md). Only
+ * the server writes it, as sessions come and go; a page that shows the map reads it.
+ */
+export const mapPlaces = sqliteTable(
+  'map_places',
+  {
+    /** `s:` and a session's id, `c:` with a linked computer's session; a region's key (src/shared/map-regions.ts). */
+    key: text('key').primaryKey(),
+    /** The session of this computer that stands there. */
+    hostedId: text('hosted_id'),
+    /** The region a session stands in; null: the row is a region itself. */
+    region: text('region'),
+    /** A region's top left corner; a session's column and row in its region. */
+    x: integer('x').notNull().default(0),
+    y: integer('y').notNull().default(0),
+    /** A region's size in cells. */
+    cols: integer('cols').notNull().default(0),
+    rows: integer('rows').notNull().default(0),
+    /** auto or person. */
+    placedBy: text('placed_by').notNull().default('auto'),
+    updatedAt: integer('updated_at').notNull().default(0),
+  },
+  (table) => [index('map_places_hosted').on(table.hostedId)],
+);

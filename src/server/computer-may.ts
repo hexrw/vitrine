@@ -338,6 +338,11 @@ export const RELAY_MAY: readonly RelayRow[] = [
   },
   {
     may: 'never',
+    what: 'the map: each computer has its own, with the computers linked to it on it',
+    rules: [['all', '/api/map']],
+  },
+  {
+    may: 'never',
     what: 'a long-living session’s memory: seen and changed on its own computer',
     rules: [
       ['all', `${CARD}/long`],

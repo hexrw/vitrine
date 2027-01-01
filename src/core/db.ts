@@ -980,6 +980,15 @@ export const MIGRATIONS: readonly Migration[] = [
      WHERE send_id IS NOT NULL;
    CREATE INDEX IF NOT EXISTS team_messages_team ON team_messages (team_id, created_at);
    CREATE INDEX IF NOT EXISTS team_messages_to ON team_messages (to_hosted_id, state);`,
+  // Where each session and each region stands on the map (src/core/map/places.ts; docs/map.md). A
+  // region's row has its corner and its size in cells, a session's its region and its cell.
+  // `hosted_id` is that of a session of this computer; a linked computer's has none here.
+  `CREATE TABLE IF NOT EXISTS map_places (
+     key TEXT PRIMARY KEY, hosted_id TEXT, region TEXT,
+     x INTEGER NOT NULL DEFAULT 0, y INTEGER NOT NULL DEFAULT 0,
+     cols INTEGER NOT NULL DEFAULT 0, rows INTEGER NOT NULL DEFAULT 0,
+     placed_by TEXT NOT NULL DEFAULT 'auto', updated_at INTEGER NOT NULL DEFAULT 0);
+   CREATE INDEX IF NOT EXISTS map_places_hosted ON map_places (hosted_id);`,
 ];
 
 /** routines' column of its run options, added when missing. */

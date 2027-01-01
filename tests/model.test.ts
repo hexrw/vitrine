@@ -2634,6 +2634,35 @@ describe('upgrading to long-living sessions that go on by themselves', () => {
   });
 });
 
+describe('upgrading to the map’s places', () => {
+  // Where each session stands on the map (src/core/map/places.ts), one new table.
+  const STEP = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('map_places'));
+
+  test('the step is schema 68, after the teams’ messages, and makes its one table', () => {
+    expect(STEP).toBe(67);
+    const step = String(MIGRATIONS[STEP]);
+    expect(step.match(/CREATE TABLE/g)).toHaveLength(1);
+    expect(step).not.toMatch(/ALTER|DROP|RENAME|hosted_sessions/);
+  });
+
+  test('a store from before it gains it, and a second run keeps what it holds', () => {
+    const path = join(HOME, 'before-map.db');
+    const before = open(path);
+    before.sqlite.exec(`DROP TABLE map_places; PRAGMA user_version = ${STEP};`);
+    before.sqlite.close();
+    const up = open(path);
+    expect(describeDb(up.sqlite, 'map_places')).toEqual(describeSchema(schema.mapPlaces));
+    up.sqlite.exec(`INSERT INTO map_places (key, x, y, cols, rows) VALUES ('p:shop', 24, 48, 2, 1);
+       PRAGMA user_version = ${STEP};`);
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query('SELECT key, x, region, placed_by FROM map_places').all()).toEqual([
+      { key: 'p:shop', x: 24, region: null, placed_by: 'auto' },
+    ]);
+    again.sqlite.close();
+  });
+});
+
 describe('upgrading to team messages', () => {
   // What a team's sessions write to one another (src/core/team-messages.ts), one new table.
   const STEP = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('team_messages'));

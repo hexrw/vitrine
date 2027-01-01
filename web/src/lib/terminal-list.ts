@@ -1,6 +1,7 @@
 // The Sessions page's list: which sessions show (the filters), in what order, under which group
 // heading, which are new since the owner last looked, where the keys go next, and how the view is
 // remembered. Plain data in, plain data out; loaded with the Sessions page only.
+import { projectKeyOf } from '@shared/map-regions';
 import type { HostedSession, TeamBrief, WorkItemRef } from '@shared/types';
 import { cacheAlive, compareCache } from './cache';
 import { formatDate } from './format';
@@ -128,7 +129,7 @@ export const DEFAULT_VIEW: TerminalView = {
 
 /** Its project's key: the project's id, else its folder's name (no known project holds it). */
 export const projectKey = (s: Pick<HostedSession, 'project' | 'cwd'>): string =>
-  s.project ? `p:${s.project.id}` : `f:${folderName(s.cwd)}`;
+  projectKeyOf(s.project?.id, s.cwd);
 
 export const projectLabel = (s: Pick<HostedSession, 'project' | 'cwd'>): string =>
   s.project?.name ?? folderName(s.cwd);

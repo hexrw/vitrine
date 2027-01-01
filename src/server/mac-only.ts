@@ -228,6 +228,8 @@ export const DEVICE_MAY: readonly RouteRule[] = [
   ['GET', '/api/worktrees'],
   ['GET', '/api/worktrees/size'],
   ['GET', '/api/worktrees/overlaps'],
+  // Where each session stands on the map: their ids, and who started whom.
+  ['GET', '/api/map'],
   ['GET', '/api/guide'],
   ['GET', '/api/guide/*'],
   ['all', '/api/icons'],

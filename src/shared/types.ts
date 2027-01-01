@@ -1,4 +1,5 @@
 // The contract between the server and the UI. Types only: nothing here runs.
+import type { MapPlaces } from './map-layout.ts';
 
 export const ITEM_KINDS = [
   'video',
@@ -13083,6 +13084,16 @@ export interface WorktreeOverlap {
   /** The first of the files, by name. */
   files: string[];
   count: number;
+}
+
+/**
+ * GET /api/map: where each session stands on the map (src/shared/map-layout.ts; docs/map.md), as the
+ * server placed it. Who they are and how they do is in the sessions' list and the linked computers'.
+ */
+export interface MapResponse {
+  places: MapPlaces;
+  /** By hosted session: the hosted session that started it. */
+  starters: Record<string, string>;
 }
 
 /** GET /api/worktrees/overlaps: by session, who else is changing its files (names, never content). */

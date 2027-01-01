@@ -95,6 +95,38 @@ export function projectHolding(db: Db, cwd: string, now = Date.now()): ProjectRo
   );
 }
 
+/**
+ * The project of each of these sessions as their rows show it (withBoardFacts), by its id alone: its
+ * Claude session's, else the one that holds its folder. Null where no known project does.
+ */
+export function projectIdsOf(
+  db: Db,
+  sessions: readonly Pick<HostedSession, 'id' | 'claudeSessionId' | 'cwd'>[],
+  now = Date.now(),
+): Map<string, string | null> {
+  const claudeIds = sessions.flatMap((s) => (s.claudeSessionId ? [s.claudeSessionId] : []));
+  const ofClaude = new Map(
+    (claudeIds.length === 0
+      ? []
+      : db
+          .select({ id: t.sessions.id, projectId: t.projects.id })
+          .from(t.sessions)
+          .innerJoin(t.projects, eq(t.projects.id, t.sessions.projectId))
+          .where(inArray(t.sessions.id, claudeIds))
+          .all()
+    ).map((r) => [r.id, r.projectId]),
+  );
+  const byFolder = new Map<string, string | null>();
+  return new Map(
+    sessions.map((s) => {
+      const own = s.claudeSessionId ? ofClaude.get(s.claudeSessionId) : undefined;
+      if (own) return [s.id, own];
+      if (!byFolder.has(s.cwd)) byFolder.set(s.cwd, projectHolding(db, s.cwd, now)?.id ?? null);
+      return [s.id, byFolder.get(s.cwd) ?? null];
+    }),
+  );
+}
+
 /** Each key once, the first spelling kept, compared without case. */
 function uniqueKeys(keys: readonly (string | null | undefined)[]): string[] {
   const seen = new Set<string>();

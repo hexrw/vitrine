@@ -2,6 +2,7 @@
 // folders and states, the folders a new one may start in, and which changes are worth a
 // notification. Plain data in, plain data out.
 import { COMMAND_NOT_FOUND } from '@shared/claude-missing';
+import { folderName } from '@shared/map-regions';
 import { asksInShell, asksTrust } from '@shared/needs-you';
 import { givenTitle, titleGiven } from '@shared/session-title';
 import type { HostedSession, SessionCard, SessionStatus } from '@shared/types';
@@ -9,8 +10,7 @@ import { ASKING } from './glossary';
 import { LIFECYCLE, TERMINAL } from './glossary-terminal';
 import { CLAUDE_TITLE_CUT, markCut } from './names';
 
-/** The folder's last part. */
-export const folderName = (cwd: string): string => cwd.replace(/\/+$/, '').split('/').pop() || cwd;
+export { folderName };
 
 /** herdr cuts its pane titles (the label a record brought over from it carries) at this length. */
 export const HERDR_TITLE_CUT = 50;
