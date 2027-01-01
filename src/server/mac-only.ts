@@ -91,6 +91,10 @@ export const MAC_ONLY: readonly RouteRule[] = [
   ['GET', '/api/desktop/login'],
   ['POST', '/api/desktop/lease'],
   ['POST', '/api/desktop/answer'],
+  ['POST', '/api/desktop/notices/:id/press'],
+  // A system notification is this computer's: a page here shows one, and only here it is tried.
+  ['POST', '/api/notices/:id/claim'],
+  ['POST', '/api/notices/test'],
   ['POST', '/api/desktop/work/claim'],
   ['POST', '/api/desktop/work/:id/outcome'],
   ['GET', '/api/desktop/actions'],

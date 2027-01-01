@@ -12104,6 +12104,11 @@ export interface SystemNotice {
   at: number;
 }
 
+/** The stream's `notice` event (GET /api/events): one that a page may claim and show. */
+export interface NoticeOffer {
+  id: string;
+}
+
 /** POST /api/notices/:id/claim: the page that asks shows it; 404 when another way has. */
 export interface NoticeClaimResponse {
   notice: SystemNotice;

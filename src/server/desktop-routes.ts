@@ -45,6 +45,7 @@ import { ChatAnswerError, type ChatLive } from './chat-live.ts';
 import { byApp, desktopKey, proven } from './desktop-key.ts';
 import type { DesktopLease } from './desktop-lease.ts';
 import { callerOf } from './gate.ts';
+import type { SystemNotices } from './notices.ts';
 import { SavedRuns } from './saved-runs.ts';
 import { presenceNow } from './system-routes.ts';
 
@@ -82,6 +83,8 @@ export interface DesktopRouteOptions {
   machine?: MachineReader;
   /** The runs of saved actions the owner started (saved-runs.ts). */
   runs?: SavedRuns;
+  /** The system notifications this server makes (notices.ts): what the app shows, and a press. */
+  notices?: Pick<SystemNotices, 'forApp' | 'press'>;
   /** Tells open pages which sessions changed. */
   notify?: (sessions?: readonly string[]) => void;
   /** The session daemon's, this install's when not given. */
@@ -96,11 +99,13 @@ export function desktopRoutes(
     lease,
     machine = new MachineReader(),
     runs = new SavedRuns(),
+    notices,
     notify,
     socket,
   }: DesktopRouteOptions,
 ): void {
   const FOLDER = '/api/desktop/sessions/:id/folder';
+  const PRESS = '/api/desktop/notices/:id/press';
   const LOGIN = '/api/desktop/login';
   const OUTCOME = '/api/desktop/work/:id/outcome';
   const ACTIONS = '/api/desktop/actions';
@@ -108,6 +113,7 @@ export function desktopRoutes(
   for (const path of [
     '/api/desktop/lease',
     '/api/desktop/answer',
+    PRESS,
     FOLDER,
     LOGIN,
     '/api/desktop/work/claim',
@@ -129,13 +135,14 @@ export function desktopRoutes(
   }
 
   app.post('/api/desktop/lease', async (c) => {
-    const said: { notifying?: unknown; closing?: unknown } | null = await c.req
+    const said: { notifying?: unknown; notices?: unknown; closing?: unknown } | null = await c.req
       .json()
       .catch(() => null);
     if (typeof said?.notifying !== 'boolean') {
       return c.json({ error: 'expected { notifying: boolean }' }, 400);
     }
-    lease.take(said.notifying);
+    // `notices`: it shows those this server makes. An older app makes its own.
+    lease.take(said.notifying, said.notices === true);
     if (said.closing === true) lease.closed();
     return c.body(null, 204);
   });
@@ -169,6 +176,23 @@ export function desktopRoutes(
       const result = await live.respond(asked.id, { kind: answer });
       if (result.outcome === 'gone') return c.json({ error: CHANGED }, 409);
       return c.json(result satisfies ChatAnswerResponse);
+    } catch (error) {
+      if (error instanceof ChatAnswerError) return c.json({ error: error.message }, error.status);
+      throw error;
+    }
+  });
+
+  // A button on a notification this server made. What may be answered, and with what, was decided as
+  // it was made, and is looked at again now (SystemNotices.press).
+  app.post(PRESS, async (c) => {
+    const said: { action?: unknown; text?: unknown } | null = await c.req.json().catch(() => null);
+    if (typeof said?.action !== 'string') {
+      return c.json({ error: 'expected { action, text: what was typed, if anything }' }, 400);
+    }
+    const text = typeof said.text === 'string' ? said.text : null;
+    try {
+      const done = await notices?.press(c.req.param('id'), said.action, text);
+      return done === 'done' ? c.body(null, 204) : c.json({ error: CHANGED }, 409);
     } catch (error) {
       if (error instanceof ChatAnswerError) return c.json({ error: error.message }, error.status);
       throw error;
@@ -251,10 +275,13 @@ export function desktopRoutes(
     const { daemon, hosted } = await askDaemon(db, socket);
     const about = { version: packageJson.version, daemon };
     if (callerOf(c).kind !== 'local') return c.json(about satisfies DesktopStatusResponse);
-    const now = desktopNow(db, hosted, live.requests(), { app: await byApp(c) });
+    const app = await byApp(c);
+    const now = desktopNow(db, hosted, live.requests(), { app });
     return c.json({
       ...about,
       ...now,
+      // What they say is for the app alone, as what a session asks it is.
+      ...(app && notices ? { notices: notices.forApp() } : {}),
       work: now.work + runs.waiting(),
     } satisfies DesktopStatusResponse);
   });

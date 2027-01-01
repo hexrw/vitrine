@@ -9,6 +9,7 @@
 // SQLite's data_version once a second, to notice writes made by the CLI, read
 // live sessions' transcripts as they grow (see src/core/indexer.ts), and
 // refresh pull requests and work items from their providers (src/core/sync.ts).
+
 import { existsSync, type FSWatcher, watch } from 'node:fs';
 import { join } from 'node:path';
 import { watchTurns } from '../core/agent/driver.ts';
@@ -28,6 +29,7 @@ import { pruneHistory } from '../core/history.ts';
 import { allowedNames, listenWarning, serverNames } from '../core/host-names.ts';
 import { getHosted, listHosted, toHosted } from '../core/hosted.ts';
 import { withBoardFacts } from '../core/hosted-rows.ts';
+import { IconSource } from '../core/icon-source.ts';
 import { foldTogether, sweepInbox } from '../core/inbox.ts';
 import { Indexer, locateTranscript } from '../core/indexer.ts';
 import { sweepDrafts } from '../core/kept-drafts.ts';
@@ -38,6 +40,7 @@ import { sweepReadMarks } from '../core/read-marks.ts';
 import { allowedCall, grantFor, spendAllow } from '../core/refusals.ts';
 import { GitHubAccess, type GitHubAccessOptions } from '../core/repositories.ts';
 import { secret } from '../core/secrets.ts';
+import { pictureFile } from '../core/session-picture.ts';
 import { liveSignature, readLive, syncLive } from '../core/sessions.ts';
 import { followNeverRun, getSettings } from '../core/settings.ts';
 import { skillPlaces } from '../core/skills.ts';
@@ -56,9 +59,8 @@ import { onWhereChange, refreshWhere } from '../core/where-running.ts';
 import { withLifecycle } from '../daemon/archive.ts';
 import { call, DaemonUnavailable, hello, promptSender } from '../daemon/client.ts';
 import { herdrInstalled, herdrPanes, importHerdr } from '../daemon/herdr.ts';
-import { Notifier } from '../daemon/notify.ts';
 import { guardInstalled } from '../hooks/guard-install.ts';
-import type { AutoAcceptRule } from '../shared/types.ts';
+import type { AutoAcceptRule, NoticeOffer } from '../shared/types.ts';
 import { accountCheck, asksAccount } from './account.ts';
 import { AfterSleep } from './after-sleep.ts';
 import { ChangeHub, createApp } from './app.ts';
@@ -117,6 +119,8 @@ import { MoveIn } from './move/in.ts';
 import { MoveOut } from './move/out.ts';
 import { isMovePath } from './move/routes.ts';
 import { LINK_MOVES } from './move/words.ts';
+import { sendHere } from './notice-sender.ts';
+import { SystemNotices } from './notices.ts';
 import { onScreen } from './on-screen.ts';
 import { Pairing } from './remote/pairing.ts';
 import { isOpenRemotePath, openRemoteApp, REMOTE_PREFIX, warnOwner } from './remote/routes.ts';
@@ -424,8 +428,25 @@ export function serve({
   };
   // Who sends the system notifications (desktop-lease.ts): right from the start, whatever a server
   // that was cut off left in the store.
-  const lease = new DesktopLease(db);
+  const lease = new DesktopLease(db, Date.now, true);
   lease.settle();
+  // The system notifications (notices.ts): found here, and sent by the app, a page or from here. The
+  // daemon, which sent them, is silent meanwhile.
+  const icons = new IconSource({ allowed: () => getSettings(db).iconFetch !== false });
+  const notices = new SystemNotices({
+    db,
+    hosted: () => call('list', {}, { timeoutMs: 5000 }),
+    live: chat,
+    lease,
+    pages: () => hub.pages,
+    offer: (id) => hub.tell('notice', { id } satisfies NoticeOffer),
+    send: (notice, session) =>
+      sendHere(notice, async () => (session ? pictureFile(db, icons, session, 256) : null)),
+    notify: (ids) => hub.notify(ids),
+  });
+  notices.start();
+  // Told within moments of a change that reached the server, such as a prompt a hook holds.
+  const stopNotices = hub.onChange(() => notices.soon());
   // How loaded this machine is, read every 15 s (src/server/load-watch.ts).
   const load = new LoadWatch({ db, notify: () => hub.notify(undefined, ['machine-load']) });
   load.start();
@@ -442,6 +463,8 @@ export function serve({
     sync,
     chat,
     lease,
+    notices,
+    icons,
     own: () => ({
       port: server.port ?? port,
       names: [...ownNames(), ...(remote.on ? [remote.on.name] : [])],
@@ -670,7 +693,7 @@ export function serve({
     db,
     self,
     client: linkClient,
-    notifier: new Notifier(() => getSettings(db).systemNotifications !== false),
+    tell: (facts) => notices.tell(facts),
   });
   // And what waits here, told there alone while the person is there.
   const heldBack = new HeldBack({ db, self, lease });
@@ -706,7 +729,7 @@ export function serve({
     presence: () => self.presence(),
     watched: (id) => chat.watched(id),
     lease,
-    notifier: new Notifier(() => getSettings(db).systemNotifications !== false),
+    tell: (facts, over) => notices.tell(facts, over),
     notify: (ids) => hub.notify(ids),
   });
   unanswered.start();
@@ -1115,6 +1138,8 @@ export function serve({
     async stop() {
       // First: the hold's child goes whatever fails below (it would go with this process anyway).
       awake.stop();
+      stopNotices();
+      notices.stop();
       // The daemon runs on: it has the owner's own switch again, whatever fails below.
       lease.stop();
       remoteAccess.stop();

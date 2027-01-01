@@ -39,6 +39,8 @@ import type {
 import type { DesktopLease } from './desktop-lease.ts';
 
 const LOOK_MS = 5000;
+/** After a change that reached this server. */
+const SOON_MS = 1000;
 /** How long the open pages have to claim one. */
 export const CLAIM_MS = 3000;
 /** One notification per session in this long, and so many in all a minute. */
@@ -88,8 +90,8 @@ export interface NoticesOptions {
   /** The open pages: how many, and telling them that there is one to claim. */
   pages: () => number;
   offer: (id: string) => void;
-  /** The server's own way; false when this computer has none. */
-  send: (notice: SystemNotice) => Promise<boolean>;
+  /** The server's own way, with the session it is about; false when this computer has none. */
+  send: (notice: SystemNotice, sessionId: string | null) => Promise<boolean>;
   /** Tells open pages which sessions changed. */
   notify?: (sessions?: readonly string[]) => void;
   lastReply?: (db: Db, hostedId: string) => { at: number | null; text: string } | null;
@@ -130,6 +132,7 @@ export class SystemNotices {
   #seen = '';
   #owed = false;
   #timer: ReturnType<typeof setInterval> | null = null;
+  #soon: ReturnType<typeof setTimeout> | null = null;
 
   constructor(options: NoticesOptions) {
     this.#options = options;
@@ -141,8 +144,18 @@ export class SystemNotices {
     this.#timer ??= setInterval(() => void this.lookNow(), everyMs);
   }
 
+  /** Something changed on this server: a look in a moment, one for all that changes in it. */
+  soon(): void {
+    if (!this.#timer) return;
+    this.#soon ??= setTimeout(() => {
+      this.#soon = null;
+      void this.lookNow();
+    }, SOON_MS);
+  }
+
   stop(): void {
     if (this.#timer) clearInterval(this.#timer);
+    if (this.#soon) clearTimeout(this.#soon);
     this.#timer = null;
     for (const { claimed } of this.#offered.values()) claimed();
   }
@@ -445,7 +458,7 @@ export class SystemNotices {
       return 'app';
     }
     if (first === 'page' && (await this.#claimed(notice))) return 'page';
-    return (await send(notice)) ? 'fallback' : 'nothing-here';
+    return (await send(notice, facts.session?.id ?? null)) ? 'fallback' : 'nothing-here';
   }
 
   /** Offers it to the open pages; whether one took it. */

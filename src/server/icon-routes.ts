@@ -1,6 +1,7 @@
 // The icons' endpoints (docs/icons.md): the drawings of the names a page shows, in one request
 // for the rows on screen; search across the offered sets; icons that fit a session or a project;
-// the sets and their licences; and the owner's choice of a session's or a project's icon. Pages
+// the sets and their licences; a session's mark as a picture, for its notifications; and the
+// owner's choice of a session's or a project's icon. Pages
 // ask only this server: it fetches a set from the CDN on first need and keeps it
 // (src/core/icon-source.ts).
 
@@ -16,6 +17,7 @@ import {
 } from '../core/icon-store.ts';
 import { sessionText, suggestIcons } from '../core/icon-suggest.ts';
 import * as t from '../core/schema.ts';
+import { PICTURE_SIZES, pictureFile } from '../core/session-picture.ts';
 import { getSettings } from '../core/settings.ts';
 import { ICON_SETS } from '../shared/icon-sets.ts';
 import type { IconSearchResponse, IconSuggestResponse, IconsResponse } from '../shared/types.ts';
@@ -104,6 +106,15 @@ export function iconRoutes(
       colors: 13,
     });
     return c.json(found satisfies IconSuggestResponse);
+  });
+
+  app.get('/api/sessions/:id/icon.png', async (c) => {
+    const id = c.req.param('id');
+    const size = PICTURE_SIZES.find((one) => String(one) === (c.req.query('size') ?? '128'));
+    if (!size) return c.json({ error: `size: ${PICTURE_SIZES.join(', ')}` }, 400);
+    const file = ID.test(id) ? await pictureFile(db, icons, id, size) : null;
+    if (!file) return c.json({ error: 'no such session' }, 404);
+    return c.body(await Bun.file(file).arrayBuffer(), 200, { 'Content-Type': 'image/png' });
   });
 
   app.put('/api/sessions/:id/icon', async (c) => {

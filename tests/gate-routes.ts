@@ -126,6 +126,7 @@ export const SESSION_READS: readonly string[] = [
   // Sessions, their conversations and what they made.
   '/api/sessions',
   '/api/sessions/:id',
+  '/api/sessions/:id/icon.png',
   '/api/sessions/:id/work',
   '/api/sessions/:id/activity',
   '/api/sessions/:id/plan',

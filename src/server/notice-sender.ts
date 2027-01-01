@@ -79,7 +79,7 @@ export function commandFor(notice: SystemNotice, sends: Sends): string[] | null 
 /** Shows it; whether this computer could. `picture`: the file that holds the notice's picture. */
 export async function sendHere(
   notice: SystemNotice,
-  picture: (notice: SystemNotice) => Promise<string | null>,
+  picture: () => Promise<string | null>,
 ): Promise<boolean> {
   const log = process.env.VITRINE_NOTIFY_LOG;
   if (log) {
@@ -92,7 +92,7 @@ export async function sendHere(
     platform: process.platform,
     which,
     // Without its picture it is still worth showing.
-    picture: await picture(notice).catch(() => null),
+    picture: await picture().catch(() => null),
     address: localUrl(),
   });
   if (!argv) return false;
