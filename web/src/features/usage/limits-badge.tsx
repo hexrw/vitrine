@@ -8,6 +8,7 @@ import { planLimitsQuery } from '@/api/queries';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { limitsMark } from '@/lib/plan-limits';
 import { cn } from '@/lib/utils';
+import { LIMIT_INK } from './limits-ink';
 
 export default function LimitsBadge({ className }: { className?: string }) {
   const summary = limitsMark(useQuery(planLimitsQuery).data);
@@ -20,11 +21,7 @@ export default function LimitsBadge({ className }: { className?: string }) {
             to="/usage/limits"
             aria-label={summary.text}
             data-plan-limit={summary.tone}
-            className={cn(
-              className,
-              'font-mono text-xs',
-              summary.tone === 'critical' ? 'text-destructive' : 'text-waiting-ink',
-            )}
+            className={cn(className, 'text-xs tabular-nums', LIMIT_INK[summary.tone])}
           >
             {summary.percent}%
           </Link>

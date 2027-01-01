@@ -561,7 +561,7 @@ test('every subscription on a phone: the active one first, its word and its rese
   );
   await page.goto('/usage/limits');
   await expect(page.locator('[data-limits-overview]')).toHaveText(
-    /^3 subscriptions · 1 usable now · 1 not known now · week 43% together · next reset /,
+    /^1 not known now · week 43% together · next reset /,
   );
   // Which one to use now and when the other is back stand first, by name.
   await expect(page.locator('[data-limits-usable] p')).toHaveText([
@@ -575,7 +575,7 @@ test('every subscription on a phone: the active one first, its word and its rese
     'Never read',
   ]);
   await expect(cards.nth(0)).toContainText('active now');
-  await expect(cards.nth(0)).toContainText(/Resets in 1 h (9|10) min \(/);
+  await expect(cards.nth(0)).toContainText(/resets in 1 h (9|10) min \(/);
   await expect(cards.nth(1)).toContainText('From the account switcher’s file, 6 min ago');
   await expect(cards.nth(2)).toContainText('No reading yet.');
   await expect(page.locator('[data-limits-from]')).toContainText('~/switcher/usage.json');

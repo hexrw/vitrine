@@ -2,6 +2,7 @@
 // state, the edges, which of two windows wins, and the words the page and the command share.
 import { describe, expect, test } from 'bun:test';
 import {
+  fullestNow,
   limitStateOf,
   limitsOverviewOf,
   overviewWords,
@@ -208,6 +209,7 @@ describe('all of them', () => {
   test('which of several can be used now and which comes back first, by name', () => {
     const named = (name: string, windows: PlanLimitWindow[] | null, age?: number) => ({
       name,
+      used: fullestNow(windows ?? [], NOW),
       state: limitStateOf(windows && account(`${name}@example.com`, windows, age), o),
     });
     const fine = [five(20), week(20)];
@@ -230,6 +232,12 @@ describe('all of them', () => {
     const many = ['ben', 'cleo', 'dan', 'eve'].map((name) => named(name, fine));
     expect(words(named('ada', spent(3)), ...many.slice(0, 3))).toContain('ben, cleo, dan /');
     expect(words(named('ada', spent(3)), ...many)).toContain('ben, cleo, 2 more /');
+    // The one with the most room stands first; a model's own week says nothing of the others.
+    const near = [five(20), week(91)];
+    const model = [five(5), week(5), { ...week(95), kind: 'weekly-model' as const }];
+    expect(words(named('ada', spent(3)), named('ben', near), named('cleo', model))).toBe(
+      'Usable now: cleo, ben / ada again from 15:00',
+    );
     // Nothing to add to the overview: one, all of them, or none known.
     expect(words(named('ada', spent(3)))).toBe('');
     expect(words(named('ada', fine), named('ben', fine))).toBe('');

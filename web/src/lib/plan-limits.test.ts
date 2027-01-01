@@ -349,6 +349,22 @@ describe('several accounts', () => {
     expect(at(AT_TWO + MINUTE)).toMatchObject({ word: 'Reset', shape: 'idle' });
   });
 
+  test('near its limit is no wait for the owner: its own mark, its share for the order', () => {
+    const r = response({
+      accounts: [
+        account({
+          windows: [win({ usedPercent: 92 }), win({ kind: 'weekly-model', usedPercent: 99 })],
+        }),
+      ],
+    });
+    expect(subscriptionsOf(r)[0]).toMatchObject({
+      word: 'Nearly spent',
+      shape: 'elsewhere',
+      tone: 'warning',
+      used: 92,
+    });
+  });
+
   test('what is missing: the last read failed, or nobody said which one is active', () => {
     expect(missingLine(response())).toBeNull();
     expect(missingLine(response({ reason: 'unavailable' }))).toBe(USAGE.limits.lastFailed);

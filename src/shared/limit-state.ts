@@ -144,6 +144,10 @@ export function usableNow(state: Pick<LimitState, 'name'>): boolean | null {
   return state.name !== 'spent';
 }
 
+/** How much of the window that holds it up first is used now: a model's own week holds up that model alone. */
+export const fullestNow = (windows: readonly PlanLimitWindow[], now: number): number =>
+  Math.max(0, ...windows.filter(countsWhole).map((w) => usedNow(w, now)));
+
 /**
  * All of them in a few figures: how many, how many can be used now and of how many that is not
  * known, the mean of their weekly shares and the next reset that gives anything back.
@@ -228,15 +232,15 @@ export function stateWhy(s: LimitState): string | null {
 const NAMED = 3;
 
 /**
- * Which of several can be used now and which comes back first, by name, a line each: "Usable now:
- * st…@shop.example", "an…@example.com again from 15:00". None with fewer than two, when all of them
+ * Which of several can be used now, the one with the most room first, and which comes back first, by
+ * name, a line each: "Usable now: st…@shop.example", "an…@example.com again from 15:00". None with fewer than two, when all of them
  * can be used, and when nothing is known of any: the overview then says all there is.
  */
 export function usableWords(
-  all: readonly { name: string; state: LimitState }[],
+  all: readonly { name: string; state: LimitState; used: number }[],
   time: (at: number) => string,
 ): string[] {
-  const usable = all.filter((a) => usableNow(a.state) === true);
+  const usable = all.filter((a) => usableNow(a.state) === true).sort((a, b) => a.used - b.used);
   const spent = all.filter((a) => a.state.name === 'spent');
   if (all.length < 2 || usable.length === all.length || usable.length + spent.length === 0) {
     return [];
@@ -258,13 +262,26 @@ export function usableWords(
   return first ? [said, `${first.name} again from ${time(first.until)}`] : [said];
 }
 
-/** "2 subscriptions · 1 usable now · week 43% together · next reset 15:00". */
-export function overviewWords(o: LimitsOverview, time: (at: number) => string): string {
+/**
+ * "2 subscriptions · 1 usable now · week 43% together · next reset 15:00". `named`: under the lines of
+ * `usableWords`, which say by name how many there are to use; their count is not said again.
+ */
+export function overviewWords(
+  o: LimitsOverview,
+  time: (at: number) => string,
+  named = false,
+): string {
   const one = o.subscriptions === 1;
   const known = o.subscriptions - o.unknown;
   return [
-    `${o.subscriptions} ${one ? 'subscription' : 'subscriptions'}`,
-    known === 0 ? null : one ? (o.usable ? 'usable now' : 'spent') : `${o.usable} usable now`,
+    named ? null : `${o.subscriptions} ${one ? 'subscription' : 'subscriptions'}`,
+    named || known === 0
+      ? null
+      : one
+        ? o.usable
+          ? 'usable now'
+          : 'spent'
+        : `${o.usable} usable now`,
     o.unknown === 0 ? null : one ? 'not known now' : `${o.unknown} not known now`,
     o.week === null ? null : `week ${Math.round(o.week)}%${o.weeks > 1 ? ' together' : ''}`,
     o.nextReset === null ? null : `next reset ${time(o.nextReset)}`,

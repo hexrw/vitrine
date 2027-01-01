@@ -49,7 +49,7 @@ import { LIMIT_INK } from './limits-ink';
 
 const BAR: Record<PlanLimitSeverity, string> = {
   normal: '[&_[data-slot=progress-indicator]]:bg-mark-quiet',
-  warning: '[&_[data-slot=progress-indicator]]:bg-waiting-ink',
+  warning: '[&_[data-slot=progress-indicator]]:bg-foreground',
   critical: '[&_[data-slot=progress-indicator]]:bg-destructive',
 };
 /** The settings about limits are in this group. */
@@ -138,7 +138,7 @@ function Limits({ data }: { data: PlanLimitsResponse }) {
   const words = USAGE.limits;
   const all = subscriptionsOf(data);
   const usable = usableLines(data);
-  const overview = overviewLine(data);
+  const overview = overviewLine(data, undefined, usable.length > 0);
   const together = togetherLines(data);
   const asked = askedLine(data);
   const from = fromLine(data);
@@ -157,7 +157,9 @@ function Limits({ data }: { data: PlanLimitsResponse }) {
         {overview && (
           <p
             data-limits-overview=""
-            className={usable.length > 0 ? 'text-sm' : 'font-semibold text-base'}
+            className={
+              usable.length > 0 ? 'text-muted-foreground text-sm' : 'font-semibold text-base'
+            }
           >
             {overview}
           </p>
@@ -223,9 +225,9 @@ function Cards({ all }: { all: readonly Subscription[] }) {
   };
   return (
     <>
-      <ul className="grid items-start gap-3 @min-[44rem]/limits:grid-cols-2">
+      <ul className="grid gap-3 @min-[44rem]/limits:grid-cols-2">
         {all.map((s) => (
-          <li key={s.key} className="min-w-0">
+          <li key={s.key} className="grid min-w-0 grid-cols-[minmax(0,1fr)]">
             <Card
               of={s}
               failed={failed === s.key}
@@ -278,7 +280,8 @@ function Card({
       data-limit-account={s.key}
       data-active={s.active ? 'true' : undefined}
       data-state={s.state.name}
-      className="card grid gap-3 p-4"
+      // Two side by side are of one height, each with its source at the foot.
+      className="card flex flex-col gap-3 p-3"
     >
       <div className="flex flex-wrap items-baseline gap-x-2">
         <h2 id={id} className="min-w-0 break-words font-semibold text-sm">
@@ -301,7 +304,7 @@ function Card({
           ))}
         </ul>
       )}
-      <div className="flex items-center gap-x-3">
+      <div className="mt-auto flex items-center gap-x-3">
         <p className="min-w-0 grow text-muted-foreground text-xs" data-limit-source="">
           {s.source}
         </p>
@@ -326,15 +329,19 @@ function Card({
   );
 }
 
-/** A window: its name and share over a full-width bar, its reset and what it comes to under it. */
+/** A window: its name, its reset and its share over a full-width bar, what it comes to under it. */
 function Window({ row: r }: { row: LimitRow }) {
   const words = USAGE.limits;
-  const reset = r.reset && `${r.reset.charAt(0).toUpperCase()}${r.reset.slice(1)}`;
   return (
     <li data-limit-window={r.key} data-tone={r.tone} className="grid gap-1">
       <div className="flex items-baseline gap-2 text-sm">
-        <span className="min-w-0 break-words">{r.label}</span>
-        <span className={cn('ml-auto shrink-0 font-mono tabular-nums', LIMIT_INK[r.tone])}>
+        <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+          <span className="min-w-0 break-words">{r.label}</span>
+          {r.reset && (
+            <span className="whitespace-nowrap text-muted-foreground text-xs">{r.reset}</span>
+          )}
+        </span>
+        <span className={cn('ml-auto shrink-0 font-semibold tabular-nums', LIMIT_INK[r.tone])}>
           {r.percent}%
           {r.tone !== 'normal' && <span className="sr-only">, {words.tones[r.tone]}</span>}
         </span>
@@ -357,7 +364,6 @@ function Window({ row: r }: { row: LimitRow }) {
           />
         )}
       </span>
-      {reset && <p className="text-sm">{reset}</p>}
       {r.forecast && (
         <p data-limit-forecast="" className="text-muted-foreground text-xs">
           {r.forecast}
