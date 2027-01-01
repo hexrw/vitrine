@@ -127,8 +127,12 @@ export const MapCard = memo(function MapCard({
   // What waits says what it asks as soon as there is a line for it.
   const asks = waits && said && wide >= 140;
   const live = near && preview !== null;
-  const asked =
-    !live && (near || (wide >= 250 && !said)) ? node.session?.firstPrompt?.trim() : null;
+  const prompt = node.session?.firstPrompt?.trim();
+  const first = prompt && (
+    <p className="mt-1 line-clamp-5 border-border border-l-2 pl-2 text-muted-foreground text-xs leading-4">
+      {prompt}
+    </p>
+  );
   const ticket = node.session?.tickets?.[0];
   // Its buttons leave a smaller card no room for both, and two sessions may differ in the end of
   // their names alone.
@@ -230,13 +234,10 @@ export const MapCard = memo(function MapCard({
       {!roomy && name}
       {!live && words}
       <div data-map-room="" className="min-h-0 flex-1 overflow-hidden">
-        {asked && (
-          <p className="mt-1 line-clamp-5 border-border border-l-2 pl-2 text-muted-foreground text-xs leading-4">
-            {asked}
-          </p>
-        )}
+        {!live && (near || (wide >= 250 && !said)) && first}
         {live && node.session && (
-          <Suspense>
+          // The first time its code is still on its way: what stood there stays until then.
+          <Suspense fallback={first}>
             <MapPreview
               preview={preview}
               sessionId={node.session.claudeSessionId ?? ''}

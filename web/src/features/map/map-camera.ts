@@ -32,6 +32,8 @@ export class MapCamera {
   #rest: ReturnType<typeof setTimeout> | undefined;
   /** It may stand where a hand could not put it: see `fly`. */
   #loose = false;
+  /** While a sheet covers the rest of it, a window of another size moves nothing by itself. */
+  stays = false;
 
   get now(): Camera {
     return this.#cam;
@@ -55,6 +57,10 @@ export class MapCamera {
     if (was.width === size.width && was.height === size.height) return;
     this.#size = size;
     if (was.width === 0) return;
+    if (this.stays) {
+      this.#put(this.#cam);
+      return;
+    }
     const way = this.#way;
     this.#way = way && { from: resized(way.from, was, size), to: resized(way.to, was, size) };
     this.#put(resized(this.#cam, was, size));

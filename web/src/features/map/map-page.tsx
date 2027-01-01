@@ -335,26 +335,29 @@ export function MapPage(): ReactNode {
     if (!node || !stage) return;
     // On its way back from the sheet before, where it was going.
     home.current = { cam: camera.goal, size: camera.size };
-    const place = () => {
+    camera.stays = true;
+    const place = (now: boolean) => {
       const visible = window.visualViewport?.height ?? window.innerHeight;
       const strip = visible - chatSheet(visible) - stage.getBoundingClientRect().top;
       const there = overSheet(look(), node, camera.size.width, strip);
-      if (there) camera.fly(there, still(), true);
+      if (there) camera.fly(there, now || still(), true);
     };
-    place();
-    // The phone is turned, or its bar and its keyboard come and go.
+    place(false);
+    // The phone is turned, or its bar and its keyboard come and go: nobody asked for a flight then.
+    const again = () => place(true);
     let { size } = camera;
     const unfollow = camera.follow(() => {
       if (camera.size === size) return;
       size = camera.size;
-      place();
+      again();
     });
-    window.visualViewport?.addEventListener('resize', place);
+    window.visualViewport?.addEventListener('resize', again);
     return () => {
       unfollow();
-      window.visualViewport?.removeEventListener('resize', place);
+      window.visualViewport?.removeEventListener('resize', again);
       const back = look();
       home.current = null;
+      camera.stays = false;
       camera.fly(back, still(), true);
     };
   }, [camera, up, look]);
