@@ -551,7 +551,7 @@ describe('the state file', () => {
       [1, 1, 1100, 1],
     ]);
     expect(state.queue.map((w) => w.session)).toEqual(['w']);
-    expect(slot.db.query('PRAGMA user_version').get()).toEqual({ user_version: 2 });
+    expect(slot.db.query('PRAGMA user_version').get()).toEqual({ user_version: 3 });
     // The hold's session goes on; a second slot is there for the session waiting.
     expect(slot.request(who('a'), BUILD, 'npm run build').outcome).toBe('held');
     expect(slot.state().runs.map((r) => r.id)).toEqual([1, 2]);
@@ -568,7 +568,7 @@ describe('the state file', () => {
     slot.request(who('b', 102), SERVER, 'npm run dev');
     const old = new Database(join(slot.db.filename));
     // Its start: the file is version 1 or later, so it makes nothing.
-    expect(Number((old.query(V1.version).get() as { user_version: number }).user_version)).toBe(2);
+    expect(Number((old.query(V1.version).get() as { user_version: number }).user_version)).toBe(3);
     expect(old.query(V1.hold).get()).toMatchObject({
       id: 1,
       session: 'a',
@@ -637,7 +637,7 @@ describe('the state file', () => {
     const one = new Slot({ dir, deps: new Machine() });
     const two = new Slot({ dir, deps: new Machine() });
     expect(two.state().holds).toEqual([]);
-    expect(one.db.query('PRAGMA user_version').get()).toEqual({ user_version: 2 });
+    expect(one.db.query('PRAGMA user_version').get()).toEqual({ user_version: 3 });
     one.close();
     two.close();
   });

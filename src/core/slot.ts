@@ -10,6 +10,7 @@
 // free and both take it. A file that is not a database is moved aside and started afresh.
 // Version 1 of the file had one hold (`hold`, `runs`); version 2 keeps every hold (`holds`,
 // `hold_runs`) and shows slot 1 under the old names, so an older build still reads and writes it.
+// Version 3 notes when each waiter last asked.
 //
 // What a hold's heavy commands started is recorded, never guessed from a name: when the hook
 // lets a heavy command through it records the command, and the next pass of the reaper (or a
@@ -62,6 +63,13 @@ const SETTLE_MS = 10 * 60_000;
 const CPU_ACTIVE = 0.01;
 /** `keep forever`: this far ahead. */
 const FOREVER_MS = 100 * 365 * 86_400_000;
+/**
+ * A waiter that did not ask for this long, of the time somebody looked at the queue, is dropped:
+ * it asks every 2 s, so it lives and no longer does, and would keep the slot from those behind it.
+ */
+export const SILENT_MS = 30_000;
+/** The most one look at the queue adds to that time, however long ago the last one was. */
+const LOOK_MS = 10_000;
 /** How long a stopped group gets after SIGTERM before SIGKILL. */
 const STOP_GRACE_MS = 3000;
 
@@ -278,12 +286,15 @@ export interface Hold extends Who {
 export interface Waiter extends Who {
   id: number;
   since: number;
+  /** When it last asked, in watched time (`Slot.#watched`); null: an older build's, which never says. */
+  seen: number | null;
 }
 
 export type SlotEventKind =
   | 'granted'
   | 'refused'
   | 'waiting'
+  | 'dropped'
   | 'released'
   | 'reaped'
   | 'kept'
@@ -402,6 +413,12 @@ CREATE TRIGGER runs_delete INSTEAD OF DELETE ON runs BEGIN
 END;
 `;
 
+/**
+ * Version 3: when each waiter last asked. A waiter an older build adds has none, and that build
+ * never queues again one that was dropped, so such a waiter goes only with its process.
+ */
+const UPGRADE_3 = 'ALTER TABLE waiters ADD COLUMN seen INTEGER;';
+
 /** A line in <data>/hooks/errors.log, where the hooks' failures go. */
 export function logSlotError(what: string, error: unknown): void {
   try {
@@ -422,7 +439,7 @@ const corrupt = (error: unknown) =>
     `${error.message} ${(error as { code?: string }).code ?? ''}`,
   );
 
-export const VERSION = 2;
+export const VERSION = 3;
 const version = (db: Database) =>
   Number((db.query('PRAGMA user_version').get() as Row | null)?.user_version ?? 0);
 
@@ -457,6 +474,7 @@ function init(path: string): Database {
         if (was >= VERSION) return;
         if (was < 1) db.exec(SCHEMA);
         if (was < 2) db.exec(UPGRADE_2);
+        if (was < 3) db.exec(UPGRADE_3);
         db.exec(`PRAGMA user_version = ${VERSION}`);
       }).immediate();
     }
@@ -543,6 +561,7 @@ const toWaiter = (r: Row): Waiter => ({
   cwd: text(r.cwd),
   pid: num(r.pid),
   since: Number(r.since),
+  seen: num(r.seen),
 });
 
 const toEvent = (r: Row): SlotEvent => ({
@@ -873,18 +892,51 @@ export class Slot {
     return (rows as Row[]).map(toRun);
   }
 
-  /** The waiters whose process still runs, in order; the others are dropped. */
-  #queue(): Waiter[] {
+  /**
+   * The time in which somebody looked at the queue, in ms: what a waiter's silence is measured in.
+   * It runs while waiters ask and passes run, and stands still while nobody does. So a computer
+   * that slept for hours drops nobody as it wakes: who still asks is heard again within seconds,
+   * in the old order. Inside a transaction.
+   */
+  #watched(): number {
+    const now = this.deps.now();
+    const row = this.db.query("SELECT value FROM meta WHERE key = 'watched'").get() as Row | null;
+    const [at = now, total = 0] = String(row?.value ?? '')
+      .split(' ')
+      .filter(Boolean)
+      .map(Number);
+    const watched = total + Math.min(Math.max(now - at, 0), LOOK_MS);
+    this.db
+      .query("INSERT OR REPLACE INTO meta (key, value) VALUES ('watched', ?)")
+      .run(`${now} ${watched}`);
+    return watched;
+  }
+
+  /**
+   * The waiters, in order. Those whose process ended are dropped, and those that live and stopped
+   * asking; `asking` is the ticket of the one that asks now. Inside a transaction.
+   */
+  #queue(asking?: number): Waiter[] {
     const all = (this.db.query('SELECT * FROM waiters ORDER BY id').all() as Row[]).map(toWaiter);
+    if (all.length === 0) return [];
+    const watched = this.#watched();
     const live: Waiter[] = [];
     for (const w of all) {
-      if (this.deps.alive(w.pid)) live.push(w);
-      else this.db.query('DELETE FROM waiters WHERE id = ?').run(w.id);
+      const alive = this.deps.alive(w.pid);
+      const silent = w.id !== asking && w.seen !== null && watched - w.seen > SILENT_MS;
+      if (alive && !silent) {
+        live.push(w);
+        continue;
+      }
+      this.db.query('DELETE FROM waiters WHERE id = ?').run(w.id);
+      if (alive) this.#event('dropped', w, 'stopped asking');
     }
+    if (asking !== undefined)
+      this.db.query('UPDATE waiters SET seen = ? WHERE id = ?').run(watched, asking);
     return live;
   }
 
-  /** The state as it is; dead waiters are dropped on the way. */
+  /** The state as it is; waiters that are gone or silent are dropped on the way. */
   state(): SlotState {
     return this.#tx(() => {
       const holds = this.#holds();
@@ -1087,15 +1139,23 @@ export class Slot {
 
   /** Joins the queue; the ticket says where. */
   enqueue(me: Who, pid: number): number {
-    return this.#tx(() => {
-      const row = this.db
-        .query(
-          'INSERT INTO waiters (session, label, cwd, pid, since) VALUES (?, ?, ?, ?, ?) RETURNING id',
-        )
-        .get(me.session, me.label, me.cwd, pid, this.deps.now()) as Row;
-      this.#event('waiting', me, null);
-      return Number(row.id);
-    });
+    return this.#tx(() => this.#join(me, pid));
+  }
+
+  #join(me: Who, pid: number): number {
+    const row = this.db
+      .query(
+        'INSERT INTO waiters (session, label, cwd, pid, since, seen) VALUES (?, ?, ?, ?, ?, ?) RETURNING id',
+      )
+      .get(me.session, me.label, me.cwd, pid, this.deps.now(), this.#watched()) as Row;
+    this.#event('waiting', me, null);
+    return Number(row.id);
+  }
+
+  /** Whether a waiter that asks was dropped and still has a session to wait for. */
+  #dropped(ticket: number, me: Who): boolean {
+    const row = this.db.query('SELECT id FROM waiters WHERE id = ?').get(ticket);
+    return !row && (me.pid === null || this.deps.alive(me.pid));
   }
 
   dequeue(ticket: number): void {
@@ -1104,9 +1164,15 @@ export class Slot {
 
   /**
    * One try of a waiter: its session holds a slot already, it gets one now (a slot is free and
-   * fewer sessions wait ahead of it than there are free slots), or it waits.
+   * fewer sessions wait ahead of it than there are free slots), or it waits. The try is also what
+   * keeps it in the queue. One that was dropped for its silence queues again, at the end, under
+   * the ticket returned; `pid` is its own process.
    */
-  take(ticket: number, me: Who): { take: Take; text: string; gate?: StartHold } {
+  take(
+    ticket: number,
+    me: Who,
+    pid: number | null = null,
+  ): { take: Take; text: string; ticket: number; gate?: StartHold } {
     const config = this.config();
     const limits = config.limits;
     const count = this.count(config).value;
@@ -1116,12 +1182,19 @@ export class Slot {
       const holds = this.#holds();
       if (holds.some((h) => h.session === me.session)) {
         this.db.query('DELETE FROM waiters WHERE id = ?').run(ticket);
-        return { take: 'held' as const, text: `already held by this session. ${holdHint(limits)}` };
+        return {
+          take: 'held' as const,
+          text: `already held by this session. ${holdHint(limits)}`,
+          ticket,
+        };
       }
-      const queue = this.#queue();
+      const mine = pid !== null && this.#dropped(ticket, me) ? this.#join(me, pid) : ticket;
+      const queue = this.#queue(mine);
       const { ahead, queued } = this.#place(queue, me.session, holds);
       const turn = queued && count - holds.length > ahead.length;
-      if (turn && gate) return { take: 'waiting' as const, text: `waiting; ${gate.words}`, gate };
+      if (turn && gate) {
+        return { take: 'waiting' as const, text: `waiting; ${gate.words}`, ticket: mine, gate };
+      }
       if (turn) {
         const note = this.#takeNotice(me.session) + strain;
         const slot = this.#grant(me, { kind: null, phrase: 'what this session runs next' }, '');
@@ -1129,12 +1202,13 @@ export class Slot {
         return {
           take: 'granted' as const,
           text: `acquired${which} for ${me.label}.${note} ${holdHint(limits)}`,
+          ticket: mine,
         };
       }
       const where = describeSlots(holds, this.#runs(), count, this.deps.now());
       const line =
         ahead.length > 0 ? `; ahead in the queue: ${ahead.map((w) => w.label).join(', ')}` : '';
-      return { take: 'waiting' as const, text: `waiting; ${where}${line}` };
+      return { take: 'waiting' as const, text: `waiting; ${where}${line}`, ticket: mine };
     });
   }
 

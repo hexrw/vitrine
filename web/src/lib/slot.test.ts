@@ -120,6 +120,7 @@ describe('the panel’s words', () => {
     expect(e('granted', 'a build')).toBe('api got it for a build');
     expect(e('refused', 'a dev server')).toBe('api was told to wait (a dev server)');
     expect(e('waiting', null)).toBe('api joined the queue');
+    expect(e('dropped', 'stopped asking')).toBe('api left the queue: it stopped asking');
     expect(e('released', 'by the owner')).toBe('You released api’s hold');
     expect(e('released', 'by its session')).toBe('api released it');
     expect(e('released', 'its session ended')).toBe('api’s session ended; its hold went with it');

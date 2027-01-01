@@ -90,6 +90,7 @@ What changed in Vitrine, for the person who installs or updates it. How to updat
 - **"May have stopped before the end"** marks a session whose last message says what it does next and then nothing came. **Keep going** tells it to go on. Vitrine never presses it by itself; Settings, **Sessions**, turns the mark off.
 - **Runs in** in New session's **Start options** is there from the start: **The Agent SDK**, a session without a terminal, is greyed out until you turn it on, and the line under it leads to the setting.
 - A session without a terminal: the one you are reading counts as opened, so a routine does not put it away under you; when Claude Code's login is gone its chat and the Inbox say where to log in; and the guide lists what works as in a terminal.
+- The heavy slot is given on after the Mac woke from hibernation: a session that waited for it could stop asking and keep a free slot from everybody behind it. Such a waiter now asks on, and one that stays silent for half a minute leaves the queue (`vitrine slot status` says so).
 
 ## 0.3.1
 

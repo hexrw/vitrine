@@ -135,6 +135,8 @@ export function historyLine(event: SlotHistoryEvent, locale?: string): string {
       return words.refused(name, detail);
     case 'waiting':
       return words.waiting(name);
+    case 'dropped':
+      return words.dropped(name);
     case 'released':
       return words.released(name, detail);
     case 'reaped':

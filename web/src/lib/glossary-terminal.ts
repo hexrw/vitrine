@@ -876,6 +876,7 @@ export const SLOT = {
     granted: (name: string, what: string) => `${name} got it for ${what}`,
     refused: (name: string, what: string) => `${name} was told to wait (${what})`,
     waiting: (name: string) => `${name} joined the queue`,
+    dropped: (name: string) => `${name} left the queue: it stopped asking`,
     released: (name: string, by: string) =>
       by === 'by the owner'
         ? `You released ${name}’s hold`
