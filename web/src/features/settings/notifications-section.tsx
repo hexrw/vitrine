@@ -1,13 +1,18 @@
 import { NOTICE_GROUPS } from '@shared/notice-kinds';
 import { useMutation } from '@tanstack/react-query';
 import { useId, useState } from 'react';
-import { sendTestNotice } from '@/api/notice-news';
+import { readPhoneTest, sendTestNotice } from '@/api/notice-news';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { isPairedDevice } from '@/features/remote/caller';
-import { setBrowserNotifications, useBrowserNotifications } from '@/features/terminal/notify-store';
-import { TEST_NOTICE } from '@/lib/glossary-settings';
+import {
+  setBrowserNotifications,
+  useShellPermission,
+  useWayHere,
+} from '@/features/terminal/notify-store';
+import { PHONE_NOTICES, TEST_NOTICE } from '@/lib/glossary-settings';
 import { TERMINAL } from '@/lib/glossary-terminal';
+import { shellNotice, tellShell } from '@/lib/phone-shell';
 import { Row } from './settings-group';
 
 const supported = () => typeof Notification !== 'undefined';
@@ -22,10 +27,12 @@ export const BROWSER_NOTIFICATIONS_WORDS = `${TERMINAL.notifications} ${TERMINAL
  */
 export function BrowserNotificationsRow({ match, query }: { match?: boolean; query?: string }) {
   const id = useId();
-  const on = useBrowserNotifications();
+  const allowed = useWayHere() === 'browser';
+  const inShell = useShellPermission() !== undefined;
   const [blocked, setBlocked] = useState(supported() && Notification.permission === 'denied');
   const onDevice = isPairedDevice();
-  const allowed = !onDevice && on && supported() && Notification.permission === 'granted';
+  // The iPhone app's web view has none of a browser's: the app's own row stands for them.
+  if (inShell) return null;
 
   const toggle = async (next: boolean) => {
     if (!next) {
@@ -66,6 +73,50 @@ export function BrowserNotificationsRow({ match, query }: { match?: boolean; que
         disabled={onDevice || !supported()}
         onCheckedChange={(next) => void toggle(next)}
       />
+    </Row>
+  );
+}
+
+/** Words the search finds the iPhone app's row by. */
+export const PHONE_NOTIFICATIONS_WORDS = `${PHONE_NOTICES.title} ${PHONE_NOTICES.hint} ${PHONE_NOTICES.words}`;
+
+/**
+ * In the iPhone app: whether it shows the notifications as well, and how the phone stands to that.
+ * The phone asks the person on the first turn of the switch, never before. Nothing elsewhere.
+ */
+export function PhoneNotificationsRow({
+  match,
+  query,
+  disabled,
+}: {
+  match?: boolean;
+  query?: string;
+  disabled?: boolean;
+}) {
+  const id = useId();
+  const state = useShellPermission();
+  const shows = useWayHere() === 'shell';
+  if (state === undefined) return null;
+  const toggle = (next: boolean) => {
+    setBrowserNotifications(next);
+    if (next) tellShell(window, { kind: 'permission', ask: true });
+  };
+  return (
+    <Row
+      title={PHONE_NOTICES.title}
+      htmlFor={id}
+      match={match}
+      query={query}
+      description={
+        <>
+          {PHONE_NOTICES.hint}
+          <span className={state === 'denied' ? 'block text-waiting-ink' : 'block'} role="status">
+            {state && (state !== 'allowed' || shows) && PHONE_NOTICES[state]}
+          </span>
+        </>
+      }
+    >
+      <Switch id={id} checked={shows} disabled={disabled || !state} onCheckedChange={toggle} />
     </Row>
   );
 }
@@ -114,6 +165,15 @@ export function NoticeKindsEditor({
   );
 }
 
+/** What came of a test, by the way it went. */
+type Tested = { way: keyof typeof TEST_NOTICE.ways };
+const testHere = (): Promise<Tested> => sendTestNotice();
+/** The same in the iPhone app: the Mac says how it looks, and the app shows it. */
+async function testInShell(): Promise<Tested> {
+  tellShell(window, shellNotice(await readPhoneTest(), false));
+  return { way: 'phone' };
+}
+
 export const TEST_NOTIFICATION_WORDS = `${TEST_NOTICE.title} ${TEST_NOTICE.send} ${TEST_NOTICE.about}`;
 
 /** Shows one with a session's picture, by the way they come here, and says which that was. */
@@ -126,9 +186,10 @@ export function TestNotificationRow({
   query?: string;
   disabled?: boolean;
 }) {
-  const test = useMutation({ mutationFn: sendTestNotice });
-  // They are this computer's: a paired device has nothing to try.
-  if (isPairedDevice()) return null;
+  const inShell = useWayHere() === 'shell';
+  const test = useMutation({ mutationFn: inShell ? testInShell : testHere });
+  // They are this computer's, but for the iPhone app's: no other paired device has one to try.
+  if (isPairedDevice() && !inShell) return null;
   return (
     <Row
       title={TEST_NOTICE.title}

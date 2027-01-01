@@ -656,7 +656,7 @@ export const TERMINAL = {
     'In this browser only: an open page shows them, with the session’s picture, while the desktop app does not. No buttons: a browser has none for a page.',
   /** The same on a paired device, which hears nothing while its page is in the background. */
   browserNotificationsOnDevice:
-    'On a paired device they never come: notifications show on the Mac.',
+    'In a browser on a paired device they never come: notifications show on the Mac, and in Vitrine’s iPhone app.',
   browserBlocked:
     'The browser blocks notifications for this page: allow them in its site settings.',
   browserUnsupported: 'This browser cannot show notifications.',
