@@ -992,7 +992,7 @@ export function fillPrompt(
 ): string {
   const found = last ? runResult(last) : null;
   const lastRun = last
-    ? `${whenText(last.startedAt ?? last.dueAt, prefs)}, ${last.outcome}${last.why ? ` (${last.why})` : ''}${last.sessionId ? `, session ${last.sessionId}` : ''}${found ? `, result: ${found}` : ''}`
+    ? `${whenText(last.startedAt ?? last.dueAt, prefs, now)}, ${last.outcome}${last.why ? ` (${last.why})` : ''}${last.sessionId ? `, session ${last.sessionId}` : ''}${found ? `, result: ${found}` : ''}`
     : 'none yet';
   return prompt.replaceAll('{date}', isoDay(now, localZone())).replaceAll('{last_run}', lastRun);
 }
@@ -1017,9 +1017,9 @@ export function routineSessionPrompt(filled: string, notify: RoutineNotify = 'al
   return notify === 'news' ? `${prompt}\n\n${NEWS_RULE}` : prompt;
 }
 
-/** A run's session title: "Daily review · Thu 17 Dec 09:00". */
-export function runTitle(r: RoutineRow, at: number, prefs: TimePrefs = {}): string {
-  return `${r.name} · ${whenText(at, prefs)}`;
+/** A run's session title: "Daily review · Thu 17 Dec 09:00", with the year when it is not `now`'s. */
+export function runTitle(r: RoutineRow, at: number, prefs: TimePrefs = {}, now?: number): string {
+  return `${r.name} · ${whenText(at, prefs, now)}`;
 }
 
 /** The output's last lines, redacted, at most OUTPUT_MAX characters. */
