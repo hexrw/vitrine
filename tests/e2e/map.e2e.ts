@@ -238,6 +238,21 @@ test('a click chooses, a right click opens the row’s menu, and a session’s m
   await expect(chosen(page)).toHaveAttribute('data-map-card', id);
   await expect.poll(() => zoomOf(page)).toBe(100);
   await expect(page).not.toHaveURL(/to=/);
+
+  // The menu is the Sessions list's: asked for while that still loads, it comes with it.
+  let load = () => {};
+  const loading = new Promise<void>((resolve) => {
+    load = resolve;
+  });
+  await page.route(/\/assets\/terminals-page-[^/]+\.js$/, async (route) => {
+    await loading;
+    await route.continue();
+  });
+  await page.reload();
+  await card.click({ button: 'right' });
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  load();
+  await expect(menu.getByRole('menuitem', { name: 'Rename' })).toBeVisible();
 });
 
 test('a region’s name stays at the top of the window while its head is above it', async ({

@@ -26,16 +26,24 @@ type Ask = (
 ) => void;
 
 let offered: Ask | null = null;
+/** Asked for while the code of the list still loaded, and when. */
+let early: { args: Parameters<Ask>; at: number } | null = null;
+/** Later than this one has gone on to something else, and a menu would only be in the way. */
+const STILL_MEANT_MS = 3000;
 
 export function offerRowMenu(ask: Ask): () => void {
   offered = ask;
+  if (early && performance.now() - early.at < STILL_MEANT_MS && early.args[1]?.isConnected) {
+    ask(...early.args);
+  }
+  early = null;
   return () => {
     if (offered === ask) offered = null;
   };
 }
 
-/** Opens it; false while the code of the list still loads. */
-export function askRowMenu(...args: Parameters<Ask>): boolean {
-  offered?.(...args);
-  return offered !== null;
+/** Opens it; while the code of the list still loads, as soon as that is there. */
+export function askRowMenu(...args: Parameters<Ask>): void {
+  if (offered) offered(...args);
+  else early = { args, at: performance.now() };
 }
