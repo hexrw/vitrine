@@ -4,7 +4,7 @@ Vitrine is a page on your own computer for your Claude Code sessions: it runs th
 
 <!-- A picture of the Sessions page goes here: docs/images/sessions.png, taken from the demo store (bun run demo-seed). -->
 
-**Who it is for:** a person who runs several Claude Code sessions a day on a computer of their own, and wants to see what each one did, what it asks and what it needs next. It is for one person: there are no accounts and no teams.
+**Who it is for:** a person who runs several Claude Code sessions a day on a computer of their own, and wants to see what each one did, what it asks and what it needs next. It is for one person: there are no accounts, and its teams are of sessions, not of people.
 
 **The state it is in:** early (0.3), and changing often. It was built on one Mac first, and macOS gets most of the use. Linux works, also as a server without a screen; its desktop parts are the least tested. Windows is not supported. You install it from this repository and build it on your machine; there is no download to run.
 
@@ -81,7 +81,7 @@ vitrine doctor              # checks the install
 | `--rebuild` | Builds even when the sources did not change |
 | `--no-service` | Everything except the server and the session daemon |
 | `--no-sessions` | Everything except the session daemon |
-| `--restart-sessions` | Restarts the session daemon even when nothing requires it, so it runs the new build; its running sessions end and come back sleeping |
+| `--restart-sessions` | Restarts the session daemon even when nothing requires it, so it runs the new build; its running sessions end and come back sleeping. `vitrine daemon restart --when-idle` waits until nothing works |
 | `--no-instructions` | No Vitrine block in `~/.claude/CLAUDE.md`, now and after updates: turns the setting **Instructions for Claude** off, and takes out a block that is there. With `--uninstall` it leaves that block |
 | `--no-hooks` | Leaves `~/.claude/settings.json` and the `ask_owner` entry alone: no Vitrine hooks or rules added, updated or removed |
 | `--desktop` | Also builds the desktop app, a window of its own for the page ([docs/desktop.md](docs/desktop.md)); needs Rust. Remembered for the next updates |
@@ -325,14 +325,20 @@ Open the page with `vitrine open`. It starts in the simple view: Sessions, the M
 | take the first steps | [Start here](guide/start/start-here.md) |
 | start a session, or go on with an old one | [Start a session](guide/sessions/start-a-session.md), [Resume a session](guide/sessions/resume-a-session.md) |
 | see and answer what waits on me | [To do and questions](guide/todo/to-do-and-questions.md) |
+| be told when a session needs me, and answer there | [Notifications on your computer](guide/todo/notifications.md) |
+| see every session at once, as one picture | [The Map](guide/sessions/the-map.md) |
+| have several sessions work on one goal | [Teams](guide/sessions/teams.md) |
 | see what a session made, and say if it is right | [See what a session made](guide/sessions/see-what-a-session-made.md) |
 | leave a session to work alone, safely | [Leave a session to work alone](guide/sessions/leave-a-session-to-work-alone.md) |
+| keep one session going for days or weeks | [Long-living sessions](guide/sessions/long-living-sessions.md) |
 | run something every day | [Routines](guide/scheduling/routines.md) |
+| keep the computer awake while sessions work | [Keep this Mac awake](guide/remote/keep-this-mac-awake.md) |
 | use it from my phone, also away from home | [Use Vitrine away from home](guide/remote/away-from-home.md) |
 | join two computers, or move a session to the other one | [Link two computers](guide/remote/link-two-computers.md), [Move a session](guide/remote/move-a-session.md) |
 | have it in a window of its own | [The desktop app](guide/start/the-desktop-app.md) |
 | connect GitHub, GitLab or Jira | [Tickets and connections](guide/projects/tickets-and-connections.md) |
 | give sessions logins and 2FA codes | [The vault](guide/vault/the-vault.md) |
+| see which of my Claude subscriptions I can use now | [Plan limits and several accounts](guide/usage/plan-limits.md) |
 | spend less | [Keep costs down](guide/usage/keep-costs-down.md) |
 | back up, or move to another machine | [Back up and restore](guide/search-and-data/backup-and-restore.md) |
 | fix something that is stuck, or undo an update | [Get going again](guide/troubleshooting/get-going-again.md) |
