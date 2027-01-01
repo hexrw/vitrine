@@ -9,6 +9,7 @@ import { waitFor } from '../src/cli/session.ts';
 import { open } from '../src/core/db.ts';
 import { createHosted, updateHosted } from '../src/core/hosted.ts';
 import { rest } from '../src/core/rest.ts';
+import { commandDeps } from '../src/core/slot.ts';
 
 const HOUR = 3_600_000;
 const dir = mkdtempSync(join(tmpdir(), 'vitrine-rest-'));
@@ -93,6 +94,14 @@ describe('vitrine session wait', () => {
     expect(got).toBe('timeout');
     expect(slices).toBeLessThanOrEqual(4);
   });
+});
+
+test('a command that stops what ran on the heavy slot waits for its end the same way', async () => {
+  expect(commandDeps().sleep).toBe(rest);
+  for (const file of ['slot.ts', 'slot-hook.ts']) {
+    const text = await Bun.file(join(import.meta.dir, '../src/cli', file)).text();
+    expect(text).not.toContain('new Slot()');
+  }
 });
 
 test('no loop of a command waits on a timer of Bun’s', async () => {
