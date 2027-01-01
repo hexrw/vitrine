@@ -2,6 +2,7 @@
 // the cards for what Claude Code asks the owner. Loaded with the view (on demand), so the board's
 // first load does not carry it. One label per concept, taken from here; a tool call's verb comes
 // from glossary-activity.ts (VERB), as the Activity panel says it.
+import { refusedWords } from '@shared/refusal';
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -622,7 +623,7 @@ export const CARD = {
   },
   /** The model refused to answer: only of a session through the Agent SDK. */
   refusal: {
-    asks: (model: string) => `${model} refused to answer`,
+    asks: refusedWords,
     /** Claude Code's word for what it refused. */
     category: (word: string) => `What it refused: ${word}`,
     explain:

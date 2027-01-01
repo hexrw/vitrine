@@ -471,6 +471,8 @@ describe('held requests', () => {
     );
     await until('the card', () => held() === 'refused');
     expect(live().request).toMatchObject({ kind: 'refusal', until: NO_EXPIRY });
+    const waitsFor = () => readLive().get(SID)?.waitingFor;
+    await until('what it waits for', () => waitsFor() === 'Opus 5.6 refused to answer');
     expect(chat.requests()).toHaveLength(1);
     await until('the hold', () => daemon.holds.length === 1);
     expect(daemon.holds[0]).toMatchObject({ requestId: 'refused' });

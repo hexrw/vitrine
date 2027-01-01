@@ -26,6 +26,7 @@ import {
   autoVerdict,
   ruleOf,
 } from '../core/auto-accept.ts';
+import { SDK_WAITS } from '../core/hosted.ts';
 import { clip, redact } from '../core/redact.ts';
 import { toolAction } from '../core/transcript.ts';
 import {
@@ -36,7 +37,8 @@ import {
   elicitUrl,
   NO_EXPIRY,
 } from '../shared/elicitation.ts';
-import { refusalOf } from '../shared/refusal.ts';
+import { modelName } from '../shared/model-name.ts';
+import { refusalOf, refusedWords } from '../shared/refusal.ts';
 import type {
   AutoAcceptRule,
   ChatAnswer,
@@ -968,6 +970,10 @@ export function holdSdkRefusal(
   );
   return step(state, { ...state, held }, now);
 }
+
+/** What a session waits for while `held` is its oldest request, as Claude's live file would say it. */
+export const sdkWaitsFor = (held: Pick<ChatRequest, 'kind' | 'tool'>): string =>
+  held.kind === 'refusal' ? refusedWords(modelName(held.tool)) : SDK_WAITS;
 
 /** An MCP server's question, or one after a refusal, has this time from now on. */
 export function timeSdkElicitation(

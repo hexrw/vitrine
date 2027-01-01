@@ -105,6 +105,10 @@ describe('what waits, one line each', () => {
     const asking = { questions: [{ question: 'Which branch?' }, { question: 'And when?' }] };
     expect(words([dialog({ kind: 'question', asking })])).toEqual([['Question', 'Which branch?']]);
     expect(words([dialog({ kind: 'other', waitingFor: null })])).toEqual([['Waits for you', null]]);
+    const refused = 'Opus 5.6 refused to answer';
+    expect(words([dialog({ kind: 'other', waitingFor: refused })])).toEqual([
+      ['Waits for you', refused],
+    ]);
   });
 
   test('an item says its kind and its text, since its last change, and opens its card', () => {

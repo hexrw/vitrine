@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { HumanActionRecord, HumanDecision, WorkRecord } from '@shared/types';
 import { decisionVerb, toolName, youDid } from './decisions';
-import { needsLine, waitedFor } from './needs';
+import { needsLine, needsTitle, waitedFor } from './needs';
 
 describe('needsLine', () => {
   test('says what a waiting session asks in one line, plainly when it gave no detail', () => {
@@ -16,6 +16,15 @@ describe('needsLine', () => {
   test("falls back on Claude Code's own words, then on a plain wait", () => {
     expect(needsLine(null, 'permission prompt')).toBe('Permission prompt');
     expect(needsLine(undefined, null)).toBe('Needs you');
+  });
+});
+
+describe('needsTitle', () => {
+  test('names the kind of wait, and a model that refused by its card’s words', () => {
+    expect(needsTitle('permission', 'permission prompt')).toBe('It asks for permission');
+    expect(needsTitle('dialog', 'dialog open')).toBe('A dialog is open in Claude Code');
+    expect(needsTitle('dialog', 'Opus 5.6 refused to answer')).toBe('Opus 5.6 refused to answer');
+    expect(needsTitle(null, 'input needed')).toBe('Input needed');
   });
 });
 

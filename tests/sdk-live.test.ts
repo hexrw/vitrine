@@ -41,6 +41,7 @@ import {
   type SdkRequest,
   sdkLive,
   sdkLiveState,
+  sdkWaitsFor,
   timeSdkElicitation,
 } from '../src/server/sdk-live.ts';
 import { ELICIT_ANSWER_MS, NO_EXPIRY } from '../src/shared/elicitation.ts';
@@ -976,6 +977,12 @@ describe('a model that refused to answer', () => {
   const held = (input?: Record<string, unknown>) =>
     holdSdkRefusal(run([init()]).state, asks(input), 5001);
   const answer = (given: ChatAnswer) => answerSdkRefusal(held().state, 'dialog-1', given, 6000);
+
+  test('is what its session waits for, in the words of the card’s heading', () => {
+    const [refused] = held().state.held;
+    expect(sdkWaitsFor(refused!.request)).toBe('Opus 5.6 refused to answer');
+    expect(sdkWaitsFor({ kind: 'permission', tool: 'Bash' })).toBe('permission prompt');
+  });
 
   test('is a card of its own kind, for a person alone', () => {
     const { state, events } = held();

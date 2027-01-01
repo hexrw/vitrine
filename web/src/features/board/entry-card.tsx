@@ -1,3 +1,4 @@
+import { waitsOnRefusal } from '@shared/refusal';
 import type { CheckBrief, Density, SessionCard } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -121,7 +122,9 @@ function Face({ face, tall }: { face: CardFace; tall: boolean }) {
 function Ask({ entry, tall }: { entry: BoardEntry; tall: boolean }) {
   'use no memo';
   const kind = entry.needs?.kind;
-  const heading = kind && kind !== 'input' ? NEEDS_TITLE[kind] : null;
+  // Of a model that refused, the line itself says all.
+  const plain = kind === 'input' || waitsOnRefusal(entry.waitingFor);
+  const heading = kind && !plain ? NEEDS_TITLE[kind] : null;
   return (
     <div
       className={cn(

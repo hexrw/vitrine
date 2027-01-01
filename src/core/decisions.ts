@@ -5,6 +5,7 @@
 // waits on right now joins Claude Code's live status (waitingFor, from its
 // session file) with the tool calls the transcript shows without a result.
 import { and, count, desc, eq, inArray, max, sql } from 'drizzle-orm';
+import { waitsOnRefusal } from '../shared/refusal.ts';
 import type {
   AskedQuestion,
   DecisionCount,
@@ -207,6 +208,8 @@ export function needsYou(db: Db, session: SessionState): NeedsYou | null {
     text: clip(text, BRIEF),
     ...extra,
   });
+  // Not a call the transcript shows open: that one the refusal took back.
+  if (waitingFor && waitsOnRefusal(waitingFor)) return make('dialog', waitingFor);
   if (waitingFor === 'dialog open') return make('dialog', 'A Claude Code dialog is open');
   if (row && ask) {
     const detail = detailOf(row.detail);

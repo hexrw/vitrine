@@ -13,7 +13,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { type Db, storeVersion } from '../core/db.ts';
-import { runningSdk, SDK_WAITS } from '../core/hosted.ts';
+import { runningSdk } from '../core/hosted.ts';
 import { homeDir } from '../core/paths.ts';
 import { markSdkSessions } from '../core/sdk-mark.ts';
 import { followLive } from '../core/sessions.ts';
@@ -66,6 +66,7 @@ import {
   sdkLive,
   sdkLiveState,
   sdkRequestOf,
+  sdkWaitsFor,
   settleSdk,
   timeSdkElicitation,
 } from './sdk-live.ts';
@@ -601,7 +602,7 @@ class Subscription implements SdkSource {
         pid: this.#pid,
         cwd: this.#cwd,
         status: word,
-        waitingFor: oldest ? SDK_WAITS : null,
+        waitingFor: oldest ? sdkWaitsFor(oldest) : null,
         statusAt: this.#status.at,
       });
     }

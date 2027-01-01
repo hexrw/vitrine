@@ -1,21 +1,9 @@
 // Token usage as people read it: model names, compact counts, the cache split, roll-up rows.
+import { FAMILIES, modelName } from '@shared/model-name';
 import type { TokenCounts, UsageRow } from '@shared/types';
 import type { SortDir, UsageSort } from './route-search';
 
-const FAMILIES = ['opus', 'sonnet', 'haiku', 'fable', 'mythos'];
-
-/** "claude-opus-5-5" → "Opus 5.5"; "claude-3-5-haiku-20241022" → "Haiku 3.5"; others unchanged. */
-export function modelName(model: string): string {
-  const [first, ...parts] = model.toLowerCase().split('-');
-  if (first !== 'claude') return model;
-  const family =
-    parts.find((p) => FAMILIES.includes(p)) ?? parts.find((p) => /^[a-z]{3,}$/.test(p));
-  if (!family) return model;
-  // Version numbers: short digit runs; an eight-digit date is a release stamp, not a version.
-  const version = parts.filter((p) => /^\d{1,2}$/.test(p));
-  const name = (family[0] ?? '').toUpperCase() + family.slice(1);
-  return version.length > 0 ? `${name} ${version.join('.')}` : name;
-}
+export { modelName };
 
 const FAMILY = new RegExp(`(?<![a-z])(?:${FAMILIES.join('|')})(?![a-z])`, 'i');
 /** A version's one or two short numbers, "5.6" or "5-6", never the start of a date. */
