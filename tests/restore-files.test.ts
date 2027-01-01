@@ -85,7 +85,7 @@ const made = (over: Partial<Parameters<typeof createHosted>[1]> = {}): HostedRow
 
 async function look(at = AT): Promise<[number, SdkFilesPreview & { error?: string }]> {
   const res = await app.request(`/api/hosted-sessions/${row.id}/sdk/files?at=${at}`);
-  return [res.status, await res.json()];
+  return [res.status, (await res.json()) as SdkFilesPreview & { error?: string }];
 }
 async function restore(body: unknown): Promise<[number, Record<string, unknown>]> {
   const res = await app.request(`/api/hosted-sessions/${row.id}/sdk/files`, {
@@ -93,7 +93,7 @@ async function restore(body: unknown): Promise<[number, Record<string, unknown>]
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
-  return [res.status, await res.json()];
+  return [res.status, (await res.json()) as Record<string, unknown>];
 }
 const seenOf = async (): Promise<string> => {
   const [, shown] = await look();

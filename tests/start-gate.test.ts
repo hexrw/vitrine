@@ -93,6 +93,7 @@ describe('the heavy slot under load', () => {
     expect(next.take(ticket, who('b'))).toEqual({
       take: 'waiting',
       text: 'waiting; this machine is under load (load 31, memory critical)',
+      ticket,
       gate: HOLD,
     });
     machine.gate = null;

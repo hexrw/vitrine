@@ -476,7 +476,7 @@ describe('held requests', () => {
     expect(daemon.holds[0]).toMatchObject({ requestId: 'refused' });
     const said = await chat.respond('refused', { kind: 'refusal', choice: 'fallback' });
     expect(said.outcome).toBe('answered');
-    const result = { behavior: 'completed', result: 'retry_fallback' };
+    const result = { behavior: 'completed', result: 'retry_fallback' } as const;
     expect(daemon.answers).toEqual([{ requestId: 'refused', result }]);
   });
 

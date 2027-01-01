@@ -140,7 +140,7 @@ describe('the steps', () => {
     const other = (title: string) =>
       createHosted(db, { cwd: root, state: 'running', origin: 'new', title }).id;
     const [mate, stranger] = [other('Tax rates'), other('Docs')];
-    const owner = { by: 'owner' } as const;
+    const owner = { by: 'owner', move: false, most: 12 } as const;
     const team = createTeam(db, { name: 'Shop', lead: hosted, members: [hosted, mate] }, owner);
     const me = { hostedId: hosted, sessionId: sid, title: 'Shop work' };
     const its = { hostedId: mate, sessionId: null, title: 'Tax rates' };

@@ -1158,7 +1158,7 @@ export class LongKeeper {
     const state = statesOf(db, memory.id, 1)[0]?.at ?? 0;
     if (!f.session.running || end.error !== null || state >= (f.endedAt ?? 0)) return;
     if (!this.#warm(seen)) return;
-    if (mayNudge(f, this.#plan, 'nudge', teamHolds(db).get(row.id)) === null)
+    if (mayNudge(f, this.#plan, 'nudge', teamHolds(db).get(seen.row.id)) === null)
       this.#type(seen, 'last-word', lastWordText(words), now, { item: null });
   }
 
