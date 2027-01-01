@@ -91,6 +91,22 @@ function Box({
     return camera.follow(put);
   }, [camera, rect.x, rect.y, step]);
 
+  // Its card leaves it as much room as it takes, so it hides nothing of what the session says.
+  const own = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const el = own.current;
+    const stage = el?.closest<HTMLElement>('[data-map-stage]');
+    if (!el || !stage) return;
+    const tell = () => stage.style.setProperty('--map-box', `${el.offsetHeight}px`);
+    tell();
+    const grown = new ResizeObserver(tell);
+    grown.observe(el);
+    return () => {
+      grown.disconnect();
+      stage.style.removeProperty('--map-box');
+    };
+  }, []);
+
   const kind = kindOffer(session);
   const send = (text: string, now = false): Promise<boolean> => {
     const said = kind.images ? withImages(text, session.id) : { text, images: [] };
@@ -113,6 +129,7 @@ function Box({
       style={{ width: rect.w * step, height: rect.h * step }}
     >
       <section
+        ref={own}
         data-map-over=""
         data-map-front=""
         aria-label={MAP.messageTo(node.title)}

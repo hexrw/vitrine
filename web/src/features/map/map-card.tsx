@@ -224,8 +224,9 @@ export const MapCard = memo(function MapCard({
           data-map-message=""
           onClick={() => acts.write(node)}
           className={cn(
-            'h-7 shrink-0 cursor-text rounded-md bg-fill px-2 text-left text-muted-foreground text-xs hover:bg-fill-strong',
-            chosen && 'invisible',
+            'shrink-0 cursor-text rounded-md bg-fill px-2 text-left text-muted-foreground text-xs hover:bg-fill-strong',
+            // The padding under it is the box's too: 12 px here, 8 px there.
+            chosen ? 'invisible h-[calc(var(--map-box,2rem)-0.25rem)]' : 'h-7',
           )}
         >
           {MAP.message}
