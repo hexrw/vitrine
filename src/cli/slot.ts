@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { open } from '../core/db.ts';
 import { lastLoad } from '../core/load-file.ts';
 import { claudeDir, dbPath } from '../core/paths.ts';
+import { rest } from '../core/rest.ts';
 import { getSettings } from '../core/settings.ts';
 import {
   describeHold,
@@ -20,7 +21,7 @@ import {
 import { MAX_COUNT, parseCount, readConfig, writeConfig } from '../core/slot-config.ts';
 import { countReason, RULE } from '../core/slot-count.ts';
 import { slotNames, slotView, viewSessions } from '../core/slot-view.ts';
-import { rest, waitTurn } from '../core/slot-wait.ts';
+import { waitTurn } from '../core/slot-wait.ts';
 import { tellHeld } from '../core/start-held.ts';
 import { followSlot } from '../hooks/follow-settings.ts';
 import { slotHooked } from '../hooks/settings.ts';

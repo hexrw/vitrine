@@ -3,6 +3,7 @@
 // manager starts a server that cannot listen (its port is taken) again and again and says nothing,
 // so the only proof that it runs is its answer.
 import { join } from 'node:path';
+import { rest } from './rest.ts';
 
 /** vitrine: one answers; other: something answers that is not one; none: nothing does. */
 export type ServerAnswer = 'vitrine' | 'other' | 'none';
@@ -46,7 +47,7 @@ export async function waitForServer(url: string, waitMs = SERVER_WAIT_MS): Promi
   for (;;) {
     const answer = await askServer(url);
     if (answer === 'vitrine' || Date.now() + AGAIN_MS > until) return answer;
-    await Bun.sleep(AGAIN_MS);
+    await rest(AGAIN_MS);
   }
 }
 

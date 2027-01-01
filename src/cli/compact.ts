@@ -45,6 +45,7 @@ import { getHosted, hasTerminal, liveRecordOf } from '../core/hosted.ts';
 import { locateTranscript } from '../core/indexer.ts';
 import { isLong, keepState, memoryOf } from '../core/long/memory.ts';
 import { sessionUrl } from '../core/paths.ts';
+import { rest } from '../core/rest.ts';
 import { runCommand } from '../core/run.ts';
 import { selfCommand } from '../core/self-command.ts';
 import { readLive } from '../core/sessions.ts';
@@ -348,7 +349,7 @@ async function hostedIdle(db: Db, request: CompactRequest, until: number): Promi
       if (now - idleSince >= settleMs()) return { kind: 'idle' };
     } else idleSince = null;
     if (now >= until) return { kind: 'timeout' };
-    await Bun.sleep(300);
+    await rest(300);
   }
 }
 
@@ -366,7 +367,7 @@ async function compacted(
     if (found) return found;
     if (Date.now() - sentAt >= takenUpMs() && (await notTakenUp())) return 'stalled';
     if (Date.now() >= end) return null;
-    await Bun.sleep(500);
+    await rest(500);
   }
 }
 
@@ -441,7 +442,7 @@ async function hostedIdleAfter(db: Db, target: string, until: number): Promise<b
       if (now - idleSince >= settleMs()) return true;
     } else idleSince = null;
     if (now >= until) return false;
-    await Bun.sleep(300);
+    await rest(300);
   }
 }
 

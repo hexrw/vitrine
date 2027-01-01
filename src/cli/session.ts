@@ -31,6 +31,7 @@ import { localUrl } from '../core/paths.ts';
 import { heldWhy } from '../core/plan-share.ts';
 import { forgetReadMark } from '../core/read-marks.ts';
 import { timePrefs } from '../core/reminders.ts';
+import { rest } from '../core/rest.ts';
 import { type HeldStart, newWakeId, wakeLimits } from '../core/schedule.ts';
 import { createWake, pendingInFamily } from '../core/schedule-store.ts';
 import { withSelfReasons } from '../core/self-control.ts';
@@ -216,7 +217,7 @@ async function stopDaemon(): Promise<void> {
   }
   const until = Date.now() + 30_000;
   while (Date.now() < until) {
-    await Bun.sleep(200);
+    await rest(200);
     const now = await hello();
     if (!now || now.pid !== info.pid) {
       console.log(`stopped on purpose (pid ${info.pid}): no session resumes by itself`);
@@ -447,7 +448,7 @@ async function mayStart(caps: Caps, wait: boolean, start: HeldStart): Promise<St
     }
     console.log(`held: ${hold.words}; starts once the machine has room`);
     while (hold?.why === 'load') {
-      await Bun.sleep(waitMs());
+      await rest(waitMs());
       hold = asked();
       if (hold?.why === 'load') tellHeld(db, hold, what);
     }
@@ -1007,7 +1008,7 @@ async function takenUp(
     if (live && (live.statusAt ?? live.updatedAt ?? 0) >= since) return true;
     if (live && claudeBefore !== null && live.sessionId !== claudeBefore) return true;
     if (Date.now() >= end) return false;
-    await Bun.sleep(100);
+    await rest(100);
   }
 }
 
@@ -1069,7 +1070,7 @@ const stateNow = (db: Db, id: string) => observe(db, id).state;
  *     it starts counts only once it has left it.
  * Exiting always counts.
  */
-async function waitFor(
+export async function waitFor(
   db: Db,
   id: string,
   until: Set<string>,
@@ -1092,7 +1093,7 @@ async function waitFor(
       if (fresh) return seen.state;
     }
     if (Date.now() >= end) return 'timeout';
-    await Bun.sleep(Math.min(300, Math.max(10, end - Date.now())));
+    await rest(Math.min(300, Math.max(10, end - Date.now())));
   }
 }
 

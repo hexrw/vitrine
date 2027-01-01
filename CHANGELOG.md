@@ -97,6 +97,7 @@ What changed in Vitrine, for the person who installs or updates it. How to updat
 - A session without a terminal: the one you are reading counts as opened, so a routine does not put it away under you; when Claude Code's login is gone its chat and the Inbox say where to log in; and the guide lists what works as in a terminal. **Restore files…** on one of its prompts lists the files that would change and puts them back when you confirm, after a restart of the session daemon. So does a card for a model that refused to answer, which lets another model answer or brings your prompt back. The **Resume** tab lists one you took off the list. One that sleeps until its wake-up stays up while you read it.
 - A chat opened while Claude writes shows what was said before too. Now and then only the reply being written was there, until the page was loaded again.
 - The heavy slot is given on after the Mac woke from hibernation: a session that waited for it could stop asking and keep a free slot from everybody behind it. Such a waiter now asks on, and one that stays silent for half a minute leaves the queue (`vitrine slot status` says so).
+- Commands that wait end in time after the Mac woke from hibernation: `vitrine session wait`, `session new --wait`, `session move`, the compaction a session asked for and `vitrine mail code --wait` could hang for hours, past their own deadline.
 
 ## 0.3.1
 
