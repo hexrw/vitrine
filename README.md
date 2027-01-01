@@ -162,6 +162,7 @@ What Vitrine runs on your Claude plan, through your own `claude` login. Every se
 | Audits once a month what Claude Code is told here: your instructions and skills, and those of the three projects you use most, with Sonnet. It changes nothing | **Prompt audit** (Improvements): on | Yes, once a calendar month, the first time about ten minutes after the server starts | $1.50 a folder, $5 an audit, less what the week's reviews spent |
 | Reviews the improvements that sessions suggest | **Review suggestions** (Improvements): off, with Opus | Only once you turn it on | $1.50 a batch, 4 batches and $5 a week |
 | Reads how much of your plan is used | **Read plan limits** (Usage): on. **Refresh plan limits by themselves**: off | Only along with a run above. The refresh asks every 10 minutes while a page is open | Sends Claude nothing to answer |
+| Reads the limits an account switcher keeps of your other Claude subscriptions | **Show every subscription an account switcher knows** (Usage): on | At most once a minute, when a page asks or its timer runs | Nothing: one file on this machine, read only; names, shares and reset times |
 
 Vitrine itself contacts only these hosts:
 

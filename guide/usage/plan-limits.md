@@ -1,24 +1,44 @@
 ---
 title: Plan limits and several accounts
-summary: How much of your Claude plan's 5-hour window and weekly limits is used, when they reset, and figures for more than one account.
+summary: See whether each of your Claude subscriptions can be used now, how much of its 5-hour window and week is used, and when they reset.
 section: Usage and limits
 order: 1120
-keywords: [plan limits, limits, forecast, when does my limit run out, at this rate, even pace, ahead of pace, keep a share, held, vitrine usage, usage limit, 5 hour window, weekly limit, rate limit, quota, reset, max plan, accounts, several accounts, switch account]
+keywords: [plan limits, limits, subscriptions, subscription status, usable now, spent until, nearly spent, old reading, never read, read now, vitrine limits, forecast, when does my limit run out, at this rate, even pace, ahead of pace, keep a share, held, vitrine usage, usage limit, 5 hour window, weekly limit, rate limit, quota, reset, max plan, accounts, several accounts, switch account]
 ---
 
-The **Usage** page shows **Plan limits**: how much of your plan's **5-hour window**, its **Weekly, all models** limit and each model's weekly limit is used, and when each resets. It stands beside what the spend went to, or under it in a narrow window. A reading more than five hours old is one line with its age and the weekly share, unless a limit in it is near: press **Plan limits** to open it.
+**Plan limits**, a page under **Usage**, shows every Claude subscription of yours on one screen: whether you can use it now, how much of its **5-hour window** and its week is used, and when each resets.
+
+Open it from **Usage** (the line **Plan limits** under the spend), from the palette ("Plan limits", "subscriptions"), from the percent in the sidebar when it shows, or from the Inbox's warning. On a phone: **More**, **Usage**, **Plan limits**.
+
+The line on top takes them all together: "2 subscriptions · 1 usable now · week 43% together · next reset 15:00". Under it is a card for each, the one Claude Code is logged in as first and marked **active now**.
+
+## What the word on a card means
+
+| It says | When |
+|---|---|
+| **Fine** | Nothing is near its limit or ahead of pace |
+| **Ahead of pace** | At this rate the 5-hour window or the week runs out before it resets, or the week is 5 points or more ahead of an even pace |
+| **Nearly spent** | A window is at 90% or more (**Warn about a plan limit at**), or Claude Code warned. A model's own week that is used up says this too: the other models go on |
+| **Spent** until 15:00 | The 5-hour window or the week is used up. Claude Code refuses work on this subscription until then |
+| **Reset** | A window has reset since it was read, so it begins again at 0% |
+| **Old reading** | The figures are more than an hour old (a day for the week) and say nothing certain about now. Press **Read now** |
+| **Never read** | Vitrine knows of it and has no figures yet. Log in to Claude Code as it once and press **Read now**, or let your account switcher read it |
+
+When two windows disagree, the worse one counts, and the line under the word names it.
+
+"Active when last read" in place of **active now**: Claude Code told Vitrine more than an hour ago who it is logged in as, so it may be another by now.
 
 ## When a limit runs out
 
 The mark on each bar shows where an even use would stand by now: a bar past its mark runs ahead. Under it stands what the window comes to at this rate: "At this rate spent at 14:20, 50 min before it resets", or that it lasts to the reset. For the week it also says how many points you are ahead of or behind an even pace. Nothing is said early in a window, or from a reading more than an hour old (a day for the week).
 
-With more than one account, a line on top says the same for all of them together. The mark in the sidebar shows the percent once a window is near its limit, or once half of it is used and it runs out before its reset.
+With more than one subscription, a line on top says the same for all of them together. The percent in the sidebar shows the percent once a window is near its limit, or once half of it is used and it runs out before its reset.
 
-`vitrine usage` prints all of this in a terminal. A session is told in one line when use runs ahead, so that it spends less (**Tell sessions when use runs ahead**, on).
+In a terminal, `vitrine limits` prints a line for each subscription with its word, its shares and its resets, and `vitrine usage` when each window runs out at this rate. A session is told in one line when use runs ahead, so that it spends less (**Tell sessions when use runs ahead**, on).
 
 ## Work that waits so the rest stays yours
 
-Once 85% of the 5-hour window is used on every account Vitrine knows, work that starts by itself waits for the reset and runs then: routines, wake-ups, sessions that another session starts, and long-living sessions. The Inbox says so once, with the time. What you start yourself never waits, **Run now** and **Wake now** included.
+Once 85% of the 5-hour window is used on every account Claude Code was logged in as, work that starts by itself waits for the reset and runs then: routines, wake-ups, sessions that another session starts, and long-living sessions. The Inbox says so once, with the time. What you start yourself never waits, **Run now** and **Wake now** included. Accounts Vitrine only knows from your account switcher do not count here, unless you set its file yourself in **Accounts file**.
 
 Settings, **Scheduling** has the share (**Keep the rest of the 5-hour window for me from**; 0 turns it off) and, off by default, **Hold it too when the week is ahead by**.
 
@@ -26,17 +46,23 @@ A session that a limit stopped can go on by itself: [Carry on after a plan limit
 
 ## Where the figures come from
 
-Claude Code reports them whenever Vitrine runs the helper, the master or the reviewer anyway (**Read plan limits**, on by default). **Refresh plan limits by themselves** (off) also reads them every 10 minutes while a page is open. **Refresh** reads them now; on a new install, "Not known yet. Press Refresh to ask Claude Code." stands until one of these has.
+Claude Code reports them whenever Vitrine runs the helper, the master or the reviewer anyway (**Read plan limits**, on by default). **Refresh plan limits by themselves** (off) also reads them every 10 minutes while a page is open. **Read now** on the page asks at once, at most every 5 minutes, and sends Claude nothing; on a new install, "Not known yet. Press Read now to ask Claude Code." stands until one of these has. Each card says where its figures come from and how old they are.
 
 If it says "Claude Code reports no limits for this plan.", your login has none to report (an API key, for example).
 
 ## A warning
 
-When a window reaches **Warn about a plan limit at** (90%), the Inbox raises one notification until it resets.
+When a window reaches **Warn about a plan limit at** (90%), the Inbox raises one notification until it resets. With several subscriptions it names the one it is about, and it opens this page.
 
 ## Several accounts
 
-Each account's last reading is kept when you switch Claude accounts, the one in use marked **active**. **Forget** drops an account's reading. **Accounts file** (Settings, **Usage**; off) can read every account's figures from the JSON file an account switcher keeps them in; those show "from the accounts file".
+Claude Code tells only about the account it is logged in as. Each account's last reading is kept when you log in as another.
+
+Do you switch between subscriptions with an account switcher Vitrine knows? Then you need to set nothing: Vitrine finds the file the switcher keeps every account's figures in and shows them all. The note at the foot of the page says which file. Vitrine reads names, shares and reset times there, never a login, and writes nothing. To turn it off: Settings, **Usage**, **Show every subscription an account switcher knows**.
+
+If yours keeps the file somewhere else, give its path in **Accounts file** (Settings, **Usage**); that file is then read and no other.
+
+**Forget** on a card drops an account's reading. The active one has no such button.
 
 The file must hold this, with one entry for each account (the times in seconds since 1970 or as a date, each percentage from 0 to 100):
 

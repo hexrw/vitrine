@@ -52,7 +52,7 @@ A refusal names its cap and setting: leave it, or ask the person. In a session V
 
 ## The plan's limits
 
-`vitrine usage` says how much of the plan's limits is used and when each runs out or resets. Near the end of the 5-hour window the rest is kept for the person: your wake-up waits for the reset by itself, and `vitrine session new` answers "held, not started yet" (exit 3) and starts the session then. Do not start it again. A prompt that says a plan limit stopped you is Vitrine's own: check what was done, then go on.
+`vitrine limits` says in a line for each subscription whether it can be used now, how much of it is used and when it resets; `vitrine usage` says when each window runs out at this rate. Near the end of the 5-hour window the rest is kept for the person: your wake-up waits for the reset by itself, and `vitrine session new` answers "held, not started yet" (exit 3) and starts the session then. Do not start it again. A prompt that says a plan limit stopped you is Vitrine's own: check what was done, then go on.
 
 ## Afterwards
 
