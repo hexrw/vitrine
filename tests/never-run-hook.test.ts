@@ -24,11 +24,17 @@ const { installHooks, neverRunHooked, preToolSees, slotHooked, slotHookStatus } 
 afterAll(() => rmSync(HOME, { recursive: true, force: true }));
 
 const BIN = '/opt/vitrine/vitrine';
+/**
+ * The home folder as the hook reads it. Other test files set process.env.HOME for the rest of a
+ * `bun test tests` run, and homedir() does not follow: the real home would then be on another line of
+ * the list (`rm -r /home/*`), which is a notice of its own.
+ */
+const OWN = process.env.HOME || homedir();
 const call = (command: string, over: Record<string, unknown> = {}) => ({
   session_id: 'cart',
   hook_event_name: 'PreToolUse',
   permission_mode: 'bypassPermissions',
-  cwd: join(homedir(), 'shop'),
+  cwd: join(OWN, 'shop'),
   tool_name: 'Bash',
   tool_input: { command },
   ...over,
@@ -45,7 +51,7 @@ describe('a command on the list', () => {
     expect(out.permissionDecisionReason).toContain(`never-run list ("rm -r ~")`);
     expect(out.permissionDecisionReason).toContain('ask the owner');
     // The folder it is in counts.
-    expect(await preTool(call('rm -rf *', { cwd: homedir() }))).not.toBeNull();
+    expect(await preTool(call('rm -rf *', { cwd: OWN }))).not.toBeNull();
     expect(await preTool(call('rm -rf *'))).toBeNull();
     expect(listInbox(db).notifications.map((n) => [n.kind, n.sessionId])).toEqual([
       ['never-run', 'cart'],
