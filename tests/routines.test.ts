@@ -1497,7 +1497,7 @@ describe('the sessions of old runs', () => {
       'opened within the hour': column('hosted_sessions', 'last_attached_at'),
       'read within the hour, without a terminal': (id) => {
         db.sqlite.query("UPDATE hosted_sessions SET backing = 'chat' WHERE id = ?").run(id);
-        keepReadMarks(db, { sessions: { [id]: clock.now } }, clock.now);
+        keepReadMarks(db, { now: clock.now, sessions: { [id]: clock.now } }, clock.now);
         return () => forgetReadMark(db, id);
       },
       'a wake-up it asked for': (id, sid) => {
