@@ -69,9 +69,10 @@ interface Shell {
 /** Whether the app around this page (its `window`) shows notifications. */
 export function shellNotifies(page: object): boolean {
   const { __VITRINE_NATIVE__: native, webkit } = page as Shell;
+  const can = native?.can;
   return (
-    Array.isArray(native?.can) &&
-    native.can.includes('notify') &&
+    Array.isArray(can) &&
+    can.includes('notify') &&
     typeof webkit?.messageHandlers?.[SHELL_HANDLER]?.postMessage === 'function'
   );
 }

@@ -52,7 +52,7 @@ export function phoneNoticeTold(data: string): void {
 export const readPhoneNotice = (id: string): Promise<SystemNotice | 'over' | null> =>
   api<NoticeClaimResponse>(`/api/phone-notices/${encodeURIComponent(id)}`).then(
     (said) => said.notice,
-    (error) => (error instanceof ApiError && error.status === 404 ? 'over' : null),
+    (error): 'over' | null => (error instanceof ApiError && error.status === 404 ? 'over' : null),
   );
 
 export const readPhoneTest = (): Promise<SystemNotice> =>
