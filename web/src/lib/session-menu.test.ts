@@ -457,6 +457,7 @@ describe('a row’s menu, by state', () => {
     expect(entry(menu, 'project')).toBeUndefined();
     expect(entry(menu, 'openElsewhere')?.sub?.map((e) => e.id)).toEqual([
       'openTab',
+      'showOnMap',
       'withoutTerminal',
     ]);
     expect(entry(menu, 'copyResume')?.disabled).toBe('Its Claude session is not known yet');
@@ -694,6 +695,7 @@ describe('Open elsewhere: one entry for the places it opens in that are not here
       ['openTab', 'In a new tab', 'Open in a new tab'],
       ['sessionPage', 'Its session page', 'Open the session page'],
       ['project', 'Its project', 'Open the project'],
+      ['showOnMap', 'Map', 'Show on the map'],
       ['withoutTerminal', 'Continue without a terminal', undefined],
     ]);
     expect(
@@ -704,6 +706,7 @@ describe('Open elsewhere: one entry for the places it opens in that are not here
       'Open elsewhere: In a new tab',
       'Open elsewhere: Its session page',
       'Open elsewhere: Its project',
+      'Open elsewhere: Map',
       'Open elsewhere: Continue without a terminal',
     ]);
   });
@@ -711,7 +714,7 @@ describe('Open elsewhere: one entry for the places it opens in that are not here
   test('in the desktop app its folder too, in the person’s own programs', () => {
     const openWith = { editor: 'Zed', terminal: 'Ghostty', files: 'Finder' };
     const open = entry(sessionMenu(hosted(), ctx({ openWith })), 'openElsewhere');
-    expect(open?.sub?.map((e) => e.label).slice(3)).toEqual([
+    expect(open?.sub?.map((e) => e.label).slice(4)).toEqual([
       'Open in Zed',
       'Open in terminal',
       'Show in Finder',
