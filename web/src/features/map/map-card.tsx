@@ -90,6 +90,10 @@ const PLAIN_EDGE = 'inset 0 0 0 1px var(--session-edge)';
 /** As every session's card that waits has (`.session-card` in app.css). */
 const WAITING_EDGE = 'inset 0 0 0 1px color-mix(in srgb, var(--mark-waiting) 50%, transparent)';
 
+/** In a hand: what floats casts a shadow, and blue is then the place it goes to, not its ring. */
+const HELD =
+  'data-[map-held=node]:z-1 data-[map-held=node]:outline-transparent data-[map-held=node]:[box-shadow:inset_0_0_0_1px_var(--session-edge),var(--lift-shadow)]! data-[map-held=region]:opacity-35!';
+
 const TONE: Record<Said['tone'], string> = {
   plain: 'text-muted-foreground',
   waiting: 'text-waiting-ink',
@@ -183,7 +187,9 @@ export const MapCard = memo(function MapCard({
         chosen && 'outline-2 outline-offset-2',
         // The ink itself: one that sleeps has paler words (FAINT), not a paler ring.
         chosen && (picking ? 'outline-primary' : 'outline-ring'),
-        dim && 'opacity-50',
+        // While something is carried one looks for a place among all of them.
+        dim && 'opacity-50 in-[[data-arranging]]:opacity-100',
+        HELD,
       )}
       style={{
         ...cardTint(mark),

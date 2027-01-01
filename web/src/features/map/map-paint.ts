@@ -20,6 +20,8 @@ export interface Paint {
   /** A tile chosen for a message to several. */
   picked: string;
   line: string;
+  /** Under what a hand carries. */
+  shadow: string;
   /** By the icon palette's names. */
   tile: Record<string, string>;
   icon: Record<string, string>;
@@ -59,8 +61,11 @@ export function readPaint(at: HTMLElement): Paint {
   const named = Object.fromEntries(
     Object.entries(TOKENS).map(([name, value]) => [name, read(value)]),
   ) as Record<keyof typeof TOKENS, string>;
+  probe.style.boxShadow = 'var(--lift-shadow)';
   const paint = {
     ...named,
+    // The colour alone of what the app's floating things cast.
+    shadow: /^rgba?\([^)]*\)/.exec(style.boxShadow)?.[0] ?? 'transparent',
     icon: each((name) => `var(--icon-${name})`),
     tile: each((name) => `color-mix(in srgb, var(--icon-${name}) 24%, var(--session-card))`),
     font: style.fontFamily,

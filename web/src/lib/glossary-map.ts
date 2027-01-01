@@ -82,6 +82,8 @@ export const MAP = {
   asks: (title: string) => `What ${title} asks`,
   closeAsk: 'Close',
   closeSheet: 'Close',
+  /** From what it asks, on a phone, where one stands in the other's place. */
+  backFromAsk: 'Back to what it said',
   /** No hook told of it: a dialog on the terminal's own screen. */
   asksThere: 'It asks this in its terminal.',
   lead: 'lead',

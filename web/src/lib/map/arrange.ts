@@ -39,24 +39,28 @@ export interface Put {
 }
 
 export type Landing =
-  | ({ can: true } & Put)
+  /** `swaps`: the session that stands there, which goes where this one was. */
+  | ({ can: true; swaps: string | null } & Put)
   /** On the map's ground or where it was: nothing changes. */
   | { can: false; why: 'back' }
   /** A region on others, or too near them. */
   | { can: false; why: 'taken'; at: Rect; others: Rect[] }
-  /** A session over a team it is not in: it may join. */
+  /** A session over a team it is not in: it may join. Here and below `at` is the region one sees. */
   | { can: false; why: 'team'; team: string; at: Rect }
   /** A session over a project or a computer that is not its own. */
   | { can: false; why: 'other'; at: Rect };
 
 const BACK: Landing = { can: false, why: 'back' };
 
+/** The regions as they are drawn: no further down than their last session. */
+export type Drawn = ReadonlyMap<string, { rect: Rect }>;
+
 const inside = (r: Rect, p: Point): boolean =>
   p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h;
 
 function nodeLanding(
   places: MapPlaces,
-  shown: Shown,
+  drawn: Drawn,
   key: string,
   corner: Point,
   joins: boolean,
@@ -70,16 +74,25 @@ function nodeLanding(
   if (cell) {
     const next = moveNode(places, key, cell);
     if (!next || (cell.col === node.col && cell.row === node.row)) return BACK;
-    return { can: true, change: { node: key, ...cell }, places: next, at: nodeRect(own, cell) };
+    const there = places.nodes.find(
+      (n) => n.region === own.key && n.col === cell.col && n.row === cell.row,
+    );
+    return {
+      can: true,
+      change: { node: key, ...cell },
+      places: next,
+      at: nodeRect(own, cell),
+      swaps: there?.key ?? null,
+    };
   }
-  const over = places.regions.find(
-    (r) => r !== own && shown.has(r.key) && inside(regionRect(r), middle),
-  );
+  // The rows a region keeps free for more are the map's ground to whoever looks at it.
+  const over = [...drawn].find(([other, { rect }]) => other !== own.key && inside(rect, middle));
   if (!over) return BACK;
-  const [team, at] = [teamRegion(''), regionRect(over)];
+  const [other, { rect: at }] = over;
+  const team = teamRegion('');
   // One of a linked computer joins no team of this one.
-  return joins && over.key.startsWith(team) && key.startsWith('s:')
-    ? { can: false, why: 'team', team: over.key.slice(team.length), at }
+  return joins && other.startsWith(team) && key.startsWith('s:')
+    ? { can: false, why: 'team', team: other.slice(team.length), at }
     : { can: false, why: 'other', at };
 }
 
@@ -93,7 +106,9 @@ function regionLanding(
   if (to.x === region.x && to.y === region.y) return BACK;
   const at = regionRect({ ...region, ...to });
   const next = moveRegion(places, region.key, to, shown);
-  if (next) return { can: true, change: { region: region.key, ...to }, places: next, at };
+  if (next) {
+    return { can: true, change: { region: region.key, ...to }, places: next, at, swaps: null };
+  }
   const others = inTheWay(places, region.key, to)
     .filter((r) => shown.has(r.key))
     .map(regionRect);
@@ -106,15 +121,15 @@ function regionLanding(
  */
 export function landingOf(
   places: MapPlaces,
-  shown: Shown,
+  drawn: Drawn,
   { what, key, grip }: Held,
   p: Point,
   joins = true,
 ): Landing {
   const corner = { x: p.x - grip.x, y: p.y - grip.y };
-  if (what === 'node') return nodeLanding(places, shown, key, corner, joins);
+  if (what === 'node') return nodeLanding(places, drawn, key, corner, joins);
   const region = places.regions.find((r) => r.key === key);
-  return region ? regionLanding(places, shown, region, corner) : BACK;
+  return region ? regionLanding(places, drawn, region, corner) : BACK;
 }
 
 const WAY: Record<Arrow, Point> = {

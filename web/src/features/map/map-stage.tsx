@@ -4,7 +4,7 @@
 // click or a finger that stays opens its row's menu, Shift chooses several; the same is done by the keys (map-page.tsx). The
 // session in focus is taken along by a drag on it, and a region by its name: where each lands is
 // lib/map/arrange.ts. Everywhere else a drag moves the map, and a finger always does.
-import type { Rect } from '@shared/map-layout';
+import { type Rect, regionRect } from '@shared/map-layout';
 import { teamRegion } from '@shared/map-regions';
 import {
   type MouseEvent,
@@ -58,8 +58,8 @@ export function MapStage({
   view: MapView;
   drawing: Omit<Drawing, 'paint' | 'cards' | 'scene' | 'names' | 'carried'>;
   cards: ReactNode;
-  /** `more`: with Shift, for a choice of several. */
-  onPress: (hit: Hit, more: boolean) => void;
+  /** `more`: with Shift, for a choice of several. `at`: where on the map. */
+  onPress: (hit: Hit, more: boolean, at: Point) => void;
   /** Shift and a drag: all that the frame touches. */
   onFrame: (part: Rect) => void;
   onEnter: (hit: Hit) => void;
@@ -223,7 +223,7 @@ export function MapStage({
     if (!d) return;
     drag.current = null;
     now.current.carried = null;
-    lift(d, null);
+    putDown(d);
     if (stage.current) {
       delete stage.current.dataset.arranging;
       stage.current.style.cursor = '';
@@ -357,7 +357,7 @@ export function MapStage({
           menu.onPointerCancel();
           point(null);
           if (taken.current) {
-            drag.current = { held: taken.current, at, landing: null, free: false, card: null };
+            drag.current = { held: taken.current, at, landing: null, free: false, cards: [] };
             el.dataset.arranging = taken.current.what;
             el.style.cursor = 'grabbing';
           } else el.dataset.dragging = '';
@@ -396,9 +396,10 @@ export function MapStage({
       onClick={(event: MouseEvent<HTMLDivElement>) => {
         // A drag's end is no press.
         if (moved.current || onTop(event)) return;
-        const hit = hitAt(pointIn(event.currentTarget, event));
+        const at = pointIn(event.currentTarget, event);
+        const hit = hitAt(at);
         if (event.detail > 1 && !event.shiftKey) onEnter(hit);
-        else onPress(hit, event.shiftKey);
+        else onPress(hit, event.shiftKey, toMap(camera.now, at));
       }}
       onContextMenu={(event) => {
         if (!onTop(event)) menu.onContextMenu(event);
@@ -429,15 +430,35 @@ interface Drag {
   landing: Landing | null;
   /** It was away from the window's edge: from now on the edge moves the map. */
   free: boolean;
-  /** The card that follows the hand. */
-  card: HTMLElement | null;
+  /** The card that follows the hand; or those of a region in the hand, pale at its place. */
+  cards: HTMLElement[];
 }
 
-/** The card of what is held, moved by so much; null: back where the page has it. */
-function lift(d: Drag, by: Point | null): void {
-  if (!d.card) return;
-  d.card.style.transform = by ? `translate(${by.x}px, ${by.y}px)` : '';
-  d.card.style.zIndex = by ? '1' : '';
+/** The cards are again as the page has them. */
+function putDown(d: Drag): void {
+  for (const card of d.cards) {
+    card.style.transform = '';
+    delete card.dataset.mapHeld;
+  }
+  d.cards = [];
+}
+
+/** So that the cards under the hand look carried: how, map-card.tsx says by `data-map-held`. */
+function pickUp(d: Drag, scene: Scene, layer: HTMLElement | null, by: Point): void {
+  const { what, key } = d.held;
+  const cards = [...(layer?.querySelectorAll<HTMLElement>('[data-map-card]') ?? [])].filter(
+    (el) => {
+      const own = el.dataset.mapCard ?? '';
+      return what === 'node' ? own === key : scene.node.get(own)?.region === key;
+    },
+  );
+  // One that left the window came back without it, and is another element then.
+  for (const card of d.cards) if (!cards.includes(card)) delete card.dataset.mapHeld;
+  for (const card of cards) {
+    if (card.dataset.mapHeld !== what) card.dataset.mapHeld = what;
+    if (what === 'node') card.style.transform = `translate(${by.x}px, ${by.y}px)`;
+  }
+  d.cards = cards;
 }
 
 const wordsFor = (landing: Landing, scene: Scene, key: string): string | null => {
@@ -465,17 +486,15 @@ function carriedBy(
   const { held } = d;
   const p = toMap(cam, d.at);
   const corner = { x: p.x - held.grip.x, y: p.y - held.grip.y };
-  const from = (held.what === 'node' ? scene.node : scene.region).get(held.key)?.rect;
+  // A region needs room for all of its rows, the free ones too.
+  const place = scene.places.regions.find((r) => r.key === held.key);
+  const from = held.what === 'node' ? scene.node.get(held.key)?.rect : place && regionRect(place);
   const landing = landingOf(scene.places, scene.region, held, p, joins);
   d.landing = landing;
   if (!from) return null;
-  if (held.what === 'node') {
-    const card = layer?.querySelector<HTMLElement>(`[data-map-card="${CSS.escape(held.key)}"]`);
-    d.card = card ?? null;
-    lift(d, { x: (corner.x - from.x) * step, y: (corner.y - from.y) * step });
-  }
+  pickUp(d, scene, layer, { x: (corner.x - from.x) * step, y: (corner.y - from.y) * step });
   const at = { ...corner, w: from.w, h: from.h };
-  return { held, landing, at, words: wordsFor(landing, scene, held.key) };
+  return { held, landing, from, at, words: wordsFor(landing, scene, held.key) };
 }
 
 const inside = (r: Rect, p: Point): boolean =>

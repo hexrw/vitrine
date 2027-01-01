@@ -29,6 +29,8 @@ export class MapCamera {
   #frame = 0;
   #flight = 0;
   #rest: ReturnType<typeof setTimeout> | undefined;
+  /** It may stand where a hand could not put it: see `fly`. */
+  #loose = false;
 
   get now(): Camera {
     return this.#cam;
@@ -59,12 +61,17 @@ export class MapCamera {
   /** Goes there at once; what the hand does, and where the page opens. */
   move(cam: Camera): void {
     this.#land();
+    this.#loose = false;
     this.#put(cam);
   }
 
-  /** Flies there; at once where less motion is asked for. */
-  fly(to: Camera, still: boolean): void {
+  /**
+   * Flies there; at once where less motion is asked for. `loose`: also so far that little of the map
+   * is left in sight, for as long as something covers the rest of the window.
+   */
+  fly(to: Camera, still: boolean, loose = false): void {
     this.#land();
+    this.#loose = loose;
     if (still) {
       this.#put(to);
       return;
@@ -101,7 +108,7 @@ export class MapCamera {
   }
 
   #put(cam: Camera): void {
-    this.#cam = held(cam, this.#bounds, this.#size);
+    this.#cam = this.#loose ? cam : held(cam, this.#bounds, this.#size);
     clearTimeout(this.#rest);
     this.#rest = setTimeout(() => {
       this.#rest = undefined;

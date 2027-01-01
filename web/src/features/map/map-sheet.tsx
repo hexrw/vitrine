@@ -3,7 +3,7 @@
 // chat or its terminal live, the message box, what it asks, and the way into it. The sheet is the
 // chat's own (features/chat/card-sheet.tsx) in its looks: above the keyboard, a request without a
 // frame of its own and its buttons under it. Loaded with the first tap (web/src/lazy.ts).
-import { ArrowUpRight, Ellipsis, X } from 'lucide-react';
+import { ArrowUpRight, ChevronLeft, Ellipsis, X } from 'lucide-react';
 import { type CSSProperties, lazy, type ReactNode, Suspense, useEffect, useState } from 'react';
 import { useChatRequests } from '@/api/chat';
 import { IconMark } from '@/components/icon-mark';
@@ -13,11 +13,13 @@ import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { RequestCard } from '@/features/chat/request-card';
 import { CardFooter } from '@/features/conversation/card-frame';
 import { useFieldInView } from '@/hooks/use-field-in-view';
+import { useSheetSwipe } from '@/hooks/use-sheet-swipe';
 import { useKeyboardInset, useVisibleHeight } from '@/hooks/use-visible-page';
 import { loadMapPreview } from '@/lazy';
 import { SETTLE_MS, SHEET_TIGHT, sheetMax } from '@/lib/card-sheet';
 import { MAP } from '@/lib/glossary-map';
 import { ROW_MENU } from '@/lib/glossary-menus';
+import { withoutState } from '@/lib/map/phone';
 import type { MapNode } from '@/lib/map/scene';
 import { shortAgo } from '@/lib/terminal-list';
 import { cn } from '@/lib/utils';
@@ -32,6 +34,7 @@ const MapPreview = lazy(loadMapPreview);
 const WIDE = 'h-11 flex-1 text-[0.9375rem]';
 
 export default function MapSheet({
+  open,
   node,
   said,
   whose,
@@ -44,6 +47,8 @@ export default function MapSheet({
   onClose,
   onLeft,
 }: {
+  /** False while it slides away. */
+  open: boolean;
   node: MapNode;
   said: Said | null;
   /** Its team, project or computer. */
@@ -65,7 +70,8 @@ export default function MapSheet({
   const visible = useVisibleHeight();
   const [sheet, setSheet] = useState<HTMLElement | null>(null);
   const [footer, setFooter] = useState<HTMLElement | null>(null);
-  useFieldInView(sheet, true, `${visible} ${covered}`);
+  useFieldInView(sheet, open, `${visible} ${covered}`);
+  useSheetSwipe(sheet, open, onClose, true);
 
   const requests = useChatRequests().data?.requests;
   const request = session && requests?.find((r) => r.sessionId === session.claudeSessionId);
@@ -86,7 +92,8 @@ export default function MapSheet({
 
   // Once it asks something nothing can be sent, yet the box stays under the hands that write in it.
   const [writing, setWriting] = useState(false);
-  const words = said && (
+  const text = said && withoutState(said.text, node.word);
+  const words = said && text && (
     <p
       className={cn(
         'text-sm [overflow-wrap:anywhere]',
@@ -94,13 +101,13 @@ export default function MapSheet({
         said.tone === 'failed' && 'text-destructive',
       )}
     >
-      {said.text}
+      {text}
     </p>
   );
   const first = session?.firstPrompt?.trim();
 
   return (
-    <Sheet open onOpenChange={(open) => !open && onClose()}>
+    <Sheet open={open} onOpenChange={(next) => !next && onClose()}>
       <SheetContent
         ref={setSheet}
         side="bottom"
@@ -127,10 +134,25 @@ export default function MapSheet({
           onLeft();
         }}
       >
-        <div className="flex shrink-0 items-start gap-2 pt-3 pr-2 pl-4">
-          <span className="grid h-6 shrink-0 place-items-center">
-            <IconMark {...node.mark} size="sm" />
-          </span>
+        <div className="flex shrink-0 touch-none select-none flex-wrap items-start gap-x-2 pt-2 pr-2 pl-4">
+          <div aria-hidden="true" className="mb-2.5 grid w-full place-items-center">
+            <div className="h-1 w-9 rounded-full bg-foreground/25" />
+          </div>
+          {asks ? (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="-mt-2.5 -mr-2 -ml-3 size-11 text-muted-foreground"
+              aria-label={MAP.backFromAsk}
+              onClick={() => setAnswering(false)}
+            >
+              <ChevronLeft aria-hidden="true" />
+            </Button>
+          ) : (
+            <span data-session-icon="" className="grid h-6 shrink-0 place-items-center">
+              <IconMark {...node.mark} size="sm" />
+            </span>
+          )}
           <div className="grid min-w-0 flex-1 gap-0.5 pb-1">
             <SheetTitle className="line-clamp-2 text-base leading-6 [overflow-wrap:anywhere]">
               {node.title}
@@ -146,7 +168,7 @@ export default function MapSheet({
             <Button
               variant="ghost"
               size="icon"
-              className="-mt-1.5 size-11 text-muted-foreground"
+              className="-mt-2.5 size-11 text-muted-foreground"
               aria-label={ROW_MENU.moreFor(node.title)}
               onClick={onMenu}
             >
@@ -156,7 +178,7 @@ export default function MapSheet({
           <Button
             variant="ghost"
             size="icon"
-            className="-mt-1.5 -ml-2 size-11 text-muted-foreground"
+            className="-mt-2.5 -ml-2 size-11 text-muted-foreground"
             aria-label={MAP.closeSheet}
             onClick={onClose}
           >

@@ -11,6 +11,9 @@ import { toastFailure } from '@/features/errors/toast-failure';
 import { MAP } from '@/lib/glossary-map';
 import type { Put } from '@/lib/map/arrange';
 
+/** One has to see all of the map before one knows whether it was better before. */
+const UNDO_MS = 10_000;
+
 let changes = 0;
 /** How often this page put something elsewhere itself: that is no news to who did it. */
 export const ownChanges = (): number => changes;
@@ -39,7 +42,10 @@ export async function tidyUp(
         toastFailure(MAP.notUndone, error);
       }
     };
-    toast(MAP.tidied, { action: { label: MAP.undo, onClick: () => void undo() } });
+    toast(MAP.tidied, {
+      duration: UNDO_MS,
+      action: { label: MAP.undo, onClick: () => void undo() },
+    });
   } catch (error) {
     toastFailure(MAP.notTidied, error);
   }

@@ -1,11 +1,12 @@
 // The whole map in a corner of a wide window, while the window shows only a part of it: the regions,
 // a dot for each session that waits for the person, and a frame round what one sees. A press goes
-// there, a drag takes the frame along. Drawn once for each change of the map; while the map moves
-// only the frame does. The keys and a reader have Fit and the list for it (docs/map.md).
+// there, a drag takes the frame along. It gives way to the card one works with. Drawn once for each
+// change of the map; while the map moves only the frame does. The keys and a reader have Fit and the
+// list for it (docs/map.md).
 import type { Rect } from '@shared/map-layout';
 import { type PointerEvent, type ReactNode, useEffect, useLayoutEffect, useRef } from 'react';
 import { centred, rectInWindow, seenOf } from '@/lib/map/camera';
-import { SMALL_MAP, smallMap } from '@/lib/map/minimap';
+import { coversIt, frameIn, SMALL_MAP, smallMap } from '@/lib/map/minimap';
 import type { Scene } from '@/lib/map/scene';
 import type { Point } from '@/lib/zoom';
 import type { MapCamera } from './map-camera';
@@ -23,8 +24,23 @@ function partly(camera: MapCamera, bounds: Rect | null): boolean {
   return at.x < -1 || at.y < -1 || at.x + at.w > width + 1 || at.y + at.h > height + 1;
 }
 
-export function Minimap({ camera, scene }: { camera: MapCamera; scene: Scene }): ReactNode {
-  const shown = useFollowed(camera, () => partly(camera, scene.bounds), Object.is);
+export function Minimap({
+  camera,
+  scene,
+  card,
+}: {
+  camera: MapCamera;
+  scene: Scene;
+  /** The card one works with from near. */
+  card: Rect | undefined;
+}): ReactNode {
+  const shown = useFollowed(
+    camera,
+    () =>
+      partly(camera, scene.bounds) &&
+      !(card && coversIt(rectInWindow(camera.now, card), camera.size)),
+    Object.is,
+  );
   return shown && scene.bounds ? (
     <Small camera={camera} scene={scene} bounds={scene.bounds} />
   ) : null;
@@ -78,7 +94,7 @@ function Small({
 
   useEffect(() => {
     const put = () => {
-      const at = smallMap({ x, y, w, h }).rect(seenOf(camera.now, camera.size));
+      const at = frameIn(smallMap({ x, y, w, h }).rect(seenOf(camera.now, camera.size)));
       if (!frame.current) return;
       Object.assign(frame.current.style, {
         transform: `translate(${at.x}px, ${at.y}px)`,

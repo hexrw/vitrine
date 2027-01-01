@@ -2,7 +2,7 @@
 // names, the lines, a tile for every session that is no card in the page, and last what waits for
 // the person. Names and marks keep their size at every zoom. Nothing here measures the page. What a
 // line joins and which are drawn is lib/map/lines.ts; the colours are map-paint.ts.
-import { REGION_HEAD, REGION_PAD, type Rect } from '@shared/map-layout';
+import { REGION_HEAD, REGION_PAD, type Rect, regionRect } from '@shared/map-layout';
 import type { Held, Landing } from '@/lib/map/arrange';
 import type { Camera } from '@/lib/map/camera';
 import { rectInWindow, seenOf, toWindow } from '@/lib/map/camera';
@@ -42,7 +42,8 @@ export interface Drawing {
 export interface Carried {
   held: Held;
   landing: Landing;
-  /** Where on the map it is now, under the hand. */
+  /** Where on the map it stood, and where it is now, under the hand. */
+  from: Rect;
   at: Rect;
   /** Why it does not land there, or what landing there asks. */
   words: string | null;
@@ -58,6 +59,8 @@ const PALE = { waits: 0.8, rest: 0.4 };
 const NAMED_FROM = 56;
 /** A tile narrower than this is its mark alone. */
 const TILE_FROM = 24;
+/** In a region that is carried the tiles are as large as cards: from here on each has its title. */
+const TITLE_FROM = 110;
 const DASHED: ReadonlySet<Relation> = new Set(['files']);
 const DOTTED: ReadonlySet<Relation> = new Set(['branch']);
 
@@ -69,6 +72,8 @@ const box = (ctx: Ctx, r: Rect, radius: number) => {
   ctx.roundRect(r.x, r.y, r.w, r.h, Math.min(radius, r.w / 2, r.h / 2));
 };
 const middle = (r: Rect): Point => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
+/** How round a region and a card are at this zoom. */
+const corner = (zoom: number): number => Math.max(4, Math.min(16, 32 * zoom));
 
 /** A state's mark, as components/state-shape.tsx draws it, `size` px wide. */
 function mark(ctx: Ctx, paint: Paint, shape: Shape, at: Point, size: number): void {
@@ -149,7 +154,7 @@ function ground(
   zoom: number,
   strong: boolean,
 ): void {
-  box(ctx, at, Math.max(4, Math.min(16, 32 * zoom)));
+  box(ctx, at, corner(zoom));
   ctx.fillStyle = paint.region;
   ctx.fill();
   const team = r.kind === 'team';
@@ -342,12 +347,17 @@ function label(ctx: Ctx, paint: Paint, words: string, at: Point): void {
 /** The lines, and where their words go: those are drawn last. */
 function lines(ctx: Ctx, cam: Camera, d: Drawing): Said[] {
   const { scene, paint } = d;
-  const at = (r: Rect) => rectInWindow(cam, r);
+  const along = carriedRegion(d);
+  /** Those of a region that is carried go where it is. */
+  const at = (n: MapNode | MapRegion) => {
+    const goes = along && ('region' in n ? n.region : n.key) === along.key;
+    return rectInWindow(cam, goes ? moved(n.rect, along.by) : n.rect);
+  };
   const said: Said[] = [];
   for (const line of d.lines) {
     const [from, to] = [scene.node.get(line.from), scene.node.get(line.to)];
     if (!from || !to) continue;
-    const { half } = curve(ctx, paint, line.kind, at(from.rect), at(to.rect), d.words ? 2 : 1.5);
+    const { half } = curve(ctx, paint, line.kind, at(from), at(to), d.words ? 2 : 1.5);
     if (d.words && said.length < 12) said.push({ words: d.words(line), half });
   }
   for (const b of d.bundles) {
@@ -357,16 +367,38 @@ function lines(ctx: Ctx, cam: Camera, d: Drawing): Said[] {
     if (!from || !to) continue;
     const wide = Math.min(3, 1 + b.count * 0.5);
     ctx.globalAlpha = b.waits ? PALE.waits : PALE.rest;
-    const { half } = curve(ctx, paint, b.kind, at(from.rect), at(to.rect), wide, b.only ? 1 : -2);
+    const { half } = curve(ctx, paint, b.kind, at(from), at(to), wide, b.only ? 1 : -2);
     ctx.globalAlpha = 1;
     if (b.count > 1) said.push({ words: String(b.count), half });
   }
   return said;
 }
 
+/** Those not dimmed. While something is carried none is: one looks for a place among all of them. */
+const litNow = (d: Drawing): Drawing['lit'] => (d.carried ? null : d.lit);
+
 /** The regions of those not dimmed; null: none is. */
-const litRegions = ({ lit, scene }: Drawing): ReadonlySet<string | undefined> | null =>
-  lit && new Set([...lit].map((key) => scene.node.get(key)?.region));
+const litRegions = (d: Drawing): ReadonlySet<string | undefined> | null => {
+  const lit = litNow(d);
+  return lit && new Set([...lit].map((key) => d.scene.node.get(key)?.region));
+};
+
+const moved = (r: Rect, by: Point): Rect => ({ ...r, x: r.x + by.x, y: r.y + by.y });
+
+/** The region a hand carries, and how far from its place it is drawn: where it would land. */
+function carriedRegion({ carried: c }: Drawing): { key: string; at: Rect; by: Point } | null {
+  if (c?.held.what !== 'region') return null;
+  const at = 'at' in c.landing ? c.landing.at : c.at;
+  return { key: c.held.key, at, by: { x: at.x - c.from.x, y: at.y - c.from.y } };
+}
+
+/** The regions as they stand; that of a session one carries with every row it may be put in. */
+function regionsNow({ scene, carried: c }: Drawing): readonly MapRegion[] {
+  const own = c?.held.what === 'node' ? scene.node.get(c.held.key)?.region : undefined;
+  const place = own && scene.places.regions.find((r) => r.key === own);
+  if (!place) return scene.regions;
+  return scene.regions.map((r) => (r.key === own ? { ...r, rect: regionRect(place) } : r));
+}
 
 /** The regions whose head is above the window, each with the strip that holds its name. */
 export const strips = (scene: Scene, cam: Camera, width: number): [MapRegion, Rect][] =>
@@ -375,13 +407,21 @@ export const strips = (scene: Scene, cam: Camera, width: number): [MapRegion, Re
     return strip ? [[r, strip] as [MapRegion, Rect]] : [];
   });
 
-/** An outline where something would land, or is in the way. */
-function outline(ctx: Ctx, at: Rect, zoom: number, colour: string, dashed: boolean): void {
-  box(ctx, inflate(at, -1), Math.max(4, Math.min(16, 32 * zoom)));
-  ctx.fillStyle = colour;
-  ctx.globalAlpha = 0.1;
-  ctx.fill();
-  ctx.globalAlpha = 1;
+/** An outline where something would land, or is in the way; the place a session goes to is washed. */
+function outline(
+  ctx: Ctx,
+  at: Rect,
+  zoom: number,
+  colour: string,
+  { dashed = false, wash = false } = {},
+): void {
+  box(ctx, inflate(at, -1), corner(zoom));
+  if (wash) {
+    ctx.fillStyle = colour;
+    ctx.globalAlpha = 0.1;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
   ctx.strokeStyle = colour;
   ctx.lineWidth = 2;
   ctx.setLineDash(dashed ? [6, 5] : []);
@@ -389,33 +429,102 @@ function outline(ctx: Ctx, at: Rect, zoom: number, colour: string, dashed: boole
   ctx.setLineDash([]);
 }
 
+/** A region under the hand, as it is from far, with its name and a tile for each of its sessions. */
+function picture(
+  ctx: Ctx,
+  cam: Camera,
+  size: Size,
+  d: Drawing,
+  { key, at, by }: { key: string; at: Rect; by: Point },
+): void {
+  const { scene, paint } = d;
+  const region = scene.region.get(key);
+  if (!region) return;
+  const frame = rectInWindow(cam, at);
+  ground(ctx, d, region, frame, cam.zoom, true);
+  for (const n of scene.nodes) {
+    if (n.region !== key) continue;
+    const r = rectInWindow(cam, moved(n.rect, by));
+    if (r.x > size.width || r.y > size.height || r.x + r.w < 0 || r.y + r.h < 0) continue;
+    tile(ctx, d, n, r);
+    const titled = r.w >= TITLE_FROM;
+    const half = middle(r);
+    mark(
+      ctx,
+      paint,
+      n.shape,
+      { x: half.x, y: half.y - (titled ? 10 : 0) },
+      Math.max(4, Math.min(14, r.w * 0.2)),
+    );
+    if (!titled) continue;
+    ctx.font = `500 12px ${paint.font}`;
+    ctx.fillStyle = paint.ink;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
+    ctx.fillText(cut(ctx, n.title, r.w - 16), half.x, half.y + 10);
+  }
+  head(ctx, d, region, frame, cam.zoom, size.width);
+}
+
 /** What a hand carries: where it would land, and the thing itself where it is no card of the page. */
 function carry(ctx: Ctx, cam: Camera, size: Size, d: Drawing, c: Carried): void {
   const { scene, paint } = d;
   const { landing, held } = c;
   const on = (r: Rect) => rectInWindow(cam, r);
-  if (!landing.can && landing.why === 'taken') {
-    for (const r of landing.others) outline(ctx, on(r), cam.zoom, paint.failed, true);
-  }
-  const barred = !landing.can && (landing.why === 'taken' || landing.why === 'other');
-  const at = 'at' in landing ? on(landing.at) : on(c.at);
-  if (held.what === 'region') {
-    outline(ctx, at, cam.zoom, barred ? paint.failed : paint.ring, false);
-    const name = scene.region.get(held.key)?.name;
-    if (name && !c.words) label(ctx, paint, name, { x: at.x + at.w / 2, y: at.y });
+  const region = carriedRegion(d);
+  const own = on(region ? region.at : c.at);
+  if (region) {
+    const taken = !landing.can && landing.why === 'taken';
+    picture(ctx, cam, size, d, region);
+    outline(ctx, own, cam.zoom, taken ? paint.failed : paint.ring);
+    // Of those in the way their edge alone: what is wrong is the one in the hand.
+    if (taken) {
+      for (const r of landing.others) {
+        outline(ctx, on(r), cam.zoom, paint.failed, { dashed: true });
+      }
+    }
   } else {
-    if ('at' in landing) outline(ctx, at, cam.zoom, barred ? paint.quiet : paint.ring, barred);
+    const card = d.cards.has(held.key);
+    ctx.save();
+    if (card) {
+      // The card itself lies under this canvas: it stands over the place, not under its frame.
+      ctx.beginPath();
+      ctx.rect(0, 0, size.width, size.height);
+      ctx.roundRect(own.x, own.y, own.w, own.h, Math.min(12, own.h / 2));
+      ctx.clip('evenodd');
+    }
+    if ('at' in landing) {
+      const barred = !landing.can && landing.why === 'other';
+      outline(ctx, on(landing.at), cam.zoom, barred ? paint.quiet : paint.ring, {
+        dashed: barred,
+        wash: true,
+      });
+    }
+    // The two change places: that is where the other one goes.
+    if (landing.can && landing.swaps && scene.node.has(landing.swaps)) {
+      outline(ctx, on(c.from), cam.zoom, paint.quiet, { dashed: true });
+    }
+    ctx.restore();
     const node = scene.node.get(held.key);
-    if (node && !d.cards.has(held.key)) {
-      const r = on(c.at);
-      tile(ctx, d, node, r);
-      mark(ctx, paint, node.shape, middle(r), Math.max(6, Math.min(14, r.w * 0.2)));
+    if (node && !card) {
+      ctx.save();
+      // A canvas casts its shadow in its own px, whatever the page's density.
+      const dense = ctx.getTransform().a;
+      ctx.shadowColor = paint.shadow;
+      ctx.shadowBlur = 10 * dense;
+      ctx.shadowOffsetY = 3 * dense;
+      box(ctx, own, Math.max(2, own.w * 0.08));
+      ctx.fillStyle = paint.card;
+      ctx.fill();
+      ctx.restore();
+      tile(ctx, d, node, own);
+      mark(ctx, paint, node.shape, middle(own), Math.max(6, Math.min(14, own.w * 0.2)));
     }
   }
   if (!c.words) return;
-  // Over what is carried, and always in the window.
-  const own = held.what === 'region' ? at : on(c.at);
-  const x = Math.max(100, Math.min(size.width - 100, own.x + own.w / 2));
+  // Over the part of it that one sees, and always in the window.
+  const [left, right] = [Math.max(0, own.x), Math.min(size.width, own.x + own.w)];
+  const x = Math.max(100, Math.min(size.width - 100, (left + right) / 2));
   label(ctx, paint, c.words, { x, y: Math.max(14, Math.min(size.height - 14, own.y - 14)) });
 }
 
@@ -443,45 +552,51 @@ export function drawOver(ctx: Ctx, cam: Camera, size: Size, density: number, d: 
 }
 
 export function drawMap(ctx: Ctx, cam: Camera, size: Size, density: number, d: Drawing): void {
-  const { scene, paint, cards, lit, focus } = d;
+  const { scene, paint, cards, focus } = d;
+  const lit = litNow(d);
   const inHand = d.carried?.held.what === 'node' ? d.carried.held.key : null;
+  // A region in the hand is drawn there (picture); at its place it is but a shade.
+  const away = carriedRegion(d)?.key;
   d.names.clear();
   const { zoom } = cam;
   ctx.setTransform(density, 0, 0, density, 0, 0);
   ctx.clearRect(0, 0, size.width, size.height);
   const part = seenOf(cam, size);
   const at = (r: Rect) => rectInWindow(cam, r);
-  const regions = seen(scene.regions, inflate(part, 48));
+  const regions = seen(regionsNow(d), inflate(part, 48));
   const nodes = seen(scene.nodes, part);
   const litIn = litRegions(d);
   const fade = (on: boolean) => {
     ctx.globalAlpha = on ? 1 : DIM;
   };
 
-  for (const r of regions) ground(ctx, d, r, at(r.rect), zoom, !litIn || litIn.has(r.key));
+  const strong = (r: MapRegion) => r.key !== away && (!litIn || litIn.has(r.key));
+  const bright = (n: MapNode) => n.region !== away && (!lit || lit.has(n.key));
+
+  for (const r of regions) ground(ctx, d, r, at(r.rect), zoom, strong(r));
   const tiles = nodes.filter((n) => !cards.has(n.key) && n.key !== inHand);
   for (const n of tiles) {
-    fade(!lit || lit.has(n.key));
+    fade(bright(n));
     tile(ctx, d, n, at(n.rect));
   }
   ctx.globalAlpha = 1;
   // Over the tiles: one that went under a tile came out again as if that session had it. Under the
-  // marks and the names.
-  const said = d.over ? [] : lines(ctx, cam, d);
+  // marks and the names. Those of a session in the hand would still end where it stood.
+  const said = d.over || inHand ? [] : lines(ctx, cam, d);
   for (const n of tiles) {
     if (n.waits) continue;
-    fade(!lit || lit.has(n.key));
+    fade(bright(n));
     const r = at(n.rect);
     mark(ctx, paint, n.shape, middle(r), Math.max(4, Math.min(12, r.w * 0.2)));
   }
   for (const r of regions) {
-    fade(!litIn || litIn.has(r.key));
+    fade(strong(r));
     head(ctx, d, r, at(r.rect), zoom, size.width);
   }
   // What waits is last, over everything.
   for (const n of tiles) {
     if (!n.waits) continue;
-    fade(!lit || lit.has(n.key));
+    fade(bright(n));
     const r = at(n.rect);
     mark(ctx, paint, 'waiting', middle(r), Math.max(10, Math.min(16, r.w * 0.24)));
   }

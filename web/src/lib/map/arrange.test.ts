@@ -3,7 +3,7 @@ import { type MapPlaces, nodeRect, regionRect } from '@shared/map-layout';
 import { creep, type Landing, landingOf, nodeStep, regionStep } from './arrange';
 
 const shop = { key: 'p:shop', x: 0, y: 0, cols: 2, rows: 2 };
-const team = { key: 't:t1', x: 864, y: 0, cols: 2, rows: 1 };
+const team = { key: 't:t1', x: 864, y: 0, cols: 2, rows: 2 };
 const docs = { key: 'f:docs', x: 0, y: 1008, cols: 2, rows: 1 };
 const hidden = { key: 'f:rest', x: 3000, y: 0, cols: 2, rows: 1, by: 'person' as const };
 const places: MapPlaces = {
@@ -15,7 +15,13 @@ const places: MapPlaces = {
     { key: 'c:far/1', region: 'f:docs', col: 0, row: 0 },
   ],
 };
-const shown = new Set(['p:shop', 't:t1', 'f:docs']);
+/** As the page draws them: a team with a row kept free under its one session. */
+const shown = new Map(
+  [shop, team, docs].map((r) => [
+    r.key,
+    { rect: regionRect(r.key === team.key ? { ...r, rows: 1 } : r) },
+  ]),
+);
 const grip = { x: 20, y: 12 };
 /** Let go with the card's corner here. */
 const drop = (key: string, x: number, y: number) =>
@@ -35,8 +41,9 @@ describe('a session let go', () => {
       { key: 's:a', region: 'p:shop', col: 1, row: 0, by: 'person' },
       { key: 's:b', region: 'p:shop', col: 0, row: 0 },
     ]);
+    expect(landing.swaps).toBe('s:b');
     const free = nodeRect(shop, { col: 1, row: 1 });
-    expect(drop('s:a', free.x, free.y)).toMatchObject({ can: true, at: free });
+    expect(drop('s:a', free.x, free.y)).toMatchObject({ can: true, at: free, swaps: null });
   });
 
   test('stays where it was over its own cell and over the ground', () => {
@@ -52,8 +59,11 @@ describe('a session let go', () => {
       can: false,
       why: 'team',
       team: 't1',
-      at: regionRect(team),
+      at: regionRect({ ...team, rows: 1 }),
     });
+    // Under its last session is the map's ground, though the team has that row for more.
+    const kept = nodeRect(team, { col: 1, row: 1 });
+    expect(why(drop('s:a', kept.x, kept.y + 24))).toBe('back');
     const inDocs = nodeRect(docs, { col: 1, row: 0 });
     expect(why(drop('s:a', inDocs.x, inDocs.y))).toBe('other');
     // Where teams are not arranged, as in the simple mode, a team is a region like another.

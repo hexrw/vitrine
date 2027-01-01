@@ -6,7 +6,7 @@ import { boundsOf, regionRect } from '@shared/map-layout';
 import { nodeKey, teamRegion } from '@shared/map-regions';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useRouter, useSearch } from '@tanstack/react-router';
-import { Maximize, Minus, Network, Plus, Search, Waypoints, X } from 'lucide-react';
+import { Network, X } from 'lucide-react';
 import {
   lazy,
   type ReactNode,
@@ -26,15 +26,6 @@ import { settingsQuery } from '@/api/queries';
 import { EmptyState } from '@/components/empty-state';
 import { PageFrame } from '@/components/page-frame';
 import { Button } from '@/components/ui/button';
-import {
-  DropdownMenu,
-  DropdownMenuCheckboxItem,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { type PaneView, usePaneView } from '@/features/chat/pane-switch';
 import { dialogOpen, useShortcuts } from '@/features/shortcuts/registry';
@@ -46,27 +37,37 @@ import { useNow } from '@/hooks/use-now';
 import { usePhoneLayout } from '@/hooks/use-phone';
 import { useSaveSetting } from '@/hooks/use-save-setting';
 import { loadMapFront, loadMapSeveral, loadMapSheet } from '@/lazy';
+import { sheetMax } from '@/lib/card-sheet';
 import { boxState, canSend } from '@/lib/conversation';
 import { MAP_PAGE } from '@/lib/glossary';
 import { MAP, MAP_SEVERAL } from '@/lib/glossary-map';
-import { LIFECYCLE } from '@/lib/glossary-terminal';
 import { type Held, type Landing, nodeStep, regionStep } from '@/lib/map/arrange';
-import { centred, filled, fit, fromAddress, reveal, toAddress, zoomTo } from '@/lib/map/camera';
+import {
+  type Camera,
+  centred,
+  filled,
+  fit,
+  fromAddress,
+  reveal,
+  toAddress,
+  zoomTo,
+} from '@/lib/map/camera';
 import { MID_FROM, NEAR_UNTIL } from '@/lib/map/levels';
 import { bundled, linesFor, type MapLine, type Relation, SWITCHED } from '@/lib/map/lines';
-import { firstLook } from '@/lib/map/phone';
+import { firstLook, lookAt, overSheet, tooSmall } from '@/lib/map/phone';
 import { found, linesOf, type MapNode, nextWaiting, regionMoved, sceneOf } from '@/lib/map/scene';
 import { canPick, MOST_PICKED, NONE, type Picked, pick, wholeTeam } from '@/lib/map/several';
-import { type Arrow, neighbour, seen } from '@/lib/map/view';
+import { type Arrow, neighbour, seen, under } from '@/lib/map/view';
 import { partShows } from '@/lib/modes';
 import { parseMapSearch } from '@/lib/route-search';
 import { paneOf } from '@/lib/session-kind';
-import { nextStop } from '@/lib/zoom';
+import { nextStop, type Point } from '@/lib/zoom';
+import { MapActions, MapCount } from './map-bar';
 import { MapCamera, still } from './map-camera';
 import { type CardActs, MapCards } from './map-card';
 import { MapList } from './map-list';
 import { Minimap } from './map-minimap';
-import { EdgeChips, TileLabel, ZoomNumber } from './map-overlay';
+import { EdgeChips, TileLabel } from './map-overlay';
 import { type Hit, MapStage } from './map-stage';
 import { offerTidy } from './tidy-ask';
 import { ownChanges, tidyUp, useArrange } from './use-arrange';
@@ -136,9 +137,10 @@ export function MapPage(): ReactNode {
     [turned, paneView],
   );
   const near = view.level === 'near';
-  /** On a phone: the session whose sheet is up. */
-  const [sheet, setSheet] = useState<string | null>(null);
-  const sheeted = phone && sheet !== null ? scene.node.get(sheet) : undefined;
+  /** On a phone: the session whose sheet is up, or slides away. */
+  const [sheet, setSheet] = useState<{ key: string; open: boolean } | null>(null);
+  const sheeted = phone && sheet ? scene.node.get(sheet.key) : undefined;
+  const up = sheet?.open ? sheeted?.key : undefined;
   /** The sheet gives way to its session's menu, which has the focus then. */
   const toMenu = useRef(false);
   const previews = usePreviews(camera, scene, {
@@ -189,6 +191,8 @@ export function MapPage(): ReactNode {
   // ------------------------------------------------------------ where one looks
 
   const placed = useRef(false);
+  /** While a phone's sheet is up: where the map was before it, and is again after it. */
+  const home = useRef<Camera | null>(null);
   useLayoutEffect(() => {
     camera.bound(scene.bounds);
     if (placed.current || !ready || camera.size.width === 0) return;
@@ -223,6 +227,8 @@ export function MapPage(): ReactNode {
     const unfollow = camera.follow((_cam, moving) => {
       window.clearTimeout(timer);
       if (moving || !placed.current || camera.size.width === 0) return;
+      // Over a sheet the map is where the sheet needs it, not where one looks.
+      if (home.current) return;
       // The way to the Map from the Map itself has no place in it: it is written again.
       if (viewless.current) kept = '';
       timer = window.setTimeout(keep, Math.max(0, last + ADDRESS_MS - performance.now()));
@@ -297,12 +303,29 @@ export function MapPage(): ReactNode {
     (node: MapNode) => {
       if (phone) {
         choose(node.key, true);
-        setSheet(node.key);
+        setSheet({ key: node.key, open: true });
       } else if (camera.now.zoom >= OPENS_FROM) open(node);
       else goTo(node);
     },
     [camera, open, goTo, choose, phone],
   );
+
+  // The head of the card whose sheet is up stands over it: the one that did was another session's.
+  // As the sheet goes the map is where it was.
+  useEffect(() => {
+    const node = up === undefined ? undefined : nodes.current.get(up);
+    const stage = document.querySelector('[data-map-stage]');
+    if (!node || !stage) return;
+    const was = camera.now;
+    home.current = was;
+    const visible = window.visualViewport?.height ?? window.innerHeight;
+    const strip = visible - sheetMax(visible) - stage.getBoundingClientRect().top;
+    camera.fly(overSheet(was, node, camera.size.width, strip), still(), true);
+    return () => {
+      home.current = null;
+      camera.fly(was, still(), true);
+    };
+  }, [camera, up]);
 
   // Show on the map: from a session's menu or the palette (`?to=`), once it is known.
   useEffect(() => {
@@ -338,7 +361,9 @@ export function MapPage(): ReactNode {
   const hits = useMemo(() => found(scene.nodes, typed ?? ''), [scene.nodes, typed]);
   // While several are chosen the map is about them: lines and names of the one in focus lay on them.
   const picking = picked.size > 0;
-  const subject = pointed ?? (picking ? null : focus);
+  // On a phone one goes on looking once the sheet is closed: the ring alone says where one was.
+  const over = phone && up === undefined;
+  const subject = pointed ?? (picking || over ? null : focus);
   const drawn = useMemo(
     () => linesFor(subject ? linesOf(scene, subject) : scene.lines, kinds, subject),
     [scene, kinds, subject],
@@ -347,10 +372,10 @@ export function MapPage(): ReactNode {
   const lit = useMemo(() => {
     if (hits) return new Set(hits.map((n) => n.key));
     // While several are chosen each counts the same.
-    if (!focus || picked.size > 0) return null;
+    if (!focus || picked.size > 0 || over) return null;
     const own = linesOf(scene, focus);
     return own.length > 0 ? new Set([focus, ...own.flatMap((l) => [l.from, l.to])]) : null;
-  }, [hits, focus, scene, picked.size]);
+  }, [hits, focus, scene, picked.size, over]);
   // Far out the words would cover the tiles they are about.
   const words =
     subject && view.level !== 'far'
@@ -405,19 +430,31 @@ export function MapPage(): ReactNode {
     if (!node.session) return;
     choose(node.key, true);
     const box = document.querySelector('[data-map-stage]')?.getBoundingClientRect();
-    const cam = camera.now;
-    const under = {
+    const cam = home.current ?? camera.now;
+    const below = {
       x: (box?.left ?? 0) + node.rect.x * cam.zoom + cam.x + 12,
       y: (box?.top ?? 0) + (node.rect.y + node.rect.h) * cam.zoom + cam.y - 2,
     };
-    askRowMenu(node.session, anchorOf(node.key), place ?? under, {
+    askRowMenu(node.session, anchorOf(node.key), place ?? below, {
       chosen: [...picked].flatMap((key) => scene.node.get(key)?.session?.id ?? []),
       sessions: scene.nodes.flatMap((n) => n.session ?? []),
       choose: (s) => pickAlso([{ key: nodeKey(s.id), session: s }], 'turn'),
       clear: () => setPicks(NONE),
     });
   };
-  const onPress = (hit: Hit, more: boolean) => {
+  /** A finger on tiles too small to tell apart goes to the region they are in. */
+  const goNearer = (hit: Hit, at: Point) => {
+    const region = hit && 'region' in hit ? hit.region : under(scene.regions, at);
+    const away = ({ rect }: MapNode) =>
+      Math.hypot(rect.x + rect.w / 2 - at.x, rect.y + rect.h / 2 - at.y);
+    const [nearest] = scene.nodes
+      .filter((n) => n.region === region?.key)
+      .sort((a, b) => away(a) - away(b));
+    const there = nearest && lookAt(scene, nearest, camera.size);
+    if (there) camera.fly(there, still());
+    else setFocus(null);
+  };
+  const onPress = (hit: Hit, more: boolean, at: Point) => {
     if (more) {
       if (hit && 'node' in hit) {
         // The one in focus comes along: it was chosen first.
@@ -432,7 +469,8 @@ export function MapPage(): ReactNode {
       }
       return;
     }
-    if (!hit) setFocus(null);
+    if (phone && tooSmall(camera.now.zoom)) goNearer(hit, at);
+    else if (!hit) setFocus(null);
     else if ('node' in hit && phone) {
       // A finger has no Shift: once several are being chosen each tap is one more or one less.
       if (picked.size > 0) pickAlso([hit.node], 'turn');
@@ -615,137 +653,42 @@ export function MapPage(): ReactNode {
   // --------------------------------------------------------------------- the page
 
   const named = subject ?? (byKeys ? focus : null);
-  const labelled = view.level === 'far' ? scene.node.get(named ?? '') : undefined;
+  // A phone's sheet has the title itself.
+  const labelled =
+    view.level === 'far' && up === undefined ? scene.node.get(named ?? '') : undefined;
   return (
     <PageFrame
       crumb={MAP_PAGE}
       underBoard={false}
       width="whole"
       count={
-        picked.size > 0 ? (
-          <span
-            role="toolbar"
-            aria-label={LIFECYCLE.choiceLabel}
-            data-map-picked={picked.size}
-            className="flex items-center gap-1"
-          >
-            <span aria-live="polite" className="pr-1">
-              {LIFECYCLE.selected(picked.size)}
-            </span>
-            <Button size="sm" onClick={writeToPicked}>
-              {MAP_SEVERAL.write(picked.size)}
-            </Button>
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              aria-label={LIFECYCLE.clearSelection}
-              title={LIFECYCLE.clearSelection}
-              onClick={() => setPicks(NONE)}
-            >
-              <X aria-hidden="true" />
-            </Button>
-          </span>
-        ) : scene.nodes.length > 0 ? (
-          <span className="flex items-center gap-2">
-            {MAP.running(scene.running)}
-            {scene.waiting > 0 && (
-              <button
-                type="button"
-                onClick={nextWaits}
-                title={MAP.nextWaiting}
-                className="rounded-sm text-waiting-ink outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                {MAP.waiting(scene.waiting)}
-              </button>
-            )}
-          </span>
-        ) : null
+        <MapCount
+          phone={phone}
+          scene={scene}
+          picked={picked.size}
+          onNext={nextWaits}
+          onWrite={writeToPicked}
+          onClear={() => setPicks(NONE)}
+        />
       }
+      // A phone's bar has no room for them beside a choice of several, which comes first then.
       actions={
-        <div className="flex items-center gap-1">
-          <Button size="icon-sm" variant="ghost" aria-label={MAP.search} onClick={openSearch}>
-            <Search aria-hidden="true" />
-          </Button>
-          <div className="flex items-center text-muted-foreground text-xs @max-lg/pane:hidden">
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              aria-label={MAP.zoomOut}
-              onClick={() => zoomBy(-1)}
-            >
-              <Minus aria-hidden="true" />
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              title={MAP.full}
-              className="px-0 font-normal text-xs"
-              onClick={zoomFull}
-            >
-              <ZoomNumber camera={camera} />
-            </Button>
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              aria-label={MAP.zoomIn}
-              onClick={() => zoomBy(1)}
-            >
-              <Plus aria-hidden="true" />
-            </Button>
-          </div>
-          <Button size="sm" variant="ghost" title={MAP.fitAbout} onClick={() => fitTo()}>
-            <Maximize aria-hidden="true" />
-            {MAP.fit}
-          </Button>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button size="sm" variant="ghost">
-                <Waypoints aria-hidden="true" />
-                {MAP.show}
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-72">
-              <DropdownMenuLabel>{MAP.showAbout}</DropdownMenuLabel>
-              {SWITCHED.map((kind) => (
-                <DropdownMenuCheckboxItem
-                  key={kind}
-                  checked={kinds.has(kind)}
-                  onSelect={(event) => event.preventDefault()}
-                  onCheckedChange={(on) =>
-                    save({
-                      mapLines: SWITCHED.filter((k) => (k === kind ? on === true : kinds.has(k))),
-                    })
-                  }
-                >
-                  <span className="grid">
-                    {MAP.lines[kind]}
-                    <span className="text-muted-foreground text-xs">{MAP.linesAbout[kind]}</span>
-                  </span>
-                </DropdownMenuCheckboxItem>
-              ))}
-              <p className="px-2 py-1.5 text-muted-foreground text-xs">
-                {drawn.more > 0 ? MAP.more(drawn.more) : MAP.ofOne}
-              </p>
-              <DropdownMenuSeparator />
-              {/* A phone shows the places that were made at a desk. */}
-              {!phone && (
-                <DropdownMenuItem disabled={scene.nodes.length === 0} onSelect={tidy}>
-                  <span className="grid">
-                    {MAP.tidy}
-                    <span className="text-muted-foreground text-xs">{MAP.tidyAbout}</span>
-                  </span>
-                </DropdownMenuItem>
-              )}
-              <DropdownMenuItem
-                onSelect={() =>
-                  void navigate({ to: '/sessions/{-$id}', params: { id: undefined } })
-                }
-              >
-                {MAP.asList}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
+        phone && picked.size > 0 ? null : (
+          <MapActions
+            phone={phone}
+            camera={camera}
+            empty={scene.nodes.length === 0}
+            kinds={kinds}
+            more={drawn.more}
+            onKinds={(mapLines) => save({ mapLines })}
+            onSearch={openSearch}
+            onZoom={zoomBy}
+            onFull={zoomFull}
+            onFit={() => fitTo()}
+            onTidy={tidy}
+            onList={() => void navigate({ to: '/sessions/{-$id}', params: { id: undefined } })}
+          />
+        )
       }
     >
       <p role="status" className="sr-only">
@@ -822,7 +765,9 @@ export function MapPage(): ReactNode {
         onLand={onLand}
         joins={joins}
       >
-        {!phone && <Minimap camera={camera} scene={scene} />}
+        {!phone && answering === null && (
+          <Minimap camera={camera} scene={scene} card={front?.rect} />
+        )}
         {ready && scene.nodes.length === 0 && (
           <div data-map-over="" className="absolute inset-0 grid place-items-center">
             <EmptyState title={MAP.empty} icon={Network}>
@@ -864,6 +809,7 @@ export function MapPage(): ReactNode {
         <Suspense>
           <MapSheet
             key={sheeted.key}
+            open={up !== undefined}
             node={sheeted}
             said={said(sheeted)}
             whose={[scene.region.get(sheeted.region)?.name, sheeted.project]}
@@ -877,8 +823,9 @@ export function MapPage(): ReactNode {
               menuFor(sheeted, null);
             }}
             onOpen={() => open(sheeted)}
-            onClose={() => setSheet(null)}
+            onClose={() => setSheet((was) => was && { ...was, open: false })}
             onLeft={() => {
+              setSheet(null);
               if (!toMenu.current) choose(sheeted.key, true);
               toMenu.current = false;
             }}
