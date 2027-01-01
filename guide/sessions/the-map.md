@@ -31,14 +31,14 @@ To find one session on it, open its menu in the Sessions list and choose **Open 
 
 Everything keeps its place, so you can put it where you will look for it.
 
-1. Click a session to choose it, then drag it to another place among its own. Who stood there takes the place it left.
+1. Click a session to choose it, then drag it to another place among its own. Who stood there takes the place it left, which has a dashed outline meanwhile.
 2. Drag a team or a project by its name to where there is room. It turns red where there is none.
 
 Esc gives up while you drag. With the keys: ⌥ and an arrow put the chosen session one place that way, with ⇧ too its whole team or project (Alt and Shift off a Mac).
 
 A session stays with its project, its team or its computer. Drop it on a team it is not in, and you are asked whether to add it ([Teams](teams.md)).
 
-**Show**, then **Tidy up**, lays everything out anew. **Undo**, in the line that says so, brings your own places back. The places are the same on every device you look from.
+**Show**, then **Tidy up**, lays everything out anew. **Undo**, in the line that says so for ten seconds, brings your own places back. The places are the same on every device you look from.
 
 ## Write to a session from the map
 
@@ -94,7 +94,8 @@ The number of sessions that need you, in the bar, goes to the next one at each p
 
 Tap **More**, then **Map**. It opens on the team or project that needs you, or else on the one that did something last. Move it with one finger, zoom with two; **Fit** shows everything.
 
-- Tap a session: a sheet shows its chat or its terminal as it goes on, with the message box, **Open** and, when it asks you something, **Answer…**.
+- Tap a session: a sheet shows its chat or its terminal as it goes on, with the message box, **Open** and, when it asks you something, **Answer…**. Swipe the sheet down to close it.
+- While everything shows, the tiles are too small for a finger: a tap goes to that team or project first.
 - Hold a session for a moment to open its menu.
 
 Sessions are arranged on a computer; the phone shows the same places.
