@@ -167,6 +167,26 @@ describe('what is new', () => {
     expect(sent.map((n) => [n.kind, n.actions])).toEqual([['permission', []]]);
   });
 
+  test('the request held says what is asked, whatever word the session waits with', async () => {
+    await later(0);
+    for (const [id, kind] of [
+      ['q', 'question'],
+      ['p', 'plan'],
+    ] as const) {
+      set(id, 'waiting');
+      db.update(t.sessions)
+        .set({ waitingFor: 'permission prompt' })
+        .where(eq(t.sessions.id, id))
+        .run();
+      requests = [{ ...question(id), kind }];
+      await later(1000);
+    }
+    expect(sent.map((n) => [n.kind, n.subtitle.split(' · ')[0]])).toEqual([
+      ['question', 'Asks a question'],
+      ['waiting', 'Has a plan for you'],
+    ]);
+  });
+
   test('a turn that ended after working a while, with its last words; not a short one', async () => {
     await later(0);
     set('a', 'busy');

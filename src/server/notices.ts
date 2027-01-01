@@ -109,15 +109,22 @@ export interface NoticesOptions {
   claimMs?: number;
 }
 
+/** The request held says it best: the session's own word for it comes later, or is another one. */
 const kindOf = (asking: DesktopAsking, request: ChatRequest | undefined): NoticeKind => {
-  if (asking.kind === 'permission') return 'permission';
-  const question = asking.kind === 'question' || request?.kind === 'elicitation';
-  return question ? 'question' : 'waiting';
+  switch (request?.kind ?? asking.kind) {
+    case 'permission':
+      return 'permission';
+    case 'question':
+    case 'elicitation':
+      return 'question';
+    default:
+      return 'waiting';
+  }
 };
 
 /** In place of the kind's own words, for a dialog that has some. */
-const whatOf = (asking: DesktopAsking): string | undefined =>
-  asking.kind === 'plan' ? 'Has a plan for you' : undefined;
+const whatOf = (asking: DesktopAsking, request: ChatRequest | undefined): string | undefined =>
+  (request?.kind ?? asking.kind) === 'plan' ? 'Has a plan for you' : undefined;
 
 export class SystemNotices {
   readonly #options: NoticesOptions;
@@ -279,6 +286,7 @@ export class SystemNotices {
         : system
           ? this.#systemOffer(wholeOfSystem(system, settings), one.text)
           : null;
+      const what = whatOf(one, held);
       const facts: NoticeFacts = {
         kind: kindOf(one, held),
         id: asked.id,
@@ -286,7 +294,7 @@ export class SystemNotices {
         session: one,
         text: offer?.text ?? one.text,
         ...(offer ? { offer } : {}),
-        ...(whatOf(one) ? { what: whatOf(one) } : {}),
+        ...(what ? { what } : {}),
       };
       if (!this.#maySend(`session:${one.id}`, now)) {
         this.#owed = true;
