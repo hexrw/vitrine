@@ -15,7 +15,7 @@ import {
 } from '@/lib/read-marks';
 import { jsonBody } from './client';
 import { after } from './event-stream';
-import { hostedApi } from './hosted';
+import { hostedApi } from './hosted-api';
 
 let mine: Marks = NO_MARKS;
 const listeners = new Set<() => void>();

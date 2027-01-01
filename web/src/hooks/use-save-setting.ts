@@ -1,7 +1,7 @@
 import type { SettingsPatch } from '@shared/types';
 import { usePatchSettings } from '@/api/mutations';
 import { orToast } from '@/features/errors/or-toast';
-import { SETTING_NOT_SAVED } from '@/lib/glossary';
+import { SETTING_NOT_SAVED } from '@/lib/glossary-shell';
 
 /**
  * Saves a setting from a quick control (the theme, Advanced mode, the board's density): drawn at

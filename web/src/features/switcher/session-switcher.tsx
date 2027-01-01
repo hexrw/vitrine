@@ -10,7 +10,7 @@ import { IconMark } from '@/components/icon-mark';
 import { LazyPopover } from '@/components/lazy-popover';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { SESSIONS_PAGE, SWITCHER } from '@/lib/glossary';
+import { SESSIONS_PAGE, SWITCHER } from '@/lib/glossary-shell';
 import { foldClass } from '@/lib/header';
 import { springs } from '@/lib/spring-open';
 import { cn } from '@/lib/utils';

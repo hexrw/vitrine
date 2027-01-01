@@ -48,7 +48,7 @@ import {
   PHONE,
   SESSIONS_PAGE,
   TODO_PAGE,
-} from '@/lib/glossary';
+} from '@/lib/glossary-shell';
 import {
   BAR_ENTRIES,
   type BarPlace,

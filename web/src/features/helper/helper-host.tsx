@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { lazy, Suspense, useEffect } from 'react';
 import { settingsQuery } from '@/api/queries';
 import { PartBoundary } from '@/features/errors/error-host';
-import { HELPER_PART } from '@/lib/glossary';
+import { HELPER_PART } from '@/lib/glossary-shell';
 import { loadHelperPanel, setHelperOpen, useHelperOpen } from './helper-store';
 
 const HelperPanel = lazy(() => loadHelperPanel().then((m) => ({ default: m.HelperPanel })));

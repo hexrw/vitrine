@@ -4,7 +4,7 @@
 // current row. A page says it has a list with useSkipTarget on the box marked data-page-list.
 // Where a chat shows its prompt box, Skip to the message box lands in it (useSkipToBox).
 import { type ReactNode, useEffect, useSyncExternalStore } from 'react';
-import { SKIP } from '@/lib/glossary';
+import { SKIP } from '@/lib/glossary-shell';
 
 let lists = 0;
 let boxes = 0;

@@ -1,6 +1,6 @@
 // The Usage page's range (today, the last 7 or 30 days, or from-to), small enough for the router
 // to work it out before the page loads.
-import { addDays } from './days';
+import { addDays } from './iso-day';
 
 /** Not numbers, so the address keeps them as words: `range=30d`. */
 export type RangeKey = 'today' | '7d' | '30d' | 'custom';

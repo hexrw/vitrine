@@ -12,8 +12,8 @@ import {
 import { lastBoardSearch } from '@/features/board/last-search';
 import type { SwitcherCurrent } from '@/features/switcher/session-switcher';
 import { useMode } from '@/hooks/use-mode';
-import { EVERYTHING, SESSIONS_PAGE } from '@/lib/glossary';
-import { pageShows } from '@/lib/modes';
+import { EVERYTHING, SESSIONS_PAGE } from '@/lib/glossary-shell';
+import { pageShows } from '@/lib/modes-shell';
 import { cn } from '@/lib/utils';
 import { AppHeader } from './app-header';
 import { type TitlePlace, TitleSlot } from './title-slot';

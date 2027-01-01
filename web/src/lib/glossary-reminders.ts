@@ -4,6 +4,9 @@
 import type { ReminderEntry } from '@shared/types';
 import type { AgendaGroupKey, ReminderAction, RepeatChoice } from './agenda';
 import type { CalendarView, LayerId } from './calendar';
+import { CALENDAR_PAGE } from './glossary-shell';
+
+export { CALENDAR_PAGE };
 
 export const AGENDA_PAGE = 'Agenda';
 export const REMIND_ME = 'Remind me…';
@@ -113,8 +116,6 @@ export const REMINDERS = {
           ? '1 hour before'
           : `${minutes} minutes before`,
 } as const;
-
-export const CALENDAR_PAGE = 'Calendar';
 
 /** The Calendar page: its views, header, layers and grids. */
 export const CALENDAR = {

@@ -1,7 +1,7 @@
 // The search params of the pages the router validates. Kept apart from the pages' own logic,
 // so the first load carries only these few lines.
 import type { SearchKind, UsageGroupBy } from '@shared/types';
-import { addDays } from './days';
+import { addDays } from './iso-day';
 
 /** Where a hit can be found, in the order the search page lists them. */
 export const SEARCH_KINDS: readonly SearchKind[] = [
