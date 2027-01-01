@@ -25,7 +25,7 @@ On Linux, Vitrine and its sessions stop when you log out. `sudo loginctl enable-
 
 ## Install from a release
 
-**This works once there is a release to download.** The [releases page](https://github.com/hexrw/vitrine/releases) has none with a finished program yet. Until it has, install from a clone, as above; the line below then says that there is none and changes nothing.
+This works once there is a release to download. The [releases page](https://github.com/hexrw/vitrine/releases) has none with a finished program yet. Until it has, install from a clone, as above; the line below then says that there is none and changes nothing.
 
 You need Claude Code, logged in, and a Mac with macOS 13 or newer or a Linux machine. Bun, git and a GitHub login are not needed.
 
@@ -45,7 +45,7 @@ Vitrine knows the sessions that ran since you installed it. To add those of your
 
 ## Update
 
-`vitrine doctor` says on its `install` line whether yours is a checkout (a clone) or a release. For a release, run the line that installed it again: it downloads a newer version when there is one, and your data and running sessions stay. For a clone:
+`vitrine doctor` says on the line that starts with "install" whether yours is a checkout (a clone) or a release. For a release, run the line that installed it again: it downloads a newer version when there is one, and your data and running sessions stay. For a clone:
 
 1. To be able to put your data and files back, make a copy first: `vitrine backup ~/vitrine-backup.tar` ([Back up and restore](../search-and-data/backup-and-restore.md)). An update that changes the database also keeps a copy of the database by itself, in `data/backups/` (the last three).
 2. In your own terminal, run `vitrine update`. It shows what would come and asks; answer y. Inside a Claude Code session it is refused. `vitrine update --check` only says whether an update waits.

@@ -17,7 +17,7 @@ The first line is the verdict: "Vitrine works." with the things to look at, or "
 ## What it checks
 
 - The version, with the commit it was built from: the line to send when you [report a problem](https://github.com/hexrw/vitrine/issues). An issue there is public, so take out of the rest what is private: your folders, accounts and projects' names.
-- Which kind of install this is, on the line `install`: a checkout (a clone) at a commit, or a release with its version, and the folder it is in. For a release also whether the Claude Agent SDK, which the install downloads, is there.
+- Which kind of install this is, on the line that starts with "install": a checkout (a clone) at a commit, or a release with its version, and the folder it is in. For a release also whether the Claude Agent SDK, which the install downloads, is there.
 - The folders and the store, the server, the built web app.
 - Claude Code: whether it is found, its version, and whether that is new enough.
 - Bun, Node, ffmpeg and Playwright (for recordings and screenshots). On Linux also which tools the server itself finds: it does not see everything your shell does.
