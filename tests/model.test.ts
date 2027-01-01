@@ -2668,3 +2668,43 @@ describe('upgrading to long-living sessions that look back', () => {
     again.sqlite.close();
   });
 });
+
+describe('upgrading to sessions marked as run through the Agent SDK', () => {
+  // What the Resume list reads once a session's record is gone (src/core/sdk-mark.ts).
+  const STEP = MIGRATIONS.findIndex((m) => typeof m !== 'string' && `${m}`.includes('addSdkMark'));
+
+  test('the step is schema 67', () => {
+    expect(STEP).toBe(66);
+  });
+
+  test('sessions gain sdk_at, set for those with such a record, and a second run keeps it', () => {
+    const path = join(HOME, 'before-sdk-mark.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `ALTER TABLE sessions DROP COLUMN sdk_at;
+       INSERT INTO sessions (id, name) VALUES ('chat', 'Cart'), ('cli', 'Search'), ('none', 'Emails');
+       INSERT INTO hosted_sessions (id, cwd, claude_session_id, backing, state, origin, created_at, updated_at)
+         VALUES ('h1', '/tmp/shop', 'chat', 'chat', 'sleeping', 'new', 1, 1),
+                ('h2', '/tmp/shop', 'cli', 'terminal', 'sleeping', 'new', 1, 1);
+       PRAGMA user_version = ${STEP};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(describeDb(up.sqlite, 'sessions')).toEqual(describeSchema(schema.sessions));
+    expect(
+      up.sqlite.query('SELECT id, sdk_at > 0 AS marked FROM sessions ORDER BY id').all(),
+    ).toEqual([
+      { id: 'chat', marked: 1 },
+      { id: 'cli', marked: null },
+      { id: 'none', marked: null },
+    ]);
+    up.sqlite.exec(`UPDATE sessions SET sdk_at = 5 WHERE id = 'chat';
+       PRAGMA user_version = ${STEP};`);
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query("SELECT name, sdk_at FROM sessions WHERE id = 'chat'").get()).toEqual(
+      { name: 'Cart', sdk_at: 5 },
+    );
+    again.sqlite.close();
+  });
+});

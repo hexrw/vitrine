@@ -63,6 +63,8 @@ export const sessions = sqliteTable('sessions', {
   icon: text('icon'),
   /** The name the owner gave it with Rename (src/daemon/rename.ts); null for the automatic title. */
   givenTitle: text('given_title'),
+  /** When Vitrine first had it run through the Agent SDK (src/core/sdk-mark.ts); null for never. */
+  sdkAt: integer('sdk_at'),
 });
 
 export const objects = sqliteTable('objects', {

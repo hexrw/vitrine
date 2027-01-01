@@ -15,6 +15,7 @@ import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { type Db, storeVersion } from '../core/db.ts';
 import { runningSdk, SDK_WAITS } from '../core/hosted.ts';
 import { homeDir } from '../core/paths.ts';
+import { markSdkSessions } from '../core/sdk-mark.ts';
 import { followLive } from '../core/sessions.ts';
 import { timed } from '../core/timed.ts';
 import { call, DaemonConnection, DaemonError, hello } from '../daemon/client.ts';
@@ -202,6 +203,12 @@ export class SdkSessions {
 
   /** One subscription per record that runs through the SDK, as the daemon wrote them; no more. */
   follow(): void {
+    // Before the version is read: its own write is no reason to look again.
+    try {
+      markSdkSessions(this.#context.db, this.#context.now());
+    } catch (error) {
+      console.error('vitrine: the sessions through the Agent SDK could not be marked:', error);
+    }
     try {
       // Read before the records: a write in between has them read again.
       const read = { version: storeVersion(this.#context.db), at: performance.now() };
