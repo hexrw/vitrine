@@ -131,7 +131,7 @@ describe('two computers', () => {
           return Response.json({ word: atHome, ...(held.heldFor(OTHER) ? { quiet: true } : {}) });
         },
       },
-      notifier: { notify: () => ++sent > 0 },
+      tell: () => ++sent,
       shows: () => shows,
       now: () => now,
     });

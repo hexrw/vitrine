@@ -203,14 +203,15 @@ export function wholeOfSystem(request: SystemRequest, settings: AppSettings): st
 /**
  * `hosted`: the sessions Vitrine runs, as the daemon lists them. `requests`: those held now for an
  * answer, the oldest first. `app`: the app itself asks; any other caller, every session among them,
- * hears that a session asks this app for something, and neither for what nor the request.
+ * hears that a session asks this app for something, and neither for what nor the request. `anew`:
+ * what is told again goes by another name, for an app that works out its notifications by itself.
  */
 export function desktopNow(
   db: Db,
   hosted: readonly HostedSession[],
   requests: readonly ChatRequest[] = [],
-  { app = true }: { app?: boolean } = {},
-): Required<Omit<DesktopStatusResponse, 'version' | 'daemon'>> {
+  { app = true, anew = true }: { app?: boolean; anew?: boolean } = {},
+): Required<Omit<DesktopStatusResponse, 'version' | 'daemon' | 'notices'>> {
   const settings = getSettings(db);
   const held = new Map<string, DesktopRequest>();
   for (const request of requests) {
@@ -251,7 +252,7 @@ export function desktopNow(
     .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
   const named = working.slice(0, WORKING);
   const nameOf = namesOf(db, [...waiting, ...askers, ...named]);
-  const again = tellings(db);
+  const again: ReadonlyMap<string, number> = anew ? tellings(db) : new Map();
   const needs = needsBriefs(
     db,
     waiting.map((r) => ({

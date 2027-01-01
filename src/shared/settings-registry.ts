@@ -19,6 +19,7 @@ import {
   SDK_ABOUT,
 } from './start-options.ts';
 import { TICKET_START_TEMPLATE } from './ticket-start.ts';
+import { NOTICE_GROUPS, NOTICES_ON } from './notice-kinds.ts';
 import type {
   AppSettings,
   SettingDefinition,
@@ -81,6 +82,12 @@ export const SETTING_GROUPS: SettingGroup[] = [
       'One chat that knows every session and manages them: it starts, wakes, stops, puts to sleep, archives and renames sessions, at once when you picked the session with @ and asked, otherwise as a card you press.',
   },
   {
+    id: 'notifications',
+    label: 'Notifications',
+    description:
+      'What the system tells you while you do something else: which kinds, whether with a sound, and how much one says. Shown by the desktop app while it runs, else by an open page whose browser may, else by Vitrine’s server.',
+  },
+  {
     id: 'inbox',
     label: 'Inbox',
     description: 'What happened and is worth knowing: which kinds come in, how long they stay.',
@@ -131,7 +138,7 @@ export const SETTING_GROUPS: SettingGroup[] = [
     id: 'desktop',
     label: 'Desktop app',
     description:
-      'Used by Vitrine’s own app on this computer (its window, its icon in the menu bar or the tray, the needs-you panel, its notifications, the programs it opens a session’s folder in and its start at login), wherever you change them.',
+      'Used by Vitrine’s own app on this computer (its window, its icon in the menu bar or the tray, the needs-you panel, the programs it opens a session’s folder in and its start at login), wherever you change them.',
   },
   {
     id: 'improvements',
@@ -707,14 +714,36 @@ const DEFINITIONS: {
     default: true,
   },
   systemNotifications: {
-    group: 'sessions',
+    group: 'notifications',
     of: 'computer',
-    section: 'When a session wants you',
     type: 'boolean',
     label: 'System notifications',
     description:
-      'A notification on the Mac when a session Vitrine runs needs you, or finishes a turn after working a while. The desktop app sends them while it runs, if you let it (Settings, Desktop app).',
+      'A notification on this computer when a session Vitrine runs needs you, or finishes a turn after working a while, with the session’s own icon and colour. A click opens the session.',
     default: true,
+  },
+  notifyKinds: {
+    group: 'notifications',
+    of: 'computer',
+    type: 'list',
+    label: 'What is told',
+    description:
+      'Each kind on or off. What is off here still waits in To do or comes into the Inbox. A kind you muted or made quiet there is not told here either.',
+    default: [...NOTICES_ON],
+    ordered: false,
+    options: NOTICE_GROUPS.map((g) => ({ value: g.id, label: g.label })),
+    maxItems: NOTICE_GROUPS.length,
+    helper: 'never',
+  },
+  notificationSound: {
+    group: 'notifications',
+    of: 'computer',
+    type: 'boolean',
+    label: 'Sound',
+    description:
+      'A notification that waits for your answer makes the system’s sound. One about a finished turn or from the Inbox never does.',
+    default: false,
+    helper: 'never',
   },
   sessionSleepAfterHours: {
     group: 'sessions',
@@ -2813,34 +2842,35 @@ const DEFINITIONS: {
     ],
     helper: 'never',
   },
-  // Who notifies, and what a notification may answer and show (docs/desktop.md, "Notifications").
+  // Who notifies, and what a notification may answer and show (docs/notifications.md).
   desktopNotifications: {
-    group: 'desktop',
+    group: 'notifications',
     of: 'computer',
     type: 'boolean',
     label: 'Notifications from the desktop app',
     description:
-      'While the desktop app runs, it sends the system notifications itself: a click opens the session. Counts once the system lets the app send any, and only with System notifications on (Settings, Sessions).',
+      'While the desktop app runs, it shows them, with buttons to answer. Counts once the system lets the app send any, and only with System notifications on.',
     default: true,
     helper: 'never',
   },
   notificationAnswers: {
-    group: 'desktop',
+    group: 'notifications',
     of: 'computer',
     type: 'boolean',
-    label: 'Allow and Deny in a notification',
+    label: 'Answer in a notification',
     description:
-      'On a Mac a notification about a permission has Allow and Deny when all it asks fits in it: a command, an address or a file to read. A change to a file, anything longer, and what cannot be taken back are answered on its page. On Linux every one is: another program could press the button there.',
+      'On a Mac the desktop app’s notifications have buttons: Allow once and Deny when all that is asked fits in one (a command, an address or a file to read), the choices of a question when they are few and short, else Reply. A change to a file, anything longer, and what cannot be taken back are answered on the session’s page. On Linux everything is: another program could press the button there.',
     default: true,
     helper: 'never',
   },
   notificationsHide: {
-    group: 'desktop',
+    group: 'notifications',
     of: 'computer',
     type: 'boolean',
-    label: 'Hide what a session asks',
+    label: 'What the session said',
     description:
-      'The desktop app’s notifications name the session alone, for a screen others can see. They then have no Allow and Deny.',
+      'Hidden, a notification says the session’s title and the kind alone, for a screen others can see, and has no buttons to answer.',
+    names: { on: 'Hidden', off: 'Shown' },
     default: false,
     helper: 'never',
   },

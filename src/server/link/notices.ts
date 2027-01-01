@@ -2,7 +2,7 @@
 // A session that stops to ask on a linked computer is told here when the person is here, or nearer
 // to this one than to that one: this computer asks how near they are there, one word, and only when
 // something new waits. The computer it waits on tells its own person by itself, as ever
-// (src/daemon/notify.ts), and is the one that does whenever the two do not reach each other.
+// (src/server/notices.ts), and is the one that does whenever the two do not reach each other.
 //
 // So that it does not tell them too, this computer says on that one's stream that the person is here
 // and is told here (`tells`), and that one holds its own back (held-back.ts). Said only while it is
@@ -10,9 +10,8 @@
 // answer, or the person has moved since.
 import { linkedComputers } from '../../core/computers.ts';
 import type { Db } from '../../core/db.ts';
-import { localUrl } from '../../core/paths.ts';
+import type { NoticeFacts } from '../../core/notices.ts';
 import { getSettings } from '../../core/settings.ts';
-import type { Notice, Notifier } from '../../daemon/notify.ts';
 import { waitsOnOwner } from '../../shared/late-answer.ts';
 import { sessionTitle } from '../../shared/session-title.ts';
 import type { LinkMine, MachineKind, PresenceWord, TodoSession } from '../../shared/types.ts';
@@ -113,25 +112,26 @@ export function newAsks(
   return { asks, count: asks.length };
 }
 
-/** The one notification for all of it. */
+/** What one notification says of all of it. */
 export function noticeOf(
   computer: { id: string; name: string },
   { asks, count }: { asks: readonly Ask[]; count: number },
-): Omit<Notice, 'url'> {
+): Omit<NoticeFacts, 'id' | 'at'> {
   const [first] = asks;
+  const facts = { kind: 'computer', session: null, computer: computer.name, to: '/todo' } as const;
   if (first && new Set(asks.map((ask) => ask.session)).size === 1) {
     return {
-      session: `${computer.id}:${first.session}`,
-      title: `${first.title} needs you`,
-      body: `On ${computer.name}: ${first.body}`,
+      ...facts,
+      title: first.title,
+      text: first.body,
+      group: `computer:${computer.id}:${first.session}`,
     };
   }
   return {
-    session: computer.id,
+    ...facts,
     title: count === 1 ? `A session on ${computer.name} needs you` : `${count} things need you`,
-    body: first
-      ? `On ${computer.name}: ${oneLine(asks.map((ask) => ask.title).join(', '))}`
-      : `On ${computer.name}`,
+    text: asks.map((ask) => ask.title).join(', '),
+    group: `computer:${computer.id}`,
   };
 }
 
@@ -141,7 +141,7 @@ export const readWord = (value: unknown): PresenceWord | null => {
   return typeof word === 'string' && Object.hasOwn(NEAR, word) ? (word as PresenceWord) : null;
 };
 
-/** Whether a notification shows here at all: on Linux it takes notify-send (src/daemon/notify.ts). */
+/** Whether a notification shows here at all: on Linux it takes notify-send (notice-sender.ts). */
 export const canShow = (): boolean =>
   process.platform !== 'linux' ||
   Boolean(process.env.VITRINE_NOTIFY_LOG) ||
@@ -154,7 +154,8 @@ export interface LinkNoticesOptions {
   db: Db;
   self: Pick<Self, 'presence'>;
   client: Pick<LinkClient, 'request' | 'mayWorkOn' | 'mine'>;
-  notifier: Pick<Notifier, 'notify'>;
+  /** Shows one on the system (src/server/notices.ts). */
+  tell: (facts: Omit<NoticeFacts, 'id' | 'at'>) => unknown;
   shows?: () => boolean;
   now?: () => number;
 }
@@ -187,7 +188,7 @@ export class LinkNotices {
 
   /** What waits on a linked computer is another list than it was. */
   async heard(id: string, before: LinkMine | null, after: LinkMine): Promise<void> {
-    const { db, self, notifier } = this.options;
+    const { db, self, tell } = this.options;
     const news = newAsks(before, after);
     if (news.count === 0 || getSettings(db).systemNotifications === false) return;
     const computer = linkedComputers(db).find((one) => one.id === id);
@@ -200,7 +201,7 @@ export class LinkNotices {
     const left = there?.quiet ?? stillCounts(this.#said.get(id) ?? 0, this.#now());
     const { kind } = computer;
     if (!left && notifiesOn(there && { word: there.word, kind }, here) !== 'other') return;
-    notifier.notify({ ...noticeOf(computer, news), url: `${localUrl()}/todo` });
+    tell(noticeOf(computer, news));
   }
 
   async #askThere(id: string): Promise<{ word: PresenceWord; quiet: boolean } | null> {

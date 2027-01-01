@@ -159,7 +159,7 @@ const UNDER: Record<IndexHeading, readonly string[]> = {
     'master',
     'improvements',
   ],
-  'comes-in': ['inbox', 'usage'],
+  'comes-in': ['notifications', 'inbox', 'usage'],
   connections: ['remote', 'computers', 'providers', 'composio', 'vault'],
   computer: ['desktop'],
 };

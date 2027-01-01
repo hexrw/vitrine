@@ -18,13 +18,17 @@ export interface WayFacts {
   itself: boolean;
   /** Open pages that may show it. None once those asked have let it pass. */
   pages: number;
+  /** Somebody typed in the session's terminal a moment ago, and so looks at it. */
+  typing: boolean;
 }
 
 /** The desktop app while it notifies, else a page whose browser may, else the server's own. */
-export function wayOf({ on, elsewhere, app, itself, pages }: WayFacts): NoticeWay {
+export function wayOf({ on, elsewhere, app, itself, pages, typing }: WayFacts): NoticeWay {
   if (!on) return 'none';
   if (elsewhere) return 'elsewhere';
   if (app === 'rich') return 'app';
   if (app === 'older' && itself) return 'itself';
+  // The app knows by its own window what the person looks at; the others have this alone.
+  if (typing) return 'none';
   return pages > 0 ? 'page' : 'fallback';
 }

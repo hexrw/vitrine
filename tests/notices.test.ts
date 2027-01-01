@@ -239,7 +239,7 @@ describe('what a press may answer', () => {
 });
 
 describe('by which way', () => {
-  const facts: WayFacts = { on: true, elsewhere: false, app: null, itself: false, pages: 0 };
+  const facts: WayFacts = { on: true, elsewhere: false, app: null, itself: false, pages: 0, typing: false };
   const way = (over: Partial<WayFacts>) => wayOf({ ...facts, ...over });
 
   test('the app while it is open, else a page that is, else the server’s own', () => {
@@ -252,6 +252,12 @@ describe('by which way', () => {
     expect(way({ app: 'older', itself: true, pages: 1 })).toBe('itself');
     expect(way({ app: 'older', pages: 1 })).toBe('page');
     expect(way({ app: 'older' })).toBe('fallback');
+  });
+
+  test('not to somebody typing in its terminal, but for the app, which sees what is in front', () => {
+    expect(way({ typing: true })).toBe('none');
+    expect(way({ typing: true, pages: 1 })).toBe('none');
+    expect(way({ typing: true, app: 'rich' })).toBe('app');
   });
 
   test('none when it is off, and none here while a linked computer tells it', () => {

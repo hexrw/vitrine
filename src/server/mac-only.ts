@@ -365,7 +365,10 @@ export const MAC_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof A
   'panelShortcut',
   'captureShortcut',
   'captureTarget',
-  // Its notifications: who sends them, whether one can allow a command, what is read over a shoulder.
+  // The notifications on this computer: which, whether with a sound, who sends them, whether one can
+  // allow a command, what is read over a shoulder.
+  'notifyKinds',
+  'notificationSound',
   'desktopNotifications',
   'notificationAnswers',
   'notificationsHide',

@@ -1811,11 +1811,19 @@ export interface AppSettings {
    */
   videoRetentionDays?: number | null;
   /**
-   * A system notification when a session the session daemon runs starts
-   * waiting on the owner, or finishes a turn after working a while: from the desktop app while it
-   * sends them (desktopNotifications), else from the daemon. Default true.
+   * A system notification when a session Vitrine runs starts waiting on the owner, or finishes a
+   * turn after working a while: from the desktop app while it sends them (desktopNotifications),
+   * else from an open page, else from the server (docs/notifications.md). Default true.
    */
   systemNotifications?: boolean;
+  /**
+   * What is told that way, by the ids of src/shared/notice-kinds.ts. Default: questions, permission
+   * prompts, finished turns, what nobody answered, linked computers. This and the next: Mac-only,
+   * never the helper's or a session's.
+   */
+  notifyKinds?: string[];
+  /** One that waits for an answer makes the system's sound. Default false. */
+  notificationSound?: boolean;
   /**
    * The server's own, no setting of the owner's: whether the session daemon may notify now, which
    * it reads from the store at each notice (src/core/settings.ts, `letDaemonNotify`). It was the
@@ -2312,7 +2320,7 @@ export interface AppSettings {
   desktopNotifications?: boolean;
   /** Its notifications have Allow and Deny where all that is asked fits in one. Default true. */
   notificationAnswers?: boolean;
-  /** Its notifications name the session and not what it asks. Default false. */
+  /** System notifications say a session's title and the kind, and not what it said. Default false. */
   notificationsHide?: boolean;
   /**
    * The editor the desktop app opens a session's folder or file in, by its id in
@@ -2587,6 +2595,7 @@ export type SettingGroupId =
   | 'retention'
   | 'helper'
   | 'master'
+  | 'notifications'
   | 'inbox'
   | 'compaction'
   | 'usage'
@@ -12109,8 +12118,11 @@ export interface NoticeTestResponse {
 export interface DesktopNotices {
   /** Those for the app to show, each once, the oldest first. */
   show: SystemNotice[];
-  /** The ids of all that still wait for an answer: one the app shows that is not here is over. */
-  open: string[];
+  /**
+   * The ids of all that still wait for an answer: one of these kinds that the app shows and that is
+   * not here is over. Null while the server does not know yet, just after it started.
+   */
+  open: string[] | null;
 }
 
 /** The settings behind the desktop app's notifications. */
