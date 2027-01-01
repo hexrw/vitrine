@@ -3,7 +3,7 @@ title: Notifications on your computer
 summary: What a system notification looks like, where it comes from, what its buttons do, and how to get more, fewer or none.
 section: To do and the Inbox
 order: 525
-keywords: [notifications, system notification, banner, alert, allow, deny, reply, answer from a notification, buttons, icon, colour, sound, silent, too many notifications, fewer notifications, turn off notifications, no notifications, not showing, terminal-notifier, notify-send, browser notifications, test notification, focus, do not disturb]
+keywords: [notifications, system notification, banner, alert, allow, deny, reply, answer from a notification, buttons, icon, colour, sound, silent, too many notifications, fewer notifications, turn off notifications, no notifications, not showing, terminal-notifier, notify-send, browser notifications, iphone, phone, test notification, focus, do not disturb]
 ---
 
 While you do something else, your computer tells you when a session needs you or is done. Each notification looks like the session it comes from: its icon on its colour, its title, and under that what kind it is and the project. Then comes what is asked, or the last words of a turn that ended.
@@ -39,6 +39,8 @@ Each comes once, by the first of these that is there:
 | Vitrine's server, on a Mac without it | no | no | no | no |
 | Vitrine's server on Linux, with `notify-send` | yes | no | no | no |
 
+The iPhone app shows them as well while it is open, beside the one here, with the picture and a tap to the session ([The iPhone app](../iphone/the-iphone-app.md#notifications)).
+
 The desktop app is the best of them ([The desktop app](../start/the-desktop-app.md)). Without it, `brew install terminal-notifier` gives a Mac the picture and the click.
 
 ## Answer from one
@@ -67,4 +69,4 @@ There is none for a session whose page is in front of you, or whose terminal you
 - In the desktop app: **Settings**, **Notifications** says under **Notifications from the desktop app** whether the system lets it. On a Mac look in System Settings, Notifications, for Vitrine.
 - In a browser: the browser asks once whether the page may. If you said no, allow it in the page's site settings.
 - A Focus or Do Not Disturb of your computer holds them back, those that wait for your answer too.
-- A paired phone gets none: they show on your computer.
+- On a paired phone: in a browser none ever come. In the iPhone app turn on **Notifications in this app** in its **Settings**; they come while the app is open and for a few moments after you leave it, never once it is closed.

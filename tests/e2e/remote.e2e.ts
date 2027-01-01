@@ -392,7 +392,9 @@ test('On a paired device Settings says that notifications show on the Mac', asyn
   await page
     .getByRole('searchbox', { name: 'Search the settings by name or description' })
     .fill('browser notifications');
-  await expect(page.getByText('notifications show on the Mac.')).toBeVisible();
+  await expect(
+    page.getByText('notifications show on the Mac, and in Vitrine’s iPhone app.'),
+  ).toBeVisible();
   await expect(page.getByRole('switch', { name: 'Browser notifications' })).toBeDisabled();
 });
 

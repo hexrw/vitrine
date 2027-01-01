@@ -22,6 +22,16 @@ export interface WayFacts {
   typing: boolean;
 }
 
+/**
+ * Whether the phones with the iPhone app open are told as well: beside the one way here, as the
+ * person has left this computer to hold one. Each shows its own, so none is claimed.
+ */
+export const phonesToo = ({
+  on,
+  typing,
+  pages,
+}: Pick<WayFacts, 'on' | 'typing' | 'pages'>): boolean => on && !typing && pages > 0;
+
 /** The desktop app while it notifies, else a page whose browser may, else the server's own. */
 export function wayOf({ on, elsewhere, app, itself, pages, typing }: WayFacts): NoticeWay {
   if (!on) return 'none';

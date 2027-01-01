@@ -237,7 +237,8 @@ export const SHORTCUT_FIELD = {
 /** The palette's way to Settings, Notifications; `find` is what its search is given. */
 export const NOTIFICATIONS_PALETTE = {
   label: 'Notification settings',
-  words: 'system notifications browser sound alerts quiet kinds test hide settings',
+  words:
+    'system notifications browser phone iphone app sound alerts quiet kinds test hide settings',
   find: 'Notifications',
 } as const;
 
@@ -251,11 +252,23 @@ export const TEST_NOTICE = {
     app: 'Sent to the desktop app, which shows it within a few seconds.',
     page: 'Shown by a page in this computer’s browser.',
     fallback: 'Shown by Vitrine’s server. The desktop app’s have buttons as well.',
+    phone: 'Handed to the app, which shows it at once.',
     off: 'Not shown: System notifications is off.',
     'nothing-here':
       'This computer has nothing to show one with. Open the desktop app, or turn on Browser notifications.',
   },
   failed: 'Could not send it',
+} as const;
+
+/** In the iPhone app, Settings, Notifications: its own switch, and how the phone stands to them. */
+export const PHONE_NOTICES = {
+  title: 'Notifications in this app',
+  hint: 'This phone shows them too, each with the session’s picture; a tap opens the session. They come while the app is open and for a few moments after you leave it. Once the phone has stopped the app, none do.',
+  allowed: 'On: the phone lets Vitrine notify.',
+  'not-asked': 'The phone asks you once whether Vitrine may notify.',
+  denied: 'Off in the phone’s Settings. Turn on Vitrine there, under Notifications.',
+  /** More for the search. */
+  words: 'iphone ipad phone app notify banner permission',
 } as const;
 
 export const DESKTOP_NOTICES = {

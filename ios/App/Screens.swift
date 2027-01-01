@@ -8,6 +8,10 @@ struct VitrineApp: App {
     @State private var model: AppModel?
     @Environment(\.scenePhase) private var phase
 
+    init() {
+        Notices.shared.start()
+    }
+
     var body: some Scene {
         WindowGroup {
             ZStack {

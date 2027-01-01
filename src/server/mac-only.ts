@@ -177,6 +177,8 @@ export const DEVICE_MAY: readonly RouteRule[] = [
   ['all', '/api/hosted-sessions/*'],
   ['all', '/api/chat/*'],
   ['GET', '/api/calls/*'],
+  // A system notification as the iPhone app shows it, and a test: a read, which takes it from nobody.
+  ['GET', '/api/phone-notices/*'],
   // The helper and the master: their tools refuse the Mac-only settings and tools for a device.
   ['all', '/api/helper'],
   ['all', '/api/helper/*'],

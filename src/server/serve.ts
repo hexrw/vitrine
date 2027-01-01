@@ -444,6 +444,7 @@ export function serve({
     lease,
     pages: () => hub.pages,
     offer: (id) => hub.tell('notice', { id } satisfies NoticeOffer),
+    phones: (one) => hub.tell('phone-notice', one),
     send: (notice, session) =>
       sendHere(notice, async () => (session ? pictureFile(db, icons, session, 256) : null)),
     notify: (ids) => hub.notify(ids),

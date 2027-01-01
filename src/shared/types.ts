@@ -12208,7 +12208,19 @@ export interface NoticeOffer {
   id: string;
 }
 
-/** POST /api/notices/:id/claim: the page that asks shows it; 404 when another way has. */
+/**
+ * The stream's `phone-notice` event (GET /api/events): one that the iPhone app around a paired
+ * device's page may show; `over`: what it asked is answered, so the app takes it back.
+ */
+export interface PhoneNoticeOffer {
+  id: string;
+  over?: true;
+}
+
+/**
+ * POST /api/notices/:id/claim: the page that asks shows it; 404 when another way has. The same of
+ * GET /api/phone-notices/:id, which takes it from nobody; 404 once it is over.
+ */
 export interface NoticeClaimResponse {
   notice: SystemNotice;
 }

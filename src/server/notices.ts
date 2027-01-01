@@ -8,6 +8,8 @@
 //   page      offered to the open pages by their stream; the first to claim it shows it
 //   fallback  sent from here (notice-sender.ts), also when no page claimed it in three seconds
 //
+// The phones with the iPhone app open are told beside that: each reads it and shows its own.
+//
 // The session daemon's own are silent while this runs (desktop-lease.ts). Its limits hold here: one
 // per session in 30 seconds and six a minute; a question they hold back comes at a later look.
 // The first look tells nothing: what asked before was told before.
@@ -17,7 +19,7 @@ import { desktopNow, sessionNames, wholeOfSystem } from '../core/desktop.ts';
 import { withSdkStatus } from '../core/hosted.ts';
 import { withBoardFacts } from '../core/hosted-rows.ts';
 import { aboutOf } from '../core/inbox.ts';
-import { type NoticeWay, wayOf } from '../core/notice-way.ts';
+import { type NoticeWay, phonesToo, wayOf } from '../core/notice-way.ts';
 import { answerOf, makeNotice, type NoticeFacts, type Offer, offerOf } from '../core/notices.ts';
 import { hostedReplies, resultLine } from '../core/replies.ts';
 import * as t from '../core/schema.ts';
@@ -34,6 +36,7 @@ import type {
   DesktopNotices,
   HostedSession,
   NoticeKind,
+  PhoneNoticeOffer,
   SystemNotice,
 } from '../shared/types.ts';
 import type { DesktopLease } from './desktop-lease.ts';
@@ -52,6 +55,8 @@ const WORKED_MS = 45_000;
 const TYPED_MS = 10_000;
 /** How long the app has to show one: it reads every 15 seconds at the least. */
 const APP_MS = 2 * 60_000;
+/** How long a phone has to read one that waits for no answer: its network may just have changed. */
+const PHONE_MS = 2 * 60_000;
 /** How long what is not followed to its answer counts as open. */
 const OPEN_MS = 12 * 3_600_000;
 
@@ -75,7 +80,7 @@ interface Told {
   asks: string | null;
 }
 
-interface ForApp {
+interface Kept {
   notice: SystemNotice;
   until: number;
 }
@@ -99,6 +104,8 @@ export interface NoticesOptions {
   /** The open pages: how many, and telling them that there is one to claim. */
   pages: () => number;
   offer: (id: string) => void;
+  /** Tells the phones with the iPhone app open of one, and later that it is over. */
+  phones?: (one: PhoneNoticeOffer) => void;
   /** The server's own way, with the session it is about; false when this computer has none. */
   send: (notice: SystemNotice, sessionId: string | null) => Promise<boolean>;
   /** Tells open pages which sessions changed. */
@@ -126,6 +133,10 @@ const kindOf = (asking: DesktopAsking, request: ChatRequest | undefined): Notice
 const whatOf = (asking: DesktopAsking, request: ChatRequest | undefined): string | undefined =>
   (request?.kind ?? asking.kind) === 'plan' ? 'Has a plan for you' : undefined;
 
+/** It told of a question that is answered by now. */
+const isOver = (notice: SystemNotice, open: readonly string[]): boolean =>
+  notice.urgent && !open.includes(notice.id);
+
 export class SystemNotices {
   readonly #options: NoticesOptions;
   readonly #now: () => number;
@@ -135,7 +146,9 @@ export class SystemNotices {
   readonly #working = new Map<string, number>();
   /** When those of the last minute went out, and of which group. */
   #sent: { at: number; group: string }[] = [];
-  readonly #forApp = new Map<string, ForApp>();
+  readonly #forApp = new Map<string, Kept>();
+  /** What the open phones were told of, by its id. */
+  readonly #forPhones = new Map<string, Kept>();
   /** Told by others here: open until then, or until it says that it is over. */
   readonly #open = new Map<string, Told>();
   /** Offered to the pages: what to do once one claims it, or none does. */
@@ -203,6 +216,7 @@ export class SystemNotices {
         this.#asks(asking, hosted);
         this.#rests(hosted, new Set(asking.map((a) => a.id)));
         this.#inbox();
+        this.#takeBack();
       });
       this.#seen = seen;
     } finally {
@@ -459,9 +473,10 @@ export class SystemNotices {
   ): Promise<Shown> {
     const { db, lease, pages, send } = this.#options;
     const settings = getSettings(db);
+    const on = settings.systemNotifications !== false && noticeOn(facts.kind, settings.notifyKinds);
     const way = (open: number): NoticeWay =>
       wayOf({
-        on: settings.systemNotifications !== false && noticeOn(facts.kind, settings.notifyKinds),
+        on,
         // What waits on another computer is told here because the person is here.
         elsewhere: facts.kind !== 'computer' && facts.kind !== 'test' && lease.toldElsewhere(),
         app: settings.desktopNotifications === false ? null : lease.app(),
@@ -469,19 +484,68 @@ export class SystemNotices {
         pages: open,
         typing,
       });
-    const notice = makeNotice(facts, {
-      text: settings.notificationsHide !== true,
-      sound: settings.notificationSound === true,
-    });
+    const notice = this.#asSet(facts);
     const first = way(pages());
-    if (first === 'none' || first === 'elsewhere' || first === 'itself') return 'none';
-    this.#sent.push({ at: facts.at, group: notice.group });
+    const here = first !== 'none' && first !== 'elsewhere' && first !== 'itself';
+    // A test says by which way they come here.
+    const phones = facts.kind !== 'test' && phonesToo({ on, typing, pages: pages() });
+    if (here || phones) this.#sent.push({ at: facts.at, group: notice.group });
+    if (phones) this.#tellPhones(notice);
+    if (!here) return 'none';
     if (first === 'app') {
       this.#forApp.set(notice.id, { notice, until: facts.at + APP_MS });
       return 'app';
     }
     if (first === 'page' && (await this.#claimed(notice))) return 'page';
     return (await send(notice, facts.session?.id ?? null)) ? 'fallback' : 'nothing-here';
+  }
+
+  /** The notification, saying as much as the owner's settings let it. */
+  #asSet(facts: NoticeFacts): SystemNotice {
+    const settings = getSettings(this.#options.db);
+    return makeNotice(facts, {
+      text: settings.notificationsHide !== true,
+      sound: settings.notificationSound === true,
+    });
+  }
+
+  /** One that is sent to nobody: a phone's test. */
+  describe(facts: Omit<NoticeFacts, 'id' | 'at'>): SystemNotice {
+    const now = this.#now();
+    return this.#asSet({ ...facts, id: `${facts.kind}:${now}-${++this.#made}`, at: now });
+  }
+
+  #tellPhones(notice: SystemNotice): void {
+    const until = notice.at + (notice.urgent ? OPEN_MS : PHONE_MS);
+    this.#forPhones.set(notice.id, { notice, until });
+    this.#options.phones?.({ id: notice.id });
+  }
+
+  /** What a phone shows; null once it is over, or too long ago. */
+  forPhone(id: string): SystemNotice | null {
+    const kept = this.#forPhones.get(id);
+    if (!kept || kept.until <= this.#now()) return null;
+    return isOver(kept.notice, this.#openNow()) ? null : kept.notice;
+  }
+
+  /** Tells the phones which of those they were told of wait for no answer any more. */
+  #takeBack(): void {
+    const open = this.#openNow();
+    for (const [id, { notice, until }] of this.#forPhones) {
+      const over = isOver(notice, open);
+      if (!over && until > this.#now()) continue;
+      this.#forPhones.delete(id);
+      if (over) this.#options.phones?.({ id, over: true });
+    }
+  }
+
+  /** The ids of all that still wait for an answer. */
+  #openNow(): string[] {
+    const now = this.#now();
+    for (const [id, { until, over }] of this.#open) {
+      if (until <= now || over()) this.#open.delete(id);
+    }
+    return [...[...(this.#asked?.values() ?? [])].map((a) => a.id), ...this.#open.keys()];
   }
 
   /** Offers it to the open pages; whether one took it. */
@@ -509,17 +573,13 @@ export class SystemNotices {
   forApp(): DesktopNotices {
     const now = this.#now();
     for (const [id, { until }] of this.#forApp) if (until <= now) this.#forApp.delete(id);
-    for (const [id, { until, over }] of this.#open) {
-      if (until <= now || over()) this.#open.delete(id);
-    }
-    const asked = this.#asked;
-    const open = [...[...(asked?.values() ?? [])].map((a) => a.id), ...this.#open.keys()];
+    const open = this.#openNow();
     return {
       // One answered before the app read it is no news.
       show: [...this.#forApp.values()]
         .map((one) => one.notice)
-        .filter((notice) => !notice.urgent || open.includes(notice.id)),
-      open: asked && open,
+        .filter((notice) => !isOver(notice, open)),
+      open: this.#asked && open,
     };
   }
 

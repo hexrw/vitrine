@@ -3,7 +3,7 @@ title: The iPhone app
 summary: Vitrine's small iPhone and iPad app, which shows your Mac's Vitrine at its remote address.
 section: The iPhone app
 order: 910
-keywords: [iphone app, ios, ipad, app, native app, mac address, your mac's address, change address, cannot reach your mac, app store]
+keywords: [iphone app, ios, ipad, app, native app, notifications, notification on my phone, mac address, your mac's address, change address, cannot reach your mac, app store]
 ---
 
 The iPhone app is a window onto your Mac's Vitrine: everything in it is the Mac's own page, reached over your private network. It keeps no sessions or data of its own. It needs remote access on and the phone paired, as a browser does.
@@ -36,6 +36,20 @@ It tries again by itself after a few seconds, then every 20 seconds while the ap
 - Or in the iPhone's Settings app, under Vitrine: change "Mac's address", or turn on "Ask for the address again at next start".
 
 Changing the address keeps the pairing. To unpair, use **Forget this device** in Vitrine's own Settings, on the phone.
+
+## Notifications
+
+The app can show what your Mac tells you while it is open: that a session asks you something, or is done, with the session's picture. A tap opens the session.
+
+1. In the app open **Settings**, **Notifications**.
+2. Turn on **Notifications in this app**. The phone asks once whether Vitrine may notify: allow it.
+3. Press **Send a test notification** to see one.
+
+They come beside the ones on the Mac, and say the same. Which kinds are told, and how much one says, is set on the Mac ([Notifications on your computer](../todo/notifications.md)). One about the session you have on the screen does not cover it, and one you answered on the Mac goes from the phone.
+
+They come only while the app is open, and for a few moments after you leave it. Once the phone has stopped the app, or you closed it, none come, however much waits: that needs a service of Apple's the app does not have. So look at **To do** and the **Inbox** when you open it again. None has buttons: you answer on the session's page.
+
+If you refused the phone's question, **Settings** in the app says so. Turn it on in the iPhone's Settings app, under Vitrine, Notifications.
 
 ## Links
 

@@ -3,7 +3,7 @@
 // shows and its press of a button, with each refusal: no proof, from outside, a card that is
 // answered. No server: the routes alone, on a store of the test's own.
 import { afterAll, beforeEach, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Hono } from 'hono';
@@ -13,11 +13,14 @@ import type { NoticeFacts } from '../src/core/notices.ts';
 import { ensureSession } from '../src/core/store.ts';
 import { ChatLive } from '../src/server/chat-live.ts';
 import { desktopRoutes } from '../src/server/desktop-routes.ts';
+import { DEVICE_COOKIE } from '../src/server/gate.ts';
+import { macOnlyRoute } from '../src/server/mac-only.ts';
 import { noticeRoutes } from '../src/server/notice-routes.ts';
 import type { Shown } from '../src/server/notices.ts';
-import { sessionRefusal } from '../src/server/owner-table.ts';
+import { ownersRead, sessionRefusal } from '../src/server/owner-table.ts';
 import type { DesktopNotices, DesktopStatusResponse, SystemNotice } from '../src/shared/types.ts';
 import { asApp } from './desktop-proof.ts';
+import { deviceRequest, LOOPBACK } from './device-request.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'vnr-'));
 process.env.VITRINE_HOME = join(dir, 'data');
@@ -51,6 +54,8 @@ noticeRoutes(app, db, {
     told.push(facts);
     return way;
   },
+  forPhone: (id) => (id === waiting ? notice : null),
+  describe: (facts) => ({ id: 'test:1', ...facts }) as unknown as SystemNotice,
 });
 desktopRoutes(app, db, {
   live: chat,
@@ -112,6 +117,37 @@ test('neither is for a caller from outside, and no session may claim or test', a
   }
   expect(sessionRefusal('POST', '/api/desktop/notices/x/press')).toBeTruthy();
   expect([told, waiting]).toEqual([[], notice.id]);
+});
+
+test('a paired phone reads one as often as it asks, until it is over, and a test', async () => {
+  const read = (path: string) => app.fetch(deviceRequest(path), LOOPBACK);
+  const path = `/api/phone-notices/${encodeURIComponent(notice.id)}`;
+  for (let n = 0; n < 2; n++) expect(await (await read(path)).json()).toEqual({ notice });
+  waiting = null;
+  expect((await read(path)).status).toBe(404);
+  expect(await (await read('/api/phone-notices/test')).json()).toMatchObject({
+    notice: { id: 'test:1', kind: 'test' },
+  });
+  expect(told).toEqual([]);
+});
+
+test('what a phone reads is for no page here, no caller from outside, no session and no change', async () => {
+  for (const path of [`/api/phone-notices/${notice.id}`, '/api/phone-notices/test']) {
+    expect((await app.request(path, {}, local)).status).toBe(403);
+    expect((await app.request(path, {}, outside)).status).toBe(403);
+    expect(ownersRead(path)).toBe(true);
+  }
+  expect(sessionRefusal('GET', '/api/phone-notices/:id')).toBeTruthy();
+  // And those of this computer are no phone's: the gate's own list, which the request meets first.
+  expect(macOnlyRoute('POST', '/api/notices/x/claim')).toBe(true);
+  expect(macOnlyRoute('GET', '/api/phone-notices/x')).toBe(false);
+});
+
+test('the iPhone app sends the pairing cookie by the name it has here', () => {
+  // No CI compiles the app; it asks for a session's picture with that cookie.
+  const file = '../ios/VitrineKit/Sources/VitrineKit/NativeMessage.swift';
+  const rules = readFileSync(join(import.meta.dir, file), 'utf8');
+  expect(rules).toContain(`static let pairing = "${DEVICE_COOKIE}"`);
 });
 
 test('the app reads what it shows with its proof alone', async () => {

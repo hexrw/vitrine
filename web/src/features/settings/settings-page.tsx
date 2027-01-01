@@ -62,6 +62,7 @@ import { isPairedDevice, macOnlyHere, onlyOnMac } from '@/features/remote/caller
 import { OnMac } from '@/features/remote/on-mac';
 import { useProgramsHere } from '@/features/session/use-open-with';
 import { useShortcuts } from '@/features/shortcuts/registry';
+import { useShellPermission } from '@/features/terminal/notify-store';
 import { onPageScroll, pageAtEnd } from '@/hooks/page-scroll';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useMode } from '@/hooks/use-mode';
@@ -132,6 +133,8 @@ import {
   BROWSER_NOTIFICATIONS_WORDS,
   BrowserNotificationsRow,
   NoticeKindsEditor,
+  PHONE_NOTIFICATIONS_WORDS,
+  PhoneNotificationsRow,
   TEST_NOTIFICATION_WORDS,
   TestNotificationRow,
 } from './notifications-section';
@@ -836,9 +839,15 @@ export function SettingsPage({
 
   // herdr's import shows only where herdr is on the machine; the search finds it there.
   const herdrInstalled = useHerdrInstalled();
-  const extra = herdrInstalled
-    ? { ...EXTRA, sessions: [...(EXTRA.sessions ?? []), HERDR_WORDS] }
-    : EXTRA;
+  // So is the iPhone app's own row, in the app alone.
+  const inPhoneApp = useShellPermission() !== undefined;
+  const extra = {
+    ...EXTRA,
+    ...(herdrInstalled ? { sessions: [...(EXTRA.sessions ?? []), HERDR_WORDS] } : {}),
+    ...(inPhoneApp
+      ? { notifications: [...(EXTRA.notifications ?? []), PHONE_NOTIFICATIONS_WORDS] }
+      : {}),
+  };
   const herdr = {
     installed: herdrInstalled,
     open: open === 'herdr',
@@ -1547,6 +1556,11 @@ function Groups({
           systemNotifications: (
             <>
               <Setting ctx={ctx} setting="systemNotifications" />
+              <PhoneNotificationsRow
+                match={query !== '' && matchesText(PHONE_NOTIFICATIONS_WORDS, query)}
+                query={query}
+                disabled={!notifies}
+              />
               <TestNotificationRow
                 match={query !== '' && matchesText(TEST_NOTIFICATION_WORDS, query)}
                 query={query}
