@@ -18,13 +18,21 @@ export const glyphUrl = (g: Glyph): string =>
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${g.width} ${g.height}">${g.body}</svg>`,
   )}")`;
 
-/** A default's letter as a CSS image, so it is drawn and never part of the text around it. */
-export const letterUrl = (letter: string): string =>
-  glyphUrl({
-    body: `<text x="10" y="15" text-anchor="middle" style="font:600 14px system-ui,sans-serif">${letter.replace(/[<>&"]/g, '')}</text>`,
-    width: 20,
-    height: 20,
-  });
+/** The same as the source of an image for a canvas, in a colour of its own: it has no page's. */
+export const glyphSource = (g: Glyph, colour: string): string =>
+  `data:image/svg+xml,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${g.width}" height="${g.height}" viewBox="0 0 ${g.width} ${g.height}" color="${colour.replace(/[<>&"]/g, '')}">${g.body}</svg>`,
+  )}`;
+
+/** A default's letter as a drawing. */
+export const letterGlyph = (letter: string): Glyph => ({
+  body: `<text x="10" y="15" text-anchor="middle" fill="currentColor" style="font:600 14px system-ui,sans-serif">${letter.replace(/[<>&"]/g, '')}</text>`,
+  width: 20,
+  height: 20,
+});
+
+/** The same as a CSS image, so it is drawn and never part of the text around it. */
+export const letterUrl = (letter: string): string => glyphUrl(letterGlyph(letter));
 
 /** The palette colour's token (its light and dark values are in app.css). */
 export const inkOf = (color: IconColor): string => `var(--icon-${color})`;

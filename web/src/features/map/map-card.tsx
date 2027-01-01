@@ -272,7 +272,8 @@ export const MapCard = memo(function MapCard({
           onClick={() => acts.write(node)}
           className={cn(
             '-mx-2 shrink-0 cursor-text rounded-md px-2 text-left text-muted-foreground text-xs hover:bg-fill',
-            chosen && !picking ? 'h-(--map-box,2rem)' : '-my-1 h-6',
+            // Its words on the card's last line, where the others have them.
+            chosen && !picking ? 'flex h-(--map-box,2rem) items-end' : '-my-1 h-6',
             (chosen || picking) && 'invisible',
             // In a hand the box is away, and the card as the others are.
             !picking && 'group-data-[map-held=node]/map:visible',

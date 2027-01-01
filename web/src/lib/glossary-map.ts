@@ -125,6 +125,9 @@ export const MAP = {
   undo: 'Undo',
   notUndone: 'The places were not put back',
 
+  /** In a phone's sheet, until its chat or its terminal is there. */
+  reading: 'Reading…',
+
   moved: (name: string) => `${name} moved: it needed room`,
   goThere: 'Go there',
   notOnMap: 'That session is not on the map: it has slept for more than a day, or it is archived.',

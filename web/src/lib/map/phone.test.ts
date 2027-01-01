@@ -106,25 +106,28 @@ describe('a tap', () => {
     const strip = 200;
     for (const y of [500, -60]) {
       const cam = { x: 0, y, zoom: 0.4 };
-      const over = overSheet(cam, on, PHONE.width, strip);
+      const over = overSheet(cam, on, PHONE.width, strip) ?? cam;
       expect(over.zoom).toBe(cam.zoom);
       const at = rectInWindow(over, on.rect);
       // The name of a region whose head is above the window lies over the map's first 28 px.
       expect(at.y).toBeGreaterThanOrEqual(STRIP + 8 - 1e-6);
       expect(at.y + 64).toBeLessThanOrEqual(strip - 8 + 1e-6);
-      expect(overSheet(over, on, PHONE.width, strip).y).toBeCloseTo(over.y);
+      expect(overSheet(over, on, PHONE.width, strip)?.y).toBeCloseTo(over.y);
     }
-    // One that stands there already stays where it is, and so does a page too low for a strip.
+    // One that stands there already stays where it is; a page too low for a strip shows none.
     const there = { x: 20, y: STRIP + 20 - on.rect.y * 0.4, zoom: 0.4 };
-    expect(overSheet(there, on, PHONE.width, strip).y).toBeCloseTo(there.y);
-    expect(overSheet(there, on, PHONE.width, 20)).toBe(there);
+    expect(overSheet(there, on, PHONE.width, strip)?.y).toBeCloseTo(there.y);
+    expect(overSheet(there, on, PHONE.width, 20)).toBeNull();
   });
 
   test('a sheet with a chat leaves a strip over it, also on a small phone', () => {
-    // At 852 px such sheets are 509 to 589 px high, at 667 the chat in them is lower.
-    expect(chatSheet(852)).toBeGreaterThanOrEqual(589);
+    // What a sheet has round its chat is 157 to 237 px high.
+    expect(chatSheet(852)).toBeGreaterThanOrEqual(852 * 0.4 + 237);
     expect(chatSheet(852)).toBeLessThan(620);
-    expect(chatSheet(667)).toBeLessThan(560);
+    // A phone's browser with its own bars, and a small phone: 57 px of bar, the name, a whole head.
+    for (const visible of [659, 667]) {
+      expect(visible - chatSheet(visible) - 57).toBeGreaterThanOrEqual(STRIP + 64);
+    }
     expect(chatSheet(300)).toBeLessThanOrEqual(300);
   });
 });

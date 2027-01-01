@@ -56,6 +56,9 @@ function subscribe(fn: () => void): () => void {
   return () => listeners.delete(fn);
 }
 
+/** The drawing as it is known now, for what is no component: the map's canvas. */
+export const glyphNow = (name: string): Glyph | null | undefined => known.get(name);
+
 /** The drawing of an icon: undefined while it is being fetched, null when it cannot be had. */
 export function useGlyph(name: string | null): Glyph | null | undefined {
   const glyph = useSyncExternalStore(subscribe, () => (name ? known.get(name) : null));

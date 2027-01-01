@@ -2,7 +2,7 @@
 // subscribes and draws in one frame of the browser, however many events moved it since the last. A
 // person's hand ends a flight at once. The sums are in lib/map/camera.ts.
 import type { Rect } from '@shared/map-layout';
-import { between, type Camera, held } from '@/lib/map/camera';
+import { between, type Camera, held, resized } from '@/lib/map/camera';
 import type { Size } from '@/lib/zoom';
 
 const FLIGHT_MS = 350;
@@ -28,7 +28,7 @@ export class MapCamera {
   readonly #followers = new Set<Follower>();
   #frame = 0;
   #flight = 0;
-  #to: Camera | null = null;
+  #way: { from: Camera; to: Camera } | null = null;
   #rest: ReturnType<typeof setTimeout> | undefined;
   /** It may stand where a hand could not put it: see `fly`. */
   #loose = false;
@@ -38,7 +38,7 @@ export class MapCamera {
   }
   /** Where its flight ends; where it is, when there is none. */
   get goal(): Camera {
-    return this.#to ?? this.#cam;
+    return this.#way?.to ?? this.#cam;
   }
   get size(): Size {
     return this.#size;
@@ -49,13 +49,15 @@ export class MapCamera {
     return () => this.#followers.delete(fn);
   }
 
-  /** The window's size; the middle of what it showed stays in its middle. */
+  /** The window's size; the middle of what it showed stays in its middle, and a flight goes on. */
   resize(size: Size): void {
-    const { width, height } = this.#size;
-    if (width === size.width && height === size.height) return;
-    const by = width > 0 ? { x: (size.width - width) / 2, y: (size.height - height) / 2 } : null;
+    const was = this.#size;
+    if (was.width === size.width && was.height === size.height) return;
     this.#size = size;
-    if (by) this.#put({ ...this.#cam, x: this.#cam.x + by.x, y: this.#cam.y + by.y });
+    if (was.width === 0) return;
+    const way = this.#way;
+    this.#way = way && { from: resized(way.from, was, size), to: resized(way.to, was, size) };
+    this.#put(resized(this.#cam, was, size));
   }
 
   /** What the whole map takes up; a part of it always stays in sight. */
@@ -81,14 +83,15 @@ export class MapCamera {
       this.#put(to);
       return;
     }
-    const from = this.#cam;
-    this.#to = to;
+    this.#way = { from: this.#cam, to };
     const start = performance.now();
     const step = (at: number) => {
+      const way = this.#way;
+      if (!way) return;
       const t = Math.min(1, Math.max(0, (at - start) / FLIGHT_MS));
       this.#flight = t < 1 ? requestAnimationFrame(step) : 0;
-      if (t === 1) this.#to = null;
-      this.#put(between(from, to, t, this.#size));
+      if (t === 1) this.#way = null;
+      this.#put(between(way.from, way.to, t, this.#size));
     };
     this.#flight = requestAnimationFrame(step);
   }
@@ -112,7 +115,7 @@ export class MapCamera {
   #land(): void {
     if (this.#flight) cancelAnimationFrame(this.#flight);
     this.#flight = 0;
-    this.#to = null;
+    this.#way = null;
   }
 
   #put(cam: Camera): void {

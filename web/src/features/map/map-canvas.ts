@@ -2,7 +2,6 @@
 // names, the lines, a tile for every session that is no card in the page, and last what waits for
 // the person. Names and marks keep their size at every zoom. Nothing here measures the page. What a
 // line joins and which are drawn is lib/map/lines.ts; the colours are map-paint.ts.
-import { defaultGlyph } from '@shared/icons';
 import { NODE_W, REGION_HEAD, REGION_PAD, type Rect, regionRect } from '@shared/map-layout';
 import type { Held, Landing } from '@/lib/map/arrange';
 import type { Camera } from '@/lib/map/camera';
@@ -12,7 +11,9 @@ import type { Bundle, MapLine, Relation } from '@/lib/map/lines';
 import type { MapNode, MapRegion, Scene } from '@/lib/map/scene';
 import { edgeToward, inflate, STRIP, seen, stripOf, touches } from '@/lib/map/view';
 import type { Shape } from '@/lib/state-shape';
+import { shortAgo } from '@/lib/terminal-list';
 import type { Point, Size } from '@/lib/zoom';
+import { markImage } from './map-icon';
 import type { Paint } from './map-paint';
 
 export interface Drawing {
@@ -35,6 +36,10 @@ export interface Drawing {
   lit: ReadonlySet<string> | null;
   /** The word for a team that is held. */
   paused: string;
+  /** A card says how long ago something was done in it. */
+  now: number;
+  /** Cards have the margin and the room they have from near. */
+  near: boolean;
   /** Where each region's name stands in the window, written as it is drawn: a hand takes it there. */
   names: Map<string, Rect>;
   /** What a hand puts elsewhere at the moment. */
@@ -252,7 +257,12 @@ function tick(ctx: Ctx, paint: Paint, at: Rect): void {
     return;
   }
   const r = Math.max(5, Math.min(8, at.w * 0.09));
-  const c = { x: at.x + r + 3, y: at.y + r + 3 };
+  disc(ctx, paint, { x: at.x + r + 3, y: at.y + r + 3 }, r);
+}
+
+/** The tick of a chosen one, white on the colour of what is chosen. */
+function disc(ctx: Ctx, paint: Paint, c: Point, r: number): void {
+  ctx.beginPath();
   ctx.arc(c.x, c.y, r, 0, Math.PI * 2);
   ctx.fillStyle = paint.ring;
   ctx.fill();
@@ -468,44 +478,77 @@ function twoLines(ctx: Ctx, text: string, width: number): string[] {
     .map((line) => cut(ctx, line.join(' '), width));
 }
 
+/** What stands for a session on its card: the tick of a chosen one, its own icon, or its letter. */
+function badge(ctx: Ctx, { paint, picked }: Drawing, n: MapNode, c: Point, k: number): void {
+  if (picked.has(n.key)) {
+    disc(ctx, paint, c, 9 * k);
+    return;
+  }
+  const colour = paint.icon[n.color] ?? paint.soft;
+  const { own, image } = markImage(n.mark, colour);
+  if (!own) {
+    box(ctx, { x: c.x - 8.5 * k, y: c.y - 8.5 * k, w: 17 * k, h: 17 * k }, 4.5 * k);
+    ctx.lineWidth = k;
+    ctx.strokeStyle = colour;
+    ctx.globalAlpha = 0.4;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+  if (!image) return;
+  // As app.css has it: an icon fills its place, a letter 62 % of its ring.
+  const most = Math.max(image.naturalWidth, image.naturalHeight);
+  const by = ((own ? 18 : 18 * 0.62) * k) / most;
+  const [w, h] = [image.naturalWidth * by, image.naturalHeight * by];
+  ctx.drawImage(image, c.x - w / 2, c.y - h / 2, w, h);
+}
+
 /**
- * A session's card (map-card.tsx) as far as a canvas has it: its colour, mark, title and state, each
- * where the card has it, so that a region does not turn into another thing as a hand lifts it.
+ * A session's card (map-card.tsx) as far as a canvas has it: its colour, mark, title, state and age,
+ * each where the card has it, so that a region does not turn into another thing as a hand lifts it.
  */
-function cardPicture(ctx: Ctx, { paint, picked }: Drawing, n: MapNode, at: Rect, zoom: number) {
+function cardPicture(ctx: Ctx, d: Drawing, n: MapNode, at: Rect, zoom: number): void {
+  const { paint } = d;
   // The card is laid out at a text step, and drawn so much larger than that.
   const step = textStep(zoom);
   const k = zoom / step;
   const wide = NODE_W * step;
-  const pad = (wide >= 250 ? 12 : 8) * k;
+  const pad = (d.near ? 12 : 8) * k;
   const roomy = wide >= 200;
   box(ctx, at, 10 * k);
-  ctx.fillStyle = picked.has(n.key) ? paint.picked : (paint.tint[n.color] ?? paint.card);
+  ctx.fillStyle = d.picked.has(n.key) ? paint.picked : (paint.tint[n.color] ?? paint.card);
   ctx.fill();
   ctx.lineWidth = 1;
   ctx.strokeStyle = n.waits ? paint.waitingEdge : paint.cardEdge;
   ctx.stroke();
   const [left, right, top] = [at.x + pad, at.x + at.w - pad, at.y + pad + 9 * k];
-  box(ctx, { x: left + k, y: top - 8 * k, w: 16 * k, h: 16 * k }, 5 * k);
-  ctx.strokeStyle = paint.icon[n.color] ?? paint.soft;
-  ctx.globalAlpha = 0.4;
-  ctx.stroke();
-  ctx.globalAlpha = 1;
-  ctx.fillStyle = ctx.strokeStyle;
   ctx.textBaseline = 'middle';
-  ctx.textAlign = 'center';
-  ctx.font = `500 ${10 * k}px ${paint.font}`;
-  ctx.fillText(defaultGlyph(n.mark.label), left + 9 * k, top + 0.5);
-  mark(ctx, paint, n.shape, { x: right - 5 * k, y: top }, 8 * k);
+  badge(ctx, d, n, { x: left + 9 * k, y: top }, k);
+  const font = (weight: number, px: number) => `${weight} ${px * k}px ${paint.font}`;
+  const age = wide >= 140 ? shortAgo(n.at, d.now) : '';
+  ctx.font = font(400, 12);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = paint.soft;
+  ctx.fillText(age, right, top);
+  const end = right - (age ? ctx.measureText(age).width + 4 * k : 0);
+  mark(ctx, paint, n.shape, { x: end - 5 * k, y: top }, 8 * k);
   // With room the title stands beside its mark, else under it.
   const [x, y, line] = roomy ? [left + 24 * k, top, 18 * k] : [left, top + 21 * k, 16 * k];
-  const room = (roomy ? right - 16 * k : right) - x;
-  ctx.font = `500 ${(roomy ? 14 : 12) * k}px ${paint.font}`;
+  const room = (roomy ? end - 16 * k : right) - x;
+  const px = roomy ? 13 : 12;
+  const ink = n.faint ? paint.soft : paint.ink;
+  ctx.font = font(500, px);
   ctx.textAlign = 'left';
-  ctx.fillStyle = n.faint ? paint.soft : paint.ink;
-  const title = [n.session?.tickets?.[0], n.title].filter(Boolean).join(' ');
+  const ticket = n.session?.tickets?.[0];
+  const title = [ticket, n.title].filter(Boolean).join(' ');
   for (const [i, words] of twoLines(ctx, title, room).entries()) {
-    ctx.fillText(words, x, y + i * line);
+    const quiet = i === 0 && ticket && words.startsWith(ticket) ? ticket : '';
+    ctx.font = font(400, px);
+    ctx.fillStyle = paint.soft;
+    ctx.fillText(quiet, x, y);
+    const after = quiet ? ctx.measureText(quiet).width : 0;
+    ctx.font = font(500, px);
+    ctx.fillStyle = ink;
+    ctx.fillText(words.slice(quiet.length), x + after, y + i * line);
   }
 }
 

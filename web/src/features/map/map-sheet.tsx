@@ -29,6 +29,8 @@ import { type Previews, usePreview } from './use-previews';
 import type { Said } from './use-said';
 
 const MapPreview = lazy(loadMapPreview);
+// With the sheet, not once the server has answered: what it shows comes in one wait, not in two.
+void loadMapPreview();
 
 /** A button under the finger, as the chat's sheet has them. */
 const WIDE = 'h-11 flex-1 text-[0.9375rem]';
@@ -105,9 +107,14 @@ export default function MapSheet({
     </p>
   );
   const prompt = session?.firstPrompt?.trim();
-  const first = prompt && (
+  const first = prompt ? (
     <p className="line-clamp-6 border-border border-l-2 pl-2 text-muted-foreground text-sm">
       {prompt}
+    </p>
+  ) : (
+    // Only when it takes a while: most are there at once.
+    <p className="fade-in animate-in fill-mode-backwards text-muted-foreground text-sm delay-200">
+      {MAP.reading}
     </p>
   );
 
@@ -230,7 +237,7 @@ export default function MapSheet({
               <div
                 data-map-room=""
                 // As high as chatSheet has it (lib/map/phone.ts): the map makes room by that.
-                className="min-h-0 shrink basis-[min(22rem,45dvh)] overflow-hidden border-border border-y bg-card px-4 py-2"
+                className="min-h-0 shrink basis-[min(22rem,40dvh)] overflow-hidden border-border border-y bg-card px-4 py-2"
               >
                 {preview ? (
                   <Suspense fallback={first}>

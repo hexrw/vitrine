@@ -47,6 +47,7 @@ import {
   filled,
   fit,
   fromAddress,
+  resized,
   reveal,
   toAddress,
   zoomTo,
@@ -60,7 +61,7 @@ import { type Arrow, neighbour, seen, under } from '@/lib/map/view';
 import { partShows } from '@/lib/modes';
 import { parseMapSearch } from '@/lib/route-search';
 import { paneOf } from '@/lib/session-kind';
-import { nextStop, type Point } from '@/lib/zoom';
+import { nextStop, type Point, type Size } from '@/lib/zoom';
 import { MapActions, MapCount } from './map-bar';
 import { MapCamera, still } from './map-camera';
 import { type CardActs, MapCards } from './map-card';
@@ -84,6 +85,8 @@ const OPENS_FROM = NEAR_UNTIL;
 const READ_FROM = 0.4;
 /** The address is written so often at most: a browser refuses a page that does it all the time. */
 const ADDRESS_MS = 500;
+/** Two taps of a finger so close together are one that was meant twice. */
+const DOUBLE_TAP_MS = 400;
 
 const anchorOf = (key: string): HTMLElement | null =>
   document.querySelector<HTMLElement>(`[data-map-node="${CSS.escape(key)}"]`);
@@ -190,8 +193,13 @@ export function MapPage(): ReactNode {
   // ------------------------------------------------------------ where one looks
 
   const placed = useRef(false);
-  /** While a phone's sheet is up: where the map was before it, and is again after it. */
-  const home = useRef<Camera | null>(null);
+  /** While a phone's sheet is up: where the map was before it, in a window of which size. */
+  const home = useRef<{ cam: Camera; size: Size } | null>(null);
+  /** Where one looks: where the map comes to rest; over a sheet where it is again after it. */
+  const look = useCallback((): Camera => {
+    const was = home.current;
+    return was ? resized(was.cam, was.size, camera.size) : camera.goal;
+  }, [camera]);
   useLayoutEffect(() => {
     camera.bound(scene.bounds);
     if (placed.current || !ready || camera.size.width === 0) return;
@@ -212,7 +220,7 @@ export function MapPage(): ReactNode {
     let last = 0;
     let kept = '';
     const keep = () => {
-      const here = toAddress(camera.now, camera.size);
+      const here = toAddress(look(), camera.size);
       if (here === kept) return;
       kept = here;
       last = performance.now();
@@ -226,8 +234,6 @@ export function MapPage(): ReactNode {
     const unfollow = camera.follow((_cam, moving) => {
       window.clearTimeout(timer);
       if (moving || !placed.current || camera.size.width === 0) return;
-      // Over a sheet the map is where the sheet needs it, not where one looks.
-      if (home.current) return;
       // The way to the Map from the Map itself has no place in it: it is written again.
       if (viewless.current) kept = '';
       timer = window.setTimeout(keep, Math.max(0, last + ADDRESS_MS - performance.now()));
@@ -236,17 +242,27 @@ export function MapPage(): ReactNode {
       window.clearTimeout(timer);
       unfollow();
     };
-  }, [camera, navigate]);
+  }, [camera, navigate, look]);
 
   const byHand = useRef(false);
+  /** Who had the focus last, and where one looked then. */
+  const stood = useRef('');
+  const standing = useCallback(
+    (key: string) => `${key} ${toAddress(look(), camera.size)}`,
+    [look, camera],
+  );
   /** The focus goes to a session's link in the list; the map follows only as far as it must. */
-  const choose = useCallback((key: string, hand = false) => {
-    byHand.current = hand;
-    anchorOf(key)?.focus({ preventScroll: true });
-    byHand.current = false;
-    setFocus(key);
-    setByKeys(!hand);
-  }, []);
+  const choose = useCallback(
+    (key: string, hand = false) => {
+      byHand.current = hand;
+      anchorOf(key)?.focus({ preventScroll: true });
+      byHand.current = false;
+      stood.current = standing(key);
+      setFocus(key);
+      setByKeys(!hand);
+    },
+    [standing],
+  );
   const { bounds } = scene;
   const goTo = useCallback(
     (node: MapNode, zoom = 1) => {
@@ -276,11 +292,13 @@ export function MapPage(): ReactNode {
       setFocus(key);
       setByKeys(!byHand.current);
       const node = nodes.current.get(key);
-      if (!byHand.current && node) {
+      // Given back by a menu or a dialog that closes, it moves nothing: one looks where one did.
+      if (!byHand.current && node && stood.current !== standing(key)) {
         camera.fly(reveal(camera.now, node.rect, camera.size), still());
       }
+      stood.current = standing(key);
     },
-    [camera],
+    [camera, standing],
   );
   const nodes = useRef(scene.node);
   useLayoutEffect(() => {
@@ -316,16 +334,30 @@ export function MapPage(): ReactNode {
     const stage = document.querySelector('[data-map-stage]');
     if (!node || !stage) return;
     // On its way back from the sheet before, where it was going.
-    const was = camera.goal;
-    home.current = was;
-    const visible = window.visualViewport?.height ?? window.innerHeight;
-    const strip = visible - chatSheet(visible) - stage.getBoundingClientRect().top;
-    camera.fly(overSheet(was, node, camera.size.width, strip), still(), true);
-    return () => {
-      home.current = null;
-      camera.fly(was, still(), true);
+    home.current = { cam: camera.goal, size: camera.size };
+    const place = () => {
+      const visible = window.visualViewport?.height ?? window.innerHeight;
+      const strip = visible - chatSheet(visible) - stage.getBoundingClientRect().top;
+      const there = overSheet(look(), node, camera.size.width, strip);
+      if (there) camera.fly(there, still(), true);
     };
-  }, [camera, up]);
+    place();
+    // The phone is turned, or its bar and its keyboard come and go.
+    let { size } = camera;
+    const unfollow = camera.follow(() => {
+      if (camera.size === size) return;
+      size = camera.size;
+      place();
+    });
+    window.visualViewport?.addEventListener('resize', place);
+    return () => {
+      unfollow();
+      window.visualViewport?.removeEventListener('resize', place);
+      const back = look();
+      home.current = null;
+      camera.fly(back, still(), true);
+    };
+  }, [camera, up, look]);
 
   // Show on the map: from a session's menu or the palette (`?to=`), once it is known.
   useEffect(() => {
@@ -396,6 +428,8 @@ export function MapPage(): ReactNode {
     picked,
     lit,
     paused: MAP.paused,
+    now,
+    near,
   };
 
   // --------------------------------------------------------------------- acting
@@ -431,7 +465,7 @@ export function MapPage(): ReactNode {
     if (!node.session) return;
     choose(node.key, true);
     const box = document.querySelector('[data-map-stage]')?.getBoundingClientRect();
-    const cam = home.current ?? camera.now;
+    const cam = look();
     const below = {
       x: (box?.left ?? 0) + node.rect.x * cam.zoom + cam.x + 12,
       y: (box?.top ?? 0) + (node.rect.y + node.rect.h) * cam.zoom + cam.y - 2,
@@ -444,6 +478,9 @@ export function MapPage(): ReactNode {
       left,
     });
   };
+  /** When a finger last went nearer: a second tap right after it meant the same, not who flies by. */
+  const wentNearer = useRef(Number.NEGATIVE_INFINITY);
+  const sameTap = (when: number) => when - wentNearer.current < DOUBLE_TAP_MS;
   /** A finger on tiles too small to tell apart goes to the region they are in. */
   const goNearer = (hit: Hit, at: Point) => {
     const region = hit && 'region' in hit ? hit.region : under(scene.regions, at);
@@ -453,10 +490,11 @@ export function MapPage(): ReactNode {
       .filter((n) => n.region === region?.key)
       .sort((a, b) => away(a) - away(b));
     const there = nearest && lookAt(scene, nearest, camera.size);
-    if (there) camera.fly(there, still());
-    else setFocus(null);
+    if (!there) return setFocus(null);
+    wentNearer.current = performance.now();
+    camera.fly(there, still());
   };
-  const onPress = (hit: Hit, more: boolean, at: Point) => {
+  const onPress = (hit: Hit, more: boolean, at: Point, when: number) => {
     if (more) {
       if (hit && 'node' in hit) {
         // The one in focus comes along: it was chosen first.
@@ -471,6 +509,7 @@ export function MapPage(): ReactNode {
       }
       return;
     }
+    if (sameTap(when)) return;
     if (phone && tooSmall(camera.now.zoom)) goNearer(hit, at);
     else if (!hit) setFocus(null);
     else if ('node' in hit && phone) {
@@ -480,8 +519,8 @@ export function MapPage(): ReactNode {
     } else if ('node' in hit) choose(hit.node.key, true);
     else fitTo(hit.region.key);
   };
-  const onEnter = (hit: Hit) => {
-    if (hit && 'node' in hit) enter(hit.node);
+  const onEnter = (hit: Hit, when: number) => {
+    if (hit && 'node' in hit && !sameTap(when)) enter(hit.node);
   };
   /** To its box, from further out by going there first. */
   const write = useCallback(

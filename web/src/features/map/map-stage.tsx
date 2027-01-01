@@ -58,11 +58,11 @@ export function MapStage({
   view: MapView;
   drawing: Omit<Drawing, 'paint' | 'cards' | 'scene' | 'names' | 'carried'>;
   cards: ReactNode;
-  /** `more`: with Shift, for a choice of several. `at`: where on the map. */
-  onPress: (hit: Hit, more: boolean, at: Point) => void;
+  /** `more`: with Shift, for a choice of several. `at`: where on the map. `when`: the event's time. */
+  onPress: (hit: Hit, more: boolean, at: Point, when: number) => void;
   /** Shift and a drag: all that the frame touches. */
   onFrame: (part: Rect) => void;
-  onEnter: (hit: Hit) => void;
+  onEnter: (hit: Hit, when: number) => void;
   onMenu: (node: MapNode, at: Point) => void;
   /** The session the pointer rests on. */
   onPoint: (key: string | null) => void;
@@ -398,8 +398,8 @@ export function MapStage({
         if (moved.current || onTop(event)) return;
         const at = pointIn(event.currentTarget, event);
         const hit = hitAt(at);
-        if (event.detail > 1 && !event.shiftKey) onEnter(hit);
-        else onPress(hit, event.shiftKey, toMap(camera.now, at));
+        if (event.detail > 1 && !event.shiftKey) onEnter(hit, event.timeStamp);
+        else onPress(hit, event.shiftKey, toMap(camera.now, at), event.timeStamp);
       }}
       onContextMenu={(event) => {
         if (!onTop(event)) menu.onContextMenu(event);

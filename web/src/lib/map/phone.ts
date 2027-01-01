@@ -52,16 +52,16 @@ const ROUND_CHAT = 240;
  * sight. What a session asks may take more, and covers the map then.
  */
 export const chatSheet = (visible: number): number =>
-  Math.min(sheetMax(visible), Math.min(352, visible * 0.45) + ROUND_CHAT);
+  Math.min(sheetMax(visible), Math.min(352, visible * 0.4) + ROUND_CHAT);
 
 /**
  * The same zoom, moved by the least that shows the head of this card in the strip that is left above
  * its sheet, `strip` px high, and under its region's name, which lies over the map's upper edge: the
- * card in sight there is the one the sheet is about.
+ * card in sight there is the one the sheet is about. Null where the strip is too low for a head.
  */
-export function overSheet(cam: Camera, node: MapNode, width: number, strip: number): Camera {
+export function overSheet(cam: Camera, node: MapNode, width: number, strip: number): Camera | null {
   const height = strip - STRIP;
-  if (height < LEAST) return cam;
+  if (height < LEAST) return null;
   const { rect } = node;
   const head = { ...rect, h: Math.min(rect.h, HEAD / cam.zoom) };
   const to = reveal({ ...cam, y: cam.y - STRIP }, head, { width, height }, 8);

@@ -416,6 +416,14 @@ test('a message goes from the card, and Escape gives the keys back to the map', 
   if (!at) throw new Error('no card');
   await drag(page, { x: at.x + 150, y: at.y + 14 }, { x: at.x + 190, y: at.y + 40 });
   await expect(line).toBeVisible();
+  // Its words stand on the card's last line, where the others have them.
+  const under = await line.evaluate((el) => {
+    const words = document.createRange();
+    words.selectNodeContents(el);
+    const card = el.closest('[data-map-card]')?.getBoundingClientRect();
+    return (card?.bottom ?? 0) - words.getBoundingClientRect().bottom;
+  });
+  expect(under).toBeLessThan(20);
   await page.keyboard.press('Escape');
   await page.mouse.up();
   await expect(line).not.toBeVisible();
@@ -978,6 +986,102 @@ test.describe('on a phone', () => {
     await expect(sheet(page)).toHaveCount(0);
   });
 
+  test('the sheet gone the map is where one looked, also when the phone was turned; two quick taps from far open nothing', async ({
+    page,
+  }) => {
+    await live(page);
+    const { list, map } = await open(page, 60);
+    const idle = list.sessions.find((s) => s.status === 'idle' && s.state === 'running');
+    const spot = map.places.nodes.find((n) => n.key === `s:${idle?.id}`);
+    const region = map.places.regions.find((r) => r.key === spot?.region);
+    if (!spot || !region) throw new Error('no place');
+    const rect = nodeRect(region, spot);
+    const own = { x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 };
+    /** What the middle of the window shows, by where the card stands in it, at 100 %. */
+    const looked = async () => {
+      const box = await stage(page).boundingBox();
+      const card = await middle(page, idle?.id ?? '');
+      if (!box) throw new Error('no map');
+      return {
+        x: own.x - (card.x - box.x - box.width / 2),
+        y: own.y - (card.y - box.y - box.height / 2),
+      };
+    };
+    const written = () => {
+      const [x = 0, y = 0] = (new URL(page.url()).searchParams.get('at') ?? '')
+        .split(',')
+        .map(Number);
+      return { x, y };
+    };
+    const apart = (a: { x: number; y: number }, b: { x: number; y: number }) =>
+      Math.hypot(a.x - b.x, a.y - b.y);
+    await arrive(page, idle?.id);
+
+    // Moved twice and tapped before the address was written again: it says where one looked then.
+    const first = page.url();
+    await swipe(page, { x: 200, y: 560 }, { x: -24, y: -60 });
+    await expect(page).not.toHaveURL(first);
+    await swipe(page, { x: 200, y: 560 }, { x: -24, y: -60 });
+    const card = await middle(page, idle?.id ?? '');
+    const was = await looked();
+    await page.touchscreen.tap(card.x, card.y);
+    await expect(sheet(page)).toContainText('Six tests pass.');
+    await expect.poll(async () => apart(written(), was)).toBeLessThan(3);
+
+    // Turned while the sheet is up, and back again after it.
+    await page.setViewportSize({ width: 852, height: 393 });
+    await expect
+      .poll(async () => (await stage(page).boundingBox())?.width ?? 0)
+      .toBeGreaterThan(600);
+    await sheet(page).getByRole('button', { name: 'Close' }).tap();
+    await expect(sheet(page)).toHaveCount(0);
+    await expect.poll(async () => apart(await looked(), was)).toBeLessThan(3);
+    await page.setViewportSize({ width: 393, height: 852 });
+    await expect.poll(async () => apart(await looked(), was)).toBeLessThan(3);
+
+    // In a browser with its own bars the head of its card stands whole over the sheet as well.
+    await page.setViewportSize({ width: 393, height: 659 });
+    await expect.poll(async () => apart(await looked(), was)).toBeLessThan(3);
+    const low = await middle(page, idle?.id ?? '');
+    await page.touchscreen.tap(low.x, low.y);
+    await expect(sheet(page)).toContainText('Six tests pass.');
+    await expect
+      .poll(async () => {
+        const head = await page.locator(`[data-map-card="s:${idle?.id}"]`).boundingBox();
+        const top = (await sheet(page).boundingBox())?.y ?? 0;
+        const bar = (await stage(page).boundingBox())?.y ?? 0;
+        return head !== null && head.y >= bar + 28 && head.y + 62 <= top;
+      })
+      .toBe(true);
+    await sheet(page).getByRole('button', { name: 'Close' }).tap();
+    await expect(sheet(page)).toHaveCount(0);
+
+    // From far the second of two quick taps lands on a card the first one brought there.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto(`/map?at=${own.x},${own.y},8`);
+    await expect(stage(page)).toHaveAttribute('data-map-stage', 'far');
+    const box = await stage(page).boundingBox();
+    if (!box) throw new Error('no map');
+    const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    const touch = await page.context().newCDPSession(page);
+    const finger = (type: 'touchStart' | 'touchEnd') =>
+      touch.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: type === 'touchEnd' ? [] : [at],
+      });
+    await Promise.all([
+      finger('touchStart'),
+      finger('touchEnd'),
+      finger('touchStart'),
+      finger('touchEnd'),
+    ]);
+    await expect(stage(page)).toHaveAttribute('data-map-stage', 'mid');
+    await page.waitForTimeout(600);
+    await expect(sheet(page)).toHaveCount(0);
+    await page.touchscreen.tap(at.x, at.y);
+    await expect(sheet(page)).toBeVisible();
+  });
+
   test('what a session asks is answered from its sheet, read to its end first', async ({
     page,
   }) => {
@@ -1093,6 +1197,15 @@ test.describe('on a phone', () => {
     // The cross leaves the name as it was; only Save saves it.
     await dialog.getByRole('button', { name: 'Close' }).tap();
     await expect(dialog).toHaveCount(0);
+    // The focus is back where it was and the map stays: this card is cut off at the window's edge.
+    const own = page.locator(`[data-map-node="s:${idle?.id}"]`);
+    await expect(own).toBeFocused();
+    const moved = async () => {
+      const here = await middle(page, idle?.id ?? '');
+      return Math.hypot(here.x - now.x, here.y - now.y);
+    };
+    await page.waitForTimeout(450);
+    expect(await moved()).toBeLessThan(2);
     await finger('touchStart', now.x, now.y);
     await expect(menu).toBeVisible();
     await finger('touchEnd');
@@ -1101,7 +1214,9 @@ test.describe('on a phone', () => {
     await dialog.getByRole('button', { name: 'Save' }).tap();
     await expect.poll(() => named).toEqual([{ title: 'Totals once more' }]);
     await expect(dialog).toHaveCount(0);
-    await expect(page.locator(`[data-map-node="s:${idle?.id}"]`)).toBeFocused();
+    await expect(own).toBeFocused();
+    await page.waitForTimeout(450);
+    expect(await moved()).toBeLessThan(2);
 
     // Several chosen: the bar holds what is done with them, and nothing lies on it.
     await finger('touchStart', now.x, now.y);

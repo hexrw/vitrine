@@ -147,7 +147,8 @@ function Small({
       // A session in a hand would go under it, and its place with it.
       className="absolute right-2 bottom-2 cursor-pointer touch-none overflow-hidden rounded-lg border border-border bg-card shadow-(--lift-shadow) in-[[data-arranging]]:pointer-events-none in-[[data-arranging=node]]:opacity-0"
       onPointerDown={(event) => {
-        if (event.button !== 0) return;
+        // Ctrl and a click is a Mac's right click, whose menu keeps the end of the press to itself.
+        if (event.button !== 0 || event.ctrlKey) return;
         event.currentTarget.setPointerCapture(event.pointerId);
         onHeld(true);
         go(event, true);

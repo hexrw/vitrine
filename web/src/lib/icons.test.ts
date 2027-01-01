@@ -3,7 +3,16 @@ import { readFileSync } from 'node:fs';
 import { iconName } from '@shared/icon-sets';
 import { defaultColor, defaultGlyph, ICON_COLORS, isIconColor, markLook } from '@shared/icons';
 import { gridStep } from './icon-grid';
-import { BATCH_MAX, cardMark, glyphUrl, hitMark, letterUrl, nextBatch, projectMark } from './icons';
+import {
+  BATCH_MAX,
+  cardMark,
+  glyphSource,
+  glyphUrl,
+  hitMark,
+  letterUrl,
+  nextBatch,
+  projectMark,
+} from './icons';
 
 const APP_CSS = readFileSync(new URL('../styles/app.css', import.meta.url), 'utf8');
 
@@ -124,6 +133,15 @@ describe('drawing', () => {
     expect(decodeURIComponent(url.slice(24, -2))).toContain(
       'viewBox="0 0 24 24"><path d="M0 0h4"/>',
     );
+  });
+
+  test('for a canvas it has a size and a colour of its own', () => {
+    const body = '<path fill="currentColor" d="M0 0h4"/>';
+    const svg = decodeURIComponent(glyphSource({ body, width: 24, height: 16 }, 'rgb(1, 2, 3)'));
+    expect(svg).toStartWith('data:image/svg+xml,<svg ');
+    expect(svg).toContain('width="24" height="16" viewBox="0 0 24 16" color="rgb(1, 2, 3)">');
+    expect(svg).toContain(body);
+    expect(glyphSource({ body, width: 1, height: 1 }, '"><x')).not.toContain('%22%3E%3Cx');
   });
 
   test('a default’s letter is an image too, with nothing of markup let through', () => {
