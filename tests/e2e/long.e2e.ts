@@ -48,10 +48,6 @@ const memory = (page: Page) => page.getByRole('region', { name: 'Memory' });
 test('a session is made long-living, its proposals kept, its lesson edited, and made short-living again', async ({
   page,
 }) => {
-  // Twelve steps and eight commands, each command a process: with the usual 60 s a loaded machine
-  // ran out in the middle, and the step named was only the one running then. The filter's clicks
-  // have a limit of their own below.
-  test.setTimeout(120_000);
   const { head, cleanup } = await startThread(page, 'a10ea11e', TITLE, []);
   try {
     const run = await asSession(page, head.claude);
@@ -91,16 +87,13 @@ test('a session is made long-living, its proposals kept, its lesson edited, and 
       }
       await page.emulateMedia({ colorScheme: 'light' });
       await expect(page.locator('[data-session-row][data-long="true"]')).toHaveCount(1);
-      // The list is filtered from what the page holds, with nothing asked of the server: a click
-      // that waits this long is a fault of the page, and is named by its own line.
-      const soon = { timeout: 10_000 };
-      await page.getByRole('button', { name: 'View', exact: true }).click(soon);
-      await page.getByRole('menuitem', { name: 'Filters' }).click(soon);
-      await page.getByRole('menuitemcheckbox', { name: /^Long-living/ }).click(soon);
+      await page.getByRole('button', { name: 'View', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Filters' }).click();
+      await page.getByRole('menuitemcheckbox', { name: /^Long-living/ }).click();
       await page.keyboard.press('Escape');
       await expect(page.locator('[data-session-row]')).toHaveCount(1);
       await expect(row).toBeVisible();
-      await page.getByRole('button', { name: 'Remove the filter Long-living' }).click(soon);
+      await page.getByRole('button', { name: 'Remove the filter Long-living' }).click();
       await expect(page.getByRole('button', { name: 'View', exact: true })).toBeVisible();
     });
 

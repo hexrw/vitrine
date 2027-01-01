@@ -20,8 +20,8 @@ test.beforeAll(resetState);
 test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
 
 /**
- * Waits for an open menu's opening animation to end: it zooms in from 95 %, so a box read during
- * it is short by up to 5 %, by more the sooner it is read.
+ * Waits for an open menu's opening animation to end: it fades in, and a box read during it is the
+ * one it keeps only while nothing moves it meanwhile.
  */
 const atRest = (menu: Locator) =>
   menu.evaluate(async (el) => {
@@ -472,6 +472,45 @@ test('the list’s bar and its View menu keep their words and counts at the narr
     expect(await menu.locator('[data-quick]').evaluateAll(cut)).toEqual([]);
     const sideways = await nav.evaluate((el) => el.scrollWidth - el.clientWidth);
     expect(sideways).toBeLessThanOrEqual(0);
+  } finally {
+    await s.remove(made.id);
+  }
+});
+
+test('a menu opens in place: a submenu opened by a click in its first moment stays', async ({
+  page,
+}) => {
+  const s = await api(page);
+  const made = await s.start('In place');
+  try {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/sessions');
+    const menu = await openListView(page);
+    const filters = menu.getByRole('menuitem', { name: 'Filters' });
+    // Its opening once more, held at the first frame, where a quick click meets it.
+    await menu.evaluate((el) => {
+      el.style.animation = 'none';
+      el.getBoundingClientRect();
+      el.style.animation = '';
+      for (const a of el.getAnimations()) {
+        a.pause();
+        a.currentTime = 1;
+      }
+    });
+    const first = await filters.boundingBox();
+    if (!first) throw new Error('no Filters');
+    // Near its upper edge: the row may not move down from under the pointer.
+    await page.mouse.click(first.x + first.width / 2, first.y + 4);
+    await expect(filters).toHaveAttribute('data-state', 'open');
+    // The pointer stays where it is while the menu finishes opening.
+    await menu.evaluate((el) => {
+      for (const a of el.getAnimations()) a.play();
+    });
+    await atRest(menu);
+    await page.waitForTimeout(300);
+    expect(await filters.getAttribute('data-state')).toBe('open');
+    await expect(page.getByRole('menuitemcheckbox', { name: /^Cache alive/ })).toBeVisible();
+    expect(await filters.boundingBox()).toEqual(first);
   } finally {
     await s.remove(made.id);
   }

@@ -1341,6 +1341,18 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
   animation: vt-fade-out 160ms ease-in;
 }
 
+/* A menu fades in where it stands. Grown from 95 % and slid in, as shadcn has it, its rows moved up
+ * to 20 px under a pointer that stood still: a quick click met the row above, and the submenu a click
+ * had opened closed again, since the library takes the row that left for the pointer leaving it. */
+[data-slot="dropdown-menu-content"],
+[data-slot="context-menu-content"],
+[data-slot="dropdown-menu-sub-content"],
+[data-slot="context-menu-sub-content"] {
+  --tw-enter-scale: 1;
+  --tw-enter-translate-x: 0;
+  --tw-enter-translate-y: 0;
+}
+
 /* A route change shows at once: no fade between two pages, and nothing under one to miss a click.
  * The group too: the browser's own 250 ms on it kept the page out of the pointer's reach. */
 ::view-transition-group(root),
