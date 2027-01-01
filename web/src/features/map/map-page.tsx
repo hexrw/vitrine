@@ -37,7 +37,6 @@ import { useNow } from '@/hooks/use-now';
 import { usePhoneLayout } from '@/hooks/use-phone';
 import { useSaveSetting } from '@/hooks/use-save-setting';
 import { loadMapFront, loadMapSeveral, loadMapSheet } from '@/lazy';
-import { sheetMax } from '@/lib/card-sheet';
 import { boxState, canSend } from '@/lib/conversation';
 import { MAP_PAGE } from '@/lib/glossary';
 import { MAP, MAP_SEVERAL } from '@/lib/glossary-map';
@@ -54,7 +53,7 @@ import {
 } from '@/lib/map/camera';
 import { MID_FROM, NEAR_UNTIL } from '@/lib/map/levels';
 import { bundled, linesFor, type MapLine, type Relation, SWITCHED } from '@/lib/map/lines';
-import { firstLook, lookAt, overSheet, tooSmall } from '@/lib/map/phone';
+import { chatSheet, firstLook, lookAt, overSheet, tooSmall } from '@/lib/map/phone';
 import { found, linesOf, type MapNode, nextWaiting, regionMoved, sceneOf } from '@/lib/map/scene';
 import { canPick, MOST_PICKED, NONE, type Picked, pick, wholeTeam } from '@/lib/map/several';
 import { type Arrow, neighbour, seen, under } from '@/lib/map/view';
@@ -316,10 +315,11 @@ export function MapPage(): ReactNode {
     const node = up === undefined ? undefined : nodes.current.get(up);
     const stage = document.querySelector('[data-map-stage]');
     if (!node || !stage) return;
-    const was = camera.now;
+    // On its way back from the sheet before, where it was going.
+    const was = camera.goal;
     home.current = was;
     const visible = window.visualViewport?.height ?? window.innerHeight;
-    const strip = visible - sheetMax(visible) - stage.getBoundingClientRect().top;
+    const strip = visible - chatSheet(visible) - stage.getBoundingClientRect().top;
     camera.fly(overSheet(was, node, camera.size.width, strip), still(), true);
     return () => {
       home.current = null;
@@ -426,7 +426,8 @@ export function MapPage(): ReactNode {
     setTyped(null);
     backToFocus();
   };
-  const menuFor = (node: MapNode, place: { x: number; y: number } | null) => {
+  /** `left`: the menu was closed and nothing in it chosen. */
+  const menuFor = (node: MapNode, place: { x: number; y: number } | null, left?: () => void) => {
     if (!node.session) return;
     choose(node.key, true);
     const box = document.querySelector('[data-map-stage]')?.getBoundingClientRect();
@@ -440,6 +441,7 @@ export function MapPage(): ReactNode {
       sessions: scene.nodes.flatMap((n) => n.session ?? []),
       choose: (s) => pickAlso([{ key: nodeKey(s.id), session: s }], 'turn'),
       clear: () => setPicks(NONE),
+      left,
     });
   };
   /** A finger on tiles too small to tell apart goes to the region they are in. */
@@ -766,7 +768,11 @@ export function MapPage(): ReactNode {
         joins={joins}
       >
         {!phone && answering === null && (
-          <Minimap camera={camera} scene={scene} card={front?.rect} />
+          <Minimap
+            camera={camera}
+            scene={scene}
+            card={view.level === 'far' ? undefined : scene.node.get(focus ?? '')?.rect}
+          />
         )}
         {ready && scene.nodes.length === 0 && (
           <div data-map-over="" className="absolute inset-0 grid place-items-center">
@@ -820,7 +826,7 @@ export function MapPage(): ReactNode {
             onMenu={() => {
               toMenu.current = true;
               setSheet(null);
-              menuFor(sheeted, null);
+              menuFor(sheeted, null, () => setSheet({ key: sheeted.key, open: true }));
             }}
             onOpen={() => open(sheeted)}
             onClose={() => setSheet((was) => was && { ...was, open: false })}

@@ -115,6 +115,7 @@ export function usePreviews(
     let timer = 0;
     let still = true;
     const choose = () => {
+      window.clearTimeout(timer);
       timer = 0;
       const { near, chosen, only, paneOf, scene } = now.current;
       const own = scene.nodes.filter((n) => n.session && (only === null || n.key === only));
@@ -127,7 +128,9 @@ export function usePreviews(
     // A wait that runs goes on: with many sessions at work something changes all the time, and
     // starting it anew each time would put the choice off for as long as they work.
     const soon = () => {
-      if (still) timer ||= window.setTimeout(choose, REST_MS);
+      // One that was asked for does not wait for the map, which moves under its sheet.
+      if (now.current.only) choose();
+      else if (still) timer ||= window.setTimeout(choose, REST_MS);
     };
     look.current = soon;
     soon();

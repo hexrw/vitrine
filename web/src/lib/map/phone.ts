@@ -2,10 +2,12 @@
 // Not to all of it, whose tiles would be a few px wide, but to one region at the window's width. And
 // what of the map stays in sight over a session's sheet. Plain data. docs/map.md, "On a phone".
 import { NODE_GAP, NODE_W, REGION_PAD } from '@shared/map-layout';
+import { sheetMax } from '../card-sheet';
 import type { Size } from '../zoom';
 import { type Camera, centred, filled, reveal } from './camera';
 import { MID_FROM } from './levels';
 import { type MapNode, nextWaiting, type Scene } from './scene';
+import { STRIP } from './view';
 
 /** A region of three cards side by side: nearer than that a phone shows too little of the map. */
 const THREE_WIDE = 3 * NODE_W + 2 * NODE_GAP + 2 * REGION_PAD;
@@ -40,18 +42,30 @@ export function firstLook(scene: Scene, size: Size): Camera | null {
 
 /** The head of a card, which says whose it is: its mark, its state and a title of two lines, in px. */
 const HEAD = 64;
-/** A strip lower than this shows no head. */
-const LEAST_STRIP = 40;
+/** Less than this shows no head. */
+const LEAST = 40;
+
+/** What a session's sheet has besides its chat, in px: its head, words, the box and its buttons. */
+const ROUND_CHAT = 240;
+/**
+ * So high is a sheet with a chat in it, whose room is map-sheet.tsx's, on a page with so much in
+ * sight. What a session asks may take more, and covers the map then.
+ */
+export const chatSheet = (visible: number): number =>
+  Math.min(sheetMax(visible), Math.min(352, visible * 0.45) + ROUND_CHAT);
 
 /**
  * The same zoom, moved by the least that shows the head of this card in the strip that is left above
- * its sheet, so high in px: the card in sight there is the one the sheet is about.
+ * its sheet, `strip` px high, and under its region's name, which lies over the map's upper edge: the
+ * card in sight there is the one the sheet is about.
  */
 export function overSheet(cam: Camera, node: MapNode, width: number, strip: number): Camera {
-  if (strip < LEAST_STRIP) return cam;
+  const height = strip - STRIP;
+  if (height < LEAST) return cam;
   const { rect } = node;
   const head = { ...rect, h: Math.min(rect.h, HEAD / cam.zoom) };
-  return reveal(cam, head, { width, height: strip }, 8);
+  const to = reveal({ ...cam, y: cam.y - STRIP }, head, { width, height }, 8);
+  return { ...to, y: to.y + STRIP };
 }
 
 /** What a session says without its state, where that stands over it already: "Permission prompt". */

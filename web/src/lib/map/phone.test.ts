@@ -2,8 +2,9 @@ import { describe, expect, test } from 'bun:test';
 import { boundsOf, nodeRect, type RegionPlace, regionRect } from '@shared/map-layout';
 import { rectInWindow } from './camera';
 import { MID_FROM } from './levels';
-import { firstLook, lookAt, overSheet, tooSmall, withoutState } from './phone';
+import { chatSheet, firstLook, lookAt, overSheet, tooSmall, withoutState } from './phone';
 import type { MapNode, MapRegion, Scene } from './scene';
+import { STRIP } from './view';
 
 const PHONE = { width: 393, height: 700 };
 
@@ -100,17 +101,31 @@ describe('a tap', () => {
     expect(at.x >= 0 && at.x + at.w <= PHONE.width).toBe(true);
   });
 
-  test('on a card brings its head over the sheet, and moves nothing that is there already', () => {
+  test('on a card brings its head between its region’s name and the sheet, and no further', () => {
     const on = node('on', A, 1);
-    const low = { x: 0, y: 500, zoom: 0.4 };
-    const over = overSheet(low, on, PHONE.width, 80);
-    expect(over.zoom).toBe(low.zoom);
-    const at = rectInWindow(over, on.rect);
-    expect(at.y).toBeGreaterThanOrEqual(8 - 1e-6);
-    expect(at.y + 64).toBeLessThanOrEqual(80 - 8 + 1e-6);
-    expect(overSheet(over, on, PHONE.width, 80).y).toBeCloseTo(over.y);
-    // A page too low for a strip stays as it is.
-    expect(overSheet(low, on, PHONE.width, 20)).toBe(low);
+    const strip = 200;
+    for (const y of [500, -60]) {
+      const cam = { x: 0, y, zoom: 0.4 };
+      const over = overSheet(cam, on, PHONE.width, strip);
+      expect(over.zoom).toBe(cam.zoom);
+      const at = rectInWindow(over, on.rect);
+      // The name of a region whose head is above the window lies over the map's first 28 px.
+      expect(at.y).toBeGreaterThanOrEqual(STRIP + 8 - 1e-6);
+      expect(at.y + 64).toBeLessThanOrEqual(strip - 8 + 1e-6);
+      expect(overSheet(over, on, PHONE.width, strip).y).toBeCloseTo(over.y);
+    }
+    // One that stands there already stays where it is, and so does a page too low for a strip.
+    const there = { x: 20, y: STRIP + 20 - on.rect.y * 0.4, zoom: 0.4 };
+    expect(overSheet(there, on, PHONE.width, strip).y).toBeCloseTo(there.y);
+    expect(overSheet(there, on, PHONE.width, 20)).toBe(there);
+  });
+
+  test('a sheet with a chat leaves a strip over it, also on a small phone', () => {
+    // At 852 px such sheets are 509 to 589 px high, at 667 the chat in them is lower.
+    expect(chatSheet(852)).toBeGreaterThanOrEqual(589);
+    expect(chatSheet(852)).toBeLessThan(620);
+    expect(chatSheet(667)).toBeLessThan(560);
+    expect(chatSheet(300)).toBeLessThanOrEqual(300);
   });
 });
 

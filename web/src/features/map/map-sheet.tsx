@@ -104,7 +104,12 @@ export default function MapSheet({
       {text}
     </p>
   );
-  const first = session?.firstPrompt?.trim();
+  const prompt = session?.firstPrompt?.trim();
+  const first = prompt && (
+    <p className="line-clamp-6 border-border border-l-2 pl-2 text-muted-foreground text-sm">
+      {prompt}
+    </p>
+  );
 
   return (
     <Sheet open={open} onOpenChange={(next) => !next && onClose()}>
@@ -142,7 +147,7 @@ export default function MapSheet({
             <Button
               variant="ghost"
               size="icon"
-              className="-mt-2.5 -mr-2 -ml-3 size-11 text-muted-foreground"
+              className="-mt-2.5 -mr-3 -ml-3 size-11 text-muted-foreground"
               aria-label={MAP.backFromAsk}
               onClick={() => setAnswering(false)}
             >
@@ -224,10 +229,11 @@ export default function MapSheet({
             {session ? (
               <div
                 data-map-room=""
+                // As high as chatSheet has it (lib/map/phone.ts): the map makes room by that.
                 className="min-h-0 shrink basis-[min(22rem,45dvh)] overflow-hidden border-border border-y bg-card px-4 py-2"
               >
                 {preview ? (
-                  <Suspense>
+                  <Suspense fallback={first}>
                     <MapPreview
                       preview={preview}
                       sessionId={session.claudeSessionId ?? ''}
@@ -237,11 +243,7 @@ export default function MapSheet({
                     />
                   </Suspense>
                 ) : (
-                  first && (
-                    <p className="line-clamp-6 border-border border-l-2 pl-2 text-muted-foreground text-sm">
-                      {first}
-                    </p>
-                  )
+                  first
                 )}
               </div>
             ) : null}

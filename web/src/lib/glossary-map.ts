@@ -119,7 +119,7 @@ export const MAP = {
   putRegion: (name: string) => `${name} moved`,
   atEdge: 'That is the edge of its region',
   tidy: 'Tidy up',
-  tidyAbout: 'Lays everything out anew. You can undo it.',
+  tidyAbout: 'Lays everything out anew, with Undo',
   tidied: 'The map is tidied up',
   notTidied: 'The map was not tidied up',
   undo: 'Undo',

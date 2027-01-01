@@ -409,6 +409,17 @@ test('a message goes from the card, and Escape gives the keys back to the map', 
   expect(sent[1]?.sendId).toBe(sent[0]?.sendId as string);
   await expect(box).toHaveValue('');
 
+  // In a hand the card is as the others are: the line to write on is there, and not the box.
+  const line = chosen(page).locator('[data-map-message]');
+  await expect(line).not.toBeVisible();
+  const at = await chosen(page).boundingBox();
+  if (!at) throw new Error('no card');
+  await drag(page, { x: at.x + 150, y: at.y + 14 }, { x: at.x + 190, y: at.y + 40 });
+  await expect(line).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect(line).not.toBeVisible();
+
   // It begins to ask something while one writes: the box stays, or the next letters were keys of the map.
   await box.pressSequentially('And then ');
   if (idle) Object.assign(idle, { state: 'running', status: 'waiting', waitingFor: 'an answer' });
@@ -756,6 +767,33 @@ test('a small map shows where one is while the window has only a part, and goes 
   await expect(small).toHaveCount(0);
   await page.mouse.wheel(by.x, by.y);
   await expect(small).toBeVisible();
+  // In a hand it stays until that lets go of it, though the map goes on under it to the same place.
+  const held = await frame.boundingBox();
+  if (!held) throw new Error('no frame');
+  const grip = { x: held.x + held.width / 2, y: held.y + held.height / 2 };
+  const share = held.width / all.width;
+  await page.mouse.move(grip.x, grip.y);
+  await page.mouse.down();
+  await page.mouse.move(grip.x - by.x * share, grip.y - by.y * share, { steps: 6 });
+  await expect
+    .poll(async () => Math.round(((await chosen(page).boundingBox())?.x ?? 0) - card.x - by.x))
+    .toBeLessThan(60);
+  await expect(small).toBeVisible();
+  await page.mouse.up();
+  await expect(small).toHaveCount(0);
+  await page.mouse.move(all.x + all.width / 2, all.y + all.height / 2);
+  await page.mouse.wheel(by.x, by.y);
+  await expect(small).toBeVisible();
+  // Nor does a session in the hand go under it.
+  const top = await chosen(page).boundingBox();
+  if (!top) throw new Error('no card');
+  await page.mouse.move(top.x + top.width / 2, top.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(top.x + top.width / 2 + 30, top.y + 30, { steps: 4 });
+  await expect(small).toHaveCSS('opacity', '0');
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect(small).toHaveCSS('opacity', '1');
   await page.keyboard.press('0');
   await expect(small).toHaveCount(0);
 });
@@ -856,13 +894,14 @@ test.describe('on a phone', () => {
     await page.touchscreen.tap(at.x, at.y);
     await expect(sheet(page)).toContainText('Six tests pass.');
     expect(asked).toEqual([[idle?.id]]);
-    // Its own card's head is what one sees over the sheet.
+    // Its own card's head is what one sees over the sheet, under the name of its region, which lies
+    // over the map's first 28 px.
     await expect
       .poll(async () => {
         const head = await page.locator(`[data-map-card="s:${idle?.id}"]`).boundingBox();
         const top = (await sheet(page).boundingBox())?.y ?? 0;
         const bar = (await stage(page).boundingBox())?.y ?? 0;
-        return head !== null && head.y >= bar && head.y + 40 <= top;
+        return head !== null && head.y >= bar + 28 && head.y + 40 <= top;
       })
       .toBe(true);
     const box = sheet(page).locator('textarea');
@@ -874,6 +913,13 @@ test.describe('on a phone', () => {
     await sheet(page).getByRole('button', { name: 'Send', exact: true }).tap();
     await expect.poll(() => sent.map((s) => s.text)).toEqual(['Round it once, at the end']);
     await expect(box).toHaveValue('');
+    // Its menu takes the sheet's place, and closed again with nothing chosen it gives it back.
+    await sheet(page)
+      .getByRole('button', { name: /: more$/ })
+      .tap();
+    await expect(sheet(page)).toHaveCount(0);
+    await page.locator('[data-sheet-menu]').getByRole('button', { name: 'Cancel' }).tap();
+    await expect(sheet(page)).toContainText('Six tests pass.');
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
     ).toBeLessThanOrEqual(0);
@@ -1055,6 +1101,7 @@ test.describe('on a phone', () => {
     await dialog.getByRole('button', { name: 'Save' }).tap();
     await expect.poll(() => named).toEqual([{ title: 'Totals once more' }]);
     await expect(dialog).toHaveCount(0);
+    await expect(page.locator(`[data-map-node="s:${idle?.id}"]`)).toBeFocused();
 
     // Several chosen: the bar holds what is done with them, and nothing lies on it.
     await finger('touchStart', now.x, now.y);

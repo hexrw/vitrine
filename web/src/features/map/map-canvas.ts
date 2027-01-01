@@ -2,13 +2,15 @@
 // names, the lines, a tile for every session that is no card in the page, and last what waits for
 // the person. Names and marks keep their size at every zoom. Nothing here measures the page. What a
 // line joins and which are drawn is lib/map/lines.ts; the colours are map-paint.ts.
-import { REGION_HEAD, REGION_PAD, type Rect, regionRect } from '@shared/map-layout';
+import { defaultGlyph } from '@shared/icons';
+import { NODE_W, REGION_HEAD, REGION_PAD, type Rect, regionRect } from '@shared/map-layout';
 import type { Held, Landing } from '@/lib/map/arrange';
 import type { Camera } from '@/lib/map/camera';
 import { rectInWindow, seenOf, toWindow } from '@/lib/map/camera';
+import { textStep } from '@/lib/map/levels';
 import type { Bundle, MapLine, Relation } from '@/lib/map/lines';
 import type { MapNode, MapRegion, Scene } from '@/lib/map/scene';
-import { edgeToward, inflate, seen, stripOf } from '@/lib/map/view';
+import { edgeToward, inflate, STRIP, seen, stripOf, touches } from '@/lib/map/view';
 import type { Shape } from '@/lib/state-shape';
 import type { Point, Size } from '@/lib/zoom';
 import type { Paint } from './map-paint';
@@ -59,8 +61,6 @@ const PALE = { waits: 0.8, rest: 0.4 };
 const NAMED_FROM = 56;
 /** A tile narrower than this is its mark alone. */
 const TILE_FROM = 24;
-/** In a region that is carried the tiles are as large as cards: from here on each has its title. */
-const TITLE_FROM = 110;
 const DASHED: ReadonlySet<Relation> = new Set(['files']);
 const DOTTED: ReadonlySet<Relation> = new Set(['branch']);
 
@@ -74,6 +74,8 @@ const box = (ctx: Ctx, r: Rect, radius: number) => {
 const middle = (r: Rect): Point => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
 /** How round a region and a card are at this zoom. */
 const corner = (zoom: number): number => Math.max(4, Math.min(16, 32 * zoom));
+/** And a tile, no rounder than a card is. */
+const tileCorner = (wide: number): number => Math.max(2, Math.min(10, wide * 0.08));
 
 /** A state's mark, as components/state-shape.tsx draws it, `size` px wide. */
 function mark(ctx: Ctx, paint: Paint, shape: Shape, at: Point, size: number): void {
@@ -271,7 +273,7 @@ function tile(ctx: Ctx, { paint, picked }: Drawing, n: MapNode, at: Rect): void 
   }
   const before = ctx.globalAlpha;
   if (n.faint && !among) ctx.globalAlpha = before * 0.5;
-  box(ctx, at, Math.max(2, at.w * 0.08));
+  box(ctx, at, tileCorner(at.w));
   ctx.fillStyle = among ? paint.picked : (paint.tile[n.color] ?? paint.card);
   ctx.fill();
   ctx.lineWidth = 1;
@@ -327,12 +329,21 @@ function curve(
   return { half };
 }
 
-/** Words on a small ground of their own: on a line, or a number on several. */
-function label(ctx: Ctx, paint: Paint, words: string, at: Point): void {
+/** So many px high is the ground that words have of their own. */
+const LABEL = 20;
+
+/** Such words as they are drawn, and the ground under them. */
+function labelAt(ctx: Ctx, paint: Paint, words: string, at: Point): { text: string; on: Rect } {
   ctx.font = `500 12px ${paint.font}`;
   const text = cut(ctx, words, 240);
   const wide = ctx.measureText(text).width + 12;
-  box(ctx, { x: at.x - wide / 2, y: at.y - 10, w: wide, h: 20 }, 6);
+  return { text, on: { x: at.x - wide / 2, y: at.y - LABEL / 2, w: wide, h: LABEL } };
+}
+
+/** Words on a small ground of their own: on a line, or a number on several. */
+function label(ctx: Ctx, paint: Paint, words: string, at: Point): void {
+  const { text, on } = labelAt(ctx, paint, words, at);
+  box(ctx, on, 6);
   ctx.fillStyle = paint.card;
   ctx.fill();
   ctx.lineWidth = 1;
@@ -385,11 +396,10 @@ const litRegions = (d: Drawing): ReadonlySet<string | undefined> | null => {
 
 const moved = (r: Rect, by: Point): Rect => ({ ...r, x: r.x + by.x, y: r.y + by.y });
 
-/** The region a hand carries, and how far from its place it is drawn: where it would land. */
+/** The region a hand carries, and how far from its place it is drawn: under the hand. */
 function carriedRegion({ carried: c }: Drawing): { key: string; at: Rect; by: Point } | null {
   if (c?.held.what !== 'region') return null;
-  const at = 'at' in c.landing ? c.landing.at : c.at;
-  return { key: c.held.key, at, by: { x: at.x - c.from.x, y: at.y - c.from.y } };
+  return { key: c.held.key, at: c.at, by: { x: c.at.x - c.from.x, y: c.at.y - c.from.y } };
 }
 
 /** The regions as they stand; that of a session one carries with every row it may be put in. */
@@ -429,7 +439,77 @@ function outline(
   ctx.setLineDash([]);
 }
 
-/** A region under the hand, as it is from far, with its name and a tile for each of its sessions. */
+/** What is in a hand floats: its ground, with the shadow the app's floating things cast. */
+function lifted(ctx: Ctx, paint: Paint, at: Rect, radius: number, ground: string): void {
+  ctx.save();
+  // A canvas casts its shadow in its own px, whatever the page's density.
+  const dense = ctx.getTransform().a;
+  ctx.shadowColor = paint.shadow;
+  ctx.shadowBlur = 10 * dense;
+  ctx.shadowOffsetY = 3 * dense;
+  box(ctx, at, radius);
+  ctx.fillStyle = ground;
+  ctx.fill();
+  ctx.restore();
+}
+
+/** A title over two lines at most, parted between its words. */
+function twoLines(ctx: Ctx, text: string, width: number): string[] {
+  const words = text.split(' ');
+  let many = 1;
+  while (
+    many < words.length &&
+    ctx.measureText(words.slice(0, many + 1).join(' ')).width <= width
+  ) {
+    many += 1;
+  }
+  return [words.slice(0, many), words.slice(many)]
+    .filter((line) => line.length > 0)
+    .map((line) => cut(ctx, line.join(' '), width));
+}
+
+/**
+ * A session's card (map-card.tsx) as far as a canvas has it: its colour, mark, title and state, each
+ * where the card has it, so that a region does not turn into another thing as a hand lifts it.
+ */
+function cardPicture(ctx: Ctx, { paint, picked }: Drawing, n: MapNode, at: Rect, zoom: number) {
+  // The card is laid out at a text step, and drawn so much larger than that.
+  const step = textStep(zoom);
+  const k = zoom / step;
+  const wide = NODE_W * step;
+  const pad = (wide >= 250 ? 12 : 8) * k;
+  const roomy = wide >= 200;
+  box(ctx, at, 10 * k);
+  ctx.fillStyle = picked.has(n.key) ? paint.picked : (paint.tint[n.color] ?? paint.card);
+  ctx.fill();
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = n.waits ? paint.waitingEdge : paint.cardEdge;
+  ctx.stroke();
+  const [left, right, top] = [at.x + pad, at.x + at.w - pad, at.y + pad + 9 * k];
+  box(ctx, { x: left + k, y: top - 8 * k, w: 16 * k, h: 16 * k }, 5 * k);
+  ctx.strokeStyle = paint.icon[n.color] ?? paint.soft;
+  ctx.globalAlpha = 0.4;
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = ctx.strokeStyle;
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'center';
+  ctx.font = `500 ${10 * k}px ${paint.font}`;
+  ctx.fillText(defaultGlyph(n.mark.label), left + 9 * k, top + 0.5);
+  mark(ctx, paint, n.shape, { x: right - 5 * k, y: top }, 8 * k);
+  // With room the title stands beside its mark, else under it.
+  const [x, y, line] = roomy ? [left + 24 * k, top, 18 * k] : [left, top + 21 * k, 16 * k];
+  const room = (roomy ? right - 16 * k : right) - x;
+  ctx.font = `500 ${(roomy ? 14 : 12) * k}px ${paint.font}`;
+  ctx.textAlign = 'left';
+  ctx.fillStyle = n.faint ? paint.soft : paint.ink;
+  const title = [n.session?.tickets?.[0], n.title].filter(Boolean).join(' ');
+  for (const [i, words] of twoLines(ctx, title, room).entries()) {
+    ctx.fillText(words, x, y + i * line);
+  }
+}
+
+/** A region under the hand, with its name and its sessions: tiles from far, else as their cards. */
 function picture(
   ctx: Ctx,
   cam: Camera,
@@ -441,27 +521,17 @@ function picture(
   const region = scene.region.get(key);
   if (!region) return;
   const frame = rectInWindow(cam, at);
+  lifted(ctx, paint, frame, corner(cam.zoom), paint.region);
   ground(ctx, d, region, frame, cam.zoom, true);
   for (const n of scene.nodes) {
     if (n.region !== key) continue;
     const r = rectInWindow(cam, moved(n.rect, by));
     if (r.x > size.width || r.y > size.height || r.x + r.w < 0 || r.y + r.h < 0) continue;
-    tile(ctx, d, n, r);
-    const titled = r.w >= TITLE_FROM;
-    const half = middle(r);
-    mark(
-      ctx,
-      paint,
-      n.shape,
-      { x: half.x, y: half.y - (titled ? 10 : 0) },
-      Math.max(4, Math.min(14, r.w * 0.2)),
-    );
-    if (!titled) continue;
-    ctx.font = `500 12px ${paint.font}`;
-    ctx.fillStyle = paint.ink;
-    ctx.textBaseline = 'middle';
-    ctx.textAlign = 'center';
-    ctx.fillText(cut(ctx, n.title, r.w - 16), half.x, half.y + 10);
+    if (d.over) cardPicture(ctx, d, n, r, cam.zoom);
+    else {
+      tile(ctx, d, n, r);
+      mark(ctx, paint, n.shape, middle(r), Math.max(4, Math.min(14, r.w * 0.2)));
+    }
   }
   head(ctx, d, region, frame, cam.zoom, size.width);
 }
@@ -471,18 +541,20 @@ function carry(ctx: Ctx, cam: Camera, size: Size, d: Drawing, c: Carried): void 
   const { scene, paint } = d;
   const { landing, held } = c;
   const on = (r: Rect) => rectInWindow(cam, r);
+  const own = on(c.at);
   const region = carriedRegion(d);
-  const own = on(region ? region.at : c.at);
   if (region) {
     const taken = !landing.can && landing.why === 'taken';
-    picture(ctx, cam, size, d, region);
-    outline(ctx, own, cam.zoom, taken ? paint.failed : paint.ring);
-    // Of those in the way their edge alone: what is wrong is the one in the hand.
+    // Of those in the way their edge alone, and under it: what is wrong is the one in the hand.
     if (taken) {
       for (const r of landing.others) {
         outline(ctx, on(r), cam.zoom, paint.failed, { dashed: true });
       }
     }
+    picture(ctx, cam, size, d, region);
+    // It follows the hand, and the frame the grid: a few px apart at most, so the frame is on top.
+    const there = 'at' in landing ? landing.at : c.from;
+    outline(ctx, on(there), cam.zoom, taken ? paint.failed : paint.ring);
   } else {
     const card = d.cards.has(held.key);
     ctx.save();
@@ -507,25 +579,36 @@ function carry(ctx: Ctx, cam: Camera, size: Size, d: Drawing, c: Carried): void 
     ctx.restore();
     const node = scene.node.get(held.key);
     if (node && !card) {
-      ctx.save();
-      // A canvas casts its shadow in its own px, whatever the page's density.
-      const dense = ctx.getTransform().a;
-      ctx.shadowColor = paint.shadow;
-      ctx.shadowBlur = 10 * dense;
-      ctx.shadowOffsetY = 3 * dense;
-      box(ctx, own, Math.max(2, own.w * 0.08));
-      ctx.fillStyle = paint.card;
-      ctx.fill();
-      ctx.restore();
+      lifted(ctx, paint, own, tileCorner(own.w), paint.card);
       tile(ctx, d, node, own);
       mark(ctx, paint, node.shape, middle(own), Math.max(6, Math.min(14, own.w * 0.2)));
     }
   }
-  if (!c.words) return;
-  // Over the part of it that one sees, and always in the window.
+  if (c.words) handWords(ctx, size, d, own, c.words, strips(scene, cam, size.width).length > 0);
+}
+
+/**
+ * The words over what is carried, where one sees it, and always in the window; under it where they
+ * would lie on the name of a region, which they may well speak of.
+ */
+function handWords(
+  ctx: Ctx,
+  size: Size,
+  { paint, names }: Drawing,
+  own: Rect,
+  words: string,
+  stripped: boolean,
+): void {
   const [left, right] = [Math.max(0, own.x), Math.min(size.width, own.x + own.w)];
   const x = Math.max(100, Math.min(size.width - 100, (left + right) / 2));
-  label(ctx, paint, c.words, { x, y: Math.max(14, Math.min(size.height - 14, own.y - 14)) });
+  const least = (stripped ? STRIP : 0) + 14;
+  const held = (y: number) => ({ x, y: Math.max(least, Math.min(size.height - 14, y)) });
+  const [over, below] = [held(own.y - 14), held(own.y + own.h + 14)];
+  const hides = (at: Point) => {
+    const { on } = labelAt(ctx, paint, words, at);
+    return [...names.values()].some((name) => touches(name, on));
+  };
+  label(ctx, paint, words, hides(over) && !hides(below) ? below : over);
 }
 
 /**

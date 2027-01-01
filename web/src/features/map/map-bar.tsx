@@ -19,6 +19,7 @@ import { MAP, MAP_SEVERAL } from '@/lib/glossary-map';
 import { LIFECYCLE } from '@/lib/glossary-terminal';
 import { type Relation, SWITCHED } from '@/lib/map/lines';
 import type { Scene } from '@/lib/map/scene';
+import { cn } from '@/lib/utils';
 import type { MapCamera } from './map-camera';
 import { ZoomNumber } from './map-overlay';
 
@@ -127,7 +128,8 @@ export function MapActions({
   const only = (word: string) =>
     phone ? ({ size: 'icon-sm', 'aria-label': word } as const) : ({ size: 'sm' } as const);
   return (
-    <div className="flex items-center gap-1">
+    // Under a finger each has its 44 px.
+    <div className={cn('flex items-center', phone ? 'gap-3' : 'gap-1')}>
       <Button size="icon-sm" variant="ghost" aria-label={MAP.search} onClick={onSearch}>
         <Search aria-hidden="true" />
       </Button>

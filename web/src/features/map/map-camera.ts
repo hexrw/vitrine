@@ -28,12 +28,17 @@ export class MapCamera {
   readonly #followers = new Set<Follower>();
   #frame = 0;
   #flight = 0;
+  #to: Camera | null = null;
   #rest: ReturnType<typeof setTimeout> | undefined;
   /** It may stand where a hand could not put it: see `fly`. */
   #loose = false;
 
   get now(): Camera {
     return this.#cam;
+  }
+  /** Where its flight ends; where it is, when there is none. */
+  get goal(): Camera {
+    return this.#to ?? this.#cam;
   }
   get size(): Size {
     return this.#size;
@@ -77,10 +82,12 @@ export class MapCamera {
       return;
     }
     const from = this.#cam;
+    this.#to = to;
     const start = performance.now();
     const step = (at: number) => {
       const t = Math.min(1, Math.max(0, (at - start) / FLIGHT_MS));
       this.#flight = t < 1 ? requestAnimationFrame(step) : 0;
+      if (t === 1) this.#to = null;
       this.#put(between(from, to, t, this.#size));
     };
     this.#flight = requestAnimationFrame(step);
@@ -105,6 +112,7 @@ export class MapCamera {
   #land(): void {
     if (this.#flight) cancelAnimationFrame(this.#flight);
     this.#flight = 0;
+    this.#to = null;
   }
 
   #put(cam: Camera): void {

@@ -4,7 +4,14 @@
 // change of the map; while the map moves only the frame does. The keys and a reader have Fit and the
 // list for it (docs/map.md).
 import type { Rect } from '@shared/map-layout';
-import { type PointerEvent, type ReactNode, useEffect, useLayoutEffect, useRef } from 'react';
+import {
+  type PointerEvent,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { centred, rectInWindow, seenOf } from '@/lib/map/camera';
 import { coversIt, frameIn, SMALL_MAP, smallMap } from '@/lib/map/minimap';
 import type { Scene } from '@/lib/map/scene';
@@ -31,9 +38,11 @@ export function Minimap({
 }: {
   camera: MapCamera;
   scene: Scene;
-  /** The card one works with from near. */
+  /** The card of the session in focus. */
   card: Rect | undefined;
 }): ReactNode {
+  /** In a hand it stays, wherever that takes the map: it would vanish in the middle of a drag. */
+  const [held, setHeld] = useState(false);
   const shown = useFollowed(
     camera,
     () =>
@@ -41,8 +50,8 @@ export function Minimap({
       !(card && coversIt(rectInWindow(camera.now, card), camera.size)),
     Object.is,
   );
-  return shown && scene.bounds ? (
-    <Small camera={camera} scene={scene} bounds={scene.bounds} />
+  return (shown || held) && scene.bounds ? (
+    <Small camera={camera} scene={scene} bounds={scene.bounds} onHeld={setHeld} />
   ) : null;
 }
 
@@ -50,10 +59,12 @@ function Small({
   camera,
   scene,
   bounds,
+  onHeld,
 }: {
   camera: MapCamera;
   scene: Scene;
   bounds: Rect;
+  onHeld: (held: boolean) => void;
 }): ReactNode {
   const canvas = useRef<HTMLCanvasElement>(null);
   const frame = useRef<HTMLDivElement>(null);
@@ -126,16 +137,19 @@ function Small({
   };
   const end = () => {
     grip.current = null;
+    onHeld(false);
   };
   return (
     <div
       aria-hidden="true"
       data-map-over=""
       data-map-small=""
-      className="absolute right-2 bottom-2 cursor-pointer touch-none overflow-hidden rounded-lg border border-border bg-card shadow-(--lift-shadow) in-[[data-arranging]]:pointer-events-none"
+      // A session in a hand would go under it, and its place with it.
+      className="absolute right-2 bottom-2 cursor-pointer touch-none overflow-hidden rounded-lg border border-border bg-card shadow-(--lift-shadow) in-[[data-arranging]]:pointer-events-none in-[[data-arranging=node]]:opacity-0"
       onPointerDown={(event) => {
         if (event.button !== 0) return;
         event.currentTarget.setPointerCapture(event.pointerId);
+        onHeld(true);
         go(event, true);
       }}
       onPointerMove={(event) => go(event, false)}
