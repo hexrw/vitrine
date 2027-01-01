@@ -14,6 +14,7 @@ import { runWord } from '../core/after-sleep-store.ts';
 import { DEFAULT_LIFETIME } from '../core/cache.ts';
 import type { Db } from '../core/db.ts';
 import { getHosted, TERMINAL_ENV } from '../core/hosted.ts';
+import { openedAt } from '../core/read-marks.ts';
 import { sayHere } from '../core/say.ts';
 import { coldCost, markerId, wakeLimits } from '../core/schedule.ts';
 import {
@@ -85,7 +86,7 @@ function markerNote(db: Db, id: string, now: number): string | null {
   if (run?.why === 'owner') parts.push('The owner woke it now with Wake now.');
   else if (entry.targetId) {
     parts.push(
-      (target?.lastAttachedAt ?? 0) > entry.createdAt
+      (target ? openedAt(db, target) : 0) > entry.createdAt
         ? `The owner opened ${p.as === 'branch' ? 'the original' : 'this session'} since you asked.`
         : 'Nothing shows the owner was here since you asked.',
     );

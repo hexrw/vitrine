@@ -16,6 +16,7 @@ import {
   EFFORT_OPTION,
   FOLDER_PATTERN,
   PERMISSION_OPTION,
+  SDK_ABOUT,
 } from './start-options.ts';
 import { TICKET_START_TEMPLATE } from './ticket-start.ts';
 import type {
@@ -870,8 +871,7 @@ const DEFINITIONS: {
     section: 'Starting a session',
     type: 'boolean',
     label: 'Sessions through the Agent SDK',
-    description:
-      'A second kind of session: Claude Code runs without a terminal and you work with it in the chat. The choice shows in New session, and can be made only when the session daemon can run it.',
+    description: SDK_ABOUT.join(' '),
     default: false,
     helper: 'never',
   },

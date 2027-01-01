@@ -12,7 +12,7 @@ Claude Code can run a session through its Agent SDK instead of in a terminal. Yo
 ## Turn it on
 
 1. On the Mac, open **Settings**, then **Sessions**.
-2. Turn on **Sessions through the Agent SDK**. It is off by default.
+2. Turn on **Sessions through the Agent SDK**. It is off by default. New session has the way there too: **Start options**, **Runs in**, then **turn on in Settings**.
 3. To have every new session run this way, set **New sessions: runs in** to **The Agent SDK**.
 
 ## Start one
@@ -27,20 +27,33 @@ If it cannot start, the line under **Runs in** says why, for the folder before y
 - Claude Code has not been asked to trust the folder. Start the first session there in a terminal; later ones can run without one.
 - The permission mode is Bypass permissions, which these sessions do not take. Choose another mode, or start it in a terminal.
 
-The other start options are the same as for a terminal. Bypass permissions is greyed out.
+The other start options are the same as for a terminal. Bypass permissions is greyed out. With no permission mode chosen it is **Ask first**, also when your own Claude Code settings name another default.
 
 An icon named "Runs through the Agent SDK" marks it on the board, its row in the list says it on hover, and its page says "Runs in: The Agent SDK" under its folder. To list only these sessions, open **View** over the list, then **Filters**, and choose **Without a terminal**.
 
 ## What is different
 
 - There is no **Terminal** view. **Show the terminal** is greyed out in the menus, and T shows what the session runs in instead.
-- **Remove terminal** in its menu is **End and take off the list**: it ends the session and deletes its record in Vitrine. Claude's transcript stays.
+- **Remove terminal** in its menu is **End and take off the list**: it ends the session and deletes its record in Vitrine. Claude's transcript stays, but the **Resume** tab of New session leaves the session out from then on, as it does any that was started without a terminal. Its own page still has **Continue in Vitrine**. To put a finished one away, choose **Done** instead.
 - While Claude works, **Send** has your message wait its turn. **Send now** (⌥Enter on a Mac, Alt+Enter elsewhere; on a phone, under the + button) interrupts Claude, which reads the message at once.
 - Messages that wait show above the box. **Withdraw** takes one back into the box, unless Claude has read it already. Sometimes only their number shows.
 - Cards wait for you without a time limit, except an MCP server's question (below). When several wait, the card says "1 of 3" and the next one follows your answer.
 - Errors, retries and plan limits show as lines in the conversation.
 - Opening a sleeping session does not wake it, and a line above the box says so. Sending a message wakes it, and so does **Wake** in its menu.
 - The / menu lists the commands the session has. Commands that need a terminal are not in it, nor is /model: the model has its button in the bar. Before the first message, and while the session sleeps, it lists only /compact, /clear and /context.
+
+## What is the same
+
+It is your own Claude Code with your own setup: your settings, CLAUDE.md, skills, plugins, MCP servers and hooks load as in a terminal. So these hold for it too:
+
+- [The commands that never run](../chat/commands-never-run.md) and [accepting prompts by itself](../chat/accept-prompts-by-itself.md).
+- [Wake-ups](../scheduling/wake-ups.md), [routines](../scheduling/routines.md) and [carrying on after a plan limit](../scheduling/after-a-plan-limit.md).
+- [Long-living sessions](long-living-sessions.md), [compaction and handoffs](compaction-and-handoffs.md), [branches](branch-a-session.md) and [rewinding](rewind-a-session.md), though not **Restore files…**, which is a menu in the terminal.
+- [Sleep and wake](sleep-and-wake.md). After a restart that cut it off, **Continue** is offered as for any other.
+
+## When Claude Code is not logged in
+
+`/login` needs a terminal, so the chat can only say that the login was refused. Open a terminal on the Mac, run `claude`, type `/login`, and send your message again.
 
 ## Answer an MCP server's question
 

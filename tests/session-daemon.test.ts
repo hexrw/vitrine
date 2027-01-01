@@ -532,6 +532,25 @@ describe('a session through the Agent SDK', () => {
     v.conn.close();
   });
 
+  test('after a forced stop it resumes by itself, as one in a terminal does', async () => {
+    const cwd = folder('sdk-forced');
+    const session = await start('sdk-forced', { prompt: 'one' });
+    const sid = await reportedId(session);
+    liveCache(sid, 40 * 60_000);
+    setSettings(db, { sessionEagerResume: 1 });
+    await killDaemon();
+    daemon = await startDaemon(box);
+    await until(() => getHosted(db, session.id)?.state === 'running', 'the resume', 15_000);
+    await until(() => getHosted(db, session.id)?.restartResumedAt != null, 'marked as resumed');
+    expect(await call('get', { id: session.id })).toMatchObject({
+      backing: 'chat',
+      status: 'idle',
+    });
+    expect(JSON.parse(read(join(cwd, 'sdk.options.json'))).resume).toBe(sid);
+    await call('stop', { id: session.id });
+    setSettings(db, { sessionEagerResume: 0 });
+  }, 60_000);
+
   test('one that fails takes neither the daemon nor a terminal with it', async () => {
     const steady = await call('create', { cwd: folder('sdk-steady'), title: 'Steady' });
     await reportedId(steady);

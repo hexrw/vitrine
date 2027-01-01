@@ -184,6 +184,13 @@ export const BACKINGS: readonly { value: HostedBacking; label: string }[] = [
   { value: 'chat', label: 'The Agent SDK' },
 ];
 
+/** What the setting sdkSessions offers, what a person gains by it and what they give up. */
+export const SDK_ABOUT = [
+  'A second kind of session: Claude Code runs without a terminal and you work with it in the chat. New session then has the choice, under Start options.',
+  'You gain cards in place of a terminal’s dialogs, so the chat shows all that Claude asks, and Send now, which has Claude read a message while it works.',
+  'You give up the terminal view, the slash commands that open a screen of their own there, and Bypass permissions.',
+] as const;
+
 /** Why no session runs through the Agent SDK while the setting is off. */
 export const SDK_OFF =
   'Sessions through the Agent SDK are off: the setting sdkSessions (Settings, Sessions) turns them on.';

@@ -19,7 +19,7 @@ export const KEEP_WORDS: Readonly<Record<KeepWhy, string>> = {
   paused: 'you paused it',
   stopped: 'it stopped',
   working: 'it works',
-  dialog: 'it asks you something in its terminal',
+  dialog: 'it asks you something',
   starting: 'it is starting',
   asleep: 'it was put to sleep',
   goal: 'it follows a goal of Claude Code’s own',

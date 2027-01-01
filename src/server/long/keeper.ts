@@ -1133,6 +1133,7 @@ export class LongKeeper {
       spend: f.spend,
       pace: f.pace,
       error: failed ?? null,
+      terminal: hasTerminal(seen.row),
     });
     try {
       raiseNotification(db, {

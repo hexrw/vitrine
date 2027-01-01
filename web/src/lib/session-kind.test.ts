@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { BACKINGS } from '@shared/start-options';
 import type { HostedSession } from '@shared/types';
-import { TERMINAL } from './glossary-terminal';
+import { COMPACT_NOW, TERMINAL } from './glossary-terminal';
 import { startProblem } from './hosted';
 import {
   asleepLine,
@@ -142,6 +142,14 @@ describe('asleep, with opening waking nothing', () => {
     expect(asleepLine({ ...missing, exitCode: 1 }, true)).toBeNull();
     expect(asleepLine({ ...missing, archivedAt: 1 }, true)).toBeNull();
     expect(asleepLine(missing, false)).toBeNull();
+  });
+});
+
+describe('words both kinds read', () => {
+  test('name no terminal: one without has none to show or to lose', () => {
+    for (const words of [COMPACT_NOW.body, TERMINAL.removedBody]) {
+      expect(words.toLowerCase()).not.toContain('terminal');
+    }
   });
 });
 

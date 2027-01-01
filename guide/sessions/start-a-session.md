@@ -36,7 +36,7 @@ How Claude Code starts: its permission mode, a button in the line under the prom
 
 **Carry on after a limit**, there too, tells the session once to go on when a plan limit that stopped it has reset ([Carry on after a plan limit](../scheduling/after-a-plan-limit.md)).
 
-**Runs in**, under **Start options**, shows only while **Sessions through the Agent SDK** is on (Settings, **Sessions**; off by default). **A terminal** is how sessions run unless you choose otherwise. **The Agent SDK** runs this one [without a terminal](run-without-a-terminal.md); while it is greyed out, the line under the row says why.
+**Runs in**, under **Start options**: **A terminal** is how sessions run unless you choose otherwise. **The Agent SDK** runs this one [without a terminal](run-without-a-terminal.md). It is greyed out until you turn on **Sessions through the Agent SDK** in Settings, **Sessions**: **turn on in Settings**, under the row, leads there. While it is greyed out for another reason, that line says why.
 
 ## A folder Claude Code has not seen
 

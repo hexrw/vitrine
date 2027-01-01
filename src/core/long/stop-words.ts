@@ -16,7 +16,14 @@ export const stopTitle = (session: string): string => `Stopped: ${session}`;
 
 export function stopWords(
   why: StopWhy,
-  f: { left: Left; spend: KeepFacts['spend']; pace: KeepFacts['pace']; error: string | null },
+  f: {
+    left: Left;
+    spend: KeepFacts['spend'];
+    pace: KeepFacts['pace'];
+    error: string | null;
+    /** It runs in a terminal; false: through the Agent SDK, where /login and /model have no screen. */
+    terminal: boolean;
+  },
 ): string {
   const next = f.left.kind === 'next' ? ` It was at ${f.left.item.ref}: ${f.left.item.text}` : '';
   const write = 'Write to it, or press Go on on its page.';
@@ -46,11 +53,15 @@ export function stopWords(
     case 'failure':
       return `The same command failed in ${SAME_FAILURES} turns.${next} ${write}`;
     case 'login':
-      return 'Claude Code is not logged in any more. Log in on its page (type /login in its terminal), then write to it.';
+      return f.terminal
+        ? 'Claude Code is not logged in any more. Log in on its page (type /login in its terminal), then write to it.'
+        : 'Claude Code is not logged in any more. Log in (run claude in a terminal and type /login), then write to it.';
     case 'billing':
       return 'Claude refused it because of billing. Put that right with your account, then write to it.';
     case 'model':
-      return 'Its model is not available. Choose another one in the session (/model), then write to it.';
+      return f.terminal
+        ? 'Its model is not available. Choose another one in the session (/model), then write to it.'
+        : 'Its model is not available. Wake it and choose another one in its bar, then write to it.';
     case 'compaction':
       return `Its compaction failed ${FAILED_COMPACTIONS} times, so its context keeps filling. Compact it yourself (/compact in the session), or write to it.`;
     case 'unreachable':

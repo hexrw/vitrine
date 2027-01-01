@@ -542,4 +542,19 @@ describe('what the other store has of its own', () => {
       [{ section_id: 's-there', summary: 'All clicked' }],
     );
   });
+
+  test('one through the Agent SDK stays so where such sessions are on, and is in a terminal elsewhere', async () => {
+    const here = computer('here-sdk');
+    const hosted = await seeded(here);
+    here.db.sqlite.query("UPDATE hosted_sessions SET backing = 'chat'").run();
+    const pack = await packed(here);
+    const arrivesAs = async (name: string, sdkSessions: boolean) => {
+      const there = computer(name);
+      setSettings(there.db, { sdkSessions });
+      await arrive(here, there, pack);
+      return getHosted(there.db, hosted)?.backing;
+    };
+    expect(await arrivesAs('there-off', false)).toBe('terminal');
+    expect(await arrivesAs('there-on', true)).toBe('chat');
+  });
 });

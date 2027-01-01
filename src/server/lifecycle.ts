@@ -47,6 +47,7 @@ import {
 } from '../core/lifecycle.ts';
 import { setLimitSwitch } from '../core/limit-wake.ts';
 import { goingHosted } from '../core/long/keep-store.ts';
+import { openedAt } from '../core/read-marks.ts';
 import { previewRemoval, removeSessions } from '../core/removal.ts';
 import { runCommand } from '../core/run.ts';
 import * as t from '../core/schema.ts';
@@ -211,7 +212,7 @@ export async function sleepIdle(
       archived: row.archivedAt !== null,
       touchedAt: Math.max(
         row.startedAt ?? 0,
-        row.lastAttachedAt ?? 0,
+        openedAt(db, row),
         row.promptedAt ?? 0,
         s.inputAt ?? 0,
       ),

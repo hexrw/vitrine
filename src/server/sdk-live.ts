@@ -699,7 +699,8 @@ function limit(state: SdkLive, said: SDKRateLimitInfo, now: number): SdkLive {
 
 /** Claude Code's words for why a request failed (SDKAssistantMessageError). */
 const ERRORS: Record<string, string> = {
-  authentication_failed: 'Claude Code is not logged in, or its login was refused',
+  authentication_failed:
+    'Claude Code is not logged in, or its login was refused: run claude in a terminal and type /login, then send again',
   oauth_org_not_allowed: 'This organization may not use Claude Code',
   account_on_hold: 'The account is on hold',
   verification_required: 'The account must be verified first',

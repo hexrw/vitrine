@@ -528,6 +528,11 @@ describe('what the session says of itself', () => {
       expect(sdk.lines[0]?.text).not.toBe('The request failed');
       expect(sdk.turn).toBe(false);
     }
+    // No terminal of its own to type /login in, and its / menu has none: the line says where.
+    const login = run([
+      whole('msg_1', [{ type: 'text', text: 'API Error' }], { error: 'authentication_failed' }),
+    ]);
+    expect(login.sdk.lines[0]?.text).toContain('run claude in a terminal and type /login');
     const alone = run([success({ is_error: true, result: 'API Error' })]);
     expect(alone.sdk.lines).toMatchObject([{ about: 'result', text: 'API Error' }]);
   });
@@ -964,6 +969,19 @@ describe('accepted by itself', () => {
     cwd: '/Users/me/shop',
     home: '/Users/me',
   };
+
+  test('a call declined while the owner was away and allowed since runs at once, its ask rule or not', () => {
+    const allowed: SdkAuto = {
+      ...auto,
+      granted: (tool, input) => tool === 'Bash' && input.command === 'npm publish',
+    };
+    const asks = { matchedAskRule: { source: 'userSettings', toolName: 'Bash' } } as const;
+    const at = (over: Partial<SdkRequest>) =>
+      hold(bash(over), allowed).events[0]?.request?.auto?.at;
+    // From when it came, with no wait.
+    expect(at(asks)).toBe(5000);
+    expect(at({ ...asks, input: { command: 'npm publish --tag next' } })).toBeUndefined();
+  });
 
   test('the wait counts from when the request came, and the input goes back', () => {
     const { state, events } = hold(bash(), auto);
