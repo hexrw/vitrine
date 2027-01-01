@@ -27,7 +27,7 @@ If it cannot start, the line under **Runs in** says why, for the folder before y
 - Claude Code has not been asked to trust the folder. Start the first session there in a terminal; later ones can run without one.
 - The permission mode is Bypass permissions, which these sessions do not take. Choose another mode, or start it in a terminal.
 
-The other start options are the same as for a terminal. Bypass permissions is greyed out.
+The other start options are the same as for a terminal. Bypass permissions is greyed out. With no permission mode chosen it is **Ask first**, also when your own Claude Code settings name another default.
 
 An icon named "Runs through the Agent SDK" marks it on the board, its row in the list says it on hover, and its page says "Runs in: The Agent SDK" under its folder. To list only these sessions, open **View** over the list, then **Filters**, and choose **Without a terminal**.
 

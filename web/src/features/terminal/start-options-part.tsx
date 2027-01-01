@@ -207,7 +207,7 @@ export function StartFacts({ state }: { state: ReturnType<typeof useStartOptions
             <RowName>{PERMISSIONS.label}</RowName>
             <span className={ROW_VALUE}>
               <span className="min-w-0 truncate">
-                <SelectValue>{modeFact(value)}</SelectValue>
+                <SelectValue>{modeFact(value, runsIn)}</SelectValue>
               </span>
             </span>
             <Arrow />

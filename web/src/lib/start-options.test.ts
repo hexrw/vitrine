@@ -122,6 +122,12 @@ describe('the Runs in row', () => {
     expect(backingRequest(null)).toEqual({});
   });
 
+  test('with no mode chosen the Agent SDK asks first, whatever Claude Code’s own default is', () => {
+    expect(modeFact({}, backingRow('chat', true, can))).toBe('Ask first');
+    expect(modeFact({ permissionMode: 'plan' }, backingRow('chat', true, can))).toBe('Plan only');
+    expect(modeFact({}, backingRow('terminal', true, can))).toBe('Default mode');
+  });
+
   test('the folder asked about before a start: only for the Agent SDK, a new worktree by its repository', () => {
     const sdk = backingRow('chat', true, can);
     const shop = '/Users/me/Work/shop';

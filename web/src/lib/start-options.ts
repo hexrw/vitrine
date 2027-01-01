@@ -57,9 +57,15 @@ export const modelFact = (model: string): string =>
     ? TERMINAL.defaultModel
     : (SESSION_MODELS.find((m) => m.value === model)?.label ?? model);
 
-/** What the permissions' button says: the mode chosen, else that Claude Code's own applies. */
-export const modeFact = (value: HostedStartOptions): string =>
-  PERMISSION_MODES.find((m) => m.value === value.permissionMode)?.label ?? TERMINAL.defaultMode;
+/**
+ * What the permissions' button says: the mode chosen, else that Claude Code's own applies. Through
+ * the Agent SDK that is always Ask first: left unnamed, Claude Code may take one that cannot ask
+ * (src/core/agent/session-options.ts), so the settings' own default mode does not count there.
+ */
+export const modeFact = (value: HostedStartOptions, row: BackingRow | null = null): string => {
+  const mode = value.permissionMode ?? (row?.value === 'chat' ? 'manual' : undefined);
+  return PERMISSION_MODES.find((m) => m.value === mode)?.label ?? TERMINAL.defaultMode;
+};
 
 /** What a create sends of the model: one chosen, by its alias; nothing at Claude Code's default. */
 export const modelRequest = (model: string): { model?: string } =>
