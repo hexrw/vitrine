@@ -1145,7 +1145,7 @@ describe('the Mac-only list', () => {
       expect(macOnlyRoute(method, `/api/hosted-sessions/h1/${what}`)).toBe(false);
     }
     // Rewind to before this and Restore files type into a session a device may prompt.
-    for (const what of ['rewind', 'restore-files']) {
+    for (const what of ['rewind', 'restore-files', 'sdk/files']) {
       expect(routeAnswer('POST', `/api/hosted-sessions/:id/${what}`)).toBe('device');
       expect(macOnlyRoute('POST', `/api/hosted-sessions/h1/${what}`)).toBe(false);
     }

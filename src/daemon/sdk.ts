@@ -19,10 +19,12 @@ import type {
   SDKUserMessage,
   SpawnedProcess,
   SpawnOptions,
+  UserDialogResult,
 } from '@anthropic-ai/claude-agent-sdk';
 import type { AgentSdk } from '../core/agent/driver.ts';
 import { SDK_NO_BYPASS } from '../core/agent/session-options.ts';
 import { clip, redact } from '../core/redact.ts';
+import { isRefusalChoice, REFUSAL_DIALOG } from '../shared/refusal.ts';
 import { MODEL_NAME } from './protocol.ts';
 
 /**
@@ -142,13 +144,16 @@ const isUuid = (value: string): value is UUID => UUID_FORM.test(value);
 
 // ------------------------------------------------------------- the requests
 
-/** What waits for an answer: a tool call (canUseTool), or an MCP server's own question. */
+/**
+ * What waits for an answer: a tool call (canUseTool), an MCP server's own question, or a dialog of
+ * Claude Code's own.
+ */
 export interface HeldRequest {
   requestId: string;
-  kind: 'tool' | 'elicitation';
-  /** The tool; for an elicitation, the MCP server that asks. */
+  kind: 'tool' | 'elicitation' | 'dialog';
+  /** The tool; for an elicitation, the MCP server that asks; for a dialog, its kind. */
   tool: string;
-  /** The tool's input; for an elicitation, the SDK's whole request. */
+  /** The tool's input; for an elicitation, the SDK's whole request; for a dialog, its payload. */
   input: Record<string, unknown>;
   /** Everything the SDK said beside the input, keys its types do not name included; no `signal`. */
   options: Record<string, unknown>;
@@ -223,6 +228,20 @@ const elicitation: Answers<ElicitationResult> = {
   none: () => ({ action: 'cancel' }),
 };
 
+/** The dialogs Vitrine draws. Claude Code asks no other, and does without where it would. */
+const DIALOGS = [REFUSAL_DIALOG];
+
+const dialog: Answers<UserDialogResult> = {
+  read(result) {
+    const said = obj(result);
+    if (said?.behavior === 'cancelled') return { behavior: 'cancelled' };
+    return said?.behavior === 'completed' && isRefusalChoice(said.result)
+      ? { behavior: 'completed', result: said.result }
+      : "a dialog's answer is completed with one of its choices, or cancelled";
+  },
+  none: () => ({ behavior: 'cancelled' }),
+};
+
 // -------------------------------------------------------------- the control
 
 /** The query's methods that `control` relays; every other name is refused. */
@@ -233,6 +252,7 @@ export const CONTROLS = [
   'stopTask',
   'supportedCommands',
   'getContextUsage',
+  'rewindFiles',
 ] as const;
 
 export type Controlled = { ok: true; value: unknown } | { ok: false; why: string };
@@ -244,10 +264,18 @@ export type Interrupted =
 
 const MODES: readonly PermissionMode[] = ['default', 'acceptEdits', 'plan', 'dontAsk', 'auto'];
 
+/** Files change under Claude's hands while it works: they are put back between two turns only. */
+const REWIND_WORKS = 'Claude is working in this session: its files are put back between two turns.';
+/** Whether a control only reads: nobody did something in the session. */
+export const readsOnly = (method: string, args: readonly unknown[]): boolean =>
+  method === 'supportedCommands' ||
+  method === 'getContextUsage' ||
+  (method === 'rewindFiles' && obj(args[1])?.dryRun === true);
+
 /** The call a control asks for, or why there is none. */
 function controlCall(
   method: string,
-  first: unknown,
+  [first, second]: readonly unknown[],
 ): ((query: Query) => Promise<unknown>) | string {
   switch (method) {
     case 'setPermissionMode': {
@@ -272,6 +300,13 @@ function controlCall(
       const detail = obj(first)?.detail;
       if (detail !== 'summary' && detail !== 'full') return (query) => query.getContextUsage();
       return (query) => query.getContextUsage({ detail });
+    }
+    case 'rewindFiles': {
+      if (typeof first !== 'string' || !isUuid(first)) return 'rewindFiles takes a message’s uuid';
+      // Said in so many words, either way: left out, files would change.
+      const dryRun = obj(second)?.dryRun;
+      if (typeof dryRun !== 'boolean') return 'rewindFiles takes dryRun as true or false';
+      return (query) => query.rewindFiles(first, { dryRun });
     }
     default:
       return `not a control of a session: ${method}`;
@@ -639,7 +674,9 @@ export class SdkRuntime {
   /** Relays one of CONTROLS with its arguments; never rejects. */
   async control(method: string, args: readonly unknown[] = []): Promise<Controlled> {
     if (method === 'interrupt') return this.interrupt();
-    const call = controlCall(method, args[0]);
+    const call = controlCall(method, args);
+    const changesFiles = method === 'rewindFiles' && !readsOnly(method, args);
+    if (changesFiles && (this.#turn || this.#queue.length > 0)) return refused(REWIND_WORKS);
     return typeof call === 'string' ? refused(call) : this.#ask(call);
   }
 
@@ -704,6 +741,20 @@ export class SdkRuntime {
           signal,
           elicitation,
         ),
+      supportedDialogKinds: [...DIALOGS],
+      onUserDialog: async ({ dialogKind, payload, toolUseID }, { signal, ...options }) =>
+        DIALOGS.includes(dialogKind)
+          ? this.#hold(
+              {
+                kind: 'dialog',
+                tool: dialogKind,
+                input: { ...payload },
+                options: { ...options, toolUseID },
+              },
+              signal,
+              dialog,
+            )
+          : dialog.none('cancelled'),
       spawnClaudeCodeProcess: (options) => this.#spawn(options),
     };
   }

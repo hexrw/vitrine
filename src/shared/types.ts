@@ -5489,15 +5489,16 @@ export interface SdkRelayed {
 
 /**
  * A request the daemon holds until it is answered: what the SDK's `canUseTool` was asked (tool),
- * or an MCP server's question (elicitation). A key the SDK left undefined is absent. ChatRequest
- * is the card the server makes of it.
+ * an MCP server's question (elicitation), or a dialog of Claude Code's own (dialog; only of a kind
+ * in src/shared/refusal.ts). A key the SDK left undefined is absent. ChatRequest is the card the
+ * server makes of it.
  */
 export interface SdkHeld {
   requestId: string;
-  kind: 'tool' | 'elicitation';
-  /** elicitation: the MCP server's name. */
+  kind: 'tool' | 'elicitation' | 'dialog';
+  /** elicitation: the MCP server's name; dialog: its kind, as Claude Code names it. */
   tool: string;
-  /** The tool's input as it came; elicitation: the SDK's ElicitationRequest. */
+  /** The tool's input as it came; elicitation: the SDK's ElicitationRequest; dialog: its payload. */
   input: Record<string, unknown>;
   /** When it reached the daemon; the wait before accepting it by itself counts from here. */
   arrivedAt: number;
@@ -5522,7 +5523,7 @@ export interface SdkHeld {
 
 /**
  * The answer to a held request: for a tool the SDK's PermissionResult, for an elicitation its
- * ElicitationResult.
+ * ElicitationResult, for a dialog its UserDialogResult.
  */
 export type SdkAnswerResult =
   | {
@@ -5541,7 +5542,9 @@ export type SdkAnswerResult =
       /** Stop the turn too. */
       interrupt?: boolean;
     }
-  | { action: 'accept' | 'decline' | 'cancel'; content?: Record<string, unknown> };
+  | { action: 'accept' | 'decline' | 'cancel'; content?: Record<string, unknown> }
+  | { behavior: 'completed'; result: 'retry_fallback' | 'edit_prompt' }
+  | { behavior: 'cancelled' };
 
 /**
  * How a held request ended. answered: by sdkAnswer, from any server; cancelled: the SDK withdrew
@@ -5562,9 +5565,47 @@ export interface SdkControlArgs {
   supportedCommands: [];
   /** summary: from the last reply's usage and Claude Code's own estimates, with nothing asked of the API. */
   getContextUsage: [] | [{ detail: 'summary' | 'full' }];
+  /**
+   * The files Claude changed since a prompt, back to how they were at it: its uuid. `dryRun`: says
+   * what would change and changes nothing. From daemons with the feature `sdk-files`.
+   */
+  rewindFiles: [messageId: string, how: { dryRun: boolean }];
 }
 
 export type SdkControlMethod = keyof SdkControlArgs;
+
+/**
+ * GET /api/hosted-sessions/:id/sdk/files?at=: what Restore files would change in a session through
+ * the Agent SDK: the files Claude changed with its tools since the prompt `at` (its uuid). Asking
+ * changes nothing. 409, in words, while it cannot be asked (asleep, working, an older daemon).
+ */
+export type SdkFilesPreview =
+  | {
+      can: true;
+      /** By their path in the session's folder, or whole when outside it; the first 200. */
+      files: string[];
+      /** All of them. */
+      count: number;
+      /** Lines that come back and lines that go. */
+      insertions: number;
+      deletions: number;
+      /** What was shown, for the POST. */
+      seen: string;
+    }
+  /** There is nothing to put back, or no copy to put back from. */
+  | { can: false; why: string };
+
+/** POST /api/hosted-sessions/:id/sdk/files: puts them back, when they are still what was `seen`. */
+export interface SdkFilesRestoreInput {
+  at: string;
+  seen: string;
+}
+
+export interface SdkFilesRestored {
+  restored: number;
+  /** Files left as they are: behind a link, or no plain file. */
+  left: number;
+}
 
 /**
  * What fills a session's context, part by part, in the order the page draws them. system: Claude
@@ -6308,6 +6349,11 @@ export interface HostedSessionsResponse {
    * otherwise, and from older servers.
    */
   claudeFound?: boolean | null;
+  /**
+   * Whether the session daemon can put files back in a session through the Agent SDK. Told while one
+   * runs; absent otherwise, and from older servers.
+   */
+  restoresFiles?: boolean;
 }
 
 export interface HostedSessionResponse {
@@ -9367,6 +9413,23 @@ export interface ChatElicitation {
   schema: string | null;
 }
 
+/**
+ * A model that refused to answer, on a card of kind `refusal`: Claude Code asks whether another
+ * model should answer. Each is null where Claude Code did not say it (src/shared/refusal.ts).
+ */
+export interface ChatRefusal {
+  /** The model that refused, and the one that would answer in its place. */
+  model: string | null;
+  fallback: string | null;
+  /** Claude Code's word for what was refused. */
+  category: string | null;
+  /** What it advises. */
+  guidance: string | null;
+  /** Its notice, with `{model}` where the model's name goes, and a page about it. */
+  notice: string | null;
+  learnMore: string | null;
+}
+
 /** One permission a plan asks for: a tool, and what it may do in words ("run the tests"). */
 export interface ChatPlanAsk {
   tool: string;
@@ -9389,9 +9452,10 @@ export interface ChatRequest {
   sessionId: string;
   /**
    * permission (a tool), question (AskUserQuestion), plan (ExitPlanMode) or, with source 'sdk',
-   * elicitation (an MCP server's question; `tool` is the server's name).
+   * elicitation (an MCP server's question; `tool` is the server's name) or refusal (the model
+   * refused to answer; `tool` is the model).
    */
-  kind: 'permission' | 'question' | 'plan' | 'elicitation';
+  kind: 'permission' | 'question' | 'plan' | 'elicitation' | 'refusal';
   tool: string;
   /** One line: the command, the file, the address. */
   target: string | null;
@@ -9413,7 +9477,8 @@ export interface ChatRequest {
   at: number;
   /**
    * When the hook gives up (its timeout). With source 'sdk' nothing does: the latest date there is
-   * (NO_EXPIRY), but for an elicitation the session daemon does not hold for its card: declined then.
+   * (NO_EXPIRY), but for an elicitation or a refusal the session daemon does not hold for its card:
+   * declined then.
    */
   until: number;
   /** Accepted by itself at `at` unless answered first (the setting), and by which rule. */
@@ -9443,6 +9508,8 @@ export interface ChatRequest {
   arrivedAt?: number;
   /** elicitation: what the MCP server asks. */
   elicitation?: ChatElicitation | null;
+  /** refusal: who refused, and who may answer. */
+  refusal?: ChatRefusal | null;
 }
 
 /** What Edit, MultiEdit or Write asks to change, redacted. */
@@ -9626,7 +9693,12 @@ export type ChatAnswer =
    * An MCP server's question: accept (Send with what was filled in, or Done for an address),
    * decline, or cancel (closed without deciding).
    */
-  | { kind: 'elicit'; action: 'accept' | 'decline' | 'cancel'; content?: Record<string, unknown> };
+  | { kind: 'elicit'; action: 'accept' | 'decline' | 'cancel'; content?: Record<string, unknown> }
+  /**
+   * The model refused: the fallback model answers; the turn ends and the prompt is changed; or the
+   * turn ends with the refusal, as with no answer.
+   */
+  | { kind: 'refusal'; choice: 'fallback' | 'edit' | 'leave' };
 
 export interface ChatAnswerResponse {
   /** answered: the hook got it; gone: the request ended before the answer. */

@@ -6,7 +6,7 @@
 // called off.
 import type { Db } from '../core/db.ts';
 import { sessionNames } from '../core/desktop.ts';
-import { lookedAt, raiseNotification } from '../core/inbox.ts';
+import { raiseNotification } from '../core/inbox.ts';
 import { localUrl } from '../core/paths.ts';
 import { clip, redact } from '../core/redact.ts';
 import { getSettings } from '../core/settings.ts';
@@ -22,13 +22,12 @@ import {
 import type { Notifier } from '../daemon/notify.ts';
 import type { PresenceWord } from '../shared/types.ts';
 import type { DesktopLease } from './desktop-lease.ts';
+import { onScreen } from './on-screen.ts';
 
 const LOOK_MS = 30_000;
 /** After this long without a look the computer slept: the answer given on the phone comes first. */
 const SLEPT_MS = 3 * LOOK_MS;
 const AFTER_SLEEP_MS = 2 * 60_000;
-/** A session whose page was read this recently is on the screen. */
-const ON_SCREEN_MS = 2 * 60_000;
 
 export interface UnansweredOptions {
   db: Db;
@@ -76,7 +75,7 @@ export class Unanswered {
     const now = this.#now();
     if (now - this.#lookedAt > SLEPT_MS) this.#quietUntil = now + AFTER_SLEEP_MS;
     this.#lookedAt = now;
-    const { db } = this.#options;
+    const { db, watched } = this.#options;
     const steps = stepsOf(getSettings(db));
     if (this.#looking || now < this.#quietUntil || steps.length === 0) return [];
     this.#looking = true;
@@ -84,7 +83,7 @@ export class Unanswered {
       const due = lookAtWaiting(db, waitingNow(db, now), steps, now);
       if (due.length === 0) return [];
       const here = (await this.#options.presence()).word === 'here';
-      const heard = due.filter((w) => !(here && this.#onScreen(w, now)));
+      const heard = due.filter((w) => !(here && onScreen(db, watched, w.sessionId, now)));
       const keys = heard.map((w) => w.key);
       passStep(
         db,
@@ -98,11 +97,6 @@ export class Unanswered {
     } finally {
       this.#looking = false;
     }
-  }
-
-  #onScreen({ sessionId }: Due, now: number): boolean {
-    const { db, watched } = this.#options;
-    return watched(sessionId) || now - lookedAt(db, sessionId) < ON_SCREEN_MS;
   }
 
   #tell(due: readonly Due[], now: number): void {

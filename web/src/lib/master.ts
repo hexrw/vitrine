@@ -418,6 +418,9 @@ export function answerWords(answer: ChatAnswer): string {
     // The master suggests no answer to an MCP server's question; its card is the chat's alone.
     case 'elicit':
       return CHAT_CARD.elicit.answered[answer.action];
+    // Nor to a refusal.
+    case 'refusal':
+      return CHAT_CARD.refusal.answered[answer.choice];
   }
 }
 
@@ -436,6 +439,7 @@ function pressWords(answer: ChatAnswer): string {
       return CARD.decision.keepPlanning;
     case 'answers':
     case 'elicit':
+    case 'refusal':
       return CARD.press.answer_question;
   }
 }

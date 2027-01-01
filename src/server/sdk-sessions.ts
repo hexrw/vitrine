@@ -15,6 +15,7 @@ import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { type Db, storeVersion } from '../core/db.ts';
 import { runningSdk, SDK_WAITS } from '../core/hosted.ts';
 import { homeDir } from '../core/paths.ts';
+import { markSdkSessions } from '../core/sdk-mark.ts';
 import { followLive } from '../core/sessions.ts';
 import { timed } from '../core/timed.ts';
 import { call, DaemonConnection, DaemonError, hello } from '../daemon/client.ts';
@@ -26,6 +27,7 @@ import {
   type ServerMessage,
 } from '../daemon/protocol.ts';
 import { ELICIT_ANSWER_MS, NO_EXPIRY } from '../shared/elicitation.ts';
+import { REFUSAL_DIALOG } from '../shared/refusal.ts';
 import { RESTART_FIRST } from '../shared/start-options.ts';
 import type {
   AutoAcceptRule,
@@ -48,9 +50,11 @@ import {
 import {
   acceptSdkRequest,
   answerSdkElicitation,
+  answerSdkRefusal,
   answerSdkRequest,
   closeSdkRequest,
   holdSdkElicitation,
+  holdSdkRefusal,
   holdSdkRequest,
   keepSdkRequest,
   readSdkMessage,
@@ -202,6 +206,12 @@ export class SdkSessions {
 
   /** One subscription per record that runs through the SDK, as the daemon wrote them; no more. */
   follow(): void {
+    // Before the version is read: its own write is no reason to look again.
+    try {
+      markSdkSessions(this.#context.db, this.#context.now());
+    } catch (error) {
+      console.error('vitrine: the sessions through the Agent SDK could not be marked:', error);
+    }
     try {
       // Read before the records: a write in between has them read again.
       const read = { version: storeVersion(this.#context.db), at: performance.now() };
@@ -458,6 +468,15 @@ class Subscription implements SdkSource {
       this.#claim(held);
       return;
     }
+    // Claude Code's own dialogs: the daemon asks for the one this build draws, a newer one may hold
+    // another. That one is left alone, and closed by the daemon in its time.
+    if (held.kind === 'dialog') {
+      if (held.tool !== REFUSAL_DIALOG) return;
+      const until = this.#canHold ? NO_EXPIRY : undefined;
+      this.#take(holdSdkRefusal(this.#live, held, this.#c.now(), until));
+      this.#claim(held);
+      return;
+    }
     const asked = sdkRequestOf(held);
     if (!asked) return;
     let auto: SdkAuto | null = null;
@@ -653,8 +672,11 @@ class Subscription implements SdkSource {
 
   async answer(requestId: string, given: ChatAnswer): Promise<ChatAnswerResponse> {
     const asked = this.requests().find((r) => r.id === requestId);
-    const answered = asked?.kind === 'elicitation' ? answerSdkElicitation : answerSdkRequest;
-    const apply: Apply = (state, now) => answered(state, requestId, given, now);
+    const apply: Apply = (state, now) => {
+      if (asked?.kind === 'elicitation') return answerSdkElicitation(state, requestId, given, now);
+      if (asked?.kind === 'refusal') return answerSdkRefusal(state, requestId, given, now);
+      return answerSdkRequest(state, requestId, given, now);
+    };
     const { result } = apply(this.#live, this.#c.now());
     if (!result) return this.#gone(requestId);
     if (this.#answering.has(requestId)) {
@@ -685,7 +707,9 @@ class Subscription implements SdkSource {
 
   callOf(requestId: string): HeldCall | null {
     const held = this.#live.held.find((h) => h.request.id === requestId);
-    if (!held || held.request.kind === 'elicitation') return null;
+    if (!held || held.request.kind === 'elicitation' || held.request.kind === 'refusal') {
+      return null;
+    }
     return { tool: held.request.tool, input: held.input, cwd: this.#cwd };
   }
 

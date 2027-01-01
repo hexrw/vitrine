@@ -620,6 +620,29 @@ export const CARD = {
     },
     answered: { accept: 'Sent', decline: 'Declined', cancel: 'Cancelled' },
   },
+  /** The model refused to answer: only of a session through the Agent SDK. */
+  refusal: {
+    asks: (model: string) => `${model} refused to answer`,
+    /** Claude Code's word for what it refused. */
+    category: (word: string) => `What it refused: ${word}`,
+    explain:
+      'Another model can answer in its place, or you change the prompt. Claude Code waits a few minutes, then the turn ends with the refusal.',
+    fallback: (model: string) => `Answer with ${model}`,
+    otherModel: 'another model',
+    fallbackHint: 'The turn goes on with that model',
+    edit: 'Change the prompt',
+    editHint: 'The turn ends and your prompt comes back to the box',
+    leave: 'End the turn',
+    leaveHint: 'The turn ends with the refusal, as if nobody chose',
+    learnMore: 'Read about these refusals',
+    answered: {
+      fallback: 'Another model answers',
+      edit: 'Turn ended, to change the prompt',
+      leave: 'Turn ended',
+    },
+    /** Under the box, over the prompt that came back. */
+    back: 'The prompt the model refused: change it and send it again.',
+  },
   answer: {
     allow: 'Allowed once',
     always: 'Always allowed',

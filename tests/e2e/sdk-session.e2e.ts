@@ -5,7 +5,7 @@
 // and one sent with Send now; Interrupt; asleep, the command that goes on with it elsewhere, and
 // opening it wakes nothing; its mark in the list. No terminal anywhere, and no terminal socket.
 // Then, each on a session of its own: the header's mode and model, the / menu, an image in a
-// message, the ways to the other kind.
+// message, Restore files, the ways to the other kind.
 import {
   existsSync,
   mkdirSync,
@@ -19,6 +19,7 @@ import { dirname, join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
 import type {
   ChatPromptRequest,
+  ChatPromptResponse,
   HostedSessionCreate,
   HostedSessionResponse,
   HostedSessionsResponse,
@@ -434,6 +435,73 @@ test('the list’s Filters keep the sessions without a terminal', async ({ page 
   });
 });
 
+test('Restore files… lists what would change, and puts back what was listed', async ({ page }) => {
+  await onOwnSession(page, 'sdk-files', async ({ id, headers }) => {
+    const cwd = (await hostedSessions(page)).find((s) => s.id === id)?.cwd ?? '';
+    const file = join(cwd, 'cart.txt');
+    writeFileSync(file, 'two plums\n');
+    const sent = await page.request.post(`/api/hosted-sessions/${id}/sdk/send`, {
+      headers,
+      data: { text: 'write cart.txt', images: [] } satisfies SdkSendRequest,
+    });
+    expect(sent.status()).toBe(200);
+    const { uuid } = (await sent.json()) as ChatPromptResponse;
+    await expect.poll(() => readFileSync(file, 'utf8')).toBe('write cart.txt\n');
+    // The fake writes no transcript, which is where the chat reads a prompt and its id.
+    const at = async () => (await hostedSessions(page)).find((s) => s.id === id);
+    await expect.poll(async () => (await at())?.claudeSessionId ?? null).not.toBeNull();
+    const sessionId = (await at())?.claudeSessionId ?? '';
+    const named = cwd.replace(/[^A-Za-z0-9-]/g, '-');
+    const folder = join(dirname(dirname(cwd)), 'claude', 'projects', named);
+    mkdirSync(folder, { recursive: true });
+    const line = { sessionId, cwd, isSidechain: false, parentUuid: null, userType: 'external' };
+    writeFileSync(
+      join(folder, `${sessionId}.jsonl`),
+      `${JSON.stringify({
+        ...line,
+        type: 'user',
+        uuid,
+        timestamp: new Date().toISOString(),
+        message: { role: 'user', content: 'write cart.txt' },
+      })}\n`,
+    );
+    await page.reload();
+
+    const asked = page.locator('[data-chat-view] article', { hasText: 'write cart.txt' }).first();
+    await expect(asked).toBeVisible({ timeout: 30_000 });
+    const open = async () => {
+      await asked.hover();
+      await asked.getByRole('button', { name: 'write cart.txt: more' }).click();
+      await page.getByRole('menuitem', { name: 'Restore files…' }).click();
+    };
+    await open();
+    const dialog = page.locator('[data-rewind-dialog="files"]');
+    const files = dialog.getByRole('list', { name: 'Files that would change' });
+    await expect(files).toHaveText('cart.txt');
+    // Looked at, nothing changed; Cancel leaves it so.
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    expect(readFileSync(file, 'utf8')).toBe('write cart.txt\n');
+
+    // Edited after the list was shown: nothing is put back, and it is read again.
+    await open();
+    await expect(files).toHaveText('cart.txt');
+    writeFileSync(file, 'by hand, and longer\n');
+    await dialog.getByRole('button', { name: 'Restore 1 file' }).click();
+    await expect(dialog).toContainText('not what you were shown');
+    expect(readFileSync(file, 'utf8')).toBe('by hand, and longer\n');
+
+    await dialog.getByRole('button', { name: 'Restore 1 file' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByText('Restored 1 file.')).toBeVisible();
+    expect(readFileSync(file, 'utf8')).toBe('two plums\n');
+
+    // As it was already: said, with nothing to press.
+    await open();
+    await expect(dialog).toContainText('No file is different');
+    await expect(dialog.getByRole('button', { name: /^Restore/ })).toHaveCount(0);
+  });
+});
+
 test('an MCP server’s question is a card: its form, no time limit, an address', async ({
   page,
 }) => {
@@ -474,6 +542,32 @@ test('an MCP server’s question is a card: its form, no time limit, an address'
     ).toHaveAccessibleDescription('The tool is told you gave no answer');
     await card.getByRole('button', { name: 'Decline' }).click();
     await expect(rows).toContainText('elicited: {"action":"decline"}');
+  });
+});
+
+test('the model refuses: another one answers, or the prompt comes back to be changed', async ({
+  page,
+}) => {
+  await onOwnSession(page, 'sdk-refuses', async () => {
+    const chat = page.locator('[data-chat-view]');
+    const box = chat.locator('[data-chat-input]');
+    const card = chat.locator('[data-request-card="refusal"]');
+    const rows = chat.locator('[data-chat-rows]');
+    await box.fill('refuse');
+    await box.press('Enter');
+    await expect(card).toContainText('Opus 5.6 refused to answer');
+    await expect(card).toContainText('Opus 5.6 does not answer this.');
+    await card.getByRole('button', { name: 'Answer with Sonnet 5.6' }).click();
+    await expect(rows).toContainText('reply: from another model');
+    await expect(card).toHaveCount(0);
+
+    await box.fill('refuse');
+    await expect(chat.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
+    await box.press('Enter');
+    await card.getByRole('button', { name: 'Change the prompt' }).click();
+    await expect(card).toHaveCount(0);
+    await expect(box).toHaveValue('refuse');
+    await expect(chat).toContainText('The prompt the model refused');
   });
 });
 

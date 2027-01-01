@@ -328,6 +328,8 @@ interface Board {
   prompts: number | null;
   firstPrompt: string | null;
   lastMessageAt: number | null;
+  /** When Vitrine first ran it through the Agent SDK; null for never. */
+  sdkAt: number | null;
   activityCwd: string | null;
 }
 
@@ -455,6 +457,7 @@ async function catalogue(db: Db): Promise<CatalogueEntry[]> {
           `SELECT s.id AS id, s.name AS name, s.cwd AS cwd, s.project_id AS projectId,
                   p.name AS project, s.ticket AS ticket, s.archived AS archived,
                   s.summary AS summary, s.branch AS branch, s.updated_at AS updatedAt,
+                  s.sdk_at AS sdkAt,
                   a.session_id AS indexed, a.prompts AS prompts, a.first_prompt AS firstPrompt,
                   a.last_message_at AS lastMessageAt, a.cwd AS activityCwd
              FROM sessions s
@@ -565,7 +568,10 @@ async function catalogue(db: Db): Promise<CatalogueEntry[]> {
     // own Claude it would be): another terminal runs it, even when Vitrine has it asleep.
     if (live.has(file.id) && terminal?.state !== 'running') held = 'running';
     else if (terminal) held = 'hosted';
-    else if (facts.entrypoint?.startsWith('sdk') || facts.firstCommand === 'loop') held = 'print';
+    // Its first line reads the same for a session of Vitrine's without a terminal, which a person
+    // talked to, as for a script's: the mark tells them apart once the record is gone.
+    else if (facts.entrypoint?.startsWith('sdk') && !row?.sdkAt) held = 'print';
+    else if (facts.firstCommand === 'loop') held = 'print';
     else if (row?.archived) held = 'archived';
     else if (folder && throwawayFolder(folder)) held = 'temporary';
     else if (folder && AGENT_FOLDER.test(folder)) held = 'subagent';

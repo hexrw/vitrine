@@ -3,7 +3,7 @@ title: Run a session without a terminal
 summary: Start a session that runs through the Agent SDK, work with it in the chat, and go on with it in a terminal later.
 section: Sessions
 order: 215
-keywords: [mcp server, elicitation, agent sdk, sdk, no terminal, without terminal, chat only, runs in, send now, withdraw, queued message, claude --resume, continue in terminal, continue without terminal, permission mode, plan mode, model, image, screenshot, slash command]
+keywords: [mcp server, elicitation, refusal, refused, another model, fallback model, agent sdk, sdk, no terminal, without terminal, chat only, runs in, send now, withdraw, queued message, claude --resume, continue in terminal, continue without terminal, permission mode, plan mode, model, image, screenshot, slash command]
 since: 2026-12
 ---
 
@@ -34,7 +34,7 @@ An icon named "Runs through the Agent SDK" marks it on the board, its row in the
 ## What is different
 
 - There is no **Terminal** view. **Show the terminal** is greyed out in the menus, and T shows what the session runs in instead.
-- **Remove terminal** in its menu is **End and take off the list**: it ends the session and deletes its record in Vitrine. Claude's transcript stays, but the **Resume** tab of New session leaves the session out from then on, as it does any that was started without a terminal. Its own page still has **Continue in Vitrine**. To put a finished one away, choose **Done** instead.
+- **Remove terminal** in its menu is **End and take off the list**: it ends the session and deletes its record in Vitrine. Claude's transcript stays, and the **Resume** tab of New session lists it like any other. To put a finished one away, choose **Done** instead.
 - While Claude works, **Send** has your message wait its turn. **Send now** (⌥Enter on a Mac, Alt+Enter elsewhere; on a phone, under the + button) interrupts Claude, which reads the message at once.
 - Messages that wait show above the box. **Withdraw** takes one back into the box, unless Claude has read it already. Sometimes only their number shows.
 - Cards wait for you without a time limit, except an MCP server's question (below). When several wait, the card says "1 of 3" and the next one follows your answer.
@@ -48,7 +48,7 @@ It is your own Claude Code with your own setup: your settings, CLAUDE.md, skills
 
 - [The commands that never run](../chat/commands-never-run.md) and [accepting prompts by itself](../chat/accept-prompts-by-itself.md).
 - [Wake-ups](../scheduling/wake-ups.md), [routines](../scheduling/routines.md) and [carrying on after a plan limit](../scheduling/after-a-plan-limit.md).
-- [Long-living sessions](long-living-sessions.md), [compaction and handoffs](compaction-and-handoffs.md), [branches](branch-a-session.md) and [rewinding](rewind-a-session.md), though not **Restore files…**, which is a menu in the terminal.
+- [Long-living sessions](long-living-sessions.md), [compaction and handoffs](compaction-and-handoffs.md), [branches](branch-a-session.md) and [rewinding](rewind-a-session.md). **Restore files…** lists the files that would change in Vitrine, in place of the menu in the terminal.
 - [Sleep and wake](sleep-and-wake.md). After a restart that cut it off, **Continue** is offered as for any other.
 
 ## When Claude Code is not logged in
@@ -64,6 +64,16 @@ An MCP server can ask you for something itself, such as a choice or a sign-in. I
 - **Decline** tells the server no. **Cancel the request** closes the question: the tool is told you gave no answer. On a phone, **Later** only puts the card away; the question keeps waiting.
 
 The question waits until you answer it. If the card counts seconds down, answer before they run out: after that the question is declined by itself, and a line in the conversation says so.
+
+## When the model refuses to answer
+
+A model can refuse a prompt. Claude Code may then ask what to do, and a card shows who refused and which model could answer.
+
+- **Answer with …** has the other model answer. The turn goes on.
+- **Change the prompt** ends the turn and brings your prompt back to the box. The refused one stays in the conversation; to take it out, choose **Rewind to before this** on it first.
+- **End the turn** leaves it at the refusal.
+
+Claude Code waits a few minutes for your choice, then the turn ends. The card comes with a restart of the session daemon; before that, a refusal ends the turn with an error.
 
 ## Change its permission mode or model
 

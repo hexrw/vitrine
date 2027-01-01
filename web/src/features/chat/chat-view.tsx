@@ -63,6 +63,7 @@ import {
   NOTE_MS,
   noteSince,
   noteStays,
+  refusedPrompt,
 } from '@/lib/chat-cards';
 import { withLines } from '@/lib/chat-lines';
 import { outsideQueue, queueView, type Withdrawal, withoutWithdrawn } from '@/lib/chat-queue';
@@ -698,6 +699,21 @@ export default function ChatView({
   // they do in the terminal. After an Interrupt here, and when Claude stops working (an interrupt
   // from a menu or the terminal).
   const [restore, setRestore] = useState<{ text: string; key: number; note?: string } | null>(null);
+  // The model refused, and its turn was ended to change the prompt: it comes back to the box, in a
+  // page that showed the card.
+  const refusal = useRef<string | null>(null);
+  if (liveRequest?.kind === 'refusal') refusal.current = liveRequest.id;
+  const ended = live?.ended ?? null;
+  const toChange =
+    ended?.answer?.kind === 'refusal' && ended.answer.choice === 'edit' ? ended.id : null;
+  const refused = useRef<() => string | null>(() => null);
+  refused.current = () => refusedPrompt(items, sentLog.current);
+  useEffect(() => {
+    if (!toChange || refusal.current !== toChange) return;
+    refusal.current = null;
+    const text = refused.current();
+    if (text) setRestore({ text, key: Date.now(), note: CARD.refusal.back });
+  }, [toChange]);
   const taking = useRef(false);
   const takeBack = () => {
     const id = hosted?.id;

@@ -162,6 +162,8 @@ export function answerWords(answer: ChatAnswer): string {
       return `Keep planning: ${answer.message}`;
     case 'elicit':
       return answer.action === 'accept' ? 'Send' : answer.action;
+    case 'refusal':
+      return answer.choice;
   }
 }
 

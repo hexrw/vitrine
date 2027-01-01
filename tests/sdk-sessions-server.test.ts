@@ -461,6 +461,25 @@ describe('held requests', () => {
     expect(declined()).toBe(0);
   });
 
+  test('so is what to do after the model refused; a dialog of a kind not known here is left alone', async () => {
+    daemon.hold(row.id, heldRequest({ requestId: 'other', kind: 'dialog', tool: 'something_new' }));
+    const payload = { originalModel: 'claude-opus-5-6', fallbackModel: 'claude-sonnet-5-6' };
+    const tool = 'refusal_fallback_prompt';
+    daemon.hold(
+      row.id,
+      heldRequest({ requestId: 'refused', kind: 'dialog', tool, input: payload }),
+    );
+    await until('the card', () => held() === 'refused');
+    expect(live().request).toMatchObject({ kind: 'refusal', until: NO_EXPIRY });
+    expect(chat.requests()).toHaveLength(1);
+    await until('the hold', () => daemon.holds.length === 1);
+    expect(daemon.holds[0]).toMatchObject({ requestId: 'refused' });
+    const said = await chat.respond('refused', { kind: 'refusal', choice: 'fallback' });
+    expect(said.outcome).toBe('answered');
+    const result = { behavior: 'completed', result: 'retry_fallback' };
+    expect(daemon.answers).toEqual([{ requestId: 'refused', result }]);
+  });
+
   test('it is never accepted by itself, whatever the setting', async () => {
     chat.close();
     sessions.close();

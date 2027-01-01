@@ -118,6 +118,7 @@ import {
   parseMessage,
   type ReadResult,
   SDK_FEATURE,
+  SDK_FILES_FEATURE,
   SDK_HOLD_FEATURE,
   SDK_NO_TERMINAL,
   SDK_SWITCH_FEATURE,
@@ -150,6 +151,7 @@ export const FEATURES = [
   SDK_FEATURE,
   SDK_SWITCH_FEATURE,
   SDK_HOLD_FEATURE,
+  SDK_FILES_FEATURE,
   MOVES_FEATURE,
 ];
 
@@ -182,6 +184,10 @@ const CONN_HIGH = 2 * 1024 * 1024;
 const NOTIFY_AFTER_MS = 45_000;
 const DEFAULT_COLS = 120;
 const DEFAULT_ROWS = 40;
+/** After a forced restart: how long a resume waits for the session's last process to end... */
+const LAST_ENDS_MS = 20_000;
+/** ...and how often it looks. */
+const LAST_LOOK_MS = 250;
 /** A shell started on the terminal has had this long to become claude before its screen counts. */
 const SHELL_WAIT_MS = 3000;
 /** ...and its screen has rested this long: what shows there waits. */
@@ -604,7 +610,11 @@ export class SessionDaemon {
     const continueAfter = settings.sessionContinueAfterRestart === true;
     for (const { id, busy } of plan.resume) {
       updateHosted(this.db, id, { cutBusy: busy ? 1 : 0 });
-      this.wake(id)
+      // Asked at once but for one whose last process is still there, which a wake would refuse.
+      const woken = this.#lastRuns(id)
+        ? this.#lastEnds(id).then(() => this.wake(id))
+        : this.wake(id);
+      woken
         .then(async () => {
           const started = getHosted(this.db, id)?.startedAt ?? Date.now();
           const row = updateHosted(this.db, id, { restartResumedAt: started });
@@ -622,6 +632,25 @@ export class SessionDaemon {
     }
     this.#record();
     return was.length;
+  }
+
+  /** Whether the session's Claude still runs in a process of before this daemon. */
+  #lastRuns(id: string): boolean {
+    const claudeId = getHosted(this.db, id)?.claudeSessionId;
+    const live = claudeId ? readLive().get(claudeId) : undefined;
+    return live !== undefined && pidAlive(live.pid);
+  }
+
+  /**
+   * A daemon that was cut off takes its sessions' processes with it, each a moment later: once its
+   * terminal or its input has closed. Waits for that one, and not for good: one that goes on runs
+   * elsewhere, and the wake says so.
+   */
+  async #lastEnds(id: string): Promise<void> {
+    const until = Date.now() + LAST_ENDS_MS;
+    while (!this.#stopping && Date.now() < until && this.#lastRuns(id)) {
+      await Bun.sleep(LAST_LOOK_MS);
+    }
   }
 
   /** Writes lifecycle.json: alive now, what runs, and how it stops when `stop` is given. */

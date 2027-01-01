@@ -51,6 +51,7 @@ import {
   type RuntimeExit,
   type RuntimeHost,
   type RuntimeState,
+  readsOnly,
   SdkRuntime,
   systemClock,
   wordsOf,
@@ -69,8 +70,8 @@ const SENT = 1000;
 const QUEUED = 50;
 const QUEUED_CHARS = 4000;
 /**
- * An MCP server's question is told to the owner once it has waited this long: a server that cannot
- * show it declines it at once, and then there is nothing to tell.
+ * An MCP server's question, or a dialog of Claude Code's own, is told to the owner once it has waited
+ * this long: a server that cannot show it declines it at once, and then there is nothing to tell.
  */
 const ELICIT_NOTICE_MS = 3000;
 /**
@@ -243,6 +244,7 @@ function queuedOf({ uuid, content }: QueuedPrompt): SdkQueued {
 /** What the session waits for, in Claude Code's own words where it has them. */
 function waitsFor(request: HeldRequest): string {
   if (request.kind === 'elicitation') return `what the MCP server ${request.tool} asks for`;
+  if (request.kind === 'dialog') return 'your choice: the model refused to answer';
   if (request.tool === 'AskUserQuestion') return 'an answer to its question';
   if (request.tool === 'ExitPlanMode') return 'approval of its plan';
   return `permission to run ${request.tool}`;
@@ -253,6 +255,7 @@ const SETTLED_WHY: Record<Exclude<SdkSettledHow, 'answered'>, string> = {
   lost: 'The session ended before it was answered',
 };
 const STOPPED = 'The session was stopped';
+const DIALOG_OVER = 'Claude Code waited no longer, or the turn was interrupted';
 
 const IMAGES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
 
@@ -621,6 +624,12 @@ export class SdkSessions {
 
   #declineLater(entry: Entry, request: HeldRequest): () => void {
     return this.#later(entry, request, ELICIT_DECLINE_MS, 'an unanswered question', () => {
+      if (request.kind === 'dialog') {
+        // The turn then ends with the refusal, as where no dialog is drawn.
+        this.#given.log(`${entry.id}: closed the dialog ${request.tool}: nobody answered it`);
+        entry.runtime?.answer(request.requestId, { behavior: 'cancelled' });
+        return;
+      }
       this.#given.log(
         `${entry.id}: declined a question of the MCP server ${request.tool}: nobody answered it`,
       );
@@ -637,10 +646,12 @@ export class SdkSessions {
   }
 
   #settled(entry: Entry, requestId: string, settled: SdkSettledHow): void {
+    const isDialog = entry.questions.get(requestId)?.request.kind === 'dialog';
     this.#dropQuestion(entry, requestId);
     // A stop interrupts the turn first: what waited is lost with the session, not with the turn.
     const how = settled === 'cancelled' && entry.ending ? 'lost' : settled;
     let why = how === 'answered' ? null : SETTLED_WHY[how];
+    if (how === 'cancelled' && isDialog) why = DIALOG_OVER;
     // With the daemon it is not the owner's stop: the server has its own words for a restart.
     if (how === 'lost' && this.#given.stopping()) why = null;
     else if (how === 'lost' && entry.ending) why = STOPPED;
@@ -930,9 +941,7 @@ export class SdkSessions {
     const args: unknown[] = Array.isArray(p.args) ? p.args : [];
     return this.#answered(() => {
       const { entry, runtime } = this.#running(id);
-      if (control !== 'supportedCommands' && control !== 'getContextUsage') {
-        entry.inputAt = Date.now();
-      }
+      if (!readsOnly(control, args)) entry.inputAt = Date.now();
       return runtime.control(control, args);
     });
   }

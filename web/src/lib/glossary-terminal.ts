@@ -1267,7 +1267,8 @@ export const NO_CLAUDE = {
 
 /**
  * Rewind to before this (docs/sessions.md): a session goes on from just before one of the owner's prompts,
- * in a copy. Restore files is Claude Code's own menu, in the terminal.
+ * in a copy. Restore files is Claude Code's own menu in a terminal; in a session without one the page
+ * lists what would change and asks (`files`).
  */
 export const REWIND = {
   action: 'Rewind to before this',
@@ -1298,8 +1299,28 @@ export const REWIND = {
     'This types /rewind in the terminal and shows it: Claude Code’s own menu there offers to restore the files it edited since a prompt. Vitrine does not change files itself.',
   restoreGo: 'Open the menu',
   restoreFailed: 'Could not open Claude Code’s menu',
-  noTerminal: 'Only in a session that runs in a terminal',
   asleep: 'The session is asleep: wake it first',
+  olderDaemon: 'After a restart of the session daemon, which is older than this',
+  files: {
+    title: 'Restore files to how they were?',
+    body: (words: string) =>
+      `The files Claude changed with its tools since “${words}” go back to how they were at that prompt. The conversation stays as it is.`,
+    reading: 'Looking at what would change',
+    list: 'Files that would change',
+    counted: (files: number, back: number, gone: number) =>
+      `${files === 1 ? '1 file' : `${files} files`}: ${back === 1 ? '1 line comes' : `${back} lines come`} back, ${gone === 1 ? '1 goes' : `${gone} go`}`,
+    more: (n: number) => `and ${n} more`,
+    /** What a person loses by it. */
+    lost: 'What you changed in these files yourself since then goes too, and Vitrine keeps no copy. What a command changed stays as it is.',
+    go: (n: number) => (n === 1 ? 'Restore 1 file' : `Restore ${n} files`),
+    close: 'Close',
+    failed: 'Could not restore the files',
+    done: (n: number) => (n === 1 ? 'Restored 1 file.' : `Restored ${n} files.`),
+    left: (n: number) =>
+      n === 1
+        ? '1 file was left as it is: it is a link, or behind one.'
+        : `${n} files were left as they are: they are links, or behind one.`,
+  },
 } as const;
 
 /**

@@ -984,7 +984,21 @@ export const MIGRATIONS: readonly Migration[] = [
      WHERE send_id IS NOT NULL;
    CREATE INDEX IF NOT EXISTS team_messages_team ON team_messages (team_id, created_at);
    CREATE INDEX IF NOT EXISTS team_messages_to ON team_messages (to_hosted_id, state);`,
+  // That Vitrine ran a session through the Agent SDK (src/core/sdk-mark.ts; docs/sessions.md,
+  // "What Resume lists"): a nullable column on sessions, added when missing, set for those it has a record of
+  // now. Nothing the daemon reads changes.
+  ({ sqlite }) => addSdkMark(sqlite),
 ];
+
+/** sessions.sdk_at, added when missing, and set for the sessions that run through the Agent SDK. */
+function addSdkMark(sqlite: Database): void {
+  const columns = sqlite.query('PRAGMA table_info(sessions)').all() as { name: string }[];
+  if (!columns.some((c) => c.name === 'sdk_at'))
+    sqlite.exec('ALTER TABLE sessions ADD COLUMN sdk_at INTEGER');
+  sqlite.exec(`UPDATE sessions SET sdk_at = CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)
+     WHERE sdk_at IS NULL AND id IN (SELECT claude_session_id FROM hosted_sessions
+       WHERE backing = 'chat' AND claude_session_id IS NOT NULL)`);
+}
 
 /** The days of a long-living session, and the number of its events, added when missing. */
 function addLongDays(sqlite: Database): void {
