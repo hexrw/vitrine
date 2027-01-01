@@ -54,7 +54,13 @@ const BACK: Landing = { can: false, why: 'back' };
 const inside = (r: Rect, p: Point): boolean =>
   p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h;
 
-function nodeLanding(places: MapPlaces, shown: Shown, key: string, corner: Point): Landing {
+function nodeLanding(
+  places: MapPlaces,
+  shown: Shown,
+  key: string,
+  corner: Point,
+  joins: boolean,
+): Landing {
   const node = places.nodes.find((n) => n.key === key);
   const own = places.regions.find((r) => r.key === node?.region);
   if (!node || !own) return BACK;
@@ -72,7 +78,7 @@ function nodeLanding(places: MapPlaces, shown: Shown, key: string, corner: Point
   if (!over) return BACK;
   const [team, at] = [teamRegion(''), regionRect(over)];
   // One of a linked computer joins no team of this one.
-  return over.key.startsWith(team) && key.startsWith('s:')
+  return joins && over.key.startsWith(team) && key.startsWith('s:')
     ? { can: false, why: 'team', team: over.key.slice(team.length), at }
     : { can: false, why: 'other', at };
 }
@@ -94,15 +100,19 @@ function regionLanding(
   return { can: false, why: 'taken', at, others };
 }
 
-/** Where what is held lands when it is let go with the pointer at this point of the map. */
+/**
+ * Where what is held lands when it is let go with the pointer at this point of the map. `joins`: a
+ * session may be put into a team here, which the simple mode leaves out.
+ */
 export function landingOf(
   places: MapPlaces,
   shown: Shown,
   { what, key, grip }: Held,
   p: Point,
+  joins = true,
 ): Landing {
   const corner = { x: p.x - grip.x, y: p.y - grip.y };
-  if (what === 'node') return nodeLanding(places, shown, key, corner);
+  if (what === 'node') return nodeLanding(places, shown, key, corner, joins);
   const region = places.regions.find((r) => r.key === key);
   return region ? regionLanding(places, shown, region, corner) : BACK;
 }

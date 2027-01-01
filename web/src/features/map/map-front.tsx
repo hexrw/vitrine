@@ -25,6 +25,7 @@ import type { MapNode } from '@/lib/map/scene';
 import { beside, roomBeside } from '@/lib/map/view';
 import { MessageBox } from './map-box';
 import { type MapCamera, still } from './map-camera';
+import { useOnceAnswered } from './use-once-answered';
 
 export interface FrontProps {
   camera: MapCamera;
@@ -140,6 +141,7 @@ function Answer({ camera, node, session, onOpen, onAnswered }: FrontProps): Reac
 
   // It stood still for half a second: neither the map moved under it nor did its request change.
   const standing = request?.id ?? null;
+  useOnceAnswered(standing, onAnswered);
   const [settled, setSettled] = useState(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: another request starts it again
   useLayoutEffect(() => {

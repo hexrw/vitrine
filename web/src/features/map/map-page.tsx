@@ -41,6 +41,7 @@ import { dialogOpen, useShortcuts } from '@/features/shortcuts/registry';
 import { askTeam } from '@/features/team/team-store';
 import { askRowMenu } from '@/features/terminal/row-menu-ask';
 import { useDocumentTitle } from '@/hooks/use-document-title';
+import { useMode } from '@/hooks/use-mode';
 import { useNow } from '@/hooks/use-now';
 import { usePhoneLayout } from '@/hooks/use-phone';
 import { useSaveSetting } from '@/hooks/use-save-setting';
@@ -57,6 +58,7 @@ import { firstLook } from '@/lib/map/phone';
 import { found, linesOf, type MapNode, nextWaiting, regionMoved, sceneOf } from '@/lib/map/scene';
 import { canPick, MOST_PICKED, NONE, type Picked, pick, wholeTeam } from '@/lib/map/several';
 import { type Arrow, neighbour, seen } from '@/lib/map/view';
+import { partShows } from '@/lib/modes';
 import { parseMapSearch } from '@/lib/route-search';
 import { paneOf } from '@/lib/session-kind';
 import { nextStop } from '@/lib/zoom';
@@ -66,6 +68,7 @@ import { MapList } from './map-list';
 import { Minimap } from './map-minimap';
 import { EdgeChips, TileLabel, ZoomNumber } from './map-overlay';
 import { type Hit, MapStage } from './map-stage';
+import { offerTidy } from './tidy-ask';
 import { ownChanges, tidyUp, useArrange } from './use-arrange';
 import { useMapView } from './use-map-view';
 import { usePreviews } from './use-previews';
@@ -136,6 +139,8 @@ export function MapPage(): ReactNode {
   /** On a phone: the session whose sheet is up. */
   const [sheet, setSheet] = useState<string | null>(null);
   const sheeted = phone && sheet !== null ? scene.node.get(sheet) : undefined;
+  /** The sheet gives way to its session's menu, which has the focus then. */
+  const toMenu = useRef(false);
   const previews = usePreviews(camera, scene, {
     near,
     chosen: focus,
@@ -192,6 +197,12 @@ export function MapPage(): ReactNode {
     camera.move(fromAddress(at, camera.size) ?? first ?? fit(scene.bounds, camera.size));
   }, [camera, scene, ready, at, phone]);
 
+  const without = useSearch({ from: '/map', select: (search) => search.at === undefined });
+  const viewless = useRef(without);
+  useEffect(() => {
+    viewless.current = without;
+    if (without) camera.redraw();
+  }, [camera, without]);
   // The address keeps the view, so Back from a session returns to it.
   useEffect(() => {
     let timer: number | undefined;
@@ -212,6 +223,8 @@ export function MapPage(): ReactNode {
     const unfollow = camera.follow((_cam, moving) => {
       window.clearTimeout(timer);
       if (moving || !placed.current || camera.size.width === 0) return;
+      // The way to the Map from the Map itself has no place in it: it is written again.
+      if (viewless.current) kept = '';
       timer = window.setTimeout(keep, Math.max(0, last + ADDRESS_MS - performance.now()));
     });
     return () => {
@@ -508,6 +521,7 @@ export function MapPage(): ReactNode {
   // ------------------------------------------------------------- putting elsewhere
 
   const queryClient = useQueryClient();
+  const joins = partShows('teamArrange', useMode().ctx);
   /** What a key just did, for a reader. */
   const [done, setDone] = useState('');
   const onLand = (held: Held, landing: Landing) => {
@@ -561,6 +575,11 @@ export function MapPage(): ReactNode {
       camera.fly(all ? fit(all, camera.size) : was, still());
     });
   };
+  const tidyNow = useRef(tidy);
+  useEffect(() => {
+    tidyNow.current = tidy;
+  });
+  useEffect(() => (ready ? offerTidy(() => tidyNow.current()) : undefined), [ready]);
   const nextWaits = () => {
     const next = nextWaiting(scene.nodes, focus);
     if (next) goTo(next, Math.max(camera.now.zoom, 0.63));
@@ -801,6 +820,7 @@ export function MapPage(): ReactNode {
         onMenu={menuFor}
         onPoint={setPointed}
         onLand={onLand}
+        joins={joins}
       >
         {!phone && <Minimap camera={camera} scene={scene} />}
         {ready && scene.nodes.length === 0 && (
@@ -852,11 +872,16 @@ export function MapPage(): ReactNode {
             takes={takes(sheeted)}
             previews={previews}
             onMenu={() => {
+              toMenu.current = true;
               setSheet(null);
               menuFor(sheeted, null);
             }}
             onOpen={() => open(sheeted)}
             onClose={() => setSheet(null)}
+            onLeft={() => {
+              if (!toMenu.current) choose(sheeted.key, true);
+              toMenu.current = false;
+            }}
           />
         </Suspense>
       )}

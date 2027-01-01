@@ -336,8 +336,8 @@ function AutoLine({
 }) {
   const [now, setNow] = useState(() => Date.now());
   const [kept, setKept] = useState(false);
-  // The sheet's head counts down already.
-  const counted = useInCardSheet();
+  // The head of the chat's sheet counts down already; that of the map's has no room for it.
+  const counted = useSheetScrolls();
   const counting = Boolean(request.auto);
   useEffect(() => {
     if (!counting) return;

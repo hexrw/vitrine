@@ -19,12 +19,12 @@ import { StateShape } from '@/components/state-shape';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { CardFooter, CardHead } from '@/features/conversation/card-frame';
+import { FIELD, useFieldInView } from '@/hooks/use-field-in-view';
 import { useKeyboardInset, useVisibleHeight } from '@/hooks/use-visible-page';
 import {
   dragEnd,
   dragMove,
   dragStart,
-  fieldShift,
   lineWhat,
   NO_SHEET,
   SETTLE_MS,
@@ -47,8 +47,6 @@ export interface WaitingCard extends Waits {
 
 /** How the owner left each session's requests, for as long as the page lives. */
 const MEMORY = new Map<string, SheetState>();
-
-const FIELD = 'textarea, input, [contenteditable="true"]';
 
 /** The owner is at something a sheet rising by itself would cover: a field, a menu, a dialog. */
 function busyNow(): boolean {
@@ -280,30 +278,7 @@ export function CardSheet({
     };
   }, [open, sheet]);
 
-  // The field being written in stays in view: as it takes the focus, and as the keyboard comes up.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: again as the sheet's height changes
-  useEffect(() => {
-    if (!sheet || !open) return;
-    let frame = 0;
-    const show = () => {
-      const field = document.activeElement;
-      if (!field?.matches(FIELD) || !sheet.contains(field)) return;
-      const box = field.closest('[data-card-scroll]');
-      if (!box) return;
-      const by = fieldShift(field.getBoundingClientRect(), box.getBoundingClientRect());
-      if (by !== 0) box.scrollTop += by;
-    };
-    const soon = () => {
-      window.cancelAnimationFrame(frame);
-      frame = window.requestAnimationFrame(show);
-    };
-    soon();
-    sheet.addEventListener('focusin', soon);
-    return () => {
-      window.cancelAnimationFrame(frame);
-      sheet.removeEventListener('focusin', soon);
-    };
-  }, [open, sheet, max, covered]);
+  useFieldInView(sheet, open, `${max} ${covered}`);
 
   const many = drawn.length > 1;
   return (

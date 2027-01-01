@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { RequestCard } from '@/features/chat/request-card';
 import { CardFooter } from '@/features/conversation/card-frame';
+import { useFieldInView } from '@/hooks/use-field-in-view';
 import { useKeyboardInset, useVisibleHeight } from '@/hooks/use-visible-page';
 import { loadMapPreview } from '@/lazy';
 import { SETTLE_MS, SHEET_TIGHT, sheetMax } from '@/lib/card-sheet';
@@ -21,6 +22,7 @@ import type { MapNode } from '@/lib/map/scene';
 import { shortAgo } from '@/lib/terminal-list';
 import { cn } from '@/lib/utils';
 import { MessageBox } from './map-box';
+import { useOnceAnswered } from './use-once-answered';
 import { type Previews, usePreview } from './use-previews';
 import type { Said } from './use-said';
 
@@ -40,6 +42,7 @@ export default function MapSheet({
   onMenu,
   onOpen,
   onClose,
+  onLeft,
 }: {
   node: MapNode;
   said: Said | null;
@@ -53,6 +56,8 @@ export default function MapSheet({
   onMenu: () => void;
   onOpen: () => void;
   onClose: () => void;
+  /** It is gone: the focus goes back to where it came from. */
+  onLeft: () => void;
 }): ReactNode {
   const { session, waits } = node;
   const preview = usePreview(previews, session?.id ?? null);
@@ -60,6 +65,7 @@ export default function MapSheet({
   const visible = useVisibleHeight();
   const [sheet, setSheet] = useState<HTMLElement | null>(null);
   const [footer, setFooter] = useState<HTMLElement | null>(null);
+  useFieldInView(sheet, true, `${visible} ${covered}`);
 
   const requests = useChatRequests().data?.requests;
   const request = session && requests?.find((r) => r.sessionId === session.claudeSessionId);
@@ -67,6 +73,7 @@ export default function MapSheet({
   const asks = answering && waits && session !== null;
   // Another request must not come up under a finger that was about to answer the one before.
   const standing = asks ? (request?.id ?? null) : null;
+  useOnceAnswered(standing, () => setAnswering(false));
   const [settled, setSettled] = useState<string | null>(null);
   useEffect(() => {
     if (standing === null) return setSettled(null);
@@ -114,6 +121,10 @@ export default function MapSheet({
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           sheet?.focus({ preventScroll: true });
+        }}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          onLeft();
         }}
       >
         <div className="flex shrink-0 items-start gap-2 pt-3 pr-2 pl-4">

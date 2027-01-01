@@ -49,6 +49,7 @@ export function MapStage({
   onMenu,
   onPoint,
   onLand,
+  joins,
   lowered,
   children,
 }: {
@@ -67,6 +68,8 @@ export function MapStage({
   onPoint: (key: string | null) => void;
   /** A session or a region was let go over another place. */
   onLand: (held: Held, landing: Landing) => void;
+  /** A session let go over a team may join it. */
+  joins: boolean;
   /** The search has a row of its own over the map: in it, it would hide a region. */
   lowered: boolean;
   /** What lies over the map and keeps its size: the chips, a tile's words. */
@@ -79,12 +82,13 @@ export function MapStage({
   const layer = useRef<HTMLDivElement>(null);
   const paint = useRef<Paint | null>(null);
   const names = useRef(new Map<string, Rect>());
-  const now = useRef<Omit<Drawing, 'paint'>>({
+  const now = useRef<Omit<Drawing, 'paint'> & { joins: boolean }>({
     ...drawing,
     scene,
     cards: new Set(),
     names: names.current,
     carried: null,
+    joins,
   });
   const step = useRef(view.step);
   /** What the hand has hold of, and where the pointer is: everything else follows at each frame. */
@@ -98,6 +102,7 @@ export function MapStage({
       cards: new Set(view.cards),
       names: names.current,
       carried: now.current.carried,
+      joins,
     };
     step.current = view.step;
     if (layer.current) layer.current.style.transform = layerAt(camera.now, view.step);
@@ -127,7 +132,7 @@ export function MapStage({
     };
     const draw = (cam: Camera, moving: boolean) => {
       now.current.carried = drag.current
-        ? carriedBy(drag.current, now.current.scene, cam, layer.current, step.current)
+        ? carriedBy(drag.current, now.current, cam, layer.current, step.current)
         : null;
       if (drag.current) {
         // At the window's edge the map comes along, once the hand has come from elsewhere.
@@ -211,11 +216,10 @@ export function MapStage({
     const head = HEAD_PX / view.step;
     return view.level === 'near' && grip.y > head ? null : { what: 'node', key: node.key, grip };
   };
-  /** What the press has under it, until it wanders. */
+  /** What the last press had under it: until the next one that is what the hand moves, or nothing. */
   const taken = useRef<Held | null>(null);
   const letGo = (lands: boolean) => {
     const d = drag.current;
-    taken.current = null;
     if (!d) return;
     drag.current = null;
     now.current.carried = null;
@@ -282,6 +286,7 @@ export function MapStage({
     const at = typeof place === 'object' ? { clientX: place.x, clientY: place.y } : null;
     const hit = at && hitAt(pointIn(el, at));
     if (!hit || !('node' in hit)) return;
+    letGo(false);
     // The finger is the menu's from here on: what it does before it lifts moves no map.
     fingers.current.clear();
     onMenu(hit.node, { x: at.clientX, y: at.clientY });
@@ -298,7 +303,8 @@ export function MapStage({
         lowered ? 'top-11' : 'top-0',
       )}
       onPointerDown={(event: PointerEvent<HTMLDivElement>) => {
-        if (event.button !== 0 || onTop(event)) return;
+        // Nor does a second hand take part while one holds something.
+        if (event.button !== 0 || onTop(event) || drag.current) return;
         menu.onPointerDown(event);
         const at = pointIn(event.currentTarget, event);
         if (event.shiftKey && event.pointerType === 'mouse') {
@@ -373,16 +379,14 @@ export function MapStage({
         const el = event.currentTarget;
         menu.onPointerUp();
         if (framed.current) endFrame(el, event.pointerId, pointIn(el, event));
-        letGo(true);
-        fingers.current.delete(event.pointerId);
+        if (fingers.current.delete(event.pointerId)) letGo(true);
         hold.current = null;
         delete event.currentTarget.dataset.dragging;
       }}
       onPointerCancel={(event) => {
         menu.onPointerCancel();
         if (framed.current) endFrame(event.currentTarget, event.pointerId);
-        letGo(false);
-        fingers.current.delete(event.pointerId);
+        if (fingers.current.delete(event.pointerId)) letGo(false);
         hold.current = null;
         delete event.currentTarget.dataset.dragging;
       }}
@@ -453,7 +457,7 @@ const wordsFor = (landing: Landing, scene: Scene, key: string): string | null =>
 /** What the hand carries, seen from where the camera is now; its card, if it has one, goes along. */
 function carriedBy(
   d: Drag,
-  scene: Scene,
+  { scene, joins }: { scene: Scene; joins: boolean },
   cam: Camera,
   layer: HTMLElement | null,
   step: number,
@@ -462,7 +466,7 @@ function carriedBy(
   const p = toMap(cam, d.at);
   const corner = { x: p.x - held.grip.x, y: p.y - held.grip.y };
   const from = (held.what === 'node' ? scene.node : scene.region).get(held.key)?.rect;
-  const landing = landingOf(scene.places, scene.region, held, p);
+  const landing = landingOf(scene.places, scene.region, held, p, joins);
   d.landing = landing;
   if (!from) return null;
   if (held.what === 'node') {

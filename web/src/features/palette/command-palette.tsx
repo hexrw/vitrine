@@ -92,6 +92,7 @@ import { useSidebar } from '@/components/ui/sidebar';
 import { useBoxActions } from '@/features/conversation/box-actions';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { usePauseAll } from '@/features/long/use-pause';
+import { askTidy } from '@/features/map/tidy-ask';
 import { isPairedDevice } from '@/features/remote/caller';
 import { useSpeak } from '@/features/voice/voice-boxes';
 import { useMarks } from '@/hooks/use-marks';
@@ -716,8 +717,8 @@ export default function CommandPalette({
       icon: Network,
       hint: null,
       run: then(() => {
+        askTidy();
         void navigate({ to: '/map' });
-        void import('@/features/map/use-arrange').then((m) => m.tidyUp(queryClient));
       }),
     },
     {

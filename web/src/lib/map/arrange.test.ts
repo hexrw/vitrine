@@ -56,6 +56,11 @@ describe('a session let go', () => {
     });
     const inDocs = nodeRect(docs, { col: 1, row: 0 });
     expect(why(drop('s:a', inDocs.x, inDocs.y))).toBe('other');
+    // Where teams are not arranged, as in the simple mode, a team is a region like another.
+    const held = { what: 'node' as const, key: 's:a', grip };
+    expect(why(landingOf(places, shown, held, { x: inTeam.x + 20, y: inTeam.y + 12 }, false))).toBe(
+      'other',
+    );
     // One of a linked computer is in no team of this one.
     expect(why(drop('c:far/1', inTeam.x, inTeam.y))).toBe('other');
     // And a region nobody sees is ground.

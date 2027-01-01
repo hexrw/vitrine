@@ -642,8 +642,21 @@ test('a session and a region go where they are put and stay there; tidied up, it
   // Escape gives up: nothing was moved.
   await page.keyboard.press('Escape');
   await expect(stage(page)).not.toHaveAttribute('data-arranging', /.*/);
+  // Nor does the map go along with the hand that still holds the button.
+  const still = await card.boundingBox();
+  await page.mouse.move(at.x + 140, at.y + 90, { steps: 4 });
+  expect(await card.boundingBox()).toEqual(still);
   await page.mouse.up();
   await expect(chosen(page)).toHaveAttribute('data-map-card', node.key);
+  expect(await placesNow(page)).toEqual(before);
+  // A right click meanwhile opens the menu and lets go of it, where it was.
+  await drag(page, at, await on(half(there)));
+  await page.mouse.click(at.x, at.y, { button: 'right' });
+  await expect(page.getByRole('menu')).toBeVisible();
+  await expect(stage(page)).not.toHaveAttribute('data-arranging', /.*/);
+  await page.mouse.up();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0);
   expect(await placesNow(page)).toEqual(before);
   await drag(page, at, await on(half(there)));
   await page.mouse.up();
@@ -682,6 +695,16 @@ test('a session and a region go where they are put and stay there; tidied up, it
   expect((await placesNow(page)).regions.some((r) => r.by)).toBe(false);
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect.poll(() => placesNow(page)).toEqual(arranged);
+
+  // From the palette the map shows the whole of it too, and the address keeps where one looks.
+  await page.goto(`/map?at=${middle.x},${middle.y},${zoom}`);
+  await expect(card).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+k');
+  await page.getByRole('combobox').fill('Tidy up');
+  await page.getByRole('option', { name: /^Tidy up/ }).click();
+  await expect(page.getByText('The map is tidied up').first()).toBeVisible();
+  await expect.poll(() => zoomOf(page)).not.toBe(zoom);
+  await expect(page).toHaveURL(new RegExp(`[?&]at=(?!.*${zoom}$)`));
   for (const id of ids) {
     await page.request.delete(`/api/hosted-sessions/${id}`, { headers });
   }
@@ -783,6 +806,8 @@ test.describe('on a phone', () => {
     await sheet(page).getByRole('button', { name: 'Close' }).tap();
     await expect(sheet(page)).toHaveCount(0);
     await expect(stage(page)).toBeVisible();
+    // A reader goes on where it was.
+    await expect(page.locator(`[data-map-node="s:${idle?.id}"]`)).toBeFocused();
   });
 
   test('what a session asks is answered from its sheet, read to its end first', async ({
@@ -793,10 +818,14 @@ test.describe('on a phone', () => {
     const asks = list.sessions.find(
       (s) => s.status === 'waiting' && map.places.nodes.some((n) => n.key === `s:${s.id}`),
     );
-    let request = question(asks?.claudeSessionId ?? '');
+    let request: ChatRequest | null = question(asks?.claudeSessionId ?? '');
     await page.route(/\/api\/chat\/requests$/, (route) =>
-      route.fulfill({ json: { requests: [request] } }),
+      route.fulfill({ json: { requests: request ? [request] : [] } }),
     );
+    await page.route(/\/chat\/requests\/asked$/, (route) => {
+      request = null;
+      return route.fulfill({ json: { outcome: 'answered', ended: null } });
+    });
     const at = await arrive(page, asks?.id);
     await page.touchscreen.tap(at.x, at.y);
     await expect(sheet(page).locator('textarea')).toHaveCount(0);
@@ -811,9 +840,22 @@ test.describe('on a phone', () => {
         box.scrollTop = box.scrollHeight;
       });
     await expect(allowed).toBeEnabled();
+    // Answered, its card is over at once, though the list still says that the session waits.
+    await allowed.tap();
+    await expect(allowed).toHaveCount(0);
+    await expect(sheet(page).getByRole('button', { name: 'Answer…' })).toBeVisible();
+    await expect(sheet(page)).not.toContainText('in its terminal');
+
+    // One that is accepted by itself says when.
+    const asked = question(asks?.claudeSessionId ?? '');
+    request = { ...asked, auto: { at: Date.now() + 90_000, rule: 'commands' } };
+    const auto = await arrive(page, asks?.id);
+    await page.touchscreen.tap(auto.x, auto.y);
+    await sheet(page).getByRole('button', { name: 'Answer…' }).tap();
+    await expect(sheet(page)).toContainText(/Accepted by itself in \d+ s/);
 
     // A plan that shows whole was read: nothing holds it back.
-    request = { ...request, kind: 'plan', tool: 'ExitPlanMode', target: null, plan: 'Two steps.' };
+    request = { ...asked, kind: 'plan', tool: 'ExitPlanMode', target: null, plan: 'Two steps.' };
     const again = await arrive(page, asks?.id);
     await page.touchscreen.tap(again.x, again.y);
     await sheet(page).getByRole('button', { name: 'Answer…' }).tap();

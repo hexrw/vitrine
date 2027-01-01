@@ -589,7 +589,7 @@ export const KEYS: Readonly<Partial<Record<ShortcutId, Belongs>>> = {
   goMaster: 'advanced',
   goCalendar: 'advanced',
   goRoutines: 'advanced',
-  goMap: 'advanced',
+  goMap: 'device',
   goImprovements: 'advanced',
   // Back to the board, which the simple mode has not.
   'session.back': 'advanced',
