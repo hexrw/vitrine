@@ -405,6 +405,7 @@ describe('a lesson for the whole project', () => {
     const { at } = teacher();
     for (const [path, body] of [
       [at, { act: 'share' }],
+      [at, { act: 'unshare' }],
       [`${sid}/long/undo`, { at: 1 }],
     ] as const) {
       const answer = await send(path, body, { to: asSession });

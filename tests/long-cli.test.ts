@@ -10,7 +10,7 @@ import { addLesson, againLesson } from '../src/core/long/lessons.ts';
 import { makeLong, memoryOf } from '../src/core/long/memory.ts';
 import { projectNamed } from '../src/core/projects.ts';
 import * as t from '../src/core/schema.ts';
-import { ensureSession } from '../src/core/store.ts';
+import { ensureSession, getSession } from '../src/core/store.ts';
 import { sharedRef } from '../src/shared/long.ts';
 import { child, forRuns, makeCli } from './run-cli.ts';
 
@@ -286,6 +286,11 @@ describe('a lesson for the whole project', () => {
       ]);
       expect((await said(owner('lesson', 'share', ref, '--session', SID)))[0]).toBe(0);
 
+      expect(await said(inside('lesson', 'unshare', ref))).toEqual([
+        2,
+        expect.stringContaining('only the owner changes'),
+      ]);
+
       const name = sharedRef(row.id);
       expect((await said(peer('lesson', 'list')))[1]).toContain(`- ${name} ×2 Warm the cache`);
       expect((await said(peer('lesson', 'again', name)))[0]).toBe(2);
@@ -300,6 +305,48 @@ describe('a lesson for the whole project', () => {
       expect((await said(owner('lesson', 'unshare', ref, '--session', SID)))[0]).toBe(0);
       expect((await said(peer('lesson', 'list')))[1]).not.toContain(name);
     },
-    forRuns(12),
+    forRuns(13),
+  );
+});
+
+describe('the hook before Claude Code compacts by itself', () => {
+  const before = (sessionId: string, more: Record<string, unknown> = {}) =>
+    cli.run(['hook', 'pre-compact'], {
+      cwd: work,
+      stdin: JSON.stringify({ session_id: sessionId, trigger: 'auto', cwd: work, ...more }),
+    });
+  const SHORT = 'a1b2c3d4-0000-4000-8000-0000000000c3';
+  const UNKNOWN = 'a1b2c3d4-0000-4000-8000-0000000000c4';
+
+  test(
+    'says nothing and ends well for a session that is not long-living, and writes nothing of it',
+    async () => {
+      const db = open();
+      ensureSession(db, SHORT, { cwd: work });
+      for (const id of [SHORT, UNKNOWN])
+        expect(await before(id)).toMatchObject({ code: 0, out: '', err: '' });
+      // What it cannot read stops no compaction either.
+      expect(await cli.run(['hook', 'pre-compact'], { stdin: '{not json' })).toMatchObject({
+        code: 0,
+        out: '',
+      });
+      expect([memoryOf(db, SHORT), getSession(db, UNKNOWN)]).toEqual([null, null]);
+    },
+    forRuns(3),
+  );
+
+  test(
+    'for a long-living one plain words, not before a /compact somebody asked for',
+    async () => {
+      await owner('session', 'mode', 'long', SID, '--purpose', 'Keep the shop up');
+      const { code, out } = await before(SID);
+      expect([code, out.split('\n')[0]]).toEqual([
+        0,
+        'This is a long-living session. Keep in the summary, beside what you would keep anyway:',
+      ]);
+      expect(out).toContain('Keep the shop up');
+      expect(await before(SID, { trigger: 'manual' })).toMatchObject({ code: 0, out: '' });
+    },
+    forRuns(3),
   );
 });

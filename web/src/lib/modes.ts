@@ -273,6 +273,8 @@ export const MENUS: {
     keep: 'both',
     drop: 'both',
     suggest: 'both',
+    share: 'both',
+    unshare: 'both',
     versions: 'both',
   },
   // A step a long-living session has left, on its page: in both modes, as its memory is.
