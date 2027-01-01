@@ -127,6 +127,10 @@ function renderer(): Promise<typeof import('@resvg/resvg-wasm')> {
     await resvg.initWasm(await Bun.file(wasm).arrayBuffer());
     return resvg;
   })();
+  // One that failed is tried again with the next picture.
+  ready.catch(() => {
+    ready = null;
+  });
   return ready;
 }
 
