@@ -15,6 +15,7 @@ Vitrine runs each session in its own terminal, which keeps running when you clos
 3. In the line under it, choose where and how it starts; each button says what applies now:
    - **Project**: a project, or **Another folder…** for any folder (`~/Work/shop`; its path typed right into the list works too), or **From GitHub…** to clone a repository first. In the desktop app, **Choose…** beside another folder's path picks it in the system's own dialog.
    - **Where**: the project's folder, one of its worktrees, or a new one.
+   - **Session type**: **Short-living** for one piece of work, or [**Long-living**](long-living-sessions.md) for days or weeks.
    - **Model**, and beside it the permissions: Claude Code’s own defaults, or yours from Settings, until you change them.
    - **Ticket**: type a key or words to find one in the project's ticket sources ([Tickets and connections](../projects/tickets-and-connections.md)).
 4. The project's latest first prompts, when it has some, stand under the line: press one to use it. **Start options**, closed, hold the **Title** (the folder's name, or the ticket's key and title, until you change it) and the rest.

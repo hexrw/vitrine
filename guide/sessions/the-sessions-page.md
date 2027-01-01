@@ -19,7 +19,7 @@ Before your first session, the page says how to begin: **New session**, and `vit
 ## The list
 
 - **Needs you** is its first group: the sessions that ask you something now, the longest wait on top, and beside its name how many ("3 asking now"; To do's count holds more, such as open items and work to check). The rest is grouped by project. In Advanced mode, **View** over the list groups by **Project**, by state, by ticket or not at all, and orders by **Asking first**, **Latest activity**, **Cache: soonest to expire**, **Name**, **Created** or **By hand** (drag the rows).
-- **Filter sessions** narrows by title, folder, ticket or project; it opens from its icon or with /. **View** beside it shows **All**, **Running**, **Asking now** or **Archived**, and its **Filters** pick projects and states. What is on stands under them, each with its way off, and **Clear filters** resets them.
+- **Filter sessions** narrows by title, folder, ticket or project; it opens from its icon or with /. **View** beside it shows **All**, **Running**, **Asking now** or **Archived**, and its **Filters** pick projects, states and the **Long-living** ones. What is on stands under them, each with its way off, and **Clear filters** resets them.
 - **Archived** in **View** lists the archived ones ([Archive and bring back](archive-and-bring-back.md)).
 - In Advanced mode you can make your own groups within a project: **Move to group** in a row's menu, then **New group…**.
 

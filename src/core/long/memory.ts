@@ -476,7 +476,7 @@ export function statesOf(db: Db, memoryId: string, limit = STATES_SHOWN): StateR
     .all();
 }
 
-/** Keeps a handoff of a long-living session in the store, beside its file; nothing for a normal one. */
+/** Keeps a handoff of a long-living session in the store, beside its file; nothing for a short-living one. */
 export function keepState(
   db: Db,
   sessionId: string,

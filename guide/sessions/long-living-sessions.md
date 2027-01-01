@@ -1,9 +1,9 @@
 ---
 title: Long-living sessions
-summary: Give a session work for days or weeks. It keeps what it is for and what it learned, goes on by itself while something is left to do, and looks back on its work.
+summary: A session is short-living or long-living. Give a long-living one work for days or weeks. It keeps what it is for and what it learned, goes on by itself while something is left to do, and looks back on its work.
 section: Sessions
 order: 285
-keywords: [long-living, long living, memory, charter, playbook, lessons, state, days, weeks, long session, remembers, forgets, compaction, purpose, bounds, back to normal, next, steps, queue, goes on by itself, keep going, overnight, unattended, nudge, budget, pause, stopped, guard, quiet hours, look back, improve, getting better, score, digest, daily summary, undo a lesson, helped]
+keywords: [long-living, long living, short-living, short living, session type, type of session, gold border, gold edge, memory, charter, playbook, lessons, state, days, weeks, long session, remembers, forgets, compaction, purpose, bounds, make short-living, back to normal, normal session, next, steps, queue, goes on by itself, keep going, overnight, unattended, nudge, budget, pause, stopped, guard, quiet hours, look back, improve, getting better, score, digest, daily summary, undo a lesson, helped]
 since: 2026-12
 ---
 
@@ -11,13 +11,24 @@ A long-living session keeps a memory of its own beside its conversation. When it
 
 While it has something left to do, it also goes on by itself when you are not there, within a budget. It looks back on its work when something went wrong, and Vitrine counts whether it gets better.
 
+## The two types
+
+| Type | What it is for |
+|---|---|
+| **Short-living** | One piece of work: it stops when its turn ends and waits for you. Every session is this unless you say otherwise |
+| **Long-living** | Days or weeks: it keeps a memory of its own and goes on by itself while it has steps left |
+
+Only you make a session long-living, at the Mac that runs it. A session cannot do it to itself or to another one. A phone can make one short-living again.
+
 ## Make a session long-living
 
-- A new one: in **New session** open **Start options** and switch on **Long-living**. **What is it for?** starts with your first prompt; write it as the job it keeps doing.
-- One that runs: open its menu, choose **On its own**, **Make long-living…** and say what it is for. The memory reaches it with your next prompt.
-- Every new session: Settings, **Sessions**, **New sessions are long-living**.
+- A new one: in **New session** set **Session type** to **Long-living**. **What is it for?** starts with your first prompt; write it as the job it keeps doing.
+- One that runs: at the top of its page press its type and choose **Long-living**, or open its menu and choose **Make long-living…** (in the list's menu under **On its own**). Say what it is for; the memory reaches it with your next prompt.
+- Every new session: Settings, **Sessions**, **Type of new sessions**.
 
-A small loop after its title in the Sessions list marks it. This is done on the Mac that runs the session; a phone can only make one normal again.
+## See which are long-living
+
+A long-living session has a gold edge round its card, in the Sessions list, the switcher and the palette, on Everything and on the page with no session open, and a small loop beside its title that says **Long-living**. Nothing else is gold. To list them alone, open **View** over the Sessions list and tick **Long-living** under **Session type**; in a terminal, `vitrine session list --long` (or `--short` for the others).
 
 ## What it keeps
 
@@ -93,8 +104,8 @@ A session can propose words you typed, a purpose or bounds for its charter. The 
 
 Open a lesson's menu to **Edit** it, **Pin** it so that it always comes back first, **Drop** it, or see its **Versions**. A lesson you edit or write yourself is pinned. One you dropped does not come back by itself: the button under the list shows the dropped ones, and **Keep** in the lesson's menu brings one back.
 
-## Back to normal
+## Make it short-living again
 
-Choose **Back to normal** in the session's menu (in the list's, under **On its own**). Everything stays on its page and nothing of it comes back to the session, until you make it long-living again.
+Press its type at the top of its page and choose **Short-living**, or choose **Make short-living** in its menu. Everything stays on its page and nothing of it comes back to the session, until you make it long-living again.
 
-A branch of a long-living session is a normal session. A session in your own terminal, which Vitrine does not run, can be long-living too: use `vitrine session mode long <id>` ([Session commands](../commands/session-commands.md)).
+A branch of a long-living session is short-living. A session in your own terminal, which Vitrine does not run, can be long-living too: use `vitrine session mode long <id>` ([Session commands](../commands/session-commands.md)).

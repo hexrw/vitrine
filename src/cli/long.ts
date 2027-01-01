@@ -79,7 +79,7 @@ function refusing<T>(fn: () => T): T {
   }
 }
 
-/** This session's memory; ends the command when it has none, or (`on`) while it is a normal one. */
+/** This session's memory; ends the command when it has none, or (`on`) while it is short-living. */
 function mine(db: Db, sid: string, { on = false } = {}): MemoryRow {
   const memory = memoryOf(db, sid);
   if (!memory || (on && !isLong(memory))) {
@@ -667,7 +667,7 @@ export function longWanted(input: Pick<Input, 'flag' | 'str'>, byDefault: boolea
     );
   if (input.str('purpose') !== undefined && !on && !byDefault)
     die('--purpose is for a long-living session: add --long');
-  // A session that another one starts is a normal one, whatever the owner's default is.
+  // A session that another one starts is short-living, whatever the owner's default is.
   return on || (byDefault && !off && !insideSession());
 }
 
