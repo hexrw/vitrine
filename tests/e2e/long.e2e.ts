@@ -172,6 +172,26 @@ test('a session is made long-living, its proposals kept, its lesson edited, and 
       expect(stdout).toContain('the owner took your lesson l2 back');
     });
 
+    await test.step('a lesson it proposes for the project is shared, and no longer', async () => {
+      await run([
+        ...['lesson', 'add', 'Warm the cache before a load test'],
+        ...['--happened', 'the first numbers were all wrong', '--proof', 'v1'],
+      ]);
+      await run(['lesson', 'again', 'l3', '--proof', 'v1']);
+      await run(['lesson', 'propose', 'l3', '--why', 'Every session here tests under load.']);
+      const lesson = memory(page).locator('[data-long-lesson="l3"]');
+      const asked = lesson.locator('[data-long-share]');
+      await expect(asked).toContainText('Every session here tests under load.');
+      await asked.getByRole('button', { name: 'Share: l3', exact: true }).click();
+      await expect(asked).toHaveCount(0);
+      await expect(lesson).toContainText('shared with the project');
+      await lesson.getByRole('button', { name: /l3/ }).click();
+      await page.getByRole('menuitem', { name: 'Stop sharing' }).click();
+      await expect(lesson).not.toContainText('shared with the project');
+      // Turned down once, the session may not ask again.
+      await expect(run(['lesson', 'propose', 'l3'])).rejects.toThrow();
+    });
+
     await test.step('Getting better? has its eight numbers, and says when it is too little to tell', async () => {
       const score = page.locator('[data-long-score]');
       await expect(score.locator('[data-long-direction]')).toContainText('Too little to tell');
