@@ -2,7 +2,12 @@
 // the test, shown by the server when no page may and by the page when it may, once. The browser's
 // own are a stand-in that keeps what it was given; the server's are lines in a file.
 import { expect, type Page, test } from '@playwright/test';
-import type { SettingsResponse } from '../../src/shared/types.ts';
+import type {
+  HostedSessionResponse,
+  ProjectsResponse,
+  SettingsResponse,
+} from '../../src/shared/types.ts';
+import { hostedHeaders } from './hosted.ts';
 import { resetState } from './reset.ts';
 
 test.beforeAll(resetState);
@@ -24,6 +29,7 @@ async function mayNotify(page: Page) {
       onclick: (() => void) | null = null;
       constructor(title: string, options: object) {
         shown.push({ title, ...options });
+        Object.assign(window, { pressHere: () => this.onclick?.() });
       }
       close() {}
     }
@@ -70,10 +76,7 @@ test('a test is shown by the server when no page may', async ({ page }) => {
   await expect(group(page).getByText('Shown by Vitrine’s server.')).toBeVisible();
 });
 
-test('a test is shown by the page that may, once, with the session’s picture', async ({
-  page,
-  context,
-}) => {
+test('a test is shown by the page that may, once', async ({ page, context }) => {
   await mayNotify(page);
   // The tabs of a browser share one stream, which the first of them opens.
   const stream = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/events');
@@ -93,6 +96,42 @@ test('a test is shown by the page that may, once, with the session’s picture',
   expect(shown?.tag).toMatch(/^vitrine-.+:test$/);
   const picture = await page.request.get(shown?.icon ?? '');
   expect([picture.status(), picture.headers()['content-type']]).toEqual([200, 'image/png']);
+});
+
+test('one about a session has its title and picture, and a click opens the session', async ({
+  page,
+}) => {
+  await mayNotify(page);
+  const stream = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/events');
+  await openAble(page, '/settings?group=notifications');
+  await stream;
+  const headers = await hostedHeaders(page);
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const title = 'Sort the returns';
+  const made = await page.request.post('/api/hosted-sessions', {
+    headers,
+    data: { cwd: projects.find((p) => p.name === 'shop')?.roots[0]?.path, title },
+  });
+  expect(made.status()).toBe(201);
+  const { session } = (await made.json()) as HostedSessionResponse;
+  try {
+    // Until its Claude session is known, which the picture is asked for by.
+    await expect
+      .poll(async () => {
+        await send(page);
+        await expect(group(page).getByText('Shown by a page')).toBeVisible();
+        return (await shownIn(page)).at(-1)?.title;
+      })
+      .toBe(title);
+    const shown = (await shownIn(page)).at(-1);
+    expect(shown?.icon).toMatch(/^\/api\/sessions\/[^/]+\/icon\.png\?size=256$/);
+    const picture = await page.request.get(shown?.icon ?? '');
+    expect([picture.status(), picture.headers()['content-type']]).toEqual([200, 'image/png']);
+    await page.evaluate(() => (window as unknown as { pressHere: () => void }).pressHere());
+    await expect(page).toHaveURL(new RegExp(`/sessions/${session.id}$`));
+  } finally {
+    await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
+  }
 });
 
 test('on a phone the kinds and the test fit the screen', async ({ page }) => {
