@@ -2,7 +2,7 @@
 // small "i" beside it, which a phone's finger and the Tab key reach. For a control whose name alone
 // leaves open what it does not do or what it costs.
 import { Info } from 'lucide-react';
-import { type ReactNode, useId, useState } from 'react';
+import { type ReactNode, useId, useRef, useState } from 'react';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { EXPLAIN } from '@/lib/glossary-menus';
 
@@ -20,16 +20,33 @@ export function Explain({
   children?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  const box = useRef<HTMLSpanElement>(null);
   const id = useId();
+  // Never over the control's own open list.
+  const change = (next: boolean) =>
+    setOpen(next && !box.current?.querySelector('[aria-expanded="true"]'));
   return (
-    <Tooltip open={open} onOpenChange={setOpen}>
+    <Tooltip open={open} onOpenChange={change}>
       <TooltipTrigger asChild>
-        <span className="inline-flex max-w-full items-center gap-1.5" data-explain="">
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: it only hears the focus of what is in it */}
+        <span
+          ref={box}
+          // Only the "i" opens it by focus: a list that closes gives the focus back to its control,
+          // and the words would then stay over the page after a choice, or after a finger's tap.
+          onFocus={(event) => {
+            if (!(event.target as Element).closest('[data-explain-about]')) event.preventDefault();
+          }}
+          className="inline-flex max-w-full items-center gap-1.5"
+          data-explain=""
+        >
           {children}
           <button
             type="button"
+            data-explain-about=""
             aria-label={EXPLAIN.about(name)}
             aria-describedby={id}
+            // Pointed at, it opens at once, also right after the control's list was used.
+            onPointerEnter={(event) => event.pointerType !== 'touch' && setOpen(true)}
             // The trigger around it closes the tooltip on a press: this one opens it.
             onClick={(event) => {
               event.stopPropagation();

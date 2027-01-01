@@ -1102,6 +1102,9 @@ test('keep this Mac awake: its explanation, its conditions, when it ends and the
     'While sessions work or remote access is on',
     'While remote access is on',
   ]);
+  // The explanation never stands over the open list, nor over the page once one is chosen.
+  const tip = page.getByRole('tooltip');
+  await expect(tip).toHaveCount(0);
   const saved = page.waitForResponse(
     (r) => r.url().endsWith('/api/settings') && r.request().method() === 'PATCH' && r.ok(),
   );
@@ -1113,11 +1116,12 @@ test('keep this Mac awake: its explanation, its conditions, when it ends and the
     ((await (await page.request.get('/api/settings/keep-awake')).json()) as KeepAwakeResponse)
       .keepAwake;
   expect(await read()).toMatchObject({ choice: 'always', holding: true, why: 'always' });
+  await expect(chooser).toBeFocused();
+  await expect(tip).toHaveCount(0);
 
   // The "i" says what it does, does not and costs, and what it does now; Escape closes it.
   const about = main.getByRole('button', { name: 'About Keep this Mac awake', exact: true });
   await about.click();
-  const tip = page.getByRole('tooltip');
   await expect(tip).toContainText('the Mac does not go to sleep by itself');
   await expect(tip).toContainText('closed lid');
   await expect(tip).toContainText('Awake: always.');
