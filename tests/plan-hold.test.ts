@@ -8,7 +8,13 @@ import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Db, open } from '../src/core/db.ts';
-import { createHosted, getHosted, type HostedRow, toHosted } from '../src/core/hosted.ts';
+import {
+  createHosted,
+  getHosted,
+  type HostedRow,
+  toHosted,
+  updateHosted,
+} from '../src/core/hosted.ts';
 import { LIMIT_NOTE } from '../src/core/limit-stop.ts';
 import { limitSwitches, limitWakeId, setLimitSwitch } from '../src/core/limit-wake.ts';
 import { writeLoad } from '../src/core/load-file.ts';
@@ -72,7 +78,9 @@ class FakeDaemon implements SchedulerDaemon {
   async stop(): Promise<unknown> {
     return {};
   }
+  reads = 0;
   async read() {
+    this.reads++;
     return { draft: null };
   }
   async send(): Promise<unknown> {
@@ -447,6 +455,20 @@ describe('after a plan limit', () => {
     expect(daemon.typed[0]?.text).toBe(
       `[Vitrine wake-up ${w?.id} · made by Vitrine, a plan limit stopped this session at 12:00 · due 15:01] ${LIMIT_NOTE}`,
     );
+  });
+
+  test('through the Agent SDK: read from the same transcript, told once after the reset, no screen asked for', async () => {
+    const row = updateHosted(db, hosted().id, { backing: 'chat' }) as HostedRow;
+    setLimitSwitch(db, row.id, true);
+    limited(row, T0 + TICK, RESET, 'e-sdk');
+    await tick(T0 + MINUTE);
+    expect(told).toEqual(['e-sdk']);
+    expect(openWakes(db, null)).toMatchObject([{ targetId: row.id, nextAt: RESET + MINUTE }]);
+    await tick(RESET + MINUTE);
+    await tick();
+    expect(daemon.typed).toHaveLength(1);
+    expect(daemon.typed[0]?.text).toEndWith(LIMIT_NOTE);
+    expect(daemon.reads).toBe(0);
   });
 
   test('the setting covers every session, and a session’s own switch wins over it', async () => {
