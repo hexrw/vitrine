@@ -94,7 +94,7 @@ The number of sessions that need you, in the bar, goes to the next one at each p
 
 Tap **More**, then **Map**. It opens on the team or project that needs you, or else on the one that did something last. Move it with one finger, zoom with two; **Fit** shows everything.
 
-- Tap a session: a sheet shows its chat or its terminal as it goes on, with the message box, **Open** and, when it asks you something, **Answer…**. Swipe the sheet down to close it, or press **…** for the session's menu.
+- Tap a session: a sheet shows its chat or its terminal as it goes on, with the message box, **Open** and, when it asks you something, **Answer…**. Swipe the sheet down to close it, or press the three dots at its top for the session's menu.
 - While everything shows, the tiles are too small for a finger: a tap goes to that team or project first.
 - Hold a session for a moment to open its menu.
 
