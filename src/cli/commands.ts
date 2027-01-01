@@ -64,7 +64,7 @@ export const ORDER = [
   'system open-url', 'system open-folder', 'system show-file', 'system run', 'system propose', 'system list', 'system log', 'system cancel',
   'master status', 'master on', 'master off', 'master tell', 'master ask', 'master answer',
   'session list', 'session new', 'session attach', 'session prompt', 'session keys',
-  'session wait', 'session read', 'session stop', 'session sleep', 'session archive', 'session unarchive', 'session switch', 'session branch', 'session move', 'session ask', 'session wake', 'session rename', 'session rm',
+  'session wait', 'session read', 'session review', 'session stop', 'session sleep', 'session archive', 'session unarchive', 'session switch', 'session branch', 'session move', 'session ask', 'session wake', 'session rename', 'session rm',
   'session mode', 'session memory', 'charter', 'lesson', 'next', 'team',
   'session import-herdr', 'session daemon', 'daemon status', 'daemon restart',
 ];
