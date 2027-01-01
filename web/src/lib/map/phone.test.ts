@@ -35,7 +35,7 @@ const scene = (nodes: MapNode[], regions = [A, B, WIDE]): Scene =>
     nodes,
     region: new Map(regions.map((r) => [r.key, { rect: regionRect(r) } as MapRegion])),
     bounds: boundsOf(regions.map(regionRect)),
-  }) as Scene;
+  }) as unknown as Scene;
 
 describe('where the map opens on a phone', () => {
   test('on the region that waits longest, at the width of the window', () => {
