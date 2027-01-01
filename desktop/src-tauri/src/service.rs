@@ -88,6 +88,12 @@ pub enum Word<'a> {
         allow: bool,
         whole: &'a str,
     },
+    /// The button pressed on a notification the server made, and what was typed in it.
+    Presses {
+        id: &'a str,
+        action: &'a str,
+        text: Option<&'a str>,
+    },
     /// What came of a piece of work it took: `done`, `failed` or `not-here`, why, and what a saved
     /// action answered.
     Did {
@@ -105,6 +111,7 @@ impl Word<'_> {
         match self {
             Word::Notifies(_) | Word::Leaves => "/api/desktop/lease".into(),
             Word::Answers { .. } => "/api/desktop/answer".into(),
+            Word::Presses { id, .. } => format!("/api/desktop/notices/{id}/press"),
             Word::Did { id, .. } => format!("/api/desktop/work/{id}/outcome"),
             Word::Runs { id } => format!("/api/desktop/actions/{id}/run"),
         }
@@ -112,7 +119,13 @@ impl Word<'_> {
 
     fn body(&self) -> String {
         match self {
-            Word::Notifies(notifying) => serde_json::json!({ "notifying": notifying }),
+            // `notices`: this app shows those the server makes.
+            Word::Notifies(notifying) => {
+                serde_json::json!({ "notifying": notifying, "notices": true })
+            }
+            Word::Presses { action, text, .. } => {
+                serde_json::json!({ "action": action, "text": text })
+            }
             Word::Leaves => serde_json::json!({ "notifying": false, "closing": true }),
             Word::Runs { .. } => serde_json::json!({}),
             Word::Did {
@@ -149,6 +162,22 @@ pub fn tell(address: &Url, data: Option<&Path>, word: Word, limit: Duration) -> 
     let said = send(address, limit, |host| word.request(host, data));
     let code = said.ok().and_then(|said| parse(&said)).map(|it| it.code);
     code.is_some_and(|code| (200..300).contains(&code))
+}
+
+/// A session's picture for its notification; None when the server has none. It is shown and nothing
+/// else, so it needs no proof.
+pub fn picture(address: &Url, path: &str) -> Option<Vec<u8>> {
+    let plain = |b: u8| b.is_ascii_alphanumeric() || b"/_.-?=%".contains(&b);
+    if !path.starts_with("/api/sessions/") || !path.bytes().all(plain) {
+        return None;
+    }
+    let said = send(address, LIMIT, |host| {
+        format!(
+            "GET {path} HTTP/1.1\r\nHost: {host}\r\nAccept: image/png\r\nConnection: close\r\n\r\n"
+        )
+    });
+    let (code, _, body) = read(&said.ok()?)?;
+    (code == 200 && body.starts_with(b"\x89PNG\r\n")).then_some(body)
 }
 
 /// What an answer says for the menu bar item.
@@ -639,12 +668,21 @@ mod tests {
             Word::Leaves,
             answers(true),
             answers(false),
+            Word::Presses {
+                id: "ask:s1:1",
+                action: "reply",
+                text: Some("Red."),
+            },
             did,
             Word::Runs { id: "a1" },
         ];
         for word in words {
             let (path, body) = match word {
-                Word::Notifies(_) => ("/api/desktop/lease", r#"{"notifying":true}"#),
+                Word::Notifies(_) => ("/api/desktop/lease", r#"{"notices":true,"notifying":true}"#),
+                Word::Presses { .. } => (
+                    "/api/desktop/notices/ask:s1:1/press",
+                    r#"{"action":"reply","text":"Red."}"#,
+                ),
                 Word::Leaves => (
                     "/api/desktop/lease",
                     r#"{"closing":true,"notifying":false}"#,

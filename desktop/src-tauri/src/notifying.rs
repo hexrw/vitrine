@@ -2,6 +2,7 @@
 //! the server told that this app does it, so that the session daemon does not; a press answers or
 //! opens a page; and the main window's page may read how the system stands to them and have it ask
 //! the person (docs/desktop.md, "Notifications").
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -123,7 +124,7 @@ pub fn start(app: &AppHandle) -> tauri::Result<()> {
         })
     } else {
         let hand = app.clone();
-        let pressed: Pressed = Box::new(move |key, press| pressed(&hand, key, press));
+        let pressed: Pressed = Box::new(move |key, press, text| pressed(&hand, key, press, text));
         match System::new(pressed) {
             Some(system) => Box::new(system),
             None => Box::new(Nobody),
@@ -186,9 +187,22 @@ pub fn step(app: &AppHandle, seen: &Seen) {
     for key in &look.withdraw {
         state.sender().withdraw(key);
     }
-    for notice in &look.show {
-        state.sender().show(notice);
+    for mut notice in look.show {
+        notice.file = picture(&desk, &notice);
+        state.sender().show(&notice);
     }
+}
+
+/// The notice's picture as a file, which is how the system takes one. One file for each group, so
+/// that they do not pile up; None when there is none: the notice is then shown without.
+fn picture(desk: &Desk, notice: &Notice) -> Option<PathBuf> {
+    let png = service::picture(&desk.address, notice.picture.as_deref()?)?;
+    let group = notice.group.as_deref().unwrap_or_default();
+    let plain = |c: char| if c.is_ascii_alphanumeric() { c } else { '-' };
+    let name: String = group.chars().map(plain).take(80).collect();
+    let file = std::env::temp_dir().join(format!("vitrine-notice-{name}.png"));
+    std::fs::write(&file, png).ok()?;
+    Some(file)
 }
 
 /// The path of the page the person looks at in the main window; None when another program, or the
@@ -203,7 +217,7 @@ fn in_front(app: &AppHandle) -> Option<String> {
 
 /// A press on a notice. It comes from the system, on a thread of its own or on the main one, which
 /// an answer must not hold up.
-pub fn pressed(app: &AppHandle, key: String, press: Press) {
+pub fn pressed(app: &AppHandle, key: String, press: Press, text: Option<String>) {
     let app = app.clone();
     std::thread::spawn(move || {
         let desk = app.state::<Desk>();
@@ -228,6 +242,15 @@ pub fn pressed(app: &AppHandle, key: String, press: Press) {
                 desk.say(format_args!("answer taken {taken}"));
                 desk.look_now();
                 // Something else is asked now, or nothing: the page shows what.
+                (!taken).then_some(page)
+            }
+            Does::Act { id, action, page } => {
+                let text = text.as_deref();
+                let word = Word::Presses { id, action, text };
+                let taken =
+                    service::tell(&desk.address, desk.data.as_deref(), word, service::LIMIT);
+                desk.say(format_args!("answer taken {taken}"));
+                desk.look_now();
                 (!taken).then_some(page)
             }
         };

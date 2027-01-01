@@ -95,7 +95,7 @@ fn heard(signal: &zbus::Message, shown: &Shown, pressed: &Pressed) {
     };
     let key = shown.lock().unwrap().remove(&number);
     if let Some(key) = key {
-        pressed(key, press);
+        pressed(key, press, None);
     }
 }
 
@@ -142,7 +142,13 @@ impl Sender for Desktop {
         if can("body-markup") {
             body = plain(&body);
         }
-        let hints = HashMap::from([("desktop-entry", Value::from(ENTRY))]);
+        let mut hints = HashMap::from([("desktop-entry", Value::from(ENTRY))]);
+        if let Some(file) = &notice.file {
+            hints.insert(
+                "image-path",
+                Value::from(format!("file://{}", file.display())),
+            );
+        }
         let says = (
             "Vitrine",
             0u32,
@@ -257,7 +263,7 @@ mod tests {
         });
         let bus = connection::Builder::async_io_unix_stream(ours).p2p();
         let bus = bus.method_timeout(ANSWERS).build().unwrap();
-        let tell = Box::new(move |key, how| press.send((key, how)).unwrap());
+        let tell = Box::new(move |key, how, _| press.send((key, how)).unwrap());
         Pair {
             desktop: Desktop::on(bus, tell).unwrap(),
             fake: fake.join().unwrap(),
@@ -274,6 +280,7 @@ mod tests {
             project: Some("Shop".into()),
             body: "Bash: a && b <i>".into(),
             answers,
+            ..Notice::default()
         }
     }
 
