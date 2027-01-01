@@ -262,10 +262,9 @@ test('a row’s menu: Done, Bring back, Keep awake, Shift+F10, the more button, 
     const inside = await under.boundingBox();
     expect(inside && inside.y >= 8 && inside.y + inside.height <= 900 - 8).toBe(true);
     expect(await under.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0);
-    await page.keyboard.press('ArrowLeft');
-    await expect(under).toBeHidden();
-    // How it goes on with nobody there is under another, On its own.
+    // How it goes on with nobody there is under another, On its own, which takes its place.
     await menu.getByRole('menuitem', { name: 'On its own' }).click();
+    await expect(under).toBeHidden();
     const own = page.getByRole('menu', { name: 'On its own' });
     await expect(own.getByRole('menuitem', { name: 'Make long-living…' })).toBeVisible();
     await expect(
