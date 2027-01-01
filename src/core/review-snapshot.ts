@@ -10,6 +10,7 @@
 import {
   accessSync,
   constants,
+  existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -29,11 +30,14 @@ export interface ReviewSnapshot {
   tree: string;
   /** The session's files in it then. */
   paths: string[];
-  /** Files too large to keep, or not readable. */
+  /** Files too large to keep, not readable, refused by git, or past as many new ones as are listed. */
   leftOut: number;
 }
 
 const FILE_MAX = 5 << 20;
+/** How often the files are given to git when it refuses one, and its exit then. */
+const TRIES = 40;
+const REFUSED = 128;
 const SCRATCH = '.now-';
 const SCRATCH_MS = 3_600_000;
 const SESSION_ID = /^[\w-][\w.-]{0,99}$/;
@@ -79,10 +83,19 @@ export async function withScratch<T>(fn: (objects: string) => Promise<T>): Promi
 const folders = (paths: readonly string[]) =>
   paths.map((p) => (/[":\n]/.test(p) ? JSON.stringify(p) : p)).join(':');
 
-/** The environment that lets a reading command find what Vitrine kept. */
+/** The environment that lets a reading command find what Vitrine kept; a restored store has none. */
 export const keptObjects = (...objects: string[]): Record<string, string> => ({
-  GIT_ALTERNATE_OBJECT_DIRECTORIES: folders(objects),
+  GIT_ALTERNATE_OBJECT_DIRECTORIES: folders(objects.filter((o) => existsSync(o))),
 });
+
+const onDisk = (path: string): boolean => {
+  try {
+    lstatSync(path);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 /** Whether the file can go in: there, readable and not too large. A missing one is a removal. */
 function fits(path: string): boolean {
@@ -125,21 +138,51 @@ export async function takeSnapshot(plan: Plan, objects: string): Promise<ReviewS
   try {
     const read = await run(['-c', 'core.splitIndex=false', 'read-tree', tip]);
     if (read.code !== 0) return null;
-    let leftOut = 0;
+    let leftOut = plan.unlisted;
+    const gone: string[] = [];
     const changed: string[] = [];
     for (const f of plan.uncommitted) {
       // A repository inside this one is listed as a folder, and its files are not this one's.
       if (f.path.endsWith('/')) continue;
-      if (!fits(join(at, f.path))) leftOut += 1;
-      else changed.push(f.path, ...(f.oldPath && f.status === 'renamed' ? [f.oldPath] : []));
+      if (f.oldPath && f.status === 'renamed') gone.push(f.oldPath);
+      if (f.status === 'deleted') gone.push(f.path);
+      else if (!fits(join(at, f.path))) leftOut += 1;
+      else changed.push(f.path);
     }
-    if (changed.length > 0) {
+    const names = (paths: readonly string[]) => paths.map((p) => `${p}\0`).join('');
+    // By name alone, before the rest: where a link took a folder's place, git refuses to look.
+    if (gone.length > 0) {
+      const removed = await run(['update-index', '-z', '--force-remove', '--stdin'], names(gone));
+      if (removed.code !== 0) return null;
+    }
+    // One file git refuses leaves that one out, and not all: it is found by halves.
+    let tries = TRIES;
+    const put = async (paths: readonly string[]): Promise<boolean> => {
+      if (paths.length === 0) return true;
+      if (tries-- <= 0) return false;
       const added = await run(
-        ['update-index', '-z', '--add', '--remove', '--replace', '--stdin'],
-        changed.map((p) => `${p}\0`).join(''),
+        [
+          '-c',
+          'core.safecrlf=false',
+          'update-index',
+          '-z',
+          '--add',
+          '--remove',
+          '--replace',
+          '--stdin',
+        ],
+        names(paths),
       );
-      if (added.code !== 0) return null;
-    }
+      if (added.code === 0) return true;
+      if (added.code !== REFUSED) return false;
+      if (paths.length === 1) {
+        leftOut += 1;
+        return true;
+      }
+      const half = paths.length >> 1;
+      return (await put(paths.slice(0, half))) && put(paths.slice(half));
+    };
+    if (!(await put(changed))) return null;
     const wrote = await run(['write-tree', '--missing-ok']);
     const tree = wrote.out.toString('utf8').trim();
     if (wrote.code !== 0 || !/^[0-9a-f]{40,64}$/.test(tree)) return null;
@@ -151,15 +194,26 @@ export async function takeSnapshot(plan: Plan, objects: string): Promise<ReviewS
 
 // ------------------------------------------------------------------- compared
 
-/** The session's files (then or now) that differ between two snapshots; null when git cannot say. */
+/**
+ * The session's files (then or now) that differ between two snapshots; null when git cannot say.
+ * `checkout`: the folder the second one was made from, when its files stand there.
+ */
 export async function filesSince(
   then: ReviewSnapshot,
   now: ReviewSnapshot,
   env: Record<string, string>,
+  checkout: string | null,
 ): Promise<DiffFile[] | null> {
   const files = await diffFiles(now.top, [then.tree, now.tree], env);
   const ours = new Set([...then.paths, ...now.paths]);
-  return files?.filter((f) => ours.has(f.path) || (f.oldPath && ours.has(f.oldPath))) ?? null;
+  return (
+    files?.filter(
+      (f) =>
+        (ours.has(f.path) || (f.oldPath && ours.has(f.oldPath))) &&
+        // One that was left out now is there still.
+        !(f.status === 'deleted' && checkout && onDisk(join(checkout, f.path))),
+    ) ?? null
+  );
 }
 
 /** git's ids of files in trees or commits (`<tree>:<path>`), in order; null for one that is not there. */
@@ -238,12 +292,16 @@ export interface Placed {
   blob: string | null;
 }
 
-/** For each comment, what became of its lines up to `tree`, and where they stand now. */
+/**
+ * For each comment, what became of its lines up to `tree`, and where they stand now. `checkout`: the
+ * folder that tree was made from, when its files stand there.
+ */
 export async function commentsSince(
   top: string,
   tree: string,
   comments: readonly Placed[],
   env: Record<string, string>,
+  checkout: string | null,
 ): Promise<{ since: ReviewSince; line: number | null }[]> {
   const now = await blobsOf(
     top,
@@ -265,8 +323,12 @@ export async function commentsSince(
   for (const [i, c] of comments.entries()) {
     const blob = now[i] ?? null;
     const old = c.side === 'old';
-    if (!c.blob) out.push({ since: 'changed', line: null });
-    else if (!blob) out.push({ since: old ? 'same' : 'gone', line: null });
+    if (!c.blob) {
+      // Lines looked for and not found; or a file that was not there, or was left out, and is so now.
+      const still = c.from === null && !blob;
+      const there = checkout !== null && onDisk(join(checkout, c.path));
+      out.push({ since: !still ? 'changed' : there ? 'unknown' : 'same', line: null });
+    } else if (!blob) out.push({ since: old ? 'same' : 'gone', line: null });
     else if (c.from === null || c.to === null)
       out.push({ since: c.blob === blob ? 'same' : 'changed', line: null });
     else {

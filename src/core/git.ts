@@ -113,9 +113,20 @@ export function filtersOff(entries: readonly ConfigEntry[]): [key: string, value
 }
 
 /**
+ * The same for hooks a configuration names (`hook.<name>.command`, git 2.54 and later), which
+ * `core.hooksPath` does not reach: none runs, the owner's own neither, as with the hooks in files.
+ */
+export const hooksOff = (entries: readonly ConfigEntry[]): [key: string, value: string][] =>
+  [...new Set(entries.map(({ key }) => key.slice(0, key.lastIndexOf('.'))))].map((name) => [
+    `${name}.enabled`,
+    'false',
+  ]);
+
+/**
  * gitReadEnv for a command that reads the working tree's files (`status`, `diff`), which git puts
- * through the filters `.gitattributes` names. Null when the configuration cannot be read: then the
- * command is not run. The settings go in by the environment, since a filter's name may hold a `=`.
+ * through the filters `.gitattributes` names, or that writes an index of its own, which a hook can
+ * wait for. Null when the configuration cannot be read: then the command is not run. The settings
+ * go in by the environment, since a filter's name may hold a `=`.
  */
 export async function gitTreeEnv(cwd: string): Promise<Record<string, string> | null> {
   const env = gitReadEnv();
@@ -125,14 +136,19 @@ export async function gitTreeEnv(cwd: string): Promise<Record<string, string> | 
       '--show-scope',
       '--null',
       '--get-regexp',
-      '^filter\\..*\\.(clean|smudge|process|required)$',
+      '^(filter\\..*\\.(clean|smudge|process|required)|hook\\..*\\.(command|event))$',
     ]),
     { cwd, env, timeoutMs: CONFIG_MS, stderr: 'ignore' },
   );
   // A git older than 2.26 names no scope: its filters stay as they are.
   if (ran.code === NONE || ran.code === USAGE) return env;
   if (ran.code !== 0) return null;
-  const settings = filtersOff(configEntries(ran.out));
+  const entries = configEntries(ran.out);
+  const hook = ({ key }: ConfigEntry) => key.startsWith('hook.');
+  const settings = [
+    ...filtersOff(entries.filter((e) => !hook(e))),
+    ...hooksOff(entries.filter(hook)),
+  ];
   if (settings.length > 3 * MAX_FILTERS) return null;
   for (const [i, [key, value]] of settings.entries()) {
     env[`GIT_CONFIG_KEY_${i}`] = key;

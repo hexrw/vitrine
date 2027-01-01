@@ -9,6 +9,7 @@ import {
   realpathSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -44,6 +45,8 @@ const REPO = join(HOME, 'shop');
 const BRANCH = 'aaaaaaaa-7777-4000-8000-000000000001';
 const ON_MAIN = 'aaaaaaaa-7777-4000-8000-000000000002';
 const MAIN = join(HOME, 'docs');
+const ODD_ONES = 'aaaaaaaa-7777-4000-8000-000000000003';
+const ODD = join(HOME, 'odd');
 
 const git = async (cwd: string, ...args: string[]): Promise<string> => {
   const who = { NAME: 'T', EMAIL: 't@example.org' };
@@ -123,7 +126,7 @@ const since = (id: string, reviewId: string, file?: string) =>
     : call<DiffResponse>('GET', `/api/sessions/${id}/diff?since=${reviewId}`);
 
 beforeAll(async () => {
-  for (const dir of [REPO, MAIN]) {
+  for (const dir of [REPO, MAIN, ODD]) {
     mkdirSync(dir, { recursive: true });
     await git(dir, 'init', '-q', '-b', 'main');
   }
@@ -147,10 +150,19 @@ beforeAll(async () => {
   await git(MAIN, 'commit', '-q', '-am', 'guide, by the session');
   const sha = await git(MAIN, 'rev-parse', 'HEAD');
 
+  put(ODD, 'kept/a.txt', 'a\n');
+  put(ODD, 'mixed.txt', 'one\ntwo\n');
+  put(ODD, 'returns.txt', 'one\ntwo\n');
+  put(ODD, 'away.txt', 'away\n');
+  await git(ODD, 'add', '-A');
+  await git(ODD, 'commit', '-q', '-m', 'first');
+  await git(ODD, 'checkout', '-q', '-b', 'fix/odd');
+
   db = open(join(HOME, 'vitrine', 'vitrine.db'));
   for (const [id, cwd, branch] of [
     [BRANCH, REPO, 'fix/total'],
     [ON_MAIN, MAIN, 'main'],
+    [ODD_ONES, ODD, 'fix/odd'],
   ] as const) {
     store.ensureSession(db, id, { cwd });
     db.update(t.sessions).set({ branch }).where(eq(t.sessions.id, id)).run();
@@ -354,6 +366,75 @@ describe('a session on the main branch, in the commits it made', () => {
     const folder = join(HOME, 'vitrine', 'reviews', ON_MAIN);
     expect(existsSync(folder)).toBe(true);
     expect(sessionFiles([ON_MAIN], [])).toContain(folder);
+  });
+});
+
+describe('a working tree git is particular about', () => {
+  const at = { place: 'uncommitted', from: null, to: null, seen: undefined } as const;
+  const onOdd = async (path: string) => {
+    const r = await review(ODD_ONES);
+    return [...(r.draft?.comments ?? []), ...(r.last?.comments ?? [])].find((c) => c.path === path);
+  };
+
+  test('a link in a folder’s place and mixed line ends do not keep the rest from being looked at', async () => {
+    await git(ODD, 'config', 'core.autocrlf', 'input');
+    await git(ODD, 'config', 'core.safecrlf', 'true');
+    rmSync(join(ODD, 'kept'), { recursive: true });
+    symlinkSync('elsewhere', join(ODD, 'kept'));
+    put(ODD, 'mixed.txt', 'one\r\ntwo\nthree\n');
+    const r = await say({ ...at, path: 'mixed.txt', from: 3, to: 3, seen: 'three' }, ODD_ONES);
+    expect(r.draft).toMatchObject({ compares: true, comments: [{ from: 3, since: 'same' }] });
+  });
+
+  test('a return inside a line ends none', async () => {
+    put(ODD, 'returns.txt', 'one\rand a half\ntwo\nthree\n');
+    const lines = { from: 1, to: 2, seen: 'one\rand a half\ntwo' };
+    await say({ ...at, path: 'returns.txt', ...lines }, ODD_ONES);
+    expect(await onOdd('returns.txt')).toMatchObject({
+      from: 1,
+      to: 2,
+      lines: 'one and a half\ntwo',
+      since: 'same',
+    });
+  });
+
+  test('a comment on a deleted file: nothing changed until the file is back', async () => {
+    rmSync(join(ODD, 'away.txt'));
+    await say({ ...at, path: 'away.txt', text: 'Keep it.' }, ODD_ONES);
+    expect(await onOdd('away.txt')).toMatchObject({ since: 'same' });
+    put(ODD, 'away.txt', 'away\n');
+    expect(await onOdd('away.txt')).toMatchObject({ since: 'changed' });
+  });
+
+  test('a comment written while the others are sent begins a review with a look of its own', async () => {
+    const late = say({ ...at, path: 'mixed.txt', text: 'Late.' }, ODD_ONES);
+    // It has read that there is a draft, and waits for git.
+    await Bun.sleep(0);
+    send(ODD_ONES);
+    const r = await late;
+    expect(r.last?.comments).toHaveLength(3);
+    expect(r.draft?.comments.map((c) => c.text)).toEqual(['Late.']);
+    expect(r.draft?.compares).toBe(true);
+  });
+
+  test('new files past the ones that are listed are left out, and are not called deleted', async () => {
+    put(ODD, 'z-last.txt', 'z\n');
+    send(ODD_ONES);
+    await say({ ...at, path: 'z-last.txt', text: 'Seen.' }, ODD_ONES);
+    send(ODD_ONES);
+    const last = (await review(ODD_ONES)).last?.id ?? '';
+    for (let i = 0; i < 201; i++) put(ODD, `many/${i}.txt`, '');
+    const d = (await since(ODD_ONES, last)) as DiffResponse;
+    expect(d.files.find((f) => f.path === 'z-last.txt')).toBeUndefined();
+    expect(d.repositories?.[0]?.since?.leftOut).toBeGreaterThan(0);
+    rmSync(join(ODD, 'many'), { recursive: true });
+  });
+
+  test('restored without what it looked at, a review offers no comparison, and a read makes no folder', async () => {
+    const folder = join(HOME, 'vitrine', 'reviews', ODD_ONES);
+    rmSync(folder, { recursive: true });
+    expect((await review(ODD_ONES)).last).toMatchObject({ compares: false });
+    expect(existsSync(folder)).toBe(false);
   });
 });
 

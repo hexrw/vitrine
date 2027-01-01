@@ -94,8 +94,10 @@ const commentsOf = (db: Db, reviewId: string): CommentRow[] =>
 
 // -------------------------------------------------------------------- read
 
-/** The session's review as it stands: the comments not sent, the last sent ones, what became of them. */
-/** `brief`: without what became of each comment's lines, which asks git. */
+/**
+ * The session's review as it stands: the comments not sent, the last sent ones, what became of them.
+ * `brief`: without what became of each comment's lines, which asks git.
+ */
 export async function readReview(
   db: Db,
   sessionId: string,
@@ -182,7 +184,8 @@ async function standing(
           to: c.toLine,
           blob: c.blob,
         })),
-        keptObjects(reviewObjects(sessionId, true), scratch),
+        keptObjects(reviewObjects(sessionId), scratch),
+        plan.checkout,
       );
       for (const [i, c] of ours.entries()) {
         const at = found[i];
@@ -195,7 +198,12 @@ async function standing(
 
 // ------------------------------------------------------------------- write
 
-const splitLines = (text: string) => plain(text).replace(/\n$/, '').split('\n');
+/** As git counts them: a return inside a line ends none. */
+const splitLines = (text: string) =>
+  text
+    .replace(/\n$/, '')
+    .split('\n')
+    .map((line) => plain(line.replace(/\r+$/, '').replace(/\r/g, ' ')));
 
 /** The only place in `file` where `seen` stands, by its first line's number; null when none or several. */
 export function findLines(file: readonly string[], seen: readonly string[]): number | null {
@@ -266,7 +274,7 @@ async function anchor(
   } else {
     const then = snapshotIn(db, sessionId, input.since ?? null, top);
     const snapshot = await now();
-    const file = named((await filesSince(then, snapshot, env)) ?? []);
+    const file = named((await filesSince(then, snapshot, env, plan.checkout)) ?? []);
     specs.push(old ? before(file, then.tree) : `${snapshot.tree}:${input.path}`);
   }
   const at = plan.checkout ?? top;
@@ -332,17 +340,20 @@ export async function addComment(
   const plan = planOf(plans, input.repository);
   const objects = reviewObjects(sessionId, true);
   const at = await anchor(db, sessionId, plan, input, objects);
-  const snapshots: ReviewSnapshot[] = [];
-  if (!open) {
+  const look = async () => {
+    const snapshots: ReviewSnapshot[] = [];
     for (const p of plans) {
       const s = await takeSnapshot(p, objects);
       if (s) snapshots.push(s);
     }
-  }
-  atomic(db, () => {
-    // Another press may have begun it meanwhile.
+    return snapshots;
+  };
+  let snapshots = open ? null : await look();
+  const add = () => {
+    // Another press may have begun it meanwhile, or sent it.
     let id = draftOf(db, sessionId)?.id;
     if (!id) {
+      if (!snapshots) return false;
       id = newId();
       db.insert(t.reviews)
         .values({
@@ -373,7 +384,11 @@ export async function addComment(
         updatedAt: now,
       })
       .run();
-  });
+    return true;
+  };
+  if (atomic(db, add)) return;
+  snapshots = await look();
+  atomic(db, add);
 }
 
 /** A comment of the session's draft; one that was sent is as the session read it. */
@@ -602,7 +617,7 @@ export async function diffSince(
   const snapshots = snapshotsOf(review);
   const plans = (await planDiffs(db, sessionId)).filter((p) => p.top !== null);
   const repositories = await withScratch(async (scratch) => {
-    const env = keptObjects(reviewObjects(sessionId, true), scratch);
+    const env = keptObjects(reviewObjects(sessionId), scratch);
     const out: DiffRepository[] = [];
     for (const plan of plans) {
       const whole = repositoryOf(plan);
@@ -612,7 +627,7 @@ export async function diffSince(
         continue;
       }
       const now = await takeSnapshot(plan, scratch);
-      const files = now && (await filesSince(then, now, env));
+      const files = now && (await filesSince(then, now, env, plan.checkout));
       const since = {
         at: review.createdAt,
         leftOut: Math.max(then.leftOut, now?.leftOut ?? 0),
@@ -670,9 +685,9 @@ export async function fileDiffSince(
   const then = snapshots.find((s) => s.top === plan?.top);
   if (!plan?.top || !then || !safePath(path)) return answer({ reason: 'not-in-diff' });
   return withScratch(async (scratch) => {
-    const env = keptObjects(reviewObjects(sessionId, true), scratch);
+    const env = keptObjects(reviewObjects(sessionId), scratch);
     const now = await takeSnapshot(plan, scratch);
-    const files = now && (await filesSince(then, now, env));
+    const files = now && (await filesSince(then, now, env, plan.checkout));
     if (!files) return answer({ reason: 'git-failed' });
     const file = files.find((f) => f.path === path);
     if (!file) return answer({ reason: 'not-in-diff' });
